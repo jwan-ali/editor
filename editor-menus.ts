@@ -1,0 +1,268 @@
+import type { Component } from 'svelte';
+import type { Editor } from '@tiptap/core';
+import {
+	ArrowUpRight,
+	Bold,
+	ChevronDown,
+	ChevronLeft,
+	ChevronRight,
+	ChevronUp,
+	Code,
+	Copy,
+	Eraser,
+	Italic,
+	Link as LinkIcon,
+	Pencil,
+	Strikethrough,
+	Table2,
+	Trash2,
+	Unlink
+} from '@lucide/svelte';
+
+// Global configuration for the editor's context menus. Each target type
+// (what the pointer/caret is over) maps to a trigger event and the action
+// set per mode — edit menus get mutating actions, readonly menus only
+// consuming ones (open/copy). Tweak this file, and every editor instance
+// follows. See docs/details/editor-context-menus.md.
+export const editorMenus = {
+	enabled: true,
+	/** Hover trigger delay, ms — hover is the default link/image trigger. */
+	showDelay: 350,
+	link: {
+		event: 'hover',
+		edit: ['open', 'copy', 'editLink', 'removeLink'],
+		readonly: ['open', 'copy']
+	},
+	image: {
+		event: 'hover',
+		edit: ['open', 'copy', 'removeImage'],
+		readonly: ['open', 'copy']
+	},
+	table: {
+		// `caret`: appears whenever the caret sits inside a cell (the original
+		// floating cell menu behaviour), so keyboard navigation keeps it.
+		event: 'caret',
+		edit: [
+			'addRowBefore',
+			'addRowAfter',
+			'addColumnBefore',
+			'addColumnAfter',
+			'deleteRow',
+			'deleteColumn',
+			'deleteTable'
+		],
+		readonly: []
+	},
+	text: {
+		// `selection`: the bubble menu over a non-empty text selection. The
+		// readonly view has no toolbar, so its bubble carries just Copy — the
+		// only action that makes sense over a read-only selection.
+		event: 'selection',
+		edit: [
+			'bold',
+			'italic',
+			'strike',
+			'code',
+			'bubbleLink',
+			'color',
+			'highlight',
+			'clear',
+			'copyText'
+		],
+		readonly: ['copyText']
+	}
+} as const;
+
+export type MenuTargetType = 'link' | 'image' | 'table' | 'text';
+
+export type MenuTarget = {
+	type: MenuTargetType;
+	/** The DOM element the menu anchors to (link/image/table cell). */
+	el: HTMLElement;
+	href?: string;
+	src?: string;
+};
+
+// An action either runs itself against the editor (`run`), needs component
+// state to act (`hook` — implemented by the editor component), or renders as
+// a swatch palette (`palette`) instead of a button.
+export type ContextMenuAction = {
+	id: string;
+	label: string;
+	icon?: Component;
+	run?: (ctx: { editor: Editor } & MenuTarget) => void;
+	hook?: 'editLink' | 'bubbleLink';
+	palette?: 'color' | 'highlight';
+};
+
+const openInNewTab = (url?: string) => {
+	if (!url) return;
+	const a = document.createElement('a');
+	a.href = url;
+	a.target = '_blank';
+	a.rel = 'noopener';
+	a.click();
+};
+
+// Same async Clipboard API + execCommand fallback the markdown copy button
+// uses (older WebKitGTK has no async clipboard).
+const copyText = async (text?: string) => {
+	if (!text) return;
+	try {
+		await navigator.clipboard.writeText(text);
+	} catch {
+		const ta = document.createElement('textarea');
+		ta.value = text;
+		document.body.appendChild(ta);
+		ta.select();
+		document.execCommand('copy');
+		ta.remove();
+	}
+};
+
+// The link/image actions act on the hovered element, not the caret — the
+// caret is wherever the user last clicked, so place it on the element first.
+// posAtDOM(el, 0) lands at the element's start; for a link that is the mark
+// boundary, which `marksAt` includes, so extending the mark range covers it.
+const selectElement = (editor: Editor, el: HTMLElement) => {
+	const pos = editor.view.posAtDOM(el, 0);
+	if (typeof pos === 'number') editor.chain().focus().setTextSelection(pos).run();
+	return pos;
+};
+
+const selectImage = (editor: Editor, el: HTMLElement) => {
+	let pos = editor.view.posAtDOM(el, 0);
+	if (typeof pos !== 'number') return;
+	let node = editor.state.doc.nodeAt(pos);
+	if (!node || node.type.name !== 'image') {
+		// Leaf nodes report their position one step after their start.
+		pos += 1;
+		node = editor.state.doc.nodeAt(pos);
+		if (!node || node.type.name !== 'image') return;
+	}
+	editor.chain().focus().setNodeSelection(pos).deleteSelection().run();
+};
+
+export const contextMenuRegistry: Record<string, ContextMenuAction> = {
+	open: {
+		id: 'open',
+		label: 'Open',
+		icon: ArrowUpRight,
+		run: ({ href, src }) => openInNewTab(href ?? src)
+	},
+	copy: {
+		id: 'copy',
+		label: 'Copy URL',
+		icon: Copy,
+		run: ({ href, src }) => void copyText(href ?? src)
+	},
+	copyText: {
+		id: 'copyText',
+		label: 'Copy',
+		icon: Copy,
+		run: ({ editor }) => {
+			const { from, to, empty } = editor.state.selection;
+			if (empty) return;
+			void copyText(editor.state.doc.textBetween(from, to, ' '));
+		}
+	},
+	editLink: { id: 'editLink', label: 'Edit', icon: Pencil, hook: 'editLink' },
+	removeLink: {
+		id: 'removeLink',
+		label: 'Remove',
+		icon: Unlink,
+		run: ({ editor, el }) => {
+			const pos = selectElement(editor, el);
+			if (typeof pos === 'number') {
+				editor.chain().focus().extendMarkRange('link').unsetLink().run();
+			}
+		}
+	},
+	removeImage: {
+		id: 'removeImage',
+		label: 'Remove',
+		icon: Trash2,
+		run: ({ editor, el }) => selectImage(editor, el)
+	},
+	addRowBefore: {
+		id: 'addRowBefore',
+		label: 'Insert row above',
+		icon: ChevronUp,
+		run: ({ editor }) => editor.chain().focus().addRowBefore().run()
+	},
+	addRowAfter: {
+		id: 'addRowAfter',
+		label: 'Insert row below',
+		icon: ChevronDown,
+		run: ({ editor }) => editor.chain().focus().addRowAfter().run()
+	},
+	addColumnBefore: {
+		id: 'addColumnBefore',
+		label: 'Insert column left',
+		icon: ChevronLeft,
+		run: ({ editor }) => editor.chain().focus().addColumnBefore().run()
+	},
+	addColumnAfter: {
+		id: 'addColumnAfter',
+		label: 'Insert column right',
+		icon: ChevronRight,
+		run: ({ editor }) => editor.chain().focus().addColumnAfter().run()
+	},
+	deleteRow: {
+		id: 'deleteRow',
+		label: 'Delete row',
+		icon: Trash2,
+		run: ({ editor }) => editor.chain().focus().deleteRow().run()
+	},
+	deleteColumn: {
+		id: 'deleteColumn',
+		label: 'Delete column',
+		icon: Trash2,
+		run: ({ editor }) => editor.chain().focus().deleteColumn().run()
+	},
+	deleteTable: {
+		id: 'deleteTable',
+		label: 'Delete table',
+		icon: Table2,
+		run: ({ editor }) => editor.chain().focus().deleteTable().run()
+	},
+	bold: {
+		id: 'bold',
+		label: 'Bold',
+		icon: Bold,
+		run: ({ editor }) => editor.chain().focus().toggleBold().run()
+	},
+	italic: {
+		id: 'italic',
+		label: 'Italic',
+		icon: Italic,
+		run: ({ editor }) => editor.chain().focus().toggleItalic().run()
+	},
+	strike: {
+		id: 'strike',
+		label: 'Strikethrough',
+		icon: Strikethrough,
+		run: ({ editor }) => editor.chain().focus().toggleStrike().run()
+	},
+	code: {
+		id: 'code',
+		label: 'Inline code',
+		icon: Code,
+		run: ({ editor }) => editor.chain().focus().toggleCode().run()
+	},
+	bubbleLink: { id: 'bubbleLink', label: 'Link', icon: LinkIcon, hook: 'bubbleLink' },
+	color: { id: 'color', label: 'Text color', palette: 'color' },
+	highlight: { id: 'highlight', label: 'Highlight', palette: 'highlight' },
+	clear: {
+		id: 'clear',
+		label: 'Clear formatting',
+		icon: Eraser,
+		run: ({ editor }) => editor.chain().focus().unsetAllMarks().run()
+	}
+};
+
+export function resolveMenuActions(type: MenuTargetType, isReadonly: boolean): ContextMenuAction[] {
+	return editorMenus[type][isReadonly ? 'readonly' : 'edit']
+		.map((id) => contextMenuRegistry[id])
+		.filter((a): a is ContextMenuAction => Boolean(a));
+}

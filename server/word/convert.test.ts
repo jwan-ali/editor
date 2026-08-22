@@ -1,0 +1,147 @@
+import { describe, it, expect } from 'vitest';
+import JSZip from 'jszip';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { docxToPageContent } from './convert';
+
+// ---------------------------------------------------------------------------
+// The Word import converts through the same markdown pipeline as WordPress,
+// whose converter and headless tiptap parser have their own suites. These
+// tests pin the docx-specific decisions: mammoth reads the fixture, the
+// title falls back to the first heading, and embedded images are written to
+// the uploads dir with a /uploads/… src rewrite.
+// ---------------------------------------------------------------------------
+
+const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Default Extension="png" ContentType="image/png"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+
+const ROOT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+function documentRels(count: number): string {
+	const rels = Array.from({ length: count }, (_m, i) => {
+		const id = i + 1;
+		return `<Relationship Id="rIdImg${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${id}.png"/>`;
+	}).join('');
+	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`;
+}
+
+function drawingXml(relId: string): string {
+	return `<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0"><wp:extent cx="100" cy="100"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip r:embed="${relId}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></pic:blipFill><pic:spPr><a:xfrm/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+}
+
+/** 1x1 transparent PNG (67 bytes). */
+const PNG_BYTES = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+	'base64'
+);
+
+async function buildDocx(documentXml: string, mediaCount = 0): Promise<Buffer> {
+	const zip = new JSZip();
+	zip.file('[Content_Types].xml', CONTENT_TYPES);
+	zip.file('_rels/.rels', ROOT_RELS);
+	zip.file('word/document.xml', documentXml);
+	if (mediaCount > 0) {
+		zip.file('word/_rels/document.xml.rels', documentRels(mediaCount));
+		for (let i = 1; i <= mediaCount; i++) {
+			zip.file(`word/media/image${i}.png`, PNG_BYTES);
+		}
+	}
+	return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+function documentXml(body: string): string {
+	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`;
+}
+
+function heading1(text: string): string {
+	return `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+}
+
+function paragraph(text: string): string {
+	return `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+}
+
+describe('docxToPageContent', () => {
+	it('converts a heading + paragraph and derives the title from the first heading', async () => {
+		const buf = await buildDocx(documentXml(heading1('Install Guide') + paragraph('Body text.')));
+		const result = await docxToPageContent(buf);
+
+		expect(result.title).toBe('Install Guide');
+		expect(result.imagesSaved).toBe(0);
+
+		const doc = JSON.parse(result.content) as {
+			content: Array<{
+				type: string;
+				attrs?: { level?: number };
+				content?: Array<{ text?: string }>;
+			}>;
+		};
+		expect(doc.content).toHaveLength(2);
+		expect(doc.content[0].type).toBe('heading');
+		expect(doc.content[0].attrs?.level).toBe(1);
+		expect(doc.content[0].content?.[0].text).toBe('Install Guide');
+		expect(doc.content[1].type).toBe('paragraph');
+		expect(doc.content[1].content?.[0].text).toBe('Body text.');
+	});
+
+	it('returns a null title when the document has no headings', async () => {
+		const buf = await buildDocx(documentXml(paragraph('Just prose.')));
+		const result = await docxToPageContent(buf);
+
+		expect(result.title).toBeNull();
+		expect(result.content).not.toBe('');
+	});
+
+	it('extracts embedded images into the uploads dir and rewrites their src', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-'));
+		try {
+			const buf = await buildDocx(
+				documentXml(heading1('With Image') + paragraph('See below.') + drawingXml('rIdImg1')),
+				1
+			);
+			const result = await docxToPageContent(buf, dir);
+
+			expect(result.imagesSaved).toBe(1);
+
+			const files = await readdir(dir);
+			expect(files).toHaveLength(1);
+			expect(files[0]).toMatch(/^docx-[\da-f]{8}-[\da-f]{8}\.png$/);
+			expect(await readFile(join(dir, files[0]))).toEqual(PNG_BYTES);
+
+			const doc = JSON.parse(result.content) as {
+				content: Array<{
+					type: string;
+					attrs?: { src?: string };
+					content?: Array<{ text?: string }>;
+				}>;
+			};
+			const img = doc.content.find((n) => n.type === 'image');
+			expect(img?.attrs?.src).toBe(`/uploads/${files[0]}`);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('rejects a buffer that is not a docx', async () => {
+		await expect(docxToPageContent(Buffer.from('not a zip at all'))).rejects.toThrow();
+	});
+
+	it('yields empty content for an empty body', async () => {
+		const buf = await buildDocx(documentXml(''));
+		const result = await docxToPageContent(buf);
+
+		expect(result.title).toBeNull();
+		expect(result.content).toBe('');
+	});
+});

@@ -1,0 +1,41 @@
+import { Link } from '@tiptap/extension-link';
+import type { MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
+
+// The @tiptap/markdown parser copies markdown link destinations into the
+// `link` mark without the protocol filter the Link extension applies to
+// pasted/typed URLs, so stored content like `[x](javascript:…)` would
+// otherwise render as a live executable href. Extend the mark's
+// `parseMarkdown` with the same allowlist; a rejected link keeps its text but
+// loses the link.
+//
+// Used wherever markdown becomes a document: the editor no longer parses
+// markdown (its markdown tab is read-only), but WordPress imports still do
+// server-side, and the Link extension itself guards pasted/typed URLs in the
+// visual editor.
+const SAFE_PROTOCOLS = [
+	'http',
+	'https',
+	'ftp',
+	'ftps',
+	'mailto',
+	'tel',
+	'callto',
+	'sms',
+	'cid',
+	'xmpp'
+];
+
+export const SafeLink = Link.extend({
+	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
+		const href = String(token.href ?? '');
+		const candidate = href.trim().replace(/\s/g, '');
+		const hasProtocol = /^[a-z][a-z0-9+.-]*:/i.test(candidate);
+		if (hasProtocol && !SAFE_PROTOCOLS.some((p) => candidate.toLowerCase().startsWith(`${p}:`))) {
+			return helpers.parseInline(token.tokens || []);
+		}
+		return helpers.applyMark('link', helpers.parseInline(token.tokens || []), {
+			href,
+			title: token.title || null
+		});
+	}
+});

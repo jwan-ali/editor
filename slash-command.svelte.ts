@@ -1,0 +1,282 @@
+// ---------------------------------------------------------------------------
+// Slash ("/") command extension for the KB Tiptap editor.
+//
+// A custom Tiptap extension built on the `@tiptap/suggestion` utility: typing
+// "/" at the start of a block opens a filtered command palette (arrow keys +
+// Enter to pick, Esc to dismiss, click to run). The popup itself is a Svelte
+// component mounted imperatively via `mount()` from 'svelte'; the suggestion
+// plugin manages its floating position through `SuggestionProps.mount`.
+//
+// The reactive popup state is a `$state` object (this is a `.svelte.ts` module
+// on purpose — plain `.ts` files do not get the runes transform), and the
+// `SlashCommandList.svelte` component reads it as a prop, so every keystroke
+// filters the list without re-mounting the popup.
+//
+// The extension is imported dynamically (with the rest of the editor) so the
+// TipTap graph never enters the initial or SSR bundle.
+// ---------------------------------------------------------------------------
+
+import { Extension, type Editor, type Range } from '@tiptap/core';
+import { PluginKey } from '@tiptap/pm/state';
+import Suggestion, { type SuggestionProps } from '@tiptap/suggestion';
+import { mount, unmount, type Component } from 'svelte';
+import {
+	Heading1,
+	Heading2,
+	Heading3,
+	Image as ImageIcon,
+	List,
+	ListChecks,
+	ListOrdered,
+	Minus,
+	Quote,
+	SquareCode,
+	Table2,
+	Text
+} from '@lucide/svelte';
+import SlashCommandList from './SlashCommandList.svelte';
+
+export type SlashCommandItem = {
+	title: string;
+	description: string;
+	keywords?: string[];
+	icon?: Component;
+	command: (props: { editor: Editor; range: Range }) => void;
+};
+
+export const slashCommandKey = new PluginKey('slashCommand');
+
+export const slashCommands: SlashCommandItem[] = [
+	{
+		title: 'Paragraph',
+		description: 'Plain text block',
+		keywords: ['text', 'normal', 'body'],
+		icon: Text,
+		command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setParagraph().run()
+	},
+	{
+		title: 'Heading 1',
+		description: 'Large section heading',
+		keywords: ['h1', 'title'],
+		icon: Heading1,
+		command: ({ editor, range }) =>
+			editor.chain().focus().deleteRange(range).toggleHeading({ level: 1 }).run()
+	},
+	{
+		title: 'Heading 2',
+		description: 'Section heading',
+		keywords: ['h2', 'subtitle'],
+		icon: Heading2,
+		command: ({ editor, range }) =>
+			editor.chain().focus().deleteRange(range).toggleHeading({ level: 2 }).run()
+	},
+	{
+		title: 'Heading 3',
+		description: 'Subsection heading',
+		keywords: ['h3'],
+		icon: Heading3,
+		command: ({ editor, range }) =>
+			editor.chain().focus().deleteRange(range).toggleHeading({ level: 3 }).run()
+	},
+	{
+		title: 'Bullet list',
+		description: 'Unordered list',
+		keywords: ['ul', 'list', 'unordered'],
+		icon: List,
+		command: ({ editor, range }) =>
+			editor.chain().focus().deleteRange(range).toggleBulletList().run()
+	},
+	{
+		title: 'Numbered list',
+		description: 'Ordered list',
+		keywords: ['ol', 'list', 'ordered'],
+		icon: ListOrdered,
+		command: ({ editor, range }) =>
+			editor.chain().focus().deleteRange(range).toggleOrderedList().run()
+	},
+	{
+		title: 'Task list',
+		description: 'Checklist with checkboxes',
+		keywords: ['todo', 'checklist'],
+		icon: ListChecks,
+		command: ({ editor, range }) => editor.chain().focus().deleteRange(range).toggleTaskList().run()
+	},
+	{
+		title: 'Blockquote',
+		description: 'Quote or callout',
+		keywords: ['quote'],
+		icon: Quote,
+		command: ({ editor, range }) =>
+			editor.chain().focus().deleteRange(range).toggleBlockquote().run()
+	},
+	{
+		title: 'Code block',
+		description: 'Monospace code block',
+		keywords: ['pre', 'fenced', 'snippet'],
+		icon: SquareCode,
+		command: ({ editor, range }) =>
+			editor.chain().focus().deleteRange(range).toggleCodeBlock().run()
+	},
+	{
+		title: 'Table',
+		description: 'Insert a 3×3 table',
+		keywords: ['grid', 'cells'],
+		icon: Table2,
+		command: ({ editor, range }) =>
+			editor
+				.chain()
+				.focus()
+				.deleteRange(range)
+				.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+				.run()
+	},
+	{
+		title: 'Image',
+		description: 'Insert an image from your device',
+		keywords: ['picture', 'photo', 'upload', 'img'],
+		icon: ImageIcon,
+		command: ({ editor, range }) => {
+			// Close the palette and drop the typed "/" text first, then open a
+			// native file picker. The image is read as a data URL and embedded in
+			// the Markdown — the only img-src the CSP allows besides same-origin
+			// the CSP allows besides same-origin /uploads paths. Tauri's
+			// WebKitGTK does not implement window.prompt, so a URL prompt is not
+			// an option here.
+			editor.chain().focus().deleteRange(range).run();
+			const input = document.createElement('input');
+			input.type = 'file';
+			input.accept = 'image/*';
+			input.className = 'hidden';
+			input.addEventListener('change', () => {
+				const file = input.files?.[0];
+				if (file) {
+					const reader = new FileReader();
+					reader.onload = () => {
+						const src = String(reader.result ?? '');
+						if (src) {
+							editor.chain().focus().setImage({ src, alt: file.name }).run();
+						}
+					};
+					reader.readAsDataURL(file);
+				}
+			});
+			input.addEventListener('cancel', () => input.remove());
+			document.body.appendChild(input);
+			input.click();
+		}
+	},
+	{
+		title: 'Divider',
+		description: 'Horizontal rule',
+		keywords: ['hr', 'line', 'separator'],
+		icon: Minus,
+		command: ({ editor, range }) =>
+			editor.chain().focus().deleteRange(range).setHorizontalRule().run()
+	}
+];
+
+function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
+	const q = query.trim().toLowerCase();
+	if (!q) return items;
+	return items.filter(
+		(item) =>
+			item.title.toLowerCase().includes(q) ||
+			item.description.toLowerCase().includes(q) ||
+			item.keywords?.some((k) => k.toLowerCase().includes(q))
+	);
+}
+
+export type SlashCommandPopupState = {
+	items: SlashCommandItem[];
+	selectedIndex: number;
+	onSelect: (index: number) => void;
+};
+
+export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
+	name: 'slashCommand',
+
+	addOptions() {
+		return { commands: slashCommands };
+	},
+
+	addProseMirrorPlugins() {
+		return [
+			Suggestion<SlashCommandItem>({
+				editor: this.editor,
+				pluginKey: slashCommandKey,
+				char: '/',
+				startOfLine: true,
+				allowSpaces: true,
+				command: ({ editor, range, props }) => {
+					props.command({ editor, range });
+				},
+				items: ({ query }) => filterCommands(this.options.commands, query),
+				render: () => {
+					// Rendered once per editor; the object below runs per popup
+					// open/close, so the popup element and props must reset in
+					// onStart/onExit while the `$state` survives across opens.
+					let props: SuggestionProps<SlashCommandItem> | undefined;
+					let popup: HTMLElement | undefined;
+					let component: ReturnType<typeof mount> | undefined;
+					let removeFloating: (() => void) | undefined;
+
+					const state = $state<SlashCommandPopupState>({
+						items: [],
+						selectedIndex: 0,
+						onSelect: (index) => {
+							const items = props?.items ?? [];
+							if (index >= 0 && index < items.length) props?.command(items[index]);
+						}
+					});
+
+					return {
+						onStart: (suggestionProps) => {
+							props = suggestionProps;
+							state.items = suggestionProps.items;
+							state.selectedIndex = 0;
+							// The plugin appends `popup` to document.body and floats
+							// it at the caret — mount the Svelte component after so
+							// its effects run against a connected element.
+							popup = document.createElement('div');
+							popup.className = 'z-50';
+							removeFloating = suggestionProps.mount(popup);
+							component = mount(SlashCommandList, { target: popup, props: { state } });
+						},
+						onUpdate: (suggestionProps) => {
+							props = suggestionProps;
+							state.items = suggestionProps.items;
+							if (state.selectedIndex >= state.items.length) state.selectedIndex = 0;
+						},
+						onExit: () => {
+							removeFloating?.();
+							removeFloating = undefined;
+							if (component) {
+								unmount(component);
+								component = undefined;
+							}
+							popup = undefined;
+							props = undefined;
+						},
+						onKeyDown: ({ event }) => {
+							if (!state.items.length) return false;
+							if (event.key === 'ArrowDown') {
+								state.selectedIndex = (state.selectedIndex + 1) % state.items.length;
+								return true;
+							}
+							if (event.key === 'ArrowUp') {
+								state.selectedIndex =
+									(state.selectedIndex - 1 + state.items.length) % state.items.length;
+								return true;
+							}
+							if (event.key === 'Enter') {
+								state.onSelect(state.selectedIndex);
+								return true;
+							}
+							return false;
+						}
+					};
+				}
+			})
+		];
+	}
+});

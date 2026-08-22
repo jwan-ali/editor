@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { contextMenuRegistry, editorMenus, resolveMenuActions } from './editor-menus';
+
+describe('editorMenus config', () => {
+	it('every configured action id resolves in the registry', () => {
+		for (const type of ['link', 'image', 'table', 'text'] as const) {
+			for (const mode of ['edit', 'readonly'] as const) {
+				for (const id of editorMenus[type][mode]) {
+					expect(contextMenuRegistry[id], `${type}.${mode}.${id}`).toBeDefined();
+				}
+			}
+		}
+	});
+
+	it('every registry key matches its action id', () => {
+		for (const [id, action] of Object.entries(contextMenuRegistry)) {
+			expect(action.id).toBe(id);
+		}
+	});
+
+	it('every action has exactly one implementation: run, hook or palette', () => {
+		for (const action of Object.values(contextMenuRegistry)) {
+			const impls = [action.run, action.hook, action.palette].filter((v) => v !== undefined);
+			expect(impls, action.id).toHaveLength(1);
+		}
+	});
+
+	it('readonly menus only contain consuming actions', () => {
+		for (const type of ['link', 'image', 'table', 'text'] as const) {
+			const readonly = resolveMenuActions(type, true).map((a) => a.id);
+			expect(
+				readonly.every((id) => id === 'open' || id === 'copy' || id === 'copyText'),
+				type
+			).toBe(true);
+		}
+	});
+
+	it('table has no readonly actions; the readonly text menu is copy-only', () => {
+		expect(resolveMenuActions('table', true)).toEqual([]);
+		expect(resolveMenuActions('text', true).map((a) => a.id)).toEqual(['copyText']);
+	});
+
+	it('edit menus resolve to registry entries in config order', () => {
+		expect(resolveMenuActions('link', false).map((a) => a.id)).toEqual([
+			'open',
+			'copy',
+			'editLink',
+			'removeLink'
+		]);
+		expect(resolveMenuActions('image', false).map((a) => a.id)).toEqual([
+			'open',
+			'copy',
+			'removeImage'
+		]);
+		expect(resolveMenuActions('table', false).map((a) => a.id)).toEqual([
+			'addRowBefore',
+			'addRowAfter',
+			'addColumnBefore',
+			'addColumnAfter',
+			'deleteRow',
+			'deleteColumn',
+			'deleteTable'
+		]);
+		expect(resolveMenuActions('text', false).map((a) => a.id)).toEqual([
+			'bold',
+			'italic',
+			'strike',
+			'code',
+			'bubbleLink',
+			'color',
+			'highlight',
+			'clear',
+			'copyText'
+		]);
+	});
+
+	it('link and image default to the hover trigger', () => {
+		expect(editorMenus.link.event).toBe('hover');
+		expect(editorMenus.image.event).toBe('hover');
+	});
+
+	it('only the text menu carries palette actions', () => {
+		for (const type of ['link', 'image', 'table'] as const) {
+			for (const action of resolveMenuActions(type, false)) {
+				expect(action.palette, `${type}.${action.id}`).toBeUndefined();
+			}
+		}
+		expect(
+			resolveMenuActions('text', false)
+				.filter((a) => a.palette)
+				.map((a) => a.palette)
+		).toEqual(['color', 'highlight']);
+	});
+});
