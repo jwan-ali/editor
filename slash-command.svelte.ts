@@ -146,7 +146,7 @@ export const slashCommands: SlashCommandItem[] = [
 			const input = document.createElement('input');
 			input.type = 'file';
 			input.accept = 'image/*';
-			input.className = 'hidden';
+			input.style.display = 'none';
 			input.addEventListener('change', () => {
 				const file = input.files?.[0];
 				if (file) {
@@ -238,7 +238,9 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// it at the caret — mount the Svelte component after so
 							// its effects run against a connected element.
 							popup = document.createElement('div');
-							popup.className = 'z-50';
+							// Styled inline (not a Tailwind class) so the popup keeps its
+							// stacking order in hosts that don't ship the editor's CSS.
+							popup.style.zIndex = '50';
 							removeFloating = suggestionProps.mount(popup);
 							component = mount(SlashCommandList, { target: popup, props: { state } });
 						},

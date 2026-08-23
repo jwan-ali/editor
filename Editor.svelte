@@ -2,10 +2,6 @@
 	import { onMount, onDestroy } from 'svelte';
 	import type { Editor, Extensions, JSONContent } from '@tiptap/core';
 	import type { Component, Snippet } from 'svelte';
-	import { Input } from '$lib/components/ui/input';
-	import { Button } from '$lib/components/ui/button';
-	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
-	import * as Tooltip from '$lib/components/ui/tooltip';
 	import {
 		AlignCenter,
 		AlignJustify,
@@ -21,7 +17,6 @@
 		ChevronUp,
 		CircleAlert,
 		Code,
-		Eraser,
 		Heading1,
 		Heading2,
 		Heading3,
@@ -54,7 +49,7 @@
 	import { editorMenus, resolveMenuActions } from './editor-menus';
 	import type { ContextMenuAction, MenuTargetType } from './editor-menus';
 
-	export type TiptapEditorFns = {
+	export type EditorFns = {
 		/** Serialized ProseMirror document (empty string when the doc is empty). */
 		getJSON: () => string;
 		/** Markdown serialization of the current document (source view / export). */
@@ -71,7 +66,7 @@
 	}: {
 		initialValue?: string;
 		readonly?: boolean;
-		onReady?: (fns: TiptapEditorFns) => void;
+		onReady?: (fns: EditorFns) => void;
 		onUpdate?: (markdown: string) => void;
 	} = $props();
 
@@ -83,10 +78,10 @@
 	let ready = $state(false);
 	let destroyed = false;
 
-	// Find & replace bar state. The search itself is the official Tiptap
+	// Find & replace state. The search itself is the official Tiptap
 	// FindAndReplace extension (matches live in its plugin state and are
-	// recomputed on every document change); this is just the toolbar surface.
-	let findBarOpen = $state(false);
+	// recomputed on every document change); this is just the toolbar surface
+	// (the bar itself lives in the shared `openMenu` slot as 'find').
 	let findTerm = $state('');
 	let findReplaceTerm = $state('');
 	// Replace row starts folded; the chevron next to the navigation buttons
@@ -101,12 +96,99 @@
 	let findWholeWord = $state(false);
 	let findRegex = $state(false);
 
-	// Every menu attached to the toolbar is a portaled dropdown / popover
-	// (block type, alignment, color, highlight, link, find & replace) — the
-	// portal escapes the editor card's `overflow-clip`, so no control ever
-	// reflows or replaces the toolbar row. Opening one closes any other.
-	let colorMenuOpen = $state(false);
-	let highlightMenuOpen = $state(false);
+	// Every menu attached to the toolbar — and the bubble's palette pickers —
+	// is a fixed-position panel anchored to its trigger button (block type,
+	// alignment, color, highlight, link, find & replace). The panels render at
+	// the component root, outside the toolbar's horizontal scroller and the
+	// editor card's `overflow-clip`, so no control ever reflows or replaces
+	// the toolbar row. One open slot: opening one closes any other.
+	type MenuId =
+		'blockType' | 'align' | 'color' | 'highlight' | 'link' | 'find' | 'ctxColor' | 'ctxHighlight';
+	let openMenu = $state<MenuId | null>(null);
+	// The trigger the open panel anchors to, and the panel element itself
+	// (bound by use:panel once rendered). Both drive outside-press dismissal
+	// and scroll/resize re-anchoring.
+	let openTriggerEl: HTMLElement | null = null;
+	let openPanelEl = $state<HTMLDivElement | null>(null);
+	// Triggers register themselves so keyboard paths (Cmd+F → find bar) can
+	// anchor a panel without a click event carrying the element.
+	const menuTriggers: Partial<Record<MenuId, HTMLElement>> = {};
+	const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
+		blockType: 'start',
+		align: 'start',
+		color: 'start',
+		highlight: 'start',
+		link: 'start',
+		find: 'end',
+		ctxColor: 'start',
+		ctxHighlight: 'start'
+	};
+
+	function toggleMenu(id: MenuId, el: HTMLElement) {
+		if (openMenu === id) {
+			closeMenu();
+			return;
+		}
+		openMenu = id;
+		openTriggerEl = el;
+		openPanelEl = null;
+	}
+
+	function closeMenu() {
+		openMenu = null;
+		openTriggerEl = null;
+		openPanelEl = null;
+	}
+
+	// use:trigger — remember a trigger button for keyboard-opened panels.
+	function triggerAction(el: HTMLElement, id: MenuId) {
+		menuTriggers[id] = el;
+	}
+
+	// use:panel — position a freshly-rendered panel under its trigger. Runs
+	// after insertion, so offsetWidth is measurable; window scroll/resize
+	// listeners registered in onMount call repositionPanels afterwards.
+	function panelAction(el: HTMLDivElement, _id: MenuId) {
+		openPanelEl = el;
+		positionPanel(el);
+	}
+
+	function positionPanel(el: HTMLDivElement) {
+		const anchor = openTriggerEl;
+		const id = openMenu;
+		if (!anchor || !id) return;
+		const rect = anchor.getBoundingClientRect();
+		const width = el.offsetWidth;
+		let left = PANEL_ALIGN[id] === 'end' ? rect.right - width : rect.left;
+		left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+		el.style.left = `${left}px`;
+		el.style.top = `${rect.bottom + 4}px`;
+	}
+
+	function repositionPanels() {
+		if (openMenu && openPanelEl) positionPanel(openPanelEl);
+	}
+
+	// Keyboard inside an open panel: Escape closes and refocuses the
+	// trigger; arrows rove focus across `.ed-item` rows. Inputs are skipped —
+	// caret movement and their own Escape handlers must stay theirs.
+	function panelKeys(e: KeyboardEvent) {
+		if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+		if (e.key === 'Escape') {
+			const trg = openTriggerEl;
+			closeMenu();
+			trg?.focus();
+			return;
+		}
+		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+		e.preventDefault();
+		const items = [...(openPanelEl?.querySelectorAll<HTMLButtonElement>('.ed-item') ?? [])];
+		if (!items.length) return;
+		const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+		const next =
+			e.key === 'ArrowDown' ? (idx + 1) % items.length : (idx - 1 + items.length) % items.length;
+		items[next]?.focus();
+	}
 	// Text colors and highlight tints chosen to read on both light and dark
 	// backgrounds. JSON-stored marks with inline styles need no CSS.
 	const TEXT_COLORS = [
@@ -236,12 +318,9 @@
 	// action that stole the focus re-opens the bubble menu straight back
 	// under the pointer (the old table-menu blur handler, generalized).
 	let suppressSelectionMenu = $state(false);
-	// The text menu's color/highlight palette popovers and its in-place link
-	// editor. Their own open state (the toolbar's colorMenuOpen etc. are
-	// bound to the toolbar's dropdowns); the two popovers are mutually
-	// exclusive, and the link editor replaces the whole button row.
-	let contextColorOpen = $state(false);
-	let contextHighlightOpen = $state(false);
+	// The text menu's in-place link editor (its palettes live in the shared
+	// `openMenu` slot as `ctxColor` / `ctxHighlight`). The link editor
+	// replaces the whole button row while open.
 	let contextLinkOpen = $state(false);
 	let contextLinkUrl = $state('');
 	let contextLinkInput = $state<HTMLInputElement | null>(null);
@@ -253,8 +332,7 @@
 	$effect(() => {
 		const type = contextMenu?.type;
 		if (!contextMenu || type !== 'text') {
-			contextColorOpen = false;
-			contextHighlightOpen = false;
+			if (openMenu === 'ctxColor' || openMenu === 'ctxHighlight') closeMenu();
 		}
 		if (!contextMenu || (type !== 'text' && type !== 'link')) {
 			contextLinkOpen = false;
@@ -305,15 +383,68 @@
 	const currentBlock = $derived(BLOCK_TYPES.find((b) => b.key === tb.blockType) ?? BLOCK_TYPES[0]);
 	const currentAlign = $derived(ALIGN_OPTIONS.find((a) => a.key === tb.align) ?? ALIGN_OPTIONS[0]);
 
-	// Inline URL bar for links (window.prompt is unavailable in Tauri's
+	// Inline URL for the link panel (window.prompt is unavailable in Tauri's
 	// WebKitGTK, so a link dialog cannot rely on it).
-	let linkBarOpen = $state(false);
 	let linkUrl = $state('');
 
-	// Tooltips on the dropdown triggers are themed like the rest of the
-	// toolbar's (no raw HTML tooltips). Only one is open at a time, and a
-	// click closes it so it never lingers over the menu it opened.
-	let openTip = $state<string | null>(null);
+	// ── Tooltips ──────────────────────────────────────────────────────────
+	// One delegated singleton instead of per-control popovers: elements opt
+	// in with `data-tip` (optional `data-kbd` shortcut badge) and a single
+	// fixed overlay renders above/below them. Like the panels, the overlay
+	// escapes the toolbar's horizontal scroller — pseudo-element tooltips
+	// would clip there. Disabled buttons don't emit pointer events, so their
+	// `data-tip` lives on an always-enabled wrapper span.
+	let tip = $state<{
+		label: string;
+		kbd: string | null;
+		x: number;
+		y: number;
+		below: boolean;
+	} | null>(null);
+	let tipTimer: ReturnType<typeof setTimeout> | undefined;
+	let tipTarget: HTMLElement | null = null;
+	const TOOLTIP_DELAY_MS = 450;
+	const TOOLTIP_FLIP_PX = 70;
+
+	function showTipFor(el: HTMLElement) {
+		tipTarget = el;
+		clearTimeout(tipTimer);
+		tipTimer = setTimeout(() => {
+			if (!tipTarget || !tipTarget.isConnected) return;
+			const rect = tipTarget.getBoundingClientRect();
+			const below = rect.top < TOOLTIP_FLIP_PX;
+			tip = {
+				label: tipTarget.dataset.tip ?? '',
+				kbd: tipTarget.dataset.kbd ?? null,
+				x: rect.left + rect.width / 2,
+				y: below ? rect.bottom + 6 : rect.top - 6,
+				below
+			};
+		}, TOOLTIP_DELAY_MS);
+	}
+
+	function hideTip() {
+		clearTimeout(tipTimer);
+		tipTimer = undefined;
+		tipTarget = null;
+		tip = null;
+	}
+
+	function onDocPointerOver(e: PointerEvent) {
+		const el = (e.target as HTMLElement | null)?.closest?.('[data-tip]') as HTMLElement | null;
+		if (el === tipTarget) return;
+		hideTip();
+		if (el) showTipFor(el);
+	}
+
+	function onDocFocusIn(e: FocusEvent) {
+		const el = (e.target as HTMLElement | null)?.closest?.('[data-tip]') as HTMLElement | null;
+		if (el && el !== tipTarget) showTipFor(el);
+	}
+
+	function onDocFocusOut(e: FocusEvent) {
+		if (tipTarget?.contains(e.target as Node)) hideTip();
+	}
 
 	function refreshToolbar() {
 		if (!editor) return;
@@ -388,7 +519,7 @@
 	// bar acts on the same selection, and applying a link would otherwise
 	// pop the bubble menu right back under it.
 	function refreshContextMenu() {
-		if (!editor || !editorMenus.enabled || linkBarOpen || findBarOpen) return;
+		if (!editor || !editorMenus.enabled || openMenu === 'link' || openMenu === 'find') return;
 		if (suppressSelectionMenu) return;
 		if (editorMenus.text.event === 'selection') {
 			const { selection } = editor.state;
@@ -497,7 +628,12 @@
 			// exemption rationale as the palette popovers and blur.
 			if (contextLinkOpen) return;
 			const under = document.elementFromPoint(e.clientX, e.clientY);
-			if (under && (contextMenuEl?.contains(under) || contextMenu.el.contains(under))) {
+			if (
+				under &&
+				(contextMenuEl?.contains(under) ||
+					contextMenu.el.contains(under) ||
+					openPanelEl?.contains(under))
+			) {
 				clearTimeout(closeGraceTimer);
 			} else {
 				clearTimeout(closeGraceTimer);
@@ -517,10 +653,16 @@
 	// selection-driven menus re-evaluate on the resulting selection change.
 	function onDocPointerDown(e: PointerEvent) {
 		const t = e.target as HTMLElement;
+		hideTip();
+		// A press closes any open dropdown panel — unless it lands inside the
+		// panel (its own clicks act; picking a swatch must not count as
+		// outside) or on its trigger (that click toggles the panel itself).
+		if (openPanelEl) {
+			if (openPanelEl.contains(t)) return;
+			if (!openTriggerEl?.contains(t)) closeMenu();
+			else return;
+		}
 		if (contextMenuEl?.contains(t)) return;
-		// The palette popovers portal outside the menu; a press inside one
-		// belongs to the bubble (picking a swatch must not count as outside).
-		if (t.closest('[data-context-popover]')) return;
 		if (containerEl.contains(t)) {
 			// A click inside the editor dismisses hover menus in both modes.
 			// In readonly the click's own handleClick re-opens one for a
@@ -585,7 +727,7 @@
 		} else {
 			editor.chain().focus().extendMarkRange('link').unsetLink().run();
 		}
-		linkBarOpen = false;
+		closeMenu();
 	}
 
 	// Same contract as the toolbar's applyLink, but for the bubble's inline
@@ -602,10 +744,10 @@
 		contextLinkOpen = false;
 	}
 
-	// The link and find popovers portal out of the card, so their inputs never
-	// share the page's focus chain — focus them explicitly when they open.
+	// The link and find panels render at the component root, so their inputs
+	// never share the page's focus chain — focus them explicitly when they open.
 	$effect(() => {
-		if (linkBarOpen) {
+		if (openMenu === 'link') {
 			linkInput?.focus();
 			// Prefill with the link on the current selection, if any — the bar
 			// opens for both adding and editing, so this is what turns a click
@@ -621,7 +763,7 @@
 			contextLinkInput?.focus();
 			contextLinkUrl = contextMenu?.href ?? editor?.getAttributes('link').href ?? '';
 		}
-		if (findBarOpen) {
+		if (openMenu === 'find') {
 			// Pre-fill from the current selection — "find what I selected".
 			const { from, to, empty } = editor?.state.selection ?? { from: 0, to: 0, empty: true };
 			if (!empty) {
@@ -636,14 +778,13 @@
 	// ── Find & replace ─────────────────────────────────────────────────────
 	function openFindBar() {
 		if (!editor) return;
-		colorMenuOpen = false;
-		highlightMenuOpen = false;
-		linkBarOpen = false;
-		findBarOpen = true;
+		openMenu = 'find';
+		openTriggerEl = menuTriggers.find ?? null;
+		openPanelEl = null;
 	}
 
 	function closeFindBar() {
-		findBarOpen = false;
+		closeMenu();
 		if (!editor) return;
 		editor.commands.clearSearch();
 		editor.chain().focus().run();
@@ -739,8 +880,7 @@
 
 	// ── Color & highlight palettes ─────────────────────────────────────────
 	function applyColor(hex: string | null) {
-		colorMenuOpen = false;
-		contextColorOpen = false;
+		closeMenu();
 		if (!editor) return;
 		const chain = editor.chain().focus();
 		if (hex) chain.setColor(hex).run();
@@ -748,8 +888,7 @@
 	}
 
 	function applyHighlight(hex: string | null) {
-		highlightMenuOpen = false;
-		contextHighlightOpen = false;
+		closeMenu();
 		if (!editor) return;
 		const chain = editor.chain().focus();
 		// toggleHighlight removes the highlight when the same tint is already
@@ -815,12 +954,23 @@
 		}
 	}
 
+	// Shared scroll/resize work: floating menus and panels re-anchor (capture
+	// phase catches the editor's own scrollers too), tooltips hide.
+	function onWindowScrollOrResize() {
+		repositionContextMenu();
+		repositionPanels();
+		hideTip();
+	}
+
 	onMount(async () => {
 		// Context menus float in viewport coordinates, so they must track the
-		// page scroll while open (capture-phase: the editor's own scrollers
-		// too). Removed in onDestroy.
-		window.addEventListener('scroll', repositionContextMenu, true);
+		// page scroll while open. Removed in onDestroy.
+		window.addEventListener('scroll', onWindowScrollOrResize, true);
+		window.addEventListener('resize', onWindowScrollOrResize);
 		window.addEventListener('pointermove', onWindowPointerMove);
+		document.addEventListener('pointerover', onDocPointerOver);
+		document.addEventListener('focusin', onDocFocusIn);
+		document.addEventListener('focusout', onDocFocusOut);
 		document.addEventListener('pointerdown', onDocPointerDown);
 
 		const [
@@ -988,11 +1138,12 @@
 			// dismisses selection-driven menus (the old table-menu blur
 			// handler) and keeps them closed: the refocusing transaction from
 			// a toolbar action would otherwise pop the bubble straight back.
-			// Opening a palette popover also steals focus (bits-ui autofocuses
-			// the portaled content) — that is not dismissal, so the bubble
-			// stays open while picking a swatch.
+			// Opening a palette panel must not count as dismissal (its
+			// trigger's press is preventDefault'd by the bubble, but a focus
+			// hand-off can still occur) — so the bubble stays open while
+			// picking a swatch.
 			editor.on('blur', () => {
-				if (contextColorOpen || contextHighlightOpen || contextLinkOpen) return;
+				if (openMenu === 'ctxColor' || openMenu === 'ctxHighlight' || contextLinkOpen) return;
 				contextMenu = null;
 				activeContextEl = null;
 				suppressSelectionMenu = true;
@@ -1002,12 +1153,15 @@
 
 		// Cmd/Ctrl+F opens the find bar while the caret is in the editor; it
 		// must swallow the browser's own find, or the two fight for focus.
-		// Escape closes a floating context menu.
+		// Escape closes a floating context menu — and any dropdown panel
+		// still open (panel-internal Escape is handled by panelKeys/inputs,
+		// which never bubble here).
 		containerEl.addEventListener('keydown', (e) => {
 			if (e.key === 'Escape') {
 				contextMenu = null;
 				activeContextEl = null;
 				clearTimeout(closeGraceTimer);
+				closeMenu();
 			}
 			if (readonly) return;
 			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
@@ -1042,10 +1196,15 @@
 		// never ran. Guarded: onDestroy also runs during SSR, where the
 		// listeners were never added (onMount does not run there).
 		if (typeof window !== 'undefined') {
-			window.removeEventListener('scroll', repositionContextMenu, true);
+			window.removeEventListener('scroll', onWindowScrollOrResize, true);
+			window.removeEventListener('resize', onWindowScrollOrResize);
 			window.removeEventListener('pointermove', onWindowPointerMove);
+			document.removeEventListener('pointerover', onDocPointerOver);
+			document.removeEventListener('focusin', onDocFocusIn);
+			document.removeEventListener('focusout', onDocFocusOut);
 			document.removeEventListener('pointerdown', onDocPointerDown);
 		}
+		clearTimeout(tipTimer);
 		editor?.destroy();
 	});
 </script>
@@ -1058,26 +1217,21 @@
 	action: () => void,
 	shortcut?: string
 )}
-	<Tooltip.Root delayDuration={120}>
-		<Tooltip.Trigger
-			aria-label={label}
-			class="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40 {active
-				? 'bg-accent text-foreground'
-				: ''}"
+	<!-- Wrapper carries `data-tip` because disabled buttons swallow pointer
+	     events — the tooltip must still explain why the control is off. -->
+	<span class="ed-tbc" data-tip={label} data-kbd={shortcut || null}>
+		<button
+			type="button"
+			class="ed-tbb"
+			class:is-on={active}
 			{disabled}
+			aria-label={label}
+			aria-pressed={active}
 			onclick={action}
 		>
-			<Icon class="size-3.5"></Icon>
-		</Tooltip.Trigger>
-		<Tooltip.Content>
-			{label}
-			{#if shortcut}
-				<kbd data-slot="kbd" class="ml-1 rounded-sm bg-background/20 px-1 font-mono text-[10px]"
-					>{shortcut}</kbd
-				>
-			{/if}
-		</Tooltip.Content>
-	</Tooltip.Root>
+			<Icon class="ed-ic"></Icon>
+		</button>
+	</span>
 {/snippet}
 
 {#snippet findToggle(
@@ -1087,61 +1241,68 @@
 	disabled: boolean,
 	action: () => void
 )}
-	<Tooltip.Root delayDuration={120}>
-		<Tooltip.Trigger
-			aria-label={label}
-			class="inline-flex h-6 items-center justify-center rounded-md border px-1.5 text-[11px] font-medium transition-colors hover:border-border hover:bg-accent disabled:pointer-events-none disabled:opacity-40 {active
-				? 'border-primary/35 bg-primary/10 text-primary'
-				: 'border-transparent text-muted-foreground'}"
-			{disabled}
-			onclick={action}
-		>
-			<Icon class="size-3"></Icon>
-		</Tooltip.Trigger>
-		<Tooltip.Content>{label}</Tooltip.Content>
-	</Tooltip.Root>
+	<button
+		type="button"
+		class="ed-ftgl"
+		class:is-on={active}
+		{disabled}
+		aria-label={label}
+		aria-pressed={active}
+		data-tip={label}
+		onclick={action}
+	>
+		<Icon class="ed-ic-s"></Icon>
+	</button>
 {/snippet}
 
 {#snippet toolDropdown(
-	name: string,
+	name: MenuId,
 	label: string,
 	active: boolean,
 	children: Snippet,
 	extraClass = '',
-	shortcut = '',
-	onclick?: () => void
+	shortcut = ''
 )}
-	<Tooltip.Root
-		delayDuration={120}
-		open={openTip === name}
-		onOpenChange={(o) => (openTip = o ? name : null)}
+	<button
+		type="button"
+		use:triggerAction={name}
+		class="ed-trig {extraClass}"
+		class:is-on={active || openMenu === name}
+		aria-expanded={openMenu === name}
+		aria-haspopup="menu"
+		data-tip={label}
+		data-kbd={shortcut || null}
+		onclick={(e) => toggleMenu(name, e.currentTarget)}
 	>
-		<Tooltip.Trigger>
-			{#snippet child({ props })}
-				<DropdownMenu.Trigger
-					{...props}
-					aria-label={label}
-					onclick={() => {
-						openTip = null;
-						onclick?.();
-					}}
-					class="inline-flex items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-foreground {active
-						? 'bg-accent text-foreground'
-						: 'text-muted-foreground'} {extraClass}"
-				>
-					{@render children()}
-				</DropdownMenu.Trigger>
-			{/snippet}
-		</Tooltip.Trigger>
-		<Tooltip.Content>
-			{label}
-			{#if shortcut}
-				<kbd data-slot="kbd" class="ml-1 rounded-sm bg-background/20 px-1 font-mono text-[10px]"
-					>{shortcut}</kbd
-				>
-			{/if}
-		</Tooltip.Content>
-	</Tooltip.Root>
+		{@render children()}
+	</button>
+{/snippet}
+
+{#snippet swatches(
+	colors: readonly string[],
+	current: string | null,
+	pick: (hex: string | null) => void
+)}
+	<div class="ed-pal">
+		<div class="ed-pal-grid">
+			{#each colors as c (c)}
+				<button
+					type="button"
+					class="ed-sw"
+					class:is-on={current === c}
+					style="background-color: {c};"
+					aria-label={c}
+					data-tip={c}
+					onclick={() => pick(c)}
+				></button>
+			{/each}
+		</div>
+		<span class="ed-vsep" aria-hidden="true"></span>
+		<button type="button" class="ed-clear" onclick={() => pick(null)}>
+			<Ban class="ed-ic"></Ban>
+			None
+		</button>
+	</div>
 {/snippet}
 
 <div class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'}">
@@ -1149,548 +1310,172 @@
 		<!--
 			Sits above the editor's internal scroll area, so the formatting
 			controls stay visible while the document scrolls beneath them.
-			`sticky top-14` (tiled under the form's `h-14` top bar — keep the
-			two in sync) is a safety net should the content cap be lifted.
-			Needs an opaque background to cover content scrolling beneath, and
+			`top: 3.5rem` (tiled under the form's h-14 top bar — keep the two
+			in sync) is a safety net should the content cap be lifted. Needs an
+			opaque background to cover content scrolling beneath, and
 			self-rounded top corners because the editor card drops
 			`overflow-clip` (it would break the stickiness).
 		-->
-		<div
-			class="sticky top-14 z-20 flex items-center gap-0.5 overflow-x-auto rounded-t-[calc(0.5rem-1px)] border-b bg-muted px-2 py-1.5 shadow-sm"
-		>
+		<div class="ed-tb">
 			{#snippet blockTypeChildren()}
-				<currentBlock.icon class="size-3.5"></currentBlock.icon>
+				<currentBlock.icon class="ed-ic"></currentBlock.icon>
 				{currentBlock.label}
-				<ChevronDown class="size-3"></ChevronDown>
+				<ChevronDown class="ed-ic-s"></ChevronDown>
 			{/snippet}
 			{#snippet textColorChildren()}
-				<Palette class="size-3.5"></Palette>
+				<Palette class="ed-ic"></Palette>
 			{/snippet}
 			{#snippet highlightChildren()}
-				<Highlighter class="size-3.5"></Highlighter>
+				<Highlighter class="ed-ic"></Highlighter>
 			{/snippet}
 			{#snippet linkChildren()}
-				<Link class="size-3.5"></Link>
+				<Link class="ed-ic"></Link>
 			{/snippet}
 			{#snippet alignChildren()}
-				<currentAlign.icon class="size-3.5"></currentAlign.icon>
-				<ChevronDown class="size-3"></ChevronDown>
+				<currentAlign.icon class="ed-ic"></currentAlign.icon>
+				<ChevronDown class="ed-ic-s"></ChevronDown>
 			{/snippet}
 			{#snippet findChildren()}
-				<Search class="size-3.5"></Search>
+				<Search class="ed-ic"></Search>
 			{/snippet}
-			<Tooltip.Provider>
-				{@render toolButton(
-					Undo2,
-					'Undo',
-					false,
-					!tb.undo,
-					() => withEditor((e) => e.chain().focus().undo().run()),
-					key(['Z'])
-				)}
-				{@render toolButton(
-					Redo2,
-					'Redo',
-					false,
-					!tb.redo,
-					() => withEditor((e) => e.chain().focus().redo().run()),
-					key(['Shift', 'Z'])
-				)}
-				<span aria-hidden="true" class="mx-1 h-4 w-px bg-border"></span>
-				<DropdownMenu.Root>
-					{@render toolDropdown(
-						'blockType',
-						'Block type',
-						tb.blockType !== 'paragraph',
-						blockTypeChildren,
-						'h-7 gap-1 px-1.5 text-xs font-medium'
-					)}
-					<DropdownMenu.Content align="start" class="min-w-44">
-						{#each BLOCK_TYPES as bt (bt.key)}
-							{@const active = bt.key === tb.blockType}
-							<DropdownMenu.Item onSelect={() => withEditor(bt.action)}>
-								<bt.icon class="size-3.5 text-muted-foreground"></bt.icon>
-								{bt.label}
-								{#if active}
-									<Check class="size-3.5 text-foreground"></Check>
-								{:else}
-									<span class="size-3.5" aria-hidden="true"></span>
-								{/if}
-								<DropdownMenu.Shortcut>{bt.shortcut}</DropdownMenu.Shortcut>
-							</DropdownMenu.Item>
-						{/each}
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
-				{@render toolButton(
-					Bold,
-					'Bold',
-					tb.bold,
-					false,
-					() => withEditor((e) => e.chain().focus().toggleBold().run()),
-					key(['B'])
-				)}
-				{@render toolButton(
-					Italic,
-					'Italic',
-					tb.italic,
-					false,
-					() => withEditor((e) => e.chain().focus().toggleItalic().run()),
-					key(['I'])
-				)}
-				{@render toolButton(
-					Strikethrough,
-					'Strikethrough',
-					tb.strike,
-					false,
-					() => withEditor((e) => e.chain().focus().toggleStrike().run()),
-					key(['Shift', 'S'])
-				)}
-				{@render toolButton(
-					Code,
-					'Inline code',
-					tb.code,
-					false,
-					() => withEditor((e) => e.chain().focus().toggleCode().run()),
-					key(['E'])
-				)}
-				<DropdownMenu.Root bind:open={colorMenuOpen}>
-					{@render toolDropdown(
-						'textColor',
-						'Text color',
-						colorMenuOpen || tb.color !== null,
-						textColorChildren,
-						'size-7',
-						'',
-						() => (highlightMenuOpen = false)
-					)}
-					<DropdownMenu.Content align="start" class="w-fit max-w-[calc(100vw-2rem)] p-2">
-						<div class="flex items-stretch gap-1.5">
-							<div class="flex max-w-full flex-wrap items-center gap-1.5">
-								{#each TEXT_COLORS as c (c)}
-									{@const active = tb.color === c}
-									<Tooltip.Root delayDuration={120}>
-										<Tooltip.Trigger>
-											{#snippet child({ props })}
-												<button
-													{...props}
-													type="button"
-													aria-label={c}
-													class="-mx-1 size-6 rounded-full border border-ring/40 transition-transform first:mx-0 hover:scale-110 {active
-														? 'ring-2 ring-foreground/70 ring-offset-1'
-														: ''}"
-													style="background-color: {c};"
-													onclick={() => applyColor(c)}
-												></button>
-											{/snippet}
-										</Tooltip.Trigger>
-										<Tooltip.Content>{c}</Tooltip.Content>
-									</Tooltip.Root>
-								{/each}
-							</div>
-							<span aria-hidden="true" class="my-0.5 w-px bg-border"></span>
-							<button
-								type="button"
-								class="flex shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-								onclick={() => applyColor(null)}
-							>
-								<Ban class="size-3.5"></Ban>
-								None
-							</button>
-						</div>
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
-				<DropdownMenu.Root bind:open={highlightMenuOpen}>
-					{@render toolDropdown(
-						'highlight',
-						'Highlight',
-						highlightMenuOpen || tb.highlight !== null,
-						highlightChildren,
-						'size-7',
-						'',
-						() => (colorMenuOpen = false)
-					)}
-					<DropdownMenu.Content align="start" class="w-fit max-w-[calc(100vw-2rem)] p-2">
-						<div class="flex items-stretch gap-1.5">
-							<div class="flex max-w-full flex-wrap items-center gap-1.5">
-								{#each HIGHLIGHT_COLORS as c (c)}
-									{@const active = tb.highlight === c}
-									<Tooltip.Root delayDuration={120}>
-										<Tooltip.Trigger>
-											{#snippet child({ props })}
-												<button
-													{...props}
-													type="button"
-													aria-label={c}
-													class="-mx-1 size-6 rounded-full border border-ring/40 transition-transform first:mx-0 hover:scale-110 {active
-														? 'ring-2 ring-foreground/70 ring-offset-1'
-														: ''}"
-													style="background-color: {c};"
-													onclick={() => applyHighlight(c)}
-												></button>
-											{/snippet}
-										</Tooltip.Trigger>
-										<Tooltip.Content>{c}</Tooltip.Content>
-									</Tooltip.Root>
-								{/each}
-							</div>
-							<span aria-hidden="true" class="my-0.5 w-px bg-border"></span>
-							<button
-								type="button"
-								class="flex shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-								onclick={() => applyHighlight(null)}
-							>
-								<Eraser class="size-3.5"></Eraser>
-								None
-							</button>
-						</div>
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
-				<DropdownMenu.Root bind:open={linkBarOpen}>
-					{@render toolDropdown(
-						'link',
-						'Link',
-						tb.link || linkBarOpen,
-						linkChildren,
-						'size-7',
-						key(['K']),
-						() => {
-							// Always open the bar — never remove the link on click.
-							// With a link active the bar opens prefilled so the URL
-							// can be edited; removal is the explicit button below.
-							colorMenuOpen = false;
-							highlightMenuOpen = false;
-						}
-					)}
-					<DropdownMenu.Content align="start" class="w-80 p-2">
-						<form
-							class="flex items-center gap-1.5"
-							onsubmit={(e) => {
-								e.preventDefault();
-								applyLink();
-							}}
-						>
-							<Input
-								bind:ref={linkInput}
-								bind:value={linkUrl}
-								placeholder="https://…"
-								aria-label="Link URL"
-								onkeydown={(e) => {
-									if (e.key === 'Escape') linkBarOpen = false;
-								}}
-							/>
-							<Button type="submit" size="sm">Apply</Button>
-							{#if tb.link}
-								<Tooltip.Root delayDuration={120}>
-									<Tooltip.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												type="button"
-												variant="ghost"
-												size="icon"
-												class="size-8 text-destructive hover:text-destructive"
-												aria-label="Remove link"
-												onclick={() => {
-													linkBarOpen = false;
-													withEditor((e) => e.chain().focus().unsetLink().run());
-												}}
-											>
-												<Unlink class="size-3.5" />
-											</Button>
-										{/snippet}
-									</Tooltip.Trigger>
-									<Tooltip.Content>Remove link</Tooltip.Content>
-								</Tooltip.Root>
-							{/if}
-							<Button type="button" size="sm" variant="ghost" onclick={() => (linkBarOpen = false)}
-								>Cancel</Button
-							>
-						</form>
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
-				<span aria-hidden="true" class="mx-1 h-4 w-px bg-border"></span>
-				{@render toolButton(
-					Quote,
-					'Blockquote',
-					tb.quote,
-					false,
-					() => withEditor((e) => e.chain().focus().toggleBlockquote().run()),
-					key(['Shift', 'B'])
-				)}
-				{@render toolButton(
-					SquareCode,
-					'Code block',
-					tb.codeBlock,
-					false,
-					() => withEditor((e) => e.chain().focus().toggleCodeBlock().run()),
-					key(['Alt', 'C'])
-				)}
-				<span aria-hidden="true" class="mx-1 h-4 w-px bg-border"></span>
-				<DropdownMenu.Root>
-					{@render toolDropdown(
-						'align',
-						'Align text',
-						tb.align !== 'left',
-						alignChildren,
-						'h-7 gap-0.5 px-1.5'
-					)}
-					<DropdownMenu.Content align="start" class="min-w-40">
-						{#each ALIGN_OPTIONS as a (a.key)}
-							{@const active = a.key === tb.align}
-							<DropdownMenu.Item onSelect={() => withEditor(a.action)}>
-								<a.icon class="size-3.5 text-muted-foreground"></a.icon>
-								{a.label}
-								{#if active}
-									<Check class="size-3.5 text-foreground"></Check>
-								{:else}
-									<span class="size-3.5" aria-hidden="true"></span>
-								{/if}
-							</DropdownMenu.Item>
-						{/each}
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
-				<span aria-hidden="true" class="mx-1 h-4 w-px bg-border"></span>
-				{@render toolButton(
-					List,
-					'Bullet list',
-					tb.bulletList,
-					false,
-					() => withEditor((e) => e.chain().focus().toggleBulletList().run()),
-					key(['Shift', '8'])
-				)}
-				{@render toolButton(
-					ListOrdered,
-					'Numbered list',
-					tb.orderedList,
-					false,
-					() => withEditor((e) => e.chain().focus().toggleOrderedList().run()),
-					key(['Shift', '7'])
-				)}
-				{@render toolButton(ListChecks, 'Task list', tb.taskList, false, () =>
-					withEditor((e) => e.chain().focus().toggleTaskList().run())
-				)}
-				{@render toolButton(Table2, 'Insert table', false, false, () =>
-					withEditor((e) =>
-						e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-					)
-				)}
-				{@render toolButton(
-					Minus,
-					'Divider',
-					false,
-					false,
-					() => withEditor((e) => e.chain().focus().setHorizontalRule().run()),
-					key(['Alt', '-'])
-				)}
-				{@render toolButton(ImageIcon, 'Image', false, imageUploading, pickImage)}
-				{@render toolButton(ImageOff, 'Remove image', tb.image, false, () =>
-					withEditor((e) => e.chain().focus().deleteSelection().run())
-				)}
-				<span aria-hidden="true" class="mx-1 h-4 w-px bg-border"></span>
-				{@render toolButton(RemoveFormatting, 'Clear formatting', false, false, () =>
-					withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
-				)}
-				<DropdownMenu.Root bind:open={findBarOpen}>
-					{@render toolDropdown(
-						'find',
-						'Find & replace',
-						findBarOpen,
-						findChildren,
-						'size-7',
-						key(['F']),
-						() => {
-							colorMenuOpen = false;
-							highlightMenuOpen = false;
-							linkBarOpen = false;
-						}
-					)}
-					<DropdownMenu.Content align="end" class="w-[29rem] max-w-[calc(100vw-2rem)] p-2.5">
-						<!-- Find field with the search options clustered right of the
-				     counter; the replace toggle and navigation sit on the row
-				     underneath, the toggle directly under the search icon. -->
-						<div class="flex items-center gap-1.5">
-							<Search class="size-3.5 shrink-0 text-muted-foreground" />
-							<Input
-								bind:ref={findInput}
-								bind:value={findTerm}
-								placeholder="Find…"
-								aria-label="Find"
-								class="h-8 flex-1"
-								oninput={() => applyFindTerm()}
-								onkeydown={(e) => {
-									if (e.key === 'Enter' && e.shiftKey) {
-										e.preventDefault();
-										stepFind(-1);
-									} else if (e.key === 'Enter') {
-										e.preventDefault();
-										stepFind(1);
-									} else if (e.key === 'Escape') {
-										closeFindBar();
-									}
-								}}
-							/>
-							{#if findTotal > 0}
-								<span class="shrink-0 text-xs text-muted-foreground tabular-nums"
-									>{findIndex + 1}/{findTotal}</span
-								>
-							{:else if findTerm}
-								<span class="shrink-0 text-xs font-medium text-amber-500 dark:text-amber-400"
-									>No results</span
-								>
-							{/if}
-							<span class="ml-1 flex items-center gap-0.5">
-								{@render findToggle(CaseSensitive, 'Match case', findCaseSensitive, false, () =>
-									toggleFindOption('case')
-								)}
-								{@render findToggle(WholeWord, 'Whole word', findWholeWord, findRegex, () =>
-									toggleFindOption('word')
-								)}
-								{@render findToggle(Regex, 'Use regular expression', findRegex, false, () =>
-									toggleFindOption('regex')
-								)}
-							</span>
-						</div>
-						<!-- Replace toggle under the search icon on the left; navigation
-				     on the right -->
-						<div class="mt-1.5 flex items-center gap-0.5">
-							<Tooltip.Root delayDuration={120}>
-								<Tooltip.Trigger>
-									{#snippet child({ props })}
-										<Button
-											{...props}
-											type="button"
-											variant="ghost"
-											size="icon"
-											class="size-8"
-											aria-label="Toggle replace"
-											onclick={() => (findReplaceOpen = !findReplaceOpen)}
-										>
-											{#if findReplaceOpen}
-												<ChevronUp class="size-3.5" />
-											{:else}
-												<ChevronDown class="size-3.5" />
-											{/if}
-										</Button>
-									{/snippet}
-								</Tooltip.Trigger>
-								<Tooltip.Content>Toggle replace</Tooltip.Content>
-							</Tooltip.Root>
-							<span class="flex-1" aria-hidden="true"></span>
-							<Tooltip.Root delayDuration={120}>
-								<Tooltip.Trigger>
-									{#snippet child({ props })}
-										<Button
-											{...props}
-											type="button"
-											variant="ghost"
-											size="icon"
-											class="size-8"
-											aria-label="Previous match"
-											onclick={() => stepFind(-1)}
-										>
-											<ArrowUp class="size-3.5" />
-										</Button>
-									{/snippet}
-								</Tooltip.Trigger>
-								<Tooltip.Content>Previous match (Shift+Enter)</Tooltip.Content>
-							</Tooltip.Root>
-							<Tooltip.Root delayDuration={120}>
-								<Tooltip.Trigger>
-									{#snippet child({ props })}
-										<Button
-											{...props}
-											type="button"
-											variant="ghost"
-											size="icon"
-											class="size-8"
-											aria-label="Next match"
-											onclick={() => stepFind(1)}
-										>
-											<ArrowDown class="size-3.5" />
-										</Button>
-									{/snippet}
-								</Tooltip.Trigger>
-								<Tooltip.Content>Next match (Enter)</Tooltip.Content>
-							</Tooltip.Root>
-							<span aria-hidden="true" class="mx-0.5 h-4 w-px bg-border"></span>
-							<Tooltip.Root delayDuration={120}>
-								<Tooltip.Trigger>
-									{#snippet child({ props })}
-										<Button
-											{...props}
-											type="button"
-											variant="ghost"
-											size="icon"
-											class="size-8"
-											aria-label="Close find and replace"
-											onclick={closeFindBar}
-										>
-											<X class="size-3.5" />
-										</Button>
-									{/snippet}
-								</Tooltip.Trigger>
-								<Tooltip.Content>Close (Esc)</Tooltip.Content>
-							</Tooltip.Root>
-						</div>
-						{#if findReplaceOpen}
-							<span aria-hidden="true" class="my-2 block h-px bg-border"></span>
-							<!-- Replace field mirrors the find row's icon so both inputs
-					     share the same left edge; buttons sit on the right. -->
-							<div class="flex items-center gap-1.5">
-								<ReplaceIcon class="size-3.5 shrink-0 text-muted-foreground" />
-								<Input
-									bind:value={findReplaceTerm}
-									placeholder="Replace…"
-									aria-label="Replace with"
-									class="h-8 flex-1"
-									oninput={() => setReplaceTerm(findReplaceTerm)}
-									onkeydown={(e) => {
-										if (e.key === 'Enter') {
-											e.preventDefault();
-											replaceCurrent();
-										} else if (e.key === 'Escape') {
-											closeFindBar();
-										}
-									}}
-								/>
-								<Button
-									type="button"
-									size="sm"
-									class="h-8"
-									disabled={findTotal === 0}
-									onclick={replaceCurrent}
-								>
-									Replace
-								</Button>
-								<Tooltip.Root delayDuration={120}>
-									<Tooltip.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												type="button"
-												variant="outline"
-												size="sm"
-												class="h-8"
-												disabled={findTotal === 0}
-												aria-label="Replace all occurrences"
-												onclick={replaceAll}
-											>
-												All
-											</Button>
-										{/snippet}
-									</Tooltip.Trigger>
-									<Tooltip.Content>Replace all occurrences</Tooltip.Content>
-								</Tooltip.Root>
-							</div>
-						{/if}
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
-			</Tooltip.Provider>
+			{@render toolButton(
+				Undo2,
+				'Undo',
+				false,
+				!tb.undo,
+				() => withEditor((e) => e.chain().focus().undo().run()),
+				key(['Z'])
+			)}
+			{@render toolButton(
+				Redo2,
+				'Redo',
+				false,
+				!tb.redo,
+				() => withEditor((e) => e.chain().focus().redo().run()),
+				key(['Shift', 'Z'])
+			)}
+			<span aria-hidden="true" class="ed-sep"></span>
+			{@render toolDropdown(
+				'blockType',
+				'Block type',
+				tb.blockType !== 'paragraph',
+				blockTypeChildren,
+				'ed-trig--lbl'
+			)}
+			{@render toolButton(
+				Bold,
+				'Bold',
+				tb.bold,
+				false,
+				() => withEditor((e) => e.chain().focus().toggleBold().run()),
+				key(['B'])
+			)}
+			{@render toolButton(
+				Italic,
+				'Italic',
+				tb.italic,
+				false,
+				() => withEditor((e) => e.chain().focus().toggleItalic().run()),
+				key(['I'])
+			)}
+			{@render toolButton(
+				Strikethrough,
+				'Strikethrough',
+				tb.strike,
+				false,
+				() => withEditor((e) => e.chain().focus().toggleStrike().run()),
+				key(['Shift', 'S'])
+			)}
+			{@render toolButton(
+				Code,
+				'Inline code',
+				tb.code,
+				false,
+				() => withEditor((e) => e.chain().focus().toggleCode().run()),
+				key(['E'])
+			)}
+			{@render toolDropdown('color', 'Text color', tb.color !== null, textColorChildren)}
+			{@render toolDropdown('highlight', 'Highlight', tb.highlight !== null, highlightChildren)}
+			{@render toolDropdown('link', 'Link', tb.link, linkChildren, '', key(['K']))}
+			<span aria-hidden="true" class="ed-sep"></span>
+			{@render toolButton(
+				Quote,
+				'Blockquote',
+				tb.quote,
+				false,
+				() => withEditor((e) => e.chain().focus().toggleBlockquote().run()),
+				key(['Shift', 'B'])
+			)}
+			{@render toolButton(
+				SquareCode,
+				'Code block',
+				tb.codeBlock,
+				false,
+				() => withEditor((e) => e.chain().focus().toggleCodeBlock().run()),
+				key(['Alt', 'C'])
+			)}
+			<span aria-hidden="true" class="ed-sep"></span>
+			{@render toolDropdown(
+				'align',
+				'Align text',
+				tb.align !== 'left',
+				alignChildren,
+				'ed-trig--lbl'
+			)}
+			<span aria-hidden="true" class="ed-sep"></span>
+			{@render toolButton(
+				List,
+				'Bullet list',
+				tb.bulletList,
+				false,
+				() => withEditor((e) => e.chain().focus().toggleBulletList().run()),
+				key(['Shift', '8'])
+			)}
+			{@render toolButton(
+				ListOrdered,
+				'Numbered list',
+				tb.orderedList,
+				false,
+				() => withEditor((e) => e.chain().focus().toggleOrderedList().run()),
+				key(['Shift', '7'])
+			)}
+			{@render toolButton(ListChecks, 'Task list', tb.taskList, false, () =>
+				withEditor((e) => e.chain().focus().toggleTaskList().run())
+			)}
+			{@render toolButton(Table2, 'Insert table', false, false, () =>
+				withEditor((e) =>
+					e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+				)
+			)}
+			{@render toolButton(
+				Minus,
+				'Divider',
+				false,
+				false,
+				() => withEditor((e) => e.chain().focus().setHorizontalRule().run()),
+				key(['Alt', '-'])
+			)}
+			{@render toolButton(ImageIcon, 'Image', false, imageUploading, pickImage)}
+			{@render toolButton(ImageOff, 'Remove image', tb.image, false, () =>
+				withEditor((e) => e.chain().focus().deleteSelection().run())
+			)}
+			<span aria-hidden="true" class="ed-sep"></span>
+			{@render toolButton(RemoveFormatting, 'Clear formatting', false, false, () =>
+				withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
+			)}
+			{@render toolDropdown(
+				'find',
+				'Find & replace',
+				openMenu === 'find',
+				findChildren,
+				'',
+				key(['F'])
+			)}
 		</div>
 
 		{#if imageStatus}
-			<div class="flex items-center gap-1.5 px-2 pt-1.5 pb-0.5 text-xs text-destructive">
-				<CircleAlert class="size-3" />
+			<div class="ed-imgerr" role="status">
+				<CircleAlert class="ed-ic-s"></CircleAlert>
 				{imageStatus}
 			</div>
 		{/if}
@@ -1703,215 +1488,420 @@
 			     table caret, text selection). Anchored to the target, flipped
 			     below it when there is no room above. `onpointerdown`
 			     preventDefault keeps the editor focused so the selection a
-			     text menu acts on survives the button press; the color /
-			     highlight palette popovers portal out and carry the same
-			     handler, so picking a swatch does not blur the editor and
-			     close the bubble. Its own Tooltip.Provider: bits-ui v2
-			     tooltips require one, and the toolbar's provider does not
-			     cover this subtree. -->
-			<Tooltip.Provider>
-				<div
-					bind:this={contextMenuEl}
-					class="fixed z-50 -translate-x-1/2 rounded-md border bg-background p-1 shadow-lg {contextMenu.below
-						? ''
-						: 'translate-y-[-100%]'}"
-					style="left: {contextMenu.x}px; top: {contextMenu.y - (contextMenu.below ? 0 : 8)}px;"
-					role="toolbar"
-					aria-label="Editor actions"
-					tabindex="-1"
-					onpointerdown={(e) => e.preventDefault()}
-				>
-					{#if (contextMenu.type === 'text' || contextMenu.type === 'link') && contextLinkOpen}
-						<!-- In-place link editor: replaces the button row while
-						     active (text menu = create/edit the selection, link
-						     menu = edit the hovered link). The input stops its
-						     pointerdown from bubbling so the menu's preventDefault
-						     can't block focus, and Enter/Escape apply/cancel like
-						     the toolbar's bar. -->
-						<form
-							class="flex w-72 items-center gap-1.5"
-							onsubmit={(e) => {
-								e.preventDefault();
-								applyContextLink();
-							}}
-						>
-							<Input
-								bind:ref={contextLinkInput}
-								bind:value={contextLinkUrl}
-								placeholder="https://…"
-								aria-label="Link URL"
-								class="h-7 flex-1"
-								onpointerdown={(e) => e.stopPropagation()}
-								onkeydown={(e) => {
-									if (e.key === 'Escape') {
-										contextLinkOpen = false;
-										withEditor((ed) => ed.chain().focus().run());
-									}
-								}}
-							/>
-							<Button type="submit" size="sm">Apply</Button>
-							<Button
-								type="button"
-								size="sm"
-								variant="ghost"
-								onclick={() => {
+			     text menu acts on survives the button press; the palette
+			     panels carry the same handler, so picking a swatch does not
+			     blur the editor and close the bubble. Its own scope: these
+			     plain buttons are component-scoped now, unlike the old
+			     bits-ui triggers whose roots never received a scope class. -->
+			<div
+				bind:this={contextMenuEl}
+				class="ed-bubble"
+				class:below={contextMenu.below}
+				style="left: {contextMenu.x}px; top: {contextMenu.y - (contextMenu.below ? 0 : 8)}px;"
+				role="toolbar"
+				aria-label="Editor actions"
+				tabindex="-1"
+				onpointerdown={(e) => e.preventDefault()}
+			>
+				{#if (contextMenu.type === 'text' || contextMenu.type === 'link') && contextLinkOpen}
+					<!-- In-place link editor: replaces the button row while
+					     active (text menu = create/edit the selection, link
+					     menu = edit the hovered link). The input stops its
+					     pointerdown from bubbling so the menu's preventDefault
+					     can't block focus, and Enter/Escape apply/cancel like
+					     the link panel. -->
+					<form
+						class="ed-form ed-form--ctx"
+						onsubmit={(e) => {
+							e.preventDefault();
+							applyContextLink();
+						}}
+					>
+						<input
+							bind:this={contextLinkInput}
+							bind:value={contextLinkUrl}
+							placeholder="https://…"
+							aria-label="Link URL"
+							class="ed-in"
+							onpointerdown={(e) => e.stopPropagation()}
+							onkeydown={(e) => {
+								if (e.key === 'Escape') {
+									e.stopPropagation();
 									contextLinkOpen = false;
 									withEditor((ed) => ed.chain().focus().run());
-								}}>Cancel</Button
-							>
-						</form>
-					{:else}
-						<div class="flex items-center gap-0.5">
-							{#each actions as action (action.id)}
-								{#if action.id.startsWith('delete') || action.id.startsWith('remove')}
-									<span aria-hidden="true" class="mx-0.5 h-4 w-px bg-border"></span>
-								{/if}
-								{#if action.palette === 'color'}
-									<DropdownMenu.Root bind:open={contextColorOpen}>
-										<Tooltip.Root delayDuration={120}>
-											<Tooltip.Trigger>
-												{#snippet child({ props })}
-													<DropdownMenu.Trigger
-														{...props}
-														aria-label="Text color"
-														class="context-menu-btn {contextColorOpen || tb.color
-															? 'is-active'
-															: ''}"
-														onclick={() => (contextHighlightOpen = false)}
-													>
-														<Palette class="size-3.5"></Palette>
-													</DropdownMenu.Trigger>
-												{/snippet}
-											</Tooltip.Trigger>
-											<Tooltip.Content>Text color</Tooltip.Content>
-										</Tooltip.Root>
-										<DropdownMenu.Content
-											align="start"
-											class="w-fit max-w-[calc(100vw-2rem)] p-2"
-											data-context-popover="true"
-											onpointerdown={(e) => e.preventDefault()}
-										>
-											<div class="flex items-stretch gap-1.5">
-												<div class="flex max-w-full flex-wrap items-center gap-1.5">
-													{#each TEXT_COLORS as c (c)}
-														{@const active = tb.color === c}
-														<Tooltip.Root delayDuration={120}>
-															<Tooltip.Trigger>
-																{#snippet child({ props })}
-																	<button
-																		{...props}
-																		type="button"
-																		aria-label={c}
-																		class="-mx-1 size-6 rounded-full border border-ring/40 transition-transform first:mx-0 hover:scale-110 {active
-																			? 'ring-2 ring-foreground/70 ring-offset-1'
-																			: ''}"
-																		style="background-color: {c};"
-																		onclick={() => applyColor(c)}
-																	></button>
-																{/snippet}
-															</Tooltip.Trigger>
-															<Tooltip.Content>{c}</Tooltip.Content>
-														</Tooltip.Root>
-													{/each}
-												</div>
-												<span aria-hidden="true" class="my-0.5 w-px bg-border"></span>
-												<button
-													type="button"
-													class="flex shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-													onclick={() => applyColor(null)}
-												>
-													<Ban class="size-3.5"></Ban>
-													None
-												</button>
-											</div>
-										</DropdownMenu.Content>
-									</DropdownMenu.Root>
-								{:else if action.palette === 'highlight'}
-									<DropdownMenu.Root bind:open={contextHighlightOpen}>
-										<Tooltip.Root delayDuration={120}>
-											<Tooltip.Trigger>
-												{#snippet child({ props })}
-													<DropdownMenu.Trigger
-														{...props}
-														aria-label="Highlight"
-														class="context-menu-btn {contextHighlightOpen || tb.highlight
-															? 'is-active'
-															: ''}"
-														onclick={() => (contextColorOpen = false)}
-													>
-														<Highlighter class="size-3.5"></Highlighter>
-													</DropdownMenu.Trigger>
-												{/snippet}
-											</Tooltip.Trigger>
-											<Tooltip.Content>Highlight</Tooltip.Content>
-										</Tooltip.Root>
-										<DropdownMenu.Content
-											align="start"
-											class="w-fit max-w-[calc(100vw-2rem)] p-2"
-											data-context-popover="true"
-											onpointerdown={(e) => e.preventDefault()}
-										>
-											<div class="flex items-stretch gap-1.5">
-												<div class="flex max-w-full flex-wrap items-center gap-1.5">
-													{#each HIGHLIGHT_COLORS as c (c)}
-														{@const active = tb.highlight === c}
-														<Tooltip.Root delayDuration={120}>
-															<Tooltip.Trigger>
-																{#snippet child({ props })}
-																	<button
-																		{...props}
-																		type="button"
-																		aria-label={c}
-																		class="-mx-1 size-6 rounded-full border border-ring/40 transition-transform first:mx-0 hover:scale-110 {active
-																			? 'ring-2 ring-foreground/70 ring-offset-1'
-																			: ''}"
-																		style="background-color: {c};"
-																		onclick={() => applyHighlight(c)}
-																	></button>
-																{/snippet}
-															</Tooltip.Trigger>
-															<Tooltip.Content>{c}</Tooltip.Content>
-														</Tooltip.Root>
-													{/each}
-												</div>
-												<span aria-hidden="true" class="my-0.5 w-px bg-border"></span>
-												<button
-													type="button"
-													class="flex shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-													onclick={() => applyHighlight(null)}
-												>
-													<Eraser class="size-3.5"></Eraser>
-													None
-												</button>
-											</div>
-										</DropdownMenu.Content>
-									</DropdownMenu.Root>
-								{:else}
-									<Tooltip.Root delayDuration={120}>
-										<Tooltip.Trigger>
-											{#snippet child({ props })}
-												<button
-													{...props}
-													type="button"
-													aria-label={action.label}
-													class="context-menu-btn"
-													onclick={() => runMenuAction(action)}
-												>
-													{#if action.icon}
-														<action.icon class="size-3.5"></action.icon>
-													{/if}
-												</button>
-											{/snippet}
-										</Tooltip.Trigger>
-										<Tooltip.Content>{action.label}</Tooltip.Content>
-									</Tooltip.Root>
-								{/if}
-							{/each}
-						</div>
-					{/if}
-				</div>
-			</Tooltip.Provider>
+								}
+							}}
+						/>
+						<button type="submit" class="ed-btn ed-btn--sm">Apply</button>
+						<button
+							type="button"
+							class="ed-btn ed-btn--sm ed-btn--ghost"
+							onclick={() => {
+								contextLinkOpen = false;
+								withEditor((ed) => ed.chain().focus().run());
+							}}>Cancel</button
+						>
+					</form>
+				{:else}
+					<div class="ed-row">
+						{#each actions as action (action.id)}
+							{#if action.id.startsWith('delete') || action.id.startsWith('remove')}
+								<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
+							{/if}
+							{#if action.palette === 'color'}
+								<button
+									type="button"
+									use:triggerAction={'ctxColor'}
+									class="ed-cmb"
+									class:is-active={openMenu === 'ctxColor' || tb.color}
+									aria-label="Text color"
+									aria-expanded={openMenu === 'ctxColor'}
+									aria-haspopup="menu"
+									data-tip="Text color"
+									onclick={(e) => toggleMenu('ctxColor', e.currentTarget)}
+								>
+									<Palette class="ed-ic"></Palette>
+								</button>
+							{:else if action.palette === 'highlight'}
+								<button
+									type="button"
+									use:triggerAction={'ctxHighlight'}
+									class="ed-cmb"
+									class:is-active={openMenu === 'ctxHighlight' || tb.highlight}
+									aria-label="Highlight"
+									aria-expanded={openMenu === 'ctxHighlight'}
+									aria-haspopup="menu"
+									data-tip="Highlight"
+									onclick={(e) => toggleMenu('ctxHighlight', e.currentTarget)}
+								>
+									<Highlighter class="ed-ic"></Highlighter>
+								</button>
+							{:else}
+								<button
+									type="button"
+									class="ed-cmb"
+									aria-label={action.label}
+									data-tip={action.label}
+									onclick={() => runMenuAction(action)}
+								>
+									{#if action.icon}
+										<action.icon class="ed-ic"></action.icon>
+									{/if}
+								</button>
+							{/if}
+						{/each}
+					</div>
+				{/if}
+			</div>
 		{/if}
+	{/if}
+
+	<!-- Dropdown panels. Fixed-position at the component root: outside the
+	     toolbar's horizontal scroller and the card's `overflow-clip`, anchored
+	     to their trigger by use:panel. One slot (`openMenu`) — opening one
+	     closes any other. -->
+	{#if openMenu === 'blockType'}
+		<div
+			class="ed-panel ed-panel--menu"
+			role="menu"
+			tabindex="-1"
+			use:panelAction={'blockType'}
+			onkeydown={panelKeys}
+		>
+			{#each BLOCK_TYPES as bt (bt.key)}
+				{@const active = bt.key === tb.blockType}
+				<button
+					type="button"
+					role="menuitem"
+					class="ed-item"
+					class:is-on={active}
+					onclick={() => {
+						closeMenu();
+						withEditor(bt.action);
+					}}
+				>
+					<bt.icon class="ed-ic ed-dim"></bt.icon>
+					<span class="ed-item-lbl">{bt.label}</span>
+					{#if active}
+						<Check class="ed-ic"></Check>
+					{:else}
+						<span class="ed-ic-sp" aria-hidden="true"></span>
+					{/if}
+					<kbd class="ed-kbd">{bt.shortcut}</kbd>
+				</button>
+			{/each}
+		</div>
+	{/if}
+	{#if openMenu === 'align'}
+		<div
+			class="ed-panel ed-panel--menu"
+			role="menu"
+			tabindex="-1"
+			use:panelAction={'align'}
+			onkeydown={panelKeys}
+		>
+			{#each ALIGN_OPTIONS as a (a.key)}
+				{@const active = a.key === tb.align}
+				<button
+					type="button"
+					role="menuitem"
+					class="ed-item"
+					class:is-on={active}
+					onclick={() => {
+						closeMenu();
+						withEditor(a.action);
+					}}
+				>
+					<a.icon class="ed-ic ed-dim"></a.icon>
+					<span class="ed-item-lbl">{a.label}</span>
+					{#if active}
+						<Check class="ed-ic"></Check>
+					{:else}
+						<span class="ed-ic-sp" aria-hidden="true"></span>
+					{/if}
+				</button>
+			{/each}
+		</div>
+	{/if}
+	{#if openMenu === 'color'}
+		<div
+			class="ed-panel ed-panel--pal"
+			role="dialog"
+			aria-label="Text color"
+			tabindex="-1"
+			use:panelAction={'color'}
+			onkeydown={panelKeys}
+		>
+			{@render swatches(TEXT_COLORS, tb.color, applyColor)}
+		</div>
+	{/if}
+	{#if openMenu === 'highlight'}
+		<div
+			class="ed-panel ed-panel--pal"
+			role="dialog"
+			aria-label="Highlight"
+			tabindex="-1"
+			use:panelAction={'highlight'}
+			onkeydown={panelKeys}
+		>
+			{@render swatches(HIGHLIGHT_COLORS, tb.highlight, applyHighlight)}
+		</div>
+	{/if}
+	{#if openMenu === 'ctxColor'}
+		<div
+			class="ed-panel ed-panel--pal"
+			role="dialog"
+			aria-label="Text color"
+			tabindex="-1"
+			use:panelAction={'ctxColor'}
+			onkeydown={panelKeys}
+		>
+			{@render swatches(TEXT_COLORS, tb.color, applyColor)}
+		</div>
+	{/if}
+	{#if openMenu === 'ctxHighlight'}
+		<div
+			class="ed-panel ed-panel--pal"
+			role="dialog"
+			aria-label="Highlight"
+			tabindex="-1"
+			use:panelAction={'ctxHighlight'}
+			onkeydown={panelKeys}
+		>
+			{@render swatches(HIGHLIGHT_COLORS, tb.highlight, applyHighlight)}
+		</div>
+	{/if}
+	{#if openMenu === 'link'}
+		<div
+			class="ed-panel ed-panel--link"
+			role="dialog"
+			aria-label="Add or edit link"
+			tabindex="-1"
+			use:panelAction={'link'}
+			onkeydown={panelKeys}
+		>
+			<form
+				class="ed-form"
+				onsubmit={(e) => {
+					e.preventDefault();
+					applyLink();
+				}}
+			>
+				<input
+					bind:this={linkInput}
+					bind:value={linkUrl}
+					placeholder="https://…"
+					aria-label="Link URL"
+					class="ed-in"
+					onkeydown={(e) => {
+						if (e.key === 'Escape') {
+							e.stopPropagation();
+							closeMenu();
+						}
+					}}
+				/>
+				<button type="submit" class="ed-btn ed-btn--sm">Apply</button>
+				{#if tb.link}
+					<button
+						type="button"
+						class="ed-btn ed-btn--sm ed-btn--icon ed-danger"
+						aria-label="Remove link"
+						data-tip="Remove link"
+						onclick={() => {
+							closeMenu();
+							withEditor((e) => e.chain().focus().unsetLink().run());
+						}}
+					>
+						<Unlink class="ed-ic"></Unlink>
+					</button>
+				{/if}
+				<button type="button" class="ed-btn ed-btn--sm ed-btn--ghost" onclick={() => closeMenu()}
+					>Cancel</button
+				>
+			</form>
+		</div>
+	{/if}
+	{#if openMenu === 'find'}
+		<div
+			class="ed-panel ed-panel--find"
+			role="dialog"
+			aria-label="Find and replace"
+			tabindex="-1"
+			use:panelAction={'find'}
+			onkeydown={panelKeys}
+		>
+			<!-- Find field with the search options clustered right of the
+		     counter; the replace toggle and navigation sit on the row
+		     underneath, the toggle directly under the search icon. -->
+			<div class="ed-row ed-gap">
+				<Search class="ed-ic ed-dim"></Search>
+				<input
+					bind:this={findInput}
+					bind:value={findTerm}
+					placeholder="Find…"
+					aria-label="Find"
+					class="ed-in ed-grow"
+					oninput={() => applyFindTerm()}
+					onkeydown={(e) => {
+						if (e.key === 'Enter' && e.shiftKey) {
+							e.preventDefault();
+							stepFind(-1);
+						} else if (e.key === 'Enter') {
+							e.preventDefault();
+							stepFind(1);
+						} else if (e.key === 'Escape') {
+							e.stopPropagation();
+							closeFindBar();
+						}
+					}}
+				/>
+				{#if findTotal > 0}
+					<span class="ed-count">{findIndex + 1}/{findTotal}</span>
+				{:else if findTerm}
+					<span class="ed-count ed-miss">No results</span>
+				{/if}
+				<span class="ed-row ed-tight">
+					{@render findToggle(CaseSensitive, 'Match case', findCaseSensitive, false, () =>
+						toggleFindOption('case')
+					)}
+					{@render findToggle(WholeWord, 'Whole word', findWholeWord, findRegex, () =>
+						toggleFindOption('word')
+					)}
+					{@render findToggle(Regex, 'Use regular expression', findRegex, false, () =>
+						toggleFindOption('regex')
+					)}
+				</span>
+			</div>
+			<!-- Replace toggle under the search icon on the left; navigation
+			     on the right -->
+			<div class="ed-row ed-gap ed-mt">
+				<button
+					type="button"
+					class="ed-btn ed-btn--icon ed-btn--ghost"
+					aria-label="Toggle replace"
+					aria-pressed={findReplaceOpen}
+					data-tip="Toggle replace"
+					onclick={() => (findReplaceOpen = !findReplaceOpen)}
+				>
+					{#if findReplaceOpen}
+						<ChevronUp class="ed-ic"></ChevronUp>
+					{:else}
+						<ChevronDown class="ed-ic"></ChevronDown>
+					{/if}
+				</button>
+				<span class="ed-grow" aria-hidden="true"></span>
+				<button
+					type="button"
+					class="ed-btn ed-btn--icon ed-btn--ghost"
+					aria-label="Previous match"
+					data-tip="Previous match (⇧Enter)"
+					onclick={() => stepFind(-1)}
+				>
+					<ArrowUp class="ed-ic"></ArrowUp>
+				</button>
+				<button
+					type="button"
+					class="ed-btn ed-btn--icon ed-btn--ghost"
+					aria-label="Next match"
+					data-tip="Next match (Enter)"
+					onclick={() => stepFind(1)}
+				>
+					<ArrowDown class="ed-ic"></ArrowDown>
+				</button>
+				<span aria-hidden="true" class="ed-sep"></span>
+				<button
+					type="button"
+					class="ed-btn ed-btn--icon ed-btn--ghost"
+					aria-label="Close find and replace"
+					data-tip="Close (Esc)"
+					onclick={closeFindBar}
+				>
+					<X class="ed-ic"></X>
+				</button>
+			</div>
+			{#if findReplaceOpen}
+				<span aria-hidden="true" class="ed-hr"></span>
+				<!-- Replace field mirrors the find row's icon so both inputs
+			     share the same left edge; buttons sit on the right. -->
+				<div class="ed-row ed-gap">
+					<ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon>
+					<input
+						bind:value={findReplaceTerm}
+						placeholder="Replace…"
+						aria-label="Replace with"
+						class="ed-in ed-grow"
+						oninput={() => setReplaceTerm(findReplaceTerm)}
+						onkeydown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								replaceCurrent();
+							} else if (e.key === 'Escape') {
+								e.stopPropagation();
+								closeFindBar();
+							}
+						}}
+					/>
+					<button
+						type="button"
+						class="ed-btn ed-btn--sm"
+						disabled={findTotal === 0}
+						onclick={replaceCurrent}
+					>
+						Replace
+					</button>
+					<button
+						type="button"
+						class="ed-btn ed-btn--sm ed-btn--outline"
+						disabled={findTotal === 0}
+						aria-label="Replace all occurrences"
+						data-tip="Replace all occurrences"
+						onclick={replaceAll}
+					>
+						All
+					</button>
+				</div>
+			{/if}
+		</div>
 	{/if}
 
 	<!-- Hidden (not just transparent) while the editor JS loads: the host is the
@@ -1927,21 +1917,238 @@
 		class="hidden"
 		onchange={onImagePicked}
 	/>
+
+	<!-- Skeleton shown while the editor JS loads (view mode's wrapper is
+	     height-less too, so the skeleton reads as "loading" rather than a
+	     blank card there as well). Must live inside .tiptap-wrap so the
+	     CSS design tokens cascade to it. -->
+	{#if !ready}
+		<div class="ed-skel" aria-hidden="true">
+			<div class="ed-skel-bar ed-skel-bar--lg ed-w-40"></div>
+			<div class="ed-skel-bar ed-w-80"></div>
+			<div class="ed-skel-bar ed-w-60"></div>
+			<div class="ed-skel-bar ed-w-66"></div>
+		</div>
+	{/if}
+
+	{#if tip}
+		<!-- The singleton delegated tooltip (see the script block). Fixed, so
+		     it escapes the toolbar scroller and the card clip; flipped below
+		     when the anchor sits near the viewport top. Must live inside
+		     .tiptap-wrap so the CSS design tokens cascade to it. -->
+		<div
+			class="ed-tip"
+			class:below={tip.below}
+			role="tooltip"
+			style="left: {tip.x}px; top: {tip.y}px;"
+		>
+			{tip.label}{#if tip.kbd}<kbd class="ed-tip-kbd">{tip.kbd}</kbd>{/if}
+		</div>
+	{/if}
 </div>
 
-<!-- Skeleton shown while the editor JS loads (view mode's wrapper is height-less
-     too, so the skeleton reads as "loading" rather than a blank card there as
-     well) -->
-{#if !ready}
-	<div class="flex min-h-[400px] flex-col gap-3 rounded-lg border bg-muted/30 p-6">
-		<div class="h-7 w-2/5 animate-pulse rounded bg-muted"></div>
-		<div class="h-4 w-4/5 animate-pulse rounded bg-muted"></div>
-		<div class="h-4 w-3/5 animate-pulse rounded bg-muted"></div>
-		<div class="h-4 w-4/6 animate-pulse rounded bg-muted"></div>
-	</div>
-{/if}
-
 <style>
+	/* ── Design tokens ──────────────────────────────────────── */
+	/* Self-contained neutral palette (the shadcn `neutral` scale this
+	   component was themed with). Light values are the default; hosts flip to
+	   dark with an ancestor `.dark` class, or the OS preference when the host
+	   expresses no explicit choice (an explicit `.light` class therefore wins
+	   over a dark OS setting — mode-watcher pins both classes). Everything
+	   below consumes these vars only, so retuning the look is one block. */
+	.tiptap-wrap {
+		--ed-fg: #0a0a0a;
+		--ed-muted-bg: #f5f5f5;
+		--ed-muted-fg: #737373;
+		--ed-border: #e5e5e5;
+		--ed-accent-bg: #f5f5f5;
+		--ed-accent-fg: #171717;
+		--ed-primary: #171717;
+		--ed-primary-fg: #fafafa;
+		--ed-destructive: #dc2626;
+		--ed-ring: #a3a3a3;
+		--ed-popover-bg: #ffffff;
+		--ed-popover-fg: #0a0a0a;
+		--ed-amber: #f59e0b;
+	}
+	/* Dark mode: triggered by the `.dark` class on `<html>`, which is
+	   set synchronously by the inline script in app.html (reads localStorage
+	   + OS preference) before the first paint, then maintained by the
+	   mode-watcher library. No @media (prefers-color-scheme: dark) fallback
+	   — app.html's script already handles all four cases (explicit
+	   light/dark/system-light/system-dark), so a media-query fallback
+	   can only race against mode-watcher's own class management and apply
+	   dark tokens to a page that the user configured as light. */
+	:global(html.dark) .tiptap-wrap {
+		--ed-fg: #ededed;
+		--ed-muted-bg: #262626;
+		--ed-muted-fg: #a3a3a3;
+		--ed-border: rgb(255 255 255 / 0.14);
+		--ed-accent-bg: #303030;
+		--ed-accent-fg: #fafafa;
+		--ed-primary: #ededed;
+		--ed-primary-fg: #171717;
+		--ed-destructive: #f87171;
+		--ed-ring: rgb(255 255 255 / 0.45);
+		--ed-popover-bg: #202020;
+		--ed-popover-fg: #ededed;
+		--ed-amber: #fbbf24;
+	}
+
+	/* ── Shared primitives ──────────────────────────────────── */
+	.tiptap-wrap button {
+		font: inherit;
+		color: inherit;
+		background: none;
+		border: none;
+		padding: 0;
+		cursor: pointer;
+	}
+	.tiptap-wrap button:focus-visible,
+	.tiptap-wrap input:focus-visible {
+		outline: 2px solid var(--ed-ring);
+		outline-offset: 1px;
+	}
+	/* Icon sizing must be :global under the wrap: the classes sit on lucide
+	   <svg> roots, which never receive this component's scope class
+	   (Svelte 5 does not propagate it across component boundaries). */
+	.tiptap-wrap :global(.ed-ic) {
+		width: 0.875rem;
+		height: 0.875rem;
+		flex-shrink: 0;
+	}
+	.tiptap-wrap :global(.ed-ic-s) {
+		width: 0.75rem;
+		height: 0.75rem;
+		flex-shrink: 0;
+	}
+	.tiptap-wrap :global(.ed-dim) {
+		color: var(--ed-muted-fg);
+	}
+	/* Placeholder spacer for menu items that lack a checkmark — same
+	   dimensions as .ed-ic so the row stays aligned. */
+	.ed-ic-sp {
+		display: inline-block;
+		width: 0.875rem;
+		height: 0.875rem;
+		flex-shrink: 0;
+	}
+	.hidden {
+		display: none;
+	}
+
+	/* Toolbar buttons (1.75rem squares) and labeled dropdown triggers. */
+	.ed-tbc {
+		display: inline-flex;
+	}
+	.ed-tbb,
+	.ed-trig {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.75rem;
+		height: 1.75rem;
+		border-radius: 0.375rem;
+		color: var(--ed-muted-fg);
+		transition:
+			background-color 120ms,
+			color 120ms;
+	}
+	.ed-trig--lbl {
+		width: auto;
+		gap: 0.25rem;
+		padding: 0 0.375rem;
+		font-size: 0.75rem;
+		line-height: 1rem;
+		font-weight: 500;
+	}
+	.ed-tbb:hover,
+	.ed-trig:hover,
+	.ed-tbb.is-on,
+	.ed-trig.is-on {
+		background: var(--ed-accent-bg);
+		color: var(--ed-accent-fg);
+	}
+	.ed-tbb:disabled {
+		opacity: 0.4;
+		pointer-events: none;
+	}
+
+	/* Generic buttons (panels/forms). */
+	.ed-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.375rem;
+		line-height: 1rem;
+		border-radius: 0.375rem;
+		font-weight: 500;
+		white-space: nowrap;
+		transition:
+			background-color 120ms,
+			color 120ms,
+			border-color 120ms;
+	}
+	.ed-btn--sm {
+		height: 2rem;
+		padding: 0 0.75rem;
+		font-size: 0.8125rem;
+		background: var(--ed-primary);
+		color: var(--ed-primary-fg);
+	}
+	.ed-btn--sm:hover {
+		background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
+	}
+	.ed-btn--ghost {
+		background: transparent;
+		color: var(--ed-muted-fg);
+	}
+	.ed-btn--ghost:hover {
+		background: var(--ed-accent-bg);
+		color: var(--ed-accent-fg);
+	}
+	.ed-btn--outline {
+		border: 1px solid var(--ed-border);
+		color: var(--ed-fg);
+		background: transparent;
+	}
+	.ed-btn--outline:hover {
+		background: var(--ed-accent-bg);
+	}
+	.ed-btn--icon {
+		width: 2rem;
+		height: 2rem;
+		padding: 0;
+		color: var(--ed-muted-fg);
+		background: none;
+	}
+	.ed-btn--icon:hover {
+		background: var(--ed-accent-bg);
+		color: var(--ed-accent-fg);
+	}
+	.ed-btn:disabled {
+		opacity: 0.5;
+		cursor: default;
+		pointer-events: none;
+	}
+	.ed-danger {
+		color: var(--ed-destructive);
+	}
+
+	/* Text inputs. */
+	.ed-in {
+		height: 2rem;
+		min-width: 0;
+		border: 1px solid var(--ed-border);
+		border-radius: 0.375rem;
+		padding: 0 0.5rem;
+		font-size: 0.875rem;
+		background: transparent;
+		color: var(--ed-fg);
+	}
+	.ed-in::placeholder {
+		color: var(--ed-muted-fg);
+	}
+
 	/* ── Layout ─────────────────────────────────────────────── */
 	.tiptap-wrap {
 		width: 100%;
@@ -1964,6 +2171,40 @@
 	.tiptap-view .tiptap-editor {
 		padding: 0;
 	}
+	.ed-tb {
+		position: sticky;
+		top: 3.5rem;
+		z-index: 20;
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		overflow-x: auto;
+		border-bottom: 1px solid var(--ed-border);
+		background: var(--ed-muted-bg);
+		padding: 0.375rem 0.5rem;
+		box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+		border-radius: calc(0.5rem - 1px) calc(0.5rem - 1px) 0 0;
+	}
+	.ed-sep {
+		flex-shrink: 0;
+		margin: 0 0.25rem;
+		height: 1rem;
+		width: 1px;
+		background: var(--ed-border);
+	}
+	.ed-sep--tight {
+		margin: 0 2px;
+	}
+
+	/* Image upload feedback. */
+	.ed-imgerr {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+		padding: 0.375rem 0.5rem 2px;
+		font-size: 0.75rem;
+		color: var(--ed-destructive);
+	}
 
 	/* ── Prose area ────────────────────────────────────────── */
 	:global(.tiptap-wrap .tiptap) {
@@ -1981,7 +2222,7 @@
 			Helvetica,
 			Arial,
 			sans-serif;
-		color: var(--foreground);
+		color: var(--ed-fg);
 		line-height: 1.7;
 		word-break: break-word;
 	}
@@ -2012,13 +2253,13 @@
 	}
 	:global(.tiptap-wrap .tiptap hr) {
 		border: none;
-		border-top: 1px solid var(--border);
+		border-top: 1px solid var(--ed-border);
 		margin: 1.5rem 0;
 	}
 	:global(.tiptap-wrap .tiptap blockquote) {
-		border-left: 3px solid var(--border);
+		border-left: 3px solid var(--ed-border);
 		padding-left: 1rem;
-		color: var(--muted-foreground);
+		color: var(--ed-muted-fg);
 		margin: 1rem 0;
 	}
 	:global(.tiptap-wrap .tiptap ul) {
@@ -2038,19 +2279,19 @@
 		margin-bottom: 0;
 	}
 	:global(.tiptap-wrap .tiptap a) {
-		color: var(--primary);
+		color: var(--ed-primary);
 		text-decoration: underline;
 		text-underline-offset: 2px;
 	}
 	:global(.tiptap-wrap .tiptap code) {
-		background: var(--muted);
+		background: var(--ed-muted-bg);
 		border-radius: 0.375rem;
 		padding: 0.125rem 0.375rem;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
 		font-size: 0.85em;
 	}
 	:global(.tiptap-wrap .tiptap pre) {
-		background: var(--muted);
+		background: var(--ed-muted-bg);
 		border-radius: 0.5rem;
 		padding: 1rem;
 		overflow-x: auto;
@@ -2075,9 +2316,9 @@
 		transition: opacity 120ms;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
 		font-size: 0.75rem;
-		color: var(--muted-foreground);
-		background: var(--background);
-		border: 1px solid var(--border);
+		color: var(--ed-muted-fg);
+		background: var(--ed-popover-bg);
+		border: 1px solid var(--ed-border);
 		border-radius: 0.375rem;
 		padding: 0.125rem 0.375rem;
 	}
@@ -2088,7 +2329,7 @@
 	}
 
 	/* ── Code token colors (highlight.js classes) ────────── */
-	/* GitHub-style palettes, keyed to the app's dark/light themes. */
+	/* GitHub-style palettes, keyed to the component's dark/light themes. */
 	:global(.tiptap-wrap .tiptap pre code .hljs-comment),
 	:global(.tiptap-wrap .tiptap pre code .hljs-quote) {
 		color: #6e7781;
@@ -2153,8 +2394,8 @@
 		color: #a5d6ff;
 	}
 	:global(.dark .tiptap-wrap .tiptap pre code .hljs-number),
-	:global(.dark .tiptap-wrap .tiptap pre code .hljs-symbol),
 	:global(.dark .tiptap-wrap .tiptap pre code .hljs-bullet),
+	:global(.dark .tiptap-wrap .tiptap pre code .hljs-symbol),
 	:global(.dark .tiptap-wrap .tiptap pre code .hljs-literal) {
 		color: #79c0ff;
 	}
@@ -2190,13 +2431,13 @@
 	}
 	:global(.tiptap-wrap .tiptap th),
 	:global(.tiptap-wrap .tiptap td) {
-		border: 1px solid var(--border);
+		border: 1px solid var(--ed-border);
 		padding: 0.5rem 0.75rem;
 		text-align: left;
 		vertical-align: top;
 	}
 	:global(.tiptap-wrap .tiptap th) {
-		background: var(--muted);
+		background: var(--ed-muted-bg);
 		font-weight: 600;
 	}
 	:global(.tiptap-wrap .tiptap .selectedCell::after) {
@@ -2204,7 +2445,7 @@
 		position: absolute;
 		inset: 0;
 		pointer-events: none;
-		background: var(--primary);
+		background: var(--ed-primary);
 		opacity: 0.15;
 	}
 
@@ -2227,37 +2468,14 @@
 		height: 1rem;
 		margin-top: 0.25rem;
 		flex-shrink: 0;
-		border: 1.5px solid var(--border);
+		border: 1.5px solid var(--ed-border);
 		border-radius: 0.25rem;
 		background: transparent;
 		transition: background-color 0.15s ease;
 	}
 	:global(.tiptap-wrap .tiptap li[data-type='taskItem'][data-checked='true']::before) {
-		background: var(--primary);
-		border-color: var(--primary);
-	}
-
-	/* ── Context menus (link/image hover, table caret, text selection) ── */
-	/* Global: the palette popover triggers are bits-ui child components,
-	   whose root buttons never receive this component's scope class, so a
-	   scoped selector would leave them unstyled. The class name is unique to
-	   this file. */
-	:global(.context-menu-btn) {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.75rem;
-		height: 1.75rem;
-		border-radius: 0.375rem;
-		color: var(--muted-foreground);
-		transition:
-			background-color 120ms,
-			color 120ms;
-	}
-	:global(.context-menu-btn:hover),
-	:global(.context-menu-btn.is-active) {
-		background: var(--accent);
-		color: var(--foreground);
+		background: var(--ed-primary);
+		border-color: var(--ed-primary);
 	}
 
 	/* ── Placeholder (empty editor) ────────────────────────── */
@@ -2266,7 +2484,7 @@
 		float: left;
 		height: 0;
 		pointer-events: none;
-		color: var(--muted-foreground);
+		color: var(--ed-muted-fg);
 	}
 
 	/* ── Find & replace highlights ──────────────────────────── */
@@ -2274,12 +2492,312 @@
 	   deeper = current. */
 	:global(.tiptap-wrap .find-and-replace-result) {
 		border-radius: 0.125rem;
-		background: rgba(245, 158, 11, 0.35);
-		box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.45);
+		background: rgb(245 158 11 / 0.35);
+		box-shadow: 0 0 0 1px rgb(245 158 11 / 0.45);
 	}
 	:global(.tiptap-wrap .find-and-replace-result-current) {
 		border-radius: 0.125rem;
-		background: rgba(245, 158, 11, 0.7);
-		box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.85);
+		background: rgb(245 158 11 / 0.7);
+		box-shadow: 0 0 0 1px rgb(245 158 11 / 0.85);
+	}
+
+	/* ── Dropdown panels ────────────────────────────────────── */
+	.ed-panel {
+		position: fixed;
+		z-index: 70;
+		max-height: calc(100vh - 1rem);
+		overflow-y: auto;
+		background: var(--ed-popover-bg);
+		color: var(--ed-popover-fg);
+		border: 1px solid var(--ed-border);
+		border-radius: 0.5rem;
+		padding: 0.5rem;
+		box-shadow:
+			0 10px 15px -3px rgb(0 0 0 / 0.1),
+			0 4px 6px -4px rgb(0 0 0 / 0.1);
+	}
+	.ed-panel--menu {
+		min-width: 11rem;
+		padding: 0.25rem;
+	}
+	.ed-panel--link {
+		width: 20rem;
+		max-width: calc(100vw - 2rem);
+	}
+	.ed-panel--find {
+		width: min(29rem, calc(100vw - 2rem));
+		padding: 0.625rem;
+	}
+	.ed-panel--pal {
+		width: fit-content;
+		max-width: calc(100vw - 2rem);
+	}
+	.ed-item {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		gap: 0.5rem;
+		border-radius: 0.375rem;
+		padding: 0.375rem 0.5rem;
+		font-size: 0.875rem;
+		line-height: 1.25rem;
+		text-align: left;
+		transition: background-color 120ms;
+	}
+	.ed-item:hover {
+		background: var(--ed-accent-bg);
+		color: var(--ed-accent-fg);
+	}
+	.ed-item-lbl {
+		flex: 1;
+	}
+	.ed-kbd {
+		margin-left: auto;
+		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+		font-size: 0.75rem;
+		letter-spacing: 0.1em;
+		opacity: 0.6;
+	}
+	.ed-pal {
+		display: flex;
+		align-items: stretch;
+		gap: 0.375rem;
+	}
+	.ed-pal-grid {
+		display: flex;
+		max-width: 100%;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.375rem;
+	}
+	.ed-sw {
+		width: 1.5rem;
+		height: 1.5rem;
+		border-radius: 9999px;
+		border: 1px solid color-mix(in srgb, var(--ed-ring) 40%, transparent);
+		transition: transform 120ms;
+	}
+	.ed-sw:hover {
+		transform: scale(1.1);
+	}
+	.ed-sw.is-on {
+		outline: 2px solid var(--ed-fg);
+		outline-offset: 2px;
+	}
+	.ed-vsep {
+		margin: 0.125rem 0;
+		width: 1px;
+		background: var(--ed-border);
+	}
+	.ed-clear {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 0.25rem;
+		border-radius: 0.375rem;
+		padding: 0 0.5rem;
+		font-size: 0.75rem;
+		line-height: 1rem;
+		color: var(--ed-muted-fg);
+		transition:
+			background-color 120ms,
+			color 120ms;
+	}
+	.ed-clear:hover {
+		background: var(--ed-accent-bg);
+		color: var(--ed-accent-fg);
+	}
+
+	/* Panel/form internals. */
+	.ed-form {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+	}
+	.ed-form--ctx .ed-in {
+		height: 1.75rem;
+	}
+	.ed-form--ctx {
+		width: 18rem;
+		max-width: calc(100vw - 2rem);
+	}
+	.ed-row {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.ed-gap {
+		gap: 0.375rem;
+	}
+	.ed-tight {
+		gap: 2px;
+		margin-left: 0.25rem;
+	}
+	.ed-grow {
+		flex: 1;
+	}
+	.ed-mt {
+		margin-top: 0.375rem;
+	}
+	.ed-hr {
+		display: block;
+		margin: 0.5rem 0;
+		height: 1px;
+		background: var(--ed-border);
+	}
+	.ed-count {
+		flex-shrink: 0;
+		font-size: 0.75rem;
+		color: var(--ed-muted-fg);
+		font-variant-numeric: tabular-nums;
+	}
+	.ed-miss {
+		font-weight: 500;
+		color: var(--ed-amber);
+	}
+	.ed-ftgl {
+		display: inline-flex;
+		height: 1.5rem;
+		align-items: center;
+		justify-content: center;
+		border: 1px solid transparent;
+		border-radius: 0.375rem;
+		padding: 0 0.375rem;
+		font-size: 11px;
+		line-height: 1rem;
+		font-weight: 500;
+		color: var(--ed-muted-fg);
+		transition:
+			background-color 120ms,
+			color 120ms,
+			border-color 120ms;
+	}
+	.ed-ftgl:hover {
+		border-color: var(--ed-border);
+		background: var(--ed-accent-bg);
+	}
+	.ed-ftgl.is-on {
+		border-color: color-mix(in srgb, var(--ed-primary) 35%, transparent);
+		background: color-mix(in srgb, var(--ed-primary) 10%, transparent);
+		color: var(--ed-primary);
+	}
+	.ed-ftgl:disabled {
+		opacity: 0.4;
+		pointer-events: none;
+	}
+
+	/* ── Floating context-menu bubble ───────────────────────── */
+	.ed-bubble {
+		position: fixed;
+		z-index: 50;
+		transform: translate(-50%, -100%);
+		border-radius: 0.375rem;
+		border: 1px solid var(--ed-border);
+		background: var(--ed-popover-bg);
+		color: var(--ed-popover-fg);
+		padding: 0.25rem;
+		box-shadow:
+			0 10px 15px -3px rgb(0 0 0 / 0.1),
+			0 4px 6px -4px rgb(0 0 0 / 0.1);
+	}
+	.ed-bubble.below {
+		transform: translate(-50%, 0);
+	}
+	.ed-cmb {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.75rem;
+		height: 1.75rem;
+		border-radius: 0.375rem;
+		color: var(--ed-muted-fg);
+		transition:
+			background-color 120ms,
+			color 120ms;
+	}
+	.ed-cmb:hover,
+	.ed-cmb.is-active {
+		background: var(--ed-accent-bg);
+		color: var(--ed-accent-fg);
+	}
+
+	/* ── Skeleton ───────────────────────────────────────────── */
+	.ed-skel {
+		display: flex;
+		min-height: 400px;
+		flex-direction: column;
+		gap: 0.75rem;
+		border-radius: 0.5rem;
+		border: 1px solid var(--ed-border);
+		background: color-mix(in srgb, var(--ed-muted-bg) 30%, transparent);
+		padding: 1.5rem;
+	}
+	.ed-skel-bar {
+		height: 1rem;
+		border-radius: 0.25rem;
+		background: var(--ed-muted-bg);
+		animation: ed-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+	}
+	.ed-skel-bar--lg {
+		height: 1.75rem;
+	}
+	.ed-w-40 {
+		width: 40%;
+	}
+	.ed-w-60 {
+		width: 60%;
+	}
+	.ed-w-66 {
+		width: 66%;
+	}
+	.ed-w-80 {
+		width: 80%;
+	}
+	@keyframes ed-pulse {
+		50% {
+			opacity: 0.5;
+		}
+	}
+
+	/* ── Tooltip ────────────────────────────────────────────── */
+	/* Styled like the shadcn tooltip it replaces: primary-coloured pill,
+	   small fade/zoom entrance. */
+	.ed-tip {
+		position: fixed;
+		z-index: 90;
+		transform: translate(-50%, -100%);
+		border-radius: 0.375rem;
+		background: var(--ed-primary);
+		color: var(--ed-primary-fg);
+		/* Hairline border in the pill's own foreground keeps the container
+		   readable when it floats over a surface close to its own colour. */
+		border: 1px solid color-mix(in srgb, var(--ed-primary-fg) 22%, transparent);
+		padding: 0.25rem 0.625rem;
+		font-size: 0.75rem;
+		line-height: 1.125rem;
+		font-weight: 500;
+		white-space: nowrap;
+		pointer-events: none;
+		box-shadow:
+			0 10px 15px -3px rgb(0 0 0 / 0.25),
+			0 4px 6px -4px rgb(0 0 0 / 0.2);
+		animation: ed-tip-in 130ms ease-out;
+	}
+	.ed-tip.below {
+		transform: translate(-50%, 0);
+	}
+	@keyframes ed-tip-in {
+		from {
+			opacity: 0;
+			scale: 0.95;
+		}
+	}
+	.ed-tip-kbd {
+		margin-left: 0.375rem;
+		border-radius: 0.25rem;
+		padding: 0 0.25rem;
+		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+		font-size: 10px;
+		background: color-mix(in srgb, var(--ed-primary-fg) 18%, transparent);
 	}
 </style>
