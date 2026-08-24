@@ -162,7 +162,7 @@
 		let left = PANEL_ALIGN[id] === 'end' ? rect.right - width : rect.left;
 		left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
 		el.style.left = `${left}px`;
-		el.style.top = `${rect.bottom + 4}px`;
+		el.style.top = `${rect.bottom + 12}px`;
 	}
 
 	function repositionPanels() {
@@ -1732,7 +1732,7 @@
 					bind:value={linkUrl}
 					placeholder="https://…"
 					aria-label="Link URL"
-					class="ed-in"
+					class="ed-in ed-grow"
 					onkeydown={(e) => {
 						if (e.key === 'Escape') {
 							e.stopPropagation();
@@ -1744,7 +1744,7 @@
 				{#if tb.link}
 					<button
 						type="button"
-						class="ed-btn ed-btn--sm ed-btn--icon ed-danger"
+						class="ed-btn ed-btn--icon ed-danger"
 						aria-label="Remove link"
 						data-tip="Remove link"
 						onclick={() => {
@@ -1770,65 +1770,71 @@
 			use:panelAction={'find'}
 			onkeydown={panelKeys}
 		>
-			<!-- Find field with the search options clustered right of the
-		     counter; the replace toggle and navigation sit on the row
-		     underneath, the toggle directly under the search icon. -->
+			<!-- Find field with the match counter beside it; the search
+		     options sit inside the field itself along its right edge
+		     (VS Code-style), so the row stays compact. Every row leads
+		     with the same `.ed-lead` cell so the search icon, the fold
+		     toggle and the replace icon share one centered column. -->
 			<div class="ed-row ed-gap">
-				<Search class="ed-ic ed-dim"></Search>
-				<input
-					bind:this={findInput}
-					bind:value={findTerm}
-					placeholder="Find…"
-					aria-label="Find"
-					class="ed-in ed-grow"
-					oninput={() => applyFindTerm()}
-					onkeydown={(e) => {
-						if (e.key === 'Enter' && e.shiftKey) {
-							e.preventDefault();
-							stepFind(-1);
-						} else if (e.key === 'Enter') {
-							e.preventDefault();
-							stepFind(1);
-						} else if (e.key === 'Escape') {
-							e.stopPropagation();
-							closeFindBar();
-						}
-					}}
-				/>
+				<span class="ed-lead"><Search class="ed-ic ed-dim"></Search></span>
+				<div class="ed-findbox ed-grow">
+					<input
+						bind:this={findInput}
+						bind:value={findTerm}
+						placeholder="Find…"
+						aria-label="Find"
+						class="ed-in"
+						oninput={() => applyFindTerm()}
+						onkeydown={(e) => {
+							if (e.key === 'Enter' && e.shiftKey) {
+								e.preventDefault();
+								stepFind(-1);
+							} else if (e.key === 'Enter') {
+								e.preventDefault();
+								stepFind(1);
+							} else if (e.key === 'Escape') {
+								e.stopPropagation();
+								closeFindBar();
+							}
+						}}
+					/>
+					<span class="ed-row ed-findopts">
+						{@render findToggle(CaseSensitive, 'Match case', findCaseSensitive, false, () =>
+							toggleFindOption('case')
+						)}
+						{@render findToggle(WholeWord, 'Whole word', findWholeWord, findRegex, () =>
+							toggleFindOption('word')
+						)}
+						{@render findToggle(Regex, 'Use regular expression', findRegex, false, () =>
+							toggleFindOption('regex')
+						)}
+					</span>
+				</div>
 				{#if findTotal > 0}
 					<span class="ed-count">{findIndex + 1}/{findTotal}</span>
 				{:else if findTerm}
 					<span class="ed-count ed-miss">No results</span>
 				{/if}
-				<span class="ed-row ed-tight">
-					{@render findToggle(CaseSensitive, 'Match case', findCaseSensitive, false, () =>
-						toggleFindOption('case')
-					)}
-					{@render findToggle(WholeWord, 'Whole word', findWholeWord, findRegex, () =>
-						toggleFindOption('word')
-					)}
-					{@render findToggle(Regex, 'Use regular expression', findRegex, false, () =>
-						toggleFindOption('regex')
-					)}
-				</span>
 			</div>
 			<!-- Replace toggle under the search icon on the left; navigation
 			     on the right -->
 			<div class="ed-row ed-gap ed-mt">
-				<button
-					type="button"
-					class="ed-btn ed-btn--icon ed-btn--ghost"
-					aria-label="Toggle replace"
-					aria-pressed={findReplaceOpen}
-					data-tip="Toggle replace"
-					onclick={() => (findReplaceOpen = !findReplaceOpen)}
-				>
-					{#if findReplaceOpen}
-						<ChevronUp class="ed-ic"></ChevronUp>
-					{:else}
-						<ChevronDown class="ed-ic"></ChevronDown>
-					{/if}
-				</button>
+				<span class="ed-lead">
+					<button
+						type="button"
+						class="ed-btn ed-btn--icon ed-btn--ghost"
+						aria-label="Toggle replace"
+						aria-pressed={findReplaceOpen}
+						data-tip="Toggle replace"
+						onclick={() => (findReplaceOpen = !findReplaceOpen)}
+					>
+						{#if findReplaceOpen}
+							<ChevronUp class="ed-ic"></ChevronUp>
+						{:else}
+							<ChevronDown class="ed-ic"></ChevronDown>
+						{/if}
+					</button>
+				</span>
 				<span class="ed-grow" aria-hidden="true"></span>
 				<button
 					type="button"
@@ -1864,7 +1870,7 @@
 				<!-- Replace field mirrors the find row's icon so both inputs
 			     share the same left edge; buttons sit on the right. -->
 				<div class="ed-row ed-gap">
-					<ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon>
+					<span class="ed-lead"><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span>
 					<input
 						bind:value={findReplaceTerm}
 						placeholder="Replace…"
@@ -2614,6 +2620,13 @@
 		align-items: center;
 		gap: 0.375rem;
 	}
+	.ed-form .ed-in {
+		flex: 1;
+		min-width: 0;
+	}
+	.ed-form > .ed-btn {
+		flex-shrink: 0;
+	}
 	.ed-form--ctx .ed-in {
 		height: 1.75rem;
 	}
@@ -2628,10 +2641,6 @@
 	}
 	.ed-gap {
 		gap: 0.375rem;
-	}
-	.ed-tight {
-		gap: 2px;
-		margin-left: 0.25rem;
 	}
 	.ed-grow {
 		flex: 1;
@@ -2650,6 +2659,38 @@
 		font-size: 0.75rem;
 		color: var(--ed-muted-fg);
 		font-variant-numeric: tabular-nums;
+	}
+	/* Find field: the option toggles float inside the field's right edge
+	   (VS Code-style); the input pads right so typed text never slides
+	   under them. */
+	.ed-findbox {
+		position: relative;
+		display: flex;
+		align-items: center;
+	}
+	.ed-findbox .ed-in {
+		width: 100%;
+		padding-right: 6.5rem;
+	}
+	.ed-findopts {
+		position: absolute;
+		top: 50%;
+		right: 0.375rem;
+		gap: 0.25rem;
+		transform: translateY(-50%);
+	}
+	/* Left rail of the find bar: search icon, fold toggle and replace
+	   icon share this fixed-width centered cell so all three line up. */
+	.ed-lead {
+		display: flex;
+		width: 1.75rem;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+	}
+	.ed-lead .ed-btn--icon {
+		width: 1.5rem;
+		height: 1.5rem;
 	}
 	.ed-miss {
 		font-weight: 500;
