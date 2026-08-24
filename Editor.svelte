@@ -62,14 +62,17 @@
 		initialValue = '',
 		readonly = false,
 		onReady,
-		onUpdate
+		onUpdate,
+		onFindOpen
 	}: {
 		initialValue?: string;
 		readonly?: boolean;
 		onReady?: (fns: EditorFns) => void;
 		onUpdate?: (markdown: string) => void;
+		onFindOpen?: (open: boolean) => void;
 	} = $props();
 
+	let wrapEl: HTMLDivElement;
 	let containerEl: HTMLDivElement;
 	let imageInput: HTMLInputElement;
 	let linkInput = $state<HTMLInputElement | null>(null);
@@ -161,6 +164,25 @@
 		if (!anchor || !id) return;
 		const rect = anchor.getBoundingClientRect();
 		const width = el.offsetWidth;
+		// Readonly find bar: float above the content card — right of it
+		// when the viewport has room, otherwise centred above it. The
+		// anchor in readonly mode is `.tiptap-wrap` (the card surface),
+		// and the bar sits `gap` px above the card's top edge so it
+		// reads as hovering over it, not docked to it. Clamped so it
+		// never slides under the sticky app header (h-14 ≈ 3.5rem).
+		if (readonly && id === 'find') {
+			const gap = 16;
+			const headerH = 56; // h-14 sticky nav header
+			const top = Math.max(headerH + gap, rect.top - el.offsetHeight - gap);
+			if (window.innerWidth - rect.right >= width + gap * 2) {
+				el.style.left = `${Math.max(gap, rect.right + gap)}px`;
+				el.style.top = `${top}px`;
+			} else {
+				el.style.left = `${Math.max(gap, rect.left + rect.width / 2 - width / 2)}px`;
+				el.style.top = `${top}px`;
+			}
+			return;
+		}
 		let left = PANEL_ALIGN[id] === 'end' ? rect.right - width : rect.left;
 		left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
 		el.style.left = `${left}px`;
@@ -746,6 +768,12 @@
 		contextLinkOpen = false;
 	}
 
+	// In readonly mode the find bar floats outside the editor card and the
+	// parent page needs to blur everything else — fire the callback.
+	$effect(() => {
+		if (readonly) onFindOpen?.(openMenu === 'find');
+	});
+
 	// The link and find panels render at the component root, so their inputs
 	// never share the page's focus chain — focus them explicitly when they open.
 	$effect(() => {
@@ -781,7 +809,9 @@
 	function openFindBar() {
 		if (!editor) return;
 		openMenu = 'find';
-		openTriggerEl = menuTriggers.find ?? null;
+		// In readonly mode the toolbar (and its find trigger) doesn't
+		// render, so anchor to the wrapper card instead.
+		openTriggerEl = readonly ? wrapEl : (menuTriggers.find ?? null);
 		openPanelEl = null;
 	}
 
@@ -1261,13 +1291,15 @@
 		class:is-on={active}
 		{disabled}
 		aria-label={label}
-		aria-pressed={active}
-		data-tip={label}
+		aria-pressed={active}		data-tip={label}
 		onclick={action}
 	>
 		<Icon class="ed-ic-s"></Icon>
 	</button>
 {/snippet}
+
+
+
 
 {#snippet toolDropdown(
 	name: MenuId,
@@ -1319,7 +1351,7 @@
 	</div>
 {/snippet}
 
-<div class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'}">
+<div bind:this={wrapEl} class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'}">
 	{#if !readonly}
 		<!--
 			Sits above the editor's internal scroll area, so the formatting
@@ -1902,24 +1934,24 @@
 							}
 						}}
 					/>
-					<button
-						type="button"
-						class="ed-btn ed-btn--sm"
-						disabled={findTotal === 0}
-						onclick={replaceCurrent}
-					>
-						Replace
-					</button>
-					<button
-						type="button"
-						class="ed-btn ed-btn--sm ed-btn--outline"
-						disabled={findTotal === 0}
-						aria-label="Replace all occurrences"
-						data-tip="Replace all occurrences"
-						onclick={replaceAll}
-					>
-						All
-					</button>
+				<button
+					type="button"
+					class="ed-btn ed-btn--xs ed-btn--outline"
+					disabled={findTotal === 0}
+					onclick={replaceCurrent}
+				>
+					Replace
+				</button>
+				<button
+					type="button"
+					class="ed-btn ed-btn--xs ed-btn--outline"
+					disabled={findTotal === 0}
+					aria-label="Replace all occurrences"
+					data-tip="Replace all occurrences"
+					onclick={replaceAll}
+				>
+					All
+				</button>
 				</div>
 			{/if}
 		</div>
@@ -2117,6 +2149,16 @@
 		color: var(--ed-primary-fg);
 	}
 	.ed-btn--sm:hover {
+		background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
+	}
+	.ed-btn--xs {
+		height: 1.625rem;
+		padding: 0 0.5rem;
+		font-size: 0.75rem;
+		background: var(--ed-primary);
+		color: var(--ed-primary-fg);
+	}
+	.ed-btn--xs:hover {
 		background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
 	}
 	.ed-btn--ghost {
@@ -2547,7 +2589,7 @@
 	}
 	.ed-panel--find {
 		width: min(29rem, calc(100vw - 2rem));
-		padding: 0.625rem;
+		padding: 0.75rem 0.875rem;
 	}
 	.ed-panel--pal {
 		width: fit-content;
@@ -2685,13 +2727,13 @@
 	}
 	.ed-findbox .ed-in {
 		width: 100%;
-		padding-right: 6.5rem;
+		padding-right: 6rem;
 	}
 	.ed-findopts {
 		position: absolute;
 		top: 50%;
 		right: 0.375rem;
-		gap: 0.25rem;
+		gap: 2px;
 		transform: translateY(-50%);
 	}
 	/* Left rail of the find bar: search icon, fold toggle and replace
@@ -2711,14 +2753,14 @@
 		font-weight: 500;
 		color: var(--ed-amber);
 	}
-	.ed-ftgl {
+	button.ed-ftgl {
 		display: inline-flex;
-		height: 1.5rem;
+		height: 1.75rem;
 		align-items: center;
 		justify-content: center;
 		border: 1px solid transparent;
 		border-radius: 0.375rem;
-		padding: 0 0.375rem;
+		padding: 0 0.25rem;
 		font-size: 11px;
 		line-height: 1rem;
 		font-weight: 500;
@@ -2728,16 +2770,16 @@
 			color 120ms,
 			border-color 120ms;
 	}
-	.ed-ftgl:hover {
+	button.ed-ftgl:hover {
 		border-color: var(--ed-border);
 		background: var(--ed-accent-bg);
 	}
-	.ed-ftgl.is-on {
+	button.ed-ftgl.is-on {
 		border-color: color-mix(in srgb, var(--ed-primary) 35%, transparent);
 		background: color-mix(in srgb, var(--ed-primary) 10%, transparent);
 		color: var(--ed-primary);
 	}
-	.ed-ftgl:disabled {
+	button.ed-ftgl:disabled {
 		opacity: 0.4;
 		pointer-events: none;
 	}
