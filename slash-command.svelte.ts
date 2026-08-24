@@ -20,6 +20,7 @@ import { Extension, type Editor, type Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
 import Suggestion, { type SuggestionProps } from '@tiptap/suggestion';
 import { mount, unmount, type Component } from 'svelte';
+import { toast } from 'svelte-sonner';
 import {
 	Heading1,
 	Heading2,
@@ -35,6 +36,40 @@ import {
 	Text
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
+
+/**
+ * Images picked from the slash palette take the same path as the toolbar,
+ * paste and drop: upload to `/api/kb/images`, insert the returned `/uploads/…`
+ * URL. The palette previously embedded a base64 data URL straight into the
+ * stored document — the exact behaviour the other paths were migrated away
+ * from, since a single screenshot permanently ballooned `kb_page.content`.
+ * The 5 MB cap mirrors `MAX_IMAGE_BYTES` on the endpoint and in Editor.svelte;
+ * failures surface through the app-wide sonner Toaster, which this module has
+ * no other way to reach.
+ */
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+async function uploadAndInsert(editor: Editor, file: File): Promise<void> {
+	if (!file.type.startsWith('image/')) return;
+	if (file.size > MAX_IMAGE_BYTES) {
+		toast.error('Image too large. Maximum 5 MB.');
+		return;
+	}
+	try {
+		const fd = new FormData();
+		fd.set('image', file);
+		const res = await fetch('/api/kb/images', { method: 'POST', body: fd });
+		if (!res.ok) {
+			const body = (await res.json().catch(() => null)) as { message?: string } | null;
+			toast.error(body?.message ?? 'Image upload failed.');
+			return;
+		}
+		const { url } = (await res.json()) as { url: string };
+		editor.chain().focus().setImage({ src: url, alt: file.name }).run();
+	} catch {
+		toast.error('Image upload failed.');
+	}
+}
 
 export type SlashCommandItem = {
 	title: string;
@@ -137,11 +172,7 @@ export const slashCommands: SlashCommandItem[] = [
 		icon: ImageIcon,
 		command: ({ editor, range }) => {
 			// Close the palette and drop the typed "/" text first, then open a
-			// native file picker. The image is read as a data URL and embedded in
-			// the Markdown — the only img-src the CSP allows besides same-origin
-			// the CSP allows besides same-origin /uploads paths. Tauri's
-			// WebKitGTK does not implement window.prompt, so a URL prompt is not
-			// an option here.
+			// native file picker.
 			editor.chain().focus().deleteRange(range).run();
 			const input = document.createElement('input');
 			input.type = 'file';
@@ -149,16 +180,8 @@ export const slashCommands: SlashCommandItem[] = [
 			input.style.display = 'none';
 			input.addEventListener('change', () => {
 				const file = input.files?.[0];
-				if (file) {
-					const reader = new FileReader();
-					reader.onload = () => {
-						const src = String(reader.result ?? '');
-						if (src) {
-							editor.chain().focus().setImage({ src, alt: file.name }).run();
-						}
-					};
-					reader.readAsDataURL(file);
-				}
+				if (!file) return;
+				uploadAndInsert(editor, file);
 			});
 			input.addEventListener('cancel', () => input.remove());
 			document.body.appendChild(input);

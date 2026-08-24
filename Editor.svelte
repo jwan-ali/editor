@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, untrack } from 'svelte';
 	import type { Editor, Extensions, JSONContent } from '@tiptap/core';
 	import type { Component, Snippet } from 'svelte';
 	import {
@@ -794,13 +794,22 @@
 			contextLinkUrl = contextMenu?.href ?? editor?.getAttributes('link').href ?? '';
 		}
 		if (openMenu === 'find') {
-			// Pre-fill from the current selection — "find what I selected".
-			const { from, to, empty } = editor?.state.selection ?? { from: 0, to: 0, empty: true };
-			if (!empty) {
-				const text = editor?.state.doc.textBetween(from, to, ' ').trim();
-				if (text && text.length <= 100) findTerm = text;
-			}
-			applyFindTerm();
+			// The prefill and the search below both READ `findTerm`, which would
+			// make this effect depend on it — so every keystroke re-ran the
+			// prefill, overwriting the character just typed with the original
+			// selection whenever one was live, and re-focusing the input.
+			// `untrack` keeps the effect subscribed to `openMenu`/`findInput` only;
+			// ongoing typing is handled by the input's own oninput handler, which
+			// applies each change as it happens.
+			untrack(() => {
+				// Pre-fill from the current selection — "find what I selected".
+				const { from, to, empty } = editor?.state.selection ?? { from: 0, to: 0, empty: true };
+				if (!empty) {
+					const text = editor?.state.doc.textBetween(from, to, ' ').trim();
+					if (text && text.length <= 100) findTerm = text;
+				}
+				applyFindTerm();
+			});
 			findInput?.focus();
 		}
 	});
@@ -1088,9 +1097,7 @@
 
 		// FindAndReplace works in both edit and readonly modes so the
 		// view page can search within article content via Cmd+F.
-		extensions.push(
-			FindAndReplace.configure({ searchDebounceMs: 0, injectCSS: false })
-		);
+		extensions.push(FindAndReplace.configure({ searchDebounceMs: 0, injectCSS: false }));
 
 		editor = new Editor({
 			element: containerEl,
@@ -1291,15 +1298,13 @@
 		class:is-on={active}
 		{disabled}
 		aria-label={label}
-		aria-pressed={active}		data-tip={label}
+		aria-pressed={active}
+		data-tip={label}
 		onclick={action}
 	>
 		<Icon class="ed-ic-s"></Icon>
 	</button>
 {/snippet}
-
-
-
 
 {#snippet toolDropdown(
 	name: MenuId,
@@ -1864,53 +1869,53 @@
 			</div>
 			<!-- Replace toggle only in edit mode -->
 			{#if !readonly}
-			<div class="ed-row ed-gap ed-mt">
-				<span class="ed-lead">
+				<div class="ed-row ed-gap ed-mt">
+					<span class="ed-lead">
+						<button
+							type="button"
+							class="ed-btn ed-btn--icon ed-btn--ghost"
+							aria-label="Toggle replace"
+							aria-pressed={findReplaceOpen}
+							data-tip="Toggle replace"
+							onclick={() => (findReplaceOpen = !findReplaceOpen)}
+						>
+							{#if findReplaceOpen}
+								<ChevronUp class="ed-ic"></ChevronUp>
+							{:else}
+								<ChevronDown class="ed-ic"></ChevronDown>
+							{/if}
+						</button>
+					</span>
+					<span class="ed-grow" aria-hidden="true"></span>
 					<button
 						type="button"
 						class="ed-btn ed-btn--icon ed-btn--ghost"
-						aria-label="Toggle replace"
-						aria-pressed={findReplaceOpen}
-						data-tip="Toggle replace"
-						onclick={() => (findReplaceOpen = !findReplaceOpen)}
+						aria-label="Previous match"
+						data-tip="Previous match (⇧Enter)"
+						onclick={() => stepFind(-1)}
 					>
-						{#if findReplaceOpen}
-							<ChevronUp class="ed-ic"></ChevronUp>
-						{:else}
-							<ChevronDown class="ed-ic"></ChevronDown>
-						{/if}
+						<ArrowUp class="ed-ic"></ArrowUp>
 					</button>
-				</span>
-				<span class="ed-grow" aria-hidden="true"></span>
-				<button
-					type="button"
-					class="ed-btn ed-btn--icon ed-btn--ghost"
-					aria-label="Previous match"
-					data-tip="Previous match (⇧Enter)"
-					onclick={() => stepFind(-1)}
-				>
-					<ArrowUp class="ed-ic"></ArrowUp>
-				</button>
-				<button
-					type="button"
-					class="ed-btn ed-btn--icon ed-btn--ghost"
-					aria-label="Next match"
-					data-tip="Next match (Enter)"
-					onclick={() => stepFind(1)}
-				>
-					<ArrowDown class="ed-ic"></ArrowDown>
-				</button>
-				<span aria-hidden="true" class="ed-sep"></span>
-				<button
-					type="button"
-					class="ed-btn ed-btn--icon ed-btn--ghost"
-					aria-label="Close find and replace"
-					data-tip="Close (Esc)"
-					onclick={closeFindBar}
-				>
-					<X class="ed-ic"></X>
-				</button>
-			</div>
+					<button
+						type="button"
+						class="ed-btn ed-btn--icon ed-btn--ghost"
+						aria-label="Next match"
+						data-tip="Next match (Enter)"
+						onclick={() => stepFind(1)}
+					>
+						<ArrowDown class="ed-ic"></ArrowDown>
+					</button>
+					<span aria-hidden="true" class="ed-sep"></span>
+					<button
+						type="button"
+						class="ed-btn ed-btn--icon ed-btn--ghost"
+						aria-label="Close find and replace"
+						data-tip="Close (Esc)"
+						onclick={closeFindBar}
+					>
+						<X class="ed-ic"></X>
+					</button>
+				</div>
 			{/if}
 			{#if !readonly && findReplaceOpen}
 				<span aria-hidden="true" class="ed-hr"></span>
@@ -1934,24 +1939,24 @@
 							}
 						}}
 					/>
-				<button
-					type="button"
-					class="ed-btn ed-btn--xs ed-btn--outline"
-					disabled={findTotal === 0}
-					onclick={replaceCurrent}
-				>
-					Replace
-				</button>
-				<button
-					type="button"
-					class="ed-btn ed-btn--xs ed-btn--outline"
-					disabled={findTotal === 0}
-					aria-label="Replace all occurrences"
-					data-tip="Replace all occurrences"
-					onclick={replaceAll}
-				>
-					All
-				</button>
+					<button
+						type="button"
+						class="ed-btn ed-btn--xs ed-btn--outline"
+						disabled={findTotal === 0}
+						onclick={replaceCurrent}
+					>
+						Replace
+					</button>
+					<button
+						type="button"
+						class="ed-btn ed-btn--xs ed-btn--outline"
+						disabled={findTotal === 0}
+						aria-label="Replace all occurrences"
+						data-tip="Replace all occurrences"
+						onclick={replaceAll}
+					>
+						All
+					</button>
 				</div>
 			{/if}
 		</div>
