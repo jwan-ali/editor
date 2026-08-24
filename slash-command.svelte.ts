@@ -179,6 +179,10 @@ export const slashCommands: SlashCommandItem[] = [
 			input.accept = 'image/*';
 			input.style.display = 'none';
 			input.addEventListener('change', () => {
+				// Remove the node on EVERY outcome — it was only cleaned up on
+				// `cancel`, so every successful pick leaked one hidden input onto
+				// `<body>` for the life of the page.
+				input.remove();
 				const file = input.files?.[0];
 				if (!file) return;
 				uploadAndInsert(editor, file);
