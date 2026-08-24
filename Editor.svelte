@@ -77,6 +77,8 @@
 	let editor: Editor | null = null;
 	let ready = $state(false);
 	let destroyed = false;
+	// Stored inside onMount so onDestroy can remove the right listener.
+	let editorKeydownRef: ((e: KeyboardEvent) => void) | null = null;
 
 	// Find & replace state. The search itself is the official Tiptap
 	// FindAndReplace extension (matches live in its plugin state and are
@@ -854,16 +856,19 @@
 		syncFindState();
 	}
 
-	// The editor's content area is its own scroll container (see the
-	// `.tiptap-edit .tiptap-editor` rules below), so the current match is
-	// centered by scrolling that container alone. `scrollIntoView` would
-	// scroll every scrollable ancestor — including the page — and
-	// `block: 'center'` scrolls even when the match is already visible,
-	// so opening the bar or stepping a match yanked the page around.
+	// In edit mode the editor is its own scroll container (`.tiptap-edit
+	// .tiptap-editor` has overflow-y: auto + max-height), so the match is
+	// centered inside it. In readonly mode the page body scrolls, so we
+	// use scrollIntoView with block:'nearest' — it only nudges the nearest
+	// scrollable ancestor just enough to reveal the match.
 	function scrollToCurrentMatch() {
 		requestAnimationFrame(() => {
 			const el = containerEl.querySelector('.find-and-replace-result-current');
 			if (!el) return;
+			if (readonly) {
+				el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+				return;
+			}
 			const scrollerRect = containerEl.getBoundingClientRect();
 			const elRect = el.getBoundingClientRect();
 			containerEl.scrollTo({
@@ -1048,16 +1053,14 @@
 			TextAlign.configure({ types: ['heading', 'paragraph'] })
 		];
 		if (!readonly) {
-			// Official Tiptap find & replace. Search side only gets wired in
-			// edit mode — the readonly view has no toolbar to drive it. The
-			// extension's own injected highlight CSS is disabled because the
-			// amber search styling lives in this file's own style section
-			// (svelte2tsx misparses a literal style tag in a script comment).
-			extensions.push(
-				SlashCommand,
-				FindAndReplace.configure({ searchDebounceMs: 0, injectCSS: false })
-			);
+			extensions.push(SlashCommand);
 		}
+
+		// FindAndReplace works in both edit and readonly modes so the
+		// view page can search within article content via Cmd+F.
+		extensions.push(
+			FindAndReplace.configure({ searchDebounceMs: 0, injectCSS: false })
+		);
 
 		editor = new Editor({
 			element: containerEl,
@@ -1156,19 +1159,29 @@
 		// Escape closes a floating context menu — and any dropdown panel
 		// still open (panel-internal Escape is handled by panelKeys/inputs,
 		// which never bubble here).
-		containerEl.addEventListener('keydown', (e) => {
+		//
+		// In readonly mode the container isn't focusable, so the listener
+		// goes on document instead — the view page has no other inputs to
+		// compete for Ctrl+F.
+		if (readonly) {
+			document.addEventListener('keydown', editorKeydown);
+		} else {
+			containerEl.addEventListener('keydown', editorKeydown);
+		}
+		function editorKeydown(e: KeyboardEvent) {
 			if (e.key === 'Escape') {
 				contextMenu = null;
 				activeContextEl = null;
 				clearTimeout(closeGraceTimer);
 				closeMenu();
 			}
-			if (readonly) return;
 			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
 				e.preventDefault();
 				openFindBar();
 			}
-		});
+		}
+		// Expose for cleanup.
+		editorKeydownRef = editorKeydown;
 
 		ready = true;
 		// Local const so the closures below see a non-null editor.
@@ -1203,6 +1216,7 @@
 			document.removeEventListener('focusin', onDocFocusIn);
 			document.removeEventListener('focusout', onDocFocusOut);
 			document.removeEventListener('pointerdown', onDocPointerDown);
+			if (editorKeydownRef) document.removeEventListener('keydown', editorKeydownRef);
 		}
 		clearTimeout(tipTimer);
 		editor?.destroy();
@@ -1816,8 +1830,8 @@
 					<span class="ed-count ed-miss">No results</span>
 				{/if}
 			</div>
-			<!-- Replace toggle under the search icon on the left; navigation
-			     on the right -->
+			<!-- Replace toggle only in edit mode -->
+			{#if !readonly}
 			<div class="ed-row ed-gap ed-mt">
 				<span class="ed-lead">
 					<button
@@ -1865,7 +1879,8 @@
 					<X class="ed-ic"></X>
 				</button>
 			</div>
-			{#if findReplaceOpen}
+			{/if}
+			{#if !readonly && findReplaceOpen}
 				<span aria-hidden="true" class="ed-hr"></span>
 				<!-- Replace field mirrors the find row's icon so both inputs
 			     share the same left edge; buttons sit on the right. -->
