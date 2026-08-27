@@ -92,6 +92,7 @@
 	// Replace row starts folded; the chevron next to the navigation buttons
 	// unfolds it, VS Code-style.
 	let findReplaceOpen = $state(false);
+	let findBarOpened = $state(false);
 	let findIndex = $state(0);
 	let findTotal = $state(0);
 	// Search options mirrored from the FindAndReplace extension's storage
@@ -858,32 +859,30 @@
 			// Fresh picker each open: a stale rectangle from the last
 			// insertion would mislead about what a click will insert.
 			tableHover = null;
-		}
-		if (openMenu === 'find') {
-			// The prefill and the search below both READ `findTerm`, which would
-			// make this effect depend on it — so every keystroke re-ran the
-			// prefill, overwriting the character just typed with the original
-			// selection whenever one was live, and re-focusing the input.
-			// `untrack` keeps the effect subscribed to `openMenu`/`findInput` only;
-			// ongoing typing is handled by the input's own oninput handler, which
-			// applies each change as it happens.
-			untrack(() => {
-				// Pre-fill from the current selection — "find what I selected".
-				const { from, to, empty } = editor?.state.selection ?? { from: 0, to: 0, empty: true };
-				if (!empty) {
-					const text = editor?.state.doc.textBetween(from, to, ' ').trim();
-					if (text && text.length <= 100) findTerm = text;
-				}
-				applyFindTerm();
-			});
-			findInput?.focus();
-		}
+		}			if (openMenu === 'find' && findBarOpened) {
+				findBarOpened = false;
+				// Only initialize the find fields when the bar opens. Keeping this
+				// work separate from the replace-row state is important: clicking
+				// the replace chevron updates the component while the menu remains
+				// open, and an effect that reacts to the whole find panel can then
+				// accidentally reset/rebuild the panel before the row is painted.
+				untrack(() => {
+					const { from, to, empty } = editor?.state.selection ?? { from: 0, to: 0, empty: true };
+					if (!empty) {
+						const text = editor?.state.doc.textBetween(from, to, ' ').trim();
+						if (text && text.length <= 100) findTerm = text;
+					}
+					applyFindTerm();
+				});
+				findInput?.focus();
+			}
 	});
 
 	// ── Find & replace ─────────────────────────────────────────────────────
 	function openFindBar() {
 		if (!editor) return;
 		openMenu = 'find';
+		findBarOpened = true;
 		// In readonly mode the toolbar (and its find trigger) doesn't
 		// render, so anchor to the wrapper card instead.
 		openTriggerEl = readonly ? wrapEl : (menuTriggers.find ?? null);
@@ -891,6 +890,7 @@
 	}
 
 	function closeFindBar() {
+		findBarOpened = false;
 		closeMenu();
 		if (!editor) return;
 		editor.commands.clearSearch();
