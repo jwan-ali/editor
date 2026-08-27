@@ -2932,10 +2932,14 @@
 		border-color: var(--ed-border);
 		background: var(--ed-accent-bg);
 	}
+	/* A pressed find option gets a solid fill so it is unmistakable
+	     against the hover state (hover is only a faint accent wash listed
+	     above). Default fill: --ed-primary background + --ed-primary-fg
+	     icon, which inverts in dark mode just like a pressed toolbar key. */
 	button.ed-ftgl.is-on {
-		border-color: color-mix(in srgb, var(--ed-primary) 35%, transparent);
-		background: color-mix(in srgb, var(--ed-primary) 10%, transparent);
-		color: var(--ed-primary);
+		border-color: var(--ed-primary);
+		background: var(--ed-primary);
+		color: var(--ed-primary-fg);
 	}
 	button.ed-ftgl:disabled {
 		opacity: 0.4;
