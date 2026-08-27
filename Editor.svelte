@@ -108,7 +108,15 @@
 	// editor card's `overflow-clip`, so no control ever reflows or replaces
 	// the toolbar row. One open slot: opening one closes any other.
 	type MenuId =
-		'blockType' | 'align' | 'color' | 'highlight' | 'link' | 'find' | 'ctxColor' | 'ctxHighlight';
+		| 'blockType'
+		| 'align'
+		| 'color'
+		| 'highlight'
+		| 'link'
+		| 'find'
+		| 'table'
+		| 'ctxColor'
+		| 'ctxHighlight';
 	let openMenu = $state<MenuId | null>(null);
 	// The trigger the open panel anchors to, and the panel element itself
 	// (bound by use:panel once rendered). Both drive outside-press dismissal
@@ -125,6 +133,7 @@
 		highlight: 'start',
 		link: 'start',
 		find: 'end',
+		table: 'start',
 		ctxColor: 'start',
 		ctxHighlight: 'start'
 	};
@@ -410,6 +419,58 @@
 	// Inline URL for the link panel (window.prompt is unavailable in Tauri's
 	// WebKitGTK, so a link dialog cannot rely on it).
 	let linkUrl = $state('');
+
+	// Word-style table size picker: the toolbar's table trigger opens a
+	// square grid of cells; hovering (or focus-moving) marks the rectangle
+	// from the top-left corner to the cell under the pointer, and clicking
+	// inserts a table of that size. The grid panel needs its own keyboard
+	// handler because `panelKeys` roves `.ed-item` rows, which the grid has
+	// none of.
+	const TABLE_GRID_SIZE = 10;
+	const TABLE_GRID_CELLS = Array.from({ length: TABLE_GRID_SIZE }, (_, i) => i);
+	let tableGridEl = $state<HTMLDivElement | null>(null);
+	// rows/cols of the currently highlighted rectangle; null = nothing
+	// highlighted yet ("Choose a size").
+	let tableHover = $state<{ rows: number; cols: number } | null>(null);
+
+	function insertTableFromGrid() {
+		if (!editor || !tableHover) return;
+		const { rows, cols } = tableHover;
+		closeMenu();
+		editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run();
+	}
+
+	// Grid keys: arrows move the highlight (and the focus, so the rectangle
+	// is visible without a mouse); Enter/Space insert; Escape closes the
+	// panel and refocuses the trigger (same contract as `panelKeys`).
+	function tableGridKeys(e: KeyboardEvent) {
+		if (e.key === 'Escape') {
+			const trg = openTriggerEl;
+			closeMenu();
+			trg?.focus();
+			return;
+		}
+		if (e.key === 'Enter' || e.key === ' ') {
+			e.preventDefault();
+			insertTableFromGrid();
+			return;
+		}
+		const step: Record<string, [number, number]> = {
+			ArrowUp: [-1, 0],
+			ArrowDown: [1, 0],
+			ArrowLeft: [0, -1],
+			ArrowRight: [0, 1]
+		};
+		const [dr, dc] = step[e.key] ?? [0, 0];
+		if (!dr && !dc) return;
+		e.preventDefault();
+		const cell = (e.target as HTMLElement).closest('button') as HTMLElement | null;
+		if (!cell) return;
+		const r = Math.min(TABLE_GRID_SIZE, Math.max(1, Number(cell.dataset.row) + dr));
+		const c = Math.min(TABLE_GRID_SIZE, Math.max(1, Number(cell.dataset.col) + dc));
+		tableHover = { rows: r, cols: c };
+		tableGridEl?.querySelector<HTMLButtonElement>(`[data-row="${r}"][data-col="${c}"]`)?.focus();
+	}
 
 	// ── Tooltips ──────────────────────────────────────────────────────────
 	// One delegated singleton instead of per-control popovers: elements opt
@@ -792,6 +853,11 @@
 			// returns nothing — never prefill from it.)
 			contextLinkInput?.focus();
 			contextLinkUrl = contextMenu?.href ?? editor?.getAttributes('link').href ?? '';
+		}
+		if (openMenu === 'table') {
+			// Fresh picker each open: a stale rectangle from the last
+			// insertion would mislead about what a click will insert.
+			tableHover = null;
 		}
 		if (openMenu === 'find') {
 			// The prefill and the search below both READ `findTerm`, which would
@@ -1389,6 +1455,9 @@
 			{#snippet findChildren()}
 				<Search class="ed-ic"></Search>
 			{/snippet}
+			{#snippet tableChildren()}
+				<Table2 class="ed-ic"></Table2>
+			{/snippet}
 			{@render toolButton(
 				Undo2,
 				'Undo',
@@ -1493,11 +1562,7 @@
 			{@render toolButton(ListChecks, 'Task list', tb.taskList, false, () =>
 				withEditor((e) => e.chain().focus().toggleTaskList().run())
 			)}
-			{@render toolButton(Table2, 'Insert table', false, false, () =>
-				withEditor((e) =>
-					e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-				)
-			)}
+			{@render toolDropdown('table', 'Insert table', openMenu === 'table', tableChildren)}
 			{@render toolButton(
 				Minus,
 				'Divider',
@@ -1959,6 +2024,48 @@
 					</button>
 				</div>
 			{/if}
+		</div>
+	{/if}
+	{#if openMenu === 'table'}
+		<div
+			bind:this={tableGridEl}
+			class="ed-panel ed-panel--table"
+			role="dialog"
+			aria-label="Insert table"
+			tabindex="-1"
+			use:panelAction={'table'}
+			onkeydown={tableGridKeys}
+		>
+			<!-- Word-style size picker: hovering/focusing a cell highlights
+			     the rectangle from the top-left corner to it; clicking (or
+			     Enter) inserts a table of that size. -->
+			<div class="ed-tgrid" role="grid" aria-label="Table size">
+				{#each TABLE_GRID_CELLS as r (r)}
+					{#each TABLE_GRID_CELLS as c (c)}
+						{@const rows = r + 1}
+						{@const cols = c + 1}
+						<button
+							type="button"
+							class="ed-tcell"
+							class:is-on={tableHover !== null && r < tableHover.rows && c < tableHover.cols}
+							data-row={rows}
+							data-col={cols}
+							role="gridcell"
+							aria-label={`${rows} by ${cols} table`}
+							onmouseenter={() => (tableHover = { rows, cols })}
+							onfocus={() => (tableHover = { rows, cols })}
+							onclick={() => insertTableFromGrid()}
+						></button>
+					{/each}
+				{/each}
+			</div>
+			<div class="ed-tgrid-lbl" aria-live="polite">
+				{#if tableHover}
+					Insert {tableHover.rows} × {tableHover.cols} table
+				{:else}
+					Choose a size…
+				{/if}
+			</div>
 		</div>
 	{/if}
 
@@ -2599,6 +2706,52 @@
 	.ed-panel--pal {
 		width: fit-content;
 		max-width: calc(100vw - 2rem);
+	}
+	/* Word-style table size picker: a square grid whose highlighted
+	   rectangle previews the inserted table. */
+	.ed-panel--table {
+		width: fit-content;
+		max-width: calc(100vw - 2rem);
+	}
+	.ed-tgrid {
+		display: grid;
+		/* Fixed tracks (not 1fr): the panel is `width: fit-content`, where
+		   fr tracks resolve against an indefinite container size. */
+		grid-template-columns: repeat(10, 1.125rem);
+		gap: 2px;
+		padding: 2px;
+	}
+	/* `button.` prefix: the `.tiptap-wrap button` base reset (border/background
+	   none) out-specifies a bare `.ed-tcell` class, which would render the
+	   grid as invisible empty squares — same trick as `button.ed-ftgl`. */
+	button.ed-tcell {
+		width: 1.125rem;
+		height: 1.125rem;
+		border: 1px solid var(--ed-border);
+		border-radius: 0.125rem;
+		background: var(--ed-accent-bg);
+		transition:
+			background-color 120ms,
+			border-color 120ms;
+	}
+	button.ed-tcell:hover,
+	button.ed-tcell:focus-visible {
+		border-color: var(--ed-ring);
+	}
+	/* The highlighted rectangle from the top-left corner to the hovered
+	   cell — the "selection" previewing the table that will be inserted. */
+	button.ed-tcell.is-on {
+		background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
+		border-color: color-mix(in srgb, var(--ed-primary) 45%, transparent);
+	}
+	.ed-tgrid-lbl {
+		margin-top: 0.375rem;
+		padding-top: 0.375rem;
+		border-top: 1px solid var(--ed-border);
+		text-align: center;
+		font-size: 0.75rem;
+		line-height: 1rem;
+		color: var(--ed-muted-fg);
 	}
 	.ed-item {
 		display: flex;
