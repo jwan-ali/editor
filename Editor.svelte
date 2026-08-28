@@ -2273,6 +2273,18 @@
 	.ed-btn--xs:hover {
 		background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
 	}
+	.ed-btn--xs.ed-btn--outline {
+		border: 1px solid color-mix(in srgb, var(--ed-muted-fg) 60%, transparent);
+		color: var(--ed-fg);
+		background: var(--ed-accent-bg);
+	}
+	.ed-btn--xs.ed-btn--outline:hover {
+		background: color-mix(in srgb, var(--ed-accent-bg) 80%, var(--ed-fg));
+	}
+	.ed-btn--xs.ed-btn--outline:disabled {
+		background: transparent;
+		opacity: 0.35;
+	}
 	.ed-btn--ghost {
 		background: transparent;
 		color: var(--ed-muted-fg);
