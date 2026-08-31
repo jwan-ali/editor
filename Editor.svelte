@@ -225,6 +225,11 @@
 	}
 	// Text colors and highlight tints chosen to read on both light and dark
 	// backgrounds. JSON-stored marks with inline styles need no CSS.
+	//
+	// The two palettes are one hue ramp at two lightnesses (mid tones for
+	// text, tints for highlight) and are aligned index for index, so both
+	// popovers fill the same 7-column grid and a hue sits in the same cell
+	// in each. Keep them the same length when editing either.
 	const TEXT_COLORS = [
 		'#ef4444',
 		'#f97316',
@@ -242,13 +247,22 @@
 		'#6b7280'
 	];
 	const HIGHLIGHT_COLORS = [
-		'#fef08a',
+		'#fecaca',
+		// One notch darker than the rest of the ramp: this tint shipped
+		// before, and dropping it would stop already-highlighted text from
+		// lighting up its swatch.
 		'#fdba74',
+		'#fde68a',
+		'#fef08a',
 		'#bbf7d0',
+		'#a7f3d0',
 		'#99f6e4',
 		'#bfdbfe',
+		'#c7d2fe',
+		'#ddd6fe',
 		'#e9d5ff',
 		'#fbcfe8',
+		'#fecdd3',
 		'#e5e7eb'
 	];
 
@@ -1401,6 +1415,10 @@
 	current: string | null,
 	pick: (hex: string | null) => void
 )}
+	<!-- One strip: the swatches overlap so the whole palette stays on a
+	     single line, then "None" beside them. DOM order is the paint order,
+	     so each swatch tucks under the one after it; hovering or selecting
+	     one lifts it clear of both neighbours. -->
 	<div class="ed-pal">
 		<div class="ed-pal-grid">
 			{#each colors as c (c)}
@@ -1410,6 +1428,7 @@
 					class:is-on={current === c}
 					style="background-color: {c};"
 					aria-label={c}
+					aria-pressed={current === c}
 					data-tip={c}
 					onclick={() => pick(c)}
 				></button>
@@ -2841,40 +2860,69 @@
 	}
 	.ed-pal {
 		display: flex;
-		align-items: stretch;
-		gap: 0.375rem;
-	}
-	.ed-pal-grid {
-		display: flex;
-		max-width: 100%;
-		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.375rem;
 	}
-	.ed-sw {
+	/* How far each swatch tucks under the next. Overlapping is what keeps
+	   all fourteen on one line: at this step the strip is ~13rem instead of
+	   the ~26rem an evenly spaced row would need. */
+	.ed-pal-grid {
+		--sw-overlap: 0.6rem;
+		display: flex;
+		align-items: center;
+	}
+	.ed-pal-grid .ed-sw + .ed-sw {
+		margin-left: calc(var(--sw-overlap) * -1);
+	}
+	/* `button.` prefix throughout: the `.tiptap-wrap button` reset
+	   out-specifies a bare class and was dropping the swatch border and the
+	   whole of `.ed-clear`'s box — same trick as `button.ed-tcell`. */
+	button.ed-sw {
+		position: relative;
 		width: 1.5rem;
 		height: 1.5rem;
 		border-radius: 9999px;
-		border: 1px solid color-mix(in srgb, var(--ed-ring) 40%, transparent);
-		transition: transform 120ms;
+		/* Two rings, both needed by the stack: the inset one bounds a pale
+		   highlight tint from the inside (a border would eat into the color),
+		   and the outer one in the panel's own background is the gap between
+		   overlapping swatches — without it, neighbouring hues merge. */
+		box-shadow:
+			inset 0 0 0 1px rgb(0 0 0 / 0.16),
+			0 0 0 2px var(--ed-popover-bg);
+		transition: box-shadow 120ms;
 	}
-	.ed-sw:hover {
-		transform: scale(1.1);
+	/* Lift out of the stack so the ring is not clipped by the swatch painted
+	   after it — the whole circle has to be visible to judge the color. */
+	button.ed-sw:hover,
+	button.ed-sw.is-on {
+		z-index: 1;
 	}
-	.ed-sw.is-on {
-		outline: 2px solid var(--ed-fg);
-		outline-offset: 2px;
+	button.ed-sw:hover {
+		box-shadow:
+			inset 0 0 0 1px rgb(0 0 0 / 0.16),
+			0 0 0 2px var(--ed-popover-bg),
+			0 0 0 3px var(--ed-ring);
+	}
+	/* Selection reads as a ring in the panel's own background, so it stays
+	   visible over any swatch color. Not `outline` — that is spoken for by
+	   the shared `:focus-visible` ring, and the two would stack. */
+	button.ed-sw.is-on {
+		box-shadow:
+			inset 0 0 0 1px rgb(0 0 0 / 0.16),
+			0 0 0 2px var(--ed-popover-bg),
+			0 0 0 3.5px var(--ed-fg);
 	}
 	.ed-vsep {
-		margin: 0.125rem 0;
 		width: 1px;
+		height: 1.25rem;
 		background: var(--ed-border);
 	}
-	.ed-clear {
+	button.ed-clear {
 		display: flex;
+		height: 1.75rem;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 0.25rem;
+		gap: 0.375rem;
 		border-radius: 0.375rem;
 		padding: 0 0.5rem;
 		font-size: 0.75rem;
@@ -2884,7 +2932,7 @@
 			background-color 120ms,
 			color 120ms;
 	}
-	.ed-clear:hover {
+	button.ed-clear:hover {
 		background: var(--ed-accent-bg);
 		color: var(--ed-accent-fg);
 	}
