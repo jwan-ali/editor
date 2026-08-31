@@ -859,23 +859,24 @@
 			// Fresh picker each open: a stale rectangle from the last
 			// insertion would mislead about what a click will insert.
 			tableHover = null;
-		}			if (openMenu === 'find' && findBarOpened) {
-				findBarOpened = false;
-				// Only initialize the find fields when the bar opens. Keeping this
-				// work separate from the replace-row state is important: clicking
-				// the replace chevron updates the component while the menu remains
-				// open, and an effect that reacts to the whole find panel can then
-				// accidentally reset/rebuild the panel before the row is painted.
-				untrack(() => {
-					const { from, to, empty } = editor?.state.selection ?? { from: 0, to: 0, empty: true };
-					if (!empty) {
-						const text = editor?.state.doc.textBetween(from, to, ' ').trim();
-						if (text && text.length <= 100) findTerm = text;
-					}
-					applyFindTerm();
-				});
-				findInput?.focus();
-			}
+		}
+		if (openMenu === 'find' && findBarOpened) {
+			findBarOpened = false;
+			// Only initialize the find fields when the bar opens. Keeping this
+			// work separate from the replace-row state is important: clicking
+			// the replace chevron updates the component while the menu remains
+			// open, and an effect that reacts to the whole find panel can then
+			// accidentally reset/rebuild the panel before the row is painted.
+			untrack(() => {
+				const { from, to, empty } = editor?.state.selection ?? { from: 0, to: 0, empty: true };
+				if (!empty) {
+					const text = editor?.state.doc.textBetween(from, to, ' ').trim();
+					if (text && text.length <= 100) findTerm = text;
+				}
+				applyFindTerm();
+			});
+			findInput?.focus();
+		}
 	});
 
 	// ── Find & replace ─────────────────────────────────────────────────────
@@ -2006,15 +2007,18 @@
 					/>
 					<button
 						type="button"
-						class="ed-btn ed-btn--xs ed-btn--outline"
+						class="ed-btn ed-btn--find"
 						disabled={findTotal === 0}
+						aria-label="Replace current match"
+						data-tip="Replace current match"
+						data-kbd="Enter"
 						onclick={replaceCurrent}
 					>
 						Replace
 					</button>
 					<button
 						type="button"
-						class="ed-btn ed-btn--xs ed-btn--outline"
+						class="ed-btn ed-btn--find"
 						disabled={findTotal === 0}
 						aria-label="Replace all occurrences"
 						data-tip="Replace all occurrences"
@@ -2300,6 +2304,28 @@
 	}
 	.ed-btn--outline:hover {
 		background: var(--ed-accent-bg);
+	}
+	/* Replace/All buttons in the find & replace bar: outlined controls sized
+	   to the replace input beside them, so each reads as its own button
+	   instead of the two labels running together as one "Replace All" string.
+	   `button.` prefix: the `.tiptap-wrap button` reset (border/background/
+	   padding/`font: inherit`) out-specifies a bare class and would strip all
+	   of this back to plain text — same trick as `button.ed-tcell`. */
+	button.ed-btn--find {
+		height: 2rem;
+		min-width: 3.25rem;
+		flex-shrink: 0;
+		padding: 0 0.625rem;
+		font-size: 0.8125rem;
+		font-weight: 500;
+		border: 1px solid var(--ed-border);
+		color: var(--ed-fg);
+		background: transparent;
+	}
+	button.ed-btn--find:hover {
+		border-color: var(--ed-ring);
+		background: var(--ed-accent-bg);
+		color: var(--ed-accent-fg);
 	}
 	.ed-btn--icon {
 		width: 2rem;
