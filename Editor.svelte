@@ -1933,9 +1933,12 @@
 					<span class="ed-count ed-miss">No results</span>
 				{/if}
 			</div>
-			<!-- Replace toggle only in edit mode -->
+			<!-- Navigation row: fold toggle on the rail, match stepping and
+		     close on the right. No `.ed-gap` — the icon cluster sits at the
+		     row's tight 2px like the toolbar's, and the flexible spacer sets
+		     the only gap that matters here. -->
 			{#if !readonly}
-				<div class="ed-row ed-gap ed-mt">
+				<div class="ed-row">
 					<span class="ed-lead">
 						<button
 							type="button"
@@ -1971,7 +1974,7 @@
 					>
 						<ArrowDown class="ed-ic"></ArrowDown>
 					</button>
-					<span aria-hidden="true" class="ed-sep"></span>
+					<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 					<button
 						type="button"
 						class="ed-btn ed-btn--icon ed-btn--ghost"
@@ -1984,9 +1987,10 @@
 				</div>
 			{/if}
 			{#if !readonly && findReplaceOpen}
-				<span aria-hidden="true" class="ed-hr"></span>
 				<!-- Replace field mirrors the find row's icon so both inputs
-			     share the same left edge; buttons sit on the right. -->
+			     share the same left edge; buttons sit on the right. No divider
+			     above it: unfolding then adds one row at the same gap as every
+			     other, so the bar grows without a spacing step. -->
 				<div class="ed-row ed-gap">
 					<span class="ed-lead"><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span>
 					<input
@@ -2737,9 +2741,27 @@
 		width: 20rem;
 		max-width: calc(100vw - 2rem);
 	}
+	/* Find & replace bar. A flex column owns *all* vertical rhythm: every row
+	   is spaced by this one gap (matching `.ed-gap` horizontally), so folding
+	   the replace row in and out cannot introduce a step the other rows do
+	   not have. Nothing inside the panel sets its own margin. */
 	.ed-panel--find {
-		width: min(29rem, calc(100vw - 2rem));
-		padding: 0.75rem 0.875rem;
+		display: flex;
+		width: min(27rem, calc(100vw - 2rem));
+		flex-direction: column;
+		gap: 0.375rem;
+		padding: 0.5rem 0.625rem;
+	}
+	/* Every control in the bar runs one notch under the 2rem panel default,
+	   so all three rows are the same height and the bar stays compact. The
+	   fold toggle keeps `.ed-lead`'s smaller size — it sits in the rail. */
+	.ed-panel--find .ed-in,
+	.ed-panel--find button.ed-btn--find,
+	.ed-panel--find .ed-btn--icon {
+		height: 1.75rem;
+	}
+	.ed-panel--find .ed-btn--icon {
+		width: 1.75rem;
 	}
 	.ed-panel--pal {
 		width: fit-content;
@@ -2898,15 +2920,6 @@
 	.ed-grow {
 		flex: 1;
 	}
-	.ed-mt {
-		margin-top: 0.375rem;
-	}
-	.ed-hr {
-		display: block;
-		margin: 0.5rem 0;
-		height: 1px;
-		background: var(--ed-border);
-	}
 	.ed-count {
 		flex-shrink: 0;
 		font-size: 0.75rem;
@@ -2923,7 +2936,8 @@
 	}
 	.ed-findbox .ed-in {
 		width: 100%;
-		padding-right: 6rem;
+		/* Clears the three toggles (3 × 1.375rem + gaps + right offset). */
+		padding-right: 5rem;
 	}
 	.ed-findopts {
 		position: absolute;
@@ -2936,7 +2950,7 @@
 	   icon share this fixed-width centered cell so all three line up. */
 	.ed-lead {
 		display: flex;
-		width: 1.75rem;
+		width: 1.5rem;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
@@ -2949,9 +2963,11 @@
 		font-weight: 500;
 		color: var(--ed-amber);
 	}
+	/* Sized to sit inside the 1.75rem find field with clearance on both
+	   sides, so the toggles never crowd the field's border. */
 	button.ed-ftgl {
 		display: inline-flex;
-		height: 1.75rem;
+		height: 1.375rem;
 		align-items: center;
 		justify-content: center;
 		border: 1px solid transparent;
