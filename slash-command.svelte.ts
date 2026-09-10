@@ -36,38 +36,16 @@ import {
 	Text
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
-
-/**
- * Images picked from the slash palette take the same path as the toolbar,
- * paste and drop: upload to `/api/kb/images`, insert the returned `/uploads/…`
- * URL. The palette previously embedded a base64 data URL straight into the
- * stored document — the exact behaviour the other paths were migrated away
- * from, since a single screenshot permanently ballooned `kb_page.content`.
- * The 5 MB cap mirrors `MAX_IMAGE_BYTES` on the endpoint and in Editor.svelte;
- * failures surface through the app-wide sonner Toaster, which this module has
- * no other way to reach.
- */
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+import { uploadImageFile } from './upload';
 
 async function uploadAndInsert(editor: Editor, file: File): Promise<void> {
-	if (!file.type.startsWith('image/')) return;
-	if (file.size > MAX_IMAGE_BYTES) {
-		toast.error('Image too large. Maximum 5 MB.');
+	const result = await uploadImageFile(file);
+	if ('error' in result && result.error) {
+		toast.error(result.error);
 		return;
 	}
-	try {
-		const fd = new FormData();
-		fd.set('image', file);
-		const res = await fetch('/api/kb/images', { method: 'POST', body: fd });
-		if (!res.ok) {
-			const body = (await res.json().catch(() => null)) as { message?: string } | null;
-			toast.error(body?.message ?? 'Image upload failed.');
-			return;
-		}
-		const { url } = (await res.json()) as { url: string };
-		editor.chain().focus().setImage({ src: url, alt: file.name }).run();
-	} catch {
-		toast.error('Image upload failed.');
+	if ('url' in result) {
+		editor.chain().focus().setImage({ src: result.url, alt: file.name }).run();
 	}
 }
 

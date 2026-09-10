@@ -11,7 +11,6 @@
 // ---------------------------------------------------------------------------
 
 import type { JSONContent } from '@tiptap/core';
-import { SafeLink } from '../../safe-link';
 
 /**
  * Convert stored KB content (ProseMirror JSON, '' for empty) to a .docx
@@ -32,51 +31,10 @@ export async function pageContentToDocx(content: string, title: string): Promise
 	return Buffer.from(buf as ArrayBuffer);
 }
 
-/**
- * Serialize the stored JSON document to HTML. The extension set mirrors the
- * editor minus the UI-only extensions (SlashCommand, Placeholder, find &
- * replace, CodeBlockHighlight — plain CodeBlock renders the `language` attr).
- * The JSON-only formatting marks (TextStyle/Color/Highlight/TextAlign) must be
- * registered or generateHTML would not know their marks.
- */
 async function docToHtml(doc: JSONContent): Promise<string> {
-	const [
-		{ generateHTML },
-		{ StarterKit },
-		{ Image },
-		{ CodeBlock },
-		{ TableKit },
-		{ TaskList },
-		{ TaskItem },
-		{ TextStyle },
-		{ Color },
-		{ Highlight },
-		{ TextAlign }
-	] = await Promise.all([
+	const [{ generateHTML }, { createExportExtensions }] = await Promise.all([
 		import('@tiptap/html'),
-		import('@tiptap/starter-kit'),
-		import('@tiptap/extension-image'),
-		import('@tiptap/extension-code-block'),
-		import('@tiptap/extension-table'),
-		import('@tiptap/extension-task-list'),
-		import('@tiptap/extension-task-item'),
-		import('@tiptap/extension-text-style'),
-		import('@tiptap/extension-color'),
-		import('@tiptap/extension-highlight'),
-		import('@tiptap/extension-text-align')
+		import('../../extensions')
 	]);
-
-	return generateHTML(doc, [
-		StarterKit.configure({ link: false, codeBlock: false }),
-		SafeLink,
-		Image,
-		CodeBlock,
-		TableKit,
-		TaskList,
-		TaskItem.configure({ nested: true }),
-		TextStyle,
-		Color,
-		Highlight.configure({ multicolor: true }),
-		TextAlign.configure({ types: ['heading', 'paragraph'] })
-	]);
+	return generateHTML(doc, await createExportExtensions());
 }

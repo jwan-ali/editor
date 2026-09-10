@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
+	import './tokens.css';
 
 	let { state }: { state: SlashCommandPopupState } = $props();
 </script>
@@ -27,30 +28,6 @@
 </div>
 
 <style>
-	/* The suggestion plugin mounts this popup on document.body — outside the
-	   editor's `.tiptap-wrap` scope — so the token palette is duplicated here
-	   verbatim from Editor.svelte. Keep the two in sync. */
-	.sc-pop {
-		--ed-border: #e5e5e5;
-		--ed-accent-bg: #f5f5f5;
-		--ed-accent-fg: #171717;
-		--ed-muted-fg: #737373;
-		--ed-ring: #a3a3a3;
-		--ed-popover-bg: #ffffff;
-		--ed-popover-fg: #0a0a0a;
-	}
-	/* Dark mode: triggered by the `.dark` class on `<html>`, set
-	   synchronously by app.html and maintained by mode-watcher.
-	   See Editor.svelte's design-token comment for rationale. */
-	:global(html.dark) .sc-pop {
-		--ed-border: rgb(255 255 255 / 0.14);
-		--ed-accent-bg: #303030;
-		--ed-accent-fg: #fafafa;
-		--ed-muted-fg: #a3a3a3;
-		--ed-ring: rgb(255 255 255 / 0.45);
-		--ed-popover-bg: #202020;
-		--ed-popover-fg: #ededed;
-	}
 	.sc-pop {
 		width: 16rem;
 		overflow: hidden;

@@ -48,6 +48,9 @@
 	} from '@lucide/svelte';
 	import { editorMenus, resolveMenuActions } from './editor-menus';
 	import type { ContextMenuAction, MenuTargetType } from './editor-menus';
+	import { TEXT_COLORS, HIGHLIGHT_COLORS } from './constants';
+	import { uploadImageFile } from './upload';
+	import './tokens.css';
 
 	export type EditorFns = {
 		/** Serialized ProseMirror document (empty string when the doc is empty). */
@@ -63,13 +66,16 @@
 		readonly = false,
 		onReady,
 		onUpdate,
-		onFindOpen
+		onFindOpen,
+		uploadImage = (file: File) => uploadImageFile(file)
 	}: {
 		initialValue?: string;
 		readonly?: boolean;
 		onReady?: (fns: EditorFns) => void;
 		onUpdate?: (markdown: string) => void;
 		onFindOpen?: (open: boolean) => void;
+		/** Override image upload — useful for tests or non-KB hosts. */
+		uploadImage?: (file: File) => Promise<{ url: string } | { error: string }>;
 	} = $props();
 
 	let wrapEl: HTMLDivElement;
@@ -223,48 +229,7 @@
 			e.key === 'ArrowDown' ? (idx + 1) % items.length : (idx - 1 + items.length) % items.length;
 		items[next]?.focus();
 	}
-	// Text colors and highlight tints chosen to read on both light and dark
-	// backgrounds. JSON-stored marks with inline styles need no CSS.
-	//
-	// The two palettes are one hue ramp at two lightnesses (mid tones for
-	// text, tints for highlight) and are aligned index for index, so both
-	// popovers fill the same 7-column grid and a hue sits in the same cell
-	// in each. Keep them the same length when editing either.
-	const TEXT_COLORS = [
-		'#ef4444',
-		'#f97316',
-		'#f59e0b',
-		'#eab308',
-		'#22c55e',
-		'#10b981',
-		'#14b8a6',
-		'#3b82f6',
-		'#6366f1',
-		'#8b5cf6',
-		'#a855f7',
-		'#ec4899',
-		'#f43f5e',
-		'#6b7280'
-	];
-	const HIGHLIGHT_COLORS = [
-		'#fecaca',
-		// One notch darker than the rest of the ramp: this tint shipped
-		// before, and dropping it would stop already-highlighted text from
-		// lighting up its swatch.
-		'#fdba74',
-		'#fde68a',
-		'#fef08a',
-		'#bbf7d0',
-		'#a7f3d0',
-		'#99f6e4',
-		'#bfdbfe',
-		'#c7d2fe',
-		'#ddd6fe',
-		'#e9d5ff',
-		'#fbcfe8',
-		'#fecdd3',
-		'#e5e7eb'
-	];
+	// TEXT_COLORS / HIGHLIGHT_COLORS live in ./constants.ts (shared).
 
 	// Block type / alignment dropdown options. `key` doubles as the toolbar
 	// state value (refreshToolbar sets it; the trigger label, icon and menu
@@ -1026,12 +991,6 @@
 		imageInput?.click();
 	}
 
-	// Images are uploaded to `/api/kb/images` (magic-byte sniffed, served from
-	// `/uploads/…`) and inserted as URLs — the previous behaviour embedded the
-	// file as a base64 data URL inside the stored ProseMirror document, so a
-	// single screenshot ballooned the page row and every subsequent load.
-	const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-
 	function showImageStatus(message: string) {
 		imageStatus = message;
 		clearTimeout(imageStatusTimer);
@@ -1039,25 +998,15 @@
 	}
 
 	async function uploadAndInsert(file: File) {
-		if (!editor || !file.type.startsWith('image/')) return;
-		if (file.size > MAX_IMAGE_BYTES) {
-			showImageStatus('Image too large. Maximum 5 MB.');
-			return;
-		}
+		if (!editor) return;
 		imageUploading = true;
 		try {
-			const fd = new FormData();
-			fd.set('image', file);
-			const res = await fetch('/api/kb/images', { method: 'POST', body: fd });
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { message?: string } | null;
-				showImageStatus(body?.message ?? 'Image upload failed.');
+			const result = await uploadImage(file);
+			if ('error' in result) {
+				if (result.error) showImageStatus(result.error);
 				return;
 			}
-			const { url } = (await res.json()) as { url: string };
-			editor.chain().focus().setImage({ src: url, alt: file.name }).run();
-		} catch {
-			showImageStatus('Image upload failed.');
+			editor.chain().focus().setImage({ src: result.url, alt: file.name }).run();
 		} finally {
 			imageUploading = false;
 		}
@@ -1098,40 +1047,9 @@
 		document.addEventListener('focusout', onDocFocusOut);
 		document.addEventListener('pointerdown', onDocPointerDown);
 
-		const [
-			{ Editor },
-			{ StarterKit },
-			{ Markdown },
-			{ Placeholder },
-			{ Image },
-			{ TableKit },
-			{ TaskList },
-			{ TaskItem },
-			{ SlashCommand },
-			{ CodeBlockHighlight },
-			{ SafeLink },
-			{ Color },
-			{ TextStyle },
-			{ Highlight },
-			{ TextAlign },
-			{ FindAndReplace }
-		] = await Promise.all([
+		const [{ Editor }, { createClientExtensions }] = await Promise.all([
 			import('@tiptap/core'),
-			import('@tiptap/starter-kit'),
-			import('@tiptap/markdown'),
-			import('@tiptap/extension-placeholder'),
-			import('@tiptap/extension-image'),
-			import('@tiptap/extension-table'),
-			import('@tiptap/extension-task-list'),
-			import('@tiptap/extension-task-item'),
-			import('./slash-command.svelte.ts'),
-			import('./code-block-highlight.ts'),
-			import('./safe-link'),
-			import('@tiptap/extension-color'),
-			import('@tiptap/extension-text-style'),
-			import('@tiptap/extension-highlight'),
-			import('@tiptap/extension-text-align'),
-			import('@tiptap/extension-find-and-replace')
+			import('./extensions')
 		]);
 
 		// Guard against the race where the component is destroyed before the
@@ -1139,46 +1057,7 @@
 		// detached element and the caret never appears.
 		if (destroyed || !containerEl) return;
 
-		// The Link extension is the shared SafeLink (see ./safe-link.ts):
-		// it guards typed/pasted URLs in the visual editor and, server-side,
-		// the WordPress import's markdown→document parses.
-		const extensions: Extensions = [
-			// StarterKit's bundled Link and CodeBlock are disabled — a duplicate
-			// name (SafeLink below, CodeBlockHighlight for the lowlight plugin)
-			// is deduped inconsistently across the pre-bundled chunk graph and
-			// crashes ProseMirror with "different instances of a keyed plugin".
-			StarterKit.configure({ link: false, codeBlock: false }),
-			SafeLink,
-			// Raw HTML in stored content is never executed: the @tiptap/markdown
-			// parser maps `html` tokens through the schema's own parseDOM rules,
-			// so tags the schema does not know (script, div with onload, …) are
-			// dropped or kept as literal text — see
-			// docs/details/kb-wordpress-import.md.
-			Markdown,
-			Placeholder.configure({ placeholder: "Type '/' for commands…" }),
-			Image,
-			TableKit,
-			TaskList,
-			TaskItem.configure({ nested: true }),
-			CodeBlockHighlight,
-			// JSON-only formatting: color/highlight/alignment are stored in the
-			// ProseMirror document and rendered inline; the markdown source view
-			// and export simply drop them (markdown is one-way — see
-			// docs/frontend-conventions.md). TextStyle must be registered
-			// explicitly — Color's setColor command throws without it.
-			// Registered in every mode so the readonly view renders the marks.
-			TextStyle,
-			Color,
-			Highlight.configure({ multicolor: true }),
-			TextAlign.configure({ types: ['heading', 'paragraph'] })
-		];
-		if (!readonly) {
-			extensions.push(SlashCommand);
-		}
-
-		// FindAndReplace works in both edit and readonly modes so the
-		// view page can search within article content via Cmd+F.
-		extensions.push(FindAndReplace.configure({ searchDebounceMs: 0, injectCSS: false }));
+		const extensions = await createClientExtensions({ withSlash: !readonly });
 
 		editor = new Editor({
 			element: containerEl,
@@ -2140,51 +2019,7 @@
 </div>
 
 <style>
-	/* ── Design tokens ──────────────────────────────────────── */
-	/* Self-contained neutral palette (the shadcn `neutral` scale this
-	   component was themed with). Light values are the default; hosts flip to
-	   dark with an ancestor `.dark` class, or the OS preference when the host
-	   expresses no explicit choice (an explicit `.light` class therefore wins
-	   over a dark OS setting — mode-watcher pins both classes). Everything
-	   below consumes these vars only, so retuning the look is one block. */
-	.tiptap-wrap {
-		--ed-fg: #0a0a0a;
-		--ed-muted-bg: #f5f5f5;
-		--ed-muted-fg: #737373;
-		--ed-border: #e5e5e5;
-		--ed-accent-bg: #f5f5f5;
-		--ed-accent-fg: #171717;
-		--ed-primary: #171717;
-		--ed-primary-fg: #fafafa;
-		--ed-destructive: #dc2626;
-		--ed-ring: #a3a3a3;
-		--ed-popover-bg: #ffffff;
-		--ed-popover-fg: #0a0a0a;
-		--ed-amber: #f59e0b;
-	}
-	/* Dark mode: triggered by the `.dark` class on `<html>`, which is
-	   set synchronously by the inline script in app.html (reads localStorage
-	   + OS preference) before the first paint, then maintained by the
-	   mode-watcher library. No @media (prefers-color-scheme: dark) fallback
-	   — app.html's script already handles all four cases (explicit
-	   light/dark/system-light/system-dark), so a media-query fallback
-	   can only race against mode-watcher's own class management and apply
-	   dark tokens to a page that the user configured as light. */
-	:global(html.dark) .tiptap-wrap {
-		--ed-fg: #ededed;
-		--ed-muted-bg: #262626;
-		--ed-muted-fg: #a3a3a3;
-		--ed-border: rgb(255 255 255 / 0.14);
-		--ed-accent-bg: #303030;
-		--ed-accent-fg: #fafafa;
-		--ed-primary: #ededed;
-		--ed-primary-fg: #171717;
-		--ed-destructive: #f87171;
-		--ed-ring: rgb(255 255 255 / 0.45);
-		--ed-popover-bg: #202020;
-		--ed-popover-fg: #ededed;
-		--ed-amber: #fbbf24;
-	}
+	/* Tokens imported from ./tokens.css — not repeated here. */
 
 	/* ── Shared primitives ──────────────────────────────────── */
 	.tiptap-wrap button {

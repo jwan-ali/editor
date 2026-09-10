@@ -1,0 +1,44 @@
+/* Shared design tokens for the editor — imported by both Editor.svelte
+   and SlashCommandList.svelte so the palette stays in sync. */
+
+.tiptap-wrap,
+.sc-pop {
+	--ed-border: #e5e5e5;
+	--ed-accent-bg: #f5f5f5;
+	--ed-accent-fg: #171717;
+	--ed-muted-fg: #737373;
+	--ed-ring: #a3a3a3;
+	--ed-popover-bg: #ffffff;
+	--ed-popover-fg: #0a0a0a;
+}
+
+/* Dark mode: triggered by the `.dark` class on `<html>`, set
+   synchronously by app.html and maintained by mode-watcher. */
+html.dark .tiptap-wrap,
+html.dark .sc-pop {
+	--ed-border: rgb(255 255 255 / 0.14);
+	--ed-accent-bg: #303030;
+	--ed-accent-fg: #fafafa;
+	--ed-muted-fg: #a3a3a3;
+	--ed-ring: rgb(255 255 255 / 0.45);
+	--ed-popover-bg: #202020;
+	--ed-popover-fg: #ededed;
+}
+
+.tiptap-wrap {
+	--ed-fg: #0a0a0a;
+	--ed-muted-bg: #f5f5f5;
+	--ed-primary: #171717;
+	--ed-primary-fg: #fafafa;
+	--ed-destructive: #dc2626;
+	--ed-amber: #f59e0b;
+}
+
+html.dark .tiptap-wrap {
+	--ed-fg: #ededed;
+	--ed-muted-bg: #262626;
+	--ed-primary: #ededed;
+	--ed-primary-fg: #171717;
+	--ed-destructive: #f87171;
+	--ed-amber: #fbbf24;
+}
