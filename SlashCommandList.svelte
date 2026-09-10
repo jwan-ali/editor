@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
 	import './tokens.css';
+	import './editor.css';
 
 	let { state }: { state: SlashCommandPopupState } = $props();
 </script>

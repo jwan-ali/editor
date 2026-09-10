@@ -20,7 +20,6 @@ import { Extension, type Editor, type Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
 import Suggestion, { type SuggestionProps } from '@tiptap/suggestion';
 import { mount, unmount, type Component } from 'svelte';
-import { toast } from 'svelte-sonner';
 import {
 	Heading1,
 	Heading2,
@@ -36,17 +35,27 @@ import {
 	Text
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
-import { uploadImageFile } from './upload';
+import { pickImageFile, uploadImageFile } from './upload';
+import { wrapIndex } from './roving';
+
+/** Called when an upload fails with a user-visible message. */
+type SlashErrorHandler = (message: string) => void;
+let slashOnError: SlashErrorHandler | null = null;
+
+export function setSlashErrorHandler(handler: SlashErrorHandler | null): void {
+	slashOnError = handler;
+}
 
 async function uploadAndInsert(editor: Editor, file: File): Promise<void> {
 	const result = await uploadImageFile(file);
-	if ('error' in result && result.error) {
-		toast.error(result.error);
+	if ('error' in result) {
+		if (result.error) {
+			if (slashOnError) slashOnError(result.error);
+			else console.error(result.error);
+		}
 		return;
 	}
-	if ('url' in result) {
-		editor.chain().focus().setImage({ src: result.url, alt: file.name }).run();
-	}
+	editor.chain().focus().setImage({ src: result.url, alt: file.name }).run();
 }
 
 export type SlashCommandItem = {
@@ -149,25 +158,10 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['picture', 'photo', 'upload', 'img'],
 		icon: ImageIcon,
 		command: ({ editor, range }) => {
-			// Close the palette and drop the typed "/" text first, then open a
-			// native file picker.
 			editor.chain().focus().deleteRange(range).run();
-			const input = document.createElement('input');
-			input.type = 'file';
-			input.accept = 'image/*';
-			input.style.display = 'none';
-			input.addEventListener('change', () => {
-				// Remove the node on EVERY outcome — it was only cleaned up on
-				// `cancel`, so every successful pick leaked one hidden input onto
-				// `<body>` for the life of the page.
-				input.remove();
-				const file = input.files?.[0];
-				if (!file) return;
-				uploadAndInsert(editor, file);
+			pickImageFile().then((file) => {
+				if (file) uploadAndInsert(editor, file);
 			});
-			input.addEventListener('cancel', () => input.remove());
-			document.body.appendChild(input);
-			input.click();
 		}
 	},
 	{
@@ -267,12 +261,11 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 						onKeyDown: ({ event }) => {
 							if (!state.items.length) return false;
 							if (event.key === 'ArrowDown') {
-								state.selectedIndex = (state.selectedIndex + 1) % state.items.length;
+								state.selectedIndex = wrapIndex(state.selectedIndex, state.items.length, 1);
 								return true;
 							}
 							if (event.key === 'ArrowUp') {
-								state.selectedIndex =
-									(state.selectedIndex - 1 + state.items.length) % state.items.length;
+								state.selectedIndex = wrapIndex(state.selectedIndex, state.items.length, -1);
 								return true;
 							}
 							if (event.key === 'Enter') {

@@ -1,0 +1,94 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ALIGN_OPTIONS, BLOCK_TYPES, createToolbarState } from './toolbar.svelte';
+
+function mockEditor(overrides: Record<string, unknown> = {}) {
+	const defaultState = {
+		isActive: vi.fn(() => false),
+		getAttributes: vi.fn((name: string) =>
+			name === 'textStyle' ? { color: null } : { color: null }
+		),
+		can: vi.fn(() => ({
+			chain: () => ({ focus: () => ({ undo: () => ({ run: () => true }), redo: () => ({ run: () => true }) }) })
+		})),
+		...overrides
+	};
+	return defaultState as unknown as import('@tiptap/core').Editor;
+}
+
+describe('toolbar state', () => {
+	it('BLOCK_TYPES has 5 entries with unique keys', () => {
+		const keys = BLOCK_TYPES.map((b) => b.key);
+		expect(keys).toEqual(['paragraph', 'heading1', 'heading2', 'heading3', 'heading4']);
+		expect(new Set(keys).size).toBe(5);
+	});
+
+	it('ALIGN_OPTIONS has 4 entries', () => {
+		expect(ALIGN_OPTIONS.map((a) => a.key)).toEqual(['left', 'center', 'right', 'justify']);
+	});
+
+	it('refreshToolbar maps isActive and getAttributes', () => {
+		const editor = mockEditor({
+			isActive: vi.fn((name: unknown) => name === 'bold'),
+			getAttributes: vi.fn((name: string) =>
+				name === 'textStyle' ? { color: '#ef4444' } : name === 'highlight' ? { color: '#fecaca' } : {}
+			),
+			can: vi.fn(() => ({
+				chain: () => ({ focus: () => ({ undo: () => ({ run: () => true }), redo: () => ({ run: () => false }) }) })
+			}))
+		});
+		const tb = createToolbarState(() => editor);
+		tb.refreshToolbar();
+		expect(tb.tb.bold).toBe(true);
+		expect(tb.tb.italic).toBe(false);
+		expect(tb.tb.color).toBe('#ef4444');
+		expect(tb.tb.highlight).toBe('#fecaca');
+		expect(tb.tb.undo).toBe(true);
+		expect(tb.tb.redo).toBe(false);
+	});
+
+	it('refreshToolbar resolves blockType from heading levels', () => {
+		const editor = mockEditor({
+			isActive: vi.fn((name: unknown, opts?: unknown) => {
+				if (typeof name === 'string' && name === 'heading') return (opts as { level: number })?.level === 2;
+				return false;
+			})
+		});
+		const tb = createToolbarState(() => editor);
+		tb.refreshToolbar();
+		expect(tb.tb.blockType).toBe('heading2');
+		expect(tb.currentBlock.key).toBe('heading2');
+	});
+
+	it('refreshToolbar falls back to paragraph when no heading active', () => {
+		const editor = mockEditor();
+		const tb = createToolbarState(() => editor);
+		tb.refreshToolbar();
+		expect(tb.tb.blockType).toBe('paragraph');
+	});
+
+	it('refreshToolbar resolves align', () => {
+		const editor = mockEditor({
+			isActive: vi.fn((what: unknown) => {
+				if (typeof what === 'object' && what !== null && 'textAlign' in (what as Record<string, unknown>)) {
+					return (what as { textAlign: string }).textAlign === 'center';
+				}
+				return false;
+			})
+		});
+		const tb = createToolbarState(() => editor);
+		tb.refreshToolbar();
+		expect(tb.tb.align).toBe('center');
+		expect(tb.currentAlign.key).toBe('center');
+	});
+
+	it('refreshToolbar is no-op without editor', () => {
+		const tb = createToolbarState(() => null);
+		expect(() => tb.refreshToolbar()).not.toThrow();
+	});
+
+	it('blockTypeItems and alignItems expose same arrays', () => {
+		const tb = createToolbarState(() => null);
+		expect(tb.blockTypeItems).toBe(BLOCK_TYPES);
+		expect(tb.alignItems).toBe(ALIGN_OPTIONS);
+	});
+});

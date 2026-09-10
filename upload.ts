@@ -6,6 +6,23 @@ import { MAX_IMAGE_BYTES, IMAGE_UPLOAD_URL } from './constants';
 
 export type UploadResult = { url: string } | { error: string };
 
+/** Open a native file picker and resolve with the chosen image file, or null on cancel. */
+export function pickImageFile(accept = 'image/*'): Promise<File | null> {
+	return new Promise((resolve) => {
+		const input = document.createElement('input');
+		input.type = 'file';
+		input.accept = accept;
+		input.style.display = 'none';
+		input.addEventListener('change', () => {
+			input.remove();
+			resolve(input.files?.[0] ?? null);
+		});
+		input.addEventListener('cancel', () => input.remove());
+		document.body.appendChild(input);
+		input.click();
+	});
+}
+
 /** Upload an image file and return the inserted URL or an error message. */
 export async function uploadImageFile(file: File): Promise<UploadResult> {
 	if (!file.type.startsWith('image/')) return { error: '' };
