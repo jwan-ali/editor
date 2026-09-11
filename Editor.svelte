@@ -18,7 +18,6 @@
 	import ContextBubble from './components/ContextBubble.svelte';
 	import FindPanel from './components/FindPanel.svelte';
 	import TableGrid from './components/TableGrid.svelte';
-	import LinkPanel from './components/LinkPanel.svelte';
 	import TooltipOverlay from './components/TooltipOverlay.svelte';
 	import MenuPanel from './components/MenuPanel.svelte';
 	import PalettePanel from './components/PalettePanel.svelte';
@@ -62,7 +61,7 @@
 	let wrapEl: HTMLDivElement;
 	let containerEl: HTMLDivElement;
 	let imageInput: HTMLInputElement;
-	let linkInput = $state<HTMLInputElement | null>(null);
+	// Plain (non-$state): a tiptap instance must not be wrapped in a reactive proxy.
 	let editor: Editor | null = null;
 	let ready = $state(false);
 	let destroyed = false;
@@ -102,8 +101,6 @@
 	// BLOCK_TYPES menu shortcuts use the same formatter, so the ⌘/Ctrl style
 	// stays consistent between the toolbar row and the block-type panel.
 	setShortcutFormatter(key);
-
-	let linkUrl = $state('');
 
 	let imageStatus = $state<string | null>(null);
 	let imageStatusTimer: ReturnType<typeof setTimeout> | undefined;
@@ -198,13 +195,10 @@
 	});
 
 	$effect(() => {
-		if (panel.openMenu === 'link') {
-			linkInput?.focus();
-			linkUrl = editor?.getAttributes('link').href ?? '';
-		}
 		if (ctx.contextLinkOpen) {
 			ctx.contextLinkInput?.focus();
-			ctx.contextLinkUrl = ctx.contextMenu?.href ?? editor?.getAttributes('link').href ?? '';
+			ctx.contextLinkUrl =
+				ctx.contextLinkUrl || ctx.contextMenu?.href || (editor?.getAttributes('link').href ?? '');
 		}
 		if (panel.openMenu === 'table') {
 			tableGrid.tableHover = null;
@@ -387,7 +381,14 @@
 			self-rounded top corners because the editor card drops
 			`overflow-clip` (it would break the stickiness).
 		-->
-		<Toolbar {panel} {toolbar} {withEditor} {pickImage} {imageUploading} />
+		<Toolbar
+			{panel}
+			{toolbar}
+			{withEditor}
+			{pickImage}
+			{imageUploading}
+			openLinkForm={() => ctx.openLinkForm()}
+		/>
 
 		{#if imageStatus}
 			<div class="ed-imgerr" role="status">
@@ -466,9 +467,6 @@
 			current={toolbar.tb.highlight}
 			pick={applyHighlight}
 		/>
-	{/if}
-	{#if panel.openMenu === 'link'}
-		<LinkPanel {panel} bind:linkUrl bind:linkInput hasLink={toolbar.tb.link} {withEditor} />
 	{/if}
 	{#if panel.openMenu === 'find'}
 		<FindPanel {panel} {find} {readonly} {closeFindBar} />

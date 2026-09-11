@@ -4,6 +4,7 @@
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { editorMenus, resolveMenuActions, type EditorMenusConfig } from '../editor-menus';
+	import LinkForm from './LinkForm.svelte';
 
 	let {
 		ctx,
@@ -19,23 +20,28 @@
 		menus?: EditorMenusConfig;
 	} = $props();
 
-	function applyContextLink() {
-		withEditor((editor) => {
-			const url = ctx.contextLinkUrl.trim();
-			if (url) editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
-			else editor.chain().focus().extendMarkRange('link').unsetLink().run();
-		});
+	// Preview card, link branch: shows where a link goes before you act on it.
+	function openEditForm() {
+		ctx.contextLinkOpen = true;
+	}
+
+	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
+	// which does not apply to the bubble.
+	function closeEditForm() {
 		ctx.contextLinkOpen = false;
+		withEditor((ed) => ed.chain().focus().run());
 	}
 </script>
 
 {#if ctx.contextMenu}
 	{@const actions = resolveMenuActions(ctx.contextMenu.type, readonly, menus)}
+	{@const isLink = ctx.contextMenu.type === 'link'}
 	{#if actions.length > 0}
 		<div
 			bind:this={ctx.contextMenuEl}
 			class="ed-bubble"
 			class:below={ctx.contextMenu.below}
+			class:ed-bubble--card={isLink && !ctx.contextLinkOpen}
 			style="left: {ctx.contextMenu.x}px; top: {ctx.contextMenu.y -
 				(ctx.contextMenu.below ? 0 : 8)}px;"
 			role="toolbar"
@@ -44,38 +50,54 @@
 			onpointerdown={(e) => e.preventDefault()}
 		>
 			{#if (ctx.contextMenu.type === 'text' || ctx.contextMenu.type === 'link') && ctx.contextLinkOpen}
-				<form
-					class="ed-form ed-form--ctx"
-					onsubmit={(e) => {
-						e.preventDefault();
-						applyContextLink();
-					}}
+				<!-- Shared edit form; input keeps focus while typing, so the
+				     bubble's own pointerdown-preventDefault is relaxed here. -->
+				<!-- stopPropagation keeps the bubble's pointerdown-preventDefault
+				     from stealing focus while typing in the shared form. -->
+				<div
+					class="ed-bubble-form"
+					role="group"
+					aria-label="Edit link"
+					onpointerdown={(e) => e.stopPropagation()}
 				>
-					<input
-						bind:this={ctx.contextLinkInput}
-						bind:value={ctx.contextLinkUrl}
-						placeholder="https://…"
-						aria-label="Link URL"
-						class="ed-in"
-						onpointerdown={(e) => e.stopPropagation()}
-						onkeydown={(e) => {
-							if (e.key === 'Escape') {
-								e.stopPropagation();
-								ctx.contextLinkOpen = false;
-								withEditor((ed) => ed.chain().focus().run());
-							}
-						}}
+					<LinkForm
+						{panel}
+						bind:linkUrl={ctx.contextLinkUrl}
+						bind:linkInput={ctx.contextLinkInput}
+						hasLink={isLink}
+						href={ctx.contextMenu.href ?? ''}
+						compact
+						{withEditor}
+						onclose={closeEditForm}
 					/>
-					<button type="submit" class="ed-btn ed-btn--sm ed-btn--outline">Apply</button>
-					<button
-						type="button"
-						class="ed-btn ed-btn--sm ed-btn--outline"
-						onclick={() => {
-							ctx.contextLinkOpen = false;
-							withEditor((ed) => ed.chain().focus().run());
-						}}>Cancel</button
-					>
-				</form>
+				</div>
+			{:else if isLink}
+				<!-- Preview card: the URL first (the information you hover for),
+				     then labeled actions. -->
+				<div class="ed-linkcard">
+					<div class="ed-linkcard-url">
+						<a href={ctx.contextMenu.href ?? '#'} target="_blank" rel="noopener">
+							{ctx.contextMenu.href}
+						</a>
+					</div>
+					<div class="ed-linkcard-actions">
+						{#each actions as action (action.id)}
+							{#if action.id !== 'editLink'}
+								<button
+									type="button"
+									class="ed-linkcard-act"
+									onclick={() => ctx.runMenuAction(action)}
+								>
+									{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
+									<span>{action.label}</span>
+								</button>
+							{/if}
+						{/each}
+						<button type="button" class="ed-linkcard-act" onclick={openEditForm}>
+							<span>Edit</span>
+						</button>
+					</div>
+				</div>
 			{:else}
 				<div class="ed-row">
 					{#each actions as action (action.id)}

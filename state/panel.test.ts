@@ -36,7 +36,7 @@ describe('panel state', () => {
 	it('closeMenu clears trigger and panel', () => {
 		const p = makePanel();
 		const el = document.createElement('button');
-		p.toggleMenu('link', el);
+		p.toggleMenu('color', el);
 		p.openPanelEl = document.createElement('div') as unknown as HTMLDivElement;
 		p.closeMenu();
 		expect(p.openMenu).toBe(null);

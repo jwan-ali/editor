@@ -45,7 +45,7 @@ export { createTableGridState, TABLE_GRID_SIZE, TABLE_GRID_CELLS } from './state
 export type { TableGridState } from './state/table-grid.svelte';
 export { default as Toolbar } from './components/Toolbar.svelte';
 export { default as FindPanel } from './components/FindPanel.svelte';
-export { default as LinkPanel } from './components/LinkPanel.svelte';
+export { default as LinkForm } from './components/LinkForm.svelte';
 export { default as TableGrid } from './components/TableGrid.svelte';
 export { default as ContextBubble } from './components/ContextBubble.svelte';
 export { default as Swatches } from './components/Swatches.svelte';

@@ -7,16 +7,10 @@
 import type { Action } from 'svelte/action';
 import { handleEscape, roveFocus } from '../roving';
 
+// ('link' was retired: the toolbar Link button opens the shared anchored
+// link form via the context-menu store — one surface, see openLinkForm.)
 export type MenuId =
-	| 'blockType'
-	| 'align'
-	| 'color'
-	| 'highlight'
-	| 'link'
-	| 'find'
-	| 'table'
-	| 'ctxColor'
-	| 'ctxHighlight';
+	'blockType' | 'align' | 'color' | 'highlight' | 'find' | 'table' | 'ctxColor' | 'ctxHighlight';
 
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
@@ -24,7 +18,6 @@ const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 	align: 'start',
 	color: 'start',
 	highlight: 'start',
-	link: 'start',
 	find: 'end',
 	table: 'start',
 	ctxColor: 'start',

@@ -53,12 +53,41 @@ export function createContextMenuState(opts: {
 		};
 	}
 
+	/**
+	 * Open the shared link form anchored to the current selection (the one
+	 * surface for both entry points: toolbar Link button and bubble Edit).
+	 * Extends the selection to the whole link first so the mark edit range
+	 * and the anchor coords cover it. The hover-preview card sets up its own
+	 * contextMenu (with activeContextEl); this path has no hovered element.
+	 */
+	function openLinkForm() {
+		const editor = opts.getEditor();
+		if (!editor || opts.getReadonly()) return;
+		editor.chain().focus().extendMarkRange('link').run();
+		const { selection } = editor.state;
+		const from = editor.view.coordsAtPos(selection.from);
+		const to = editor.view.coordsAtPos(selection.to);
+		const top = Math.min(from.top, to.top);
+		const href = (editor.getAttributes('link').href as string | undefined) ?? '';
+		activeContextEl = null;
+		contextMenu = {
+			type: 'link',
+			x: (from.left + to.right) / 2,
+			y: top < MENU_ABOVE_FLIP_PX ? Math.max(from.bottom, to.bottom) : top,
+			below: top < MENU_ABOVE_FLIP_PX,
+			el: opts.getContainerEl() as HTMLElement,
+			href: href || undefined
+		};
+		contextLinkUrl = href;
+		contextLinkOpen = true;
+	}
+
 	function refreshContextMenu() {
 		const menus = opts.getMenus?.() ?? editorMenus;
 		const editor = opts.getEditor();
 		if (!editor || !menus.enabled) return;
-		// Link/find panels suppress selection menus.
-		if (opts.getOpenMenu() === 'link' || opts.getOpenMenu() === 'find') return;
+		// The link form and the find bar suppress selection menus.
+		if (contextLinkOpen || opts.getOpenMenu() === 'find') return;
 		if (suppressSelectionMenu) return;
 		if (menus.text.event === 'selection') {
 			const { selection } = editor.state;
@@ -111,6 +140,23 @@ export function createContextMenuState(opts: {
 				x: rect.left + rect.width / 2,
 				y: rect.top < MENU_ABOVE_FLIP_PX ? rect.bottom : rect.top,
 				below: rect.top < MENU_ABOVE_FLIP_PX
+			};
+			return;
+		}
+		// Link form opened from the toolbar: re-anchor to the selection
+		// (empty means the caret sits in a link — coords still resolve).
+		if (contextMenu.type === 'link') {
+			const editor = opts.getEditor();
+			if (!editor) return;
+			const { selection } = editor.state;
+			const from = editor.view.coordsAtPos(selection.from);
+			const to = editor.view.coordsAtPos(selection.to);
+			const top = Math.min(from.top, to.top);
+			contextMenu = {
+				...contextMenu,
+				x: (from.left + to.right) / 2,
+				y: top < MENU_ABOVE_FLIP_PX ? Math.max(from.bottom, to.bottom) : top,
+				below: top < MENU_ABOVE_FLIP_PX
 			};
 		}
 	}
@@ -197,6 +243,9 @@ export function createContextMenuState(opts: {
 			if (action.hook === 'editLink') {
 				const pos = editor.view.posAtDOM(menu.el, 0);
 				if (typeof pos === 'number') editor.chain().focus().setTextSelection(pos).run();
+				contextLinkUrl = menu.href ?? '';
+			} else {
+				contextLinkUrl = '';
 			}
 			return;
 		}
@@ -254,6 +303,7 @@ export function createContextMenuState(opts: {
 			activeContextEl = v;
 		},
 		openContextMenu,
+		openLinkForm,
 		refreshContextMenu,
 		repositionContextMenu,
 		onWindowPointerMove,
