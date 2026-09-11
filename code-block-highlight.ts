@@ -60,7 +60,7 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 			let labelEl: HTMLSpanElement | null = null;
 			let menu: HTMLDivElement | null = null;
 			let open = false;
-			let rows: { value: string; label: string; group: string; row: HTMLButtonElement }[] = [];
+			let rows: { value: string; label: string; row: HTMLButtonElement }[] = [];
 
 			if (editor.isEditable) {
 				trigger = document.createElement('button');
@@ -110,15 +110,9 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 				el.setAttribute('role', 'listbox');
 				el.setAttribute('aria-label', 'Code language');
 				rows = [];
-				let lastGroup = '';
-				const addRow = (value: string, label: string, group: string) => {
-					if (group !== lastGroup) {
-						const header = document.createElement('div');
-						header.className = 'ed-group-lbl';
-						header.textContent = group;
-						el.append(header);
-						lastGroup = group;
-					}
+				// Flat list (no group headers) so the popup stays compact;
+				// sorted alphabetically by display label.
+				const addRow = (value: string, label: string) => {
 					const row = document.createElement('button');
 					row.type = 'button';
 					row.className = 'code-lang-opt';
@@ -134,17 +128,20 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 						close(false);
 					});
 					el.append(row);
-					rows.push({ value, label, group, row });
+					rows.push({ value, label, row });
 				};
-				addRow('', 'auto', 'General');
-				for (const { value, label, group } of buildLanguageOptions(lowlight.listLanguages())) {
-					addRow(value, label, group);
+				addRow('', 'auto');
+				const options = buildLanguageOptions(lowlight.listLanguages()).sort((a, b) =>
+					a.label.localeCompare(b.label)
+				);
+				for (const { value, label } of options) {
+					addRow(value, label);
 				}
 				// Keep the current language pickable even if no grammar matches
 				// (e.g. a language removed from the bundle after it was saved).
 				const current = node.attrs.language ?? '';
 				if (current && !rows.some((r) => r.value === current)) {
-					addRow(current, current, 'Other');
+					addRow(current, current);
 				}
 				el.addEventListener('keydown', (e) => {
 					if (handleEscape(e, () => close(true), trigger)) return;
@@ -191,7 +188,11 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 					close(false);
 				}
 			}
-			function onWindowChange() {
+			function onWindowChange(e: Event) {
+				// The menu's own internal scroll (its overflow-y list, e.g. from
+				// focusing/arrowing to an out-of-view row) must not close it —
+				// only scrolls of the page or other ancestors should.
+				if (e.target === menu) return;
 				close(false);
 			}
 
@@ -207,8 +208,12 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 				document.addEventListener('pointerdown', onDocPointerDown, true);
 				window.addEventListener('scroll', onWindowChange, true);
 				window.addEventListener('resize', onWindowChange);
-				// Native selects focus the selected option when opened.
-				rows.find((r) => r.value === (node.attrs.language ?? ''))?.row.focus();
+				// Native selects reveal the selected option when opened. Focus
+				// without scrolling (the scroll listener would otherwise see it),
+				// then bring the row into view explicitly.
+				const current = rows.find((r) => r.value === (node.attrs.language ?? ''));
+				current?.row.focus({ preventScroll: true });
+				current?.row.scrollIntoView({ block: 'nearest' });
 			}
 
 			function close(refocusTrigger: boolean) {

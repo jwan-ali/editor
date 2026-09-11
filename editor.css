@@ -407,20 +407,25 @@ button.ed-danger {
 	height: 0.75rem;
 }
 /* Floating list, appended to document.body (outside .tiptap-wrap, hence
-   no wrap prefix). Token scope comes from .code-lang-menu in tokens.css. */
-.code-lang-menu {
-	min-width: 11rem;
-	max-height: 16rem;
+   no wrap prefix). Token scope comes from .code-lang-menu in tokens.css.
+   `.ed-panel` prefix: that rule sits later in this file and would
+   out-specify a bare `.code-lang-menu`, re-imposing its full-height
+   `max-height: calc(100vh - 1rem)` clamp and 0.5rem padding. */
+.ed-panel.code-lang-menu {
+	min-width: 9rem;
+	max-height: 10rem;
+	padding: 0.25rem;
 }
 .code-lang-opt {
 	display: flex;
 	width: 100%;
 	align-items: center;
 	gap: 0.5rem;
-	border-radius: 0.375rem;
-	padding: 0.25rem 0.625rem;
-	font-size: 0.875rem;
-	line-height: 1.25rem;
+	border-radius: 0.25rem;
+	/* Tight vertical rhythm for a compact, scrollable language list. */
+	padding: 0.125rem 0.5rem;
+	font-size: 0.75rem;
+	line-height: 1rem;
 	text-align: left;
 	background: transparent;
 	border: none;
@@ -440,8 +445,8 @@ button.ed-danger {
 	outline-offset: -2px;
 }
 .code-lang-ic {
-	width: 0.875rem;
-	height: 0.875rem;
+	width: 0.75rem;
+	height: 0.75rem;
 	flex-shrink: 0;
 	visibility: hidden;
 	color: var(--ed-accent-fg);
@@ -450,17 +455,9 @@ button.ed-danger {
 	visibility: visible;
 }
 .code-lang-opt-lbl {
-	flex: 1;
-}
-.ed-group-lbl {
-	padding: 0.375rem 0.625rem 0.125rem;
-	font-size: 0.6875rem;
-	line-height: 1rem;
-	font-weight: 600;
-	letter-spacing: 0.05em;
-	text-transform: uppercase;
-	color: var(--ed-muted-fg);
-	pointer-events: none;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* ── Code token colors (highlight.js classes) ────────── */
