@@ -52,13 +52,18 @@ describe('editorMenus config', () => {
 			'copy',
 			'removeImage'
 		]);
+		// Table bubble is opened by the row/column handles; the full config
+		// list is band-filtered by ContextBubble/TableHandles at render time.
 		expect(resolveMenuActions('table', false).map((a) => a.id)).toEqual([
 			'addRowBefore',
 			'addRowAfter',
+			'toggleHeaderRow',
+			'deleteRow',
 			'addColumnBefore',
 			'addColumnAfter',
-			'deleteRow',
+			'toggleHeaderColumn',
 			'deleteColumn',
+			'mergeOrSplit',
 			'deleteTable'
 		]);
 		expect(resolveMenuActions('text', false).map((a) => a.id)).toEqual([

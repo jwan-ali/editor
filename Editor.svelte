@@ -12,7 +12,9 @@
 	import { createContextMenuState } from './state/context-menu.svelte';
 	import { createTooltipState } from './state/tooltip.svelte';
 	import { createTableGridState } from './state/table-grid.svelte';
+	import { contextMenuRegistry } from './editor-menus';
 	import Toolbar from './components/Toolbar.svelte';
+	import TableHandles from './components/TableHandles.svelte';
 	import ContextBubble from './components/ContextBubble.svelte';
 	import FindPanel from './components/FindPanel.svelte';
 	import TableGrid from './components/TableGrid.svelte';
@@ -129,6 +131,13 @@
 
 	function pickImage() {
 		imageInput?.click();
+	}
+
+	// Dispatches a context-menu registry action (id) against the current
+	// editor — shared by the selection bubble and the table handle bubble.
+	function runContextAction(id: string) {
+		const action = contextMenuRegistry[id];
+		if (action?.run && editor) action.run({ editor, type: 'table', el: containerEl });
 	}
 
 	function showImageStatus(message: string) {
@@ -390,6 +399,10 @@
 
 	{#if ctx.contextMenu && menus.enabled}
 		<ContextBubble {ctx} {panel} {readonly} {withEditor} />
+	{/if}
+
+	{#if !readonly && menus.enabled}
+		<TableHandles getEditor={() => editor} runAction={runContextAction} />
 	{/if}
 
 	<!-- Dropdown panels. Fixed-position at the component root: outside the

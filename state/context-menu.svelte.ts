@@ -17,18 +17,8 @@ export type ContextMenuState = {
 	src?: string;
 };
 
-function tableCellElement(editor: Editor): HTMLElement | null {
-	const { selection } = editor.state;
-	const from = selection.$from;
-	for (let depth = from.depth; depth >= 0; depth--) {
-		const node = from.node(depth);
-		if (node.type.name === 'tableCell' || node.type.name === 'tableHeaderCell') {
-			const dom = editor.view.nodeDOM(from.before(depth));
-			return dom instanceof HTMLElement ? dom : null;
-		}
-	}
-	return null;
-}
+// (The caret-triggered table bubble was replaced by the Notion-style
+// row/column handles — see TableHandles.svelte + table-handles.ts.)
 
 export function createContextMenuState(opts: {
 	getEditor: () => Editor | null;
@@ -84,13 +74,6 @@ export function createContextMenuState(opts: {
 					below: top < MENU_ABOVE_FLIP_PX,
 					el: opts.getContainerEl() as HTMLElement
 				};
-				return;
-			}
-		}
-		if (!opts.getReadonly() && menus.table.event === 'caret' && !contextLinkOpen) {
-			const cell = tableCellElement(editor);
-			if (cell) {
-				openContextMenu('table', cell);
 				return;
 			}
 		}

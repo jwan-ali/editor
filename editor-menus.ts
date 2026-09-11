@@ -1,5 +1,6 @@
 import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
+import { mergeOrSplit } from './table-handles';
 import {
 	ArrowUpRight,
 	Bold,
@@ -12,7 +13,10 @@ import {
 	Eraser,
 	Italic,
 	Link as LinkIcon,
+	PanelLeft,
+	PanelTop,
 	Pencil,
+	TableCellsMerge,
 	Strikethrough,
 	Table2,
 	Trash2,
@@ -41,16 +45,21 @@ export const editorMenus = {
 		readonly: ['open', 'copy']
 	},
 	table: {
-		// `caret`: appears whenever the caret sits inside a cell (the original
-		// floating cell menu behaviour), so keyboard navigation keeps it.
-		event: 'caret',
+		// `handle`: the Notion-style row/column handles (TableHandles.svelte)
+		// own the table UX — no caret-triggered bubble. When a handle selects
+		// a band, the bubble shows that band's actions from `edit` below,
+		// filtered by row/column (see ContextBubble).
+		event: 'handle',
 		edit: [
 			'addRowBefore',
 			'addRowAfter',
+			'toggleHeaderRow',
+			'deleteRow',
 			'addColumnBefore',
 			'addColumnAfter',
-			'deleteRow',
+			'toggleHeaderColumn',
 			'deleteColumn',
+			'mergeOrSplit',
 			'deleteTable'
 		],
 		readonly: []
@@ -230,6 +239,26 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		label: 'Delete table',
 		icon: Table2,
 		run: ({ editor }) => editor.chain().focus().deleteTable().run()
+	},
+	toggleHeaderRow: {
+		id: 'toggleHeaderRow',
+		label: 'Header row',
+		icon: PanelTop,
+		run: ({ editor }) => editor.chain().focus().toggleHeaderRow().run()
+	},
+	toggleHeaderColumn: {
+		id: 'toggleHeaderColumn',
+		label: 'Header column',
+		icon: PanelLeft,
+		run: ({ editor }) => editor.chain().focus().toggleHeaderColumn().run()
+	},
+	// One smart action: merges when several cells are selected, splits a
+	// merged cell otherwise (see mergeOrSplit in table-handles.ts).
+	mergeOrSplit: {
+		id: 'mergeOrSplit',
+		label: 'Merge / split',
+		icon: TableCellsMerge,
+		run: ({ editor }) => void mergeOrSplit(editor)
 	},
 	bold: {
 		id: 'bold',
