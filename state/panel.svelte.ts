@@ -28,6 +28,7 @@ const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 };
 
 import { roveFocus } from '../roving';
+import type { Action } from 'svelte/action';
 
 export function createPanelState(opts: {
 	getWrapEl: () => HTMLElement | null | undefined;
@@ -60,9 +61,9 @@ export function createPanelState(opts: {
 	}
 
 	// use:trigger — remember a trigger button for keyboard-opened panels.
-	function triggerAction(el: HTMLElement, id: MenuId) {
+	const triggerAction: Action<HTMLElement, MenuId> = (el, id) => {
 		menuTriggers[id] = el;
-	}
+	};
 
 	// use:panel — position a freshly-rendered panel under its trigger.
 	function panelAction(el: HTMLDivElement, _id: MenuId) {

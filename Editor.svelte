@@ -226,7 +226,6 @@
 	});
 
 	onMount(async () => {
-		setSlashErrorHandler((msg) => showImageStatus(msg));
 		window.addEventListener('scroll', onWindowScrollOrResize, true);
 		window.addEventListener('resize', onWindowScrollOrResize);
 		onPointerMove = (e: PointerEvent) => ctx.onWindowPointerMove(e, panel.openPanelEl);
@@ -295,6 +294,9 @@
 			onUpdate: ({ editor }) => onUpdate?.(editor.getMarkdown())
 		});
 
+		// Route slash-palette upload failures to this editor's own status UI.
+		setSlashErrorHandler(editor, (msg) => showImageStatus(msg));
+
 		editor.on('transaction', ctx.refreshContextMenu);
 		editor.on('selectionUpdate', () => (ctx.suppressSelectionMenu = false));
 		editor.on('selectionUpdate', ctx.refreshContextMenu);
@@ -344,7 +346,7 @@
 
 	onDestroy(() => {
 		destroyed = true;
-		setSlashErrorHandler(null);
+		if (editor) setSlashErrorHandler(editor, null);
 		clearTimeout(imageStatusTimer);
 		ctx.clearHoverTimers();
 		if (typeof window !== 'undefined') {

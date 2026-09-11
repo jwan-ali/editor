@@ -219,7 +219,7 @@ export function createContextMenuState(opts: {
 		}
 		contextMenu = null;
 		activeContextEl = null;
-		action.run?.({ editor, type: menu.type, el: menu.el, href: menu.href, src: menu.src } as never);
+		action.run?.({ editor, type: menu.type, el: menu.el, href: menu.href, src: menu.src });
 	}
 
 	function clearHoverTimers() {

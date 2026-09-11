@@ -24,7 +24,7 @@
 		RemoveFormatting,
 		Undo2
 	} from '@lucide/svelte';
-	import type { PanelState } from '../state/panel.svelte';
+	import type { MenuId, PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
 
 	let {
@@ -70,24 +70,23 @@
 {/snippet}
 
 {#snippet toolDropdown(
-	name: PanelState['openMenu'] extends infer T ? T : never,
+	name: MenuId,
 	label: string,
 	active: boolean,
 	children: Snippet,
 	extraClass = '',
 	shortcut = ''
 )}
-	<!-- Svelte's use: expects `(node, params)`; cast to avoid overload mismatch for triggerAction -->
 	<button
 		type="button"
-		use:panel.triggerAction={name as never}
+		use:panel.triggerAction={name}
 		class="ed-trig {extraClass}"
 		class:is-on={active || panel.openMenu === name}
 		aria-expanded={panel.openMenu === name}
 		aria-haspopup="menu"
 		data-tip={label}
 		data-kbd={shortcut || null}
-		onclick={(e) => panel.toggleMenu(name as never, e.currentTarget)}
+		onclick={(e) => panel.toggleMenu(name, e.currentTarget)}
 	>
 		{@render children()}
 	</button>

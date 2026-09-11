@@ -38,19 +38,23 @@ import SlashCommandList from './SlashCommandList.svelte';
 import { pickImageFile, uploadImageFile } from './upload';
 import { wrapIndex } from './roving';
 
-/** Called when an upload fails with a user-visible message. */
+/** Called when an upload fails, with a user-visible message. */
 type SlashErrorHandler = (message: string) => void;
-let slashOnError: SlashErrorHandler | null = null;
+// Per-editor handlers, not a module global — two editors on one page each
+// route failures to their own host UI. Falls back to console.error.
+const slashErrorHandlers = new WeakMap<Editor, SlashErrorHandler>();
 
-export function setSlashErrorHandler(handler: SlashErrorHandler | null): void {
-	slashOnError = handler;
+export function setSlashErrorHandler(editor: Editor, handler: SlashErrorHandler | null): void {
+	if (handler) slashErrorHandlers.set(editor, handler);
+	else slashErrorHandlers.delete(editor);
 }
 
 async function uploadAndInsert(editor: Editor, file: File): Promise<void> {
 	const result = await uploadImageFile(file);
 	if ('error' in result) {
 		if (result.error) {
-			if (slashOnError) slashOnError(result.error);
+			const onError = slashErrorHandlers.get(editor);
+			if (onError) onError(result.error);
 			else console.error(result.error);
 		}
 		return;

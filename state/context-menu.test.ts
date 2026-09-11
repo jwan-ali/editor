@@ -11,7 +11,7 @@ function makeState(overrides: Record<string, unknown> = {}) {
 		getReadonly: () => false,
 		getOpenMenu: () => null,
 		...overrides
-	} as never);
+	});
 }
 
 describe('context-menu state', () => {
