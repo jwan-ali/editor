@@ -55,7 +55,7 @@
 				}
 			}}
 		/>
-		<button type="submit" class="ed-btn ed-btn--sm">Apply</button>
+		<button type="submit" class="ed-btn ed-btn--sm ed-btn--outline">Apply</button>
 		{#if hasLink}
 			<button
 				type="button"
@@ -70,8 +70,10 @@
 				<Unlink class="ed-ic"></Unlink>
 			</button>
 		{/if}
-		<button type="button" class="ed-btn ed-btn--sm ed-btn--ghost" onclick={() => panel.closeMenu()}
-			>Cancel</button
+		<button
+			type="button"
+			class="ed-btn ed-btn--sm ed-btn--outline"
+			onclick={() => panel.closeMenu()}>Cancel</button
 		>
 	</form>
 </div>

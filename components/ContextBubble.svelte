@@ -66,10 +66,10 @@
 							}
 						}}
 					/>
-					<button type="submit" class="ed-btn ed-btn--sm">Apply</button>
+					<button type="submit" class="ed-btn ed-btn--sm ed-btn--outline">Apply</button>
 					<button
 						type="button"
-						class="ed-btn ed-btn--sm ed-btn--ghost"
+						class="ed-btn ed-btn--sm ed-btn--outline"
 						onclick={() => {
 							ctx.contextLinkOpen = false;
 							withEditor((ed) => ed.chain().focus().run());

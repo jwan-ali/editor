@@ -44,8 +44,8 @@
 .ed-tbc {
 	display: inline-flex;
 }
-.ed-tbb,
-.ed-trig {
+button.ed-tbb,
+button.ed-trig {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -57,7 +57,7 @@
 		background-color 120ms,
 		color 120ms;
 }
-.ed-trig--lbl {
+button.ed-trig--lbl {
 	width: auto;
 	gap: 0.25rem;
 	padding: 0 0.375rem;
@@ -77,8 +77,12 @@
 	pointer-events: none;
 }
 
-/* Generic buttons (panels/forms). */
-.ed-btn {
+/* Generic buttons (panels/forms). `button.` prefix: the `.tiptap-wrap
+   button` reset (border/background/padding/`font: inherit`) out-specifies a
+   bare class and would strip font weight/line-height — same trick as
+   `button.ed-btn--find`. Applies to every `ed-btn*`/`ed-tbb`/`ed-trig`/
+   `ed-item`/`ed-cmb` button rule below. */
+button.ed-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -92,53 +96,64 @@
 		color 120ms,
 		border-color 120ms;
 }
-.ed-btn--sm {
+/* `button.` prefix: the `.tiptap-wrap button` reset (border/background/
+   padding/`font: inherit`) out-specifies a bare class and would strip
+   padding and background back to plain text — same trick as
+   `button.ed-btn--find` / `button.ed-btn--outline`. */
+button.ed-btn--sm {
 	height: 2rem;
 	padding: 0 0.75rem;
 	font-size: 0.8125rem;
 	background: var(--ed-primary);
 	color: var(--ed-primary-fg);
 }
-.ed-btn--sm:hover {
+button.ed-btn--sm:hover {
 	background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
 }
-.ed-btn--xs {
+button.ed-btn--xs {
 	height: 1.625rem;
 	padding: 0 0.5rem;
 	font-size: 0.75rem;
 	background: var(--ed-primary);
 	color: var(--ed-primary-fg);
 }
-.ed-btn--xs:hover {
+button.ed-btn--xs:hover {
 	background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
 }
-.ed-btn--xs.ed-btn--outline {
+button.ed-btn--xs.ed-btn--outline {
 	border: 1px solid color-mix(in srgb, var(--ed-muted-fg) 60%, transparent);
 	color: var(--ed-fg);
 	background: var(--ed-accent-bg);
 }
-.ed-btn--xs.ed-btn--outline:hover {
+button.ed-btn--xs.ed-btn--outline:hover {
 	background: color-mix(in srgb, var(--ed-accent-bg) 80%, var(--ed-fg));
 }
-.ed-btn--xs.ed-btn--outline:disabled {
+button.ed-btn--xs.ed-btn--outline:disabled {
 	background: transparent;
 	opacity: 0.35;
 }
-.ed-btn--ghost {
+button.ed-btn--ghost {
 	background: transparent;
 	color: var(--ed-muted-fg);
 }
-.ed-btn--ghost:hover {
+button.ed-btn--ghost:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
-.ed-btn--outline {
+/* Outlined buttons — the quiet bordered control used by the link form's
+	   Apply/Cancel, matching the find bar's Replace/All (`button.ed-btn--find`).
+	   `button.` prefix: the `.tiptap-wrap button` reset (border/background/
+	   padding/`font: inherit`) out-specifies a bare class and would strip all
+	   of this back to plain text — same trick as `button.ed-btn--find`. */
+button.ed-btn--outline {
 	border: 1px solid var(--ed-border);
 	color: var(--ed-fg);
 	background: transparent;
 }
-.ed-btn--outline:hover {
+button.ed-btn--outline:hover {
+	border-color: var(--ed-ring);
 	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
 }
 /* Replace/All buttons in the find & replace bar: outlined controls sized
 	   to the replace input beside them, so each reads as its own button
@@ -162,14 +177,14 @@ button.ed-btn--find:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
-.ed-btn--icon {
+button.ed-btn--icon {
 	width: 2rem;
 	height: 2rem;
 	padding: 0;
 	color: var(--ed-muted-fg);
 	background: none;
 }
-.ed-btn--icon:hover {
+button.ed-btn--icon:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
@@ -178,13 +193,13 @@ button.ed-btn--find:hover {
 	cursor: default;
 	pointer-events: none;
 }
-.ed-danger {
+button.ed-danger {
 	color: var(--ed-destructive);
 }
 
 /* Text inputs. */
 .ed-in {
-	height: 2rem;
+	height: 1.75rem;
 	min-width: 0;
 	border: 1px solid var(--ed-border);
 	border-radius: 0.375rem;
@@ -569,7 +584,7 @@ button.ed-btn--find:hover {
 	padding: 0.25rem;
 }
 .ed-panel--link {
-	width: 20rem;
+	width: 22rem;
 	max-width: calc(100vw - 2rem);
 }
 /* Find & replace bar. A flex column owns *all* vertical rhythm: every row
@@ -644,19 +659,24 @@ button.ed-tcell.is-on {
 	line-height: 1rem;
 	color: var(--ed-muted-fg);
 }
-.ed-item {
+/* `button.` prefix: the `.tiptap-wrap button` reset (border/background/
+   padding/`font: inherit`) out-specifies a bare class and would strip the
+   padding, leaving text flush against the hover-highlight edge — same
+   trick as `button.ed-btn--find`. */
+button.ed-item {
 	display: flex;
 	width: 100%;
 	align-items: center;
 	gap: 0.5rem;
 	border-radius: 0.375rem;
-	padding: 0.375rem 0.5rem;
+	/* Sides +2px so labels clear the highlight edge; top/bottom tight. */
+	padding: 0.25rem 0.625rem;
 	font-size: 0.875rem;
 	line-height: 1.25rem;
 	text-align: left;
 	transition: background-color 120ms;
 }
-.ed-item:hover {
+button.ed-item:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
@@ -753,7 +773,7 @@ button.ed-clear:hover {
 .ed-form {
 	display: flex;
 	align-items: center;
-	gap: 0.375rem;
+	gap: 0.5rem;
 }
 .ed-form .ed-in {
 	flex: 1;
@@ -761,12 +781,20 @@ button.ed-clear:hover {
 }
 .ed-form > .ed-btn {
 	flex-shrink: 0;
+	/* Same footprint as the find bar's Replace/All buttons (min-width on
+	   `button.ed-btn--find`), so the link form's Apply/Cancel match them. */
+	min-width: 3.25rem;
 }
 .ed-form--ctx .ed-in {
 	height: 1.75rem;
 }
+/* Height-match the bubble's Apply/Cancel to its input, like the find
+   bar's Replace/All sit flush with the replace input. */
+.ed-form--ctx .ed-btn {
+	height: 1.75rem;
+}
 .ed-form--ctx {
-	width: 18rem;
+	width: 20rem;
 	max-width: calc(100vw - 2rem);
 }
 .ed-row {
@@ -877,7 +905,7 @@ button.ed-ftgl:disabled {
 .ed-bubble.below {
 	transform: translate(-50%, 0);
 }
-.ed-cmb {
+button.ed-cmb {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
