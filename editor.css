@@ -422,6 +422,11 @@ button.ed-danger {
 	align-items: center;
 	gap: 0.5rem;
 	border-radius: 0.25rem;
+	/* `font` reset first: the shorthand would otherwise re-reset
+	   font-size after it. The menu lives on document.body, outside
+	   .tiptap-wrap, so the wrap's `button { font: inherit }` reset
+	   does not reach it. */
+	font: inherit;
 	/* Tight vertical rhythm for a compact, scrollable language list. */
 	padding: 0.125rem 0.5rem;
 	font-size: 0.75rem;
@@ -431,7 +436,6 @@ button.ed-danger {
 	border: none;
 	cursor: pointer;
 	color: inherit;
-	font: inherit;
 	transition: background-color 120ms;
 }
 .code-lang-opt:hover,
