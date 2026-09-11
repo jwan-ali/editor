@@ -26,23 +26,20 @@
 	} from '@lucide/svelte';
 	import type { MenuId, PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
+	import { kbShortcut } from '../state/toolbar.svelte';
 
 	let {
 		panel,
 		toolbar,
-		readonly: _readonly = false,
 		withEditor,
 		pickImage,
-		imageUploading,
-		kbShortcut
+		imageUploading
 	}: {
 		panel: PanelState;
 		toolbar: ToolbarState;
-		readonly?: boolean;
 		withEditor: (fn: (editor: Editor) => void) => void;
 		pickImage: () => void;
 		imageUploading: boolean;
-		kbShortcut: (keys: string[]) => string;
 	} = $props();
 </script>
 

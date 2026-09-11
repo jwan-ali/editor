@@ -4,11 +4,19 @@
 	import './editor.css';
 
 	let { state }: { state: SlashCommandPopupState } = $props();
+
+	// The popup is a fixed-height list (max-height + overflow-y-auto); without
+	// this, arrow keys can move the active item out of view on short viewports.
+	let listEl: HTMLDivElement;
+	$effect(() => {
+		state.selectedIndex;
+		listEl?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+	});
 </script>
 
 <!-- `onmousedown` preventDefault keeps focus in the editor so the suggestion
 	stays active while the user clicks through the list. -->
-<div class="sc-pop">
+<div class="sc-pop" bind:this={listEl}>
 	{#each state.items as item, i (item.title)}
 		<button
 			type="button"
@@ -31,7 +39,8 @@
 <style>
 	.sc-pop {
 		width: 16rem;
-		overflow: hidden;
+		max-height: 24rem;
+		overflow-y: auto;
 		border-radius: 0.5rem;
 		border: 1px solid var(--ed-border, #e5e5e5);
 		background: var(--ed-popover-bg, #fff);

@@ -2,7 +2,7 @@
 // were previously duplicated across Editor.svelte, slash-command.svelte.ts
 // and the upload endpoint.
 
-/** Maximum image upload size — mirrors `MAX_IMAGE_BYTES` in /api/kb/images. */
+/** Maximum image upload size — also enforced by /api/kb/images, which imports this. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** Upload endpoint for KB images. */
@@ -46,3 +46,39 @@ export const HIGHLIGHT_COLORS = [
 	'#fecdd3',
 	'#e5e7eb'
 ] as const;
+
+/**
+ * Accessible names for the swatch hexes above — used as aria-label and
+ * tooltip text on the palette buttons (a raw hex reads terribly on screen
+ * readers). Unknown hexes fall back to the code in Swatches.svelte.
+ */
+export const COLOR_NAMES: Record<string, string> = {
+	'#ef4444': 'Red',
+	'#f97316': 'Orange',
+	'#f59e0b': 'Amber',
+	'#eab308': 'Yellow',
+	'#22c55e': 'Green',
+	'#10b981': 'Emerald',
+	'#14b8a6': 'Teal',
+	'#3b82f6': 'Blue',
+	'#6366f1': 'Indigo',
+	'#8b5cf6': 'Violet',
+	'#a855f7': 'Purple',
+	'#ec4899': 'Pink',
+	'#f43f5e': 'Rose',
+	'#6b7280': 'Gray',
+	'#fecaca': 'Light red',
+	'#fdba74': 'Light orange',
+	'#fde68a': 'Light amber',
+	'#fef08a': 'Light yellow',
+	'#bbf7d0': 'Light green',
+	'#a7f3d0': 'Light emerald',
+	'#99f6e4': 'Light teal',
+	'#bfdbfe': 'Light blue',
+	'#c7d2fe': 'Light indigo',
+	'#ddd6fe': 'Light violet',
+	'#e9d5ff': 'Light purple',
+	'#fbcfe8': 'Light pink',
+	'#fecdd3': 'Light rose',
+	'#e5e7eb': 'Light gray'
+};

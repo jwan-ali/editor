@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { wrapIndex } from './roving';
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { wrapIndex, roveFocus, handleEscape } from './roving';
 
 describe('wrapIndex', () => {
 	it('wraps forward from last to first', () => expect(wrapIndex(4, 5, 1)).toBe(0));
@@ -8,4 +11,69 @@ describe('wrapIndex', () => {
 	it('handles large deltas via mod', () => expect(wrapIndex(0, 5, 6)).toBe(1));
 	it('returns 0 for empty list', () => expect(wrapIndex(0, 0, 1)).toBe(0));
 	it('negative index wraps', () => expect(wrapIndex(-1, 5, 1)).toBe(0));
+});
+
+describe('roveFocus', () => {
+	function row(count: number): HTMLElement {
+		const container = document.createElement('div');
+		for (let i = 0; i < count; i++) {
+			const btn = document.createElement('button');
+			btn.dataset.i = String(i);
+			container.append(btn);
+		}
+		document.body.append(container);
+		return container;
+	}
+
+	it('focuses the next matching element', () => {
+		const container = row(3);
+		const items = [...container.querySelectorAll('button')];
+		roveFocus(container, 'button', items[0], 1);
+		expect(document.activeElement).toBe(items[1]);
+	});
+
+	it('wraps backward from the first element', () => {
+		const container = row(3);
+		const items = [...container.querySelectorAll('button')];
+		roveFocus(container, 'button', items[0], -1);
+		expect(document.activeElement).toBe(items[2]);
+	});
+
+	it('treats an unfocused start as index -1 (wraps to last)', () => {
+		const container = row(2);
+		const items = [...container.querySelectorAll('button')];
+		roveFocus(container, 'button', null, 1);
+		expect(document.activeElement).toBe(items[0]);
+	});
+
+	it('does nothing with a null container', () => {
+		expect(() => roveFocus(null, 'button', null, 1)).not.toThrow();
+	});
+});
+
+describe('handleEscape', () => {
+	it('closes, refocuses the trigger and reports handled', () => {
+		const trg = document.createElement('button');
+		document.body.append(trg);
+		const close = vi.fn();
+		const e = new KeyboardEvent('keydown', { key: 'Escape' });
+		expect(handleEscape(e, close, trg)).toBe(true);
+		expect(close).toHaveBeenCalledOnce();
+		expect(document.activeElement).toBe(trg);
+		trg.remove();
+	});
+
+	it('closes without a trigger and still reports handled', () => {
+		const close = vi.fn();
+		const e = new KeyboardEvent('keydown', { key: 'Escape' });
+		expect(handleEscape(e, close, null)).toBe(true);
+		expect(close).toHaveBeenCalledOnce();
+	});
+
+	it('ignores other keys without closing', () => {
+		const close = vi.fn();
+		const e = new KeyboardEvent('keydown', { key: 'ArrowDown' });
+		expect(handleEscape(e, close, null)).toBe(false);
+		expect(close).not.toHaveBeenCalled();
+	});
 });

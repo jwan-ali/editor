@@ -15,45 +15,57 @@ import {
 	Type
 } from '@lucide/svelte';
 
-const macShortcut = (keys: string[]) =>
+// Platform-aware ⌘/Ctrl formatter for shortcut labels. Overridable via
+// `setShortcutFormatter` so the whole UI can follow a host's own style.
+let shortcutFormatter = (keys: string[]) =>
 	typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 		? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
 		: 'Ctrl+' + keys.join('+');
+
+/** Replace the shortcut-label formatter (see `kbShortcut`). */
+export function setShortcutFormatter(fn: (keys: string[]) => string): void {
+	shortcutFormatter = fn;
+}
+
+/** Format a shortcut list as a platform-aware label (tooltips, menus). */
+export function kbShortcut(keys: string[]): string {
+	return shortcutFormatter(keys);
+}
 
 export const BLOCK_TYPES = [
 	{
 		key: 'paragraph' as const,
 		label: 'Paragraph',
 		icon: Type as Component,
-		shortcut: macShortcut(['Alt', '0']),
+		shortcut: kbShortcut(['Alt', '0']),
 		action: (e: Editor) => e.chain().focus().setParagraph().run()
 	},
 	{
 		key: 'heading1' as const,
 		label: 'Heading 1',
 		icon: Heading1 as Component,
-		shortcut: macShortcut(['Alt', '1']),
+		shortcut: kbShortcut(['Alt', '1']),
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 1 }).run()
 	},
 	{
 		key: 'heading2' as const,
 		label: 'Heading 2',
 		icon: Heading2 as Component,
-		shortcut: macShortcut(['Alt', '2']),
+		shortcut: kbShortcut(['Alt', '2']),
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 2 }).run()
 	},
 	{
 		key: 'heading3' as const,
 		label: 'Heading 3',
 		icon: Heading3 as Component,
-		shortcut: macShortcut(['Alt', '3']),
+		shortcut: kbShortcut(['Alt', '3']),
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 3 }).run()
 	},
 	{
 		key: 'heading4' as const,
 		label: 'Heading 4',
 		icon: Heading4 as Component,
-		shortcut: macShortcut(['Alt', '4']),
+		shortcut: kbShortcut(['Alt', '4']),
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 4 }).run()
 	}
 ] as const;
@@ -162,8 +174,3 @@ export function createToolbarState(getEditor: () => Editor | null) {
 }
 
 export type ToolbarState = ReturnType<typeof createToolbarState>;
-
-/** Platform-aware shortcut label helper (also used for tooltip kbd badges). */
-export function kbShortcut(keys: string[]): string {
-	return macShortcut(keys);
-}

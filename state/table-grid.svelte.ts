@@ -1,7 +1,7 @@
 // Table size picker state — 10×10 Word-style grid.
 
 import type { Editor } from '@tiptap/core';
-import { wrapIndex } from '../roving';
+import { handleEscape, wrapIndex } from '../roving';
 
 export const TABLE_GRID_SIZE = 10;
 export const TABLE_GRID_CELLS = Array.from({ length: TABLE_GRID_SIZE }, (_, i) => i);
@@ -23,12 +23,7 @@ export function createTableGridState(
 	}
 
 	function tableGridKeys(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			const trg = getOpenTriggerEl();
-			getCloseMenu()();
-			trg?.focus();
-			return;
-		}
+		if (handleEscape(e, getCloseMenu(), getOpenTriggerEl())) return;
 		if (e.key === 'Enter' || e.key === ' ') {
 			e.preventDefault();
 			insertTableFromGrid();

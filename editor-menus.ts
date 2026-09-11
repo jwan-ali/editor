@@ -132,7 +132,10 @@ const selectElement = (editor: Editor, el: HTMLElement) => {
 	return pos;
 };
 
-const selectImage = (editor: Editor, el: HTMLElement) => {
+// Deletes the image node at `el`. Named for what it does to the document —
+// the caret is placed on the node first (leaf nodes report their position one
+// step after their start, hence the +1 retry), then the selection is removed.
+const deleteImageAtElement = (editor: Editor, el: HTMLElement) => {
 	let pos = editor.view.posAtDOM(el, 0);
 	if (typeof pos !== 'number') return;
 	let node = editor.state.doc.nodeAt(pos);
@@ -184,7 +187,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'removeImage',
 		label: 'Remove',
 		icon: Trash2,
-		run: ({ editor, el }) => selectImage(editor, el)
+		run: ({ editor, el }) => deleteImageAtElement(editor, el)
 	},
 	addRowBefore: {
 		id: 'addRowBefore',

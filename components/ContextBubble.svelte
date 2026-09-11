@@ -3,7 +3,7 @@
 	import { Highlighter, Palette } from '@lucide/svelte';
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
-	import { editorMenus, resolveMenuActions } from '../editor-menus';
+	import { editorMenus, resolveMenuActions, type EditorMenusConfig } from '../editor-menus';
 
 	let {
 		ctx,
@@ -16,7 +16,7 @@
 		panel: PanelState;
 		readonly: boolean;
 		withEditor: (fn: (editor: Editor) => void) => void;
-		menus?: typeof editorMenus;
+		menus?: EditorMenusConfig;
 	} = $props();
 
 	function applyContextLink() {

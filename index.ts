@@ -1,5 +1,8 @@
-// Barrel — public surface of $lib/editor. Consumers should import from
-// '$lib/editor' rather than reaching into sub-paths.
+// Convenience barrel for $lib/editor. Importing deep paths like
+// '$lib/editor/Editor.svelte' or '$lib/editor/server/to-json' is the norm in
+// this codebase and keeps those imports off the barrel's static graph (the
+// slash popup and its ~40 lucide icons), so both styles are fine — don't add
+// new exports here unless a consumer actually wants them.
 
 export { default as Editor, type EditorFns } from './Editor.svelte';
 export { TEXT_COLORS, HIGHLIGHT_COLORS, MAX_IMAGE_BYTES, IMAGE_UPLOAD_URL } from './constants';

@@ -3,6 +3,29 @@
 
 import type { Editor } from '@tiptap/core';
 
+/** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
+type FindCommands = {
+	setSearchTerm: (term: string) => void;
+	setReplaceTerm: (term: string) => void;
+	setCaseSensitive: (v: boolean) => void;
+	setWholeWord: (v: boolean) => void;
+	setUseRegex: (v: boolean) => void;
+	goToNextResult: () => void;
+	goToPreviousResult: () => void;
+	replace: () => void;
+	replaceAll: () => void;
+	clearSearch: () => void;
+};
+
+/** Storage shape of the same extension (`editor.storage.findAndReplace`). */
+type FindStorage = {
+	currentIndex?: number;
+	results: unknown[];
+	caseSensitive: boolean;
+	wholeWord: boolean;
+	useRegex: boolean;
+};
+
 export function createFindState(
 	getEditor: () => Editor | null,
 	getContainerEl: () => HTMLElement | null | undefined,
@@ -19,18 +42,24 @@ export function createFindState(
 	let findRegex = $state(false);
 	let findInput = $state<HTMLInputElement | null>(null);
 
-	function syncFindState() {
+	/** The extension's commands, typed. Returns null when no editor yet. */
+	function findCommands(): FindCommands | null {
 		const editor = getEditor();
-		if (!editor) return;
-		const s = (editor.storage as unknown as Record<string, unknown>).findAndReplace as
-			| {
-					currentIndex?: number;
-					results: unknown[];
-					caseSensitive: boolean;
-					wholeWord: boolean;
-					useRegex: boolean;
-			  }
-			| undefined;
+		return editor ? (editor.commands as unknown as FindCommands) : null;
+	}
+
+	/** The extension's storage, typed. Returns null when no editor yet. */
+	function findStorage(): FindStorage | null {
+		const editor = getEditor();
+		if (!editor) return null;
+		return (
+			((editor.storage as unknown as Record<string, unknown>).findAndReplace as
+				FindStorage | undefined) ?? null
+		);
+	}
+
+	function syncFindState() {
+		const s = findStorage();
 		if (!s) return;
 		findIndex = s.currentIndex ?? -1;
 		findTotal = s.results.length;
@@ -40,27 +69,20 @@ export function createFindState(
 	}
 
 	function applyFindTerm() {
-		const editor = getEditor();
-		if (!editor) return;
-		(editor.commands as unknown as { setSearchTerm: (t: string) => void }).setSearchTerm(findTerm);
+		const cmds = findCommands();
+		if (!cmds) return;
+		cmds.setSearchTerm(findTerm);
 		syncFindState();
 		scrollToCurrentMatch();
 	}
 
 	function setReplaceTerm(term: string) {
-		const editor = getEditor();
-		if (!editor) return;
-		(editor.commands as unknown as { setReplaceTerm: (t: string) => void }).setReplaceTerm(term);
+		findCommands()?.setReplaceTerm(term);
 	}
 
 	function toggleFindOption(option: 'case' | 'word' | 'regex') {
-		const editor = getEditor();
-		if (!editor) return;
-		const cmds = editor.commands as unknown as {
-			setCaseSensitive: (v: boolean) => void;
-			setWholeWord: (v: boolean) => void;
-			setUseRegex: (v: boolean) => void;
-		};
+		const cmds = findCommands();
+		if (!cmds) return;
 		if (option === 'case') {
 			findCaseSensitive = !findCaseSensitive;
 			cmds.setCaseSensitive(findCaseSensitive);
@@ -76,12 +98,8 @@ export function createFindState(
 	}
 
 	function stepFind(dir: 1 | -1) {
-		const editor = getEditor();
-		if (!editor) return;
-		const cmds = editor.commands as unknown as {
-			goToNextResult: () => void;
-			goToPreviousResult: () => void;
-		};
+		const cmds = findCommands();
+		if (!cmds) return;
 		if (dir === 1) cmds.goToNextResult();
 		else cmds.goToPreviousResult();
 		syncFindState();
@@ -89,17 +107,15 @@ export function createFindState(
 	}
 
 	function replaceCurrent() {
-		const editor = getEditor();
-		if (!editor || findTotal === 0) return;
-		(editor.commands as unknown as { replace: () => void }).replace();
+		if (!findCommands() || findTotal === 0) return;
+		findCommands()!.replace();
 		syncFindState();
 		scrollToCurrentMatch();
 	}
 
 	function replaceAll() {
-		const editor = getEditor();
-		if (!editor || findTotal === 0) return;
-		(editor.commands as unknown as { replaceAll: () => void }).replaceAll();
+		if (!findCommands() || findTotal === 0) return;
+		findCommands()!.replaceAll();
 		syncFindState();
 	}
 
@@ -128,9 +144,7 @@ export function createFindState(
 	}
 
 	function clearSearch() {
-		const editor = getEditor();
-		if (!editor) return;
-		(editor.commands as unknown as { clearSearch: () => void }).clearSearch();
+		findCommands()?.clearSearch();
 	}
 
 	return {

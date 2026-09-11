@@ -4,10 +4,10 @@
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, type EditorMenusConfig } from './editor-menus';
 	import { TEXT_COLORS, HIGHLIGHT_COLORS, IMAGE_UPLOAD_URL } from './constants';
-	import { uploadImageFile } from './upload';
+	import { uploadImageFile, uploadAndInsertImage } from './upload';
 	import { setSlashErrorHandler } from './slash-command.svelte';
 	import { createPanelState } from './state/panel.svelte';
-	import { createToolbarState } from './state/toolbar.svelte';
+	import { createToolbarState, setShortcutFormatter } from './state/toolbar.svelte';
 	import { createFindState } from './state/find.svelte';
 	import { createContextMenuState } from './state/context-menu.svelte';
 	import { createTooltipState } from './state/tooltip.svelte';
@@ -97,6 +97,9 @@
 		typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 			? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
 			: 'Ctrl+' + keys.join('+');
+	// BLOCK_TYPES menu shortcuts use the same formatter, so the ⌘/Ctrl style
+	// stays consistent between the toolbar row and the block-type panel.
+	setShortcutFormatter(key);
 
 	let linkUrl = $state('');
 
@@ -138,12 +141,7 @@
 		if (!editor) return;
 		imageUploading = true;
 		try {
-			const result = await doUpload(file);
-			if ('error' in result) {
-				if (result.error) showImageStatus(result.error);
-				return;
-			}
-			editor.chain().focus().setImage({ src: result.url, alt: file.name }).run();
+			await uploadAndInsertImage(editor, file, doUpload, (msg) => showImageStatus(msg));
 		} finally {
 			imageUploading = false;
 		}
@@ -157,9 +155,10 @@
 
 	function parseJsonContent(json: string): JSONContent {
 		try {
-			return JSON.parse(json);
+			return JSON.parse(json) as JSONContent;
 		} catch {
-			return {};
+			// {} is not a valid ProseMirror doc; fall back to an empty one.
+			return { type: 'doc', content: [] };
 		}
 	}
 
@@ -171,8 +170,8 @@
 
 	function openFindBar() {
 		if (!editor) return;
-		panel.openMenu = 'find';
 		find.findBarOpened = true;
+		panel.openMenu = 'find';
 		panel.openTriggerEl = readonly ? wrapEl : (panel.menuTriggers.find ?? null);
 		panel.openPanelEl = null;
 	}
@@ -379,7 +378,7 @@
 			self-rounded top corners because the editor card drops
 			`overflow-clip` (it would break the stickiness).
 		-->
-		<Toolbar {panel} {toolbar} {withEditor} {pickImage} {imageUploading} kbShortcut={key} />
+		<Toolbar {panel} {toolbar} {withEditor} {pickImage} {imageUploading} />
 
 		{#if imageStatus}
 			<div class="ed-imgerr" role="status">

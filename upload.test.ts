@@ -17,7 +17,9 @@ describe('uploadImageFile', () => {
 
 	it('rejects non-image types', async () => {
 		const file = new File(['hi'], 'a.txt', { type: 'text/plain' });
-		await expect(uploadImageFile(file)).resolves.toEqual({ error: '' });
+		await expect(uploadImageFile(file)).resolves.toEqual({
+			error: 'Only image files can be uploaded.'
+		});
 	});
 
 	it('rejects oversized files', async () => {

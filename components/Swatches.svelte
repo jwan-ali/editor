@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Ban } from '@lucide/svelte';
+	import { COLOR_NAMES } from '../constants';
 
 	let {
 		colors,
@@ -10,6 +11,11 @@
 		current: string | null;
 		pick: (hex: string | null) => void;
 	} = $props();
+
+	/** Human-readable name for aria-label/tooltips — hex codes read terribly. */
+	function colorName(hex: string): string {
+		return COLOR_NAMES[hex.toLowerCase()] ?? hex;
+	}
 </script>
 
 <div class="ed-pal">
@@ -20,9 +26,9 @@
 				class="ed-sw"
 				class:is-on={current === c}
 				style="background-color: {c};"
-				aria-label={c}
+				aria-label={colorName(c)}
 				aria-pressed={current === c}
-				data-tip={c}
+				data-tip={colorName(c)}
 				onclick={() => pick(c)}
 			></button>
 		{/each}

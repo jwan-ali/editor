@@ -35,7 +35,7 @@ import {
 	Text
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
-import { pickImageFile, uploadImageFile } from './upload';
+import { pickImageFile, uploadAndInsertImage, uploadImageFile } from './upload';
 import { wrapIndex } from './roving';
 
 /** Called when an upload fails, with a user-visible message. */
@@ -49,17 +49,14 @@ export function setSlashErrorHandler(editor: Editor, handler: SlashErrorHandler 
 	else slashErrorHandlers.delete(editor);
 }
 
+// Thin wrapper over the shared uploadAndInsertImage: failures route to this
+// editor's registered handler (see setSlashErrorHandler), or console.error.
 async function uploadAndInsert(editor: Editor, file: File): Promise<void> {
-	const result = await uploadImageFile(file);
-	if ('error' in result) {
-		if (result.error) {
-			const onError = slashErrorHandlers.get(editor);
-			if (onError) onError(result.error);
-			else console.error(result.error);
-		}
-		return;
-	}
-	editor.chain().focus().setImage({ src: result.url, alt: file.name }).run();
+	await uploadAndInsertImage(editor, file, uploadImageFile, (message) => {
+		const onError = slashErrorHandlers.get(editor);
+		if (onError) onError(message);
+		else console.error(message);
+	});
 }
 
 export type SlashCommandItem = {
@@ -178,7 +175,8 @@ export const slashCommands: SlashCommandItem[] = [
 	}
 ];
 
-function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
+/** Matched against title, description and keywords; exported for tests. */
+export function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
 	const q = query.trim().toLowerCase();
 	if (!q) return items;
 	return items.filter(

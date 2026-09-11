@@ -2,6 +2,7 @@
 // drop and the slash palette (previously duplicated in Editor.svelte and
 // slash-command.svelte.ts).
 
+import type { Editor } from '@tiptap/core';
 import { MAX_IMAGE_BYTES, IMAGE_UPLOAD_URL } from './constants';
 
 export type UploadResult = { url: string } | { error: string };
@@ -30,7 +31,7 @@ export async function uploadImageFile(
 	file: File,
 	uploadUrl: string = IMAGE_UPLOAD_URL
 ): Promise<UploadResult> {
-	if (!file.type.startsWith('image/')) return { error: '' };
+	if (!file.type.startsWith('image/')) return { error: 'Only image files can be uploaded.' };
 	if (file.size > MAX_IMAGE_BYTES) return { error: 'Image too large. Maximum 5 MB.' };
 	try {
 		const fd = new FormData();
@@ -45,4 +46,25 @@ export async function uploadImageFile(
 	} catch {
 		return { error: 'Image upload failed.' };
 	}
+}
+
+/**
+ * Upload `file` and insert the resulting image at the caret. Shared core of
+ * the editor's toolbar/paste/drop path and the slash palette's Image item —
+ * both wrap it with their own status/spinner glue. Upload failures are routed
+ * to `onError`; a rejected non-image file (empty message) stays silent.
+ */
+export async function uploadAndInsertImage(
+	editor: Editor,
+	file: File,
+	upload: (file: File) => Promise<UploadResult>,
+	onError: (message: string) => void
+): Promise<boolean> {
+	const result = await upload(file);
+	if ('error' in result) {
+		if (result.error) onError(result.error);
+		return false;
+	}
+	editor.chain().focus().setImage({ src: result.url, alt: file.name }).run();
+	return true;
 }

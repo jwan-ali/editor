@@ -140,14 +140,14 @@ export function createContextMenuState(opts: {
 			const img = t.closest('img');
 			const el = (link ?? img) as HTMLElement | null;
 			const type = link ? 'link' : img ? 'image' : null;
-			const menus2 = opts.getMenus?.() ?? editorMenus;
-			if (type && el && menus2.enabled && menus2[type as 'link' | 'image'].event === 'hover') {
+			const menus = opts.getMenus?.() ?? editorMenus;
+			if (type && el && menus.enabled && menus[type as 'link' | 'image'].event === 'hover') {
 				if (hoverTargetEl !== el) {
 					clearTimeout(hoverTimer);
 					hoverTargetEl = el;
 					hoverTimer = setTimeout(() => {
 						if (el.isConnected) openContextMenu(type as MenuTargetType, el);
-					}, menus2.showDelay);
+					}, menus.showDelay);
 				}
 			} else {
 				clearTimeout(hoverTimer);

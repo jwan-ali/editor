@@ -4,6 +4,9 @@
 // the toolbar scroller and editor card clip; `positionPanel` anchors them to
 // their trigger. See Editor.svelte for lifecycle wiring.
 
+import type { Action } from 'svelte/action';
+import { handleEscape, roveFocus } from '../roving';
+
 export type MenuId =
 	| 'blockType'
 	| 'align'
@@ -15,6 +18,7 @@ export type MenuId =
 	| 'ctxColor'
 	| 'ctxHighlight';
 
+/** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 	blockType: 'start',
 	align: 'start',
@@ -26,9 +30,6 @@ const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 	ctxColor: 'start',
 	ctxHighlight: 'start'
 };
-
-import { roveFocus } from '../roving';
-import type { Action } from 'svelte/action';
 
 export function createPanelState(opts: {
 	getWrapEl: () => HTMLElement | null | undefined;
@@ -99,16 +100,9 @@ export function createPanelState(opts: {
 		if (openMenu && openPanelEl) positionPanel(openPanelEl);
 	}
 
-	// Keyboard inside an open panel: Escape closes and refocuses the trigger;
-	// arrows rove focus across `.ed-item` rows. Inputs are skipped.
 	function panelKeys(e: KeyboardEvent) {
 		if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-		if (e.key === 'Escape') {
-			const trg = openTriggerEl;
-			closeMenu();
-			trg?.focus();
-			return;
-		}
+		if (handleEscape(e, closeMenu, openTriggerEl)) return;
 		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
 		e.preventDefault();
 		roveFocus(openPanelEl, '.ed-item', document.activeElement, e.key === 'ArrowDown' ? 1 : -1);
@@ -134,7 +128,6 @@ export function createPanelState(opts: {
 			openPanelEl = v;
 		},
 		menuTriggers,
-		PANEL_ALIGN,
 		toggleMenu,
 		closeMenu,
 		triggerAction,
