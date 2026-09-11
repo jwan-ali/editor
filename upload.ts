@@ -8,6 +8,7 @@ export type UploadResult = { url: string } | { error: string };
 
 /** Open a native file picker and resolve with the chosen image file, or null on cancel. */
 export function pickImageFile(accept = 'image/*'): Promise<File | null> {
+	if (typeof document === 'undefined') return Promise.resolve(null);
 	return new Promise((resolve) => {
 		const input = document.createElement('input');
 		input.type = 'file';
@@ -23,20 +24,21 @@ export function pickImageFile(accept = 'image/*'): Promise<File | null> {
 	});
 }
 
-/** Upload an image file and return the inserted URL or an error message. */
-export async function uploadImageFile(file: File): Promise<UploadResult> {
+/** Upload an image file and return the inserted URL or an error message.
+ * `url` defaults to the KB endpoint for backwards-compat; pass your own to decouple. */
+export async function uploadImageFile(file: File, uploadUrl: string = IMAGE_UPLOAD_URL): Promise<UploadResult> {
 	if (!file.type.startsWith('image/')) return { error: '' };
 	if (file.size > MAX_IMAGE_BYTES) return { error: 'Image too large. Maximum 5 MB.' };
 	try {
 		const fd = new FormData();
 		fd.set('image', file);
-		const res = await fetch(IMAGE_UPLOAD_URL, { method: 'POST', body: fd });
+		const res = await fetch(uploadUrl, { method: 'POST', body: fd });
 		if (!res.ok) {
 			const body = (await res.json().catch(() => null)) as { message?: string } | null;
 			return { error: body?.message ?? 'Image upload failed.' };
 		}
-		const { url } = (await res.json()) as { url: string };
-		return { url };
+		const { url: returnedUrl } = (await res.json()) as { url: string };
+		return { url: returnedUrl };
 	} catch {
 		return { error: 'Image upload failed.' };
 	}

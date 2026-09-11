@@ -24,6 +24,8 @@ import {
 // set per mode — edit menus get mutating actions, readonly menus only
 // consuming ones (open/copy). Tweak this file, and every editor instance
 // follows. See docs/details/editor-context-menus.md.
+export type EditorMenusConfig = typeof editorMenus;
+
 export const editorMenus = {
 	enabled: true,
 	/** Hover trigger delay, ms — hover is the default link/image trigger. */
@@ -261,8 +263,12 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 	}
 };
 
-export function resolveMenuActions(type: MenuTargetType, isReadonly: boolean): ContextMenuAction[] {
-	return editorMenus[type][isReadonly ? 'readonly' : 'edit']
+export function resolveMenuActions(
+	type: MenuTargetType,
+	isReadonly: boolean,
+	menus: EditorMenusConfig = editorMenus
+): ContextMenuAction[] {
+	return menus[type][isReadonly ? 'readonly' : 'edit']
 		.map((id) => contextMenuRegistry[id])
 		.filter((a): a is ContextMenuAction => Boolean(a));
 }

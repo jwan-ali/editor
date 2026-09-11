@@ -3,18 +3,20 @@
 	import { Highlighter, Palette } from '@lucide/svelte';
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
-	import { resolveMenuActions } from '../editor-menus';
+	import { editorMenus, resolveMenuActions } from '../editor-menus';
 
 	let {
 		ctx,
 		panel,
 		readonly,
-		withEditor
+		withEditor,
+		menus = editorMenus
 	}: {
 		ctx: ContextMenuStore;
 		panel: PanelState;
 		readonly: boolean;
 		withEditor: (fn: (editor: Editor) => void) => void;
+		menus?: typeof editorMenus;
 	} = $props();
 
 	function applyContextLink() {
@@ -28,7 +30,7 @@
 </script>
 
 {#if ctx.contextMenu}
-	{@const actions = resolveMenuActions(ctx.contextMenu.type, readonly)}
+	{@const actions = resolveMenuActions(ctx.contextMenu.type, readonly, menus)}
 	{#if actions.length > 0}
 		<div
 			bind:this={ctx.contextMenuEl}

@@ -2,8 +2,8 @@
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import type { Editor, JSONContent } from '@tiptap/core';
 	import { CircleAlert } from '@lucide/svelte';
-	import { editorMenus } from './editor-menus';
-	import { TEXT_COLORS, HIGHLIGHT_COLORS } from './constants';
+	import { editorMenus, type EditorMenusConfig } from './editor-menus';
+	import { TEXT_COLORS, HIGHLIGHT_COLORS, IMAGE_UPLOAD_URL } from './constants';
 	import { uploadImageFile } from './upload';
 	import { setSlashErrorHandler } from './slash-command.svelte';
 	import { createPanelState } from './state/panel.svelte';
@@ -35,15 +35,28 @@
 		onReady,
 		onUpdate,
 		onFindOpen,
-		uploadImage = (file: File) => uploadImageFile(file)
+		uploadImage,
+		uploadUrl = IMAGE_UPLOAD_URL,
+		menus = editorMenus,
+		headerHeight = 56
 	}: {
 		initialValue?: string;
 		readonly?: boolean;
 		onReady?: (fns: EditorFns) => void;
 		onUpdate?: (markdown: string) => void;
 		onFindOpen?: (open: boolean) => void;
+		/** Override image upload (receives uploadUrl via closure if you need it). */
 		uploadImage?: (file: File) => Promise<{ url: string } | { error: string }>;
+		/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided). */
+		uploadUrl?: string;
+		/** Context-menu config (defaults to global `editorMenus` for backwards compat). */
+		menus?: EditorMenusConfig;
+		/** App chrome height for readonly find-bar clamp (default 56 = h-14). */
+		headerHeight?: number;
 	} = $props();
+
+	const doUpload: (file: File) => Promise<{ url: string } | { error: string }> =
+		uploadImage ?? ((file) => uploadImageFile(file, uploadUrl));
 
 	let wrapEl: HTMLDivElement;
 	let containerEl: HTMLDivElement;
@@ -53,10 +66,13 @@
 	let ready = $state(false);
 	let destroyed = false;
 	let editorKeydownRef: ((e: KeyboardEvent) => void) | null = null;
+	let onPointerMove: ((e: PointerEvent) => void) | null = null;
+	let onPointerDown: ((e: PointerEvent) => void) | null = null;
 
 	const panel = createPanelState({
 		getWrapEl: () => wrapEl,
-		getReadonly: () => readonly
+		getReadonly: () => readonly,
+		headerHeight
 	});
 	const toolbar = createToolbarState(() => editor);
 	const find = createFindState(
@@ -68,7 +84,8 @@
 		getEditor: () => editor,
 		getContainerEl: () => containerEl,
 		getReadonly: () => readonly,
-		getOpenMenu: () => panel.openMenu
+		getOpenMenu: () => panel.openMenu,
+		getMenus: () => menus
 	});
 	const tooltip = createTooltipState();
 	const tableGrid = createTableGridState(
@@ -122,7 +139,7 @@
 		if (!editor) return;
 		imageUploading = true;
 		try {
-			const result = await uploadImage(file);
+			const result = await doUpload(file);
 			if ('error' in result) {
 				if (result.error) showImageStatus(result.error);
 				return;
@@ -213,8 +230,8 @@
 		setSlashErrorHandler((msg) => showImageStatus(msg));
 		window.addEventListener('scroll', onWindowScrollOrResize, true);
 		window.addEventListener('resize', onWindowScrollOrResize);
-		const onPointerMove = (e: PointerEvent) => ctx.onWindowPointerMove(e, panel.openPanelEl);
-		const onPointerDown = (e: PointerEvent) => {
+		onPointerMove = (e: PointerEvent) => ctx.onWindowPointerMove(e, panel.openPanelEl);
+		onPointerDown = (e: PointerEvent) => {
 			tooltip.hideTip();
 			ctx.onDocPointerDown(e, panel.openPanelEl, panel.openTriggerEl, panel.closeMenu);
 		};
@@ -263,7 +280,7 @@
 					return false;
 				},
 				handleClick: (_view, _pos, event) => {
-					if (!readonly || !editorMenus.enabled) return false;
+					if (!readonly || !menus.enabled) return false;
 					const t = event.target as HTMLElement;
 					const link = t.closest('a');
 					const img = t.closest('img');
@@ -307,10 +324,6 @@
 			}
 		}
 		editorKeydownRef = editorKeydown;
-		// store for cleanup
-		// @ts-ignore store handlers on window for onDestroy
-		(window as unknown as Record<string, unknown>).__ed_onPointerMove = onPointerMove;
-		(window as unknown as Record<string, unknown>).__ed_onPointerDown = onPointerDown;
 		if (readonly) document.addEventListener('keydown', editorKeydown);
 		else containerEl.addEventListener('keydown', editorKeydown);
 
@@ -333,10 +346,8 @@
 		if (typeof window !== 'undefined') {
 			window.removeEventListener('scroll', onWindowScrollOrResize, true);
 			window.removeEventListener('resize', onWindowScrollOrResize);
-			const om = (window as unknown as Record<string, unknown>).__ed_onPointerMove as EventListener | undefined;
-			const od = (window as unknown as Record<string, unknown>).__ed_onPointerDown as EventListener | undefined;
-			if (om) window.removeEventListener('pointermove', om);
-			if (od) document.removeEventListener('pointerdown', od);
+			if (onPointerMove) window.removeEventListener('pointermove', onPointerMove as EventListener);
+			if (onPointerDown) document.removeEventListener('pointerdown', onPointerDown as EventListener);
 			document.removeEventListener('pointerover', tooltip.onDocPointerOver);
 			document.removeEventListener('focusin', tooltip.onDocFocusIn);
 			document.removeEventListener('focusout', tooltip.onDocFocusOut);
@@ -371,7 +382,7 @@
 		{/if}
 	{/if}
 
-	{#if ctx.contextMenu && editorMenus.enabled}
+	{#if ctx.contextMenu && menus.enabled}
 		<ContextBubble {ctx} {panel} {readonly} {withEditor} />
 	{/if}
 

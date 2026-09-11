@@ -20,9 +20,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sniffImage } from '$lib/server/image-type';
-import { htmlToMarkdown } from '$lib/server/kb/wordpress/convert';
+import { htmlToMarkdown } from '$lib/server/html-to-markdown';
 import { markdownToPageContent } from '../to-json';
-import { decodeEntities } from '$lib/server/kb/wordpress/wxr';
+import { decodeEntities } from '$lib/server/html-entities';
 
 const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
 

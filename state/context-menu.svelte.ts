@@ -2,7 +2,7 @@
 // and text selection. Single slot `contextMenu`; hover timers + grace.
 
 import type { Editor } from '@tiptap/core';
-import type { ContextMenuAction, MenuTargetType } from '../editor-menus';
+import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from '../editor-menus';
 import { editorMenus } from '../editor-menus';
 
 const MENU_ABOVE_FLIP_PX = 140;
@@ -35,6 +35,7 @@ export function createContextMenuState(opts: {
 	getContainerEl: () => HTMLElement | null | undefined;
 	getReadonly: () => boolean;
 	getOpenMenu: () => string | null;
+	getMenus?: () => EditorMenusConfig;
 }) {
 	let contextMenu = $state<ContextMenuState | null>(null);
 	let suppressSelectionMenu = $state(false);
@@ -63,12 +64,13 @@ export function createContextMenuState(opts: {
 	}
 
 	function refreshContextMenu() {
+		const menus = opts.getMenus?.() ?? editorMenus;
 		const editor = opts.getEditor();
-		if (!editor || !editorMenus.enabled) return;
+		if (!editor || !menus.enabled) return;
 		// Link/find panels suppress selection menus.
 		if (opts.getOpenMenu() === 'link' || opts.getOpenMenu() === 'find') return;
 		if (suppressSelectionMenu) return;
-		if (editorMenus.text.event === 'selection') {
+		if (menus.text.event === 'selection') {
 			const { selection } = editor.state;
 			if (!selection.empty) {
 				const from = editor.view.coordsAtPos(selection.from);
@@ -85,7 +87,7 @@ export function createContextMenuState(opts: {
 				return;
 			}
 		}
-		if (!opts.getReadonly() && editorMenus.table.event === 'caret' && !contextLinkOpen) {
+		if (!opts.getReadonly() && menus.table.event === 'caret' && !contextLinkOpen) {
 			const cell = tableCellElement(editor);
 			if (cell) {
 				openContextMenu('table', cell);
@@ -138,13 +140,14 @@ export function createContextMenuState(opts: {
 			const img = t.closest('img');
 			const el = (link ?? img) as HTMLElement | null;
 			const type = link ? 'link' : img ? 'image' : null;
-			if (type && el && editorMenus.enabled && editorMenus[type as 'link' | 'image'].event === 'hover') {
+			const menus2 = opts.getMenus?.() ?? editorMenus;
+		if (type && el && menus2.enabled && menus2[type as 'link' | 'image'].event === 'hover') {
 				if (hoverTargetEl !== el) {
 					clearTimeout(hoverTimer);
 					hoverTargetEl = el;
 					hoverTimer = setTimeout(() => {
 						if (el.isConnected) openContextMenu(type as MenuTargetType, el);
-					}, editorMenus.showDelay);
+					}, menus2.showDelay);
 				}
 			} else {
 				clearTimeout(hoverTimer);
