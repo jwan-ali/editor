@@ -1,5 +1,7 @@
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
+import { buildLanguageOptions } from './code-languages';
+import { roveFocus, handleEscape } from './roving';
 import powershell from 'highlight.js/lib/languages/powershell';
 import dockerfile from 'highlight.js/lib/languages/dockerfile';
 import nginx from 'highlight.js/lib/languages/nginx';
@@ -20,6 +22,11 @@ lowlight.register({
 	nginx
 });
 
+const CHEVRON_SVG =
+	'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const CHECK_SVG =
+	'<svg class="code-lang-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
 export const CodeBlockHighlight = CodeBlockLowlight.configure({
 	lowlight,
 	enableTabIndentation: true,
@@ -29,7 +36,11 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 	// selector can sit on top of it. The `pre > code` structure is rebuilt
 	// here, so the `language-*` class from renderHTML is reapplied manually.
 	addNodeView() {
-		return ({ node, editor, getPos }) => {
+		return (props) => {
+			let node = props.node;
+			const editor = props.editor;
+			const getPos = props.getPos;
+
 			const container = document.createElement('div');
 			container.className = 'code-block-node';
 
@@ -38,45 +49,179 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 			pre.append(code);
 			container.append(pre);
 
-			let select: HTMLSelectElement | null = null;
+			// Edit-mode language picker. A custom dropdown instead of a native
+			// <select>: native popups are OS-drawn and ignore page CSS, so the
+			// options could not be styled. Reuses the editor's floating-panel
+			// idiom (.ed-panel chrome, ed-item-style rows, group labels) and is
+			// appended to document.body so the card's overflow clip cannot cut
+			// it off — which is also why .code-lang-menu is a token scope in
+			// tokens.css (like .sc-pop for the slash popup).
+			let trigger: HTMLButtonElement | null = null;
+			let labelEl: HTMLSpanElement | null = null;
+			let menu: HTMLDivElement | null = null;
+			let open = false;
+			let rows: { value: string; label: string; group: string; row: HTMLButtonElement }[] = [];
+
 			if (editor.isEditable) {
-				select = document.createElement('select');
-				select.className = 'code-block-lang';
-				select.setAttribute('aria-label', 'Code language');
-				const langSelect = select;
+				trigger = document.createElement('button');
+				trigger.type = 'button';
+				trigger.className = 'code-lang-btn';
+				trigger.setAttribute('aria-label', 'Code language');
+				trigger.setAttribute('aria-haspopup', 'listbox');
+				trigger.setAttribute('aria-expanded', 'false');
+				labelEl = document.createElement('span');
+				labelEl.className = 'code-lang-lbl';
+				trigger.insertAdjacentHTML('beforeend', CHEVRON_SVG);
+				trigger.prepend(labelEl);
 
-				const auto = document.createElement('option');
-				auto.value = '';
-				auto.textContent = 'auto';
-				langSelect.append(auto);
-				for (const language of lowlight.listLanguages()) {
-					const option = document.createElement('option');
-					option.value = language;
-					option.textContent = language;
-					langSelect.append(option);
-				}
-				// Keep the current language visible even if no grammar matches.
-				const current = node.attrs.language ?? '';
-				if (current && ![...langSelect.options].some((o) => o.value === current)) {
-					const option = document.createElement('option');
-					option.value = current;
-					option.textContent = current;
-					langSelect.append(option);
-				}
-				langSelect.value = current;
-
-				langSelect.addEventListener('change', () => {
-					const pos = getPos();
-					if (typeof pos !== 'number') return;
-					editor.view.dispatch(
-						editor.state.tr.setNodeMarkup(pos, undefined, {
-							...node.attrs,
-							language: langSelect.value || null
-						})
-					);
+				trigger.addEventListener('click', () => (open ? close(true) : openMenu()));
+				trigger.addEventListener('keydown', (e) => {
+					// stopEvent keeps these away from ProseMirror; without
+					// preventDefault, Enter/Space would also fire a native click
+					// and immediately toggle the menu back closed.
+					if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+						e.preventDefault();
+						openMenu();
+					}
 				});
+				container.append(trigger);
+			}
 
-				container.append(langSelect);
+			function labelFor(language: string): string {
+				if (!language) return 'auto';
+				return rows.find((r) => r.value === language)?.label ?? language;
+			}
+
+			function setLanguage(language: string | null) {
+				const pos = getPos();
+				if (typeof pos !== 'number') return;
+				editor.view.dispatch(
+					editor.state.tr.setNodeMarkup(pos, undefined, {
+						...node.attrs,
+						language: language || null
+					})
+				);
+				editor.view.focus();
+			}
+
+			function buildMenu() {
+				const el = document.createElement('div');
+				el.className = 'ed-panel ed-panel--menu code-lang-menu';
+				el.setAttribute('role', 'listbox');
+				el.setAttribute('aria-label', 'Code language');
+				rows = [];
+				let lastGroup = '';
+				const addRow = (value: string, label: string, group: string) => {
+					if (group !== lastGroup) {
+						const header = document.createElement('div');
+						header.className = 'ed-group-lbl';
+						header.textContent = group;
+						el.append(header);
+						lastGroup = group;
+					}
+					const row = document.createElement('button');
+					row.type = 'button';
+					row.className = 'code-lang-opt';
+					row.setAttribute('role', 'option');
+					row.setAttribute('tabindex', '-1');
+					row.insertAdjacentHTML('beforeend', CHECK_SVG);
+					const lbl = document.createElement('span');
+					lbl.className = 'code-lang-opt-lbl';
+					lbl.textContent = label;
+					row.append(lbl);
+					row.addEventListener('click', () => {
+						setLanguage(value || null);
+						close(false);
+					});
+					el.append(row);
+					rows.push({ value, label, group, row });
+				};
+				addRow('', 'auto', 'General');
+				for (const { value, label, group } of buildLanguageOptions(lowlight.listLanguages())) {
+					addRow(value, label, group);
+				}
+				// Keep the current language pickable even if no grammar matches
+				// (e.g. a language removed from the bundle after it was saved).
+				const current = node.attrs.language ?? '';
+				if (current && !rows.some((r) => r.value === current)) {
+					addRow(current, current, 'Other');
+				}
+				el.addEventListener('keydown', (e) => {
+					if (handleEscape(e, () => close(true), trigger)) return;
+					if (e.key === 'Tab') {
+						close(false);
+						return;
+					}
+					if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+					e.preventDefault();
+					roveFocus(el, '.code-lang-opt', document.activeElement, e.key === 'ArrowDown' ? 1 : -1);
+				});
+				return el;
+			}
+
+			function syncSelection() {
+				if (!menu) return;
+				const current = node.attrs.language ?? '';
+				for (const { value, row } of rows) {
+					const on = value === current;
+					row.classList.toggle('is-on', on);
+					row.setAttribute('aria-selected', on ? 'true' : 'false');
+				}
+			}
+
+			function positionMenu() {
+				if (!menu || !trigger) return;
+				const rect = trigger.getBoundingClientRect();
+				const width = menu.offsetWidth;
+				const height = menu.offsetHeight;
+				let top = rect.bottom + 4;
+				if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 4);
+				let left = rect.right - width;
+				left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+				menu.style.left = `${left}px`;
+				menu.style.top = `${top}px`;
+			}
+
+			function onDocPointerDown(e: PointerEvent) {
+				if (
+					menu &&
+					!(e.target instanceof Node && menu.contains(e.target)) &&
+					!(trigger && e.target instanceof Node && trigger.contains(e.target))
+				) {
+					close(false);
+				}
+			}
+			function onWindowChange() {
+				close(false);
+			}
+
+			function openMenu() {
+				if (open || !trigger) return;
+				open = true;
+				menu = buildMenu();
+				syncSelection();
+				document.body.append(menu);
+				positionMenu();
+				trigger.classList.add('is-open');
+				trigger.setAttribute('aria-expanded', 'true');
+				document.addEventListener('pointerdown', onDocPointerDown, true);
+				window.addEventListener('scroll', onWindowChange, true);
+				window.addEventListener('resize', onWindowChange);
+				// Native selects focus the selected option when opened.
+				rows.find((r) => r.value === (node.attrs.language ?? ''))?.row.focus();
+			}
+
+			function close(refocusTrigger: boolean) {
+				if (!open) return;
+				open = false;
+				menu?.remove();
+				menu = null;
+				document.removeEventListener('pointerdown', onDocPointerDown, true);
+				window.removeEventListener('scroll', onWindowChange, true);
+				window.removeEventListener('resize', onWindowChange);
+				trigger?.classList.remove('is-open');
+				trigger?.setAttribute('aria-expanded', 'false');
+				if (refocusTrigger) trigger?.focus();
 			}
 
 			return {
@@ -84,14 +229,19 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 				contentDOM: code,
 				update: (updatedNode) => {
 					if (updatedNode.type.name !== 'codeBlock') return false;
-					const language = updatedNode.attrs.language ?? '';
+					node = updatedNode;
+					const language = node.attrs.language ?? '';
 					code.className = language ? `language-${language}` : '';
-					if (select) select.value = language;
+					if (labelEl) labelEl.textContent = labelFor(language);
+					if (open) syncSelection();
 					return true;
 				},
+				destroy: () => close(false),
 				ignoreMutation: (mutation) => mutation.type === 'attributes',
 				stopEvent: (event) =>
-					select !== null && event.target instanceof Node && select.contains(event.target)
+					event.target instanceof Node &&
+					((trigger !== null && trigger.contains(event.target)) ||
+						(menu !== null && menu.contains(event.target)))
 			};
 		};
 	}

@@ -32,7 +32,7 @@ const items: SlashCommandItem[] = [
 		keywords: ['ul', 'list'],
 		command: () => {}
 	},
-	{ title: 'Divider', description: 'Horizontal rule', command: () => {} }
+	{ title: 'Divider', description: 'Horizontal rule', keywords: ['hr'], command: () => {} }
 ];
 
 describe('filterCommands', () => {
@@ -50,7 +50,10 @@ describe('filterCommands', () => {
 	});
 
 	it('matches keywords', () => {
-		expect(filterCommands(items, 'ul')).toEqual([items[1]]);
+		// Keywords that cannot also appear as substrings of another item's
+		// title/description ('ul' would hit Divider's "Horizontal rule").
+		expect(filterCommands(items, 'h1').map((i) => i.title)).toEqual(['Heading 1']);
+		expect(filterCommands(items, 'hr').map((i) => i.title)).toEqual(['Divider']);
 	});
 
 	it('returns nothing when nothing matches', () => {

@@ -2,7 +2,8 @@
    and SlashCommandList.svelte so the palette stays in sync. */
 
 .tiptap-wrap,
-.sc-pop {
+.sc-pop,
+.code-lang-menu {
 	--ed-border: #e5e5e5;
 	--ed-accent-bg: #f5f5f5;
 	--ed-accent-fg: #171717;
@@ -15,7 +16,8 @@
 /* Dark mode: triggered by the `.dark` class on `<html>`, set
    synchronously by app.html and maintained by mode-watcher. */
 html.dark .tiptap-wrap,
-html.dark .sc-pop {
+html.dark .sc-pop,
+html.dark .code-lang-menu {
 	--ed-border: rgb(255 255 255 / 0.14);
 	--ed-accent-bg: #303030;
 	--ed-accent-fg: #fafafa;
