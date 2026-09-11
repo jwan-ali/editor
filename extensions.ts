@@ -15,9 +15,7 @@ export type ClientExtensionOpts = {
 	withSlash?: boolean;
 };
 
-export async function createClientExtensions(
-	opts: ClientExtensionOpts = {}
-): Promise<Extensions> {
+export async function createClientExtensions(opts: ClientExtensionOpts = {}): Promise<Extensions> {
 	const { withSlash = false } = opts;
 
 	const [

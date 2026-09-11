@@ -55,8 +55,7 @@
 		headerHeight?: number;
 	} = $props();
 
-	const doUpload: (file: File) => Promise<{ url: string } | { error: string }> =
-		uploadImage ?? ((file) => uploadImageFile(file, uploadUrl));
+	const doUpload = $derived(uploadImage ?? ((file: File) => uploadImageFile(file, uploadUrl)));
 
 	let wrapEl: HTMLDivElement;
 	let containerEl: HTMLDivElement;
@@ -72,7 +71,7 @@
 	const panel = createPanelState({
 		getWrapEl: () => wrapEl,
 		getReadonly: () => readonly,
-		headerHeight
+		headerHeight: () => headerHeight
 	});
 	const toolbar = createToolbarState(() => editor);
 	const find = createFindState(
@@ -304,7 +303,12 @@
 			editor.on('selectionUpdate', toolbar.refreshToolbar);
 			editor.on('transaction', find.syncFindState);
 			editor.on('blur', () => {
-				if (panel.openMenu === 'ctxColor' || panel.openMenu === 'ctxHighlight' || ctx.contextLinkOpen) return;
+				if (
+					panel.openMenu === 'ctxColor' ||
+					panel.openMenu === 'ctxHighlight' ||
+					ctx.contextLinkOpen
+				)
+					return;
 				ctx.contextMenu = null;
 				ctx.activeContextEl = null;
 				ctx.suppressSelectionMenu = true;
@@ -347,7 +351,8 @@
 			window.removeEventListener('scroll', onWindowScrollOrResize, true);
 			window.removeEventListener('resize', onWindowScrollOrResize);
 			if (onPointerMove) window.removeEventListener('pointermove', onPointerMove as EventListener);
-			if (onPointerDown) document.removeEventListener('pointerdown', onPointerDown as EventListener);
+			if (onPointerDown)
+				document.removeEventListener('pointerdown', onPointerDown as EventListener);
 			document.removeEventListener('pointerover', tooltip.onDocPointerOver);
 			document.removeEventListener('focusin', tooltip.onDocFocusIn);
 			document.removeEventListener('focusout', tooltip.onDocFocusOut);
@@ -386,27 +391,67 @@
 		<ContextBubble {ctx} {panel} {readonly} {withEditor} />
 	{/if}
 
-		<!-- Dropdown panels. Fixed-position at the component root: outside the
+	<!-- Dropdown panels. Fixed-position at the component root: outside the
 	     toolbar's horizontal scroller and the card's `overflow-clip`, anchored
 	     to their trigger by use:panel. One slot (`panel.openMenu`) — opening one
 	     closes any other. -->
 	{#if panel.openMenu === 'blockType'}
-		<MenuPanel panel={panel} id="blockType" items={toolbar.blockTypeItems} activeKey={toolbar.tb.blockType} {withEditor} />
+		<MenuPanel
+			{panel}
+			id="blockType"
+			items={toolbar.blockTypeItems}
+			activeKey={toolbar.tb.blockType}
+			{withEditor}
+		/>
 	{/if}
 	{#if panel.openMenu === 'align'}
-		<MenuPanel panel={panel} id="align" items={toolbar.alignItems} activeKey={toolbar.tb.align} {withEditor} />
+		<MenuPanel
+			{panel}
+			id="align"
+			items={toolbar.alignItems}
+			activeKey={toolbar.tb.align}
+			{withEditor}
+		/>
 	{/if}
 	{#if panel.openMenu === 'color'}
-		<PalettePanel panel={panel} id="color" label="Text color" colors={TEXT_COLORS} current={toolbar.tb.color} pick={applyColor} />
+		<PalettePanel
+			{panel}
+			id="color"
+			label="Text color"
+			colors={TEXT_COLORS}
+			current={toolbar.tb.color}
+			pick={applyColor}
+		/>
 	{/if}
 	{#if panel.openMenu === 'highlight'}
-		<PalettePanel panel={panel} id="highlight" label="Highlight" colors={HIGHLIGHT_COLORS} current={toolbar.tb.highlight} pick={applyHighlight} />
+		<PalettePanel
+			{panel}
+			id="highlight"
+			label="Highlight"
+			colors={HIGHLIGHT_COLORS}
+			current={toolbar.tb.highlight}
+			pick={applyHighlight}
+		/>
 	{/if}
 	{#if panel.openMenu === 'ctxColor'}
-		<PalettePanel panel={panel} id="ctxColor" label="Text color" colors={TEXT_COLORS} current={toolbar.tb.color} pick={applyColor} />
+		<PalettePanel
+			{panel}
+			id="ctxColor"
+			label="Text color"
+			colors={TEXT_COLORS}
+			current={toolbar.tb.color}
+			pick={applyColor}
+		/>
 	{/if}
 	{#if panel.openMenu === 'ctxHighlight'}
-		<PalettePanel panel={panel} id="ctxHighlight" label="Highlight" colors={HIGHLIGHT_COLORS} current={toolbar.tb.highlight} pick={applyHighlight} />
+		<PalettePanel
+			{panel}
+			id="ctxHighlight"
+			label="Highlight"
+			colors={HIGHLIGHT_COLORS}
+			current={toolbar.tb.highlight}
+			pick={applyHighlight}
+		/>
 	{/if}
 	{#if panel.openMenu === 'link'}
 		<LinkPanel {panel} bind:linkUrl bind:linkInput hasLink={toolbar.tb.link} {withEditor} />
@@ -414,11 +459,11 @@
 	{#if panel.openMenu === 'find'}
 		<FindPanel {panel} {find} {readonly} {closeFindBar} />
 	{/if}
-		{#if panel.openMenu === 'table'}
+	{#if panel.openMenu === 'table'}
 		<TableGrid {panel} grid={tableGrid} />
 	{/if}
 
-		<!-- Hidden (not just transparent) while the editor JS loads: the host is the
+	<!-- Hidden (not just transparent) while the editor JS loads: the host is the
 	     `.tiptap-editor` scroll container with `min-height: 400px`, so a
 	     transparent-but-present host left a ~400px dead gap above the skeleton.
 	     Hidden nodes are still bound via `bind:this`, so `containerEl` is ready
@@ -447,4 +492,3 @@
 
 	<TooltipOverlay {tooltip} />
 </div>
-

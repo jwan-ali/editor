@@ -81,11 +81,14 @@
 			/>
 			<span class="ed-row ed-findopts">
 				{@render findToggle(CaseSensitive, 'Match case', find.findCaseSensitive, false, () =>
-					find.toggleFindOption('case'))}
+					find.toggleFindOption('case')
+				)}
 				{@render findToggle(WholeWord, 'Whole word', find.findWholeWord, find.findRegex, () =>
-					find.toggleFindOption('word'))}
+					find.toggleFindOption('word')
+				)}
 				{@render findToggle(Regex, 'Use regular expression', find.findRegex, false, () =>
-					find.toggleFindOption('regex'))}
+					find.toggleFindOption('regex')
+				)}
 			</span>
 		</div>
 		{#if find.findTotal > 0}

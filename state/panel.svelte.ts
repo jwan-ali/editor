@@ -32,9 +32,11 @@ import { roveFocus } from '../roving';
 export function createPanelState(opts: {
 	getWrapEl: () => HTMLElement | null | undefined;
 	getReadonly: () => boolean;
-	/** App chrome height for readonly find-bar clamp (default 56 = h-14). */
-	headerHeight?: number;
+	/** App chrome height for readonly find-bar clamp (default 56 = h-14). Pass a getter to stay reactive to prop changes. */
+	headerHeight?: number | (() => number);
 }) {
+	const headerH = () =>
+		(typeof opts.headerHeight === 'function' ? opts.headerHeight() : opts.headerHeight) ?? 56;
 	let openMenu = $state<MenuId | null>(null);
 	let openTriggerEl = $state<HTMLElement | null>(null);
 	let openPanelEl = $state<HTMLDivElement | null>(null);
@@ -76,8 +78,7 @@ export function createPanelState(opts: {
 		const width = el.offsetWidth;
 		if (opts.getReadonly() && id === 'find') {
 			const gap = 16;
-			const headerH = opts.headerHeight ?? 56;
-			const top = Math.max(headerH + gap, rect.top - el.offsetHeight - gap);
+			const top = Math.max(headerH() + gap, rect.top - el.offsetHeight - gap);
 			if (window.innerWidth - rect.right >= width + gap * 2) {
 				el.style.left = `${Math.max(gap, rect.right + gap)}px`;
 				el.style.top = `${top}px`;

@@ -8,7 +8,9 @@ function mockEditor(overrides: Record<string, unknown> = {}) {
 			name === 'textStyle' ? { color: null } : { color: null }
 		),
 		can: vi.fn(() => ({
-			chain: () => ({ focus: () => ({ undo: () => ({ run: () => true }), redo: () => ({ run: () => true }) }) })
+			chain: () => ({
+				focus: () => ({ undo: () => ({ run: () => true }), redo: () => ({ run: () => true }) })
+			})
 		})),
 		...overrides
 	};
@@ -30,10 +32,16 @@ describe('toolbar state', () => {
 		const editor = mockEditor({
 			isActive: vi.fn((name: unknown) => name === 'bold'),
 			getAttributes: vi.fn((name: string) =>
-				name === 'textStyle' ? { color: '#ef4444' } : name === 'highlight' ? { color: '#fecaca' } : {}
+				name === 'textStyle'
+					? { color: '#ef4444' }
+					: name === 'highlight'
+						? { color: '#fecaca' }
+						: {}
 			),
 			can: vi.fn(() => ({
-				chain: () => ({ focus: () => ({ undo: () => ({ run: () => true }), redo: () => ({ run: () => false }) }) })
+				chain: () => ({
+					focus: () => ({ undo: () => ({ run: () => true }), redo: () => ({ run: () => false }) })
+				})
 			}))
 		});
 		const tb = createToolbarState(() => editor);
@@ -49,7 +57,8 @@ describe('toolbar state', () => {
 	it('refreshToolbar resolves blockType from heading levels', () => {
 		const editor = mockEditor({
 			isActive: vi.fn((name: unknown, opts?: unknown) => {
-				if (typeof name === 'string' && name === 'heading') return (opts as { level: number })?.level === 2;
+				if (typeof name === 'string' && name === 'heading')
+					return (opts as { level: number })?.level === 2;
 				return false;
 			})
 		});
@@ -69,7 +78,11 @@ describe('toolbar state', () => {
 	it('refreshToolbar resolves align', () => {
 		const editor = mockEditor({
 			isActive: vi.fn((what: unknown) => {
-				if (typeof what === 'object' && what !== null && 'textAlign' in (what as Record<string, unknown>)) {
+				if (
+					typeof what === 'object' &&
+					what !== null &&
+					'textAlign' in (what as Record<string, unknown>)
+				) {
 					return (what as { textAlign: string }).textAlign === 'center';
 				}
 				return false;

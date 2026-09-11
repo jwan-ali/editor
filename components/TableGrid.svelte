@@ -23,7 +23,9 @@
 				<button
 					type="button"
 					class="ed-tcell"
-					class:is-on={grid.tableHover !== null && r < grid.tableHover.rows && c < grid.tableHover.cols}
+					class:is-on={grid.tableHover !== null &&
+						r < grid.tableHover.rows &&
+						c < grid.tableHover.cols}
 					data-row={rows}
 					data-col={cols}
 					role="gridcell"

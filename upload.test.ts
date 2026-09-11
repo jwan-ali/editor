@@ -26,13 +26,17 @@ describe('uploadImageFile', () => {
 	});
 
 	it('returns url on success', async () => {
-		globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ url: '/uploads/x.png' }) } as Response);
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue({ ok: true, json: async () => ({ url: '/uploads/x.png' }) } as Response);
 		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
 		await expect(uploadImageFile(file)).resolves.toEqual({ url: '/uploads/x.png' });
 	});
 
 	it('returns error message from server on failure', async () => {
-		globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, json: async () => ({ message: 'too big' }) } as Response);
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue({ ok: false, json: async () => ({ message: 'too big' }) } as Response);
 		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
 		const res = await uploadImageFile(file);
 		expect(res).toEqual({ error: 'too big' });

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createClientExtensions, createExportExtensions, createImportExtensions } from './extensions';
+import {
+	createClientExtensions,
+	createExportExtensions,
+	createImportExtensions
+} from './extensions';
 
 function names(exts: { name: string }[]): string[] {
 	return exts.map((e) => e.name);

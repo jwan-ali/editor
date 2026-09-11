@@ -89,7 +89,7 @@ export type BlockTypeKey = (typeof BLOCK_TYPES)[number]['key'];
 export type AlignKey = (typeof ALIGN_OPTIONS)[number]['key'];
 
 export function createToolbarState(getEditor: () => Editor | null) {
-	let tb = $state({
+	const tb = $state({
 		undo: false,
 		redo: false,
 		bold: false,

@@ -6,10 +6,20 @@ export { TEXT_COLORS, HIGHLIGHT_COLORS, MAX_IMAGE_BYTES, IMAGE_UPLOAD_URL } from
 export { uploadImageFile, pickImageFile, type UploadResult } from './upload';
 export { SafeLink } from './safe-link';
 export { editorMenus, resolveMenuActions, contextMenuRegistry } from './editor-menus';
-export type { MenuTargetType, MenuTarget, ContextMenuAction, EditorMenusConfig } from './editor-menus';
+export type {
+	MenuTargetType,
+	MenuTarget,
+	ContextMenuAction,
+	EditorMenusConfig
+} from './editor-menus';
 export { markdownFilename, downloadMarkdownFile } from './export-markdown';
 export { safeFilenameBase } from './filename';
-export { SlashCommand, slashCommands, slashCommandKey, setSlashErrorHandler } from './slash-command.svelte';
+export {
+	SlashCommand,
+	slashCommands,
+	slashCommandKey,
+	setSlashErrorHandler
+} from './slash-command.svelte';
 export type { SlashCommandItem, SlashCommandPopupState } from './slash-command.svelte';
 export { CodeBlockHighlight } from './code-block-highlight';
 export {

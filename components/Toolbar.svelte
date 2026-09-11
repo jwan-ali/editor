@@ -94,14 +94,14 @@
 {/snippet}
 
 <div class="ed-tb">
-	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic"></toolbar.currentBlock.icon>{toolbar
-			.currentBlock.label}<ChevronDown class="ed-ic-s"></ChevronDown>{/snippet}
+	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic"
+		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown class="ed-ic-s"
+		></ChevronDown>{/snippet}
 	{#snippet textColorChildren()}<Palette class="ed-ic"></Palette>{/snippet}
 	{#snippet highlightChildren()}<Highlighter class="ed-ic"></Highlighter>{/snippet}
 	{#snippet linkChildren()}<Link class="ed-ic"></Link>{/snippet}
-	{#snippet alignChildren()}<toolbar.currentAlign.icon class="ed-ic"></toolbar.currentAlign.icon><ChevronDown
-			class="ed-ic-s"
-		></ChevronDown>{/snippet}
+	{#snippet alignChildren()}<toolbar.currentAlign.icon class="ed-ic"
+		></toolbar.currentAlign.icon><ChevronDown class="ed-ic-s"></ChevronDown>{/snippet}
 	{#snippet findChildren()}<Search class="ed-ic"></Search>{/snippet}
 	{#snippet tableChildren()}<Table2 class="ed-ic"></Table2>{/snippet}
 	{@render toolButton(
@@ -161,12 +161,7 @@
 		kbShortcut(['E'])
 	)}
 	{@render toolDropdown('color', 'Text color', toolbar.tb.color !== null, textColorChildren)}
-	{@render toolDropdown(
-		'highlight',
-		'Highlight',
-		toolbar.tb.highlight !== null,
-		highlightChildren
-	)}
+	{@render toolDropdown('highlight', 'Highlight', toolbar.tb.highlight !== null, highlightChildren)}
 	{@render toolDropdown('link', 'Link', toolbar.tb.link, linkChildren, '', kbShortcut(['K']))}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(
@@ -230,5 +225,12 @@
 	{@render toolButton(RemoveFormatting, 'Clear formatting', false, false, () =>
 		withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
 	)}
-	{@render toolDropdown('find', 'Find & replace', panel.openMenu === 'find', findChildren, '', kbShortcut(['F']))}
+	{@render toolDropdown(
+		'find',
+		'Find & replace',
+		panel.openMenu === 'find',
+		findChildren,
+		'',
+		kbShortcut(['F'])
+	)}
 </div>

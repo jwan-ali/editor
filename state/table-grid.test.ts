@@ -8,15 +8,25 @@ describe('table-grid state', () => {
 	it('TABLE_GRID_SIZE is 10', () => expect(TABLE_GRID_SIZE).toBe(10));
 
 	it('insertTableFromGrid is no-op without editor or hover', () => {
-		const s = createTableGridState(() => null, () => vi.fn(), () => null);
+		const s = createTableGridState(
+			() => null,
+			() => vi.fn(),
+			() => null
+		);
 		expect(() => s.insertTableFromGrid()).not.toThrow();
 	});
 
 	it('insertTableFromGrid calls insertTable and closes menu', () => {
 		const close = vi.fn();
 		const insertTable = vi.fn(() => ({ run: vi.fn() }));
-		const editor = { chain: () => ({ focus: () => ({ insertTable }) }) } as unknown as import('@tiptap/core').Editor;
-		const s = createTableGridState(() => editor, () => close, () => null);
+		const editor = {
+			chain: () => ({ focus: () => ({ insertTable }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createTableGridState(
+			() => editor,
+			() => close,
+			() => null
+		);
 		s.tableHover = { rows: 3, cols: 2 };
 		s.insertTableFromGrid();
 		expect(close).toHaveBeenCalled();
@@ -27,7 +37,11 @@ describe('table-grid state', () => {
 		const close = vi.fn();
 		const focus = vi.fn();
 		const trigger = { focus } as unknown as HTMLElement;
-		const s = createTableGridState(() => null, () => close, () => trigger);
+		const s = createTableGridState(
+			() => null,
+			() => close,
+			() => trigger
+		);
 		const e = new KeyboardEvent('keydown', { key: 'Escape' });
 		s.tableGridKeys(e);
 		expect(close).toHaveBeenCalled();
@@ -37,23 +51,35 @@ describe('table-grid state', () => {
 	it('tableGridKeys Enter inserts table', () => {
 		const close = vi.fn();
 		const insertTable = vi.fn(() => ({ run: vi.fn() }));
-		const editor = { chain: () => ({ focus: () => ({ insertTable }) }) } as unknown as import('@tiptap/core').Editor;
-		const s = createTableGridState(() => editor, () => close, () => null);
+		const editor = {
+			chain: () => ({ focus: () => ({ insertTable }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createTableGridState(
+			() => editor,
+			() => close,
+			() => null
+		);
 		s.tableHover = { rows: 2, cols: 2 };
 		s.tableGridKeys(new KeyboardEvent('keydown', { key: 'Enter' }));
 		expect(insertTable).toHaveBeenCalled();
 	});
 
 	it('arrow keys wrap via roving and update hover', () => {
-		const s = createTableGridState(() => null, () => vi.fn(), () => null);
+		const s = createTableGridState(
+			() => null,
+			() => vi.fn(),
+			() => null
+		);
 		const container = document.createElement('div');
 		// Build minimal button grid
-		for (let r = 1; r <= 10; r++) for (let c = 1; c <= 10; c++) {
-			const b = document.createElement('button');
-			b.dataset.row = String(r); b.dataset.col = String(c);
-			if (r === 1 && c === 1) b.id = 'cur';
-			container.appendChild(b);
-		}
+		for (let r = 1; r <= 10; r++)
+			for (let c = 1; c <= 10; c++) {
+				const b = document.createElement('button');
+				b.dataset.row = String(r);
+				b.dataset.col = String(c);
+				if (r === 1 && c === 1) b.id = 'cur';
+				container.appendChild(b);
+			}
 		s.tableGridEl = container;
 		const cur = container.querySelector('#cur') as HTMLElement;
 		// jsdom: closest('button') on cur returns itself

@@ -23,7 +23,13 @@ export function createFindState(
 		const editor = getEditor();
 		if (!editor) return;
 		const s = (editor.storage as unknown as Record<string, unknown>).findAndReplace as
-			| { currentIndex?: number; results: unknown[]; caseSensitive: boolean; wholeWord: boolean; useRegex: boolean }
+			| {
+					currentIndex?: number;
+					results: unknown[];
+					caseSensitive: boolean;
+					wholeWord: boolean;
+					useRegex: boolean;
+			  }
 			| undefined;
 		if (!s) return;
 		findIndex = s.currentIndex ?? -1;

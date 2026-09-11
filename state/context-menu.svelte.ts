@@ -141,7 +141,7 @@ export function createContextMenuState(opts: {
 			const el = (link ?? img) as HTMLElement | null;
 			const type = link ? 'link' : img ? 'image' : null;
 			const menus2 = opts.getMenus?.() ?? editorMenus;
-		if (type && el && menus2.enabled && menus2[type as 'link' | 'image'].event === 'hover') {
+			if (type && el && menus2.enabled && menus2[type as 'link' | 'image'].event === 'hover') {
 				if (hoverTargetEl !== el) {
 					clearTimeout(hoverTimer);
 					hoverTargetEl = el;

@@ -26,7 +26,10 @@ export function pickImageFile(accept = 'image/*'): Promise<File | null> {
 
 /** Upload an image file and return the inserted URL or an error message.
  * `url` defaults to the KB endpoint for backwards-compat; pass your own to decouple. */
-export async function uploadImageFile(file: File, uploadUrl: string = IMAGE_UPLOAD_URL): Promise<UploadResult> {
+export async function uploadImageFile(
+	file: File,
+	uploadUrl: string = IMAGE_UPLOAD_URL
+): Promise<UploadResult> {
 	if (!file.type.startsWith('image/')) return { error: '' };
 	if (file.size > MAX_IMAGE_BYTES) return { error: 'Image too large. Maximum 5 MB.' };
 	try {
