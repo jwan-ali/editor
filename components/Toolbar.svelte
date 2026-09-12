@@ -33,16 +33,13 @@
 		toolbar,
 		withEditor,
 		pickImage,
-		imageUploading,
-		openLinkForm
+		imageUploading
 	}: {
 		panel: PanelState;
 		toolbar: ToolbarState;
 		withEditor: (fn: (editor: Editor) => void) => void;
 		pickImage: () => void;
 		imageUploading: boolean;
-		/** Opens the shared anchored link form (same surface as bubble Edit). */
-		openLinkForm: () => void;
 	} = $props();
 </script>
 
@@ -98,6 +95,7 @@
 		></ChevronDown>{/snippet}
 	{#snippet textColorChildren()}<Palette class="ed-ic"></Palette>{/snippet}
 	{#snippet highlightChildren()}<Highlighter class="ed-ic"></Highlighter>{/snippet}
+	{#snippet linkChildren()}<Link class="ed-ic"></Link>{/snippet}
 	{#snippet alignChildren()}<toolbar.currentAlign.icon class="ed-ic"
 		></toolbar.currentAlign.icon><ChevronDown class="ed-ic-s"></ChevronDown>{/snippet}
 	{#snippet findChildren()}<Search class="ed-ic"></Search>{/snippet}
@@ -160,7 +158,7 @@
 	)}
 	{@render toolDropdown('color', 'Text color', toolbar.tb.color !== null, textColorChildren)}
 	{@render toolDropdown('highlight', 'Highlight', toolbar.tb.highlight !== null, highlightChildren)}
-	{@render toolButton(Link, 'Link', toolbar.tb.link, false, openLinkForm, kbShortcut(['K']))}
+	{@render toolDropdown('link', 'Link', toolbar.tb.link, linkChildren, '', kbShortcut(['K']))}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(
 		Quote,

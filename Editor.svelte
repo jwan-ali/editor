@@ -14,6 +14,7 @@
 	import { createTableGridState } from './state/table-grid.svelte';
 	import { contextMenuRegistry } from './editor-menus';
 	import Toolbar from './components/Toolbar.svelte';
+	import LinkForm from './components/LinkForm.svelte';
 	import TableHandles from './components/TableHandles.svelte';
 	import ContextBubble from './components/ContextBubble.svelte';
 	import FindPanel from './components/FindPanel.svelte';
@@ -102,6 +103,10 @@
 	// stays consistent between the toolbar row and the block-type panel.
 	setShortcutFormatter(key);
 
+	// Mirror of the selection's link href for the toolbar-opened form: the
+	// template must not read `editor` directly (it's deliberately a plain,
+	// non-$state variable — see the comment at its declaration).
+	let linkHref = $state('');
 	let imageStatus = $state<string | null>(null);
 	let imageStatusTimer: ReturnType<typeof setTimeout> | undefined;
 	let imageUploading = $state(false);
@@ -222,7 +227,18 @@
 		if (!ctx.contextMenu || type !== 'text') {
 			if (panel.openMenu === 'ctxColor' || panel.openMenu === 'ctxHighlight') panel.closeMenu();
 		}
-		if (!ctx.contextMenu || (type !== 'text' && type !== 'link')) {
+		// Toolbar-opened form: seeding/focus handled in the panel branch above
+		// via ctx state. Bubble edit form: seed from the hovered link's href.
+		if (panel.openMenu === 'link') {
+			// untrack: the href read is a one-time seed per open, not a
+			// dependency — and `editor` is deliberately a plain variable.
+			untrack(() => {
+				const href = editor?.getAttributes('link').href ?? '';
+				linkHref = href;
+				ctx.contextLinkUrl = ctx.contextLinkUrl || href;
+			});
+			ctx.contextLinkInput?.focus();
+		} else if (!ctx.contextMenu || (type !== 'text' && type !== 'link')) {
 			ctx.contextLinkOpen = false;
 		}
 	});
@@ -381,14 +397,7 @@
 			self-rounded top corners because the editor card drops
 			`overflow-clip` (it would break the stickiness).
 		-->
-		<Toolbar
-			{panel}
-			{toolbar}
-			{withEditor}
-			{pickImage}
-			{imageUploading}
-			openLinkForm={() => ctx.openLinkForm()}
-		/>
+		<Toolbar {panel} {toolbar} {withEditor} {pickImage} {imageUploading} />
 
 		{#if imageStatus}
 			<div class="ed-imgerr" role="status">
@@ -467,6 +476,27 @@
 			current={toolbar.tb.highlight}
 			pick={applyHighlight}
 		/>
+	{/if}
+	{#if panel.openMenu === 'link'}
+		<!-- Toolbar-opened link form: anchored at its trigger like Find/Align,
+		     but rendering the SAME shared LinkForm (state lives in ctx). -->
+		<div
+			class="ed-panel ed-panel--link"
+			role="dialog"
+			aria-label="Add or edit link"
+			tabindex="-1"
+			use:panel.panelAction={'link'}
+			onkeydown={panel.panelKeys}
+		>
+			<LinkForm
+				{panel}
+				bind:linkUrl={ctx.contextLinkUrl}
+				bind:linkInput={ctx.contextLinkInput}
+				hasLink={toolbar.tb.link}
+				href={toolbar.tb.link ? linkHref : ''}
+				{withEditor}
+			/>
+		</div>
 	{/if}
 	{#if panel.openMenu === 'find'}
 		<FindPanel {panel} {find} {readonly} {closeFindBar} />
