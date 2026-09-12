@@ -229,6 +229,8 @@ export function createContextMenuState(opts: {
 		const editor = opts.getEditor();
 		if (!menu || !editor) return;
 		if (action.hook === 'bubbleLink' || action.hook === 'editLink') {
+			// Opening the link form is an edit operation — never in view mode.
+			if (opts.getReadonly()) return;
 			contextLinkOpen = true;
 			if (action.hook === 'editLink') {
 				const pos = editor.view.posAtDOM(menu.el, 0);

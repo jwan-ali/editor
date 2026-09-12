@@ -21,7 +21,9 @@
 	} = $props();
 
 	// Preview card, link branch: shows where a link goes before you act on it.
+	// Guarded on readonly — the Edit affordance exists only in edit mode.
 	function openEditForm() {
+		if (readonly) return;
 		ctx.contextLinkOpen = true;
 	}
 
@@ -93,9 +95,11 @@
 								</button>
 							{/if}
 						{/each}
-						<button type="button" class="ed-linkcard-act" onclick={openEditForm}>
-							<span>Edit</span>
-						</button>
+						{#if !readonly}
+							<button type="button" class="ed-linkcard-act" onclick={openEditForm}>
+								<span>Edit</span>
+							</button>
+						{/if}
 					</div>
 				</div>
 			{:else}
