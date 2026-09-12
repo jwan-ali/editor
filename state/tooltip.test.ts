@@ -1,0 +1,97 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { createTooltipState } from './tooltip.svelte';
+
+function tipEl(label: string, kbd?: string): HTMLButtonElement {
+	const el = document.createElement('button');
+	el.dataset.tip = label;
+	if (kbd) el.dataset.kbd = kbd;
+	document.body.appendChild(el);
+	return el;
+}
+
+describe('tooltip state', () => {
+	it('show/hide cycle', () => {
+		const t = createTooltipState();
+		const el = tipEl('Hello', '⌘K');
+		vi.useFakeTimers();
+		t.showTipFor(el);
+		expect(t.tip).toBe(null);
+		vi.advanceTimersByTime(500);
+		expect(t.tip?.label).toBe('Hello');
+		expect(t.tip?.kbd).toBe('⌘K');
+		t.hideTip();
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+		el.remove();
+	});
+
+	it('destroy clears pending timer without throwing', () => {
+		const t = createTooltipState();
+		const el = tipEl('x');
+		vi.useFakeTimers();
+		t.showTipFor(el);
+		t.destroy();
+		vi.advanceTimersByTime(1000);
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+		el.remove();
+	});
+
+	it('pointerover on new tip replaces previous', () => {
+		const t = createTooltipState();
+		vi.useFakeTimers();
+		const a = tipEl('A');
+		const b = tipEl('B');
+		t.showTipFor(a);
+		// Simulate moving to B before A's timer fires
+		t.onDocPointerOver({ target: b } as unknown as PointerEvent);
+		vi.advanceTimersByTime(500);
+		expect(t.tip?.label).toBe('B');
+		vi.useRealTimers();
+		a.remove();
+		b.remove();
+	});
+
+	it('pointerover on a non-tip target hides the open tip', () => {
+		const t = createTooltipState();
+		vi.useFakeTimers();
+		const el = tipEl('A');
+		const plain = document.createElement('div');
+		document.body.appendChild(plain);
+		t.showTipFor(el);
+		vi.advanceTimersByTime(500);
+		expect(t.tip?.label).toBe('A');
+		t.onDocPointerOver({ target: plain } as unknown as PointerEvent);
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+		el.remove();
+		plain.remove();
+	});
+
+	it('focusin shows the tip (keyboard users), focusout hides it', () => {
+		const t = createTooltipState();
+		vi.useFakeTimers();
+		const el = tipEl('Focus tip');
+		t.onDocFocusIn({ target: el } as unknown as FocusEvent);
+		vi.advanceTimersByTime(500);
+		expect(t.tip?.label).toBe('Focus tip');
+		t.onDocFocusOut({ target: el } as unknown as FocusEvent);
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+		el.remove();
+	});
+
+	it('tip is not shown for a target removed before the timer fires', () => {
+		const t = createTooltipState();
+		vi.useFakeTimers();
+		const el = tipEl('Gone');
+		t.showTipFor(el);
+		el.remove();
+		vi.advanceTimersByTime(500);
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+	});
+});

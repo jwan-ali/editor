@@ -67,6 +67,10 @@
 	let ready = $state(false);
 	let destroyed = false;
 	let editorKeydownRef: ((e: KeyboardEvent) => void) | null = null;
+	// Which target the keydown listener was added to (document in readonly —
+	// it must work wherever focus sits — the container while editing), so
+	// teardown removes it from the same one.
+	let editorKeydownTarget: Document | HTMLDivElement | null = null;
 	let onPointerMove: ((e: PointerEvent) => void) | null = null;
 	let onPointerDown: ((e: PointerEvent) => void) | null = null;
 
@@ -348,16 +352,22 @@
 			}
 		}
 		editorKeydownRef = editorKeydown;
-		if (readonly) document.addEventListener('keydown', editorKeydown);
-		else containerEl.addEventListener('keydown', editorKeydown);
+		// Union-typed target loses the mapped `keydown` overload, hence the
+		// EventListener casts (same idiom as the pointer listeners below).
+		editorKeydownTarget = readonly ? document : containerEl;
+		editorKeydownTarget.addEventListener('keydown', editorKeydown as EventListener);
 
 		ready = true;
 		const ed = editor;
+		// These closures live as long as the host keeps its `editorFns` handle,
+		// which can outlast the editor (form unmount, mode swap). A call after
+		// teardown must be a silent no-op, not a throw on a destroyed editor.
+		const alive = () => !destroyed && !ed.isDestroyed;
 		onReady?.({
-			getJSON: () => (ed.isEmpty ? '' : JSON.stringify(ed.getJSON())),
-			getMarkdown: () => ed.getMarkdown(),
+			getJSON: () => (alive() ? (ed.isEmpty ? '' : JSON.stringify(ed.getJSON())) : ''),
+			getMarkdown: () => (alive() ? ed.getMarkdown() : ''),
 			setJSON: (json) => {
-				ed.commands.setContent(parseJsonContent(json), { emitUpdate: false });
+				if (alive()) ed.commands.setContent(parseJsonContent(json), { emitUpdate: false });
 			}
 		});
 	});
@@ -376,10 +386,8 @@
 			document.removeEventListener('pointerover', tooltip.onDocPointerOver);
 			document.removeEventListener('focusin', tooltip.onDocFocusIn);
 			document.removeEventListener('focusout', tooltip.onDocFocusOut);
-			if (editorKeydownRef) document.removeEventListener('keydown', editorKeydownRef);
-			// also remove container listener if not readonly (can't easily track, but destroy will remove via containerEl if still present)
-			// containerEl may be gone, but remove from document as fallback
-			if (editorKeydownRef) containerEl?.removeEventListener('keydown', editorKeydownRef);
+			if (editorKeydownRef && editorKeydownTarget)
+				editorKeydownTarget.removeEventListener('keydown', editorKeydownRef as EventListener);
 		}
 		tooltip.destroy();
 		editor?.destroy();
