@@ -161,15 +161,11 @@ export function targetBandRect(
 // caret into that band first, then runs the tiptap command (the commands act
 // on the caret's current row/column).
 
-function focusCellAt(
-	editor: Editor,
-	row: number,
-	col: number,
-	tableEl?: HTMLTableElement
-): boolean {
-	const table = tableEl ?? document.querySelector('table');
-	if (!(table instanceof HTMLTableElement)) return false;
-	const cell = table.rows[row - 1]?.cells[col - 1];
+function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTableElement): boolean {
+	// The table element is required: a document-wide querySelector('table')
+	// fallback would silently target the wrong table when the page hosts more
+	// than one editor or table. Callers get it from caretCellInfo().
+	const cell = tableEl.rows[row - 1]?.cells[col - 1];
 	if (!cell) return false;
 	const pos = editor.view.posAtDOM(cell, 0);
 	if (typeof pos !== 'number') return false;
@@ -180,22 +176,22 @@ function focusCellAt(
 export const tableHandleCommands = {
 	toggleHeaderRow: (editor: Editor) => editor.chain().focus().toggleHeaderRow().run(),
 	toggleHeaderColumn: (editor: Editor) => editor.chain().focus().toggleHeaderColumn().run(),
-	addRowBefore: (editor: Editor, row: number, tableEl?: HTMLTableElement) => {
+	addRowBefore: (editor: Editor, row: number, tableEl: HTMLTableElement) => {
 		if (focusCellAt(editor, row, 1, tableEl)) editor.chain().focus().addRowBefore().run();
 	},
-	addRowAfter: (editor: Editor, row: number, tableEl?: HTMLTableElement) => {
+	addRowAfter: (editor: Editor, row: number, tableEl: HTMLTableElement) => {
 		if (focusCellAt(editor, row, 1, tableEl)) editor.chain().focus().addRowAfter().run();
 	},
-	addColumnBefore: (editor: Editor, col: number, tableEl?: HTMLTableElement) => {
+	addColumnBefore: (editor: Editor, col: number, tableEl: HTMLTableElement) => {
 		if (focusCellAt(editor, 1, col, tableEl)) editor.chain().focus().addColumnBefore().run();
 	},
-	addColumnAfter: (editor: Editor, col: number, tableEl?: HTMLTableElement) => {
+	addColumnAfter: (editor: Editor, col: number, tableEl: HTMLTableElement) => {
 		if (focusCellAt(editor, 1, col, tableEl)) editor.chain().focus().addColumnAfter().run();
 	},
-	deleteRow: (editor: Editor, row: number, tableEl?: HTMLTableElement) => {
+	deleteRow: (editor: Editor, row: number, tableEl: HTMLTableElement) => {
 		if (focusCellAt(editor, row, 1, tableEl)) editor.chain().focus().deleteRow().run();
 	},
-	deleteColumn: (editor: Editor, col: number, tableEl?: HTMLTableElement) => {
+	deleteColumn: (editor: Editor, col: number, tableEl: HTMLTableElement) => {
 		if (focusCellAt(editor, 1, col, tableEl)) editor.chain().focus().deleteColumn().run();
 	},
 	deleteTable: (editor: Editor) => editor.chain().focus().deleteTable().run()

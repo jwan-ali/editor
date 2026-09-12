@@ -243,7 +243,9 @@ export function createContextMenuState(opts: {
 		}
 		contextMenu = null;
 		activeContextEl = null;
-		action.run?.({ editor, type: menu.type, el: menu.el, href: menu.href, src: menu.src });
+		// Spread the whole menu: it is already exactly the target shape
+		// ({ type, el, href?, src? }), so every run gets its real anchor.
+		action.run?.({ editor, ...menu });
 	}
 
 	function clearHoverTimers() {

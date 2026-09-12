@@ -86,22 +86,26 @@ export const editorMenus = {
 
 export type MenuTargetType = 'link' | 'image' | 'table' | 'text';
 
-export type MenuTarget = {
+// An action either runs itself against the editor (`run`), needs component
+// state to act (`hook` — implemented by the editor component), or renders as
+// a swatch palette (`palette`) instead of a button.
+// `run` gets the menu target only when the menu has a real anchor element
+// (hovered link/image, text selection). Caret-driven dispatches — the table
+// handle bubble's header toggles and delete-table — act through the editor
+// alone, so `el`/`href`/`src` are optional.
+export type ContextMenuActionCtx = {
+	editor: Editor;
 	type: MenuTargetType;
-	/** The DOM element the menu anchors to (link/image/table cell). */
-	el: HTMLElement;
+	el?: HTMLElement;
 	href?: string;
 	src?: string;
 };
 
-// An action either runs itself against the editor (`run`), needs component
-// state to act (`hook` — implemented by the editor component), or renders as
-// a swatch palette (`palette`) instead of a button.
 export type ContextMenuAction = {
 	id: string;
 	label: string;
 	icon?: Component;
-	run?: (ctx: { editor: Editor } & MenuTarget) => void;
+	run?: (ctx: ContextMenuActionCtx) => void;
 	hook?: 'editLink' | 'bubbleLink';
 	palette?: 'color' | 'highlight';
 };
@@ -186,6 +190,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		label: 'Remove',
 		icon: Unlink,
 		run: ({ editor, el }) => {
+			if (!el) return;
 			const pos = selectElement(editor, el);
 			if (typeof pos === 'number') {
 				editor.chain().focus().extendMarkRange('link').unsetLink().run();
@@ -196,7 +201,10 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'removeImage',
 		label: 'Remove',
 		icon: Trash2,
-		run: ({ editor, el }) => deleteImageAtElement(editor, el)
+		run: ({ editor, el }) => {
+			if (!el) return;
+			deleteImageAtElement(editor, el);
+		}
 	},
 	addRowBefore: {
 		id: 'addRowBefore',

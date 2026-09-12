@@ -15,14 +15,16 @@ import {
 	Type
 } from '@lucide/svelte';
 
-// Platform-aware ⌘/Ctrl formatter for shortcut labels. Overridable via
-// `setShortcutFormatter` so the whole UI can follow a host's own style.
+// Platform-aware ⌘/Ctrl formatter for shortcut labels — the single source,
+// used by Toolbar.svelte at render time and by BLOCK_TYPES' lazy getters.
+// The default already sniffs the platform, so hosts only call
+// `setShortcutFormatter` to impose a different style.
 let shortcutFormatter = (keys: string[]) =>
 	typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 		? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
 		: 'Ctrl+' + keys.join('+');
 
-/** Replace the shortcut-label formatter (see `kbShortcut`). */
+/** Replace the platform-aware default shortcut-label formatter. */
 export function setShortcutFormatter(fn: (keys: string[]) => string): void {
 	shortcutFormatter = fn;
 }
@@ -37,35 +39,48 @@ export const BLOCK_TYPES = [
 		key: 'paragraph' as const,
 		label: 'Paragraph',
 		icon: Type as Component,
-		shortcut: kbShortcut(['Alt', '0']),
+		// Getters, not precomputed strings: labels must evaluate at render
+		// time so a host's setShortcutFormatter override (which may register
+		// after this module loads) still wins.
+		get shortcut() {
+			return kbShortcut(['Alt', '0']);
+		},
 		action: (e: Editor) => e.chain().focus().setParagraph().run()
 	},
 	{
 		key: 'heading1' as const,
 		label: 'Heading 1',
 		icon: Heading1 as Component,
-		shortcut: kbShortcut(['Alt', '1']),
+		get shortcut() {
+			return kbShortcut(['Alt', '1']);
+		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 1 }).run()
 	},
 	{
 		key: 'heading2' as const,
 		label: 'Heading 2',
 		icon: Heading2 as Component,
-		shortcut: kbShortcut(['Alt', '2']),
+		get shortcut() {
+			return kbShortcut(['Alt', '2']);
+		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 2 }).run()
 	},
 	{
 		key: 'heading3' as const,
 		label: 'Heading 3',
 		icon: Heading3 as Component,
-		shortcut: kbShortcut(['Alt', '3']),
+		get shortcut() {
+			return kbShortcut(['Alt', '3']);
+		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 3 }).run()
 	},
 	{
 		key: 'heading4' as const,
 		label: 'Heading 4',
 		icon: Heading4 as Component,
-		shortcut: kbShortcut(['Alt', '4']),
+		get shortcut() {
+			return kbShortcut(['Alt', '4']);
+		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 4 }).run()
 	}
 ] as const;

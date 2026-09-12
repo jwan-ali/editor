@@ -7,7 +7,7 @@
 	import { uploadImageFile, uploadAndInsertImage } from './upload';
 	import { setSlashErrorHandler } from './slash-command.svelte';
 	import { createPanelState } from './state/panel.svelte';
-	import { createToolbarState, setShortcutFormatter } from './state/toolbar.svelte';
+	import { createToolbarState } from './state/toolbar.svelte';
 	import { createFindState } from './state/find.svelte';
 	import { createContextMenuState } from './state/context-menu.svelte';
 	import { createTooltipState } from './state/tooltip.svelte';
@@ -95,13 +95,9 @@
 		() => panel.openTriggerEl
 	);
 
-	const key = (keys: string[]) =>
-		typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
-			? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
-			: 'Ctrl+' + keys.join('+');
-	// BLOCK_TYPES menu shortcuts use the same formatter, so the ⌘/Ctrl style
-	// stays consistent between the toolbar row and the block-type panel.
-	setShortcutFormatter(key);
+	// Shortcut labels (toolbar + block-type menu) come from the platform-aware
+	// default formatter in state/toolbar.svelte.ts; setShortcutFormatter can
+	// override it if a host ever needs a different style.
 
 	// Mirror of the selection's link href for the toolbar-opened form: the
 	// template must not read `editor` directly (it's deliberately a plain,
@@ -137,9 +133,13 @@
 
 	// Dispatches a context-menu registry action (id) against the current
 	// editor — shared by the selection bubble and the table handle bubble.
+	// Caret-driven dispatches (the table handle bubble's header toggles,
+	// delete-table, merge/split) act through the editor alone and carry no
+	// menu anchor: `el`/`href`/`src` stay unset, and every registry `run`
+	// that reads them guards on that.
 	function runContextAction(id: string) {
 		const action = contextMenuRegistry[id];
-		if (action?.run && editor) action.run({ editor, type: 'table', el: containerEl });
+		if (action?.run && editor) action.run({ editor, type: 'table' });
 	}
 
 	function showImageStatus(message: string) {
