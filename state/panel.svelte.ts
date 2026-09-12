@@ -5,7 +5,7 @@
 // their trigger. See Editor.svelte for lifecycle wiring.
 
 import type { Action } from 'svelte/action';
-import { handleEscape, roveFocus } from '../roving';
+import { handleMenuKeys } from '../roving';
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
 // as find/align; the bubble's Edit renders the same shared form anchored at
@@ -49,12 +49,14 @@ export function createPanelState(opts: {
 	const menuTriggers: Partial<Record<MenuId, HTMLElement>> = {};
 
 	// Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
-	// slot authority; the hooks let domain states (find) react without
-	// Editor.svelte $effects watching `openMenu`. Called AFTER the slot is
-	// set/cleared. onOpen fires only for open transitions (not re-opens of
-	// the same panel); onClose gets the id of the menu that was closed.
-	let onOpen: ((id: MenuId) => void) | null = null;
-	let onClose: ((id: MenuId) => void) | null = null;
+	// slot authority; the hooks let domain states (find, the ctx link form)
+	// react without Editor.svelte $effects watching `openMenu`. Registrations
+	// accumulate (find, ctx and the editor each own their concern); dispatch
+	// iterates in registration order. Called AFTER the slot is set/cleared.
+	// onOpen fires only for open transitions (not re-opens of the same
+	// panel); onClose gets the id of the menu that was closed.
+	const openHooks: ((id: MenuId) => void)[] = [];
+	const closeHooks: ((id: MenuId) => void)[] = [];
 
 	function toggleMenu(id: MenuId, el: HTMLElement) {
 		if (openMenu === id) {
@@ -65,8 +67,8 @@ export function createPanelState(opts: {
 		openMenu = id;
 		openTriggerEl = el;
 		openPanelEl = null;
-		if (displaced) onClose?.(displaced);
-		onOpen?.(id);
+		if (displaced) for (const h of closeHooks) h(displaced);
+		for (const h of openHooks) h(id);
 	}
 
 	// Force-open for keyboard paths (Ctrl/Cmd+F → find) that must open — and
@@ -77,8 +79,8 @@ export function createPanelState(opts: {
 		openMenu = id;
 		openTriggerEl = triggerEl;
 		openPanelEl = null;
-		if (displaced) onClose?.(displaced);
-		onOpen?.(id);
+		if (displaced) for (const h of closeHooks) h(displaced);
+		for (const h of openHooks) h(id);
 	}
 
 	function closeMenu() {
@@ -87,12 +89,22 @@ export function createPanelState(opts: {
 		openMenu = null;
 		openTriggerEl = null;
 		openPanelEl = null;
-		onClose?.(closing);
+		for (const h of closeHooks) h(closing);
 	}
 
+	/** Close the slot only if `id` owns it; silent no-op otherwise. */
+	function closeIfMenu(id: MenuId): boolean {
+		if (openMenu !== id) return false;
+		closeMenu();
+		return true;
+	}
+
+	// Register choreography hooks. Multiple registrations accumulate — each
+	// domain state owns its own reaction (find seeds/focuses, the ctx link
+	// form seeds/focuses, the editor mirrors host callbacks).
 	function setPanelHooks(hooks: { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void }) {
-		onOpen = hooks.onOpen ?? null;
-		onClose = hooks.onClose ?? null;
+		if (hooks.onOpen) openHooks.push(hooks.onOpen);
+		if (hooks.onClose) closeHooks.push(hooks.onClose);
 	}
 
 	// use:trigger — remember a trigger button for keyboard-opened panels.
@@ -136,10 +148,12 @@ export function createPanelState(opts: {
 
 	function panelKeys(e: KeyboardEvent) {
 		if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-		if (handleEscape(e, closeMenu, openTriggerEl)) return;
-		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-		e.preventDefault();
-		roveFocus(openPanelEl, '.ed-item', document.activeElement, e.key === 'ArrowDown' ? 1 : -1);
+		handleMenuKeys(e, {
+			container: openPanelEl,
+			itemSelector: '.ed-item',
+			close: closeMenu,
+			trigger: openTriggerEl
+		});
 	}
 
 	return {
@@ -165,6 +179,7 @@ export function createPanelState(opts: {
 		toggleMenu,
 		openMenuForced,
 		closeMenu,
+		closeIfMenu,
 		setPanelHooks,
 		triggerAction,
 		panelAction,

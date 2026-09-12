@@ -1,9 +1,11 @@
 // Context menu state — floating bubbles for link/image hover, table caret,
 // and text selection. Single slot `contextMenu`; hover timers + grace.
 
+import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from '../editor-menus';
 import { editorMenus } from '../editor-menus';
+import type { PanelState } from './panel.svelte';
 
 const MENU_ABOVE_FLIP_PX = 140;
 
@@ -26,23 +28,61 @@ export function createContextMenuState(opts: {
 	getReadonly: () => boolean;
 	getOpenMenu: () => string | null;
 	getMenus?: () => EditorMenusConfig;
+	/**
+	 * Closes the selection bubble's palette panels (ctxColor/ctxHighlight).
+	 * Fired whenever the menu closes: palettes are subordinate to the text
+	 * bubble and die with it, wherever it dies — selection change, outside
+	 * press, blur, Escape, scroll-away.
+	 */
+	closeOrphanPalettes?: () => void;
 }) {
 	let contextMenu = $state<ContextMenuState | null>(null);
 	let suppressSelectionMenu = $state(false);
 	let contextLinkOpen = $state(false);
 	let contextLinkUrl = $state('');
 	let contextLinkInput = $state<HTMLInputElement | null>(null);
+	// Mirror of the selection's link href for the toolbar-opened form: the
+	// template must not read the editor instance (deliberately a plain,
+	// non-$state variable in Editor.svelte).
+	let linkHref = $state('');
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
 	let activeContextEl: HTMLElement | null = null;
 	let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 	let hoverTargetEl: HTMLElement | null = null;
 	let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
 
+	//
+	// Every write to `contextMenu` goes through this funnel. `null` closes
+	// the menu and releases its anchor; the selection bubble's palettes
+	// (ctxColor/ctxHighlight) are subordinate to the bubble and die with it —
+	// wherever it dies (selection change, outside press, blur, Escape,
+	// scroll-away) — so a stale open picker can never survive a menu re-open.
+	//
+	function setMenu(menu: ContextMenuState | null) {
+		contextMenu = menu;
+		if (!menu) {
+			activeContextEl = null;
+			opts.closeOrphanPalettes?.();
+		}
+		// The shared link form lives inside the text/link bubble; it dies
+		// with the bubble, or when a table/image target replaces it. The
+		// reset is load-bearing: a stale `contextLinkOpen` would gate
+		// refreshContextMenu and silence selection menus forever.
+		if (!menu || (menu.type !== 'text' && menu.type !== 'link')) {
+			contextLinkOpen = false;
+		}
+	}
+
+	/** Close the menu (releasing its anchor and subordinates). */
+	function close() {
+		setMenu(null);
+	}
+
 	function openContextMenu(type: MenuTargetType, el: HTMLElement) {
 		const rect = el.getBoundingClientRect();
 		const x = rect.left + rect.width / 2;
 		activeContextEl = el;
-		contextMenu = {
+		setMenu({
 			type,
 			x,
 			y: rect.top < MENU_ABOVE_FLIP_PX ? rect.bottom : rect.top,
@@ -50,7 +90,7 @@ export function createContextMenuState(opts: {
 			el,
 			href: type === 'link' ? (el.getAttribute('href') ?? undefined) : undefined,
 			src: type === 'image' ? (el.getAttribute('src') ?? undefined) : undefined
-		};
+		});
 	}
 
 	function refreshContextMenu() {
@@ -67,19 +107,18 @@ export function createContextMenuState(opts: {
 				const to = editor.view.coordsAtPos(selection.to);
 				const top = Math.min(from.top, to.top);
 				activeContextEl = null;
-				contextMenu = {
+				setMenu({
 					type: 'text',
 					x: (from.left + to.right) / 2,
 					y: top < MENU_ABOVE_FLIP_PX ? Math.max(from.bottom, to.bottom) : top,
 					below: top < MENU_ABOVE_FLIP_PX,
 					el: opts.getContainerEl() as HTMLElement
-				};
+				});
 				return;
 			}
 		}
 		if (contextMenu && (contextMenu.type === 'table' || contextMenu.type === 'text')) {
-			contextMenu = null;
-			activeContextEl = null;
+			setMenu(null);
 		}
 	}
 
@@ -117,8 +156,7 @@ export function createContextMenuState(opts: {
 			);
 		}
 		if (!anchorIsVisible()) {
-			contextMenu = null;
-			activeContextEl = null;
+			setMenu(null);
 			return;
 		}
 		if (contextMenu.type === 'text') {
@@ -126,28 +164,28 @@ export function createContextMenuState(opts: {
 			if (!editor) return;
 			const { selection } = editor.state;
 			if (selection.empty) {
-				contextMenu = null;
+				setMenu(null);
 				return;
 			}
 			const from = editor.view.coordsAtPos(selection.from);
 			const to = editor.view.coordsAtPos(selection.to);
 			const top = Math.min(from.top, to.top);
-			contextMenu = {
+			setMenu({
 				...contextMenu,
 				x: (from.left + to.right) / 2,
 				y: top < MENU_ABOVE_FLIP_PX ? Math.max(from.bottom, to.bottom) : top,
 				below: top < MENU_ABOVE_FLIP_PX
-			};
+			});
 			return;
 		}
 		if (activeContextEl) {
 			const rect = activeContextEl.getBoundingClientRect();
-			contextMenu = {
+			setMenu({
 				...contextMenu,
 				x: rect.left + rect.width / 2,
 				y: rect.top < MENU_ABOVE_FLIP_PX ? rect.bottom : rect.top,
 				below: rect.top < MENU_ABOVE_FLIP_PX
-			};
+			});
 		}
 	}
 
@@ -190,8 +228,7 @@ export function createContextMenuState(opts: {
 				clearTimeout(closeGraceTimer);
 				closeGraceTimer = setTimeout(() => {
 					closeGraceTimer = undefined;
-					contextMenu = null;
-					activeContextEl = null;
+					setMenu(null);
 					refreshContextMenu();
 				}, 120);
 			}
@@ -214,14 +251,12 @@ export function createContextMenuState(opts: {
 		const containerEl = opts.getContainerEl();
 		if (containerEl?.contains(t)) {
 			if (contextMenu && (contextMenu.type === 'link' || contextMenu.type === 'image')) {
-				contextMenu = null;
-				activeContextEl = null;
+				setMenu(null);
 			}
 			return;
 		}
 		suppressSelectionMenu = true;
-		contextMenu = null;
-		activeContextEl = null;
+		setMenu(null);
 	}
 
 	function runMenuAction(action: ContextMenuAction) {
@@ -231,21 +266,64 @@ export function createContextMenuState(opts: {
 		if (action.hook === 'bubbleLink' || action.hook === 'editLink') {
 			// Opening the link form is an edit operation — never in view mode.
 			if (opts.getReadonly()) return;
-			contextLinkOpen = true;
+			// Flag first: the editLink caret transaction below must not
+			// re-trigger menu detection while the form opens
+			// (refreshContextMenu gates on the flag).
+			void openLinkForm(action.hook === 'editLink' ? (menu.href ?? '') : '');
 			if (action.hook === 'editLink') {
 				const pos = editor.view.posAtDOM(menu.el, 0);
 				if (typeof pos === 'number') editor.chain().focus().setTextSelection(pos).run();
-				contextLinkUrl = menu.href ?? '';
-			} else {
-				contextLinkUrl = '';
 			}
 			return;
 		}
-		contextMenu = null;
-		activeContextEl = null;
 		// Spread the whole menu: it is already exactly the target shape
 		// ({ type, el, href?, src? }), so every run gets its real anchor.
+		setMenu(null);
 		action.run?.({ editor, ...menu });
+	}
+
+	/**
+	 * Opens the shared link form: sets the flag, seeds the input, focuses it
+	 * next tick (the form only renders after the state change flushes). The
+	 * one entry point for all three paths — bubbleLink (text menu), editLink
+	 * (hovered-link card), the toolbar-opened form (panel hook) — and the
+	 * preview card's Edit. Never in view mode.
+	 *
+	 * Seed modes: `replace` starts the form fresh at `seedHref` (bubble
+	 * actions act on the target under the bubble); `accumulate` keeps a draft
+	 * already typed into the form, falling back to the selection's own href
+	 * (the toolbar form and the preview card's Edit survive re-opens that
+	 * way — the historical behavior of the $effect this replaces).
+	 */
+	async function openLinkForm(seedHref: string, mode: 'replace' | 'accumulate' = 'replace') {
+		if (opts.getReadonly()) return;
+		contextLinkOpen = true;
+		const editorHref = opts.getEditor()?.getAttributes('link').href || '';
+		// The "open current link" affordance always shows the selection's real
+		// href, independent of the draft in the input.
+		linkHref = editorHref;
+		contextLinkUrl = mode === 'accumulate' ? contextLinkUrl || seedHref || editorHref : seedHref;
+		await tick();
+		contextLinkInput?.focus();
+	}
+
+	/**
+	 * Late-binding wiring: the ctx state is created before the panel state in
+	 * Editor.svelte, so Editor calls this once after both exist. Registers
+	 * the toolbar-opened link form's panel hooks — open seeds the href and
+	 * focuses the input exactly like the bubble form; close hands focus back
+	 * to the document (the bubble form keeps its own closeEditForm path,
+	 * which refocuses with the selection it acts on still alive).
+	 */
+	function setPanel(panelState: PanelState) {
+		panelState.setPanelHooks({
+			onOpen: (id) => {
+				if (id === 'link') void openLinkForm('', 'accumulate');
+			},
+			onClose: (id) => {
+				if (id === 'link') opts.getEditor()?.chain().focus().run();
+			}
+		});
 	}
 
 	function clearHoverTimers() {
@@ -284,6 +362,12 @@ export function createContextMenuState(opts: {
 		set contextLinkInput(v: HTMLInputElement | null) {
 			contextLinkInput = v;
 		},
+		get linkHref() {
+			return linkHref;
+		},
+		set linkHref(v: string) {
+			linkHref = v;
+		},
 		get contextMenuEl() {
 			return contextMenuEl;
 		},
@@ -297,11 +381,14 @@ export function createContextMenuState(opts: {
 			activeContextEl = v;
 		},
 		openContextMenu,
+		close,
 		refreshContextMenu,
 		repositionContextMenu,
 		onWindowPointerMove,
 		onDocPointerDown,
 		runMenuAction,
+		openLinkForm,
+		setPanel,
 		clearHoverTimers,
 		get closeGraceTimer() {
 			return closeGraceTimer;

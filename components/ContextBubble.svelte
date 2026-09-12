@@ -22,9 +22,11 @@
 
 	// Preview card, link branch: shows where a link goes before you act on it.
 	// Guarded on readonly — the Edit affordance exists only in edit mode.
+	// 'accumulate': a draft already typed into the form survives re-opening
+	// (falls back to the hovered link's href), matching the other paths.
 	function openEditForm() {
 		if (readonly) return;
-		ctx.contextLinkOpen = true;
+		void ctx.openLinkForm(ctx.contextMenu?.href ?? '', 'accumulate');
 	}
 
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,

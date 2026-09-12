@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy, untrack } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import type { Editor, JSONContent } from '@tiptap/core';
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, type EditorMenusConfig } from './editor-menus';
@@ -74,6 +74,11 @@
 	let onPointerMove: ((e: PointerEvent) => void) | null = null;
 	let onPointerDown: ((e: PointerEvent) => void) | null = null;
 
+	// Creation order matters twice: ctx needs a lazy `getOpenMenu` handle on
+	// the panel, and its link-form choreography registers onto the panel via
+	// setPanel once both exist. The panel hooks then carry ALL open/close
+	// choreography — find (seed/focus/clear), the toolbar link form, the
+	// host's onFindOpen mirror — with no $effect watching `openMenu`.
 	const panel = createPanelState({
 		getWrapEl: () => wrapEl,
 		getReadonly: () => readonly,
@@ -86,15 +91,34 @@
 		() => readonly,
 		() => panel
 	);
-	// The find state reacts to the panel slot opening/closing (seed, focus,
-	// clear) through these hooks — no $effect watching `openMenu` needed.
 	panel.setPanelHooks(find.panelHooks);
 	const ctx = createContextMenuState({
 		getEditor: () => editor,
 		getContainerEl: () => containerEl,
 		getReadonly: () => readonly,
 		getOpenMenu: () => panel.openMenu,
-		getMenus: () => menus
+		getMenus: () => menus,
+		// Palettes opened from the selection bubble are subordinate to it:
+		// when the bubble dies (any path — selection change, outside press,
+		// blur, Escape, scroll-away), its ctxColor/ctxHighlight panel dies
+		// with it. This replaced an $effect watching the menu.
+		closeOrphanPalettes: () => {
+			panel.closeIfMenu('ctxColor');
+			panel.closeIfMenu('ctxHighlight');
+		}
+	});
+	ctx.setPanel(panel);
+	// Readonly host mirror: onFindOpen fires on find-bar transitions (the
+	// host blurs surrounding chrome while the bar is up). `readonly` is read
+	// inside the closures so a prop change is honored, not just the initial
+	// value.
+	panel.setPanelHooks({
+		onOpen: (id) => {
+			if (id === 'find' && readonly) onFindOpen?.(true);
+		},
+		onClose: (id) => {
+			if (id === 'find' && readonly) onFindOpen?.(false);
+		}
 	});
 	const tooltip = createTooltipState();
 	const tableGrid = createTableGridState(
@@ -102,15 +126,19 @@
 		() => panel.closeMenu,
 		() => panel.openTriggerEl
 	);
+	// Re-opening the grid starts with a fresh hover: the hover survives the
+	// panel being closed (Escape mid-hover), and the old $effect used to
+	// reset it on open.
+	panel.setPanelHooks({
+		onOpen: (id) => {
+			if (id === 'table') tableGrid.tableHover = null;
+		}
+	});
 
 	// Shortcut labels (toolbar + block-type menu) come from the platform-aware
 	// default formatter in state/toolbar.svelte.ts; setShortcutFormatter can
 	// override it if a host ever needs a different style.
 
-	// Mirror of the selection's link href for the toolbar-opened form: the
-	// template must not read `editor` directly (it's deliberately a plain,
-	// non-$state variable — see the comment at its declaration).
-	let linkHref = $state('');
 	let imageStatus = $state<string | null>(null);
 	let imageStatusTimer: ReturnType<typeof setTimeout> | undefined;
 	let imageUploading = $state(false);
@@ -223,42 +251,6 @@
 		find.open(readonly ? wrapEl : (panel.menuTriggers.find ?? null));
 	}
 
-	$effect(() => {
-		if (readonly) onFindOpen?.(find.isOpen());
-	});
-
-	$effect(() => {
-		if (ctx.contextLinkOpen) {
-			ctx.contextLinkInput?.focus();
-			ctx.contextLinkUrl =
-				ctx.contextLinkUrl || ctx.contextMenu?.href || (editor?.getAttributes('link').href ?? '');
-		}
-		if (panel.openMenu === 'table') {
-			tableGrid.tableHover = null;
-		}
-	});
-
-	$effect(() => {
-		const type = ctx.contextMenu?.type;
-		if (!ctx.contextMenu || type !== 'text') {
-			if (panel.openMenu === 'ctxColor' || panel.openMenu === 'ctxHighlight') panel.closeMenu();
-		}
-		// Toolbar-opened form: seeding/focus handled in the panel branch above
-		// via ctx state. Bubble edit form: seed from the hovered link's href.
-		if (panel.openMenu === 'link') {
-			// untrack: the href read is a one-time seed per open, not a
-			// dependency — and `editor` is deliberately a plain variable.
-			untrack(() => {
-				const href = editor?.getAttributes('link').href ?? '';
-				linkHref = href;
-				ctx.contextLinkUrl = ctx.contextLinkUrl || href;
-			});
-			ctx.contextLinkInput?.focus();
-		} else if (!ctx.contextMenu || (type !== 'text' && type !== 'link')) {
-			ctx.contextLinkOpen = false;
-		}
-	});
-
 	onMount(async () => {
 		window.addEventListener('scroll', onWindowScrollOrResize, true);
 		window.addEventListener('resize', onWindowScrollOrResize);
@@ -345,8 +337,8 @@
 					ctx.contextLinkOpen
 				)
 					return;
-				ctx.contextMenu = null;
-				ctx.activeContextEl = null;
+				// ctx.close() (not a raw null): subordinates die with the bubble.
+				ctx.close();
 				ctx.suppressSelectionMenu = true;
 			});
 			toolbar.refreshToolbar();
@@ -354,8 +346,9 @@
 
 		function editorKeydown(e: KeyboardEvent) {
 			if (e.key === 'Escape') {
-				ctx.contextMenu = null;
-				ctx.activeContextEl = null;
+				// ctx.close() (not a raw null assignment): palettes and the shared
+				// link form are subordinates that must die with the bubble.
+				ctx.close();
 				panel.closeMenu();
 			}
 			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
@@ -484,7 +477,7 @@
 				bind:linkUrl={ctx.contextLinkUrl}
 				bind:linkInput={ctx.contextLinkInput}
 				hasLink={toolbar.tb.link}
-				href={toolbar.tb.link ? linkHref : ''}
+				href={toolbar.tb.link ? ctx.linkHref : ''}
 				{withEditor}
 			/>
 		</div>

@@ -1,18 +1,17 @@
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import { buildLanguageOptions } from './code-languages';
-import { roveFocus, handleEscape } from './roving';
+import { handleMenuKeys } from './roving';
 import powershell from 'highlight.js/lib/languages/powershell';
 import dockerfile from 'highlight.js/lib/languages/dockerfile';
 import nginx from 'highlight.js/lib/languages/nginx';
 
 // highlight.js grammars, loaded with the code-block chunk (client-side only).
-// `common` covers bash, c, cpp, csharp, css, diff, go, graphql, ini, java,
-// javascript, json, kotlin, less, lua, makefile, markdown, objectivec, perl,
-// php, plaintext, python, r, ruby, rust, scss, shell, sql, swift, typescript,
-// vbnet, wasm, xml, yaml — enough for a KB. `all` would add ~190 grammars
-// (>1 MB) to the bundle, so the few ops-y languages missing from `common`
-// are registered individually below. Unknown languages fall back to
+// `common` is the ~35-grammar bundle lowlight re-exports (highlight.js'
+// widely-used set — see its `common` listing rather than a copy here that
+// would rot) — enough for a KB. `all` would add ~190 grammars (>1 MB) to
+// the bundle, so the few ops-y languages missing from `common` are
+// registered individually below. Unknown languages fall back to
 // auto-detection, then to plaintext. The grammars' own aliases (pwsh/ps/ps1,
 // docker, nginxconf) resolve automatically through highlight.js.
 const lowlight = createLowlight(common);
@@ -143,15 +142,15 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 				if (current && !rows.some((r) => r.value === current)) {
 					addRow(current, current);
 				}
+				// Shared floating-menu contract: Escape refocuses the trigger,
+				// Tab dismisses (browser focus moves on), arrows rove the rows.
 				el.addEventListener('keydown', (e) => {
-					if (handleEscape(e, () => close(true), trigger)) return;
-					if (e.key === 'Tab') {
-						close(false);
-						return;
-					}
-					if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-					e.preventDefault();
-					roveFocus(el, '.code-lang-opt', document.activeElement, e.key === 'ArrowDown' ? 1 : -1);
+					handleMenuKeys(e, {
+						container: el,
+						itemSelector: '.code-lang-opt',
+						close: () => close(true),
+						trigger
+					});
 				});
 				return el;
 			}

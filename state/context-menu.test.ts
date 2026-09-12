@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createContextMenuState } from './context-menu.svelte';
 
 function makeState(overrides: Record<string, unknown> = {}) {
@@ -62,5 +62,88 @@ describe('context-menu state', () => {
 		expect(s.contextLinkUrl).toBe('https://a');
 		s.contextLinkOpen = true;
 		expect(s.contextLinkOpen).toBe(true);
+	});
+
+	it('runMenuAction closes the menu before running (anchor spread survives)', () => {
+		let seenType: string | undefined;
+		const s = makeState({
+			getEditor: () => ({ chain: () => ({}) }) as never
+		});
+		const el = document.createElement('a');
+		el.setAttribute('href', 'https://example.com');
+		s.openContextMenu('link', el);
+		s.runMenuAction({
+			id: 'copy',
+			label: 'Copy URL',
+			run: (ctx) => {
+				seenType = ctx.type;
+			}
+		});
+		expect(seenType).toBe('link');
+		expect(s.contextMenu).toBe(null);
+	});
+
+	it('closing the menu fires closeOrphanPalettes and resets the link form', () => {
+		const closeOrphanPalettes = vi.fn();
+		const s = makeState({ closeOrphanPalettes });
+		s.contextLinkOpen = true;
+		s.close();
+		expect(closeOrphanPalettes).toHaveBeenCalledOnce();
+		expect(s.contextLinkOpen).toBe(false);
+	});
+
+	it('openContextMenu on text/link keeps the link form; table/image target resets it', () => {
+		const s = makeState();
+		s.contextLinkOpen = true;
+		const linkEl = document.createElement('a');
+		s.openContextMenu('link', linkEl);
+		expect(s.contextLinkOpen).toBe(true);
+		const img = document.createElement('img');
+		s.openContextMenu('image', img);
+		expect(s.contextLinkOpen).toBe(false);
+	});
+
+	it('openLinkForm refuses in readonly mode', async () => {
+		const s = makeState({ getReadonly: () => true });
+		await s.openLinkForm('https://x');
+		expect(s.contextLinkOpen).toBe(false);
+		expect(s.contextLinkUrl).toBe('');
+	});
+
+	it('openLinkForm replace mode seeds fresh; accumulate keeps the draft', async () => {
+		const s = makeState();
+		await s.openLinkForm('https://seed', 'replace');
+		expect(s.contextLinkUrl).toBe('https://seed');
+		s.contextLinkUrl = 'https://draft';
+		await s.openLinkForm('https://seed', 'accumulate');
+		expect(s.contextLinkUrl).toBe('https://draft');
+	});
+
+	it('setPanel registers hooks: toolbar-opened link form seeds + focuses, close refocuses', async () => {
+		const input = document.createElement('input');
+		const focus = vi.spyOn(input, 'focus');
+		const run = vi.fn();
+		const editor = {
+			getAttributes: () => ({ href: 'https://current' }),
+			chain: () => ({ focus: () => ({ run }) })
+		} as never;
+		// Minimal panel double: captures the registered hooks.
+		const hooks: Record<string, (id: string) => void> = {};
+		const panel = {
+			setPanelHooks: (h: { onOpen?: (id: string) => void; onClose?: (id: string) => void }) => {
+				if (h.onOpen) hooks.onOpen = h.onOpen;
+				if (h.onClose) hooks.onClose = h.onClose;
+			}
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		s.contextLinkInput = input;
+		s.setPanel(panel);
+		hooks.onOpen!('link');
+		await vi.waitFor(() => expect(focus).toHaveBeenCalled());
+		expect(s.contextLinkOpen).toBe(true);
+		// accumulate: no draft, falls back to the selection's own href.
+		expect(s.contextLinkUrl).toBe('https://current');
+		hooks.onClose!('link');
+		expect(run).toHaveBeenCalledOnce();
 	});
 });

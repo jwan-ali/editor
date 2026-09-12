@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { wrapIndex, roveFocus, handleEscape } from './roving';
+import { wrapIndex, roveFocus, handleEscape, handleMenuKeys } from './roving';
 
 describe('wrapIndex', () => {
 	it('wraps forward from last to first', () => expect(wrapIndex(4, 5, 1)).toBe(0));
@@ -74,6 +74,64 @@ describe('handleEscape', () => {
 		const close = vi.fn();
 		const e = new KeyboardEvent('keydown', { key: 'ArrowDown' });
 		expect(handleEscape(e, close, null)).toBe(false);
+		expect(close).not.toHaveBeenCalled();
+	});
+});
+
+describe('handleMenuKeys (shared floating-menu contract)', () => {
+	function row(count: number): HTMLElement {
+		const container = document.createElement('div');
+		for (let i = 0; i < count; i++) container.append(document.createElement('button'));
+		document.body.append(container);
+		return container;
+	}
+
+	it('Escape closes, refocuses the trigger, and reports consumed', () => {
+		const trg = document.createElement('button');
+		document.body.append(trg);
+		const close = vi.fn();
+		const e = new KeyboardEvent('keydown', { key: 'Escape' });
+		expect(
+			handleMenuKeys(e, { container: null, itemSelector: 'button', close, trigger: trg })
+		).toBe(true);
+		expect(close).toHaveBeenCalledOnce();
+		expect(document.activeElement).toBe(trg);
+		trg.remove();
+	});
+
+	it('Tab closes without refocusing the trigger', () => {
+		const close = vi.fn();
+		const e = new KeyboardEvent('keydown', { key: 'Tab' });
+		expect(
+			handleMenuKeys(e, { container: null, itemSelector: 'button', close, trigger: null })
+		).toBe(true);
+		expect(close).toHaveBeenCalledOnce();
+	});
+
+	it('ArrowDown roves the items and reports consumed', () => {
+		const container = row(2);
+		const items = [...container.querySelectorAll('button')];
+		items[0].focus();
+		const e = new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true });
+		expect(
+			handleMenuKeys(e, {
+				container,
+				itemSelector: 'button',
+				close: vi.fn(),
+				trigger: null
+			})
+		).toBe(true);
+		expect(e.defaultPrevented).toBe(true);
+		expect(document.activeElement).toBe(items[1]);
+		container.remove();
+	});
+
+	it('other keys are not consumed', () => {
+		const close = vi.fn();
+		const e = new KeyboardEvent('keydown', { key: 'x' });
+		expect(
+			handleMenuKeys(e, { container: null, itemSelector: 'button', close, trigger: null })
+		).toBe(false);
 		expect(close).not.toHaveBeenCalled();
 	});
 });

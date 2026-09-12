@@ -1,5 +1,6 @@
-// Shared keyboard roving helpers — single source for the `%` wrap math
-// and Escape-to-close contract used by panel and table grid.
+// Shared keyboard roving helpers — single source for the `%` wrap math,
+// the Escape-to-close contract, and the floating-panel keydown shape used
+// by panel state and the code-block language menu.
 
 /** Wrap-around index: ((i + delta) % len + len) % len, handles negatives. */
 export function wrapIndex(index: number, length: number, delta: number): number {
@@ -31,5 +32,38 @@ export function handleEscape(
 	if (e.key !== 'Escape') return false;
 	close();
 	trigger?.focus();
+	return true;
+}
+
+/** The floating-panel keydown contract, shared by panel state and the
+ * code-block language menu: Escape closes and refocuses the trigger, Tab
+ * dismisses (the browser moves focus out), arrows rove among items. */
+export type MenuKeysOptions = {
+	/** Element the arrow roving is scoped to (null = no-op). */
+	container: HTMLElement | null;
+	/** Selector matching the rovable rows. */
+	itemSelector: string;
+	/** Close callback (Escape). */
+	close: () => void;
+	/** Trigger to refocus on Escape-close. */
+	trigger: HTMLElement | null | undefined;
+};
+
+/** Shared keydown handler for floating menus. Returns true when the event
+ * was consumed (Escape or arrow), so callers can early-out. */
+export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean {
+	if (handleEscape(e, opts.close, opts.trigger)) return true;
+	if (e.key === 'Tab') {
+		opts.close();
+		return true;
+	}
+	if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return false;
+	e.preventDefault();
+	roveFocus(
+		opts.container,
+		opts.itemSelector,
+		document.activeElement,
+		e.key === 'ArrowDown' ? 1 : -1
+	);
 	return true;
 }

@@ -137,4 +137,28 @@ describe('panel state', () => {
 		expect(p.openMenu).toBe('find');
 		expect(closed).toEqual(['color']);
 	});
+
+	it('setPanelHooks accumulates: multiple registrations all fire', () => {
+		const p = makePanel();
+		const seen: string[] = [];
+		p.setPanelHooks({ onOpen: (id) => seen.push(`a:${id}`) });
+		p.setPanelHooks({ onOpen: (id) => seen.push(`b:${id}`) });
+		p.toggleMenu('find', document.createElement('button'));
+		expect(seen).toEqual(['a:find', 'b:find']);
+	});
+
+	it('closeIfMenu closes only the id that owns the slot', () => {
+		const p = makePanel();
+		const onClose = vi.fn();
+		p.setPanelHooks({ onClose });
+		const el = document.createElement('button');
+		p.toggleMenu('ctxColor', el);
+		expect(p.closeIfMenu('ctxHighlight')).toBe(false); // wrong id: no-op
+		expect(p.openMenu).toBe('ctxColor');
+		expect(onClose).not.toHaveBeenCalled();
+		expect(p.closeIfMenu('ctxColor')).toBe(true);
+		expect(p.openMenu).toBe(null);
+		expect(onClose).toHaveBeenCalledWith('ctxColor');
+		expect(p.closeIfMenu('ctxColor')).toBe(false); // already closed
+	});
 });
