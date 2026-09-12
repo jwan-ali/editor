@@ -1,7 +1,12 @@
 // Find & replace state — wraps the FindAndReplace extension storage.
-// The editor instance is injected so this module stays testable without a DOM.
+// Owns the find bar's full lifecycle: opening it (panel slot + selection
+// seeding + input focus), closing it (clear + refocus), and the search
+// surface. The editor instance and the panel state are injected so this
+// module stays testable without a DOM or Svelte scheduler.
 
+import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
+import type { MenuId, PanelState } from './panel.svelte';
 
 /** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
 type FindCommands = {
@@ -29,12 +34,12 @@ type FindStorage = {
 export function createFindState(
 	getEditor: () => Editor | null,
 	getContainerEl: () => HTMLElement | null | undefined,
-	getReadonly: () => boolean
+	getReadonly: () => boolean,
+	getPanel: () => PanelState | null = () => null
 ) {
 	let findTerm = $state('');
 	let findReplaceTerm = $state('');
 	let findReplaceOpen = $state(false);
-	let findBarOpened = $state(false);
 	let findIndex = $state(0);
 	let findTotal = $state(0);
 	let findCaseSensitive = $state(false);
@@ -147,6 +152,75 @@ export function createFindState(
 		findCommands()?.clearSearch();
 	}
 
+	// -------------------------------------------------------------------------
+	// Bar lifecycle. `panel.openMenu === 'find'` stays the single source of
+	// truth for open-ness (the one-slot rule lives in the panel state); the
+	// hooks below carry the choreography so every open path — Ctrl/Cmd+F, the
+	// toolbar trigger, a host button — behaves identically. Editor.svelte
+	// wires them once via panel.setPanelHooks(find.panelHooks).
+	// -------------------------------------------------------------------------
+
+	/** Whether the find bar is the panel slot's open menu. */
+	function isOpen(): boolean {
+		return getPanel()?.openMenu === 'find';
+	}
+
+	/** Copy the current selection into the find input (≤100 chars, whitespace-trimmed). */
+	function seedFromSelection() {
+		const editor = getEditor();
+		if (!editor) return;
+		const { from, to, empty } = editor.state.selection;
+		if (empty) return;
+		const text = editor.state.doc.textBetween(from, to, ' ').trim();
+		if (text && text.length <= 100) findTerm = text;
+	}
+
+	// After ANY open: seed the input from the selection, run the search on
+	// it, and focus the input (next tick — the panel only renders after the
+	// slot change).
+	async function afterOpened() {
+		seedFromSelection();
+		applyFindTerm();
+		await tick();
+		findInput?.focus();
+	}
+
+	// After ANY close (Escape, ✕, another panel taking the slot): clear the
+	// extension's search — otherwise its decorations outlive the bar — and
+	// hand focus back to the document.
+	function afterClosed() {
+		clearSearch();
+		getEditor()?.chain().focus().run();
+	}
+
+	// Programmatic open (Ctrl/Cmd+F). Force-open: re-seeds and re-focuses even
+	// when already open, unlike the toolbar trigger's toggle. `triggerEl`
+	// anchors the panel (the toolbar trigger in edit mode; the wrapper in
+	// readonly, which has no trigger).
+	function open(triggerEl?: HTMLElement | null) {
+		getPanel()?.openMenuForced('find', triggerEl ?? null);
+	}
+
+	// Programmatic close (✕ button, Escape inside the inputs). No-op unless
+	// find owns the slot; panel.closeMenu fires the hook that cleans up.
+	function close() {
+		const panel = getPanel();
+		if (!panel) {
+			afterClosed();
+			return;
+		}
+		if (panel.openMenu === 'find') panel.closeMenu();
+	}
+
+	const panelHooks = {
+		onOpen: (id: MenuId) => {
+			if (id === 'find') void afterOpened();
+		},
+		onClose: (id: MenuId) => {
+			if (id === 'find') afterClosed();
+		}
+	};
+
 	return {
 		get findTerm() {
 			return findTerm;
@@ -165,12 +239,6 @@ export function createFindState(
 		},
 		set findReplaceOpen(v: boolean) {
 			findReplaceOpen = v;
-		},
-		get findBarOpened() {
-			return findBarOpened;
-		},
-		set findBarOpened(v: boolean) {
-			findBarOpened = v;
 		},
 		get findIndex() {
 			return findIndex;
@@ -201,7 +269,11 @@ export function createFindState(
 		replaceCurrent,
 		replaceAll,
 		clearSearch,
-		scrollToCurrentMatch
+		scrollToCurrentMatch,
+		isOpen,
+		open,
+		close,
+		panelHooks
 	};
 }
 

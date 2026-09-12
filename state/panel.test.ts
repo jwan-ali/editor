@@ -76,4 +76,65 @@ describe('panel state', () => {
 		const p = makePanel({ headerHeight: 80, readonly: true });
 		expect(p.openMenu).toBe(null);
 	});
+
+	it('setPanelHooks: onOpen fires on open, not on toggle-close or close of empty slot', () => {
+		const p = makePanel();
+		const onOpen = vi.fn();
+		const onClose = vi.fn();
+		p.setPanelHooks({ onOpen, onClose });
+		const el = document.createElement('button');
+
+		p.toggleMenu('color', el);
+		expect(onOpen).toHaveBeenCalledWith('color');
+		expect(onClose).not.toHaveBeenCalled();
+
+		onOpen.mockClear();
+		p.toggleMenu('color', el); // toggle-close
+		expect(onOpen).not.toHaveBeenCalled();
+		expect(onClose).toHaveBeenCalledWith('color');
+
+		onClose.mockClear();
+		p.closeMenu(); // nothing open: silent no-op
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it('displacing an open panel fires onClose for the old menu, then onOpen for the new', () => {
+		const p = makePanel();
+		const order: string[] = [];
+		p.setPanelHooks({
+			onOpen: (id) => order.push(`open:${id}`),
+			onClose: (id) => order.push(`close:${id}`)
+		});
+		const el = document.createElement('button');
+		p.toggleMenu('color', el);
+		p.toggleMenu('find', el);
+		expect(order).toEqual(['open:color', 'close:color', 'open:find']);
+	});
+
+	it('openMenuForced force-opens and always fires onOpen (keyboard re-open)', () => {
+		const p = makePanel();
+		const onOpen = vi.fn();
+		p.setPanelHooks({ onOpen });
+		const el = document.createElement('button');
+
+		p.openMenuForced('find', null);
+		expect(p.openMenu).toBe('find');
+		expect(onOpen).toHaveBeenCalledTimes(1);
+
+		p.openMenuForced('find', el); // already open: re-fires, keeps slot, moves anchor
+		expect(p.openMenu).toBe('find');
+		expect(p.openTriggerEl).toBe(el);
+		expect(onOpen).toHaveBeenCalledTimes(2);
+	});
+
+	it('openMenuForced displaces another panel with onClose for it', () => {
+		const p = makePanel();
+		const closed: string[] = [];
+		p.setPanelHooks({ onClose: (id) => closed.push(id) });
+		const el = document.createElement('button');
+		p.toggleMenu('color', el);
+		p.openMenuForced('find', null);
+		expect(p.openMenu).toBe('find');
+		expect(closed).toEqual(['color']);
+	});
 });

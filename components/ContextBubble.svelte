@@ -52,8 +52,6 @@
 			onpointerdown={(e) => e.preventDefault()}
 		>
 			{#if (ctx.contextMenu.type === 'text' || ctx.contextMenu.type === 'link') && ctx.contextLinkOpen}
-				<!-- Shared edit form; input keeps focus while typing, so the
-				     bubble's own pointerdown-preventDefault is relaxed here. -->
 				<!-- stopPropagation keeps the bubble's pointerdown-preventDefault
 				     from stealing focus while typing in the shared form. -->
 				<div

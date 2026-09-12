@@ -47,12 +47,18 @@ export const HIGHLIGHT_COLORS = [
 	'#e5e7eb'
 ] as const;
 
+/** Every hex that can appear on a swatch — the union of both palettes. */
+export type SwatchHex = (typeof TEXT_COLORS)[number] | (typeof HIGHLIGHT_COLORS)[number];
+
 /**
  * Accessible names for the swatch hexes above — used as aria-label and
  * tooltip text on the palette buttons (a raw hex reads terribly on screen
- * readers). Unknown hexes fall back to the code in Swatches.svelte.
+ * readers). Keyed by `SwatchHex`, so adding a swatch without naming it is a
+ * compile error, not a silent hex in the a11y tree. Hexes arriving from
+ * documents that are no longer in the palette fall back to the code in
+ * Swatches.svelte.
  */
-export const COLOR_NAMES: Record<string, string> = {
+export const COLOR_NAMES: Record<SwatchHex, string> = {
 	'#ef4444': 'Red',
 	'#f97316': 'Orange',
 	'#f59e0b': 'Amber',

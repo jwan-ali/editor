@@ -48,20 +48,51 @@ export function createPanelState(opts: {
 
 	const menuTriggers: Partial<Record<MenuId, HTMLElement>> = {};
 
+	// Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
+	// slot authority; the hooks let domain states (find) react without
+	// Editor.svelte $effects watching `openMenu`. Called AFTER the slot is
+	// set/cleared. onOpen fires only for open transitions (not re-opens of
+	// the same panel); onClose gets the id of the menu that was closed.
+	let onOpen: ((id: MenuId) => void) | null = null;
+	let onClose: ((id: MenuId) => void) | null = null;
+
 	function toggleMenu(id: MenuId, el: HTMLElement) {
 		if (openMenu === id) {
 			closeMenu();
 			return;
 		}
+		const displaced = openMenu;
 		openMenu = id;
 		openTriggerEl = el;
 		openPanelEl = null;
+		if (displaced) onClose?.(displaced);
+		onOpen?.(id);
+	}
+
+	// Force-open for keyboard paths (Ctrl/Cmd+F → find) that must open — and
+	// re-seed/re-focus — even when the panel is already open, unlike
+	// toggleMenu's close-on-second-click. Always fires onOpen.
+	function openMenuForced(id: MenuId, triggerEl: HTMLElement | null) {
+		const displaced = openMenu === id ? null : openMenu;
+		openMenu = id;
+		openTriggerEl = triggerEl;
+		openPanelEl = null;
+		if (displaced) onClose?.(displaced);
+		onOpen?.(id);
 	}
 
 	function closeMenu() {
+		if (!openMenu) return;
+		const closing = openMenu;
 		openMenu = null;
 		openTriggerEl = null;
 		openPanelEl = null;
+		onClose?.(closing);
+	}
+
+	function setPanelHooks(hooks: { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void }) {
+		onOpen = hooks.onOpen ?? null;
+		onClose = hooks.onClose ?? null;
 	}
 
 	// use:trigger — remember a trigger button for keyboard-opened panels.
@@ -132,7 +163,9 @@ export function createPanelState(opts: {
 		},
 		menuTriggers,
 		toggleMenu,
+		openMenuForced,
 		closeMenu,
+		setPanelHooks,
 		triggerAction,
 		panelAction,
 		positionPanel,

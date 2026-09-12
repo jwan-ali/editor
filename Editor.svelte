@@ -6,7 +6,7 @@
 	import { TEXT_COLORS, HIGHLIGHT_COLORS, IMAGE_UPLOAD_URL } from './constants';
 	import { uploadImageFile, uploadAndInsertImage } from './upload';
 	import { setSlashErrorHandler } from './slash-command.svelte';
-	import { createPanelState } from './state/panel.svelte';
+	import { createPanelState, type MenuId } from './state/panel.svelte';
 	import { createToolbarState } from './state/toolbar.svelte';
 	import { createFindState } from './state/find.svelte';
 	import { createContextMenuState } from './state/context-menu.svelte';
@@ -83,8 +83,12 @@
 	const find = createFindState(
 		() => editor,
 		() => containerEl,
-		() => readonly
+		() => readonly,
+		() => panel
 	);
+	// The find state reacts to the panel slot opening/closing (seed, focus,
+	// clear) through these hooks — no $effect watching `openMenu` needed.
+	panel.setPanelHooks(find.panelHooks);
 	const ctx = createContextMenuState({
 		getEditor: () => editor,
 		getContainerEl: () => containerEl,
@@ -130,6 +134,37 @@
 		if (hex) chain.toggleHighlight({ color: hex }).run();
 		else chain.unsetHighlight().run();
 	}
+
+	// Palette panel configs — the toolbar and the selection bubble open the
+	// same palette under different MenuId slots (color/ctxColor,
+	// highlight/ctxHighlight), so four render blocks collapse into one map
+	// lookup below. `current` is a getter: the template must read
+	// `toolbar.tb.*` on every evaluation or the active swatch stops tracking
+	// the caret's color.
+	type PaletteConfig = {
+		label: string;
+		colors: readonly string[];
+		current: () => string | null;
+		pick: (hex: string | null) => void;
+	};
+	const TEXT_PALETTE: PaletteConfig = {
+		label: 'Text color',
+		colors: TEXT_COLORS,
+		current: () => toolbar.tb.color,
+		pick: applyColor
+	};
+	const HIGHLIGHT_PALETTE: PaletteConfig = {
+		label: 'Highlight',
+		colors: HIGHLIGHT_COLORS,
+		current: () => toolbar.tb.highlight,
+		pick: applyHighlight
+	};
+	const PALETTES: Partial<Record<MenuId, PaletteConfig>> = {
+		color: TEXT_PALETTE,
+		ctxColor: TEXT_PALETTE,
+		highlight: HIGHLIGHT_PALETTE,
+		ctxHighlight: HIGHLIGHT_PALETTE
+	};
 
 	function pickImage() {
 		imageInput?.click();
@@ -185,22 +220,11 @@
 
 	function openFindBar() {
 		if (!editor) return;
-		find.findBarOpened = true;
-		panel.openMenu = 'find';
-		panel.openTriggerEl = readonly ? wrapEl : (panel.menuTriggers.find ?? null);
-		panel.openPanelEl = null;
-	}
-
-	function closeFindBar() {
-		find.findBarOpened = false;
-		panel.closeMenu();
-		if (!editor) return;
-		find.clearSearch();
-		editor.chain().focus().run();
+		find.open(readonly ? wrapEl : (panel.menuTriggers.find ?? null));
 	}
 
 	$effect(() => {
-		if (readonly) onFindOpen?.(panel.openMenu === 'find');
+		if (readonly) onFindOpen?.(find.isOpen());
 	});
 
 	$effect(() => {
@@ -211,18 +235,6 @@
 		}
 		if (panel.openMenu === 'table') {
 			tableGrid.tableHover = null;
-		}
-		if (panel.openMenu === 'find' && find.findBarOpened) {
-			find.findBarOpened = false;
-			untrack(() => {
-				const { from, to, empty } = editor?.state.selection ?? { from: 0, to: 0, empty: true };
-				if (!empty) {
-					const text = editor?.state.doc.textBetween(from, to, ' ').trim();
-					if (text && text.length <= 100) find.findTerm = text;
-				}
-				find.applyFindTerm();
-			});
-			find.findInput?.focus();
 		}
 	});
 
@@ -445,44 +457,15 @@
 			{withEditor}
 		/>
 	{/if}
-	{#if panel.openMenu === 'color'}
+	{#if panel.openMenu && PALETTES[panel.openMenu]}
+		{@const palette = PALETTES[panel.openMenu]!}
 		<PalettePanel
 			{panel}
-			id="color"
-			label="Text color"
-			colors={TEXT_COLORS}
-			current={toolbar.tb.color}
-			pick={applyColor}
-		/>
-	{/if}
-	{#if panel.openMenu === 'highlight'}
-		<PalettePanel
-			{panel}
-			id="highlight"
-			label="Highlight"
-			colors={HIGHLIGHT_COLORS}
-			current={toolbar.tb.highlight}
-			pick={applyHighlight}
-		/>
-	{/if}
-	{#if panel.openMenu === 'ctxColor'}
-		<PalettePanel
-			{panel}
-			id="ctxColor"
-			label="Text color"
-			colors={TEXT_COLORS}
-			current={toolbar.tb.color}
-			pick={applyColor}
-		/>
-	{/if}
-	{#if panel.openMenu === 'ctxHighlight'}
-		<PalettePanel
-			{panel}
-			id="ctxHighlight"
-			label="Highlight"
-			colors={HIGHLIGHT_COLORS}
-			current={toolbar.tb.highlight}
-			pick={applyHighlight}
+			id={panel.openMenu}
+			label={palette.label}
+			colors={palette.colors}
+			current={palette.current()}
+			pick={palette.pick}
 		/>
 	{/if}
 	{#if panel.openMenu === 'link'}
@@ -507,7 +490,7 @@
 		</div>
 	{/if}
 	{#if panel.openMenu === 'find'}
-		<FindPanel {panel} {find} {readonly} {closeFindBar} />
+		<FindPanel {panel} {find} {readonly} closeFindBar={find.close} />
 	{/if}
 	{#if panel.openMenu === 'table'}
 		<TableGrid {panel} grid={tableGrid} />

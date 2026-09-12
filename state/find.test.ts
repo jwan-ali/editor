@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createFindState } from './find.svelte';
+import { createPanelState } from './panel.svelte';
 
 function mockEditor(storage?: Record<string, unknown>, cmds: Record<string, unknown> = {}) {
 	return {
@@ -134,5 +135,152 @@ describe('find state', () => {
 		expect(s.findReplaceTerm).toBe('bye');
 		s.findReplaceOpen = true;
 		expect(s.findReplaceOpen).toBe(true);
+	});
+
+	it('close without a panel still clears search and refocuses the editor', () => {
+		const clearSearch = vi.fn();
+		const run = vi.fn();
+		const ed = {
+			storage: {},
+			commands: { clearSearch },
+			chain: () => ({ focus: () => ({ run }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createFindState(
+			() => ed,
+			() => null,
+			() => false
+		);
+		s.close();
+		expect(clearSearch).toHaveBeenCalled();
+		expect(run).toHaveBeenCalled();
+	});
+});
+
+describe('find bar lifecycle', () => {
+	/** Editor mock with a non-empty selection, for seedFromSelection. */
+	function mockSelectableEditor(text: string, cmds: Record<string, unknown> = {}) {
+		return {
+			storage: {
+				findAndReplace: {
+					currentIndex: -1,
+					results: [],
+					caseSensitive: false,
+					wholeWord: false,
+					useRegex: false
+				}
+			},
+			commands: cmds,
+			state: {
+				selection: { from: 0, to: 5, empty: false },
+				doc: { textBetween: () => text }
+			},
+			chain: () => ({ focus: () => ({ run: vi.fn() }) })
+		} as unknown as import('@tiptap/core').Editor;
+	}
+
+	/** Find state wired to a real panel state, hooks connected like Editor.svelte. */
+	function makeWired(ed: import('@tiptap/core').Editor | null, readonly = false) {
+		const panel = createPanelState({
+			getWrapEl: () => null,
+			getReadonly: () => readonly
+		});
+		const s = createFindState(
+			() => ed,
+			() => null,
+			() => readonly,
+			() => panel
+		);
+		panel.setPanelHooks(s.panelHooks);
+		return { s, panel };
+	}
+
+	it('isOpen mirrors the panel slot', () => {
+		const { s, panel } = makeWired(null);
+		expect(s.isOpen()).toBe(false);
+		panel.openMenu = 'find';
+		expect(s.isOpen()).toBe(true);
+		panel.openMenu = 'color';
+		expect(s.isOpen()).toBe(false);
+	});
+
+	it('open() seeds the selection into the term and searches immediately', () => {
+		const setSearchTerm = vi.fn();
+		const ed = mockSelectableEditor('hello world', { setSearchTerm });
+		const { s, panel } = makeWired(ed);
+		s.open(null);
+		expect(panel.openMenu).toBe('find');
+		expect(s.findTerm).toBe('hello world');
+		expect(setSearchTerm).toHaveBeenCalledWith('hello world');
+	});
+
+	it('toolbar open path (toggleMenu find) behaves like Ctrl+F: seeds and searches', () => {
+		const setSearchTerm = vi.fn();
+		const ed = mockSelectableEditor('hello world', { setSearchTerm });
+		const { s, panel } = makeWired(ed);
+		panel.toggleMenu('find', document.createElement('button'));
+		expect(panel.openMenu).toBe('find');
+		expect(s.findTerm).toBe('hello world');
+		expect(setSearchTerm).toHaveBeenCalledWith('hello world');
+	});
+
+	it('open() keeps an empty term when the selection is empty', () => {
+		const setSearchTerm = vi.fn();
+		const ed = mockSelectableEditor('', { setSearchTerm });
+		(ed.state.selection as { empty: boolean }).empty = true;
+		const { s } = makeWired(ed);
+		s.open(null);
+		expect(s.findTerm).toBe('');
+		expect(setSearchTerm).toHaveBeenCalledWith('');
+	});
+
+	it('closing via panel clears the search and refocuses the editor', () => {
+		const clearSearch = vi.fn();
+		const run = vi.fn();
+		const ed = {
+			storage: {
+				findAndReplace: { results: [], caseSensitive: false, wholeWord: false, useRegex: false }
+			},
+			commands: { clearSearch, setSearchTerm: vi.fn() },
+			state: { selection: { from: 0, to: 0, empty: true } },
+			chain: () => ({ focus: () => ({ run }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const { s, panel } = makeWired(ed);
+		s.open(null);
+		panel.closeMenu(); // e.g. Escape via panelKeys, or another panel displacing
+		expect(clearSearch).toHaveBeenCalled();
+		expect(run).toHaveBeenCalled();
+		expect(panel.openMenu).toBe(null);
+	});
+
+	it('close() is a no-op when find does not own the slot', () => {
+		const clearSearch = vi.fn();
+		const ed = mockEditor({}, { clearSearch });
+		const { s, panel } = makeWired(ed);
+		panel.openMenu = 'color';
+		s.close();
+		expect(panel.openMenu).toBe('color');
+		expect(clearSearch).not.toHaveBeenCalled();
+	});
+
+	it('open() is force-open: re-seeds when already open (Ctrl+F again)', () => {
+		const setSearchTerm = vi.fn();
+		const ed = mockSelectableEditor('hello world', { setSearchTerm });
+		const { s, panel } = makeWired(ed);
+		s.open(null);
+		s.findTerm = '';
+		s.open(null); // second Ctrl+F
+		expect(panel.openMenu).toBe('find');
+		expect(s.findTerm).toBe('hello world');
+		expect(setSearchTerm).toHaveBeenCalledTimes(2);
+	});
+
+	it('displacing find with another panel clears the search (hook cleanup)', () => {
+		const clearSearch = vi.fn();
+		const ed = mockSelectableEditor('hello world', { clearSearch, setSearchTerm: vi.fn() });
+		const { s, panel } = makeWired(ed);
+		s.open(null);
+		panel.toggleMenu('color', document.createElement('button'));
+		expect(panel.openMenu).toBe('color');
+		expect(clearSearch).toHaveBeenCalled();
 	});
 });
