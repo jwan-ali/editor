@@ -12,6 +12,10 @@ import type { MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
 // markdown (its markdown tab is read-only), but WordPress imports still do
 // server-side, and the Link extension itself guards pasted/typed URLs in the
 // visual editor.
+// Mirror of the tiptap Link extension's default `protocols` list — copied
+// by hand because the extension does not export it. Re-check on every tiptap
+// upgrade: if upstream adds a protocol, markdown links using it will be
+// stripped here until this list matches.
 const SAFE_PROTOCOLS = [
 	'http',
 	'https',

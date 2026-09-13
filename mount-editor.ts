@@ -51,6 +51,9 @@ function parseJsonContent(json: string): JSONContent {
 	try {
 		return JSON.parse(json) as JSONContent;
 	} catch {
+		// The user just sees an empty document — this breadcrumb is for
+		// whoever has to work out why the page renders blank.
+		console.warn('Editor: stored content is not valid JSON — rendering an empty document.');
 		return { type: 'doc', content: [] };
 	}
 }

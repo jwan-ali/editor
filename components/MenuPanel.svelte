@@ -27,6 +27,8 @@
 	} = $props();
 </script>
 
+<!-- role="menu" (not dialog): pure command list. The role spread across
+	     popups is deliberate — see docs/editor.md, "Accessibility conventions". -->
 <div
 	class="ed-panel ed-panel--menu"
 	role="menu"

@@ -91,11 +91,12 @@
 				)}
 			</span>
 		</div>
-		{#if find.findTotal > 0}
-			<span class="ed-count">{find.findIndex + 1}/{find.findTotal}</span>
-		{:else if find.findTerm}
-			<span class="ed-count ed-miss">No results</span>
-		{/if}
+		<!-- One always-present live region (the TableGrid label's pattern):
+		     a span that mounts per keystroke is announced unreliably. -->
+		<span class="ed-count" class:ed-miss={find.findTotal === 0} aria-live="polite">
+			{#if find.findTotal > 0}{find.findIndex + 1}/{find.findTotal}{:else if find.findTerm}No
+				results{/if}
+		</span>
 	</div>
 	{#if !readonly}
 		<div class="ed-row">
