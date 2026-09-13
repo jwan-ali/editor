@@ -1,0 +1,232 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Editor as TiptapEditor } from '@tiptap/core';
+
+// wireEditorInstance is Editor.svelte's extracted tiptap wiring. The tiptap
+// graph is dynamically imported inside it, so the stubs must be installed
+// BEFORE the dynamic import resolves — vi.doMock patches './extensions' and
+// '@tiptap/core' for subsequently loaded modules, while vi.mock (hoisted)
+// covers this file's own static import.
+
+vi.mock('./extensions', () => ({
+	createClientExtensions: vi.fn(async () => [])
+}));
+
+// Partial mock: mount-editor imports setSlashErrorHandler → slash-command,
+// which needs the real Extension.create at module load; only the Editor
+// constructor is swapped for a stub that captures its options and returns
+// the per-test editorStub.
+type ChainStub = Record<string, ReturnType<typeof vi.fn>> & { run: () => void };
+
+let editorStub: {
+	opts: Record<string, unknown>;
+	on: ReturnType<typeof vi.fn>;
+	destroy: ReturnType<typeof vi.fn>;
+	commands: Record<string, ReturnType<typeof vi.fn>>;
+	chain: () => { focus: () => ChainStub };
+	state: unknown;
+	view: unknown;
+	isDestroyed: boolean;
+	isEmpty: boolean;
+	getJSON: () => unknown;
+	getMarkdown: () => string;
+};
+
+vi.mock('@tiptap/core', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@tiptap/core')>();
+	class EditorStub {
+		constructor(opts: Record<string, unknown>) {
+			editorStub.opts = opts;
+			return editorStub;
+		}
+	}
+	return { ...actual, Editor: EditorStub as unknown as typeof actual.Editor };
+});
+
+const { wireEditorInstance } = await import('./mount-editor');
+import { createPanelState } from './state/panel.svelte';
+import { createFindState } from './state/find.svelte';
+
+function makeDeps(overrides: Record<string, unknown> = {}) {
+	const containerEl = document.createElement('div');
+	document.body.appendChild(containerEl);
+	const panel = createPanelState({ getWrapEl: () => null, getReadonly: () => false });
+	const ctx = {
+		refreshContextMenu: vi.fn(),
+		suppressSelectionMenu: false,
+		contextLinkOpen: false,
+		close: vi.fn(),
+		onWindowPointerMove: vi.fn(),
+		onDocPointerDown: vi.fn(),
+		openContextMenu: vi.fn(),
+		clearHoverTimers: vi.fn()
+	};
+	const toolbar = { refreshToolbar: vi.fn() };
+	const find = createFindState(
+		() => null,
+		() => null,
+		() => false,
+		() => panel
+	);
+	return {
+		initialValue: '',
+		readonly: false,
+		menus: { enabled: true } as never,
+		containerEl,
+		wrapEl: containerEl,
+		panel,
+		ctx: ctx as never,
+		toolbar: toolbar as never,
+		find,
+		onImageFile: vi.fn(),
+		isAlive: () => true,
+		onUpdate: vi.fn(),
+		onReady: vi.fn(),
+		showImageStatus: vi.fn(),
+		...overrides
+	};
+}
+
+beforeEach(() => {
+	editorStub = {
+		opts: {},
+		on: vi.fn(),
+		destroy: vi.fn(),
+		commands: {
+			setContent: vi.fn(),
+			clearSearch: vi.fn(),
+			setParagraph: vi.fn()
+		},
+		chain: () => ({ focus: () => ({ run: vi.fn() }) as unknown as ChainStub }),
+		state: {
+			selection: { from: 0, to: 5, empty: false },
+			doc: { textBetween: () => 'hello world' }
+		},
+		view: {},
+		isDestroyed: false,
+		isEmpty: false,
+		getJSON: () => ({ type: 'doc' }),
+		getMarkdown: () => '# hello'
+	};
+});
+
+describe('wireEditorInstance', () => {
+	it('creates the editor editable in edit mode and wires the container keydown', async () => {
+		const deps = makeDeps();
+		const inst = await wireEditorInstance(deps);
+		expect(inst).not.toBeNull();
+		expect((editorStub.opts as { editable?: boolean }).editable).toBe(true);
+		const keydown = new KeyboardEvent('keydown', { key: 'a' });
+		deps.containerEl.dispatchEvent(keydown);
+		// (No throw / no default-prevention on a plain key.)
+		expect(keydown.defaultPrevented).toBe(false);
+	});
+
+	it('creates the editor non-editable in readonly mode and binds keydown on document', async () => {
+		const deps = makeDeps({ readonly: true });
+		await wireEditorInstance(deps);
+		expect((editorStub.opts as { editable?: boolean }).editable).toBe(false);
+	});
+
+	it('Escape closes the ctx bubble and the panel slot (ctx.close, not a raw null)', async () => {
+		const deps = makeDeps();
+		await wireEditorInstance(deps);
+		deps.containerEl.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		expect((deps.ctx as { close: ReturnType<typeof vi.fn> }).close).toHaveBeenCalledTimes(1);
+		expect(deps.panel.openMenu).toBe(null);
+	});
+
+	it('Ctrl+F force-opens the find bar with the toolbar trigger anchor', async () => {
+		const deps = makeDeps();
+		await wireEditorInstance(deps);
+		const trigger = document.createElement('button');
+		deps.panel.menuTriggers.find = trigger;
+		const e = new KeyboardEvent('keydown', {
+			key: 'f',
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		deps.containerEl.dispatchEvent(e);
+		expect(e.defaultPrevented).toBe(true);
+		expect(deps.panel.openMenu).toBe('find');
+	});
+
+	it('onReady hands over fns that read the live editor and guard post-teardown calls', async () => {
+		const onReady = vi.fn();
+		const alive = { value: true };
+		const deps = makeDeps({ onReady, isAlive: () => alive.value });
+		const inst = await wireEditorInstance(deps);
+		expect(onReady).toHaveBeenCalledTimes(1);
+		const fns = onReady.mock.calls[0][0];
+		expect(fns.getJSON()).toBe('{"type":"doc"}');
+		expect(fns.getMarkdown()).toBe('# hello');
+		// Post-teardown (the component's destroyed flag flips isAlive): silent
+		// no-ops, not throws.
+		inst!.teardown();
+		alive.value = false;
+		expect(fns.getJSON()).toBe('');
+		expect(fns.getMarkdown()).toBe('');
+		fns.setJSON('{"type":"doc"}');
+		expect(editorStub.commands.setContent).not.toHaveBeenCalled();
+	});
+
+	it('setJSON parses and forwards to setContent', async () => {
+		const deps = makeDeps();
+		await wireEditorInstance(deps);
+		const fns = deps.onReady.mock.calls[0][0];
+		fns.setJSON('{"type":"doc"}');
+		expect(editorStub.commands.setContent).toHaveBeenCalledTimes(1);
+		// Corrupt JSON falls back to an empty doc rather than throwing.
+		fns.setJSON('not json at all');
+		expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
+	});
+
+	it('emits markdown through onUpdate and wires the edit-mode events', async () => {
+		const onUpdate = vi.fn();
+		const deps = makeDeps({ onUpdate });
+		await wireEditorInstance(deps);
+		const opts = editorStub.opts as {
+			onUpdate: (p: { editor: TiptapEditor }) => void;
+		};
+		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		expect(onUpdate).toHaveBeenCalledWith('# hello');
+		// transaction + selectionUpdate for ctx, three more for edit mode.
+		const types = editorStub.on.mock.calls.map((c: unknown[]) => c[0]);
+		expect(types).toContain('transaction');
+		expect(types).toContain('selectionUpdate');
+		expect(types).toContain('blur');
+	});
+
+	it('readonly skips the edit-only wiring (toolbar refresh, blur handler)', async () => {
+		const deps = makeDeps({ readonly: true });
+		await wireEditorInstance(deps);
+		const types = editorStub.on.mock.calls.map((c: unknown[]) => c[0]);
+		expect(types).not.toContain('blur');
+		const toolbar = deps.toolbar as unknown as { refreshToolbar: ReturnType<typeof vi.fn> };
+		expect(toolbar.refreshToolbar).not.toHaveBeenCalled();
+	});
+
+	it('returns null without creating anything when the component died mid-load', async () => {
+		const deps = makeDeps({ isAlive: () => false });
+		const inst = await wireEditorInstance(deps);
+		expect(inst).toBeNull();
+		expect(editorStub.opts).toEqual({});
+	});
+
+	it('teardown unbinds keydown, clears the slash handler and destroys the editor', async () => {
+		const deps = makeDeps();
+		const inst = await wireEditorInstance(deps);
+		// Escape no longer reaches ctx.close after teardown.
+		inst!.teardown();
+		deps.containerEl.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		expect((deps.ctx as { close: ReturnType<typeof vi.fn> }).close).not.toHaveBeenCalled();
+		expect(editorStub.destroy).toHaveBeenCalledTimes(1);
+	});
+});

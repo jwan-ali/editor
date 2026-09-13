@@ -10,7 +10,7 @@ describe('table-grid state', () => {
 	it('insertTableFromGrid is no-op without editor or hover', () => {
 		const s = createTableGridState(
 			() => null,
-			() => vi.fn(),
+			vi.fn(),
 			() => null
 		);
 		expect(() => s.insertTableFromGrid()).not.toThrow();
@@ -24,7 +24,7 @@ describe('table-grid state', () => {
 		} as unknown as import('@tiptap/core').Editor;
 		const s = createTableGridState(
 			() => editor,
-			() => close,
+			close,
 			() => null
 		);
 		s.tableHover = { rows: 3, cols: 2 };
@@ -39,7 +39,7 @@ describe('table-grid state', () => {
 		const trigger = { focus } as unknown as HTMLElement;
 		const s = createTableGridState(
 			() => null,
-			() => close,
+			close,
 			() => trigger
 		);
 		const e = new KeyboardEvent('keydown', { key: 'Escape' });
@@ -56,7 +56,7 @@ describe('table-grid state', () => {
 		} as unknown as import('@tiptap/core').Editor;
 		const s = createTableGridState(
 			() => editor,
-			() => close,
+			close,
 			() => null
 		);
 		s.tableHover = { rows: 2, cols: 2 };
@@ -67,7 +67,7 @@ describe('table-grid state', () => {
 	it('arrow keys wrap via roving and update hover', () => {
 		const s = createTableGridState(
 			() => null,
-			() => vi.fn(),
+			vi.fn(),
 			() => null
 		);
 		const container = document.createElement('div');

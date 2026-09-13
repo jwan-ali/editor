@@ -18,4 +18,11 @@ describe('safeFilenameBase', () => {
 	it('keeps ordinary titles intact', () => {
 		expect(safeFilenameBase('Install Guide (v2)')).toBe('Install-Guide-(v2)');
 	});
+
+	it('caps the stem length without leaving a trailing dash', () => {
+		const out = safeFilenameBase('A very '.repeat(80)); // 560 chars
+		expect(out.length).toBeLessThanOrEqual(100);
+		expect(out.endsWith('-')).toBe(false);
+		expect(out.startsWith('A-very')).toBe(true);
+	});
 });

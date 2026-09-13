@@ -37,6 +37,7 @@ import {
 import SlashCommandList from './SlashCommandList.svelte';
 import { pickImageFile, uploadAndInsertImage, uploadImageFile } from './upload';
 import { wrapIndex } from './roving';
+import { SLASH_POPUP_Z_INDEX } from './placement';
 
 /** Called when an upload fails, with a user-visible message. */
 type SlashErrorHandler = (message: string) => void;
@@ -241,7 +242,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							popup = document.createElement('div');
 							// Styled inline (not a Tailwind class) so the popup keeps its
 							// stacking order in hosts that don't ship the editor's CSS.
-							popup.style.zIndex = '50';
+							popup.style.zIndex = SLASH_POPUP_Z_INDEX;
 							removeFloating = suggestionProps.mount(popup);
 							component = mount(SlashCommandList, { target: popup, props: { state } });
 						},

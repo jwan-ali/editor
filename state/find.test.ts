@@ -190,16 +190,18 @@ describe('find bar lifecycle', () => {
 			() => readonly,
 			() => panel
 		);
+		// Hooks must be registered BEFORE any open fires them — as in Editor.svelte.
 		panel.setPanelHooks(s.panelHooks);
 		return { s, panel };
 	}
 
 	it('isOpen mirrors the panel slot', () => {
 		const { s, panel } = makeWired(null);
+		const el = document.createElement('button');
 		expect(s.isOpen()).toBe(false);
-		panel.openMenu = 'find';
+		panel.toggleMenu('find', el);
 		expect(s.isOpen()).toBe(true);
-		panel.openMenu = 'color';
+		panel.toggleMenu('color', el);
 		expect(s.isOpen()).toBe(false);
 	});
 
@@ -256,7 +258,7 @@ describe('find bar lifecycle', () => {
 		const clearSearch = vi.fn();
 		const ed = mockEditor({}, { clearSearch });
 		const { s, panel } = makeWired(ed);
-		panel.openMenu = 'color';
+		panel.toggleMenu('color', document.createElement('button'));
 		s.close();
 		expect(panel.openMenu).toBe('color');
 		expect(clearSearch).not.toHaveBeenCalled();

@@ -3,7 +3,16 @@ import JSZip from 'jszip';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { docxToPageContent } from './convert';
+import { docxToPageContent, type DocxConversionHelpers } from './convert';
+import { sniffImage } from '$lib/server/image-type';
+import { htmlToMarkdown } from '$lib/server/html-to-markdown';
+import { decodeEntities } from '$lib/server/html-entities';
+
+// The same real host implementations the route passes, so these tests keep
+// exercising the true conversion pipeline (sniff → write → turndown → tiptap
+// parse). Inlined here rather than a shared file: the module itself must keep
+// zero $lib imports (docs/editor.md).
+const WORD_HELPERS: DocxConversionHelpers = { sniffImage, htmlToMarkdown, decodeEntities };
 
 // ---------------------------------------------------------------------------
 // The Word import converts through the same markdown pipeline as WordPress,
@@ -75,7 +84,7 @@ function paragraph(text: string): string {
 describe('docxToPageContent', () => {
 	it('converts a heading + paragraph and derives the title from the first heading', async () => {
 		const buf = await buildDocx(documentXml(heading1('Install Guide') + paragraph('Body text.')));
-		const result = await docxToPageContent(buf);
+		const result = await docxToPageContent(buf, WORD_HELPERS);
 
 		expect(result.title).toBe('Install Guide');
 		expect(result.imagesSaved).toBe(0);
@@ -97,7 +106,7 @@ describe('docxToPageContent', () => {
 
 	it('returns a null title when the document has no headings', async () => {
 		const buf = await buildDocx(documentXml(paragraph('Just prose.')));
-		const result = await docxToPageContent(buf);
+		const result = await docxToPageContent(buf, WORD_HELPERS);
 
 		expect(result.title).toBeNull();
 		expect(result.content).not.toBe('');
@@ -110,7 +119,7 @@ describe('docxToPageContent', () => {
 				documentXml(heading1('With Image') + paragraph('See below.') + drawingXml('rIdImg1')),
 				1
 			);
-			const result = await docxToPageContent(buf, dir);
+			const result = await docxToPageContent(buf, WORD_HELPERS, dir);
 
 			expect(result.imagesSaved).toBe(1);
 
@@ -134,12 +143,14 @@ describe('docxToPageContent', () => {
 	});
 
 	it('rejects a buffer that is not a docx', async () => {
-		await expect(docxToPageContent(Buffer.from('not a zip at all'))).rejects.toThrow();
+		await expect(
+			docxToPageContent(Buffer.from('not a zip at all'), WORD_HELPERS)
+		).rejects.toThrow();
 	});
 
 	it('yields empty content for an empty body', async () => {
 		const buf = await buildDocx(documentXml(''));
-		const result = await docxToPageContent(buf);
+		const result = await docxToPageContent(buf, WORD_HELPERS);
 
 		expect(result.title).toBeNull();
 		expect(result.content).toBe('');

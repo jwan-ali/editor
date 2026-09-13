@@ -6,6 +6,7 @@
 
 import type { Action } from 'svelte/action';
 import { handleMenuKeys } from '../roving';
+import { clampLeft } from '../placement';
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
 // as find/align; the bubble's Edit renders the same shared form anchored at
@@ -136,8 +137,11 @@ export function createPanelState(opts: {
 			}
 			return;
 		}
-		let left = PANEL_ALIGN[id] === 'end' ? rect.right - width : rect.left;
-		left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+		const left = clampLeft(
+			PANEL_ALIGN[id] === 'end' ? rect.right - width : rect.left,
+			width,
+			window.innerWidth
+		);
 		el.style.left = `${left}px`;
 		el.style.top = `${rect.bottom + 12}px`;
 	}
@@ -156,24 +160,18 @@ export function createPanelState(opts: {
 		});
 	}
 
+	// Read-only slot access: every write goes through toggleMenu /
+	// openMenuForced / closeMenu / closeIfMenu so the open/close hooks and
+	// slot invariants can't be bypassed (openPanelEl is set by use:panel).
 	return {
 		get openMenu() {
 			return openMenu;
 		},
-		set openMenu(v: MenuId | null) {
-			openMenu = v;
-		},
 		get openTriggerEl() {
 			return openTriggerEl;
 		},
-		set openTriggerEl(v: HTMLElement | null) {
-			openTriggerEl = v;
-		},
 		get openPanelEl() {
 			return openPanelEl;
-		},
-		set openPanelEl(v: HTMLDivElement | null) {
-			openPanelEl = v;
 		},
 		menuTriggers,
 		toggleMenu,

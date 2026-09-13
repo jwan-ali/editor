@@ -8,7 +8,7 @@ export const TABLE_GRID_CELLS = Array.from({ length: TABLE_GRID_SIZE }, (_, i) =
 
 export function createTableGridState(
 	getEditor: () => Editor | null,
-	getCloseMenu: () => () => void,
+	closeMenu: () => void,
 	getOpenTriggerEl: () => HTMLElement | null
 ) {
 	let tableGridEl = $state<HTMLDivElement | null>(null);
@@ -18,12 +18,12 @@ export function createTableGridState(
 		const editor = getEditor();
 		if (!editor || !tableHover) return;
 		const { rows, cols } = tableHover;
-		getCloseMenu()();
+		closeMenu();
 		editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run();
 	}
 
 	function tableGridKeys(e: KeyboardEvent) {
-		if (handleEscape(e, getCloseMenu(), getOpenTriggerEl())) return;
+		if (handleEscape(e, closeMenu, getOpenTriggerEl())) return;
 		if (e.key === 'Enter' || e.key === ' ') {
 			e.preventDefault();
 			insertTableFromGrid();

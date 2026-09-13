@@ -14,17 +14,30 @@
 // to `static/uploads` — the same place the WordPress import re-hosts remote
 // images (docs/frontend-conventions.md#uploads). The uploads dir is a
 // parameter so tests can point it at a temp directory.
+//
+// The three helpers this pipeline borrows from the host app arrive as a
+// required `helpers` argument (see DocxConversionHelpers): with them injected,
+// this module imports nothing from `$lib` — the editor module is portable
+// (docs/editor.md).
 // ---------------------------------------------------------------------------
 
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { sniffImage } from '$lib/server/image-type';
-import { htmlToMarkdown } from '$lib/server/html-to-markdown';
 import { markdownToPageContent } from '../to-json';
-import { decodeEntities } from '$lib/server/html-entities';
 
 const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
+
+/** Host-injected dependencies — the WebLARS implementations live in `$lib/server`.
+ * Kept required (not defaulted) so the module's portability contract can't silently regress. */
+export interface DocxConversionHelpers {
+	/** Magic-byte image sniffing (PNG/JPEG/WebP), `null` for anything else. */
+	sniffImage: (buf: Buffer) => { mime: string; ext: string } | null;
+	/** The shared turndown pipeline (wpautop/Gutenberg passes are no-ops on mammoth's output). */
+	htmlToMarkdown: (html: string) => string;
+	/** Named + numeric HTML entity decoder, for title extraction. */
+	decodeEntities: (s: string) => string;
+}
 
 export interface DocxConversionResult {
 	/** The stored ProseMirror JSON document ('' for an empty document). */
@@ -45,6 +58,7 @@ export interface DocxConversionResult {
  */
 export async function docxToPageContent(
 	buffer: Buffer,
+	helpers: DocxConversionHelpers,
 	uploadsDir: string = DEFAULT_UPLOADS_DIR
 ): Promise<DocxConversionResult> {
 	// mammoth is a big pure-JS dependency used only by this import surface —
@@ -60,7 +74,7 @@ export async function docxToPageContent(
 				// sniffed so only supported raster formats (PNG/JPEG/WebP) are
 				// written — matching the rest of the app's upload handling.
 				const raw = Buffer.from(await image.read('base64'), 'base64');
-				const sniffed = sniffImage(raw);
+				const sniffed = helpers.sniffImage(raw);
 				if (!sniffed)
 					return { src: `data:application/octet-stream;base64,${raw.toString('base64')}` };
 				try {
@@ -76,12 +90,12 @@ export async function docxToPageContent(
 		}
 	);
 
-	const content = await markdownToPageContent(htmlToMarkdown(result.value));
-	return { content, title: extractTitle(result.value), imagesSaved: saved };
+	const content = await markdownToPageContent(helpers.htmlToMarkdown(result.value));
+	return { content, title: extractTitle(result.value, helpers.decodeEntities), imagesSaved: saved };
 }
 
 /** First heading's text (`<h1>`…`<h6>`), entity-decoded, or null. */
-function extractTitle(html: string): string | null {
+function extractTitle(html: string, decodeEntities: (s: string) => string): string | null {
 	const m = html.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i);
 	if (!m) return null;
 	const text = decodeEntities(m[1].replace(/<[^>]+>/g, '')).trim();

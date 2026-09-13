@@ -2,6 +2,7 @@ import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import { buildLanguageOptions } from './code-languages';
 import { handleMenuKeys } from './roving';
+import { attachBelowOrFlipAbove, clampLeft } from './placement';
 import powershell from 'highlight.js/lib/languages/powershell';
 import dockerfile from 'highlight.js/lib/languages/dockerfile';
 import nginx from 'highlight.js/lib/languages/nginx';
@@ -25,6 +26,89 @@ const CHEVRON_SVG =
 	'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const CHECK_SVG =
 	'<svg class="code-lang-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+// ── Language menu factory ──────────────────────────────────────────────
+// Extracted from the addNodeView closure so the menu construction is
+// testable in jsdom (the node view itself needs a live editor). The node
+// view supplies the current language and the pick/close callbacks; the
+// factory owns the DOM: .ed-panel chrome, ed-item-style rows, and the
+// shared floating-menu keydown contract.
+
+export type LanguageMenuRow = { value: string; label: string; row: HTMLButtonElement };
+
+export type LanguageMenu = {
+	el: HTMLDivElement;
+	rows: LanguageMenuRow[];
+	/** Re-mark the row matching `language` (aria-selected + .is-on). */
+	syncSelection: (language: string) => void;
+};
+
+export function buildLanguageMenu(opts: {
+	currentLanguage: string | null;
+	trigger: HTMLButtonElement | null;
+	onPick: (language: string) => void;
+	/** Escape path — refocuses the trigger (shared floating-menu contract). */
+	onClose: () => void;
+}): LanguageMenu {
+	const el = document.createElement('div');
+	el.className = 'ed-panel ed-panel--menu code-lang-menu';
+	el.setAttribute('role', 'listbox');
+	el.setAttribute('aria-label', 'Code language');
+	const rows: LanguageMenuRow[] = [];
+
+	const addRow = (value: string, label: string) => {
+		const row = document.createElement('button');
+		row.type = 'button';
+		row.className = 'code-lang-opt';
+		row.setAttribute('role', 'option');
+		row.setAttribute('tabindex', '-1');
+		row.insertAdjacentHTML('beforeend', CHECK_SVG);
+		const lbl = document.createElement('span');
+		lbl.className = 'code-lang-opt-lbl';
+		lbl.textContent = label;
+		row.append(lbl);
+		row.addEventListener('click', () => opts.onPick(value));
+		el.append(row);
+		rows.push({ value, label, row });
+	};
+
+	addRow('', 'auto');
+	// Flat list (no group headers) so the popup stays compact; sorted
+	// alphabetically by display label.
+	const options = buildLanguageOptions(lowlight.listLanguages()).sort((a, b) =>
+		a.label.localeCompare(b.label)
+	);
+	for (const { value, label } of options) {
+		addRow(value, label);
+	}
+	// Keep the current language pickable even if no grammar matches
+	// (e.g. a language removed from the bundle after it was saved).
+	const current = opts.currentLanguage ?? '';
+	if (current && !rows.some((r) => r.value === current)) {
+		addRow(current, current);
+	}
+
+	// Shared floating-menu contract: Escape refocuses the trigger, Tab
+	// dismisses (browser focus moves on), arrows rove the rows.
+	el.addEventListener('keydown', (e) => {
+		handleMenuKeys(e, {
+			container: el,
+			itemSelector: '.code-lang-opt',
+			close: opts.onClose,
+			trigger: opts.trigger
+		});
+	});
+
+	function syncSelection(language: string) {
+		for (const { value, row } of rows) {
+			const on = value === language;
+			row.classList.toggle('is-on', on);
+			row.setAttribute('aria-selected', on ? 'true' : 'false');
+		}
+	}
+
+	return { el, rows, syncSelection };
+}
 
 export const CodeBlockHighlight = CodeBlockLowlight.configure({
 	lowlight,
@@ -59,7 +143,7 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 			let labelEl: HTMLSpanElement | null = null;
 			let menu: HTMLDivElement | null = null;
 			let open = false;
-			let rows: { value: string; label: string; row: HTMLButtonElement }[] = [];
+			let rows: LanguageMenuRow[] = [];
 
 			if (editor.isEditable) {
 				trigger = document.createElement('button');
@@ -102,57 +186,18 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 				);
 				editor.view.focus();
 			}
-
 			function buildMenu() {
-				const el = document.createElement('div');
-				el.className = 'ed-panel ed-panel--menu code-lang-menu';
-				el.setAttribute('role', 'listbox');
-				el.setAttribute('aria-label', 'Code language');
-				rows = [];
-				// Flat list (no group headers) so the popup stays compact;
-				// sorted alphabetically by display label.
-				const addRow = (value: string, label: string) => {
-					const row = document.createElement('button');
-					row.type = 'button';
-					row.className = 'code-lang-opt';
-					row.setAttribute('role', 'option');
-					row.setAttribute('tabindex', '-1');
-					row.insertAdjacentHTML('beforeend', CHECK_SVG);
-					const lbl = document.createElement('span');
-					lbl.className = 'code-lang-opt-lbl';
-					lbl.textContent = label;
-					row.append(lbl);
-					row.addEventListener('click', () => {
+				const m = buildLanguageMenu({
+					currentLanguage: node.attrs.language ?? null,
+					trigger,
+					onPick: (value) => {
 						setLanguage(value || null);
 						close(false);
-					});
-					el.append(row);
-					rows.push({ value, label, row });
-				};
-				addRow('', 'auto');
-				const options = buildLanguageOptions(lowlight.listLanguages()).sort((a, b) =>
-					a.label.localeCompare(b.label)
-				);
-				for (const { value, label } of options) {
-					addRow(value, label);
-				}
-				// Keep the current language pickable even if no grammar matches
-				// (e.g. a language removed from the bundle after it was saved).
-				const current = node.attrs.language ?? '';
-				if (current && !rows.some((r) => r.value === current)) {
-					addRow(current, current);
-				}
-				// Shared floating-menu contract: Escape refocuses the trigger,
-				// Tab dismisses (browser focus moves on), arrows rove the rows.
-				el.addEventListener('keydown', (e) => {
-					handleMenuKeys(e, {
-						container: el,
-						itemSelector: '.code-lang-opt',
-						close: () => close(true),
-						trigger
-					});
+					},
+					onClose: () => close(true)
 				});
-				return el;
+				rows = m.rows;
+				return m.el;
 			}
 
 			function syncSelection() {
@@ -164,16 +209,15 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 					row.setAttribute('aria-selected', on ? 'true' : 'false');
 				}
 			}
-
 			function positionMenu() {
 				if (!menu || !trigger) return;
 				const rect = trigger.getBoundingClientRect();
 				const width = menu.offsetWidth;
 				const height = menu.offsetHeight;
-				let top = rect.bottom + 4;
-				if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 4);
-				let left = rect.right - width;
-				left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+				// Shared viewport math (placement.ts): below at 4px, flip above
+				// at the viewport edge; right-aligned, clamped.
+				const top = attachBelowOrFlipAbove(rect, height, window.innerHeight, 4);
+				const left = clampLeft(rect.right - width, width, window.innerWidth);
 				menu.style.left = `${left}px`;
 				menu.style.top = `${top}px`;
 			}

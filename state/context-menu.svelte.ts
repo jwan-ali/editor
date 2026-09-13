@@ -6,7 +6,9 @@ import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from '../editor-menus';
 import { editorMenus } from '../editor-menus';
 import type { PanelState } from './panel.svelte';
+import { anchorVisibleInContainer, flipAboveBelow, HOVER_CLOSE_GRACE_MS } from '../placement';
 
+// The ctx bubble's own flip threshold (its per-surface UX decision).
 const MENU_ABOVE_FLIP_PX = 140;
 
 export type ContextMenuState = {
@@ -82,11 +84,12 @@ export function createContextMenuState(opts: {
 		const rect = el.getBoundingClientRect();
 		const x = rect.left + rect.width / 2;
 		activeContextEl = el;
+		const { y, below } = flipAboveBelow(rect, MENU_ABOVE_FLIP_PX);
 		setMenu({
 			type,
 			x,
-			y: rect.top < MENU_ABOVE_FLIP_PX ? rect.bottom : rect.top,
-			below: rect.top < MENU_ABOVE_FLIP_PX,
+			y,
+			below,
 			el,
 			href: type === 'link' ? (el.getAttribute('href') ?? undefined) : undefined,
 			src: type === 'image' ? (el.getAttribute('src') ?? undefined) : undefined
@@ -106,12 +109,16 @@ export function createContextMenuState(opts: {
 				const from = editor.view.coordsAtPos(selection.from);
 				const to = editor.view.coordsAtPos(selection.to);
 				const top = Math.min(from.top, to.top);
+				const { y, below } = flipAboveBelow(
+					{ top, bottom: Math.max(from.bottom, to.bottom) },
+					MENU_ABOVE_FLIP_PX
+				);
 				activeContextEl = null;
 				setMenu({
 					type: 'text',
 					x: (from.left + to.right) / 2,
-					y: top < MENU_ABOVE_FLIP_PX ? Math.max(from.bottom, to.bottom) : top,
-					below: top < MENU_ABOVE_FLIP_PX,
+					y,
+					below,
 					el: opts.getContainerEl() as HTMLElement
 				});
 				return;
@@ -133,7 +140,7 @@ export function createContextMenuState(opts: {
 		 * so a link scrolled out of the card can still sit in the viewport —
 		 * there it must close, not float over the toolbar/chrome. Must be
 		 * checked before any coords read, which is why every branch defers
-		 * to it.
+		 * to it. (The check itself lives in placement.ts.)
 		 */
 		function anchorIsVisible(): boolean {
 			const containerRect = containerEl?.getBoundingClientRect();
@@ -142,18 +149,7 @@ export function createContextMenuState(opts: {
 				activeContextEl && activeContextEl !== containerEl
 					? activeContextEl.getBoundingClientRect()
 					: containerRect;
-			return (
-				// Intersects the viewport…
-				box.bottom > 0 &&
-				box.top < window.innerHeight &&
-				box.right > 0 &&
-				box.left < window.innerWidth &&
-				// …and the editor container (clipping ancestors).
-				box.bottom > containerRect.top &&
-				box.top < containerRect.bottom &&
-				box.right > containerRect.left &&
-				box.left < containerRect.right
-			);
+			return anchorVisibleInContainer(box, containerRect);
 		}
 		if (!anchorIsVisible()) {
 			setMenu(null);
@@ -180,11 +176,12 @@ export function createContextMenuState(opts: {
 		}
 		if (activeContextEl) {
 			const rect = activeContextEl.getBoundingClientRect();
+			const { y, below } = flipAboveBelow(rect, MENU_ABOVE_FLIP_PX);
 			setMenu({
 				...contextMenu,
 				x: rect.left + rect.width / 2,
-				y: rect.top < MENU_ABOVE_FLIP_PX ? rect.bottom : rect.top,
-				below: rect.top < MENU_ABOVE_FLIP_PX
+				y,
+				below
 			});
 		}
 	}
@@ -230,7 +227,7 @@ export function createContextMenuState(opts: {
 					closeGraceTimer = undefined;
 					setMenu(null);
 					refreshContextMenu();
-				}, 120);
+				}, HOVER_CLOSE_GRACE_MS);
 			}
 		}
 	}
@@ -331,12 +328,13 @@ export function createContextMenuState(opts: {
 		clearTimeout(closeGraceTimer);
 	}
 
+	// `contextMenu`/`activeContextEl` are read-only outside the module: every
+	// write must go through the setMenu funnel (see its invariant comment) —
+	// a raw write would skip the subordinate resets that keep the bubble's
+	// palettes and link form from outliving it.
 	return {
 		get contextMenu() {
 			return contextMenu;
-		},
-		set contextMenu(v: ContextMenuState | null) {
-			contextMenu = v;
 		},
 		get suppressSelectionMenu() {
 			return suppressSelectionMenu;
@@ -376,9 +374,6 @@ export function createContextMenuState(opts: {
 		},
 		get activeContextEl() {
 			return activeContextEl;
-		},
-		set activeContextEl(v: HTMLElement | null) {
-			activeContextEl = v;
 		},
 		openContextMenu,
 		close,

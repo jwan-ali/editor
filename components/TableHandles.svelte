@@ -15,6 +15,7 @@
 		caretCellInfo,
 		computeHandles,
 		pointerToCell,
+		tableBubbleFlipsBelow,
 		tableHandleCommands,
 		targetBandRect,
 		type HandlePosition
@@ -168,7 +169,7 @@
 	{/if}
 	{#if openHandle && openRect}
 		{@const actions = bubbleActions(openHandle)}
-		{@const below = openRect.bottom + 210 > window.innerHeight}
+		{@const below = tableBubbleFlipsBelow(openRect)}
 		<div
 			class="ed-bubble tbl-bubble"
 			class:below

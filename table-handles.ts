@@ -3,6 +3,13 @@
 // keeping the math here makes it testable without a DOM.
 
 import type { Editor } from '@tiptap/core';
+import { bubbleFlipFor, TABLE_BUBBLE_HEIGHT_PX } from './placement';
+
+// Re-exported for TableHandles.svelte: the bubble's flip decision lives with
+// the other placement math, and the component shouldn't import placement.ts
+// directly (its positioning is otherwise DOM-template work).
+export const tableBubbleFlipsBelow = (openRect: { bottom: number }): boolean =>
+	bubbleFlipFor(openRect, TABLE_BUBBLE_HEIGHT_PX);
 
 export type HandleSide = 'row' | 'column';
 

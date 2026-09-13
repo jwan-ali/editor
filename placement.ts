@@ -1,0 +1,96 @@
+// Shared viewport math for the editor's floating surfaces — the clamp /
+// flip / gap arithmetic five sites had been re-deriving by hand. Deliberately
+// a primitive, not a positioning engine: each surface keeps its own anchoring
+// and thresholds (they are per-surface UX decisions — see docs/editor.md);
+// only the arithmetic below is shared. All functions take plain rects so
+// tests need no layout engine.
+
+/** Horizontal margin every floating surface keeps from the viewport edge. */
+export const VIEWPORT_MARGIN_PX = 8;
+
+/** Standard gap between a surface and its anchor when attached (12px panels, 4px menus). */
+export type AnchorGap = 4 | 12;
+
+/**
+ * Clamp a horizontally-anchored left coordinate into the viewport.
+ * `left` is the unclamped anchor x (panel's left edge / menu's right edge).
+ */
+export function clampLeft(left: number, width: number, viewportWidth: number): number {
+	return Math.max(VIEWPORT_MARGIN_PX, Math.min(left, viewportWidth - width - VIEWPORT_MARGIN_PX));
+}
+
+/**
+ * Vertical attach/flip decision shared by the menu-style surfaces:
+ * prefer below the anchor at `gap`; flip above when the surface would spill
+ * past the viewport bottom (keeping the same margin). Returns the top
+ * coordinate.
+ */
+export function attachBelowOrFlipAbove(
+	rect: { top: number; bottom: number },
+	height: number,
+	viewportHeight: number,
+	gap: AnchorGap
+): number {
+	const below = rect.bottom + gap;
+	if (below + height <= viewportHeight - VIEWPORT_MARGIN_PX) return below;
+	return Math.max(VIEWPORT_MARGIN_PX, rect.top - height - gap);
+}
+
+/**
+ * The selection/context bubble's rule: sit above the anchor, flip below when
+ * the anchor is nearer the top than `flip` px. `y` is the bubble's bottom
+ * edge (above) or top edge (below) — the template subtracts the bubble's own
+ * height for the `below` case via CSS transform.
+ */
+export function flipAboveBelow(
+	rect: { top: number; bottom: number },
+	flip: number
+): { y: number; below: boolean } {
+	const below = rect.top < flip;
+	return { y: below ? rect.bottom : rect.top, below };
+}
+
+/**
+ * TableHandles' bubble flip: keep the bubble above the handle unless the
+ * remaining viewport below the handle can fit it. `below` flips the bubble's
+ * transform instead of recomputing y, so the anchor y is stable.
+ */
+export function bubbleFlipFor(openRect: { bottom: number }, bubbleHeight: number): boolean {
+	return openRect.bottom + bubbleHeight > window.innerHeight;
+}
+
+/**
+ * The ctx bubble's reposition rule: keep the bubble attached only while the
+ * anchor is visible in BOTH the viewport and the editor container (clipping
+ * ancestors make the viewport check alone insufficient — see
+ * repositionContextMenu). Shared so the container check can't drift between
+ * surfaces.
+ */
+export function anchorVisibleInContainer(
+	box: { top: number; bottom: number; left: number; right: number },
+	containerRect: { top: number; bottom: number; left: number; right: number } | null | undefined
+): boolean {
+	if (!containerRect) return false;
+	return (
+		box.bottom > 0 &&
+		box.top < window.innerHeight &&
+		box.right > 0 &&
+		box.left < window.innerWidth &&
+		box.bottom > containerRect.top &&
+		box.top < containerRect.bottom &&
+		box.right > containerRect.left &&
+		box.left < containerRect.right
+	);
+}
+
+// ── Named constants for magic numbers the polish list flagged ────────────
+// (Numbers stay asserted in the tests that pin their behavior.)
+
+/** TableHandles: assumed bubble height used for the below-flip decision. */
+export const TABLE_BUBBLE_HEIGHT_PX = 210;
+/** Ctx hover menus: grace period before closing when the pointer leaves menu+anchor. */
+export const HOVER_CLOSE_GRACE_MS = 120;
+/** Tooltip: hover delay before showing. */
+export const TOOLTIP_DELAY_MS = 450;
+/** Slash popup: stacking above editor chrome (editor.css panels use z-index < 50). */
+export const SLASH_POPUP_Z_INDEX = '50';

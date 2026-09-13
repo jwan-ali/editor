@@ -1,11 +1,20 @@
+<script module lang="ts">
+	import type * as EditorTypes from './types';
+
+	// Named exports must live in the module script — instance-script exports
+	// are not importable (hosts do `import Editor, { type EditorFns } from …`).
+	// (Type-aliased rather than re-exported: the svelte eslint parser
+	// false-positives no-import-assign on a bare `export type { … } from`.)
+	export type EditorFns = EditorTypes.EditorFns;
+	export type HostProps = EditorTypes.HostProps;
+</script>
+
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
-	import type { Editor, JSONContent } from '@tiptap/core';
+	import { onMount } from 'svelte';
 	import { CircleAlert } from '@lucide/svelte';
-	import { editorMenus, type EditorMenusConfig } from './editor-menus';
+	import { editorMenus } from './editor-menus';
 	import { TEXT_COLORS, HIGHLIGHT_COLORS, IMAGE_UPLOAD_URL } from './constants';
 	import { uploadImageFile, uploadAndInsertImage } from './upload';
-	import { setSlashErrorHandler } from './slash-command.svelte';
 	import { createPanelState, type MenuId } from './state/panel.svelte';
 	import { createToolbarState } from './state/toolbar.svelte';
 	import { createFindState } from './state/find.svelte';
@@ -13,6 +22,8 @@
 	import { createTooltipState } from './state/tooltip.svelte';
 	import { createTableGridState } from './state/table-grid.svelte';
 	import { contextMenuRegistry } from './editor-menus';
+	import { attachDocListeners } from './doc-listeners';
+	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
 	import LinkForm from './components/LinkForm.svelte';
 	import TableHandles from './components/TableHandles.svelte';
@@ -25,12 +36,9 @@
 	import './tokens.css';
 	import './editor.css';
 
-	export type EditorFns = {
-		getJSON: () => string;
-		getMarkdown: () => string;
-		setJSON: (json: string) => void;
-	};
-
+	// Props kept structurally in sync with HostProps in types.ts (the type is
+	// split out so hosts can import it without touching the component file).
+	// (Scoped through EditorTypes — the module script's alias.)
 	let {
 		initialValue = '',
 		readonly = false,
@@ -41,21 +49,7 @@
 		uploadUrl = IMAGE_UPLOAD_URL,
 		menus = editorMenus,
 		headerHeight = 56
-	}: {
-		initialValue?: string;
-		readonly?: boolean;
-		onReady?: (fns: EditorFns) => void;
-		onUpdate?: (markdown: string) => void;
-		onFindOpen?: (open: boolean) => void;
-		/** Override image upload (receives uploadUrl via closure if you need it). */
-		uploadImage?: (file: File) => Promise<{ url: string } | { error: string }>;
-		/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided). */
-		uploadUrl?: string;
-		/** Context-menu config (defaults to global `editorMenus` for backwards compat). */
-		menus?: EditorMenusConfig;
-		/** App chrome height for readonly find-bar clamp (default 56 = h-14). */
-		headerHeight?: number;
-	} = $props();
+	}: EditorTypes.HostProps = $props();
 
 	const doUpload = $derived(uploadImage ?? ((file: File) => uploadImageFile(file, uploadUrl)));
 
@@ -63,16 +57,9 @@
 	let containerEl: HTMLDivElement;
 	let imageInput: HTMLInputElement;
 	// Plain (non-$state): a tiptap instance must not be wrapped in a reactive proxy.
-	let editor: Editor | null = null;
 	let ready = $state(false);
 	let destroyed = false;
-	let editorKeydownRef: ((e: KeyboardEvent) => void) | null = null;
-	// Which target the keydown listener was added to (document in readonly —
-	// it must work wherever focus sits — the container while editing), so
-	// teardown removes it from the same one.
-	let editorKeydownTarget: Document | HTMLDivElement | null = null;
-	let onPointerMove: ((e: PointerEvent) => void) | null = null;
-	let onPointerDown: ((e: PointerEvent) => void) | null = null;
+	let instance: EditorInstance | null = null;
 
 	// Creation order matters twice: ctx needs a lazy `getOpenMenu` handle on
 	// the panel, and its link-form choreography registers onto the panel via
@@ -84,16 +71,16 @@
 		getReadonly: () => readonly,
 		headerHeight: () => headerHeight
 	});
-	const toolbar = createToolbarState(() => editor);
+	const toolbar = createToolbarState(() => instance?.editor ?? null);
 	const find = createFindState(
-		() => editor,
+		() => instance?.editor ?? null,
 		() => containerEl,
 		() => readonly,
 		() => panel
 	);
 	panel.setPanelHooks(find.panelHooks);
 	const ctx = createContextMenuState({
-		getEditor: () => editor,
+		getEditor: () => instance?.editor ?? null,
 		getContainerEl: () => containerEl,
 		getReadonly: () => readonly,
 		getOpenMenu: () => panel.openMenu,
@@ -122,8 +109,8 @@
 	});
 	const tooltip = createTooltipState();
 	const tableGrid = createTableGridState(
-		() => editor,
-		() => panel.closeMenu,
+		() => instance?.editor ?? null,
+		panel.closeMenu,
 		() => panel.openTriggerEl
 	);
 	// Re-opening the grid starts with a fresh hover: the hover survives the
@@ -143,24 +130,27 @@
 	let imageStatusTimer: ReturnType<typeof setTimeout> | undefined;
 	let imageUploading = $state(false);
 
-	function withEditor(fn: (editor: Editor) => void) {
+	function withEditor(fn: (editor: import('@tiptap/core').Editor) => void) {
+		const editor = instance?.editor;
 		if (editor) fn(editor);
 	}
 
 	function applyColor(hex: string | null) {
 		panel.closeMenu();
-		if (!editor) return;
-		const chain = editor.chain().focus();
-		if (hex) chain.setColor(hex).run();
-		else chain.unsetColor().run();
+		withEditor((editor) => {
+			const chain = editor.chain().focus();
+			if (hex) chain.setColor(hex).run();
+			else chain.unsetColor().run();
+		});
 	}
 
 	function applyHighlight(hex: string | null) {
 		panel.closeMenu();
-		if (!editor) return;
-		const chain = editor.chain().focus();
-		if (hex) chain.toggleHighlight({ color: hex }).run();
-		else chain.unsetHighlight().run();
+		withEditor((editor) => {
+			const chain = editor.chain().focus();
+			if (hex) chain.toggleHighlight({ color: hex }).run();
+			else chain.unsetHighlight().run();
+		});
 	}
 
 	// Palette panel configs — the toolbar and the selection bubble open the
@@ -206,6 +196,7 @@
 	// that reads them guards on that.
 	function runContextAction(id: string) {
 		const action = contextMenuRegistry[id];
+		const editor = instance?.editor;
 		if (action?.run && editor) action.run({ editor, type: 'table' });
 	}
 
@@ -215,7 +206,10 @@
 		imageStatusTimer = setTimeout(() => (imageStatus = null), 5000);
 	}
 
+	// Upload glue owned here (spinner + status UI); the paste/drop/toolbar
+	// paths call this via the mount wiring's onImageFile callback.
 	async function uploadAndInsert(file: File) {
+		const editor = instance?.editor;
 		if (!editor) return;
 		imageUploading = true;
 		try {
@@ -231,171 +225,46 @@
 		if (file) await uploadAndInsert(file);
 	}
 
-	function parseJsonContent(json: string): JSONContent {
-		try {
-			return JSON.parse(json) as JSONContent;
-		} catch {
-			// {} is not a valid ProseMirror doc; fall back to an empty one.
-			return { type: 'doc', content: [] };
-		}
-	}
+	onMount(() => {
+		// Synchronous part first: the pointer handlers must be live even while
+		// the editor's dynamic imports are still loading (teardown unmounts them).
+		const detachListeners = attachDocListeners({ panel, ctx, tooltip });
 
-	function onWindowScrollOrResize() {
-		ctx.repositionContextMenu();
-		panel.repositionPanels();
-		tooltip.hideTip();
-	}
+		let cancelled = false;
 
-	function openFindBar() {
-		if (!editor) return;
-		find.open(readonly ? wrapEl : (panel.menuTriggers.find ?? null));
-	}
+		wireEditorInstance({
+			initialValue,
+			readonly,
+			menus,
+			containerEl,
+			wrapEl,
+			panel,
+			ctx,
+			toolbar,
+			find,
+			onImageFile: (file) => void uploadAndInsert(file),
+			isAlive: () => !destroyed && !cancelled,
+			onUpdate,
+			onReady,
+			showImageStatus
+		}).then((inst) => {
+			if (cancelled && inst) {
+				inst.teardown();
+				return;
+			}
+			instance = inst;
+			ready = inst !== null;
+		});
 
-	onMount(async () => {
-		window.addEventListener('scroll', onWindowScrollOrResize, true);
-		window.addEventListener('resize', onWindowScrollOrResize);
-		onPointerMove = (e: PointerEvent) => ctx.onWindowPointerMove(e, panel.openPanelEl);
-		onPointerDown = (e: PointerEvent) => {
-			tooltip.hideTip();
-			ctx.onDocPointerDown(e, panel.openPanelEl, panel.openTriggerEl, panel.closeMenu);
+		return () => {
+			cancelled = true;
+			detachListeners();
+			instance?.teardown();
+			instance = null;
+			clearTimeout(imageStatusTimer);
+			ctx.clearHoverTimers();
+			tooltip.destroy();
 		};
-		window.addEventListener('pointermove', onPointerMove);
-		document.addEventListener('pointerover', tooltip.onDocPointerOver);
-		document.addEventListener('focusin', tooltip.onDocFocusIn);
-		document.addEventListener('focusout', tooltip.onDocFocusOut);
-		document.addEventListener('pointerdown', onPointerDown);
-
-		const [{ Editor }, { createClientExtensions }] = await Promise.all([
-			import('@tiptap/core'),
-			import('./extensions')
-		]);
-
-		if (destroyed || !containerEl) return;
-
-		const extensions = await createClientExtensions({ withSlash: !readonly });
-
-		editor = new Editor({
-			element: containerEl,
-			extensions,
-			contentType: 'json',
-			content: initialValue ? parseJsonContent(initialValue) : '',
-			editable: !readonly,
-			editorProps: {
-				handlePaste: (_view, event) => {
-					if (readonly) return false;
-					const file = [...(event.clipboardData?.files ?? [])].find((f) =>
-						f.type.startsWith('image/')
-					);
-					if (file) {
-						void uploadAndInsert(file);
-						return true;
-					}
-					return false;
-				},
-				handleDrop: (_view, event, _slice, moved) => {
-					if (readonly || moved) return false;
-					const file = [...(event.dataTransfer?.files ?? [])].find((f) =>
-						f.type.startsWith('image/')
-					);
-					if (file) {
-						void uploadAndInsert(file);
-						return true;
-					}
-					return false;
-				},
-				handleClick: (_view, _pos, event) => {
-					if (!readonly || !menus.enabled) return false;
-					const t = event.target as HTMLElement;
-					const link = t.closest('a');
-					const img = t.closest('img');
-					const el = (link ?? img) as HTMLElement | null;
-					if (el) {
-						event.preventDefault();
-						ctx.openContextMenu(link ? 'link' : 'image', el);
-						return true;
-					}
-					return false;
-				}
-			},
-			onUpdate: ({ editor }) => onUpdate?.(editor.getMarkdown())
-		});
-
-		// Route slash-palette upload failures to this editor's own status UI.
-		setSlashErrorHandler(editor, (msg) => showImageStatus(msg));
-
-		editor.on('transaction', ctx.refreshContextMenu);
-		editor.on('selectionUpdate', () => (ctx.suppressSelectionMenu = false));
-		editor.on('selectionUpdate', ctx.refreshContextMenu);
-		if (!readonly) {
-			editor.on('transaction', toolbar.refreshToolbar);
-			editor.on('selectionUpdate', toolbar.refreshToolbar);
-			editor.on('transaction', find.syncFindState);
-			editor.on('blur', () => {
-				if (
-					panel.openMenu === 'ctxColor' ||
-					panel.openMenu === 'ctxHighlight' ||
-					ctx.contextLinkOpen
-				)
-					return;
-				// ctx.close() (not a raw null): subordinates die with the bubble.
-				ctx.close();
-				ctx.suppressSelectionMenu = true;
-			});
-			toolbar.refreshToolbar();
-		}
-
-		function editorKeydown(e: KeyboardEvent) {
-			if (e.key === 'Escape') {
-				// ctx.close() (not a raw null assignment): palettes and the shared
-				// link form are subordinates that must die with the bubble.
-				ctx.close();
-				panel.closeMenu();
-			}
-			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
-				e.preventDefault();
-				openFindBar();
-			}
-		}
-		editorKeydownRef = editorKeydown;
-		// Union-typed target loses the mapped `keydown` overload, hence the
-		// EventListener casts (same idiom as the pointer listeners below).
-		editorKeydownTarget = readonly ? document : containerEl;
-		editorKeydownTarget.addEventListener('keydown', editorKeydown as EventListener);
-
-		ready = true;
-		const ed = editor;
-		// These closures live as long as the host keeps its `editorFns` handle,
-		// which can outlast the editor (form unmount, mode swap). A call after
-		// teardown must be a silent no-op, not a throw on a destroyed editor.
-		const alive = () => !destroyed && !ed.isDestroyed;
-		onReady?.({
-			getJSON: () => (alive() ? (ed.isEmpty ? '' : JSON.stringify(ed.getJSON())) : ''),
-			getMarkdown: () => (alive() ? ed.getMarkdown() : ''),
-			setJSON: (json) => {
-				if (alive()) ed.commands.setContent(parseJsonContent(json), { emitUpdate: false });
-			}
-		});
-	});
-
-	onDestroy(() => {
-		destroyed = true;
-		if (editor) setSlashErrorHandler(editor, null);
-		clearTimeout(imageStatusTimer);
-		ctx.clearHoverTimers();
-		if (typeof window !== 'undefined') {
-			window.removeEventListener('scroll', onWindowScrollOrResize, true);
-			window.removeEventListener('resize', onWindowScrollOrResize);
-			if (onPointerMove) window.removeEventListener('pointermove', onPointerMove as EventListener);
-			if (onPointerDown)
-				document.removeEventListener('pointerdown', onPointerDown as EventListener);
-			document.removeEventListener('pointerover', tooltip.onDocPointerOver);
-			document.removeEventListener('focusin', tooltip.onDocFocusIn);
-			document.removeEventListener('focusout', tooltip.onDocFocusOut);
-			if (editorKeydownRef && editorKeydownTarget)
-				editorKeydownTarget.removeEventListener('keydown', editorKeydownRef as EventListener);
-		}
-		tooltip.destroy();
-		editor?.destroy();
 	});
 </script>
 
@@ -425,7 +294,7 @@
 	{/if}
 
 	{#if !readonly && menus.enabled}
-		<TableHandles getEditor={() => editor} runAction={runContextAction} />
+		<TableHandles getEditor={() => instance?.editor ?? null} runAction={runContextAction} />
 	{/if}
 
 	<!-- Dropdown panels. Fixed-position at the component root: outside the
