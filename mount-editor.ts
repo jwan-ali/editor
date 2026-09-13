@@ -11,8 +11,9 @@
 
 import type { Editor, JSONContent } from '@tiptap/core';
 import type { EditorMenusConfig } from './editor-menus';
-import { setSlashErrorHandler } from './slash-command.svelte';
+import { setSlashErrorHandler, setSlashUploadHandler } from './slash-command.svelte';
 import type { EditorFns } from './types';
+import type { UploadResult } from './upload';
 import type { PanelState } from './state/panel.svelte';
 import type { ContextMenuStore } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
@@ -32,11 +33,15 @@ export type EditorInstanceDeps = {
 	toolbar: ToolbarState;
 	find: FindState;
 	onImageFile: (file: File) => void;
+	/** Host upload path (WebLARS passes uploadUrl or uploadImage via Editor; portable default warns). */
+	uploadImage?: (file: File) => Promise<UploadResult>;
 	/** False once the component has unmounted; aborts the async-load race. */
 	isAlive: () => boolean;
 	onUpdate?: (markdown: string) => void;
 	onReady?: (fns: EditorFns) => void;
 	showImageStatus: (message: string) => void;
+	/** Invalid stored JSON. Omitted → the fallback console.warn breadcrumb. */
+	onContentError?: (message: string) => void;
 };
 
 /** The created editor plus everything teardown needs for it. */
@@ -47,13 +52,16 @@ export type EditorInstance = {
 };
 
 /** `{}` is not a valid ProseMirror doc; fall back to an empty one. */
-function parseJsonContent(json: string): JSONContent {
+function parseJsonContent(json: string, onError?: (message: string) => void): JSONContent {
 	try {
 		return JSON.parse(json) as JSONContent;
 	} catch {
-		// The user just sees an empty document — this breadcrumb is for
-		// whoever has to work out why the page renders blank.
-		console.warn('Editor: stored content is not valid JSON — rendering an empty document.');
+		// The user just sees an empty document. Surfaces through the host's
+		// callback when provided; otherwise a breadcrumb for whoever has to
+		// work out why the page rendered blank.
+		const message = 'Stored content is not valid JSON — rendering an empty document.';
+		if (onError) onError(message);
+		else console.warn(`Editor: ${message}`);
 		return { type: 'doc', content: [] };
 	}
 }
@@ -75,7 +83,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		element: containerEl,
 		extensions,
 		contentType: 'json',
-		content: initialValue ? parseJsonContent(initialValue) : '',
+		content: initialValue ? parseJsonContent(initialValue, deps.onContentError) : '',
 		editable: !readonly,
 		editorProps: {
 			handlePaste: (_view, event) => {
@@ -119,7 +127,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		onUpdate: ({ editor: ed }) => deps.onUpdate?.(ed.getMarkdown())
 	});
 
-	// Route slash-palette upload failures to this editor's own status UI.
+	// Route slash-palette upload through the host path (so /api/kb/images is
+	// not baked into slash) and its failures to this editor's own status UI.
+	if (deps.uploadImage) setSlashUploadHandler(editor, deps.uploadImage);
 	setSlashErrorHandler(editor, (msg) => deps.showImageStatus(msg));
 
 	editor.on('transaction', ctx.refreshContextMenu);
@@ -170,13 +180,17 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		getJSON: () => (alive() ? (ed.isEmpty ? '' : JSON.stringify(ed.getJSON())) : ''),
 		getMarkdown: () => (alive() ? ed.getMarkdown() : ''),
 		setJSON: (json) => {
-			if (alive()) ed.commands.setContent(parseJsonContent(json), { emitUpdate: false });
+			if (alive())
+				ed.commands.setContent(parseJsonContent(json, deps.onContentError), {
+					emitUpdate: false
+				});
 		}
 	});
 
 	return {
 		editor,
 		teardown: () => {
+			setSlashUploadHandler(editor, null);
 			setSlashErrorHandler(editor, null);
 			keydownTarget.removeEventListener('keydown', editorKeydown as EventListener);
 			editor.destroy();

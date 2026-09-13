@@ -15,8 +15,9 @@ import type { MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
 // Mirror of the tiptap Link extension's default `protocols` list — copied
 // by hand because the extension does not export it. Re-check on every tiptap
 // upgrade: if upstream adds a protocol, markdown links using it will be
-// stripped here until this list matches.
-const SAFE_PROTOCOLS = [
+// stripped here until this list matches. Exported so link-url normalisation
+// stays aligned — a URL accepted by normalizeUrl must not be stripped here.
+export const SAFE_PROTOCOLS = [
 	'http',
 	'https',
 	'ftp',
@@ -27,7 +28,7 @@ const SAFE_PROTOCOLS = [
 	'sms',
 	'cid',
 	'xmpp'
-];
+] as const;
 
 export const SafeLink = Link.extend({
 	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {

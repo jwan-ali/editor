@@ -38,11 +38,11 @@ const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 export function createPanelState(opts: {
 	getWrapEl: () => HTMLElement | null | undefined;
 	getReadonly: () => boolean;
-	/** App chrome height for readonly find-bar clamp (default 56 = h-14). Pass a getter to stay reactive to prop changes. */
+	/** App chrome height for readonly find-bar clamp (default 0 — pass the app header height, e.g. 56 for h-14). Pass a getter to stay reactive to prop changes. */
 	headerHeight?: number | (() => number);
 }) {
 	const headerH = () =>
-		(typeof opts.headerHeight === 'function' ? opts.headerHeight() : opts.headerHeight) ?? 56;
+		(typeof opts.headerHeight === 'function' ? opts.headerHeight() : opts.headerHeight) ?? 0;
 	let openMenu = $state<MenuId | null>(null);
 	let openTriggerEl = $state<HTMLElement | null>(null);
 	let openPanelEl = $state<HTMLDivElement | null>(null);
@@ -102,10 +102,21 @@ export function createPanelState(opts: {
 
 	// Register choreography hooks. Multiple registrations accumulate — each
 	// domain state owns its own reaction (find seeds/focuses, the ctx link
-	// form seeds/focuses, the editor mirrors host callbacks).
+	// form seeds/focuses, the editor mirrors host callbacks). Returns an
+	// unsubscribe so a remounted host can cleanly detach without leaking.
 	function setPanelHooks(hooks: { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void }) {
 		if (hooks.onOpen) openHooks.push(hooks.onOpen);
 		if (hooks.onClose) closeHooks.push(hooks.onClose);
+		return () => {
+			if (hooks.onOpen) {
+				const i = openHooks.indexOf(hooks.onOpen);
+				if (i !== -1) openHooks.splice(i, 1);
+			}
+			if (hooks.onClose) {
+				const i = closeHooks.indexOf(hooks.onClose);
+				if (i !== -1) closeHooks.splice(i, 1);
+			}
+		};
 	}
 
 	// use:trigger — remember a trigger button for keyboard-opened panels.

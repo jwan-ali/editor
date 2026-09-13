@@ -13,15 +13,8 @@
 	import { onMount } from 'svelte';
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus } from './editor-menus';
-	import { TEXT_COLORS, HIGHLIGHT_COLORS, IMAGE_UPLOAD_URL } from './constants';
 	import { uploadImageFile, uploadAndInsertImage } from './upload';
-	import { createPanelState, type MenuId } from './state/panel.svelte';
-	import { createToolbarState } from './state/toolbar.svelte';
-	import { createFindState } from './state/find.svelte';
-	import { createContextMenuState } from './state/context-menu.svelte';
-	import { createTooltipState } from './state/tooltip.svelte';
-	import { createTableGridState } from './state/table-grid.svelte';
-	import { contextMenuRegistry } from './editor-menus';
+	import { createEditorShellState } from './state/shell.svelte';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
@@ -45,13 +38,29 @@
 		onReady,
 		onUpdate,
 		onFindOpen,
+		onContentError,
 		uploadImage,
-		uploadUrl = IMAGE_UPLOAD_URL,
+		uploadUrl,
 		menus = editorMenus,
-		headerHeight = 56
+		headerHeight
 	}: EditorTypes.HostProps = $props();
 
-	const doUpload = $derived(uploadImage ?? ((file: File) => uploadImageFile(file, uploadUrl)));
+	// Portable upload: no baked-in endpoint. WebLARS hosts pass
+	// `uploadUrl={DEFAULT_WEBLARS_UPLOAD_URL}` explicitly (see KbPageForm);
+	// a ported consumer must supply `uploadUrl` or `uploadImage` or the
+	// upload path warns instead of POSTing to a WebLARS path.
+	const doUpload = $derived(
+		uploadImage ??
+			((file: File) => {
+				const url = uploadUrl;
+				if (!url) {
+					const msg = 'Image upload not configured — provide uploadUrl or uploadImage.';
+					showImageStatus(msg);
+					return Promise.resolve({ error: msg });
+				}
+				return uploadImageFile(file, url);
+			})
+	);
 
 	let wrapEl: HTMLDivElement;
 	let containerEl: HTMLDivElement;
@@ -61,66 +70,24 @@
 	let destroyed = false;
 	let instance: EditorInstance | null = null;
 
-	// Creation order matters twice: ctx needs a lazy `getOpenMenu` handle on
-	// the panel, and its link-form choreography registers onto the panel via
-	// setPanel once both exist. The panel hooks then carry ALL open/close
-	// choreography — find (seed/focus/clear), the toolbar link form, the
-	// host's onFindOpen mirror — with no $effect watching `openMenu`.
-	const panel = createPanelState({
-		getWrapEl: () => wrapEl,
-		getReadonly: () => readonly,
-		headerHeight: () => headerHeight
-	});
-	const toolbar = createToolbarState(() => instance?.editor ?? null);
-	const find = createFindState(
-		() => instance?.editor ?? null,
-		() => containerEl,
-		() => readonly,
-		() => panel
-	);
-	panel.setPanelHooks(find.panelHooks);
-	const ctx = createContextMenuState({
+	// One shell holds panel + toolbar + find + ctx + tooltip + tableGrid,
+	// palette map and shared editor actions. Only the DOM bindings and the
+	// mount lifecycle stay here — everything else is runes state wired
+	// entirely via hooks (no $effect watching openMenu). See shell.svelte.ts.
+	const shell = createEditorShellState({
 		getEditor: () => instance?.editor ?? null,
-		getContainerEl: () => containerEl,
 		getReadonly: () => readonly,
-		getOpenMenu: () => panel.openMenu,
 		getMenus: () => menus,
-		// Palettes opened from the selection bubble are subordinate to it:
-		// when the bubble dies (any path — selection change, outside press,
-		// blur, Escape, scroll-away), its ctxColor/ctxHighlight panel dies
-		// with it. This replaced an $effect watching the menu.
-		closeOrphanPalettes: () => {
-			panel.closeIfMenu('ctxColor');
-			panel.closeIfMenu('ctxHighlight');
-		}
+		getHeaderHeight: () => headerHeight ?? 0,
+		getWrapEl: () => wrapEl,
+		getContainerEl: () => containerEl,
+		onFindOpen: (open) => onFindOpen?.(open)
 	});
-	ctx.setPanel(panel);
-	// Readonly host mirror: onFindOpen fires on find-bar transitions (the
-	// host blurs surrounding chrome while the bar is up). `readonly` is read
-	// inside the closures so a prop change is honored, not just the initial
-	// value.
-	panel.setPanelHooks({
-		onOpen: (id) => {
-			if (id === 'find' && readonly) onFindOpen?.(true);
-		},
-		onClose: (id) => {
-			if (id === 'find' && readonly) onFindOpen?.(false);
-		}
-	});
-	const tooltip = createTooltipState();
-	const tableGrid = createTableGridState(
-		() => instance?.editor ?? null,
-		panel.closeMenu,
-		() => panel.openTriggerEl
-	);
-	// Re-opening the grid starts with a fresh hover: the hover survives the
-	// panel being closed (Escape mid-hover), and the old $effect used to
-	// reset it on open.
-	panel.setPanelHooks({
-		onOpen: (id) => {
-			if (id === 'table') tableGrid.tableHover = null;
-		}
-	});
+
+	// Keep short local names used by the mount wiring + template (no API change).
+	const { panel, toolbar, find, ctx, tooltip, tableGrid, actions, palettes } = shell;
+	const withEditor = actions.withEditor;
+	const runContextAction = actions.runContextAction;
 
 	// Shortcut labels (toolbar + block-type menu) come from the platform-aware
 	// default formatter in state/toolbar.svelte.ts; setShortcutFormatter can
@@ -130,74 +97,8 @@
 	let imageStatusTimer: ReturnType<typeof setTimeout> | undefined;
 	let imageUploading = $state(false);
 
-	function withEditor(fn: (editor: import('@tiptap/core').Editor) => void) {
-		const editor = instance?.editor;
-		if (editor) fn(editor);
-	}
-
-	function applyColor(hex: string | null) {
-		panel.closeMenu();
-		withEditor((editor) => {
-			const chain = editor.chain().focus();
-			if (hex) chain.setColor(hex).run();
-			else chain.unsetColor().run();
-		});
-	}
-
-	function applyHighlight(hex: string | null) {
-		panel.closeMenu();
-		withEditor((editor) => {
-			const chain = editor.chain().focus();
-			if (hex) chain.toggleHighlight({ color: hex }).run();
-			else chain.unsetHighlight().run();
-		});
-	}
-
-	// Palette panel configs — the toolbar and the selection bubble open the
-	// same palette under different MenuId slots (color/ctxColor,
-	// highlight/ctxHighlight), so four render blocks collapse into one map
-	// lookup below. `current` is a getter: the template must read
-	// `toolbar.tb.*` on every evaluation or the active swatch stops tracking
-	// the caret's color.
-	type PaletteConfig = {
-		label: string;
-		colors: readonly string[];
-		current: () => string | null;
-		pick: (hex: string | null) => void;
-	};
-	const TEXT_PALETTE: PaletteConfig = {
-		label: 'Text color',
-		colors: TEXT_COLORS,
-		current: () => toolbar.tb.color,
-		pick: applyColor
-	};
-	const HIGHLIGHT_PALETTE: PaletteConfig = {
-		label: 'Highlight',
-		colors: HIGHLIGHT_COLORS,
-		current: () => toolbar.tb.highlight,
-		pick: applyHighlight
-	};
-	const PALETTES: Partial<Record<MenuId, PaletteConfig>> = {
-		color: TEXT_PALETTE,
-		ctxColor: TEXT_PALETTE,
-		highlight: HIGHLIGHT_PALETTE,
-		ctxHighlight: HIGHLIGHT_PALETTE
-	};
-
 	function pickImage() {
 		imageInput?.click();
-	}
-
-	// Dispatches a context-menu registry action (id) against the current
-	// editor — shared by the selection bubble and the table handle bubble.
-	// Caret-driven dispatches (the table handle bubble's header toggles,
-	// delete-table, merge/split) act through the editor alone and carry no
-	// menu anchor: `el`/`href`/`src` stay unset, and every registry `run`
-	// that reads them guards on that.
-	function runContextAction(id: string) {
-		const action = contextMenuRegistry[id];
-		const editor = instance?.editor;
-		if (action?.run && editor) action.run({ editor, type: 'table' });
 	}
 
 	function showImageStatus(message: string) {
@@ -243,10 +144,12 @@
 			toolbar,
 			find,
 			onImageFile: (file) => void uploadAndInsert(file),
+			uploadImage: doUpload,
 			isAlive: () => !destroyed && !cancelled,
 			onUpdate,
 			onReady,
-			showImageStatus
+			showImageStatus,
+			onContentError
 		}).then((inst) => {
 			if (cancelled && inst) {
 				inst.teardown();
@@ -268,16 +171,20 @@
 	});
 </script>
 
-<div bind:this={wrapEl} class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'}">
+<div
+	bind:this={wrapEl}
+	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'}"
+	style:--ed-header-h={(headerHeight ?? 0) + 'px'}
+>
 	{#if !readonly}
 		<!--
 			Sits above the editor's internal scroll area, so the formatting
 			controls stay visible while the document scrolls beneath them.
-			`top: 3.5rem` (tiled under the form's h-14 top bar — keep the two
-			in sync) is a safety net should the content cap be lifted. Needs an
-			opaque background to cover content scrolling beneath, and
-			self-rounded top corners because the editor card drops
-			`overflow-clip` (it would break the stickiness).
+			`top` comes from --ed-header-h (host header height; WebLARS passes
+			56 for its h-14 top bar, portable default 0). Needs an opaque
+			background to cover content scrolling beneath, and self-rounded top
+			corners because the editor card drops `overflow-clip` (it would
+			break the stickiness).
 		-->
 		<Toolbar {panel} {toolbar} {withEditor} {pickImage} {imageUploading} />
 
@@ -319,8 +226,8 @@
 			{withEditor}
 		/>
 	{/if}
-	{#if panel.openMenu && PALETTES[panel.openMenu]}
-		{@const palette = PALETTES[panel.openMenu]!}
+	{#if panel.openMenu && palettes[panel.openMenu]}
+		{@const palette = palettes[panel.openMenu]!}
 		<PalettePanel
 			{panel}
 			id={panel.openMenu}

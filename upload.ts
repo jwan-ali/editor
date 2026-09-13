@@ -3,13 +3,23 @@
 // slash-command.svelte.ts).
 
 import type { Editor } from '@tiptap/core';
-import { MAX_IMAGE_BYTES, IMAGE_UPLOAD_URL } from './constants';
+import { MAX_IMAGE_BYTES } from './constants';
 
 export type UploadResult = { url: string } | { error: string };
 
-/** Open a native file picker and resolve with the chosen image file, or null on cancel. */
-export function pickImageFile(accept = 'image/*'): Promise<File | null> {
+/**
+ * Open a native file picker and resolve with the chosen image file, or null
+ * on cancel. `container` is where the transient input is mounted — pass the
+ * host's container when the page runs inside a shadow root or a webview
+ * shell, or the picker input would land outside it (defaults to body).
+ */
+export function pickImageFile(
+	accept = 'image/*',
+	container?: HTMLElement | DocumentFragment
+): Promise<File | null> {
 	if (typeof document === 'undefined') return Promise.resolve(null);
+	const target = container ?? document.body;
+	if (!target) return Promise.resolve(null);
 	return new Promise((resolve) => {
 		const input = document.createElement('input');
 		input.type = 'file';
@@ -20,17 +30,18 @@ export function pickImageFile(accept = 'image/*'): Promise<File | null> {
 			resolve(input.files?.[0] ?? null);
 		});
 		input.addEventListener('cancel', () => input.remove());
-		document.body.appendChild(input);
+		target.appendChild(input);
 		input.click();
 	});
 }
 
 /** Upload an image file and return the inserted URL or an error message.
- * `url` defaults to the KB endpoint for backwards-compat; pass your own to decouple. */
-export async function uploadImageFile(
-	file: File,
-	uploadUrl: string = IMAGE_UPLOAD_URL
-): Promise<UploadResult> {
+ * `url` must be supplied by the host (no portable default). Passing an
+ * empty string is treated as "not configured" by the editor's wrapper — this
+ * function validates instead so a ported consumer calling it directly fails
+ * loudly rather than POSTing to the current page. */
+export async function uploadImageFile(file: File, uploadUrl: string): Promise<UploadResult> {
+	if (!uploadUrl) return { error: 'Image upload not configured — provide uploadUrl or uploadImage.' };
 	if (!file.type.startsWith('image/')) return { error: 'Only image files can be uploaded.' };
 	if (file.size > MAX_IMAGE_BYTES) return { error: 'Image too large. Maximum 5 MB.' };
 	try {

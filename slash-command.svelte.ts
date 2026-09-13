@@ -35,25 +35,38 @@ import {
 	Text
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
-import { pickImageFile, uploadAndInsertImage, uploadImageFile } from './upload';
+import { pickImageFile, uploadAndInsertImage, type UploadResult } from './upload';
 import { wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
 
 /** Called when an upload fails, with a user-visible message. */
 type SlashErrorHandler = (message: string) => void;
+type SlashUploadHandler = (file: File) => Promise<UploadResult>;
 // Per-editor handlers, not a module global — two editors on one page each
 // route failures to their own host UI. Falls back to console.error.
 const slashErrorHandlers = new WeakMap<Editor, SlashErrorHandler>();
+const slashUploadHandlers = new WeakMap<Editor, SlashUploadHandler>();
 
 export function setSlashErrorHandler(editor: Editor, handler: SlashErrorHandler | null): void {
 	if (handler) slashErrorHandlers.set(editor, handler);
 	else slashErrorHandlers.delete(editor);
 }
 
+export function setSlashUploadHandler(editor: Editor, handler: SlashUploadHandler | null): void {
+	if (handler) slashUploadHandlers.set(editor, handler);
+	else slashUploadHandlers.delete(editor);
+}
+
 // Thin wrapper over the shared uploadAndInsertImage: failures route to this
-// editor's registered handler (see setSlashErrorHandler), or console.error.
+// editor's registered handler (see setSlashErrorHandler), upload goes via
+// per-editor handler (Editor.svelte's doUpload). Without one the portable
+// default is "not configured" — same path as Editor.svelte's doUpload when
+// no uploadUrl/uploadImage is supplied, instead of posting to a WebLARS path.
 async function uploadAndInsert(editor: Editor, file: File): Promise<void> {
-	await uploadAndInsertImage(editor, file, uploadImageFile, (message) => {
+	const upload: SlashUploadHandler =
+		slashUploadHandlers.get(editor) ??
+		(async () => ({ error: 'Image upload not configured — provide uploadUrl or uploadImage.' }));
+	await uploadAndInsertImage(editor, file, upload, (message) => {
 		const onError = slashErrorHandlers.get(editor);
 		if (onError) onError(message);
 		else console.error(message);
@@ -161,7 +174,11 @@ export const slashCommands: SlashCommandItem[] = [
 		icon: ImageIcon,
 		command: ({ editor, range }) => {
 			editor.chain().focus().deleteRange(range).run();
-			pickImageFile().then((file) => {
+			// Anchor the transient <input> to the editor's own wrap so the
+			// picker stays inside a shadow-root host (body would be outside it).
+			// Falls back to body for a stand-alone/ported editor.
+			const wrap = (editor.view.dom as HTMLElement).closest?.('.tiptap-wrap') ?? document.body;
+			pickImageFile('image/*', wrap as HTMLElement).then((file) => {
 				if (file) uploadAndInsert(editor, file);
 			});
 		}

@@ -2,8 +2,75 @@
 // across Editor.svelte, server/to-json.ts and server/word/export.ts.
 // Each factory dynamically imports only the extensions it needs so the
 // ~200 KB tiptap graph never loads at startup.
+//
+// All three sets are the SAME base (StarterKit with Link/CodeBlock disabled +
+// SafeLink + Image + a code block + TableKit + task list) plus per-surface
+// deltas. The base lives in `baseExtensions()` so a node-registration change
+// can no longer drift between the editor, the import parser and the exporter.
 
 import type { Extensions } from '@tiptap/core';
+
+type Extension = Extensions[number];
+
+// ---------------------------------------------------------------------------
+// Shared base
+// ---------------------------------------------------------------------------
+
+/**
+ * The node/mark set every surface shares. StarterKit bundles Link + CodeBlock
+ * — both disabled to avoid duplicate-name ProseMirror plugin crashes
+ * (SafeLink / the caller's code block provide the real implementations).
+ */
+function baseExtensions(
+	parts: {
+		StarterKit: { configure: (opts: { link: false; codeBlock: false }) => Extension };
+		SafeLink: Extension;
+		Image: Extension;
+		TableKit: Extension;
+		TaskList: Extension;
+		TaskItem: { configure: (opts: { nested: boolean }) => Extension };
+	},
+	codeBlock: Extension
+): Extensions {
+	return [
+		parts.StarterKit.configure({ link: false, codeBlock: false }),
+		parts.SafeLink,
+		parts.Image,
+		codeBlock,
+		parts.TableKit,
+		parts.TaskList,
+		parts.TaskItem.configure({ nested: true })
+	];
+}
+
+/** The six shared dynamic imports (Tiptap nodes/marks, no surface-specifics). */
+async function loadSharedParts() {
+	const [{ StarterKit }, { SafeLink }, { Image }, { TableKit }, { TaskList }, { TaskItem }] =
+		await Promise.all([
+			import('@tiptap/starter-kit'),
+			import('./safe-link'),
+			import('@tiptap/extension-image'),
+			import('@tiptap/extension-table'),
+			import('@tiptap/extension-task-list'),
+			import('@tiptap/extension-task-item')
+		]);
+	return { StarterKit, SafeLink, Image, TableKit, TaskList, TaskItem };
+}
+
+/** JSON-only text styling (color / highlight / align) as an ordered delta. */
+function stylingExtensions(parts: {
+	TextStyle: Extension;
+	Color: Extension;
+	Highlight: { configure: (opts: { multicolor: boolean }) => Extension };
+	TextAlign: { configure: (opts: { types: string[] }) => Extension };
+}): Extensions {
+	return [
+		parts.TextStyle,
+		parts.Color,
+		parts.Highlight.configure({ multicolor: true }),
+		parts.TextAlign.configure({ types: ['heading', 'paragraph'] })
+	];
+}
 
 // ---------------------------------------------------------------------------
 // Client (Editor.svelte)
@@ -19,58 +86,36 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 	const { withSlash = false } = opts;
 
 	const [
-		{ StarterKit },
-		{ SafeLink },
+		shared,
 		{ Markdown },
 		{ Placeholder },
-		{ Image },
-		{ TableKit },
-		{ TaskList },
-		{ TaskItem },
-		{ CodeBlockHighlight },
+		{ TextAlign },
 		{ TextStyle },
 		{ Color },
 		{ Highlight },
-		{ TextAlign },
-		{ FindAndReplace }
+		{ FindAndReplace },
+		{ CodeBlockHighlight }
 	] = await Promise.all([
-		import('@tiptap/starter-kit'),
-		import('./safe-link'),
+		loadSharedParts(),
 		import('@tiptap/markdown'),
 		import('@tiptap/extension-placeholder'),
-		import('@tiptap/extension-image'),
-		import('@tiptap/extension-table'),
-		import('@tiptap/extension-task-list'),
-		import('@tiptap/extension-task-item'),
-		import('./code-block-highlight'),
+		import('@tiptap/extension-text-align'),
 		import('@tiptap/extension-text-style'),
 		import('@tiptap/extension-color'),
 		import('@tiptap/extension-highlight'),
-		import('@tiptap/extension-text-align'),
-		import('@tiptap/extension-find-and-replace')
+		import('@tiptap/extension-find-and-replace'),
+		import('./code-block-highlight')
 	]);
 
 	const extensions: Extensions = [
-		// StarterKit bundles Link + CodeBlock — both disabled to avoid
-		// duplicate-name ProseMirror plugin crashes (SafeLink /
-		// CodeBlockHighlight provide the real implementations).
-		StarterKit.configure({ link: false, codeBlock: false }),
-		SafeLink,
+		...baseExtensions(shared, CodeBlockHighlight),
 		// Markdown stays registered for `getMarkdown()` only — the form's
 		// markdown tab is a read-only source view, see frontend-conventions.
 		Markdown,
 		Placeholder.configure({ placeholder: "Type '/' for commands…" }),
-		Image,
-		TableKit,
-		TaskList,
-		TaskItem.configure({ nested: true }),
-		CodeBlockHighlight,
 		// JSON-only formatting — stored inline, dropped from markdown export.
 		// TextStyle must be registered or Color's setColor throws.
-		TextStyle,
-		Color,
-		Highlight.configure({ multicolor: true }),
-		TextAlign.configure({ types: ['heading', 'paragraph'] }),
+		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }),
 		FindAndReplace.configure({ searchDebounceMs: 0, injectCSS: false })
 	];
 
@@ -87,33 +132,12 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 // ---------------------------------------------------------------------------
 
 export async function createImportExtensions(): Promise<Extensions> {
-	const [
-		{ StarterKit },
-		{ SafeLink },
-		{ Image },
-		{ CodeBlock },
-		{ TableKit },
-		{ TaskList },
-		{ TaskItem }
-	] = await Promise.all([
-		import('@tiptap/starter-kit'),
-		import('./safe-link'),
-		import('@tiptap/extension-image'),
-		import('@tiptap/extension-code-block'),
-		import('@tiptap/extension-table'),
-		import('@tiptap/extension-task-list'),
-		import('@tiptap/extension-task-item')
+	const [shared, { CodeBlock }] = await Promise.all([
+		loadSharedParts(),
+		import('@tiptap/extension-code-block')
 	]);
 
-	return [
-		StarterKit.configure({ link: false, codeBlock: false }),
-		SafeLink,
-		Image,
-		CodeBlock,
-		TableKit,
-		TaskList,
-		TaskItem.configure({ nested: true })
-	];
+	return baseExtensions(shared, CodeBlock);
 }
 
 // ---------------------------------------------------------------------------
@@ -121,43 +145,18 @@ export async function createImportExtensions(): Promise<Extensions> {
 // ---------------------------------------------------------------------------
 
 export async function createExportExtensions(): Promise<Extensions> {
-	const [
-		{ StarterKit },
-		{ SafeLink },
-		{ Image },
-		{ CodeBlock },
-		{ TableKit },
-		{ TaskList },
-		{ TaskItem },
-		{ TextStyle },
-		{ Color },
-		{ Highlight },
-		{ TextAlign }
-	] = await Promise.all([
-		import('@tiptap/starter-kit'),
-		import('./safe-link'),
-		import('@tiptap/extension-image'),
-		import('@tiptap/extension-code-block'),
-		import('@tiptap/extension-table'),
-		import('@tiptap/extension-task-list'),
-		import('@tiptap/extension-task-item'),
-		import('@tiptap/extension-text-style'),
-		import('@tiptap/extension-color'),
-		import('@tiptap/extension-highlight'),
-		import('@tiptap/extension-text-align')
-	]);
+	const [shared, { CodeBlock }, { TextAlign }, { TextStyle }, { Color }, { Highlight }] =
+		await Promise.all([
+			loadSharedParts(),
+			import('@tiptap/extension-code-block'),
+			import('@tiptap/extension-text-align'),
+			import('@tiptap/extension-text-style'),
+			import('@tiptap/extension-color'),
+			import('@tiptap/extension-highlight')
+		]);
 
 	return [
-		StarterKit.configure({ link: false, codeBlock: false }),
-		SafeLink,
-		Image,
-		CodeBlock,
-		TableKit,
-		TaskList,
-		TaskItem.configure({ nested: true }),
-		TextStyle,
-		Color,
-		Highlight.configure({ multicolor: true }),
-		TextAlign.configure({ types: ['heading', 'paragraph'] })
+		...baseExtensions(shared, CodeBlock),
+		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign })
 	];
 }

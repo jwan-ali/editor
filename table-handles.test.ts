@@ -1,11 +1,14 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+	caretCellInfo,
 	computeHandles,
+	mergeOrSplit,
 	plusButtonPosition,
 	pointerToCell,
+	tableHandleCommands,
 	targetBandRect,
 	type HandlePosition
 } from './table-handles';
@@ -128,6 +131,19 @@ describe('pointerToCell', () => {
 			restore();
 		}
 	});
+
+	it('returns null when pointer is left of all cells', () => {
+		const table = makeTable(1, 2);
+		const restore = withRects(
+			[...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+			[ROW_RECT(0, 0), CELL_RECT(0, 0), CELL_RECT(50, 0)]
+		);
+		try {
+			expect(pointerToCell(table, -10, 10)).toBeNull();
+		} finally {
+			restore();
+		}
+	});
 });
 
 describe('targetBandRect', () => {
@@ -161,6 +177,28 @@ describe('targetBandRect', () => {
 			restore();
 		}
 	});
+
+	it('returns null for out-of-range row', () => {
+		const table = makeTable(1, 1);
+		expect(
+			targetBandRect(
+				{ side: 'row', index: 99, x: 0, y: 0, horizontal: true },
+				table,
+				CELL_RECT(0, 0)
+			)
+		).toBeNull();
+	});
+
+	it('returns null for out-of-range column', () => {
+		const table = makeTable(1, 1);
+		expect(
+			targetBandRect(
+				{ side: 'column', index: 99, x: 0, y: 0, horizontal: false },
+				table,
+				CELL_RECT(0, 0)
+			)
+		).toBeNull();
+	});
 });
 
 describe('plusButtonPosition', () => {
@@ -180,5 +218,249 @@ describe('plusButtonPosition', () => {
 		const low: HandlePosition = { side: 'column', index: 1, x: 130, y: 30, horizontal: false };
 		const lowRect = CELL_RECT(100, 30);
 		expect(plusButtonPosition(low, lowRect, 800)).toMatchObject({ below: true });
+	});
+});
+
+describe('caretCellInfo', () => {
+	function mockFrom(depth: number, nodeNames: Record<number, string>) {
+		return {
+			depth,
+			node: (d: number) => ({ type: { name: nodeNames[d] ?? 'paragraph' } }),
+			before: (d: number) => d
+		};
+	}
+
+	it('returns null when the caret is outside any table', () => {
+		const editor: unknown = {
+			state: { selection: { $from: mockFrom(1, { 0: 'doc', 1: 'paragraph' }) } },
+			view: { nodeDOM: () => null }
+		};
+		expect(caretCellInfo(editor as never)).toBeNull();
+	});
+
+	it('finds the table, row and column for a tableCell', () => {
+		const table = makeTable(2, 3);
+		document.body.append(table);
+		const cell = table.rows[1].cells[2];
+		const rowEl = cell.closest('tr')!;
+		const tableEl = cell.closest('table')!;
+		expect([...tableEl.rows].indexOf(rowEl as HTMLTableRowElement)).toBe(1);
+		const editor: unknown = {
+			state: { selection: { $from: mockFrom(2, { 2: 'tableCell' }) } },
+			view: { nodeDOM: () => cell }
+		};
+		const info = caretCellInfo(editor as never);
+		expect(info).not.toBeNull();
+		expect(info!.row).toBe(2);
+		expect(info!.col).toBe(3);
+		expect(info!.rows).toBe(2);
+		expect(info!.cols).toBe(3);
+		expect(info!.tableEl).toBe(tableEl);
+		table.remove();
+	});
+
+	it('also matches tableHeader cells', () => {
+		const table = document.createElement('table');
+		const tr = table.insertRow();
+		const th = document.createElement('th');
+		tr.append(th);
+		document.body.append(table);
+		const editor: unknown = {
+			state: { selection: { $from: mockFrom(1, { 1: 'tableHeader' }) } },
+			view: { nodeDOM: () => th }
+		};
+		const info = caretCellInfo(editor as never);
+		expect(info).not.toBeNull();
+		expect(info!.col).toBe(1);
+		table.remove();
+	});
+
+	it('returns null when nodeDOM yields no cell', () => {
+		const editor: unknown = {
+			state: { selection: { $from: mockFrom(1, { 1: 'tableCell' }) } },
+			view: { nodeDOM: () => null }
+		};
+		expect(caretCellInfo(editor as never)).toBeNull();
+	});
+
+	it('returns null when the cell is detached from a table', () => {
+		const cell = document.createElement('td');
+		const editor: unknown = {
+			state: { selection: { $from: mockFrom(1, { 1: 'tableCell' }) } },
+			view: { nodeDOM: () => cell }
+		};
+		expect(caretCellInfo(editor as never)).toBeNull();
+	});
+});
+
+describe('tableHandleCommands', () => {
+	function makeChain(): Record<string, ReturnType<typeof vi.fn>> & {
+		run: ReturnType<typeof vi.fn>;
+	} {
+		const chain: Record<string, unknown> = {};
+		const run = vi.fn(() => true);
+		for (const name of [
+			'focus',
+			'setTextSelection',
+			'toggleHeaderRow',
+			'toggleHeaderColumn',
+			'addRowBefore',
+			'addRowAfter',
+			'addColumnBefore',
+			'addColumnAfter',
+			'deleteRow',
+			'deleteColumn',
+			'deleteTable'
+		]) {
+			(chain as Record<string, unknown>)[name] = vi.fn(() => chain);
+		}
+		(chain as Record<string, unknown>).run = run;
+		return chain as never;
+	}
+
+	function makeEditorForCommand(table: HTMLTableElement, posAtDOM: number | null = 3) {
+		const chain = makeChain();
+		return {
+			view: { posAtDOM: vi.fn(() => posAtDOM) },
+			chain: vi.fn(() => chain),
+			_chain: chain
+		} as unknown as {
+			view: { posAtDOM: ReturnType<typeof vi.fn> };
+			chain: ReturnType<typeof vi.fn>;
+			_chain: typeof chain;
+		};
+	}
+
+	it('toggleHeaderRow / toggleHeaderColumn run without focusing a band', () => {
+		for (const name of ['toggleHeaderRow', 'toggleHeaderColumn'] as const) {
+			const chain = makeChain();
+			const editor = { chain: () => chain } as never;
+			(tableHandleCommands[name] as (e: unknown) => void)(editor);
+			expect((chain.focus as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+			expect((chain[name] as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+			expect((chain.run as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+		}
+	});
+
+	it('deleteTable runs without a band', () => {
+		const chain = makeChain();
+		const editor = { chain: () => chain } as never;
+		tableHandleCommands.deleteTable(editor);
+		expect((chain.deleteTable as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+	});
+
+	it('band commands focus the target cell then run the tiptap command', () => {
+		const table = makeTable(2, 2);
+		document.body.append(table);
+		const editor = makeEditorForCommand(table, 10);
+		tableHandleCommands.addRowBefore(editor as never, 1, table);
+		expect(editor.view.posAtDOM).toHaveBeenCalled();
+		expect(
+			(editor._chain.focus as ReturnType<typeof vi.fn>).mock.calls.length
+		).toBeGreaterThanOrEqual(1);
+		expect((editor._chain.addRowBefore as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+		table.remove();
+	});
+
+	it('band commands no-op when the indexed cell does not exist', () => {
+		const table = makeTable(1, 1);
+		const editor = makeEditorForCommand(table, 10);
+		tableHandleCommands.addRowAfter(editor as never, 99, table);
+		expect(
+			(editor._chain.addRowAfter as unknown as ReturnType<typeof vi.fn>).mock.calls.length
+		).toBe(0);
+	});
+
+	it('band commands no-op when posAtDOM returns non-number', () => {
+		const table = makeTable(1, 1);
+		const editor = makeEditorForCommand(table, null as unknown as number);
+		tableHandleCommands.deleteColumn(editor as never, 1, table);
+		expect(
+			(editor._chain.deleteColumn as unknown as ReturnType<typeof vi.fn>).mock.calls.length
+		).toBe(0);
+	});
+
+	it('covers all band commands (addColumnBefore/After, deleteRow)', () => {
+		const table = makeTable(2, 2);
+		document.body.append(table);
+		for (const tc of [
+			{ method: 'addColumnBefore', col: 1 },
+			{ method: 'addColumnAfter', col: 2 },
+			{ method: 'deleteRow', col: 1 }
+		] as const) {
+			const editor = makeEditorForCommand(table, 3);
+			const fn = tableHandleCommands[tc.method] as unknown as (
+				e: unknown,
+				idx: number,
+				t: HTMLTableElement
+			) => void;
+			fn(editor as never, tc.col, table);
+			expect(
+				(editor._chain as unknown as Record<string, ReturnType<typeof vi.fn>>)[tc.method].mock.calls
+					.length
+			).toBe(1);
+		}
+		table.remove();
+	});
+});
+
+describe('mergeOrSplit', () => {
+	function makeMergeEditor(
+		tableName: string | null,
+		from: number,
+		to: number,
+		chain: Record<string, ReturnType<typeof vi.fn>> & { run: ReturnType<typeof vi.fn> } = (() => {
+			const c: Record<string, unknown> = {};
+			for (const n of ['focus', 'mergeCells', 'splitCell']) (c[n] as unknown) = vi.fn(() => c);
+			(c as Record<string, unknown>).run = vi.fn(() => true);
+			return c as unknown as Record<string, ReturnType<typeof vi.fn>> & {
+				run: ReturnType<typeof vi.fn>;
+			};
+		})()
+	) {
+		const selection: unknown = {
+			from,
+			to,
+			$from: { node: () => ({ type: { name: tableName } }) },
+			$to: { node: () => ({ type: { name: tableName } }) }
+		};
+		const editor: unknown = { state: { selection }, chain: () => chain, _chain: chain };
+		return { editor: editor as never, chain };
+	}
+
+	it('returns false outside a table', () => {
+		const { editor } = makeMergeEditor('paragraph', 0, 0);
+		expect(mergeOrSplit(editor)).toBe(false);
+	});
+
+	it('merge when selection spans cells inside a table', () => {
+		const { editor, chain } = makeMergeEditor('table', 0, 5);
+		expect(mergeOrSplit(editor)).toBe(true);
+		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+	});
+
+	it('split when selection is collapsed inside a table', () => {
+		const { editor, chain } = makeMergeEditor('table', 2, 2);
+		expect(mergeOrSplit(editor)).toBe(true);
+		expect((chain.splitCell as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+	});
+
+	it('detects table via $to when $from is not table', () => {
+		const chain: Record<string, unknown> = {};
+		for (const n of ['focus', 'mergeCells', 'splitCell'])
+			(chain[n] as unknown) = vi.fn(() => chain);
+		(chain as Record<string, unknown>).run = vi.fn(() => true);
+		const selection: unknown = {
+			from: 0,
+			to: 5,
+			$from: { node: () => ({ type: { name: 'paragraph' } }) },
+			$to: { node: () => ({ type: { name: 'table' } }) }
+		};
+		const editor: unknown = { state: { selection }, chain: () => chain as never };
+		expect(mergeOrSplit(editor as never)).toBe(true);
+		expect(
+			((chain as Record<string, ReturnType<typeof vi.fn>>).mergeCells as ReturnType<typeof vi.fn>)
+				.mock.calls.length
+		).toBe(1);
 	});
 });

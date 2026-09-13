@@ -1,0 +1,138 @@
+// Editor shell state — the store graph Editor.svelte used to build inline
+// (panel + toolbar + find + ctx + tooltip + table grid), their cross-wiring
+// via panel hooks, and the palette config map. The component keeps only
+// props, DOM bindings, the mount lifecycle and the template; everything here
+// is runes state with injected getters, so it is testable without a mounted
+// editor (same idiom as the individual state modules).
+//
+// Creation order matters twice: ctx needs a lazy `getOpenMenu` handle on the
+// panel, and its link-form choreography registers onto the panel via
+// setPanel once both exist. The panel hooks then carry ALL open/close
+// choreography — find (seed/focus/clear), the toolbar link form, the host's
+// onFindOpen mirror — with no $effect watching `openMenu`.
+
+import type { Editor } from '@tiptap/core';
+import type { EditorMenusConfig } from '../editor-menus';
+import { createEditorActions } from '../actions';
+import { TEXT_COLORS, HIGHLIGHT_COLORS } from '../constants';
+import { createPanelState, type MenuId } from './panel.svelte';
+import { createToolbarState } from './toolbar.svelte';
+import { createFindState } from './find.svelte';
+import { createContextMenuState } from './context-menu.svelte';
+import { createTooltipState } from './tooltip.svelte';
+import { createTableGridState } from './table-grid.svelte';
+
+/** Config for one swatch palette panel (toolbar slot and ctx slot share it). */
+export type PaletteConfig = {
+	label: string;
+	colors: readonly string[];
+	current: () => string | null;
+	pick: (hex: string | null) => void;
+};
+
+export type EditorShellOpts = {
+	/** Read lazily: the instance only exists after the tiptap chunk loads. */
+	getEditor: () => Editor | null;
+	getReadonly: () => boolean;
+	getMenus: () => EditorMenusConfig;
+	/** App chrome height for the readonly find-bar clamp. */
+	getHeaderHeight: () => number;
+	getWrapEl: () => HTMLElement | null | undefined;
+	getContainerEl: () => HTMLElement | null | undefined;
+	/** Host mirror: fires on find-bar transitions while readonly. */
+	onFindOpen?: (open: boolean) => void;
+};
+
+export function createEditorShellState(opts: EditorShellOpts) {
+	const { getEditor, getReadonly, getMenus } = opts;
+
+	const actions = createEditorActions(getEditor);
+
+	const panel = createPanelState({
+		getWrapEl: opts.getWrapEl,
+		getReadonly,
+		headerHeight: opts.getHeaderHeight
+	});
+
+	const toolbar = createToolbarState(getEditor);
+
+	const find = createFindState(getEditor, opts.getContainerEl, getReadonly, () => panel);
+	panel.setPanelHooks(find.panelHooks);
+
+	const ctx = createContextMenuState({
+		getEditor,
+		getContainerEl: opts.getContainerEl,
+		getReadonly,
+		getOpenMenu: () => panel.openMenu,
+		getMenus,
+		// Palettes opened from the selection bubble are subordinate to it:
+		// when the bubble dies (any path — selection change, outside press,
+		// blur, Escape, scroll-away), its ctxColor/ctxHighlight panel dies
+		// with it. This replaced an $effect watching the menu.
+		closeOrphanPalettes: () => {
+			panel.closeIfMenu('ctxColor');
+			panel.closeIfMenu('ctxHighlight');
+		}
+	});
+	ctx.setPanel(panel);
+
+	// Readonly host mirror: onFindOpen fires on find-bar transitions (the
+	// host blurs surrounding chrome while the bar is up). `readonly` is read
+	// inside the closures so a prop change is honored, not just the initial
+	// value.
+	panel.setPanelHooks({
+		onOpen: (id) => {
+			if (id === 'find' && getReadonly()) opts.onFindOpen?.(true);
+		},
+		onClose: (id) => {
+			if (id === 'find' && getReadonly()) opts.onFindOpen?.(false);
+		}
+	});
+
+	const tooltip = createTooltipState();
+	const tableGrid = createTableGridState(getEditor, panel.closeMenu, () => panel.openTriggerEl);
+
+	// Re-opening the grid starts with a fresh hover: the hover survives the
+	// panel being closed (Escape mid-hover), and the old $effect used to
+	// reset it on open.
+	panel.setPanelHooks({
+		onOpen: (id) => {
+			if (id === 'table') tableGrid.tableHover = null;
+		}
+	});
+
+	// Palette configs — the toolbar and the selection bubble open the same
+	// palette under different MenuId slots (color/ctxColor via the toolbar's
+	// getOpenMenu handle, highlight/ctxHighlight), so the template collapses
+	// four render blocks into one map lookup. `current` is a getter: the
+	// template must read `toolbar.tb.*` on every evaluation or the active
+	// swatch stops tracking the caret's color.
+	const TEXT_PALETTE: PaletteConfig = {
+		label: 'Text color',
+		colors: TEXT_COLORS,
+		current: () => toolbar.tb.color,
+		pick: (hex) => {
+			panel.closeMenu();
+			actions.applyTextColor(hex);
+		}
+	};
+	const HIGHLIGHT_PALETTE: PaletteConfig = {
+		label: 'Highlight',
+		colors: HIGHLIGHT_COLORS,
+		current: () => toolbar.tb.highlight,
+		pick: (hex) => {
+			panel.closeMenu();
+			actions.applyHighlight(hex);
+		}
+	};
+	const palettes: Partial<Record<MenuId, PaletteConfig>> = {
+		color: TEXT_PALETTE,
+		ctxColor: TEXT_PALETTE,
+		highlight: HIGHLIGHT_PALETTE,
+		ctxHighlight: HIGHLIGHT_PALETTE
+	};
+
+	return { panel, toolbar, find, ctx, tooltip, tableGrid, actions, palettes };
+}
+
+export type EditorShellState = ReturnType<typeof createEditorShellState>;

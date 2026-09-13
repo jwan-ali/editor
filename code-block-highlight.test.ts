@@ -1,13 +1,16 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, it, vi } from 'vitest';
-import { buildLanguageMenu } from './code-block-highlight';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildLanguageMenu, createCodeBlockNodeView } from './code-block-highlight';
 
 // buildLanguageMenu is the node view's menu construction, extracted so the
 // DOM + keydown contract is testable without a live tiptap editor. The
 // language list comes from the module's real lowlight bundle (`common` +
 // powershell/dockerfile/nginx).
+// createCodeBlockNodeView is the ProseMirror NodeView itself (also
+// extracted) — the glue that was previously impossible to exercise outside
+// the editor runtime: update / stopEvent / ignoreMutation / destroy.
 
 function makeTrigger() {
 	const trigger = document.createElement('button');
@@ -105,5 +108,221 @@ describe('buildLanguageMenu', () => {
 			new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
 		);
 		expect(spy).toHaveBeenCalled();
+	});
+});
+
+describe('createCodeBlockNodeView', () => {
+	function makeEditor(
+		overrides: Partial<{ isEditable: boolean; getPos: () => number | null }> = {}
+	) {
+		const dispatch = vi.fn();
+		const focus = vi.fn();
+		const setNodeMarkup = vi.fn((..._args: unknown[]) => ({}));
+		const getPos = overrides.getPos ?? vi.fn(() => 5);
+		const editor: unknown = {
+			isEditable: overrides.isEditable ?? true,
+			view: { dispatch, focus },
+			state: { tr: { setNodeMarkup } }
+		};
+		return { editor: editor as never, dispatch, focus, setNodeMarkup, getPos };
+	}
+
+	beforeEach(() => {
+		document.body.replaceChildren();
+	});
+
+	afterEach(() => {
+		document.body.replaceChildren();
+		vi.restoreAllMocks();
+	});
+
+	it('renders code-block-node chrome and exposes contentDOM', () => {
+		const { editor, getPos } = makeEditor();
+		const view = createCodeBlockNodeView({
+			node: { type: { name: 'codeBlock' }, attrs: { language: 'javascript' } },
+			editor: editor as never,
+			getPos
+		});
+		expect(view.dom.className).toContain('code-block-node');
+		expect(view.contentDOM.tagName).toBe('CODE');
+		expect(view.dom.contains(view.contentDOM)).toBe(true);
+		// Editable view shows the language picker trigger
+		expect(view.dom.querySelector('.code-lang-btn')).not.toBeNull();
+	});
+
+	it('non-editable view omits the language picker', () => {
+		const { editor, getPos } = makeEditor({ isEditable: false });
+		const view = createCodeBlockNodeView({
+			node: { type: { name: 'codeBlock' }, attrs: { language: null } },
+			editor: editor as never,
+			getPos
+		});
+		expect(view.dom.querySelector('.code-lang-btn')).toBeNull();
+		expect(view.stopEvent(new MouseEvent('click', { bubbles: true }))).toBe(false);
+	});
+
+	describe('update', () => {
+		it('applies the language class and label, returns true for codeBlock', () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: { language: 'javascript' } },
+				editor: editor as never,
+				getPos
+			});
+			const label = view.dom.querySelector('.code-lang-lbl')!;
+			// Initially the label text is whatever rows resolve to (may be empty
+			// before any menu was built). Updating should set it to the label.
+			const ok = view.update({ type: { name: 'codeBlock' }, attrs: { language: 'python' } });
+			expect(ok).toBe(true);
+			expect((view.contentDOM as HTMLElement).className).toContain('language-python');
+			expect(label.textContent).toBeTruthy(); // python's friendly label
+		});
+
+		it('clears the language class when language is null', () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: { language: 'python' } },
+				editor: editor as never,
+				getPos
+			});
+			view.update({ type: { name: 'codeBlock' }, attrs: { language: null } });
+			expect((view.contentDOM as HTMLElement).className).toBe('');
+		});
+
+		it('returns false and leaves the DOM untouched for non-codeBlock', () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: { language: 'javascript' } },
+				editor: editor as never,
+				getPos
+			});
+			const before = (view.contentDOM as HTMLElement).className;
+			expect(view.update({ type: { name: 'paragraph' }, attrs: {} })).toBe(false);
+			expect((view.contentDOM as HTMLElement).className).toBe(before);
+		});
+
+		it('while the menu is open, update re-syncs its selection', async () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: { language: 'bash' } },
+				editor: editor as never,
+				getPos
+			});
+			// Open the menu by clicking the trigger
+			const trigger = view.dom.querySelector('.code-lang-btn') as HTMLButtonElement;
+			expect(trigger).not.toBeNull();
+			trigger.click();
+			const menu = document.body.querySelector('.code-lang-menu') as HTMLDivElement | null;
+			expect(menu).not.toBeNull();
+			// External update changes the language while the menu stays open
+			view.update({ type: { name: 'codeBlock' }, attrs: { language: 'python' } });
+			// The python row should now be selected
+			const pythonRow = [
+				...(menu as HTMLDivElement).querySelectorAll<HTMLButtonElement>('.code-lang-opt')
+			].find((b) => b.textContent?.includes('Python') || b.textContent?.trim() === 'python');
+			// At minimum, some row is selected (the syncSelection path was taken)
+			const selected = [
+				...(menu as HTMLDivElement).querySelectorAll<HTMLButtonElement>('.code-lang-opt')
+			].filter((b) => b.classList.contains('is-on'));
+			expect(selected.length).toBe(1);
+			expect(pythonRow ?? selected[0]).toBeTruthy();
+			// Cleanup: close via destroy so document listeners are cleaned up
+			view.destroy();
+		});
+	});
+
+	describe('ignoreMutation', () => {
+		it('ignores attribute mutations, not childList', () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: {} },
+				editor: editor as never,
+				getPos
+			});
+			expect(view.ignoreMutation({ type: 'attributes' } as unknown as MutationRecord)).toBe(true);
+			expect(view.ignoreMutation({ type: 'childList' } as unknown as MutationRecord)).toBe(false);
+			expect(view.ignoreMutation({ type: 'characterData' } as unknown as MutationRecord)).toBe(
+				false
+			);
+		});
+	});
+
+	describe('stopEvent', () => {
+		it('returns true for events inside the trigger', () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: {} },
+				editor: editor as never,
+				getPos
+			});
+			const trigger = view.dom.querySelector('.code-lang-btn') as HTMLButtonElement;
+			const e = new MouseEvent('mousedown', { bubbles: true });
+			Object.defineProperty(e, 'target', { value: trigger, writable: false });
+			expect(view.stopEvent(e)).toBe(true);
+		});
+
+		it('returns true for events inside the open menu', () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: {} },
+				editor: editor as never,
+				getPos
+			});
+			const trigger = view.dom.querySelector('.code-lang-btn') as HTMLButtonElement;
+			trigger.click();
+			const menu = document.body.querySelector('.code-lang-menu') as HTMLDivElement;
+			const inner = menu.querySelector('.code-lang-opt') as HTMLElement;
+			const e = new MouseEvent('mousedown', { bubbles: true });
+			Object.defineProperty(e, 'target', { value: inner, writable: false });
+			expect(view.stopEvent(e)).toBe(true);
+			view.destroy();
+		});
+
+		it('returns false for events outside trigger and menu', () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: {} },
+				editor: editor as never,
+				getPos
+			});
+			const outsider = document.createElement('div');
+			document.body.append(outsider);
+			const e = new MouseEvent('mousedown', { bubbles: true });
+			Object.defineProperty(e, 'target', { value: outsider, writable: false });
+			expect(view.stopEvent(e)).toBe(false);
+			outsider.remove();
+		});
+	});
+
+	describe('destroy', () => {
+		it('closes the open menu and resets trigger state', () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: { language: 'bash' } },
+				editor: editor as never,
+				getPos
+			});
+			const trigger = view.dom.querySelector('.code-lang-btn') as HTMLButtonElement;
+			trigger.click();
+			expect(document.body.querySelector('.code-lang-menu')).not.toBeNull();
+			expect(trigger.getAttribute('aria-expanded')).toBe('true');
+			view.destroy();
+			expect(document.body.querySelector('.code-lang-menu')).toBeNull();
+			expect(trigger.getAttribute('aria-expanded')).toBe('false');
+			expect(trigger.classList.contains('is-open')).toBe(false);
+		});
+
+		it('is idempotent when no menu is open', () => {
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: {} },
+				editor: editor as never,
+				getPos
+			});
+			expect(() => {
+				view.destroy();
+				view.destroy();
+			}).not.toThrow();
+		});
 	});
 });

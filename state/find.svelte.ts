@@ -24,8 +24,8 @@ type FindCommands = {
 
 /** Storage shape of the same extension (`editor.storage.findAndReplace`). */
 type FindStorage = {
-	currentIndex?: number;
-	results: unknown[];
+	currentIndex?: number | null;
+	results: Array<{ from: number; to: number }>;
 	caseSensitive: boolean;
 	wholeWord: boolean;
 	useRegex: boolean;
@@ -126,8 +126,47 @@ export function createFindState(
 
 	function scrollToCurrentMatch() {
 		const containerEl = getContainerEl();
-		if (!containerEl) return;
+		const editor = getEditor();
+		if (!containerEl || !editor) return;
+		const s = findStorage();
+		if (!s || s.currentIndex == null || s.results.length === 0) return;
+		const current = s.results[s.currentIndex as number];
+		if (!current) return;
+
+		// Decoration-class-free path: source from storage/coords rather than
+		// querying `.find-and-replace-result-current` in the DOM (which couples
+		// us to the extension's decoration class names and to a layout flush).
+		// coordsAtPos is also stable even while decorations are still flushing.
+		const hasCoords = typeof editor.view?.coordsAtPos === 'function';
+
 		requestAnimationFrame(() => {
+			if (hasCoords) {
+				const { top, bottom } = editor.view.coordsAtPos(current.from) as {
+					top: number;
+					bottom: number;
+					left: number;
+					right: number;
+				};
+				// Single-point highlight is one line; using this thin anchor's
+				// midpoint is the same centering the old DOM query achieved via
+				// el.getBoundingClientRect() without touching the DOM.
+				const mid = top + (bottom - top) / 2;
+				if (getReadonly()) {
+					window.scrollTo({
+						top: window.scrollY + mid - window.innerHeight / 2,
+						behavior: 'smooth'
+					});
+					return;
+				}
+				const scrollerRect = containerEl.getBoundingClientRect();
+				const scrollerMid = scrollerRect.top + containerEl.clientHeight / 2;
+				containerEl.scrollTo({
+					top: containerEl.scrollTop + mid - scrollerMid,
+					behavior: 'smooth'
+				});
+				return;
+			}
+			// jsdom / mocked-editor fallback: still honor the old DOM decoration.
 			const el = containerEl.querySelector('.find-and-replace-result-current');
 			if (!el) return;
 			if (getReadonly()) {

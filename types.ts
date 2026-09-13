@@ -23,12 +23,16 @@ export type HostProps = {
 	onReady?: (fns: EditorFns) => void;
 	onUpdate?: (markdown: string) => void;
 	onFindOpen?: (open: boolean) => void;
+	/** Invalid stored JSON (initialValue or setJSON): the editor renders an
+	 * empty document and hands the message here; omit to fall back to a
+	 * console.warn breadcrumb. */
+	onContentError?: (message: string) => void;
 	/** Override image upload (receives uploadUrl via closure if you need it). */
 	uploadImage?: (file: File) => Promise<{ url: string } | { error: string }>;
 	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided). */
 	uploadUrl?: string;
 	/** Context-menu config (defaults to global `editorMenus` for backwards compat). */
 	menus?: import('./editor-menus').EditorMenusConfig;
-	/** App chrome height for readonly find-bar clamp (default 56 = h-14). */
+	/** App chrome height for readonly find-bar clamp (default 0 — the portable default; WebLARS passes 56 for its h-14 header). */
 	headerHeight?: number;
 };

@@ -5,7 +5,7 @@
 /** Wrap-around index: ((i + delta) % len + len) % len, handles negatives. */
 export function wrapIndex(index: number, length: number, delta: number): number {
 	if (length === 0) return 0;
-	return (index + delta + length * 100000) % length;
+	return (((index + delta) % length) + length) % length;
 }
 
 /** Rove focus among buttons matching `selector` inside `container`. */

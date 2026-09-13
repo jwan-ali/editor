@@ -2,6 +2,14 @@
 // hover-bubble edit form). Keeps the page's own relative URLs intact while
 // making bare domains usable.
 
+import { SAFE_PROTOCOLS } from './safe-link';
+
+// Single source of truth for "already has a usable protocol" — shares
+// SafeLink's allowlist so a URL accepted here is never stripped there.
+// `file:` is NOT in SafeLink (and stays stripped from markdown imports), but
+// a user explicitly typing a file URL should still be kept verbatim.
+const ALLOWED_URL_RE = new RegExp(`^(${[...SAFE_PROTOCOLS, 'file'].join('|')}):`, 'i');
+
 /**
  * Normalize a user-typed URL for the `link` mark:
  * - trims whitespace
@@ -14,7 +22,7 @@
 export function normalizeUrl(raw: string | null | undefined): string {
 	const value = raw?.trim() ?? '';
 	if (!value) return '';
-	if (/^(https?|mailto|tel|ftp|file):/i.test(value)) return value;
+	if (ALLOWED_URL_RE.test(value)) return value;
 	if (
 		value.startsWith('#') ||
 		value.startsWith('/') ||

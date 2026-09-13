@@ -224,10 +224,14 @@ button.ed-danger {
 .tiptap-edit .tiptap-editor {
 	min-height: 400px;
 	/* The document scrolls inside the editor itself — the content area
-		   is capped to the space under the sticky bars (form top bar + this
-		   toolbar), so editing and find & replace move the editor's scroll
-		   position, never the page's. */
-	max-height: calc(100vh - 8rem);
+	   is capped to the space under the sticky bars (form top bar + this
+	   toolbar), so editing and find & replace move the editor's scroll
+	   position, never the page's.
+	   --ed-header-h is the host chrome height (WebLARS passes 56px for its
+	   h-14 header; portable default is 0). 4.5rem is the editor chrome
+	   (toolbar + margins) that remains when the header is 0 — 8rem was the
+	   old header+chrome sum. */
+	max-height: calc(100vh - var(--ed-header-h, 0px) - 4.5rem);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	padding: 0.75rem 0.875rem;
@@ -237,7 +241,7 @@ button.ed-danger {
 }
 .ed-tb {
 	position: sticky;
-	top: 3.5rem;
+	top: var(--ed-header-h, 0px);
 	z-index: 20;
 	display: flex;
 	align-items: center;
@@ -462,6 +466,18 @@ button.ed-danger {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.code-lang-group {
+	margin-top: 0.375rem;
+	padding: 0.25rem 0.5rem 0.125rem;
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--ed-muted-fg);
+}
+.code-lang-group:first-of-type {
+	margin-top: 0;
 }
 
 /* ── Code token colors (highlight.js classes) ────────── */
