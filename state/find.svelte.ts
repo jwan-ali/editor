@@ -125,6 +125,15 @@ export function createFindState(
 		syncFindState();
 	}
 
+	let scrollRaf: ReturnType<typeof requestAnimationFrame> | undefined;
+
+	function cancelScrollRaf() {
+		if (scrollRaf !== undefined) {
+			cancelAnimationFrame(scrollRaf);
+			scrollRaf = undefined;
+		}
+	}
+
 	function scrollToCurrentMatch() {
 		const containerEl = getContainerEl();
 		const editor = getEditor();
@@ -140,7 +149,9 @@ export function createFindState(
 		// coordsAtPos is also stable even while decorations are still flushing.
 		const hasCoords = typeof editor.view?.coordsAtPos === 'function';
 
-		requestAnimationFrame(() => {
+		cancelScrollRaf();
+		scrollRaf = requestAnimationFrame(() => {
+			scrollRaf = undefined;
 			if (hasCoords) {
 				const { top, bottom } = editor.view.coordsAtPos(current.from) as {
 					top: number;
@@ -169,9 +180,7 @@ export function createFindState(
 			}
 			// Legacy fallback (class renamed since): keep for mocked-editor/jsdom
 			// tests that never provide coordsAtPos. Not used by the live editor.
-			const el = containerEl.querySelector(
-				'.find-and-replace-result-current, .ed-find-current'
-			);
+			const el = containerEl.querySelector('.find-and-replace-result-current, .ed-find-current');
 			if (!el) return;
 			if (getReadonly()) {
 				el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -193,6 +202,10 @@ export function createFindState(
 
 	function clearSearch() {
 		findCommands()?.clearSearch();
+	}
+
+	function destroy() {
+		cancelScrollRaf();
 	}
 
 	// -------------------------------------------------------------------------
@@ -232,6 +245,7 @@ export function createFindState(
 	// extension's search — otherwise its decorations outlive the bar — and
 	// hand focus back to the document.
 	function afterClosed() {
+		cancelScrollRaf();
 		clearSearch();
 		getEditor()?.chain().focus().run();
 	}
@@ -313,6 +327,7 @@ export function createFindState(
 		replaceAll,
 		clearSearch,
 		scrollToCurrentMatch,
+		destroy,
 		isOpen,
 		open,
 		close,

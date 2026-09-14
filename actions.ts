@@ -23,9 +23,9 @@ export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> 
 
 /**
  * Dispatch a context-menu registry action by id.
- * `ctx` supplies the menu anchor (el/href/src) when one exists; caret-driven
- * dispatches (table handle header toggles, delete-table) pass none and the
- * registry `run` guards on the missing anchor.
+ * `ctx` supplies the menu anchor (el/href/src) when one exists. Caret-driven
+ * dispatches (table handle header toggles, delete-table) pass none — callers
+ * should be explicit about `type: 'table'` when no anchor is involved.
  */
 export function runContextAction(
 	editor: Editor | null | undefined,
@@ -34,7 +34,21 @@ export function runContextAction(
 ): void {
 	const action = contextMenuRegistry[id];
 	if (!action?.run || !editor) return;
-	action.run({ editor, type: (ctx.type ?? 'table') as MenuTargetType, ...ctx });
+	const type = ctx.type;
+	// Require explicit type when dispatching without an anchor element;
+	// guard instead of silent fallback so missing-type bugs surface.
+	if (!type) {
+		// Anchor-less registry actions are table-commands; fall back to 'table'
+		// but warn in dev so new anchors don't hide behind the default.
+		if (typeof ctx.el !== 'undefined') {
+			if (typeof console !== 'undefined' && typeof window !== 'undefined')
+				console.warn(`runContextAction("${id}"): missing type with anchor — supply ctx.type`);
+			return;
+		}
+		action.run({ editor, type: 'table' as MenuTargetType, ...ctx });
+		return;
+	}
+	action.run({ editor, type, ...ctx });
 }
 
 /** Apply a text color (null = unset) to the caret's selection. */

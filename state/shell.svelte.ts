@@ -15,7 +15,7 @@ import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
 import { createEditorActions } from '../actions';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '../constants';
-import { createPanelState, type MenuId, type PaletteId } from './panel.svelte';
+import { createPanelState, type PaletteId } from './panel.svelte';
 import { createToolbarState } from './toolbar.svelte';
 import { createFindState } from './find.svelte';
 import { createContextMenuState } from './context-menu.svelte';
@@ -74,7 +74,10 @@ export function createEditorShellState(opts: EditorShellOpts) {
 			panel.closeIfMenu('ctxHighlight');
 		}
 	});
-	ctx.setPanel(panel);
+	// Canonical hook wiring (uniform with find.panelHooks): ctx exposes
+	// panelHooks; setPanel is kept for Editor.svelte's previous late-binding
+	// call site but is no longer the wiring.
+	panel.setPanelHooks(ctx.panelHooks as never);
 
 	// Readonly host mirror: onFindOpen fires on find-bar transitions (the
 	// host blurs surrounding chrome while the bar is up). `readonly` is read

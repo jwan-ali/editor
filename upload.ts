@@ -33,9 +33,11 @@ export function pickImageFile(
 			window.removeEventListener('focus', onWindowFocus);
 			input.remove();
 			resolve(file);
-		};
-		// Safari and older WebKit never fire `cancel`; without a fallback the
-		// promise hangs and the hidden input leaks.
+		}; // Safari and older WebKit never fire `cancel`; without a fallback the
+		// promise hangs and the hidden input leaks. `{once:true}` would discard
+		// the listener after the first focus (which the browser fires when the
+		// picker opens), so the actual cancel — which may be a second focus —
+		// would be missed. Keep the listener until settlement.
 		const onWindowFocus = () => {
 			// Give the `change` handler a tick to settle first.
 			setTimeout(() => {
@@ -43,11 +45,11 @@ export function pickImageFile(
 			}, 300);
 		};
 		const fallbackTimer = setTimeout(() => {
-				if (!settled && (!input.files || input.files.length === 0)) settle(null);
-			}, 2000);
+			if (!settled && (!input.files || input.files.length === 0)) settle(null);
+		}, 2000);
 		input.addEventListener('change', () => settle(input.files?.[0] ?? null));
 		input.addEventListener('cancel', () => settle(null));
-		window.addEventListener('focus', onWindowFocus, { once: true });
+		window.addEventListener('focus', onWindowFocus);
 		target.appendChild(input);
 		input.click();
 	});
@@ -59,7 +61,8 @@ export function pickImageFile(
  * function validates instead so a ported consumer calling it directly fails
  * loudly rather than POSTing to the current page. */
 export async function uploadImageFile(file: File, uploadUrl: string): Promise<UploadResult> {
-	if (!uploadUrl) return { error: 'Image upload not configured — provide uploadUrl or uploadImage.' };
+	if (!uploadUrl)
+		return { error: 'Image upload not configured — provide uploadUrl or uploadImage.' };
 	if (!file.type.startsWith('image/')) return { error: 'Only image files can be uploaded.' };
 	if (file.size > MAX_IMAGE_BYTES) return { error: 'Image too large. Maximum 5 MB.' };
 	try {

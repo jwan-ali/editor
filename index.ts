@@ -70,7 +70,12 @@ export { buildLanguageOptions } from './code-languages';
 export type { LanguageOption } from './code-languages';
 
 // --- State (for a host that wants to rewire) ---
-export { createPanelState, type PanelState, type MenuId, type PaletteId } from './state/panel.svelte';
+export {
+	createPanelState,
+	type PanelState,
+	type MenuId,
+	type PaletteId
+} from './state/panel.svelte';
 export { createToolbarState, type ToolbarState } from './state/toolbar.svelte';
 export { createFindState, type FindState } from './state/find.svelte';
 export { createContextMenuState, type ContextMenuStore } from './state/context-menu.svelte';

@@ -116,9 +116,15 @@ export function pointerToCell(
 ): CellGeometry | null {
 	const tr = tableEl.getBoundingClientRect();
 	const hasLayout = tr.width !== 0 || tr.height !== 0 || tr.top !== 0 || tr.left !== 0;
-	if (hasLayout && (clientX < tr.left || clientX > tr.right || clientY < tr.top || clientY > tr.bottom))
+	if (
+		hasLayout &&
+		(clientX < tr.left || clientX > tr.right || clientY < tr.top || clientY > tr.bottom)
+	)
 		return null;
-	const el = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(clientX, clientY) : null;
+	const el =
+		typeof document.elementFromPoint === 'function'
+			? document.elementFromPoint(clientX, clientY)
+			: null;
 	const cell = (el as HTMLElement | null)?.closest?.('td,th') as HTMLTableCellElement | null;
 	if (cell && tableEl.contains(cell)) {
 		const rowEl = cell.closest('tr');

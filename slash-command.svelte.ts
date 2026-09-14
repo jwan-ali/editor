@@ -181,9 +181,7 @@ export const slashCommands: SlashCommandItem[] = [
 			const shadowRoot = rootNode instanceof ShadowRoot ? rootNode : null;
 			const wrap = viewDom.closest?.('.tiptap-wrap') as HTMLElement | null;
 			const container =
-				(wrap as unknown as HTMLElement | DocumentFragment | null) ??
-				shadowRoot ??
-				document.body;
+				(wrap as unknown as HTMLElement | DocumentFragment | null) ?? shadowRoot ?? document.body;
 			pickImageFile('image/*', container).then((file) => {
 				if (file) uploadAndInsert(editor, file);
 			});

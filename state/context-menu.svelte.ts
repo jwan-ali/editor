@@ -306,6 +306,19 @@ export function createContextMenuState(opts: {
 		contextLinkInput?.focus();
 	}
 
+	// Panel hooks for the toolbar-opened link form — same shape as
+	// find.panelHooks so the shell can wire both uniformly via
+	// panel.setPanelHooks(...). Keeping choreography in hooks (not $effects)
+	// is the load-bearing pattern in docs/editor.md.
+	const panelHooks = {
+		onOpen: (id: string) => {
+			if (id === 'link') void openLinkForm('', 'accumulate');
+		},
+		onClose: (id: string) => {
+			if (id === 'link') opts.getEditor()?.chain().focus().run();
+		}
+	};
+
 	/**
 	 * Late-binding wiring: the ctx state is created before the panel state in
 	 * Editor.svelte, so Editor calls this once after both exist. Registers
@@ -313,16 +326,11 @@ export function createContextMenuState(opts: {
 	 * focuses the input exactly like the bubble form; close hands focus back
 	 * to the document (the bubble form keeps its own closeEditForm path,
 	 * which refocuses with the selection it acts on still alive).
+	 *
+	 * @deprecated Prefer wiring via `panel.setPanelHooks(ctx.panelHooks)` (uniform with find.panelHooks) — this wrapper exists for callers that still use the late-binding form.
 	 */
 	function setPanel(panelState: PanelState) {
-		panelState.setPanelHooks({
-			onOpen: (id) => {
-				if (id === 'link') void openLinkForm('', 'accumulate');
-			},
-			onClose: (id) => {
-				if (id === 'link') opts.getEditor()?.chain().focus().run();
-			}
-		});
+		panelState.setPanelHooks(panelHooks);
 	}
 
 	function clearHoverTimers() {
@@ -385,6 +393,7 @@ export function createContextMenuState(opts: {
 		onDocPointerDown,
 		runMenuAction,
 		openLinkForm,
+		panelHooks,
 		setPanel,
 		clearHoverTimers,
 		get closeGraceTimer() {

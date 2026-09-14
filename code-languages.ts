@@ -150,6 +150,10 @@ export interface LanguageOption {
 	group: LangGroup | 'Other';
 }
 
+export type GroupedLanguageRow =
+	| { kind: 'header'; group: LangGroup | 'Other' }
+	| { kind: 'item'; value: string; label: string; group: LangGroup | 'Other' };
+
 /**
  * Build the selector's option list from the actually-loaded grammars:
  * catalogued ids in curated group order (group order preserved, ids in

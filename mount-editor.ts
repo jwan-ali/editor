@@ -53,8 +53,9 @@ export type EditorInstance = {
 
 /** `{}` is not a valid ProseMirror doc; fall back to an empty one. */
 function parseJsonContent(json: string, onError?: (message: string) => void): JSONContent {
+	let parsed: unknown;
 	try {
-		return JSON.parse(json) as JSONContent;
+		parsed = JSON.parse(json);
 	} catch {
 		// The user just sees an empty document. Surfaces through the host's
 		// callback when provided; otherwise a breadcrumb for whoever has to
@@ -63,6 +64,41 @@ function parseJsonContent(json: string, onError?: (message: string) => void): JS
 		if (onError) onError(message);
 		else console.warn(`Editor: ${message}`);
 		return { type: 'doc', content: [] };
+	}
+	// JSON ok but schema wrong (e.g. persisted `{}` or truncated content).
+	// Treat as corrupt too — same fallback, same host surfacing.
+	if (!parsed || typeof parsed !== 'object' || (parsed as { type?: unknown }).type !== 'doc') {
+		const message = 'Stored content is not a valid document — rendering an empty document.';
+		if (onError) onError(message);
+		else console.warn(`Editor: ${message}`);
+		return { type: 'doc', content: [] };
+	}
+	return parsed as JSONContent;
+}
+
+function safeSetContent(
+	editor: Editor,
+	json: string,
+	onError?: (message: string) => void
+): boolean {
+	const content = parseJsonContent(json, onError);
+	try {
+		editor.commands.setContent(content, { emitUpdate: false });
+		return true;
+	} catch (err) {
+		// Valid JSON but ProseMirror rejected the schema (unknown node type,
+		// illegal nesting from a DB corruption or a future extension that was
+		// saved without being registered on this client).
+		const message = err instanceof Error ? err.message : String(err);
+		const userMessage = `Stored content failed schema validation — rendering an empty document. (${message})`;
+		if (onError) onError(userMessage);
+		else console.warn(`Editor: ${userMessage}`);
+		try {
+			editor.commands.setContent({ type: 'doc', content: [] }, { emitUpdate: false });
+		} catch {
+			// Empty doc must always be valid; if it throws there is nothing to do.
+		}
+		return false;
 	}
 }
 
@@ -180,10 +216,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		getJSON: () => (alive() ? (ed.isEmpty ? '' : JSON.stringify(ed.getJSON())) : ''),
 		getMarkdown: () => (alive() ? ed.getMarkdown() : ''),
 		setJSON: (json) => {
-			if (alive())
-				ed.commands.setContent(parseJsonContent(json, deps.onContentError), {
-					emitUpdate: false
-				});
+			if (alive()) safeSetContent(ed, json, deps.onContentError);
 		}
 	});
 

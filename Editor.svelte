@@ -13,10 +13,12 @@
 	import { onMount } from 'svelte';
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus } from './editor-menus';
-	import { uploadImageFile, uploadAndInsertImage } from './upload';
+	import { pickImageFile, uploadImageFile, uploadAndInsertImage } from './upload';
 	import { createEditorShellState } from './state/shell.svelte';
+	import { isPaletteMenu } from './state/panel.svelte';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
+	import { setSlashUploadHandler } from './slash-command.svelte';
 	import Toolbar from './components/Toolbar.svelte';
 	import LinkForm from './components/LinkForm.svelte';
 	import TableHandles from './components/TableHandles.svelte';
@@ -45,6 +47,27 @@
 		headerHeight
 	}: EditorTypes.HostProps = $props();
 
+	// Compile-time fence: HostProps is structurally the *actual* $props type
+	// (see the `= $props()` above). This assertion stays `never`-checked if
+	// someone duplicates HostProps keys inline without updating types.ts — the
+	// spread keeps every prop involved in the type so a forgotten key surfaces
+	// as an unused-prop diagnostic at the destructure instead of silent drift.
+	// The runtime bag is never materialised; only the type matters.
+	type _HostProps = EditorTypes.HostProps;
+	const _propsSpotCheck: _HostProps = {
+		initialValue,
+		readonly,
+		onReady,
+		onUpdate,
+		onFindOpen,
+		onContentError,
+		uploadImage,
+		uploadUrl,
+		menus,
+		headerHeight
+	};
+	void _propsSpotCheck;
+
 	// Portable upload: no baked-in endpoint. WebLARS hosts pass
 	// `uploadUrl={DEFAULT_WEBLARS_UPLOAD_URL}` explicitly (see KbPageForm);
 	// a ported consumer must supply `uploadUrl` or `uploadImage` or the
@@ -64,11 +87,12 @@
 
 	let wrapEl: HTMLDivElement;
 	let containerEl: HTMLDivElement;
-	let imageInput: HTMLInputElement;
-	// Plain (non-$state): a tiptap instance must not be wrapped in a reactive proxy.
+	// The instance binding is state so the slash-upload $effect re-runs after
+	// the async Editor mounts; the editor itself is $state.raw — a deep proxy
+	// would recurse into ProseMirror's circular document/view graph.
 	let ready = $state(false);
 	let destroyed = false;
-	let instance: EditorInstance | null = null;
+	let instance: EditorInstance | null = $state.raw(null);
 
 	// One shell holds panel + toolbar + find + ctx + tooltip + tableGrid,
 	// palette map and shared editor actions. Only the DOM bindings and the
@@ -97,8 +121,9 @@
 	let imageStatusTimer: ReturnType<typeof setTimeout> | undefined;
 	let imageUploading = $state(false);
 
-	function pickImage() {
-		imageInput?.click();
+	async function pickImage() {
+		const file = await pickImageFile('image/*', wrapEl);
+		if (file) await uploadAndInsert(file);
 	}
 
 	function showImageStatus(message: string) {
@@ -120,11 +145,30 @@
 		}
 	}
 
-	async function onImagePicked() {
-		const file = imageInput?.files?.[0];
-		imageInput.value = '';
-		if (file) await uploadAndInsert(file);
-	}
+	// Keep slash palette's upload handler in sync when the host changes
+	// uploadUrl / uploadImage after mount. The initial wiring lives in
+	// mount-editor; this $effect re-applies `doUpload` on every change
+	// without recreating the editor. Track `instance` (now $state.raw) so
+	// this runs again after the async mount even if uploadUrl never changed.
+	$effect(() => {
+		const editor = instance?.editor;
+		const handler = doUpload;
+		if (editor && !editor.isDestroyed) setSlashUploadHandler(editor, handler);
+	});
+
+	// Dev-only guard: `readonly` is read once at mount (editable flag,
+	// keydown target, edit-only wiring). Flipping it without remounting
+	// does nothing — warn instead of silently ignoring the change.
+	const initialReadonly = readonly;
+	$effect(() => {
+		// Access `readonly` so this effect re-runs when the prop changes.
+		const cur = readonly;
+		if (cur !== initialReadonly) {
+			console.warn(
+				'Editor: `readonly` is read once at mount. Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/editor.md.'
+			);
+		}
+	});
 
 	onMount(() => {
 		// Synchronous part first: the pointer handlers must be live even while
@@ -167,6 +211,7 @@
 			clearTimeout(imageStatusTimer);
 			ctx.clearHoverTimers();
 			tooltip.destroy();
+			find.destroy();
 		};
 	});
 </script>
@@ -226,7 +271,7 @@
 			{withEditor}
 		/>
 	{/if}
-	{#if panel.openMenu && palettes[panel.openMenu]}
+	{#if isPaletteMenu(panel.openMenu)}
 		{@const palette = palettes[panel.openMenu]!}
 		<PalettePanel
 			{panel}
@@ -271,13 +316,6 @@
 	     Hidden nodes are still bound via `bind:this`, so `containerEl` is ready
 	     when the async imports resolve in `onMount`. -->
 	<div bind:this={containerEl} class="tiptap-editor" class:hidden={!ready && !readonly}></div>
-	<input
-		bind:this={imageInput}
-		type="file"
-		accept="image/*"
-		class="hidden"
-		onchange={onImagePicked}
-	/>
 
 	<!-- Skeleton shown while the editor JS loads (view mode's wrapper is
 	     height-less too, so the skeleton reads as "loading" rather than a

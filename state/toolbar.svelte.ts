@@ -15,23 +15,35 @@ import {
 	Type
 } from '@lucide/svelte';
 
-// Platform-aware ⌘/Ctrl formatter for shortcut labels — the single source,
-// used by Toolbar.svelte at render time and by BLOCK_TYPES' lazy getters.
-// The default already sniffs the platform, so hosts only call
-// `setShortcutFormatter` to impose a different style.
-let shortcutFormatter = (keys: string[]) =>
-	typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+// Default platform-aware formatter (synchronous sniff, no lazy init).
+function defaultShortcutFormatter(keys: string[]): string {
+	return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 		? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
 		: 'Ctrl+' + keys.join('+');
+}
+
+export type ShortcutFormatter = (keys: string[]) => string;
+
+// Mutable default behind a test seam: tests can swap it and restore without
+// polluting module state for sibling suites that race the load-time sniff.
+let shortcutFormatter: ShortcutFormatter = defaultShortcutFormatter;
 
 /** Replace the platform-aware default shortcut-label formatter. */
-export function setShortcutFormatter(fn: (keys: string[]) => string): void {
+export function setShortcutFormatter(fn: ShortcutFormatter): void {
 	shortcutFormatter = fn;
 }
 
+/** Reset to the platform-aware default (tests only). */
+export function resetShortcutFormatter(): void {
+	shortcutFormatter = defaultShortcutFormatter;
+}
+
 /** Format a shortcut list as a platform-aware label (tooltips, menus). */
-export function kbShortcut(keys: string[]): string {
-	return shortcutFormatter(keys);
+export function kbShortcut(
+	keys: string[],
+	formatter: ShortcutFormatter = shortcutFormatter
+): string {
+	return formatter(keys);
 }
 
 export const BLOCK_TYPES = [

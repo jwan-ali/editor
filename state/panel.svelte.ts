@@ -25,6 +25,11 @@ export type MenuId =
 /** Palette panels share text/highlight configs under two MenuId aliases each. */
 export type PaletteId = Extract<MenuId, 'color' | 'highlight' | 'ctxColor' | 'ctxHighlight'>;
 
+/** Narrow `openMenu` to the palette subset when used as a palette key. */
+export function isPaletteMenu(id: MenuId | null): id is PaletteId {
+	return id === 'color' || id === 'highlight' || id === 'ctxColor' || id === 'ctxHighlight';
+}
+
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 	blockType: 'start',
@@ -166,7 +171,10 @@ export function createPanelState(opts: {
 	}
 
 	function panelKeys(e: KeyboardEvent) {
-		if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+		// Skip while typing in editable fields — INPUT/TEXTAREA/contenteditable.
+		const t = e.target as HTMLElement | null;
+		if (t?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
+		if (t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA') return;
 		handleMenuKeys(e, {
 			container: openPanelEl,
 			itemSelector: '.ed-item',

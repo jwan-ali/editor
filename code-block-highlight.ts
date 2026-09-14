@@ -1,6 +1,10 @@
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
-import { buildLanguageOptions } from './code-languages';
+import {
+	buildLanguageOptions,
+	type GroupedLanguageRow,
+	type LanguageOption
+} from './code-languages';
 import { handleMenuKeys } from './roving';
 import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
 
@@ -48,6 +52,43 @@ export type LanguageMenu = {
 	syncSelection: (language: string) => void;
 };
 
+// ── Grouped language rows (memoized) ────────────────────────────────
+// Build + alphabetize happens once per grammar-set shape, not once per
+// menu open. Extra grammars invalidate the memo when lowlight grows.
+let groupedRowsMemo: { key: string; rows: GroupedLanguageRow[] } | null = null;
+
+function getGroupedLanguageRows(): GroupedLanguageRow[] {
+	const languages = lowlight.listLanguages();
+	// Change key: same set → same rows (extras arrive later → recompute once).
+	const key = languages.length === 0 ? '' : languages.slice().sort().join('|');
+	if (groupedRowsMemo && groupedRowsMemo.key === key) return groupedRowsMemo.rows;
+	const options = buildLanguageOptions(languages);
+	const byGroup = new Map<string, typeof options>();
+	for (const opt of options) {
+		const g = opt.group;
+		const arr = byGroup.get(g);
+		if (arr) arr.push(opt);
+		else byGroup.set(g, [opt]);
+	}
+	for (const arr of byGroup.values())
+		arr.sort((a, b) => a.label.localeCompare((b as LanguageOption).label));
+	const groupOrder = ['General', 'Web', 'Data', 'Ops', 'Other'] as const;
+	const rows: GroupedLanguageRow[] = [];
+	for (const group of groupOrder) {
+		const bucket = byGroup.get(group);
+		if (!bucket?.length) continue;
+		rows.push({ kind: 'header', group });
+		for (const { value, label } of bucket) rows.push({ kind: 'item', value, label, group });
+	}
+	groupedRowsMemo = { key, rows };
+	return rows;
+}
+
+/** Test seam: clear the grouped-rows memo (e.g. after lowlight.register in tests). */
+export function invalidateLanguageMenuMemo(): void {
+	groupedRowsMemo = null;
+}
+
 export function buildLanguageMenu(opts: {
 	currentLanguage: string | null;
 	trigger: HTMLButtonElement | null;
@@ -78,28 +119,16 @@ export function buildLanguageMenu(opts: {
 	};
 
 	addRow('', 'auto');
-	// Grouped list: group order preserved (General → Web → Data → Ops → Other),
-	// alphabetical within each group. Headers are non-focusable presentation
-	// rows so the popup stays compact but the catalog intent is visible.
-	const options = buildLanguageOptions(lowlight.listLanguages());
-	const byGroup = new Map<string, typeof options>();
-	for (const opt of options) {
-		const g = opt.group;
-		const arr = byGroup.get(g);
-		if (arr) arr.push(opt);
-		else byGroup.set(g, [opt]);
-	}
-	for (const arr of byGroup.values()) arr.sort((a, b) => a.label.localeCompare(b.label));
-	const groupOrder = ['General', 'Web', 'Data', 'Ops', 'Other'] as const;
-	for (const group of groupOrder) {
-		const opts = byGroup.get(group);
-		if (!opts?.length) continue;
-		const header = document.createElement('div');
-		header.className = 'code-lang-group';
-		header.setAttribute('role', 'presentation');
-		header.textContent = group;
-		el.append(header);
-		for (const { value, label } of opts) addRow(value, label);
+	for (const item of getGroupedLanguageRows()) {
+		if (item.kind === 'header') {
+			const header = document.createElement('div');
+			header.className = 'code-lang-group';
+			header.setAttribute('role', 'presentation');
+			header.textContent = item.group;
+			el.append(header);
+		} else {
+			addRow(item.value, item.label);
+		}
 	}
 	// Keep the current language pickable even if no grammar matches
 	// (e.g. a language removed from the bundle after it was saved).
