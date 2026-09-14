@@ -11,6 +11,12 @@
 	--ed-ring: #a3a3a3;
 	--ed-popover-bg: #ffffff;
 	--ed-popover-fg: #0a0a0a;
+	/* Elevation, shared by every surface in the module. --ed-shadow-sm: the
+	   hairline lift on small chrome (toolbar, code-lang trigger, table
+	   handles); --ed-shadow-pop: the floating-surface shadow (panels,
+	   bubbles, slash popup). Color-agnostic — not redefined for dark. */
+	--ed-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
+	--ed-shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
 }
 
 /* Dark mode: triggered by the `.dark` class on `<html>`, set

@@ -49,9 +49,7 @@
 		border: 1px solid var(--ed-border, #e5e5e5);
 		background: var(--ed-popover-bg, #fff);
 		color: var(--ed-popover-fg, #171717);
-		box-shadow:
-			0 10px 15px -3px rgb(0 0 0 / 0.1),
-			0 4px 6px -4px rgb(0 0 0 / 0.1);
+		box-shadow: var(--ed-shadow-pop, 0 10px 15px -3px rgb(0 0 0 / 0.1));
 		padding: 0.25rem;
 	}
 	.sc-item {

@@ -45,8 +45,13 @@
 .ed-tbc {
 	display: inline-flex;
 }
+/* Shared 1.75rem icon-square box for toolbar buttons, context-bubble
+   buttons (ed-cmb) and the link form's open-link anchor (ed-form-open).
+   One box, one hover/is-on state: color-only variants subclass it. */
 button.ed-tbb,
-button.ed-trig {
+button.ed-trig,
+.ed-form-open,
+button.ed-cmb {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -69,7 +74,10 @@ button.ed-trig--lbl {
 .ed-tbb:hover,
 .ed-trig:hover,
 .ed-tbb.is-on,
-.ed-trig.is-on {
+.ed-trig.is-on,
+.ed-form-open:hover,
+.ed-cmb:hover,
+.ed-cmb.is-active {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
@@ -194,6 +202,9 @@ button.ed-btn--icon:hover {
 	cursor: default;
 	pointer-events: none;
 }
+/* Placed after the shared icon-square rule above: at equal specificity
+   the color must win over that rule's --ed-muted-fg. (Before this move,
+   `.ed-cmb.ed-danger` in the table bubble lost its red to `button.ed-cmb`.) */
 button.ed-danger {
 	color: var(--ed-destructive);
 }
@@ -251,7 +262,7 @@ button.ed-danger {
 	border-bottom: 1px solid var(--ed-border);
 	background: var(--ed-muted-bg);
 	padding: 0.375rem 0.5rem;
-	box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+	box-shadow: var(--ed-shadow-sm);
 	border-radius: calc(0.5rem - 1px) calc(0.5rem - 1px) 0 0;
 }
 .ed-sep {
@@ -395,7 +406,7 @@ button.ed-danger {
 	border: 1px solid var(--ed-border);
 	border-radius: 0.375rem;
 	padding: 0 0.375rem;
-	box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+	box-shadow: var(--ed-shadow-sm);
 }
 .tiptap-wrap .tiptap .code-block-node:hover .code-lang-btn,
 .tiptap-wrap .tiptap .code-block-node:focus-within .code-lang-btn,
@@ -655,6 +666,13 @@ button.ed-danger {
 }
 
 /* ── Dropdown panels ────────────────────────────────────── */
+/* Floating-surface elevation — the two-line shadow shared by panels,
+   bubbles and the slash popup (SlashCommandList.svelte uses the token
+   too). Tooltip overrides the alphas locally for contrast. */
+.ed-panel,
+.ed-bubble {
+	box-shadow: var(--ed-shadow-pop);
+}
 .ed-panel {
 	position: fixed;
 	z-index: 70;
@@ -665,9 +683,6 @@ button.ed-danger {
 	border: 1px solid var(--ed-border);
 	border-radius: 0.5rem;
 	padding: 0.5rem;
-	box-shadow:
-		0 10px 15px -3px rgb(0 0 0 / 0.1),
-		0 4px 6px -4px rgb(0 0 0 / 0.1);
 }
 .ed-panel--menu {
 	min-width: 11rem;
@@ -988,9 +1003,6 @@ button.ed-ftgl:disabled {
 	background: var(--ed-popover-bg);
 	color: var(--ed-popover-fg);
 	padding: 0.25rem;
-	box-shadow:
-		0 10px 15px -3px rgb(0 0 0 / 0.1),
-		0 4px 6px -4px rgb(0 0 0 / 0.1);
 }
 .ed-bubble.below {
 	transform: translate(-50%, 0);
@@ -1050,36 +1062,8 @@ button.ed-linkcard-act:hover {
 .ed-form--compact .ed-in {
 	width: 14rem;
 }
-.ed-form-open {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 1.75rem;
-	height: 1.75rem;
-	border-radius: 0.375rem;
-	color: var(--ed-muted-fg);
-}
-.ed-form-open:hover {
-	background: var(--ed-accent-bg);
-	color: var(--ed-accent-fg);
-}
-button.ed-cmb {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 1.75rem;
-	height: 1.75rem;
-	border-radius: 0.375rem;
-	color: var(--ed-muted-fg);
-	transition:
-		background-color 120ms,
-		color 120ms;
-}
-.ed-cmb:hover,
-.ed-cmb.is-active {
-	background: var(--ed-accent-bg);
-	color: var(--ed-accent-fg);
-}
+/* ed-form-open / ed-cmb share the toolbar button box — see the shared
+   1.75rem icon-square rule at the top of the file. */
 
 /* ── Table handles (Notion-style, TableHandles.svelte) ───── */
 /* Buttons live on document.body via fixed positioning; token scope comes
@@ -1099,7 +1083,7 @@ button.ed-cmb {
 	background: var(--ed-popover-bg);
 	border: 1px solid var(--ed-border);
 	border-radius: 0.25rem;
-	box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+	box-shadow: var(--ed-shadow-sm);
 	cursor: grab;
 	transition:
 		background-color 120ms,
@@ -1170,7 +1154,7 @@ button.ed-cmb {
 
 /* ── Tooltip ────────────────────────────────────────────── */
 /* Styled like the shadcn tooltip it replaces: primary-coloured pill,
-	   small fade/zoom entrance. */
+   small fade/zoom entrance. */
 .ed-tip {
 	position: fixed;
 	z-index: 90;
@@ -1187,6 +1171,8 @@ button.ed-cmb {
 	font-weight: 500;
 	white-space: nowrap;
 	pointer-events: none;
+	/* Same geometry as --ed-shadow-pop but darker alphas: the tooltip
+	   flies over arbitrary content, unlike panels over the page card. */
 	box-shadow:
 		0 10px 15px -3px rgb(0 0 0 / 0.25),
 		0 4px 6px -4px rgb(0 0 0 / 0.2);
