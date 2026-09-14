@@ -2,25 +2,30 @@ import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import { buildLanguageOptions } from './code-languages';
 import { handleMenuKeys } from './roving';
-import { attachBelowOrFlipAbove, clampLeft } from './placement';
-import powershell from 'highlight.js/lib/languages/powershell';
-import dockerfile from 'highlight.js/lib/languages/dockerfile';
-import nginx from 'highlight.js/lib/languages/nginx';
+import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
 
-// highlight.js grammars, loaded with the code-block chunk (client-side only).
-// `common` is the ~35-grammar bundle lowlight re-exports (highlight.js'
-// widely-used set — see its `common` listing rather than a copy here that
-// would rot) — enough for a KB. `all` would add ~190 grammars (>1 MB) to
-// the bundle, so the few ops-y languages missing from `common` are
-// registered individually below. Unknown languages fall back to
-// auto-detection, then to plaintext. The grammars' own aliases (pwsh/ps/ps1,
-// docker, nginxconf) resolve automatically through highlight.js.
-const lowlight = createLowlight(common);
-lowlight.register({
-	powershell,
-	dockerfile,
-	nginx
-});
+// highlight.js grammars — `common` (~35 grammars) ships synchronously with
+// the code-block chunk; the few ops-y grammars missing from it are loaded
+// lazily so a page without a code block never pays for them. The extra
+// grammars register asynchronously; `buildLanguageMenu` reads whichever are
+// available at open time, unknown languages still fall back to auto/ plaintext.
+export const lowlight = createLowlight(common);
+
+let extrasRegistered = false;
+async function ensureExtraGrammars(): Promise<void> {
+	if (extrasRegistered) return;
+	extrasRegistered = true;
+	const [powershell, dockerfile, nginx] = await Promise.all([
+		import('highlight.js/lib/languages/powershell').then((m) => m.default),
+		import('highlight.js/lib/languages/dockerfile').then((m) => m.default),
+		import('highlight.js/lib/languages/nginx').then((m) => m.default)
+	]);
+	lowlight.register({ powershell, dockerfile, nginx });
+}
+// Fire-and-forget so a first code-block menu already sees the extras when
+// the chunk has had a tick to load; callers that need them synchronously can
+// await ensureExtraGrammars().
+void ensureExtraGrammars();
 
 const CHEVRON_SVG =
 	'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
@@ -251,8 +256,9 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		const height = menu.offsetHeight;
 		// Shared viewport math (placement.ts): below at 4px, flip above
 		// at the viewport edge; right-aligned, clamped.
-		const top = attachBelowOrFlipAbove(rect, height, window.innerHeight, 4);
-		const left = clampLeft(rect.right - width, width, window.innerWidth);
+		const vp = getViewport();
+		const top = attachBelowOrFlipAbove(rect, height, vp.height, 4);
+		const left = clampLeft(rect.right - width, width, vp.width);
 		menu.style.left = `${left}px`;
 		menu.style.top = `${top}px`;
 	}

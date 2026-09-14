@@ -6,7 +6,7 @@
 
 import type { Action } from 'svelte/action';
 import { handleMenuKeys } from '../roving';
-import { clampLeft } from '../placement';
+import { clampLeft, getViewport } from '../placement';
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
 // as find/align; the bubble's Edit renders the same shared form anchored at
@@ -21,6 +21,9 @@ export type MenuId =
 	| 'table'
 	| 'ctxColor'
 	| 'ctxHighlight';
+
+/** Palette panels share text/highlight configs under two MenuId aliases each. */
+export type PaletteId = Extract<MenuId, 'color' | 'highlight' | 'ctxColor' | 'ctxHighlight'>;
 
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
@@ -139,7 +142,8 @@ export function createPanelState(opts: {
 		if (opts.getReadonly() && id === 'find') {
 			const gap = 16;
 			const top = Math.max(headerH() + gap, rect.top - el.offsetHeight - gap);
-			if (window.innerWidth - rect.right >= width + gap * 2) {
+			const viewportWidth = getViewport().width;
+			if (viewportWidth - rect.right >= width + gap * 2) {
 				el.style.left = `${Math.max(gap, rect.right + gap)}px`;
 				el.style.top = `${top}px`;
 			} else {
@@ -151,7 +155,7 @@ export function createPanelState(opts: {
 		const left = clampLeft(
 			PANEL_ALIGN[id] === 'end' ? rect.right - width : rect.left,
 			width,
-			window.innerWidth
+			getViewport().width
 		);
 		el.style.left = `${left}px`;
 		el.style.top = `${rect.bottom + 12}px`;

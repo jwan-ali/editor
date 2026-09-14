@@ -3,7 +3,12 @@
 // keeping the math here makes it testable without a DOM.
 
 import type { Editor } from '@tiptap/core';
-import { bubbleFlipFor, TABLE_BUBBLE_HEIGHT_PX } from './placement';
+import {
+	bubbleFlipFor,
+	TABLE_BUBBLE_HEIGHT_PX,
+	TABLE_COLUMN_FLIP_PX,
+	TABLE_HANDLE_GUTTER_PX
+} from './placement';
 
 // Re-exported for TableHandles.svelte: the bubble's flip decision lives with
 // the other placement math, and the component shouldn't import placement.ts
@@ -98,8 +103,38 @@ export function computeHandles(
 	];
 }
 
-/** Row band / column band the pointer is over, from the table's DOM rects. */
+/**
+ * Row/column under the pointer — uses elementFromPoint so only the hit cell's
+ * rect is read on every pointermove (the old loop touched every cell).
+ * Falls back to the scan when elementFromPoint is unavailable or yields no
+ * cell (jsdom tests stub per-cell rects rather than layout).
+ */
 export function pointerToCell(
+	tableEl: HTMLTableElement,
+	clientX: number,
+	clientY: number
+): CellGeometry | null {
+	const tr = tableEl.getBoundingClientRect();
+	const hasLayout = tr.width !== 0 || tr.height !== 0 || tr.top !== 0 || tr.left !== 0;
+	if (hasLayout && (clientX < tr.left || clientX > tr.right || clientY < tr.top || clientY > tr.bottom))
+		return null;
+	const el = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(clientX, clientY) : null;
+	const cell = (el as HTMLElement | null)?.closest?.('td,th') as HTMLTableCellElement | null;
+	if (cell && tableEl.contains(cell)) {
+		const rowEl = cell.closest('tr');
+		if (rowEl) {
+			const rowIdx = [...tableEl.rows].indexOf(rowEl as HTMLTableRowElement);
+			const colIdx = [...rowEl.cells].indexOf(cell);
+			if (rowIdx >= 0 && colIdx >= 0)
+				return { row: rowIdx + 1, col: colIdx + 1, rect: cell.getBoundingClientRect() };
+		}
+	}
+	// jsdom / no-layout fallback: scan rows and cells by rect (the old path).
+	return pointerToCellByScan(tableEl, clientX, clientY);
+}
+
+/** Legacy loop-based hit test — kept for jsdom tests that stub getBoundingClientRect per cell. */
+export function pointerToCellByScan(
 	tableEl: HTMLTableElement,
 	clientX: number,
 	clientY: number
@@ -127,14 +162,13 @@ export function plusButtonPosition(
 	tableRect: DOMRect,
 	_viewportHeight: number
 ): { x: number; y: number; below: boolean } {
-	const gutter = 14; // half handle size + breathing room
 	if (handle.side === 'row') {
-		return { x: tableRect.left - gutter, y: handle.y, below: false };
+		return { x: tableRect.left - TABLE_HANDLE_GUTTER_PX, y: handle.y, below: false };
 	}
-	const below = tableRect.top < 40;
+	const below = tableRect.top < TABLE_COLUMN_FLIP_PX;
 	return {
 		x: handle.x,
-		y: below ? tableRect.bottom + gutter : tableRect.top - gutter,
+		y: below ? tableRect.bottom + TABLE_HANDLE_GUTTER_PX : tableRect.top - TABLE_HANDLE_GUTTER_PX,
 		below
 	};
 }

@@ -6,10 +6,12 @@ import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from '../editor-menus';
 import { editorMenus } from '../editor-menus';
 import type { PanelState } from './panel.svelte';
-import { anchorVisibleInContainer, flipAboveBelow, HOVER_CLOSE_GRACE_MS } from '../placement';
-
-// The ctx bubble's own flip threshold (its per-surface UX decision).
-const MENU_ABOVE_FLIP_PX = 140;
+import {
+	anchorVisibleInContainer,
+	CONTEXT_MENU_FLIP_PX,
+	flipAboveBelow,
+	HOVER_CLOSE_GRACE_MS
+} from '../placement';
 
 export type ContextMenuState = {
 	type: MenuTargetType;
@@ -84,7 +86,7 @@ export function createContextMenuState(opts: {
 		const rect = el.getBoundingClientRect();
 		const x = rect.left + rect.width / 2;
 		activeContextEl = el;
-		const { y, below } = flipAboveBelow(rect, MENU_ABOVE_FLIP_PX);
+		const { y, below } = flipAboveBelow(rect, CONTEXT_MENU_FLIP_PX);
 		setMenu({
 			type,
 			x,
@@ -111,7 +113,7 @@ export function createContextMenuState(opts: {
 				const top = Math.min(from.top, to.top);
 				const { y, below } = flipAboveBelow(
 					{ top, bottom: Math.max(from.bottom, to.bottom) },
-					MENU_ABOVE_FLIP_PX
+					CONTEXT_MENU_FLIP_PX
 				);
 				activeContextEl = null;
 				setMenu({
@@ -169,14 +171,14 @@ export function createContextMenuState(opts: {
 			setMenu({
 				...contextMenu,
 				x: (from.left + to.right) / 2,
-				y: top < MENU_ABOVE_FLIP_PX ? Math.max(from.bottom, to.bottom) : top,
-				below: top < MENU_ABOVE_FLIP_PX
+				y: top < CONTEXT_MENU_FLIP_PX ? Math.max(from.bottom, to.bottom) : top,
+				below: top < CONTEXT_MENU_FLIP_PX
 			});
 			return;
 		}
 		if (activeContextEl) {
 			const rect = activeContextEl.getBoundingClientRect();
-			const { y, below } = flipAboveBelow(rect, MENU_ABOVE_FLIP_PX);
+			const { y, below } = flipAboveBelow(rect, CONTEXT_MENU_FLIP_PX);
 			setMenu({
 				...contextMenu,
 				x: rect.left + rect.width / 2,

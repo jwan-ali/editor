@@ -6,6 +6,7 @@
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
+import { getViewport } from '../placement';
 import type { MenuId, PanelState } from './panel.svelte';
 
 /** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
@@ -153,7 +154,7 @@ export function createFindState(
 				const mid = top + (bottom - top) / 2;
 				if (getReadonly()) {
 					window.scrollTo({
-						top: window.scrollY + mid - window.innerHeight / 2,
+						top: window.scrollY + mid - getViewport().height / 2,
 						behavior: 'smooth'
 					});
 					return;
@@ -166,8 +167,11 @@ export function createFindState(
 				});
 				return;
 			}
-			// jsdom / mocked-editor fallback: still honor the old DOM decoration.
-			const el = containerEl.querySelector('.find-and-replace-result-current');
+			// Legacy fallback (class renamed since): keep for mocked-editor/jsdom
+			// tests that never provide coordsAtPos. Not used by the live editor.
+			const el = containerEl.querySelector(
+				'.find-and-replace-result-current, .ed-find-current'
+			);
 			if (!el) return;
 			if (getReadonly()) {
 				el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });

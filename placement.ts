@@ -50,13 +50,23 @@ export function flipAboveBelow(
 	return { y: below ? rect.bottom : rect.top, below };
 }
 
+/** Viewport snapshot — single read site for placement math (injection seam for tests). */
+export function getViewport(): { width: number; height: number } {
+	if (typeof window === 'undefined') return { width: 1024, height: 768 };
+	return { width: window.innerWidth, height: window.innerHeight };
+}
+
 /**
  * TableHandles' bubble flip: keep the bubble above the handle unless the
  * remaining viewport below the handle can fit it. `below` flips the bubble's
  * transform instead of recomputing y, so the anchor y is stable.
  */
-export function bubbleFlipFor(openRect: { bottom: number }, bubbleHeight: number): boolean {
-	return openRect.bottom + bubbleHeight > window.innerHeight;
+export function bubbleFlipFor(
+	openRect: { bottom: number },
+	bubbleHeight: number,
+	viewportHeight: number = getViewport().height
+): boolean {
+	return openRect.bottom + bubbleHeight > viewportHeight;
 }
 
 /**
@@ -68,14 +78,15 @@ export function bubbleFlipFor(openRect: { bottom: number }, bubbleHeight: number
  */
 export function anchorVisibleInContainer(
 	box: { top: number; bottom: number; left: number; right: number },
-	containerRect: { top: number; bottom: number; left: number; right: number } | null | undefined
+	containerRect: { top: number; bottom: number; left: number; right: number } | null | undefined,
+	viewport: { width: number; height: number } = getViewport()
 ): boolean {
 	if (!containerRect) return false;
 	return (
 		box.bottom > 0 &&
-		box.top < window.innerHeight &&
+		box.top < viewport.height &&
 		box.right > 0 &&
-		box.left < window.innerWidth &&
+		box.left < viewport.width &&
 		box.bottom > containerRect.top &&
 		box.top < containerRect.bottom &&
 		box.right > containerRect.left &&
@@ -88,6 +99,14 @@ export function anchorVisibleInContainer(
 
 /** TableHandles: assumed bubble height used for the below-flip decision. */
 export const TABLE_BUBBLE_HEIGHT_PX = 210;
+/** TableHandles: gutter between table edge and handle/plus button. */
+export const TABLE_HANDLE_GUTTER_PX = 14;
+/** TableHandles: column plus-button flips below when table is near viewport top. */
+export const TABLE_COLUMN_FLIP_PX = 40;
+/** Context menu bubble: flip threshold (per-surface UX decision). */
+export const CONTEXT_MENU_FLIP_PX = 140;
+/** Tooltip: flip threshold. */
+export const TOOLTIP_FLIP_PX = 70;
 /** Ctx hover menus: grace period before closing when the pointer leaves menu+anchor. */
 export const HOVER_CLOSE_GRACE_MS = 120;
 /** Tooltip: hover delay before showing. */

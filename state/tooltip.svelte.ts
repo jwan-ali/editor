@@ -1,6 +1,6 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
 
-import { TOOLTIP_DELAY_MS } from '../placement';
+import { TOOLTIP_DELAY_MS, TOOLTIP_FLIP_PX } from '../placement';
 
 export function createTooltipState() {
 	let tip = $state<{
@@ -12,7 +12,6 @@ export function createTooltipState() {
 	} | null>(null);
 	let tipTimer: ReturnType<typeof setTimeout> | undefined;
 	let tipTarget: HTMLElement | null = null;
-	const TOOLTIP_FLIP_PX = 70;
 
 	function showTipFor(el: HTMLElement) {
 		tipTarget = el;

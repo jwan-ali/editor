@@ -15,7 +15,7 @@ import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
 import { createEditorActions } from '../actions';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '../constants';
-import { createPanelState, type MenuId } from './panel.svelte';
+import { createPanelState, type MenuId, type PaletteId } from './panel.svelte';
 import { createToolbarState } from './toolbar.svelte';
 import { createFindState } from './find.svelte';
 import { createContextMenuState } from './context-menu.svelte';
@@ -125,7 +125,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 			actions.applyHighlight(hex);
 		}
 	};
-	const palettes: Partial<Record<MenuId, PaletteConfig>> = {
+	const palettes: Record<PaletteId, PaletteConfig> = {
 		color: TEXT_PALETTE,
 		ctxColor: TEXT_PALETTE,
 		highlight: HIGHLIGHT_PALETTE,

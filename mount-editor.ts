@@ -136,7 +136,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	editor.on('selectionUpdate', () => (ctx.suppressSelectionMenu = false));
 	editor.on('selectionUpdate', ctx.refreshContextMenu);
 	if (!readonly) {
-		editor.on('transaction', toolbar.refreshToolbar);
+		editor.on('transaction', toolbar.refreshToolbarDeferred);
 		editor.on('selectionUpdate', toolbar.refreshToolbar);
 		editor.on('transaction', find.syncFindState);
 		editor.on('blur', () => {

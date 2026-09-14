@@ -174,11 +174,17 @@ export const slashCommands: SlashCommandItem[] = [
 		icon: ImageIcon,
 		command: ({ editor, range }) => {
 			editor.chain().focus().deleteRange(range).run();
-			// Anchor the transient <input> to the editor's own wrap so the
-			// picker stays inside a shadow-root host (body would be outside it).
-			// Falls back to body for a stand-alone/ported editor.
-			const wrap = (editor.view.dom as HTMLElement).closest?.('.tiptap-wrap') ?? document.body;
-			pickImageFile('image/*', wrap as HTMLElement).then((file) => {
+			// Anchor the picker inside the editor's root so it stays within a shadow
+			// host — document.body would be outside a shadow root.
+			const viewDom = editor.view.dom as HTMLElement;
+			const rootNode = (viewDom.getRootNode?.() as ShadowRoot | Document | null) ?? null;
+			const shadowRoot = rootNode instanceof ShadowRoot ? rootNode : null;
+			const wrap = viewDom.closest?.('.tiptap-wrap') as HTMLElement | null;
+			const container =
+				(wrap as unknown as HTMLElement | DocumentFragment | null) ??
+				shadowRoot ??
+				document.body;
+			pickImageFile('image/*', container).then((file) => {
 				if (file) uploadAndInsert(editor, file);
 			});
 		}

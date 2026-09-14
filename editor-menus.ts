@@ -84,6 +84,13 @@ export const editorMenus = {
 	}
 } as const;
 
+// Prevent host mutation (`editorMenus.enabled = false`) leaking across instances.
+Object.freeze(editorMenus);
+Object.freeze(editorMenus.link);
+Object.freeze(editorMenus.image);
+Object.freeze(editorMenus.table);
+Object.freeze(editorMenus.text);
+
 export type MenuTargetType = 'link' | 'image' | 'table' | 'text';
 
 // An action either runs itself against the editor (`run`), needs component

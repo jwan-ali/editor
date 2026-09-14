@@ -136,7 +136,9 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		align: 'left' as AlignKey
 	});
 
-	function refreshToolbar() {
+	let pending = false;
+
+	function readToolbar() {
 		const editor = getEditor();
 		if (!editor) return;
 		tb.undo = editor.can().chain().focus().undo().run();
@@ -168,11 +170,27 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		tb.align = aligns.find((a) => editor.isActive({ textAlign: a })) ?? 'left';
 	}
 
+	/** Immediate — for blur/selectionUpdate and tests. */
+	function refreshToolbar() {
+		readToolbar();
+	}
+
+	/** Coalesced to next frame — for `transaction` (fires on every keystroke). */
+	function refreshToolbarDeferred() {
+		if (pending) return;
+		pending = true;
+		requestAnimationFrame(() => {
+			pending = false;
+			readToolbar();
+		});
+	}
+
 	return {
 		get tb() {
 			return tb;
 		},
 		refreshToolbar,
+		refreshToolbarDeferred,
 		get currentBlock() {
 			return BLOCK_TYPES.find((b) => b.key === tb.blockType) ?? BLOCK_TYPES[0];
 		},

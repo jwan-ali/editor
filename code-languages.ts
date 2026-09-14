@@ -70,71 +70,76 @@ const LABELS: Record<string, string> = {
 	'php-template': 'PHP (template)'
 };
 
-/**
- * Group membership per grammar id. Ids absent here land in "Other".
- * Only ids that actually exist in the loaded grammars produce options —
- * the selector filters by `lowlight.listLanguages()`, so this map can
- * safely over-specify.
- */
-const GROUPS: Partial<Record<LangGroup, readonly string[]>> = {
-	General: [
-		'plaintext',
-		'diff',
-		'markdown',
-		'makefile',
-		'ini',
-		'c',
-		'c-like',
-		'cpp',
-		'csharp',
-		'java',
-		'kotlin',
-		'scala',
-		'objectivec',
-		'swift',
-		'dart',
-		'go',
-		'rust',
-		'php',
-		'php-template',
-		'perl',
-		'lua',
-		'ruby',
-		'r',
-		'vbnet',
-		'powershell',
-		'shell',
-		'python',
-		'clojure',
-		'elixir',
-		'haskell',
-		'latex',
-		'tex',
-		'delphi',
-		'fsharp',
-		'gherkin',
-		'nim',
-		'nix',
-		'zig',
-		'glsl',
-		'armasm',
-		'avrasm',
-		'brainfuck'
-	],
-	Web: [
-		'javascript',
-		'typescript',
-		'coffeescript',
-		'css',
-		'less',
-		'scss',
-		'xml',
-		'graphql',
-		'wasm'
-	],
-	Data: ['json', 'yaml', 'graphql', 'protobuf', 'sql'],
-	Ops: ['bash', 'powershell', 'shell', 'dockerfile', 'nginx', 'diff', 'makefile', 'ini', 'csp']
+/** Canonical group per grammar — each id lives in exactly one group (ids
+ * absent here land in "Other"). Only ids that actually exist in the loaded
+ * grammars produce options — the selector filters by `lowlight.listLanguages()`. */
+const GROUP_OF: Record<string, LangGroup> = {
+	plaintext: 'General',
+	diff: 'General',
+	markdown: 'General',
+	makefile: 'General',
+	ini: 'General',
+	c: 'General',
+	'c-like': 'General',
+	cpp: 'General',
+	csharp: 'General',
+	java: 'General',
+	kotlin: 'General',
+	scala: 'General',
+	objectivec: 'General',
+	swift: 'General',
+	dart: 'General',
+	go: 'General',
+	rust: 'General',
+	php: 'General',
+	'php-template': 'General',
+	perl: 'General',
+	lua: 'General',
+	ruby: 'General',
+	r: 'General',
+	vbnet: 'General',
+	python: 'General',
+	clojure: 'General',
+	elixir: 'General',
+	haskell: 'General',
+	latex: 'General',
+	tex: 'General',
+	delphi: 'General',
+	fsharp: 'General',
+	gherkin: 'General',
+	nim: 'General',
+	nix: 'General',
+	zig: 'General',
+	glsl: 'General',
+	armasm: 'General',
+	avrasm: 'General',
+	brainfuck: 'General',
+	javascript: 'Web',
+	typescript: 'Web',
+	coffeescript: 'Web',
+	css: 'Web',
+	less: 'Web',
+	scss: 'Web',
+	xml: 'Web',
+	wasm: 'Web',
+	json: 'Data',
+	yaml: 'Data',
+	graphql: 'Data',
+	protobuf: 'Data',
+	sql: 'Data',
+	bash: 'Ops',
+	powershell: 'Ops',
+	shell: 'Ops',
+	dockerfile: 'Ops',
+	nginx: 'Ops',
+	csp: 'Ops'
 };
+
+const GROUPS: Partial<Record<LangGroup, readonly string[]>> = (() => {
+	const g: Partial<Record<LangGroup, string[]>> = {};
+	for (const [id, grp] of Object.entries(GROUP_OF)) (g[grp] ??= []).push(id);
+	return g;
+})();
 
 export interface LanguageOption {
 	/** Value written to the node attribute (the grammar id). */

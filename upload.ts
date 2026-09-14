@@ -25,11 +25,29 @@ export function pickImageFile(
 		input.type = 'file';
 		input.accept = accept;
 		input.style.display = 'none';
-		input.addEventListener('change', () => {
+		let settled = false;
+		const settle = (file: File | null) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(fallbackTimer);
+			window.removeEventListener('focus', onWindowFocus);
 			input.remove();
-			resolve(input.files?.[0] ?? null);
-		});
-		input.addEventListener('cancel', () => input.remove());
+			resolve(file);
+		};
+		// Safari and older WebKit never fire `cancel`; without a fallback the
+		// promise hangs and the hidden input leaks.
+		const onWindowFocus = () => {
+			// Give the `change` handler a tick to settle first.
+			setTimeout(() => {
+				if (!settled && (!input.files || input.files.length === 0)) settle(null);
+			}, 300);
+		};
+		const fallbackTimer = setTimeout(() => {
+				if (!settled && (!input.files || input.files.length === 0)) settle(null);
+			}, 2000);
+		input.addEventListener('change', () => settle(input.files?.[0] ?? null));
+		input.addEventListener('cancel', () => settle(null));
+		window.addEventListener('focus', onWindowFocus, { once: true });
 		target.appendChild(input);
 		input.click();
 	});

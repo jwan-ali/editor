@@ -247,6 +247,7 @@ button.ed-danger {
 	align-items: center;
 	gap: 2px;
 	overflow-x: auto;
+	scroll-padding-inline: 0.5rem;
 	border-bottom: 1px solid var(--ed-border);
 	background: var(--ed-muted-bg);
 	padding: 0.375rem 0.5rem;

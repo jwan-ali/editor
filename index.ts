@@ -12,6 +12,7 @@
 
 // --- Component & its contract ---
 export { default } from './Editor.svelte';
+export { default as Editor } from './Editor.svelte';
 export type { EditorFns, HostProps } from './types';
 
 // --- Client utilities (directly tied to a mounted editor) ---
@@ -53,7 +54,12 @@ export {
 	flipAboveBelow,
 	bubbleFlipFor,
 	anchorVisibleInContainer,
+	getViewport,
 	TABLE_BUBBLE_HEIGHT_PX,
+	TABLE_HANDLE_GUTTER_PX,
+	TABLE_COLUMN_FLIP_PX,
+	CONTEXT_MENU_FLIP_PX,
+	TOOLTIP_FLIP_PX,
 	HOVER_CLOSE_GRACE_MS,
 	TOOLTIP_DELAY_MS,
 	SLASH_POPUP_Z_INDEX
@@ -64,7 +70,7 @@ export { buildLanguageOptions } from './code-languages';
 export type { LanguageOption } from './code-languages';
 
 // --- State (for a host that wants to rewire) ---
-export { createPanelState, type PanelState, type MenuId } from './state/panel.svelte';
+export { createPanelState, type PanelState, type MenuId, type PaletteId } from './state/panel.svelte';
 export { createToolbarState, type ToolbarState } from './state/toolbar.svelte';
 export { createFindState, type FindState } from './state/find.svelte';
 export { createContextMenuState, type ContextMenuStore } from './state/context-menu.svelte';
