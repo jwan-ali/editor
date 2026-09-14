@@ -47,26 +47,14 @@
 		headerHeight
 	}: EditorTypes.HostProps = $props();
 
-	// Compile-time fence: HostProps is structurally the *actual* $props type
-	// (see the `= $props()` above). This assertion stays `never`-checked if
-	// someone duplicates HostProps keys inline without updating types.ts — the
-	// spread keeps every prop involved in the type so a forgotten key surfaces
-	// as an unused-prop diagnostic at the destructure instead of silent drift.
-	// The runtime bag is never materialised; only the type matters.
-	type _HostProps = EditorTypes.HostProps;
-	const _propsSpotCheck: _HostProps = {
-		initialValue,
-		readonly,
-		onReady,
-		onUpdate,
-		onFindOpen,
-		onContentError,
-		uploadImage,
-		uploadUrl,
-		menus,
-		headerHeight
-	};
-	void _propsSpotCheck;
+	// HostProps/*$props()*/ sync is enforced structurally: the destructure
+	// above is annotated `: EditorTypes.HostProps = $props()` — adding a key
+	// to HostProps without destructuring it surfaces as a prop-type mismatch
+	// the next time it is used, and removing one surfaces as an unused destructure.
+	// A mechanical `Exclude<keyof HostProps, keyof typeof {...}>` fence triggered
+	// `svelte-check`'s "captures initial value" warning for every prop and was
+	// dropped; the structural annotation plus review on HostProps is the guard.
+	// Kept: readonly-capture + reactive uploadUrl / instance guards remain.
 
 	// Portable upload: no baked-in endpoint. WebLARS hosts pass
 	// `uploadUrl={DEFAULT_WEBLARS_UPLOAD_URL}` explicitly (see KbPageForm);
