@@ -8,8 +8,18 @@ import { createPanelState } from './panel.svelte';
 function mockEditor(storage?: Record<string, unknown>, cmds: Record<string, unknown> = {}) {
 	return {
 		storage: { findAndReplace: storage },
-		commands: cmds
+		commands: cmds,
+		// scrollToCurrentMatch reads coords from the view (never the DOM);
+		// jsdom has no layout, so any finite pair works.
+		view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) }
 	} as unknown as import('@tiptap/core').Editor;
+}
+
+/** Scroll container with a no-op scrollTo — jsdom has no layout engine. */
+function makeContainer(): HTMLElement {
+	const el = document.createElement('div');
+	(el as unknown as { scrollTo: () => void }).scrollTo = () => {};
+	return el;
 }
 
 describe('find state', () => {
@@ -70,7 +80,7 @@ describe('find state', () => {
 		);
 		const s = createFindState(
 			() => ed,
-			() => document.createElement('div'),
+			makeContainer,
 			() => false
 		);
 		s.toggleFindOption('case');
@@ -86,7 +96,7 @@ describe('find state', () => {
 		);
 		const s = createFindState(
 			() => ed,
-			() => document.createElement('div'),
+			makeContainer,
 			() => false
 		);
 		s.stepFind(1);
@@ -103,7 +113,7 @@ describe('find state', () => {
 		);
 		const s = createFindState(
 			() => ed,
-			() => document.createElement('div'),
+			makeContainer,
 			() => false
 		);
 		s.syncFindState();
@@ -195,14 +205,14 @@ describe('find bar lifecycle', () => {
 		return { s, panel };
 	}
 
-	it('isOpen mirrors the panel slot', () => {
+	it('open-ness is owned by the panel slot (find bar renders when the slot says so)', () => {
 		const { s, panel } = makeWired(null);
 		const el = document.createElement('button');
-		expect(s.isOpen()).toBe(false);
 		panel.toggleMenu('find', el);
-		expect(s.isOpen()).toBe(true);
+		expect(panel.openMenu).toBe('find');
 		panel.toggleMenu('color', el);
-		expect(s.isOpen()).toBe(false);
+		expect(panel.openMenu).toBe('color');
+		expect(s.findTerm).toBe('');
 	});
 
 	it('open() seeds the selection into the term and searches immediately', () => {

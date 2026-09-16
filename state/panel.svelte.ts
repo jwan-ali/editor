@@ -174,7 +174,6 @@ export function createPanelState(opts: {
 		// Skip while typing in editable fields — INPUT/TEXTAREA/contenteditable.
 		const t = e.target as HTMLElement | null;
 		if (t?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
-		if (t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA') return;
 		handleMenuKeys(e, {
 			container: openPanelEl,
 			itemSelector: '.ed-item',
@@ -204,7 +203,6 @@ export function createPanelState(opts: {
 		setPanelHooks,
 		triggerAction,
 		panelAction,
-		positionPanel,
 		repositionPanels,
 		panelKeys
 	};

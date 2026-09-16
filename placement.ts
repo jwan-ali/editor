@@ -99,10 +99,6 @@ export function anchorVisibleInContainer(
 
 /** TableHandles: assumed bubble height used for the below-flip decision. */
 export const TABLE_BUBBLE_HEIGHT_PX = 210;
-/** TableHandles: gutter between table edge and handle/plus button. */
-export const TABLE_HANDLE_GUTTER_PX = 14;
-/** TableHandles: column plus-button flips below when table is near viewport top. */
-export const TABLE_COLUMN_FLIP_PX = 40;
 /** Context menu bubble: flip threshold (per-surface UX decision). */
 export const CONTEXT_MENU_FLIP_PX = 140;
 /** Tooltip: flip threshold. */

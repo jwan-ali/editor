@@ -37,3 +37,15 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	if (/^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/.test(value)) return `https://${value}`;
 	return value;
 }
+
+/** Open `url` in a new tab via a transient anchor (noopener). No-op when
+ * `url` is empty. Shared by the context-menu Open action and the link
+ * form's "open draft" button. */
+export function openInNewTab(url: string | null | undefined): void {
+	if (!url) return;
+	const a = document.createElement('a');
+	a.href = url;
+	a.target = '_blank';
+	a.rel = 'noopener';
+	a.click();
+}

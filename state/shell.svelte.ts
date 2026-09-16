@@ -6,10 +6,10 @@
 // editor (same idiom as the individual state modules).
 //
 // Creation order matters twice: ctx needs a lazy `getOpenMenu` handle on the
-// panel, and its link-form choreography registers onto the panel via
-// setPanel once both exist. The panel hooks then carry ALL open/close
-// choreography — find (seed/focus/clear), the toolbar link form, the host's
-// onFindOpen mirror — with no $effect watching `openMenu`.
+// panel, and both domain states register their choreography onto the panel
+// via setPanelHooks once both exist. The panel hooks then carry ALL
+// open/close choreography — find (seed/focus/clear), the toolbar link form,
+// the host's onFindOpen mirror — with no $effect watching `openMenu`.
 
 import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
@@ -75,9 +75,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		}
 	});
 	// Canonical hook wiring (uniform with find.panelHooks): ctx exposes
-	// panelHooks; setPanel is kept for Editor.svelte's previous late-binding
-	// call site but is no longer the wiring.
-	panel.setPanelHooks(ctx.panelHooks as never);
+	// panelHooks; the shell is the only wiring site.
+	panel.setPanelHooks(ctx.panelHooks);
 
 	// Readonly host mirror: onFindOpen fires on find-bar transitions (the
 	// host blurs surrounding chrome while the bar is up). `readonly` is read

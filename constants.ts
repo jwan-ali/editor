@@ -13,6 +13,12 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
  * itself, which passes `uploadUrl` explicitly. */
 export const DEFAULT_WEBLARS_UPLOAD_URL = '/api/kb/images';
 
+/** User-facing message for an editor mounted without uploadUrl/uploadImage.
+ * Shared by the component wrapper, the direct uploader and the slash palette
+ * so the three paths cannot drift. */
+export const UPLOAD_NOT_CONFIGURED_MESSAGE =
+	'Image upload not configured — provide uploadUrl or uploadImage.';
+
 /** Text colors — mid tones readable on both light and dark backgrounds. */
 export const TEXT_COLORS = [
 	'#ef4444',

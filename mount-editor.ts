@@ -51,6 +51,11 @@ export type EditorInstance = {
 	teardown: () => void;
 };
 
+/** First image file in a paste/drop payload, if any. */
+function firstImageFile(list: FileList | null | undefined): File | undefined {
+	return [...(list ?? [])].find((f) => f.type.startsWith('image/'));
+}
+
 /** `{}` is not a valid ProseMirror doc; fall back to an empty one. */
 function parseJsonContent(json: string, onError?: (message: string) => void): JSONContent {
 	let parsed: unknown;
@@ -124,9 +129,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		editorProps: {
 			handlePaste: (_view, event) => {
 				if (readonly) return false;
-				const file = [...(event.clipboardData?.files ?? [])].find((f) =>
-					f.type.startsWith('image/')
-				);
+				const file = firstImageFile(event.clipboardData?.files);
 				if (file) {
 					deps.onImageFile(file);
 					return true;
@@ -135,9 +138,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			},
 			handleDrop: (_view, event, _slice, moved) => {
 				if (readonly || moved) return false;
-				const file = [...(event.dataTransfer?.files ?? [])].find((f) =>
-					f.type.startsWith('image/')
-				);
+				const file = firstImageFile(event.dataTransfer?.files);
 				if (file) {
 					deps.onImageFile(file);
 					return true;
@@ -207,16 +208,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	const keydownTarget: Document | HTMLDivElement = readonly ? document : containerEl;
 	keydownTarget.addEventListener('keydown', editorKeydown as EventListener);
 
-	const ed = editor;
-	const alive = () => deps.isAlive() && !ed.isDestroyed;
 	// These closures live as long as the host keeps its `editorFns` handle,
 	// which can outlast the editor (form unmount, mode swap). A call after
 	// teardown must be a silent no-op, not a throw on a destroyed editor.
+	const alive = () => deps.isAlive() && !editor.isDestroyed;
 	deps.onReady?.({
-		getJSON: () => (alive() ? (ed.isEmpty ? '' : JSON.stringify(ed.getJSON())) : ''),
-		getMarkdown: () => (alive() ? ed.getMarkdown() : ''),
+		getJSON: () => (alive() ? (editor.isEmpty ? '' : JSON.stringify(editor.getJSON())) : ''),
+		getMarkdown: () => (alive() ? editor.getMarkdown() : ''),
 		setJSON: (json) => {
-			if (alive()) safeSetContent(ed, json, deps.onContentError);
+			if (alive()) safeSetContent(editor, json, deps.onContentError);
 		}
 	});
 

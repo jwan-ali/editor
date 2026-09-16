@@ -6,11 +6,9 @@ import {
 	caretCellInfo,
 	computeHandles,
 	mergeOrSplit,
-	plusButtonPosition,
 	pointerToCell,
 	tableHandleCommands,
-	targetBandRect,
-	type HandlePosition
+	targetBandRect
 } from './table-handles';
 
 function makeTable(rows: number, cols: number): HTMLTableElement {
@@ -198,26 +196,6 @@ describe('targetBandRect', () => {
 				CELL_RECT(0, 0)
 			)
 		).toBeNull();
-	});
-});
-
-describe('plusButtonPosition', () => {
-	const tableRect = CELL_RECT(100, 100);
-
-	it('row: sits left of the table at the row center', () => {
-		const handle: HandlePosition = { side: 'row', index: 1, x: 100, y: 110, horizontal: true };
-		const pos = plusButtonPosition(handle, tableRect, 800);
-		expect(pos.x).toBe(86);
-		expect(pos.y).toBe(110);
-		expect(pos.below).toBe(false);
-	});
-
-	it('column: above the table top, flips below near the viewport top', () => {
-		const top: HandlePosition = { side: 'column', index: 1, x: 130, y: 100, horizontal: false };
-		expect(plusButtonPosition(top, tableRect, 800)).toMatchObject({ below: false, y: 86 });
-		const low: HandlePosition = { side: 'column', index: 1, x: 130, y: 30, horizontal: false };
-		const lowRect = CELL_RECT(100, 30);
-		expect(plusButtonPosition(low, lowRect, 800)).toMatchObject({ below: true });
 	});
 });
 

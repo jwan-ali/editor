@@ -4,6 +4,7 @@
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from '../editor-menus';
+import type { MenuId } from './panel.svelte';
 import { editorMenus } from '../editor-menus';
 import {
 	anchorVisibleInContainer,
@@ -307,20 +308,19 @@ export function createContextMenuState(opts: {
 
 	// Panel hooks for the toolbar-opened link form — same shape as
 	// find.panelHooks so the shell can wire both uniformly via
-	// panel.setPanelHooks(...). Keeping choreography in hooks (not $effects)
-	// is the load-bearing pattern in docs/editor.md.
-	// Panel hooks for the toolbar-opened link form — same shape as
-	// find.panelHooks so the shell can wire both uniformly via
 	// panel.setPanelHooks(...). Open seeds the href and focuses the input
 	// exactly like the bubble form; close hands focus back to the document
 	// (the bubble form keeps its own closeEditForm path, which refocuses with
 	// the selection it acts on still alive). Keeping choreography in hooks
 	// (not $effects) is the load-bearing pattern in docs/editor.md.
-	const panelHooks = {
-		onOpen: (id: string) => {
+	const panelHooks: {
+		onOpen: (id: MenuId) => void;
+		onClose: (id: MenuId) => void;
+	} = {
+		onOpen: (id) => {
 			if (id === 'link') void openLinkForm('', 'accumulate');
 		},
-		onClose: (id: string) => {
+		onClose: (id) => {
 			if (id === 'link') opts.getEditor()?.chain().focus().run();
 		}
 	};
@@ -374,9 +374,6 @@ export function createContextMenuState(opts: {
 		set contextMenuEl(v: HTMLDivElement | null) {
 			contextMenuEl = v;
 		},
-		get activeContextEl() {
-			return activeContextEl;
-		},
 		openContextMenu,
 		close,
 		refreshContextMenu,
@@ -386,10 +383,7 @@ export function createContextMenuState(opts: {
 		runMenuAction,
 		openLinkForm,
 		panelHooks,
-		clearHoverTimers,
-		get closeGraceTimer() {
-			return closeGraceTimer;
-		}
+		clearHoverTimers
 	};
 }
 

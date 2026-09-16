@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createContextMenuState } from './context-menu.svelte';
+import type { MenuId } from './panel.svelte';
 
 function makeState(overrides: Record<string, unknown> = {}) {
 	return createContextMenuState({
@@ -127,10 +128,11 @@ describe('context-menu state', () => {
 			getAttributes: () => ({ href: 'https://current' }),
 			chain: () => ({ focus: () => ({ run }) })
 		} as never;
-		// Minimal panel double: captures the registered hooks.
-		const hooks: Record<string, (id: string) => void> = {};
+		// Minimal panel double: captures the registered hooks. Hook ids are
+		// MenuId-typed (matching the real PanelState signature).
+		const hooks: Record<'onOpen' | 'onClose', (id: MenuId) => void> = {} as never;
 		const panel = {
-			setPanelHooks: (h: { onOpen?: (id: string) => void; onClose?: (id: string) => void }) => {
+			setPanelHooks: (h: { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void }) => {
 				if (h.onOpen) hooks.onOpen = h.onOpen;
 				if (h.onClose) hooks.onClose = h.onClose;
 			}
@@ -139,7 +141,7 @@ describe('context-menu state', () => {
 		s.contextLinkInput = input;
 		// Canonical wiring: the panel receives the ctx state's panelHooks.
 		panel.setPanelHooks(s.panelHooks);
-		hooks.onOpen!('link');
+		hooks.onOpen!('link' as MenuId);
 		await vi.waitFor(() => expect(focus).toHaveBeenCalled());
 		expect(s.contextLinkOpen).toBe(true);
 		// accumulate: no draft, falls back to the selection's own href.

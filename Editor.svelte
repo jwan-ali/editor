@@ -14,6 +14,7 @@
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus } from './editor-menus';
 	import { pickImageFile, uploadImageFile, uploadAndInsertImage } from './upload';
+	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { isPaletteMenu } from './state/panel.svelte';
 	import { attachDocListeners } from './doc-listeners';
@@ -66,9 +67,8 @@
 			((file: File) => {
 				const url = uploadUrl;
 				if (!url) {
-					const msg = 'Image upload not configured — provide uploadUrl or uploadImage.';
-					showImageStatus(msg);
-					return Promise.resolve({ error: msg });
+					showImageStatus(UPLOAD_NOT_CONFIGURED_MESSAGE);
+					return Promise.resolve({ error: UPLOAD_NOT_CONFIGURED_MESSAGE });
 				}
 				return uploadImageFile(file, url);
 			})
@@ -80,7 +80,6 @@
 	// the async Editor mounts; the editor itself is $state.raw — a deep proxy
 	// would recurse into ProseMirror's circular document/view graph.
 	let ready = $state(false);
-	let destroyed = false;
 	let instance: EditorInstance | null = $state.raw(null);
 
 	// One shell holds panel + toolbar + find + ctx + tooltip + tableGrid,
@@ -182,7 +181,7 @@
 			find,
 			onImageFile: (file) => void uploadAndInsert(file),
 			uploadImage: doUpload,
-			isAlive: () => !destroyed && !cancelled,
+			isAlive: () => !cancelled,
 			onUpdate,
 			onReady,
 			showImageStatus,

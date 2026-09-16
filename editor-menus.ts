@@ -1,6 +1,7 @@
 import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { mergeOrSplit } from './table-handles';
+import { openInNewTab } from './link-url';
 import {
 	ArrowUpRight,
 	Bold,
@@ -115,15 +116,6 @@ export type ContextMenuAction = {
 	run?: (ctx: ContextMenuActionCtx) => void;
 	hook?: 'editLink' | 'bubbleLink';
 	palette?: 'color' | 'highlight';
-};
-
-const openInNewTab = (url?: string) => {
-	if (!url) return;
-	const a = document.createElement('a');
-	a.href = url;
-	a.target = '_blank';
-	a.rel = 'noopener';
-	a.click();
 };
 
 // Same async Clipboard API + execCommand fallback the markdown copy button

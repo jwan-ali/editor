@@ -3,12 +3,7 @@
 // keeping the math here makes it testable without a DOM.
 
 import type { Editor } from '@tiptap/core';
-import {
-	bubbleFlipFor,
-	TABLE_BUBBLE_HEIGHT_PX,
-	TABLE_COLUMN_FLIP_PX,
-	TABLE_HANDLE_GUTTER_PX
-} from './placement';
+import { bubbleFlipFor, TABLE_BUBBLE_HEIGHT_PX } from './placement';
 
 // Re-exported for TableHandles.svelte: the bubble's flip decision lives with
 // the other placement math, and the component shouldn't import placement.ts
@@ -156,27 +151,6 @@ export function pointerToCellByScan(
 		}
 	}
 	return null;
-}
-
-/**
- * Where the "+ insert" button goes when a handle is hovered: row handles get
- * a plus centered above-left of the row start; column handles get one above
- * the column. Flipped below when the table touches the viewport top.
- */
-export function plusButtonPosition(
-	handle: HandlePosition,
-	tableRect: DOMRect,
-	_viewportHeight: number
-): { x: number; y: number; below: boolean } {
-	if (handle.side === 'row') {
-		return { x: tableRect.left - TABLE_HANDLE_GUTTER_PX, y: handle.y, below: false };
-	}
-	const below = tableRect.top < TABLE_COLUMN_FLIP_PX;
-	return {
-		x: handle.x,
-		y: below ? tableRect.bottom + TABLE_HANDLE_GUTTER_PX : tableRect.top - TABLE_HANDLE_GUTTER_PX,
-		below
-	};
 }
 
 /** Rect of the whole row/column band the handle targets (for hover preview). */

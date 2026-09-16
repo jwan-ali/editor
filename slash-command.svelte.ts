@@ -36,6 +36,7 @@ import {
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
 import { pickImageFile, uploadAndInsertImage, type UploadResult } from './upload';
+import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 import { wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
 
@@ -64,8 +65,7 @@ export function setSlashUploadHandler(editor: Editor, handler: SlashUploadHandle
 // no uploadUrl/uploadImage is supplied, instead of posting to a WebLARS path.
 async function uploadAndInsert(editor: Editor, file: File): Promise<void> {
 	const upload: SlashUploadHandler =
-		slashUploadHandlers.get(editor) ??
-		(async () => ({ error: 'Image upload not configured — provide uploadUrl or uploadImage.' }));
+		slashUploadHandlers.get(editor) ?? (async () => ({ error: UPLOAD_NOT_CONFIGURED_MESSAGE }));
 	await uploadAndInsertImage(editor, file, upload, (message) => {
 		const onError = slashErrorHandlers.get(editor);
 		if (onError) onError(message);

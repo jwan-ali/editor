@@ -144,57 +144,28 @@ export function createFindState(
 		if (!current) return;
 
 		// Decoration-class-free path: source from storage/coords rather than
-		// querying `.find-and-replace-result-current` in the DOM (which couples
+		// querying the current-result decoration in the DOM (which would couple
 		// us to the extension's decoration class names and to a layout flush).
 		// coordsAtPos is also stable even while decorations are still flushing.
-		const hasCoords = typeof editor.view?.coordsAtPos === 'function';
-
 		cancelScrollRaf();
 		scrollRaf = requestAnimationFrame(() => {
 			scrollRaf = undefined;
-			if (hasCoords) {
-				const { top, bottom } = editor.view.coordsAtPos(current.from) as {
-					top: number;
-					bottom: number;
-					left: number;
-					right: number;
-				};
-				// Single-point highlight is one line; using this thin anchor's
-				// midpoint is the same centering the old DOM query achieved via
-				// el.getBoundingClientRect() without touching the DOM.
-				const mid = top + (bottom - top) / 2;
-				if (getReadonly()) {
-					window.scrollTo({
-						top: window.scrollY + mid - getViewport().height / 2,
-						behavior: 'smooth'
-					});
-					return;
-				}
-				const scrollerRect = containerEl.getBoundingClientRect();
-				const scrollerMid = scrollerRect.top + containerEl.clientHeight / 2;
-				containerEl.scrollTo({
-					top: containerEl.scrollTop + mid - scrollerMid,
+			const { top, bottom } = editor.view.coordsAtPos(current.from);
+			// Single-point highlight is one line; using this thin anchor's
+			// midpoint is the same centering an element-rect read would achieve
+			// without touching the DOM.
+			const mid = top + (bottom - top) / 2;
+			if (getReadonly()) {
+				window.scrollTo({
+					top: window.scrollY + mid - getViewport().height / 2,
 					behavior: 'smooth'
 				});
 				return;
 			}
-			// Legacy fallback (class renamed since): keep for mocked-editor/jsdom
-			// tests that never provide coordsAtPos. Not used by the live editor.
-			const el = containerEl.querySelector('.find-and-replace-result-current, .ed-find-current');
-			if (!el) return;
-			if (getReadonly()) {
-				el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-				return;
-			}
 			const scrollerRect = containerEl.getBoundingClientRect();
-			const elRect = el.getBoundingClientRect();
+			const scrollerMid = scrollerRect.top + containerEl.clientHeight / 2;
 			containerEl.scrollTo({
-				top:
-					containerEl.scrollTop +
-					elRect.top -
-					scrollerRect.top -
-					containerEl.clientHeight / 2 +
-					elRect.height / 2,
+				top: containerEl.scrollTop + mid - scrollerMid,
 				behavior: 'smooth'
 			});
 		});
@@ -215,11 +186,6 @@ export function createFindState(
 	// toolbar trigger, a host button — behaves identically. Editor.svelte
 	// wires them once via panel.setPanelHooks(find.panelHooks).
 	// -------------------------------------------------------------------------
-
-	/** Whether the find bar is the panel slot's open menu. */
-	function isOpen(): boolean {
-		return getPanel()?.openMenu === 'find';
-	}
 
 	/** Copy the current selection into the find input (≤100 chars, whitespace-trimmed). */
 	function seedFromSelection() {
@@ -328,7 +294,6 @@ export function createFindState(
 		clearSearch,
 		scrollToCurrentMatch,
 		destroy,
-		isOpen,
 		open,
 		close,
 		panelHooks

@@ -3,7 +3,7 @@
 // slash-command.svelte.ts).
 
 import type { Editor } from '@tiptap/core';
-import { MAX_IMAGE_BYTES } from './constants';
+import { MAX_IMAGE_BYTES, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 
 export type UploadResult = { url: string } | { error: string };
 
@@ -83,8 +83,7 @@ export function pickImageFile(
  * function validates instead so a ported consumer calling it directly fails
  * loudly rather than POSTing to the current page. */
 export async function uploadImageFile(file: File, uploadUrl: string): Promise<UploadResult> {
-	if (!uploadUrl)
-		return { error: 'Image upload not configured — provide uploadUrl or uploadImage.' };
+	if (!uploadUrl) return { error: UPLOAD_NOT_CONFIGURED_MESSAGE };
 	if (!file.type.startsWith('image/')) return { error: 'Only image files can be uploaded.' };
 	if (file.size > MAX_IMAGE_BYTES) return { error: 'Image too large. Maximum 5 MB.' };
 	try {

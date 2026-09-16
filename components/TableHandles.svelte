@@ -91,26 +91,28 @@
 			preview = targetBandRect(handle, cell.tableEl, cell.tableEl.getBoundingClientRect());
 	}
 
+	// Band-aware command dispatch: insert/delete target the handle's row or
+	// column, not wherever the caret happens to sit. Keys outside this map
+	// (header toggles, delete-table) fall through to the shared registry.
+	const BAND_COMMANDS: Record<
+		string,
+		(editor: Editor, index: number, tableEl: HTMLTableElement) => void
+	> = {
+		addRowBefore: tableHandleCommands.addRowBefore,
+		addRowAfter: tableHandleCommands.addRowAfter,
+		addColumnBefore: tableHandleCommands.addColumnBefore,
+		addColumnAfter: tableHandleCommands.addColumnAfter,
+		deleteRow: tableHandleCommands.deleteRow,
+		deleteColumn: tableHandleCommands.deleteColumn
+	};
+
 	function act(id: string) {
-		// Band-aware dispatch: insert/delete must target the handle's row or
-		// column, not wherever the caret happens to sit. Band actions go
-		// straight to the command wrappers; the rest (header toggles,
-		// delete-table) run through the shared registry dispatcher.
 		const handle = openHandle;
 		const editor = getEditor();
 		const tableEl = editor ? caretCellInfo(editor)?.tableEl : undefined;
-		if (editor && handle && tableEl) {
-			const r = handle.index;
-			if (id === 'addRowBefore') tableHandleCommands.addRowBefore(editor, r, tableEl);
-			else if (id === 'addRowAfter') tableHandleCommands.addRowAfter(editor, r, tableEl);
-			else if (id === 'addColumnBefore') tableHandleCommands.addColumnBefore(editor, r, tableEl);
-			else if (id === 'addColumnAfter') tableHandleCommands.addColumnAfter(editor, r, tableEl);
-			else if (id === 'deleteRow') tableHandleCommands.deleteRow(editor, r, tableEl);
-			else if (id === 'deleteColumn') tableHandleCommands.deleteColumn(editor, r, tableEl);
-			else runAction(id);
-		} else {
-			runAction(id);
-		}
+		const bandCommand = handle && editor && tableEl ? BAND_COMMANDS[id] : undefined;
+		if (bandCommand && editor && tableEl && handle) bandCommand(editor, handle.index, tableEl);
+		else runAction(id);
 		closeBubble();
 		handles = [];
 	}

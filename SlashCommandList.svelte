@@ -1,7 +1,8 @@
 <script lang="ts">
 	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
+	// tokens.css only: all styling here is scoped; the editor's shared
+	// chrome (editor.css) is imported by Editor.svelte, not this popup.
 	import './tokens.css';
-	import './editor.css';
 
 	let { state }: { state: SlashCommandPopupState } = $props();
 

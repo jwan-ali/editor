@@ -2,7 +2,7 @@
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
 	import type { PanelState } from '../state/panel.svelte';
-	import { normalizeUrl } from '../link-url';
+	import { normalizeUrl, openInNewTab } from '../link-url';
 
 	let {
 		panel,
@@ -69,15 +69,7 @@
 			class="ed-btn ed-btn--icon"
 			aria-label="Open link"
 			data-tip="Open link"
-			onclick={() => {
-				const url = normalizeUrl(linkUrl);
-				if (!url) return;
-				const a = document.createElement('a');
-				a.href = url;
-				a.target = '_blank';
-				a.rel = 'noopener';
-				a.click();
-			}}
+			onclick={() => openInNewTab(normalizeUrl(linkUrl))}
 		>
 			<ExternalLink class="ed-ic"></ExternalLink>
 		</button>
