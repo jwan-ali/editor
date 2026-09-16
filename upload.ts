@@ -7,11 +7,29 @@ import { MAX_IMAGE_BYTES } from './constants';
 
 export type UploadResult = { url: string } | { error: string };
 
+/** Grace period after a refocus (or after the picker opens) for browsers that
+ * fire neither `change` nor `cancel` when the picker closes empty (Safari and
+ * older WebKit): wait this long for a late `change` before treating the close
+ * as a cancel. */
+const FALLBACK_CANCEL_MS = 2000;
+
 /**
  * Open a native file picker and resolve with the chosen image file, or null
  * on cancel. `container` is where the transient input is mounted — pass the
  * host's container when the page runs inside a shadow root or a webview
  * shell, or the picker input would land outside it (defaults to body).
+ *
+ * Settlement paths, in order of preference:
+ * 1. `change` / `cancel` events — every modern browser.
+ * 2. The focus-grace check — no-`cancel`-event browsers: the picker's close
+ *    refocuses the window and, 300ms later, an empty `input.files` means the
+ *    user backed out.
+ * 3. The fallback timer — covers closes that fire none of the above. It is
+ *    DEFUSED while the window is blurred (the native dialog is up): Chrome
+ *    keeps timers running behind its dialog, and a fixed timer would fire
+ *    mid-browse and swallow the user's eventual selection. Blurring therefore
+ *    pauses the fallback; if a close fires no event at all, the promise
+ *    resolves at the next window focus (step 2) instead.
  */
 export function pickImageFile(
 	accept = 'image/*',
@@ -29,24 +47,28 @@ export function pickImageFile(
 		const settle = (file: File | null) => {
 			if (settled) return;
 			settled = true;
-			clearTimeout(fallbackTimer);
+			window.clearTimeout(fallbackTimer);
 			window.removeEventListener('focus', onWindowFocus);
+			window.removeEventListener('blur', onWindowBlur);
 			input.remove();
 			resolve(file);
-		}; // Safari and older WebKit never fire `cancel`; without a fallback the
-		// promise hangs and the hidden input leaks. `{once:true}` would discard
-		// the listener after the first focus (which the browser fires when the
-		// picker opens), so the actual cancel — which may be a second focus —
-		// would be missed. Keep the listener until settlement.
+		};
+		// `{once:true}` would discard the focus listener after the first focus
+		// (some browsers fire one when the picker opens), so the actual cancel —
+		// which may be a second focus — would be missed. Keep it until
+		// settlement.
 		const onWindowFocus = () => {
 			// Give the `change` handler a tick to settle first.
 			setTimeout(() => {
 				if (!settled && (!input.files || input.files.length === 0)) settle(null);
 			}, 300);
 		};
-		const fallbackTimer = setTimeout(() => {
+		const onWindowBlur = () => window.clearTimeout(fallbackTimer);
+		const onFallbackTimer = () => {
 			if (!settled && (!input.files || input.files.length === 0)) settle(null);
-		}, 2000);
+		};
+		const fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
+		window.addEventListener('blur', onWindowBlur);
 		input.addEventListener('change', () => settle(input.files?.[0] ?? null));
 		input.addEventListener('cancel', () => settle(null));
 		window.addEventListener('focus', onWindowFocus);
@@ -73,8 +95,13 @@ export async function uploadImageFile(file: File, uploadUrl: string): Promise<Up
 			const body = (await res.json().catch(() => null)) as { message?: string } | null;
 			return { error: body?.message ?? 'Image upload failed.' };
 		}
-		const { url: returnedUrl } = (await res.json()) as { url: string };
-		return { url: returnedUrl };
+		// A 200 with a malformed body (no string url) must not reach the
+		// editor as `src=undefined` — treat it as a failure.
+		const body = (await res.json().catch(() => null)) as { url?: unknown } | null;
+		if (!body || typeof body.url !== 'string' || !body.url) {
+			return { error: 'Image upload failed. (Malformed server response.)' };
+		}
+		return { url: body.url };
 	} catch {
 		return { error: 'Image upload failed.' };
 	}

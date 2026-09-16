@@ -6,12 +6,12 @@
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** Upload endpoint for KB images. Prefer passing uploadUrl/uploadImage to the
- * editor explicitly; this constant is only the WebLARS default for backwards compat
- * (the portable default is "unconfigured" — the editor warns instead of posting
- * to a WebLARS path when no upload config is supplied). */
+ * editor explicitly; this constant is only the WebLARS default for backwards
+ * compat (the portable default is "unconfigured" — the editor warns instead of
+ * posting to a WebLARS path when no upload config is supplied). The deprecated
+ * `IMAGE_UPLOAD_URL` alias was removed: the module's only consumer is WebLARS
+ * itself, which passes `uploadUrl` explicitly. */
 export const DEFAULT_WEBLARS_UPLOAD_URL = '/api/kb/images';
-/** @deprecated Use DEFAULT_WEBLARS_UPLOAD_URL — IMAGE_UPLOAD_URL bakes in a WebLARS path. */
-export const IMAGE_UPLOAD_URL = DEFAULT_WEBLARS_UPLOAD_URL;
 
 /** Text colors — mid tones readable on both light and dark backgrounds. */
 export const TEXT_COLORS = [

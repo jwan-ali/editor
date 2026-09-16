@@ -27,7 +27,6 @@ export type { UploadResult } from './upload';
 export {
 	MAX_IMAGE_BYTES,
 	DEFAULT_WEBLARS_UPLOAD_URL,
-	IMAGE_UPLOAD_URL,
 	TEXT_COLORS,
 	HIGHLIGHT_COLORS,
 	COLOR_NAMES

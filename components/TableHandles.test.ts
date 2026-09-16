@@ -1,0 +1,310 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { mount, unmount } from 'svelte';
+import type { Editor } from '@tiptap/core';
+import TableHandles from './TableHandles.svelte';
+import { computeHandles, pointerToCell } from '../table-handles';
+
+// The component is thin glue over table-handles.ts (whose math is pinned in
+// table-handles.test.ts): pointermove → computeHandles → handle buttons, a
+// handle click opens the bubble, and a bubble action dispatches band commands
+// to the command wrappers (with the handle's index) while the rest go through
+// the runAction registry path. These tests pin that wiring with stubbed
+// rects, the same idiom as the table-handles tests.
+
+/** Minimal editor double: caretCellInfo reads selection.$from + view.nodeDOM;
+ * the band commands drive view.posAtDOM + the chain. `cellRef.el = null`
+ * simulates the caret leaving the table (nodeDOM yields no cell). */
+function makeEditor(cellRef: { el: HTMLTableElement | null }, cellPos = 3) {
+	const chain: Record<string, unknown> = {};
+	for (const n of [
+		'focus',
+		'setTextSelection',
+		'addRowBefore',
+		'addRowAfter',
+		'addColumnBefore',
+		'addColumnAfter',
+		'deleteRow',
+		'deleteColumn'
+	])
+		chain[n] = vi.fn(() => chain);
+	(chain as Record<string, unknown>).run = vi.fn(() => true);
+	const editor = {
+		state: {
+			selection: {
+				$from: {
+					depth: 1,
+					node: () => ({ type: { name: cellRef.el ? 'tableCell' : 'paragraph' } }),
+					before: () => cellPos
+				}
+			}
+		},
+		view: {
+			nodeDOM: () => (cellRef.el ? cellRef.el.rows[0].cells[0] : null),
+			posAtDOM: vi.fn(() => cellPos)
+		},
+		chain: () => chain,
+		_chain: chain
+	};
+	return { editor: editor as unknown as Editor, chain: editor._chain as Mount['chain'] };
+}
+
+function makeTable(rows: number, cols: number): HTMLTableElement {
+	const table = document.createElement('table');
+	for (let r = 0; r < rows; r++) {
+		const tr = table.insertRow();
+		for (let c = 0; c < cols; c++) tr.insertCell();
+	}
+	return table;
+}
+
+// jsdom has no layout: stub getBoundingClientRect per element, return undo.
+function withRects(els: Element[], rects: DOMRect[]): () => void {
+	const originals = els.map((el, i) => {
+		const o = el.getBoundingClientRect.bind(el);
+		el.getBoundingClientRect = () => rects[i];
+		return { el, o };
+	});
+	return () =>
+		originals.forEach(({ el, o }) => {
+			el.getBoundingClientRect = o;
+		});
+}
+
+const CELL_RECT = (x: number, y: number): DOMRect =>
+	({ left: x, top: y, right: x + 50, bottom: y + 20, width: 50, height: 20 }) as DOMRect;
+const ROW_RECT = (x: number, y: number): DOMRect =>
+	({ left: x, top: y, right: x + 150, bottom: y + 20, width: 150, height: 20 }) as DOMRect;
+// The table spans both rows: pointerToCell rejects points outside it.
+const TABLE_RECT = {
+	left: 0,
+	top: 0,
+	right: 150,
+	bottom: 40,
+	width: 150,
+	height: 40
+} as DOMRect;
+
+type Mount = {
+	unmount: () => Promise<void>;
+	runAction: ReturnType<typeof vi.fn>;
+	chain: Record<string, ReturnType<typeof vi.fn>> & { run: ReturnType<typeof vi.fn> };
+	/** Set `.el = null` to simulate the caret leaving the table. */
+	cellRef: { el: HTMLTableElement | null };
+};
+
+/** Mount the component with a 2×3 table as the caret's cell context. */
+async function mountHandles(): Promise<Mount> {
+	const table = makeTable(2, 3);
+	document.body.append(table);
+	const restore = withRects(
+		[table, ...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+		[
+			TABLE_RECT,
+			ROW_RECT(0, 0),
+			ROW_RECT(0, 20),
+			CELL_RECT(0, 0),
+			CELL_RECT(50, 0),
+			CELL_RECT(100, 0),
+			CELL_RECT(0, 20),
+			CELL_RECT(50, 20),
+			CELL_RECT(100, 20)
+		]
+	);
+	const runAction = vi.fn();
+	const cellRef: Mount['cellRef'] = { el: table };
+	const { editor, chain } = makeEditor(cellRef);
+	const props = { getEditor: () => editor, runAction };
+	const instance = mount(TableHandles, { target: document.body, props });
+	return {
+		unmount: async () => {
+			await unmount(instance);
+			restore();
+			table.remove();
+		},
+		runAction,
+		chain,
+		cellRef
+	};
+}
+
+function pointerMove(x: number, y: number) {
+	window.dispatchEvent(
+		Object.assign(new Event('pointermove', { bubbles: true }), { clientX: x, clientY: y })
+	);
+}
+
+function handleButtons(): HTMLButtonElement[] {
+	return [...document.body.querySelectorAll<HTMLButtonElement>('.tbl-handle')];
+}
+
+function bubble(): HTMLDivElement | null {
+	return document.body.querySelector<HTMLDivElement>('.tbl-bubble');
+}
+
+function bubbleButtons(): HTMLButtonElement[] {
+	return [...document.body.querySelectorAll<HTMLButtonElement>('.tbl-bubble .ed-cmb')];
+}
+
+beforeEach(() => {
+	document.body.replaceChildren();
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe('TableHandles.svelte', () => {
+	it('pointermove over a cell renders two handles (row + column) and a preview band', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30); // inside row 2, col 2
+		await Promise.resolve();
+		const handles = handleButtons();
+		expect(handles).toHaveLength(2);
+		const labels = handles.map((h) => h.getAttribute('aria-label'));
+		expect(labels[0]).toBe('Row 2 actions');
+		expect(labels[1]).toBe('Column 2 actions');
+		// The translucent band preview follows the hovered row.
+		expect(document.body.querySelector('.tbl-preview')).not.toBeNull();
+		await m.unmount();
+	});
+
+	function pointerEventAt(type: string, target: Element): PointerEvent {
+		const e = new Event(type, { bubbles: true }) as PointerEvent;
+		// jsdom: target is a getter on the prototype; shadow it per instance.
+		Object.defineProperty(e, 'target', { value: target });
+		return e;
+	}
+
+	it('pointer outside the table keeps handles until the caret leaves the table', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(2);
+		// Pointer wanders below the table while the caret is still inside:
+		// handles persist on purpose (no pointerleave reset — the component
+		// comment pins that; only caretCellInfo's null owns the reset).
+		pointerMove(60, 5000);
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(2);
+		// The caret leaves the table (no cell under the selection): clears.
+		m.cellRef.el = null;
+		pointerMove(60, 5000);
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(0);
+		expect(document.body.querySelector('.tbl-preview')).toBeNull();
+		await m.unmount();
+	});
+
+	it('computeHandles/pointerToCell agree with the component’s handle indices', async () => {
+		const m = await mountHandles();
+		const table = document.body.querySelector('table')!;
+		pointerMove(120, 25); // row 2, col 3
+		await Promise.resolve();
+		const cell = pointerToCell(table, 120, 25);
+		expect(cell).toEqual({ row: 2, col: 3, rect: CELL_RECT(100, 20) });
+		const [row, col] = computeHandles([], cell!, CELL_RECT(0, 0));
+		expect(row.index).toBe(2);
+		expect(col.index).toBe(3);
+		// And the buttons carry those indices.
+		const labels = handleButtons().map((h) => h.getAttribute('aria-label'));
+		expect(labels).toContain('Row 2 actions');
+		expect(labels).toContain('Column 3 actions');
+		await m.unmount();
+	});
+
+	it('handle click opens the toolbar bubble with the row actions', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const rowHandle = handleButtons()[0]!;
+		rowHandle.click();
+		await Promise.resolve();
+		const b = bubble();
+		expect(b).not.toBeNull();
+		expect(b!.getAttribute('role')).toBe('toolbar');
+		const ids = bubbleButtons().map((btn) => btn.getAttribute('aria-label'));
+		expect(ids).toEqual([
+			'Insert row above',
+			'Insert row below',
+			'Header row',
+			'Delete row',
+			'Delete table'
+		]);
+		await m.unmount();
+	});
+
+	it('band commands dispatch through the command wrappers with the handle index', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		handleButtons()[0]!.click(); // row handle → index 2
+		await Promise.resolve();
+		const addAfter = bubbleButtons()[1]!;
+		expect(addAfter.getAttribute('aria-label')).toBe('Insert row below');
+		addAfter.click();
+		await Promise.resolve();
+		// The band-aware path: tableHandleCommands.addRowAfter(editor, 2, tableEl)
+		// — it must NOT fall through to the registry dispatcher.
+		expect(m.chain.addRowAfter).toHaveBeenCalledTimes(1);
+		expect(m.runAction).not.toHaveBeenCalled();
+		// Bubble closes after acting.
+		expect(bubble()).toBeNull();
+		await m.unmount();
+	});
+
+	it('header toggles + delete-table dispatch through the shared runAction registry path', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		handleButtons()[0]!.click();
+		await Promise.resolve();
+		// 'Header row' is not a band command → registry dispatch.
+		const header = bubbleButtons()[2]!;
+		expect(header.getAttribute('aria-label')).toBe('Header row');
+		header.click();
+		await Promise.resolve();
+		expect(m.runAction).toHaveBeenCalledWith('toggleHeaderRow');
+		expect(bubble()).toBeNull();
+		await m.unmount();
+	});
+
+	it('outside pointerdown closes the bubble; clicks inside it do not', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		handleButtons()[0]!.click();
+		await Promise.resolve();
+		expect(bubble()).not.toBeNull();
+		// A press on the bubble itself is ignored (closest('.tbl-bubble')).
+		bubble()!.dispatchEvent(pointerEventAt('pointerdown', bubble()!));
+		await Promise.resolve();
+		expect(bubble()).not.toBeNull();
+		// A press outside closes it.
+		const outside = document.createElement('div');
+		document.body.append(outside);
+		outside.dispatchEvent(pointerEventAt('pointerdown', outside));
+		await Promise.resolve();
+		expect(bubble()).toBeNull();
+		// Handles stay for re-aiming (only the bubble dies).
+		expect(handleButtons()).toHaveLength(2);
+		await m.unmount();
+	});
+
+	it('window scroll/resize closes the bubble and hides everything', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		handleButtons()[0]!.click();
+		await Promise.resolve();
+		expect(bubble()).not.toBeNull();
+		window.dispatchEvent(new Event('scroll'));
+		await Promise.resolve();
+		expect(bubble()).toBeNull();
+		expect(handleButtons()).toHaveLength(0);
+		expect(document.body.querySelector('.tbl-preview')).toBeNull();
+		await m.unmount();
+	});
+});

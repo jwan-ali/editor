@@ -1,0 +1,178 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mount, unmount, tick } from 'svelte';
+import Editor from './Editor.svelte';
+import type { EditorInstance } from './mount-editor';
+import type { Editor as TiptapEditor } from '@tiptap/core';
+
+// Editor.svelte's mount lifecycle: onMount attaches the doc listeners
+// SYNCHRONOUSLY, then starts the async wireEditorInstance (the dynamic tiptap
+// import); only when it resolves does the skeleton swap for the editor host.
+// Unmounting mid-load must flip the cancelled flag so the late instance is
+// torn down instead of leaking; unmounting after ready must detach listeners
+// BEFORE destroying the editor. wireEditorInstance itself is pinned in
+// mount-editor.test.ts — here it is mocked with a deferred so the tests
+// control exactly when the "chunk" finishes loading. doc-listeners is mocked
+// to log attach/detach into the same event log, which is what makes the
+// teardown ORDER observable.
+//
+// (Deliberately raw mount()/unmount() — no testing-library: the module's
+// portability contract is tiptap + svelte only, and teardown-order tests want
+// manual control, not query ergonomics. See docs/editor.md.)
+
+const h = vi.hoisted(() => ({
+	/** Event log: 'attach' | 'wire' | 'detach' | 'inst.teardown'. */
+	calls: [] as string[],
+	/** Deferred resolution handle for the mocked wireEditorInstance. */
+	resolveWire: null as ((inst: EditorInstance | null) => void) | null,
+	/** What the next deferred resolution hands back. */
+	wireOutcome: 'instance' as 'instance' | 'null',
+	/** The deps Editor.svelte passed into wireEditorInstance. */
+	capturedDeps: null as Record<string, unknown> | null
+}));
+
+vi.mock('./doc-listeners', () => ({
+	attachDocListeners: vi.fn(() => {
+		h.calls.push('attach');
+		return () => h.calls.push('detach');
+	})
+}));
+
+vi.mock('./mount-editor', () => ({
+	wireEditorInstance: vi.fn((deps: Record<string, unknown>) => {
+		h.calls.push('wire');
+		h.capturedDeps = deps;
+		return new Promise<EditorInstance | null>((resolve) => {
+			h.resolveWire = resolve;
+		});
+	})
+}));
+
+vi.mock('./slash-command.svelte', () => ({
+	setSlashUploadHandler: vi.fn(),
+	setSlashErrorHandler: vi.fn()
+}));
+
+/** The instance the mocked wire hands back; teardown is observable. */
+function makeInstance(): EditorInstance {
+	return {
+		editor: {
+			isDestroyed: false,
+			on: vi.fn(),
+			chain: () => ({ focus: () => ({ run: vi.fn() }) }),
+			can: () => ({ chain: () => ({ focus: () => ({ run: () => false }) }) }),
+			isActive: () => false,
+			getAttributes: () => ({}),
+			isEmpty: true,
+			getJSON: () => ({ type: 'doc', content: [] }),
+			getMarkdown: () => ''
+		} as unknown as TiptapEditor,
+		teardown: vi.fn(() => h.calls.push('inst.teardown'))
+	};
+}
+
+/** Resolve the pending wireEditorInstance deferred. */
+function resolveWire(inst: EditorInstance | null) {
+	const resolve = h.resolveWire;
+	expect(resolve).not.toBeNull();
+	h.resolveWire = null;
+	resolve!(inst);
+}
+
+type Mounted = {
+	unmount: () => Promise<void>;
+	target: HTMLElement;
+};
+
+function mountEditor(props: Record<string, unknown> = {}): Promise<Mounted> {
+	const target = document.createElement('div');
+	document.body.appendChild(target);
+	const instance = mount(Editor, { target, props });
+	// onMount effects flush on the microtask queue, not inside mount().
+	return tick().then(() => ({
+		unmount: async () => {
+			await unmount(instance);
+			target.remove();
+		},
+		target
+	}));
+}
+
+const skeleton = () => document.querySelector('.ed-skel');
+const editorHost = () => document.querySelector<HTMLElement>('.tiptap-editor');
+
+beforeEach(() => {
+	document.body.replaceChildren();
+	h.calls.length = 0;
+	h.resolveWire = null;
+	h.capturedDeps = null;
+	h.wireOutcome = 'instance';
+});
+
+describe('Editor.svelte mount lifecycle', () => {
+	it('renders skeleton + hidden host while loading, swaps them when the wire resolves', async () => {
+		const m = await mountEditor();
+		// While the "chunk" loads: skeleton visible, host hidden but bound.
+		expect(skeleton()).not.toBeNull();
+		expect(editorHost()).not.toBeNull();
+		expect(editorHost()!.classList.contains('hidden')).toBe(true);
+		// Listeners attached synchronously, before the wire even started.
+		expect(h.calls).toEqual(['attach', 'wire']);
+
+		resolveWire(makeInstance());
+		await vi.waitFor(() => expect(skeleton()).toBeNull());
+		expect(editorHost()!.classList.contains('hidden')).toBe(false);
+		await m.unmount();
+	});
+
+	it('readonly renders no toolbar, marks the wrap tiptap-view, and passes readonly down', async () => {
+		const m = await mountEditor({ readonly: true });
+		expect(document.querySelector('.tiptap-wrap')!.classList.contains('tiptap-view')).toBe(true);
+		// No toolbar while loading (and none ever, in readonly).
+		expect(h.capturedDeps!.readonly).toBe(true);
+		resolveWire(makeInstance());
+		await vi.waitFor(() => expect(skeleton()).toBeNull());
+		// Readonly host is not hidden while loading (view mode has no height to mask).
+		expect(document.querySelector('.ed-tbc')).toBeNull();
+		await m.unmount();
+	});
+
+	it('unmount during the async load tears the late instance down instead of leaking it', async () => {
+		const m = await mountEditor();
+		const inst = makeInstance();
+		await m.unmount(); // cancelled = true; detach runs
+		expect(h.calls).toContain('detach');
+		expect(h.calls).not.toContain('inst.teardown');
+		// The chunk resolves after unmount: the .then guard tears it down.
+		resolveWire(inst);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(inst.teardown).toHaveBeenCalledTimes(1);
+	});
+
+	it('teardown after ready detaches listeners before destroying the editor', async () => {
+		const m = await mountEditor();
+		resolveWire(makeInstance());
+		await vi.waitFor(() => expect(skeleton()).toBeNull());
+		await m.unmount();
+		// Order is the invariant: listeners off first, then the editor teardown.
+		const detach = h.calls.indexOf('detach');
+		const teardown = h.calls.indexOf('inst.teardown');
+		expect(detach).toBeGreaterThan(-1);
+		expect(teardown).toBeGreaterThan(detach);
+	});
+
+	it('wire resolving null (component died mid-load inside the wire) keeps the skeleton, no crash', async () => {
+		const m = await mountEditor();
+		resolveWire(null);
+		await vi.waitFor(() => expect(h.calls).toEqual(['attach', 'wire']));
+		// ready stays false: skeleton remains, host stays hidden.
+		expect(skeleton()).not.toBeNull();
+		expect(editorHost()!.classList.contains('hidden')).toBe(true);
+		await m.unmount();
+		// No instance teardown ran (nothing was created).
+		expect(h.calls).not.toContain('inst.teardown');
+	});
+});

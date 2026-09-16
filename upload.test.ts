@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { uploadImageFile } from './upload';
+import { pickImageFile, uploadImageFile } from './upload';
 
 describe('uploadImageFile', () => {
 	let origFetch: typeof fetch;
@@ -61,5 +61,110 @@ describe('uploadImageFile', () => {
 		await expect(uploadImageFile(file, '')).resolves.toEqual({
 			error: expect.stringContaining('not configured')
 		});
+	});
+
+	it('rejects a 200 with a malformed body instead of inserting src=undefined', async () => {
+		globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) } as Response);
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			error: expect.stringContaining('Malformed')
+		});
+	});
+
+	it('rejects a 200 with a non-string url', async () => {
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue({ ok: true, json: async () => ({ url: 42 }) } as Response);
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			error: expect.stringContaining('Malformed')
+		});
+	});
+});
+
+describe('pickImageFile', () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		document.body.replaceChildren();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		document.body.replaceChildren();
+	});
+
+	/** The transient input the picker mounts under body. */
+	function pickerInput(): HTMLInputElement {
+		const input = document.body.querySelector('input[type="file"]');
+		expect(input).not.toBeNull();
+		return input as HTMLInputElement;
+	}
+
+	function setFiles(input: HTMLInputElement, files: File[]) {
+		Object.defineProperty(input, 'files', { value: files, configurable: true });
+	}
+
+	it('resolves the chosen file on change', async () => {
+		const p = pickImageFile('image/*');
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
+		const input = pickerInput();
+		setFiles(input, [file]);
+		input.dispatchEvent(new Event('change'));
+		await expect(p).resolves.toBe(file);
+	});
+
+	it('resolves null on the cancel event', async () => {
+		const p = pickImageFile('image/*');
+		pickerInput().dispatchEvent(new Event('cancel'));
+		await expect(p).resolves.toBe(null);
+	});
+
+	it('resolves null via the focus-grace check (picker closed empty, no cancel event)', async () => {
+		const p = pickImageFile('image/*');
+		window.dispatchEvent(new Event('focus'));
+		await vi.advanceTimersByTimeAsync(300);
+		await expect(p).resolves.toBe(null);
+	});
+
+	it('fallback timer settles null when no events fire at all', async () => {
+		const p = pickImageFile('image/*');
+		await vi.advanceTimersByTimeAsync(2000);
+		await expect(p).resolves.toBe(null);
+	});
+
+	it('window blur defuses the fallback timer so a long browse is not cut off', async () => {
+		const p = pickImageFile('image/*');
+		// Blur = the native dialog has the focus (user is still browsing).
+		window.dispatchEvent(new Event('blur'));
+		await vi.advanceTimersByTimeAsync(10_000);
+		let settled: File | null | undefined;
+		void p.then((f) => (settled = f ?? null));
+		await Promise.resolve();
+		expect(settled).toBeUndefined(); // still pending — not cancelled mid-browse
+		// The dialog closes empty: refocus triggers the grace check instead.
+		window.dispatchEvent(new Event('focus'));
+		await vi.advanceTimersByTimeAsync(300);
+		await expect(p).resolves.toBe(null);
+	});
+
+	it('a change during the focus grace window wins over the cancel check', async () => {
+		const p = pickImageFile('image/*');
+		const file = new File([new Uint8Array(1)], 'y.png', { type: 'image/png' });
+		const input = pickerInput();
+		window.dispatchEvent(new Event('focus')); // arms the 300ms grace check
+		setFiles(input, [file]);
+		input.dispatchEvent(new Event('change')); // settles first
+		await vi.advanceTimersByTimeAsync(400); // grace check fires later
+		await expect(p).resolves.toBe(file); // first settlement wins
+	});
+
+	it('picks inside a shadow-root-provided container mount the input there', () => {
+		const host = document.createElement('div');
+		document.body.append(host);
+		const shadow = host.attachShadow({ mode: 'open' });
+		const mount = document.createElement('div');
+		shadow.append(mount);
+		void pickImageFile('image/*', mount);
+		expect(mount.querySelector('input[type="file"]')).not.toBeNull();
 	});
 });

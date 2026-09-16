@@ -19,11 +19,23 @@
 	--ed-shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
 }
 
-/* Dark mode: triggered by the `.dark` class on `<html>`, set
-   synchronously by app.html and maintained by mode-watcher. */
+/* Dark mode. Two triggers, OR'd together:
+   1. `.dark` on <html> — the WebLARS contract, set synchronously by app.html
+      and maintained by mode-watcher.
+   2. `data-ed-theme="dark"` on the editor surface itself (or an ancestor) —
+      the portable hook: a ported host can flip this attribute per instance
+      without owning an `html.dark` class. Precedence over trigger 1 is
+      irrelevant; both set the same custom properties.
+   `.sc-pop` and `.code-lang-menu` float at document level, so for them the
+   attribute selector only works via an ancestor (e.g. `html[data-ed-theme]`);
+   the plain-attribute branch below covers the .tiptap-wrap case directly. */
 html.dark .tiptap-wrap,
 html.dark .sc-pop,
-html.dark .code-lang-menu {
+html.dark .code-lang-menu,
+[data-ed-theme='dark'] .tiptap-wrap,
+[data-ed-theme='dark'] .sc-pop,
+[data-ed-theme='dark'] .code-lang-menu,
+.tiptap-wrap[data-ed-theme='dark'] {
 	--ed-border: rgb(255 255 255 / 0.14);
 	--ed-accent-bg: #303030;
 	--ed-accent-fg: #fafafa;
@@ -42,7 +54,8 @@ html.dark .code-lang-menu {
 	--ed-amber: #f59e0b;
 }
 
-html.dark .tiptap-wrap {
+html.dark .tiptap-wrap,
+.tiptap-wrap[data-ed-theme='dark'] {
 	--ed-fg: #ededed;
 	--ed-muted-bg: #262626;
 	--ed-primary: #ededed;

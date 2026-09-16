@@ -119,7 +119,7 @@ describe('context-menu state', () => {
 		expect(s.contextLinkUrl).toBe('https://draft');
 	});
 
-	it('setPanel registers hooks: toolbar-opened link form seeds + focuses, close refocuses', async () => {
+	it('panelHooks wiring: toolbar-opened link form seeds + focuses, close refocuses', async () => {
 		const input = document.createElement('input');
 		const focus = vi.spyOn(input, 'focus');
 		const run = vi.fn();
@@ -134,10 +134,11 @@ describe('context-menu state', () => {
 				if (h.onOpen) hooks.onOpen = h.onOpen;
 				if (h.onClose) hooks.onClose = h.onClose;
 			}
-		} as never;
+		};
 		const s = makeState({ getEditor: () => editor });
 		s.contextLinkInput = input;
-		s.setPanel(panel);
+		// Canonical wiring: the panel receives the ctx state's panelHooks.
+		panel.setPanelHooks(s.panelHooks);
 		hooks.onOpen!('link');
 		await vi.waitFor(() => expect(focus).toHaveBeenCalled());
 		expect(s.contextLinkOpen).toBe(true);

@@ -51,10 +51,11 @@
 	// above is annotated `: EditorTypes.HostProps = $props()` — adding a key
 	// to HostProps without destructuring it surfaces as a prop-type mismatch
 	// the next time it is used, and removing one surfaces as an unused destructure.
-	// A mechanical `Exclude<keyof HostProps, keyof typeof {...}>` fence triggered
-	// `svelte-check`'s "captures initial value" warning for every prop and was
-	// dropped; the structural annotation plus review on HostProps is the guard.
-	// Kept: readonly-capture + reactive uploadUrl / instance guards remain.
+	// (A mechanical `Exclude<keyof HostProps, keyof typeof {...}>` fence was
+	// tried and dropped: it triggered svelte-check's "captures initial value"
+	// warning on every prop.) The structural annotation plus review on
+	// HostProps is the guard. Kept: the readonly-capture guard (see
+	// mountSnapshot below) + reactive uploadUrl / instance guards.
 
 	// Portable upload: no baked-in endpoint. WebLARS hosts pass
 	// `uploadUrl={DEFAULT_WEBLARS_UPLOAD_URL}` explicitly (see KbPageForm);
@@ -144,14 +145,18 @@
 		if (editor && !editor.isDestroyed) setSlashUploadHandler(editor, handler);
 	});
 
-	// Dev-only guard: `readonly` is read once at mount (editable flag,
-	// keydown target, edit-only wiring). Flipping it without remounting
-	// does nothing — warn instead of silently ignoring the change.
-	const initialReadonly = readonly;
+	// Mount snapshot for the dev-only guard below: `readonly` is read once at
+	// mount (editable flag, keydown target, edit-only wiring). The value is
+	// captured through a closure because a direct reference outside a
+	// reactive context trips state_referenced_locally. The guard is
+	// dev-only: in production the prop change stays a silent no-op
+	// (documented on HostProps.readonly).
+	const readReadonly = () => readonly;
+	const mountSnapshot = { readonly: readReadonly() };
 	$effect(() => {
-		// Access `readonly` so this effect re-runs when the prop changes.
+		// Read `readonly` so this effect re-runs when the prop changes.
 		const cur = readonly;
-		if (cur !== initialReadonly) {
+		if (import.meta.env.DEV && cur !== mountSnapshot.readonly) {
 			console.warn(
 				'Editor: `readonly` is read once at mount. Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/editor.md.'
 			);

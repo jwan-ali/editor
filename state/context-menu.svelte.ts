@@ -5,7 +5,6 @@ import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from '../editor-menus';
 import { editorMenus } from '../editor-menus';
-import type { PanelState } from './panel.svelte';
 import {
 	anchorVisibleInContainer,
 	CONTEXT_MENU_FLIP_PX,
@@ -310,6 +309,13 @@ export function createContextMenuState(opts: {
 	// find.panelHooks so the shell can wire both uniformly via
 	// panel.setPanelHooks(...). Keeping choreography in hooks (not $effects)
 	// is the load-bearing pattern in docs/editor.md.
+	// Panel hooks for the toolbar-opened link form — same shape as
+	// find.panelHooks so the shell can wire both uniformly via
+	// panel.setPanelHooks(...). Open seeds the href and focuses the input
+	// exactly like the bubble form; close hands focus back to the document
+	// (the bubble form keeps its own closeEditForm path, which refocuses with
+	// the selection it acts on still alive). Keeping choreography in hooks
+	// (not $effects) is the load-bearing pattern in docs/editor.md.
 	const panelHooks = {
 		onOpen: (id: string) => {
 			if (id === 'link') void openLinkForm('', 'accumulate');
@@ -318,20 +324,6 @@ export function createContextMenuState(opts: {
 			if (id === 'link') opts.getEditor()?.chain().focus().run();
 		}
 	};
-
-	/**
-	 * Late-binding wiring: the ctx state is created before the panel state in
-	 * Editor.svelte, so Editor calls this once after both exist. Registers
-	 * the toolbar-opened link form's panel hooks — open seeds the href and
-	 * focuses the input exactly like the bubble form; close hands focus back
-	 * to the document (the bubble form keeps its own closeEditForm path,
-	 * which refocuses with the selection it acts on still alive).
-	 *
-	 * @deprecated Prefer wiring via `panel.setPanelHooks(ctx.panelHooks)` (uniform with find.panelHooks) — this wrapper exists for callers that still use the late-binding form.
-	 */
-	function setPanel(panelState: PanelState) {
-		panelState.setPanelHooks(panelHooks);
-	}
 
 	function clearHoverTimers() {
 		clearTimeout(hoverTimer);
@@ -394,7 +386,6 @@ export function createContextMenuState(opts: {
 		runMenuAction,
 		openLinkForm,
 		panelHooks,
-		setPanel,
 		clearHoverTimers,
 		get closeGraceTimer() {
 			return closeGraceTimer;
