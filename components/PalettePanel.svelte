@@ -1,17 +1,15 @@
 <script lang="ts">
-	import type { PanelState, MenuId } from '../state/panel.svelte';
+	import type { PanelState } from '../state/panel.svelte';
 	import Swatches from './Swatches.svelte';
 
 	let {
 		panel,
-		id,
 		label,
 		colors,
 		current,
 		pick
 	}: {
 		panel: PanelState;
-		id: MenuId;
 		label: string;
 		colors: readonly string[];
 		current: string | null;
@@ -24,7 +22,7 @@
 	role="dialog"
 	aria-label={label}
 	tabindex="-1"
-	use:panel.panelAction={id}
+	use:panel.panelAction
 	onkeydown={panel.panelKeys}
 >
 	<Swatches {colors} {current} {pick} />

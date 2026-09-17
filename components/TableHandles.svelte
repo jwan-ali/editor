@@ -1,16 +1,7 @@
 <script lang="ts">
-	import {
-		BetweenHorizontalEnd,
-		BetweenHorizontalStart,
-		BetweenVerticalEnd,
-		BetweenVerticalStart,
-		PanelLeft,
-		PanelTop,
-		Table2,
-		Trash2
-	} from '@lucide/svelte';
-	import type { Component } from 'svelte';
+	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
+	import { contextMenuRegistry, editorMenus, type EditorMenusConfig } from '../editor-menus';
 	import {
 		caretCellInfo,
 		computeHandles,
@@ -23,11 +14,14 @@
 
 	let {
 		getEditor,
-		runAction
+		runAction,
+		menus = editorMenus
 	}: {
 		getEditor: () => Editor | null;
 		/** Registry action dispatch (same path ContextBubble uses). */
 		runAction: (id: string) => void;
+		/** Menu config — the bubble lists the band's actions from menus.table.edit. */
+		menus?: EditorMenusConfig;
 	} = $props();
 
 	// Handles for the band the pointer is over; empty hides the whole overlay.
@@ -37,30 +31,31 @@
 	// The hovered (or open) band, drawn as a translucent preview rectangle.
 	let preview = $state<{ x: number; y: number; w: number; h: number } | null>(null);
 
-	// Rows stack vertically (arrows at top/bottom), columns horizontally.
-	const ADD_ICONS = {
-		row: { before: BetweenVerticalStart, after: BetweenVerticalEnd },
-		column: { before: BetweenHorizontalStart, after: BetweenHorizontalEnd }
-	} as const;
+	// Band membership: which configured action ids belong on the row vs column
+	// bubble. Everything else in menus.table.edit (mergeOrSplit, etc.) stays
+	// reachable through the selection-bubble path.
+	const ROW_BAND_IDS = ['addRowBefore', 'addRowAfter', 'toggleHeaderRow', 'deleteRow'];
+	const COLUMN_BAND_IDS = [
+		'addColumnBefore',
+		'addColumnAfter',
+		'toggleHeaderColumn',
+		'deleteColumn'
+	];
 
-	type BubbleAction = { id: string; label: string; icon: Component };
-
-	function bubbleActions(handle: HandlePosition): BubbleAction[] {
-		if (handle.side === 'row') {
-			return [
-				{ id: 'addRowBefore', label: 'Insert row above', icon: ADD_ICONS.row.before },
-				{ id: 'addRowAfter', label: 'Insert row below', icon: ADD_ICONS.row.after },
-				{ id: 'toggleHeaderRow', label: 'Header row', icon: PanelTop },
-				{ id: 'deleteRow', label: 'Delete row', icon: Trash2 }
-			];
-		}
-		return [
-			{ id: 'addColumnBefore', label: 'Insert column left', icon: ADD_ICONS.column.before },
-			{ id: 'addColumnAfter', label: 'Insert column right', icon: ADD_ICONS.column.after },
-			{ id: 'toggleHeaderColumn', label: 'Header column', icon: PanelLeft },
-			{ id: 'deleteColumn', label: 'Delete column', icon: Trash2 }
-		];
+	// Registry-driven (labels/icons/config all come from menus.table.edit via
+	// contextMenuRegistry — same source ContextBubble resolves from), unknown
+	// ids dropped silently like resolveMenuActions does.
+	function bubbleActions(handle: HandlePosition) {
+		const band = handle.side === 'row' ? ROW_BAND_IDS : COLUMN_BAND_IDS;
+		return menus.enabled
+			? menus.table.edit
+					.filter((id) => band.includes(id))
+					.map((id) => contextMenuRegistry[id])
+					.filter((a) => Boolean(a))
+			: [];
 	}
+
+	const showDeleteTable = $derived(menus.enabled && menus.table.edit.includes('deleteTable'));
 
 	function onPointerMove(e: PointerEvent) {
 		const editor = getEditor();
@@ -110,8 +105,8 @@
 		const handle = openHandle;
 		const editor = getEditor();
 		const tableEl = editor ? caretCellInfo(editor)?.tableEl : undefined;
-		const bandCommand = handle && editor && tableEl ? BAND_COMMANDS[id] : undefined;
-		if (bandCommand && editor && tableEl && handle) bandCommand(editor, handle.index, tableEl);
+		const bandCommand = BAND_COMMANDS[id];
+		if (handle && editor && tableEl && bandCommand) bandCommand(editor, handle.index, tableEl);
 		else runAction(id);
 		closeBubble();
 		handles = [];
@@ -133,22 +128,18 @@
 	function onWindowScrollOrResize() {
 		closeBubble();
 		handles = [];
-		preview = null;
 	}
-
-	$effect(() => {
-		document.addEventListener('pointerdown', onDocPointerDown, true);
-		window.addEventListener('scroll', onWindowScrollOrResize, true);
-		window.addEventListener('resize', onWindowScrollOrResize);
-		return () => {
-			document.removeEventListener('pointerdown', onDocPointerDown, true);
-			window.removeEventListener('scroll', onWindowScrollOrResize, true);
-			window.removeEventListener('resize', onWindowScrollOrResize);
-		};
-	});
 </script>
 
-<svelte:window onpointermove={onPointerMove} />
+<!-- Declarative globals: capture-phase pointerdown (outside press closes the
+     bubble) + scroll/resize (geometry goes stale → close). Svelte tears them
+     down with the component; no manual add/remove pair to keep in sync. -->
+<svelte:document onpointerdowncapture={onDocPointerDown} />
+<svelte:window
+	onpointermove={onPointerMove}
+	onscrollcapture={onWindowScrollOrResize}
+	onresize={onWindowScrollOrResize}
+/>
 {#if handles.length > 0}
 	{#each handles as handle (handle.side)}
 		<button
@@ -192,19 +183,21 @@
 					data-tip={a.label}
 					onclick={() => act(a.id)}
 				>
-					<a.icon class="ed-ic"></a.icon>
+					{#if a.icon}<a.icon class="ed-ic"></a.icon>{/if}
 				</button>
 			{/each}
-			<span class="ed-sep" aria-hidden="true"></span>
-			<button
-				type="button"
-				class="ed-cmb ed-danger"
-				aria-label="Delete table"
-				data-tip="Delete table"
-				onclick={() => act('deleteTable')}
-			>
-				<Table2 class="ed-ic"></Table2>
-			</button>
+			{#if showDeleteTable}
+				<span class="ed-sep" aria-hidden="true"></span>
+				<button
+					type="button"
+					class="ed-cmb ed-danger"
+					aria-label="Delete table"
+					data-tip="Delete table"
+					onclick={() => act('deleteTable')}
+				>
+					<Table2 class="ed-ic"></Table2>
+				</button>
+			{/if}
 		</div>
 	{/if}
 {/if}

@@ -1,6 +1,15 @@
+<script module lang="ts">
+	import { COLOR_NAMES } from '../constants';
+
+	// COLOR_NAMES is exhaustive over the palette hexes (a missing name is a
+	// compile error there); documents can still reference retired hexes, so the
+	// lookup runs through a widened string-keyed view and falls back to the hex.
+	// Invariant — module scope: one instance per app, not per component.
+	const NAMED: Readonly<Record<string, string>> = COLOR_NAMES;
+</script>
+
 <script lang="ts">
 	import { Ban } from '@lucide/svelte';
-	import { COLOR_NAMES } from '../constants';
 
 	let {
 		colors,
@@ -11,11 +20,6 @@
 		current: string | null;
 		pick: (hex: string | null) => void;
 	} = $props();
-
-	// COLOR_NAMES is exhaustive over the palette hexes (a missing name is a
-	// compile error there); documents can still reference retired hexes, so the
-	// lookup runs through a widened string-keyed view and falls back to the hex.
-	const NAMED: Readonly<Record<string, string>> = COLOR_NAMES;
 
 	/** Human-readable name for aria-label/tooltips — hex codes read terribly. */
 	function colorName(hex: string): string {

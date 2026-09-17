@@ -7,13 +7,14 @@
 	import LinkForm from './LinkForm.svelte';
 
 	let {
-		ctx,
+		bubble,
 		panel,
 		readonly,
 		withEditor,
 		menus = editorMenus
 	}: {
-		ctx: ContextMenuStore;
+		/** The selection/link/image bubble store. */
+		bubble: ContextMenuStore;
 		panel: PanelState;
 		readonly: boolean;
 		withEditor: (fn: (editor: Editor) => void) => void;
@@ -27,9 +28,9 @@
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
 	const actions = $derived(
-		ctx.contextMenu ? resolveMenuActions(ctx.contextMenu.type, readonly, menus) : []
+		bubble.contextMenu ? resolveMenuActions(bubble.contextMenu.type, readonly, menus) : []
 	);
-	const isLink = $derived(ctx.contextMenu?.type === 'link');
+	const isLink = $derived(bubble.contextMenu?.type === 'link');
 
 	// Preview card, link branch: shows where a link goes before you act on it.
 	// Guarded on readonly — the Edit affordance exists only in edit mode.
@@ -37,13 +38,13 @@
 	// (falls back to the hovered link's href), matching the other paths.
 	function openEditForm() {
 		if (readonly) return;
-		void ctx.openLinkForm(ctx.contextMenu?.href ?? '', 'accumulate');
+		void bubble.openLinkForm(bubble.contextMenu?.href ?? '', 'accumulate');
 	}
 
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
 	// which does not apply to the bubble.
 	function closeEditForm() {
-		ctx.contextLinkOpen = false;
+		bubble.contextLinkOpen = false;
 		withEditor((ed) => ed.chain().focus().run());
 	}
 </script>
@@ -59,10 +60,10 @@
 	>
 		<LinkForm
 			{panel}
-			bind:linkUrl={ctx.contextLinkUrl}
-			bind:linkInput={ctx.contextLinkInput}
+			bind:linkUrl={bubble.contextLinkUrl}
+			bind:linkInput={bubble.contextLinkInput}
 			hasLink={isLink}
-			href={ctx.contextMenu?.href ?? ''}
+			href={bubble.contextMenu?.href ?? ''}
 			compact
 			{withEditor}
 			onclose={closeEditForm}
@@ -75,14 +76,18 @@
 	     labeled actions. -->
 	<div class="ed-linkcard">
 		<div class="ed-linkcard-url">
-			<a href={ctx.contextMenu?.href ?? '#'} target="_blank" rel="noopener">
-				{ctx.contextMenu?.href}
+			<a href={bubble.contextMenu?.href ?? '#'} target="_blank" rel="noopener">
+				{bubble.contextMenu?.href}
 			</a>
 		</div>
 		<div class="ed-linkcard-actions">
 			{#each actions as action (action.id)}
 				{#if action.id !== 'editLink'}
-					<button type="button" class="ed-linkcard-act" onclick={() => ctx.runMenuAction(action)}>
+					<button
+						type="button"
+						class="ed-linkcard-act"
+						onclick={() => bubble.runMenuAction(action)}
+					>
 						{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
 						<span>{action.label}</span>
 					</button>
@@ -137,7 +142,7 @@
 					class="ed-cmb"
 					aria-label={action.label}
 					data-tip={action.label}
-					onclick={() => ctx.runMenuAction(action)}
+					onclick={() => bubble.runMenuAction(action)}
 				>
 					{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
 				</button>
@@ -146,20 +151,20 @@
 	</div>
 {/snippet}
 
-{#if ctx.contextMenu && actions.length > 0}
+{#if bubble.contextMenu && actions.length > 0}
 	<div
-		bind:this={ctx.contextMenuEl}
+		bind:this={bubble.contextMenuEl}
 		class="ed-bubble"
-		class:below={ctx.contextMenu.below}
-		class:ed-bubble--card={isLink && !ctx.contextLinkOpen}
-		style="left: {ctx.contextMenu.x}px; top: {ctx.contextMenu.y -
-			(ctx.contextMenu.below ? 0 : BUBBLE_GAP_PX)}px;"
+		class:below={bubble.contextMenu.below}
+		class:ed-bubble--card={isLink && !bubble.contextLinkOpen}
+		style="left: {bubble.contextMenu.x}px; top: {bubble.contextMenu.y -
+			(bubble.contextMenu.below ? 0 : BUBBLE_GAP_PX)}px;"
 		role="toolbar"
 		aria-label="Editor actions"
 		tabindex="-1"
 		onpointerdown={(e) => e.preventDefault()}
 	>
-		{#if (ctx.contextMenu.type === 'text' || ctx.contextMenu.type === 'link') && ctx.contextLinkOpen}
+		{#if (bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') && bubble.contextLinkOpen}
 			{@render editForm()}
 		{:else if isLink}
 			{@render linkPreviewCard()}

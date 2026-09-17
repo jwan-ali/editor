@@ -1,13 +1,13 @@
 // Editor shell state — the store graph Editor.svelte used to build inline
-// (panel + toolbar + find + ctx + tooltip + table grid), their cross-wiring
+// (panel + toolbar + find + bubble + tooltip + table grid), their cross-wiring
 // via panel hooks, and the palette config map. The component keeps only
 // props, DOM bindings, the mount lifecycle and the template; everything here
 // is runes state with injected getters, so it is testable without a mounted
 // editor (same idiom as the individual state modules).
 //
-// Creation order matters twice: ctx needs a lazy `getOpenMenu` handle on the
-// panel, and both domain states register their choreography onto the panel
-// via setPanelHooks once both exist. The panel hooks then carry ALL
+// Creation order matters twice: the bubble (context-menu state) needs a lazy
+// `getOpenMenu` handle on the panel, and both domain states register their
+// choreography onto the panel via setPanelHooks once both exist. The panel hooks then carry ALL
 // open/close choreography — find (seed/focus/clear), the toolbar link form,
 // the host's onFindOpen mirror — with no $effect watching `openMenu`.
 
@@ -22,7 +22,7 @@ import { createContextMenuState } from './context-menu.svelte';
 import { createTooltipState } from './tooltip.svelte';
 import { createTableGridState } from './table-grid.svelte';
 
-/** Config for one swatch palette panel (toolbar slot and ctx slot share it). */
+/** Config for one swatch palette panel (toolbar slot and bubble slot share it). */
 export type PaletteConfig = {
 	label: string;
 	colors: readonly string[];
@@ -59,7 +59,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	const find = createFindState(getEditor, opts.getContainerEl, getReadonly, () => panel);
 	panel.setPanelHooks(find.panelHooks);
 
-	const ctx = createContextMenuState({
+	const bubble = createContextMenuState({
 		getEditor,
 		getContainerEl: opts.getContainerEl,
 		getReadonly,
@@ -74,9 +74,9 @@ export function createEditorShellState(opts: EditorShellOpts) {
 			panel.closeIfMenu('ctxHighlight');
 		}
 	});
-	// Canonical hook wiring (uniform with find.panelHooks): ctx exposes
+	// Canonical hook wiring (uniform with find.panelHooks): the bubble exposes
 	// panelHooks; the shell is the only wiring site.
-	panel.setPanelHooks(ctx.panelHooks);
+	panel.setPanelHooks(bubble.panelHooks);
 
 	// Readonly host mirror: onFindOpen fires on find-bar transitions (the
 	// host blurs surrounding chrome while the bar is up). `readonly` is read
@@ -134,7 +134,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		ctxHighlight: HIGHLIGHT_PALETTE
 	};
 
-	return { panel, toolbar, find, ctx, tooltip, tableGrid, actions, palettes };
+	return { panel, toolbar, find, bubble, tooltip, tableGrid, actions, palettes };
 }
 
 export type EditorShellState = ReturnType<typeof createEditorShellState>;

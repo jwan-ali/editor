@@ -34,17 +34,16 @@ export function runContextAction(
 ): void {
 	const action = contextMenuRegistry[id];
 	if (!action?.run || !editor) return;
-	// Anchor-less registry actions are table-commands; fall back to 'table'
-	// but warn in dev so new anchors don't hide behind the default.
-	// `type` is spread last: an explicit-but-undefined ctx.type must not
-	// clobber the resolved value.
-	const type: MenuTargetType = ctx.type ?? 'table';
+	// Anchor-bearing dispatches must name their target type — dev-warn so new
+	// anchors don't hide behind the 'table' fallback below.
 	if (!ctx.type && typeof ctx.el !== 'undefined') {
 		if (import.meta.env.DEV)
 			console.warn(`runContextAction("${id}"): missing type with anchor — supply ctx.type`);
 		return;
 	}
-	action.run({ editor, ...ctx, type });
+	// Anchor-less registry actions are table-commands; `type` is spread last so
+	// an explicit-but-undefined ctx.type cannot clobber the resolved value.
+	action.run({ editor, ...ctx, type: ctx.type ?? 'table' });
 }
 
 /** Apply a text color (null = unset) to the caret's selection. */

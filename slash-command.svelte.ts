@@ -63,7 +63,7 @@ export function setSlashUploadHandler(editor: Editor, handler: SlashUploadHandle
 // per-editor handler (Editor.svelte's doUpload). Without one the portable
 // default is "not configured" — same path as Editor.svelte's doUpload when
 // no uploadUrl/uploadImage is supplied, instead of posting to a WebLARS path.
-async function uploadAndInsert(editor: Editor, file: File): Promise<void> {
+async function uploadViaHost(editor: Editor, file: File): Promise<void> {
 	const upload: SlashUploadHandler =
 		slashUploadHandlers.get(editor) ?? (async () => ({ error: UPLOAD_NOT_CONFIGURED_MESSAGE }));
 	await uploadAndInsertImage(editor, file, upload, (message) => {
@@ -183,7 +183,7 @@ export const slashCommands: SlashCommandItem[] = [
 			const container =
 				(wrap as unknown as HTMLElement | DocumentFragment | null) ?? shadowRoot ?? document.body;
 			pickImageFile('image/*', container).then((file) => {
-				if (file) uploadAndInsert(editor, file);
+				if (file) uploadViaHost(editor, file);
 			});
 		}
 	},

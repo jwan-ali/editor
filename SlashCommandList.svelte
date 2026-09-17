@@ -10,12 +10,10 @@
 	// this, arrow keys can move the active item out of view on short viewports.
 	let listEl: HTMLDivElement;
 	$effect(() => {
-		// Reading (and using) the index is the tracked dependency; the guard
-		// never fires in practice (the index is always >= 0).
-		const { selectedIndex } = state;
-		if (selectedIndex >= 0) {
-			listEl?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
-		}
+		// Reading the index is the tracked dependency: scroll on every selection
+		// change (the query itself is what keeps the active row in view).
+		void state.selectedIndex;
+		listEl?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
 	});
 </script>
 

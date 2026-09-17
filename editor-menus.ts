@@ -2,6 +2,7 @@ import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { mergeOrSplit } from './table-handles';
 import { openInNewTab } from './link-url';
+import { selectElement, deleteImageAtElement } from './menu-dom';
 import {
 	ArrowUpRight,
 	Bold,
@@ -134,31 +135,8 @@ const copyText = async (text?: string) => {
 	}
 };
 
-// The link/image actions act on the hovered element, not the caret — the
-// caret is wherever the user last clicked, so place it on the element first.
-// posAtDOM(el, 0) lands at the element's start; for a link that is the mark
-// boundary, which `marksAt` includes, so extending the mark range covers it.
-const selectElement = (editor: Editor, el: HTMLElement) => {
-	const pos = editor.view.posAtDOM(el, 0);
-	if (typeof pos === 'number') editor.chain().focus().setTextSelection(pos).run();
-	return pos;
-};
-
-// Deletes the image node at `el`. Named for what it does to the document —
-// the caret is placed on the node first (leaf nodes report their position one
-// step after their start, hence the +1 retry), then the selection is removed.
-const deleteImageAtElement = (editor: Editor, el: HTMLElement) => {
-	let pos = editor.view.posAtDOM(el, 0);
-	if (typeof pos !== 'number') return;
-	let node = editor.state.doc.nodeAt(pos);
-	if (!node || node.type.name !== 'image') {
-		// Leaf nodes report their position one step after their start.
-		pos += 1;
-		node = editor.state.doc.nodeAt(pos);
-		if (!node || node.type.name !== 'image') return;
-	}
-	editor.chain().focus().setNodeSelection(pos).deleteSelection().run();
-};
+// Link/image actions act on the hovered element via the DOM→caret helpers in
+// menu-dom.ts (selectElement / deleteImageAtElement).
 
 export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 	open: {
@@ -190,10 +168,8 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		icon: Unlink,
 		run: ({ editor, el }) => {
 			if (!el) return;
-			const pos = selectElement(editor, el);
-			if (typeof pos === 'number') {
-				editor.chain().focus().extendMarkRange('link').unsetLink().run();
-			}
+			selectElement(editor, el);
+			editor.chain().focus().extendMarkRange('link').unsetLink().run();
 		}
 	},
 	removeImage: {

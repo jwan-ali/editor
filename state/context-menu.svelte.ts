@@ -167,13 +167,12 @@ export function createContextMenuState(opts: {
 			}
 			const from = editor.view.coordsAtPos(selection.from);
 			const to = editor.view.coordsAtPos(selection.to);
-			const top = Math.min(from.top, to.top);
-			setMenu({
-				...contextMenu,
-				x: (from.left + to.right) / 2,
-				y: top < CONTEXT_MENU_FLIP_PX ? Math.max(from.bottom, to.bottom) : top,
-				below: top < CONTEXT_MENU_FLIP_PX
-			});
+			// Shared bubble rule (placement.ts): sit above, flip below near the top.
+			const { y, below } = flipAboveBelow(
+				{ top: Math.min(from.top, to.top), bottom: Math.max(from.bottom, to.bottom) },
+				CONTEXT_MENU_FLIP_PX
+			);
+			setMenu({ ...contextMenu, x: (from.left + to.right) / 2, y, below });
 			return;
 		}
 		if (activeContextEl) {
@@ -188,50 +187,65 @@ export function createContextMenuState(opts: {
 		}
 	}
 
-	function onWindowPointerMove(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
-		const t = e.target as HTMLElement;
-		const containerEl = opts.getContainerEl();
-		if (!contextLinkOpen && containerEl?.contains(t) && e.buttons === 0) {
-			const link = t.closest('a');
-			const img = t.closest('img');
-			const el = (link ?? img) as HTMLElement | null;
-			const type = link ? 'link' : img ? 'image' : null;
-			const menus = opts.getMenus?.() ?? editorMenus;
-			if (type && el && menus.enabled && menus[type as 'link' | 'image'].event === 'hover') {
-				if (hoverTargetEl !== el) {
-					clearTimeout(hoverTimer);
-					hoverTargetEl = el;
-					hoverTimer = setTimeout(() => {
-						if (el.isConnected) openContextMenu(type as MenuTargetType, el);
-					}, menus.showDelay);
-				}
-			} else {
+	// Hover tracking: arm the open timer for the link/image under the pointer.
+	// Skipped while a drag is in progress (e.buttons), while the link form is
+	// open, or when the pointer is outside the editor container.
+	function trackHoverTarget(
+		t: HTMLElement,
+		containerEl: HTMLElement | null | undefined,
+		e: PointerEvent
+	) {
+		if (contextLinkOpen || !containerEl?.contains(t) || e.buttons !== 0) {
+			clearTimeout(hoverTimer);
+			hoverTargetEl = null;
+			return;
+		}
+		const link = t.closest('a');
+		const img = t.closest('img');
+		const el = (link ?? img) as HTMLElement | null;
+		const type = link ? 'link' : img ? 'image' : null;
+		const menus = opts.getMenus?.() ?? editorMenus;
+		if (type && el && menus.enabled && menus[type as 'link' | 'image'].event === 'hover') {
+			if (hoverTargetEl !== el) {
 				clearTimeout(hoverTimer);
-				hoverTargetEl = null;
+				hoverTargetEl = el;
+				hoverTimer = setTimeout(() => {
+					if (el.isConnected) openContextMenu(type as MenuTargetType, el);
+				}, menus.showDelay);
 			}
 		} else {
 			clearTimeout(hoverTimer);
 			hoverTargetEl = null;
 		}
-		if (contextMenu && (contextMenu.type === 'link' || contextMenu.type === 'image')) {
-			if (contextLinkOpen) return;
-			const under = document.elementFromPoint(e.clientX, e.clientY);
-			if (
-				under &&
-				(contextMenuEl?.contains(under) ||
-					contextMenu.el.contains(under) ||
-					openPanelEl?.contains(under))
-			) {
-				clearTimeout(closeGraceTimer);
-			} else {
-				clearTimeout(closeGraceTimer);
-				closeGraceTimer = setTimeout(() => {
-					closeGraceTimer = undefined;
-					setMenu(null);
-					refreshContextMenu();
-				}, HOVER_CLOSE_GRACE_MS);
-			}
+	}
+
+	// Grace close: an open link/image hover menu stays open only while the
+	// pointer is over the menu, its anchor or an open panel — with a grace
+	// period for the gap between them.
+	function graceCloseHoverMenu(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
+		if (!contextMenu || (contextMenu.type !== 'link' && contextMenu.type !== 'image')) return;
+		if (contextLinkOpen) return;
+		const under = document.elementFromPoint(e.clientX, e.clientY);
+		if (
+			under &&
+			(contextMenuEl?.contains(under) ||
+				contextMenu.el.contains(under) ||
+				openPanelEl?.contains(under))
+		) {
+			clearTimeout(closeGraceTimer);
+		} else {
+			clearTimeout(closeGraceTimer);
+			closeGraceTimer = setTimeout(() => {
+				closeGraceTimer = undefined;
+				setMenu(null);
+				refreshContextMenu();
+			}, HOVER_CLOSE_GRACE_MS);
 		}
+	}
+
+	function onWindowPointerMove(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
+		trackHoverTarget(e.target as HTMLElement, opts.getContainerEl(), e);
+		graceCloseHoverMenu(e, openPanelEl);
 	}
 
 	function onDocPointerDown(

@@ -12,7 +12,7 @@
 	role="dialog"
 	aria-label="Insert table"
 	tabindex="-1"
-	use:panel.panelAction={'table'}
+	use:panel.panelAction
 	onkeydown={grid.tableGridKeys}
 >
 	<div class="ed-tgrid" role="grid" aria-label="Table size">

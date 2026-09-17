@@ -24,24 +24,12 @@ function defaultShortcutFormatter(keys: string[]): string {
 
 export type ShortcutFormatter = (keys: string[]) => string;
 
-// Mutable default behind a test seam: tests can swap it and restore without
-// polluting module state for sibling suites that race the load-time sniff.
-let shortcutFormatter: ShortcutFormatter = defaultShortcutFormatter;
-
-/** Replace the platform-aware default shortcut-label formatter. */
-export function setShortcutFormatter(fn: ShortcutFormatter): void {
-	shortcutFormatter = fn;
-}
-
-/** Reset to the platform-aware default (tests only). */
-export function resetShortcutFormatter(): void {
-	shortcutFormatter = defaultShortcutFormatter;
-}
-
-/** Format a shortcut list as a platform-aware label (tooltips, menus). */
+/** Format a shortcut list as a platform-aware label (tooltips, menus).
+ * The `formatter` parameter is the override seam — the default sniffs the
+ * platform once at module load. */
 export function kbShortcut(
 	keys: string[],
-	formatter: ShortcutFormatter = shortcutFormatter
+	formatter: ShortcutFormatter = defaultShortcutFormatter
 ): string {
 	return formatter(keys);
 }
@@ -51,48 +39,37 @@ export const BLOCK_TYPES = [
 		key: 'paragraph' as const,
 		label: 'Paragraph',
 		icon: Type as Component,
-		// Getters, not precomputed strings: labels must evaluate at render
-		// time so a host's setShortcutFormatter override (which may register
-		// after this module loads) still wins.
-		get shortcut() {
-			return kbShortcut(['Alt', '0']);
-		},
+		// Evaluated once at module load (the formatter sniffs the platform
+		// synchronously); kbShortcut's `formatter` param is the override seam.
+		shortcut: kbShortcut(['Alt', '0']),
 		action: (e: Editor) => e.chain().focus().setParagraph().run()
 	},
 	{
 		key: 'heading1' as const,
 		label: 'Heading 1',
 		icon: Heading1 as Component,
-		get shortcut() {
-			return kbShortcut(['Alt', '1']);
-		},
+		shortcut: kbShortcut(['Alt', '1']),
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 1 }).run()
 	},
 	{
 		key: 'heading2' as const,
 		label: 'Heading 2',
 		icon: Heading2 as Component,
-		get shortcut() {
-			return kbShortcut(['Alt', '2']);
-		},
+		shortcut: kbShortcut(['Alt', '2']),
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 2 }).run()
 	},
 	{
 		key: 'heading3' as const,
 		label: 'Heading 3',
 		icon: Heading3 as Component,
-		get shortcut() {
-			return kbShortcut(['Alt', '3']);
-		},
+		shortcut: kbShortcut(['Alt', '3']),
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 3 }).run()
 	},
 	{
 		key: 'heading4' as const,
 		label: 'Heading 4',
 		icon: Heading4 as Component,
-		get shortcut() {
-			return kbShortcut(['Alt', '4']);
-		},
+		shortcut: kbShortcut(['Alt', '4']),
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 4 }).run()
 	}
 ] as const;
@@ -127,6 +104,15 @@ export const ALIGN_OPTIONS = [
 export type BlockTypeKey = (typeof BLOCK_TYPES)[number]['key'];
 export type AlignKey = (typeof ALIGN_OPTIONS)[number]['key'];
 
+// Heading level probes for readToolbar — invariant, hoisted out of the
+// rAF-coalesced refresh path.
+const HEADING_PROBES = [
+	['heading1', 1],
+	['heading2', 2],
+	['heading3', 3],
+	['heading4', 4]
+] as const;
+
 export function createToolbarState(getEditor: () => Editor | null) {
 	const tb = $state({
 		undo: false,
@@ -160,14 +146,8 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		tb.strike = editor.isActive('strike');
 		tb.code = editor.isActive('code');
 		tb.link = editor.isActive('link');
-		const headingLevels = [
-			['heading1', 1],
-			['heading2', 2],
-			['heading3', 3],
-			['heading4', 4]
-		] as const;
 		tb.blockType =
-			headingLevels.find(([, level]) => editor.isActive('heading', { level }))?.[0] ?? 'paragraph';
+			HEADING_PROBES.find(([, level]) => editor.isActive('heading', { level }))?.[0] ?? 'paragraph';
 		tb.quote = editor.isActive('blockquote');
 		tb.codeBlock = editor.isActive('codeBlock');
 		tb.bulletList = editor.isActive('bulletList');

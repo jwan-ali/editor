@@ -38,7 +38,7 @@ describe('panel state', () => {
 		const el = document.createElement('button');
 		p.toggleMenu('color', el);
 		// Same write use:panel performs when a panel renders.
-		p.panelAction(document.createElement('div') as unknown as HTMLDivElement, 'color');
+		p.panelAction(document.createElement('div') as unknown as HTMLDivElement);
 		p.closeMenu();
 		expect(p.openMenu).toBe(null);
 		expect(p.openTriggerEl).toBe(null);

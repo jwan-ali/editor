@@ -113,15 +113,17 @@ export function createFindState(
 	}
 
 	function replaceCurrent() {
-		if (!findCommands() || findTotal === 0) return;
-		findCommands()!.replace();
+		const cmds = findCommands();
+		if (!cmds || findTotal === 0) return;
+		cmds.replace();
 		syncFindState();
 		scrollToCurrentMatch();
 	}
 
 	function replaceAll() {
-		if (!findCommands() || findTotal === 0) return;
-		findCommands()!.replaceAll();
+		const cmds = findCommands();
+		if (!cmds || findTotal === 0) return;
+		cmds.replaceAll();
 		syncFindState();
 	}
 

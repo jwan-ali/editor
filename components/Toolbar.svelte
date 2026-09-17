@@ -204,7 +204,7 @@
 	{@render toolButton(ListChecks, 'Task list', toolbar.tb.taskList, false, () =>
 		withEditor((e) => e.chain().focus().toggleTaskList().run())
 	)}
-	{@render toolDropdown('table', 'Insert table', panel.openMenu === 'table', tableChildren)}
+	{@render toolDropdown('table', 'Insert table', false, tableChildren)}
 	{@render toolButton(
 		Minus,
 		'Divider',
@@ -221,12 +221,5 @@
 	{@render toolButton(RemoveFormatting, 'Clear formatting', false, false, () =>
 		withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
 	)}
-	{@render toolDropdown(
-		'find',
-		'Find & replace',
-		panel.openMenu === 'find',
-		findChildren,
-		'',
-		kbShortcut(['F'])
-	)}
+	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', kbShortcut(['F']))}
 </div>

@@ -15,14 +15,14 @@ function makeDeps() {
 	const container = document.createElement('div');
 	document.body.appendChild(container);
 	const panel = createPanelState({ getWrapEl: () => null, getReadonly: () => false });
-	const ctx = createContextMenuState({
+	const bubble = createContextMenuState({
 		getEditor: () => null,
 		getContainerEl: () => container,
 		getReadonly: () => false,
 		getOpenMenu: () => panel.openMenu
 	});
 	const tooltip = createTooltipState();
-	return { panel, ctx, tooltip, container };
+	return { panel, bubble, tooltip, container };
 }
 
 function pointerEvent(type: string, target: Element): PointerEvent {
@@ -39,17 +39,17 @@ afterEach(() => {
 });
 
 describe('attachDocListeners', () => {
-	it('routes pointerdown into the ctx state (outside press suppresses selection menu)', () => {
+	it('routes pointerdown into the bubble state (outside press suppresses selection menu)', () => {
 		const deps = makeDeps();
 		const detach = attachDocListeners(deps);
 		const outside = document.createElement('div');
 		document.body.appendChild(outside);
 		document.dispatchEvent(pointerEvent('pointerdown', outside));
-		expect(deps.ctx.suppressSelectionMenu).toBe(true);
+		expect(deps.bubble.suppressSelectionMenu).toBe(true);
 		detach();
 	});
 
-	it('routes pointermove hover into the ctx state (opens the link bubble after the delay)', () => {
+	it('routes pointermove hover into the bubble state (opens the link bubble after the delay)', () => {
 		vi.useFakeTimers();
 		const deps = makeDeps();
 		const detach = attachDocListeners(deps);
@@ -58,7 +58,7 @@ describe('attachDocListeners', () => {
 		deps.container.appendChild(link);
 		window.dispatchEvent(pointerEvent('pointermove', link));
 		vi.advanceTimersByTime(350); // editorMenus.showDelay
-		expect(deps.ctx.contextMenu?.type).toBe('link');
+		expect(deps.bubble.contextMenu?.type).toBe('link');
 		detach();
 		vi.useRealTimers();
 	});
@@ -87,13 +87,13 @@ describe('attachDocListeners', () => {
 		const outside = document.createElement('div');
 		document.body.appendChild(outside);
 		document.dispatchEvent(pointerEvent('pointerdown', outside));
-		expect(deps.ctx.suppressSelectionMenu).toBe(false);
+		expect(deps.bubble.suppressSelectionMenu).toBe(false);
 		const link = document.createElement('a');
 		link.setAttribute('href', 'https://example.com');
 		deps.container.appendChild(link);
 		window.dispatchEvent(pointerEvent('pointermove', link));
 		vi.advanceTimersByTime(1000);
-		expect(deps.ctx.contextMenu).toBeNull();
+		expect(deps.bubble.contextMenu).toBeNull();
 		vi.useRealTimers();
 	});
 });

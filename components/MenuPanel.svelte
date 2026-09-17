@@ -2,7 +2,7 @@
 	import { Check } from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
-	import type { PanelState, MenuId } from '../state/panel.svelte';
+	import type { PanelState } from '../state/panel.svelte';
 
 	type MenuItem = {
 		key: string;
@@ -14,13 +14,11 @@
 
 	let {
 		panel,
-		id,
 		items,
 		activeKey,
 		withEditor
 	}: {
 		panel: PanelState;
-		id: MenuId;
 		items: readonly MenuItem[];
 		activeKey: string;
 		withEditor: (fn: (editor: Editor) => void) => void;
@@ -33,7 +31,7 @@
 	class="ed-panel ed-panel--menu"
 	role="menu"
 	tabindex="-1"
-	use:panel.panelAction={id}
+	use:panel.panelAction
 	onkeydown={panel.panelKeys}
 >
 	{#each items as item (item.key)}

@@ -70,7 +70,7 @@ export function bubbleFlipFor(
 }
 
 /**
- * The ctx bubble's reposition rule: keep the bubble attached only while the
+ * The selection bubble's reposition rule: keep the bubble attached only while the
  * anchor is visible in BOTH the viewport and the editor container (clipping
  * ancestors make the viewport check alone insufficient — see
  * repositionContextMenu). Shared so the container check can't drift between

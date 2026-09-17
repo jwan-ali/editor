@@ -4,7 +4,7 @@
 // inside the app), not for individual modules under `state/` / `components/` /
 // `server/`. Internal wires (`mount-editor`, `doc-listeners`, etc.) are NOT
 // re-exported here and remain importable only via deep imports within the
-// module itself.
+// module itself; the rewire seams live in `internals.ts`.
 //
 // For a portable consumer the set is safe: Editor.svelte is the only
 // DOM-bearing import; everything else is a constant/helper/type or a
@@ -42,44 +42,16 @@ export {
 export type { ClientExtensionOpts } from './extensions';
 
 // --- Config / menus ---
-export { editorMenus, resolveMenuActions, contextMenuRegistry } from './editor-menus';
+export { editorMenus, resolveMenuActions } from './editor-menus';
 export type { EditorMenusConfig, ContextMenuAction, MenuTargetType } from './editor-menus';
-
-// --- Placement / a11y primitives ---
-export { wrapIndex, roveFocus, handleMenuKeys, handleEscape } from './roving';
-export {
-	clampLeft,
-	attachBelowOrFlipAbove,
-	flipAboveBelow,
-	bubbleFlipFor,
-	anchorVisibleInContainer,
-	getViewport,
-	TABLE_BUBBLE_HEIGHT_PX,
-	CONTEXT_MENU_FLIP_PX,
-	TOOLTIP_FLIP_PX,
-	HOVER_CLOSE_GRACE_MS,
-	TOOLTIP_DELAY_MS,
-	SLASH_POPUP_Z_INDEX
-} from './placement';
 
 // --- Language catalog ---
 export { buildLanguageOptions } from './code-languages';
 export type { LanguageOption } from './code-languages';
 
-// --- State (for a host that wants to rewire) ---
-export {
-	createPanelState,
-	type PanelState,
-	type MenuId,
-	type PaletteId
-} from './state/panel.svelte';
-export { createToolbarState, type ToolbarState } from './state/toolbar.svelte';
-export { createFindState, type FindState } from './state/find.svelte';
-export { createContextMenuState, type ContextMenuStore } from './state/context-menu.svelte';
-export { createTooltipState, type TooltipState } from './state/tooltip.svelte';
-export { createTableGridState, TABLE_GRID_SIZE, TABLE_GRID_CELLS } from './state/table-grid.svelte';
-export { createEditorShellState, type EditorShellState } from './state/shell.svelte';
-export { createEditorActions, runContextAction, applyTextColor, applyHighlight } from './actions';
+// Internal seams (state factories, placement/roving math, dispatch actions)
+// live in `internals.ts` — stable within the module, not part of the drop-in
+// contract. Import from `$lib/editor/internals` when rewiring.
 
 // CSS side-effects live in the component imports (Editor.svelte already
 // pulls tokens.css + editor.css); the barrel re-exports types/runtime only.

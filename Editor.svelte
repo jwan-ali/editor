@@ -48,15 +48,8 @@
 		headerHeight
 	}: EditorTypes.HostProps = $props();
 
-	// HostProps/*$props()*/ sync is enforced structurally: the destructure
-	// above is annotated `: EditorTypes.HostProps = $props()` — adding a key
-	// to HostProps without destructuring it surfaces as a prop-type mismatch
-	// the next time it is used, and removing one surfaces as an unused destructure.
-	// (A mechanical `Exclude<keyof HostProps, keyof typeof {...}>` fence was
-	// tried and dropped: it triggered svelte-check's "captures initial value"
-	// warning on every prop.) The structural annotation plus review on
-	// HostProps is the guard. Kept: the readonly-capture guard (see
-	// mountSnapshot below) + reactive uploadUrl / instance guards.
+	// HostProps sync is structural: the destructure's `: EditorTypes.HostProps`
+	// annotation surfaces drift at svelte-check time. See docs/editor.md.
 
 	// Portable upload: no baked-in endpoint. WebLARS hosts pass
 	// `uploadUrl={DEFAULT_WEBLARS_UPLOAD_URL}` explicitly (see KbPageForm);
@@ -79,10 +72,12 @@
 	// The instance binding is state so the slash-upload $effect re-runs after
 	// the async Editor mounts; the editor itself is $state.raw — a deep proxy
 	// would recurse into ProseMirror's circular document/view graph.
-	let ready = $state(false);
 	let instance: EditorInstance | null = $state.raw(null);
+	// Derived (not mirrored state): `ready` is exactly "the async mount
+	// resolved", which is the same moment `instance` is set.
+	let ready = $derived(instance !== null);
 
-	// One shell holds panel + toolbar + find + ctx + tooltip + tableGrid,
+	// One shell holds panel + toolbar + find + bubble + tooltip + tableGrid,
 	// palette map and shared editor actions. Only the DOM bindings and the
 	// mount lifecycle stay here — everything else is runes state wired
 	// entirely via hooks (no $effect watching openMenu). See shell.svelte.ts.
@@ -97,13 +92,11 @@
 	});
 
 	// Keep short local names used by the mount wiring + template (no API change).
-	const { panel, toolbar, find, ctx, tooltip, tableGrid, actions, palettes } = shell;
+	// (`bubble` — the selection/link/image bubble store — avoids colliding with
+	// the dispatch-target `ctx` vocabulary in actions.ts.)
+	const { panel, toolbar, find, bubble, tooltip, tableGrid, actions, palettes } = shell;
 	const withEditor = actions.withEditor;
 	const runContextAction = actions.runContextAction;
-
-	// Shortcut labels (toolbar + block-type menu) come from the platform-aware
-	// default formatter in state/toolbar.svelte.ts; setShortcutFormatter can
-	// override it if a host ever needs a different style.
 
 	let imageStatus = $state<string | null>(null);
 	let imageStatusTimer: ReturnType<typeof setTimeout> | undefined;
@@ -165,7 +158,7 @@
 	onMount(() => {
 		// Synchronous part first: the pointer handlers must be live even while
 		// the editor's dynamic imports are still loading (teardown unmounts them).
-		const detachListeners = attachDocListeners({ panel, ctx, tooltip });
+		const detachListeners = attachDocListeners({ panel, bubble, tooltip });
 
 		let cancelled = false;
 
@@ -176,7 +169,7 @@
 			containerEl,
 			wrapEl,
 			panel,
-			ctx,
+			ctx: bubble,
 			toolbar,
 			find,
 			onImageFile: (file) => void uploadAndInsert(file),
@@ -192,7 +185,6 @@
 				return;
 			}
 			instance = inst;
-			ready = inst !== null;
 		});
 
 		return () => {
@@ -201,7 +193,7 @@
 			instance?.teardown();
 			instance = null;
 			clearTimeout(imageStatusTimer);
-			ctx.clearHoverTimers();
+			bubble.clearHoverTimers();
 			tooltip.destroy();
 			find.destroy();
 		};
@@ -233,12 +225,12 @@
 		{/if}
 	{/if}
 
-	{#if ctx.contextMenu && menus.enabled}
-		<ContextBubble {ctx} {panel} {readonly} {withEditor} />
+	{#if bubble.contextMenu && menus.enabled}
+		<ContextBubble {bubble} {panel} {readonly} {withEditor} {menus} />
 	{/if}
 
 	{#if !readonly && menus.enabled}
-		<TableHandles getEditor={() => instance?.editor ?? null} runAction={runContextAction} />
+		<TableHandles getEditor={() => instance?.editor ?? null} runAction={runContextAction} {menus} />
 	{/if}
 
 	<!-- Dropdown panels. Fixed-position at the component root: outside the
@@ -248,26 +240,18 @@
 	{#if panel.openMenu === 'blockType'}
 		<MenuPanel
 			{panel}
-			id="blockType"
 			items={toolbar.blockTypeItems}
 			activeKey={toolbar.tb.blockType}
 			{withEditor}
 		/>
 	{/if}
 	{#if panel.openMenu === 'align'}
-		<MenuPanel
-			{panel}
-			id="align"
-			items={toolbar.alignItems}
-			activeKey={toolbar.tb.align}
-			{withEditor}
-		/>
+		<MenuPanel {panel} items={toolbar.alignItems} activeKey={toolbar.tb.align} {withEditor} />
 	{/if}
 	{#if isPaletteMenu(panel.openMenu)}
 		{@const palette = palettes[panel.openMenu]!}
 		<PalettePanel
 			{panel}
-			id={panel.openMenu}
 			label={palette.label}
 			colors={palette.colors}
 			current={palette.current()}
@@ -276,21 +260,21 @@
 	{/if}
 	{#if panel.openMenu === 'link'}
 		<!-- Toolbar-opened link form: anchored at its trigger like Find/Align,
-		     but rendering the SAME shared LinkForm (state lives in ctx). -->
+	     but rendering the SAME shared LinkForm (state lives in the bubble). -->
 		<div
 			class="ed-panel ed-panel--link"
 			role="dialog"
 			aria-label="Add or edit link"
 			tabindex="-1"
-			use:panel.panelAction={'link'}
+			use:panel.panelAction
 			onkeydown={panel.panelKeys}
 		>
 			<LinkForm
 				{panel}
-				bind:linkUrl={ctx.contextLinkUrl}
-				bind:linkInput={ctx.contextLinkInput}
+				bind:linkUrl={bubble.contextLinkUrl}
+				bind:linkInput={bubble.contextLinkInput}
 				hasLink={toolbar.tb.link}
-				href={toolbar.tb.link ? ctx.linkHref : ''}
+				href={toolbar.tb.link ? bubble.linkHref : ''}
 				{withEditor}
 			/>
 		</div>

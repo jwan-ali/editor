@@ -53,7 +53,7 @@
 	role="dialog"
 	aria-label="Find and replace"
 	tabindex="-1"
-	use:panel.panelAction={'find'}
+	use:panel.panelAction
 	onkeydown={panel.panelKeys}
 >
 	<div class="ed-row ed-gap">

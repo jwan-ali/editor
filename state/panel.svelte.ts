@@ -58,9 +58,9 @@ export function createPanelState(opts: {
 	const menuTriggers: Partial<Record<MenuId, HTMLElement>> = {};
 
 	// Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
-	// slot authority; the hooks let domain states (find, the ctx link form)
+	// slot authority; the hooks let domain states (find, the bubble's link form)
 	// react without Editor.svelte $effects watching `openMenu`. Registrations
-	// accumulate (find, ctx and the editor each own their concern); dispatch
+	// accumulate (find, the bubble and the editor each own their concern); dispatch
 	// iterates in registration order. Called AFTER the slot is set/cleared.
 	// onOpen fires only for open transitions (not re-opens of the same
 	// panel); onClose gets the id of the menu that was closed.
@@ -109,7 +109,7 @@ export function createPanelState(opts: {
 	}
 
 	// Register choreography hooks. Multiple registrations accumulate — each
-	// domain state owns its own reaction (find seeds/focuses, the ctx link
+	// domain state owns its own reaction (find seeds/focuses, the bubble's link
 	// form seeds/focuses, the editor mirrors host callbacks). Returns an
 	// unsubscribe so a remounted host can cleanly detach without leaking.
 	function setPanelHooks(hooks: { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void }) {
@@ -132,8 +132,9 @@ export function createPanelState(opts: {
 		menuTriggers[id] = el;
 	};
 
-	// use:panel — position a freshly-rendered panel under its trigger.
-	function panelAction(el: HTMLDivElement, _id: MenuId) {
+	// use:panel — position a freshly-rendered panel under its trigger. The
+	// menu id is not needed: the slot (openMenu) already carries it.
+	function panelAction(el: HTMLDivElement) {
 		openPanelEl = el;
 		positionPanel(el);
 	}

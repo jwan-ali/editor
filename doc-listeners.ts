@@ -12,7 +12,9 @@ import type { TooltipState } from './state/tooltip.svelte';
 /** Everything the listener bundle needs from Editor.svelte's wiring. */
 export type DocListenerDeps = {
 	panel: PanelState;
-	ctx: ContextMenuStore;
+	/** The selection/link/image bubble store (named `bubble` to avoid colliding
+	 * with the dispatch-target `ctx` vocabulary in actions.ts). */
+	bubble: ContextMenuStore;
 	tooltip: TooltipState;
 };
 
@@ -23,14 +25,14 @@ export type DocListenerDeps = {
  * synchronous part of onMount (before the editor's dynamic imports resolve) —
  * the pointer handlers must be live even while the editor is still loading.
  */
-export function attachDocListeners({ panel, ctx, tooltip }: DocListenerDeps): () => void {
-	const onPointerMove = (e: PointerEvent) => ctx.onWindowPointerMove(e, panel.openPanelEl);
+export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps): () => void {
+	const onPointerMove = (e: PointerEvent) => bubble.onWindowPointerMove(e, panel.openPanelEl);
 	const onPointerDown = (e: PointerEvent) => {
 		tooltip.hideTip();
-		ctx.onDocPointerDown(e, panel.openPanelEl, panel.openTriggerEl, panel.closeMenu);
+		bubble.onDocPointerDown(e, panel.openPanelEl, panel.openTriggerEl, panel.closeMenu);
 	};
 	const onScrollOrResize = () => {
-		ctx.repositionContextMenu();
+		bubble.repositionContextMenu();
 		panel.repositionPanels();
 		tooltip.hideTip();
 	};

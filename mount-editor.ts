@@ -56,6 +56,15 @@ function firstImageFile(list: FileList | null | undefined): File | undefined {
 	return [...(list ?? [])].find((f) => f.type.startsWith('image/'));
 }
 
+/** The fallback document for any content the schema cannot load. */
+const EMPTY_DOC: JSONContent = { type: 'doc', content: [] };
+
+/** Surface a corrupt-content message to the host callback, else a breadcrumb. */
+function reportContentError(message: string, onError?: (message: string) => void): void {
+	if (onError) onError(message);
+	else console.warn(`Editor: ${message}`);
+}
+
 /** `{}` is not a valid ProseMirror doc; fall back to an empty one. */
 function parseJsonContent(json: string, onError?: (message: string) => void): JSONContent {
 	let parsed: unknown;
@@ -65,18 +74,17 @@ function parseJsonContent(json: string, onError?: (message: string) => void): JS
 		// The user just sees an empty document. Surfaces through the host's
 		// callback when provided; otherwise a breadcrumb for whoever has to
 		// work out why the page rendered blank.
-		const message = 'Stored content is not valid JSON — rendering an empty document.';
-		if (onError) onError(message);
-		else console.warn(`Editor: ${message}`);
-		return { type: 'doc', content: [] };
+		reportContentError('Stored content is not valid JSON — rendering an empty document.', onError);
+		return EMPTY_DOC;
 	}
 	// JSON ok but schema wrong (e.g. persisted `{}` or truncated content).
 	// Treat as corrupt too — same fallback, same host surfacing.
 	if (!parsed || typeof parsed !== 'object' || (parsed as { type?: unknown }).type !== 'doc') {
-		const message = 'Stored content is not a valid document — rendering an empty document.';
-		if (onError) onError(message);
-		else console.warn(`Editor: ${message}`);
-		return { type: 'doc', content: [] };
+		reportContentError(
+			'Stored content is not a valid document — rendering an empty document.',
+			onError
+		);
+		return EMPTY_DOC;
 	}
 	return parsed as JSONContent;
 }
@@ -95,11 +103,12 @@ function safeSetContent(
 		// illegal nesting from a DB corruption or a future extension that was
 		// saved without being registered on this client).
 		const message = err instanceof Error ? err.message : String(err);
-		const userMessage = `Stored content failed schema validation — rendering an empty document. (${message})`;
-		if (onError) onError(userMessage);
-		else console.warn(`Editor: ${userMessage}`);
+		reportContentError(
+			`Stored content failed schema validation — rendering an empty document. (${message})`,
+			onError
+		);
 		try {
-			editor.commands.setContent({ type: 'doc', content: [] }, { emitUpdate: false });
+			editor.commands.setContent(EMPTY_DOC, { emitUpdate: false });
 		} catch {
 			// Empty doc must always be valid; if it throws there is nothing to do.
 		}
@@ -108,7 +117,20 @@ function safeSetContent(
 }
 
 export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<EditorInstance | null> {
-	const { initialValue, readonly, menus, containerEl, wrapEl, panel, ctx, toolbar, find } = deps;
+	// Deps key stays `ctx` (tests build EditorInstanceDeps literals); the local
+	// alias `bubble` avoids colliding with the dispatch-target `ctx` vocabulary
+	// in actions.ts.
+	const {
+		initialValue,
+		readonly,
+		menus,
+		containerEl,
+		wrapEl,
+		panel,
+		ctx: bubble,
+		toolbar,
+		find
+	} = deps;
 
 	const [{ Editor }, { createClientExtensions }] = await Promise.all([
 		import('@tiptap/core'),
@@ -155,7 +177,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 				const el = (link ?? img) as HTMLElement | null;
 				if (el) {
 					event.preventDefault();
-					ctx.openContextMenu(link ? 'link' : 'image', el);
+					bubble.openContextMenu(link ? 'link' : 'image', el);
 					return true;
 				}
 				return false;
@@ -169,19 +191,23 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	if (deps.uploadImage) setSlashUploadHandler(editor, deps.uploadImage);
 	setSlashErrorHandler(editor, (msg) => deps.showImageStatus(msg));
 
-	editor.on('transaction', ctx.refreshContextMenu);
-	editor.on('selectionUpdate', () => (ctx.suppressSelectionMenu = false));
-	editor.on('selectionUpdate', ctx.refreshContextMenu);
+	editor.on('transaction', bubble.refreshContextMenu);
+	editor.on('selectionUpdate', () => (bubble.suppressSelectionMenu = false));
+	editor.on('selectionUpdate', bubble.refreshContextMenu);
 	if (!readonly) {
 		editor.on('transaction', toolbar.refreshToolbarDeferred);
 		editor.on('selectionUpdate', toolbar.refreshToolbar);
 		editor.on('transaction', find.syncFindState);
 		editor.on('blur', () => {
-			if (panel.openMenu === 'ctxColor' || panel.openMenu === 'ctxHighlight' || ctx.contextLinkOpen)
+			if (
+				panel.openMenu === 'ctxColor' ||
+				panel.openMenu === 'ctxHighlight' ||
+				bubble.contextLinkOpen
+			)
 				return;
-			// ctx.close() (not a raw null): subordinates die with the bubble.
-			ctx.close();
-			ctx.suppressSelectionMenu = true;
+			// bubble.close() (not a raw null): subordinates die with the bubble.
+			bubble.close();
+			bubble.suppressSelectionMenu = true;
 		});
 		toolbar.refreshToolbar();
 	}
@@ -192,9 +218,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 
 	function editorKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
-			// ctx.close() (not a raw null): palettes and the shared link form
+			// bubble.close() (not a raw null): palettes and the shared link form
 			// are subordinates that must die with the bubble.
-			ctx.close();
+			bubble.close();
 			panel.closeMenu();
 		}
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
