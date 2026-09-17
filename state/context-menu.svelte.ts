@@ -4,14 +4,18 @@
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
-import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from '../editor-menus';
+import type { ContextMenuAction, EditorMenusConfig } from '../editor-menus';
 import type { MenuId } from './panel.svelte';
 import { editorMenus } from '../editor-menus';
 import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
 import { createHoverTracker } from './hover.svelte';
 
 export type ContextMenuState = {
-	type: MenuTargetType;
+	/** The bubble only ever targets link/image (hover + readonly click) or
+	 * text (selection). The caret-triggered `'table'` bubble was replaced by
+	 * the Notion-style handles (TableHandles.svelte) — the widened
+	 * MenuTargetType survives only in the action registry's ctx shape. */
+	type: 'text' | 'link' | 'image';
 	x: number;
 	y: number;
 	below: boolean;
@@ -92,10 +96,10 @@ export function createContextMenuState(opts: {
 			opts.closeOrphanPalettes?.();
 		}
 		// The shared link form lives inside the text/link bubble; it dies
-		// with the bubble, or when a table/image target replaces it. The
-		// reset is load-bearing: a stale `contextLinkOpen` would gate
+		// with the bubble, or when an image target replaces it. The reset is
+		// load-bearing: a stale `contextLinkOpen` would gate
 		// refreshContextMenu and silence selection menus forever.
-		if (!menu || (menu.type !== 'text' && menu.type !== 'link')) {
+		if (!menu || menu.type === 'image') {
 			contextLinkOpen = false;
 		}
 	}
@@ -105,7 +109,7 @@ export function createContextMenuState(opts: {
 		setMenu(null);
 	}
 
-	function openContextMenu(type: MenuTargetType, el: HTMLElement) {
+	function openContextMenu(type: 'link' | 'image' | 'text', el: HTMLElement) {
 		const rect = el.getBoundingClientRect();
 		const x = rect.left + rect.width / 2;
 		activeContextEl = el;
@@ -126,7 +130,7 @@ export function createContextMenuState(opts: {
 	 * coords read, midpoint x, and the flipAboveBelow rule live here once. */
 	function placeAtSelection(
 		editor: Editor,
-		base: { type: MenuTargetType; el: HTMLElement; href?: string; src?: string }
+		base: { type: 'text' | 'link' | 'image'; el: HTMLElement; href?: string; src?: string }
 	): ContextMenuState {
 		const { selection } = editor.state;
 		const from = editor.view.coordsAtPos(selection.from);
@@ -157,7 +161,8 @@ export function createContextMenuState(opts: {
 				return;
 			}
 		}
-		if (contextMenu && (contextMenu.type === 'table' || contextMenu.type === 'text')) {
+		// Nothing else keeps the bubble alive: a collapsed selection closes it.
+		if (contextMenu?.type === 'text') {
 			setMenu(null);
 		}
 	}

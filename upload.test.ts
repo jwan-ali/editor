@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { pickImageFile, uploadImageFile } from './upload';
+import { pickImageFile, uploadAndInsertImage, uploadImageFile } from './upload';
 
 describe('uploadImageFile', () => {
 	let origFetch: typeof fetch;
@@ -79,6 +79,37 @@ describe('uploadImageFile', () => {
 		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
 			error: expect.stringContaining('Malformed')
 		});
+	});
+
+	// A host-supplied uploadImage that throws must not escape as an unhandled
+	// rejection — the throw folds into the same onError path as any failure.
+	it('uploadAndInsertImage catches a throwing host upload callback', async () => {
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const onError = vi.fn();
+		const setImage = vi.fn();
+		const editor = {
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		} as never;
+		await expect(
+			uploadAndInsertImage(editor, file, () => Promise.reject(new Error('boom')), onError)
+		).resolves.toBe(false);
+		expect(onError).toHaveBeenCalledWith('Image upload failed.');
+		expect(setImage).not.toHaveBeenCalled();
+	});
+
+	it('uploadAndInsertImage inserts on success and skips insert on error result', async () => {
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const onError = vi.fn();
+		const editor = {
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		} as never;
+		await expect(
+			uploadAndInsertImage(editor, file, () => Promise.resolve({ url: '/u.png' }), onError)
+		).resolves.toBe(true);
+		await expect(
+			uploadAndInsertImage(editor, file, () => Promise.resolve({ error: 'nope' }), onError)
+		).resolves.toBe(false);
+		expect(onError).toHaveBeenCalledWith('nope');
 	});
 });
 

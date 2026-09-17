@@ -14,7 +14,7 @@ import { createTooltipState } from './state/tooltip.svelte';
 function makeDeps() {
 	const container = document.createElement('div');
 	document.body.appendChild(container);
-	const panel = createPanelState({ getWrapEl: () => null, getReadonly: () => false });
+	const panel = createPanelState({ getReadonly: () => false });
 	const bubble = createContextMenuState({
 		getEditor: () => null,
 		getContainerEl: () => container,

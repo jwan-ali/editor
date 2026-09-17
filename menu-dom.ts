@@ -9,10 +9,9 @@
 
 import type { Editor } from '@tiptap/core';
 
-export const selectElement = (editor: Editor, el: HTMLElement) => {
+export const selectElement = (editor: Editor, el: HTMLElement): void => {
 	const pos = editor.view.posAtDOM(el, 0);
 	editor.chain().focus().setTextSelection(pos).run();
-	return pos;
 };
 
 // Deletes the image node at `el`. Named for what it does to the document —

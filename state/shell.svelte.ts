@@ -37,7 +37,6 @@ export type EditorShellOpts = {
 	getMenus: () => EditorMenusConfig;
 	/** App chrome height for the readonly find-bar clamp. */
 	getHeaderHeight: () => number;
-	getWrapEl: () => HTMLElement | null | undefined;
 	getContainerEl: () => HTMLElement | null | undefined;
 	/** Host mirror: fires on find-bar transitions while readonly. */
 	onFindOpen?: (open: boolean) => void;
@@ -49,7 +48,6 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	const actions = createEditorActions(getEditor);
 
 	const panel = createPanelState({
-		getWrapEl: opts.getWrapEl,
 		getReadonly,
 		headerHeight: opts.getHeaderHeight
 	});

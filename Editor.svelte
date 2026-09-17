@@ -10,13 +10,14 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus } from './editor-menus';
-	import { pickImageFile, uploadImageFile, uploadAndInsertImage } from './upload';
+	import { uploadImageFile } from './upload';
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { isPaletteMenu } from './state/panel.svelte';
+	import { createUploadState } from './state/upload.svelte';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import { setSlashUploadHandler } from './slash-command.svelte';
@@ -54,13 +55,15 @@
 	// Portable upload: no baked-in endpoint. WebLARS hosts pass
 	// `uploadUrl={DEFAULT_WEBLARS_UPLOAD_URL}` explicitly (see KbPageForm);
 	// a ported consumer must supply `uploadUrl` or `uploadImage` or the
-	// upload path warns instead of POSTing to a WebLARS path.
+	// upload path warns instead of POSTing to a WebLARS path. The
+	// not-configured message routes to the status UI through
+	// uploadAndInsertImage's onError in BOTH consumers (shell + slash), so
+	// no direct status write is needed here.
 	const doUpload = $derived(
 		uploadImage ??
 			((file: File) => {
 				const url = uploadUrl;
 				if (!url) {
-					showImageStatus(UPLOAD_NOT_CONFIGURED_MESSAGE);
 					return Promise.resolve({ error: UPLOAD_NOT_CONFIGURED_MESSAGE });
 				}
 				return uploadImageFile(file, url);
@@ -69,6 +72,11 @@
 
 	let wrapEl: HTMLDivElement;
 	let containerEl: HTMLDivElement;
+	// The async tiptap chunk failed to load (offline import, stale deploy,
+	// CDN hiccup): surface it instead of spinning a skeleton forever. Internal
+	// state, not a host prop — the host's own error handling (onContentError)
+	// is documented as content-scoped.
+	let loadFailed = $state(false);
 	// The instance binding is state so the slash-upload $effect re-runs after
 	// the async Editor mounts; the editor itself is $state.raw — a deep proxy
 	// would recurse into ProseMirror's circular document/view graph.
@@ -86,7 +94,6 @@
 		getReadonly: () => readonly,
 		getMenus: () => menus,
 		getHeaderHeight: () => chromeHeight,
-		getWrapEl: () => wrapEl,
 		getContainerEl: () => containerEl,
 		onFindOpen: (open) => onFindOpen?.(open)
 	});
@@ -102,33 +109,19 @@
 	// `--ed-header-h` CSS var read the same derived value and cannot drift.
 	const chromeHeight = $derived(headerHeight ?? 0);
 
-	let imageStatus = $state<string | null>(null);
-	let imageStatusTimer: ReturnType<typeof setTimeout> | undefined;
-	let imageUploading = $state(false);
-
-	async function pickImage() {
-		const file = await pickImageFile('image/*', wrapEl);
-		if (file) await uploadAndInsert(file);
-	}
-
-	function showImageStatus(message: string) {
-		imageStatus = message;
-		clearTimeout(imageStatusTimer);
-		imageStatusTimer = setTimeout(() => (imageStatus = null), 5000);
-	}
-
-	// Upload glue owned here (spinner + status UI); the paste/drop/toolbar
-	// paths call this via the mount wiring's onImageFile callback.
-	async function uploadAndInsert(file: File) {
-		const editor = instance?.editor;
-		if (!editor) return;
-		imageUploading = true;
-		try {
-			await uploadAndInsertImage(editor, file, doUpload, (msg) => showImageStatus(msg));
-		} finally {
-			imageUploading = false;
-		}
-	}
+	// Upload glue (status line, spinner, picker→insert flow) lives in its own
+	// state module — the shell stays props + template + mount. The status
+	// timer is owned there; teardown clears it so a late-resolving upload
+	// cannot re-arm a timer against the destroyed component.
+	const uploadState = createUploadState({
+		getEditor: () => instance?.editor ?? null,
+		// Read the derived at call time (not creation) so a live `uploadUrl`
+		// swap is honored by uploads started after the change.
+		doUpload: (file) => doUpload(file),
+		getWrapEl: () => wrapEl
+	});
+	const pickImage = uploadState.pickImage;
+	const showImageStatus = uploadState.showImageStatus;
 
 	// Keep slash palette's upload handler in sync when the host changes
 	// uploadUrl / uploadImage after mount. The initial wiring lives in
@@ -142,13 +135,12 @@
 	});
 
 	// Mount snapshot for the dev-only guard below: `readonly` is read once at
-	// mount (editable flag, keydown target, edit-only wiring). The value is
-	// captured through a closure because a direct reference outside a
-	// reactive context trips state_referenced_locally. The guard is
+	// mount (editable flag, keydown target, edit-only wiring). untrack reads
+	// the prop's current value outside any reactive context — the named idiom
+	// for what a closure indirection used to do by hand. The guard is
 	// dev-only: in production the prop change stays a silent no-op
 	// (documented on HostProps.readonly).
-	const readReadonly = () => readonly;
-	const mountSnapshot = { readonly: readReadonly() };
+	const mountSnapshot = { readonly: untrack(() => readonly) };
 	$effect(() => {
 		// Read `readonly` so this effect re-runs when the prop changes.
 		const cur = readonly;
@@ -176,27 +168,36 @@
 			ctx: bubble,
 			toolbar,
 			find,
-			onImageFile: (file) => void uploadAndInsert(file),
+			onImageFile: (file) => void uploadState.uploadAndInsert(file),
 			uploadImage: doUpload,
 			isAlive: () => !cancelled,
 			onUpdate,
 			onReady,
 			showImageStatus,
 			onContentError
-		}).then((inst) => {
-			if (cancelled && inst) {
-				inst.teardown();
-				return;
-			}
-			instance = inst;
-		});
+		})
+			.then((inst) => {
+				if (cancelled && inst) {
+					inst.teardown();
+					return;
+				}
+				instance = inst;
+			})
+			.catch((err: unknown) => {
+				// The dynamic tiptap chunk failed to load (offline import, stale
+				// deploy, CDN hiccup). Without this the promise rejects
+				// unhandled and the skeleton spins forever.
+				if (cancelled) return;
+				loadFailed = true;
+				console.error('Editor: failed to load the editor bundle.', err);
+			});
 
 		return () => {
 			cancelled = true;
 			detachListeners();
 			instance?.teardown();
 			instance = null;
-			clearTimeout(imageStatusTimer);
+			uploadState.destroy();
 			bubble.clearHoverTimers();
 			tooltip.destroy();
 			find.destroy();
@@ -219,12 +220,18 @@
 			corners because the editor card drops `overflow-clip` (it would
 			break the stickiness).
 		-->
-		<Toolbar {panel} {toolbar} {withEditor} {pickImage} {imageUploading} />
+		<Toolbar
+			{panel}
+			{toolbar}
+			{withEditor}
+			{pickImage}
+			imageUploading={uploadState.imageUploading}
+		/>
 
-		{#if imageStatus}
+		{#if uploadState.imageStatus}
 			<div class="ed-imgerr" role="status">
 				<CircleAlert class="ed-ic-s"></CircleAlert>
-				{imageStatus}
+				{uploadState.imageStatus}
 			</div>
 		{/if}
 	{/if}
@@ -306,7 +313,12 @@
 	     height-less too, so the skeleton reads as "loading" rather than a
 	     blank card there as well). Must live inside .tiptap-wrap so the
 	     CSS design tokens cascade to it. -->
-	{#if !ready}
+	{#if loadFailed}
+		<div class="ed-loadfail" role="status">
+			<CircleAlert class="ed-ic"></CircleAlert>
+			The editor failed to load. Reload the page to try again.
+		</div>
+	{:else if !ready}
 		<div class="ed-skel" aria-hidden="true">
 			<div class="ed-skel-bar ed-skel-bar--lg ed-w-40"></div>
 			<div class="ed-skel-bar ed-w-80"></div>

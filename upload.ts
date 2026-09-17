@@ -13,6 +13,11 @@ export type UploadResult = { url: string } | { error: string };
  * as a cancel. */
 const FALLBACK_CANCEL_MS = 2000;
 
+/** Delay after a window refocus before the empty-input check decides the
+ * picker was closed without a selection (gives a late `change` event a tick
+ * to settle first). */
+const FOCUS_GRACE_MS = 300;
+
 /**
  * Open a native file picker and resolve with the chosen image file, or null
  * on cancel. `container` is where the transient input is mounted — pass the
@@ -44,10 +49,12 @@ export function pickImageFile(
 		input.accept = accept;
 		input.style.display = 'none';
 		let settled = false;
+		let focusGraceTimer: ReturnType<typeof setTimeout> | undefined;
 		const settle = (file: File | null) => {
 			if (settled) return;
 			settled = true;
 			window.clearTimeout(fallbackTimer);
+			window.clearTimeout(focusGraceTimer);
 			window.removeEventListener('focus', onWindowFocus);
 			window.removeEventListener('blur', onWindowBlur);
 			input.remove();
@@ -59,9 +66,9 @@ export function pickImageFile(
 		// settlement.
 		const onWindowFocus = () => {
 			// Give the `change` handler a tick to settle first.
-			setTimeout(() => {
+			focusGraceTimer = setTimeout(() => {
 				if (!settled && (!input.files || input.files.length === 0)) settle(null);
-			}, 300);
+			}, FOCUS_GRACE_MS);
 		};
 		const onWindowBlur = () => window.clearTimeout(fallbackTimer);
 		const onFallbackTimer = () => {
@@ -111,6 +118,11 @@ export async function uploadImageFile(file: File, uploadUrl: string): Promise<Up
  * the editor's toolbar/paste/drop path and the slash palette's Image item —
  * both wrap it with their own status/spinner glue. Upload failures are routed
  * to `onError`; a rejected non-image file (empty message) stays silent.
+ *
+ * The contract for `upload` is a resolved `UploadResult`, but a host-supplied
+ * `uploadImage` that *throws* must not escape as an unhandled rejection (the
+ * built-in uploader catches its own network errors; only a custom callback is
+ * exposed) — a throw is folded into the same `onError` path.
  */
 export async function uploadAndInsertImage(
 	editor: Editor,
@@ -118,7 +130,12 @@ export async function uploadAndInsertImage(
 	upload: (file: File) => Promise<UploadResult>,
 	onError: (message: string) => void
 ): Promise<boolean> {
-	const result = await upload(file);
+	let result: UploadResult;
+	try {
+		result = await upload(file);
+	} catch {
+		result = { error: 'Image upload failed.' };
+	}
 	if ('error' in result) {
 		if (result.error) onError(result.error);
 		return false;

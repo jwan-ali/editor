@@ -6,7 +6,6 @@ import { createPanelState } from './panel.svelte';
 
 function makePanel(opts?: { readonly?: boolean; headerHeight?: number }) {
 	return createPanelState({
-		getWrapEl: () => null,
 		getReadonly: () => opts?.readonly ?? false,
 		headerHeight: opts?.headerHeight
 	});
@@ -45,12 +44,11 @@ describe('panel state', () => {
 		expect(p.openPanelEl).toBe(null);
 	});
 
-	it('triggerAction remembers element for keyboard open', () => {
+	it('triggerAction remembers the find trigger for keyboard open (others are never read)', () => {
 		const p = makePanel();
 		const el = document.createElement('button');
 		p.triggerAction(el, 'find');
-		expect(p.getTriggerEl('find')).toBe(el);
-		expect(p.getTriggerEl('align')).toBe(null);
+		expect(p.getFindTrigger()).toBe(el);
 	});
 
 	it('panelKeys: Escape closes and refocuses trigger', () => {

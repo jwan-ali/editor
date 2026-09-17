@@ -47,7 +47,6 @@ const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 };
 
 export function createPanelState(opts: {
-	getWrapEl: () => HTMLElement | null | undefined;
 	getReadonly: () => boolean;
 	/** App chrome height for readonly find-bar clamp (default 0 — pass the app header height, e.g. 56 for h-14). Pass a getter to stay reactive to prop changes. */
 	headerHeight?: number | (() => number);
@@ -130,17 +129,17 @@ export function createPanelState(opts: {
 	}
 
 	// use:trigger — remember a trigger button for keyboard-opened panels.
-	// Only 'find' is ever read back (Ctrl+F's anchor, see mount-editor); the
-	// rest are stored for symmetry but exposed read-only so outside code
-	// cannot write slot-adjacent state directly.
-	const triggerEls: Partial<Record<MenuId, HTMLElement>> = {};
+	// Only 'find' is ever read back (Ctrl+F's anchor, see mount-editor); other
+	// menus are always opened by their own trigger's click, which supplies the
+	// anchor directly. Storing anything else would be dead retention.
+	let findTriggerEl: HTMLElement | null = null;
 
 	const triggerAction: Action<HTMLElement, MenuId> = (el, id) => {
-		triggerEls[id] = el;
+		if (id === 'find') findTriggerEl = el;
 	};
 
-	function getTriggerEl(id: MenuId): HTMLElement | null {
-		return triggerEls[id] ?? null;
+	function getFindTrigger(): HTMLElement | null {
+		return findTriggerEl;
 	}
 
 	// use:panel — position a freshly-rendered panel under its trigger. The
@@ -207,7 +206,7 @@ export function createPanelState(opts: {
 		get openPanelEl() {
 			return openPanelEl;
 		},
-		getTriggerEl,
+		getFindTrigger,
 		toggleMenu,
 		openMenuForced,
 		closeMenu,

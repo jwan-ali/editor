@@ -1146,6 +1146,22 @@ button.ed-linkcard-act:hover {
 .ed-w-80 {
 	width: 80%;
 }
+
+/* Chunk-load failure: replaces the skeleton when the tiptap bundle cannot
+   load (the promise's .catch in Editor.svelte flips the state). Reuses the
+   image-error row's look at skeleton scale so the card keeps its height. */
+.ed-loadfail {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 400px;
+	border-radius: 0.5rem;
+	border: 1px solid var(--ed-border);
+	padding: 1.5rem;
+	font-size: 0.875rem;
+	color: var(--ed-destructive);
+}
+
 @keyframes ed-pulse {
 	50% {
 		opacity: 0.5;

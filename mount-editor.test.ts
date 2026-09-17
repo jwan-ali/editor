@@ -52,7 +52,7 @@ import { createFindState } from './state/find.svelte';
 function makeDeps(overrides: Record<string, unknown> = {}) {
 	const containerEl = document.createElement('div');
 	document.body.appendChild(containerEl);
-	const panel = createPanelState({ getWrapEl: () => null, getReadonly: () => false });
+	const panel = createPanelState({ getReadonly: () => false });
 	const ctx = {
 		refreshContextMenu: vi.fn(),
 		suppressSelectionMenu: false,
@@ -63,7 +63,9 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 		openContextMenu: vi.fn(),
 		clearHoverTimers: vi.fn()
 	};
-	const toolbar = { refreshToolbar: vi.fn() };
+	// Both event paths use the deferred refresh (selectionUpdate always rides
+	// a transaction in tiptap); the immediate variant stays for blur/tests.
+	const toolbar = { refreshToolbar: vi.fn(), refreshToolbarDeferred: vi.fn() };
 	const find = createFindState(
 		() => null,
 		() => null,
@@ -145,6 +147,7 @@ describe('wireEditorInstance', () => {
 		await wireEditorInstance(deps);
 		const trigger = document.createElement('button');
 		deps.panel.triggerAction(trigger, 'find');
+		// getFindTrigger is the Ctrl+F anchor the openFindBar path reads back.
 		const e = new KeyboardEvent('keydown', {
 			key: 'f',
 			ctrlKey: true,
@@ -209,6 +212,20 @@ describe('wireEditorInstance', () => {
 		expect(types).not.toContain('blur');
 		const toolbar = deps.toolbar as unknown as { refreshToolbar: ReturnType<typeof vi.fn> };
 		expect(toolbar.refreshToolbar).not.toHaveBeenCalled();
+	});
+
+	// Both toolbar refresh paths are rAF-coalesced: selectionUpdate always
+	// arrives on a transaction in tiptap, so an immediate read would probe
+	// every mark twice per keystroke.
+	it('wires both transaction and selectionUpdate to the deferred toolbar refresh', async () => {
+		const deps = makeDeps();
+		await wireEditorInstance(deps);
+		const calls = editorStub.on.mock.calls as [string, () => void][];
+		const transactionHandlers = calls.filter(([t]) => t === 'transaction').map(([, h]) => h);
+		const selectionHandlers = calls.filter(([t]) => t === 'selectionUpdate').map(([, h]) => h);
+		const toolbar = deps.toolbar as unknown as { refreshToolbarDeferred: ReturnType<typeof vi.fn> };
+		expect(transactionHandlers).toContain(toolbar.refreshToolbarDeferred);
+		expect(selectionHandlers).toContain(toolbar.refreshToolbarDeferred);
 	});
 
 	it('returns null without creating anything when the component died mid-load', async () => {

@@ -9,7 +9,7 @@
 // (upload spinner, status messages) stays in Editor.svelte and is injected as
 // callbacks; everything tiptap-shaped lives here. See docs/editor.md.
 
-import type { Editor, JSONContent } from '@tiptap/core';
+import type { Editor, EditorOptions, JSONContent } from '@tiptap/core';
 import type { EditorMenusConfig } from './editor-menus';
 import { setSlashErrorHandler, setSlashUploadHandler } from './slash-command.svelte';
 import { isPaletteMenu } from './state/panel.svelte';
@@ -117,40 +117,24 @@ function safeSetContent(
 	}
 }
 
-export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<EditorInstance | null> {
-	// Deps key stays `ctx` (tests build EditorInstanceDeps literals); the local
-	// alias `bubble` avoids colliding with the dispatch-target `ctx` vocabulary
-	// in actions.ts.
-	const {
-		initialValue,
-		readonly,
-		menus,
-		containerEl,
-		wrapEl,
-		panel,
-		ctx: bubble,
-		toolbar,
-		find
-	} = deps;
-
-	const [{ Editor }, { createClientExtensions }] = await Promise.all([
-		import('@tiptap/core'),
-		import('./extensions')
-	]);
-
-	if (!deps.isAlive() || !containerEl) return null;
-
-	const extensions = await createClientExtensions({ withSlash: !readonly });
-	if (!deps.isAlive()) return null;
-
-	const editor = new Editor({
+/** The paste/drop/click contract and the content wiring, extracted from
+ * `wireEditorInstance` so the constructor call reads as one line and the
+ * editorProps behavior is visible (and testable via editorStub.opts) on its
+ * own. Only the fields the module sets are typed; the rest keep tiptap's
+ * defaults. */
+function buildEditorOptions(
+	deps: EditorInstanceDeps,
+	extensions: EditorOptions['extensions']
+): Partial<EditorOptions> {
+	const { initialValue, readonly, menus, containerEl, ctx: bubble } = deps;
+	return {
 		element: containerEl,
 		extensions,
 		contentType: 'json',
 		content: initialValue ? parseJsonContent(initialValue, deps.onContentError) : '',
 		editable: !readonly,
 		editorProps: {
-			handlePaste: (_view, event) => {
+			handlePaste: (_view: unknown, event: ClipboardEvent) => {
 				if (readonly) return false;
 				const file = firstImageFile(event.clipboardData?.files);
 				if (file) {
@@ -159,7 +143,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 				}
 				return false;
 			},
-			handleDrop: (_view, event, _slice, moved) => {
+			handleDrop: (_view: unknown, event: DragEvent, _slice: unknown, moved: boolean) => {
 				if (readonly || moved) return false;
 				const file = firstImageFile(event.dataTransfer?.files);
 				if (file) {
@@ -168,7 +152,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 				}
 				return false;
 			},
-			handleClick: (_view, _pos, event) => {
+			handleClick: (_view: unknown, _pos: unknown, event: MouseEvent) => {
 				// Readonly click fallback: a link/image opens its bubble instead
 				// of navigating away.
 				if (!readonly || !menus.enabled) return false;
@@ -184,8 +168,27 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 				return false;
 			}
 		},
-		onUpdate: ({ editor: ed }) => deps.onUpdate?.(ed.getMarkdown())
-	});
+		onUpdate: ({ editor: ed }: { editor: Editor }) => deps.onUpdate?.(ed.getMarkdown())
+	};
+}
+
+export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<EditorInstance | null> {
+	// Deps key stays `ctx` (tests build EditorInstanceDeps literals); the local
+	// alias `bubble` avoids colliding with the dispatch-target `ctx` vocabulary
+	// in actions.ts.
+	const { readonly, containerEl, wrapEl, panel, ctx: bubble, toolbar, find } = deps;
+
+	const [{ Editor }, { createClientExtensions }] = await Promise.all([
+		import('@tiptap/core'),
+		import('./extensions')
+	]);
+
+	if (!deps.isAlive() || !containerEl) return null;
+
+	const extensions = await createClientExtensions({ withSlash: !readonly });
+	if (!deps.isAlive()) return null;
+
+	const editor = new Editor(buildEditorOptions(deps, extensions));
 
 	// Route slash-palette upload through the host path (so /api/kb/images is
 	// not baked into slash) and its failures to this editor's own status UI.
@@ -196,8 +199,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	editor.on('selectionUpdate', () => (bubble.suppressSelectionMenu = false));
 	editor.on('selectionUpdate', bubble.refreshContextMenu);
 	if (!readonly) {
+		// Both refreshes ride the rAF-coalesced path: selectionUpdate always
+		// arrives on a transaction in tiptap, so an immediate read here would
+		// re-probe every mark twice per keystroke (once per event). blur keeps
+		// the immediate read — it can fire without a transaction.
 		editor.on('transaction', toolbar.refreshToolbarDeferred);
-		editor.on('selectionUpdate', toolbar.refreshToolbar);
+		editor.on('selectionUpdate', toolbar.refreshToolbarDeferred);
 		editor.on('transaction', find.syncFindState);
 		editor.on('blur', () => {
 			// Opening a bubble palette is exempt: its trigger's press is
@@ -211,7 +218,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	}
 
 	function openFindBar() {
-		find.open(readonly ? wrapEl : panel.getTriggerEl('find'));
+		find.open(readonly ? wrapEl : panel.getFindTrigger());
 	}
 
 	function editorKeydown(e: KeyboardEvent) {

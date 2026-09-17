@@ -191,7 +191,6 @@ describe('find bar lifecycle', () => {
 	/** Find state wired to a real panel state, hooks connected like Editor.svelte. */
 	function makeWired(ed: import('@tiptap/core').Editor | null, readonly = false) {
 		const panel = createPanelState({
-			getWrapEl: () => null,
 			getReadonly: () => readonly
 		});
 		const s = createFindState(

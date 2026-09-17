@@ -1,0 +1,73 @@
+// Image upload UI state — the status line + spinner glue that used to live
+// inline in Editor.svelte (pickImage/uploadAndInsert/showImageStatus). Same
+// injected-getter idiom as the other state modules: testable without a
+// mounted editor, while the shared upload core stays in ../upload.
+//
+// Owning the status timer here (not in the component) makes the teardown
+// contract explicit: `destroy()` is the one place that clears it, so a status
+// set by an upload that resolves after unmount cannot re-arm the timer
+// against a destroyed component.
+
+import type { Editor } from '@tiptap/core';
+import { pickImageFile, uploadAndInsertImage, type UploadResult } from '../upload';
+
+/** How long a transient upload status/error message stays visible. */
+export const IMAGE_STATUS_MS = 5000;
+
+export function createUploadState(opts: {
+	/** Lazily read: the instance only exists after the tiptap chunk loads. */
+	getEditor: () => Editor | null;
+	/** The host's upload path (`uploadImage` or the uploadUrl uploader). */
+	doUpload: (file: File) => Promise<UploadResult>;
+	/** Where the transient file input mounts (shadow-root-safe anchor). */
+	getWrapEl: () => HTMLElement | null | undefined;
+}) {
+	let imageStatus = $state<string | null>(null);
+	let imageUploading = $state(false);
+	let statusTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function showImageStatus(message: string) {
+		imageStatus = message;
+		clearTimeout(statusTimer);
+		statusTimer = setTimeout(() => (imageStatus = null), IMAGE_STATUS_MS);
+	}
+
+	/** Toolbar picker → upload → insert at the caret. */
+	async function pickImage() {
+		const file = await pickImageFile('image/*', opts.getWrapEl() ?? undefined);
+		if (file) await uploadAndInsert(file);
+	}
+
+	/** Paste/drop/toolbar shared insert path (spinner + status routing). */
+	async function uploadAndInsert(file: File) {
+		const editor = opts.getEditor();
+		if (!editor) return;
+		imageUploading = true;
+		try {
+			await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus);
+		} finally {
+			imageUploading = false;
+		}
+	}
+
+	/** Component teardown: clear the timer so a late-resolving upload's
+	 * status write cannot arm a post-teardown timer. */
+	function destroy() {
+		clearTimeout(statusTimer);
+	}
+
+	return {
+		get imageStatus() {
+			return imageStatus;
+		},
+		get imageUploading() {
+			return imageUploading;
+		},
+		pickImage,
+		uploadAndInsert,
+		showImageStatus,
+		destroy
+	};
+}
+
+export type UploadState = ReturnType<typeof createUploadState>;

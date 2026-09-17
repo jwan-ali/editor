@@ -84,6 +84,17 @@ describe('editorMenus config', () => {
 		expect(editorMenus.image.event).toBe('hover');
 	});
 
+	// The freeze is the documented guarantee that host mutation cannot leak
+	// across instances — the action arrays are the bypassable level.
+	it('the config is deeply frozen (arrays included)', () => {
+		for (const type of ['link', 'image', 'table', 'text'] as const) {
+			expect(Object.isFrozen(editorMenus[type])).toBe(true);
+			expect(Object.isFrozen(editorMenus[type].edit)).toBe(true);
+			expect(Object.isFrozen(editorMenus[type].readonly)).toBe(true);
+		}
+		expect(() => (editorMenus.text.edit as unknown as string[]).push('x')).toThrow();
+	});
+
 	it('only the text menu carries palette actions', () => {
 		for (const type of ['link', 'image', 'table'] as const) {
 			for (const action of resolveMenuActions(type, false)) {

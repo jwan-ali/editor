@@ -1,0 +1,92 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { createUploadState } from './upload.svelte';
+
+// The upload UI state extracted from Editor.svelte: status line + spinner +
+// picker flow. The editor/upload/picker-mount are injected, so this drives
+// the whole lifecycle with stubs — same idiom as the other state tests.
+
+describe('upload state', () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	function makeState(
+		overrides: {
+			getEditor?: () => unknown;
+			doUpload?: (file: File) => Promise<{ url: string } | { error: string }>;
+			getWrapEl?: () => HTMLElement | null | undefined;
+		} = {}
+	) {
+		const upload = vi.fn(
+			overrides.doUpload ?? (() => Promise.resolve({ url: '/u.png' }))
+		) as unknown as (file: File) => Promise<{ url: string } | { error: string }>;
+		const state = createUploadState({
+			getEditor: (overrides.getEditor ?? (() => null)) as () => never,
+			doUpload: upload,
+			getWrapEl: overrides.getWrapEl ?? (() => null)
+		});
+		return { state, upload };
+	}
+
+	it('showImageStatus sets the message and auto-clears it', async () => {
+		const { state } = makeState();
+		state.showImageStatus('boom');
+		expect(state.imageStatus).toBe('boom');
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(state.imageStatus).toBe(null);
+	});
+
+	it('a second status resets the auto-clear window (no premature clear)', async () => {
+		const { state } = makeState();
+		state.showImageStatus('first');
+		await vi.advanceTimersByTimeAsync(3000);
+		state.showImageStatus('second');
+		await vi.advanceTimersByTimeAsync(3000);
+		// 3s after the SECOND message: still visible (first timer was cleared).
+		expect(state.imageStatus).toBe('second');
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(state.imageStatus).toBe(null);
+	});
+
+	it('destroy stops the auto-clear timer (teardown contract)', async () => {
+		const { state } = makeState();
+		state.showImageStatus('boom');
+		state.destroy();
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(state.imageStatus).toBe('boom'); // timer gone; no post-teardown write
+	});
+
+	it('uploadAndInsert sets the spinner while running and routes errors to the status line', async () => {
+		let resolveUpload: (r: { error: string }) => void = () => {};
+		const { state } = makeState({
+			getEditor: () => ({ chain: () => ({ focus: () => ({ run: () => {} }) }) }),
+			doUpload: () =>
+				new Promise((resolve) => {
+					resolveUpload = resolve;
+				})
+		});
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
+		const done = state.uploadAndInsert(file);
+		await Promise.resolve();
+		expect(state.imageUploading).toBe(true);
+		resolveUpload({ error: 'too big' });
+		await done;
+		expect(state.imageUploading).toBe(false);
+		expect(state.imageStatus).toBe('too big');
+	});
+
+	it('uploadAndInsert is a no-op without an editor (not yet mounted)', async () => {
+		const { state, upload } = makeState();
+		await state.uploadAndInsert(new File([new Uint8Array(1)], 'x.png', { type: 'image/png' }));
+		expect(upload).not.toHaveBeenCalled();
+		expect(state.imageUploading).toBe(false);
+	});
+});
