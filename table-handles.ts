@@ -42,9 +42,10 @@ export function caretCellInfo(editor: Editor): {
 	cols: number;
 } | null {
 	const $from = editor.state.selection.$from;
+	// tiptap's schema: regular cells are `tableCell`, header cells are
+	// `tableHeader` (not `tableHeaderCell` — that name matches nothing).
 	for (let depth = $from.depth; depth >= 0; depth--) {
-		const node = $from.node(depth); // tiptap's schema: regular cells are `tableCell`, header cells are
-		// `tableHeader` (not `tableHeaderCell` — that name matches nothing).
+		const node = $from.node(depth);
 		if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
 			const cellDom = editor.view.nodeDOM($from.before(depth));
 			const cellEl = cellDom instanceof HTMLTableCellElement ? cellDom : null;

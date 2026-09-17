@@ -93,6 +93,26 @@ describe('context-menu state', () => {
 		expect(s.contextLinkOpen).toBe(false);
 	});
 
+	it('a null write on a fully-closed state is a no-op (idempotent close)', () => {
+		const closeOrphanPalettes = vi.fn();
+		const s = makeState({ closeOrphanPalettes });
+		const el = document.createElement('a');
+		s.openContextMenu('link', el);
+		s.close(); // real close: choreography fires
+		s.close(); // already closed: no-op
+		expect(closeOrphanPalettes).toHaveBeenCalledOnce();
+	});
+
+	// Load-bearing regression pin: the toolbar link form lives in the panel
+	// slot, so it opens with contextMenu already null. The null-write reset
+	// (clearing the stale contextLinkOpen) must survive the idempotence guard.
+	it('a null write still resets the link form when only the form is open', () => {
+		const s = makeState();
+		s.contextLinkOpen = true;
+		s.close(); // contextMenu was already null; the form flag must clear
+		expect(s.contextLinkOpen).toBe(false);
+	});
+
 	it('openContextMenu on text/link keeps the link form; table/image target resets it', () => {
 		const s = makeState();
 		s.contextLinkOpen = true;

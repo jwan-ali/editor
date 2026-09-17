@@ -85,7 +85,7 @@
 		getEditor: () => instance?.editor ?? null,
 		getReadonly: () => readonly,
 		getMenus: () => menus,
-		getHeaderHeight: () => headerHeight ?? 0,
+		getHeaderHeight: () => chromeHeight,
 		getWrapEl: () => wrapEl,
 		getContainerEl: () => containerEl,
 		onFindOpen: (open) => onFindOpen?.(open)
@@ -97,6 +97,10 @@
 	const { panel, toolbar, find, bubble, tooltip, tableGrid, actions, palettes } = shell;
 	const withEditor = actions.withEditor;
 	const runContextAction = actions.runContextAction;
+
+	// Single normalization of the optional prop — the shell opts and the
+	// `--ed-header-h` CSS var read the same derived value and cannot drift.
+	const chromeHeight = $derived(headerHeight ?? 0);
 
 	let imageStatus = $state<string | null>(null);
 	let imageStatusTimer: ReturnType<typeof setTimeout> | undefined;
@@ -203,7 +207,7 @@
 <div
 	bind:this={wrapEl}
 	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'}"
-	style:--ed-header-h={(headerHeight ?? 0) + 'px'}
+	style:--ed-header-h={chromeHeight + 'px'}
 >
 	{#if !readonly}
 		<!--
@@ -230,7 +234,12 @@
 	{/if}
 
 	{#if !readonly && menus.enabled}
-		<TableHandles getEditor={() => instance?.editor ?? null} runAction={runContextAction} {menus} />
+		<TableHandles
+			getEditor={() => instance?.editor ?? null}
+			runAction={runContextAction}
+			{menus}
+			getContainerEl={() => containerEl}
+		/>
 	{/if}
 
 	<!-- Dropdown panels. Fixed-position at the component root: outside the

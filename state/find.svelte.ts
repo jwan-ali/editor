@@ -74,12 +74,18 @@ export function createFindState(
 		findRegex = s.useRegex;
 	}
 
+	/** Post-command housekeeping shared by every find action: re-read the
+	 * extension's storage, then scroll the current match into view. */
+	function afterFindCommand() {
+		syncFindState();
+		scrollToCurrentMatch();
+	}
+
 	function applyFindTerm() {
 		const cmds = findCommands();
 		if (!cmds) return;
 		cmds.setSearchTerm(findTerm);
-		syncFindState();
-		scrollToCurrentMatch();
+		afterFindCommand();
 	}
 
 	function setReplaceTerm(term: string) {
@@ -99,8 +105,7 @@ export function createFindState(
 			findRegex = !findRegex;
 			cmds.setUseRegex(findRegex);
 		}
-		syncFindState();
-		scrollToCurrentMatch();
+		afterFindCommand();
 	}
 
 	function stepFind(dir: 1 | -1) {
@@ -108,16 +113,14 @@ export function createFindState(
 		if (!cmds) return;
 		if (dir === 1) cmds.goToNextResult();
 		else cmds.goToPreviousResult();
-		syncFindState();
-		scrollToCurrentMatch();
+		afterFindCommand();
 	}
 
 	function replaceCurrent() {
 		const cmds = findCommands();
 		if (!cmds || findTotal === 0) return;
 		cmds.replace();
-		syncFindState();
-		scrollToCurrentMatch();
+		afterFindCommand();
 	}
 
 	function replaceAll() {

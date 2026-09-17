@@ -24,6 +24,13 @@ export type DocListenerDeps = {
  * event time so they always track the slot's current state. Call this in the
  * synchronous part of onMount (before the editor's dynamic imports resolve) —
  * the pointer handlers must be live even while the editor is still loading.
+ *
+ * The scroll/resize bundle (panel + bubble repositioning = rect reads and
+ * style writes) is coalesced to one run per frame: capture-phase `scroll`
+ * fires for every scroller on the page, and repositioning more than once per
+ * frame is invisible anyway. Pointermove is NOT coalesced — the hover-open
+ * timer and grace-close logic are event-sequence-sensitive, and their own
+ * guards (target comparison, timers) already make them cheap.
  */
 export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps): () => void {
 	const onPointerMove = (e: PointerEvent) => bubble.onWindowPointerMove(e, panel.openPanelEl);
@@ -37,8 +44,24 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 		tooltip.hideTip();
 	};
 
-	window.addEventListener('scroll', onScrollOrResize, true);
-	window.addEventListener('resize', onScrollOrResize);
+	// rAF coalescing: the trailing (post-scroll) frame decides the final
+	// placement, so coalescing is purely a win. Detach cancels a pending run,
+	// matching the module's "unmount = everything stops" contract (same as
+	// find.destroy()'s rAF cancel).
+	let raf: ReturnType<typeof requestAnimationFrame> | undefined;
+	let queued = false;
+	const onScrollOrResizeCoalesced = () => {
+		if (queued) return;
+		queued = true;
+		raf = requestAnimationFrame(() => {
+			queued = false;
+			raf = undefined;
+			onScrollOrResize();
+		});
+	};
+
+	window.addEventListener('scroll', onScrollOrResizeCoalesced, true);
+	window.addEventListener('resize', onScrollOrResizeCoalesced);
 	window.addEventListener('pointermove', onPointerMove);
 	document.addEventListener('pointerdown', onPointerDown);
 	document.addEventListener('pointerover', tooltip.onDocPointerOver);
@@ -46,8 +69,9 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	document.addEventListener('focusout', tooltip.onDocFocusOut);
 
 	return () => {
-		window.removeEventListener('scroll', onScrollOrResize, true);
-		window.removeEventListener('resize', onScrollOrResize);
+		if (raf !== undefined) cancelAnimationFrame(raf);
+		window.removeEventListener('scroll', onScrollOrResizeCoalesced, true);
+		window.removeEventListener('resize', onScrollOrResizeCoalesced);
 		window.removeEventListener('pointermove', onPointerMove);
 		document.removeEventListener('pointerdown', onPointerDown);
 		document.removeEventListener('pointerover', tooltip.onDocPointerOver);

@@ -81,7 +81,7 @@ export type SlashCommandItem = {
 	command: (props: { editor: Editor; range: Range }) => void;
 };
 
-export const slashCommandKey = new PluginKey('slashCommand');
+const slashCommandKey = new PluginKey('slashCommand');
 
 export const slashCommands: SlashCommandItem[] = [
 	{

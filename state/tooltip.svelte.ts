@@ -61,9 +61,6 @@ export function createTooltipState() {
 		get tip() {
 			return tip;
 		},
-		get tipTarget() {
-			return tipTarget;
-		},
 		showTipFor,
 		hideTip,
 		onDocPointerOver,

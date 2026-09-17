@@ -12,6 +12,7 @@
 import type { Editor, JSONContent } from '@tiptap/core';
 import type { EditorMenusConfig } from './editor-menus';
 import { setSlashErrorHandler, setSlashUploadHandler } from './slash-command.svelte';
+import { isPaletteMenu } from './state/panel.svelte';
 import type { EditorFns } from './types';
 import type { UploadResult } from './upload';
 import type { PanelState } from './state/panel.svelte';
@@ -199,12 +200,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		editor.on('selectionUpdate', toolbar.refreshToolbar);
 		editor.on('transaction', find.syncFindState);
 		editor.on('blur', () => {
-			if (
-				panel.openMenu === 'ctxColor' ||
-				panel.openMenu === 'ctxHighlight' ||
-				bubble.contextLinkOpen
-			)
-				return;
+			// Opening a bubble palette is exempt: its trigger's press is
+			// preventDefault'd by the bubble, so focus should never leave.
+			if (isPaletteMenu(panel.openMenu) || bubble.contextLinkOpen) return;
 			// bubble.close() (not a raw null): subordinates die with the bubble.
 			bubble.close();
 			bubble.suppressSelectionMenu = true;
@@ -213,7 +211,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	}
 
 	function openFindBar() {
-		find.open(readonly ? wrapEl : (panel.menuTriggers.find ?? null));
+		find.open(readonly ? wrapEl : panel.getTriggerEl('find'));
 	}
 
 	function editorKeydown(e: KeyboardEvent) {
@@ -237,12 +235,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// These closures live as long as the host keeps its `editorFns` handle,
 	// which can outlast the editor (form unmount, mode swap). A call after
 	// teardown must be a silent no-op, not a throw on a destroyed editor.
-	const alive = () => deps.isAlive() && !editor.isDestroyed;
+	// `current` is nulled on teardown so a kept-around handle does not pin
+	// the destroyed editor's whole ProseMirror document graph in memory.
+	let current: Editor | null = editor;
+	const alive = () => deps.isAlive() && current !== null && !current.isDestroyed;
 	deps.onReady?.({
-		getJSON: () => (alive() ? (editor.isEmpty ? '' : JSON.stringify(editor.getJSON())) : ''),
-		getMarkdown: () => (alive() ? editor.getMarkdown() : ''),
+		getJSON: () => (alive() ? (current!.isEmpty ? '' : JSON.stringify(current!.getJSON())) : ''),
+		getMarkdown: () => (alive() ? current!.getMarkdown() : ''),
 		setJSON: (json) => {
-			if (alive()) safeSetContent(editor, json, deps.onContentError);
+			if (alive()) safeSetContent(current!, json, deps.onContentError);
 		}
 	});
 
@@ -252,6 +253,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			setSlashUploadHandler(editor, null);
 			setSlashErrorHandler(editor, null);
 			keydownTarget.removeEventListener('keydown', editorKeydown as EventListener);
+			current = null;
 			editor.destroy();
 		}
 	};

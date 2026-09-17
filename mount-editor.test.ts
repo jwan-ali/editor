@@ -144,7 +144,7 @@ describe('wireEditorInstance', () => {
 		const deps = makeDeps();
 		await wireEditorInstance(deps);
 		const trigger = document.createElement('button');
-		deps.panel.menuTriggers.find = trigger;
+		deps.panel.triggerAction(trigger, 'find');
 		const e = new KeyboardEvent('keydown', {
 			key: 'f',
 			ctrlKey: true,

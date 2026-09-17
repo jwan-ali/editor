@@ -1,17 +1,14 @@
 // Context menu state — floating bubbles for link/image hover, table caret,
-// and text selection. Single slot `contextMenu`; hover timers + grace.
+// and text selection. Single slot `contextMenu`; the hover timers + grace
+// choreography live in hover.svelte.ts.
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from '../editor-menus';
 import type { MenuId } from './panel.svelte';
 import { editorMenus } from '../editor-menus';
-import {
-	anchorVisibleInContainer,
-	CONTEXT_MENU_FLIP_PX,
-	flipAboveBelow,
-	HOVER_CLOSE_GRACE_MS
-} from '../placement';
+import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
+import { createHoverTracker } from './hover.svelte';
 
 export type ContextMenuState = {
 	type: MenuTargetType;
@@ -51,9 +48,28 @@ export function createContextMenuState(opts: {
 	let linkHref = $state('');
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
 	let activeContextEl: HTMLElement | null = null;
-	let hoverTimer: ReturnType<typeof setTimeout> | undefined;
-	let hoverTargetEl: HTMLElement | null = null;
-	let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
+
+	// Hover choreography (arm-on-hover, grace-close) lives in its own module;
+	// this state owns the bubble itself. The funnels below are passed in so
+	// every write still goes through setMenu.
+	const hover = createHoverTracker({
+		getMenus: () => opts.getMenus?.() ?? editorMenus,
+		getContainerEl: opts.getContainerEl,
+		isLinkFormOpen: () => contextLinkOpen,
+		getMenu: () => contextMenu,
+		getMenuEl: () => contextMenuEl,
+		openMenu: (type, el) => openContextMenu(type, el),
+		closeMenu: () => setMenu(null),
+		refresh: () => refreshContextMenu()
+	});
+
+	function onWindowPointerMove(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
+		hover.onWindowPointerMove(e, openPanelEl);
+	}
+
+	function clearHoverTimers() {
+		hover.clearTimers();
+	}
 
 	//
 	// Every write to `contextMenu` goes through this funnel. `null` closes
@@ -61,8 +77,15 @@ export function createContextMenuState(opts: {
 	// (ctxColor/ctxHighlight) are subordinate to the bubble and die with it —
 	// wherever it dies (selection change, outside press, blur, Escape,
 	// scroll-away) — so a stale open picker can never survive a menu re-open.
+	// A null write on a *fully closed* state (no menu, link form closed) is a
+	// no-op: outside presses and Escape funnel through here unconditionally.
+	// When only the link form is open (the toolbar form lives in the panel
+	// slot with contextMenu already null), the write must STILL run — the
+	// reset below is what clears the stale flag that would otherwise gate
+	// refreshContextMenu forever.
 	//
 	function setMenu(menu: ContextMenuState | null) {
+		if (menu === null && contextMenu === null && !contextLinkOpen) return;
 		contextMenu = menu;
 		if (!menu) {
 			activeContextEl = null;
@@ -98,6 +121,23 @@ export function createContextMenuState(opts: {
 		});
 	}
 
+	/** Selection geometry → bubble position: shared by the open path
+	 * (refreshContextMenu) and the reposition path (repositionContextMenu) —
+	 * coords read, midpoint x, and the flipAboveBelow rule live here once. */
+	function placeAtSelection(
+		editor: Editor,
+		base: { type: MenuTargetType; el: HTMLElement; href?: string; src?: string }
+	): ContextMenuState {
+		const { selection } = editor.state;
+		const from = editor.view.coordsAtPos(selection.from);
+		const to = editor.view.coordsAtPos(selection.to);
+		const { y, below } = flipAboveBelow(
+			{ top: Math.min(from.top, to.top), bottom: Math.max(from.bottom, to.bottom) },
+			CONTEXT_MENU_FLIP_PX
+		);
+		return { ...base, x: (from.left + to.right) / 2, y, below };
+	}
+
 	function refreshContextMenu() {
 		const menus = opts.getMenus?.() ?? editorMenus;
 		const editor = opts.getEditor();
@@ -106,23 +146,14 @@ export function createContextMenuState(opts: {
 		if (contextLinkOpen || opts.getOpenMenu() === 'find') return;
 		if (suppressSelectionMenu) return;
 		if (menus.text.event === 'selection') {
-			const { selection } = editor.state;
-			if (!selection.empty) {
-				const from = editor.view.coordsAtPos(selection.from);
-				const to = editor.view.coordsAtPos(selection.to);
-				const top = Math.min(from.top, to.top);
-				const { y, below } = flipAboveBelow(
-					{ top, bottom: Math.max(from.bottom, to.bottom) },
-					CONTEXT_MENU_FLIP_PX
-				);
+			if (!editor.state.selection.empty) {
 				activeContextEl = null;
-				setMenu({
-					type: 'text',
-					x: (from.left + to.right) / 2,
-					y,
-					below,
-					el: opts.getContainerEl() as HTMLElement
-				});
+				setMenu(
+					placeAtSelection(editor, {
+						type: 'text',
+						el: opts.getContainerEl() as HTMLElement
+					})
+				);
 				return;
 			}
 		}
@@ -131,28 +162,26 @@ export function createContextMenuState(opts: {
 		}
 	}
 
+	/** Floating surfaces may only follow their anchor while the anchor is
+	 * visible inside the viewport AND the editor container. The viewport check
+	 * alone is not enough: an ancestor scroller (the editor card's internal
+	 * scroll area) clips the anchor without changing its rect, so a link
+	 * scrolled out of the card can still sit in the viewport — there it must
+	 * close, not float over the toolbar/chrome. (The check itself lives in
+	 * placement.ts.) Allocated once per state, not per scroll event. */
+	function anchorIsVisible(): boolean {
+		const containerEl = opts.getContainerEl();
+		const containerRect = containerEl?.getBoundingClientRect();
+		if (!containerRect) return false;
+		const box =
+			activeContextEl && activeContextEl !== containerEl
+				? activeContextEl.getBoundingClientRect()
+				: containerRect;
+		return anchorVisibleInContainer(box, containerRect);
+	}
+
 	function repositionContextMenu() {
 		if (!contextMenu) return;
-		const containerEl = opts.getContainerEl();
-		/**
-		 * Floating surfaces may only follow their anchor while the anchor is
-		 * visible inside the viewport AND the editor container. The viewport
-		 * check alone is not enough: an ancestor scroller (the editor card's
-		 * internal scroll area) clips the anchor without changing its rect,
-		 * so a link scrolled out of the card can still sit in the viewport —
-		 * there it must close, not float over the toolbar/chrome. Must be
-		 * checked before any coords read, which is why every branch defers
-		 * to it. (The check itself lives in placement.ts.)
-		 */
-		function anchorIsVisible(): boolean {
-			const containerRect = containerEl?.getBoundingClientRect();
-			if (!containerRect) return false;
-			const box =
-				activeContextEl && activeContextEl !== containerEl
-					? activeContextEl.getBoundingClientRect()
-					: containerRect;
-			return anchorVisibleInContainer(box, containerRect);
-		}
 		if (!anchorIsVisible()) {
 			setMenu(null);
 			return;
@@ -160,19 +189,12 @@ export function createContextMenuState(opts: {
 		if (contextMenu.type === 'text') {
 			const editor = opts.getEditor();
 			if (!editor) return;
-			const { selection } = editor.state;
-			if (selection.empty) {
+			if (editor.state.selection.empty) {
 				setMenu(null);
 				return;
 			}
-			const from = editor.view.coordsAtPos(selection.from);
-			const to = editor.view.coordsAtPos(selection.to);
 			// Shared bubble rule (placement.ts): sit above, flip below near the top.
-			const { y, below } = flipAboveBelow(
-				{ top: Math.min(from.top, to.top), bottom: Math.max(from.bottom, to.bottom) },
-				CONTEXT_MENU_FLIP_PX
-			);
-			setMenu({ ...contextMenu, x: (from.left + to.right) / 2, y, below });
+			setMenu(placeAtSelection(editor, contextMenu));
 			return;
 		}
 		if (activeContextEl) {
@@ -185,67 +207,6 @@ export function createContextMenuState(opts: {
 				below
 			});
 		}
-	}
-
-	// Hover tracking: arm the open timer for the link/image under the pointer.
-	// Skipped while a drag is in progress (e.buttons), while the link form is
-	// open, or when the pointer is outside the editor container.
-	function trackHoverTarget(
-		t: HTMLElement,
-		containerEl: HTMLElement | null | undefined,
-		e: PointerEvent
-	) {
-		if (contextLinkOpen || !containerEl?.contains(t) || e.buttons !== 0) {
-			clearTimeout(hoverTimer);
-			hoverTargetEl = null;
-			return;
-		}
-		const link = t.closest('a');
-		const img = t.closest('img');
-		const el = (link ?? img) as HTMLElement | null;
-		const type = link ? 'link' : img ? 'image' : null;
-		const menus = opts.getMenus?.() ?? editorMenus;
-		if (type && el && menus.enabled && menus[type as 'link' | 'image'].event === 'hover') {
-			if (hoverTargetEl !== el) {
-				clearTimeout(hoverTimer);
-				hoverTargetEl = el;
-				hoverTimer = setTimeout(() => {
-					if (el.isConnected) openContextMenu(type as MenuTargetType, el);
-				}, menus.showDelay);
-			}
-		} else {
-			clearTimeout(hoverTimer);
-			hoverTargetEl = null;
-		}
-	}
-
-	// Grace close: an open link/image hover menu stays open only while the
-	// pointer is over the menu, its anchor or an open panel — with a grace
-	// period for the gap between them.
-	function graceCloseHoverMenu(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
-		if (!contextMenu || (contextMenu.type !== 'link' && contextMenu.type !== 'image')) return;
-		if (contextLinkOpen) return;
-		const under = document.elementFromPoint(e.clientX, e.clientY);
-		if (
-			under &&
-			(contextMenuEl?.contains(under) ||
-				contextMenu.el.contains(under) ||
-				openPanelEl?.contains(under))
-		) {
-			clearTimeout(closeGraceTimer);
-		} else {
-			clearTimeout(closeGraceTimer);
-			closeGraceTimer = setTimeout(() => {
-				closeGraceTimer = undefined;
-				setMenu(null);
-				refreshContextMenu();
-			}, HOVER_CLOSE_GRACE_MS);
-		}
-	}
-
-	function onWindowPointerMove(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
-		trackHoverTarget(e.target as HTMLElement, opts.getContainerEl(), e);
-		graceCloseHoverMenu(e, openPanelEl);
 	}
 
 	function onDocPointerDown(
@@ -338,11 +299,6 @@ export function createContextMenuState(opts: {
 			if (id === 'link') opts.getEditor()?.chain().focus().run();
 		}
 	};
-
-	function clearHoverTimers() {
-		clearTimeout(hoverTimer);
-		clearTimeout(closeGraceTimer);
-	}
 
 	// `contextMenu`/`activeContextEl` are read-only outside the module: every
 	// write must go through the setMenu funnel (see its invariant comment) —

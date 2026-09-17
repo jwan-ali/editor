@@ -25,8 +25,10 @@ function defaultShortcutFormatter(keys: string[]): string {
 export type ShortcutFormatter = (keys: string[]) => string;
 
 /** Format a shortcut list as a platform-aware label (tooltips, menus).
- * The `formatter` parameter is the override seam — the default sniffs the
- * platform once at module load. */
+ * The `formatter` parameter is the override seam — the default sniffs
+ * `navigator.platform` on every call, so callers that render repeatedly
+ * should memoize (BLOCK_TYPES' shortcuts and Toolbar's labels are computed
+ * once at module load). */
 export function kbShortcut(
 	keys: string[],
 	formatter: ShortcutFormatter = defaultShortcutFormatter
@@ -139,8 +141,10 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	function readToolbar() {
 		const editor = getEditor();
 		if (!editor) return;
-		tb.undo = editor.can().chain().focus().undo().run();
-		tb.redo = editor.can().chain().focus().redo().run();
+		// Direct probes (no focus chain): the full can().chain().focus() machinery
+		// ran on every keystroke's refresh for the same answer.
+		tb.undo = editor.can().undo();
+		tb.redo = editor.can().redo();
 		tb.bold = editor.isActive('bold');
 		tb.italic = editor.isActive('italic');
 		tb.strike = editor.isActive('strike');

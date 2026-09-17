@@ -30,6 +30,9 @@ export function isPaletteMenu(id: MenuId | null): id is PaletteId {
 	return id === 'color' || id === 'highlight' || id === 'ctxColor' || id === 'ctxHighlight';
 }
 
+/** Vertical gap between a panel and its trigger (px). */
+const PANEL_GAP_PX = 12;
+
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 	blockType: 'start',
@@ -55,8 +58,6 @@ export function createPanelState(opts: {
 	let openTriggerEl = $state<HTMLElement | null>(null);
 	let openPanelEl = $state<HTMLDivElement | null>(null);
 
-	const menuTriggers: Partial<Record<MenuId, HTMLElement>> = {};
-
 	// Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
 	// slot authority; the hooks let domain states (find, the bubble's link form)
 	// react without Editor.svelte $effects watching `openMenu`. Registrations
@@ -67,29 +68,30 @@ export function createPanelState(opts: {
 	const openHooks: ((id: MenuId) => void)[] = [];
 	const closeHooks: ((id: MenuId) => void)[] = [];
 
+	/** The one slot write: set id+trigger, drop the stale panel el, run the
+	 * displaced-close then open hooks in registration order. Both toggleMenu
+	 * and openMenuForced land here. */
+	function setSlot(id: MenuId, triggerEl: HTMLElement | null, displaced: MenuId | null) {
+		openMenu = id;
+		openTriggerEl = triggerEl;
+		openPanelEl = null;
+		if (displaced) for (const h of closeHooks) h(displaced);
+		for (const h of openHooks) h(id);
+	}
+
 	function toggleMenu(id: MenuId, el: HTMLElement) {
 		if (openMenu === id) {
 			closeMenu();
 			return;
 		}
-		const displaced = openMenu;
-		openMenu = id;
-		openTriggerEl = el;
-		openPanelEl = null;
-		if (displaced) for (const h of closeHooks) h(displaced);
-		for (const h of openHooks) h(id);
+		setSlot(id, el, openMenu);
 	}
 
 	// Force-open for keyboard paths (Ctrl/Cmd+F → find) that must open — and
 	// re-seed/re-focus — even when the panel is already open, unlike
 	// toggleMenu's close-on-second-click. Always fires onOpen.
 	function openMenuForced(id: MenuId, triggerEl: HTMLElement | null) {
-		const displaced = openMenu === id ? null : openMenu;
-		openMenu = id;
-		openTriggerEl = triggerEl;
-		openPanelEl = null;
-		if (displaced) for (const h of closeHooks) h(displaced);
-		for (const h of openHooks) h(id);
+		setSlot(id, triggerEl, openMenu === id ? null : openMenu);
 	}
 
 	function closeMenu() {
@@ -128,9 +130,18 @@ export function createPanelState(opts: {
 	}
 
 	// use:trigger — remember a trigger button for keyboard-opened panels.
+	// Only 'find' is ever read back (Ctrl+F's anchor, see mount-editor); the
+	// rest are stored for symmetry but exposed read-only so outside code
+	// cannot write slot-adjacent state directly.
+	const triggerEls: Partial<Record<MenuId, HTMLElement>> = {};
+
 	const triggerAction: Action<HTMLElement, MenuId> = (el, id) => {
-		menuTriggers[id] = el;
+		triggerEls[id] = el;
 	};
+
+	function getTriggerEl(id: MenuId): HTMLElement | null {
+		return triggerEls[id] ?? null;
+	}
 
 	// use:panel — position a freshly-rendered panel under its trigger. The
 	// menu id is not needed: the slot (openMenu) already carries it.
@@ -164,7 +175,7 @@ export function createPanelState(opts: {
 			getViewport().width
 		);
 		el.style.left = `${left}px`;
-		el.style.top = `${rect.bottom + 12}px`;
+		el.style.top = `${rect.bottom + PANEL_GAP_PX}px`;
 	}
 
 	function repositionPanels() {
@@ -196,7 +207,7 @@ export function createPanelState(opts: {
 		get openPanelEl() {
 			return openPanelEl;
 		},
-		menuTriggers,
+		getTriggerEl,
 		toggleMenu,
 		openMenuForced,
 		closeMenu,

@@ -16,20 +16,22 @@ import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
 export const lowlight = createLowlight(common);
 
 let extrasRegistered = false;
-async function ensureExtraGrammars(): Promise<void> {
-	if (extrasRegistered) return;
+/** Lazily load the three ops-y grammars missing from `common`. Called from
+ * the language menu open path: a document without a code block never pays
+ * for these chunks. The menu's rows are memoized on the grammar-set key, so
+ * late registration recomputes them exactly once (and a first open made
+ * before the chunks land simply shows the `common` set). */
+function ensureExtraGrammars(): Promise<void> {
+	if (extrasRegistered) return Promise.resolve();
 	extrasRegistered = true;
-	const [powershell, dockerfile, nginx] = await Promise.all([
+	return Promise.all([
 		import('highlight.js/lib/languages/powershell').then((m) => m.default),
 		import('highlight.js/lib/languages/dockerfile').then((m) => m.default),
 		import('highlight.js/lib/languages/nginx').then((m) => m.default)
-	]);
-	lowlight.register({ powershell, dockerfile, nginx });
+	]).then(([powershell, dockerfile, nginx]) => {
+		lowlight.register({ powershell, dockerfile, nginx });
+	});
 }
-// Fire-and-forget so a first code-block menu already sees the extras when
-// the chunk has had a tick to load; callers that need them synchronously can
-// await ensureExtraGrammars().
-void ensureExtraGrammars();
 
 const CHEVRON_SVG =
 	'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
@@ -51,6 +53,17 @@ export type LanguageMenu = {
 	/** Re-mark the row matching `language` (aria-selected + .is-on). */
 	syncSelection: (language: string) => void;
 };
+
+/** Shared row-marking for the language menu: toggles .is-on + aria-selected
+ * on the row matching `language`, clears the rest. Used by the menu factory
+ * and by the node view's open-menu re-sync (which holds the same rows). */
+function markSelectedRow(rows: LanguageMenuRow[], language: string): void {
+	for (const { value, row } of rows) {
+		const on = value === language;
+		row.classList.toggle('is-on', on);
+		row.setAttribute('aria-selected', on ? 'true' : 'false');
+	}
+}
 
 // ── Grouped language rows (memoized) ────────────────────────────────
 // Build + alphabetize happens once per grammar-set shape, not once per
@@ -149,11 +162,7 @@ export function buildLanguageMenu(opts: {
 	});
 
 	function syncSelection(language: string) {
-		for (const { value, row } of rows) {
-			const on = value === language;
-			row.classList.toggle('is-on', on);
-			row.setAttribute('aria-selected', on ? 'true' : 'false');
-		}
+		markSelectedRow(rows, language);
 	}
 
 	return { el, rows, syncSelection };
@@ -271,12 +280,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 
 	function syncSelection() {
 		if (!menu) return;
-		const current = (node.attrs.language as string) ?? '';
-		for (const { value, row } of rows) {
-			const on = value === current;
-			row.classList.toggle('is-on', on);
-			row.setAttribute('aria-selected', on ? 'true' : 'false');
-		}
+		markSelectedRow(rows, (node.attrs.language as string) ?? '');
 	}
 	function positionMenu() {
 		if (!menu || !trigger) return;
@@ -312,6 +316,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	function openMenu() {
 		if (open || !trigger) return;
 		open = true;
+		void ensureExtraGrammars();
 		menu = buildMenu();
 		syncSelection();
 		document.body.append(menu);

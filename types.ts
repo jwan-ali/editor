@@ -3,6 +3,8 @@
 // them; its `let { … } = $props()` is typed as HostProps (kept structurally in
 // sync — the doc comment below says so) to avoid a circular runtime import.
 
+import type { EditorMenusConfig } from './editor-menus';
+
 /** Editor API handed to the host via `onReady`. Calls after teardown are silent no-ops. */
 export type EditorFns = {
 	getJSON: () => string;
@@ -32,7 +34,7 @@ export type HostProps = {
 	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided). */
 	uploadUrl?: string;
 	/** Context-menu config (defaults to global `editorMenus` for backwards compat). */
-	menus?: import('./editor-menus').EditorMenusConfig;
+	menus?: EditorMenusConfig;
 	/** App chrome height for readonly find-bar clamp (default 0 — the portable default; WebLARS passes 56 for its h-14 header). */
 	headerHeight?: number;
 };

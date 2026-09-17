@@ -15,13 +15,18 @@
 	let {
 		getEditor,
 		runAction,
-		menus = editorMenus
+		menus = editorMenus,
+		getContainerEl
 	}: {
 		getEditor: () => Editor | null;
 		/** Registry action dispatch (same path ContextBubble uses). */
 		runAction: (id: string) => void;
 		/** Menu config — the bubble lists the band's actions from menus.table.edit. */
 		menus?: EditorMenusConfig;
+		/** The editor's scroll container. When supplied, pointer moves outside it
+		 * skip the caret/geometry work entirely (the handles only matter over the
+		 * document); omitted — as in tests — no gating happens. */
+		getContainerEl?: () => HTMLElement | null | undefined;
 	} = $props();
 
 	// Handles for the band the pointer is over; empty hides the whole overlay.
@@ -60,6 +65,10 @@
 	function onPointerMove(e: PointerEvent) {
 		const editor = getEditor();
 		if (!editor || openHandle) return; // frozen while the bubble is open
+		// Window-level listener: skip the caret walk + rect reads when the
+		// pointer is nowhere near the document.
+		const containerEl = getContainerEl?.();
+		if (containerEl && !containerEl.contains(e.target as Node)) return;
 		const cell = caretCellInfo(editor);
 		if (!cell) {
 			handles = [];
@@ -87,8 +96,10 @@
 	}
 
 	// Band-aware command dispatch: insert/delete target the handle's row or
-	// column, not wherever the caret happens to sit. Keys outside this map
-	// (header toggles, delete-table) fall through to the shared registry.
+	// column, not wherever the caret happens to sit. Keys are config ids from
+	// editor-menus (not derivable from the command names); the property
+	// accesses below fail to compile if a command is renamed, and unknown
+	// dispatch ids fall through to the shared registry.
 	const BAND_COMMANDS: Record<
 		string,
 		(editor: Editor, index: number, tableEl: HTMLTableElement) => void

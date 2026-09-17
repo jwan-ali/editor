@@ -49,7 +49,8 @@ describe('panel state', () => {
 		const p = makePanel();
 		const el = document.createElement('button');
 		p.triggerAction(el, 'find');
-		expect(p.menuTriggers.find).toBe(el);
+		expect(p.getTriggerEl('find')).toBe(el);
+		expect(p.getTriggerEl('align')).toBe(null);
 	});
 
 	it('panelKeys: Escape closes and refocuses trigger', () => {

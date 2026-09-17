@@ -1,0 +1,101 @@
+// Hover tracking for the editor's context bubble — extracted from
+// context-menu.svelte.ts so the bubble state owns bubble geometry while this
+// module owns the pointer choreography: arming the hover-open timer for the
+// link/image under the pointer, and the grace close once a hover menu is
+// open. Same injected-getter idiom as the runes states (testable without a
+// mounted editor); plain .ts semantics (no runes needed — two timer handles
+// and a target), the .svelte extension keeps the module in the state/ family.
+
+import type { EditorMenusConfig } from '../editor-menus';
+import { HOVER_CLOSE_GRACE_MS } from '../placement';
+import type { ContextMenuState } from './context-menu.svelte';
+
+export function createHoverTracker(opts: {
+	/** Resolved menu config (never undefined). */
+	getMenus: () => EditorMenusConfig;
+	getContainerEl: () => HTMLElement | null | undefined;
+	/** The shared link form suppresses hover-open and grace-close. */
+	isLinkFormOpen: () => boolean;
+	/** Current bubble, if any — grace-close applies to link/image menus only. */
+	getMenu: () => ContextMenuState | null;
+	/** The bubble's DOM element (a pointer over the menu counts as "on it"). */
+	getMenuEl: () => HTMLDivElement | null;
+	/** Open the bubble for a link/image (after the config's showDelay). */
+	openMenu: (type: 'link' | 'image', el: HTMLElement) => void;
+	closeMenu: () => void;
+	/** Re-evaluate the bubble after a grace close (a selection may still own it). */
+	refresh: () => void;
+}) {
+	let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+	let hoverTargetEl: HTMLElement | null = null;
+	let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
+
+	// Hover tracking: arm the open timer for the link/image under the pointer.
+	// Skipped while a drag is in progress (e.buttons), while the link form is
+	// open, or when the pointer is outside the editor container.
+	function trackHoverTarget(
+		t: HTMLElement,
+		containerEl: HTMLElement | null | undefined,
+		e: PointerEvent
+	) {
+		if (opts.isLinkFormOpen() || !containerEl?.contains(t) || e.buttons !== 0) {
+			clearTimeout(hoverTimer);
+			hoverTargetEl = null;
+			return;
+		}
+		const link = t.closest('a');
+		const img = t.closest('img');
+		const el = (link ?? img) as HTMLElement | null;
+		const type: 'link' | 'image' | null = link ? 'link' : img ? 'image' : null;
+		const menus = opts.getMenus();
+		if (type && el && menus.enabled && menus[type].event === 'hover') {
+			if (hoverTargetEl !== el) {
+				clearTimeout(hoverTimer);
+				hoverTargetEl = el;
+				hoverTimer = setTimeout(() => {
+					if (el.isConnected) opts.openMenu(type, el);
+				}, menus.showDelay);
+			}
+		} else {
+			clearTimeout(hoverTimer);
+			hoverTargetEl = null;
+		}
+	}
+
+	// Grace close: an open link/image hover menu stays open only while the
+	// pointer is over the menu, its anchor or an open panel — with a grace
+	// period for the gap between them.
+	function graceCloseHoverMenu(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
+		const menu = opts.getMenu();
+		if (!menu || (menu.type !== 'link' && menu.type !== 'image')) return;
+		if (opts.isLinkFormOpen()) return;
+		const under = document.elementFromPoint(e.clientX, e.clientY);
+		if (
+			under &&
+			(opts.getMenuEl()?.contains(under) || menu.el.contains(under) || openPanelEl?.contains(under))
+		) {
+			clearTimeout(closeGraceTimer);
+		} else {
+			clearTimeout(closeGraceTimer);
+			closeGraceTimer = setTimeout(() => {
+				closeGraceTimer = undefined;
+				opts.closeMenu();
+				opts.refresh();
+			}, HOVER_CLOSE_GRACE_MS);
+		}
+	}
+
+	function onWindowPointerMove(e: PointerEvent, openPanelEl?: HTMLDivElement | null) {
+		trackHoverTarget(e.target as HTMLElement, opts.getContainerEl(), e);
+		graceCloseHoverMenu(e, openPanelEl ?? null);
+	}
+
+	function clearTimers() {
+		clearTimeout(hoverTimer);
+		clearTimeout(closeGraceTimer);
+	}
+
+	return { onWindowPointerMove, clearTimers };
+}
+
+export type HoverTracker = ReturnType<typeof createHoverTracker>;

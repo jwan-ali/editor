@@ -7,7 +7,10 @@ function mockEditor(overrides: Record<string, unknown> = {}) {
 		getAttributes: vi.fn((name: string) =>
 			name === 'textStyle' ? { color: null } : { color: null }
 		),
+		// readToolbar probes undo/redo directly on can() (no focus chain).
 		can: vi.fn(() => ({
+			undo: () => true,
+			redo: () => true,
 			chain: () => ({
 				focus: () => ({ undo: () => ({ run: () => true }), redo: () => ({ run: () => true }) })
 			})
@@ -39,6 +42,8 @@ describe('toolbar state', () => {
 						: {}
 			),
 			can: vi.fn(() => ({
+				undo: () => true,
+				redo: () => false,
 				chain: () => ({
 					focus: () => ({ undo: () => ({ run: () => true }), redo: () => ({ run: () => false }) })
 				})
