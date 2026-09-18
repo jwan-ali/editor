@@ -20,10 +20,17 @@ type Extension = Extensions[number];
  * The node/mark set every surface shares. StarterKit bundles Link + CodeBlock
  * — both disabled to avoid duplicate-name ProseMirror plugin crashes
  * (SafeLink / the caller's code block provide the real implementations).
+ * TrailingNode is disabled too: it appends an empty paragraph after any
+ * trailing non-paragraph block on the first transaction, so opening a page
+ * that ends with a heading/image/table and clicking once lit the host's
+ * dirty indicator with no visible change. Escaping a trailing node stays
+ * possible through the GapCursor StarterKit still registers.
  */
 function baseExtensions(
 	parts: {
-		StarterKit: { configure: (opts: { link: false; codeBlock: false }) => Extension };
+		StarterKit: {
+			configure: (opts: { link: false; codeBlock: false; trailingNode: false }) => Extension;
+		};
 		SafeLink: Extension;
 		Image: Extension;
 		TableKit: Extension;
@@ -33,7 +40,7 @@ function baseExtensions(
 	codeBlock: Extension
 ): Extensions {
 	return [
-		parts.StarterKit.configure({ link: false, codeBlock: false }),
+		parts.StarterKit.configure({ link: false, codeBlock: false, trailingNode: false }),
 		parts.SafeLink,
 		parts.Image,
 		codeBlock,

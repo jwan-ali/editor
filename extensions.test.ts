@@ -1,4 +1,8 @@
+/**
+ * @vitest-environment jsdom
+ */
 import { describe, expect, it, vi } from 'vitest';
+import { Editor, type JSONContent } from '@tiptap/core';
 import {
 	createClientExtensions,
 	createExportExtensions,
@@ -65,6 +69,60 @@ describe('extensions factories', () => {
 		]);
 		for (const set of [c, i, e]) {
 			expect(names(set as { name: string }[])).toContain('link');
+		}
+	});
+
+	// TrailingNode (StarterKit default) appends an empty paragraph after a
+	// trailing non-paragraph block on the first transaction: opening a page
+	// ending with a heading/image/table and clicking once lit the host dirty
+	// indicator with no visible change. It stays disabled in baseExtensions;
+	// this pins the behavior on the real edit-mode set (GapCursor still
+	// covers escaping a trailing node).
+	it('a selection-only transaction on trailing non-paragraph blocks fires no update', async () => {
+		const extensions = await createClientExtensions({ withSlash: true });
+		const docs: JSONContent[] = [
+			{
+				type: 'doc',
+				content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Hi' }] }]
+			},
+			{
+				type: 'doc',
+				content: [
+					{
+						type: 'table',
+						content: [
+							{
+								type: 'tableRow',
+								content: [
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a' }] }]
+									}
+								]
+							}
+						]
+					}
+				]
+			},
+			{
+				type: 'doc',
+				content: [{ type: 'image', attrs: { src: '/x.png', alt: 'x' } }]
+			}
+		];
+		for (const content of docs) {
+			let updates = 0;
+			const editor = new Editor({
+				extensions,
+				contentType: 'json',
+				content,
+				onUpdate: () => updates++
+			});
+			const before = JSON.stringify(editor.getJSON());
+			// What a plain click dispatches: selection-only, no doc change.
+			editor.commands.setTextSelection(2);
+			expect(updates).toBe(0);
+			expect(JSON.stringify(editor.getJSON())).toBe(before);
+			editor.destroy();
 		}
 	});
 });
