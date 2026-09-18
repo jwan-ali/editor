@@ -136,6 +136,15 @@ function pointerMove(x: number, y: number) {
 	);
 }
 
+/** Pointermove whose target is a specific element (real browsers target the
+ * element under the pointer; a bare window dispatch targets window). */
+function pointerMoveAt(x: number, y: number, target: Element) {
+	const e = new Event('pointermove', { bubbles: true }) as PointerEvent;
+	Object.defineProperty(e, 'target', { value: target });
+	Object.assign(e, { clientX: x, clientY: y });
+	window.dispatchEvent(e);
+}
+
 function handleButtons(): HTMLButtonElement[] {
 	return [...document.body.querySelectorAll<HTMLButtonElement>('.tbl-handle')];
 }
@@ -290,6 +299,69 @@ describe('TableHandles.svelte', () => {
 		expect(bubble()).toBeNull();
 		// Handles stay for re-aiming (only the bubble dies).
 		expect(handleButtons()).toHaveLength(2);
+		await m.unmount();
+	});
+
+	it('handles follow the hovered table, not just the caret’s table', async () => {
+		// Caret sits in table A (2×2); the pointer hovers table B (2×3).
+		const m = await mountHandles();
+		const tableA = document.body.querySelector('table')!;
+		const tableB = makeTable(2, 3);
+		document.body.append(tableB);
+		const restoreB = withRects(
+			[tableB, ...tableB.rows, ...[...tableB.rows].flatMap((tr) => [...tr.cells])],
+			[
+				TABLE_RECT,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				CELL_RECT(0, 0),
+				CELL_RECT(50, 0),
+				CELL_RECT(100, 0),
+				CELL_RECT(0, 20),
+				CELL_RECT(50, 20),
+				CELL_RECT(100, 20)
+			]
+		);
+		try {
+			expect(tableA).not.toBe(tableB);
+			// Caret context is table A (cellRef.el), pointer targets table B.
+			const target = tableB.rows[0].cells[2];
+			pointerMoveAt(120, 10, target); // table B row 1, col 3
+			await Promise.resolve();
+			// Column 3 exists only in table B — the handles belong to it.
+			const labels = handleButtons().map((h) => h.getAttribute('aria-label'));
+			expect(labels).toContain('Row 1 actions');
+			expect(labels).toContain('Column 3 actions');
+		} finally {
+			restoreB();
+			tableB.remove();
+			await m.unmount();
+		}
+	});
+
+	it('hovering the column handle previews the column band', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30); // row 2, col 2 — the move path previews the row band
+		await Promise.resolve();
+		const rowPreview = document.body.querySelector('.tbl-preview') as HTMLDivElement;
+		expect(rowPreview.style.left).toBe('0px');
+		expect(rowPreview.style.top).toBe('20px');
+		// Hovering the column handle swaps the preview to its band…
+		const colHandle = handleButtons()[1]!;
+		expect(colHandle.getAttribute('aria-label')).toBe('Column 2 actions');
+		colHandle.dispatchEvent(new Event('mouseenter', { bubbles: false }));
+		await Promise.resolve();
+		const colPreview = document.body.querySelector('.tbl-preview') as HTMLDivElement;
+		expect(colPreview.style.left).toBe('50px');
+		expect(colPreview.style.top).toBe('0px');
+		expect(colPreview.style.width).toBe('50px');
+		expect(colPreview.style.height).toBe('40px');
+		// …and leaving it restores the row preview.
+		colHandle.dispatchEvent(new Event('mouseleave', { bubbles: false }));
+		await Promise.resolve();
+		const restored = document.body.querySelector('.tbl-preview') as HTMLDivElement;
+		expect(restored.style.left).toBe('0px');
+		expect(restored.style.top).toBe('20px');
 		await m.unmount();
 	});
 

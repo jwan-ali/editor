@@ -35,6 +35,15 @@
 	let openRect = $state<DOMRect | null>(null);
 	// The hovered (or open) band, drawn as a translucent preview rectangle.
 	let preview = $state<{ x: number; y: number; w: number; h: number } | null>(null);
+	// The table the handles (and their preview) currently belong to. Handles
+	// follow the hovered table, not just the caret's, so multi-table
+	// documents work: the pointer's own table wins, the caret's table is the
+	// fallback for moves whose target carries no table.
+	let handlesTableEl = $state<HTMLTableElement | null>(null);
+	// The table the open bubble acts on — captured on handle click, when the
+	// click target is the overlay button (not the table) and the source can
+	// no longer be re-derived from the event.
+	let openTableEl: HTMLTableElement | null = null;
 
 	// Band membership: which configured action ids belong on the row vs column
 	// bubble. Everything else in menus.table.edit (mergeOrSplit, etc.) stays
@@ -65,26 +74,42 @@
 	function onPointerMove(e: PointerEvent) {
 		const editor = getEditor();
 		if (!editor || openHandle) return; // frozen while the bubble is open
+		const target = e.target as Element | null;
+		// Pointer over the overlay chrome is not a document hover: leave
+		// handles and preview untouched (this also keeps a handle-button hover
+		// preview from being reset by the move events the hover itself fires).
+		if (target?.closest?.('.tbl-handle, .tbl-bubble')) return;
 		// Window-level listener: skip the caret walk + rect reads when the
 		// pointer is nowhere near the document.
 		const containerEl = getContainerEl?.();
-		if (containerEl && !containerEl.contains(e.target as Node)) return;
-		const cell = caretCellInfo(editor);
-		if (!cell) {
+		if (containerEl && target instanceof Node && !containerEl.contains(target)) return;
+		// The hovered table wins; the caret's table is the fallback for moves
+		// whose target carries no table (a synthetic window-target dispatch,
+		// or the pointer resting on non-table content).
+		const hovered =
+			target instanceof Element ? (target.closest('table') as HTMLTableElement | null) : null;
+		const tableEl = hovered ?? caretCellInfo(editor)?.tableEl ?? null;
+		if (!tableEl) {
 			handles = [];
 			preview = null;
+			handlesTableEl = null;
 			return;
 		}
-		const info = pointerToCell(cell.tableEl, e.clientX, e.clientY);
+		const info = pointerToCell(tableEl, e.clientX, e.clientY);
 		if (!info) return;
-		const rect = cell.tableEl.getBoundingClientRect();
-		handles = computeHandles(handles, info, rect);
+		const rect = tableEl.getBoundingClientRect();
+		// Hysteresis is per table: crossing into another table recomputes
+		// even when the row/column indices coincide with the previous set
+		// (computeHandles alone would return the stale positions).
+		const freshTable = handlesTableEl !== tableEl;
+		handlesTableEl = tableEl;
+		handles = computeHandles(freshTable ? [] : handles, info, rect);
 		// Value-compare: targetBandRect builds a fresh object per move, and a
 		// blind assignment would re-render the overlay on every pointermove
 		// within the same band. Deliberately not rAF-coalesced (like the hover
 		// tracker in doc-listeners.ts, this path is event-sequence-sensitive
 		// and the browser already coalesces pointermove per frame).
-		const band = targetBandRect(handles[0], cell.tableEl, rect);
+		const band = targetBandRect(handles[0], tableEl, rect);
 		if (
 			!band ||
 			!preview ||
@@ -97,17 +122,35 @@
 		}
 	}
 
-	// (No pointerleave reset: handles hide only when the caret leaves the
-	// table — the caretCellInfo check in onPointerMove owns that.)
+	// (No pointerleave reset: handles persist while the caret is still inside
+	// a table — the null-table branch in onPointerMove owns the reset.)
+
+	// Preview the band a handle button represents while it is hovered or
+	// keyboard-focused: the move path above only ever previews the row band
+	// (the hovered cell's row), so without this the column band could never
+	// be previewed. Leaving the button restores the row preview; moving back
+	// over the cells recomputes it anyway.
+	function previewHandleBand(handle: HandlePosition) {
+		const tableEl = handlesTableEl;
+		if (!tableEl) return;
+		const band = targetBandRect(handle, tableEl, tableEl.getBoundingClientRect());
+		if (band) preview = band;
+	}
+
+	function resetHandlePreview() {
+		const tableEl = handlesTableEl;
+		if (openHandle || !tableEl) return;
+		const row = handles.find((h) => h.side === 'row');
+		if (row) preview = targetBandRect(row, tableEl, tableEl.getBoundingClientRect());
+	}
 
 	function onHandleClick(e: MouseEvent, handle: HandlePosition) {
 		e.stopPropagation();
 		openHandle = handle;
+		openTableEl = handlesTableEl;
 		openRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-		const editor = getEditor();
-		const cell = editor ? caretCellInfo(editor) : null;
-		if (editor && cell)
-			preview = targetBandRect(handle, cell.tableEl, cell.tableEl.getBoundingClientRect());
+		const tableEl = openTableEl;
+		if (tableEl) preview = targetBandRect(handle, tableEl, tableEl.getBoundingClientRect());
 	}
 
 	// Band-aware command dispatch: insert/delete target the handle's row or
@@ -130,7 +173,7 @@
 	function act(id: string) {
 		const handle = openHandle;
 		const editor = getEditor();
-		const tableEl = editor ? caretCellInfo(editor)?.tableEl : undefined;
+		const tableEl = openTableEl ?? (editor ? caretCellInfo(editor)?.tableEl : undefined);
 		const bandCommand = BAND_COMMANDS[id];
 		if (handle && editor && tableEl && bandCommand) bandCommand(editor, handle.index, tableEl);
 		else runAction(id);
@@ -140,6 +183,7 @@
 
 	function closeBubble() {
 		openHandle = null;
+		openTableEl = null;
 		openRect = null;
 		preview = null;
 	}
@@ -154,6 +198,7 @@
 	function onWindowScrollOrResize() {
 		closeBubble();
 		handles = [];
+		handlesTableEl = null;
 	}
 </script>
 
@@ -175,6 +220,10 @@
 			style="left: {handle.x}px; top: {handle.y}px;"
 			aria-label="{handle.side === 'row' ? 'Row' : 'Column'} {handle.index} actions"
 			onclick={(e) => onHandleClick(e, handle)}
+			onmouseenter={() => previewHandleBand(handle)}
+			onmouseleave={resetHandlePreview}
+			onfocus={() => previewHandleBand(handle)}
+			onblur={resetHandlePreview}
 		>
 			<span class="tbl-handle-dots" aria-hidden="true">⋮⋮</span>
 		</button>

@@ -9,6 +9,7 @@ function mockEditor(storage?: Record<string, unknown>, cmds: Record<string, unkn
 	return {
 		storage: { findAndReplace: storage },
 		commands: cmds,
+		state: { doc: { content: { size: 50 } } },
 		// scrollToCurrentMatch reads coords from the view (never the DOM);
 		// jsdom has no layout, so any finite pair works.
 		view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) }
@@ -131,6 +132,72 @@ describe('find state', () => {
 		);
 		s.clearSearch();
 		expect(clearSearch).toHaveBeenCalled();
+	});
+
+	it('scrollToCurrentMatch clamps a stale position instead of throwing', async () => {
+		// A keystroke between the find command and the scroll frame can leave
+		// the match past the new document end, where coordsAtPos throws.
+		const coordsAtPos = vi.fn((pos: number) => {
+			if (pos > 10) throw new RangeError('Position out of range');
+			return { top: 10, bottom: 26, left: 0, right: 0 };
+		});
+		const scrollTo = vi.fn();
+		const container = document.createElement('div');
+		(container as unknown as { scrollTo: (...args: unknown[]) => void }).scrollTo = scrollTo;
+		const ed = {
+			isDestroyed: false,
+			state: { doc: { content: { size: 10 } } },
+			storage: {
+				findAndReplace: {
+					currentIndex: 0,
+					results: [{ from: 9999, to: 10005 }],
+					caseSensitive: false,
+					wholeWord: false,
+					useRegex: false
+				}
+			},
+			commands: {},
+			view: { coordsAtPos }
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createFindState(
+			() => ed,
+			() => container,
+			() => false
+		);
+		s.scrollToCurrentMatch();
+		await new Promise((r) => setTimeout(r, 50)); // let the rAF frame fire
+		// Clamped into range — never the stale 9999, and the scroll ran.
+		expect(coordsAtPos).toHaveBeenCalledWith(10);
+		expect(scrollTo).toHaveBeenCalledTimes(1);
+		s.destroy();
+	});
+
+	it('scrollToCurrentMatch is a no-op for a destroyed editor', async () => {
+		const coordsAtPos = vi.fn(() => ({ top: 10, bottom: 26, left: 0, right: 0 }));
+		const ed = {
+			isDestroyed: true,
+			state: { doc: { content: { size: 10 } } },
+			storage: {
+				findAndReplace: {
+					currentIndex: 0,
+					results: [{ from: 5, to: 8 }],
+					caseSensitive: false,
+					wholeWord: false,
+					useRegex: false
+				}
+			},
+			commands: {},
+			view: { coordsAtPos }
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createFindState(
+			() => ed,
+			makeContainer,
+			() => false
+		);
+		s.scrollToCurrentMatch();
+		await new Promise((r) => setTimeout(r, 50));
+		expect(coordsAtPos).not.toHaveBeenCalled();
+		s.destroy();
 	});
 
 	it('setters work', () => {

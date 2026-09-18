@@ -105,6 +105,42 @@ describe('ContextBubble table section', () => {
 		}
 	});
 
+	it('re-clamps the bubble when the viewport resizes while it is open', async () => {
+		// jsdom reports offsetWidth 0 (no layout): stub a 600px bubble so the
+		// clamp path runs instead of the unmeasured fallback.
+		const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+		Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+			configurable: true,
+			get: () => 600
+		});
+		const origWidth = window.innerWidth;
+		try {
+			const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
+			try {
+				const edge = document.createElement('div');
+				edge.getBoundingClientRect = () =>
+					({ left: 900, top: 200, right: 950, bottom: 220, width: 50, height: 20 }) as DOMRect;
+				document.body.append(edge);
+				bubble.openContextMenu('text', edge);
+				await tick();
+				const el = document.body.querySelector('.ed-bubble') as HTMLDivElement;
+				// Anchor x 925, half-width 300 → left edge 625, clamped to
+				// 1024 − 600 − 8 = 416 → center 716.
+				expect(el.style.left).toBe('716px');
+				window.innerWidth = 500;
+				window.dispatchEvent(new Event('resize'));
+				await tick();
+				// The 600px bubble no longer fits: pinned to the margin → center 308.
+				expect(el.style.left).toBe('308px');
+			} finally {
+				await unmount(instance);
+			}
+		} finally {
+			if (descriptor) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', descriptor);
+			window.innerWidth = origWidth;
+		}
+	});
+
 	it('omits table actions in readonly even inside a table', async () => {
 		const { instance } = await mountBubble({ inTable: true, readonly: true });
 		try {

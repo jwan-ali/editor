@@ -61,4 +61,18 @@ describe('pageContentToDocx', () => {
 		const buf = await pageContentToDocx(JSON.stringify(doc), 'Install Guide');
 		expect(buf.byteLength).toBeGreaterThan(1000);
 	});
+
+	it('falls back to an empty document for invalid JSON instead of throwing', async () => {
+		const buf = await pageContentToDocx('not-json{{{', 'Broken');
+		expect(buf.subarray(0, 2).toString()).toBe('PK');
+		const zip = await JSZip.loadAsync(buf);
+		expect(zip.file('word/document.xml')).not.toBeNull();
+	});
+
+	it('falls back to an empty document for valid-JSON non-docs', async () => {
+		const buf = await pageContentToDocx('{}', 'Broken');
+		expect(buf.subarray(0, 2).toString()).toBe('PK');
+		const zip = await JSZip.loadAsync(buf);
+		expect(zip.file('word/document.xml')).not.toBeNull();
+	});
 });

@@ -43,8 +43,11 @@
 	// clamps the center through the same clampLeft primitive. Only
 	// width-affecting inputs are tracked, so per-keystroke selection moves
 	// don't force a layout read; unmeasured (first frame, jsdom) falls back
-	// to the raw anchor.
+	// to the raw anchor. The viewport width is reactive state (not a
+	// getViewport() read): a resize with the bubble open must re-clamp,
+	// and a derived value cannot track a plain function call.
 	let bubbleW = $state(0);
+	let viewportW = $state(getViewport().width);
 	$effect(() => {
 		void actions.length;
 		void isLink;
@@ -55,8 +58,7 @@
 	const clampedX = $derived.by(() => {
 		const menu = bubble.contextMenu;
 		if (!menu || bubbleW <= 0) return menu?.x ?? 0;
-		const vw = getViewport().width;
-		return clampLeft(menu.x - bubbleW / 2, bubbleW, vw) + bubbleW / 2;
+		return clampLeft(menu.x - bubbleW / 2, bubbleW, viewportW) + bubbleW / 2;
 	});
 
 	// Preview card, link branch: shows where a link goes before you act on it.
@@ -203,6 +205,7 @@
 	</div>
 {/snippet}
 
+<svelte:window onresize={() => (viewportW = window.innerWidth)} />
 {#if bubble.contextMenu && actions.length > 0}
 	<div
 		bind:this={bubble.contextMenuEl}

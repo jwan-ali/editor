@@ -155,7 +155,21 @@ export function createFindState(
 		cancelScrollRaf();
 		scrollRaf = requestAnimationFrame(() => {
 			scrollRaf = undefined;
-			const { top, bottom } = editor.view.coordsAtPos(current.from);
+			// The frame runs after the command: a keystroke in between can
+			// leave `current.from` past the new document end (or the editor
+			// destroyed), where coordsAtPos throws — clamp into range and
+			// bail on anything still unresolvable instead of rejecting into
+			// the rAF callback.
+			if (editor.isDestroyed) return;
+			let top: number;
+			let bottom: number;
+			try {
+				const maxPos = editor.state.doc.content.size;
+				const from = Math.max(0, Math.min(current.from, maxPos));
+				({ top, bottom } = editor.view.coordsAtPos(from));
+			} catch {
+				return;
+			}
 			// Single-point highlight is one line; using this thin anchor's
 			// midpoint is the same centering an element-rect read would achieve
 			// without touching the DOM.

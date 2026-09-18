@@ -12,14 +12,39 @@
 
 import type { JSONContent } from '@tiptap/core';
 
+/** Fresh fallback document for any content the schema cannot load. A
+ * factory (not a shared const): the object is handed downstream, which
+ * promises nothing about non-mutation, so each fallback gets its own. */
+function emptyDoc(): JSONContent {
+	return { type: 'doc', content: [] };
+}
+
+/** Parse stored content defensively: invalid JSON or a valid-JSON non-doc
+ * (e.g. a persisted `{}`) falls back to an empty document instead of
+ * throwing into a 500 — mirroring the editor's own `onContentError`
+ * contract on the mount path (see `mount-editor.ts`). */
+function safeParseContent(content: string): JSONContent {
+	if (!content) return emptyDoc();
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(content);
+	} catch {
+		console.warn('Editor: stored content is not valid JSON — exporting an empty document.');
+		return emptyDoc();
+	}
+	if (!parsed || typeof parsed !== 'object' || (parsed as { type?: unknown }).type !== 'doc') {
+		console.warn('Editor: stored content is not a valid document — exporting an empty document.');
+		return emptyDoc();
+	}
+	return parsed as JSONContent;
+}
+
 /**
  * Convert stored KB content (ProseMirror JSON, '' for empty) to a .docx
  * buffer. `title` becomes the document's core-properties title.
  */
 export async function pageContentToDocx(content: string, title: string): Promise<Buffer> {
-	const doc: JSONContent = content
-		? (JSON.parse(content) as JSONContent)
-		: { type: 'doc', content: [] };
+	const doc: JSONContent = safeParseContent(content);
 
 	const html = await docToHtml(doc);
 	const { default: htmlToDocx } = await import('html-to-docx');
