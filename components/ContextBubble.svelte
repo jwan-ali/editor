@@ -4,6 +4,7 @@
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { editorMenus, resolveMenuActions, type EditorMenusConfig } from '../editor-menus';
+	import { clampLeft, getViewport } from '../placement';
 	import LinkForm from './LinkForm.svelte';
 
 	let {
@@ -11,6 +12,7 @@
 		panel,
 		readonly,
 		withEditor,
+		getEditor,
 		menus = editorMenus
 	}: {
 		/** The selection/link/image bubble store. */
@@ -18,6 +20,8 @@
 		panel: PanelState;
 		readonly: boolean;
 		withEditor: (fn: (editor: Editor) => void) => void;
+		/** Editor accessor for the in-table check (keyboard table section). */
+		getEditor: () => Editor | null;
 		menus?: EditorMenusConfig;
 	} = $props();
 
@@ -31,6 +35,29 @@
 		bubble.contextMenu ? resolveMenuActions(bubble.contextMenu.type, readonly, menus) : []
 	);
 	const isLink = $derived(bubble.contextMenu?.type === 'link');
+
+	// Viewport clamping for the centered bubble: the template anchors it at
+	// the midpoint and centers via translate(-50%), so an edge anchor would
+	// push half the bubble off-screen. Panels solve this by measuring in
+	// positionPanel; the bubble measures its own width after render and
+	// clamps the center through the same clampLeft primitive. Only
+	// width-affecting inputs are tracked, so per-keystroke selection moves
+	// don't force a layout read; unmeasured (first frame, jsdom) falls back
+	// to the raw anchor.
+	let bubbleW = $state(0);
+	$effect(() => {
+		void actions.length;
+		void isLink;
+		void bubble.contextLinkOpen;
+		const el = bubble.contextMenuEl;
+		if (el) bubbleW = el.offsetWidth;
+	});
+	const clampedX = $derived.by(() => {
+		const menu = bubble.contextMenu;
+		if (!menu || bubbleW <= 0) return menu?.x ?? 0;
+		const vw = getViewport().width;
+		return clampLeft(menu.x - bubbleW / 2, bubbleW, vw) + bubbleW / 2;
+	});
 
 	// Preview card, link branch: shows where a link goes before you act on it.
 	// Guarded on readonly — the Edit affordance exists only in edit mode.
@@ -103,6 +130,14 @@
 {/snippet}
 
 {#snippet actionRow()}
+	<!-- Keyboard table section: the handle bubbles are pointer-only, so when
+	     the selection sits inside a table the configured table actions render
+	     here too. They are caret-scoped (act on the caret's row/column), so
+	     the registry dispatch needs no handle anchor. Edit mode only. -->
+	{@const tableActions =
+		!readonly && bubble.contextMenu?.type === 'text' && (getEditor()?.isActive('table') ?? false)
+			? resolveMenuActions('table', false, menus)
+			: []}
 	<div class="ed-row">
 		{#each actions as action (action.id)}
 			{#if action.id.startsWith('delete') || action.id.startsWith('remove')}
@@ -148,6 +183,23 @@
 				</button>
 			{/if}
 		{/each}
+		{#if tableActions.length > 0}
+			<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
+			{#each tableActions as action (action.id)}
+				{#if action.id.startsWith('delete')}
+					<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
+				{/if}
+				<button
+					type="button"
+					class="ed-cmb"
+					aria-label={action.label}
+					data-tip={action.label}
+					onclick={() => bubble.runMenuAction(action)}
+				>
+					{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
+				</button>
+			{/each}
+		{/if}
 	</div>
 {/snippet}
 
@@ -157,7 +209,7 @@
 		class="ed-bubble"
 		class:below={bubble.contextMenu.below}
 		class:ed-bubble--card={isLink && !bubble.contextLinkOpen}
-		style="left: {bubble.contextMenu.x}px; top: {bubble.contextMenu.y -
+		style="left: {clampedX}px; top: {bubble.contextMenu.y -
 			(bubble.contextMenu.below ? 0 : BUBBLE_GAP_PX)}px;"
 		role="toolbar"
 		aria-label="Editor actions"

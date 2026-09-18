@@ -25,7 +25,9 @@ export type EditorInstanceDeps = {
 	initialValue: string;
 	/** Read once here: this decides `editable`, the keydown target and the edit-only event wiring (see HostProps#readonly). */
 	readonly: boolean;
-	menus: EditorMenusConfig;
+	/** Live read (same getter idiom as the shell/hover states): the readonly
+	 * click fallback honors a swapped config without remounting. */
+	getMenus: () => EditorMenusConfig;
 	containerEl: HTMLDivElement;
 	/** Readonly anchors the find bar at the wrapper (it has no toolbar trigger). */
 	wrapEl: HTMLDivElement;
@@ -57,8 +59,12 @@ function firstImageFile(list: FileList | null | undefined): File | undefined {
 	return [...(list ?? [])].find((f) => f.type.startsWith('image/'));
 }
 
-/** The fallback document for any content the schema cannot load. */
-const EMPTY_DOC: JSONContent = { type: 'doc', content: [] };
+/** Fresh fallback document for any content the schema cannot load. A
+ * factory (not a shared const): the object is handed to tiptap's setContent,
+ * which promises nothing about non-mutation, so each fallback gets its own. */
+function emptyDoc(): JSONContent {
+	return { type: 'doc', content: [] };
+}
 
 /** Surface a corrupt-content message to the host callback, else a breadcrumb. */
 function reportContentError(message: string, onError?: (message: string) => void): void {
@@ -76,7 +82,7 @@ function parseJsonContent(json: string, onError?: (message: string) => void): JS
 		// callback when provided; otherwise a breadcrumb for whoever has to
 		// work out why the page rendered blank.
 		reportContentError('Stored content is not valid JSON — rendering an empty document.', onError);
-		return EMPTY_DOC;
+		return emptyDoc();
 	}
 	// JSON ok but schema wrong (e.g. persisted `{}` or truncated content).
 	// Treat as corrupt too — same fallback, same host surfacing.
@@ -85,7 +91,7 @@ function parseJsonContent(json: string, onError?: (message: string) => void): JS
 			'Stored content is not a valid document — rendering an empty document.',
 			onError
 		);
-		return EMPTY_DOC;
+		return emptyDoc();
 	}
 	return parsed as JSONContent;
 }
@@ -109,7 +115,7 @@ function safeSetContent(
 			onError
 		);
 		try {
-			editor.commands.setContent(EMPTY_DOC, { emitUpdate: false });
+			editor.commands.setContent(emptyDoc(), { emitUpdate: false });
 		} catch {
 			// Empty doc must always be valid; if it throws there is nothing to do.
 		}
@@ -126,7 +132,7 @@ function buildEditorOptions(
 	deps: EditorInstanceDeps,
 	extensions: EditorOptions['extensions']
 ): Partial<EditorOptions> {
-	const { initialValue, readonly, menus, containerEl, ctx: bubble } = deps;
+	const { initialValue, readonly, containerEl, ctx: bubble } = deps;
 	return {
 		element: containerEl,
 		extensions,
@@ -155,10 +161,12 @@ function buildEditorOptions(
 			handleClick: (_view: unknown, _pos: unknown, event: MouseEvent) => {
 				// Readonly click fallback: a link/image opens its bubble instead
 				// of navigating away.
-				if (!readonly || !menus.enabled) return false;
-				const t = event.target as HTMLElement;
-				const link = t.closest('a');
-				const img = t.closest('img');
+				if (!readonly || !deps.getMenus().enabled) return false;
+				// Guarded: ProseMirror can hand us a Text node (or a detached
+				// target) whose `closest` does not exist.
+				const t = event.target as HTMLElement | null;
+				const link = t?.closest?.('a') ?? null;
+				const img = t?.closest?.('img') ?? null;
 				const el = (link ?? img) as HTMLElement | null;
 				if (el) {
 					event.preventDefault();
@@ -218,7 +226,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	}
 
 	function openFindBar() {
-		find.open(readonly ? wrapEl : panel.getFindTrigger());
+		// The toolbar trigger anchors edit mode; wrapEl covers readonly (no
+		// trigger) and the degenerate null — an unanchored panel would render
+		// at the viewport default instead of near the editor.
+		find.open(readonly ? wrapEl : (panel.getFindTrigger() ?? wrapEl));
 	}
 
 	function editorKeydown(e: KeyboardEvent) {

@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { normalizeUrl } from './link-url';
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { normalizeUrl, openInNewTab } from './link-url';
 
 describe('normalizeUrl', () => {
 	it('leaves absolute http/https URLs untouched', () => {
@@ -40,5 +43,28 @@ describe('normalizeUrl', () => {
 
 	it('passes through single words that are not domains (intranet paths etc.)', () => {
 		expect(normalizeUrl('intranet')).toBe('intranet');
+	});
+});
+
+describe('openInNewTab', () => {
+	it('clicks an attached anchor and cleans it up; empty urls are no-ops', () => {
+		let connectedAtClick: boolean | null = null;
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+			this: HTMLAnchorElement
+		) {
+			connectedAtClick = this.isConnected;
+		});
+		try {
+			openInNewTab('https://example.com/x');
+			expect(click).toHaveBeenCalledTimes(1);
+			expect(connectedAtClick).toBe(true);
+			expect(document.body.querySelector('a')).toBe(null);
+			openInNewTab('');
+			openInNewTab(null);
+			openInNewTab(undefined);
+			expect(click).toHaveBeenCalledTimes(1);
+		} finally {
+			click.mockRestore();
+		}
 	});
 });

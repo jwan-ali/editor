@@ -79,7 +79,22 @@
 		if (!info) return;
 		const rect = cell.tableEl.getBoundingClientRect();
 		handles = computeHandles(handles, info, rect);
-		preview = targetBandRect(handles[0], cell.tableEl, rect);
+		// Value-compare: targetBandRect builds a fresh object per move, and a
+		// blind assignment would re-render the overlay on every pointermove
+		// within the same band. Deliberately not rAF-coalesced (like the hover
+		// tracker in doc-listeners.ts, this path is event-sequence-sensitive
+		// and the browser already coalesces pointermove per frame).
+		const band = targetBandRect(handles[0], cell.tableEl, rect);
+		if (
+			!band ||
+			!preview ||
+			preview.x !== band.x ||
+			preview.y !== band.y ||
+			preview.w !== band.w ||
+			preview.h !== band.h
+		) {
+			preview = band;
+		}
 	}
 
 	// (No pointerleave reset: handles hide only when the caret leaves the

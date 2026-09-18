@@ -10,6 +10,11 @@
 // choreography onto the panel via setPanelHooks once both exist. The panel hooks then carry ALL
 // open/close choreography — find (seed/focus/clear), the toolbar link form,
 // the host's onFindOpen mirror — with no $effect watching `openMenu`.
+//
+// Hook registrations are shell-lifetime: the panel is created inside the
+// shell and dies with it, so the unsubscribers setPanelHooks returns are for
+// external rewiring (see internals) and are intentionally not collected here
+// — there is no longer-lived panel to leak into.
 
 import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';

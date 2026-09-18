@@ -75,7 +75,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 	return {
 		initialValue: '',
 		readonly: false,
-		menus: { enabled: true } as never,
+		getMenus: () => ({ enabled: true }) as never,
 		containerEl,
 		wrapEl: containerEl,
 		panel,
@@ -226,6 +226,40 @@ describe('wireEditorInstance', () => {
 		const toolbar = deps.toolbar as unknown as { refreshToolbarDeferred: ReturnType<typeof vi.fn> };
 		expect(transactionHandlers).toContain(toolbar.refreshToolbarDeferred);
 		expect(selectionHandlers).toContain(toolbar.refreshToolbarDeferred);
+	});
+
+	it('readonly handleClick tolerates a non-Element target and opens the bubble for links', async () => {
+		const deps = makeDeps({ readonly: true });
+		await wireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
+		};
+		const ctx = deps.ctx as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		// Text-node target (no `closest`): no throw, no bubble.
+		const textEvent = {
+			target: document.createTextNode('x'),
+			preventDefault: vi.fn()
+		} as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, textEvent)).toBe(false);
+		expect(ctx.openContextMenu).not.toHaveBeenCalled();
+		// Link target: bubble opens instead of navigating.
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		const linkEvent = { target: link, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, linkEvent)).toBe(true);
+		expect(ctx.openContextMenu).toHaveBeenCalledWith('link', link);
+	});
+
+	it('Ctrl+F anchors the find bar at the wrapper when no trigger is registered', async () => {
+		const deps = makeDeps();
+		await wireEditorInstance(deps);
+		// No Toolbar mounts in this harness, so getFindTrigger() is null and
+		// the wrapper must anchor the panel instead of an unanchored render.
+		const open = vi.spyOn(deps.panel, 'openMenuForced');
+		deps.containerEl.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true })
+		);
+		expect(open).toHaveBeenCalledWith('find', deps.wrapEl);
 	});
 
 	it('returns null without creating anything when the component died mid-load', async () => {

@@ -156,8 +156,9 @@ export type GroupedLanguageRow =
 
 /**
  * Build the selector's option list from the actually-loaded grammars:
- * catalogued ids in curated group order (group order preserved, ids in
- * catalog order within a group), everything else in "Other" sorted
+ * catalogued ids in curated group order (group order preserved; ids in
+ * catalog order within a group — the menu alphabetizes each bucket on
+ * render, see getGroupedLanguageRows), everything else in "Other" sorted
  * alphabetically. `auto` (empty value) is prepended by the caller.
  */
 export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[] {

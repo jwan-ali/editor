@@ -16,21 +16,33 @@ import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
 export const lowlight = createLowlight(common);
 
 let extrasRegistered = false;
+let extrasPromise: Promise<void> | null = null;
 /** Lazily load the three ops-y grammars missing from `common`. Called from
  * the language menu open path: a document without a code block never pays
  * for these chunks. The menu's rows are memoized on the grammar-set key, so
  * late registration recomputes them exactly once (and a first open made
- * before the chunks land simply shows the `common` set). */
+ * before the chunks land simply shows the `common` set). A failed load
+ * (offline chunk) resolves silently and retries on the next open instead of
+ * rejecting into the caller's `void` and pinning the failure. */
 function ensureExtraGrammars(): Promise<void> {
 	if (extrasRegistered) return Promise.resolve();
-	extrasRegistered = true;
-	return Promise.all([
-		import('highlight.js/lib/languages/powershell').then((m) => m.default),
-		import('highlight.js/lib/languages/dockerfile').then((m) => m.default),
-		import('highlight.js/lib/languages/nginx').then((m) => m.default)
-	]).then(([powershell, dockerfile, nginx]) => {
-		lowlight.register({ powershell, dockerfile, nginx });
-	});
+	if (!extrasPromise) {
+		extrasPromise = Promise.all([
+			import('highlight.js/lib/languages/powershell').then((m) => m.default),
+			import('highlight.js/lib/languages/dockerfile').then((m) => m.default),
+			import('highlight.js/lib/languages/nginx').then((m) => m.default)
+		])
+			.then(([powershell, dockerfile, nginx]) => {
+				lowlight.register({ powershell, dockerfile, nginx });
+				extrasRegistered = true;
+			})
+			.catch(() => {
+				// Offline/stale chunk: drop the cached promise so the next
+				// menu open retries; resolve so callers never see a rejection.
+				extrasPromise = null;
+			});
+	}
+	return extrasPromise;
 }
 
 const CHEVRON_SVG =

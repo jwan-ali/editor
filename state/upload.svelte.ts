@@ -10,9 +10,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { pickImageFile, uploadAndInsertImage, type UploadResult } from '../upload';
-
-/** How long a transient upload status/error message stays visible. */
-export const IMAGE_STATUS_MS = 5000;
+import { IMAGE_STATUS_MS } from '../placement';
 
 export function createUploadState(opts: {
 	/** Lazily read: the instance only exists after the tiptap chunk loads. */
@@ -25,8 +23,10 @@ export function createUploadState(opts: {
 	let imageStatus = $state<string | null>(null);
 	let imageUploading = $state(false);
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
 
 	function showImageStatus(message: string) {
+		if (destroyed) return;
 		imageStatus = message;
 		clearTimeout(statusTimer);
 		statusTimer = setTimeout(() => (imageStatus = null), IMAGE_STATUS_MS);
@@ -50,10 +50,13 @@ export function createUploadState(opts: {
 		}
 	}
 
-	/** Component teardown: clear the timer so a late-resolving upload's
-	 * status write cannot arm a post-teardown timer. */
+	/** Component teardown: clear the timer and ignore late status writes so
+	 * an upload that resolves after unmount cannot re-arm a timer against
+	 * a destroyed component. */
 	function destroy() {
+		destroyed = true;
 		clearTimeout(statusTimer);
+		statusTimer = undefined;
 	}
 
 	return {

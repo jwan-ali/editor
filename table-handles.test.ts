@@ -384,7 +384,7 @@ describe('tableHandleCommands', () => {
 
 describe('mergeOrSplit', () => {
 	function makeMergeEditor(
-		tableName: string | null,
+		inTable: boolean,
 		from: number,
 		to: number,
 		chain: Record<string, ReturnType<typeof vi.fn>> & { run: ReturnType<typeof vi.fn> } = (() => {
@@ -396,49 +396,40 @@ describe('mergeOrSplit', () => {
 			};
 		})()
 	) {
-		const selection: unknown = {
-			from,
-			to,
-			$from: { node: () => ({ type: { name: tableName } }) },
-			$to: { node: () => ({ type: { name: tableName } }) }
+		const selection: unknown = { from, to };
+		const editor: unknown = {
+			state: { selection },
+			isActive: (name: string) => inTable && name === 'table',
+			chain: () => chain,
+			_chain: chain
 		};
-		const editor: unknown = { state: { selection }, chain: () => chain, _chain: chain };
 		return { editor: editor as never, chain };
 	}
 
 	it('returns false outside a table', () => {
-		const { editor } = makeMergeEditor('paragraph', 0, 0);
+		const { editor, chain } = makeMergeEditor(false, 0, 0);
 		expect(mergeOrSplit(editor)).toBe(false);
+		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+		expect((chain.splitCell as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
 	});
 
 	it('merge when selection spans cells inside a table', () => {
-		const { editor, chain } = makeMergeEditor('table', 0, 5);
+		const { editor, chain } = makeMergeEditor(true, 0, 5);
 		expect(mergeOrSplit(editor)).toBe(true);
 		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
 	});
 
 	it('split when selection is collapsed inside a table', () => {
-		const { editor, chain } = makeMergeEditor('table', 2, 2);
+		const { editor, chain } = makeMergeEditor(true, 2, 2);
 		expect(mergeOrSplit(editor)).toBe(true);
 		expect((chain.splitCell as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
 	});
 
-	it('detects table via $to when $from is not table', () => {
-		const chain: Record<string, unknown> = {};
-		for (const n of ['focus', 'mergeCells', 'splitCell'])
-			(chain[n] as unknown) = vi.fn(() => chain);
-		(chain as Record<string, unknown>).run = vi.fn(() => true);
-		const selection: unknown = {
-			from: 0,
-			to: 5,
-			$from: { node: () => ({ type: { name: 'paragraph' } }) },
-			$to: { node: () => ({ type: { name: 'table' } }) }
-		};
-		const editor: unknown = { state: { selection }, chain: () => chain as never };
-		expect(mergeOrSplit(editor as never)).toBe(true);
-		expect(
-			((chain as Record<string, ReturnType<typeof vi.fn>>).mergeCells as ReturnType<typeof vi.fn>)
-				.mock.calls.length
-		).toBe(1);
+	it('detects nested tables via isActive rather than the top-level node', () => {
+		// A table inside a blockquote (or any wrapper) is still a table:
+		// isActive walks the ancestor chain where node(1) saw only the wrapper.
+		const { editor, chain } = makeMergeEditor(true, 0, 5);
+		expect(mergeOrSplit(editor)).toBe(true);
+		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
 	});
 });

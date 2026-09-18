@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createUploadState } from './upload.svelte';
+import { IMAGE_STATUS_MS } from '../placement';
 
 // The upload UI state extracted from Editor.svelte: status line + spinner +
 // picker flow. The editor/upload/picker-mount are injected, so this drives
@@ -40,7 +41,7 @@ describe('upload state', () => {
 		const { state } = makeState();
 		state.showImageStatus('boom');
 		expect(state.imageStatus).toBe('boom');
-		await vi.advanceTimersByTimeAsync(5000);
+		await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS);
 		expect(state.imageStatus).toBe(null);
 	});
 
@@ -81,6 +82,15 @@ describe('upload state', () => {
 		await done;
 		expect(state.imageUploading).toBe(false);
 		expect(state.imageStatus).toBe('too big');
+	});
+
+	it('showImageStatus after destroy is ignored (no post-teardown re-arm)', async () => {
+		const { state } = makeState();
+		state.destroy();
+		state.showImageStatus('late');
+		expect(state.imageStatus).toBe(null);
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(state.imageStatus).toBe(null);
 	});
 
 	it('uploadAndInsert is a no-op without an editor (not yet mounted)', async () => {

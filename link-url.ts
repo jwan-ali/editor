@@ -40,12 +40,15 @@ export function normalizeUrl(raw: string | null | undefined): string {
 
 /** Open `url` in a new tab via a transient anchor (noopener). No-op when
  * `url` is empty. Shared by the context-menu Open action and the link
- * form's "open draft" button. */
+ * form's "open draft" button. The anchor is attached (not detached): older
+ * Safari/WebKit ignores clicks on nodes outside the document. */
 export function openInNewTab(url: string | null | undefined): void {
 	if (!url) return;
 	const a = document.createElement('a');
 	a.href = url;
 	a.target = '_blank';
 	a.rel = 'noopener';
+	document.body.appendChild(a);
 	a.click();
+	a.remove();
 }

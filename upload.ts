@@ -140,6 +140,10 @@ export async function uploadAndInsertImage(
 		if (result.error) onError(result.error);
 		return false;
 	}
+	// The upload outlives the editor when the host unmounts mid-upload
+	// (picker open, slow network): inserting into a destroyed view throws,
+	// so a teardown that lands here is a silent no-op.
+	if (editor.isDestroyed) return false;
 	editor.chain().focus().setImage({ src: result.url, alt: file.name }).run();
 	return true;
 }

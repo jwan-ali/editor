@@ -14,6 +14,10 @@ export type EditorFns = {
 
 /** Props of `Editor.svelte`. Kept structurally in sync with its `$props()` destructure. */
 export type HostProps = {
+	/**
+	 * Read once at mount: the document is set during wiring and later changes
+	 * are ignored — drive post-mount updates via `EditorFns.setJSON`.
+	 */
 	initialValue?: string;
 	/**
 	 * Read once at mount: the editor instance is created editable or not, and
@@ -33,7 +37,9 @@ export type HostProps = {
 	uploadImage?: (file: File) => Promise<{ url: string } | { error: string }>;
 	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided). */
 	uploadUrl?: string;
-	/** Context-menu config (defaults to global `editorMenus` for backwards compat). */
+	/** Context-menu config, read live (defaults to global `editorMenus` for
+	 * backwards compat). Swapping the object post-mount takes effect without
+	 * remounting. */
 	menus?: EditorMenusConfig;
 	/** App chrome height for readonly find-bar clamp (default 0 — the portable default; WebLARS passes 56 for its h-14 header). */
 	headerHeight?: number;

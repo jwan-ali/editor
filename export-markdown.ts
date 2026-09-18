@@ -19,5 +19,7 @@ export function downloadMarkdownFile(filename: string, markdown: string): void {
 	document.body.appendChild(a);
 	a.click();
 	a.remove();
-	URL.revokeObjectURL(url);
+	// Deferred: revoking synchronously can pull the URL before the browser
+	// has taken its own reference for the download (notably Firefox/mobile).
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

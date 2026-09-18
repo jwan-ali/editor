@@ -67,6 +67,7 @@ async function uploadViaHost(editor: Editor, file: File): Promise<void> {
 	const upload: SlashUploadHandler =
 		slashUploadHandlers.get(editor) ?? (async () => ({ error: UPLOAD_NOT_CONFIGURED_MESSAGE }));
 	await uploadAndInsertImage(editor, file, upload, (message) => {
+		if (editor.isDestroyed) return;
 		const onError = slashErrorHandlers.get(editor);
 		if (onError) onError(message);
 		else console.error(message);
@@ -183,7 +184,9 @@ export const slashCommands: SlashCommandItem[] = [
 			const container =
 				(wrap as unknown as HTMLElement | DocumentFragment | null) ?? shadowRoot ?? document.body;
 			pickImageFile('image/*', container).then((file) => {
-				if (file) uploadViaHost(editor, file);
+				// The picker can outlive the editor (unmount while the native
+				// dialog is open): never start an upload into a dead instance.
+				if (file && !editor.isDestroyed) void uploadViaHost(editor, file);
 			});
 		}
 	},

@@ -19,24 +19,33 @@
 
 <!-- `onmousedown` preventDefault keeps focus in the editor so the suggestion
 	stays active while the user clicks through the list. -->
-<div class="sc-pop" bind:this={listEl}>
-	{#each state.items as item, i (item.title)}
-		<button
-			type="button"
-			class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
-			onmouseenter={() => (state.selectedIndex = i)}
-			onmousedown={(e) => e.preventDefault()}
-			onclick={() => state.onSelect(i)}
-		>
-			{#if item.icon}
-				<item.icon class="sc-ic"></item.icon>
-			{/if}
-			<span class="sc-txt">
-				<span class="sc-title">{item.title}</span>
-				<span class="sc-desc">{item.description}</span>
-			</span>
-		</button>
-	{/each}
+<!-- listbox semantics (not menu): the editor owns keyboard nav and keeps
+     DOM focus, so rows expose selection via aria-selected for AT users who
+     land on the popup. -->
+<div class="sc-pop" bind:this={listEl} role="listbox" aria-label="Commands">
+	{#if state.items.length === 0}
+		<div class="sc-empty" role="option" aria-selected="false" aria-disabled="true">No matches</div>
+	{:else}
+		{#each state.items as item, i (item.title)}
+			<button
+				type="button"
+				role="option"
+				aria-selected={i === state.selectedIndex}
+				class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
+				onmouseenter={() => (state.selectedIndex = i)}
+				onmousedown={(e) => e.preventDefault()}
+				onclick={() => state.onSelect(i)}
+			>
+				{#if item.icon}
+					<item.icon class="sc-ic"></item.icon>
+				{/if}
+				<span class="sc-txt">
+					<span class="sc-title">{item.title}</span>
+					<span class="sc-desc">{item.description}</span>
+				</span>
+			</button>
+		{/each}
+	{/if}
 </div>
 
 <style>
@@ -81,6 +90,11 @@
 		height: 1rem;
 		flex-shrink: 0;
 		color: var(--ed-muted-fg);
+	}
+	.sc-empty {
+		padding: 0.375rem 0.5rem;
+		font-size: 0.875rem;
+		color: var(--ed-muted-fg, #737373);
 	}
 	.sc-txt {
 		min-width: 0;

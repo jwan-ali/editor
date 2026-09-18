@@ -111,6 +111,21 @@ describe('uploadImageFile', () => {
 		).resolves.toBe(false);
 		expect(onError).toHaveBeenCalledWith('nope');
 	});
+
+	it('uploadAndInsertImage skips the insert when the editor was destroyed mid-upload', async () => {
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const onError = vi.fn();
+		const run = vi.fn();
+		const editor = {
+			isDestroyed: true,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run }) }) })
+		} as never;
+		await expect(
+			uploadAndInsertImage(editor, file, () => Promise.resolve({ url: '/u.png' }), onError)
+		).resolves.toBe(false);
+		expect(run).not.toHaveBeenCalled();
+		expect(onError).not.toHaveBeenCalled();
+	});
 });
 
 describe('pickImageFile', () => {

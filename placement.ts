@@ -105,6 +105,8 @@ export const CONTEXT_MENU_FLIP_PX = 140;
 export const TOOLTIP_FLIP_PX = 70;
 /** Ctx hover menus: grace period before closing when the pointer leaves menu+anchor. */
 export const HOVER_CLOSE_GRACE_MS = 120;
+/** Image upload status line: how long a transient message stays visible. */
+export const IMAGE_STATUS_MS = 5000;
 /** Tooltip: hover delay before showing. */
 export const TOOLTIP_DELAY_MS = 450;
 /** Slash popup: stacking above editor chrome (editor.css panels use z-index < 50). */

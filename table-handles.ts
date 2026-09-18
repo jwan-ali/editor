@@ -78,9 +78,9 @@ export function computeHandles(
 	cell: CellGeometry,
 	tableRect: DOMRect
 ): HandlePosition[] {
-	const rowChanged = prev[0]?.side === 'row' && prev[0].index === cell.row;
-	const colChanged = prev[1]?.side === 'column' && prev[1].index === cell.col;
-	if (prev.length === 2 && rowChanged && colChanged) return prev;
+	const rowSame = prev[0]?.side === 'row' && prev[0].index === cell.row;
+	const colSame = prev[1]?.side === 'column' && prev[1].index === cell.col;
+	if (prev.length === 2 && rowSame && colSame) return prev;
 	return [
 		{
 			side: 'row',
@@ -221,14 +221,12 @@ export const tableHandleCommands = {
 
 /** Merge if >1 cell selected, else split — the single smart action. */
 export function mergeOrSplit(editor: Editor): boolean {
+	// isActive walks the whole ancestor chain; the old node(1) probe only
+	// matched tables sitting directly under the doc and missed tables nested
+	// inside blockquotes or other wrappers.
+	if (!editor.isActive('table')) return false;
 	const { selection } = editor.state;
-	if (
-		selection.$from.node(1)?.type.name === 'table' ||
-		selection.$to.node(1)?.type.name === 'table'
-	) {
-		// Inside a table; merge when the selection spans cells, split otherwise.
-		if (selection.from !== selection.to) return editor.chain().focus().mergeCells().run();
-		return editor.chain().focus().splitCell().run();
-	}
-	return false;
+	// Inside a table; merge when the selection spans cells, split otherwise.
+	if (selection.from !== selection.to) return editor.chain().focus().mergeCells().run();
+	return editor.chain().focus().splitCell().run();
 }

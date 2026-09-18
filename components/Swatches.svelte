@@ -25,6 +25,10 @@
 	function colorName(hex: string): string {
 		return NAMED[hex.toLowerCase()] ?? hex;
 	}
+
+	// Stored colors can arrive in any case (pasted HTML, older documents);
+	// the palette hexes are lowercase, so compare lowered like colorName does.
+	const cur = $derived(current?.toLowerCase() ?? null);
 </script>
 
 <div class="ed-pal">
@@ -33,10 +37,10 @@
 			<button
 				type="button"
 				class="ed-sw"
-				class:is-on={current === c}
+				class:is-on={cur === c}
 				style="background-color: {c};"
 				aria-label={colorName(c)}
-				aria-pressed={current === c}
+				aria-pressed={cur === c}
 				data-tip={colorName(c)}
 				onclick={() => pick(c)}
 			></button>

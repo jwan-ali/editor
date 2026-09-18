@@ -134,19 +134,28 @@
 		if (editor && !editor.isDestroyed) setSlashUploadHandler(editor, handler);
 	});
 
-	// Mount snapshot for the dev-only guard below: `readonly` is read once at
-	// mount (editable flag, keydown target, edit-only wiring). untrack reads
-	// the prop's current value outside any reactive context — the named idiom
-	// for what a closure indirection used to do by hand. The guard is
-	// dev-only: in production the prop change stays a silent no-op
-	// (documented on HostProps.readonly).
-	const mountSnapshot = { readonly: untrack(() => readonly) };
+	// Mount snapshot for the dev-only guard below: `readonly`/`initialValue`
+	// are read once at mount (editable flag, keydown target, edit-only wiring;
+	// initial document). untrack reads the props' current values outside any
+	// reactive context — the named idiom for what a closure indirection used
+	// to do by hand. The guard is dev-only: in production the prop change
+	// stays a silent no-op (documented on HostProps).
+	const mountSnapshot = {
+		readonly: untrack(() => readonly),
+		initialValue: untrack(() => initialValue)
+	};
 	$effect(() => {
-		// Read `readonly` so this effect re-runs when the prop changes.
-		const cur = readonly;
-		if (import.meta.env.DEV && cur !== mountSnapshot.readonly) {
+		// Read the props so this effect re-runs when either changes.
+		const curReadonly = readonly;
+		const curInitial = initialValue;
+		if (import.meta.env.DEV && curReadonly !== mountSnapshot.readonly) {
 			console.warn(
 				'Editor: `readonly` is read once at mount. Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/editor.md.'
+			);
+		}
+		if (import.meta.env.DEV && curInitial !== mountSnapshot.initialValue) {
+			console.warn(
+				'Editor: `initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorFns.setJSON` instead.'
 			);
 		}
 	});
@@ -161,7 +170,7 @@
 		wireEditorInstance({
 			initialValue,
 			readonly,
-			menus,
+			getMenus: () => menus,
 			containerEl,
 			wrapEl,
 			panel,
@@ -237,7 +246,14 @@
 	{/if}
 
 	{#if bubble.contextMenu && menus.enabled}
-		<ContextBubble {bubble} {panel} {readonly} {withEditor} {menus} />
+		<ContextBubble
+			{bubble}
+			{panel}
+			{readonly}
+			{withEditor}
+			getEditor={() => instance?.editor ?? null}
+			{menus}
+		/>
 	{/if}
 
 	{#if !readonly && menus.enabled}
