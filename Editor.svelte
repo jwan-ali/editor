@@ -235,6 +235,7 @@
 			{withEditor}
 			{pickImage}
 			imageUploading={uploadState.imageUploading}
+			{ready}
 		/>
 
 		{#if uploadState.imageStatus}

@@ -42,6 +42,9 @@ function baseExtensions(
 	return [
 		parts.StarterKit.configure({ link: false, codeBlock: false, trailingNode: false }),
 		parts.SafeLink,
+		// Stock Image config: pasted web content keeps its remote `src`
+		// verbatim (no stripping, no re-hosting) — deliberate policy, not an
+		// oversight. Revisit if tracking/offline-view concerns change.
 		parts.Image,
 		codeBlock,
 		parts.TableKit,

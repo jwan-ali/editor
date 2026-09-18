@@ -27,6 +27,9 @@ export type HostProps = {
 	 */
 	readonly?: boolean;
 	onReady?: (fns: EditorFns) => void;
+	/** Fires on every transaction (i.e. every keystroke): the markdown
+	 * serialization itself runs per call, so keep the handler cheap (flip a
+	 * dirty flag; defer heavier work). */
 	onUpdate?: (markdown: string) => void;
 	onFindOpen?: (open: boolean) => void;
 	/** Invalid stored JSON (initialValue or setJSON): the editor renders an

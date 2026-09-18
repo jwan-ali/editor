@@ -33,13 +33,17 @@
 		toolbar,
 		withEditor,
 		pickImage,
-		imageUploading
+		imageUploading,
+		ready
 	}: {
 		panel: PanelState;
 		toolbar: ToolbarState;
 		withEditor: (fn: (editor: Editor) => void) => void;
 		pickImage: () => void;
 		imageUploading: boolean;
+		/** False while the tiptap chunk loads: the bar renders but is inert,
+		 * so pre-mount presses cannot hit the silent no-op in `withEditor`. */
+		ready: boolean;
 	} = $props();
 
 	// Shortcut labels are platform-invariant per session: format them once at
@@ -107,7 +111,13 @@
 	</button>
 {/snippet}
 
-<div class="ed-tb">
+<!-- Inert until the editor mounts (see `ready`): every action routes
+     through withEditor, which is a silent no-op without an instance, so an
+     enabled-looking bar would swallow clicks. `inert` (not per-button
+     disabled) keeps this to one attribute and drops the bar from tab order
+     and the a11y tree while loading; unsupported browsers degrade to the
+     old no-op behavior. -->
+<div class="ed-tb" inert={!ready}>
 	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic"
 		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown class="ed-ic-s"
 		></ChevronDown>{/snippet}

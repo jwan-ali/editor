@@ -243,6 +243,8 @@ button.ed-danger {
 	   (toolbar + margins) that remains when the header is 0 — 8rem was the
 	   old header+chrome sum. */
 	max-height: calc(100vh - var(--ed-header-h, 0px) - 4.5rem);
+	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
+	max-height: calc(100dvh - var(--ed-header-h, 0px) - 4.5rem);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	padding: 0.75rem 0.875rem;
@@ -677,6 +679,8 @@ button.ed-danger {
 	position: fixed;
 	z-index: 70;
 	max-height: calc(100vh - 1rem);
+	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
+	max-height: calc(100dvh - 1rem);
 	overflow-y: auto;
 	background: var(--ed-popover-bg);
 	color: var(--ed-popover-fg);

@@ -22,6 +22,14 @@ export { createTableGridState, TABLE_GRID_SIZE, TABLE_GRID_CELLS } from './state
 export { createEditorShellState, type EditorShellState } from './state/shell.svelte';
 export { createEditorActions, runContextAction, applyTextColor, applyHighlight } from './actions';
 
+// --- Slash palette (for a host that wants to rewire the command list) ---
+export {
+	slashCommands,
+	filterCommands,
+	type SlashCommandItem,
+	type SlashCommandPopupState
+} from './slash-command.svelte';
+
 // --- Placement / a11y primitives ---
 export { wrapIndex, roveFocus, handleMenuKeys, handleEscape } from './roving';
 export {

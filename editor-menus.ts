@@ -295,7 +295,14 @@ export function resolveMenuActions(
 	isReadonly: boolean,
 	menus: EditorMenusConfig = editorMenus
 ): ContextMenuAction[] {
-	return menus[type][isReadonly ? 'readonly' : 'edit']
-		.map((id) => contextMenuRegistry[id])
-		.filter((a): a is ContextMenuAction => Boolean(a));
+	const actions: ContextMenuAction[] = [];
+	for (const id of menus[type][isReadonly ? 'readonly' : 'edit']) {
+		const action = contextMenuRegistry[id];
+		if (action) actions.push(action);
+		// A config typo must not silently render a shorter menu: dev-warn so
+		// the missing action is found, while production keeps rendering.
+		else if (import.meta.env.DEV)
+			console.warn(`Editor: unknown context-menu action "${id}" — dropped.`);
+	}
+	return actions;
 }

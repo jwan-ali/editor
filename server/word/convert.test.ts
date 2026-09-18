@@ -125,7 +125,7 @@ describe('docxToPageContent', () => {
 
 			const files = await readdir(dir);
 			expect(files).toHaveLength(1);
-			expect(files[0]).toMatch(/^docx-[\da-f]{8}-[\da-f]{8}\.png$/);
+			expect(files[0]).toMatch(/^docx-[\da-f]{16}\.png$/);
 			expect(await readFile(join(dir, files[0]))).toEqual(PNG_BYTES);
 
 			const doc = JSON.parse(result.content) as {

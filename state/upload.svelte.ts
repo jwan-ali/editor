@@ -10,7 +10,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { pickImageFile, uploadAndInsertImage, type UploadResult } from '../upload';
-import { IMAGE_STATUS_MS } from '../placement';
+import { IMAGE_STATUS_MS } from '../constants';
 
 export function createUploadState(opts: {
 	/** Lazily read: the instance only exists after the tiptap chunk loads. */

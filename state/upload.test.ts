@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createUploadState } from './upload.svelte';
-import { IMAGE_STATUS_MS } from '../placement';
+import { IMAGE_STATUS_MS } from '../constants';
 
 // The upload UI state extracted from Editor.svelte: status line + spinner +
 // picker flow. The editor/upload/picker-mount are injected, so this drives

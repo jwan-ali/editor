@@ -25,4 +25,26 @@ describe('safeFilenameBase', () => {
 		expect(out.endsWith('-')).toBe(false);
 		expect(out.startsWith('A-very')).toBe(true);
 	});
+
+	it('never splits a surrogate pair when capping', () => {
+		const out = safeFilenameBase('📝'.repeat(80));
+		expect([...out].length).toBeLessThanOrEqual(100);
+		// A lone surrogate throws here; a well-formed string round-trips.
+		expect(() => encodeURIComponent(out)).not.toThrow();
+		expect(out).not.toMatch(/�/);
+	});
+
+	it('strips leading dots and trailing dots/spaces', () => {
+		expect(safeFilenameBase('...secret')).toBe('secret');
+		expect(safeFilenameBase('notes...')).toBe('notes');
+		expect(safeFilenameBase('...')).toBe('untitled');
+	});
+
+	it('prefixes Windows-reserved basenames', () => {
+		expect(safeFilenameBase('con')).toBe('_con');
+		expect(safeFilenameBase('NUL')).toBe('_NUL');
+		expect(safeFilenameBase('com1')).toBe('_com1');
+		expect(safeFilenameBase('aux.txt')).toBe('_aux.txt');
+		expect(safeFilenameBase('console')).toBe('console');
+	});
 });

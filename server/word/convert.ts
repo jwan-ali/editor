@@ -21,7 +21,7 @@
 // (docs/editor.md).
 // ---------------------------------------------------------------------------
 
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { markdownToPageContent } from '../to-json';
@@ -66,6 +66,10 @@ export async function docxToPageContent(
 	const { convertToHtml, images } = await import('mammoth');
 
 	let saved = 0;
+	// One uploads-dir ensure per import, not per image. A failed ensure
+	// degrades every image to its data-URI fallback via the write below —
+	// the import still succeeds.
+	await mkdir(uploadsDir, { recursive: true }).catch(() => {});
 	const result = await convertToHtml(
 		{ buffer },
 		{
@@ -78,7 +82,6 @@ export async function docxToPageContent(
 				if (!sniffed)
 					return { src: `data:application/octet-stream;base64,${raw.toString('base64')}` };
 				try {
-					await mkdir(uploadsDir, { recursive: true });
 					const name = docxImageFileName(sniffed.ext);
 					await writeFile(resolve(uploadsDir, name), raw);
 					saved++;
@@ -104,10 +107,9 @@ function extractTitle(html: string, decodeEntities: (s: string) => string): stri
 
 /**
  * Non-colliding basename for an extracted docx image. `docx-` prefix tells an
- * operator where the file came from; the random suffix prevents two imports of
+ * operator where the file came from; 64 random bits prevent two imports of
  * the same document overwriting each other.
  */
 function docxImageFileName(ext: string): string {
-	const hash = createHash('sha1').update(randomBytes(8)).digest('hex').slice(0, 8);
-	return `docx-${hash}-${randomBytes(4).toString('hex')}.${ext}`;
+	return `docx-${randomBytes(8).toString('hex')}.${ext}`;
 }

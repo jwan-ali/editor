@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { contextMenuRegistry, editorMenus, resolveMenuActions } from './editor-menus';
 
 describe('editorMenus config', () => {
@@ -93,6 +93,24 @@ describe('editorMenus config', () => {
 			expect(Object.isFrozen(editorMenus[type].readonly)).toBe(true);
 		}
 		expect(() => (editorMenus.text.edit as unknown as string[]).push('x')).toThrow();
+	});
+
+	it('drops unknown action ids with a dev warning instead of crashing', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const menus = {
+				...editorMenus,
+				text: {
+					event: 'selection' as const,
+					edit: ['bold', 'nope'] as never,
+					readonly: [] as never
+				}
+			};
+			expect(resolveMenuActions('text', false, menus).map((a) => a.id)).toEqual(['bold']);
+			expect(warn).toHaveBeenCalledWith('Editor: unknown context-menu action "nope" — dropped.');
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it('only the text menu carries palette actions', () => {

@@ -88,4 +88,16 @@ describe('table-grid state', () => {
 		s.tableGridKeys(e);
 		expect(s.tableHover).not.toBeNull();
 	});
+
+	it('arrow keys from a target without cell data leave hover untouched', () => {
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		const e = new KeyboardEvent('keydown', { key: 'ArrowRight' });
+		Object.defineProperty(e, 'target', { value: document.createElement('div') });
+		expect(() => s.tableGridKeys(e)).not.toThrow();
+		expect(s.tableHover).toBeNull();
+	});
 });

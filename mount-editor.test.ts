@@ -55,6 +55,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 	const panel = createPanelState({ getReadonly: () => false });
 	const ctx = {
 		refreshContextMenu: vi.fn(),
+		refreshContextMenuDeferred: vi.fn(),
 		suppressSelectionMenu: false,
 		contextLinkOpen: false,
 		close: vi.fn(),
@@ -226,6 +227,26 @@ describe('wireEditorInstance', () => {
 		const toolbar = deps.toolbar as unknown as { refreshToolbarDeferred: ReturnType<typeof vi.fn> };
 		expect(transactionHandlers).toContain(toolbar.refreshToolbarDeferred);
 		expect(selectionHandlers).toContain(toolbar.refreshToolbarDeferred);
+	});
+
+	// The bubble joins the toolbar on the coalesced path: both events fire
+	// per keystroke and each refresh does coordsAtPos layout reads. The
+	// suppression reset is a flag write and stays a separate immediate
+	// listener (asserted structurally by the selectionUpdate count below).
+	it('wires both transaction and selectionUpdate to the deferred bubble refresh', async () => {
+		const deps = makeDeps();
+		await wireEditorInstance(deps);
+		const calls = editorStub.on.mock.calls as [string, () => void][];
+		const transactionHandlers = calls.filter(([t]) => t === 'transaction').map(([, h]) => h);
+		const selectionHandlers = calls.filter(([t]) => t === 'selectionUpdate').map(([, h]) => h);
+		const ctx = deps.ctx as unknown as {
+			refreshContextMenuDeferred: ReturnType<typeof vi.fn>;
+			refreshContextMenu: ReturnType<typeof vi.fn>;
+		};
+		expect(transactionHandlers).toContain(ctx.refreshContextMenuDeferred);
+		expect(selectionHandlers).toContain(ctx.refreshContextMenuDeferred);
+		expect(transactionHandlers).not.toContain(ctx.refreshContextMenu);
+		expect(selectionHandlers).not.toContain(ctx.refreshContextMenu);
 	});
 
 	it('readonly handleClick tolerates a non-Element target and opens the bubble for links', async () => {

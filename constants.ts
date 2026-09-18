@@ -19,6 +19,10 @@ export const DEFAULT_WEBLARS_UPLOAD_URL = '/api/kb/images';
 export const UPLOAD_NOT_CONFIGURED_MESSAGE =
 	'Image upload not configured — provide uploadUrl or uploadImage.';
 
+/** Image upload status line: how long a transient message stays visible.
+ * Lives here (not placement.ts) with the other upload contract values. */
+export const IMAGE_STATUS_MS = 5000;
+
 /** Text colors — mid tones readable on both light and dark backgrounds. */
 export const TEXT_COLORS = [
 	'#ef4444',

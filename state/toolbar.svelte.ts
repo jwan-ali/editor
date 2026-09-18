@@ -15,9 +15,21 @@ import {
 	Type
 } from '@lucide/svelte';
 
-// Default platform-aware formatter (synchronous sniff, no lazy init).
+// Platform sniff, evaluated once at module load (not per format call):
+// shortcut labels render on every rAF-coalesced toolbar refresh. Prefers
+// `userAgentData.platform` where available (`navigator.platform` is
+// deprecated but still the fallback — jsdom and older browsers lack the
+// newer API).
+const IS_MAC = (() => {
+	if (typeof navigator === 'undefined') return false;
+	const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
+		.userAgentData;
+	return /Mac|iPhone|iPad/.test(userAgentData?.platform ?? navigator.platform ?? '');
+})();
+
+// Default platform-aware formatter (synchronous, reads the cached sniff).
 function defaultShortcutFormatter(keys: string[]): string {
-	return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+	return IS_MAC
 		? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
 		: 'Ctrl+' + keys.join('+');
 }
@@ -25,10 +37,8 @@ function defaultShortcutFormatter(keys: string[]): string {
 export type ShortcutFormatter = (keys: string[]) => string;
 
 /** Format a shortcut list as a platform-aware label (tooltips, menus).
- * The `formatter` parameter is the override seam — the default sniffs
- * `navigator.platform` on every call, so callers that render repeatedly
- * should memoize (BLOCK_TYPES' shortcuts and Toolbar's labels are computed
- * once at module load). */
+ * The `formatter` parameter is the override/test seam — the default reads
+ * the module-load platform sniff, so repeated calls stay cheap. */
 export function kbShortcut(
 	keys: string[],
 	formatter: ShortcutFormatter = defaultShortcutFormatter
@@ -41,8 +51,8 @@ export const BLOCK_TYPES = [
 		key: 'paragraph' as const,
 		label: 'Paragraph',
 		icon: Type as Component,
-		// Evaluated once at module load (the formatter sniffs the platform
-		// synchronously); kbShortcut's `formatter` param is the override seam.
+		// Evaluated once at module load; kbShortcut's `formatter` param is
+		// the override/test seam.
 		shortcut: kbShortcut(['Alt', '0']),
 		action: (e: Editor) => e.chain().focus().setParagraph().run()
 	},

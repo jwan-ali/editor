@@ -41,9 +41,11 @@ export function createTableGridState(
 		const cell = (e.target as HTMLElement).closest('button') as HTMLElement | null;
 		if (!cell) return;
 		// Cells are 1-based (data-row/data-col); wrapIndex is 0-based, hence the
-		// -1 before the wrap and +1 after.
+		// -1 before the wrap and +1 after. Non-cell targets carry no dataset —
+		// without the guard the hover becomes {NaN, NaN} and clears the grid.
 		const curR = Number(cell.dataset.row);
 		const curC = Number(cell.dataset.col);
+		if (!Number.isFinite(curR) || !Number.isFinite(curC)) return;
 		const nextR = wrapIndex(curR - 1, TABLE_GRID_SIZE, dr) + 1;
 		const nextC = wrapIndex(curC - 1, TABLE_GRID_SIZE, dc) + 1;
 		const rr = dr !== 0 ? nextR : curR;

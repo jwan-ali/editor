@@ -167,6 +167,21 @@ export function createContextMenuState(opts: {
 		}
 	}
 
+	let refreshPending = false;
+
+	/** Coalesced to next frame — for `transaction`/`selectionUpdate` (both
+	 * fire per keystroke, and each refresh does `coordsAtPos` layout reads).
+	 * Same idiom as the toolbar's `refreshToolbarDeferred`; the immediate
+	 * `refreshContextMenu` stays for the hover grace-close path and tests. */
+	function refreshContextMenuDeferred() {
+		if (refreshPending) return;
+		refreshPending = true;
+		requestAnimationFrame(() => {
+			refreshPending = false;
+			refreshContextMenu();
+		});
+	}
+
 	/** Floating surfaces may only follow their anchor while the anchor is
 	 * visible inside the viewport AND the editor container. The viewport check
 	 * alone is not enough: an ancestor scroller (the editor card's internal
@@ -352,6 +367,7 @@ export function createContextMenuState(opts: {
 		openContextMenu,
 		close,
 		refreshContextMenu,
+		refreshContextMenuDeferred,
 		repositionContextMenu,
 		onWindowPointerMove,
 		onDocPointerDown,

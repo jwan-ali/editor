@@ -139,6 +139,18 @@ export function createFindState(
 		}
 	}
 
+	/** Scroll behavior honoring reduced-motion (guarded: no matchMedia in SSR). */
+	function scrollBehavior(): ScrollBehavior {
+		if (
+			typeof window !== 'undefined' &&
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches
+		) {
+			return 'auto';
+		}
+		return 'smooth';
+	}
+
 	function scrollToCurrentMatch() {
 		const containerEl = getContainerEl();
 		const editor = getEditor();
@@ -174,10 +186,11 @@ export function createFindState(
 			// midpoint is the same centering an element-rect read would achieve
 			// without touching the DOM.
 			const mid = top + (bottom - top) / 2;
+			const behavior = scrollBehavior();
 			if (getReadonly()) {
 				window.scrollTo({
 					top: window.scrollY + mid - getViewport().height / 2,
-					behavior: 'smooth'
+					behavior
 				});
 				return;
 			}
@@ -185,7 +198,7 @@ export function createFindState(
 			const scrollerMid = scrollerRect.top + containerEl.clientHeight / 2;
 			containerEl.scrollTo({
 				top: containerEl.scrollTop + mid - scrollerMid,
-				behavior: 'smooth'
+				behavior
 			});
 		});
 	}

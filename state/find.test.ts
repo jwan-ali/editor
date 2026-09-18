@@ -172,6 +172,45 @@ describe('find state', () => {
 		s.destroy();
 	});
 
+	it('scrollToCurrentMatch jumps instead of smoothing under reduced motion', async () => {
+		const scrollTo = vi.fn();
+		const container = document.createElement('div');
+		(container as unknown as { scrollTo: (...args: unknown[]) => void }).scrollTo = scrollTo;
+		const origMatchMedia = window.matchMedia;
+		(window as unknown as { matchMedia: (q: string) => MediaQueryList }).matchMedia = (() => ({
+			matches: true
+		})) as unknown as typeof window.matchMedia;
+		try {
+			const ed = {
+				isDestroyed: false,
+				state: { doc: { content: { size: 50 } } },
+				storage: {
+					findAndReplace: {
+						currentIndex: 0,
+						results: [{ from: 5, to: 8 }],
+						caseSensitive: false,
+						wholeWord: false,
+						useRegex: false
+					}
+				},
+				commands: {},
+				view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) }
+			} as unknown as import('@tiptap/core').Editor;
+			const s = createFindState(
+				() => ed,
+				() => container,
+				() => false
+			);
+			s.scrollToCurrentMatch();
+			await new Promise((r) => setTimeout(r, 50));
+			expect(scrollTo).toHaveBeenCalledTimes(1);
+			expect(scrollTo.mock.calls[0][0]).toMatchObject({ behavior: 'auto' });
+			s.destroy();
+		} finally {
+			window.matchMedia = origMatchMedia;
+		}
+	});
+
 	it('scrollToCurrentMatch is a no-op for a destroyed editor', async () => {
 		const coordsAtPos = vi.fn(() => ({ top: 10, bottom: 26, left: 0, right: 0 }));
 		const ed = {

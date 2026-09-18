@@ -63,3 +63,22 @@ html.dark .tiptap-wrap,
 	--ed-destructive: #f87171;
 	--ed-amber: #fbbf24;
 }
+
+/* Reduced motion: neutralize the module's transitions and entrance
+   animations (skeleton pulse, tooltip entrance, hover fades). Lives here —
+   not editor.css — so the slash popup, which imports only tokens.css, is
+   covered too. Durations collapse instead of `none` so `transitionend` /
+   `animationend` listeners (none today, cheap insurance) still fire. */
+@media (prefers-reduced-motion: reduce) {
+	.tiptap-wrap *,
+	.sc-pop,
+	.sc-pop *,
+	.code-lang-menu,
+	.code-lang-menu *,
+	.ed-panel,
+	.ed-bubble,
+	.ed-tip {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
+}

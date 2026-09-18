@@ -203,14 +203,16 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	if (deps.uploadImage) setSlashUploadHandler(editor, deps.uploadImage);
 	setSlashErrorHandler(editor, (msg) => deps.showImageStatus(msg));
 
-	editor.on('transaction', bubble.refreshContextMenu);
+	// Both bubble and toolbar refreshes ride the rAF-coalesced path:
+	// selectionUpdate always arrives on a transaction in tiptap, so an
+	// immediate read here would re-probe every mark (and re-run coordsAtPos)
+	// twice per keystroke (once per event). The suppression reset below stays
+	// immediate — it is a flag write, not a layout read.
+	editor.on('transaction', bubble.refreshContextMenuDeferred);
 	editor.on('selectionUpdate', () => (bubble.suppressSelectionMenu = false));
-	editor.on('selectionUpdate', bubble.refreshContextMenu);
+	editor.on('selectionUpdate', bubble.refreshContextMenuDeferred);
 	if (!readonly) {
-		// Both refreshes ride the rAF-coalesced path: selectionUpdate always
-		// arrives on a transaction in tiptap, so an immediate read here would
-		// re-probe every mark twice per keystroke (once per event). blur keeps
-		// the immediate read — it can fire without a transaction.
+		// blur keeps the immediate read — it can fire without a transaction.
 		editor.on('transaction', toolbar.refreshToolbarDeferred);
 		editor.on('selectionUpdate', toolbar.refreshToolbarDeferred);
 		editor.on('transaction', find.syncFindState);
