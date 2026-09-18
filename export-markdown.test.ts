@@ -1,0 +1,55 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { downloadMarkdownFile, markdownFilename } from './export-markdown';
+import { safeFilenameBase } from './filename';
+
+describe('markdownFilename', () => {
+	it('appends .md to the sanitized stem', () => {
+		expect(markdownFilename('My Page')).toBe(`${safeFilenameBase('My Page')}.md`);
+	});
+});
+
+describe('downloadMarkdownFile', () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		document.body.replaceChildren();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		document.body.replaceChildren();
+	});
+
+	it('clicks an attached download anchor and revokes the url after a grace period', async () => {
+		const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+		const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+		// Snapshot primitives inside the impl: vitest types the mock `this`
+		// as never, so storing the element itself poisons the variable.
+		let connectedAtClick = false;
+		let clickedDownload: string | null = null;
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+			this: HTMLAnchorElement
+		) {
+			connectedAtClick = this.isConnected;
+			clickedDownload = this.getAttribute('download');
+		});
+		try {
+			downloadMarkdownFile('page.md', '# hi');
+			expect(create).toHaveBeenCalledTimes(1);
+			expect(click).toHaveBeenCalledTimes(1);
+			expect(connectedAtClick).toBe(true);
+			expect(clickedDownload).toBe('page.md');
+			// Not revoked synchronously — the browser needs a tick to take
+			// its own reference for the download.
+			expect(revoke).not.toHaveBeenCalled();
+			expect(document.body.querySelector('a')).toBe(null);
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(revoke).toHaveBeenCalledWith('blob:x');
+		} finally {
+			click.mockRestore();
+		}
+	});
+});
