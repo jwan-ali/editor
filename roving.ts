@@ -19,6 +19,11 @@ export function roveFocus(
 	const items = [...container.querySelectorAll<HTMLElement>(selector)];
 	if (!items.length) return;
 	const idx = current instanceof HTMLElement ? items.indexOf(current) : -1;
+	// Roving-tabindex convention: from nowhere, Down lands first, Up lands last.
+	if (idx === -1) {
+		items[dir === 1 ? 0 : items.length - 1]?.focus();
+		return;
+	}
 	const next = wrapIndex(idx, items.length, dir);
 	items[next]?.focus();
 }
@@ -50,7 +55,8 @@ export type MenuKeysOptions = {
 };
 
 /** Shared keydown handler for floating menus. Returns true when the event
- * was consumed (Escape or arrow), so callers can early-out. */
+ * was consumed (Escape or arrow), so callers can early-out. Browser-only:
+ * reads `document.activeElement` — no-op on the server. */
 export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean {
 	if (handleEscape(e, opts.close, opts.trigger)) return true;
 	if (e.key === 'Tab') {
@@ -59,6 +65,7 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	}
 	if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return false;
 	e.preventDefault();
+	if (typeof document === 'undefined') return true;
 	roveFocus(
 		opts.container,
 		opts.itemSelector,

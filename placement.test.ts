@@ -31,6 +31,14 @@ describe('clampLeft', () => {
 	it('never goes negative on an absurd width', () => {
 		expect(clampLeft(0, 5000, 100)).toBe(8);
 	});
+
+	it('falls back to the margin on non-finite inputs (never NaNpx)', () => {
+		expect(clampLeft(NaN, 200, 1024)).toBe(8);
+		expect(clampLeft(100, NaN, 1024)).toBe(8);
+		expect(clampLeft(100, 200, NaN)).toBe(8);
+		expect(clampLeft(Infinity, 200, 1024)).toBe(8);
+		expect(attachBelowOrFlipAbove({ top: NaN, bottom: 140 }, 50, 800, 12)).toBe(8);
+	});
 });
 
 describe('attachBelowOrFlipAbove', () => {

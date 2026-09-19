@@ -104,7 +104,8 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		{ Color },
 		{ Highlight },
 		{ FindAndReplace },
-		{ CodeBlockHighlight }
+		{ CodeBlockHighlight },
+		slashMod
 	] = await Promise.all([
 		loadSharedParts(),
 		import('@tiptap/markdown'),
@@ -114,7 +115,8 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		import('@tiptap/extension-color'),
 		import('@tiptap/extension-highlight'),
 		import('@tiptap/extension-find-and-replace'),
-		import('./code-block-highlight')
+		import('./code-block-highlight'),
+		withSlash ? import('./slash-command.svelte') : Promise.resolve(null)
 	]);
 
 	const extensions: Extensions = [
@@ -129,9 +131,8 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		FindAndReplace.configure({ searchDebounceMs: 0, injectCSS: false })
 	];
 
-	if (withSlash) {
-		const { SlashCommand } = await import('./slash-command.svelte.ts');
-		extensions.push(SlashCommand);
+	if (withSlash && slashMod) {
+		extensions.push(slashMod.SlashCommand);
 	}
 
 	return extensions;

@@ -18,6 +18,7 @@ export function createTableGridState(
 		const editor = getEditor();
 		if (!editor || !tableHover) return;
 		const { rows, cols } = tableHover;
+		tableHover = null;
 		closeMenu();
 		editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run();
 	}
@@ -25,6 +26,11 @@ export function createTableGridState(
 	function tableGridKeys(e: KeyboardEvent) {
 		if (handleEscape(e, closeMenu, getOpenTriggerEl())) return;
 		if (e.key === 'Enter' || e.key === ' ') {
+			// Native button activation already clicks: let it win on button
+			// targets so Enter/Space doesn't insert twice (keydown insert +
+			// queued native click after closeMenu unmounts the grid).
+			const target = e.target as HTMLElement | null;
+			if (target?.closest?.('button')) return;
 			e.preventDefault();
 			insertTableFromGrid();
 			return;

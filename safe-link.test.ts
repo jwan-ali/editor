@@ -49,4 +49,22 @@ describe('SafeLink.parseMarkdown', () => {
 		expect(parse('java script:alert(1)')).toMatchObject({ inlined: [] });
 		expect(parse('JaVaScRiPt:alert(1)')).toMatchObject({ inlined: [] });
 	});
+
+	it('strips data:/vbscript:/blob:/file: and C0-prefixed schemes', () => {
+		for (const bad of [
+			'data:text/html,x',
+			'vbscript:msgbox(1)',
+			'blob:https://example.com/x',
+			'file:///C:/x.pdf',
+			'\x01javascript:alert(1)',
+			'  javascript:alert(1)'
+		]) {
+			expect(parse(bad)).toMatchObject({ inlined: [] });
+		}
+	});
+
+	it('keeps relative URLs and anchors as links', () => {
+		expect(parse('#section')).toMatchObject({ mark: 'link' });
+		expect(parse('/kb/page')).toMatchObject({ mark: 'link' });
+	});
 });

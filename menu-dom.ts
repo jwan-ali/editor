@@ -9,17 +9,25 @@
 
 import type { Editor } from '@tiptap/core';
 
+/** Anchor → document position, or null when detached. Shared by both helpers
+ * so the posAtDOM try/catch lives once. Rethrows non-detachment errors. */
+function posOfElement(editor: Editor, el: HTMLElement): number | null {
+	try {
+		return editor.view.posAtDOM(el, 0);
+	} catch (err) {
+		// Detached anchor: posAtDOM throws a RangeError — stale anchor is a
+		// silent no-op. Anything else is a real bug; don't swallow it.
+		if (err instanceof RangeError) return null;
+		throw err;
+	}
+}
+
 export const selectElement = (editor: Editor, el: HTMLElement): void => {
 	// The bubble's anchor can detach between open and click (scroll-away,
 	// re-render): posAtDOM throws on detached nodes, so a stale anchor is a
 	// silent no-op rather than a crash.
-	let pos: number;
-	try {
-		pos = editor.view.posAtDOM(el, 0);
-	} catch {
-		return;
-	}
-	if (typeof pos !== 'number') return;
+	const pos = posOfElement(editor, el);
+	if (pos === null) return;
 	editor.chain().focus().setTextSelection(pos).run();
 };
 
@@ -27,12 +35,9 @@ export const selectElement = (editor: Editor, el: HTMLElement): void => {
 // the caret is placed on the node first (leaf nodes report their position one
 // step after their start, hence the +1 retry), then the selection is removed.
 export const deleteImageAtElement = (editor: Editor, el: HTMLElement) => {
-	let pos: number;
-	try {
-		pos = editor.view.posAtDOM(el, 0);
-	} catch {
-		return;
-	}
+	const pos0 = posOfElement(editor, el);
+	if (pos0 === null) return;
+	let pos = pos0;
 	let node = editor.state.doc.nodeAt(pos);
 	if (!node || node.type.name !== 'image') {
 		// Leaf nodes report their position one step after their start.

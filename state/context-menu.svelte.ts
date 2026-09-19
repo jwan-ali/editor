@@ -151,11 +151,13 @@ export function createContextMenuState(opts: {
 		if (suppressSelectionMenu) return;
 		if (menus.text.event === 'selection') {
 			if (!editor.state.selection.empty) {
+				const containerEl = opts.getContainerEl();
+				if (!containerEl) return;
 				activeContextEl = null;
 				setMenu(
 					placeAtSelection(editor, {
 						type: 'text',
-						el: opts.getContainerEl() as HTMLElement
+						el: containerEl
 					})
 				);
 				return;
@@ -168,6 +170,7 @@ export function createContextMenuState(opts: {
 	}
 
 	let refreshPending = false;
+	let refreshRaf: ReturnType<typeof requestAnimationFrame> | undefined;
 
 	/** Coalesced to next frame — for `transaction`/`selectionUpdate` (both
 	 * fire per keystroke, and each refresh does `coordsAtPos` layout reads).
@@ -176,10 +179,17 @@ export function createContextMenuState(opts: {
 	function refreshContextMenuDeferred() {
 		if (refreshPending) return;
 		refreshPending = true;
-		requestAnimationFrame(() => {
+		refreshRaf = requestAnimationFrame(() => {
 			refreshPending = false;
+			refreshRaf = undefined;
 			refreshContextMenu();
 		});
+	}
+
+	function cancelDeferred() {
+		if (refreshRaf !== undefined) cancelAnimationFrame(refreshRaf);
+		refreshRaf = undefined;
+		refreshPending = false;
 	}
 
 	/** Floating surfaces may only follow their anchor while the anchor is
@@ -267,7 +277,16 @@ export function createContextMenuState(opts: {
 			if (action.hook === 'editLink') {
 				try {
 					const pos = editor.view.posAtDOM(menu.el, 0);
-					if (typeof pos === 'number') editor.chain().focus().setTextSelection(pos).run();
+					if (typeof pos === 'number') {
+						editor.chain().focus().setTextSelection(pos).run();
+						// Re-seed from the moved caret: the form above seeded
+						// from the pre-move selection, not the bubble anchor.
+						const href = editor.getAttributes('link').href;
+						if (typeof href === 'string') {
+							linkHref = href;
+							contextLinkUrl = contextLinkUrl || href;
+						}
+					}
 				} catch {
 					// Detached anchor — the form is already open, caret move is best-effort.
 				}
@@ -302,6 +321,7 @@ export function createContextMenuState(opts: {
 		linkHref = editorHref;
 		contextLinkUrl = mode === 'accumulate' ? contextLinkUrl || seedHref || editorHref : seedHref;
 		await tick();
+		if (!contextLinkOpen) return;
 		contextLinkInput?.focus();
 	}
 
@@ -372,6 +392,11 @@ export function createContextMenuState(opts: {
 		close,
 		refreshContextMenu,
 		refreshContextMenuDeferred,
+		cancelDeferred,
+		destroy() {
+			cancelDeferred();
+			hover.clearTimers();
+		},
 		repositionContextMenu,
 		onWindowPointerMove,
 		onDocPointerDown,

@@ -16,9 +16,13 @@ export type AnchorGap = 4 | 12;
  * `left` is the unclamped anchor x (panel's left edge / menu's right edge).
  * When the surface is wider than the viewport the CSS `max-width` shrink
  * (see .ed-panel) is the real guard — here we pin to the margin so the math
- * never returns a negative or NaN coordinate.
+ * never returns a negative or NaN coordinate. Non-finite inputs fall back to
+ * the margin instead of producing `NaNpx` (which would hide the surface).
  */
 export function clampLeft(left: number, width: number, viewportWidth: number): number {
+	if (!Number.isFinite(left) || !Number.isFinite(width) || !Number.isFinite(viewportWidth)) {
+		return VIEWPORT_MARGIN_PX;
+	}
 	if (width + VIEWPORT_MARGIN_PX * 2 >= viewportWidth) return VIEWPORT_MARGIN_PX;
 	return Math.max(VIEWPORT_MARGIN_PX, Math.min(left, viewportWidth - width - VIEWPORT_MARGIN_PX));
 }
@@ -35,6 +39,14 @@ export function attachBelowOrFlipAbove(
 	viewportHeight: number,
 	gap: AnchorGap
 ): number {
+	if (
+		!Number.isFinite(rect.top) ||
+		!Number.isFinite(rect.bottom) ||
+		!Number.isFinite(height) ||
+		!Number.isFinite(viewportHeight)
+	) {
+		return VIEWPORT_MARGIN_PX;
+	}
 	const below = rect.bottom + gap;
 	if (below + height <= viewportHeight - VIEWPORT_MARGIN_PX) return below;
 	return Math.max(VIEWPORT_MARGIN_PX, rect.top - height - gap);

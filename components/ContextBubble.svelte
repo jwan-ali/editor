@@ -4,6 +4,8 @@
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { editorMenus, resolveMenuActions, type EditorMenusConfig } from '../editor-menus';
+	import { isSafeHref } from '../link-url';
+	import { roveFocus } from '../roving';
 	import { clampLeft, getViewport } from '../placement';
 	import LinkForm from './LinkForm.svelte';
 
@@ -55,6 +57,14 @@
 		const el = bubble.contextMenuEl;
 		if (el) bubbleW = el.offsetWidth;
 	});
+	// iOS keyboards resize visualViewport without a window.resize: re-clamp.
+	$effect(() => {
+		const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+		if (!vv) return;
+		const onResize = () => (viewportW = window.innerWidth);
+		vv.addEventListener('resize', onResize);
+		return () => vv.removeEventListener('resize', onResize);
+	});
 	const clampedX = $derived.by(() => {
 		const menu = bubble.contextMenu;
 		if (!menu || bubbleW <= 0) return menu?.x ?? 0;
@@ -75,6 +85,23 @@
 	function closeEditForm() {
 		bubble.contextLinkOpen = false;
 		withEditor((ed) => ed.chain().focus().run());
+	}
+
+	// role="toolbar" implies arrow-key navigation (roving.ts is the single
+	// source): Left/Right move among the bubble buttons, Escape closes and
+	// refocuses the document.
+	function bubbleKeys(e: KeyboardEvent) {
+		const el = bubble.contextMenuEl;
+		if (!el) return;
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			bubble.close();
+			withEditor((ed) => ed.chain().focus().run());
+			return;
+		}
+		if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+		e.preventDefault();
+		roveFocus(el, '.ed-cmb', document.activeElement, e.key === 'ArrowRight' ? 1 : -1);
 	}
 </script>
 
@@ -105,9 +132,13 @@
 	     labeled actions. -->
 	<div class="ed-linkcard">
 		<div class="ed-linkcard-url">
-			<a href={bubble.contextMenu?.href ?? '#'} target="_blank" rel="noopener">
-				{bubble.contextMenu?.href}
-			</a>
+			{#if isSafeHref(bubble.contextMenu?.href)}
+				<a href={bubble.contextMenu?.href ?? '#'} target="_blank" rel="noopener">
+					{bubble.contextMenu?.href}
+				</a>
+			{:else}
+				<span>{bubble.contextMenu?.href}</span>
+			{/if}
 		</div>
 		<div class="ed-linkcard-actions">
 			{#each actions as action (action.id)}
@@ -131,6 +162,22 @@
 	</div>
 {/snippet}
 
+{#snippet paletteTrigger(menuId: 'ctxColor' | 'ctxHighlight', label: string, Icon: typeof Palette)}
+	<button
+		type="button"
+		use:panel.triggerAction={menuId}
+		class="ed-cmb"
+		class:is-active={panel.openMenu === menuId}
+		aria-label={label}
+		aria-expanded={panel.openMenu === menuId}
+		aria-haspopup="dialog"
+		data-tip={label}
+		onclick={(e) => panel.toggleMenu(menuId, e.currentTarget)}
+	>
+		<Icon class="ed-ic"></Icon>
+	</button>
+{/snippet}
+
 {#snippet actionRow()}
 	<!-- Keyboard table section: the handle bubbles are pointer-only, so when
 	     the selection sits inside a table the configured table actions render
@@ -146,33 +193,9 @@
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
 			{#if action.palette === 'color'}
-				<button
-					type="button"
-					use:panel.triggerAction={'ctxColor'}
-					class="ed-cmb"
-					class:is-active={panel.openMenu === 'ctxColor'}
-					aria-label="Text color"
-					aria-expanded={panel.openMenu === 'ctxColor'}
-					aria-haspopup="menu"
-					data-tip="Text color"
-					onclick={(e) => panel.toggleMenu('ctxColor', e.currentTarget)}
-				>
-					<Palette class="ed-ic"></Palette>
-				</button>
+				{@render paletteTrigger('ctxColor', 'Text color', Palette)}
 			{:else if action.palette === 'highlight'}
-				<button
-					type="button"
-					use:panel.triggerAction={'ctxHighlight'}
-					class="ed-cmb"
-					class:is-active={panel.openMenu === 'ctxHighlight'}
-					aria-label="Highlight"
-					aria-expanded={panel.openMenu === 'ctxHighlight'}
-					aria-haspopup="menu"
-					data-tip="Highlight"
-					onclick={(e) => panel.toggleMenu('ctxHighlight', e.currentTarget)}
-				>
-					<Highlighter class="ed-ic"></Highlighter>
-				</button>
+				{@render paletteTrigger('ctxHighlight', 'Highlight', Highlighter)}
 			{:else}
 				<button
 					type="button"
@@ -218,6 +241,7 @@
 		aria-label="Editor actions"
 		tabindex="-1"
 		onpointerdown={(e) => e.preventDefault()}
+		onkeydown={bubbleKeys}
 	>
 		{#if (bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') && bubble.contextLinkOpen}
 			{@render editForm()}

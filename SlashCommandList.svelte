@@ -8,12 +8,22 @@
 
 	// The popup is a fixed-height list (max-height + overflow-y-auto); without
 	// this, arrow keys can move the active item out of view on short viewports.
+	// Container scroll math (not scrollIntoView): the latter can scroll the
+	// page, which the editor never does for floating surfaces.
 	let listEl: HTMLDivElement;
 	$effect(() => {
 		// Reading the index is the tracked dependency: scroll on every selection
 		// change (the query itself is what keeps the active row in view).
-		void state.selectedIndex;
-		listEl?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+		const idx = state.selectedIndex;
+		const active = listEl?.querySelector('.is-active') as HTMLElement | null;
+		if (listEl && active) {
+			const top = active.offsetTop;
+			const bottom = top + active.offsetHeight;
+			if (top < listEl.scrollTop) listEl.scrollTop = top;
+			else if (bottom > listEl.scrollTop + listEl.clientHeight)
+				listEl.scrollTop = bottom - listEl.clientHeight;
+		}
+		void idx;
 	});
 </script>
 
@@ -23,6 +33,11 @@
      DOM focus, so rows expose selection via aria-selected for AT users who
      land on the popup. -->
 <div class="sc-pop" bind:this={listEl} role="listbox" aria-label="Commands">
+	<!-- Always-mounted live region (find-bar pattern): DOM focus stays in the
+	     editor while arrowing, so the active item is announced politely. -->
+	<span class="sc-live" aria-live="polite">
+		{#if state.items.length > 0}{state.items[state.selectedIndex]?.title ?? ''}{/if}
+	</span>
 	{#if state.items.length === 0}
 		<div class="sc-empty" role="option" aria-selected="false" aria-disabled="true">No matches</div>
 	{:else}
@@ -33,6 +48,7 @@
 				aria-selected={i === state.selectedIndex}
 				class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
 				onmouseenter={() => (state.selectedIndex = i)}
+				onfocus={() => (state.selectedIndex = i)}
 				onmousedown={(e) => e.preventDefault()}
 				onclick={() => state.onSelect(i)}
 			>
@@ -50,6 +66,7 @@
 
 <style>
 	.sc-pop {
+		position: relative;
 		width: 16rem;
 		max-width: calc(100vw - 1rem);
 		max-width: calc(100dvw - 1rem);
@@ -99,6 +116,14 @@
 		padding: 0.375rem 0.5rem;
 		font-size: 0.875rem;
 		color: var(--ed-muted-fg, #737373);
+	}
+	.sc-live {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 	.sc-txt {
 		min-width: 0;

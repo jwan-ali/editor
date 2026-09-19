@@ -12,9 +12,9 @@
 // the host's onFindOpen mirror — with no $effect watching `openMenu`.
 //
 // Hook registrations are shell-lifetime: the panel is created inside the
-// shell and dies with it, so the unsubscribers setPanelHooks returns are for
-// external rewiring (see internals) and are intentionally not collected here
-// — there is no longer-lived panel to leak into.
+// shell and dies with it. The disposers are collected so a remounted host can
+// detach cleanly via `destroy()` — the shell owns every deferred (toolbar /
+// bubble rAFs, find scroll rAF, hover timers) and fans teardown out.
 
 import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
@@ -60,7 +60,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	const toolbar = createToolbarState(getEditor);
 
 	const find = createFindState(getEditor, opts.getContainerEl, getReadonly, () => panel);
-	panel.setPanelHooks(find.panelHooks);
+	const unsubFind = panel.setPanelHooks(find.panelHooks);
 
 	const bubble = createContextMenuState({
 		getEditor,
@@ -79,13 +79,13 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	});
 	// Canonical hook wiring (uniform with find.panelHooks): the bubble exposes
 	// panelHooks; the shell is the only wiring site.
-	panel.setPanelHooks(bubble.panelHooks);
+	const unsubBubble = panel.setPanelHooks(bubble.panelHooks);
 
 	// Readonly host mirror: onFindOpen fires on find-bar transitions (the
 	// host blurs surrounding chrome while the bar is up). `readonly` is read
 	// inside the closures so a prop change is honored, not just the initial
 	// value.
-	panel.setPanelHooks({
+	const unsubFindMirror = panel.setPanelHooks({
 		onOpen: (id) => {
 			if (id === 'find' && getReadonly()) opts.onFindOpen?.(true);
 		},
@@ -100,7 +100,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// Re-opening the grid starts with a fresh hover: the hover survives the
 	// panel being closed (Escape mid-hover), and the old $effect used to
 	// reset it on open.
-	panel.setPanelHooks({
+	const unsubTable = panel.setPanelHooks({
 		onOpen: (id) => {
 			if (id === 'table') tableGrid.tableHover = null;
 		}
@@ -137,7 +137,18 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		ctxHighlight: HIGHLIGHT_PALETTE
 	};
 
-	return { panel, toolbar, find, bubble, tooltip, tableGrid, actions, palettes };
+	function destroy() {
+		unsubFind();
+		unsubBubble();
+		unsubFindMirror();
+		unsubTable();
+		toolbar.destroy();
+		bubble.destroy();
+		tooltip.destroy();
+		find.destroy();
+	}
+
+	return { panel, toolbar, find, bubble, tooltip, tableGrid, actions, palettes, destroy };
 }
 
 export type EditorShellState = ReturnType<typeof createEditorShellState>;

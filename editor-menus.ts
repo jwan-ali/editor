@@ -104,23 +104,18 @@ export const editorMenus = {
 } as const satisfies EditorMenusConfig;
 
 // Prevent host mutation (`editorMenus.enabled = false`) leaking across instances.
-// The action arrays are frozen too — a push/splice on `editorMenus.text.edit`
-// would otherwise bypass the top-level freeze and corrupt every instance's
-// menu. (The registry is NOT frozen: consumer configs share its action
-// objects by id, but nothing mutates them in place.)
-Object.freeze(editorMenus);
-Object.freeze(editorMenus.link);
-Object.freeze(editorMenus.link.edit);
-Object.freeze(editorMenus.link.readonly);
-Object.freeze(editorMenus.image);
-Object.freeze(editorMenus.image.edit);
-Object.freeze(editorMenus.image.readonly);
-Object.freeze(editorMenus.table);
-Object.freeze(editorMenus.table.edit);
-Object.freeze(editorMenus.table.readonly);
-Object.freeze(editorMenus.text);
-Object.freeze(editorMenus.text.edit);
-Object.freeze(editorMenus.text.readonly);
+// Deep-frozen recursively so a new section/array can't slip in unfrozen.
+function deepFreeze<T>(value: T): T {
+	if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+		for (const key of Object.keys(value)) {
+			deepFreeze((value as Record<string, unknown>)[key]);
+		}
+		Object.freeze(value);
+	}
+	return value;
+}
+
+deepFreeze(editorMenus);
 
 export type MenuTargetType = 'link' | 'image' | 'table' | 'text';
 
@@ -149,9 +144,11 @@ export type ContextMenuAction = {
 };
 
 // Same async Clipboard API + execCommand fallback the markdown copy button
-// uses (older WebKitGTK has no async clipboard).
+// uses (older WebKitGTK has no async clipboard). Browser-only: SSR callers
+// get a silent no-op instead of a ReferenceError.
 const copyText = async (text?: string) => {
 	if (!text) return;
+	if (typeof navigator === 'undefined' || typeof document === 'undefined') return;
 	try {
 		await navigator.clipboard.writeText(text);
 	} catch {

@@ -1,0 +1,78 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { deleteImageAtElement, selectElement } from './menu-dom';
+
+function chainStub() {
+	const c: Record<string, unknown> = {};
+	for (const n of ['focus', 'setTextSelection', 'setNodeSelection', 'deleteSelection'])
+		(c[n] as unknown) = vi.fn(() => c);
+	(c as Record<string, unknown>).run = vi.fn(() => true);
+	return c;
+}
+
+function makeEditor(opts: { pos?: number | Error; nodeAt?: unknown; docNode?: unknown }) {
+	const chain = chainStub();
+	const editor = {
+		view: {
+			posAtDOM: vi.fn(() => {
+				if (opts.pos instanceof Error) throw opts.pos;
+				return opts.pos ?? 3;
+			})
+		},
+		state: { doc: { nodeAt: vi.fn(() => opts.docNode ?? opts.nodeAt ?? null) } },
+		chain: () => chain
+	};
+	return {
+		chain,
+		editor: editor as never,
+		raw: editor
+	};
+}
+
+describe('selectElement', () => {
+	it('places the caret on the element', () => {
+		const { editor, chain } = makeEditor({ pos: 3 });
+		selectElement(editor, document.createElement('a'));
+		expect(chain.setTextSelection).toHaveBeenCalledWith(3);
+	});
+
+	it('no-ops on detached anchors (RangeError) and rethrows other errors', () => {
+		const detached = makeEditor({ pos: new RangeError('detached') });
+		expect(() => selectElement(detached.editor, document.createElement('a'))).not.toThrow();
+		const broken = makeEditor({ pos: new TypeError('bug') });
+		expect(() => selectElement(broken.editor, document.createElement('a'))).toThrow(TypeError);
+	});
+});
+
+describe('deleteImageAtElement', () => {
+	it('deletes the image at its position', () => {
+		const { editor, chain } = makeEditor({
+			pos: 5,
+			docNode: { type: { name: 'image' } }
+		});
+		deleteImageAtElement(editor, document.createElement('img'));
+		expect(chain.setNodeSelection).toHaveBeenCalledWith(5);
+		expect(chain.deleteSelection).toHaveBeenCalled();
+	});
+
+	it('retries at +1 for leaf-node offsets', () => {
+		const { editor, chain, raw } = makeEditor({ pos: 5, docNode: null });
+		(raw.state.doc.nodeAt as ReturnType<typeof vi.fn>).mockImplementation((p: number) =>
+			p === 6 ? { type: { name: 'image' } } : null
+		);
+		deleteImageAtElement(editor, document.createElement('img'));
+		expect(chain.setNodeSelection).toHaveBeenCalledWith(6);
+	});
+
+	it('no-ops when no image is found or the anchor is detached', () => {
+		const { editor, chain } = makeEditor({ pos: 5, docNode: null });
+		deleteImageAtElement(editor, document.createElement('img'));
+		expect(chain.setNodeSelection).not.toHaveBeenCalled();
+		const detached = makeEditor({ pos: new RangeError('detached') });
+		expect(() =>
+			deleteImageAtElement(detached.editor, document.createElement('img'))
+		).not.toThrow();
+	});
+});

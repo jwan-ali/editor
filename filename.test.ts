@@ -47,4 +47,11 @@ describe('safeFilenameBase', () => {
 		expect(safeFilenameBase('aux.txt')).toBe('_aux.txt');
 		expect(safeFilenameBase('console')).toBe('console');
 	});
+
+	it('replaces C0 controls and DEL (header-injection / FS hazard)', () => {
+		expect(safeFilenameBase('a\nb')).toBe('a-b');
+		expect(safeFilenameBase('a\rb')).toBe('a-b');
+		expect(safeFilenameBase('\x00evil')).toBe('evil');
+		expect(safeFilenameBase('a\x7fb')).toBe('a-b');
+	});
 });

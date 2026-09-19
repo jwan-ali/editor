@@ -246,6 +246,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		labelEl.className = 'code-lang-lbl';
 		trigger.insertAdjacentHTML('beforeend', CHEVRON_SVG);
 		trigger.prepend(labelEl);
+		labelEl.textContent = labelForId((node.attrs.language as string) ?? '');
 
 		trigger.addEventListener('click', () => (open ? close(true) : openMenu()));
 		trigger.addEventListener('keydown', (e) => {
@@ -262,7 +263,14 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 
 	function labelFor(language: string): string {
 		if (!language) return 'auto';
-		return rows.find((r) => r.value === language)?.label ?? language;
+		// Pure map (not menu rows): rows is empty until the first menu opens,
+		// which showed the raw grammar id on the trigger before then.
+		return rows.find((r) => r.value === language)?.label ?? labelForId(language);
+	}
+
+	function labelForId(language: string): string {
+		const options = buildLanguageOptions(lowlight.listLanguages());
+		return options.find((o) => o.value === language)?.label ?? language;
 	}
 
 	function setLanguage(language: string | null) {

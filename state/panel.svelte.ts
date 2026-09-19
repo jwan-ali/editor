@@ -74,8 +74,16 @@ export function createPanelState(opts: {
 		openMenu = id;
 		openTriggerEl = triggerEl;
 		openPanelEl = null;
-		if (displaced) for (const h of closeHooks) h(displaced);
-		for (const h of openHooks) h(id);
+		if (displaced) for (const h of [...closeHooks]) safeCallHook(h, displaced);
+		for (const h of [...openHooks]) safeCallHook(h, id);
+	}
+
+	function safeCallHook(h: (id: MenuId) => void, id: MenuId) {
+		try {
+			h(id);
+		} catch (err) {
+			console.error('Editor: panel hook failed.', err);
+		}
 	}
 
 	function toggleMenu(id: MenuId, el: HTMLElement) {
@@ -99,7 +107,7 @@ export function createPanelState(opts: {
 		openMenu = null;
 		openTriggerEl = null;
 		openPanelEl = null;
-		for (const h of closeHooks) h(closing);
+		for (const h of [...closeHooks]) safeCallHook(h, closing);
 	}
 
 	/** Close the slot only if `id` owns it; silent no-op otherwise. */
@@ -136,6 +144,15 @@ export function createPanelState(opts: {
 
 	const triggerAction: Action<HTMLElement, MenuId> = (el, id) => {
 		if (id === 'find') findTriggerEl = el;
+		return {
+			update: (next: MenuId) => {
+				if (next === 'find') findTriggerEl = el;
+				else if (findTriggerEl === el) findTriggerEl = null;
+			},
+			destroy: () => {
+				if (findTriggerEl === el) findTriggerEl = null;
+			}
+		};
 	};
 
 	function getFindTrigger(): HTMLElement | null {
@@ -147,6 +164,11 @@ export function createPanelState(opts: {
 	function panelAction(el: HTMLDivElement) {
 		openPanelEl = el;
 		positionPanel(el);
+		return {
+			destroy: () => {
+				if (openPanelEl === el) openPanelEl = null;
+			}
+		};
 	}
 
 	function positionPanel(el: HTMLDivElement) {

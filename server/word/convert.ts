@@ -26,6 +26,13 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { markdownToPageContent } from '../to-json';
 
+import { MAX_IMAGE_BYTES } from '../../constants';
+
+/** Cap for the input buffer: interactive uploads cap at 5 MB; a whole .docx
+ * re-encoded via Buffer doubles memory, so reject absurd inputs early
+ * instead of OOMing the import route. */
+const MAX_DOCX_BYTES = 50 * 1024 * 1024;
+
 const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
 
 /** Host-injected dependencies — the WebLARS implementations live in `$lib/server`.
@@ -61,6 +68,9 @@ export async function docxToPageContent(
 	helpers: DocxConversionHelpers,
 	uploadsDir: string = DEFAULT_UPLOADS_DIR
 ): Promise<DocxConversionResult> {
+	if (buffer.length > MAX_DOCX_BYTES) {
+		throw new Error(`Word document too large (max ${MAX_DOCX_BYTES / 1024 / 1024} MB).`);
+	}
 	// mammoth is a big pure-JS dependency used only by this import surface —
 	// dynamically imported so it never loads at startup.
 	const { convertToHtml, images } = await import('mammoth');
@@ -78,6 +88,13 @@ export async function docxToPageContent(
 				// sniffed so only supported raster formats (PNG/JPEG/WebP) are
 				// written — matching the rest of the app's upload handling.
 				const raw = Buffer.from(await image.read('base64'), 'base64');
+				// Oversized/unsniffable images fall back to data-URI: the link
+				// still renders at view time rather than failing the import.
+				if (raw.length > MAX_IMAGE_BYTES) {
+					const sniffed = helpers.sniffImage(raw);
+					const mime = sniffed?.mime ?? 'application/octet-stream';
+					return { src: `data:${mime};base64,${raw.toString('base64')}` };
+				}
 				const sniffed = helpers.sniffImage(raw);
 				if (!sniffed)
 					return { src: `data:application/octet-stream;base64,${raw.toString('base64')}` };

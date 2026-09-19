@@ -19,6 +19,7 @@ export function withEditor(editor: Editor | null | undefined, fn: (editor: Edito
 
 export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> & {
 	type?: MenuTargetType;
+	/** Anchor element — requires `type` (compile-time hint; runtime warns in DEV). */
 };
 
 /**
@@ -35,11 +36,11 @@ export function runContextAction(
 	const action = contextMenuRegistry[id];
 	if (!action?.run || !editor) return;
 	// Anchor-bearing dispatches must name their target type — dev-warn so new
-	// anchors don't hide behind the 'table' fallback below.
+	// anchors don't hide behind the 'table' fallback below. Production still
+	// dispatches with the fallback so a click never silently no-ops.
 	if (!ctx.type && typeof ctx.el !== 'undefined') {
 		if (import.meta.env.DEV)
 			console.warn(`runContextAction("${id}"): missing type with anchor — supply ctx.type`);
-		return;
 	}
 	// Anchor-less registry actions are table-commands; `type` is spread last so
 	// an explicit-but-undefined ctx.type cannot clobber the resolved value.

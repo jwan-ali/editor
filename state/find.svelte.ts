@@ -162,8 +162,6 @@ export function createFindState(
 		if (!containerEl || !editor) return;
 		const s = findStorage();
 		if (!s || s.currentIndex == null || s.results.length === 0) return;
-		const current = s.results[s.currentIndex as number];
-		if (!current) return;
 
 		// Decoration-class-free path: source from storage/coords rather than
 		// querying the current-result decoration in the DOM (which would couple
@@ -172,6 +170,12 @@ export function createFindState(
 		cancelScrollRaf();
 		scrollRaf = requestAnimationFrame(() => {
 			scrollRaf = undefined;
+			// Re-read inside the frame: a keystroke between schedule and run
+			// must scroll to the new match, not the stale captured one.
+			const inner = findStorage();
+			if (!inner || inner.currentIndex == null || inner.results.length === 0) return;
+			const fresh = inner.results[inner.currentIndex as number];
+			if (!fresh) return;
 			// The frame runs after the command: a keystroke in between can
 			// leave `current.from` past the new document end (or the editor
 			// destroyed), where coordsAtPos throws — clamp into range and
@@ -182,7 +186,7 @@ export function createFindState(
 			let bottom: number;
 			try {
 				const maxPos = editor.state.doc.content.size;
-				const from = Math.max(0, Math.min(current.from, maxPos));
+				const from = Math.max(0, Math.min(fresh.from, maxPos));
 				({ top, bottom } = editor.view.coordsAtPos(from));
 			} catch {
 				return;
@@ -241,6 +245,7 @@ export function createFindState(
 		seedFromSelection();
 		applyFindTerm();
 		await tick();
+		if (getPanel()?.openMenu !== 'find') return;
 		findInput?.focus();
 	}
 

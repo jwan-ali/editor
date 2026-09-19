@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { normalizeUrl, openInNewTab } from './link-url';
+import { isSafeHref, normalizeUrl, openInNewTab } from './link-url';
 
 describe('normalizeUrl', () => {
 	it('leaves absolute http/https URLs untouched', () => {
@@ -75,5 +75,58 @@ describe('openInNewTab', () => {
 		} finally {
 			click.mockRestore();
 		}
+	});
+
+	it('refuses javascript:/data:/vbscript:/blob: URLs (DOM-XSS sink)', () => {
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		try {
+			for (const bad of [
+				'javascript:alert(1)',
+				'  javascript:alert(1)',
+				'JAVASCRIPT:alert(1)',
+				'\x01javascript:alert(1)',
+				'data:text/html,<script>alert(1)</script>',
+				'vbscript:msgbox(1)',
+				'blob:https://example.com/x'
+			]) {
+				openInNewTab(bad);
+			}
+			expect(click).not.toHaveBeenCalled();
+		} finally {
+			click.mockRestore();
+		}
+	});
+});
+
+describe('isSafeHref', () => {
+	it('allows allowlisted schemes, anchors, relative paths and bare domains', () => {
+		for (const ok of [
+			'https://example.com',
+			'mailto:a@b.com',
+			'#section',
+			'/kb/page',
+			'./sibling',
+			'../up',
+			'file:///C:/doc.pdf',
+			'example.com',
+			'intranet'
+		]) {
+			expect(isSafeHref(ok)).toBe(true);
+		}
+	});
+
+	it('rejects executable schemes case-insensitively and with C0 prefixes', () => {
+		for (const bad of [
+			'javascript:alert(1)',
+			'JAVASCRIPT:alert(1)',
+			'\x01javascript:alert(1)',
+			'data:text/html,x',
+			'vbscript:x',
+			'blob:x'
+		]) {
+			expect(isSafeHref(bad)).toBe(false);
+		}
+		expect(isSafeHref('')).toBe(false);
+		expect(isSafeHref(null)).toBe(false);
 	});
 });

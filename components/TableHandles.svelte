@@ -2,6 +2,7 @@
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
 	import { contextMenuRegistry, editorMenus, type EditorMenusConfig } from '../editor-menus';
+	import { roveFocus } from '../roving';
 	import {
 		caretCellInfo,
 		computeHandles,
@@ -179,6 +180,22 @@
 		else runAction(id);
 		closeBubble();
 		handles = [];
+		// Focus returns to the document: the bubble unmounts on act and focus
+		// must not be dropped on body.
+		getEditor()?.chain().focus().run();
+	}
+
+	function bubbleKeys(e: KeyboardEvent, bubbleEl: HTMLElement | null) {
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			closeBubble();
+			getEditor()?.chain().focus().run();
+			return;
+		}
+		if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+		e.preventDefault();
+		roveFocus(bubbleEl, '.ed-cmb', document.activeElement, e.key === 'ArrowRight' ? 1 : -1);
 	}
 
 	function closeBubble() {
@@ -208,6 +225,7 @@
 <svelte:document onpointerdowncapture={onDocPointerDown} />
 <svelte:window
 	onpointermove={onPointerMove}
+	onpointerdown={onPointerMove}
 	onscrollcapture={onWindowScrollOrResize}
 	onresize={onWindowScrollOrResize}
 />
@@ -248,6 +266,7 @@
 			aria-label="Table actions"
 			tabindex="-1"
 			onpointerdown={(e) => e.stopPropagation()}
+			onkeydown={(e) => bubbleKeys(e, e.currentTarget)}
 		>
 			{#each actions as a (a.id)}
 				<button

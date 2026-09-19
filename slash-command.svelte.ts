@@ -245,6 +245,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 					let popup: HTMLElement | undefined;
 					let component: ReturnType<typeof mount> | undefined;
 					let removeFloating: (() => void) | undefined;
+					let lastQuery = '';
 
 					const state = $state<SlashCommandPopupState>({
 						items: [],
@@ -260,6 +261,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							props = suggestionProps;
 							state.items = suggestionProps.items;
 							state.selectedIndex = 0;
+							lastQuery = suggestionProps.query;
 							// The plugin appends `popup` to document.body and floats
 							// it at the caret — mount the Svelte component after so
 							// its effects run against a connected element.
@@ -273,7 +275,14 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 						onUpdate: (suggestionProps) => {
 							props = suggestionProps;
 							state.items = suggestionProps.items;
-							if (state.selectedIndex >= state.items.length) state.selectedIndex = 0;
+							// Reset on query change: a narrowed list must not
+							// keep a stale mid-list index. Clamp otherwise.
+							if (suggestionProps.query !== lastQuery) {
+								lastQuery = suggestionProps.query;
+								state.selectedIndex = 0;
+							} else if (state.selectedIndex >= state.items.length) {
+								state.selectedIndex = 0;
+							}
 						},
 						onExit: () => {
 							removeFloating?.();
@@ -301,6 +310,16 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							}
 							if (event.key === 'ArrowUp') {
 								state.selectedIndex = wrapIndex(state.selectedIndex, state.items.length, -1);
+								return true;
+							}
+							if (event.key === 'Home') {
+								event.preventDefault();
+								state.selectedIndex = 0;
+								return true;
+							}
+							if (event.key === 'End') {
+								event.preventDefault();
+								state.selectedIndex = state.items.length - 1;
 								return true;
 							}
 							if (event.key === 'Enter') {

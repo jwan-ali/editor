@@ -52,6 +52,11 @@
 	// HostProps sync is structural: the destructure's `: EditorTypes.HostProps`
 	// annotation surfaces drift at svelte-check time. See docs/editor.md.
 
+	// Non-nullable until bind:this runs — typed optional so the mount wiring's
+	// null path (`!containerEl`) is honest instead of hidden.
+	let wrapEl: HTMLDivElement | undefined;
+	let containerEl: HTMLDivElement | undefined;
+
 	// Portable upload: no baked-in endpoint. WebLARS hosts pass
 	// `uploadUrl={DEFAULT_WEBLARS_UPLOAD_URL}` explicitly (see KbPageForm);
 	// a ported consumer must supply `uploadUrl` or `uploadImage` or the
@@ -70,13 +75,9 @@
 			})
 	);
 
-	let wrapEl: HTMLDivElement;
-	let containerEl: HTMLDivElement;
-	// The async tiptap chunk failed to load (offline import, stale deploy,
-	// CDN hiccup): surface it instead of spinning a skeleton forever. Internal
-	// state, not a host prop — the host's own error handling (onContentError)
-	// is documented as content-scoped.
 	let loadFailed = $state(false);
+	// Internal state, not a host prop — surfaces a failed tiptap chunk load
+	// instead of spinning the skeleton forever.
 	// The instance binding is state so the slash-upload $effect re-runs after
 	// the async Editor mounts; the editor itself is $state.raw — a deep proxy
 	// would recurse into ProseMirror's circular document/view graph.
@@ -85,16 +86,27 @@
 	// resolved", which is the same moment `instance` is set.
 	let ready = $derived(instance !== null);
 
+	// Single normalization of the optional prop — the shell opts and the
+	// `--ed-header-h` CSS var read the same derived value and cannot drift.
+	// Declared before the shell: the shell's getHeaderHeight closes over it
+	// lazily, and an eager read before init would hit a TDZ throw.
+	const chromeHeight = $derived(headerHeight ?? 0);
+
 	// One shell holds panel + toolbar + find + bubble + tooltip + tableGrid,
 	// palette map and shared editor actions. Only the DOM bindings and the
 	// mount lifecycle stay here — everything else is runes state wired
 	// entirely via hooks (no $effect watching openMenu). See shell.svelte.ts.
+	// Stable getters (not inline per-render closures) for the template +
+	// mount wiring so child props don't churn every render.
+	const getEditor = () => instance?.editor ?? null;
+	const getContainerEl = () => containerEl;
+	const getWrapEl = () => wrapEl;
 	const shell = createEditorShellState({
-		getEditor: () => instance?.editor ?? null,
+		getEditor,
 		getReadonly: () => readonly,
 		getMenus: () => menus,
 		getHeaderHeight: () => chromeHeight,
-		getContainerEl: () => containerEl,
+		getContainerEl,
 		onFindOpen: (open) => onFindOpen?.(open)
 	});
 
@@ -105,20 +117,16 @@
 	const withEditor = actions.withEditor;
 	const runContextAction = actions.runContextAction;
 
-	// Single normalization of the optional prop — the shell opts and the
-	// `--ed-header-h` CSS var read the same derived value and cannot drift.
-	const chromeHeight = $derived(headerHeight ?? 0);
-
 	// Upload glue (status line, spinner, picker→insert flow) lives in its own
 	// state module — the shell stays props + template + mount. The status
 	// timer is owned there; teardown clears it so a late-resolving upload
 	// cannot re-arm a timer against the destroyed component.
 	const uploadState = createUploadState({
-		getEditor: () => instance?.editor ?? null,
+		getEditor,
 		// Read the derived at call time (not creation) so a live `uploadUrl`
 		// swap is honored by uploads started after the change.
 		doUpload: (file) => doUpload(file),
-		getWrapEl: () => wrapEl
+		getWrapEl
 	});
 	const pickImage = uploadState.pickImage;
 	const showImageStatus = uploadState.showImageStatus;
@@ -144,16 +152,19 @@
 		readonly: untrack(() => readonly),
 		initialValue: untrack(() => initialValue)
 	};
+	const warned = { readonly: false, initial: false };
 	$effect(() => {
 		// Read the props so this effect re-runs when either changes.
 		const curReadonly = readonly;
 		const curInitial = initialValue;
-		if (import.meta.env.DEV && curReadonly !== mountSnapshot.readonly) {
+		if (import.meta.env.DEV && curReadonly !== mountSnapshot.readonly && !warned.readonly) {
+			warned.readonly = true;
 			console.warn(
 				'Editor: `readonly` is read once at mount. Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/editor.md.'
 			);
 		}
-		if (import.meta.env.DEV && curInitial !== mountSnapshot.initialValue) {
+		if (import.meta.env.DEV && curInitial !== mountSnapshot.initialValue && !warned.initial) {
+			warned.initial = true;
 			console.warn(
 				'Editor: `initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorFns.setJSON` instead.'
 			);
@@ -177,19 +188,22 @@
 			ctx: bubble,
 			toolbar,
 			find,
+			// Live wrappers (not captured values): a host swapping callbacks
+			// post-mount takes effect without remounting.
 			onImageFile: (file) => void uploadState.uploadAndInsert(file),
-			uploadImage: doUpload,
+			uploadImage: (file) => doUpload(file),
 			isAlive: () => !cancelled,
-			onUpdate,
-			onReady,
-			showImageStatus,
-			onContentError
+			onUpdate: (markdown) => onUpdate?.(markdown),
+			onReady: (fns) => onReady?.(fns),
+			showImageStatus: (message) => showImageStatus(message),
+			onContentError: (message) => onContentError?.(message)
 		})
 			.then((inst) => {
 				if (cancelled && inst) {
 					inst.teardown();
 					return;
 				}
+				if (!inst && !cancelled) loadFailed = true;
 				instance = inst;
 			})
 			.catch((err: unknown) => {
@@ -207,9 +221,7 @@
 			instance?.teardown();
 			instance = null;
 			uploadState.destroy();
-			bubble.clearHoverTimers();
-			tooltip.destroy();
-			find.destroy();
+			shell.destroy();
 		};
 	});
 </script>
@@ -247,23 +259,11 @@
 	{/if}
 
 	{#if bubble.contextMenu && menus.enabled}
-		<ContextBubble
-			{bubble}
-			{panel}
-			{readonly}
-			{withEditor}
-			getEditor={() => instance?.editor ?? null}
-			{menus}
-		/>
+		<ContextBubble {bubble} {panel} {readonly} {withEditor} {getEditor} {menus} />
 	{/if}
 
 	{#if !readonly && menus.enabled}
-		<TableHandles
-			getEditor={() => instance?.editor ?? null}
-			runAction={runContextAction}
-			{menus}
-			getContainerEl={() => containerEl}
-		/>
+		<TableHandles {getEditor} runAction={runContextAction} {menus} {getContainerEl} />
 	{/if}
 
 	<!-- Dropdown panels. Fixed-position at the component root: outside the

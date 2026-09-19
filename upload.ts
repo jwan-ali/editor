@@ -18,6 +18,11 @@ const FALLBACK_CANCEL_MS = 2000;
  * to settle first). */
 const FOCUS_GRACE_MS = 300;
 
+/** Absolute ceiling for the picker promise: the blur-defuse + focus-settle
+ * path can pend forever in webviews that swallow the focus event (Tauri) —
+ * settle `null` instead of leaking the input + listeners. */
+const PICKER_CEILING_MS = 5 * 60 * 1000;
+
 /**
  * Open a native file picker and resolve with the chosen image file, or null
  * on cancel. `container` is where the transient input is mounted — pass the
@@ -49,11 +54,12 @@ export function pickImageFile(
 		input.accept = accept;
 		input.style.display = 'none';
 		let settled = false;
-		let focusGraceTimer: ReturnType<typeof setTimeout> | undefined;
+		let focusGraceTimer: number | undefined;
 		const settle = (file: File | null) => {
 			if (settled) return;
 			settled = true;
 			window.clearTimeout(fallbackTimer);
+			window.clearTimeout(ceilingTimer);
 			window.clearTimeout(focusGraceTimer);
 			window.removeEventListener('focus', onWindowFocus);
 			window.removeEventListener('blur', onWindowBlur);
@@ -65,8 +71,10 @@ export function pickImageFile(
 		// which may be a second focus — would be missed. Keep it until
 		// settlement.
 		const onWindowFocus = () => {
-			// Give the `change` handler a tick to settle first.
-			focusGraceTimer = setTimeout(() => {
+			// Give the `change` handler a tick to settle first. Re-arm (not
+			// just defuse) the fallback: a focus without a file means the
+			// dialog closed with no event — settle on the grace path.
+			focusGraceTimer = window.setTimeout(() => {
 				if (!settled && (!input.files || input.files.length === 0)) settle(null);
 			}, FOCUS_GRACE_MS);
 		};
@@ -75,6 +83,7 @@ export function pickImageFile(
 			if (!settled && (!input.files || input.files.length === 0)) settle(null);
 		};
 		const fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
+		const ceilingTimer = window.setTimeout(() => settle(null), PICKER_CEILING_MS);
 		window.addEventListener('blur', onWindowBlur);
 		input.addEventListener('change', () => settle(input.files?.[0] ?? null));
 		input.addEventListener('cancel', () => settle(null));
@@ -91,8 +100,13 @@ export function pickImageFile(
  * loudly rather than POSTing to the current page. */
 export async function uploadImageFile(file: File, uploadUrl: string): Promise<UploadResult> {
 	if (!uploadUrl) return { error: UPLOAD_NOT_CONFIGURED_MESSAGE };
-	if (!file.type.startsWith('image/')) return { error: 'Only image files can be uploaded.' };
-	if (file.size > MAX_IMAGE_BYTES) return { error: 'Image too large. Maximum 5 MB.' };
+	// Empty `file.type` is common on some OS/browser combos for legitimate
+	// images — accept it and let the server sniff; the client check is UX-only
+	// (MIME is attacker-controlled either way).
+	if (file.type && !file.type.startsWith('image/'))
+		return { error: 'Only image files can be uploaded.' };
+	if (file.size > MAX_IMAGE_BYTES)
+		return { error: `Image too large. Maximum ${MAX_IMAGE_BYTES / 1024 / 1024} MB.` };
 	try {
 		const fd = new FormData();
 		fd.set('image', file);
@@ -105,7 +119,7 @@ export async function uploadImageFile(file: File, uploadUrl: string): Promise<Up
 		// editor as `src=undefined` — treat it as a failure.
 		const body = (await res.json().catch(() => null)) as { url?: unknown } | null;
 		if (!body || typeof body.url !== 'string' || !body.url) {
-			return { error: 'Image upload failed. (Malformed server response.)' };
+			return { error: 'Image upload failed: unexpected server response.' };
 		}
 		return { url: body.url };
 	} catch {

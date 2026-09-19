@@ -22,7 +22,13 @@ async function getManager(): Promise<MarkdownManager> {
 			import('../extensions')
 		]);
 		return new MarkdownManager({ extensions: await createImportExtensions() });
-	})();
+	})().catch((err) => {
+		// Transient failure (chunk load, cold start) must not poison every
+		// later import until restart — same reset pattern as
+		// code-block-highlight's extrasPromise.
+		managerPromise = null;
+		throw err;
+	});
 	return managerPromise;
 }
 

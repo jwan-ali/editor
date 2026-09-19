@@ -46,6 +46,14 @@ describe('roveFocus', () => {
 		expect(document.activeElement).toBe(items[0]);
 	});
 
+	it('lands on the last item when roving up from nowhere', () => {
+		const container = row(3);
+		const items = [...container.querySelectorAll('button')];
+		roveFocus(container, 'button', null, -1);
+		expect(document.activeElement).toBe(items[2]);
+		container.remove();
+	});
+
 	it('does nothing with a null container', () => {
 		expect(() => roveFocus(null, 'button', null, 1)).not.toThrow();
 	});
@@ -124,6 +132,34 @@ describe('handleMenuKeys (shared floating-menu contract)', () => {
 		expect(e.defaultPrevented).toBe(true);
 		expect(document.activeElement).toBe(items[1]);
 		container.remove();
+	});
+
+	it('ArrowUp roves backward and reports consumed', () => {
+		const container = row(2);
+		const items = [...container.querySelectorAll('button')];
+		items[1].focus();
+		const e = new KeyboardEvent('keydown', { key: 'ArrowUp', cancelable: true });
+		expect(
+			handleMenuKeys(e, {
+				container,
+				itemSelector: 'button',
+				close: vi.fn(),
+				trigger: null
+			})
+		).toBe(true);
+		expect(e.defaultPrevented).toBe(true);
+		expect(document.activeElement).toBe(items[0]);
+		container.remove();
+	});
+
+	it('Tab closes and reports consumed without preventing default', () => {
+		const close = vi.fn();
+		const e = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+		expect(
+			handleMenuKeys(e, { container: null, itemSelector: 'button', close, trigger: null })
+		).toBe(true);
+		expect(close).toHaveBeenCalledOnce();
+		expect(e.defaultPrevented).toBe(false);
 	});
 
 	it('other keys are not consumed', () => {

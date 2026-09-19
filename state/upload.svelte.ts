@@ -43,12 +43,12 @@ export function createUploadState(opts: {
 	async function uploadAndInsert(file: File) {
 		if (destroyed) return;
 		const editor = opts.getEditor();
-		if (!editor || destroyed) return;
+		if (!editor || destroyed || editor.isDestroyed) return;
 		imageUploading = true;
 		try {
 			await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus);
 		} finally {
-			imageUploading = false;
+			if (!destroyed) imageUploading = false;
 		}
 	}
 

@@ -38,7 +38,7 @@
 				type="button"
 				class="ed-sw"
 				class:is-on={cur === c}
-				style="background-color: {c};"
+				style="--sw: {c};"
 				aria-label={colorName(c)}
 				aria-pressed={cur === c}
 				data-tip={colorName(c)}
@@ -47,7 +47,14 @@
 		{/each}
 	</div>
 	<span class="ed-vsep" aria-hidden="true"></span>
-	<button type="button" class="ed-clear" onclick={() => pick(null)}>
+	<button
+		type="button"
+		class="ed-clear"
+		aria-label="No color"
+		aria-pressed={current == null}
+		data-tip="None"
+		onclick={() => pick(null)}
+	>
 		<Ban class="ed-ic"></Ban>
 		None
 	</button>

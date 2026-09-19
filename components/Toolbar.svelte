@@ -96,13 +96,15 @@
 	extraClass = '',
 	shortcut = ''
 )}
+	{@const isDialog = name !== 'blockType' && name !== 'align'}
 	<button
 		type="button"
 		use:panel.triggerAction={name}
 		class="ed-trig {extraClass}"
 		class:is-on={active || panel.openMenu === name}
+		aria-label={label}
 		aria-expanded={panel.openMenu === name}
-		aria-haspopup="menu"
+		aria-haspopup={isDialog ? 'dialog' : 'menu'}
 		data-tip={label}
 		data-kbd={shortcut || null}
 		onclick={(e) => panel.toggleMenu(name, e.currentTarget)}
@@ -117,7 +119,7 @@
      disabled) keeps this to one attribute and drops the bar from tab order
      and the a11y tree while loading; unsupported browsers degrade to the
      old no-op behavior. -->
-<div class="ed-tb" inert={!ready}>
+<div class="ed-tb" role="toolbar" aria-label="Formatting" inert={!ready}>
 	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic"
 		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown class="ed-ic-s"
 		></ChevronDown>{/snippet}

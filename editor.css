@@ -3,7 +3,9 @@
 /* Tokens imported from ./tokens.css — not repeated here. */
 
 /* ── Shared primitives ──────────────────────────────────── */
-.tiptap-wrap button {
+/* Zero-specificity reset: `:where` keeps this at 0,0,0 so bare-class button
+   rules below win without the `button.`-prefix ladder. */
+:where(.tiptap-wrap) button {
 	font: inherit;
 	color: inherit;
 	background: none;
@@ -34,15 +36,17 @@
 	color: var(--ed-muted-fg);
 }
 /* Placeholder spacer for menu items that lack a checkmark — same
-	   dimensions as .ed-ic so the row stays aligned. */
-.ed-ic-sp {
+   dimensions as .ed-ic so the row stays aligned. Scoped: always inside the
+   wrap (MenuPanel renders at the component root). */
+.tiptap-wrap .ed-ic-sp {
 	display: inline-block;
 	width: 0.875rem;
 	height: 0.875rem;
 	flex-shrink: 0;
 }
-/* Toolbar buttons (1.75rem squares) and labeled dropdown triggers. */
-.ed-tbc {
+/* Toolbar buttons (1.75rem squares) and labeled dropdown triggers. Scoped:
+   always inside the wrap. */
+.tiptap-wrap .ed-tbc {
 	display: inline-flex;
 }
 /* Shared 1.75rem icon-square box for toolbar buttons, context-bubble
@@ -117,6 +121,7 @@ button.ed-btn--sm {
 	color: var(--ed-primary-fg);
 }
 button.ed-btn--sm:hover {
+	background: var(--ed-primary);
 	background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
 }
 button.ed-btn--xs {
@@ -127,14 +132,17 @@ button.ed-btn--xs {
 	color: var(--ed-primary-fg);
 }
 button.ed-btn--xs:hover {
+	background: var(--ed-primary);
 	background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
 }
 button.ed-btn--xs.ed-btn--outline {
+	border: 1px solid var(--ed-muted-fg);
 	border: 1px solid color-mix(in srgb, var(--ed-muted-fg) 60%, transparent);
 	color: var(--ed-fg);
 	background: var(--ed-accent-bg);
 }
 button.ed-btn--xs.ed-btn--outline:hover {
+	background: var(--ed-accent-bg);
 	background: color-mix(in srgb, var(--ed-accent-bg) 80%, var(--ed-fg));
 }
 button.ed-btn--xs.ed-btn--outline:disabled {
@@ -546,45 +554,97 @@ button.ed-danger {
 .tiptap-wrap .tiptap pre code .hljs-strong {
 	font-weight: 700;
 }
+/* Dark code palette — both host contracts (see tokens.css): `.dark` on
+   <html> (WebLARS) OR `data-ed-theme="dark"` per instance (portable). */
 .dark .tiptap-wrap .tiptap pre code .hljs-comment,
-.dark .tiptap-wrap .tiptap pre code .hljs-quote {
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-comment,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-comment,
+.dark .tiptap-wrap .tiptap pre code .hljs-quote,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-quote,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-quote {
 	color: #8b949e;
 }
 .dark .tiptap-wrap .tiptap pre code .hljs-keyword,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-keyword,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-keyword,
 .dark .tiptap-wrap .tiptap pre code .hljs-selector-tag,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-selector-tag,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-selector-tag,
 .dark .tiptap-wrap .tiptap pre code .hljs-doctag,
-.dark .tiptap-wrap .tiptap pre code .hljs-name {
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-doctag,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-doctag,
+.dark .tiptap-wrap .tiptap pre code .hljs-name,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-name,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-name {
 	color: #ff7b72;
 }
 .dark .tiptap-wrap .tiptap pre code .hljs-string,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-string,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-string,
 .dark .tiptap-wrap .tiptap pre code .hljs-regexp,
-.dark .tiptap-wrap .tiptap pre code .hljs-addition {
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-regexp,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-regexp,
+.dark .tiptap-wrap .tiptap pre code .hljs-addition,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-addition,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-addition {
 	color: #a5d6ff;
 }
 .dark .tiptap-wrap .tiptap pre code .hljs-number,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-number,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-number,
 .dark .tiptap-wrap .tiptap pre code .hljs-bullet,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-bullet,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-bullet,
 .dark .tiptap-wrap .tiptap pre code .hljs-symbol,
-.dark .tiptap-wrap .tiptap pre code .hljs-literal {
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-symbol,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-symbol,
+.dark .tiptap-wrap .tiptap pre code .hljs-literal,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-literal,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-literal {
 	color: #79c0ff;
 }
 .dark .tiptap-wrap .tiptap pre code .hljs-title,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-title,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-title,
 .dark .tiptap-wrap .tiptap pre code .hljs-section,
-.dark .tiptap-wrap .tiptap pre code .hljs-function {
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-section,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-section,
+.dark .tiptap-wrap .tiptap pre code .hljs-function,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-function,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-function {
 	color: #d2a8ff;
 }
 .dark .tiptap-wrap .tiptap pre code .hljs-attr,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-attr,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-attr,
 .dark .tiptap-wrap .tiptap pre code .hljs-variable,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-variable,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-variable,
 .dark .tiptap-wrap .tiptap pre code .hljs-template-variable,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-template-variable,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-template-variable,
 .dark .tiptap-wrap .tiptap pre code .hljs-params,
-.dark .tiptap-wrap .tiptap pre code .hljs-attribute {
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-params,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-params,
+.dark .tiptap-wrap .tiptap pre code .hljs-attribute,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-attribute,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-attribute {
 	color: #ffa657;
 }
 .dark .tiptap-wrap .tiptap pre code .hljs-built_in,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-built_in,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-built_in,
 .dark .tiptap-wrap .tiptap pre code .hljs-type,
-.dark .tiptap-wrap .tiptap pre code .hljs-meta {
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-type,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-type,
+.dark .tiptap-wrap .tiptap pre code .hljs-meta,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-meta,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-meta {
 	color: #ffa657;
 }
-.dark .tiptap-wrap .tiptap pre code .hljs-deletion {
+.dark .tiptap-wrap .tiptap pre code .hljs-deletion,
+[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-deletion,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-deletion {
 	color: #ffa198;
 }
 .tiptap-wrap .tiptap img {
@@ -740,10 +800,15 @@ button.ed-danger {
 .ed-tgrid {
 	display: grid;
 	/* Fixed tracks (not 1fr): the panel is `width: fit-content`, where
-		   fr tracks resolve against an indefinite container size. */
+	   fr tracks resolve against an indefinite container size. */
 	grid-template-columns: repeat(10, 1.125rem);
 	gap: 2px;
 	padding: 2px;
+}
+/* Static row wrapper for the ARIA grid pattern (was inline
+   `style="display: contents"` — no dynamic need, belongs in CSS). */
+.ed-tgrid-row {
+	display: contents;
 }
 /* `button.` prefix: the `.tiptap-wrap button` base reset (border/background
 	   none) out-specifies a bare `.ed-tcell` class, which would render the
@@ -763,8 +828,10 @@ button.ed-tcell:focus-visible {
 	border-color: var(--ed-ring);
 }
 /* The highlighted rectangle from the top-left corner to the hovered
-	   cell — the "selection" previewing the table that will be inserted. */
+   cell — the "selection" previewing the table that will be inserted. */
 button.ed-tcell.is-on {
+	background: var(--ed-accent-bg);
+	border-color: var(--ed-ring);
 	background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
 	border-color: color-mix(in srgb, var(--ed-primary) 45%, transparent);
 }
@@ -795,6 +862,14 @@ button.ed-item {
 	transition: background-color 120ms;
 }
 button.ed-item:hover {
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+}
+button.ed-item:focus-visible {
+	outline: 2px solid var(--ed-ring);
+	outline-offset: -2px;
+}
+button.ed-item.is-on {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
@@ -832,6 +907,7 @@ button.ed-sw {
 	width: 1.5rem;
 	height: 1.5rem;
 	border-radius: 9999px;
+	background: var(--sw);
 	/* Two rings, both needed by the stack: the inset one bounds a pale
 		   highlight tint from the inside (a border would eat into the color),
 		   and the outer one in the panel's own background is the gap between
@@ -1118,8 +1194,10 @@ button.ed-linkcard-act:hover {
 	position: fixed;
 	z-index: 40;
 	pointer-events: none;
-	background: color-mix(in srgb, var(--ed-primary) 8%, transparent);
+	background: var(--ed-accent-bg);
 	border-radius: 0.25rem;
+	outline: 1px solid var(--ed-ring);
+	background: color-mix(in srgb, var(--ed-primary) 8%, transparent);
 	outline: 1px solid color-mix(in srgb, var(--ed-primary) 30%, transparent);
 }
 .tbl-bubble {
@@ -1135,6 +1213,7 @@ button.ed-linkcard-act:hover {
 	gap: 0.75rem;
 	border-radius: 0.5rem;
 	border: 1px solid var(--ed-border);
+	background: var(--ed-muted-bg);
 	background: color-mix(in srgb, var(--ed-muted-bg) 30%, transparent);
 	padding: 1.5rem;
 }
@@ -1193,6 +1272,7 @@ button.ed-linkcard-act:hover {
 	color: var(--ed-primary-fg);
 	/* Hairline border in the pill's own foreground keeps the container
 		   readable when it floats over a surface close to its own colour. */
+	border: 1px solid var(--ed-primary-fg);
 	border: 1px solid color-mix(in srgb, var(--ed-primary-fg) 22%, transparent);
 	padding: 0.25rem 0.625rem;
 	font-size: 0.75rem;
@@ -1222,5 +1302,37 @@ button.ed-linkcard-act:hover {
 	padding: 0 0.25rem;
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	font-size: 10px;
+	background: var(--ed-primary-fg);
 	background: color-mix(in srgb, var(--ed-primary-fg) 18%, transparent);
+}
+
+/* ── Coarse pointers (touch) ────────────────────────────── */
+/* Sub-24px controls (WCAG 2.5.8): widen pitch on touch so swatches, grid
+   cells, handles and find toggles are tappable. Unscoped globals
+   (.ed-panel/.ed-bubble/.tbl-*) are intentional: those surfaces mount at
+   document.body outside .tiptap-wrap (see tokens.css) — everything else stays
+   wrap-scoped. */
+@media (pointer: coarse) {
+	.tiptap-wrap button.ed-tcell {
+		width: 1.5rem;
+		height: 1.5rem;
+	}
+	.tiptap-wrap .ed-tgrid {
+		grid-template-columns: repeat(10, 1.5rem);
+	}
+	.tiptap-wrap .ed-pal-grid {
+		--sw-overlap: 0.3rem;
+	}
+	.tiptap-wrap button.ed-sw {
+		width: 1.75rem;
+		height: 1.75rem;
+	}
+	.tiptap-wrap .tbl-handle {
+		width: 1.25rem;
+		height: 1.75rem;
+	}
+	.tiptap-wrap button.ed-ftgl {
+		height: 1.75rem;
+		padding: 0 0.375rem;
+	}
 }

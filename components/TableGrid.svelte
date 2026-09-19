@@ -19,20 +19,23 @@
 		{#each TABLE_GRID_CELLS as r (r)}
 			<!-- Row wrapper for the ARIA grid pattern (grid > row > gridcell).
 			     display:contents keeps the flat 10-col CSS grid layout. -->
-			<div role="row" aria-rowindex={r + 1} style="display: contents">
+			<div role="row" aria-rowindex={r + 1} class="ed-tgrid-row">
 				{#each TABLE_GRID_CELLS as c (c)}
 					{@const rows = r + 1}
 					{@const cols = c + 1}
+					{@const highlighted =
+						grid.tableHover !== null && r < grid.tableHover.rows && c < grid.tableHover.cols}
+					{@const isActive = grid.tableHover?.rows === rows && grid.tableHover?.cols === cols}
 					<button
 						type="button"
 						class="ed-tcell"
-						class:is-on={grid.tableHover !== null &&
-							r < grid.tableHover.rows &&
-							c < grid.tableHover.cols}
+						class:is-on={highlighted}
 						data-row={rows}
 						data-col={cols}
 						role="gridcell"
+						tabindex={grid.tableHover === null && rows === 1 && cols === 1 ? 0 : isActive ? 0 : -1}
 						aria-label={`${rows} by ${cols} table`}
+						aria-selected={highlighted}
 						onmouseenter={() => (grid.tableHover = { rows, cols })}
 						onfocus={() => (grid.tableHover = { rows, cols })}
 						onclick={() => grid.insertTableFromGrid()}

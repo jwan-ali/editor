@@ -147,6 +147,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	});
 
 	let pending = false;
+	let raf: ReturnType<typeof requestAnimationFrame> | undefined;
 
 	function readToolbar() {
 		const editor = getEditor();
@@ -185,10 +186,21 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	function refreshToolbarDeferred() {
 		if (pending) return;
 		pending = true;
-		requestAnimationFrame(() => {
+		raf = requestAnimationFrame(() => {
 			pending = false;
+			raf = undefined;
 			readToolbar();
 		});
+	}
+
+	function cancelDeferred() {
+		if (raf !== undefined) cancelAnimationFrame(raf);
+		raf = undefined;
+		pending = false;
+	}
+
+	function destroy() {
+		cancelDeferred();
 	}
 
 	return {
@@ -197,6 +209,8 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		},
 		refreshToolbar,
 		refreshToolbarDeferred,
+		cancelDeferred,
+		destroy,
 		get currentBlock() {
 			return BLOCK_TYPES.find((b) => b.key === tb.blockType) ?? BLOCK_TYPES[0];
 		},

@@ -229,12 +229,12 @@ describe('wireEditorInstance', () => {
 		const ctx = deps.ctx as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
 		// The shared scheduler — not the states' own deferreds — owns both paths.
 		expect(transactionHandlers).toHaveLength(2); // scheduleUiRefresh + find.syncFindState
-		expect(selectionHandlers).toHaveLength(2); // suppression reset + scheduleUiRefresh
+		expect(selectionHandlers).toHaveLength(1); // merged suppression reset + scheduleUiRefresh
 		// Mount calls refreshToolbar() once immediately; clear it so the frame
 		// below is the only expected call.
 		ctx.refreshContextMenu.mockClear();
 		toolbar.refreshToolbar.mockClear();
-		for (const h of [...transactionHandlers.slice(0, 1), ...selectionHandlers.slice(1)]) h();
+		for (const h of [...transactionHandlers.slice(0, 1), ...selectionHandlers.slice(0, 1)]) h();
 		expect(ctx.refreshContextMenu).not.toHaveBeenCalled();
 		expect(toolbar.refreshToolbar).not.toHaveBeenCalled();
 		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));

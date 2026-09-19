@@ -55,6 +55,9 @@ export function createTooltipState() {
 
 	function destroy() {
 		clearTimeout(tipTimer);
+		tipTimer = undefined;
+		tipTarget = null;
+		tip = null;
 	}
 
 	return {

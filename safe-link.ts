@@ -33,7 +33,11 @@ export const SAFE_PROTOCOLS = [
 export const SafeLink = Link.extend({
 	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
 		const href = String(token.href ?? '');
-		const candidate = href.trim().replace(/\s/g, '');
+		const candidate = href
+			.trim()
+			// eslint-disable-next-line no-control-regex
+			.replace(/^[\x00-\x20]+/, '')
+			.replace(/\s/g, '');
 		const hasProtocol = /^[a-z][a-z0-9+.-]*:/i.test(candidate);
 		if (hasProtocol && !SAFE_PROTOCOLS.some((p) => candidate.toLowerCase().startsWith(`${p}:`))) {
 			return helpers.parseInline(token.tokens || []);

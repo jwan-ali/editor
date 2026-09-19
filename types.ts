@@ -4,6 +4,7 @@
 // sync — the doc comment below says so) to avoid a circular runtime import.
 
 import type { EditorMenusConfig } from './editor-menus';
+import type { UploadResult } from './upload';
 
 /** Editor API handed to the host via `onReady`. Calls after teardown are silent no-ops. */
 export type EditorFns = {
@@ -27,9 +28,9 @@ export type HostProps = {
 	 */
 	readonly?: boolean;
 	onReady?: (fns: EditorFns) => void;
-	/** Fires on every transaction (i.e. every keystroke): the markdown
-	 * serialization itself runs per call, so keep the handler cheap (flip a
-	 * dirty flag; defer heavier work). */
+	/** Fires on every doc-change transaction (not selection-only — wired to
+	 * tiptap's `onUpdate`): the markdown serialization itself runs per call,
+	 * so keep the handler cheap (flip a dirty flag; defer heavier work). */
 	onUpdate?: (markdown: string) => void;
 	onFindOpen?: (open: boolean) => void;
 	/** Invalid stored JSON (initialValue or setJSON): the editor renders an
@@ -37,7 +38,7 @@ export type HostProps = {
 	 * console.warn breadcrumb. */
 	onContentError?: (message: string) => void;
 	/** Override image upload (receives uploadUrl via closure if you need it). */
-	uploadImage?: (file: File) => Promise<{ url: string } | { error: string }>;
+	uploadImage?: (file: File) => Promise<UploadResult>;
 	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided). */
 	uploadUrl?: string;
 	/** Context-menu config, read live (defaults to global `editorMenus` for

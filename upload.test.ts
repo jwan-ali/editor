@@ -22,6 +22,25 @@ describe('uploadImageFile', () => {
 		});
 	});
 
+	it('accepts empty file.type (server sniffs; client check is UX-only)', async () => {
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue({ ok: true, json: async () => ({ url: '/uploads/x.png' }) } as Response);
+		const file = new File([new Uint8Array(10)], 'x.png', { type: '' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			url: '/uploads/x.png'
+		});
+	});
+
+	it('accepts size exactly at MAX_IMAGE_BYTES (boundary)', async () => {
+		const { MAX_IMAGE_BYTES } = await import('./constants');
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue({ ok: true, json: async () => ({ url: '/u.png' }) } as Response);
+		const file = new File([new Uint8Array(MAX_IMAGE_BYTES)], 'x.png', { type: 'image/png' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({ url: '/u.png' });
+	});
+
 	it('rejects oversized files', async () => {
 		const big = new File([new Uint8Array(6 * 1024 * 1024)], 'big.png', { type: 'image/png' });
 		await expect(uploadImageFile(big, '/api/kb/images')).resolves.toEqual({
@@ -67,7 +86,7 @@ describe('uploadImageFile', () => {
 		globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) } as Response);
 		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
 		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
-			error: expect.stringContaining('Malformed')
+			error: expect.stringContaining('unexpected server response')
 		});
 	});
 
@@ -77,7 +96,7 @@ describe('uploadImageFile', () => {
 			.mockResolvedValue({ ok: true, json: async () => ({ url: 42 }) } as Response);
 		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
 		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
-			error: expect.stringContaining('Malformed')
+			error: expect.stringContaining('unexpected server response')
 		});
 	});
 

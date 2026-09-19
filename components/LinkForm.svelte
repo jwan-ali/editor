@@ -2,7 +2,7 @@
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
 	import type { PanelState } from '../state/panel.svelte';
-	import { normalizeUrl, openInNewTab } from '../link-url';
+	import { isSafeHref, normalizeUrl, openInNewTab } from '../link-url';
 
 	let {
 		panel,
@@ -73,8 +73,15 @@
 		>
 			<ExternalLink class="ed-ic"></ExternalLink>
 		</button>
-	{:else if href}
-		<a class="ed-form-open" {href} target="_blank" rel="noopener" data-tip="Open current link">
+	{:else if href && isSafeHref(href)}
+		<a
+			class="ed-form-open"
+			{href}
+			target="_blank"
+			rel="noopener"
+			aria-label="Open current link"
+			data-tip="Open current link"
+		>
 			<ExternalLink class="ed-ic"></ExternalLink>
 		</a>
 	{/if}

@@ -31,7 +31,10 @@ export type CellGeometry = {
 	rect: DOMRect;
 };
 
-/** Find the table node + the cell the caret sits in. Returns null outside tables. */
+/** Find the table node + the cell the caret sits in. Returns null outside tables.
+ * Note: geometry assumes a uniform grid — merged cells (via mergeOrSplit)
+ * shift row/column indices and band rects. Handles stay usable but may
+ * misalign until the merge is split. */
 export function caretCellInfo(editor: Editor): {
 	tableEl: HTMLTableElement;
 	/** 1-based */
@@ -135,8 +138,9 @@ export function pointerToCell(
 	return pointerToCellByScan(tableEl, clientX, clientY);
 }
 
-/** Legacy loop-based hit test — kept for jsdom tests that stub getBoundingClientRect per cell. */
-export function pointerToCellByScan(
+/** Legacy loop-based hit test — jsdom fallback for pointerToCell's
+ * elementFromPoint fast path (internal; use pointerToCell). */
+function pointerToCellByScan(
 	tableEl: HTMLTableElement,
 	clientX: number,
 	clientY: number
@@ -231,7 +235,11 @@ export function mergeOrSplit(editor: Editor): boolean {
 	// inside blockquotes or other wrappers.
 	if (!editor.isActive('table')) return false;
 	const { selection } = editor.state;
-	// Inside a table; merge when the selection spans cells, split otherwise.
-	if (selection.from !== selection.to) return editor.chain().focus().mergeCells().run();
+	// Merge only on a multi-cell CellSelection (has $anchorCell): a text
+	// selection inside a single cell (from !== to) is a confusing no-op for
+	// mergeCells. Feature-check keeps this import-free (no @tiptap/pm/tables).
+	const isCellSelection = '$anchorCell' in (selection as unknown as Record<string, unknown>);
+	if (isCellSelection) return editor.chain().focus().mergeCells().run();
+	if (selection.from !== selection.to) return false;
 	return editor.chain().focus().splitCell().run();
 }

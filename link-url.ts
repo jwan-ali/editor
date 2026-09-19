@@ -89,12 +89,43 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	return value;
 }
 
+/**
+ * Whether `url` is safe to open/navigate to: an allowlisted absolute protocol
+ * (`SAFE_PROTOCOLS` + explicit `file:`), a same-page anchor, a site-relative
+ * path, or a protocol-less value (bare domain, relative file) the browser
+ * resolves without a scheme. Anything else (`javascript:`, `data:`,
+ * `vbscript:`, `blob:`, …) is rejected. Leading C0 controls + whitespace are
+ * stripped first — the URL parser drops them at click time, so the scheme
+ * test must too (defense-in-depth alongside `SafeLink`).
+ */
+export function isSafeHref(raw: string | null | undefined): boolean {
+	if (!raw) return false;
+	// eslint-disable-next-line no-control-regex
+	const value = raw.trim().replace(/^[\x00-\x20]+/, '');
+	if (!value) return false;
+	if (
+		value.startsWith('#') ||
+		value.startsWith('/') ||
+		value.startsWith('./') ||
+		value.startsWith('../')
+	) {
+		return true;
+	}
+	if (ALLOWED_URL_RE.test(value)) return true;
+	// No scheme at all → browser-resolved relative, never executable.
+	if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) return true;
+	return false;
+}
+
 /** Open `url` in a new tab via a transient anchor (noopener). No-op when
- * `url` is empty. Shared by the context-menu Open action and the link
- * form's "open draft" button. The anchor is attached (not detached): older
- * Safari/WebKit ignores clicks on nodes outside the document. */
+ * `url` is empty or uses a non-allowlisted protocol (e.g. `javascript:` from
+ * a typed draft or legacy stored content) — see `isSafeHref`. Shared by the
+ * context-menu Open action and the link form's "open draft" button. The
+ * anchor is attached (not detached): older Safari/WebKit ignores clicks on
+ * nodes outside the document. */
 export function openInNewTab(url: string | null | undefined): void {
-	if (!url) return;
+	if (!url || !isSafeHref(url)) return;
+	if (typeof document === 'undefined') return;
 	const a = document.createElement('a');
 	a.href = url;
 	a.target = '_blank';

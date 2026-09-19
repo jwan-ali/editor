@@ -17,6 +17,10 @@ export function safeFilenameBase(title: string): string {
 	const base = Array.from(
 		title
 			.trim()
+			// C0 controls + DEL first: \n/\r would otherwise flow into a
+			// Content-Disposition header (500) and are illegal on Windows.
+			// eslint-disable-next-line no-control-regex
+			.replace(/[\x00-\x1F\x7F]/g, '-')
 			.replace(/[\\/:*?"<>|]/g, '-')
 			.replace(/\s+/g, '-')
 			.replace(/-+/g, '-')
@@ -25,6 +29,9 @@ export function safeFilenameBase(title: string): string {
 		.join('')
 		// Slicing can leave a trailing dash; leading dots make dotfiles on
 		// Unix and trailing dots/spaces are stripped by Windows Explorer.
+		// Leading dashes (e.g. from a stripped control prefix) confuse CLI
+		// flags — strip those too.
+		.replace(/^-+/, '')
 		.replace(/-+$/, '')
 		.replace(/^\.+/, '')
 		.replace(/[.\s]+$/, '');

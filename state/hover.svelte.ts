@@ -52,12 +52,20 @@ export function createHoverTracker(opts: {
 			if (hoverTargetEl !== el) {
 				clearTimeout(hoverTimer);
 				hoverTargetEl = el;
+				const showDelay = menus.showDelay;
 				hoverTimer = setTimeout(() => {
-					if (el.isConnected) opts.openMenu(type, el);
-				}, menus.showDelay);
+					hoverTargetEl = null;
+					hoverTimer = undefined;
+					// Re-check at fire time: a link form opened during the
+					// delay must suppress the bubble underneath it.
+					if (opts.isLinkFormOpen()) return;
+					if (typeof document !== 'undefined' && !el.isConnected) return;
+					opts.openMenu(type, el);
+				}, showDelay);
 			}
 		} else {
 			clearTimeout(hoverTimer);
+			hoverTimer = undefined;
 			hoverTargetEl = null;
 		}
 	}
@@ -69,6 +77,7 @@ export function createHoverTracker(opts: {
 		const menu = opts.getMenu();
 		if (!menu || (menu.type !== 'link' && menu.type !== 'image')) return;
 		if (opts.isLinkFormOpen()) return;
+		if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return;
 		const under = document.elementFromPoint(e.clientX, e.clientY);
 		if (
 			under &&
@@ -92,7 +101,10 @@ export function createHoverTracker(opts: {
 
 	function clearTimers() {
 		clearTimeout(hoverTimer);
+		hoverTimer = undefined;
+		hoverTargetEl = null;
 		clearTimeout(closeGraceTimer);
+		closeGraceTimer = undefined;
 	}
 
 	return { onWindowPointerMove, clearTimers };

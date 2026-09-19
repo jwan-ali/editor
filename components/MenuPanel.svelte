@@ -38,7 +38,8 @@
 		{@const active = item.key === activeKey}
 		<button
 			type="button"
-			role="menuitem"
+			role="menuitemradio"
+			aria-checked={active}
 			class="ed-item"
 			class:is-on={active}
 			onclick={() => {

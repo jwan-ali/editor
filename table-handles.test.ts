@@ -394,9 +394,11 @@ describe('mergeOrSplit', () => {
 			return c as unknown as Record<string, ReturnType<typeof vi.fn>> & {
 				run: ReturnType<typeof vi.fn>;
 			};
-		})()
+		})(),
+		cellSelection = from !== to
 	) {
-		const selection: unknown = { from, to };
+		const selection: unknown =
+			cellSelection && from !== to ? { from, to, $anchorCell: {} } : { from, to };
 		const editor: unknown = {
 			state: { selection },
 			isActive: (name: string) => inTable && name === 'table',
@@ -417,6 +419,13 @@ describe('mergeOrSplit', () => {
 		const { editor, chain } = makeMergeEditor(true, 0, 5);
 		expect(mergeOrSplit(editor)).toBe(true);
 		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+	});
+
+	it('ignores a text selection inside a single cell (not a CellSelection)', () => {
+		const { editor, chain } = makeMergeEditor(true, 0, 5, undefined, false);
+		expect(mergeOrSplit(editor)).toBe(false);
+		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+		expect((chain.splitCell as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
 	});
 
 	it('split when selection is collapsed inside a table', () => {

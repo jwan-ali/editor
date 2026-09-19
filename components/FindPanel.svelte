@@ -25,6 +25,20 @@
 		readonly: boolean;
 		closeFindBar: () => void;
 	} = $props();
+
+	function findInputKeys(e: KeyboardEvent, replace: boolean) {
+		if (e.key === 'Enter' && e.shiftKey && !replace) {
+			e.preventDefault();
+			find.stepFind(-1);
+		} else if (e.key === 'Enter') {
+			e.preventDefault();
+			if (replace) find.replaceCurrent();
+			else find.stepFind(e.shiftKey ? -1 : 1);
+		} else if (e.key === 'Escape') {
+			e.stopPropagation();
+			closeFindBar();
+		}
+	}
 </script>
 
 {#snippet findToggle(
@@ -34,18 +48,22 @@
 	disabled: boolean,
 	action: () => void
 )}
-	<button
-		type="button"
-		class="ed-ftgl"
-		class:is-on={active}
-		{disabled}
-		aria-label={label}
-		aria-pressed={active}
-		data-tip={label}
-		onclick={action}
-	>
-		<Icon class="ed-ic-s"></Icon>
-	</button>
+	<!-- Span keeps the tooltip discoverable while disabled: `disabled`
+	     suppresses pointer events on the button itself, so data-tip lives on
+	     the wrapper (same pattern as Toolbar's toolButton). -->
+	<span class="ed-tbc" data-tip={label}>
+		<button
+			type="button"
+			class="ed-ftgl"
+			class:is-on={active}
+			{disabled}
+			aria-label={label}
+			aria-pressed={active}
+			onclick={action}
+		>
+			<Icon class="ed-ic-s"></Icon>
+		</button>
+	</span>
 {/snippet}
 
 <div
@@ -66,18 +84,7 @@
 				aria-label="Find"
 				class="ed-in"
 				oninput={() => find.applyFindTerm()}
-				onkeydown={(e) => {
-					if (e.key === 'Enter' && e.shiftKey) {
-						e.preventDefault();
-						find.stepFind(-1);
-					} else if (e.key === 'Enter') {
-						e.preventDefault();
-						find.stepFind(1);
-					} else if (e.key === 'Escape') {
-						e.stopPropagation();
-						closeFindBar();
-					}
-				}}
+				onkeydown={(e) => findInputKeys(e, false)}
 			/>
 			<span class="ed-row ed-findopts">
 				{@render findToggle(CaseSensitive, 'Match case', find.findCaseSensitive, false, () =>
@@ -158,15 +165,7 @@
 				aria-label="Replace with"
 				class="ed-in ed-grow"
 				oninput={() => find.setReplaceTerm(find.findReplaceTerm)}
-				onkeydown={(e) => {
-					if (e.key === 'Enter') {
-						e.preventDefault();
-						find.replaceCurrent();
-					} else if (e.key === 'Escape') {
-						e.stopPropagation();
-						closeFindBar();
-					}
-				}}
+				onkeydown={(e) => findInputKeys(e, true)}
 			/>
 			<button
 				type="button"

@@ -16,7 +16,7 @@ export { default as Editor } from './Editor.svelte';
 export type { EditorFns, HostProps } from './types';
 
 // --- Client utilities (directly tied to a mounted editor) ---
-export { normalizeUrl, openInNewTab } from './link-url';
+export { normalizeUrl, openInNewTab, isSafeHref } from './link-url';
 export { SAFE_PROTOCOLS, SafeLink } from './safe-link';
 export { safeFilenameBase } from './filename';
 export { downloadMarkdownFile, markdownFilename } from './export-markdown';
@@ -27,6 +27,8 @@ export type { UploadResult } from './upload';
 export {
 	MAX_IMAGE_BYTES,
 	DEFAULT_WEBLARS_UPLOAD_URL,
+	UPLOAD_NOT_CONFIGURED_MESSAGE,
+	IMAGE_STATUS_MS,
 	TEXT_COLORS,
 	HIGHLIGHT_COLORS,
 	COLOR_NAMES

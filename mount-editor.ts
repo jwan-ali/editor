@@ -28,9 +28,9 @@ export type EditorInstanceDeps = {
 	/** Live read (same getter idiom as the shell/hover states): the readonly
 	 * click fallback honors a swapped config without remounting. */
 	getMenus: () => EditorMenusConfig;
-	containerEl: HTMLDivElement;
+	containerEl: HTMLDivElement | undefined;
 	/** Readonly anchors the find bar at the wrapper (it has no toolbar trigger). */
-	wrapEl: HTMLDivElement;
+	wrapEl: HTMLDivElement | undefined;
 	panel: PanelState;
 	ctx: ContextMenuStore;
 	toolbar: ToolbarState;
@@ -176,7 +176,9 @@ function buildEditorOptions(
 				return false;
 			}
 		},
-		onUpdate: ({ editor: ed }: { editor: Editor }) => deps.onUpdate?.(ed.getMarkdown())
+		onUpdate: ({ editor: ed }: { editor: Editor }) => {
+			if (deps.onUpdate) deps.onUpdate(ed.getMarkdown());
+		}
 	};
 }
 
@@ -223,8 +225,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		});
 	}
 	editor.on('transaction', scheduleUiRefresh);
-	editor.on('selectionUpdate', () => (bubble.suppressSelectionMenu = false));
-	editor.on('selectionUpdate', scheduleUiRefresh);
+	editor.on('selectionUpdate', () => {
+		bubble.suppressSelectionMenu = false;
+		scheduleUiRefresh();
+	});
 	if (!readonly) {
 		// blur keeps the immediate read — it can fire without a transaction.
 		editor.on('transaction', find.syncFindState);
@@ -261,7 +265,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// In readonly the shortcuts must work wherever focus sits → document;
 	// while editing, the container suffices. Union-typed target loses the
 	// mapped `keydown` overload, hence the EventListener casts.
-	const keydownTarget: Document | HTMLDivElement = readonly ? document : containerEl;
+	// containerEl is defined here: the !containerEl early-return above guards it.
+	const keydownTarget: Document | HTMLDivElement = readonly
+		? document
+		: (containerEl as HTMLDivElement);
 	keydownTarget.addEventListener('keydown', editorKeydown as EventListener);
 
 	// These closures live as long as the host keeps its `editorFns` handle,
@@ -272,10 +279,18 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	let current: Editor | null = editor;
 	const alive = () => deps.isAlive() && current !== null && !current.isDestroyed;
 	deps.onReady?.({
-		getJSON: () => (alive() ? (current!.isEmpty ? '' : JSON.stringify(current!.getJSON())) : ''),
-		getMarkdown: () => (alive() ? current!.getMarkdown() : ''),
+		getJSON: () => {
+			const cur = current;
+			if (!alive() || !cur) return '';
+			return cur.isEmpty ? '' : JSON.stringify(cur.getJSON());
+		},
+		getMarkdown: () => {
+			const cur = current;
+			return alive() && cur ? cur.getMarkdown() : '';
+		},
 		setJSON: (json) => {
-			if (alive()) safeSetContent(current!, json, deps.onContentError);
+			const cur = current;
+			if (alive() && cur) safeSetContent(cur, json, deps.onContentError);
 		}
 	});
 
