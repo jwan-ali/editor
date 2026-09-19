@@ -29,23 +29,26 @@
 
 <!-- `onmousedown` preventDefault keeps focus in the editor so the suggestion
 	stays active while the user clicks through the list. -->
-<!-- listbox semantics (not menu): the editor owns keyboard nav and keeps
-     DOM focus, so rows expose selection via aria-selected for AT users who
-     land on the popup. -->
-<div class="sc-pop" bind:this={listEl} role="listbox" aria-label="Commands">
+<!-- menu semantics (not listbox): DOM focus stays in the editor while
+     arrowing (aria-activedescendant pattern would need container focus), so
+     rows are menuitems and the active item is announced via the live region.
+     Options are tabindex="-1" so Tab never lands inside the popup and breaks
+     the editor-owned Tab-select. -->
+<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
 	<!-- Always-mounted live region (find-bar pattern): DOM focus stays in the
 	     editor while arrowing, so the active item is announced politely. -->
 	<span class="sc-live" aria-live="polite">
 		{#if state.items.length > 0}{state.items[state.selectedIndex]?.title ?? ''}{/if}
 	</span>
 	{#if state.items.length === 0}
-		<div class="sc-empty" role="option" aria-selected="false" aria-disabled="true">No matches</div>
+		<div class="sc-empty" role="status">No matching commands</div>
 	{:else}
 		{#each state.items as item, i (item)}
 			<button
 				type="button"
-				role="option"
-				aria-selected={i === state.selectedIndex}
+				role="menuitem"
+				tabindex="-1"
+				aria-current={i === state.selectedIndex}
 				class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
 				onmouseenter={() => (state.selectedIndex = i)}
 				onfocus={() => (state.selectedIndex = i)}

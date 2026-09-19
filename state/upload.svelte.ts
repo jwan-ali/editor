@@ -32,7 +32,10 @@ export function createUploadState(opts: {
 		if (destroyed) return;
 		imageStatus = message;
 		clearTimeout(statusTimer);
-		statusTimer = setTimeout(() => (imageStatus = null), IMAGE_STATUS_MS);
+		statusTimer = setTimeout(() => {
+			statusTimer = undefined;
+			imageStatus = null;
+		}, IMAGE_STATUS_MS);
 	}
 
 	/** Toolbar picker → upload → insert at the caret. */
@@ -51,15 +54,21 @@ export function createUploadState(opts: {
 	}
 
 	/** Paste/drop/toolbar shared insert path (spinner + status routing). */
+	let activeUploads = 0;
 	async function uploadAndInsert(file: File) {
 		if (destroyed) return;
 		const editor = opts.getEditor();
 		if (!editor || destroyed || editor.isDestroyed) return;
+		activeUploads++;
 		imageUploading = true;
 		try {
 			await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus);
 		} finally {
-			if (!destroyed) imageUploading = false;
+			activeUploads = Math.max(0, activeUploads - 1);
+			// Always settle the spinner — including after destroy — so an
+			// overlapping pair cannot flicker it off early and a teardown
+			// mid-flight cannot leave it stuck on.
+			if (activeUploads === 0) imageUploading = false;
 		}
 	}
 
@@ -72,6 +81,8 @@ export function createUploadState(opts: {
 		pickAbort = null;
 		clearTimeout(statusTimer);
 		statusTimer = undefined;
+		activeUploads = 0;
+		imageUploading = false;
 	}
 
 	return {

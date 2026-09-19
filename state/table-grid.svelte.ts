@@ -15,10 +15,13 @@ export function createTableGridState(
 	let tableHover = $state<{ rows: number; cols: number } | null>(null);
 
 	function insertTableFromGrid() {
-		const editor = getEditor();
-		if (!editor || !tableHover) return;
-		const { rows, cols } = tableHover;
+		const hover = tableHover;
+		// Always clear the preview — even when there is no editor — so a
+		// failed/early attempt never leaves a stale highlight.
 		tableHover = null;
+		const editor = getEditor();
+		if (!editor || editor.isDestroyed || !hover) return;
+		const { rows, cols } = hover;
 		closeMenu();
 		editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run();
 	}

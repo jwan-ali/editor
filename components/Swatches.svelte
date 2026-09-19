@@ -31,7 +31,7 @@
 	const cur = $derived(current?.toLowerCase() ?? null);
 </script>
 
-<div class="ed-pal">
+<div class="ed-pal" role="radiogroup" aria-label="Colors">
 	<div class="ed-pal-grid">
 		{#each colors as c (c)}
 			<button
@@ -39,8 +39,9 @@
 				class="ed-sw"
 				class:is-on={cur === c}
 				style="--sw: {c};"
+				role="radio"
+				aria-checked={cur === c}
 				aria-label={colorName(c)}
-				aria-pressed={cur === c}
 				data-tip={colorName(c)}
 				onclick={() => pick(c)}
 			></button>
@@ -50,8 +51,9 @@
 	<button
 		type="button"
 		class="ed-clear"
+		role="radio"
+		aria-checked={current == null}
 		aria-label="No color"
-		aria-pressed={current == null}
 		data-tip="None"
 		onclick={() => pick(null)}
 	>

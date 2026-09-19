@@ -33,10 +33,12 @@ async function getManager(): Promise<MarkdownManager> {
 }
 
 /**
- * Cap for markdown imports (chars, ≈ bytes for typical text): the .docx
- * import rejects inputs over 50 MB, and the markdown path needs the same
- * backstop so a pathological input cannot OOM the parse. 10 MB of markdown
- * is orders of magnitude beyond a real document.
+ * Cap for markdown imports (bytes): the .docx import rejects inputs over
+ * 50 MB, and the markdown path needs the same backstop so a pathological
+ * input cannot OOM the parse. 10 MB of markdown is orders of magnitude
+ * beyond a real document. Deep-import from
+ * `$lib/editor/server/to-json` — `server/` has no barrel by intent (server
+ * code must never leak into the client barrel).
  */
 export const MAX_MARKDOWN_BYTES = 10 * 1024 * 1024;
 
@@ -45,9 +47,11 @@ export const MAX_MARKDOWN_BYTES = 10 * 1024 * 1024;
  * serialize to '' to match the editor's `getJSON()` convention.
  */
 export async function markdownToPageContent(markdown: string): Promise<string> {
-	if (markdown.length > MAX_MARKDOWN_BYTES) {
+	const bytes =
+		typeof Buffer !== 'undefined' ? Buffer.byteLength(markdown, 'utf8') : markdown.length * 3;
+	if (bytes > MAX_MARKDOWN_BYTES) {
 		throw new Error(
-			`Import too large (${(markdown.length / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_MARKDOWN_BYTES / 1024 / 1024} MB).`
+			`Import too large (${(bytes / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_MARKDOWN_BYTES / 1024 / 1024} MB).`
 		);
 	}
 	const manager = await getManager();

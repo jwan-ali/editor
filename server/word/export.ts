@@ -22,7 +22,9 @@ function emptyDoc(): JSONContent {
 /** Parse stored content defensively: invalid JSON or a valid-JSON non-doc
  * (e.g. a persisted `{}`) falls back to an empty document instead of
  * throwing into a 500 — mirroring the editor's own `onContentError`
- * contract on the mount path (see `mount-editor.ts`). */
+ * contract on the mount path (see `mount-editor.ts`). Uses console.warn as
+ * the server breadcrumb (no app logger inside the portable module); callers
+ * seeing repeated warnings should surface their own signal. */
 function safeParseContent(content: string): JSONContent {
 	if (!content) return emptyDoc();
 	let parsed: unknown;
@@ -41,18 +43,24 @@ function safeParseContent(content: string): JSONContent {
 
 /**
  * Convert stored KB content (ProseMirror JSON, '' for empty) to a .docx
- * buffer. `title` becomes the document's core-properties title.
+ * buffer. `title` becomes the document's core-properties title (truncated to
+ * 200 chars — core-properties carries no length limit, but an uncapped
+ * heading would bloat every export).
  */
+export const EXPORT_TITLE_MAX = 200;
 export async function pageContentToDocx(content: string, title: string): Promise<Buffer> {
 	const doc: JSONContent = safeParseContent(content);
 
 	const html = await docToHtml(doc);
 	const { default: htmlToDocx } = await import('html-to-docx');
 	// html-to-docx's parser crashes on a completely empty body (no element to
-	// convert); an empty KB page still exports as an empty paragraph.
-	const buf = await htmlToDocx(html || '<p></p>', null, { title });
-	// The @types declaration covers the browser path (ArrayBuffer | Blob); on
-	// Node it is a Buffer, so wrap the ArrayBuffer view.
+	// convert); an empty KB page still exports as an empty paragraph. The
+	// second arg is the library's header/footer slot (unused → null).
+	const safeTitle = title.length > EXPORT_TITLE_MAX ? title.slice(0, EXPORT_TITLE_MAX) : title;
+	const buf = await htmlToDocx(html || '<p></p>', null, { title: safeTitle });
+	// Node returns a Buffer; the @types cover the browser path
+	// (ArrayBuffer | Blob) — pass Buffers through unwrapped for version drift.
+	if (typeof Buffer !== 'undefined' && Buffer.isBuffer(buf)) return buf;
 	return Buffer.from(buf as ArrayBuffer);
 }
 

@@ -59,12 +59,15 @@ describe('uploadImageFile', () => {
 	});
 
 	it('returns error message from server on failure', async () => {
-		globalThis.fetch = vi
-			.fn()
-			.mockResolvedValue({ ok: false, json: async () => ({ message: 'too big' }) } as Response);
+		globalThis.fetch = vi.fn().mockResolvedValue({
+			ok: false,
+			status: 413,
+			json: async () => ({ message: 'too big' })
+		} as Response);
 		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
 		const res = await uploadImageFile(file, '/api/kb/images');
-		expect(res).toEqual({ error: 'too big' });
+		expect(res).toEqual({ error: expect.stringContaining('too big') });
+		expect(res).toEqual({ error: expect.stringContaining('413') });
 	});
 
 	it('returns generic error on network failure', async () => {

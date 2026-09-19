@@ -9,7 +9,14 @@ import type { Editor, JSONContent } from '@tiptap/core';
 // SafeLink's allowlist so a URL accepted here is never stripped there.
 // `file:` is NOT in SafeLink (and stays stripped from markdown imports), but
 // a user explicitly typing a file URL should still be kept verbatim.
-const ALLOWED_URL_RE = new RegExp(`^(${[...SAFE_PROTOCOLS, 'file'].join('|')}):`, 'i');
+const FILE_PROTOCOL = 'file';
+function escapeRegExp(s: string): string {
+	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+const ALLOWED_URL_RE = new RegExp(
+	`^(${[...SAFE_PROTOCOLS, FILE_PROTOCOL].map(escapeRegExp).join('|')}):`,
+	'i'
+);
 
 // File-ish suffixes that share the bare-domain shape (`notes.md` vs
 // `example.com`). Matched only when the value carries no path/query/fragment
@@ -37,19 +44,39 @@ const FILE_LIKE_EXTENSIONS = new Set([
 	'gif',
 	'svg',
 	'webp',
+	'avif',
 	'ico',
 	'bmp',
+	'heic',
+	'heif',
 	'mp3',
 	'mp4',
 	'wav',
 	'avi',
 	'mov',
+	'webm',
+	'ogg',
 	'zip',
 	'tar',
 	'gz',
 	'tgz',
 	'rar',
-	'tex'
+	'7z',
+	'tex',
+	'epub',
+	'html',
+	'htm',
+	'css',
+	'js',
+	'mjs',
+	'cjs',
+	'ts',
+	'map',
+	'woff',
+	'woff2',
+	'ttf',
+	'otf',
+	'eot'
 ]);
 
 /**
@@ -93,11 +120,14 @@ export function normalizeUrl(raw: string | null | undefined): string {
 /**
  * Whether `url` is safe to open/navigate to: an allowlisted absolute protocol
  * (`SAFE_PROTOCOLS` + explicit `file:`), a same-page anchor, a site-relative
- * path, or a protocol-less value (bare domain, relative file) the browser
- * resolves without a scheme. Anything else (`javascript:`, `data:`,
- * `vbscript:`, `blob:`, …) is rejected. Leading C0 controls + whitespace are
- * stripped first — the URL parser drops them at click time, so the scheme
- * test must too (defense-in-depth alongside `SafeLink`).
+ * path, or a protocol-less value (bare domain, relative file, and
+ * protocol-relative `//host/…` — resolved by the browser without an
+ * executable scheme, so allowed by intent) the browser resolves without a
+ * scheme. Anything else (`javascript:`, `data:`, `vbscript:`, `blob:`, …) is
+ * rejected. C0 controls / DEL / whitespace are stripped everywhere (not just
+ * leading) before the scheme test — the URL parser drops them at click time,
+ * so `java\tscript:` / `java\x00script:` must not pass as "relative"
+ * (defense-in-depth alongside `SafeLink`).
  */
 export function isSafeHref(raw: string | null | undefined): boolean {
 	if (!raw) return false;
@@ -112,9 +142,13 @@ export function isSafeHref(raw: string | null | undefined): boolean {
 	) {
 		return true;
 	}
-	if (ALLOWED_URL_RE.test(value)) return true;
+	// Scheme test runs against a fully-stripped copy so interior obfuscation
+	// cannot hide an executable protocol.
+	// eslint-disable-next-line no-control-regex
+	const test = value.replace(/[\x00-\x1F\x7F\s]/g, '');
+	if (ALLOWED_URL_RE.test(test)) return true;
 	// No scheme at all → browser-resolved relative, never executable.
-	if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) return true;
+	if (!/^[a-z][a-z0-9+.-]*:/i.test(test)) return true;
 	return false;
 }
 
@@ -171,6 +205,13 @@ export function applyLink(
 		editor.chain().focus().extendMarkRange('link').unsetLink().run();
 		return 'removed';
 	}
+	// `insertContent` with link marks bypasses tiptap's `setLink` protocol
+	// filter — never insert an executable scheme verbatim. Unsafe input
+	// removes the link instead of creating an `href="javascript:…"`.
+	if (!isSafeHref(url)) {
+		editor.chain().focus().extendMarkRange('link').unsetLink().run();
+		return 'removed';
+	}
 	const text = rawText?.trim() ?? '';
 	const sel = editor.state.selection;
 	const inLink = editor.isActive('link');
@@ -196,6 +237,7 @@ export function applyLink(
 			try {
 				current = editor.state.doc.textBetween(sel.from, sel.to, ' ');
 			} catch {
+				// Selection out of range after unmount/schema change — treat as empty.
 				current = '';
 			}
 		}

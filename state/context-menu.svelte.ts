@@ -136,8 +136,15 @@ export function createContextMenuState(opts: {
 		base: { type: 'text' | 'link' | 'image'; el: HTMLElement; href?: string; src?: string }
 	): ContextMenuState {
 		const { selection } = editor.state;
-		const from = editor.view.coordsAtPos(selection.from);
-		const to = editor.view.coordsAtPos(selection.to);
+		let from;
+		let to;
+		try {
+			from = editor.view.coordsAtPos(selection.from);
+			to = editor.view.coordsAtPos(selection.to);
+		} catch {
+			// Destroyed/detached view — caller treats a throw as "drop the bubble".
+			throw new Error('coordsAtPos failed');
+		}
 		const { y, below } = flipAboveBelow(
 			{ top: Math.min(from.top, to.top), bottom: Math.max(from.bottom, to.bottom) },
 			CONTEXT_MENU_FLIP_PX
@@ -148,7 +155,7 @@ export function createContextMenuState(opts: {
 	function refreshContextMenu() {
 		const menus = opts.getMenus?.() ?? editorMenus;
 		const editor = opts.getEditor();
-		if (!editor || !menus.enabled) return;
+		if (!editor || editor.isDestroyed || !menus.enabled) return;
 		// The link form and the find bar suppress selection menus.
 		if (contextLinkOpen || opts.getOpenMenu() === 'find') return;
 		if (suppressSelectionMenu) return;
@@ -157,12 +164,17 @@ export function createContextMenuState(opts: {
 				const containerEl = opts.getContainerEl();
 				if (!containerEl) return;
 				activeContextEl = null;
-				setMenu(
-					placeAtSelection(editor, {
+				let menu: ContextMenuState;
+				try {
+					menu = placeAtSelection(editor, {
 						type: 'text',
 						el: containerEl
-					})
-				);
+					});
+				} catch {
+					// Destroyed view: coordsAtPos throws inside rAF — drop the bubble.
+					return;
+				}
+				setMenu(menu);
 				return;
 			}
 		}
@@ -221,16 +233,26 @@ export function createContextMenuState(opts: {
 		}
 		if (contextMenu.type === 'text') {
 			const editor = opts.getEditor();
-			if (!editor) return;
+			if (!editor || editor.isDestroyed) return;
 			if (editor.state.selection.empty) {
 				setMenu(null);
 				return;
 			}
 			// Shared bubble rule (placement.ts): sit above, flip below near the top.
-			setMenu(placeAtSelection(editor, contextMenu));
+			try {
+				setMenu(placeAtSelection(editor, contextMenu));
+			} catch {
+				setMenu(null);
+			}
 			return;
 		}
 		if (activeContextEl) {
+			// Detached anchor (row deleted under an open bubble): close instead
+			// of jumping to 0,0.
+			if (typeof activeContextEl.isConnected === 'boolean' && !activeContextEl.isConnected) {
+				setMenu(null);
+				return;
+			}
 			const rect = activeContextEl.getBoundingClientRect();
 			const { y, below } = flipAboveBelow(rect, CONTEXT_MENU_FLIP_PX);
 			setMenu({
@@ -273,32 +295,39 @@ export function createContextMenuState(opts: {
 		if (action.hook === 'bubbleLink' || action.hook === 'editLink') {
 			// Opening the link form is an edit operation — never in view mode.
 			if (opts.getReadonly()) return;
-			// Flag first: the editLink caret transaction below must not
-			// re-trigger menu detection while the form opens
-			// (refreshContextMenu gates on the flag).
-			void openLinkForm(action.hook === 'editLink' ? (menu.href ?? '') : '');
 			if (action.hook === 'editLink') {
+				// Caret first, form second: the form seeds from the selection,
+				// so moving before opening makes the seed post-move correct
+				// (the old order opened first and re-seeded after).
 				try {
 					const pos = editor.view.posAtDOM(menu.el, 0);
 					if (typeof pos === 'number') {
 						editor.chain().focus().setTextSelection(pos).run();
-						// Re-seed from the moved caret: the form above seeded
-						// from the pre-move selection, not the bubble anchor.
-						const href = editor.getAttributes('link').href;
-						if (typeof href === 'string') {
-							linkHref = href;
-							contextLinkUrl = contextLinkUrl || href;
-						}
-						// Same for the display text: the pre-move selection was
-						// collapsed elsewhere, so the anchor's own text is the
-						// seed when the form holds no draft.
-						const anchorText = menu.el.textContent ?? '';
-						if (anchorText && !contextLinkText) contextLinkText = anchorText;
 					}
 				} catch {
-					// Detached anchor — the form is already open, caret move is best-effort.
+					// Detached anchor — the form still opens; caret move is best-effort.
 				}
+				hover.clearTimers();
+				// Flag-first open is handled inside openLinkForm; re-seed the
+				// anchor's href/text when the form holds no draft.
+				const seed = menu.href ?? '';
+				void openLinkForm(seed, 'accumulate').then(() => {
+					try {
+						const href = editor.getAttributes('link').href;
+						if (typeof href === 'string' && href) {
+							linkHref = href;
+							if (!contextLinkUrl) contextLinkUrl = href;
+						}
+						const anchorText = menu.el.textContent ?? '';
+						if (anchorText && !contextLinkText) contextLinkText = anchorText;
+					} catch {
+						// Editor torn down mid-open — seeds stay as opened.
+					}
+				});
+				return;
 			}
+			// bubbleLink: fresh form for the selection under the bubble.
+			void openLinkForm('', 'replace');
 			return;
 		}
 		// Pick exactly the registry ctx shape ({ type, el, href?, src? }):
@@ -372,7 +401,20 @@ export function createContextMenuState(opts: {
 			if (id === 'link') void openLinkForm('', 'accumulate');
 		},
 		onClose: (id) => {
-			if (id === 'link') opts.getEditor()?.chain().focus().run();
+			// The flag always clears — a displacement (link → palette) must
+			// not leak it and gate refreshContextMenu forever. Focus returns
+			// only on explicit close (slot empty after closeHooks run during
+			// displacement the slot already holds the new menu).
+			if (id !== 'link') return;
+			contextLinkOpen = false;
+			if (opts.getOpenMenu()) return;
+			const editor = opts.getEditor();
+			if (!editor || editor.isDestroyed) return;
+			try {
+				editor.chain().focus().run();
+			} catch {
+				// Torn down between close and focus — nothing to do.
+			}
 		}
 	};
 

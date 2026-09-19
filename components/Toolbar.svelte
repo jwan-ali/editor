@@ -119,7 +119,18 @@
      disabled) keeps this to one attribute and drops the bar from tab order
      and the a11y tree while loading; unsupported browsers degrade to the
      old no-op behavior. -->
-<div class="ed-tb" role="toolbar" aria-label="Formatting" inert={!ready}>
+<div
+	class="ed-tb"
+	role="toolbar"
+	aria-label="Formatting"
+	inert={!ready}
+	onfocusin={(e) => {
+		// Horizontal scroller: a keyboard-focused trigger can hide under
+		// overflow — keep it in view without scrolling the page.
+		const t = e.target as HTMLElement | null;
+		t?.closest?.('button')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+	}}
+>
 	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic"
 		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown class="ed-ic-s"
 		></ChevronDown>{/snippet}
@@ -244,11 +255,11 @@
 		K_DIVIDER
 	)}
 	{@render toolButton(ImageIcon, 'Image', false, imageUploading, pickImage)}
-	{@render toolButton(ImageOff, 'Remove image', toolbar.tb.image, false, () =>
+	{@render toolButton(ImageOff, 'Delete image', toolbar.tb.image, false, () =>
 		withEditor((e) => e.chain().focus().deleteSelection().run())
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
-	{@render toolButton(RemoveFormatting, 'Clear formatting', false, false, () =>
+	{@render toolButton(RemoveFormatting, 'Clear marks and nodes', false, false, () =>
 		withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
 	)}
 	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', K_FIND)}

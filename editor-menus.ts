@@ -258,21 +258,23 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 	},
 	toggleHeaderRow: {
 		id: 'toggleHeaderRow',
-		label: 'Header row',
+		label: 'Toggle header row',
 		icon: PanelTop,
 		run: ({ editor }) => editor.chain().focus().toggleHeaderRow().run()
 	},
 	toggleHeaderColumn: {
 		id: 'toggleHeaderColumn',
-		label: 'Header column',
+		label: 'Toggle header column',
 		icon: PanelLeft,
 		run: ({ editor }) => editor.chain().focus().toggleHeaderColumn().run()
 	},
 	// One smart action: merges when several cells are selected, splits a
-	// merged cell otherwise (see mergeOrSplit in table-handles.ts).
+	// merged cell otherwise (see mergeOrSplit in table-handles.ts). The label
+	// stays state-independent on purpose — the bubble cannot know the
+	// selection shape without a layout read; the action picks correctly.
 	mergeOrSplit: {
 		id: 'mergeOrSplit',
-		label: 'Merge / split',
+		label: 'Merge or split cells',
 		icon: TableCellsMerge,
 		run: ({ editor }) => void mergeOrSplit(editor)
 	},

@@ -150,17 +150,32 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 // ---------------------------------------------------------------------------
 
 export async function createImportExtensions(): Promise<Extensions> {
-	const [shared, { CodeBlock }] = await Promise.all([
-		loadSharedParts(),
-		import('@tiptap/extension-code-block')
-	]);
+	const [shared, { CodeBlock }, { TextAlign }, { TextStyle }, { Color }, { Highlight }] =
+		await Promise.all([
+			loadSharedParts(),
+			import('@tiptap/extension-code-block'),
+			import('@tiptap/extension-text-align'),
+			import('@tiptap/extension-text-style'),
+			import('@tiptap/extension-color'),
+			import('@tiptap/extension-highlight')
+		]);
 
-	return baseExtensions(shared, CodeBlock);
+	// Styling included (not stripped): an import that drops color/highlight/
+	// align would silently lose formatting the editor can represent — the
+	// import set mirrors the client schema minus interactive-only nodes.
+	return [
+		...baseExtensions(shared, CodeBlock),
+		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign })
+	];
 }
 
 // ---------------------------------------------------------------------------
 // Server: JSON → HTML → .docx (Word export)
 // ---------------------------------------------------------------------------
+// Plain `CodeBlock` (not the client's `CodeBlockHighlight`): the lowlight
+// plugin is render-only — the stored `language` attr is identical, so code
+// blocks round-trip with their language intact without paying for grammars
+// server-side.
 
 export async function createExportExtensions(): Promise<Extensions> {
 	const [shared, { CodeBlock }, { TextAlign }, { TextStyle }, { Color }, { Highlight }] =

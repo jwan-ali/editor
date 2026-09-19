@@ -5,6 +5,9 @@
 /** Maximum image upload size — also enforced by /api/kb/images, which imports this. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
+/** Same limit in megabytes (client message + tests pin this, not the division). */
+export const MAX_IMAGE_MB = MAX_IMAGE_BYTES / 1024 / 1024;
+
 /** Upload endpoint for KB images. Prefer passing uploadUrl/uploadImage to the
  * editor explicitly; this constant is only the WebLARS default for backwards
  * compat (the portable default is "unconfigured" — the editor warns instead of
@@ -64,6 +67,14 @@ export const HIGHLIGHT_COLORS = [
 
 /** Every hex that can appear on a swatch — the union of both palettes. */
 export type SwatchHex = (typeof TEXT_COLORS)[number] | (typeof HIGHLIGHT_COLORS)[number];
+
+// Same-ramp invariant: both palettes walk the same hues in the same order.
+// A swatch addition must touch both arrays; fail fast in DEV if they drift.
+if (import.meta.env.DEV && TEXT_COLORS.length !== HIGHLIGHT_COLORS.length) {
+	console.warn(
+		`Editor: TEXT_COLORS (${TEXT_COLORS.length}) and HIGHLIGHT_COLORS (${HIGHLIGHT_COLORS.length}) drifted — keep the ramps in sync.`
+	);
+}
 
 /**
  * Accessible names for the swatch hexes above — used as aria-label and

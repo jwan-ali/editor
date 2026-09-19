@@ -63,7 +63,8 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	window.addEventListener('scroll', onScrollOrResizeCoalesced, true);
 	window.addEventListener('resize', onScrollOrResizeCoalesced);
 	window.addEventListener('pointermove', onPointerMove, { passive: true });
-	document.addEventListener('pointerdown', onPointerDown);
+	// Never `preventDefault`s — passive so it never blocks the scroll pipeline.
+	document.addEventListener('pointerdown', onPointerDown, { passive: true });
 	document.addEventListener('pointerover', tooltip.onDocPointerOver);
 	document.addEventListener('focusin', tooltip.onDocFocusIn);
 	document.addEventListener('focusout', tooltip.onDocFocusOut);

@@ -57,11 +57,16 @@
 		const el = bubble.contextMenuEl;
 		if (el) bubbleW = el.offsetWidth;
 	});
-	// iOS keyboards resize visualViewport without a window.resize: re-clamp.
+	// iOS keyboards resize visualViewport without a window.resize: re-clamp
+	// X and re-evaluate the flip (the keyboard can cover a below-flipped
+	// bubble).
 	$effect(() => {
 		const vv = typeof window !== 'undefined' ? window.visualViewport : null;
 		if (!vv) return;
-		const onResize = () => (viewportW = window.innerWidth);
+		const onResize = () => {
+			viewportW = window.innerWidth;
+			bubble.repositionContextMenu();
+		};
 		vv.addEventListener('resize', onResize);
 		return () => vv.removeEventListener('resize', onResize);
 	});
@@ -88,8 +93,9 @@
 	}
 
 	// role="toolbar" implies arrow-key navigation (roving.ts is the single
-	// source): Left/Right move among the bubble buttons, Escape closes and
-	// refocuses the document.
+	// source): arrows move among the bubble buttons (horizontal toolbar, so
+	// Up/Down mirror Left/Right), Home/End jump to first/last, Escape closes
+	// and refocuses the document.
 	function bubbleKeys(e: KeyboardEvent) {
 		const el = bubble.contextMenuEl;
 		if (!el) return;
@@ -99,9 +105,24 @@
 			withEditor((ed) => ed.chain().focus().run());
 			return;
 		}
-		if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+		if (e.key === 'Home' || e.key === 'End') {
+			e.preventDefault();
+			const items = [...el.querySelectorAll<HTMLElement>('.ed-cmb')];
+			if (!items.length) return;
+			items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+			return;
+		}
+		if (
+			e.key !== 'ArrowRight' &&
+			e.key !== 'ArrowLeft' &&
+			e.key !== 'ArrowDown' &&
+			e.key !== 'ArrowUp'
+		) {
+			return;
+		}
 		e.preventDefault();
-		roveFocus(el, '.ed-cmb', document.activeElement, e.key === 'ArrowRight' ? 1 : -1);
+		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+		roveFocus(el, '.ed-cmb', document.activeElement, dir as 1 | -1);
 	}
 </script>
 
@@ -241,8 +262,15 @@
 			(bubble.contextMenu.below ? 0 : BUBBLE_GAP_PX)}px;"
 		role="toolbar"
 		aria-label="Editor actions"
+		aria-orientation="horizontal"
 		tabindex="-1"
-		onpointerdown={(e) => e.preventDefault()}
+		onpointerdown={(e) => {
+			// Buttons preventDefault to keep editor focus; links/inputs keep
+			// native behavior (drag, selection, AT focus).
+			const t = e.target as HTMLElement | null;
+			if (t?.closest?.('a, input, textarea, [contenteditable]')) return;
+			e.preventDefault();
+		}}
 		onkeydown={bubbleKeys}
 	>
 		{#if (bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') && bubble.contextLinkOpen}

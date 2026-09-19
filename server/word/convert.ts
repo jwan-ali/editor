@@ -30,10 +30,16 @@ import { MAX_IMAGE_BYTES } from '../../constants';
 
 /** Cap for the input buffer: interactive uploads cap at 5 MB; a whole .docx
  * re-encoded via Buffer doubles memory, so reject absurd inputs early
- * instead of OOMing the import route. */
-const MAX_DOCX_BYTES = 50 * 1024 * 1024;
+ * instead of OOMing the import route. Exported so routes/tests pin the
+ * contract instead of re-deriving it. */
+export const MAX_DOCX_BYTES = 50 * 1024 * 1024;
 
 const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
+
+/** Injectable public base path for written images (tests point `uploadsDir`
+ * at a temp dir whose URL is unresolvable — pass the matching base there).
+ * Defaults to the WebLARS `/uploads` mount. */
+const DEFAULT_UPLOADS_BASE = '/uploads';
 
 /** Host-injected dependencies — the WebLARS implementations live in `$lib/server`.
  * Kept required (not defaulted) so the module's portability contract can't silently regress. */
@@ -59,14 +65,17 @@ export interface DocxConversionResult {
  * Convert a .docx buffer to the stored KB content format.
  *
  * `uploadsDir` is injectable for tests; it defaults to `static/uploads`, which
- * is created lazily. Images that cannot be written (unsniffable bytes, disk
- * error) fall back to their original data-URI — the link still renders at view
- * time rather than turning the import into a 500.
+ * is created lazily. `uploadsBase` is the matching public URL base (defaults
+ * to `/uploads`) — temp-dir tests pass their own so emitted URLs resolve.
+ * Unwritable/unsniffable images are skipped (not embedded): a multi-MB
+ * data-URI fallback would trip the 10 MB markdown cap into a 500 anyway and
+ * never renders usefully.
  */
 export async function docxToPageContent(
 	buffer: Buffer,
 	helpers: DocxConversionHelpers,
-	uploadsDir: string = DEFAULT_UPLOADS_DIR
+	uploadsDir: string = DEFAULT_UPLOADS_DIR,
+	uploadsBase: string = DEFAULT_UPLOADS_BASE
 ): Promise<DocxConversionResult> {
 	if (buffer.length > MAX_DOCX_BYTES) {
 		throw new Error(`Word document too large (max ${MAX_DOCX_BYTES / 1024 / 1024} MB).`);
@@ -87,24 +96,20 @@ export async function docxToPageContent(
 				// Base64 read is the documented mammoth API; the buffer is
 				// sniffed so only supported raster formats (PNG/JPEG/WebP) are
 				// written — matching the rest of the app's upload handling.
+				// Oversized, unsniffable or unwritable images are skipped
+				// (empty src → dropped downstream): embedding a multi-MB
+				// data-URI would trip the markdown cap into a 500 anyway.
 				const raw = Buffer.from(await image.read('base64'), 'base64');
-				// Oversized/unsniffable images fall back to data-URI: the link
-				// still renders at view time rather than failing the import.
-				if (raw.length > MAX_IMAGE_BYTES) {
-					const sniffed = helpers.sniffImage(raw);
-					const mime = sniffed?.mime ?? 'application/octet-stream';
-					return { src: `data:${mime};base64,${raw.toString('base64')}` };
-				}
+				if (raw.length > MAX_IMAGE_BYTES) return { src: '' };
 				const sniffed = helpers.sniffImage(raw);
-				if (!sniffed)
-					return { src: `data:application/octet-stream;base64,${raw.toString('base64')}` };
+				if (!sniffed || !/^[a-z0-9]+$/i.test(sniffed.ext)) return { src: '' };
 				try {
-					const name = docxImageFileName(sniffed.ext);
+					const name = docxImageFileName(sniffed.ext.toLowerCase());
 					await writeFile(resolve(uploadsDir, name), raw);
 					saved++;
-					return { src: `/uploads/${name}` };
+					return { src: `${uploadsBase}/${name}` };
 				} catch {
-					return { src: `data:${sniffed.mime};base64,${raw.toString('base64')}` };
+					return { src: '' };
 				}
 			})
 		}
@@ -114,12 +119,15 @@ export async function docxToPageContent(
 	return { content, title: extractTitle(result.value, helpers.decodeEntities), imagesSaved: saved };
 }
 
-/** First heading's text (`<h1>`…`<h6>`), entity-decoded, or null. */
+/** First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated to 200 chars, or null. */
+export const EXTRACT_TITLE_MAX = 200;
 function extractTitle(html: string, decodeEntities: (s: string) => string): string | null {
 	const m = html.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i);
 	if (!m) return null;
-	const text = decodeEntities(m[1].replace(/<[^>]+>/g, '')).trim();
-	return text || null;
+	// Strip tags without breaking on `a > b`: only `<letter …>` looks like a tag.
+	const text = decodeEntities(m[1].replace(/<\/?[a-zA-Z][^>]*>/g, '')).trim();
+	if (!text) return null;
+	return text.length > EXTRACT_TITLE_MAX ? text.slice(0, EXTRACT_TITLE_MAX) : text;
 }
 
 /**

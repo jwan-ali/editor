@@ -241,7 +241,7 @@ describe('TableHandles.svelte', () => {
 		expect(ids).toEqual([
 			'Insert row above',
 			'Insert row below',
-			'Header row',
+			'Toggle header row',
 			'Delete row',
 			'Delete table'
 		]);
@@ -273,10 +273,10 @@ describe('TableHandles.svelte', () => {
 		await Promise.resolve();
 		handleButtons()[0]!.click();
 		await Promise.resolve();
-		// 'Header row' is a band command now: it focuses the handle's row and
+		// 'Toggle header row' is a band command now: it focuses the handle's row and
 		// toggles there instead of acting on wherever the caret sits.
 		const header = bubbleButtons()[2]!;
-		expect(header.getAttribute('aria-label')).toBe('Header row');
+		expect(header.getAttribute('aria-label')).toBe('Toggle header row');
 		header.click();
 		await Promise.resolve();
 		expect(m.chain.toggleHeaderRow).toHaveBeenCalledTimes(1);

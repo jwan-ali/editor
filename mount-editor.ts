@@ -54,7 +54,10 @@ export type EditorInstance = {
 	teardown: () => void;
 };
 
-/** First image file in a paste/drop payload, if any. */
+/** First image file in a paste/drop payload, if any. Multi-image payloads
+ * upload one at a time: only the first file is consumed (the event is still
+ * fully handled) — paste again for the next image. Deliberate single-upload
+ * policy, not an oversight: concurrent inserts race the caret. */
 function firstImageFile(list: FileList | null | undefined): File | undefined {
 	return [...(list ?? [])].find((f) => f.type.startsWith('image/'));
 }
@@ -96,15 +99,11 @@ function parseJsonContent(json: string, onError?: (message: string) => void): JS
 	return parsed as JSONContent;
 }
 
-function safeSetContent(
-	editor: Editor,
-	json: string,
-	onError?: (message: string) => void
-): boolean {
+function safeSetContent(editor: Editor, json: string, onError?: (message: string) => void): void {
 	const content = parseJsonContent(json, onError);
 	try {
 		editor.commands.setContent(content, { emitUpdate: false });
-		return true;
+		return;
 	} catch (err) {
 		// Valid JSON but ProseMirror rejected the schema (unknown node type,
 		// illegal nesting from a DB corruption or a future extension that was
@@ -119,7 +118,7 @@ function safeSetContent(
 		} catch {
 			// Empty doc must always be valid; if it throws there is nothing to do.
 		}
-		return false;
+		return;
 	}
 }
 
@@ -200,6 +199,17 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 
 	const editor = new Editor(buildEditorOptions(deps, extensions));
 
+	// The component can unmount in the gap between construction and wiring:
+	// a dead host must not keep a live editor (or fire onReady into it).
+	if (!deps.isAlive()) {
+		try {
+			editor.destroy();
+		} catch {
+			// Best-effort teardown of an unmounted instance.
+		}
+		return null;
+	}
+
 	// Route slash-palette upload through the host path (so /api/kb/images is
 	// not baked into slash) and its failures to this editor's own status UI.
 	if (deps.uploadImage) setSlashUploadHandler(editor, deps.uploadImage);
@@ -258,6 +268,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			panel.closeMenu();
 		}
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+			// Readonly binds on document: never hijack browser find from
+			// another input (panelKeys has the same editable-target guard).
+			const t = e.target as HTMLElement | null;
+			if (t?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) {
+				return;
+			}
 			e.preventDefault();
 			openFindBar();
 		}

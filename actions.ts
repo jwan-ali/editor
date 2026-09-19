@@ -29,7 +29,14 @@ export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> 
  * `ctx` supplies the menu anchor (el/href/src) when one exists. Caret-driven
  * dispatches (table handle header toggles, delete-table) pass none — callers
  * should be explicit about `type: 'table'` when no anchor is involved.
+ *
+ * Readonly guard: mutating actions no-op on a non-editable editor. The
+ * non-mutating allowlist (`open`/`copy`/`copyText`) still dispatches so
+ * readonly bubbles keep working; programmatic callers must not use this to
+ * mutate a readonly doc.
  */
+const READONLY_SAFE_ACTIONS = new Set(['open', 'copy', 'copyText']);
+
 export function runContextAction(
 	editor: Editor | null | undefined,
 	id: string,
@@ -43,6 +50,7 @@ export function runContextAction(
 		return false;
 	}
 	if (!action.run || !editor) return false;
+	if (editor.isEditable === false && !READONLY_SAFE_ACTIONS.has(id)) return false;
 	// Anchor-bearing dispatches must name their target type — dev-warn so new
 	// anchors don't hide behind the 'table' fallback below. Production still
 	// dispatches with the fallback so a click never silently no-ops.
@@ -50,14 +58,17 @@ export function runContextAction(
 		if (import.meta.env.DEV)
 			console.warn(`runContextAction("${id}"): missing type with anchor — supply ctx.type`);
 	}
-	// Anchor-less registry actions are table-commands; `type` is spread last so
-	// an explicit-but-undefined ctx.type cannot clobber the resolved value.
-	action.run({ editor, ...ctx, type: ctx.type ?? 'table' });
+	// Strip a runtime `ctx.editor` (the type omits it, but JS callers can
+	// still pass one): the explicit `editor` arg always wins. `type` is spread
+	// last so an explicit-but-undefined ctx.type cannot clobber the fallback.
+	const { editor: _ignored, type, ...rest } = ctx as RunContextActionCtx & { editor?: unknown };
+	action.run({ editor, ...rest, type: type ?? 'table' });
 	return true;
 }
 
-/** Apply a text color (null = unset) to the caret's selection. */
+/** Apply a text color (null = unset) to the caret's selection. No-op on readonly. */
 export function applyTextColor(editor: Editor | null | undefined, hex: string | null): void {
+	if (editor?.isEditable === false) return;
 	withEditor(editor, (e) => {
 		const chain = e.chain().focus();
 		if (hex) chain.setColor(hex).run();
@@ -65,8 +76,9 @@ export function applyTextColor(editor: Editor | null | undefined, hex: string | 
 	});
 }
 
-/** Toggle a highlight (null = unset) on the caret's selection. */
+/** Toggle a highlight (null = unset) on the caret's selection. No-op on readonly. */
 export function applyHighlight(editor: Editor | null | undefined, hex: string | null): void {
+	if (editor?.isEditable === false) return;
 	withEditor(editor, (e) => {
 		const chain = e.chain().focus();
 		if (hex) chain.toggleHighlight({ color: hex }).run();

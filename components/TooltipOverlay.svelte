@@ -5,6 +5,7 @@
 
 {#if tooltip.tip}
 	<div
+		id={tooltip.tipId}
 		class="ed-tip"
 		class:below={tooltip.tip.below}
 		role="tooltip"

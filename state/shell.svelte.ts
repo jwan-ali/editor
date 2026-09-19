@@ -13,8 +13,11 @@
 //
 // Hook registrations are shell-lifetime: the panel is created inside the
 // shell and dies with it. The disposers are collected so a remounted host can
-// detach cleanly via `destroy()` — the shell owns every deferred (toolbar /
-// bubble rAFs, find scroll rAF, hover timers) and fans teardown out.
+// detach cleanly via `destroy()` — the shell owns the panel/toolbar/bubble/
+// find/tooltip deferreds and fans teardown out. Upload state is owned by the
+// component (Editor.svelte creates it with the live `doUpload` closure) and
+// destroyed there — not here — so swapping `uploadUrl` never recreates shell
+// state.
 
 import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';

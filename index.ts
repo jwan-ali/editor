@@ -16,16 +16,25 @@ export { default as Editor } from './Editor.svelte';
 export type { EditorFns, HostProps } from './types';
 
 // --- Client utilities (directly tied to a mounted editor) ---
+// Note: importing this barrel pulls `@tiptap/extension-link` (via SafeLink)
+// even for `safeFilenameBase`-only consumers — tree-shaking drops the
+// unused component code, but a size-sensitive host can deep-import
+// `./filename` instead.
 export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
 export { SAFE_PROTOCOLS, SafeLink } from './safe-link';
-export { safeFilenameBase } from './filename';
-export { downloadMarkdownFile, markdownFilename } from './export-markdown';
+export { safeFilenameBase, MAX_FILENAME_BASE } from './filename';
+export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './export-markdown';
 export { pickImageFile, uploadImageFile, uploadAndInsertImage } from './upload';
 export type { UploadResult } from './upload';
 
 // --- Constants / palette (no side-effects) ---
+// Where constants live: upload/size/palette in `./constants`, viewport math
+// + flip/timeout thresholds in `./placement` (via `internals`), picker
+// timing in `./upload` (via `internals`), grid size in `state/table-grid`
+// (via `internals`). This barrel holds only the host-facing subset.
 export {
 	MAX_IMAGE_BYTES,
+	MAX_IMAGE_MB,
 	DEFAULT_WEBLARS_UPLOAD_URL,
 	UPLOAD_NOT_CONFIGURED_MESSAGE,
 	IMAGE_STATUS_MS,
@@ -47,9 +56,10 @@ export type { ClientExtensionOpts } from './extensions';
 export { editorMenus, resolveMenuActions } from './editor-menus';
 export type { EditorMenusConfig, ContextMenuAction, MenuTargetType } from './editor-menus';
 
-// --- Language catalog ---
-export { buildLanguageOptions } from './code-languages';
-export type { LanguageOption } from './code-languages';
+// --- Language catalog (canonical home — `internals.ts` re-exports it as a
+// rewiring alias; import from here for new code) ---
+export { buildLanguageOptions, GROUP_ORDER } from './code-languages';
+export type { LanguageOption, GroupedLanguageRow } from './code-languages';
 
 // Internal seams (state factories, placement/roving math, dispatch actions)
 // live in `internals.ts` — stable within the module, not part of the drop-in

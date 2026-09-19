@@ -89,8 +89,11 @@
 	// Single normalization of the optional prop — the shell opts and the
 	// `--ed-header-h` CSS var read the same derived value and cannot drift.
 	// Declared before the shell: the shell's getHeaderHeight closes over it
-	// lazily, and an eager read before init would hit a TDZ throw.
-	const chromeHeight = $derived(headerHeight ?? 0);
+	// lazily, and an eager read before init would hit a TDZ throw. Clamped:
+	// negative/NaN chrome heights would push the toolbar off-screen.
+	const chromeHeight = $derived(
+		Number.isFinite(headerHeight ?? 0) ? Math.max(0, headerHeight ?? 0) : 0
+	);
 
 	// One shell holds panel + toolbar + find + bubble + tooltip + tableGrid,
 	// palette map and shared editor actions. Only the DOM bindings and the
@@ -235,8 +238,9 @@
 		<!--
 			Sits above the editor's internal scroll area, so the formatting
 			controls stay visible while the document scrolls beneath them.
-			`top` comes from --ed-header-h (host header height; WebLARS passes
-			56 for its h-14 top bar, portable default 0). Needs an opaque
+			`top` comes from --ed-header-h (stacked sticky chrome; WebLARS passes
+			112 on edit pages = NavHeader 56 + form bar 56, 56 on the view page,
+			portable default 0). Needs an opaque
 			background to cover content scrolling beneath, and self-rounded top
 			corners because the editor card drops `overflow-clip` (it would
 			break the stickiness).
@@ -333,9 +337,16 @@
 	     blank card there as well). Must live inside .tiptap-wrap so the
 	     CSS design tokens cascade to it. -->
 	{#if loadFailed}
-		<div class="ed-loadfail" role="status">
+		<div class="ed-loadfail" role="alert">
 			<CircleAlert class="ed-ic"></CircleAlert>
-			The editor failed to load. Reload the page to try again.
+			<span>The editor failed to load.</span>
+			<button
+				type="button"
+				class="ed-btn ed-btn--sm ed-btn--outline"
+				onclick={() => location.reload()}
+			>
+				Retry
+			</button>
 		</div>
 	{:else if !ready}
 		<div class="ed-skel" aria-hidden="true">

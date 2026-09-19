@@ -44,7 +44,7 @@
 	function apply() {
 		const url = normalizeUrl(linkUrl);
 		if (url && !isSafeHref(url)) {
-			linkError = 'That URL uses a protocol the editor does not allow.';
+			linkError = 'Use http(s)://, mailto:, or tel: links.';
 			linkInput?.focus();
 			return;
 		}
@@ -87,8 +87,8 @@
 	<input
 		bind:this={linkTextInput}
 		bind:value={linkText}
-		placeholder="Text"
-		aria-label="Link text"
+		placeholder="Display text"
+		aria-label="Display text"
 		autocomplete="off"
 		autocapitalize="off"
 		autocorrect="off"
@@ -100,7 +100,7 @@
 	<input
 		bind:this={linkInput}
 		bind:value={linkUrl}
-		placeholder="https://…"
+		placeholder="Link URL (https://…)"
 		aria-label="Link URL"
 		aria-invalid={linkError !== null}
 		autocomplete="off"

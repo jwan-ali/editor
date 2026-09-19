@@ -23,13 +23,27 @@
 		activeKey: string;
 		withEditor: (fn: (editor: Editor) => void) => void;
 	} = $props();
+
+	let rootEl: HTMLDivElement | null = null;
+	// Focus the active row on open so keyboard users land on the current
+	// value (roving arrows take it from there). Runs once per mount — the
+	// panel unmounts on close, so no update loop.
+	$effect(() => {
+		if (!rootEl) return;
+		const active = rootEl.querySelector<HTMLButtonElement>('.ed-item.is-on');
+		// Only steal focus when focus is inside the panel host already (the
+		// trigger keeps focus on mouse open — don't yank it).
+		if (active && rootEl.contains(document.activeElement)) active.focus();
+	});
 </script>
 
 <!-- role="menu" (not dialog): pure command list. The role spread across
-	     popups is deliberate — see docs/editor.md, "Accessibility conventions". -->
+     popups is deliberate — see docs/editor.md, "Accessibility conventions". -->
 <div
+	bind:this={rootEl}
 	class="ed-panel ed-panel--menu"
 	role="menu"
+	aria-label="Formatting options"
 	tabindex="-1"
 	use:panel.panelAction
 	onkeydown={panel.panelKeys}

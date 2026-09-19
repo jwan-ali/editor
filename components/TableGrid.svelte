@@ -1,9 +1,16 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { TABLE_GRID_CELLS } from '../state/table-grid.svelte';
 
 	let { panel, grid }: { panel: PanelState; grid: TableGridState } = $props();
+
+	// Autofocus 1×1 on open so keyboard users can arrow immediately
+	// (roving tabindex takes it from there).
+	onMount(() => {
+		grid.tableGridEl?.querySelector<HTMLButtonElement>('[data-row="1"][data-col="1"]')?.focus();
+	});
 </script>
 
 <div
@@ -33,6 +40,8 @@
 						data-row={rows}
 						data-col={cols}
 						role="gridcell"
+						aria-colindex={c + 1}
+						aria-rowindex={r + 1}
 						tabindex={grid.tableHover === null && rows === 1 && cols === 1 ? 0 : isActive ? 0 : -1}
 						aria-label={`${rows} by ${cols} table`}
 						aria-selected={highlighted}
@@ -44,11 +53,11 @@
 			</div>
 		{/each}
 	</div>
-	<div class="ed-tgrid-lbl" aria-live="polite">
+	<div class="ed-tgrid-lbl" aria-live="polite" aria-atomic="true">
 		{#if grid.tableHover}
 			Insert {grid.tableHover.rows} × {grid.tableHover.cols} table
 		{:else}
-			Choose a size…
+			Choose table size
 		{/if}
 	</div>
 </div>

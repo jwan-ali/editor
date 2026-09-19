@@ -61,7 +61,7 @@ describe('panel state', () => {
 		expect(focus).toHaveBeenCalled();
 	});
 
-	it('panelKeys: ignores INPUT targets', () => {
+	it('panelKeys: ignores INPUT targets for arrows, but Escape still closes', () => {
 		const p = makePanel();
 		const trg = document.createElement('button');
 		p.toggleMenu('color', trg);
@@ -69,7 +69,9 @@ describe('panel state', () => {
 		const e = new KeyboardEvent('keydown', { key: 'Escape' }) as unknown as KeyboardEvent;
 		Object.defineProperty(e, 'target', { value: input });
 		p.panelKeys(e);
-		expect(p.openMenu).toBe('color');
+		// Escape is the fallback close for every panel input (the find bar's
+		// own inputs stopPropagation first, so this path covers the rest).
+		expect(p.openMenu).toBe(null);
 	});
 
 	it('headerHeight param is accepted', () => {

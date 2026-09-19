@@ -30,6 +30,13 @@ export const SAFE_PROTOCOLS = [
 	'xmpp'
 ] as const;
 
+/**
+ * `SafeLink` guards markdown-parse only (WordPress/Word imports server-side):
+ * a rejected link keeps its text but loses the mark. Pasted/typed URLs in the
+ * visual editor are guarded upstream by the Link extension itself. Hosts must
+ * not `register()` extra protocols directly — keep `SAFE_PROTOCOLS` and
+ * `link-url.ts` aligned instead.
+ */
 export const SafeLink = Link.extend({
 	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
 		const href = String(token.href ?? '');
@@ -37,9 +44,11 @@ export const SafeLink = Link.extend({
 			.trim()
 			// eslint-disable-next-line no-control-regex
 			.replace(/^[\x00-\x20]+/, '')
-			.replace(/\s/g, '');
+			// eslint-disable-next-line no-control-regex
+			.replace(/[\x00-\x1F\x7F\s]/g, '');
 		const hasProtocol = /^[a-z][a-z0-9+.-]*:/i.test(candidate);
-		if (hasProtocol && !SAFE_PROTOCOLS.some((p) => candidate.toLowerCase().startsWith(`${p}:`))) {
+		const lower = candidate.toLowerCase();
+		if (hasProtocol && !SAFE_PROTOCOLS.some((p) => lower.startsWith(`${p}:`))) {
 			return helpers.parseInline(token.tokens || []);
 		}
 		return helpers.applyMark('link', helpers.parseInline(token.tokens || []), {

@@ -56,7 +56,12 @@ export type MenuKeysOptions = {
 
 /** Shared keydown handler for floating menus. Returns true when the event
  * was consumed (Escape or arrow), so callers can early-out. Browser-only:
- * reads `document.activeElement` — no-op on the server. */
+ * reads `document.activeElement` — no-op on the server.
+ *
+ * Tab dismisses WITHOUT preventDefault: the browser moves focus out
+ * naturally (trapping Tab would break keyboard flow). The slot is already
+ * cleared, so no return-focus is needed — unlike Escape, which refocuses
+ * the trigger. */
 export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean {
 	if (handleEscape(e, opts.close, opts.trigger)) return true;
 	if (e.key === 'Tab') {

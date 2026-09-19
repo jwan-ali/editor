@@ -3,8 +3,13 @@
 // slash-command.svelte.ts).
 
 import type { Editor } from '@tiptap/core';
-import { MAX_IMAGE_BYTES, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
+import { MAX_IMAGE_BYTES, MAX_IMAGE_MB, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 
+/**
+ * Upload outcome: `{ url }` on success, `{ error }` on failure. An empty
+ * `error` string means "silent reject" (non-image file) — callers must not
+ * show UI for it (see `uploadAndInsertImage`).
+ */
 export type UploadResult = { url: string } | { error: string };
 
 /** Grace period after a refocus (or after the picker opens) for browsers that
@@ -21,7 +26,10 @@ export const FOCUS_GRACE_MS = 300;
 
 /** Absolute ceiling for the picker promise: the blur-defuse + focus-settle
  * path can pend forever in webviews that swallow the focus event (Tauri) —
- * settle `null` instead of leaking the input + listeners. */
+ * settle `null` instead of leaking the input + listeners.
+ *
+ * Timing homes: picker timers live here (the picker's contract);
+ * IMAGE_STATUS_MS lives in constants.ts with the other upload values. */
 export const PICKER_CEILING_MS = 5 * 60 * 1000;
 
 /**
@@ -82,16 +90,27 @@ export function pickImageFile(
 		const onWindowFocus = () => {
 			// Give the `change` handler a tick to settle first. Re-arm (not
 			// just defuse) the fallback: a focus without a file means the
-			// dialog closed with no event — settle on the grace path.
+			// dialog closed with no event — settle on the grace path, and
+			// restart the fallback so a post-blur stall still has a backstop
+			// short of the 5-minute ceiling.
+			window.clearTimeout(fallbackTimer);
+			fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
+			window.clearTimeout(focusGraceTimer);
 			focusGraceTimer = window.setTimeout(() => {
 				if (!settled && (!input.files || input.files.length === 0)) settle(null);
 			}, FOCUS_GRACE_MS);
 		};
-		const onWindowBlur = () => window.clearTimeout(fallbackTimer);
+		const onWindowBlur = () => {
+			// Defuse while the native dialog is up (Chrome keeps timers
+			// running behind it). The ceiling stays armed — it is the only
+			// backstop in focus-swallowing webviews; normal browsers settle
+			// via the re-armed fallback / focus-grace above.
+			window.clearTimeout(fallbackTimer);
+		};
 		const onFallbackTimer = () => {
 			if (!settled && (!input.files || input.files.length === 0)) settle(null);
 		};
-		const fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
+		let fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
 		const ceilingTimer = window.setTimeout(() => settle(null), PICKER_CEILING_MS);
 		window.addEventListener('blur', onWindowBlur);
 		input.addEventListener('change', () => settle(input.files?.[0] ?? null));
@@ -115,15 +134,24 @@ export async function uploadImageFile(file: File, uploadUrl: string): Promise<Up
 	// (MIME is attacker-controlled either way).
 	if (file.type && !file.type.startsWith('image/'))
 		return { error: 'Only image files can be uploaded.' };
-	if (file.size > MAX_IMAGE_BYTES)
-		return { error: `Image too large. Maximum ${MAX_IMAGE_BYTES / 1024 / 1024} MB.` };
+	if (file.size > MAX_IMAGE_BYTES) return { error: `Image too large. Maximum ${MAX_IMAGE_MB} MB.` };
 	try {
 		const fd = new FormData();
 		fd.set('image', file);
-		const res = await fetch(uploadUrl, { method: 'POST', body: fd });
+		let res: Response;
+		try {
+			res = await fetch(uploadUrl, { method: 'POST', body: fd });
+		} catch (err) {
+			// Abort/offline vs server failure: hosts distinguish cancel from error.
+			if (err instanceof DOMException && err.name === 'AbortError') {
+				return { error: '' };
+			}
+			throw err;
+		}
 		if (!res.ok) {
 			const body = (await res.json().catch(() => null)) as { message?: string } | null;
-			return { error: body?.message ?? 'Image upload failed.' };
+			const detail = body?.message ? ` ${body.message}` : '';
+			return { error: `Image upload failed (HTTP ${res.status}).${detail}`.trim() };
 		}
 		// A 200 with a malformed body (no string url) must not reach the
 		// editor as `src=undefined` — treat it as a failure.

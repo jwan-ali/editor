@@ -11,6 +11,12 @@
 	--ed-ring: #a3a3a3;
 	--ed-popover-bg: #ffffff;
 	--ed-popover-fg: #0a0a0a;
+	--ed-fg: #0a0a0a;
+	--ed-muted-bg: #f5f5f5;
+	--ed-primary: #171717;
+	--ed-primary-fg: #fafafa;
+	--ed-destructive: #dc2626;
+	--ed-amber: #f59e0b;
 	/* Elevation, shared by every surface in the module. --ed-shadow-sm: the
 	   hairline lift on small chrome (toolbar, code-lang trigger, table
 	   handles); --ed-shadow-pop: the floating-surface shadow (panels,
@@ -35,7 +41,9 @@ html.dark .code-lang-menu,
 [data-ed-theme='dark'] .tiptap-wrap,
 [data-ed-theme='dark'] .sc-pop,
 [data-ed-theme='dark'] .code-lang-menu,
-.tiptap-wrap[data-ed-theme='dark'] {
+.tiptap-wrap[data-ed-theme='dark'],
+.sc-pop[data-ed-theme='dark'],
+.code-lang-menu[data-ed-theme='dark'] {
 	--ed-border: rgb(255 255 255 / 0.14);
 	--ed-accent-bg: #303030;
 	--ed-accent-fg: #fafafa;
@@ -43,19 +51,6 @@ html.dark .code-lang-menu,
 	--ed-ring: rgb(255 255 255 / 0.45);
 	--ed-popover-bg: #202020;
 	--ed-popover-fg: #ededed;
-}
-
-.tiptap-wrap {
-	--ed-fg: #0a0a0a;
-	--ed-muted-bg: #f5f5f5;
-	--ed-primary: #171717;
-	--ed-primary-fg: #fafafa;
-	--ed-destructive: #dc2626;
-	--ed-amber: #f59e0b;
-}
-
-html.dark .tiptap-wrap,
-.tiptap-wrap[data-ed-theme='dark'] {
 	--ed-fg: #ededed;
 	--ed-muted-bg: #262626;
 	--ed-primary: #ededed;
@@ -63,6 +58,11 @@ html.dark .tiptap-wrap,
 	--ed-destructive: #f87171;
 	--ed-amber: #fbbf24;
 }
+
+/* Base tokens live on all three scopes above so body-portalled surfaces
+   (.sc-pop, .code-lang-menu) resolve them even under a per-instance
+   `.tiptap-wrap[data-ed-theme='dark']` theme (they only see an ancestor
+   attribute when the host sets it higher). */
 
 /* Reduced motion: neutralize the module's transitions and entrance
    animations (skeleton pulse, tooltip entrance, hover fades). Lives here —

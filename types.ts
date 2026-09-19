@@ -8,8 +8,11 @@ import type { UploadResult } from './upload';
 
 /** Editor API handed to the host via `onReady`. Calls after teardown are silent no-ops. */
 export type EditorFns = {
+	/** Stored-document JSON (`''` when empty). Same shape as `initialValue`/`setJSON`. */
 	getJSON: () => string;
+	/** One-way serialization (tiptap markdown): the form's markdown tab is a read-only view. */
 	getMarkdown: () => string;
+	/** Replace the document; invalid JSON renders an empty doc and surfaces via `onContentError` (never throws). */
 	setJSON: (json: string) => void;
 };
 
@@ -39,12 +42,17 @@ export type HostProps = {
 	onContentError?: (message: string) => void;
 	/** Override image upload (receives uploadUrl via closure if you need it). */
 	uploadImage?: (file: File) => Promise<UploadResult>;
-	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided). */
+	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided).
+	 * When both are absent the editor warns (`UPLOAD_NOT_CONFIGURED_MESSAGE`)
+	 * instead of POSTing — there is no portable default. */
 	uploadUrl?: string;
 	/** Context-menu config, read live (defaults to global `editorMenus` for
 	 * backwards compat). Swapping the object post-mount takes effect without
 	 * remounting. */
 	menus?: EditorMenusConfig;
-	/** App chrome height for readonly find-bar clamp (default 0 — the portable default; WebLARS passes 56 for its h-14 header). */
+	/** App chrome height for the sticky toolbar offset + readonly find-bar clamp
+	 * (default 0 — the portable default). WebLARS passes the stacked sticky
+	 * sum: 56 (NavHeader h-14) + 56 (form bar h-14) = 112 on edit pages, 56 on
+	 * the view page (NavHeader only). Clamped to `max(0, finite)` at mount. */
 	headerHeight?: number;
 };

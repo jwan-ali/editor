@@ -7,9 +7,13 @@ import { bubbleFlipFor, TABLE_BUBBLE_HEIGHT_PX } from './placement';
 
 // Re-exported for TableHandles.svelte: the bubble's flip decision lives with
 // the other placement math, and the component shouldn't import placement.ts
-// directly (its positioning is otherwise DOM-template work).
-export const tableBubbleFlipsBelow = (openRect: { bottom: number }): boolean =>
-	bubbleFlipFor(openRect, TABLE_BUBBLE_HEIGHT_PX);
+// directly (its positioning is otherwise DOM-template work). Measured height
+// wins when the caller has it (taller bubbles from custom menus mis-flip
+// against the constant); the constant is the fallback before first render.
+export const tableBubbleFlipsBelow = (
+	openRect: { bottom: number; top?: number },
+	measuredHeight: number | null = null
+): boolean => bubbleFlipFor(openRect, measuredHeight ?? TABLE_BUBBLE_HEIGHT_PX);
 
 export type HandleSide = 'row' | 'column';
 

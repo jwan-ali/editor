@@ -29,6 +29,7 @@ export function createHoverTracker(opts: {
 	let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 	let hoverTargetEl: HTMLElement | null = null;
 	let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
+	let lastPointer = { x: 0, y: 0 };
 
 	// Hover tracking: arm the open timer for the link/image under the pointer.
 	// Skipped while a drag is in progress (e.buttons), while the link form is
@@ -40,8 +41,10 @@ export function createHoverTracker(opts: {
 		containerEl: HTMLElement | null | undefined,
 		e: PointerEvent
 	) {
+		lastPointer = { x: e.clientX, y: e.clientY };
 		if (!t || opts.isLinkFormOpen() || !containerEl?.contains(t) || e.buttons !== 0) {
 			clearTimeout(hoverTimer);
+			hoverTimer = undefined;
 			hoverTargetEl = null;
 			return;
 		}
@@ -59,9 +62,21 @@ export function createHoverTracker(opts: {
 					hoverTargetEl = null;
 					hoverTimer = undefined;
 					// Re-check at fire time: a link form opened during the
-					// delay must suppress the bubble underneath it.
+					// delay must suppress the bubble underneath it, and a
+					// pointer that already left must not flash the bubble.
 					if (opts.isLinkFormOpen()) return;
 					if (typeof document !== 'undefined' && !el.isConnected) return;
+					if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
+						try {
+							const under = document.elementFromPoint(lastPointer.x, lastPointer.y);
+							// Pointer demonstrably elsewhere — suppress the flash.
+							// (Containment counts as "on it". jsdom has no
+							// layout — fall through to open on throw/null.)
+							if (under && under !== el && !el.contains(under)) return;
+						} catch {
+							// No layout — fall through to open.
+						}
+					}
 					opts.openMenu(type, el);
 				}, showDelay);
 			}
@@ -78,7 +93,20 @@ export function createHoverTracker(opts: {
 	function graceCloseHoverMenu(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
 		const menu = opts.getMenu();
 		if (!menu || (menu.type !== 'link' && menu.type !== 'image')) return;
-		if (opts.isLinkFormOpen()) return;
+		// The link form opening cancels any pending grace-close: the timer
+		// below would otherwise kill the newborn form via closeMenu.
+		if (opts.isLinkFormOpen()) {
+			clearTimeout(closeGraceTimer);
+			closeGraceTimer = undefined;
+			return;
+		}
+		const menus = opts.getMenus();
+		if (!menus.enabled) {
+			clearTimeout(closeGraceTimer);
+			closeGraceTimer = undefined;
+			opts.closeMenu();
+			return;
+		}
 		if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return;
 		const under = document.elementFromPoint(e.clientX, e.clientY);
 		if (
@@ -86,6 +114,7 @@ export function createHoverTracker(opts: {
 			(opts.getMenuEl()?.contains(under) || menu.el.contains(under) || openPanelEl?.contains(under))
 		) {
 			clearTimeout(closeGraceTimer);
+			closeGraceTimer = undefined;
 		} else {
 			clearTimeout(closeGraceTimer);
 			closeGraceTimer = setTimeout(() => {

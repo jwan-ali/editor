@@ -94,6 +94,10 @@ export function createFindState(
 	}
 
 	function setReplaceTerm(term: string) {
+		// Symmetric with `findTerm` state: keep the bound input and the
+		// extension in sync (FindPanel binds `findReplaceTerm` and calls this
+		// on input).
+		findReplaceTerm = term;
 		findCommands()?.setReplaceTerm(term);
 	}
 
@@ -174,6 +178,8 @@ export function createFindState(
 			scrollRaf = undefined;
 			// Re-read inside the frame: a keystroke between schedule and run
 			// must scroll to the new match, not the stale captured one.
+			// (No isConnected guard: scrolling a detached node in tests is a
+			// harmless no-op, and a detached editor scrolls nowhere visible.)
 			const inner = findStorage();
 			if (!inner || inner.currentIndex == null || inner.results.length === 0) return;
 			const fresh = inner.results[inner.currentIndex as number];
@@ -242,22 +248,38 @@ export function createFindState(
 
 	// After ANY open: seed the input from the selection, run the search on
 	// it, and focus the input (next tick — the panel only renders after the
-	// slot change).
+	// slot change). Generation-guarded: close → reopen races a stale frame
+	// that must not focus after displacement.
+	let openEpoch = 0;
 	async function afterOpened() {
+		const epoch = ++openEpoch;
 		seedFromSelection();
 		applyFindTerm();
 		await tick();
+		if (epoch !== openEpoch) return;
 		if (getPanel()?.openMenu !== 'find') return;
 		findInput?.focus();
 	}
 
 	// After ANY close (Escape, ✕, another panel taking the slot): clear the
-	// extension's search — otherwise its decorations outlive the bar — and
-	// hand focus back to the document.
+	// extension's search — otherwise its decorations outlive the bar. Focus
+	// returns to the document only on explicit close (slot empty); a
+	// displacement to another panel leaves focus for the new panel. Counters
+	// reset so a reopened bar never flashes stale counts.
 	function afterClosed() {
+		openEpoch++;
 		cancelScrollRaf();
 		clearSearch();
-		getEditor()?.chain().focus().run();
+		findIndex = 0;
+		findTotal = 0;
+		if (getPanel()?.openMenu) return;
+		const editor = getEditor();
+		if (!editor || editor.isDestroyed) return;
+		try {
+			editor.chain().focus().run();
+		} catch {
+			// Destroyed between close and focus — nothing to do.
+		}
 	}
 
 	// Programmatic open (Ctrl/Cmd+F). Force-open: re-seeds and re-focuses even

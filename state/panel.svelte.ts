@@ -48,7 +48,7 @@ const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 
 export function createPanelState(opts: {
 	getReadonly: () => boolean;
-	/** App chrome height for readonly find-bar clamp (default 0 — pass the app header height, e.g. 56 for h-14). Pass a getter to stay reactive to prop changes. */
+	/** App chrome height for the sticky offset + readonly find-bar clamp (default 0 — pass the stacked sticky sum, e.g. 112 for NavHeader 56 + form bar 56). Pass a getter to stay reactive to prop changes. */
 	headerHeight?: number | (() => number);
 }) {
 	const headerH = () =>
@@ -161,11 +161,22 @@ export function createPanelState(opts: {
 
 	// use:panel — position a freshly-rendered panel under its trigger. The
 	// menu id is not needed: the slot (openMenu) already carries it.
+	// Repositions on content-size change (palette swap, font load) via
+	// ResizeObserver so the anchor never drifts.
 	function panelAction(el: HTMLDivElement) {
 		openPanelEl = el;
 		positionPanel(el);
+		let ro: ResizeObserver | null = null;
+		if (typeof ResizeObserver !== 'undefined') {
+			ro = new ResizeObserver(() => {
+				if (openPanelEl === el) positionPanel(el);
+			});
+			ro.observe(el);
+		}
 		return {
 			destroy: () => {
+				ro?.disconnect();
+				ro = null;
 				if (openPanelEl === el) openPanelEl = null;
 			}
 		};
@@ -174,20 +185,28 @@ export function createPanelState(opts: {
 	function positionPanel(el: HTMLDivElement) {
 		const anchor = openTriggerEl;
 		const id = openMenu;
-		if (!anchor || !id) return;
+		// Unanchored open (openMenuForced('find', null)): pin to the
+		// viewport default margin instead of rendering at the CSS top-left.
+		if (!id) return;
+		if (!anchor) {
+			el.style.left = `${getViewport().width > 480 ? 16 : 8}px`;
+			el.style.top = `${headerH() + 56}px`;
+			return;
+		}
 		const rect = anchor.getBoundingClientRect();
 		const width = el.offsetWidth;
 		if (opts.getReadonly() && id === 'find') {
 			const gap = 16;
 			const top = Math.max(headerH() + gap, rect.top - el.offsetHeight - gap);
 			const viewportWidth = getViewport().width;
+			let left: number;
 			if (viewportWidth - rect.right >= width + gap * 2) {
-				el.style.left = `${Math.max(gap, rect.right + gap)}px`;
-				el.style.top = `${top}px`;
+				left = Math.max(gap, rect.right + gap);
 			} else {
-				el.style.left = `${Math.max(gap, rect.left + rect.width / 2 - width / 2)}px`;
-				el.style.top = `${top}px`;
+				left = Math.max(gap, rect.left + rect.width / 2 - width / 2);
 			}
+			el.style.left = `${clampLeft(left, width, viewportWidth)}px`;
+			el.style.top = `${top}px`;
 			return;
 		}
 		const left = clampLeft(
@@ -204,6 +223,18 @@ export function createPanelState(opts: {
 	}
 
 	function panelKeys(e: KeyboardEvent) {
+		// Escape always closes (even from inputs — the find bar's own inputs
+		// stopPropagation their own Escape first, so this is the fallback for
+		// every other panel input). All other keys skip while typing.
+		if (e.key === 'Escape') {
+			handleMenuKeys(e, {
+				container: openPanelEl,
+				itemSelector: '.ed-item',
+				close: closeMenu,
+				trigger: openTriggerEl
+			});
+			return;
+		}
 		// Skip while typing in editable fields — INPUT/TEXTAREA/contenteditable.
 		const t = e.target as HTMLElement | null;
 		if (t?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;

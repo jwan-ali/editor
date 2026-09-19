@@ -49,6 +49,9 @@ export {
 	type CodeBlockViewProps,
 	type CodeBlockNodeView
 } from './code-block-highlight';
+// `buildLanguageOptions`/`GROUP_ORDER` are canonical in the public barrel
+// (`index.ts`); re-exported here as a rewiring alias so existing
+// `internals` deep-imports keep working — import from the barrel for new code.
 export {
 	buildLanguageOptions,
 	GROUP_ORDER,

@@ -2,6 +2,10 @@
 
 /* Tokens imported from ./tokens.css — not repeated here. */
 
+/* Progressive enhancement: `color-mix()` overrides follow plain-color
+   fallbacks throughout (older webviews use the first declaration, modern
+   ones the second). Intentional duplication, not dead code. */
+
 /* ── Shared primitives ──────────────────────────────────── */
 /* Zero-specificity reset: `:where` keeps this at 0,0,0 so bare-class button
    rules below win without the `button.`-prefix ladder. */
@@ -87,7 +91,7 @@ button.ed-trig--lbl {
 }
 .ed-tbb:disabled {
 	opacity: 0.4;
-	pointer-events: none;
+	cursor: not-allowed;
 }
 
 /* Generic buttons (panels/forms). `button.` prefix: the `.tiptap-wrap
@@ -113,27 +117,27 @@ button.ed-btn {
    padding/`font: inherit`) out-specifies a bare class and would strip
    padding and background back to plain text — same trick as
    `button.ed-btn--find` / `button.ed-btn--outline`. */
+/* Shared primary-button fill (sm + xs differ only in size): one place for
+   the background/foreground so the ramp cannot drift. */
+button.ed-btn--sm,
+button.ed-btn--xs {
+	background: var(--ed-primary);
+	color: var(--ed-primary-fg);
+}
+button.ed-btn--sm:hover,
+button.ed-btn--xs:hover {
+	background: var(--ed-primary);
+	background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
+}
 button.ed-btn--sm {
 	height: 2rem;
 	padding: 0 0.75rem;
 	font-size: 0.8125rem;
-	background: var(--ed-primary);
-	color: var(--ed-primary-fg);
-}
-button.ed-btn--sm:hover {
-	background: var(--ed-primary);
-	background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
 }
 button.ed-btn--xs {
 	height: 1.625rem;
 	padding: 0 0.5rem;
 	font-size: 0.75rem;
-	background: var(--ed-primary);
-	color: var(--ed-primary-fg);
-}
-button.ed-btn--xs:hover {
-	background: var(--ed-primary);
-	background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
 }
 button.ed-btn--xs.ed-btn--outline {
 	border: 1px solid var(--ed-muted-fg);
@@ -207,8 +211,7 @@ button.ed-btn--icon:hover {
 }
 .ed-btn:disabled {
 	opacity: 0.5;
-	cursor: default;
-	pointer-events: none;
+	cursor: not-allowed;
 }
 /* Placed after the shared icon-square rule above: at equal specificity
    the color must win over that rule's --ed-muted-fg. (Before this move,
@@ -243,11 +246,12 @@ button.ed-danger {
 .tiptap-edit .tiptap-editor {
 	min-height: 400px;
 	/* The document scrolls inside the editor itself — the content area
-	   is capped to the space under the sticky bars (form top bar + this
+	   is capped to the space under the sticky bars (host chrome + this
 	   toolbar), so editing and find & replace move the editor's scroll
 	   position, never the page's.
-	   --ed-header-h is the host chrome height (WebLARS passes 56px for its
-	   h-14 header; portable default is 0). 4.5rem is the editor chrome
+	   --ed-header-h is the stacked sticky chrome height (WebLARS passes 112px
+	   on edit pages = NavHeader 56 + form bar 56, 56px on the view page;
+	   portable default is 0). 4.5rem is the editor chrome
 	   (toolbar + margins) that remains when the header is 0 — 8rem was the
 	   old header+chrome sum. */
 	max-height: calc(100vh - var(--ed-header-h, 0px) - 4.5rem);
@@ -717,7 +721,7 @@ button.ed-danger {
 
 /* ── Find & replace highlights ──────────────────────────── */
 /* Decorations from the FindAndReplace extension; amber = any match,
-	   deeper = current. */
+   deeper = current. */
 .tiptap-wrap .find-and-replace-result {
 	border-radius: 0.125rem;
 	background: rgb(245 158 11 / 0.35);
@@ -727,6 +731,20 @@ button.ed-danger {
 	border-radius: 0.125rem;
 	background: rgb(245 158 11 / 0.7);
 	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.85);
+}
+/* Dark: stronger alpha + dark text stays legible over code/pre surfaces. */
+.dark .tiptap-wrap .find-and-replace-result,
+[data-ed-theme='dark'] .tiptap-wrap .find-and-replace-result,
+.tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result {
+	background: rgb(245 158 11 / 0.45);
+	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.6);
+}
+.dark .tiptap-wrap .find-and-replace-result-current,
+[data-ed-theme='dark'] .tiptap-wrap .find-and-replace-result-current,
+.tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result-current {
+	background: rgb(251 191 36 / 0.85);
+	box-shadow: 0 0 0 1px rgb(251 191 36 / 1);
+	color: #171717;
 }
 
 /* ── Dropdown panels ────────────────────────────────────── */
@@ -918,9 +936,10 @@ button.ed-sw {
 	transition: box-shadow 120ms;
 }
 /* Lift out of the stack so the ring is not clipped by the swatch painted
-	   after it — the whole circle has to be visible to judge the color. */
+   after it — the whole circle has to be visible to judge the color. */
 button.ed-sw:hover,
-button.ed-sw.is-on {
+button.ed-sw.is-on,
+button.ed-sw:focus-visible {
 	z-index: 1;
 }
 button.ed-sw:hover {
@@ -1020,12 +1039,8 @@ button.ed-clear:hover {
 	flex: 1;
 	min-width: 0;
 }
-.ed-form > .ed-btn {
-	flex-shrink: 0;
-	/* Same footprint as the find bar's Replace/All buttons (min-width on
-	   `button.ed-btn--find`), so the link form's Apply/Cancel match them. */
-	min-width: 3.25rem;
-}
+/* (Removed: `.ed-form > .ed-btn` — buttons moved into `.ed-form-row`; the
+   row rule above owns their sizing now.) */
 .ed-form--ctx .ed-in {
 	height: 1.75rem;
 }
@@ -1126,7 +1141,7 @@ button.ed-ftgl.is-on {
 }
 button.ed-ftgl:disabled {
 	opacity: 0.4;
-	pointer-events: none;
+	cursor: not-allowed;
 }
 
 /* ── Floating context-menu bubble ───────────────────────── */
@@ -1144,9 +1159,9 @@ button.ed-ftgl:disabled {
 	transform: translate(-50%, 0);
 }
 /* Link preview card: URL first (the information you hover for), then
-   labeled actions — replaces the unlabeled icon row for links. */
+   labeled actions — replaces the unlabeled icon row for links. (Inherits
+   the base translate; only the padding differs.) */
 .ed-bubble--card {
-	transform: translate(-50%, -100%);
 	padding: 0;
 }
 .ed-linkcard {
@@ -1221,8 +1236,11 @@ button.ed-linkcard-act:hover {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 0.875rem;
-	height: 1.25rem;
+	/* 24px minimum target (WCAG 2.5.8): offset outside the table edge so the
+	   larger hit area never covers cell content. */
+	width: 1.5rem;
+	height: 1.5rem;
+	margin-left: -0.3125rem;
 	padding: 0;
 	color: var(--ed-muted-fg);
 	background: var(--ed-popover-bg);
@@ -1327,14 +1345,18 @@ button.ed-linkcard-act:hover {
 	background: var(--ed-primary);
 	color: var(--ed-primary-fg);
 	/* Hairline border in the pill's own foreground keeps the container
-		   readable when it floats over a surface close to its own colour. */
+	   readable when it floats over a surface close to its own colour. */
 	border: 1px solid var(--ed-primary-fg);
-	border: 1px solid color-mix(in srgb, var(--ed-primary-fg) 22%, transparent);
 	padding: 0.25rem 0.625rem;
 	font-size: 0.75rem;
 	line-height: 1.125rem;
 	font-weight: 500;
-	white-space: nowrap;
+	/* Wrap (not nowrap): clamped x still overflows on narrow viewports with
+	   long labels — max-width keeps the pill on-screen. */
+	white-space: normal;
+	max-width: min(20rem, calc(100vw - 2rem));
+	max-width: min(20rem, calc(100dvw - 2rem));
+	text-align: center;
 	pointer-events: none;
 	/* Same geometry as --ed-shadow-pop but darker alphas: the tooltip
 	   flies over arbitrary content, unlike panels over the page card. */
@@ -1342,6 +1364,14 @@ button.ed-linkcard-act:hover {
 		0 10px 15px -3px rgb(0 0 0 / 0.25),
 		0 4px 6px -4px rgb(0 0 0 / 0.2);
 	animation: ed-tip-in 130ms ease-out;
+}
+@supports (background: color-mix(in srgb, red 50%, transparent)) {
+	.ed-tip {
+		border-color: color-mix(in srgb, var(--ed-primary-fg) 22%, transparent);
+	}
+	.ed-tip-kbd {
+		background: color-mix(in srgb, var(--ed-primary-fg) 18%, transparent);
+	}
 }
 .ed-tip.below {
 	transform: translate(-50%, 0);
@@ -1359,7 +1389,7 @@ button.ed-linkcard-act:hover {
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	font-size: 10px;
 	background: var(--ed-primary-fg);
-	background: color-mix(in srgb, var(--ed-primary-fg) 18%, transparent);
+	/* color-mix enhancement lives in the @supports block above. */
 }
 
 /* ── Coarse pointers (touch) ────────────────────────────── */
@@ -1384,8 +1414,8 @@ button.ed-linkcard-act:hover {
 		height: 1.75rem;
 	}
 	.tiptap-wrap .tbl-handle {
-		width: 1.25rem;
-		height: 1.75rem;
+		width: 1.75rem;
+		height: 2rem;
 	}
 	.tiptap-wrap button.ed-ftgl {
 		height: 1.75rem;

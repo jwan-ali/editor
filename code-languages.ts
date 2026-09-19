@@ -53,6 +53,8 @@ const LABELS: Record<string, string> = {
 	xml: 'HTML/XML',
 	markdown: 'Markdown',
 	graphql: 'GraphQL',
+	// One grammar covers both: highlight.js ships a single `ini` grammar
+	// used for TOML and INI (TOML is a strict superset for highlighting).
 	ini: 'TOML/INI',
 	diff: 'Diff',
 	makefile: 'Makefile',
@@ -181,14 +183,17 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 	const options: LanguageOption[] = [];
 	const seen = new Set<string>();
 
-	const push = (value: string) => {
+	const pushOther = (value: string) => {
 		if (seen.has(value) || !available.has(value)) return;
 		seen.add(value);
 		options.push({ value, label: LABELS[value] ?? value, group: 'Other' });
 	};
 
-	for (const group of Object.keys(GROUPS) as LangGroup[]) {
-		for (const id of GROUPS[group] ?? []) {
+	// GROUP_ORDER is canonical (not Object.keys(GROUPS)): a later group
+	// addition must not silently drift menu order.
+	for (const group of GROUP_ORDER) {
+		if (group === 'Other') continue;
+		for (const id of GROUPS[group as LangGroup] ?? []) {
 			if (!available.has(id) || seen.has(id)) continue;
 			seen.add(id);
 			options.push({
@@ -202,7 +207,7 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 	// Loaded grammars not mentioned in the catalog (or future additions)
 	// stay visible under "Other" instead of silently vanishing.
 	const rest = [...available].filter((id) => !seen.has(id)).sort();
-	for (const id of rest) push(id);
+	for (const id of rest) pushOther(id);
 
 	return options;
 }

@@ -4,37 +4,38 @@
 
 /** Cap for the stem: a 500-char title must not become a 500-char filename
  * (classic filesystem limits are 255 bytes; leave room for extension/suffixes). */
-const MAX_FILENAME_BASE = 100;
+export const MAX_FILENAME_BASE = 100;
 
 /** Windows-reserved basenames: never hand one out (with or without the
  * extension the caller appends after this stem). */
 const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
-/** Turns a page title into a safe filename stem (no extension). */
-export function safeFilenameBase(title: string): string {
+/** Turns a page title into a safe filename stem (no extension). Nullish
+ * titles (a route handing `undefined`) become `'untitled'` — mirrors
+ * `normalizeUrl`'s empty handling. */
+export function safeFilenameBase(title: string | null | undefined): string {
+	const input = title ?? '';
 	// Array.from (not slice): slicing a UTF-16 string can split a surrogate
 	// pair and leave a lone surrogate in the filename.
 	const base = Array.from(
-		title
+		input
 			.trim()
-			// C0 controls + DEL first: \n/\r would otherwise flow into a
-			// Content-Disposition header (500) and are illegal on Windows.
+			// C0 controls + DEL + Unicode format/bidi controls first: \n/\r
+			// would otherwise flow into a Content-Disposition header (500),
+			// \u202E enables `evil\u202Efdp.exe` spoofing, \u200B splits names.
 			// eslint-disable-next-line no-control-regex
 			.replace(/[\x00-\x1F\x7F]/g, '-')
+			.replace(/[\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, '')
 			.replace(/[\\/:*?"<>|]/g, '-')
 			.replace(/\s+/g, '-')
 			.replace(/-+/g, '-')
 	)
 		.slice(0, MAX_FILENAME_BASE)
 		.join('')
-		// Slicing can leave a trailing dash; leading dots make dotfiles on
-		// Unix and trailing dots/spaces are stripped by Windows Explorer.
-		// Leading dashes (e.g. from a stripped control prefix) confuse CLI
-		// flags — strip those too.
-		.replace(/^-+/, '')
-		.replace(/-+$/, '')
-		.replace(/^\.+/, '')
-		.replace(/[.\s]+$/, '');
+		// Single trim pass (order-independent): leading dashes/dots and
+		// trailing dashes/dots/spaces in one sweep — the old sequential
+		// strips left `-hello-` from `...-hello-...`.
+		.replace(/^[-.]+|[-.\s]+$/g, '');
 	if (!base) return 'untitled';
 	if (WINDOWS_RESERVED_RE.test(base)) return `_${base}`;
 	return base;

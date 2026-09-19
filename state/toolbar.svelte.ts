@@ -125,6 +125,10 @@ const HEADING_PROBES = [
 	['heading4', 4]
 ] as const;
 
+// Align probe order (justify → left): hoisted so the per-frame refresh does
+// not allocate.
+const ALIGN_PROBE_ORDER: AlignKey[] = ['justify', 'right', 'center', 'left'];
+
 export function createToolbarState(getEditor: () => Editor | null) {
 	const tb = $state({
 		undo: false,
@@ -148,6 +152,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 
 	let pending = false;
 	let raf: ReturnType<typeof requestAnimationFrame> | undefined;
+	let destroyed = false;
 
 	function readToolbar() {
 		const editor = getEditor();
@@ -173,26 +178,32 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		tb.color = typeof textStyle.color === 'string' && textStyle.color ? textStyle.color : null;
 		const hl = editor.getAttributes('highlight');
 		tb.highlight = typeof hl.color === 'string' && hl.color ? hl.color : null;
-		const aligns: AlignKey[] = ['justify', 'right', 'center', 'left'];
-		tb.align = aligns.find((a) => editor.isActive({ textAlign: a })) ?? 'left';
+		tb.align = ALIGN_PROBE_ORDER.find((a) => editor.isActive({ textAlign: a })) ?? 'left';
 	}
 
 	/** Immediate — for blur/selectionUpdate and tests. */
 	function refreshToolbar() {
+		if (destroyed) return;
 		readToolbar();
 	}
 
 	/** Coalesced to next frame — for `transaction` (fires on every keystroke). */
 	function refreshToolbarDeferred() {
-		if (pending) return;
+		if (destroyed || pending) return;
 		pending = true;
 		raf = requestAnimationFrame(() => {
 			pending = false;
 			raf = undefined;
+			if (destroyed) return;
 			readToolbar();
 		});
 	}
 
+	/**
+	 * Cancel a pending deferred refresh without tearing down the state.
+	 * `destroy()` calls this and then blocks future refreshes; callers that
+	 * only need to drop one frame use this.
+	 */
 	function cancelDeferred() {
 		if (raf !== undefined) cancelAnimationFrame(raf);
 		raf = undefined;
@@ -200,6 +211,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	}
 
 	function destroy() {
+		destroyed = true;
 		cancelDeferred();
 	}
 

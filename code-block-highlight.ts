@@ -1,11 +1,6 @@
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
-import {
-	buildLanguageOptions,
-	GROUP_ORDER,
-	type GroupedLanguageRow,
-	type LanguageOption
-} from './code-languages';
+import { buildLanguageOptions, GROUP_ORDER, type GroupedLanguageRow } from './code-languages';
 import { handleMenuKeys } from './roving';
 import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
 
@@ -14,6 +9,10 @@ import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
 // lazily so a page without a code block never pays for them. The extra
 // grammars register asynchronously; `buildLanguageMenu` reads whichever are
 // available at open time, unknown languages still fall back to auto/ plaintext.
+//
+// Portable note: `lowlight` is a module-singleton — hosts must not
+// `register()` grammars directly (use `ensureExtraGrammars()`); the check
+// icon carries the `code-lang-ic` class, the chevron is decorative.
 export const lowlight = createLowlight(common);
 
 let extrasRegistered = false;
@@ -51,10 +50,25 @@ export function ensureExtraGrammars(): Promise<void> {
 	return extrasPromise;
 }
 
-const CHEVRON_SVG =
-	'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const CHECK_SVG =
 	'<svg class="code-lang-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+// DOM-built chevron (Trusted-Types CSP blocks `insertAdjacentHTML`): same
+// markup as CHEVRON_SVG, constructed so both icons share one path.
+function buildChevron(): SVGSVGElement {
+	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+	svg.setAttribute('viewBox', '0 0 24 24');
+	svg.setAttribute('fill', 'none');
+	svg.setAttribute('stroke', 'currentColor');
+	svg.setAttribute('stroke-width', '2');
+	svg.setAttribute('stroke-linecap', 'round');
+	svg.setAttribute('stroke-linejoin', 'round');
+	svg.setAttribute('aria-hidden', 'true');
+	const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+	path.setAttribute('d', 'm6 9 6 6 6-6');
+	svg.append(path);
+	return svg;
+}
 
 // ── Language menu factory ──────────────────────────────────────────────
 // Extracted from the addNodeView closure so the menu construction is
@@ -102,7 +116,7 @@ function getGroupedLanguageRows(): GroupedLanguageRow[] {
 		else byGroup.set(g, [opt]);
 	}
 	for (const arr of byGroup.values())
-		arr.sort((a, b) => a.label.localeCompare((b as LanguageOption).label));
+		arr.sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }));
 	const rows: GroupedLanguageRow[] = [];
 	for (const group of GROUP_ORDER) {
 		const bucket = byGroup.get(group);
@@ -144,7 +158,8 @@ export function buildLanguageMenu(opts: {
 		row.className = 'code-lang-opt';
 		row.setAttribute('role', 'option');
 		row.setAttribute('tabindex', '-1');
-		row.append(checkTpl.content.firstElementChild!.cloneNode(true));
+		const check = checkTpl.content.firstElementChild;
+		if (check) row.append(check.cloneNode(true));
 		const lbl = document.createElement('span');
 		lbl.className = 'code-lang-opt-lbl';
 		lbl.textContent = label;
@@ -255,7 +270,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		trigger.setAttribute('aria-expanded', 'false');
 		labelEl = document.createElement('span');
 		labelEl.className = 'code-lang-lbl';
-		trigger.insertAdjacentHTML('beforeend', CHEVRON_SVG);
+		trigger.append(buildChevron());
 		trigger.prepend(labelEl);
 		labelEl.textContent = labelForId((node.attrs.language as string) ?? '');
 
@@ -280,6 +295,12 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	}
 
 	function labelForId(language: string): string {
+		// Memoized rows carry the same labels without rebuilding from
+		// `listLanguages()` per node update — fall back to a fresh build only
+		// when the memo is empty (SSR/first render).
+		const rows = getGroupedLanguageRows();
+		const hit = rows.find((r) => r.kind === 'item' && r.value === language);
+		if (hit && hit.kind === 'item') return hit.label;
 		const options = buildLanguageOptions(lowlight.listLanguages());
 		return options.find((o) => o.value === language)?.label ?? language;
 	}
@@ -350,8 +371,9 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		const knownAtOpen = lowlight.listLanguages().length;
 		// Late grammars (powershell/dockerfile/nginx) arrive async: rebuild the
 		// open menu once so a first open made before the chunks land still
-		// lists them, preserving scroll + focus. A failed load resolves with
-		// no new languages and rebuilds nothing.
+		// lists them, preserving scroll + focus. `ensureExtraGrammars` never
+		// rejects (offline resolves silently), so no catch is needed — a
+		// failed load simply rebuilds nothing.
 		void ensureExtraGrammars().then(() => {
 			if (!open || !menu) return;
 			if (lowlight.listLanguages().length === knownAtOpen) return;
@@ -382,10 +404,18 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		window.addEventListener('resize', onWindowChange);
 		// Native selects reveal the selected option when opened. Focus
 		// without scrolling (the scroll listener would otherwise see it),
-		// then bring the row into view explicitly.
+		// then bring the row into view within the menu container only —
+		// never the page behind it.
 		const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
 		current?.row.focus({ preventScroll: true });
-		current?.row.scrollIntoView?.({ block: 'nearest' } as ScrollIntoViewOptions);
+		if (current && menu) {
+			const menuTop = menu.scrollTop;
+			const menuBottom = menuTop + menu.clientHeight;
+			const rowTop = current.row.offsetTop;
+			const rowBottom = rowTop + current.row.offsetHeight;
+			if (rowTop < menuTop) menu.scrollTop = rowTop;
+			else if (rowBottom > menuBottom) menu.scrollTop = rowBottom - menu.clientHeight;
+		}
 	}
 
 	function close(refocusTrigger: boolean) {

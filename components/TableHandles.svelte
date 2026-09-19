@@ -195,9 +195,24 @@
 			getEditor()?.chain().focus().run();
 			return;
 		}
-		if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+		if (e.key === 'Home' || e.key === 'End') {
+			e.preventDefault();
+			const items = [...(bubbleEl?.querySelectorAll<HTMLElement>('.ed-cmb') ?? [])];
+			if (!items.length) return;
+			items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+			return;
+		}
+		if (
+			e.key !== 'ArrowRight' &&
+			e.key !== 'ArrowLeft' &&
+			e.key !== 'ArrowDown' &&
+			e.key !== 'ArrowUp'
+		) {
+			return;
+		}
 		e.preventDefault();
-		roveFocus(bubbleEl, '.ed-cmb', document.activeElement, e.key === 'ArrowRight' ? 1 : -1);
+		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+		roveFocus(bubbleEl, '.ed-cmb', document.activeElement, dir as 1 | -1);
 	}
 
 	function closeBubble() {
@@ -205,6 +220,7 @@
 		openTableEl = null;
 		openRect = null;
 		preview = null;
+		measuredBelow = null;
 	}
 
 	function onDocPointerDown(e: PointerEvent) {
@@ -214,7 +230,30 @@
 		closeBubble();
 	}
 
-	function onWindowScrollOrResize() {
+	// Measured flip correction: the constant assumes ~210px; custom menus
+	// make the bubble taller and mis-flip near the viewport bottom. After
+	// render, re-decide from the real height.
+	let bubbleEl: HTMLDivElement | null = $state(null);
+	let measuredBelow: boolean | null = $state(null);
+	$effect(() => {
+		if (!openHandle || !openRect || !bubbleEl) {
+			measuredBelow = null;
+			return;
+		}
+		const h = bubbleEl.offsetHeight;
+		if (h > 0) measuredBelow = tableBubbleFlipsBelow(openRect, h);
+	});
+
+	function onWindowScrollOrResize(e?: Event) {
+		// Editor-container scroll moves the table under stale handles: drop
+		// the open bubble (its anchor rect is stale) but keep the handles —
+		// the next pointermove recomputes them. Outside scroll closes all.
+		const target = e?.target as Node | null;
+		const containerEl = getContainerEl?.();
+		if (target && containerEl && containerEl.contains(target)) {
+			closeBubble();
+			return;
+		}
 		closeBubble();
 		handles = [];
 		handlesTableEl = null;
@@ -259,13 +298,15 @@
 		{@const actions = bubbleActions(openHandle)}
 		{@const below = tableBubbleFlipsBelow(openRect)}
 		<div
+			bind:this={bubbleEl}
 			class="ed-bubble tbl-bubble"
-			class:below
-			style="left: {openRect.left + openRect.width / 2}px; top: {below
+			class:below={measuredBelow ?? below}
+			style="left: {openRect.left + openRect.width / 2}px; top: {(measuredBelow ?? below)
 				? openRect.top - 4
 				: openRect.bottom + 4}px;"
 			role="toolbar"
 			aria-label="Table actions"
+			aria-orientation="horizontal"
 			tabindex="-1"
 			onpointerdown={(e) => e.stopPropagation()}
 			onkeydown={(e) => bubbleKeys(e, e.currentTarget)}

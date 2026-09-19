@@ -29,29 +29,29 @@ describe('SlashCommandList', () => {
 	beforeEach(() => {
 		Element.prototype.scrollIntoView ??= vi.fn();
 	});
-	it('exposes listbox semantics with the active option selected', async () => {
+	it('exposes menu semantics with the active option marked current', async () => {
 		const { instance } = mountList(ITEMS);
 		try {
 			await tick();
 			const pop = document.body.querySelector('.sc-pop');
-			expect(pop?.getAttribute('role')).toBe('listbox');
-			const options = [...document.body.querySelectorAll('[role="option"]')];
+			expect(pop?.getAttribute('role')).toBe('menu');
+			const options = [...document.body.querySelectorAll('[role="menuitem"]')];
 			expect(options).toHaveLength(2);
-			expect(options[0].getAttribute('aria-selected')).toBe('true');
-			expect(options[1].getAttribute('aria-selected')).toBe('false');
+			expect(options[0].getAttribute('aria-current')).toBe('true');
+			expect(options[1].getAttribute('aria-current')).not.toBe('true');
 		} finally {
 			await unmount(instance);
 			document.body.replaceChildren();
 		}
 	});
 
-	it('renders a disabled empty state instead of an empty box', async () => {
+	it('renders a status empty state instead of an empty box', async () => {
 		const { instance } = mountList([]);
 		try {
 			await tick();
 			const empty = document.body.querySelector('.sc-empty');
-			expect(empty?.textContent).toContain('No matches');
-			expect(empty?.getAttribute('aria-disabled')).toBe('true');
+			expect(empty?.textContent).toContain('No matching commands');
+			expect(empty?.getAttribute('role')).toBe('status');
 			expect(document.body.querySelectorAll('.sc-item')).toHaveLength(0);
 		} finally {
 			await unmount(instance);

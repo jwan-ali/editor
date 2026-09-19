@@ -104,9 +104,14 @@
 		</div>
 		<!-- One always-present live region (the TableGrid label's pattern):
 		     a span that mounts per keystroke is announced unreliably. -->
-		<span class="ed-count" class:ed-miss={find.findTotal === 0} aria-live="polite">
+		<span
+			class="ed-count"
+			class:ed-miss={find.findTotal === 0}
+			aria-live="polite"
+			aria-atomic="true"
+		>
 			{#if find.findTotal > 0}{find.findIndex + 1}/{find.findTotal}{:else if find.findTerm}No
-				results{/if}
+				results{:else}&nbsp;{/if}
 		</span>
 	</div>
 	<!-- Match navigation is mode-agnostic (readonly users step through
@@ -190,11 +195,11 @@
 				type="button"
 				class="ed-btn ed-btn--find"
 				disabled={find.findTotal === 0}
-				aria-label="Replace all occurrences"
-				data-tip="Replace all occurrences"
+				aria-label="Replace all matches"
+				data-tip="Replace all matches"
 				onclick={() => find.replaceAll()}
 			>
-				All
+				Replace all
 			</button>
 		</div>
 	{/if}

@@ -4,9 +4,14 @@
 
 import { safeFilenameBase } from './filename';
 
-/** Turns a page title into a safe download filename. */
+/** How long the blob URL lives before revocation (Firefox/mobile need a tick). */
+export const REVOKE_OBJECT_URL_MS = 1000;
+
+/** Turns a page title into a safe download filename. A trailing `.md`
+ * (any case) is stripped first so `notes.md` doesn't become `notes.md.md. */
 export function markdownFilename(title: string): string {
-	return `${safeFilenameBase(title)}.md`;
+	const stem = title.replace(/\.md$/i, '');
+	return `${safeFilenameBase(stem)}.md`;
 }
 
 /** Triggers a browser download of `markdown` as a .md file.
@@ -20,16 +25,23 @@ export function downloadMarkdownFile(
 	container?: HTMLElement | DocumentFragment
 ): void {
 	if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+	const target = container ?? document.body;
+	// Head-phase SSR/hydration can hand us a null body — nothing to mount to.
+	if (!target) return;
 	const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
 	const url = URL.createObjectURL(blob);
-	const a = document.createElement('a');
-	a.href = url;
-	a.download = filename;
-	const target = container ?? document.body;
-	target.appendChild(a);
-	a.click();
-	a.remove();
-	// Deferred: revoking synchronously can pull the URL before the browser
-	// has taken its own reference for the download (notably Firefox/mobile).
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
+	try {
+		const a = document.createElement('a');
+		a.href = url;
+		// Sanitize: the download attribute flows into the filesystem.
+		a.download = markdownFilename(filename.replace(/\.md$/i, ''));
+		target.appendChild(a);
+		a.click();
+		a.remove();
+	} finally {
+		// Deferred: revoking synchronously can pull the URL before the browser
+		// has taken its own reference for the download (notably Firefox/mobile).
+		// In `finally` so a CSP-blocked click cannot leak the object URL.
+		setTimeout(() => URL.revokeObjectURL(url), REVOKE_OBJECT_URL_MS);
+	}
 }
