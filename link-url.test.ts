@@ -96,6 +96,20 @@ describe('openInNewTab', () => {
 			click.mockRestore();
 		}
 	});
+
+	it('mounts the transient anchor under an explicit container (shadow-root seam)', () => {
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		try {
+			const mount = document.createElement('div');
+			document.body.append(mount);
+			openInNewTab('https://example.com/x', mount);
+			expect(click).toHaveBeenCalledTimes(1);
+			expect(mount.querySelector('a')).toBe(null); // cleaned up after click
+			mount.remove();
+		} finally {
+			click.mockRestore();
+		}
+	});
 });
 
 describe('isSafeHref', () => {

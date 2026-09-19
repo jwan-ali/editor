@@ -31,9 +31,20 @@
 
 	const close = () => (onclose ? onclose() : panel.closeMenu());
 
+	// Rejected-protocol feedback: tiptap's setLink silently returns false for
+	// non-allowlisted schemes (javascript:/data:/…), so validate up front and
+	// keep the form open with an inline error instead of closing as if applied.
+	let linkError = $state<string | null>(null);
+
 	function applyLink() {
+		const url = normalizeUrl(linkUrl);
+		if (url && !isSafeHref(url)) {
+			linkError = 'That URL uses a protocol the editor does not allow.';
+			linkInput?.focus();
+			return;
+		}
+		linkError = null;
 		withEditor((editor) => {
-			const url = normalizeUrl(linkUrl);
 			if (url) editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
 			else editor.chain().focus().extendMarkRange('link').unsetLink().run();
 		});
@@ -54,7 +65,13 @@
 		bind:value={linkUrl}
 		placeholder="https://…"
 		aria-label="Link URL"
+		aria-invalid={linkError !== null}
+		autocomplete="off"
+		autocapitalize="off"
+		autocorrect="off"
+		spellcheck="false"
 		class="ed-in ed-grow"
+		oninput={() => (linkError = null)}
 		onkeydown={(e) => {
 			if (e.key === 'Escape') {
 				e.stopPropagation();
@@ -62,6 +79,9 @@
 			}
 		}}
 	/>
+	{#if linkError}
+		<p class="ed-form-err" role="alert">{linkError}</p>
+	{/if}
 	<button type="submit" class="ed-btn ed-btn--sm ed-btn--outline">Apply</button>
 	{#if compact}
 		<button

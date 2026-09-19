@@ -54,4 +54,11 @@ describe('markdownToPageContent', () => {
 	it('serializes empty markdown to the empty string', async () => {
 		expect(await markdownToPageContent('')).toBe('');
 	});
+
+	it('rejects imports over MAX_MARKDOWN_BYTES instead of OOMing the parse', async () => {
+		const { MAX_MARKDOWN_BYTES } = await import('./to-json');
+		await expect(markdownToPageContent('x'.repeat(MAX_MARKDOWN_BYTES + 1))).rejects.toThrow(
+			/Import too large/
+		);
+	});
 });

@@ -27,7 +27,10 @@ function makeEditor(cellRef: { el: HTMLTableElement | null }, cellPos = 3) {
 		'addColumnBefore',
 		'addColumnAfter',
 		'deleteRow',
-		'deleteColumn'
+		'deleteColumn',
+		'deleteTable',
+		'toggleHeaderRow',
+		'toggleHeaderColumn'
 	])
 		chain[n] = vi.fn(() => chain);
 	(chain as Record<string, unknown>).run = vi.fn(() => true);
@@ -264,18 +267,36 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
-	it('header toggles + delete-table dispatch through the shared runAction registry path', async () => {
+	it('header toggles dispatch band-aware (handle band, not registry); delete-table stays registry', async () => {
 		const m = await mountHandles();
 		pointerMove(60, 30);
 		await Promise.resolve();
 		handleButtons()[0]!.click();
 		await Promise.resolve();
-		// 'Header row' is not a band command → registry dispatch.
+		// 'Header row' is a band command now: it focuses the handle's row and
+		// toggles there instead of acting on wherever the caret sits.
 		const header = bubbleButtons()[2]!;
 		expect(header.getAttribute('aria-label')).toBe('Header row');
 		header.click();
 		await Promise.resolve();
-		expect(m.runAction).toHaveBeenCalledWith('toggleHeaderRow');
+		expect(m.chain.toggleHeaderRow).toHaveBeenCalledTimes(1);
+		expect(m.runAction).not.toHaveBeenCalled();
+		expect(bubble()).toBeNull();
+		await m.unmount();
+	});
+
+	it('delete-table dispatches through the shared runAction registry path', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		handleButtons()[0]!.click();
+		await Promise.resolve();
+		const buttons = bubbleButtons();
+		const del = buttons[buttons.length - 1]!;
+		expect(del.getAttribute('aria-label')).toBe('Delete table');
+		del.click();
+		await Promise.resolve();
+		expect(m.runAction).toHaveBeenCalledWith('deleteTable');
 		expect(bubble()).toBeNull();
 		await m.unmount();
 	});

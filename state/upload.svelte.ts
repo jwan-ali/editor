@@ -24,6 +24,9 @@ export function createUploadState(opts: {
 	let imageUploading = $state(false);
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
 	let destroyed = false;
+	// Abort for a pending native picker: unmounting with the dialog open
+	// releases its input + listeners instead of waiting out the ceiling timer.
+	let pickAbort: AbortController | null = null;
 
 	function showImageStatus(message: string) {
 		if (destroyed) return;
@@ -34,7 +37,15 @@ export function createUploadState(opts: {
 
 	/** Toolbar picker → upload → insert at the caret. */
 	async function pickImage() {
-		const file = await pickImageFile('image/*', opts.getWrapEl() ?? undefined);
+		pickAbort?.abort();
+		const controller = new AbortController();
+		pickAbort = controller;
+		let file: File | null;
+		try {
+			file = await pickImageFile('image/*', opts.getWrapEl() ?? undefined, controller.signal);
+		} finally {
+			if (pickAbort === controller) pickAbort = null;
+		}
 		if (destroyed) return;
 		if (file) await uploadAndInsert(file);
 	}
@@ -57,6 +68,8 @@ export function createUploadState(opts: {
 	 * a destroyed component. */
 	function destroy() {
 		destroyed = true;
+		pickAbort?.abort();
+		pickAbort = null;
 		clearTimeout(statusTimer);
 		statusTimer = undefined;
 	}

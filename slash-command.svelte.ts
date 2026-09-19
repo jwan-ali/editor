@@ -181,8 +181,7 @@ export const slashCommands: SlashCommandItem[] = [
 			const rootNode = (viewDom.getRootNode?.() as ShadowRoot | Document | null) ?? null;
 			const shadowRoot = rootNode instanceof ShadowRoot ? rootNode : null;
 			const wrap = viewDom.closest?.('.tiptap-wrap') as HTMLElement | null;
-			const container =
-				(wrap as unknown as HTMLElement | DocumentFragment | null) ?? shadowRoot ?? document.body;
+			const container = wrap ?? shadowRoot ?? document.body;
 			pickImageFile('image/*', container).then((file) => {
 				// The picker can outlive the editor (unmount while the native
 				// dialog is open): never start an upload into a dead instance.
@@ -304,6 +303,15 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								return true;
 							}
 							if (!state.items.length) return false;
+							// Tab selects the active item (like Enter): without this
+							// the key falls through to the editor (focus jump) with
+							// the palette still open — a nondeterministic outcome
+							// for keyboard users.
+							if (event.key === 'Tab') {
+								event.preventDefault();
+								state.onSelect(state.selectedIndex);
+								return true;
+							}
 							if (event.key === 'ArrowDown') {
 								state.selectedIndex = wrapIndex(state.selectedIndex, state.items.length, 1);
 								return true;

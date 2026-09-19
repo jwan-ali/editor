@@ -327,6 +327,36 @@ describe('tableHandleCommands', () => {
 		expect((chain.deleteTable as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
 	});
 
+	it('header toggles focus the handle band when one is supplied', () => {
+		const table = makeTable(3, 3);
+		document.body.append(table);
+		try {
+			const rowEditor = makeEditorForCommand(table, 10);
+			tableHandleCommands.toggleHeaderRow(rowEditor as never, 2, table);
+			expect(rowEditor.view.posAtDOM).toHaveBeenCalled();
+			expect((rowEditor._chain.toggleHeaderRow as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
+				1
+			);
+			const colEditor = makeEditorForCommand(table, 10);
+			tableHandleCommands.toggleHeaderColumn(colEditor as never, 3, table);
+			expect(colEditor.view.posAtDOM).toHaveBeenCalled();
+			expect(
+				(colEditor._chain.toggleHeaderColumn as ReturnType<typeof vi.fn>).mock.calls.length
+			).toBe(1);
+		} finally {
+			table.remove();
+		}
+	});
+
+	it('header toggles no-op when the handle band does not exist', () => {
+		const table = makeTable(1, 1);
+		const editor = makeEditorForCommand(table, 10);
+		tableHandleCommands.toggleHeaderRow(editor as never, 99, table);
+		expect(
+			(editor._chain.toggleHeaderRow as unknown as ReturnType<typeof vi.fn>).mock.calls.length
+		).toBe(0);
+	});
+
 	it('band commands focus the target cell then run the tiptap command', () => {
 		const table = makeTable(2, 2);
 		document.body.append(table);

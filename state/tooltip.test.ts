@@ -94,4 +94,31 @@ describe('tooltip state', () => {
 		expect(t.tip).toBe(null);
 		vi.useRealTimers();
 	});
+
+	it('skips elements with an empty tip instead of showing an empty bubble', () => {
+		const t = createTooltipState();
+		vi.useFakeTimers();
+		const el = tipEl('');
+		t.showTipFor(el);
+		vi.advanceTimersByTime(1000);
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+		el.remove();
+	});
+
+	it('pointerover on an empty-tip element hides the open tip', () => {
+		const t = createTooltipState();
+		vi.useFakeTimers();
+		const el = tipEl('A');
+		const empty = tipEl('');
+		t.showTipFor(el);
+		vi.advanceTimersByTime(500);
+		expect(t.tip?.label).toBe('A');
+		t.onDocPointerOver({ target: empty } as unknown as PointerEvent);
+		vi.advanceTimersByTime(1000);
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+		el.remove();
+		empty.remove();
+	});
 });

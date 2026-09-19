@@ -82,6 +82,10 @@
 				bind:value={find.findTerm}
 				placeholder="Find…"
 				aria-label="Find"
+				autocomplete="off"
+				autocapitalize="off"
+				autocorrect="off"
+				spellcheck="false"
 				class="ed-in"
 				oninput={() => find.applyFindTerm()}
 				onkeydown={(e) => findInputKeys(e, false)}
@@ -163,6 +167,10 @@
 				bind:value={find.findReplaceTerm}
 				placeholder="Replace…"
 				aria-label="Replace with"
+				autocomplete="off"
+				autocapitalize="off"
+				autocorrect="off"
+				spellcheck="false"
 				class="ed-in ed-grow"
 				oninput={() => find.setReplaceTerm(find.findReplaceTerm)}
 				onkeydown={(e) => findInputKeys(e, true)}

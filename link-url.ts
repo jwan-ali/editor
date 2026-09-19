@@ -120,17 +120,24 @@ export function isSafeHref(raw: string | null | undefined): boolean {
 /** Open `url` in a new tab via a transient anchor (noopener). No-op when
  * `url` is empty or uses a non-allowlisted protocol (e.g. `javascript:` from
  * a typed draft or legacy stored content) — see `isSafeHref`. Shared by the
- * context-menu Open action and the link form's "open draft" button. The
+ * context-menu Open action and the link form's "open draft" button. `container`
+ * is where the transient anchor mounts — pass the host's container when the
+ * page runs inside a shadow root (defaults to body, same seam as
+ * `pickImageFile`/`downloadMarkdownFile`). The
  * anchor is attached (not detached): older Safari/WebKit ignores clicks on
  * nodes outside the document. */
-export function openInNewTab(url: string | null | undefined): void {
+export function openInNewTab(
+	url: string | null | undefined,
+	container?: HTMLElement | DocumentFragment
+): void {
 	if (!url || !isSafeHref(url)) return;
 	if (typeof document === 'undefined') return;
 	const a = document.createElement('a');
 	a.href = url;
 	a.target = '_blank';
 	a.rel = 'noopener';
-	document.body.appendChild(a);
+	const target = container ?? document.body;
+	target.appendChild(a);
 	a.click();
 	a.remove();
 }

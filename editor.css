@@ -968,6 +968,14 @@ button.ed-clear:hover {
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
+	flex-wrap: wrap;
+}
+/* Rejected-protocol message (LinkForm): full-width row below the inputs. */
+.ed-form-err {
+	flex-basis: 100%;
+	margin: 0;
+	font-size: 0.75rem;
+	color: var(--ed-destructive);
 }
 .ed-form .ed-in {
 	flex: 1;

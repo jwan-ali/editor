@@ -2,6 +2,7 @@ import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import {
 	buildLanguageOptions,
+	GROUP_ORDER,
 	type GroupedLanguageRow,
 	type LanguageOption
 } from './code-languages';
@@ -97,9 +98,8 @@ function getGroupedLanguageRows(): GroupedLanguageRow[] {
 	}
 	for (const arr of byGroup.values())
 		arr.sort((a, b) => a.label.localeCompare((b as LanguageOption).label));
-	const groupOrder = ['General', 'Web', 'Data', 'Ops', 'Other'] as const;
 	const rows: GroupedLanguageRow[] = [];
-	for (const group of groupOrder) {
+	for (const group of GROUP_ORDER) {
 		const bucket = byGroup.get(group);
 		if (!bucket?.length) continue;
 		rows.push({ kind: 'header', group });
@@ -127,13 +127,19 @@ export function buildLanguageMenu(opts: {
 	el.setAttribute('aria-label', 'Code language');
 	const rows: LanguageMenuRow[] = [];
 
+	// Parse the check icon once per menu (not once per row): ~40 rows share
+	// the same static SVG, so clone it into each row instead of running the
+	// HTML parser per row.
+	const checkTpl = document.createElement('template');
+	checkTpl.innerHTML = CHECK_SVG;
+
 	const addRow = (value: string, label: string) => {
 		const row = document.createElement('button');
 		row.type = 'button';
 		row.className = 'code-lang-opt';
 		row.setAttribute('role', 'option');
 		row.setAttribute('tabindex', '-1');
-		row.insertAdjacentHTML('beforeend', CHECK_SVG);
+		row.append(checkTpl.content.firstElementChild!.cloneNode(true));
 		const lbl = document.createElement('span');
 		lbl.className = 'code-lang-opt-lbl';
 		lbl.textContent = label;

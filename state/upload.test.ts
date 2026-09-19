@@ -99,4 +99,14 @@ describe('upload state', () => {
 		expect(upload).not.toHaveBeenCalled();
 		expect(state.imageUploading).toBe(false);
 	});
+
+	it('destroy aborts a pending pick (unmount with the dialog open releases the input)', async () => {
+		const { state, upload } = makeState();
+		const pending = state.pickImage();
+		expect(document.body.querySelector('input[type="file"]')).not.toBeNull();
+		state.destroy();
+		await pending;
+		expect(document.body.querySelector('input[type="file"]')).toBeNull();
+		expect(upload).not.toHaveBeenCalled();
+	});
 });

@@ -164,4 +164,25 @@ describe('hover tracker', () => {
 		expect(closeMenu).not.toHaveBeenCalled();
 		vi.useRealTimers();
 	});
+
+	it('ignores pointer targets without element geometry instead of throwing', () => {
+		vi.useFakeTimers();
+		const { t, opened } = makeTracker();
+		const link = anchorEl('link');
+		// Text-node target (no `closest`): must not throw, must clear pending.
+		const text = document.createTextNode('hello');
+		link.appendChild(text);
+		const e = new Event('pointermove', { bubbles: true }) as PointerEvent;
+		Object.defineProperty(e, 'target', { value: text });
+		Object.defineProperty(e, 'buttons', { value: 0 });
+		expect(() => t.onWindowPointerMove(e, null)).not.toThrow();
+		// Null target (pointer left the document): also a silent no-op.
+		const e2 = new Event('pointermove', { bubbles: true }) as PointerEvent;
+		Object.defineProperty(e2, 'target', { value: null });
+		Object.defineProperty(e2, 'buttons', { value: 0 });
+		expect(() => t.onWindowPointerMove(e2, null)).not.toThrow();
+		vi.advanceTimersByTime(editorMenus.showDelay + 100);
+		expect(opened).toHaveLength(0);
+		vi.useRealTimers();
+	});
 });

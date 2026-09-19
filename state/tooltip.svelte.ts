@@ -14,6 +14,9 @@ export function createTooltipState() {
 	let tipTarget: HTMLElement | null = null;
 
 	function showTipFor(el: HTMLElement) {
+		// Empty labels (a bare data-tip="" or a kbd-only marker) would render
+		// an empty bubble — skip them instead of flashing chrome.
+		if (!(el.dataset.tip ?? '').trim()) return;
 		tipTarget = el;
 		clearTimeout(tipTimer);
 		tipTimer = setTimeout(() => {

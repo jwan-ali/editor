@@ -189,7 +189,7 @@
 			: []}
 	<div class="ed-row">
 		{#each actions as action (action.id)}
-			{#if action.id.startsWith('delete') || action.id.startsWith('remove')}
+			{#if action.danger}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
 			{#if action.palette === 'color'}
@@ -211,7 +211,7 @@
 		{#if tableActions.length > 0}
 			<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{#each tableActions as action (action.id)}
-				{#if action.id.startsWith('delete')}
+				{#if action.danger}
 					<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 				{/if}
 				<button

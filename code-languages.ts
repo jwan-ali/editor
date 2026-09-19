@@ -154,6 +154,17 @@ export interface LanguageOption {
 	group: LangGroup | 'Other';
 }
 
+/** Render order for the language menu's group headers. Single source of
+ * truth — the menu (`code-block-highlight.ts`) reads this instead of its
+ * own copy, so a regrouping can't drift between the catalog and the menu. */
+export const GROUP_ORDER: readonly (LangGroup | 'Other')[] = [
+	'General',
+	'Web',
+	'Data',
+	'Ops',
+	'Other'
+] as const;
+
 export type GroupedLanguageRow =
 	| { kind: 'header'; group: LangGroup | 'Other' }
 	| { kind: 'item'; value: string; label: string; group: LangGroup | 'Other' };

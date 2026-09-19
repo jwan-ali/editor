@@ -293,10 +293,11 @@ export function createContextMenuState(opts: {
 			}
 			return;
 		}
-		// Spread the whole menu: it is already exactly the target shape
-		// ({ type, el, href?, src? }), so every run gets its real anchor.
+		// Pick exactly the registry ctx shape ({ type, el, href?, src? }):
+		// the menu state also carries geometry (x/y/below) that actions must
+		// never see.
 		setMenu(null);
-		action.run?.({ editor, ...menu });
+		action.run?.({ editor, type: menu.type, el: menu.el, href: menu.href, src: menu.src });
 	}
 
 	/**

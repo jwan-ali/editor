@@ -33,10 +33,23 @@ async function getManager(): Promise<MarkdownManager> {
 }
 
 /**
+ * Cap for markdown imports (chars, ≈ bytes for typical text): the .docx
+ * import rejects inputs over 50 MB, and the markdown path needs the same
+ * backstop so a pathological input cannot OOM the parse. 10 MB of markdown
+ * is orders of magnitude beyond a real document.
+ */
+export const MAX_MARKDOWN_BYTES = 10 * 1024 * 1024;
+
+/**
  * Convert imported markdown to the stored JSON document. Empty documents
  * serialize to '' to match the editor's `getJSON()` convention.
  */
 export async function markdownToPageContent(markdown: string): Promise<string> {
+	if (markdown.length > MAX_MARKDOWN_BYTES) {
+		throw new Error(
+			`Import too large (${(markdown.length / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_MARKDOWN_BYTES / 1024 / 1024} MB).`
+		);
+	}
 	const manager = await getManager();
 	const doc = manager.parse(markdown);
 	return doc.content && doc.content.length > 0 ? JSON.stringify(doc) : '';

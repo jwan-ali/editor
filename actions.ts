@@ -23,7 +23,9 @@ export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> 
 };
 
 /**
- * Dispatch a context-menu registry action by id.
+ * Dispatch a context-menu registry action by id. Returns true when an action
+ * was found and dispatched, false when the id is unknown or there is no
+ * editor (callers ignoring the result keep the old fire-and-forget behavior).
  * `ctx` supplies the menu anchor (el/href/src) when one exists. Caret-driven
  * dispatches (table handle header toggles, delete-table) pass none — callers
  * should be explicit about `type: 'table'` when no anchor is involved.
@@ -32,9 +34,15 @@ export function runContextAction(
 	editor: Editor | null | undefined,
 	id: string,
 	ctx: RunContextActionCtx = {}
-): void {
+): boolean {
 	const action = contextMenuRegistry[id];
-	if (!action?.run || !editor) return;
+	if (!action) {
+		// A registry typo must not silently render a dead button: dev-warn so
+		// the missing action is found, while production keeps rendering.
+		if (import.meta.env.DEV) console.warn(`runContextAction("${id}"): unknown action — dropped.`);
+		return false;
+	}
+	if (!action.run || !editor) return false;
 	// Anchor-bearing dispatches must name their target type — dev-warn so new
 	// anchors don't hide behind the 'table' fallback below. Production still
 	// dispatches with the fallback so a click never silently no-ops.
@@ -45,6 +53,7 @@ export function runContextAction(
 	// Anchor-less registry actions are table-commands; `type` is spread last so
 	// an explicit-but-undefined ctx.type cannot clobber the resolved value.
 	action.run({ editor, ...ctx, type: ctx.type ?? 'table' });
+	return true;
 }
 
 /** Apply a text color (null = unset) to the caret's selection. */

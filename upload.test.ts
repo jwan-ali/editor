@@ -232,4 +232,20 @@ describe('pickImageFile', () => {
 		void pickImageFile('image/*', mount);
 		expect(mount.querySelector('input[type="file"]')).not.toBeNull();
 	});
+
+	it('an aborted pick settles null and releases its input', async () => {
+		const controller = new AbortController();
+		const p = pickImageFile('image/*', undefined, controller.signal);
+		expect(document.body.querySelector('input[type="file"]')).not.toBeNull();
+		controller.abort();
+		await expect(p).resolves.toBe(null);
+		expect(document.body.querySelector('input[type="file"]')).toBeNull();
+	});
+
+	it('an already-aborted signal resolves null without mounting an input', async () => {
+		const controller = new AbortController();
+		controller.abort();
+		await expect(pickImageFile('image/*', undefined, controller.signal)).resolves.toBe(null);
+		expect(document.body.querySelector('input[type="file"]')).toBeNull();
+	});
 });

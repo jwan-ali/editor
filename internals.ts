@@ -19,8 +19,44 @@ export { createFindState, type FindState } from './state/find.svelte';
 export { createContextMenuState, type ContextMenuStore } from './state/context-menu.svelte';
 export { createTooltipState, type TooltipState } from './state/tooltip.svelte';
 export { createTableGridState, TABLE_GRID_SIZE, TABLE_GRID_CELLS } from './state/table-grid.svelte';
-export { createEditorShellState, type EditorShellState } from './state/shell.svelte';
+export { createUploadState, type UploadState } from './state/upload.svelte';
+export { createHoverTracker, type HoverTracker } from './state/hover.svelte';
 export { createEditorActions, runContextAction, applyTextColor, applyHighlight } from './actions';
+
+// --- Table + DOM helpers (for a host that re-skins table UX) ---
+export {
+	computeHandles,
+	pointerToCell,
+	targetBandRect,
+	caretCellInfo,
+	mergeOrSplit,
+	tableHandleCommands,
+	tableBubbleFlipsBelow,
+	type HandlePosition,
+	type HandleSide,
+	type CellGeometry
+} from './table-handles';
+export { selectElement, deleteImageAtElement } from './menu-dom';
+
+// --- Code-block language menu (for a host that re-skins the picker) ---
+export {
+	buildLanguageMenu,
+	createCodeBlockNodeView,
+	invalidateLanguageMenuMemo,
+	type LanguageMenu,
+	type LanguageMenuRow,
+	type CodeBlockViewProps,
+	type CodeBlockNodeView
+} from './code-block-highlight';
+export {
+	buildLanguageOptions,
+	GROUP_ORDER,
+	type LanguageOption,
+	type GroupedLanguageRow
+} from './code-languages';
+
+// --- Upload timing (for hosts/tests pinning the picker contract) ---
+export { FALLBACK_CANCEL_MS, FOCUS_GRACE_MS, PICKER_CEILING_MS } from './upload';
 
 // --- Slash palette (for a host that wants to rewire the command list) ---
 export {

@@ -132,7 +132,9 @@ export function createFindState(
 		const cmds = findCommands();
 		if (!cmds || findTotal === 0) return;
 		cmds.replaceAll();
-		syncFindState();
+		// Same housekeeping as every other find action: re-read storage and
+		// scroll the (possibly shifted) current match into view.
+		afterFindCommand();
 	}
 
 	let scrollRaf: ReturnType<typeof requestAnimationFrame> | undefined;

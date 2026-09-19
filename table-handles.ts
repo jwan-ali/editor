@@ -205,8 +205,23 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
 }
 
 export const tableHandleCommands = {
-	toggleHeaderRow: (editor: Editor) => editor.chain().focus().toggleHeaderRow().run(),
-	toggleHeaderColumn: (editor: Editor) => editor.chain().focus().toggleHeaderColumn().run(),
+	toggleHeaderRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement) => {
+		// Band-aware when the handle supplies its row/table: focus the band
+		// first so the toggle hits the handle's row, not the caret's.
+		// Caret-scoped when called without a band (keyboard table section).
+		if (typeof row === 'number' && tableEl) {
+			if (focusCellAt(editor, row, 1, tableEl)) editor.chain().focus().toggleHeaderRow().run();
+			return;
+		}
+		editor.chain().focus().toggleHeaderRow().run();
+	},
+	toggleHeaderColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement) => {
+		if (typeof col === 'number' && tableEl) {
+			if (focusCellAt(editor, 1, col, tableEl)) editor.chain().focus().toggleHeaderColumn().run();
+			return;
+		}
+		editor.chain().focus().toggleHeaderColumn().run();
+	},
 	addRowBefore: (editor: Editor, row: number, tableEl: HTMLTableElement) => {
 		if (focusCellAt(editor, row, 1, tableEl)) editor.chain().focus().addRowBefore().run();
 	},

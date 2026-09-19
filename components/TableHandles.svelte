@@ -154,11 +154,11 @@
 		if (tableEl) preview = targetBandRect(handle, tableEl, tableEl.getBoundingClientRect());
 	}
 
-	// Band-aware command dispatch: insert/delete target the handle's row or
-	// column, not wherever the caret happens to sit. Keys are config ids from
-	// editor-menus (not derivable from the command names); the property
-	// accesses below fail to compile if a command is renamed, and unknown
-	// dispatch ids fall through to the shared registry.
+	// Band-aware command dispatch: insert/delete/header-toggles target the
+	// handle's row or column, not wherever the caret happens to sit. Keys are
+	// config ids from editor-menus (not derivable from the command names);
+	// the property accesses below fail to compile if a command is renamed,
+	// and unknown dispatch ids fall through to the shared registry.
 	const BAND_COMMANDS: Record<
 		string,
 		(editor: Editor, index: number, tableEl: HTMLTableElement) => void
@@ -168,7 +168,9 @@
 		addColumnBefore: tableHandleCommands.addColumnBefore,
 		addColumnAfter: tableHandleCommands.addColumnAfter,
 		deleteRow: tableHandleCommands.deleteRow,
-		deleteColumn: tableHandleCommands.deleteColumn
+		deleteColumn: tableHandleCommands.deleteColumn,
+		toggleHeaderRow: tableHandleCommands.toggleHeaderRow,
+		toggleHeaderColumn: tableHandleCommands.toggleHeaderColumn
 	};
 
 	function act(id: string) {
@@ -272,7 +274,7 @@
 				<button
 					type="button"
 					class="ed-cmb"
-					class:ed-danger={a.id.startsWith('delete')}
+					class:ed-danger={a.danger}
 					aria-label={a.label}
 					data-tip={a.label}
 					onclick={() => act(a.id)}

@@ -141,6 +141,8 @@ export type ContextMenuAction = {
 	run?: (ctx: ContextMenuActionCtx) => void;
 	hook?: 'editLink' | 'bubbleLink';
 	palette?: 'color' | 'highlight';
+	/** Destructive action: renders with danger styling + a preceding divider. */
+	danger?: boolean;
 };
 
 // Same async Clipboard API + execCommand fallback the markdown copy button
@@ -192,6 +194,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'removeLink',
 		label: 'Remove',
 		icon: Unlink,
+		danger: true,
 		run: ({ editor, el }) => {
 			if (!el) return;
 			selectElement(editor, el);
@@ -202,6 +205,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'removeImage',
 		label: 'Remove',
 		icon: Trash2,
+		danger: true,
 		run: ({ editor, el }) => {
 			if (!el) return;
 			deleteImageAtElement(editor, el);
@@ -235,18 +239,21 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'deleteRow',
 		label: 'Delete row',
 		icon: Trash2,
+		danger: true,
 		run: ({ editor }) => editor.chain().focus().deleteRow().run()
 	},
 	deleteColumn: {
 		id: 'deleteColumn',
 		label: 'Delete column',
 		icon: Trash2,
+		danger: true,
 		run: ({ editor }) => editor.chain().focus().deleteColumn().run()
 	},
 	deleteTable: {
 		id: 'deleteTable',
 		label: 'Delete table',
 		icon: Table2,
+		danger: true,
 		run: ({ editor }) => editor.chain().focus().deleteTable().run()
 	},
 	toggleHeaderRow: {

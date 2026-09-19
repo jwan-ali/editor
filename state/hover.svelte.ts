@@ -32,19 +32,21 @@ export function createHoverTracker(opts: {
 
 	// Hover tracking: arm the open timer for the link/image under the pointer.
 	// Skipped while a drag is in progress (e.buttons), while the link form is
-	// open, or when the pointer is outside the editor container.
+	// open, or when the pointer is outside the editor container. The target
+	// is guarded: pointer events over text nodes (or outside the document)
+	// carry targets without `closest` or `contains` operands.
 	function trackHoverTarget(
-		t: HTMLElement,
+		t: HTMLElement | null | undefined,
 		containerEl: HTMLElement | null | undefined,
 		e: PointerEvent
 	) {
-		if (opts.isLinkFormOpen() || !containerEl?.contains(t) || e.buttons !== 0) {
+		if (!t || opts.isLinkFormOpen() || !containerEl?.contains(t) || e.buttons !== 0) {
 			clearTimeout(hoverTimer);
 			hoverTargetEl = null;
 			return;
 		}
-		const link = t.closest('a');
-		const img = t.closest('img');
+		const link = t.closest?.('a');
+		const img = t.closest?.('img');
 		const el = (link ?? img) as HTMLElement | null;
 		const type: 'link' | 'image' | null = link ? 'link' : img ? 'image' : null;
 		const menus = opts.getMenus();

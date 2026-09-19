@@ -68,6 +68,27 @@ describe('runContextAction', () => {
 		expect(() => runContextAction(editor, 'nope')).not.toThrow();
 		expect(() => runContextAction(null, 'deleteTable')).not.toThrow();
 	});
+
+	it('returns true when dispatched, false for unknown ids and missing editors', () => {
+		const { editor } = stubEditor();
+		expect(runContextAction(editor, 'deleteTable')).toBe(true);
+		expect(runContextAction(editor, 'nope')).toBe(false);
+		expect(runContextAction(null, 'deleteTable')).toBe(false);
+		expect(runContextAction(undefined, 'deleteTable')).toBe(false);
+	});
+
+	it('warns in DEV on unknown ids', () => {
+		const { editor } = stubEditor();
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			runContextAction(editor, 'does-not-exist');
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringContaining('runContextAction("does-not-exist")')
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
 });
 
 describe('applyTextColor / applyHighlight', () => {

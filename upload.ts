@@ -10,18 +10,19 @@ export type UploadResult = { url: string } | { error: string };
 /** Grace period after a refocus (or after the picker opens) for browsers that
  * fire neither `change` nor `cancel` when the picker closes empty (Safari and
  * older WebKit): wait this long for a late `change` before treating the close
- * as a cancel. */
-const FALLBACK_CANCEL_MS = 2000;
+ * as a cancel. Exported (like placement.ts's timing constants) so hosts and
+ * tests can pin the contract instead of re-deriving it. */
+export const FALLBACK_CANCEL_MS = 2000;
 
 /** Delay after a window refocus before the empty-input check decides the
  * picker was closed without a selection (gives a late `change` event a tick
  * to settle first). */
-const FOCUS_GRACE_MS = 300;
+export const FOCUS_GRACE_MS = 300;
 
 /** Absolute ceiling for the picker promise: the blur-defuse + focus-settle
  * path can pend forever in webviews that swallow the focus event (Tauri) —
  * settle `null` instead of leaking the input + listeners. */
-const PICKER_CEILING_MS = 5 * 60 * 1000;
+export const PICKER_CEILING_MS = 5 * 60 * 1000;
 
 /**
  * Open a native file picker and resolve with the chosen image file, or null
@@ -40,14 +41,20 @@ const PICKER_CEILING_MS = 5 * 60 * 1000;
  *    mid-browse and swallow the user's eventual selection. Blurring therefore
  *    pauses the fallback; if a close fires no event at all, the promise
  *    resolves at the next window focus (step 2) instead.
+ *
+ * `signal` aborts a pending pick (the upload state's `destroy()` uses it so
+ * unmounting with the native dialog open releases the input + listeners
+ * instead of waiting out the ceiling timer). Aborting settles `null`.
  */
 export function pickImageFile(
 	accept = 'image/*',
-	container?: HTMLElement | DocumentFragment
+	container?: HTMLElement | DocumentFragment,
+	signal?: AbortSignal
 ): Promise<File | null> {
 	if (typeof document === 'undefined') return Promise.resolve(null);
 	const target = container ?? document.body;
 	if (!target) return Promise.resolve(null);
+	if (signal?.aborted) return Promise.resolve(null);
 	return new Promise((resolve) => {
 		const input = document.createElement('input');
 		input.type = 'file';
@@ -63,9 +70,11 @@ export function pickImageFile(
 			window.clearTimeout(focusGraceTimer);
 			window.removeEventListener('focus', onWindowFocus);
 			window.removeEventListener('blur', onWindowBlur);
+			signal?.removeEventListener('abort', onAbort);
 			input.remove();
 			resolve(file);
 		};
+		const onAbort = () => settle(null);
 		// `{once:true}` would discard the focus listener after the first focus
 		// (some browsers fire one when the picker opens), so the actual cancel —
 		// which may be a second focus — would be missed. Keep it until
@@ -88,6 +97,7 @@ export function pickImageFile(
 		input.addEventListener('change', () => settle(input.files?.[0] ?? null));
 		input.addEventListener('cancel', () => settle(null));
 		window.addEventListener('focus', onWindowFocus);
+		signal?.addEventListener('abort', onAbort, { once: true });
 		target.appendChild(input);
 		input.click();
 	});
