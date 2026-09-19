@@ -2,12 +2,14 @@
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
 	import type { PanelState } from '../state/panel.svelte';
-	import { isSafeHref, normalizeUrl, openInNewTab } from '../link-url';
+	import { applyLink, isSafeHref, normalizeUrl, openInNewTab } from '../link-url';
 
 	let {
 		panel,
 		linkUrl = $bindable(''),
 		linkInput = $bindable<HTMLInputElement | null>(null),
+		linkText = $bindable(''),
+		linkTextInput = $bindable<HTMLInputElement | null>(null),
 		hasLink = false,
 		href = '',
 		withEditor,
@@ -17,6 +19,9 @@
 		panel: PanelState;
 		linkUrl: string;
 		linkInput: HTMLInputElement | null;
+		/** Display text — prefilled from the selection, inserted on a collapsed caret. */
+		linkText: string;
+		linkTextInput: HTMLInputElement | null;
 		/** Whether the target already carries a link (shows Remove). */
 		hasLink?: boolean;
 		/** The current href, shown as a clickable "test before applying" link. */
@@ -36,30 +41,62 @@
 	// keep the form open with an inline error instead of closing as if applied.
 	let linkError = $state<string | null>(null);
 
-	function applyLink() {
+	function apply() {
 		const url = normalizeUrl(linkUrl);
 		if (url && !isSafeHref(url)) {
 			linkError = 'That URL uses a protocol the editor does not allow.';
 			linkInput?.focus();
 			return;
 		}
+		if (!url) {
+			// Empty URL clears an existing link; with no link to clear it is
+			// a missing input, not a remove — keep the form open.
+			if (!hasLink) {
+				linkError = 'Enter a URL for the link.';
+				linkInput?.focus();
+				return;
+			}
+		}
 		linkError = null;
 		withEditor((editor) => {
-			if (url) editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
-			else editor.chain().focus().extendMarkRange('link').unsetLink().run();
+			applyLink(editor, linkUrl, linkText);
 		});
+		// Clear the drafts so the next accumulate-mode open re-seeds from the
+		// new selection instead of re-showing this link.
+		linkUrl = '';
+		linkText = '';
 		close();
+	}
+
+	function closeOnEscape(e: KeyboardEvent) {
+		if (e.key === 'Escape') {
+			e.stopPropagation();
+			close();
+		}
 	}
 </script>
 
 <form
-	class="ed-form"
+	class="ed-form ed-form--link"
 	class:ed-form--compact={compact}
 	onsubmit={(e) => {
 		e.preventDefault();
-		applyLink();
+		apply();
 	}}
 >
+	<input
+		bind:this={linkTextInput}
+		bind:value={linkText}
+		placeholder="Text"
+		aria-label="Link text"
+		autocomplete="off"
+		autocapitalize="off"
+		autocorrect="off"
+		spellcheck="false"
+		class="ed-in"
+		oninput={() => (linkError = null)}
+		onkeydown={closeOnEscape}
+	/>
 	<input
 		bind:this={linkInput}
 		bind:value={linkUrl}
@@ -70,56 +107,56 @@
 		autocapitalize="off"
 		autocorrect="off"
 		spellcheck="false"
-		class="ed-in ed-grow"
+		class="ed-in"
 		oninput={() => (linkError = null)}
-		onkeydown={(e) => {
-			if (e.key === 'Escape') {
-				e.stopPropagation();
-				close();
-			}
-		}}
+		onkeydown={closeOnEscape}
 	/>
 	{#if linkError}
 		<p class="ed-form-err" role="alert">{linkError}</p>
 	{/if}
-	<button type="submit" class="ed-btn ed-btn--sm ed-btn--outline">Apply</button>
-	{#if compact}
-		<button
-			type="button"
-			class="ed-btn ed-btn--icon"
-			aria-label="Open link"
-			data-tip="Open link"
-			onclick={() => openInNewTab(normalizeUrl(linkUrl))}
-		>
-			<ExternalLink class="ed-ic"></ExternalLink>
-		</button>
-	{:else if href && isSafeHref(href)}
-		<a
-			class="ed-form-open"
-			{href}
-			target="_blank"
-			rel="noopener"
-			aria-label="Open current link"
-			data-tip="Open current link"
-		>
-			<ExternalLink class="ed-ic"></ExternalLink>
-		</a>
-	{/if}
-	{#if hasLink}
-		<button
-			type="button"
-			class="ed-btn ed-btn--icon ed-danger"
-			aria-label="Remove link"
-			data-tip="Remove link"
-			onclick={() => {
-				close();
-				withEditor((e) => e.chain().focus().unsetLink().run());
-			}}
-		>
-			<Unlink class="ed-ic"></Unlink>
-		</button>
-	{/if}
-	{#if !compact}
-		<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={close}>Cancel</button>
-	{/if}
+	<div class="ed-form-row">
+		{#if !compact}
+			<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={close}>Cancel</button
+			>
+		{/if}
+		{#if compact}
+			<button
+				type="button"
+				class="ed-btn ed-btn--icon"
+				aria-label="Open link"
+				data-tip="Open link"
+				onclick={() => openInNewTab(normalizeUrl(linkUrl))}
+			>
+				<ExternalLink class="ed-ic"></ExternalLink>
+			</button>
+		{:else if href && isSafeHref(href)}
+			<a
+				class="ed-form-open"
+				{href}
+				target="_blank"
+				rel="noopener"
+				aria-label="Open current link"
+				data-tip="Open current link"
+			>
+				<ExternalLink class="ed-ic"></ExternalLink>
+			</a>
+		{/if}
+		{#if hasLink}
+			<button
+				type="button"
+				class="ed-btn ed-btn--icon ed-danger"
+				aria-label="Remove link"
+				data-tip="Remove link"
+				onclick={() => {
+					linkUrl = '';
+					linkText = '';
+					close();
+					withEditor((e) => e.chain().focus().extendMarkRange('link').unsetLink().run());
+				}}
+			>
+				<Unlink class="ed-ic"></Unlink>
+			</button>
+		{/if}
+		<button type="submit" class="ed-btn ed-btn--sm ed-btn--outline">Apply</button>
+	</div>
 </form>

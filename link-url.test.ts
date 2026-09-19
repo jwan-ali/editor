@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { isSafeHref, normalizeUrl, openInNewTab } from './link-url';
+import { applyLink, isSafeHref, normalizeUrl, openInNewTab } from './link-url';
 
 describe('normalizeUrl', () => {
 	it('leaves absolute http/https URLs untouched', () => {
@@ -142,5 +142,120 @@ describe('isSafeHref', () => {
 		}
 		expect(isSafeHref('')).toBe(false);
 		expect(isSafeHref(null)).toBe(false);
+	});
+});
+
+describe('applyLink', () => {
+	// Minimal chain stub: records the command sequence + payloads so the
+	// collapsed-vs-range branching is pinned without loading tiptap.
+	function mockEditor(opts: {
+		empty: boolean;
+		selectedText?: string;
+		inLink?: boolean;
+		linkRange?: { from: number; to: number };
+	}) {
+		const calls: string[] = [];
+		const seen: { setLink?: unknown; insert?: unknown; insertAt?: unknown[] } = {};
+		let selection = opts.empty ? { from: 2, to: 2, empty: true } : { from: 0, to: 5, empty: false };
+		const editor = {
+			state: {
+				get selection() {
+					return selection;
+				},
+				set selection(v: { from: number; to: number; empty: boolean }) {
+					selection = v;
+				},
+				doc: { textBetween: () => opts.selectedText ?? '' }
+			},
+			isActive: () => !!opts.inLink,
+			chain: () => {
+				const api: Record<string, (...args: never[]) => unknown> = {};
+				api.focus = () => {
+					calls.push('focus');
+					return api;
+				};
+				api.extendMarkRange = () => {
+					calls.push('extend');
+					// Simulate ProseMirror expanding a collapsed link caret to
+					// the whole link range.
+					if (selection.empty && opts.inLink && opts.linkRange) {
+						selection = { ...opts.linkRange, empty: false };
+					}
+					return api;
+				};
+				api.setLink = (...args: never[]) => {
+					calls.push('setLink');
+					seen.setLink = args[0];
+					return api;
+				};
+				api.unsetLink = () => {
+					calls.push('unset');
+					return api;
+				};
+				api.insertContent = (...args: never[]) => {
+					calls.push('insert');
+					seen.insert = args[0];
+					return api;
+				};
+				api.insertContentAt = (...args: never[]) => {
+					calls.push('insertAt');
+					seen.insertAt = args;
+					return api;
+				};
+				api.run = () => true;
+				return api;
+			}
+		};
+		return { editor: editor as never, calls, seen };
+	}
+
+	it('inserts a new linked node on a collapsed caret (never a stored mark)', () => {
+		const { editor, calls, seen } = mockEditor({ empty: true });
+		expect(applyLink(editor, 'https://example.com', 'Docs')).toBe('applied');
+		expect(calls).toContain('insert');
+		expect(calls).not.toContain('setLink');
+		expect(seen.insert).toMatchObject({ text: 'Docs' });
+		expect((seen.insert as { marks: { attrs: { href: string } }[] }).marks[0].attrs.href).toBe(
+			'https://example.com'
+		);
+	});
+
+	it('falls back to the URL as text when the label is empty on insert', () => {
+		const { editor, seen } = mockEditor({ empty: true });
+		applyLink(editor, 'https://example.com', '   ');
+		expect(seen.insert).toMatchObject({ text: 'https://example.com' });
+	});
+
+	it('links a range in place when the text is unchanged', () => {
+		const { editor, calls, seen } = mockEditor({ empty: false, selectedText: 'Docs' });
+		applyLink(editor, 'https://example.com', 'Docs');
+		expect(calls).toContain('setLink');
+		expect(calls).not.toContain('insert');
+		expect(seen.setLink).toMatchObject({ href: 'https://example.com' });
+	});
+
+	it('replaces a range when the display text was edited', () => {
+		const { editor, calls, seen } = mockEditor({ empty: false, selectedText: 'Docs' });
+		applyLink(editor, 'https://example.com', 'Guide');
+		expect(calls).toContain('insertAt');
+		expect(calls).not.toContain('setLink');
+		expect(seen.insertAt?.[1]).toMatchObject({ text: 'Guide' });
+	});
+
+	it('replaces the whole link when a collapsed link caret edits the text', () => {
+		const { editor, calls } = mockEditor({
+			empty: true,
+			inLink: true,
+			linkRange: { from: 0, to: 4 }
+		});
+		applyLink(editor, 'https://example.com', 'Guide');
+		expect(calls).toContain('extend');
+		expect(calls).toContain('insertAt');
+	});
+
+	it('empty URL removes the link', () => {
+		const { editor, calls } = mockEditor({ empty: false, selectedText: 'Docs' });
+		expect(applyLink(editor, '', 'Docs')).toBe('removed');
+		expect(calls).toContain('unset');
 	});
 });

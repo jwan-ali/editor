@@ -306,6 +306,8 @@
 				{panel}
 				bind:linkUrl={bubble.contextLinkUrl}
 				bind:linkInput={bubble.contextLinkInput}
+				bind:linkText={bubble.contextLinkText}
+				bind:linkTextInput={bubble.contextLinkTextInput}
 				hasLink={toolbar.tb.link}
 				href={toolbar.tb.link ? bubble.linkHref : ''}
 				{withEditor}

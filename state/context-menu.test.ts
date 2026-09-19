@@ -140,6 +140,52 @@ describe('context-menu state', () => {
 		expect(s.contextLinkUrl).toBe('https://draft');
 	});
 
+	it('openLinkForm seeds display text from the selection; accumulate keeps the draft', async () => {
+		const editor = {
+			getAttributes: () => ({}),
+			isActive: () => false,
+			state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => 'Docs' } }
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		await s.openLinkForm('', 'replace');
+		expect(s.contextLinkText).toBe('Docs');
+		s.contextLinkText = 'Draft label';
+		await s.openLinkForm('', 'accumulate');
+		expect(s.contextLinkText).toBe('Draft label');
+	});
+
+	it('openLinkForm focuses the label field on an empty fresh form, else the URL', async () => {
+		const urlInput = document.createElement('input');
+		const textInput = document.createElement('input');
+		const urlFocus = vi.spyOn(urlInput, 'focus');
+		const textFocus = vi.spyOn(textInput, 'focus');
+		// Empty collapsed caret, no draft → label field.
+		const emptyEditor = {
+			getAttributes: () => ({}),
+			isActive: () => false,
+			state: { selection: { from: 2, to: 2, empty: true }, doc: { textBetween: () => '' } }
+		} as never;
+		const s = makeState({ getEditor: () => emptyEditor });
+		s.contextLinkInput = urlInput;
+		s.contextLinkTextInput = textInput;
+		await s.openLinkForm('', 'replace');
+		expect(textFocus).toHaveBeenCalled();
+		// Non-empty selection → URL field (the paste target).
+		textFocus.mockClear();
+		urlFocus.mockClear();
+		const rangeEditor = {
+			getAttributes: () => ({}),
+			isActive: () => false,
+			state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => 'Docs' } }
+		} as never;
+		const s2 = makeState({ getEditor: () => rangeEditor });
+		s2.contextLinkInput = urlInput;
+		s2.contextLinkTextInput = textInput;
+		await s2.openLinkForm('', 'replace');
+		expect(urlFocus).toHaveBeenCalled();
+		expect(textFocus).not.toHaveBeenCalled();
+	});
+
 	it('panelHooks wiring: toolbar-opened link form seeds + focuses, close refocuses', async () => {
 		const input = document.createElement('input');
 		const focus = vi.spyOn(input, 'focus');

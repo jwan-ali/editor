@@ -219,7 +219,7 @@ button.ed-danger {
 
 /* Text inputs. */
 .ed-in {
-	height: 1.75rem;
+	height: 1.7rem;
 	min-width: 0;
 	border: 1px solid var(--ed-border);
 	border-radius: 0.375rem;
@@ -782,10 +782,10 @@ button.ed-danger {
 .ed-panel--find .ed-in,
 .ed-panel--find button.ed-btn--find,
 .ed-panel--find .ed-btn--icon {
-	height: 1.75rem;
+	height: 1.7rem;
 }
 .ed-panel--find .ed-btn--icon {
-	width: 1.75rem;
+	width: 1.7rem;
 }
 .ed-panel--pal {
 	width: fit-content;
@@ -970,6 +970,41 @@ button.ed-clear:hover {
 	gap: 0.5rem;
 	flex-wrap: wrap;
 }
+/* Two-field link dialog: Text over URL, actions in their own row. Both
+   inputs stretch full-width so a pasted URL never truncates beside the
+   label field (the toolbar panel is 22rem, the bubble form 20rem). */
+.ed-form--link {
+	flex-direction: column;
+	align-items: stretch;
+}
+.ed-form--link .ed-form-row {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+/* Action-row normalization: the row sits flush with the 1.75rem inputs.
+   Apply/Cancel (`ed-btn--sm`) and the open/remove icon buttons are 2rem by
+   default while the toolbar `ed-form-open` anchor is already 1.75rem — scope
+   the whole row to the input height (same rhythm as the find bar) and restore
+   the text buttons' min-width, which the old `.ed-form > .ed-btn` rule no
+   longer reaches now that the buttons live inside `.ed-form-row`. */
+.ed-form--link .ed-form-row > .ed-btn--sm {
+	height: 1.7rem;
+	min-width: 3.25rem;
+	flex-shrink: 0;
+}
+.ed-form--link .ed-form-row > .ed-btn--icon {
+	width: 1.7rem;
+	height: 1.7rem;
+	flex-shrink: 0;
+}
+/* The open-link anchor shares the 1.75rem toolbar icon box globally — shrink
+   it only inside the link row so it stays flush with the 1.7rem inputs. */
+.ed-form--link .ed-form-row > .ed-form-open {
+	width: 1.7rem;
+	height: 1.7rem;
+}
 /* Rejected-protocol message (LinkForm): full-width row below the inputs. */
 .ed-form-err {
 	flex-basis: 100%;
@@ -977,7 +1012,11 @@ button.ed-clear:hover {
 	font-size: 0.75rem;
 	color: var(--ed-destructive);
 }
-.ed-form .ed-in {
+/* Horizontal-row growth only: in the stacked `.ed-form--link` column the main
+   axis is vertical, so `flex-basis: 0%` would override the inputs' 1.75rem
+   height (the cramped-input bug — find inputs never sit inside `.ed-form` and
+   were unaffected). Stacked inputs size by height + column stretch instead. */
+.ed-form:not(.ed-form--link) .ed-in {
 	flex: 1;
 	min-width: 0;
 }
@@ -1158,6 +1197,15 @@ button.ed-linkcard-act:hover {
 }
 .ed-form--compact .ed-in {
 	width: 14rem;
+}
+/* Stacked link variant keeps its own width in the bubble: the inputs go
+   full-width of the form instead of the legacy 14rem single row. */
+.ed-form--link.ed-form--compact {
+	width: 16rem;
+	max-width: calc(100vw - 2rem);
+}
+.ed-form--link.ed-form--compact .ed-in {
+	width: 100%;
 }
 /* ed-form-open / ed-cmb share the toolbar button box — see the shared
    1.75rem icon-square rule at the top of the file. */

@@ -118,6 +118,8 @@
 			{panel}
 			bind:linkUrl={bubble.contextLinkUrl}
 			bind:linkInput={bubble.contextLinkInput}
+			bind:linkText={bubble.contextLinkText}
+			bind:linkTextInput={bubble.contextLinkTextInput}
 			hasLink={isLink}
 			href={bubble.contextMenu?.href ?? ''}
 			compact

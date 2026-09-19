@@ -3,6 +3,7 @@
 // making bare domains usable.
 
 import { SAFE_PROTOCOLS } from './safe-link';
+import type { Editor, JSONContent } from '@tiptap/core';
 
 // Single source of truth for "already has a usable protocol" — shares
 // SafeLink's allowlist so a URL accepted here is never stripped there.
@@ -140,4 +141,80 @@ export function openInNewTab(
 	target.appendChild(a);
 	a.click();
 	a.remove();
+}
+
+/**
+ * Apply a link from the two-field (Text + URL) dialog. The single entry
+ * point for the toolbar form and the bubble edit form, so both surfaces
+ * share the collapsed-caret fix:
+ *
+ * - Empty URL → remove the link (`extendMarkRange` + `unsetLink`), matching
+ *   the old single-field "clear to remove" behavior.
+ * - Collapsed caret outside a link → INSERT a new linked text node at the
+ *   caret (`display text || url`). Never `setLink` on a collapsed
+ *   selection: that sets a stored mark, so everything typed afterwards
+ *   stayed linked with no visible feedback (the bug this replaces).
+ * - Range selection (or caret inside a link) with edited text → replace the
+ *   target range with the new text carrying the link. The range is expanded
+ *   with `extendMarkRange('link')` first so editing a collapsed link's text
+ *   replaces the whole link, not just the caret.
+ * - Otherwise (text unchanged / empty meaning "keep") → `extendMarkRange` +
+ *   `setLink`, the historical selection path.
+ */
+export function applyLink(
+	editor: Editor,
+	rawUrl: string | null | undefined,
+	rawText: string | null | undefined
+): 'applied' | 'removed' {
+	const url = normalizeUrl(rawUrl);
+	if (!url) {
+		editor.chain().focus().extendMarkRange('link').unsetLink().run();
+		return 'removed';
+	}
+	const text = rawText?.trim() ?? '';
+	const sel = editor.state.selection;
+	const inLink = editor.isActive('link');
+	// Fresh insert: no selection to attach to, so create the linked text.
+	if (sel.empty && !inLink) {
+		const display = text || url;
+		editor
+			.chain()
+			.focus()
+			.insertContent({
+				type: 'text',
+				text: display,
+				marks: [{ type: 'link', attrs: { href: url } }]
+			})
+			.run();
+		return 'applied';
+	}
+	// Edited display text → replace the target range (expanded to the whole
+	// link when the caret sits inside one).
+	if (text) {
+		let current = '';
+		if (!sel.empty) {
+			try {
+				current = editor.state.doc.textBetween(sel.from, sel.to, ' ');
+			} catch {
+				current = '';
+			}
+		}
+		if (text !== current) {
+			editor.chain().focus().extendMarkRange('link').run();
+			const { from, to } = editor.state.selection;
+			const content: JSONContent = {
+				type: 'text',
+				text,
+				marks: [{ type: 'link', attrs: { href: url } }]
+			};
+			if (from === to) {
+				editor.chain().focus().insertContent(content).run();
+			} else {
+				editor.chain().focus().insertContentAt({ from, to }, content).run();
+			}
+			return 'applied';
+		}
+	}
+	editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
+	return 'applied';
 }

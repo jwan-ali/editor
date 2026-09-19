@@ -16,7 +16,7 @@ export { default as Editor } from './Editor.svelte';
 export type { EditorFns, HostProps } from './types';
 
 // --- Client utilities (directly tied to a mounted editor) ---
-export { normalizeUrl, openInNewTab, isSafeHref } from './link-url';
+export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
 export { SAFE_PROTOCOLS, SafeLink } from './safe-link';
 export { safeFilenameBase } from './filename';
 export { downloadMarkdownFile, markdownFilename } from './export-markdown';

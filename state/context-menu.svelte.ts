@@ -46,6 +46,9 @@ export function createContextMenuState(opts: {
 	let contextLinkOpen = $state(false);
 	let contextLinkUrl = $state('');
 	let contextLinkInput = $state<HTMLInputElement | null>(null);
+	// Display-text field of the two-field link dialog (bindable like the URL).
+	let contextLinkText = $state('');
+	let contextLinkTextInput = $state<HTMLInputElement | null>(null);
 	// Mirror of the selection's link href for the toolbar-opened form: the
 	// template must not read the editor instance (deliberately a plain,
 	// non-$state variable in Editor.svelte).
@@ -286,6 +289,11 @@ export function createContextMenuState(opts: {
 							linkHref = href;
 							contextLinkUrl = contextLinkUrl || href;
 						}
+						// Same for the display text: the pre-move selection was
+						// collapsed elsewhere, so the anchor's own text is the
+						// seed when the form holds no draft.
+						const anchorText = menu.el.textContent ?? '';
+						if (anchorText && !contextLinkText) contextLinkText = anchorText;
 					}
 				} catch {
 					// Detached anchor — the form is already open, caret move is best-effort.
@@ -301,29 +309,52 @@ export function createContextMenuState(opts: {
 	}
 
 	/**
-	 * Opens the shared link form: sets the flag, seeds the input, focuses it
-	 * next tick (the form only renders after the state change flushes). The
-	 * one entry point for all three paths — bubbleLink (text menu), editLink
-	 * (hovered-link card), the toolbar-opened form (panel hook) — and the
-	 * preview card's Edit. Never in view mode.
+	 * Opens the shared link form: sets the flag, seeds both inputs, focuses
+	 * the field the user acts on next (the form only renders after the state
+	 * change flushes). The one entry point for all three paths — bubbleLink
+	 * (text menu), editLink (hovered-link card), the toolbar-opened form
+	 * (panel hook) — and the preview card's Edit. Never in view mode.
 	 *
-	 * Seed modes: `replace` starts the form fresh at `seedHref` (bubble
-	 * actions act on the target under the bubble); `accumulate` keeps a draft
-	 * already typed into the form, falling back to the selection's own href
-	 * (the toolbar form and the preview card's Edit survive re-opens that
-	 * way — the historical behavior of the $effect this replaces).
+	 * Seed modes: `replace` starts the form fresh at `seedHref` + the
+	 * selection's text (bubble actions act on the target under the bubble);
+	 * `accumulate` keeps drafts already typed into the form, falling back to
+	 * the selection's own href/text (the toolbar form and the preview card's
+	 * Edit survive re-opens that way — the historical behavior of the
+	 * $effect this replaces).
 	 */
 	async function openLinkForm(seedHref: string, mode: 'replace' | 'accumulate' = 'replace') {
 		if (opts.getReadonly()) return;
 		contextLinkOpen = true;
-		const editorHref = opts.getEditor()?.getAttributes('link').href || '';
+		const editor = opts.getEditor();
+		const editorHref = editor?.getAttributes('link').href || '';
 		// The "open current link" affordance always shows the selection's real
 		// href, independent of the draft in the input.
 		linkHref = editorHref;
 		contextLinkUrl = mode === 'accumulate' ? contextLinkUrl || seedHref || editorHref : seedHref;
+		// Display-text seed: the selection's text, or the kept draft.
+		let selText = '';
+		try {
+			const sel = editor?.state.selection;
+			if (sel && !sel.empty && typeof editor.state.doc?.textBetween === 'function')
+				selText = editor.state.doc.textBetween(sel.from, sel.to, ' ') ?? '';
+		} catch {
+			selText = '';
+		}
+		contextLinkText = mode === 'accumulate' ? contextLinkText || selText : selText;
 		await tick();
 		if (!contextLinkOpen) return;
-		contextLinkInput?.focus();
+		// Focus the field acted on next: an empty fresh form starts with the
+		// label, otherwise the URL (the paste target).
+		try {
+			const sel = editor?.state.selection;
+			const empty = sel?.empty ?? true;
+			const inLink =
+				typeof editor?.isActive === 'function' ? (editor.isActive('link') ?? false) : false;
+			if (empty && !inLink && !contextLinkText) contextLinkTextInput?.focus();
+			else contextLinkInput?.focus();
+		} catch {
+			contextLinkInput?.focus();
+		}
 	}
 
 	// Panel hooks for the toolbar-opened link form — same shape as
@@ -376,6 +407,18 @@ export function createContextMenuState(opts: {
 		},
 		set contextLinkInput(v: HTMLInputElement | null) {
 			contextLinkInput = v;
+		},
+		get contextLinkText() {
+			return contextLinkText;
+		},
+		set contextLinkText(v: string) {
+			contextLinkText = v;
+		},
+		get contextLinkTextInput() {
+			return contextLinkTextInput;
+		},
+		set contextLinkTextInput(v: HTMLInputElement | null) {
+			contextLinkTextInput = v;
 		},
 		get linkHref() {
 			return linkHref;
