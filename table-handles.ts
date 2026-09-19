@@ -188,8 +188,13 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
 	// fallback would silently target the wrong table when the page hosts more
 	// than one editor or table. Callers get it from caretCellInfo().
 	const cell = tableEl.rows[row - 1]?.cells[col - 1];
-	if (!cell) return false;
-	const pos = editor.view.posAtDOM(cell, 0);
+	if (!cell || !cell.isConnected) return false;
+	let pos: number;
+	try {
+		pos = editor.view.posAtDOM(cell, 0);
+	} catch {
+		return false;
+	}
 	if (typeof pos !== 'number') return false;
 	editor.chain().focus().setTextSelection(pos).run();
 	return true;

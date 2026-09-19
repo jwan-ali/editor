@@ -265,8 +265,12 @@ export function createContextMenuState(opts: {
 			// (refreshContextMenu gates on the flag).
 			void openLinkForm(action.hook === 'editLink' ? (menu.href ?? '') : '');
 			if (action.hook === 'editLink') {
-				const pos = editor.view.posAtDOM(menu.el, 0);
-				if (typeof pos === 'number') editor.chain().focus().setTextSelection(pos).run();
+				try {
+					const pos = editor.view.posAtDOM(menu.el, 0);
+					if (typeof pos === 'number') editor.chain().focus().setTextSelection(pos).run();
+				} catch {
+					// Detached anchor — the form is already open, caret move is best-effort.
+				}
 			}
 			return;
 		}

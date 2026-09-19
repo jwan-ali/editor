@@ -30,7 +30,24 @@ import {
 // set per mode — edit menus get mutating actions, readonly menus only
 // consuming ones (open/copy). Tweak this file, and every editor instance
 // follows. See docs/details/editor-context-menus.md.
-export type EditorMenusConfig = typeof editorMenus;
+//
+// Widened (not `typeof editorMenus`): hosts pass custom `menus` objects and
+// the `as const` literal type would reject any differing action set at
+// svelte-check time.
+export type MenuSectionConfig = {
+	event: string;
+	edit: readonly string[];
+	readonly: readonly string[];
+};
+
+export type EditorMenusConfig = {
+	enabled: boolean;
+	showDelay: number;
+	link: MenuSectionConfig;
+	image: MenuSectionConfig;
+	table: MenuSectionConfig;
+	text: MenuSectionConfig;
+};
 
 export const editorMenus = {
 	enabled: true,
@@ -84,7 +101,7 @@ export const editorMenus = {
 		],
 		readonly: ['copyText']
 	}
-} as const;
+} as const satisfies EditorMenusConfig;
 
 // Prevent host mutation (`editorMenus.enabled = false`) leaking across instances.
 // The action arrays are frozen too — a push/splice on `editorMenus.text.edit`

@@ -44,6 +44,15 @@ describe('normalizeUrl', () => {
 	it('passes through single words that are not domains (intranet paths etc.)', () => {
 		expect(normalizeUrl('intranet')).toBe('intranet');
 	});
+
+	it('leaves bare filenames verbatim instead of prefixing https', () => {
+		expect(normalizeUrl('notes.md')).toBe('notes.md');
+		expect(normalizeUrl('report.pdf')).toBe('report.pdf');
+		expect(normalizeUrl('photo.JPG')).toBe('photo.JPG');
+		// Domains (and domains with paths) still get https.
+		expect(normalizeUrl('weblars.com')).toBe('https://weblars.com');
+		expect(normalizeUrl('example.com/about')).toBe('https://example.com/about');
+	});
 });
 
 describe('openInNewTab', () => {

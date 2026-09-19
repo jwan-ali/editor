@@ -328,7 +328,30 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	function openMenu() {
 		if (open || !trigger) return;
 		open = true;
-		void ensureExtraGrammars();
+		const knownAtOpen = lowlight.listLanguages().length;
+		// Late grammars (powershell/dockerfile/nginx) arrive async: rebuild the
+		// open menu once so a first open made before the chunks land still
+		// lists them, preserving scroll + focus. A failed load resolves with
+		// no new languages and rebuilds nothing.
+		void ensureExtraGrammars().then(() => {
+			if (!open || !menu) return;
+			if (lowlight.listLanguages().length === knownAtOpen) return;
+			const scrollTop = menu.scrollTop;
+			const focused = (
+				menu.contains(document.activeElement) ? document.activeElement : null
+			) as HTMLElement | null;
+			const focusedValue = rows.find((r) => r.row === focused)?.value;
+			menu.remove();
+			menu = buildMenu();
+			syncSelection();
+			document.body.append(menu);
+			positionMenu();
+			menu.scrollTop = scrollTop;
+			const refocus =
+				(focusedValue ? rows.find((r) => r.value === focusedValue)?.row : null) ??
+				rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''))?.row;
+			refocus?.focus({ preventScroll: true });
+		});
 		menu = buildMenu();
 		syncSelection();
 		document.body.append(menu);

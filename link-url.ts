@@ -10,6 +10,47 @@ import { SAFE_PROTOCOLS } from './safe-link';
 // a user explicitly typing a file URL should still be kept verbatim.
 const ALLOWED_URL_RE = new RegExp(`^(${[...SAFE_PROTOCOLS, 'file'].join('|')}):`, 'i');
 
+// File-ish suffixes that share the bare-domain shape (`notes.md` vs
+// `example.com`). Matched only when the value carries no path/query/fragment
+// — `docs/report.pdf` never reaches the domain branch (it contains a slash).
+const FILE_LIKE_EXTENSIONS = new Set([
+	'md',
+	'markdown',
+	'txt',
+	'pdf',
+	'doc',
+	'docx',
+	'xls',
+	'xlsx',
+	'ppt',
+	'pptx',
+	'csv',
+	'json',
+	'xml',
+	'yml',
+	'yaml',
+	'log',
+	'png',
+	'jpg',
+	'jpeg',
+	'gif',
+	'svg',
+	'webp',
+	'ico',
+	'bmp',
+	'mp3',
+	'mp4',
+	'wav',
+	'avi',
+	'mov',
+	'zip',
+	'tar',
+	'gz',
+	'tgz',
+	'rar',
+	'tex'
+]);
+
 /**
  * Normalize a user-typed URL for the `link` mark:
  * - trims whitespace
@@ -33,8 +74,18 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	}
 	// user@host → mailto (no scheme, contains @ before any slash)
 	if (/^[^\s/]+@[^\s/]+\.[^\s/]+$/.test(value)) return `mailto:${value}`;
-	// bare domain: something-dot-something TLD-ish at the start, no spaces
-	if (/^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/.test(value)) return `https://${value}`;
+	// bare domain: something-dot-something TLD-ish at the start, no spaces.
+	// Filenames (`notes.md`, `report.pdf`) match the same shape — when there
+	// is no path/query/fragment and the suffix is a known file extension,
+	// leave the value verbatim instead of pointing it at a bogus https host.
+	if (/^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/.test(value)) {
+		const bare = /^([^\s/?#]+)$/.exec(value);
+		if (bare) {
+			const suffix = value.slice(value.lastIndexOf('.') + 1).toLowerCase();
+			if (FILE_LIKE_EXTENSIONS.has(suffix)) return value;
+		}
+		return `https://${value}`;
+	}
 	return value;
 }
 

@@ -431,6 +431,8 @@ button.ed-danger {
    `max-height: calc(100vh - 1rem)` clamp and 0.5rem padding. */
 .ed-panel.code-lang-menu {
 	min-width: 9rem;
+	max-width: calc(100vw - 1rem);
+	max-width: calc(100dvw - 1rem);
 	max-height: 10rem;
 	padding: 0.25rem;
 }
@@ -681,6 +683,11 @@ button.ed-danger {
 	max-height: calc(100vh - 1rem);
 	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
 	max-height: calc(100dvh - 1rem);
+	/* Narrow-viewport guard: when the surface is wider than the viewport the
+	   clampLeft math can only pin to the margin — the CSS shrink keeps it
+	   on-screen instead of overflowing right. */
+	max-width: calc(100vw - 1rem);
+	max-width: calc(100dvw - 1rem);
 	overflow-y: auto;
 	background: var(--ed-popover-bg);
 	color: var(--ed-popover-fg);
@@ -690,6 +697,8 @@ button.ed-danger {
 }
 .ed-panel--menu {
 	min-width: 11rem;
+	max-width: calc(100vw - 1rem);
+	max-width: calc(100dvw - 1rem);
 	padding: 0.25rem;
 }
 .ed-panel--link {
@@ -1020,8 +1029,8 @@ button.ed-ftgl:disabled {
 .ed-linkcard {
 	display: flex;
 	flex-direction: column;
-	min-width: 16rem;
-	max-width: 24rem;
+	min-width: min(16rem, calc(100vw - 2rem));
+	max-width: min(24rem, calc(100vw - 1rem));
 }
 .ed-linkcard-url {
 	padding: 0.375rem 0.625rem;

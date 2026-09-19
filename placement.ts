@@ -14,8 +14,12 @@ export type AnchorGap = 4 | 12;
 /**
  * Clamp a horizontally-anchored left coordinate into the viewport.
  * `left` is the unclamped anchor x (panel's left edge / menu's right edge).
+ * When the surface is wider than the viewport the CSS `max-width` shrink
+ * (see .ed-panel) is the real guard — here we pin to the margin so the math
+ * never returns a negative or NaN coordinate.
  */
 export function clampLeft(left: number, width: number, viewportWidth: number): number {
+	if (width + VIEWPORT_MARGIN_PX * 2 >= viewportWidth) return VIEWPORT_MARGIN_PX;
 	return Math.max(VIEWPORT_MARGIN_PX, Math.min(left, viewportWidth - width - VIEWPORT_MARGIN_PX));
 }
 

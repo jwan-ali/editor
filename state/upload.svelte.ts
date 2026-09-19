@@ -35,13 +35,15 @@ export function createUploadState(opts: {
 	/** Toolbar picker → upload → insert at the caret. */
 	async function pickImage() {
 		const file = await pickImageFile('image/*', opts.getWrapEl() ?? undefined);
+		if (destroyed) return;
 		if (file) await uploadAndInsert(file);
 	}
 
 	/** Paste/drop/toolbar shared insert path (spinner + status routing). */
 	async function uploadAndInsert(file: File) {
+		if (destroyed) return;
 		const editor = opts.getEditor();
-		if (!editor) return;
+		if (!editor || destroyed) return;
 		imageUploading = true;
 		try {
 			await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus);

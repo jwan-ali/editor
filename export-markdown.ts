@@ -9,14 +9,22 @@ export function markdownFilename(title: string): string {
 	return `${safeFilenameBase(title)}.md`;
 }
 
-/** Triggers a browser download of `markdown` as a .md file. */
-export function downloadMarkdownFile(filename: string, markdown: string): void {
+/** Triggers a browser download of `markdown` as a .md file.
+ * `container` is where the transient anchor mounts — pass the host's container
+ * when the page runs inside a shadow root (defaults to body, same seam as
+ * `pickImageFile`). */
+export function downloadMarkdownFile(
+	filename: string,
+	markdown: string,
+	container?: HTMLElement | DocumentFragment
+): void {
 	const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
 	const url = URL.createObjectURL(blob);
 	const a = document.createElement('a');
 	a.href = url;
 	a.download = filename;
-	document.body.appendChild(a);
+	const target = container ?? document.body;
+	target.appendChild(a);
 	a.click();
 	a.remove();
 	// Deferred: revoking synchronously can pull the URL before the browser

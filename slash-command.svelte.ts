@@ -18,7 +18,7 @@
 
 import { Extension, type Editor, type Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
-import Suggestion, { type SuggestionProps } from '@tiptap/suggestion';
+import Suggestion, { exitSuggestion, type SuggestionProps } from '@tiptap/suggestion';
 import { mount, unmount, type Component } from 'svelte';
 import {
 	Heading1,
@@ -285,7 +285,15 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							popup = undefined;
 							props = undefined;
 						},
-						onKeyDown: ({ event }) => {
+						onKeyDown: ({ event, view }) => {
+							// Explicit dismiss: the suggestion plugin leaves Escape to
+							// the renderer — without this the palette stays open while
+							// the editor's own Escape handler closes bubbles/panels.
+							if (event.key === 'Escape') {
+								event.preventDefault();
+								exitSuggestion(view, slashCommandKey);
+								return true;
+							}
 							if (!state.items.length) return false;
 							if (event.key === 'ArrowDown') {
 								state.selectedIndex = wrapIndex(state.selectedIndex, state.items.length, 1);

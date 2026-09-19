@@ -65,6 +65,11 @@ export function createFindState(
 	}
 
 	function syncFindState() {
+		// Hot path: wired to every editor transaction. Skip the storage read
+		// when the bar is closed — afterClosed clears the search, so there is
+		// nothing to sync. A null panel (tests) never skips.
+		const panel = getPanel();
+		if (panel && panel.openMenu !== 'find') return;
 		const s = findStorage();
 		if (!s) return;
 		findIndex = s.currentIndex ?? -1;

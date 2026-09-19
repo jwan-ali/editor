@@ -26,7 +26,7 @@
 	{#if state.items.length === 0}
 		<div class="sc-empty" role="option" aria-selected="false" aria-disabled="true">No matches</div>
 	{:else}
-		{#each state.items as item, i (item.title)}
+		{#each state.items as item, i (item)}
 			<button
 				type="button"
 				role="option"
@@ -51,7 +51,11 @@
 <style>
 	.sc-pop {
 		width: 16rem;
+		max-width: calc(100vw - 1rem);
+		max-width: calc(100dvw - 1rem);
 		max-height: 24rem;
+		max-height: min(24rem, calc(100vh - 1rem));
+		max-height: min(24rem, calc(100dvh - 1rem));
 		overflow-y: auto;
 		border-radius: 0.5rem;
 		border: 1px solid var(--ed-border, #e5e5e5);

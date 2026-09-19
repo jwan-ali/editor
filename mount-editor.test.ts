@@ -64,8 +64,9 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 		openContextMenu: vi.fn(),
 		clearHoverTimers: vi.fn()
 	};
-	// Both event paths use the deferred refresh (selectionUpdate always rides
-	// a transaction in tiptap); the immediate variant stays for blur/tests.
+	// The mount path coalesces bubble + toolbar refreshes into one shared rAF
+	// (selectionUpdate always rides a transaction in tiptap); the states' own
+	// `*Deferred` helpers remain for rewiring via internals.
 	const toolbar = { refreshToolbar: vi.fn(), refreshToolbarDeferred: vi.fn() };
 	const find = createFindState(
 		() => null,
@@ -215,38 +216,42 @@ describe('wireEditorInstance', () => {
 		expect(toolbar.refreshToolbar).not.toHaveBeenCalled();
 	});
 
-	// Both toolbar refresh paths are rAF-coalesced: selectionUpdate always
-	// arrives on a transaction in tiptap, so an immediate read would probe
-	// every mark twice per keystroke.
-	it('wires both transaction and selectionUpdate to the deferred toolbar refresh', async () => {
+	// One shared rAF drives both immediate refreshes: selectionUpdate always
+	// arrives on a transaction in tiptap, so separate deferreds would probe
+	// every mark (and re-run coordsAtPos) twice per keystroke.
+	it('coalesces transaction + selectionUpdate into one shared refresh frame', async () => {
 		const deps = makeDeps();
 		await wireEditorInstance(deps);
 		const calls = editorStub.on.mock.calls as [string, () => void][];
 		const transactionHandlers = calls.filter(([t]) => t === 'transaction').map(([, h]) => h);
 		const selectionHandlers = calls.filter(([t]) => t === 'selectionUpdate').map(([, h]) => h);
-		const toolbar = deps.toolbar as unknown as { refreshToolbarDeferred: ReturnType<typeof vi.fn> };
-		expect(transactionHandlers).toContain(toolbar.refreshToolbarDeferred);
-		expect(selectionHandlers).toContain(toolbar.refreshToolbarDeferred);
+		const toolbar = deps.toolbar as unknown as { refreshToolbar: ReturnType<typeof vi.fn> };
+		const ctx = deps.ctx as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
+		// The shared scheduler — not the states' own deferreds — owns both paths.
+		expect(transactionHandlers).toHaveLength(2); // scheduleUiRefresh + find.syncFindState
+		expect(selectionHandlers).toHaveLength(2); // suppression reset + scheduleUiRefresh
+		// Mount calls refreshToolbar() once immediately; clear it so the frame
+		// below is the only expected call.
+		ctx.refreshContextMenu.mockClear();
+		toolbar.refreshToolbar.mockClear();
+		for (const h of [...transactionHandlers.slice(0, 1), ...selectionHandlers.slice(1)]) h();
+		expect(ctx.refreshContextMenu).not.toHaveBeenCalled();
+		expect(toolbar.refreshToolbar).not.toHaveBeenCalled();
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+		expect(ctx.refreshContextMenu).toHaveBeenCalledTimes(1);
+		expect(toolbar.refreshToolbar).toHaveBeenCalledTimes(1);
 	});
 
-	// The bubble joins the toolbar on the coalesced path: both events fire
-	// per keystroke and each refresh does coordsAtPos layout reads. The
-	// suppression reset is a flag write and stays a separate immediate
-	// listener (asserted structurally by the selectionUpdate count below).
-	it('wires both transaction and selectionUpdate to the deferred bubble refresh', async () => {
+	it('teardown cancels a queued refresh frame', async () => {
 		const deps = makeDeps();
-		await wireEditorInstance(deps);
+		const inst = await wireEditorInstance(deps);
 		const calls = editorStub.on.mock.calls as [string, () => void][];
-		const transactionHandlers = calls.filter(([t]) => t === 'transaction').map(([, h]) => h);
-		const selectionHandlers = calls.filter(([t]) => t === 'selectionUpdate').map(([, h]) => h);
-		const ctx = deps.ctx as unknown as {
-			refreshContextMenuDeferred: ReturnType<typeof vi.fn>;
-			refreshContextMenu: ReturnType<typeof vi.fn>;
-		};
-		expect(transactionHandlers).toContain(ctx.refreshContextMenuDeferred);
-		expect(selectionHandlers).toContain(ctx.refreshContextMenuDeferred);
-		expect(transactionHandlers).not.toContain(ctx.refreshContextMenu);
-		expect(selectionHandlers).not.toContain(ctx.refreshContextMenu);
+		const schedule = calls.filter(([t]) => t === 'transaction').map(([, h]) => h)[0];
+		schedule();
+		inst!.teardown();
+		const ctx = deps.ctx as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+		expect(ctx.refreshContextMenu).not.toHaveBeenCalled();
 	});
 
 	it('readonly handleClick tolerates a non-Element target and opens the bubble for links', async () => {

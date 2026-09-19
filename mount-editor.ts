@@ -203,18 +203,30 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	if (deps.uploadImage) setSlashUploadHandler(editor, deps.uploadImage);
 	setSlashErrorHandler(editor, (msg) => deps.showImageStatus(msg));
 
-	// Both bubble and toolbar refreshes ride the rAF-coalesced path:
-	// selectionUpdate always arrives on a transaction in tiptap, so an
-	// immediate read here would re-probe every mark (and re-run coordsAtPos)
-	// twice per keystroke (once per event). The suppression reset below stays
-	// immediate — it is a flag write, not a layout read.
-	editor.on('transaction', bubble.refreshContextMenuDeferred);
+	// One shared rAF for bubble + toolbar refreshes: selectionUpdate always
+	// arrives on a transaction in tiptap, so separate deferreds would schedule
+	// two frames (two coordsAtPos + mark-probe passes) per keystroke. The
+	// suppression reset below stays immediate — it is a flag write, not a
+	// layout read. The states' own `*Deferred` helpers remain for rewiring
+	// (see internals); the mount path coalesces here so both reads land in
+	// the same frame.
+	let refreshRaf: ReturnType<typeof requestAnimationFrame> | undefined;
+	let refreshQueued = false;
+	function scheduleUiRefresh() {
+		if (refreshQueued) return;
+		refreshQueued = true;
+		refreshRaf = requestAnimationFrame(() => {
+			refreshQueued = false;
+			refreshRaf = undefined;
+			bubble.refreshContextMenu();
+			if (!readonly) toolbar.refreshToolbar();
+		});
+	}
+	editor.on('transaction', scheduleUiRefresh);
 	editor.on('selectionUpdate', () => (bubble.suppressSelectionMenu = false));
-	editor.on('selectionUpdate', bubble.refreshContextMenuDeferred);
+	editor.on('selectionUpdate', scheduleUiRefresh);
 	if (!readonly) {
 		// blur keeps the immediate read — it can fire without a transaction.
-		editor.on('transaction', toolbar.refreshToolbarDeferred);
-		editor.on('selectionUpdate', toolbar.refreshToolbarDeferred);
 		editor.on('transaction', find.syncFindState);
 		editor.on('blur', () => {
 			// Opening a bubble palette is exempt: its trigger's press is
@@ -270,6 +282,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	return {
 		editor,
 		teardown: () => {
+			if (refreshRaf !== undefined) cancelAnimationFrame(refreshRaf);
+			refreshQueued = false;
+			refreshRaf = undefined;
 			setSlashUploadHandler(editor, null);
 			setSlashErrorHandler(editor, null);
 			keydownTarget.removeEventListener('keydown', editorKeydown as EventListener);

@@ -1,0 +1,52 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, expect, it } from 'vitest';
+import { SAFE_PROTOCOLS, SafeLink } from './safe-link';
+import { normalizeUrl } from './link-url';
+
+describe('SAFE_PROTOCOLS pin', () => {
+	// Mirror of @tiptap/extension-link's default `protocols` (not exported
+	// upstream). Pinned so a tiptap upgrade that adds a protocol surfaces here:
+	// markdown links using it would be stripped until this list matches.
+	// Re-check upstream on every tiptap bump.
+	it('matches the upstream Link default set', () => {
+		expect([...SAFE_PROTOCOLS]).toEqual([
+			'http',
+			'https',
+			'ftp',
+			'ftps',
+			'mailto',
+			'tel',
+			'callto',
+			'sms',
+			'cid',
+			'xmpp'
+		]);
+	});
+
+	it('stays aligned with normalizeUrl (accepted URLs are never stripped)', () => {
+		for (const protocol of SAFE_PROTOCOLS) {
+			expect(normalizeUrl(`${protocol}:example.com`)).toBe(`${protocol}:example.com`);
+		}
+	});
+});
+
+describe('SafeLink.parseMarkdown', () => {
+	const parseInline = (tokens: unknown) => ({ inlined: tokens });
+	const applyMark = (mark: string, content: unknown, attrs: unknown) => ({ mark, content, attrs });
+	const helpers = { parseInline, applyMark } as never;
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	const parse = (href: string) => (SafeLink as any).config.parseMarkdown({ href }, helpers);
+
+	it('keeps allowlisted protocols as links', () => {
+		expect(parse('https://example.com')).toMatchObject({ mark: 'link' });
+		expect(parse('mailto:a@b.com')).toMatchObject({ mark: 'link' });
+	});
+
+	it('strips javascript: (incl. whitespace-obfuscated) to plain text', () => {
+		expect(parse('javascript:alert(1)')).toMatchObject({ inlined: [] });
+		expect(parse('java script:alert(1)')).toMatchObject({ inlined: [] });
+		expect(parse('JaVaScRiPt:alert(1)')).toMatchObject({ inlined: [] });
+	});
+});
