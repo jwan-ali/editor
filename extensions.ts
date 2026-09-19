@@ -104,7 +104,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		{ Color },
 		{ Highlight },
 		{ FindAndReplace },
-		{ CodeBlockHighlight },
+		{ CodeBlockHighlight, ensureExtraGrammars },
 		slashMod
 	] = await Promise.all([
 		loadSharedParts(),
@@ -118,6 +118,13 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		import('./code-block-highlight'),
 		withSlash ? import('./slash-command.svelte') : Promise.resolve(null)
 	]);
+
+	// The non-`common` grammars (powershell/dockerfile/nginx) must land before
+	// the editor is created: lowlight decorations compute once at first render
+	// and an unregistered language falls back to auto-detect (see
+	// code-block-highlight.ts). Still chunk-split — just awaited here instead
+	// of on first language-menu open.
+	await ensureExtraGrammars();
 
 	const extensions: Extensions = [
 		...baseExtensions(shared, CodeBlockHighlight),

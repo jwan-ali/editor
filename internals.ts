@@ -42,6 +42,7 @@ export { selectElement, deleteImageAtElement } from './menu-dom';
 export {
 	buildLanguageMenu,
 	createCodeBlockNodeView,
+	ensureExtraGrammars,
 	invalidateLanguageMenuMemo,
 	type LanguageMenu,
 	type LanguageMenuRow,

@@ -2,7 +2,12 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildLanguageMenu, createCodeBlockNodeView } from './code-block-highlight';
+import {
+	buildLanguageMenu,
+	createCodeBlockNodeView,
+	ensureExtraGrammars,
+	lowlight
+} from './code-block-highlight';
 
 // buildLanguageMenu is the node view's menu construction, extracted so the
 // DOM + keydown contract is testable without a live tiptap editor. The
@@ -323,6 +328,21 @@ describe('createCodeBlockNodeView', () => {
 				view.destroy();
 				view.destroy();
 			}).not.toThrow();
+		});
+	});
+
+	describe('ensureExtraGrammars', () => {
+		// Regression pin for fresh-load highlighting: the lowlight plugin
+		// computes decorations once at editor creation, so the non-`common`
+		// grammars must already be registered by then (createClientExtensions
+		// awaits this before returning). A second call is a fast no-op.
+		it('registers powershell/dockerfile/nginx and resolves again when settled', async () => {
+			await ensureExtraGrammars();
+			for (const id of ['powershell', 'dockerfile', 'nginx']) {
+				expect(lowlight.listLanguages()).toContain(id);
+			}
+			await expect(ensureExtraGrammars()).resolves.toBeUndefined();
+			expect(lowlight.listLanguages()).toContain('powershell');
 		});
 	});
 });
