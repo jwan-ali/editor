@@ -27,8 +27,7 @@
 		menus?: EditorMenusConfig;
 	} = $props();
 
-	/** Gap between the bubble and its anchor when it sits above (px); the
-	 * below case anchors flush and lets the flip transform own the space. */
+	/** Gap between the bubble and its anchor, both above and below. */
 	const BUBBLE_GAP_PX = 8;
 
 	// Derived at component scope (not {@const} in the {#if}) so the
@@ -42,12 +41,14 @@
 	// the midpoint and centers via translate(-50%), so an edge anchor would
 	// push half the bubble off-screen. Panels solve this by measuring in
 	// positionPanel; the bubble measures its own width after render and
-	// clamps the center through the same clampLeft primitive. Only
-	// width-affecting inputs are tracked, so per-keystroke selection moves
-	// don't force a layout read; unmeasured (first frame, jsdom) falls back
-	// to the raw anchor. The viewport width is reactive state (not a
-	// getViewport() read): a resize with the bubble open must re-clamp,
-	// and a derived value cannot track a plain function call.
+	// clamps the center through the same clampLeft primitive. A
+	// ResizeObserver keeps the width current across content swaps the
+	// width-affecting inputs don't track (e.g. the keyboard table section
+	// appearing when the caret moves into a table); the manual voids cover
+	// jsdom/no-RO. Unmeasured (first frame, jsdom) falls back to the raw
+	// anchor. The viewport width is reactive state (not a getViewport()
+	// read): a resize with the bubble open must re-clamp, and a derived
+	// value cannot track a plain function call.
 	let bubbleW = $state(0);
 	let viewportW = $state(getViewport().width);
 	$effect(() => {
@@ -56,6 +57,12 @@
 		void bubble.contextLinkOpen;
 		const el = bubble.contextMenuEl;
 		if (el) bubbleW = el.offsetWidth;
+		if (!el || typeof ResizeObserver === 'undefined') return;
+		const ro = new ResizeObserver(() => {
+			if (bubble.contextMenuEl === el) bubbleW = el.offsetWidth;
+		});
+		ro.observe(el);
+		return () => ro.disconnect();
 	});
 	// iOS keyboards resize visualViewport without a window.resize: re-clamp
 	// X and re-evaluate the flip (the keyboard can cover a below-flipped
@@ -152,15 +159,21 @@
 
 {#snippet linkPreviewCard()}
 	<!-- Preview card: the URL first (the information you hover for), then
-	     labeled actions. -->
+	     labeled actions. The full href sits in `title` so an ellipsis-truncated
+	     URL still reveals itself on hover. -->
 	<div class="ed-linkcard">
 		<div class="ed-linkcard-url">
 			{#if isSafeHref(bubble.contextMenu?.href)}
-				<a href={bubble.contextMenu?.href ?? '#'} target="_blank" rel="noopener">
+				<a
+					href={bubble.contextMenu?.href ?? '#'}
+					target="_blank"
+					rel="noopener"
+					title={bubble.contextMenu?.href ?? ''}
+				>
 					{bubble.contextMenu?.href}
 				</a>
 			{:else}
-				<span>{bubble.contextMenu?.href}</span>
+				<span title={bubble.contextMenu?.href ?? ''}>{bubble.contextMenu?.href}</span>
 			{/if}
 		</div>
 		<div class="ed-linkcard-actions">
@@ -253,15 +266,19 @@
 
 <svelte:window onresize={() => (viewportW = window.innerWidth)} />
 {#if bubble.contextMenu && actions.length > 0}
+	{@const showCard = isLink && !bubble.contextLinkOpen}
+	{@const showForm =
+		(bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') &&
+		bubble.contextLinkOpen}
 	<div
 		bind:this={bubble.contextMenuEl}
 		class="ed-bubble"
 		class:below={bubble.contextMenu.below}
-		class:ed-bubble--card={isLink && !bubble.contextLinkOpen}
-		style="left: {clampedX}px; top: {bubble.contextMenu.y -
-			(bubble.contextMenu.below ? 0 : BUBBLE_GAP_PX)}px;"
+		class:ed-bubble--card={showCard}
+		style="left: {clampedX}px; top: {bubble.contextMenu.y +
+			(bubble.contextMenu.below ? BUBBLE_GAP_PX : -BUBBLE_GAP_PX)}px;"
 		role="toolbar"
-		aria-label="Editor actions"
+		aria-label={showCard ? 'Link preview' : showForm ? 'Edit link' : 'Editor actions'}
 		aria-orientation="horizontal"
 		tabindex="-1"
 		onpointerdown={(e) => {
@@ -273,9 +290,9 @@
 		}}
 		onkeydown={bubbleKeys}
 	>
-		{#if (bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') && bubble.contextLinkOpen}
+		{#if showForm}
 			{@render editForm()}
-		{:else if isLink}
+		{:else if showCard}
 			{@render linkPreviewCard()}
 		{:else}
 			{@render actionRow()}

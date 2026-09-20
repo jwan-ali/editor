@@ -36,6 +36,17 @@
 	height: 0.75rem;
 	flex-shrink: 0;
 }
+/* Self-contained spinner (no Tailwind dependency): the toolbar upload
+   button swaps to it while imageUploading. Reduced-motion collapses it
+   via the tokens.css guard. */
+.tiptap-wrap .ed-spin {
+	animation: ed-spin 1s linear infinite;
+}
+@keyframes ed-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
 .tiptap-wrap .ed-dim {
 	color: var(--ed-muted-fg);
 }
@@ -689,6 +700,10 @@ button.ed-danger {
 }
 
 /* ── Task lists (GFM checkboxes) ───────────────────────── */
+/* Visual-only checkboxes (::before): no native input, so AT announces a
+   plain list item with no checked state and keyboard users toggle via the
+   toolbar/slash task-list commands, not by activating the box. Known gap —
+   a native checkbox pattern would need a node-view change, not CSS. */
 .tiptap-wrap .tiptap ul[data-type='taskList'] {
 	list-style: none;
 	padding-left: 0;
@@ -1247,7 +1262,6 @@ button.ed-linkcard-act:hover {
 	   larger hit area never covers cell content. */
 	width: 1.5rem;
 	height: 1.5rem;
-	margin-left: -0.3125rem;
 	padding: 0;
 	color: var(--ed-muted-fg);
 	background: var(--ed-popover-bg);
@@ -1258,6 +1272,19 @@ button.ed-linkcard-act:hover {
 	transition:
 		background-color 120ms,
 		color 120ms;
+}
+/* Center the anchor on the handle's edge: the row handle's right edge sits
+   on the table's left edge (vertically centered on the row); the column
+   handle's bottom edge sits on the table's top edge (horizontally centered
+   on the column). The -5px margins push the larger hit area outside the
+   table so it never covers cell content. */
+.tiptap-wrap .tbl-handle--row {
+	transform: translate(-100%, -50%);
+	margin-left: -0.3125rem;
+}
+.tiptap-wrap .tbl-handle--col {
+	transform: translate(-50%, -100%);
+	margin-top: -0.3125rem;
 }
 .tiptap-wrap .tbl-handle:hover,
 .tiptap-wrap .tbl-handle.is-open {

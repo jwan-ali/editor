@@ -126,8 +126,15 @@ export function pickImageFile(
  * `url` must be supplied by the host (no portable default). Passing an
  * empty string is treated as "not configured" by the editor's wrapper — this
  * function validates instead so a ported consumer calling it directly fails
- * loudly rather than POSTing to the current page. */
-export async function uploadImageFile(file: File, uploadUrl: string): Promise<UploadResult> {
+ * loudly rather than POSTing to the current page. `signal` aborts the fetch
+ * (upload-state teardown uses it so unmounting mid-upload stops the network
+ * instead of merely ignoring the result); an abort settles silent (`{error:''}`). */
+export async function uploadImageFile(
+	file: File,
+	uploadUrl: string,
+	signal?: AbortSignal
+): Promise<UploadResult> {
+	if (signal?.aborted) return { error: '' };
 	if (!uploadUrl) return { error: UPLOAD_NOT_CONFIGURED_MESSAGE };
 	// Empty `file.type` is common on some OS/browser combos for legitimate
 	// images — accept it and let the server sniff; the client check is UX-only
@@ -140,7 +147,7 @@ export async function uploadImageFile(file: File, uploadUrl: string): Promise<Up
 		fd.set('image', file);
 		let res: Response;
 		try {
-			res = await fetch(uploadUrl, { method: 'POST', body: fd });
+			res = await fetch(uploadUrl, { method: 'POST', body: fd, signal });
 		} catch (err) {
 			// Abort/offline vs server failure: hosts distinguish cancel from error.
 			if (err instanceof DOMException && err.name === 'AbortError') {
@@ -174,20 +181,25 @@ export async function uploadImageFile(file: File, uploadUrl: string): Promise<Up
  * The contract for `upload` is a resolved `UploadResult`, but a host-supplied
  * `uploadImage` that *throws* must not escape as an unhandled rejection (the
  * built-in uploader catches its own network errors; only a custom callback is
- * exposed) — a throw is folded into the same `onError` path.
+ * exposed) — a throw is folded into the same `onError` path. `signal`
+ * makes teardown silent: an abort before or during the upload returns false
+ * with no `onError` and no insert (the teardown already owns the UI).
  */
 export async function uploadAndInsertImage(
 	editor: Editor,
 	file: File,
-	upload: (file: File) => Promise<UploadResult>,
-	onError: (message: string) => void
+	upload: (file: File, signal?: AbortSignal) => Promise<UploadResult>,
+	onError: (message: string) => void,
+	signal?: AbortSignal
 ): Promise<boolean> {
+	if (signal?.aborted) return false;
 	let result: UploadResult;
 	try {
-		result = await upload(file);
+		result = await upload(file, signal);
 	} catch {
 		result = { error: 'Image upload failed.' };
 	}
+	if (signal?.aborted) return false;
 	if ('error' in result) {
 		if (result.error) onError(result.error);
 		return false;

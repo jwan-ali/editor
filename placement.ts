@@ -56,12 +56,17 @@ export function attachBelowOrFlipAbove(
  * The selection/context bubble's rule: sit above the anchor, flip below when
  * the anchor is nearer the top than `flip` px. `y` is the bubble's bottom
  * edge (above) or top edge (below) — the template subtracts the bubble's own
- * height for the `below` case via CSS transform.
+ * height for the `below` case via CSS transform. Non-finite inputs fall back
+ * to the viewport margin (same contract as clampLeft/attachBelowOrFlipAbove)
+ * instead of producing `NaNpx`, which would hide the surface.
  */
 export function flipAboveBelow(
 	rect: { top: number; bottom: number },
 	flip: number
 ): { y: number; below: boolean } {
+	if (!Number.isFinite(rect.top) || !Number.isFinite(rect.bottom) || !Number.isFinite(flip)) {
+		return { y: VIEWPORT_MARGIN_PX, below: false };
+	}
 	const below = rect.top < flip;
 	return { y: below ? rect.bottom : rect.top, below };
 }
@@ -82,6 +87,13 @@ export function bubbleFlipFor(
 	bubbleHeight: number,
 	viewportHeight: number = getViewport().height
 ): boolean {
+	if (
+		!Number.isFinite(openRect.bottom) ||
+		!Number.isFinite(bubbleHeight) ||
+		!Number.isFinite(viewportHeight)
+	) {
+		return false;
+	}
 	return openRect.bottom + bubbleHeight > viewportHeight;
 }
 

@@ -36,8 +36,9 @@ export type EditorInstanceDeps = {
 	toolbar: ToolbarState;
 	find: FindState;
 	onImageFile: (file: File) => void;
-	/** Host upload path (WebLARS passes uploadUrl or uploadImage via Editor; portable default warns). */
-	uploadImage?: (file: File) => Promise<UploadResult>;
+	/** Host upload path (WebLARS passes uploadUrl or uploadImage via Editor; portable default warns).
+	 * Receives the slash upload-session signal; custom hosts may ignore it. */
+	uploadImage?: (file: File, signal?: AbortSignal) => Promise<UploadResult>;
 	/** False once the component has unmounted; aborts the async-load race. */
 	isAlive: () => boolean;
 	onUpdate?: (markdown: string) => void;

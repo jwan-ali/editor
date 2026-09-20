@@ -275,6 +275,8 @@
 		<button
 			type="button"
 			class="tbl-handle"
+			class:tbl-handle--row={handle.side === 'row'}
+			class:tbl-handle--col={handle.side === 'column'}
 			class:is-open={openHandle?.side === handle.side}
 			style="left: {handle.x}px; top: {handle.y}px;"
 			aria-label="{handle.side === 'row' ? 'Row' : 'Column'} {handle.index} actions"

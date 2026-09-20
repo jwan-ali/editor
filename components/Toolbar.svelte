@@ -1,3 +1,25 @@
+<script module lang="ts">
+	import { kbShortcut } from '../state/toolbar.svelte';
+
+	// Shortcut labels are platform-invariant per session: format once at
+	// module load (same idiom as BLOCK_TYPES' `shortcut` fields) instead of
+	// per toolbar instance — the rAF-coalesced refresh redraws the toolbar
+	// on every keystroke while it is visible.
+	const K_UNDO = kbShortcut(['Z']);
+	const K_REDO = kbShortcut(['Shift', 'Z']);
+	const K_BOLD = kbShortcut(['B']);
+	const K_ITALIC = kbShortcut(['I']);
+	const K_STRIKE = kbShortcut(['Shift', 'S']);
+	const K_CODE = kbShortcut(['E']);
+	const K_LINK = kbShortcut(['K']);
+	const K_QUOTE = kbShortcut(['Shift', 'B']);
+	const K_CODE_BLOCK = kbShortcut(['Alt', 'C']);
+	const K_BULLET = kbShortcut(['Shift', '8']);
+	const K_ORDERED = kbShortcut(['Shift', '7']);
+	const K_DIVIDER = kbShortcut(['Alt', '-']);
+	const K_FIND = kbShortcut(['F']);
+</script>
+
 <script lang="ts">
 	import type { Editor } from '@tiptap/core';
 	import type { Component, Snippet } from 'svelte';
@@ -13,6 +35,7 @@
 		List,
 		ListChecks,
 		ListOrdered,
+		LoaderCircle,
 		Minus,
 		Palette,
 		Quote,
@@ -26,7 +49,6 @@
 	} from '@lucide/svelte';
 	import type { MenuId, PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
-	import { kbShortcut } from '../state/toolbar.svelte';
 
 	let {
 		panel,
@@ -45,24 +67,6 @@
 		 * so pre-mount presses cannot hit the silent no-op in `withEditor`. */
 		ready: boolean;
 	} = $props();
-
-	// Shortcut labels are platform-invariant per session: format them once at
-	// module load (same idiom as BLOCK_TYPES' `shortcut` fields) instead of on
-	// every toolbar re-render — the rAF-coalesced refresh redraws the toolbar
-	// on every keystroke while it is visible.
-	const K_UNDO = kbShortcut(['Z']);
-	const K_REDO = kbShortcut(['Shift', 'Z']);
-	const K_BOLD = kbShortcut(['B']);
-	const K_ITALIC = kbShortcut(['I']);
-	const K_STRIKE = kbShortcut(['Shift', 'S']);
-	const K_CODE = kbShortcut(['E']);
-	const K_LINK = kbShortcut(['K']);
-	const K_QUOTE = kbShortcut(['Shift', 'B']);
-	const K_CODE_BLOCK = kbShortcut(['Alt', 'C']);
-	const K_BULLET = kbShortcut(['Shift', '8']);
-	const K_ORDERED = kbShortcut(['Shift', '7']);
-	const K_DIVIDER = kbShortcut(['Alt', '-']);
-	const K_FIND = kbShortcut(['F']);
 </script>
 
 {#snippet toolButton(
@@ -254,7 +258,22 @@
 		() => withEditor((e) => e.chain().focus().setHorizontalRule().run()),
 		K_DIVIDER
 	)}
-	{@render toolButton(ImageIcon, 'Image', false, imageUploading, pickImage)}
+	<span class="ed-tbc" data-tip={imageUploading ? 'Uploading image…' : 'Image'}>
+		<button
+			type="button"
+			class="ed-tbb"
+			disabled={imageUploading}
+			aria-label={imageUploading ? 'Uploading image' : 'Image'}
+			aria-busy={imageUploading}
+			onclick={pickImage}
+		>
+			{#if imageUploading}
+				<LoaderCircle class="ed-ic ed-spin" />
+			{:else}
+				<ImageIcon class="ed-ic" />
+			{/if}
+		</button>
+	</span>
 	{@render toolButton(ImageOff, 'Delete image', toolbar.tb.image, false, () =>
 		withEditor((e) => e.chain().focus().deleteSelection().run())
 	)}

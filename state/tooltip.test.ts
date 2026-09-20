@@ -121,4 +121,33 @@ describe('tooltip state', () => {
 		el.remove();
 		empty.remove();
 	});
+
+	it('reclampTip corrects the center from the measured width, no-ops otherwise', () => {
+		const t = createTooltipState();
+		const el = tipEl('Hello', '⌘K');
+		vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
+			left: 10,
+			width: 40,
+			top: 200,
+			bottom: 220,
+			right: 50,
+			height: 20,
+			x: 10,
+			y: 200,
+			toJSON: () => ({})
+		} as DOMRect);
+		t.showTipFor(el, 0);
+		const before = t.tip!.x;
+		// A wider-than-estimated pill shifts the clamped center.
+		t.reclampTip(300);
+		expect(t.tip!.x).not.toBe(before);
+		const settled = t.tip!.x;
+		t.reclampTip(300);
+		expect(t.tip!.x).toBe(settled);
+		// Garbage measurements never move the tip.
+		t.reclampTip(NaN);
+		t.reclampTip(0);
+		expect(t.tip!.x).toBe(settled);
+		el.remove();
+	});
 });

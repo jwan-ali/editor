@@ -147,8 +147,11 @@ export type ContextMenuAction = {
 
 // Same async Clipboard API + execCommand fallback the markdown copy button
 // uses (older WebKitGTK has no async clipboard). Browser-only: SSR callers
-// get a silent no-op instead of a ReferenceError.
-const copyText = async (text?: string) => {
+// get a silent no-op instead of a ReferenceError. `container` is where the
+// fallback textarea mounts — inside a shadow root the body fallback sits
+// outside it (same seam as pickImageFile/openInNewTab); callers derive it
+// from the editor below.
+const copyText = async (text?: string, container?: HTMLElement | DocumentFragment | null) => {
 	if (!text) return;
 	if (typeof navigator === 'undefined' || typeof document === 'undefined') return;
 	try {
@@ -156,12 +159,33 @@ const copyText = async (text?: string) => {
 	} catch {
 		const ta = document.createElement('textarea');
 		ta.value = text;
-		document.body.appendChild(ta);
+		// Position off-screen (not display:none): some browsers refuse to
+		// select/copy from a non-rendered field.
+		ta.style.position = 'fixed';
+		ta.style.opacity = '0';
+		const target = container ?? document.body;
+		if (!target) return;
+		target.appendChild(ta);
 		ta.select();
 		document.execCommand('copy');
 		ta.remove();
 	}
 };
+
+/** Transient-node mount for registry actions: the editor's root so a shadow
+ * host stays inside it (document.body would be outside a shadow root). */
+function editorMount(editor: Editor): HTMLElement | DocumentFragment {
+	try {
+		const viewDom = editor.view.dom as HTMLElement | undefined;
+		const rootNode = viewDom?.getRootNode?.() as ShadowRoot | Document | null;
+		if (rootNode instanceof ShadowRoot) return rootNode;
+		const wrap = viewDom?.closest?.('.tiptap-wrap') as HTMLElement | null;
+		if (wrap) return wrap;
+	} catch {
+		// Detached view — fall through to body.
+	}
+	return document.body;
+}
 
 // Link/image actions act on the hovered element via the DOM→caret helpers in
 // menu-dom.ts (selectElement / deleteImageAtElement).
@@ -171,13 +195,13 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'open',
 		label: 'Open',
 		icon: ArrowUpRight,
-		run: ({ href, src }) => openInNewTab(href ?? src)
+		run: ({ editor, href, src }) => openInNewTab(href ?? src, editorMount(editor))
 	},
 	copy: {
 		id: 'copy',
 		label: 'Copy URL',
 		icon: Copy,
-		run: ({ href, src }) => void copyText(href ?? src)
+		run: ({ editor, href, src }) => void copyText(href ?? src, editorMount(editor))
 	},
 	copyText: {
 		id: 'copyText',
@@ -186,7 +210,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		run: ({ editor }) => {
 			const { from, to, empty } = editor.state.selection;
 			if (empty) return;
-			void copyText(editor.state.doc.textBetween(from, to, ' '));
+			void copyText(editor.state.doc.textBetween(from, to, ' '), editorMount(editor));
 		}
 	},
 	editLink: { id: 'editLink', label: 'Edit', icon: Pencil, hook: 'editLink' },
@@ -309,6 +333,9 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'clear',
 		label: 'Clear formatting',
 		icon: Eraser,
+		// Marks-only (not clearNodes): the bubble acts on a text selection
+		// where unwrapping blocks/headings would surprise; the toolbar's
+		// "Clear marks and nodes" is the full reset. Labels differ on purpose.
 		run: ({ editor }) => editor.chain().focus().unsetAllMarks().run()
 	}
 };

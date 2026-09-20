@@ -72,6 +72,12 @@ describe('flipAboveBelow', () => {
 		expect(flipAboveBelow({ top: 140, bottom: 170 }, 140).below).toBe(false);
 		expect(flipAboveBelow({ top: 139, bottom: 170 }, 140).below).toBe(true);
 	});
+
+	it('falls back to the margin on non-finite inputs (never NaNpx)', () => {
+		expect(flipAboveBelow({ top: NaN, bottom: 240 }, 140).y).toBe(8);
+		expect(flipAboveBelow({ top: 200, bottom: NaN }, 140).y).toBe(8);
+		expect(flipAboveBelow({ top: 200, bottom: 240 }, NaN).y).toBe(8);
+	});
 });
 
 describe('bubbleFlipFor', () => {
@@ -83,6 +89,11 @@ describe('bubbleFlipFor', () => {
 	it('flips below when the remaining viewport cannot fit the bubble', () => {
 		window.resizeTo(800, 800);
 		expect(bubbleFlipFor({ bottom: 700 }, 210)).toBe(true);
+	});
+
+	it('never flips on non-finite inputs (never NaNpx)', () => {
+		expect(bubbleFlipFor({ bottom: NaN }, 210)).toBe(false);
+		expect(bubbleFlipFor({ bottom: 700 }, NaN)).toBe(false);
 	});
 });
 

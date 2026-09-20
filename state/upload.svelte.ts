@@ -15,8 +15,11 @@ import { IMAGE_STATUS_MS } from '../constants';
 export function createUploadState(opts: {
 	/** Lazily read: the instance only exists after the tiptap chunk loads. */
 	getEditor: () => Editor | null;
-	/** The host's upload path (`uploadImage` or the uploadUrl uploader). */
-	doUpload: (file: File) => Promise<UploadResult>;
+	/** The host's upload path (`uploadImage` or the uploadUrl uploader).
+	 * Receives the upload-session signal so the built-in fetch aborts on
+	 * teardown; custom host callbacks may ignore it (their result is still
+	 * dropped silently on abort). */
+	doUpload: (file: File, signal?: AbortSignal) => Promise<UploadResult>;
 	/** Where the transient file input mounts (shadow-root-safe anchor). */
 	getWrapEl: () => HTMLElement | null | undefined;
 }) {
@@ -27,6 +30,9 @@ export function createUploadState(opts: {
 	// Abort for a pending native picker: unmounting with the dialog open
 	// releases its input + listeners instead of waiting out the ceiling timer.
 	let pickAbort: AbortController | null = null;
+	// Abort for in-flight uploads: unmounting mid-upload stops the fetch
+	// instead of merely ignoring the late result.
+	let uploadAbort: AbortController | null = null;
 
 	function showImageStatus(message: string) {
 		if (destroyed) return;
@@ -59,10 +65,14 @@ export function createUploadState(opts: {
 		if (destroyed) return;
 		const editor = opts.getEditor();
 		if (!editor || destroyed || editor.isDestroyed) return;
+		if (!uploadAbort || uploadAbort.signal.aborted) {
+			uploadAbort = new AbortController();
+		}
+		const signal = uploadAbort.signal;
 		activeUploads++;
 		imageUploading = true;
 		try {
-			await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus);
+			await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
 		} finally {
 			activeUploads = Math.max(0, activeUploads - 1);
 			// Always settle the spinner — including after destroy — so an
@@ -74,11 +84,13 @@ export function createUploadState(opts: {
 
 	/** Component teardown: clear the timer and ignore late status writes so
 	 * an upload that resolves after unmount cannot re-arm a timer against
-	 * a destroyed component. */
+	 * a destroyed component. Aborts the picker and any in-flight upload. */
 	function destroy() {
 		destroyed = true;
 		pickAbort?.abort();
 		pickAbort = null;
+		uploadAbort?.abort();
+		uploadAbort = null;
 		clearTimeout(statusTimer);
 		statusTimer = undefined;
 		activeUploads = 0;

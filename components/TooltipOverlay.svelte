@@ -1,10 +1,22 @@
 <script lang="ts">
 	import type { TooltipState } from '../state/tooltip.svelte';
 	let { tooltip }: { tooltip: TooltipState } = $props();
+
+	let tipEl: HTMLDivElement | null = $state(null);
+	// Post-render re-clamp: the state's pre-render width is an estimate —
+	// correct the center from the measured pill once it mounts. The state's
+	// 0.5px guard makes the second run a no-op, so this settles in one frame.
+	$effect(() => {
+		void tooltip.tip?.label;
+		void tooltip.tip?.kbd;
+		const el = tipEl;
+		if (el && tooltip.tip) tooltip.reclampTip(el.offsetWidth);
+	});
 </script>
 
 {#if tooltip.tip}
 	<div
+		bind:this={tipEl}
 		id={tooltip.tipId}
 		class="ed-tip"
 		class:below={tooltip.tip.below}

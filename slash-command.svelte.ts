@@ -42,7 +42,7 @@ import { SLASH_POPUP_Z_INDEX } from './placement';
 
 /** Called when an upload fails, with a user-visible message. */
 type SlashErrorHandler = (message: string) => void;
-type SlashUploadHandler = (file: File) => Promise<UploadResult>;
+type SlashUploadHandler = (file: File, signal?: AbortSignal) => Promise<UploadResult>;
 // Per-editor handlers, not a module global — two editors on one page each
 // route failures to their own host UI. Falls back to console.error.
 const slashErrorHandlers = new WeakMap<Editor, SlashErrorHandler>();
@@ -63,15 +63,21 @@ export function setSlashUploadHandler(editor: Editor, handler: SlashUploadHandle
 // per-editor handler (Editor.svelte's doUpload). Without one the portable
 // default is "not configured" — same path as Editor.svelte's doUpload when
 // no uploadUrl/uploadImage is supplied, instead of posting to a WebLARS path.
-async function uploadViaHost(editor: Editor, file: File): Promise<void> {
+async function uploadViaHost(editor: Editor, file: File, signal?: AbortSignal): Promise<void> {
 	const upload: SlashUploadHandler =
 		slashUploadHandlers.get(editor) ?? (async () => ({ error: UPLOAD_NOT_CONFIGURED_MESSAGE }));
-	await uploadAndInsertImage(editor, file, upload, (message) => {
-		if (editor.isDestroyed) return;
-		const onError = slashErrorHandlers.get(editor);
-		if (onError) onError(message);
-		else console.error(message);
-	});
+	await uploadAndInsertImage(
+		editor,
+		file,
+		upload,
+		(message) => {
+			if (editor.isDestroyed) return;
+			const onError = slashErrorHandlers.get(editor);
+			if (onError) onError(message);
+			else console.error(message);
+		},
+		signal
+	);
 }
 
 export type SlashCommandItem = {
@@ -182,11 +188,22 @@ export const slashCommands: SlashCommandItem[] = [
 			const shadowRoot = rootNode instanceof ShadowRoot ? rootNode : null;
 			const wrap = viewDom.closest?.('.tiptap-wrap') as HTMLElement | null;
 			const container = wrap ?? shadowRoot ?? document.body;
-			pickImageFile('image/*', container).then((file) => {
-				// The picker can outlive the editor (unmount while the native
-				// dialog is open): never start an upload into a dead instance.
-				if (file && !editor.isDestroyed) void uploadViaHost(editor, file);
-			});
+			// Abortable pick: unmounting with the native dialog open releases
+			// its input + listeners instead of waiting out the ceiling timer
+			// (same contract as the toolbar picker's destroy abort).
+			const controller = new AbortController();
+			const abortOnDestroy = () => controller.abort();
+			editor.on('destroy', abortOnDestroy);
+			pickImageFile('image/*', container, controller.signal)
+				.then((file) => {
+					// The picker can outlive the editor (unmount while the native
+					// dialog is open): never start an upload into a dead instance.
+					if (file && !editor.isDestroyed && !controller.signal.aborted)
+						void uploadViaHost(editor, file, controller.signal);
+				})
+				.finally(() => {
+					editor.off('destroy', abortOnDestroy);
+				});
 		}
 	},
 	{

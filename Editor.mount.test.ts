@@ -164,15 +164,41 @@ describe('Editor.svelte mount lifecycle', () => {
 		expect(teardown).toBeGreaterThan(detach);
 	});
 
-	it('wire resolving null (component died mid-load inside the wire) keeps the skeleton, no crash', async () => {
+	it('wire resolving null surfaces the in-place load failure (retry, no reload), no crash', async () => {
 		const m = await mountEditor();
 		resolveWire(null);
-		await vi.waitFor(() => expect(h.calls).toEqual(['attach', 'wire']));
-		// ready stays false: skeleton remains, host stays hidden.
-		expect(skeleton()).not.toBeNull();
+		await vi.waitFor(() => expect(document.querySelector('.ed-loadfail')).not.toBeNull());
+		// ready stays false: host stays hidden, skeleton swaps for the failure.
+		expect(skeleton()).toBeNull();
 		expect(editorHost()!.classList.contains('hidden')).toBe(true);
+		// Retry re-wires in place instead of reloading the page.
+		const wireCalls = h.calls.filter((c) => c === 'wire').length;
+		(document.querySelector('.ed-loadfail button') as HTMLButtonElement).click();
+		await vi.waitFor(() => expect(h.calls.filter((c) => c === 'wire').length).toBe(wireCalls + 1));
+		// Retry clears the failure back to the loading skeleton.
+		expect(document.querySelector('.ed-loadfail')).toBeNull();
+		expect(skeleton()).not.toBeNull();
+		resolveWire(makeInstance());
+		await vi.waitFor(() => expect(skeleton()).toBeNull());
 		await m.unmount();
-		// No instance teardown ran (nothing was created).
-		expect(h.calls).not.toContain('inst.teardown');
+		// No instance teardown ran for the null resolutions.
+		expect(h.calls.filter((c) => c === 'inst.teardown')).toHaveLength(1);
+	});
+
+	it('absent onUpdate skips the markdown serialization path (no handler wired)', async () => {
+		const m = await mountEditor();
+		expect(h.capturedDeps!.onUpdate).toBeUndefined();
+		resolveWire(makeInstance());
+		await vi.waitFor(() => expect(skeleton()).toBeNull());
+		await m.unmount();
+	});
+
+	it('present onUpdate is wired through (live wrapper)', async () => {
+		const onUpdate = vi.fn();
+		const m = await mountEditor({ onUpdate });
+		expect(typeof h.capturedDeps!.onUpdate).toBe('function');
+		resolveWire(makeInstance());
+		await vi.waitFor(() => expect(skeleton()).toBeNull());
+		await m.unmount();
 	});
 });

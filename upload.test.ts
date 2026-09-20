@@ -103,6 +103,55 @@ describe('uploadImageFile', () => {
 		});
 	});
 
+	it('settles silent on an aborted signal (no fetch, no error UI)', async () => {
+		const fetch = vi.fn();
+		globalThis.fetch = fetch;
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const controller = new AbortController();
+		controller.abort();
+		await expect(uploadImageFile(file, '/api/kb/images', controller.signal)).resolves.toEqual({
+			error: ''
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it('forwards the signal to fetch so teardown stops the network', async () => {
+		const fetch = vi
+			.fn()
+			.mockResolvedValue({ ok: true, json: async () => ({ url: '/u.png' }) } as Response);
+		globalThis.fetch = fetch;
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const controller = new AbortController();
+		await uploadImageFile(file, '/api/kb/images', controller.signal);
+		expect(fetch).toHaveBeenCalledWith(
+			'/api/kb/images',
+			expect.objectContaining({ signal: controller.signal })
+		);
+	});
+
+	it('uploadAndInsertImage stays silent on abort (no onError, no insert)', async () => {
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const onError = vi.fn();
+		const setImage = vi.fn(() => ({ run: vi.fn() }));
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage }) })
+		} as never;
+		const controller = new AbortController();
+		controller.abort();
+		await expect(
+			uploadAndInsertImage(
+				editor,
+				file,
+				() => Promise.resolve({ url: '/u.png' }),
+				onError,
+				controller.signal
+			)
+		).resolves.toBe(false);
+		expect(onError).not.toHaveBeenCalled();
+		expect(setImage).not.toHaveBeenCalled();
+	});
+
 	// A host-supplied uploadImage that throws must not escape as an unhandled
 	// rejection — the throw folds into the same onError path as any failure.
 	it('uploadAndInsertImage catches a throwing host upload callback', async () => {

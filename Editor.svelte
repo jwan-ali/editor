@@ -63,19 +63,29 @@
 	// upload path warns instead of POSTing to a WebLARS path. The
 	// not-configured message routes to the status UI through
 	// uploadAndInsertImage's onError in BOTH consumers (shell + slash), so
-	// no direct status write is needed here.
+	// no direct status write is needed here. The session signal aborts the
+	// built-in fetch on teardown; a custom `uploadImage` may ignore it
+	// (its late result is still dropped silently by uploadAndInsertImage).
 	const doUpload = $derived(
 		uploadImage ??
-			((file: File) => {
+			((file: File, signal?: AbortSignal) => {
 				const url = uploadUrl;
+				if (signal?.aborted) {
+					return Promise.resolve({ error: '' });
+				}
 				if (!url) {
 					return Promise.resolve({ error: UPLOAD_NOT_CONFIGURED_MESSAGE });
 				}
-				return uploadImageFile(file, url);
+				return uploadImageFile(file, url, signal);
 			})
 	);
 
 	let loadFailed = $state(false);
+	// Retry seam: the template's Retry button re-runs the mount without a
+	// full page reload (which would lose unsaved host form state). Assigned
+	// inside onMount where `cancelled` lives; defaults to a no-op so the
+	// button (only rendered on load failure) never fires before mount.
+	let retryMount: () => void = () => {};
 	// Internal state, not a host prop — surfaces a failed tiptap chunk load
 	// instead of spinning the skeleton forever.
 	// The instance binding is state so the slash-upload $effect re-runs after
@@ -128,7 +138,7 @@
 		getEditor,
 		// Read the derived at call time (not creation) so a live `uploadUrl`
 		// swap is honored by uploads started after the change.
-		doUpload: (file) => doUpload(file),
+		doUpload: (file, signal) => doUpload(file, signal),
 		getWrapEl
 	});
 	const pickImage = uploadState.pickImage;
@@ -180,46 +190,70 @@
 		const detachListeners = attachDocListeners({ panel, bubble, tooltip });
 
 		let cancelled = false;
+		let mountEpoch = 0;
 
-		wireEditorInstance({
-			initialValue,
-			readonly,
-			getMenus: () => menus,
-			containerEl,
-			wrapEl,
-			panel,
-			ctx: bubble,
-			toolbar,
-			find,
-			// Live wrappers (not captured values): a host swapping callbacks
-			// post-mount takes effect without remounting.
-			onImageFile: (file) => void uploadState.uploadAndInsert(file),
-			uploadImage: (file) => doUpload(file),
-			isAlive: () => !cancelled,
-			onUpdate: (markdown) => onUpdate?.(markdown),
-			onReady: (fns) => onReady?.(fns),
-			showImageStatus: (message) => showImageStatus(message),
-			onContentError: (message) => onContentError?.(message)
-		})
-			.then((inst) => {
-				if (cancelled && inst) {
-					inst.teardown();
-					return;
-				}
-				if (!inst && !cancelled) loadFailed = true;
-				instance = inst;
+		function startMount() {
+			const epoch = ++mountEpoch;
+			loadFailed = false;
+			// Drop a previous instance before re-wiring (retry path): the
+			// load-failed state never holds one, but the guard keeps a
+			// double-retry from leaking.
+			if (instance) {
+				instance.teardown();
+				instance = null;
+			}
+			wireEditorInstance({
+				initialValue,
+				readonly,
+				getMenus: () => menus,
+				containerEl,
+				wrapEl,
+				panel,
+				ctx: bubble,
+				toolbar,
+				find,
+				// Live wrappers (not captured values): a host swapping callbacks
+				// post-mount takes effect without remounting. Presence is
+				// snapshotted at mount so an absent onUpdate keeps the
+				// mount's `if (deps.onUpdate)` guard false and skips the
+				// per-transaction markdown serialization entirely.
+				onImageFile: (file) => void uploadState.uploadAndInsert(file),
+				uploadImage: (file, signal) => doUpload(file, signal),
+				isAlive: () => !cancelled && epoch === mountEpoch,
+				onUpdate: onUpdate ? (markdown) => onUpdate?.(markdown) : undefined,
+				onReady: onReady ? (fns) => onReady?.(fns) : undefined,
+				showImageStatus: (message) => showImageStatus(message),
+				onContentError: onContentError ? (message) => onContentError?.(message) : undefined
 			})
-			.catch((err: unknown) => {
-				// The dynamic tiptap chunk failed to load (offline import, stale
-				// deploy, CDN hiccup). Without this the promise rejects
-				// unhandled and the skeleton spins forever.
-				if (cancelled) return;
-				loadFailed = true;
-				console.error('Editor: failed to load the editor bundle.', err);
-			});
+				.then((inst) => {
+					if (epoch !== mountEpoch) {
+						inst?.teardown();
+						return;
+					}
+					if (cancelled && inst) {
+						inst.teardown();
+						return;
+					}
+					if (!inst && !cancelled) loadFailed = true;
+					instance = inst;
+				})
+				.catch((err: unknown) => {
+					// The dynamic tiptap chunk failed to load (offline import, stale
+					// deploy, CDN hiccup). Without this the promise rejects
+					// unhandled and the skeleton spins forever.
+					if (cancelled || epoch !== mountEpoch) return;
+					loadFailed = true;
+					console.error('Editor: failed to load the editor bundle.', err);
+				});
+		}
+
+		retryMount = startMount;
+		startMount();
 
 		return () => {
 			cancelled = true;
+			mountEpoch++;
+			retryMount = () => {};
 			detachListeners();
 			instance?.teardown();
 			instance = null;
@@ -233,6 +267,7 @@
 	bind:this={wrapEl}
 	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'}"
 	style:--ed-header-h={chromeHeight + 'px'}
+	aria-busy={!ready && !loadFailed}
 >
 	{#if !readonly}
 		<!--
@@ -340,11 +375,7 @@
 		<div class="ed-loadfail" role="alert">
 			<CircleAlert class="ed-ic"></CircleAlert>
 			<span>The editor failed to load.</span>
-			<button
-				type="button"
-				class="ed-btn ed-btn--sm ed-btn--outline"
-				onclick={() => location.reload()}
-			>
+			<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={() => retryMount()}>
 				Retry
 			</button>
 		</div>
@@ -355,6 +386,7 @@
 			<div class="ed-skel-bar ed-w-60"></div>
 			<div class="ed-skel-bar ed-w-66"></div>
 		</div>
+		<span class="sr-only" role="status">Loading editor…</span>
 	{/if}
 
 	<TooltipOverlay {tooltip} />

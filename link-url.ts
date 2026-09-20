@@ -7,8 +7,9 @@ import type { Editor, JSONContent } from '@tiptap/core';
 
 // Single source of truth for "already has a usable protocol" — shares
 // SafeLink's allowlist so a URL accepted here is never stripped there.
-// `file:` is NOT in SafeLink (and stays stripped from markdown imports), but
-// a user explicitly typing a file URL should still be kept verbatim.
+// `file:` is NOT in SafeLink's upstream-mirrored SAFE_PROTOCOLS, but both
+// sides allow it (SafeLink has an explicit file: branch) so a typed file:
+// link round-trips through markdown export → import instead of losing its mark.
 const FILE_PROTOCOL = 'file';
 function escapeRegExp(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

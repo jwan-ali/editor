@@ -44,18 +44,21 @@ describe('SafeLink.parseMarkdown', () => {
 		expect(parse('mailto:a@b.com')).toMatchObject({ mark: 'link' });
 	});
 
+	it('keeps file: links (non-executable; round-trips typed file: URLs)', () => {
+		expect(parse('file:///C:/x.pdf')).toMatchObject({ mark: 'link' });
+	});
+
 	it('strips javascript: (incl. whitespace-obfuscated) to plain text', () => {
 		expect(parse('javascript:alert(1)')).toMatchObject({ inlined: [] });
 		expect(parse('java script:alert(1)')).toMatchObject({ inlined: [] });
 		expect(parse('JaVaScRiPt:alert(1)')).toMatchObject({ inlined: [] });
 	});
 
-	it('strips data:/vbscript:/blob:/file: and C0-prefixed schemes', () => {
+	it('strips data:/vbscript:/blob: and C0-prefixed schemes', () => {
 		for (const bad of [
 			'data:text/html,x',
 			'vbscript:msgbox(1)',
 			'blob:https://example.com/x',
-			'file:///C:/x.pdf',
 			'\x01javascript:alert(1)',
 			'  javascript:alert(1)'
 		]) {

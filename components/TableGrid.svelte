@@ -6,10 +6,25 @@
 
 	let { panel, grid }: { panel: PanelState; grid: TableGridState } = $props();
 
-	// Autofocus 1×1 on open so keyboard users can arrow immediately
-	// (roving tabindex takes it from there).
+	// Autofocus 1×1 so keyboard users can arrow immediately (roving tabindex
+	// takes it from there) — but only when focus is already inside the grid
+	// or the opener was keyboard-driven (trigger matches :focus-visible). A
+	// mouse open keeps focus on the trigger instead of yanking it (same
+	// contract as MenuPanel's conditional focus).
 	onMount(() => {
-		grid.tableGridEl?.querySelector<HTMLButtonElement>('[data-row="1"][data-col="1"]')?.focus();
+		const root = grid.tableGridEl;
+		if (!root) return;
+		const active = document.activeElement as HTMLElement | null;
+		const trigger = panel.openTriggerEl;
+		let keyboardOpen: boolean;
+		try {
+			keyboardOpen = !!trigger && trigger === active && trigger.matches(':focus-visible');
+		} catch {
+			keyboardOpen = false;
+		}
+		if (root.contains(active) || keyboardOpen) {
+			root.querySelector<HTMLButtonElement>('[data-row="1"][data-col="1"]')?.focus();
+		}
 	});
 </script>
 
@@ -44,7 +59,7 @@
 						aria-rowindex={r + 1}
 						tabindex={grid.tableHover === null && rows === 1 && cols === 1 ? 0 : isActive ? 0 : -1}
 						aria-label={`${rows} by ${cols} table`}
-						aria-selected={highlighted}
+						aria-selected={isActive}
 						onmouseenter={() => (grid.tableHover = { rows, cols })}
 						onfocus={() => (grid.tableHover = { rows, cols })}
 						onclick={() => grid.insertTableFromGrid()}

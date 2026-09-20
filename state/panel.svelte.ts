@@ -6,7 +6,7 @@
 
 import type { Action } from 'svelte/action';
 import { handleMenuKeys } from '../roving';
-import { clampLeft, getViewport } from '../placement';
+import { attachBelowOrFlipAbove, clampLeft, getViewport } from '../placement';
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
 // as find/align; the bubble's Edit renders the same shared form anchored at
@@ -31,7 +31,11 @@ export function isPaletteMenu(id: MenuId | null): id is PaletteId {
 }
 
 /** Vertical gap between a panel and its trigger (px). */
-const PANEL_GAP_PX = 12;
+const PANEL_GAP_PX = 12 as const;
+
+/** Top offset for an unanchored open (no trigger): sticky chrome + the
+ * toolbar's own height so the panel lands below the bar instead of under it. */
+const UNANCHORED_TOP_OFFSET_PX = 56;
 
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
@@ -190,7 +194,7 @@ export function createPanelState(opts: {
 		if (!id) return;
 		if (!anchor) {
 			el.style.left = `${getViewport().width > 480 ? 16 : 8}px`;
-			el.style.top = `${headerH() + 56}px`;
+			el.style.top = `${headerH() + UNANCHORED_TOP_OFFSET_PX}px`;
 			return;
 		}
 		const rect = anchor.getBoundingClientRect();
@@ -215,7 +219,9 @@ export function createPanelState(opts: {
 			getViewport().width
 		);
 		el.style.left = `${left}px`;
-		el.style.top = `${rect.bottom + PANEL_GAP_PX}px`;
+		// Flip above when the panel would spill past the viewport bottom
+		// (same shared math as the code-language menu); otherwise attach below.
+		el.style.top = `${attachBelowOrFlipAbove(rect, el.offsetHeight, getViewport().height, PANEL_GAP_PX)}px`;
 	}
 
 	function repositionPanels() {

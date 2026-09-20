@@ -50,13 +50,12 @@ export function ensureExtraGrammars(): Promise<void> {
 	return extrasPromise;
 }
 
-const CHECK_SVG =
-	'<svg class="code-lang-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
-
-// DOM-built chevron (Trusted-Types CSP blocks `insertAdjacentHTML`): same
-// markup as CHEVRON_SVG, constructed so both icons share one path.
-function buildChevron(): SVGSVGElement {
+// DOM-built icons (a strict Trusted-Types CSP blocks `innerHTML` sinks,
+// including `template.innerHTML`): both share one builder so the check and
+// the chevron cannot drift.
+function buildIcon(pathD: string, className?: string): SVGSVGElement {
 	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+	if (className) svg.setAttribute('class', className);
 	svg.setAttribute('viewBox', '0 0 24 24');
 	svg.setAttribute('fill', 'none');
 	svg.setAttribute('stroke', 'currentColor');
@@ -65,9 +64,17 @@ function buildChevron(): SVGSVGElement {
 	svg.setAttribute('stroke-linejoin', 'round');
 	svg.setAttribute('aria-hidden', 'true');
 	const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-	path.setAttribute('d', 'm6 9 6 6 6-6');
+	path.setAttribute('d', pathD);
 	svg.append(path);
 	return svg;
+}
+
+function buildChevron(): SVGSVGElement {
+	return buildIcon('m6 9 6 6 6-6');
+}
+
+function buildCheck(): SVGSVGElement {
+	return buildIcon('M20 6 9 17l-5-5', 'code-lang-ic');
 }
 
 // ── Language menu factory ──────────────────────────────────────────────
@@ -146,11 +153,10 @@ export function buildLanguageMenu(opts: {
 	el.setAttribute('aria-label', 'Code language');
 	const rows: LanguageMenuRow[] = [];
 
-	// Parse the check icon once per menu (not once per row): ~40 rows share
-	// the same static SVG, so clone it into each row instead of running the
-	// HTML parser per row.
-	const checkTpl = document.createElement('template');
-	checkTpl.innerHTML = CHECK_SVG;
+	// Build the check icon once per menu (not once per row): ~40 rows share
+	// the same static SVG, so clone it into each row instead of constructing
+	// per row.
+	const checkTpl = buildCheck();
 
 	const addRow = (value: string, label: string) => {
 		const row = document.createElement('button');
@@ -158,8 +164,7 @@ export function buildLanguageMenu(opts: {
 		row.className = 'code-lang-opt';
 		row.setAttribute('role', 'option');
 		row.setAttribute('tabindex', '-1');
-		const check = checkTpl.content.firstElementChild;
-		if (check) row.append(check.cloneNode(true));
+		row.append(checkTpl.cloneNode(true));
 		const lbl = document.createElement('span');
 		lbl.className = 'code-lang-opt-lbl';
 		lbl.textContent = label;

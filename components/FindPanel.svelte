@@ -87,7 +87,13 @@
 				autocorrect="off"
 				spellcheck="false"
 				class="ed-in"
-				oninput={() => find.applyFindTerm()}
+				oninput={(e) => {
+					// Explicit event value (not the bound state): the binding
+					// flushes async, so reading findTerm here risks the
+					// previous keystroke.
+					find.findTerm = e.currentTarget.value;
+					find.applyFindTerm();
+				}}
 				onkeydown={(e) => findInputKeys(e, false)}
 			/>
 			<span class="ed-row ed-findopts">
@@ -177,7 +183,7 @@
 				autocorrect="off"
 				spellcheck="false"
 				class="ed-in ed-grow"
-				oninput={() => find.setReplaceTerm(find.findReplaceTerm)}
+				oninput={(e) => find.setReplaceTerm(e.currentTarget.value)}
 				onkeydown={(e) => findInputKeys(e, true)}
 			/>
 			<button

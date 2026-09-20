@@ -36,6 +36,10 @@ export const SAFE_PROTOCOLS = [
  * visual editor are guarded upstream by the Link extension itself. Hosts must
  * not `register()` extra protocols directly — keep `SAFE_PROTOCOLS` and
  * `link-url.ts` aligned instead.
+ *
+ * `file:` is allowed here (not executable) so a typed `file:` link
+ * round-trips through markdown export → import instead of silently losing
+ * its mark; see link-url.ts.
  */
 export const SafeLink = Link.extend({
 	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
@@ -48,7 +52,9 @@ export const SafeLink = Link.extend({
 			.replace(/[\x00-\x1F\x7F\s]/g, '');
 		const hasProtocol = /^[a-z][a-z0-9+.-]*:/i.test(candidate);
 		const lower = candidate.toLowerCase();
-		if (hasProtocol && !SAFE_PROTOCOLS.some((p) => lower.startsWith(`${p}:`))) {
+		const allowed =
+			SAFE_PROTOCOLS.some((p) => lower.startsWith(`${p}:`)) || lower.startsWith('file:');
+		if (hasProtocol && !allowed) {
 			return helpers.parseInline(token.tokens || []);
 		}
 		return helpers.applyMark('link', helpers.parseInline(token.tokens || []), {

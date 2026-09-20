@@ -36,12 +36,15 @@ export function createTooltipState() {
 		if (!el.isConnected) return;
 		const rect = el.getBoundingClientRect();
 		const below = rect.top < TOOLTIP_FLIP_PX;
-		// Centered x, clamped so the pill never runs off-screen (the CSS is
-		// `white-space: nowrap`). Width is unknown pre-render — estimate from
-		// the label length; the overlay re-clamps on the next show.
-		const estWidth = Math.min(320, 24 + (el.dataset.tip ?? '').length * 7);
+		// Centered x, clamped so the pill never runs off-screen. Width is
+		// unknown pre-render — estimate from the label + kbd chip lengths
+		// (capped at the CSS max-width 20rem = 320px); the overlay
+		// re-clamps from the measured width on the next frame.
+		const label = el.dataset.tip ?? '';
+		const kbd = el.dataset.kbd ?? '';
+		const estWidth = Math.min(320, 24 + label.length * 7 + (kbd ? 8 + kbd.length * 6 : 0));
 		tip = {
-			label: el.dataset.tip ?? '',
+			label,
 			kbd: el.dataset.kbd ?? null,
 			x:
 				clampLeft(rect.left + rect.width / 2 - estWidth / 2, estWidth, getViewport().width) +
@@ -50,6 +53,21 @@ export function createTooltipState() {
 			below
 		};
 		linkTarget(el);
+	}
+
+	/** Post-render correction: the overlay reports its measured width and
+	 * the center re-clamps through the same primitive (no-op when the
+	 * estimate already landed). Called from TooltipOverlay's effect. */
+	function reclampTip(measuredWidth: number) {
+		const current = tip;
+		const target = tipTarget;
+		if (!current || !target || !target.isConnected) return;
+		if (!Number.isFinite(measuredWidth) || measuredWidth <= 0) return;
+		const rect = target.getBoundingClientRect();
+		const width = Math.min(measuredWidth, 320);
+		const x =
+			clampLeft(rect.left + rect.width / 2 - width / 2, width, getViewport().width) + width / 2;
+		if (Math.abs(x - current.x) > 0.5) tip = { ...current, x };
 	}
 
 	function showTipFor(el: HTMLElement, delay: number = TOOLTIP_DELAY_MS) {
@@ -121,6 +139,7 @@ export function createTooltipState() {
 		},
 		showTipFor,
 		hideTip,
+		reclampTip,
 		onDocPointerOver,
 		onDocFocusIn,
 		onDocFocusOut,

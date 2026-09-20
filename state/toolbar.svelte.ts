@@ -46,6 +46,10 @@ export function kbShortcut(
 	return formatter(keys);
 }
 
+// Paragraph + H1–H4 only (not H5/H6): the schema still parses deeper
+// headings from imports, but the toolbar treats them as paragraph-active
+// (HEADING_PROBES below) rather than growing a six-deep picker. The slash
+// palette mirrors this (H1–H3 + paragraph).
 export const BLOCK_TYPES = [
 	{
 		key: 'paragraph' as const,
