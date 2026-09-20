@@ -1,4 +1,12 @@
+<script module lang="ts">
+	// Per-instance counter for the label/error ids below. Module scope: one
+	// instance per app, not per component — every mounted form takes the next
+	// value in onMount (SSR and first client render agree on the placeholder).
+	let uidCounter = 0;
+</script>
+
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
 	import type { PanelState } from '../state/panel.svelte';
@@ -41,7 +49,14 @@
 	// keep the form open with an inline error instead of closing as if applied.
 	let linkError = $state<string | null>(null);
 	// Unique ids for the label/error wiring (multiple forms can mount at once).
-	let uid = $state(`ed-link-${Math.random().toString(36).slice(2, 8)}`);
+	// Assigned in onMount: Math.random() mismatches SSR ↔ hydration (and can
+	// duplicate), while a render-time counter drifts across SSR requests on a
+	// long-lived server. SSR and the first client render agree on the
+	// placeholder; each mounted instance then takes a unique id.
+	let uid = $state('ed-link-form');
+	onMount(() => {
+		uid = `ed-link-${++uidCounter}`;
+	});
 	const urlId = $derived(`${uid}-url`);
 	const textId = $derived(`${uid}-text`);
 	const errId = $derived(`${uid}-err`);
@@ -97,7 +112,6 @@
 		bind:value={linkText}
 		id={textId}
 		placeholder="Display text"
-		aria-label="Display text"
 		autocomplete="off"
 		autocapitalize="off"
 		autocorrect="off"
@@ -112,7 +126,6 @@
 		bind:value={linkUrl}
 		id={urlId}
 		placeholder="Link URL (https://…)"
-		aria-label="Link URL"
 		aria-invalid={linkError !== null}
 		aria-describedby={linkError ? errId : undefined}
 		autocomplete="off"

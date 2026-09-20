@@ -68,6 +68,31 @@ html.dark .code-lang-menu,
    `.tiptap-wrap[data-ed-theme='dark']` theme (they only see an ancestor
    attribute when the host sets it higher). */
 
+/* Shared entrance: panels, bubbles and the slash popup scale-fade
+   identically (130ms, from scale 0.97). Single home — editor.css and
+   SlashCommandList.svelte reference it; the tooltip keeps its own
+   (from scale 0.95). */
+@keyframes ed-pop-in {
+	from {
+		opacity: 0;
+		scale: 0.97;
+	}
+}
+
+/* Visually-hidden utility shared by the editor shell (`.ed-sr-only` labels)
+   and the body-portalled slash popup (`.sc-live` live region): one
+   declaration, two names — the popup imports only tokens.css, so it cannot
+   reuse the editor.css class. */
+.tiptap-wrap .ed-sr-only,
+.sc-pop .sc-live {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 /* Reduced motion: neutralize the module's transitions and entrance
    animations (skeleton pulse, tooltip entrance, hover fades). Lives here —
    not editor.css — so the slash popup, which imports only tokens.css, is

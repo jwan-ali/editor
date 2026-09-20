@@ -1,6 +1,17 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
 
-import { clampLeft, getViewport, TOOLTIP_DELAY_MS, TOOLTIP_FLIP_PX } from '../placement';
+import {
+	clampLeft,
+	getViewport,
+	TOOLTIP_DELAY_MS,
+	TOOLTIP_EST_BASE_PX,
+	TOOLTIP_EST_KBD_BASE_PX,
+	TOOLTIP_EST_KBD_PER_CHAR_PX,
+	TOOLTIP_EST_PER_CHAR_PX,
+	TOOLTIP_FLIP_PX,
+	TOOLTIP_GAP_PX,
+	TOOLTIP_MAX_WIDTH_PX
+} from '../placement';
 
 export function createTooltipState() {
 	let tip = $state<{
@@ -38,18 +49,23 @@ export function createTooltipState() {
 		const below = rect.top < TOOLTIP_FLIP_PX;
 		// Centered x, clamped so the pill never runs off-screen. Width is
 		// unknown pre-render — estimate from the label + kbd chip lengths
-		// (capped at the CSS max-width 20rem = 320px); the overlay
-		// re-clamps from the measured width on the next frame.
+		// (capped at the CSS max-width 20rem); the overlay re-clamps from
+		// the measured width on the next frame. Weights live in placement.ts.
 		const label = el.dataset.tip ?? '';
 		const kbd = el.dataset.kbd ?? '';
-		const estWidth = Math.min(320, 24 + label.length * 7 + (kbd ? 8 + kbd.length * 6 : 0));
+		const estWidth = Math.min(
+			TOOLTIP_MAX_WIDTH_PX,
+			TOOLTIP_EST_BASE_PX +
+				label.length * TOOLTIP_EST_PER_CHAR_PX +
+				(kbd ? TOOLTIP_EST_KBD_BASE_PX + kbd.length * TOOLTIP_EST_KBD_PER_CHAR_PX : 0)
+		);
 		tip = {
 			label,
 			kbd: el.dataset.kbd ?? null,
 			x:
 				clampLeft(rect.left + rect.width / 2 - estWidth / 2, estWidth, getViewport().width) +
 				estWidth / 2,
-			y: below ? rect.bottom + 6 : rect.top - 6,
+			y: below ? rect.bottom + TOOLTIP_GAP_PX : rect.top - TOOLTIP_GAP_PX,
 			below
 		};
 		linkTarget(el);
@@ -64,7 +80,7 @@ export function createTooltipState() {
 		if (!current || !target || !target.isConnected) return;
 		if (!Number.isFinite(measuredWidth) || measuredWidth <= 0) return;
 		const rect = target.getBoundingClientRect();
-		const width = Math.min(measuredWidth, 320);
+		const width = Math.min(measuredWidth, TOOLTIP_MAX_WIDTH_PX);
 		const x =
 			clampLeft(rect.left + rect.width / 2 - width / 2, width, getViewport().width) + width / 2;
 		if (Math.abs(x - current.x) > 0.5) tip = { ...current, x };

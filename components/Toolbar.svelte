@@ -75,7 +75,8 @@
 	active: boolean,
 	disabled: boolean,
 	action: () => void,
-	shortcut?: string
+	shortcut?: string,
+	toggle?: boolean
 )}
 	<span class="ed-tbc" data-tip={label} data-kbd={shortcut || null}>
 		<button
@@ -84,7 +85,7 @@
 			class:is-on={active}
 			{disabled}
 			aria-label={label}
-			aria-pressed={active}
+			aria-pressed={toggle ? active : undefined}
 			onclick={action}
 		>
 			<Icon class="ed-ic"></Icon>
@@ -175,7 +176,8 @@
 		toolbar.tb.bold,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBold().run()),
-		K_BOLD
+		K_BOLD,
+		true
 	)}
 	{@render toolButton(
 		Italic,
@@ -183,7 +185,8 @@
 		toolbar.tb.italic,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleItalic().run()),
-		K_ITALIC
+		K_ITALIC,
+		true
 	)}
 	{@render toolButton(
 		Strikethrough,
@@ -191,7 +194,8 @@
 		toolbar.tb.strike,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleStrike().run()),
-		K_STRIKE
+		K_STRIKE,
+		true
 	)}
 	{@render toolButton(
 		Code,
@@ -199,7 +203,8 @@
 		toolbar.tb.code,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleCode().run()),
-		K_CODE
+		K_CODE,
+		true
 	)}
 	{@render toolDropdown('color', 'Text color', toolbar.tb.color !== null, textColorChildren)}
 	{@render toolDropdown('highlight', 'Highlight', toolbar.tb.highlight !== null, highlightChildren)}
@@ -211,7 +216,8 @@
 		toolbar.tb.quote,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBlockquote().run()),
-		K_QUOTE
+		K_QUOTE,
+		true
 	)}
 	{@render toolButton(
 		SquareCode,
@@ -219,7 +225,8 @@
 		toolbar.tb.codeBlock,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleCodeBlock().run()),
-		K_CODE_BLOCK
+		K_CODE_BLOCK,
+		true
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown(
@@ -236,7 +243,8 @@
 		toolbar.tb.bulletList,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBulletList().run()),
-		K_BULLET
+		K_BULLET,
+		true
 	)}
 	{@render toolButton(
 		ListOrdered,
@@ -244,10 +252,17 @@
 		toolbar.tb.orderedList,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleOrderedList().run()),
-		K_ORDERED
+		K_ORDERED,
+		true
 	)}
-	{@render toolButton(ListChecks, 'Task list', toolbar.tb.taskList, false, () =>
-		withEditor((e) => e.chain().focus().toggleTaskList().run())
+	{@render toolButton(
+		ListChecks,
+		'Task list',
+		toolbar.tb.taskList,
+		false,
+		() => withEditor((e) => e.chain().focus().toggleTaskList().run()),
+		undefined,
+		true
 	)}
 	{@render toolDropdown('table', 'Insert table', false, tableChildren)}
 	{@render toolButton(

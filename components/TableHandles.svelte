@@ -3,6 +3,7 @@
 	import type { Editor } from '@tiptap/core';
 	import { contextMenuRegistry, editorMenus, type EditorMenusConfig } from '../editor-menus';
 	import { roveFocus } from '../roving';
+	import { TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
 		caretCellInfo,
 		computeHandles,
@@ -221,6 +222,12 @@
 			getEditor()?.chain().focus().run();
 			return;
 		}
+		// Tab dismisses without preventDefault: the browser moves focus out
+		// naturally (same contract as handleMenuKeys / ContextBubble).
+		if (e.key === 'Tab') {
+			closeBubble();
+			return;
+		}
 		if (e.key === 'Home' || e.key === 'End') {
 			e.preventDefault();
 			const items = [...(bubbleEl?.querySelectorAll<HTMLElement>('.ed-cmb') ?? [])];
@@ -270,19 +277,15 @@
 		if (h > 0) measuredBelow = tableBubbleFlipsBelow(openRect, h);
 	});
 
-	function onWindowScrollOrResize(e?: Event) {
-		// Editor-container scroll moves the table under stale handles: drop
-		// the open bubble (its anchor rect is stale) but keep the handles —
-		// the next pointermove recomputes them. Outside scroll closes all.
-		const target = e?.target as Node | null;
-		const containerEl = getContainerEl?.();
-		if (target && containerEl && containerEl.contains(target)) {
-			closeBubble();
-			return;
-		}
+	function onWindowScrollOrResize() {
+		// Any scroll/resize moves the table under the fixed-position handles:
+		// drop the open bubble (its anchor rect is stale) and the handles
+		// themselves (their x/y are stale too). The next pointermove
+		// recomputes them from the fresh geometry.
 		closeBubble();
 		handles = [];
 		handlesTableEl = null;
+		preview = null;
 	}
 </script>
 
@@ -333,8 +336,8 @@
 			class="ed-bubble tbl-bubble"
 			class:below={measuredBelow ?? below}
 			style="left: {openRect.left + openRect.width / 2}px; top: {(measuredBelow ?? below)
-				? openRect.top - 4
-				: openRect.bottom + 4}px;"
+				? openRect.top - TABLE_BUBBLE_OFFSET_PX
+				: openRect.bottom + TABLE_BUBBLE_OFFSET_PX}px;"
 			role="toolbar"
 			aria-label="Table actions"
 			aria-orientation="horizontal"

@@ -148,6 +148,13 @@ export function isSafeHref(raw: string | null | undefined): boolean {
 	// eslint-disable-next-line no-control-regex
 	const test = value.replace(/[\x00-\x1F\x7F\s]/g, '');
 	if (ALLOWED_URL_RE.test(test)) return true;
+	// Dev-server shape (`localhost`, `localhost:3000`, `localhost:3000/kb`):
+	// no dot, so it never reaches the bare-domain branch — and the generic
+	// scheme test below would read `localhost:` as an unknown scheme and
+	// reject it. Allowlist it explicitly: it cannot execute script (the
+	// browser treats it as a cannot-be-base URL that simply fails to resolve
+	// off-host), and blocking it breaks pasted dev links.
+	if (/^localhost(:\d+)?([/?#].*)?$/i.test(test)) return true;
 	// No scheme at all → browser-resolved relative, never executable.
 	if (!/^[a-z][a-z0-9+.-]*:/i.test(test)) return true;
 	return false;

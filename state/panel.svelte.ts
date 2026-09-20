@@ -6,7 +6,17 @@
 
 import type { Action } from 'svelte/action';
 import { handleMenuKeys } from '../roving';
-import { attachBelowOrFlipAbove, clampLeft, getViewport } from '../placement';
+import {
+	attachBelowOrFlipAbove,
+	clampLeft,
+	getViewport,
+	PANEL_GAP_PX,
+	PANEL_UNANCHORED_BREAKPOINT_PX,
+	PANEL_UNANCHORED_MARGIN_NARROW_PX,
+	PANEL_UNANCHORED_MARGIN_WIDE_PX,
+	PANEL_UNANCHORED_TOP_OFFSET_PX,
+	READONLY_FIND_GAP_PX
+} from '../placement';
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
 // as find/align; the bubble's Edit renders the same shared form anchored at
@@ -30,14 +40,10 @@ export function isPaletteMenu(id: MenuId | null): id is PaletteId {
 	return id === 'color' || id === 'highlight' || id === 'ctxColor' || id === 'ctxHighlight';
 }
 
-/** Vertical gap between a panel and its trigger (px). */
-const PANEL_GAP_PX = 12 as const;
-
-/** Top offset for an unanchored open (no trigger): sticky chrome + the
- * toolbar's own height so the panel lands below the bar instead of under it. */
-const UNANCHORED_TOP_OFFSET_PX = 56;
-
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
+/** Rove selector for panel keydown: command rows plus palette swatches
+ * (PalettePanel/Swatches render `.ed-sw` + `.ed-clear` radios, not `.ed-item`). */
+const PANEL_ROVE_SELECTOR = '.ed-item, .ed-sw, .ed-clear';
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 	blockType: 'start',
 	align: 'start',
@@ -193,14 +199,14 @@ export function createPanelState(opts: {
 		// viewport default margin instead of rendering at the CSS top-left.
 		if (!id) return;
 		if (!anchor) {
-			el.style.left = `${getViewport().width > 480 ? 16 : 8}px`;
-			el.style.top = `${headerH() + UNANCHORED_TOP_OFFSET_PX}px`;
+			el.style.left = `${getViewport().width > PANEL_UNANCHORED_BREAKPOINT_PX ? PANEL_UNANCHORED_MARGIN_WIDE_PX : PANEL_UNANCHORED_MARGIN_NARROW_PX}px`;
+			el.style.top = `${headerH() + PANEL_UNANCHORED_TOP_OFFSET_PX}px`;
 			return;
 		}
 		const rect = anchor.getBoundingClientRect();
 		const width = el.offsetWidth;
 		if (opts.getReadonly() && id === 'find') {
-			const gap = 16;
+			const gap = READONLY_FIND_GAP_PX;
 			const top = Math.max(headerH() + gap, rect.top - el.offsetHeight - gap);
 			const viewportWidth = getViewport().width;
 			let left: number;
@@ -235,7 +241,7 @@ export function createPanelState(opts: {
 		if (e.key === 'Escape') {
 			handleMenuKeys(e, {
 				container: openPanelEl,
-				itemSelector: '.ed-item',
+				itemSelector: PANEL_ROVE_SELECTOR,
 				close: closeMenu,
 				trigger: openTriggerEl
 			});
@@ -246,7 +252,7 @@ export function createPanelState(opts: {
 		if (t?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
 		handleMenuKeys(e, {
 			container: openPanelEl,
-			itemSelector: '.ed-item',
+			itemSelector: PANEL_ROVE_SELECTOR,
 			close: closeMenu,
 			trigger: openTriggerEl
 		});

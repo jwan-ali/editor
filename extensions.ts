@@ -146,10 +146,16 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 }
 
 // ---------------------------------------------------------------------------
-// Server: markdown → JSON (WordPress / Word import)
+// Server: markdown → JSON (WordPress / Word import) and JSON → HTML → .docx
+// (Word export). One shared factory — the two sets are intentionally
+// identical (plain `CodeBlock`, not the client's `CodeBlockHighlight`: the
+// lowlight plugin is render-only and the stored `language` attr is identical,
+// so code blocks round-trip without server grammars). Two named aliases keep
+// the call sites readable; a styling/schema change lands in both at once.
 // ---------------------------------------------------------------------------
 
-export async function createImportExtensions(): Promise<Extensions> {
+/** Base + styling delta shared by the import and export surfaces. */
+async function createServerExtensions(): Promise<Extensions> {
 	const [shared, { CodeBlock }, { TextAlign }, { TextStyle }, { Color }, { Highlight }] =
 		await Promise.all([
 			loadSharedParts(),
@@ -162,34 +168,17 @@ export async function createImportExtensions(): Promise<Extensions> {
 
 	// Styling included (not stripped): an import that drops color/highlight/
 	// align would silently lose formatting the editor can represent — the
-	// import set mirrors the client schema minus interactive-only nodes.
+	// server set mirrors the client schema minus interactive-only nodes.
 	return [
 		...baseExtensions(shared, CodeBlock),
 		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign })
 	];
 }
 
-// ---------------------------------------------------------------------------
-// Server: JSON → HTML → .docx (Word export)
-// ---------------------------------------------------------------------------
-// Plain `CodeBlock` (not the client's `CodeBlockHighlight`): the lowlight
-// plugin is render-only — the stored `language` attr is identical, so code
-// blocks round-trip with their language intact without paying for grammars
-// server-side.
+export async function createImportExtensions(): Promise<Extensions> {
+	return createServerExtensions();
+}
 
 export async function createExportExtensions(): Promise<Extensions> {
-	const [shared, { CodeBlock }, { TextAlign }, { TextStyle }, { Color }, { Highlight }] =
-		await Promise.all([
-			loadSharedParts(),
-			import('@tiptap/extension-code-block'),
-			import('@tiptap/extension-text-align'),
-			import('@tiptap/extension-text-style'),
-			import('@tiptap/extension-color'),
-			import('@tiptap/extension-highlight')
-		]);
-
-	return [
-		...baseExtensions(shared, CodeBlock),
-		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign })
-	];
+	return createServerExtensions();
 }

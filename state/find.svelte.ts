@@ -36,7 +36,8 @@ export function createFindState(
 	getEditor: () => Editor | null,
 	getContainerEl: () => HTMLElement | null | undefined,
 	getReadonly: () => boolean,
-	getPanel: () => PanelState | null = () => null
+	getPanel: () => PanelState | null = () => null,
+	getHeaderHeight: () => number = () => 0
 ) {
 	let findTerm = $state('');
 	let findReplaceTerm = $state('');
@@ -205,8 +206,13 @@ export function createFindState(
 			const mid = top + (bottom - top) / 2;
 			const behavior = scrollBehavior();
 			if (getReadonly()) {
+				// Center the match in the visible area below the sticky chrome
+				// (WebLARS passes 112 on edit pages): without the header offset
+				// the match centers under NavHeader + form bar.
+				const headerH = Math.max(0, getHeaderHeight() || 0);
+				const visibleH = Math.max(0, getViewport().height - headerH);
 				window.scrollTo({
-					top: window.scrollY + mid - getViewport().height / 2,
+					top: Math.max(0, window.scrollY + mid - headerH - visibleH / 2),
 					behavior
 				});
 				return;

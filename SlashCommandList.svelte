@@ -84,13 +84,9 @@
 		color: var(--ed-popover-fg, #171717);
 		box-shadow: var(--ed-shadow-pop, 0 10px 15px -3px rgb(0 0 0 / 0.1));
 		padding: 0.25rem;
-		animation: sc-pop-in 130ms ease-out;
-	}
-	@keyframes sc-pop-in {
-		from {
-			opacity: 0;
-			scale: 0.97;
-		}
+		/* Shared entrance with panels/bubbles (@keyframes ed-pop-in lives in
+		   tokens.css — this popup imports only tokens.css, not editor.css). */
+		animation: ed-pop-in 130ms ease-out;
 	}
 	@media (pointer: coarse) {
 		.sc-item {
@@ -134,14 +130,7 @@
 		font-size: 0.875rem;
 		color: var(--ed-muted-fg, #737373);
 	}
-	.sc-live {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
+	/* (Visually-hidden live region shares tokens.css with .ed-sr-only.) */
 	.sc-txt {
 		min-width: 0;
 		display: block;

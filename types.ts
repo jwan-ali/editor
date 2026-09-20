@@ -25,9 +25,11 @@ export type HostProps = {
 	initialValue?: string;
 	/**
 	 * Read once at mount: the editor instance is created editable or not, and
-	 * the Escape/Ctrl+F keydown is bound to document (readonly) vs container
-	 * (edit) at that moment. Flipping the prop afterwards does nothing —
-	 * remount with `{#key readonly}` if the mode can change.
+	 * the Escape/Ctrl+F keydown is bound to document (readonly) vs the
+	 * wrapper (edit) at that moment. Flipping the prop afterwards does nothing —
+	 * remount with `{#key readonly}` if the mode can change. The shell state
+	 * (panel positioning, edit-only event wiring) reads the same mount value,
+	 * so a post-mount flip would leave UI and instance out of sync.
 	 */
 	readonly?: boolean;
 	onReady?: (fns: EditorFns) => void;
@@ -40,8 +42,11 @@ export type HostProps = {
 	 * empty document and hands the message here; omit to fall back to a
 	 * console.warn breadcrumb. */
 	onContentError?: (message: string) => void;
-	/** Override image upload (receives uploadUrl via closure if you need it). */
-	uploadImage?: (file: File) => Promise<UploadResult>;
+	/** Override image upload (receives uploadUrl via closure if you need it).
+	 * Receives the upload-session signal so the built-in fetch aborts on
+	 * teardown; custom hosts may ignore it (their late result is still
+	 * dropped silently). */
+	uploadImage?: (file: File, signal?: AbortSignal) => Promise<UploadResult>;
 	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided).
 	 * When both are absent the editor warns (`UPLOAD_NOT_CONFIGURED_MESSAGE`)
 	 * instead of POSTing — there is no portable default. */

@@ -173,7 +173,7 @@
 		if (import.meta.env.DEV && curReadonly !== mountSnapshot.readonly && !warned.readonly) {
 			warned.readonly = true;
 			console.warn(
-				'Editor: `readonly` is read once at mount. Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/editor.md.'
+				'Editor: `readonly` is read once at mount (instance, keydown target, shell state). Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/editor.md.'
 			);
 		}
 		if (import.meta.env.DEV && curInitial !== mountSnapshot.initialValue && !warned.initial) {

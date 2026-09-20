@@ -27,13 +27,26 @@
 	let rootEl: HTMLDivElement | null = null;
 	// Focus the active row on open so keyboard users land on the current
 	// value (roving arrows take it from there). Runs once per mount — the
-	// panel unmounts on close, so no update loop.
+	// panel unmounts on close, so no update loop. Enters when focus is
+	// already inside the panel (re-render) or the opener was keyboard-driven
+	// (trigger matches :focus-visible, same contract as TableGrid) — a mouse
+	// open keeps focus on the trigger instead of yanking it.
 	$effect(() => {
 		if (!rootEl) return;
 		const active = rootEl.querySelector<HTMLButtonElement>('.ed-item.is-on');
-		// Only steal focus when focus is inside the panel host already (the
-		// trigger keeps focus on mouse open — don't yank it).
-		if (active && rootEl.contains(document.activeElement)) active.focus();
+		if (!active) return;
+		if (rootEl.contains(document.activeElement)) {
+			active.focus();
+			return;
+		}
+		const trigger = panel.openTriggerEl;
+		try {
+			if (trigger && trigger === document.activeElement && trigger.matches(':focus-visible')) {
+				active.focus();
+			}
+		} catch {
+			// matches() can throw in jsdom — mouse-open path keeps focus.
+		}
 	});
 </script>
 

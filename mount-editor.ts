@@ -279,13 +279,14 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			openFindBar();
 		}
 	}
-	// In readonly the shortcuts must work wherever focus sits → document;
-	// while editing, the container suffices. Union-typed target loses the
-	// mapped `keydown` overload, hence the EventListener casts.
+	// Readonly shortcuts must work wherever focus sits → document; while
+	// editing, the wrapper covers the toolbar + panels + document (the
+	// container alone misses toolbar/panel focus). Union-typed target loses
+	// the mapped `keydown` overload, hence the EventListener casts.
 	// containerEl is defined here: the !containerEl early-return above guards it.
 	const keydownTarget: Document | HTMLDivElement = readonly
 		? document
-		: (containerEl as HTMLDivElement);
+		: ((wrapEl ?? containerEl) as HTMLDivElement);
 	keydownTarget.addEventListener('keydown', editorKeydown as EventListener);
 
 	// These closures live as long as the host keeps its `editorFns` handle,

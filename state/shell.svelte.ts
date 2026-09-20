@@ -62,7 +62,13 @@ export function createEditorShellState(opts: EditorShellOpts) {
 
 	const toolbar = createToolbarState(getEditor);
 
-	const find = createFindState(getEditor, opts.getContainerEl, getReadonly, () => panel);
+	const find = createFindState(
+		getEditor,
+		opts.getContainerEl,
+		getReadonly,
+		() => panel,
+		opts.getHeaderHeight
+	);
 	const unsubFind = panel.setPanelHooks(find.panelHooks);
 
 	const bubble = createContextMenuState({

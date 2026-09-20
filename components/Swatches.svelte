@@ -43,6 +43,7 @@
 				style="--sw: {c};"
 				role="radio"
 				aria-checked={cur === c}
+				tabindex={cur === c ? 0 : -1}
 				aria-label={colorName(c)}
 				data-tip={colorName(c)}
 				onclick={() => pick(c)}
@@ -55,6 +56,7 @@
 		class="ed-clear"
 		role="radio"
 		aria-checked={current == null}
+		tabindex={current == null ? 0 : -1}
 		aria-label="No color"
 		data-tip="None"
 		onclick={() => pick(null)}

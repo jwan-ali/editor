@@ -9,6 +9,7 @@
 // against a destroyed component.
 
 import type { Editor } from '@tiptap/core';
+import { SvelteSet } from 'svelte/reactivity';
 import { pickImageFile, uploadAndInsertImage, type UploadResult } from '../upload';
 import { IMAGE_STATUS_MS } from '../constants';
 
@@ -33,9 +34,10 @@ export function createUploadState(opts: {
 	// Abort for a pending native picker: unmounting with the dialog open
 	// releases its input + listeners instead of waiting out the ceiling timer.
 	let pickAbort: AbortController | null = null;
-	// Abort for in-flight uploads: unmounting mid-upload stops the fetch
-	// instead of merely ignoring the late result.
-	let uploadAbort: AbortController | null = null;
+	// Abort for in-flight uploads: one controller per uploadAndInsert call —
+	// a shared signal would let one abort (or a second upload's reuse) kill
+	// an unrelated in-flight fetch. Unmounting mid-upload aborts them all.
+	const uploadControllers = new SvelteSet<AbortController>();
 
 	function showImageStatus(message: string) {
 		if (destroyed) return;
@@ -76,10 +78,9 @@ export function createUploadState(opts: {
 		if (destroyed) return;
 		const editor = opts.getEditor();
 		if (!editor || destroyed || editor.isDestroyed) return;
-		if (!uploadAbort || uploadAbort.signal.aborted) {
-			uploadAbort = new AbortController();
-		}
-		const signal = uploadAbort.signal;
+		const controller = new AbortController();
+		uploadControllers.add(controller);
+		const signal = controller.signal;
 		activeUploads++;
 		imageUploading = true;
 		// A new attempt supersedes the previous failure (Retry re-enters here).
@@ -89,6 +90,7 @@ export function createUploadState(opts: {
 			if (!ok && !destroyed && imageStatus) lastFailedFile = file;
 			else if (ok) lastFailedFile = null;
 		} finally {
+			uploadControllers.delete(controller);
 			activeUploads = Math.max(0, activeUploads - 1);
 			// Always settle the spinner — including after destroy — so an
 			// overlapping pair cannot flicker it off early and a teardown
@@ -111,8 +113,8 @@ export function createUploadState(opts: {
 		destroyed = true;
 		pickAbort?.abort();
 		pickAbort = null;
-		uploadAbort?.abort();
-		uploadAbort = null;
+		for (const c of uploadControllers) c.abort();
+		uploadControllers.clear();
 		clearTimeout(statusTimer);
 		statusTimer = undefined;
 		activeUploads = 0;

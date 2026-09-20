@@ -138,3 +138,34 @@ export const TOOLTIP_DELAY_MS = 450;
 /** Slash popup: stacking above editor chrome (editor.css panels use z-index < 50).
  * String (not number) on purpose: assigned straight to `popup.style.zIndex`. */
 export const SLASH_POPUP_Z_INDEX = '50';
+
+// ── Floating-surface geometry (single home for panel/tooltip/bubble gaps) ──
+// Per-surface thresholds stay local; only the shared arithmetic constants
+// live here so a gap tweak cannot drift between surfaces.
+
+/** Vertical gap between a toolbar panel and its trigger. */
+export const PANEL_GAP_PX = 12;
+/** Top offset for an unanchored panel open (sticky chrome + toolbar height). */
+export const PANEL_UNANCHORED_TOP_OFFSET_PX = 56;
+/** Viewport-width breakpoint for the unanchored panel margin. */
+export const PANEL_UNANCHORED_BREAKPOINT_PX = 480;
+/** Unanchored panel margin: wide viewports vs narrow. */
+export const PANEL_UNANCHORED_MARGIN_WIDE_PX = 16;
+export const PANEL_UNANCHORED_MARGIN_NARROW_PX = 8;
+/** Readonly find-bar gap to the anchor / sticky chrome. */
+export const READONLY_FIND_GAP_PX = 16;
+/** Gap between the selection/context bubble and its anchor. */
+export const BUBBLE_GAP_PX = 8;
+/** Offset between a table-handle bubble and its handle rect. */
+export const TABLE_BUBBLE_OFFSET_PX = 4;
+/** Gap between the tooltip pill and its target. */
+export const TOOLTIP_GAP_PX = 6;
+/** Tooltip width estimate cap (matches the CSS max-width 20rem). */
+export const TOOLTIP_MAX_WIDTH_PX = 320;
+/** Tooltip width estimate weights (label + kbd chip lengths). */
+export const TOOLTIP_EST_BASE_PX = 24;
+export const TOOLTIP_EST_PER_CHAR_PX = 7;
+export const TOOLTIP_EST_KBD_BASE_PX = 8;
+export const TOOLTIP_EST_KBD_PER_CHAR_PX = 6;
+/** Inline copy confirmation flash ("Copied") duration. */
+export const COPY_FLASH_MS = 1500;

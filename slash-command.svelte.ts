@@ -330,10 +330,12 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								return true;
 							}
 							if (event.key === 'ArrowDown') {
+								event.preventDefault();
 								state.selectedIndex = wrapIndex(state.selectedIndex, state.items.length, 1);
 								return true;
 							}
 							if (event.key === 'ArrowUp') {
+								event.preventDefault();
 								state.selectedIndex = wrapIndex(state.selectedIndex, state.items.length, -1);
 								return true;
 							}
@@ -348,6 +350,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								return true;
 							}
 							if (event.key === 'Enter') {
+								event.preventDefault();
 								state.onSelect(state.selectedIndex);
 								return true;
 							}

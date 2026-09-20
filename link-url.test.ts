@@ -123,7 +123,10 @@ describe('isSafeHref', () => {
 			'../up',
 			'file:///C:/doc.pdf',
 			'example.com',
-			'intranet'
+			'intranet',
+			'localhost',
+			'localhost:3000',
+			'localhost:3000/kb/page'
 		]) {
 			expect(isSafeHref(ok)).toBe(true);
 		}
@@ -136,7 +139,8 @@ describe('isSafeHref', () => {
 			'\x01javascript:alert(1)',
 			'data:text/html,x',
 			'vbscript:x',
-			'blob:x'
+			'blob:x',
+			'evil:payload'
 		]) {
 			expect(isSafeHref(bad)).toBe(false);
 		}

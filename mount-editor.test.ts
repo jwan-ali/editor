@@ -117,7 +117,7 @@ beforeEach(() => {
 });
 
 describe('wireEditorInstance', () => {
-	it('creates the editor editable in edit mode and wires the container keydown', async () => {
+	it('creates the editor editable in edit mode and wires the wrapper keydown', async () => {
 		const deps = makeDeps();
 		const inst = await wireEditorInstance(deps);
 		expect(inst).not.toBeNull();

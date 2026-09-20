@@ -1,12 +1,13 @@
 <script lang="ts">
 	import type { Editor } from '@tiptap/core';
 	import { Highlighter, Palette } from '@lucide/svelte';
+	import { onDestroy } from 'svelte';
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { editorMenus, resolveMenuActions, type EditorMenusConfig } from '../editor-menus';
 	import { isSafeHref } from '../link-url';
 	import { roveFocus } from '../roving';
-	import { clampLeft, getViewport } from '../placement';
+	import { BUBBLE_GAP_PX, COPY_FLASH_MS, clampLeft, getViewport } from '../placement';
 	import LinkForm from './LinkForm.svelte';
 
 	let {
@@ -27,8 +28,8 @@
 		menus?: EditorMenusConfig;
 	} = $props();
 
-	/** Gap between the bubble and its anchor, both above and below. */
-	const BUBBLE_GAP_PX = 8;
+	/** Gap between the bubble and its anchor, both above and below.
+	 * Single home: placement.ts. */
 
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
@@ -114,6 +115,13 @@
 			withEditor((ed) => ed.chain().focus().run());
 			return;
 		}
+		// Tab dismisses without preventDefault: the browser moves focus out
+		// naturally (same contract as handleMenuKeys — trapping Tab would
+		// break keyboard flow and leave the bubble floating after tab-out).
+		if (e.key === 'Tab') {
+			bubble.close();
+			return;
+		}
 		if (e.key === 'Home' || e.key === 'End') {
 			e.preventDefault();
 			const items = [...el.querySelectorAll<HTMLElement>(BUBBLE_ROVE_SELECTOR)];
@@ -151,6 +159,10 @@
 	// id + menu anchor so a stale timer cannot confirm the wrong row.
 	let copiedKey: string | null = $state(null);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+	onDestroy(() => {
+		clearTimeout(copiedTimer);
+		copiedTimer = undefined;
+	});
 	function flashCopied(actionId: string) {
 		const anchor = bubble.contextMenu;
 		copiedKey = `${actionId}:${anchor?.href ?? anchor?.src ?? anchor?.type ?? ''}`;
@@ -158,7 +170,7 @@
 		copiedTimer = setTimeout(() => {
 			copiedKey = null;
 			copiedTimer = undefined;
-		}, 1500);
+		}, COPY_FLASH_MS);
 	}
 	function copiedFor(actionId: string): boolean {
 		const anchor = bubble.contextMenu;

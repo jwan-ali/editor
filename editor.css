@@ -59,15 +59,8 @@
 	height: 0.875rem;
 	flex-shrink: 0;
 }
-/* Visually-hidden label (placeholder inputs still get a real <label>). */
-.tiptap-wrap .ed-sr-only {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	white-space: nowrap;
-}
+/* Visually-hidden labels live in tokens.css (shared with the slash popup's
+   .sc-live — one declaration, two names). */
 /* Icon wrapper that hides decorative lucide SVGs from AT without hiding
    the button itself (aria-hidden on the svg root alone is unreliable
    across renderers). */
@@ -807,12 +800,8 @@ button.ed-danger {
 	box-shadow: var(--ed-shadow-pop);
 	animation: ed-pop-in 130ms ease-out;
 }
-@keyframes ed-pop-in {
-	from {
-		opacity: 0;
-		scale: 0.97;
-	}
-}
+/* (Shared @keyframes ed-pop-in lives in tokens.css — same 130ms fade/scale
+   the slash popup uses. The tooltip below keeps its own, from scale 0.95.) */
 .ed-panel {
 	position: fixed;
 	z-index: 70;
