@@ -38,7 +38,8 @@
 	<!-- Always-mounted live region (find-bar pattern): DOM focus stays in the
 	     editor while arrowing, so the active item is announced politely. -->
 	<span class="sc-live" aria-live="polite">
-		{#if state.items.length > 0}{state.items[state.selectedIndex]?.title ?? ''}{/if}
+		{#if state.items.length > 0}{state.items[state.selectedIndex]?.title ?? ''}
+			{state.selectedIndex + 1} of {state.items.length}{/if}
 	</span>
 	{#if state.items.length === 0}
 		<div class="sc-empty" role="status">No matching commands</div>
@@ -48,7 +49,7 @@
 				type="button"
 				role="menuitem"
 				tabindex="-1"
-				aria-current={i === state.selectedIndex}
+				aria-current={i === state.selectedIndex ? 'true' : undefined}
 				class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
 				onmouseenter={() => (state.selectedIndex = i)}
 				onfocus={() => (state.selectedIndex = i)}
@@ -83,6 +84,19 @@
 		color: var(--ed-popover-fg, #171717);
 		box-shadow: var(--ed-shadow-pop, 0 10px 15px -3px rgb(0 0 0 / 0.1));
 		padding: 0.25rem;
+		animation: sc-pop-in 130ms ease-out;
+	}
+	@keyframes sc-pop-in {
+		from {
+			opacity: 0;
+			scale: 0.97;
+		}
+	}
+	@media (pointer: coarse) {
+		.sc-item {
+			min-height: 2.5rem;
+			padding: 0.5rem;
+		}
 	}
 	.sc-item {
 		display: flex;

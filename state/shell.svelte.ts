@@ -23,7 +23,7 @@ import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
 import { createEditorActions } from '../actions';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '../constants';
-import { createPanelState, type PaletteId } from './panel.svelte';
+import { createPanelState, isPaletteMenu, type PaletteId } from './panel.svelte';
 import { createToolbarState } from './toolbar.svelte';
 import { createFindState } from './find.svelte';
 import { createContextMenuState } from './context-menu.svelte';
@@ -73,21 +73,21 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		getMenus,
 		// Palettes opened from the selection bubble are subordinate to it:
 		// when the bubble dies (any path — selection change, outside press,
-		// blur, Escape, scroll-away), its ctxColor/ctxHighlight panel dies
-		// with it. This replaced an $effect watching the menu.
+		// blur, Escape, scroll-away), any ctx* palette dies with it.
+		// Prefix-matched (not hardcoded ids) so future ctx palettes orphan too.
 		closeOrphanPalettes: () => {
-			panel.closeIfMenu('ctxColor');
-			panel.closeIfMenu('ctxHighlight');
+			const open = panel.openMenu;
+			if (open && isPaletteMenu(open) && open.startsWith('ctx')) panel.closeMenu();
 		}
 	});
 	// Canonical hook wiring (uniform with find.panelHooks): the bubble exposes
 	// panelHooks; the shell is the only wiring site.
 	const unsubBubble = panel.setPanelHooks(bubble.panelHooks);
 
-	// Readonly host mirror: onFindOpen fires on find-bar transitions (the
-	// host blurs surrounding chrome while the bar is up). `readonly` is read
-	// inside the closures so a prop change is honored, not just the initial
-	// value.
+	// Readonly host mirror: onFindOpen fires on find-bar transitions only while
+	// readonly (the view page blurs surrounding chrome while the bar is up;
+	// edit pages keep chrome interactive). `readonly` is read inside the
+	// closures so a prop change is honored, not just the initial value.
 	const unsubFindMirror = panel.setPanelHooks({
 		onOpen: (id) => {
 			if (id === 'find' && getReadonly()) opts.onFindOpen?.(true);
@@ -145,6 +145,11 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		unsubBubble();
 		unsubFindMirror();
 		unsubTable();
+		// Panel + grid own no timers/listeners (their ResizeObserver/Action
+		// handles tear down with the DOM), but reset the slot + hover so a
+		// remounted host never inherits a stale open panel or preview.
+		panel.closeMenu();
+		tableGrid.tableHover = null;
 		toolbar.destroy();
 		bubble.destroy();
 		tooltip.destroy();

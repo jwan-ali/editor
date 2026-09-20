@@ -187,6 +187,32 @@
 		getEditor()?.chain().focus().run();
 	}
 
+	// Header toggles are band-scoped (not caret-scoped): pressed state comes
+	// from the band's DOM (all-TH row / column), not editor.isActive, which
+	// probes the caret. Falls back to undefined (no aria-pressed) when the
+	// table is gone.
+	function headerPressed(id: string): boolean | undefined {
+		const tableEl = openTableEl;
+		const handle = openHandle;
+		if (!tableEl || !handle) return undefined;
+		try {
+			if (id === 'toggleHeaderRow' && handle.side === 'row') {
+				const rowEl = tableEl.rows[handle.index - 1];
+				if (!rowEl || rowEl.cells.length === 0) return undefined;
+				return [...rowEl.cells].every((c) => c.tagName === 'TH');
+			}
+			if (id === 'toggleHeaderColumn' && handle.side === 'column') {
+				const col = handle.index - 1;
+				const rows = [...tableEl.rows];
+				if (!rows.length) return undefined;
+				return rows.every((r) => r.cells[col]?.tagName === 'TH');
+			}
+		} catch {
+			return undefined;
+		}
+		return undefined;
+	}
+
 	function bubbleKeys(e: KeyboardEvent, bubbleEl: HTMLElement | null) {
 		if (e.key === 'Escape') {
 			e.preventDefault();
@@ -280,6 +306,9 @@
 			class:is-open={openHandle?.side === handle.side}
 			style="left: {handle.x}px; top: {handle.y}px;"
 			aria-label="{handle.side === 'row' ? 'Row' : 'Column'} {handle.index} actions"
+			aria-expanded={openHandle?.side === handle.side}
+			aria-haspopup="dialog"
+			data-tip="{handle.side === 'row' ? 'Row' : 'Column'} {handle.index} actions"
 			onclick={(e) => onHandleClick(e, handle)}
 			onmouseenter={() => previewHandleBand(handle)}
 			onmouseleave={resetHandlePreview}
@@ -319,6 +348,7 @@
 					class="ed-cmb"
 					class:ed-danger={a.danger}
 					aria-label={a.label}
+					aria-pressed={headerPressed(a.id)}
 					data-tip={a.label}
 					onclick={() => act(a.id)}
 				>

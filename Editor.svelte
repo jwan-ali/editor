@@ -292,7 +292,24 @@
 		{#if uploadState.imageStatus}
 			<div class="ed-imgerr" role="status">
 				<CircleAlert class="ed-ic-s"></CircleAlert>
-				{uploadState.imageStatus}
+				<span class="ed-grow">{uploadState.imageStatus}</span>
+				{#if uploadState.canRetryUpload}
+					<button
+						type="button"
+						class="ed-btn ed-btn--xs ed-btn--outline"
+						onclick={() => uploadState.retryUpload()}
+					>
+						Retry
+					</button>
+				{/if}
+				<button
+					type="button"
+					class="ed-btn ed-btn--xs ed-btn--outline"
+					aria-label="Dismiss upload error"
+					onclick={() => uploadState.clearImageStatus()}
+				>
+					Dismiss
+				</button>
 			</div>
 		{/if}
 	{/if}

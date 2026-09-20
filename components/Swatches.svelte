@@ -14,11 +14,13 @@
 	let {
 		colors,
 		current,
-		pick
+		pick,
+		groupLabel = 'Colors'
 	}: {
 		colors: readonly string[];
 		current: string | null;
 		pick: (hex: string | null) => void;
+		groupLabel?: string;
 	} = $props();
 
 	/** Human-readable name for aria-label/tooltips — hex codes read terribly. */
@@ -31,7 +33,7 @@
 	const cur = $derived(current?.toLowerCase() ?? null);
 </script>
 
-<div class="ed-pal" role="radiogroup" aria-label="Colors">
+<div class="ed-pal" role="radiogroup" aria-label={groupLabel}>
 	<div class="ed-pal-grid">
 		{#each colors as c (c)}
 			<button

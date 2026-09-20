@@ -332,8 +332,10 @@ export function createContextMenuState(opts: {
 		}
 		// Pick exactly the registry ctx shape ({ type, el, href?, src? }):
 		// the menu state also carries geometry (x/y/below) that actions must
-		// never see.
-		setMenu(null);
+		// never see. Copy actions keep the bubble open so the caller can flash
+		// inline "Copied" feedback; everything else closes first.
+		const keepOpen = action.id === 'copy' || action.id === 'copyText';
+		if (!keepOpen) setMenu(null);
 		action.run?.({ editor, type: menu.type, el: menu.el, href: menu.href, src: menu.src });
 	}
 

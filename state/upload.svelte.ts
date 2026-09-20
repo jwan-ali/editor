@@ -25,6 +25,9 @@ export function createUploadState(opts: {
 }) {
 	let imageStatus = $state<string | null>(null);
 	let imageUploading = $state(false);
+	// Last file that failed to upload — powers the status line's Retry button
+	// (Editor.svelte). Cleared on the next successful pick/insert or dismiss.
+	let lastFailedFile: File | null = null;
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
 	let destroyed = false;
 	// Abort for a pending native picker: unmounting with the dialog open
@@ -41,7 +44,15 @@ export function createUploadState(opts: {
 		statusTimer = setTimeout(() => {
 			statusTimer = undefined;
 			imageStatus = null;
+			lastFailedFile = null;
 		}, IMAGE_STATUS_MS);
+	}
+
+	function clearImageStatus() {
+		clearTimeout(statusTimer);
+		statusTimer = undefined;
+		imageStatus = null;
+		lastFailedFile = null;
 	}
 
 	/** Toolbar picker → upload → insert at the caret. */
@@ -71,8 +82,12 @@ export function createUploadState(opts: {
 		const signal = uploadAbort.signal;
 		activeUploads++;
 		imageUploading = true;
+		// A new attempt supersedes the previous failure (Retry re-enters here).
+		lastFailedFile = null;
 		try {
-			await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
+			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
+			if (!ok && !destroyed && imageStatus) lastFailedFile = file;
+			else if (ok) lastFailedFile = null;
 		} finally {
 			activeUploads = Math.max(0, activeUploads - 1);
 			// Always settle the spinner — including after destroy — so an
@@ -80,6 +95,13 @@ export function createUploadState(opts: {
 			// mid-flight cannot leave it stuck on.
 			if (activeUploads === 0) imageUploading = false;
 		}
+	}
+
+	function retryUpload() {
+		const file = lastFailedFile;
+		if (!file || destroyed) return;
+		clearImageStatus();
+		void uploadAndInsert(file);
 	}
 
 	/** Component teardown: clear the timer and ignore late status writes so
@@ -104,9 +126,14 @@ export function createUploadState(opts: {
 		get imageUploading() {
 			return imageUploading;
 		},
+		get canRetryUpload() {
+			return lastFailedFile !== null && !imageUploading;
+		},
 		pickImage,
 		uploadAndInsert,
 		showImageStatus,
+		clearImageStatus,
+		retryUpload,
 		destroy
 	};
 }

@@ -48,29 +48,35 @@
 	use:panel.panelAction
 	onkeydown={panel.panelKeys}
 >
-	{#each items as item (item.key)}
-		{@const active = item.key === activeKey}
-		<button
-			type="button"
-			role="menuitemradio"
-			aria-checked={active}
-			class="ed-item"
-			class:is-on={active}
-			onclick={() => {
-				panel.closeMenu();
-				withEditor(item.action);
-			}}
-		>
-			<item.icon class="ed-ic ed-dim"></item.icon>
-			<span class="ed-item-lbl">{item.label}</span>
-			{#if active}
-				<Check class="ed-ic"></Check>
-			{:else}
-				<span class="ed-ic-sp" aria-hidden="true"></span>
-			{/if}
-			{#if item.shortcut}
-				<kbd class="ed-kbd">{item.shortcut}</kbd>
-			{/if}
-		</button>
-	{/each}
+	{#if items.length === 0}
+		<div class="ed-item-lbl ed-item--empty" role="status">No options</div>
+	{:else}
+		{#each items as item (item.key)}
+			{@const active = item.key === activeKey}
+			<button
+				type="button"
+				role="menuitemradio"
+				aria-checked={active}
+				class="ed-item"
+				class:is-on={active}
+				onclick={() => {
+					panel.closeMenu();
+					withEditor(item.action);
+				}}
+			>
+				<span aria-hidden="true" class="ed-ic-wrap"
+					><item.icon class="ed-ic ed-dim"></item.icon></span
+				>
+				<span class="ed-item-lbl">{item.label}</span>
+				{#if active}
+					<span aria-hidden="true" class="ed-ic-wrap"><Check class="ed-ic"></Check></span>
+				{:else}
+					<span class="ed-ic-sp" aria-hidden="true"></span>
+				{/if}
+				{#if item.shortcut}
+					<kbd class="ed-kbd">{item.shortcut}</kbd>
+				{/if}
+			</button>
+		{/each}
+	{/if}
 </div>

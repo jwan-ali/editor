@@ -9,7 +9,13 @@ describe('wrapIndex', () => {
 	it('wraps backward from first to last', () => expect(wrapIndex(0, 5, -1)).toBe(4));
 	it('steps within bounds', () => expect(wrapIndex(1, 5, 1)).toBe(2));
 	it('handles large deltas via mod', () => expect(wrapIndex(0, 5, 6)).toBe(1));
-	it('returns 0 for empty list', () => expect(wrapIndex(0, 0, 1)).toBe(0));
+	it('returns -1 for empty list (no valid index)', () => expect(wrapIndex(0, 0, 1)).toBe(-1));
+	it('returns -1 for non-finite inputs', () => {
+		expect(wrapIndex(NaN, 5, 1)).toBe(-1);
+		expect(wrapIndex(0, NaN, 1)).toBe(-1);
+		expect(wrapIndex(0, 5, NaN)).toBe(-1);
+		expect(wrapIndex(0, -1, 1)).toBe(-1);
+	});
 	it('negative index wraps', () => expect(wrapIndex(-1, 5, 1)).toBe(0));
 });
 
@@ -56,6 +62,25 @@ describe('roveFocus', () => {
 
 	it('does nothing with a null container', () => {
 		expect(() => roveFocus(null, 'button', null, 1)).not.toThrow();
+	});
+
+	it('skips disabled and hidden items', () => {
+		const container = row(4);
+		const items = [...container.querySelectorAll('button')];
+		items[1].setAttribute('disabled', '');
+		items[2].setAttribute('hidden', '');
+		roveFocus(container, 'button', items[0], 1);
+		expect(document.activeElement).toBe(items[3]);
+		container.remove();
+	});
+
+	it('skips aria-disabled items', () => {
+		const container = row(3);
+		const items = [...container.querySelectorAll('button')];
+		items[1].setAttribute('aria-disabled', 'true');
+		roveFocus(container, 'button', items[0], 1);
+		expect(document.activeElement).toBe(items[2]);
+		container.remove();
 	});
 });
 

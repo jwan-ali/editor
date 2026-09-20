@@ -25,5 +25,5 @@
 	use:panel.panelAction
 	onkeydown={panel.panelKeys}
 >
-	<Swatches {colors} {current} {pick} />
+	<Swatches {colors} {current} {pick} groupLabel="{label} options" />
 </div>

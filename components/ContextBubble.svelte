@@ -102,7 +102,9 @@
 	// role="toolbar" implies arrow-key navigation (roving.ts is the single
 	// source): arrows move among the bubble buttons (horizontal toolbar, so
 	// Up/Down mirror Left/Right), Home/End jump to first/last, Escape closes
-	// and refocuses the document.
+	// and refocuses the document. Link-card actions use .ed-linkcard-act, so
+	// both selectors rove (roveFocus skips disabled/hidden itself).
+	const BUBBLE_ROVE_SELECTOR = '.ed-cmb, .ed-linkcard-act';
 	function bubbleKeys(e: KeyboardEvent) {
 		const el = bubble.contextMenuEl;
 		if (!el) return;
@@ -114,7 +116,7 @@
 		}
 		if (e.key === 'Home' || e.key === 'End') {
 			e.preventDefault();
-			const items = [...el.querySelectorAll<HTMLElement>('.ed-cmb')];
+			const items = [...el.querySelectorAll<HTMLElement>(BUBBLE_ROVE_SELECTOR)];
 			if (!items.length) return;
 			items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
 			return;
@@ -129,7 +131,49 @@
 		}
 		e.preventDefault();
 		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
-		roveFocus(el, '.ed-cmb', document.activeElement, dir as 1 | -1);
+		roveFocus(el, BUBBLE_ROVE_SELECTOR, document.activeElement, dir as 1 | -1);
+	}
+
+	// Mark toggles mirror the toolbar's aria-pressed (toolbar.tb.* equivalent
+	// via isActive — the bubble has no tb snapshot, so probe directly; a dead
+	// editor reads as unpressed).
+	function bubblePressed(id: string): boolean | undefined {
+		if (id !== 'bold' && id !== 'italic' && id !== 'strike' && id !== 'code') return undefined;
+		try {
+			return getEditor()?.isActive(id) ?? false;
+		} catch {
+			return false;
+		}
+	}
+
+	// Inline copy confirmation: the registry keeps the bubble open for
+	// copy/copyText so this can flash without a toast system. Keyed by action
+	// id + menu anchor so a stale timer cannot confirm the wrong row.
+	let copiedKey: string | null = $state(null);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+	function flashCopied(actionId: string) {
+		const anchor = bubble.contextMenu;
+		copiedKey = `${actionId}:${anchor?.href ?? anchor?.src ?? anchor?.type ?? ''}`;
+		clearTimeout(copiedTimer);
+		copiedTimer = setTimeout(() => {
+			copiedKey = null;
+			copiedTimer = undefined;
+		}, 1500);
+	}
+	function copiedFor(actionId: string): boolean {
+		const anchor = bubble.contextMenu;
+		return copiedKey === `${actionId}:${anchor?.href ?? anchor?.src ?? anchor?.type ?? ''}`;
+	}
+	function isCopyAction(id: string): boolean {
+		return id === 'copy' || id === 'copyText';
+	}
+	function runBubbleAction(action: { id: string }) {
+		// Unsafe Open never dispatches (openInNewTab gates the same way) —
+		// the button renders disabled with an explanatory tip instead.
+		if (action.id === 'open' && !isSafeHref(bubble.contextMenu?.href ?? bubble.contextMenu?.src))
+			return;
+		if (isCopyAction(action.id)) flashCopied(action.id);
+		bubble.runMenuAction(action as Parameters<typeof bubble.runMenuAction>[0]);
 	}
 </script>
 
@@ -179,13 +223,20 @@
 		<div class="ed-linkcard-actions">
 			{#each actions as action (action.id)}
 				{#if action.id !== 'editLink'}
+					{@const unsafeOpen =
+						action.id === 'open' &&
+						!isSafeHref(bubble.contextMenu?.href ?? bubble.contextMenu?.src)}
 					<button
 						type="button"
 						class="ed-linkcard-act"
-						onclick={() => bubble.runMenuAction(action)}
+						class:ed-danger={action.danger}
+						disabled={unsafeOpen}
+						data-tip={unsafeOpen ? 'Unsafe link — not opened' : undefined}
+						aria-label={unsafeOpen ? 'Unsafe link — not opened' : action.label}
+						onclick={() => runBubbleAction(action)}
 					>
 						{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
-						<span>{action.label}</span>
+						<span>{isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}</span>
 					</button>
 				{/if}
 			{/each}
@@ -236,9 +287,11 @@
 				<button
 					type="button"
 					class="ed-cmb"
-					aria-label={action.label}
-					data-tip={action.label}
-					onclick={() => bubble.runMenuAction(action)}
+					class:ed-danger={action.danger}
+					aria-label={isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}
+					aria-pressed={bubblePressed(action.id)}
+					data-tip={isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}
+					onclick={() => runBubbleAction(action)}
 				>
 					{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
 				</button>
@@ -253,9 +306,11 @@
 				<button
 					type="button"
 					class="ed-cmb"
+					class:ed-danger={action.danger}
 					aria-label={action.label}
+					aria-pressed={bubblePressed(action.id)}
 					data-tip={action.label}
-					onclick={() => bubble.runMenuAction(action)}
+					onclick={() => runBubbleAction(action)}
 				>
 					{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
 				</button>

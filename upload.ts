@@ -67,7 +67,17 @@ export function pickImageFile(
 		const input = document.createElement('input');
 		input.type = 'file';
 		input.accept = accept;
-		input.style.display = 'none';
+		// Visually hidden (not display:none): iOS Safari/webviews may refuse
+		// programmatic click() on a non-rendered input; off-screen + transparent
+		// keeps it activatable (same pattern as the clipboard fallback textarea).
+		input.style.position = 'fixed';
+		input.style.top = '0';
+		input.style.left = '0';
+		input.style.width = '1px';
+		input.style.height = '1px';
+		input.style.opacity = '0';
+		input.setAttribute('aria-hidden', 'true');
+		input.tabIndex = -1;
 		let settled = false;
 		let focusGraceTimer: number | undefined;
 		const settle = (file: File | null) => {

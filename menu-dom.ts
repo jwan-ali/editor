@@ -25,9 +25,12 @@ function posOfElement(editor: Editor, el: HTMLElement): number | null {
 export const selectElement = (editor: Editor, el: HTMLElement): void => {
 	// The bubble's anchor can detach between open and click (scroll-away,
 	// re-render): posAtDOM throws on detached nodes, so a stale anchor is a
-	// silent no-op rather than a crash.
+	// no-op rather than a crash (DEV-warned so a broken anchor is findable).
 	const pos = posOfElement(editor, el);
-	if (pos === null) return;
+	if (pos === null) {
+		if (import.meta.env.DEV) console.warn('Editor: context-menu anchor detached — action skipped.');
+		return;
+	}
 	editor.chain().focus().setTextSelection(pos).run();
 };
 
@@ -36,7 +39,10 @@ export const selectElement = (editor: Editor, el: HTMLElement): void => {
 // step after their start, hence the +1 retry), then the selection is removed.
 export const deleteImageAtElement = (editor: Editor, el: HTMLElement) => {
 	const pos0 = posOfElement(editor, el);
-	if (pos0 === null) return;
+	if (pos0 === null) {
+		if (import.meta.env.DEV) console.warn('Editor: context-menu anchor detached — action skipped.');
+		return;
+	}
 	let pos = pos0;
 	let node = editor.state.doc.nodeAt(pos);
 	if (!node || node.type.name !== 'image') {

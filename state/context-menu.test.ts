@@ -74,14 +74,25 @@ describe('context-menu state', () => {
 		el.setAttribute('href', 'https://example.com');
 		s.openContextMenu('link', el);
 		s.runMenuAction({
-			id: 'copy',
-			label: 'Copy URL',
+			id: 'removeLink',
+			label: 'Remove',
 			run: (ctx) => {
 				seenType = ctx.type;
 			}
 		});
 		expect(seenType).toBe('link');
 		expect(s.contextMenu).toBe(null);
+	});
+
+	it('runMenuAction keeps the menu open for copy (inline Copied feedback)', () => {
+		const s = makeState({
+			getEditor: () => ({ chain: () => ({}) }) as never
+		});
+		const el = document.createElement('a');
+		el.setAttribute('href', 'https://example.com');
+		s.openContextMenu('link', el);
+		s.runMenuAction({ id: 'copy', label: 'Copy URL', run: () => {} });
+		expect(s.contextMenu?.type).toBe('link');
 	});
 
 	it('closing the menu fires closeOrphanPalettes and resets the link form', () => {

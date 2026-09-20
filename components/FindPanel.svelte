@@ -75,7 +75,7 @@
 	onkeydown={panel.panelKeys}
 >
 	<div class="ed-row ed-gap">
-		<span class="ed-lead"><Search class="ed-ic ed-dim"></Search></span>
+		<span class="ed-lead" aria-hidden="true"><Search class="ed-ic ed-dim"></Search></span>
 		<div class="ed-findbox ed-grow">
 			<input
 				bind:this={find.findInput}
@@ -122,7 +122,7 @@
 	</div>
 	<!-- Match navigation is mode-agnostic (readonly users step through
 	     results with Enter too); only the replace fold is edit-only. -->
-	<div class="ed-row">
+	<div class="ed-row ed-gap">
 		{#if !readonly}
 			<span class="ed-lead">
 				<button
@@ -142,24 +142,28 @@
 			</span>
 		{/if}
 		<span class="ed-grow" aria-hidden="true"></span>
-		<button
-			type="button"
-			class="ed-btn ed-btn--icon ed-btn--ghost"
-			aria-label="Previous match"
-			data-tip="Previous match (⇧Enter)"
-			onclick={() => find.stepFind(-1)}
-		>
-			<ArrowUp class="ed-ic"></ArrowUp>
-		</button>
-		<button
-			type="button"
-			class="ed-btn ed-btn--icon ed-btn--ghost"
-			aria-label="Next match"
-			data-tip="Next match (Enter)"
-			onclick={() => find.stepFind(1)}
-		>
-			<ArrowDown class="ed-ic"></ArrowDown>
-		</button>
+		<span class="ed-tbc" data-tip="Previous match (⇧Enter)">
+			<button
+				type="button"
+				class="ed-btn ed-btn--icon ed-btn--ghost"
+				aria-label="Previous match"
+				disabled={find.findTotal === 0}
+				onclick={() => find.stepFind(-1)}
+			>
+				<ArrowUp class="ed-ic"></ArrowUp>
+			</button>
+		</span>
+		<span class="ed-tbc" data-tip="Next match (Enter)">
+			<button
+				type="button"
+				class="ed-btn ed-btn--icon ed-btn--ghost"
+				aria-label="Next match"
+				disabled={find.findTotal === 0}
+				onclick={() => find.stepFind(1)}
+			>
+				<ArrowDown class="ed-ic"></ArrowDown>
+			</button>
+		</span>
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 		<button
 			type="button"
@@ -173,7 +177,9 @@
 	</div>
 	{#if !readonly && find.findReplaceOpen}
 		<div class="ed-row ed-gap">
-			<span class="ed-lead"><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span>
+			<span class="ed-lead" aria-hidden="true"
+				><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span
+			>
 			<input
 				bind:value={find.findReplaceTerm}
 				placeholder="Replace…"
@@ -186,27 +192,28 @@
 				oninput={(e) => find.setReplaceTerm(e.currentTarget.value)}
 				onkeydown={(e) => findInputKeys(e, true)}
 			/>
-			<button
-				type="button"
-				class="ed-btn ed-btn--find"
-				disabled={find.findTotal === 0}
-				aria-label="Replace current match"
-				data-tip="Replace current match"
-				data-kbd="Enter"
-				onclick={() => find.replaceCurrent()}
-			>
-				Replace
-			</button>
-			<button
-				type="button"
-				class="ed-btn ed-btn--find"
-				disabled={find.findTotal === 0}
-				aria-label="Replace all matches"
-				data-tip="Replace all matches"
-				onclick={() => find.replaceAll()}
-			>
-				Replace all
-			</button>
+			<span class="ed-tbc" data-tip="Replace current match" data-kbd="Enter">
+				<button
+					type="button"
+					class="ed-btn ed-btn--find"
+					disabled={find.findTotal === 0}
+					aria-label="Replace current match"
+					onclick={() => find.replaceCurrent()}
+				>
+					Replace
+				</button>
+			</span>
+			<span class="ed-tbc" data-tip="Replace all matches">
+				<button
+					type="button"
+					class="ed-btn ed-btn--find"
+					disabled={find.findTotal === 0}
+					aria-label="Replace all matches"
+					onclick={() => find.replaceAll()}
+				>
+					Replace all
+				</button>
+			</span>
 		</div>
 	{/if}
 </div>

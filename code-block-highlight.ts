@@ -270,14 +270,15 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		trigger = document.createElement('button');
 		trigger.type = 'button';
 		trigger.className = 'code-lang-btn';
-		trigger.setAttribute('aria-label', 'Code language');
 		trigger.setAttribute('aria-haspopup', 'listbox');
 		trigger.setAttribute('aria-expanded', 'false');
 		labelEl = document.createElement('span');
 		labelEl.className = 'code-lang-lbl';
 		trigger.append(buildChevron());
 		trigger.prepend(labelEl);
-		labelEl.textContent = labelForId((node.attrs.language as string) ?? '');
+		const initialLang = labelForId((node.attrs.language as string) ?? '');
+		labelEl.textContent = initialLang;
+		trigger.setAttribute('aria-label', `Code language: ${initialLang || 'auto'}`);
 
 		trigger.addEventListener('click', () => (open ? close(true) : openMenu()));
 		trigger.addEventListener('keydown', (e) => {
@@ -444,7 +445,9 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			node = updatedNode;
 			const language = (node.attrs.language as string) ?? '';
 			code.className = language ? `language-${language}` : '';
-			if (labelEl) labelEl.textContent = labelFor(language);
+			const label = labelFor(language);
+			if (labelEl) labelEl.textContent = label;
+			trigger?.setAttribute('aria-label', `Code language: ${label || 'auto'}`);
 			if (open) syncSelection();
 			return true;
 		},

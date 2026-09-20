@@ -20,7 +20,7 @@
 	/* Elevation, shared by every surface in the module. --ed-shadow-sm: the
 	   hairline lift on small chrome (toolbar, code-lang trigger, table
 	   handles); --ed-shadow-pop: the floating-surface shadow (panels,
-	   bubbles, slash popup). Color-agnostic — not redefined for dark. */
+	   bubbles, slash popup). Redefined below for dark (higher alphas). */
 	--ed-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
 	--ed-shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
 }
@@ -57,6 +57,10 @@ html.dark .code-lang-menu,
 	--ed-primary-fg: #171717;
 	--ed-destructive: #f87171;
 	--ed-amber: #fbbf24;
+	/* Elevation must survive dark surfaces: 0.1-alpha black vanishes on
+	   #202020/#262626, so lift the alphas (tooltip keeps its own darker pair). */
+	--ed-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+	--ed-shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.4);
 }
 
 /* Base tokens live on all three scopes above so body-portalled surfaces

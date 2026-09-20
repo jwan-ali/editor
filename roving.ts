@@ -2,13 +2,17 @@
 // the Escape-to-close contract, and the floating-panel keydown shape used
 // by panel state and the code-block language menu.
 
-/** Wrap-around index: ((i + delta) % len + len) % len, handles negatives. */
+/** Wrap-around index: ((i + delta) % len + len) % len, handles negatives.
+ * Returns -1 when there is nothing to rove to (empty / non-finite length)
+ * so callers cannot mistake it for a valid index. */
 export function wrapIndex(index: number, length: number, delta: number): number {
-	if (length === 0) return 0;
+	if (!Number.isFinite(index) || !Number.isFinite(length) || !Number.isFinite(delta)) return -1;
+	if (length <= 0) return -1;
 	return (((index + delta) % length) + length) % length;
 }
 
-/** Rove focus among buttons matching `selector` inside `container`. */
+/** Rove focus among buttons matching `selector` inside `container`.
+ * Disabled / hidden items are skipped — landing on them looks like stuck focus. */
 export function roveFocus(
 	container: HTMLElement | null,
 	selector: string,
@@ -16,7 +20,13 @@ export function roveFocus(
 	dir: 1 | -1
 ): void {
 	if (!container) return;
-	const items = [...container.querySelectorAll<HTMLElement>(selector)];
+	const items = [...container.querySelectorAll<HTMLElement>(selector)].filter(
+		(el) =>
+			!el.hasAttribute('disabled') &&
+			el.getAttribute('aria-disabled') !== 'true' &&
+			!el.hasAttribute('hidden') &&
+			el.getAttribute('aria-hidden') !== 'true'
+	);
 	if (!items.length) return;
 	const idx = current instanceof HTMLElement ? items.indexOf(current) : -1;
 	// Roving-tabindex convention: from nowhere, Down lands first, Up lands last.
@@ -25,6 +35,7 @@ export function roveFocus(
 		return;
 	}
 	const next = wrapIndex(idx, items.length, dir);
+	if (next < 0) return;
 	items[next]?.focus();
 }
 
@@ -55,11 +66,11 @@ export type MenuKeysOptions = {
 };
 
 /** Shared keydown handler for floating menus. Returns true when the event
- * was consumed (Escape or arrow), so callers can early-out. Browser-only:
- * reads `document.activeElement` — no-op on the server.
+ * was consumed (Escape, Tab, or arrow), so callers can early-out. Browser-only:
+ * reads `document.activeElement` — returns false on the server (nothing roved).
  *
- * Tab dismisses WITHOUT preventDefault: the browser moves focus out
- * naturally (trapping Tab would break keyboard flow). The slot is already
+ * Tab (including Shift+Tab) dismisses WITHOUT preventDefault: the browser moves
+ * focus out naturally (trapping Tab would break keyboard flow). The slot is already
  * cleared, so no return-focus is needed — unlike Escape, which refocuses
  * the trigger. */
 export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean {
@@ -70,7 +81,7 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	}
 	if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return false;
 	e.preventDefault();
-	if (typeof document === 'undefined') return true;
+	if (typeof document === 'undefined') return false;
 	roveFocus(
 		opts.container,
 		opts.itemSelector,

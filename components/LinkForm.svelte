@@ -40,6 +40,13 @@
 	// non-allowlisted schemes (javascript:/data:/…), so validate up front and
 	// keep the form open with an inline error instead of closing as if applied.
 	let linkError = $state<string | null>(null);
+	// Unique ids for the label/error wiring (multiple forms can mount at once).
+	let uid = $state(`ed-link-${Math.random().toString(36).slice(2, 8)}`);
+	const urlId = $derived(`${uid}-url`);
+	const textId = $derived(`${uid}-text`);
+	const errId = $derived(`${uid}-err`);
+	const openHref = $derived(normalizeUrl(linkUrl));
+	const canOpen = $derived(Boolean(openHref) && isSafeHref(openHref));
 
 	function apply() {
 		const url = normalizeUrl(linkUrl);
@@ -84,9 +91,11 @@
 		apply();
 	}}
 >
+	<label class="ed-sr-only" for={textId}>Display text</label>
 	<input
 		bind:this={linkTextInput}
 		bind:value={linkText}
+		id={textId}
 		placeholder="Display text"
 		aria-label="Display text"
 		autocomplete="off"
@@ -97,12 +106,15 @@
 		oninput={() => (linkError = null)}
 		onkeydown={closeOnEscape}
 	/>
+	<label class="ed-sr-only" for={urlId}>Link URL</label>
 	<input
 		bind:this={linkInput}
 		bind:value={linkUrl}
+		id={urlId}
 		placeholder="Link URL (https://…)"
 		aria-label="Link URL"
 		aria-invalid={linkError !== null}
+		aria-describedby={linkError ? errId : undefined}
 		autocomplete="off"
 		autocapitalize="off"
 		autocorrect="off"
@@ -112,7 +124,7 @@
 		onkeydown={closeOnEscape}
 	/>
 	{#if linkError}
-		<p class="ed-form-err" role="alert">{linkError}</p>
+		<p class="ed-form-err" id={errId} role="alert">{linkError}</p>
 	{/if}
 	<div class="ed-form-row">
 		{#if !compact}
@@ -125,7 +137,8 @@
 				class="ed-btn ed-btn--icon"
 				aria-label="Open link"
 				data-tip="Open link"
-				onclick={() => openInNewTab(normalizeUrl(linkUrl))}
+				disabled={!canOpen}
+				onclick={() => openInNewTab(openHref)}
 			>
 				<ExternalLink class="ed-ic"></ExternalLink>
 			</button>

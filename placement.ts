@@ -135,5 +135,6 @@ export const TOOLTIP_FLIP_PX = 70;
 export const HOVER_CLOSE_GRACE_MS = 120;
 /** Tooltip: hover delay before showing. */
 export const TOOLTIP_DELAY_MS = 450;
-/** Slash popup: stacking above editor chrome (editor.css panels use z-index < 50). */
+/** Slash popup: stacking above editor chrome (editor.css panels use z-index < 50).
+ * String (not number) on purpose: assigned straight to `popup.style.zIndex`. */
 export const SLASH_POPUP_Z_INDEX = '50';

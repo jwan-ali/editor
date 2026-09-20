@@ -109,4 +109,39 @@ describe('upload state', () => {
 		expect(document.body.querySelector('input[type="file"]')).toBeNull();
 		expect(upload).not.toHaveBeenCalled();
 	});
+
+	it('failed upload arms Retry; retry re-attempts the same file', async () => {
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		let fail = true;
+		const { state, upload } = makeState({
+			getEditor: () => editor,
+			doUpload: () =>
+				Promise.resolve(fail ? { error: 'too big' } : { url: '/u.png' }) as Promise<
+					{ url: string } | { error: string }
+				>
+		});
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
+		await state.uploadAndInsert(file);
+		expect(state.imageStatus).toBe('too big');
+		expect(state.canRetryUpload).toBe(true);
+		fail = false;
+		state.retryUpload();
+		// Retry clears the old error synchronously, then re-uploads.
+		expect(state.imageStatus).toBe(null);
+		await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+		expect(state.canRetryUpload).toBe(false);
+	});
+
+	it('clearImageStatus dismisses the error and disarms Retry', async () => {
+		const { state } = makeState();
+		state.showImageStatus('boom');
+		state.clearImageStatus();
+		expect(state.imageStatus).toBe(null);
+		expect(state.canRetryUpload).toBe(false);
+		await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS);
+		expect(state.imageStatus).toBe(null);
+	});
 });
