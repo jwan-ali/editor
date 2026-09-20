@@ -251,12 +251,19 @@ button.ed-danger {
 	   position, never the page's.
 	   --ed-header-h is the stacked sticky chrome height (WebLARS passes 112px
 	   on edit pages = NavHeader 56 + form bar 56, 56px on the view page;
-	   portable default is 0). 4.5rem is the editor chrome
-	   (toolbar + margins) that remains when the header is 0 — 8rem was the
-	   old header+chrome sum. */
-	max-height: calc(100vh - var(--ed-header-h, 0px) - 4.5rem);
+	   portable default is 0). --ed-below-h is the page chrome BELOW the editor
+	   card (WebLARS sets it to 17px, 25px on lg, on the form's editor card —
+	   kb layout padding + card border; the form container is pb-0 so the two
+	   paddings don't stack — see KbPageForm; portable default is 0). 3rem is
+	   the editor's own chrome:
+	   the toolbar (~41px: 28px buttons + 12px padding + 1px border) + the card
+	   borders + ~5px daylight, so the docked box top lands just BELOW the
+	   stuck toolbar — never tucked under it (a tuck reads as a clipped line
+	   behind the bar). With header + below exact, the page bottom lands flush
+	   too: no stranded gap. */
+	max-height: calc(100vh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - 3rem);
 	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
-	max-height: calc(100dvh - var(--ed-header-h, 0px) - 4.5rem);
+	max-height: calc(100dvh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - 3rem);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	padding: 0.75rem 0.875rem;
