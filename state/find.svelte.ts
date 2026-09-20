@@ -208,7 +208,19 @@ export function createFindState(
 			if (getReadonly()) {
 				// Center the match in the visible area below the sticky chrome
 				// (WebLARS passes 112 on edit pages): without the header offset
-				// the match centers under NavHeader + form bar.
+				// the match centers under NavHeader + form bar. A readonly
+				// editor inside a modal/card scroller scrolls its own
+				// container instead — the window is the fallback for a
+				// page-level (non-scrolling) container.
+				const scrollerRect = containerEl.getBoundingClientRect();
+				if (containerEl.scrollHeight > containerEl.clientHeight + 1) {
+					const scrollerMid = scrollerRect.top + containerEl.clientHeight / 2;
+					containerEl.scrollTo({
+						top: containerEl.scrollTop + mid - scrollerMid,
+						behavior
+					});
+					return;
+				}
 				const headerH = Math.max(0, getHeaderHeight() || 0);
 				const visibleH = Math.max(0, getViewport().height - headerH);
 				window.scrollTo({

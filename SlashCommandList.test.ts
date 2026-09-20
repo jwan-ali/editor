@@ -29,16 +29,28 @@ describe('SlashCommandList', () => {
 	beforeEach(() => {
 		Element.prototype.scrollIntoView ??= vi.fn();
 	});
-	it('exposes menu semantics with the active option marked current', async () => {
-		const { instance } = mountList(ITEMS);
+	it('exposes menu semantics with the active option highlighted, live region outside the menu', async () => {
+		const { instance, state } = mountList(ITEMS);
 		try {
 			await tick();
 			const pop = document.body.querySelector('.sc-pop');
 			expect(pop?.getAttribute('role')).toBe('menu');
 			const options = [...document.body.querySelectorAll('[role="menuitem"]')];
 			expect(options).toHaveLength(2);
-			expect(options[0].getAttribute('aria-current')).toBe('true');
-			expect(options[1].getAttribute('aria-current')).not.toBe('true');
+			// Active state is visual only (announced via the live region):
+			// aria-current means current-page, not highlighted-option.
+			expect(options[0].classList.contains('is-active')).toBe(true);
+			expect(options[1].classList.contains('is-active')).toBe(false);
+			expect(options[0].getAttribute('aria-current')).toBeNull();
+			// Stable keys across keystrokes (title, not object identity).
+			expect((options[0] as HTMLElement).textContent).toContain('Paragraph');
+			// The live region sits beside the menu (a menu may only contain
+			// menuitems) and announces the active row + position.
+			const live = document.body.querySelector('.sc-live');
+			expect(pop?.contains(live)).toBe(false);
+			expect(live?.getAttribute('aria-live')).toBe('polite');
+			expect(live?.textContent).toContain('Paragraph');
+			expect(live?.textContent).toContain(`1 of ${state.items.length}`);
 		} finally {
 			await unmount(instance);
 			document.body.replaceChildren();
@@ -52,6 +64,8 @@ describe('SlashCommandList', () => {
 			const empty = document.body.querySelector('.sc-empty');
 			expect(empty?.textContent).toContain('No matching commands');
 			expect(empty?.getAttribute('role')).toBe('status');
+			// The empty status also lives outside the menu element.
+			expect(document.body.querySelector('.sc-pop [role="menuitem"]')).toBeNull();
 			expect(document.body.querySelectorAll('.sc-item')).toHaveLength(0);
 		} finally {
 			await unmount(instance);

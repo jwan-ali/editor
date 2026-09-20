@@ -3,12 +3,15 @@
 	import type { Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import type { PanelState } from '../state/panel.svelte';
+	import { ariaShortcut } from '../state/toolbar.svelte';
 
 	type MenuItem = {
 		key: string;
 		label: string;
 		icon: Component;
 		shortcut?: string;
+		/** Machine-readable shortcut for `aria-keyshortcuts` (see `ariaShortcut`). */
+		keys?: readonly string[];
 		action: (e: Editor) => void;
 	};
 
@@ -70,6 +73,7 @@
 				type="button"
 				role="menuitemradio"
 				aria-checked={active}
+				aria-keyshortcuts={item.keys ? ariaShortcut(item.keys) : undefined}
 				class="ed-item"
 				class:is-on={active}
 				onclick={() => {
@@ -87,7 +91,10 @@
 					<span class="ed-ic-sp" aria-hidden="true"></span>
 				{/if}
 				{#if item.shortcut}
-					<kbd class="ed-kbd">{item.shortcut}</kbd>
+					<!-- aria-hidden: the kbd text would otherwise pollute the
+					     accessible name ("Heading 1 ⌘Alt1"); the key binding
+					     is exposed via aria-keyshortcuts on the button. -->
+					<kbd aria-hidden="true" class="ed-kbd">{item.shortcut}</kbd>
 				{/if}
 			</button>
 		{/each}

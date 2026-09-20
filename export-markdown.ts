@@ -34,7 +34,8 @@ export function downloadMarkdownFile(
 		const a = document.createElement('a');
 		a.href = url;
 		// Sanitize: the download attribute flows into the filesystem.
-		a.download = markdownFilename(filename.replace(/\.md$/i, ''));
+		// (`markdownFilename` strips a trailing `.md` itself — pass the raw name.)
+		a.download = markdownFilename(filename);
 		target.appendChild(a);
 		a.click();
 		a.remove();

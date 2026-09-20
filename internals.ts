@@ -15,6 +15,9 @@ export {
 	type PaletteId
 } from './state/panel.svelte';
 export { createToolbarState, type ToolbarState } from './state/toolbar.svelte';
+// `kbShortcut` (display labels) + `ariaShortcut` (aria-keyshortcuts values)
+// share the lazy platform sniff — import both from here when rewiring.
+export { kbShortcut, ariaShortcut } from './state/toolbar.svelte';
 export { createFindState, type FindState } from './state/find.svelte';
 export { createContextMenuState, type ContextMenuStore } from './state/context-menu.svelte';
 export { createTooltipState, type TooltipState } from './state/tooltip.svelte';
@@ -54,6 +57,7 @@ export {
 // `internals` deep-imports keep working — import from the barrel for new code.
 export {
 	buildLanguageOptions,
+	compareLanguageLabels,
 	GROUP_ORDER,
 	type LanguageOption,
 	type GroupedLanguageRow

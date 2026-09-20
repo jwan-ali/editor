@@ -38,11 +38,15 @@ describe('selectElement', () => {
 		expect(chain.setTextSelection).toHaveBeenCalledWith(3);
 	});
 
-	it('no-ops on detached anchors (RangeError) and rethrows other errors', () => {
+	it('no-ops on detached anchors (any posAtDOM throw degrades to null)', () => {
 		const detached = makeEditor({ pos: new RangeError('detached') });
 		expect(() => selectElement(detached.editor, document.createElement('a'))).not.toThrow();
+		// ProseMirror surfaces stale-anchor failures as RangeError today, but
+		// other error types from a dead anchor take the same silent path
+		// (DEV-warned) instead of crashing the click.
 		const broken = makeEditor({ pos: new TypeError('bug') });
-		expect(() => selectElement(broken.editor, document.createElement('a'))).toThrow(TypeError);
+		expect(() => selectElement(broken.editor, document.createElement('a'))).not.toThrow();
+		expect(broken.chain.setTextSelection).not.toHaveBeenCalled();
 	});
 });
 

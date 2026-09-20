@@ -10,15 +10,15 @@
 import type { Editor } from '@tiptap/core';
 
 /** Anchor → document position, or null when detached. Shared by both helpers
- * so the posAtDOM try/catch lives once. Rethrows non-detachment errors. */
+ * so the posAtDOM try/catch lives once. Any throw maps to null: ProseMirror
+ * surfaces detached-anchor failures as RangeError today, but other error
+ * types from a stale anchor must degrade to the same silent no-op (the call
+ * sites already DEV-warn) rather than crash the click. */
 function posOfElement(editor: Editor, el: HTMLElement): number | null {
 	try {
 		return editor.view.posAtDOM(el, 0);
-	} catch (err) {
-		// Detached anchor: posAtDOM throws a RangeError — stale anchor is a
-		// silent no-op. Anything else is a real bug; don't swallow it.
-		if (err instanceof RangeError) return null;
-		throw err;
+	} catch {
+		return null;
 	}
 }
 

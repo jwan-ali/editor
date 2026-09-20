@@ -23,7 +23,7 @@ import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
 import { createEditorActions } from '../actions';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '../constants';
-import { createPanelState, isPaletteMenu, type PaletteId } from './panel.svelte';
+import { createPanelState, type PaletteId } from './panel.svelte';
 import { createToolbarState } from './toolbar.svelte';
 import { createFindState } from './find.svelte';
 import { createContextMenuState } from './context-menu.svelte';
@@ -83,7 +83,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		// Prefix-matched (not hardcoded ids) so future ctx palettes orphan too.
 		closeOrphanPalettes: () => {
 			const open = panel.openMenu;
-			if (open && isPaletteMenu(open) && open.startsWith('ctx')) panel.closeMenu();
+			if (open?.startsWith('ctx')) panel.closeMenu();
 		}
 	});
 	// Canonical hook wiring (uniform with find.panelHooks): the bubble exposes

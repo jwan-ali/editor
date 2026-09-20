@@ -145,16 +145,20 @@
 			>
 		{/if}
 		{#if compact}
-			<button
-				type="button"
-				class="ed-btn ed-btn--icon"
-				aria-label="Open link"
-				data-tip="Open link"
-				disabled={!canOpen}
-				onclick={() => openInNewTab(openHref)}
-			>
-				<ExternalLink class="ed-ic"></ExternalLink>
-			</button>
+			<!-- Span keeps the tooltip discoverable while disabled: `disabled`
+			     suppresses pointer events on the button itself, so data-tip lives on
+			     the wrapper (same pattern as Toolbar's toolButton). -->
+			<span class="ed-tbc" data-tip={canOpen ? 'Open link' : 'Enter a valid URL to open'}>
+				<button
+					type="button"
+					class="ed-btn ed-btn--icon"
+					aria-label={canOpen ? 'Open link' : 'Open link (disabled — enter a valid URL)'}
+					disabled={!canOpen}
+					onclick={() => openInNewTab(openHref)}
+				>
+					<ExternalLink class="ed-ic"></ExternalLink>
+				</button>
+			</span>
 		{:else if href && isSafeHref(href)}
 			<a
 				class="ed-form-open"
@@ -176,8 +180,11 @@
 				onclick={() => {
 					linkUrl = '';
 					linkText = '';
-					close();
+					// Act first, close second (same order as Apply): the
+					// close path refocuses the document, which must land
+					// after the unlink chain runs.
 					withEditor((e) => e.chain().focus().extendMarkRange('link').unsetLink().run());
+					close();
 				}}
 			>
 				<Unlink class="ed-ic"></Unlink>

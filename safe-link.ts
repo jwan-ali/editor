@@ -31,6 +31,15 @@ export const SAFE_PROTOCOLS = [
 ] as const;
 
 /**
+ * Extra non-executable protocol allowed alongside `SAFE_PROTOCOLS`.
+ * Kept out of the upstream-mirrored list on purpose (it is not a tiptap
+ * default): `file:` links round-trip through markdown export → import
+ * instead of silently losing their mark. `link-url.ts` builds its
+ * allowlist from both, so a URL accepted there is never stripped here.
+ */
+export const FILE_PROTOCOL = 'file';
+
+/**
  * `SafeLink` guards markdown-parse only (WordPress/Word imports server-side):
  * a rejected link keeps its text but loses the mark. Pasted/typed URLs in the
  * visual editor are guarded upstream by the Link extension itself. Hosts must
@@ -53,12 +62,16 @@ export const SafeLink = Link.extend({
 		const hasProtocol = /^[a-z][a-z0-9+.-]*:/i.test(candidate);
 		const lower = candidate.toLowerCase();
 		const allowed =
-			SAFE_PROTOCOLS.some((p) => lower.startsWith(`${p}:`)) || lower.startsWith('file:');
+			SAFE_PROTOCOLS.some((p) => lower.startsWith(`${p}:`)) ||
+			lower.startsWith(`${FILE_PROTOCOL}:`);
 		if (hasProtocol && !allowed) {
 			return helpers.parseInline(token.tokens || []);
 		}
+		// Store the normalized candidate (not the verbatim href): leading /
+		// obfuscated whitespace is stripped, so ` https://…` round-trips
+		// cleanly instead of persisting the raw variant.
 		return helpers.applyMark('link', helpers.parseInline(token.tokens || []), {
-			href,
+			href: candidate || href,
 			title: token.title || null
 		});
 	}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ALIGN_OPTIONS, BLOCK_TYPES, createToolbarState } from './toolbar.svelte';
+import { ALIGN_OPTIONS, ariaShortcut, BLOCK_TYPES, createToolbarState } from './toolbar.svelte';
 
 function mockEditor(overrides: Record<string, unknown> = {}) {
 	const defaultState = {
@@ -29,6 +29,23 @@ describe('toolbar state', () => {
 
 	it('ALIGN_OPTIONS has 4 entries', () => {
 		expect(ALIGN_OPTIONS.map((a) => a.key)).toEqual(['left', 'center', 'right', 'justify']);
+	});
+
+	it('BLOCK_TYPES shortcuts format lazily and carry aria keys', () => {
+		for (const b of BLOCK_TYPES) {
+			// Getter (not a module-load string): reads through the lazy sniff.
+			expect(typeof b.shortcut).toBe('string');
+			expect(b.shortcut.length).toBeGreaterThan(0);
+			expect(Array.isArray([...b.keys])).toBe(true);
+		}
+	});
+
+	it('ariaShortcut emits valid aria-keyshortcuts values', () => {
+		// Platform-dependent modifier (Meta on Apple, Control elsewhere —
+		// jsdom reports a Mac platform, so accept either branch).
+		expect(ariaShortcut(['Z'])).toMatch(/^(Meta|Control)\+z$/);
+		expect(ariaShortcut(['Shift', 'Z'])).toMatch(/^(Meta|Control)\+Shift\+z$/);
+		expect(ariaShortcut(['Alt', '0'])).toMatch(/^(Meta|Control)\+Alt\+0$/);
 	});
 
 	it('refreshToolbar maps isActive and getAttributes', () => {

@@ -27,7 +27,7 @@ export function createTooltipState() {
 	/** Stable id for the overlay so targets link via `aria-describedby`. */
 	const TIP_ID = 'ed-tip';
 
-	function linkTarget(el: HTMLElement) {
+	function setDescribedBy(el: HTMLElement) {
 		try {
 			el.setAttribute('aria-describedby', TIP_ID);
 		} catch {
@@ -35,12 +35,34 @@ export function createTooltipState() {
 		}
 	}
 
-	function unlinkTarget(el: HTMLElement | null) {
+	function clearDescribedBy(el: HTMLElement | null) {
 		try {
 			if (el?.getAttribute?.('aria-describedby') === TIP_ID) el.removeAttribute('aria-describedby');
 		} catch {
 			// Best-effort cleanup.
 		}
+	}
+
+	// `data-tip` often sits on a wrapper span (Toolbar's `.ed-tbc`, the
+	// find toggles) because `disabled` suppresses pointer events on the
+	// button itself — but AT focuses the inner button, never the span, so a
+	// describedby on the wrapper alone is invisible. Link the inner button
+	// too; both links clear together.
+	let tipExtra: HTMLElement | null = null;
+
+	function linkTarget(el: HTMLElement) {
+		setDescribedBy(el);
+		tipExtra =
+			el.tagName === 'BUTTON'
+				? null
+				: ((el.querySelector?.('button') as HTMLElement | null) ?? null);
+		if (tipExtra) setDescribedBy(tipExtra);
+	}
+
+	function unlinkTarget(el: HTMLElement | null) {
+		clearDescribedBy(el);
+		clearDescribedBy(tipExtra);
+		tipExtra = null;
 	}
 
 	function placeTip(el: HTMLElement) {

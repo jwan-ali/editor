@@ -10,7 +10,9 @@
 	// this, arrow keys can move the active item out of view on short viewports.
 	// Container scroll math (not scrollIntoView): the latter can scroll the
 	// page, which the editor never does for floating surfaces.
-	let listEl: HTMLDivElement;
+	// (Plain let: the effect below tracks the selection index, not the
+	// binding — the menu mounts before the effect first runs.)
+	let listEl: HTMLDivElement | undefined;
 	$effect(() => {
 		// Reading the index is the tracked dependency: scroll on every selection
 		// change (the query itself is what keeps the active row in view).
@@ -28,13 +30,18 @@
 </script>
 
 <!-- `onmousedown` preventDefault keeps focus in the editor so the suggestion
-	stays active while the user clicks through the list. -->
+ stays active while the user clicks through the list. -->
 <!-- menu semantics (not listbox): DOM focus stays in the editor while
      arrowing (aria-activedescendant pattern would need container focus), so
      rows are menuitems and the active item is announced via the live region.
      Options are tabindex="-1" so Tab never lands inside the popup and breaks
      the editor-owned Tab-select. -->
-<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
+<!-- Live region and empty state sit OUTSIDE role="menu" (a menu may only
+     contain menuitems) but inside the same wrapper so the popup chrome and
+     the visually-hidden utility (.sc-pop-wrap .sc-live, see tokens.css)
+     still apply. Rows key by title (stable across keystrokes) instead of
+     object identity so filtering reuses rows instead of recreating them. -->
+<div class="sc-pop-wrap">
 	<!-- Always-mounted live region (find-bar pattern): DOM focus stays in the
 	     editor while arrowing, so the active item is announced politely. -->
 	<span class="sc-live" aria-live="polite">
@@ -42,29 +49,30 @@
 			{state.selectedIndex + 1} of {state.items.length}{/if}
 	</span>
 	{#if state.items.length === 0}
-		<div class="sc-empty" role="status">No matching commands</div>
+		<div class="sc-pop"><div class="sc-empty" role="status">No matching commands</div></div>
 	{:else}
-		{#each state.items as item, i (item)}
-			<button
-				type="button"
-				role="menuitem"
-				tabindex="-1"
-				aria-current={i === state.selectedIndex ? 'true' : undefined}
-				class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
-				onmouseenter={() => (state.selectedIndex = i)}
-				onfocus={() => (state.selectedIndex = i)}
-				onmousedown={(e) => e.preventDefault()}
-				onclick={() => state.onSelect(i)}
-			>
-				{#if item.icon}
-					<item.icon class="sc-ic"></item.icon>
-				{/if}
-				<span class="sc-txt">
-					<span class="sc-title">{item.title}</span>
-					<span class="sc-desc">{item.description}</span>
-				</span>
-			</button>
-		{/each}
+		<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
+			{#each state.items as item, i (item.title)}
+				<button
+					type="button"
+					role="menuitem"
+					tabindex="-1"
+					class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
+					onmouseenter={() => (state.selectedIndex = i)}
+					onfocus={() => (state.selectedIndex = i)}
+					onmousedown={(e) => e.preventDefault()}
+					onclick={() => state.onSelect(i)}
+				>
+					{#if item.icon}
+						<item.icon class="sc-ic"></item.icon>
+					{/if}
+					<span class="sc-txt">
+						<span class="sc-title">{item.title}</span>
+						<span class="sc-desc">{item.description}</span>
+					</span>
+				</button>
+			{/each}
+		</div>
 	{/if}
 </div>
 

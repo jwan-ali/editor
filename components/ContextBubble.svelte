@@ -364,5 +364,8 @@
 		{:else}
 			{@render actionRow()}
 		{/if}
+		<!-- Always-mounted live region: the copy confirmation only swaps the
+		     button label to "Copied", which SR users would never hear. -->
+		<span class="ed-sr-only" aria-live="polite">{copiedKey ? 'Copied' : ''}</span>
 	</div>
 {/if}

@@ -2,15 +2,11 @@
 // hover-bubble edit form). Keeps the page's own relative URLs intact while
 // making bare domains usable.
 
-import { SAFE_PROTOCOLS } from './safe-link';
+import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './safe-link';
 import type { Editor, JSONContent } from '@tiptap/core';
 
 // Single source of truth for "already has a usable protocol" — shares
 // SafeLink's allowlist so a URL accepted here is never stripped there.
-// `file:` is NOT in SafeLink's upstream-mirrored SAFE_PROTOCOLS, but both
-// sides allow it (SafeLink has an explicit file: branch) so a typed file:
-// link round-trips through markdown export → import instead of losing its mark.
-const FILE_PROTOCOL = 'file';
 function escapeRegExp(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -171,7 +167,7 @@ export function isSafeHref(raw: string | null | undefined): boolean {
  * nodes outside the document. */
 export function openInNewTab(
 	url: string | null | undefined,
-	container?: HTMLElement | DocumentFragment
+	container?: HTMLElement | DocumentFragment | null
 ): void {
 	if (!url || !isSafeHref(url)) return;
 	if (typeof document === 'undefined') return;

@@ -10,6 +10,7 @@
 
 <script lang="ts">
 	import { Ban } from '@lucide/svelte';
+	import { roveFocus } from '../roving';
 
 	let {
 		colors,
@@ -31,9 +32,36 @@
 	// Stored colors can arrive in any case (pasted HTML, older documents);
 	// the palette hexes are lowercase, so compare lowered like colorName does.
 	const cur = $derived(current?.toLowerCase() ?? null);
+
+	// Roving radiogroup: arrows move among the swatches (the roving tabindex
+	// alone leaves keyboard users stuck after tabbing in). Home/End jump;
+	// Enter/Space activate natively.
+	function swatchKeys(e: KeyboardEvent) {
+		if (
+			e.key !== 'ArrowRight' &&
+			e.key !== 'ArrowLeft' &&
+			e.key !== 'ArrowDown' &&
+			e.key !== 'ArrowUp' &&
+			e.key !== 'Home' &&
+			e.key !== 'End'
+		) {
+			return;
+		}
+		const root = e.currentTarget as HTMLElement | null;
+		if (!root) return;
+		e.preventDefault();
+		if (e.key === 'Home' || e.key === 'End') {
+			const items = [...root.querySelectorAll<HTMLElement>('.ed-sw, .ed-clear')];
+			if (!items.length) return;
+			items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+			return;
+		}
+		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+		roveFocus(root, '.ed-sw, .ed-clear', document.activeElement, dir as 1 | -1);
+	}
 </script>
 
-<div class="ed-pal" role="radiogroup" aria-label={groupLabel}>
+<div class="ed-pal" role="radiogroup" aria-label={groupLabel} tabindex="-1" onkeydown={swatchKeys}>
 	<div class="ed-pal-grid">
 		{#each colors as c (c)}
 			<button

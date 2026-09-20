@@ -15,21 +15,22 @@ import {
 	Type
 } from '@lucide/svelte';
 
-// Platform sniff, evaluated once at module load (not per format call):
-// shortcut labels render on every rAF-coalesced toolbar refresh. Prefers
-// `userAgentData.platform` where available (`navigator.platform` is
-// deprecated but still the fallback — jsdom and older browsers lack the
-// newer API).
-const IS_MAC = (() => {
+// Platform sniff, evaluated lazily per call (not once at module load):
+// shortcut labels render on every rAF-coalesced toolbar refresh, and a
+// module-load sniff bakes the SSR host's platform into the labels for Mac
+// clients (hydration mismatch). `userAgentData.platform` is preferred
+// (`navigator.platform` is deprecated but still the fallback — jsdom and
+// older browsers lack the newer API).
+function isMac(): boolean {
 	if (typeof navigator === 'undefined') return false;
 	const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
 		.userAgentData;
 	return /Mac|iPhone|iPad/.test(userAgentData?.platform ?? navigator.platform ?? '');
-})();
+}
 
-// Default platform-aware formatter (synchronous, reads the cached sniff).
+// Default platform-aware formatter (synchronous, reads the lazy sniff).
 function defaultShortcutFormatter(keys: string[]): string {
-	return IS_MAC
+	return isMac()
 		? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
 		: 'Ctrl+' + keys.join('+');
 }
@@ -38,7 +39,7 @@ export type ShortcutFormatter = (keys: string[]) => string;
 
 /** Format a shortcut list as a platform-aware label (tooltips, menus).
  * The `formatter` parameter is the override/test seam — the default reads
- * the module-load platform sniff, so repeated calls stay cheap. */
+ * the lazy platform sniff, so repeated calls stay cheap. */
 export function kbShortcut(
 	keys: string[],
 	formatter: ShortcutFormatter = defaultShortcutFormatter
@@ -46,46 +47,78 @@ export function kbShortcut(
 	return formatter(keys);
 }
 
+/**
+ * Machine-readable twin of `kbShortcut` for `aria-keyshortcuts`
+ * (e.g. `Meta+b`, `Control+Shift+z`): display labels (`⌘B`, `Ctrl+B`) are
+ * not valid `aria-keyshortcuts` values. The first entry is the implied
+ * modifier (Meta on Apple platforms, Control elsewhere); `Shift`/`Alt`
+ * entries pass through, anything else lowercases to the key name.
+ */
+export function ariaShortcut(keys: readonly string[]): string {
+	const mod = isMac() ? 'Meta' : 'Control';
+	const parts = keys.map((k) => (k === 'Shift' || k === 'Alt' ? k : k.toLowerCase()));
+	return [mod, ...parts].join('+');
+}
+
 // Paragraph + H1–H4 only (not H5/H6): the schema still parses deeper
 // headings from imports, but the toolbar treats them as paragraph-active
 // (HEADING_PROBES below) rather than growing a six-deep picker. The slash
 // palette mirrors this (H1–H3 + paragraph).
+//
+// `shortcut` is a getter (not a module-load string): the label formats on
+// read through the lazy platform sniff, so SSR never bakes the server's
+// platform into client HTML. `keys` is the machine-readable source for
+// `aria-keyshortcuts` (see `ariaShortcut`).
 export const BLOCK_TYPES = [
 	{
 		key: 'paragraph' as const,
 		label: 'Paragraph',
 		icon: Type as Component,
-		// Evaluated once at module load; kbShortcut's `formatter` param is
-		// the override/test seam.
-		shortcut: kbShortcut(['Alt', '0']),
+		keys: ['Alt', '0'] as const,
+		// kbShortcut's `formatter` param is the override/test seam.
+		get shortcut() {
+			return kbShortcut([...this.keys]);
+		},
 		action: (e: Editor) => e.chain().focus().setParagraph().run()
 	},
 	{
 		key: 'heading1' as const,
 		label: 'Heading 1',
 		icon: Heading1 as Component,
-		shortcut: kbShortcut(['Alt', '1']),
+		keys: ['Alt', '1'] as const,
+		get shortcut() {
+			return kbShortcut([...this.keys]);
+		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 1 }).run()
 	},
 	{
 		key: 'heading2' as const,
 		label: 'Heading 2',
 		icon: Heading2 as Component,
-		shortcut: kbShortcut(['Alt', '2']),
+		keys: ['Alt', '2'] as const,
+		get shortcut() {
+			return kbShortcut([...this.keys]);
+		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 2 }).run()
 	},
 	{
 		key: 'heading3' as const,
 		label: 'Heading 3',
 		icon: Heading3 as Component,
-		shortcut: kbShortcut(['Alt', '3']),
+		keys: ['Alt', '3'] as const,
+		get shortcut() {
+			return kbShortcut([...this.keys]);
+		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 3 }).run()
 	},
 	{
 		key: 'heading4' as const,
 		label: 'Heading 4',
 		icon: Heading4 as Component,
-		shortcut: kbShortcut(['Alt', '4']),
+		keys: ['Alt', '4'] as const,
+		get shortcut() {
+			return kbShortcut([...this.keys]);
+		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 4 }).run()
 	}
 ] as const;

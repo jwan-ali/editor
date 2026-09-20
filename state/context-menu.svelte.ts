@@ -134,7 +134,7 @@ export function createContextMenuState(opts: {
 	function placeAtSelection(
 		editor: Editor,
 		base: { type: 'text' | 'link' | 'image'; el: HTMLElement; href?: string; src?: string }
-	): ContextMenuState {
+	): ContextMenuState | null {
 		const { selection } = editor.state;
 		let from;
 		let to;
@@ -142,8 +142,8 @@ export function createContextMenuState(opts: {
 			from = editor.view.coordsAtPos(selection.from);
 			to = editor.view.coordsAtPos(selection.to);
 		} catch {
-			// Destroyed/detached view — caller treats a throw as "drop the bubble".
-			throw new Error('coordsAtPos failed');
+			// Destroyed/detached view — the caller drops the bubble.
+			return null;
 		}
 		const { y, below } = flipAboveBelow(
 			{ top: Math.min(from.top, to.top), bottom: Math.max(from.bottom, to.bottom) },
@@ -164,16 +164,12 @@ export function createContextMenuState(opts: {
 				const containerEl = opts.getContainerEl();
 				if (!containerEl) return;
 				activeContextEl = null;
-				let menu: ContextMenuState;
-				try {
-					menu = placeAtSelection(editor, {
-						type: 'text',
-						el: containerEl
-					});
-				} catch {
-					// Destroyed view: coordsAtPos throws inside rAF — drop the bubble.
-					return;
-				}
+				// Destroyed view: coordsAtPos fails inside rAF — drop the bubble.
+				const menu = placeAtSelection(editor, {
+					type: 'text',
+					el: containerEl
+				});
+				if (!menu) return;
 				setMenu(menu);
 				return;
 			}
@@ -186,17 +182,19 @@ export function createContextMenuState(opts: {
 
 	let refreshPending = false;
 	let refreshRaf: ReturnType<typeof requestAnimationFrame> | undefined;
+	let destroyed = false;
 
 	/** Coalesced to next frame — for `transaction`/`selectionUpdate` (both
 	 * fire per keystroke, and each refresh does `coordsAtPos` layout reads).
 	 * Same idiom as the toolbar's `refreshToolbarDeferred`; the immediate
 	 * `refreshContextMenu` stays for the hover grace-close path and tests. */
 	function refreshContextMenuDeferred() {
-		if (refreshPending) return;
+		if (destroyed || refreshPending) return;
 		refreshPending = true;
 		refreshRaf = requestAnimationFrame(() => {
 			refreshPending = false;
 			refreshRaf = undefined;
+			if (destroyed) return;
 			refreshContextMenu();
 		});
 	}
@@ -239,11 +237,9 @@ export function createContextMenuState(opts: {
 				return;
 			}
 			// Shared bubble rule (placement.ts): sit above, flip below near the top.
-			try {
-				setMenu(placeAtSelection(editor, contextMenu));
-			} catch {
-				setMenu(null);
-			}
+			// A null placement (destroyed view) drops the bubble.
+			const next = placeAtSelection(editor, contextMenu);
+			setMenu(next);
 			return;
 		}
 		if (activeContextEl) {
@@ -309,9 +305,12 @@ export function createContextMenuState(opts: {
 				}
 				hover.clearTimers();
 				// Flag-first open is handled inside openLinkForm; re-seed the
-				// anchor's href/text when the form holds no draft.
+				// anchor's href/text when the form holds no draft. Guarded:
+				// the form may have closed during the tick (Escape), and the
+				// reseed must not pollute the next open.
 				const seed = menu.href ?? '';
 				void openLinkForm(seed, 'accumulate').then(() => {
+					if (!contextLinkOpen) return;
 					try {
 						const href = editor.getAttributes('link').href;
 						if (typeof href === 'string' && href) {
@@ -357,7 +356,13 @@ export function createContextMenuState(opts: {
 		if (opts.getReadonly()) return;
 		contextLinkOpen = true;
 		const editor = opts.getEditor();
-		const editorHref = editor?.getAttributes('link').href || '';
+		// getAttributes on a torn-down editor can throw — read defensively.
+		let editorHref: string;
+		try {
+			editorHref = editor?.getAttributes('link').href || '';
+		} catch {
+			editorHref = '';
+		}
 		// The "open current link" affordance always shows the selection's real
 		// href, independent of the draft in the input.
 		linkHref = editorHref;
@@ -482,6 +487,7 @@ export function createContextMenuState(opts: {
 		refreshContextMenuDeferred,
 		cancelDeferred,
 		destroy() {
+			destroyed = true;
 			cancelDeferred();
 			hover.clearTimers();
 		},

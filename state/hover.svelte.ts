@@ -25,11 +25,33 @@ export function createHoverTracker(opts: {
 	closeMenu: () => void;
 	/** Re-evaluate the bubble after a grace close (a selection may still own it). */
 	refresh: () => void;
+	/** Hit-test seam (default: `document.elementFromPoint`): injected so
+	 * tests and non-DOM hosts don't depend on layout globals. */
+	elementFromPoint?: (x: number, y: number) => Element | null;
 }) {
 	let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 	let hoverTargetEl: HTMLElement | null = null;
 	let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
 	let lastPointer = { x: 0, y: 0 };
+
+	function hitTest(x: number, y: number): Element | null {
+		if (opts.elementFromPoint) {
+			try {
+				return opts.elementFromPoint(x, y);
+			} catch {
+				// No layout — the caller falls through to open.
+				return null;
+			}
+		}
+		if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
+			try {
+				return document.elementFromPoint(x, y);
+			} catch {
+				return null;
+			}
+		}
+		return null;
+	}
 
 	// Hover tracking: arm the open timer for the link/image under the pointer.
 	// Skipped while a drag is in progress (e.buttons), while the link form is
@@ -41,13 +63,16 @@ export function createHoverTracker(opts: {
 		containerEl: HTMLElement | null | undefined,
 		e: PointerEvent
 	) {
-		lastPointer = { x: e.clientX, y: e.clientY };
 		if (!t || opts.isLinkFormOpen() || !containerEl?.contains(t) || e.buttons !== 0) {
 			clearTimeout(hoverTimer);
 			hoverTimer = undefined;
 			hoverTargetEl = null;
 			return;
 		}
+		// Recorded only for pointers that pass the guards: the fire-time
+		// `elementFromPoint(lastPointer)` check must see the tracked
+		// position, never a stale drag/outside coordinate.
+		lastPointer = { x: e.clientX, y: e.clientY };
 		const link = t.closest?.('a');
 		const img = t.closest?.('img');
 		const el = (link ?? img) as HTMLElement | null;
@@ -66,17 +91,11 @@ export function createHoverTracker(opts: {
 					// pointer that already left must not flash the bubble.
 					if (opts.isLinkFormOpen()) return;
 					if (typeof document !== 'undefined' && !el.isConnected) return;
-					if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
-						try {
-							const under = document.elementFromPoint(lastPointer.x, lastPointer.y);
-							// Pointer demonstrably elsewhere — suppress the flash.
-							// (Containment counts as "on it". jsdom has no
-							// layout — fall through to open on throw/null.)
-							if (under && under !== el && !el.contains(under)) return;
-						} catch {
-							// No layout — fall through to open.
-						}
-					}
+					// Pointer demonstrably elsewhere — suppress the flash.
+					// (Containment counts as "on it". jsdom has no
+					// layout — fall through to open on throw/null.)
+					const under = hitTest(lastPointer.x, lastPointer.y);
+					if (under && under !== el && !el.contains(under)) return;
 					opts.openMenu(type, el);
 				}, showDelay);
 			}

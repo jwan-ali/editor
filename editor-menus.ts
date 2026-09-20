@@ -150,12 +150,16 @@ export type ContextMenuAction = {
 // get a silent no-op instead of a ReferenceError. `container` is where the
 // fallback textarea mounts — inside a shadow root the body fallback sits
 // outside it (same seam as pickImageFile/openInNewTab); callers derive it
-// from the editor below.
-const copyText = async (text?: string, container?: HTMLElement | DocumentFragment | null) => {
-	if (!text) return;
-	if (typeof navigator === 'undefined' || typeof document === 'undefined') return;
+// from the editor below. Returns whether the text reached the clipboard.
+const copyText = async (
+	text?: string,
+	container?: HTMLElement | DocumentFragment | null
+): Promise<boolean> => {
+	if (!text) return false;
+	if (typeof navigator === 'undefined' || typeof document === 'undefined') return false;
 	try {
 		await navigator.clipboard.writeText(text);
+		return true;
 	} catch {
 		const ta = document.createElement('textarea');
 		ta.value = text;
@@ -164,17 +168,24 @@ const copyText = async (text?: string, container?: HTMLElement | DocumentFragmen
 		ta.style.position = 'fixed';
 		ta.style.opacity = '0';
 		const target = container ?? document.body;
-		if (!target) return;
+		if (!target) return false;
 		target.appendChild(ta);
-		ta.select();
-		document.execCommand('copy');
-		ta.remove();
+		try {
+			ta.select();
+			return document.execCommand('copy');
+		} catch {
+			return false;
+		} finally {
+			ta.remove();
+		}
 	}
 };
 
 /** Transient-node mount for registry actions: the editor's root so a shadow
- * host stays inside it (document.body would be outside a shadow root). */
-function editorMount(editor: Editor): HTMLElement | DocumentFragment {
+ * host stays inside it (document.body would be outside a shadow root).
+ * Null on the server — callers fall back to their body default. */
+function editorMount(editor: Editor): HTMLElement | DocumentFragment | null {
+	if (typeof document === 'undefined') return null;
 	try {
 		const viewDom = editor.view.dom as HTMLElement | undefined;
 		const rootNode = viewDom?.getRootNode?.() as ShadowRoot | Document | null;
@@ -346,7 +357,16 @@ export function resolveMenuActions(
 	menus: EditorMenusConfig = editorMenus
 ): ContextMenuAction[] {
 	const actions: ContextMenuAction[] = [];
-	for (const id of menus[type][isReadonly ? 'readonly' : 'edit']) {
+	// A host config missing a whole section (or a list) degrades to an empty
+	// menu instead of throwing on `undefined[mode]` — DEV-warned so the gap
+	// is findable.
+	const section = menus[type] as MenuSectionConfig | undefined;
+	if (!section) {
+		if (import.meta.env.DEV)
+			console.warn(`Editor: missing context-menu section "${type}" — empty menu.`);
+		return actions;
+	}
+	for (const id of section[isReadonly ? 'readonly' : 'edit'] ?? []) {
 		const action = contextMenuRegistry[id];
 		if (action) actions.push(action);
 		// A config typo must not silently render a shorter menu: dev-warn so

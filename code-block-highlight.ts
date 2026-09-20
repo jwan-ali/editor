@@ -1,6 +1,11 @@
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
-import { buildLanguageOptions, GROUP_ORDER, type GroupedLanguageRow } from './code-languages';
+import {
+	buildLanguageOptions,
+	compareLanguageLabels,
+	GROUP_ORDER,
+	type GroupedLanguageRow
+} from './code-languages';
 import { handleMenuKeys } from './roving';
 import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
 
@@ -122,8 +127,7 @@ function getGroupedLanguageRows(): GroupedLanguageRow[] {
 		if (arr) arr.push(opt);
 		else byGroup.set(g, [opt]);
 	}
-	for (const arr of byGroup.values())
-		arr.sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }));
+	for (const arr of byGroup.values()) arr.sort((a, b) => compareLanguageLabels(a.label, b.label));
 	const rows: GroupedLanguageRow[] = [];
 	for (const group of GROUP_ORDER) {
 		const bucket = byGroup.get(group);

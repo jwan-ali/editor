@@ -82,8 +82,10 @@ html.dark .code-lang-menu,
 /* Visually-hidden utility shared by the editor shell (`.ed-sr-only` labels)
    and the body-portalled slash popup (`.sc-live` live region): one
    declaration, two names — the popup imports only tokens.css, so it cannot
-   reuse the editor.css class. */
+   reuse the editor.css class. (`.sc-live` lives beside the menu, not inside
+   it — a menu may only contain menuitems.) */
 .tiptap-wrap .ed-sr-only,
+.sc-pop-wrap .sc-live,
 .sc-pop .sc-live {
 	position: absolute;
 	width: 1px;

@@ -147,6 +147,23 @@ const GROUPS: Partial<Record<LangGroup, readonly string[]>> = (() => {
 	return g;
 })();
 
+// Catalog coverage: a labeled id without a group silently lands in "Other".
+// Fail fast in DEV so a label addition that forgot its group is found.
+if (import.meta.env.DEV) {
+	for (const id of Object.keys(LABELS)) {
+		if (!(id in GROUP_OF)) {
+			console.warn(`code-languages: "${id}" has a label but no group — it lands in "Other".`);
+		}
+	}
+}
+
+/** Base-sensitive comparator shared by the "Other" bucket here and the menu
+ * buckets in `code-block-highlight.ts` (which alphabetize on render), so the
+ * two orderings cannot drift. */
+export function compareLanguageLabels(a: string, b: string): number {
+	return a.localeCompare(b, 'en', { sensitivity: 'base' });
+}
+
 export interface LanguageOption {
 	/** Value written to the node attribute (the grammar id). */
 	value: string;
@@ -206,7 +223,7 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 
 	// Loaded grammars not mentioned in the catalog (or future additions)
 	// stay visible under "Other" instead of silently vanishing.
-	const rest = [...available].filter((id) => !seen.has(id)).sort();
+	const rest = [...available].filter((id) => !seen.has(id)).sort(compareLanguageLabels);
 	for (const id of rest) pushOther(id);
 
 	return options;

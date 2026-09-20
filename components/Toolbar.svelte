@@ -1,23 +1,7 @@
 <script module lang="ts">
-	import { kbShortcut } from '../state/toolbar.svelte';
-
-	// Shortcut labels are platform-invariant per session: format once at
-	// module load (same idiom as BLOCK_TYPES' `shortcut` fields) instead of
-	// per toolbar instance — the rAF-coalesced refresh redraws the toolbar
-	// on every keystroke while it is visible.
-	const K_UNDO = kbShortcut(['Z']);
-	const K_REDO = kbShortcut(['Shift', 'Z']);
-	const K_BOLD = kbShortcut(['B']);
-	const K_ITALIC = kbShortcut(['I']);
-	const K_STRIKE = kbShortcut(['Shift', 'S']);
-	const K_CODE = kbShortcut(['E']);
-	const K_LINK = kbShortcut(['K']);
-	const K_QUOTE = kbShortcut(['Shift', 'B']);
-	const K_CODE_BLOCK = kbShortcut(['Alt', 'C']);
-	const K_BULLET = kbShortcut(['Shift', '8']);
-	const K_ORDERED = kbShortcut(['Shift', '7']);
-	const K_DIVIDER = kbShortcut(['Alt', '-']);
-	const K_FIND = kbShortcut(['F']);
+	// No module state: shortcut labels format per instance (see below) through
+	// the lazy platform sniff, so SSR never bakes the server's platform into
+	// client HTML.
 </script>
 
 <script lang="ts">
@@ -49,6 +33,8 @@
 	} from '@lucide/svelte';
 	import type { MenuId, PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
+	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
+	import { roveFocus } from '../roving';
 
 	let {
 		panel,
@@ -67,6 +53,53 @@
 		 * so pre-mount presses cannot hit the silent no-op in `withEditor`. */
 		ready: boolean;
 	} = $props();
+
+	// Shortcut display labels, formatted per instance (not at module load —
+	// same lazy-sniff idiom as BLOCK_TYPES' `shortcut` getters). `keys`
+	// doubles as the `aria-keyshortcuts` source via `ariaShortcut`.
+	const K_UNDO = kbShortcut(['Z']);
+	const K_REDO = kbShortcut(['Shift', 'Z']);
+	const K_BOLD = kbShortcut(['B']);
+	const K_ITALIC = kbShortcut(['I']);
+	const K_STRIKE = kbShortcut(['Shift', 'S']);
+	const K_CODE = kbShortcut(['E']);
+	const K_LINK = kbShortcut(['K']);
+	const K_QUOTE = kbShortcut(['Shift', 'B']);
+	const K_CODE_BLOCK = kbShortcut(['Alt', 'C']);
+	const K_BULLET = kbShortcut(['Shift', '8']);
+	const K_ORDERED = kbShortcut(['Shift', '7']);
+	const K_DIVIDER = kbShortcut(['Alt', '-']);
+	const K_FIND = kbShortcut(['F']);
+
+	// APG toolbar contract: arrows move among the buttons (every button stays
+	// Tab-reachable too — a single-tab-stop roving tabindex would strand
+	// pointer-first users). Home/End jump to first/last; other keys (Enter /
+	// Space activate natively) pass through.
+	function toolbarKeys(e: KeyboardEvent) {
+		if (
+			e.key !== 'ArrowRight' &&
+			e.key !== 'ArrowLeft' &&
+			e.key !== 'ArrowDown' &&
+			e.key !== 'ArrowUp' &&
+			e.key !== 'Home' &&
+			e.key !== 'End'
+		) {
+			return;
+		}
+		const root = e.currentTarget as HTMLElement | null;
+		if (!root) return;
+		e.preventDefault();
+		if (e.key === 'Home' || e.key === 'End') {
+			const items = [...root.querySelectorAll<HTMLElement>('button')].filter(
+				(el) => !el.hasAttribute('disabled') && el.getAttribute('aria-disabled') !== 'true'
+			);
+			if (!items.length) return;
+			items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+			return;
+		}
+		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+		roveFocus(root, 'button', document.activeElement, dir as 1 | -1);
+	}
 </script>
 
 {#snippet toolButton(
@@ -76,7 +109,8 @@
 	disabled: boolean,
 	action: () => void,
 	shortcut?: string,
-	toggle?: boolean
+	toggle?: boolean,
+	keys?: readonly string[]
 )}
 	<span class="ed-tbc" data-tip={label} data-kbd={shortcut || null}>
 		<button
@@ -86,6 +120,7 @@
 			{disabled}
 			aria-label={label}
 			aria-pressed={toggle ? active : undefined}
+			aria-keyshortcuts={keys ? ariaShortcut(keys) : undefined}
 			onclick={action}
 		>
 			<Icon class="ed-ic"></Icon>
@@ -99,7 +134,8 @@
 	active: boolean,
 	children: Snippet,
 	extraClass = '',
-	shortcut = ''
+	shortcut = '',
+	keys?: readonly string[]
 )}
 	{@const isDialog = name !== 'blockType' && name !== 'align'}
 	<button
@@ -110,6 +146,7 @@
 		aria-label={label}
 		aria-expanded={panel.openMenu === name}
 		aria-haspopup={isDialog ? 'dialog' : 'menu'}
+		aria-keyshortcuts={keys ? ariaShortcut(keys) : undefined}
 		data-tip={label}
 		data-kbd={shortcut || null}
 		onclick={(e) => panel.toggleMenu(name, e.currentTarget)}
@@ -128,7 +165,10 @@
 	class="ed-tb"
 	role="toolbar"
 	aria-label="Formatting"
+	aria-orientation="horizontal"
+	tabindex="-1"
 	inert={!ready}
+	onkeydown={toolbarKeys}
 	onfocusin={(e) => {
 		// Horizontal scroller: a keyboard-focused trigger can hide under
 		// overflow — keep it in view without scrolling the page.
@@ -152,7 +192,9 @@
 		false,
 		!toolbar.tb.undo,
 		() => withEditor((e) => e.chain().focus().undo().run()),
-		K_UNDO
+		K_UNDO,
+		undefined,
+		['Z']
 	)}
 	{@render toolButton(
 		Redo2,
@@ -160,7 +202,9 @@
 		false,
 		!toolbar.tb.redo,
 		() => withEditor((e) => e.chain().focus().redo().run()),
-		K_REDO
+		K_REDO,
+		undefined,
+		['Shift', 'Z']
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown(
@@ -177,7 +221,8 @@
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBold().run()),
 		K_BOLD,
-		true
+		true,
+		['B']
 	)}
 	{@render toolButton(
 		Italic,
@@ -186,7 +231,8 @@
 		false,
 		() => withEditor((e) => e.chain().focus().toggleItalic().run()),
 		K_ITALIC,
-		true
+		true,
+		['I']
 	)}
 	{@render toolButton(
 		Strikethrough,
@@ -195,7 +241,8 @@
 		false,
 		() => withEditor((e) => e.chain().focus().toggleStrike().run()),
 		K_STRIKE,
-		true
+		true,
+		['Shift', 'S']
 	)}
 	{@render toolButton(
 		Code,
@@ -204,11 +251,12 @@
 		false,
 		() => withEditor((e) => e.chain().focus().toggleCode().run()),
 		K_CODE,
-		true
+		true,
+		['E']
 	)}
 	{@render toolDropdown('color', 'Text color', toolbar.tb.color !== null, textColorChildren)}
 	{@render toolDropdown('highlight', 'Highlight', toolbar.tb.highlight !== null, highlightChildren)}
-	{@render toolDropdown('link', 'Link', toolbar.tb.link, linkChildren, '', K_LINK)}
+	{@render toolDropdown('link', 'Link', toolbar.tb.link, linkChildren, '', K_LINK, ['K'])}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(
 		Quote,
@@ -217,7 +265,8 @@
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBlockquote().run()),
 		K_QUOTE,
-		true
+		true,
+		['Shift', 'B']
 	)}
 	{@render toolButton(
 		SquareCode,
@@ -226,7 +275,8 @@
 		false,
 		() => withEditor((e) => e.chain().focus().toggleCodeBlock().run()),
 		K_CODE_BLOCK,
-		true
+		true,
+		['Alt', 'C']
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown(
@@ -244,7 +294,8 @@
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBulletList().run()),
 		K_BULLET,
-		true
+		true,
+		['Shift', '8']
 	)}
 	{@render toolButton(
 		ListOrdered,
@@ -253,7 +304,8 @@
 		false,
 		() => withEditor((e) => e.chain().focus().toggleOrderedList().run()),
 		K_ORDERED,
-		true
+		true,
+		['Shift', '7']
 	)}
 	{@render toolButton(
 		ListChecks,
@@ -271,7 +323,9 @@
 		false,
 		false,
 		() => withEditor((e) => e.chain().focus().setHorizontalRule().run()),
-		K_DIVIDER
+		K_DIVIDER,
+		undefined,
+		['Alt', '-']
 	)}
 	<span class="ed-tbc" data-tip={imageUploading ? 'Uploading image…' : 'Image'}>
 		<button
@@ -289,12 +343,12 @@
 			{/if}
 		</button>
 	</span>
-	{@render toolButton(ImageOff, 'Delete image', toolbar.tb.image, false, () =>
+	{@render toolButton(ImageOff, 'Delete image', false, !toolbar.tb.image, () =>
 		withEditor((e) => e.chain().focus().deleteSelection().run())
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(RemoveFormatting, 'Clear marks and nodes', false, false, () =>
 		withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
 	)}
-	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', K_FIND)}
+	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', K_FIND, ['F'])}
 </div>

@@ -113,6 +113,11 @@ describe('editorMenus config', () => {
 		}
 	});
 
+	it('a host config missing a whole section degrades to an empty menu', () => {
+		const { text: _dropped, ...rest } = editorMenus;
+		expect(resolveMenuActions('text', false, rest as never)).toEqual([]);
+	});
+
 	it('only the text menu carries palette actions', () => {
 		for (const type of ['link', 'image', 'table'] as const) {
 			for (const action of resolveMenuActions(type, false)) {

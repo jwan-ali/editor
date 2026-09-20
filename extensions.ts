@@ -119,12 +119,14 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		withSlash ? import('./slash-command.svelte') : Promise.resolve(null)
 	]);
 
-	// The non-`common` grammars (powershell/dockerfile/nginx) must land before
-	// the editor is created: lowlight decorations compute once at first render
-	// and an unregistered language falls back to auto-detect (see
-	// code-block-highlight.ts). Still chunk-split — just awaited here instead
-	// of on first language-menu open.
-	await ensureExtraGrammars();
+	// The non-`common` grammars (powershell/dockerfile/nginx) load in the
+	// background: awaiting them here blocked first paint on a best-effort
+	// chunk (offline/slow networks delayed the whole mount). A saved
+	// non-common block renders via the `highlightAuto` fallback until the
+	// grammars land; the language menu ensures/rebuilds on open (see
+	// code-block-highlight.ts), so nothing stays stale. Never rejects (the
+	// loader resolves silently and retries on the next call).
+	void ensureExtraGrammars();
 
 	const extensions: Extensions = [
 		...baseExtensions(shared, CodeBlockHighlight),

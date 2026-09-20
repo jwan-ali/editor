@@ -123,6 +123,14 @@ button.ed-trig--lbl {
 	opacity: 0.4;
 	cursor: not-allowed;
 }
+/* Disabled-bubble parity with .ed-tbb/.ed-btn/.ed-ftgl: the unsafe-Open
+   affordance renders disabled with an explanatory tip — without dimming it
+   looks identical to an enabled button. */
+button.ed-cmb:disabled,
+button.ed-linkcard-act:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
 
 /* Generic buttons (panels/forms). `button.` prefix: the `.tiptap-wrap
    button` reset (border/background/padding/`font: inherit`) out-specifies a

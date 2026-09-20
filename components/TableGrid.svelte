@@ -37,11 +37,13 @@
 	use:panel.panelAction
 	onkeydown={grid.tableGridKeys}
 >
-	<div class="ed-tgrid" role="grid" aria-label="Table size">
+	<div class="ed-tgrid" role="group" aria-label="Table size">
 		{#each TABLE_GRID_CELLS as r (r)}
-			<!-- Row wrapper for the ARIA grid pattern (grid > row > gridcell).
-			     display:contents keeps the flat 10-col CSS grid layout. -->
-			<div role="row" aria-rowindex={r + 1} class="ed-tgrid-row">
+			<!-- Plain layout row (not role="row"): the cells are buttons, not
+			     gridcells — a gridcell role on a <button> hides its button
+			     semantics from AT, and display:contents rows (needed for the
+			     flat 10-column CSS grid) are dropped from some AT trees. -->
+			<div class="ed-tgrid-row">
 				{#each TABLE_GRID_CELLS as c (c)}
 					{@const rows = r + 1}
 					{@const cols = c + 1}
@@ -54,12 +56,8 @@
 						class:is-on={highlighted}
 						data-row={rows}
 						data-col={cols}
-						role="gridcell"
-						aria-colindex={c + 1}
-						aria-rowindex={r + 1}
 						tabindex={grid.tableHover === null && rows === 1 && cols === 1 ? 0 : isActive ? 0 : -1}
 						aria-label={`${rows} by ${cols} table`}
-						aria-selected={isActive}
 						onmouseenter={() => (grid.tableHover = { rows, cols })}
 						onfocus={() => (grid.tableHover = { rows, cols })}
 						onclick={() => grid.insertTableFromGrid()}

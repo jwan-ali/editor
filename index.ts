@@ -22,7 +22,7 @@ export type { EditorFns, HostProps } from './types';
 // `./filename` instead, or import the tiptap-free subset from `./pure`
 // (filename + markdown-download helpers, no tiptap/Svelte/DOM at import time).
 export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
-export { SAFE_PROTOCOLS, SafeLink } from './safe-link';
+export { SAFE_PROTOCOLS, FILE_PROTOCOL, SafeLink } from './safe-link';
 export { safeFilenameBase, MAX_FILENAME_BASE } from './filename';
 export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './export-markdown';
 export { pickImageFile, uploadImageFile, uploadAndInsertImage } from './upload';
@@ -59,7 +59,7 @@ export type { EditorMenusConfig, ContextMenuAction, MenuTargetType } from './edi
 
 // --- Language catalog (canonical home — `internals.ts` re-exports it as a
 // rewiring alias; import from here for new code) ---
-export { buildLanguageOptions, GROUP_ORDER } from './code-languages';
+export { buildLanguageOptions, compareLanguageLabels, GROUP_ORDER } from './code-languages';
 export type { LanguageOption, GroupedLanguageRow } from './code-languages';
 
 // Internal seams (state factories, placement/roving math, dispatch actions)

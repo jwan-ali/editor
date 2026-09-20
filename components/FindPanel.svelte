@@ -142,22 +142,24 @@
 			</span>
 		{/if}
 		<span class="ed-grow" aria-hidden="true"></span>
-		<span class="ed-tbc" data-tip="Previous match (⇧Enter)">
+		<span class="ed-tbc" data-tip="Previous match" data-kbd="Shift+Enter">
 			<button
 				type="button"
 				class="ed-btn ed-btn--icon ed-btn--ghost"
 				aria-label="Previous match"
+				aria-keyshortcuts="Shift+Enter"
 				disabled={find.findTotal === 0}
 				onclick={() => find.stepFind(-1)}
 			>
 				<ArrowUp class="ed-ic"></ArrowUp>
 			</button>
 		</span>
-		<span class="ed-tbc" data-tip="Next match (Enter)">
+		<span class="ed-tbc" data-tip="Next match" data-kbd="Enter">
 			<button
 				type="button"
 				class="ed-btn ed-btn--icon ed-btn--ghost"
 				aria-label="Next match"
+				aria-keyshortcuts="Enter"
 				disabled={find.findTotal === 0}
 				onclick={() => find.stepFind(1)}
 			>
@@ -169,7 +171,9 @@
 			type="button"
 			class="ed-btn ed-btn--icon ed-btn--ghost"
 			aria-label="Close find and replace"
-			data-tip="Close (Esc)"
+			aria-keyshortcuts="Escape"
+			data-tip="Close"
+			data-kbd="Esc"
 			onclick={closeFindBar}
 		>
 			<X class="ed-ic"></X>
