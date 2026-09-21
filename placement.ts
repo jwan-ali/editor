@@ -136,7 +136,12 @@ export const HOVER_CLOSE_GRACE_MS = 120;
 /** Tooltip: hover delay before showing. */
 export const TOOLTIP_DELAY_MS = 450;
 /** Slash popup: stacking above editor chrome (editor.css panels use z-index < 50).
- * String (not number) on purpose: assigned straight to `popup.style.zIndex`. */
+ * String (not number) on purpose: assigned straight to `popup.style.zIndex`.
+ * Stacking scale, bottom to top: selection bubble + slash popup (50) →
+ * table handles + table bubble (60) → toolbar panels (70) → tooltip (90).
+ * The slash popup ties the bubble instead of floating above everything: it is
+ * caret-anchored inside the document, while handles/panels anchor to chrome
+ * the popup must never cover. */
 export const SLASH_POPUP_Z_INDEX = '50';
 
 // ── Floating-surface geometry (single home for panel/tooltip/bubble gaps) ──

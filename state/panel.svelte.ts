@@ -239,12 +239,15 @@ export function createPanelState(opts: {
 		// stopPropagation their own Escape first, so this is the fallback for
 		// every other panel input). All other keys skip while typing.
 		if (e.key === 'Escape') {
-			handleMenuKeys(e, {
-				container: openPanelEl,
-				itemSelector: PANEL_ROVE_SELECTOR,
-				close: closeMenu,
-				trigger: openTriggerEl
-			});
+			// The find bar and the toolbar link form refocus the document
+			// themselves in their close hooks (find.afterClosed, the bubble's
+			// link onClose) — a trigger refocus after close would steal it
+			// back. Every other panel follows the shared contract (close +
+			// refocus trigger).
+			const trigger = openTriggerEl;
+			const closing = openMenu;
+			closeMenu();
+			if (closing !== 'find' && closing !== 'link') trigger?.focus();
 			return;
 		}
 		// Skip while typing in editable fields — INPUT/TEXTAREA/contenteditable.

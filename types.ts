@@ -12,7 +12,9 @@ export type EditorFns = {
 	getJSON: () => string;
 	/** One-way serialization (tiptap markdown): the form's markdown tab is a read-only view. */
 	getMarkdown: () => string;
-	/** Replace the document; invalid JSON renders an empty doc and surfaces via `onContentError` (never throws). */
+	/** Replace the document; invalid JSON renders an empty doc and surfaces via `onContentError` (never throws).
+	 * The replacement is a normal undoable transaction — undo after a
+	 * programmatic restore returns to the previous document. */
 	setJSON: (json: string) => void;
 };
 
@@ -34,8 +36,11 @@ export type HostProps = {
 	readonly?: boolean;
 	onReady?: (fns: EditorFns) => void;
 	/** Fires on every doc-change transaction (not selection-only — wired to
-	 * tiptap's `onUpdate`): the markdown serialization itself runs per call,
-	 * so keep the handler cheap (flip a dirty flag; defer heavier work). */
+	 * tiptap's `onUpdate`): the markdown serialization itself runs per call
+	 * (one full-document pass per keystroke by design), so keep the handler
+	 * cheap (flip a dirty flag; defer heavier work). Omit the handler when
+	 * you only need the document at submit time — absence skips the
+	 * serialization entirely. */
 	onUpdate?: (markdown: string) => void;
 	onFindOpen?: (open: boolean) => void;
 	/** Invalid stored JSON (initialValue or setJSON): the editor renders an

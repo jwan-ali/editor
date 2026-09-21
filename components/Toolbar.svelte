@@ -54,22 +54,52 @@
 		ready: boolean;
 	} = $props();
 
-	// Shortcut display labels, formatted per instance (not at module load —
-	// same lazy-sniff idiom as BLOCK_TYPES' `shortcut` getters). `keys`
-	// doubles as the `aria-keyshortcuts` source via `ariaShortcut`.
-	const K_UNDO = kbShortcut(['Z']);
-	const K_REDO = kbShortcut(['Shift', 'Z']);
-	const K_BOLD = kbShortcut(['B']);
-	const K_ITALIC = kbShortcut(['I']);
-	const K_STRIKE = kbShortcut(['Shift', 'S']);
-	const K_CODE = kbShortcut(['E']);
-	const K_LINK = kbShortcut(['K']);
-	const K_QUOTE = kbShortcut(['Shift', 'B']);
-	const K_CODE_BLOCK = kbShortcut(['Alt', 'C']);
-	const K_BULLET = kbShortcut(['Shift', '8']);
-	const K_ORDERED = kbShortcut(['Shift', '7']);
-	const K_DIVIDER = kbShortcut(['Alt', '-']);
-	const K_FIND = kbShortcut(['F']);
+	// Shortcut display labels, formatted lazily per read (not once at init):
+	// the platform sniff must stay live for the component's lifetime, and a
+	// module/init-time const would bake the first evaluation's platform —
+	// same getter idiom as BLOCK_TYPES' `shortcut` getters. `keys` doubles
+	// as the `aria-keyshortcuts` source via `ariaShortcut`.
+	const K = {
+		get UNDO() {
+			return kbShortcut(['Z']);
+		},
+		get REDO() {
+			return kbShortcut(['Shift', 'Z']);
+		},
+		get BOLD() {
+			return kbShortcut(['B']);
+		},
+		get ITALIC() {
+			return kbShortcut(['I']);
+		},
+		get STRIKE() {
+			return kbShortcut(['Shift', 'S']);
+		},
+		get CODE() {
+			return kbShortcut(['E']);
+		},
+		get LINK() {
+			return kbShortcut(['K']);
+		},
+		get QUOTE() {
+			return kbShortcut(['Shift', 'B']);
+		},
+		get CODE_BLOCK() {
+			return kbShortcut(['Alt', 'C']);
+		},
+		get BULLET() {
+			return kbShortcut(['Shift', '8']);
+		},
+		get ORDERED() {
+			return kbShortcut(['Shift', '7']);
+		},
+		get DIVIDER() {
+			return kbShortcut(['Alt', '-']);
+		},
+		get FIND() {
+			return kbShortcut(['F']);
+		}
+	};
 
 	// APG toolbar contract: arrows move among the buttons (every button stays
 	// Tab-reachable too — a single-tab-stop roving tabindex would strand
@@ -192,7 +222,7 @@
 		false,
 		!toolbar.tb.undo,
 		() => withEditor((e) => e.chain().focus().undo().run()),
-		K_UNDO,
+		K.UNDO,
 		undefined,
 		['Z']
 	)}
@@ -202,7 +232,7 @@
 		false,
 		!toolbar.tb.redo,
 		() => withEditor((e) => e.chain().focus().redo().run()),
-		K_REDO,
+		K.REDO,
 		undefined,
 		['Shift', 'Z']
 	)}
@@ -220,7 +250,7 @@
 		toolbar.tb.bold,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBold().run()),
-		K_BOLD,
+		K.BOLD,
 		true,
 		['B']
 	)}
@@ -230,7 +260,7 @@
 		toolbar.tb.italic,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleItalic().run()),
-		K_ITALIC,
+		K.ITALIC,
 		true,
 		['I']
 	)}
@@ -240,7 +270,7 @@
 		toolbar.tb.strike,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleStrike().run()),
-		K_STRIKE,
+		K.STRIKE,
 		true,
 		['Shift', 'S']
 	)}
@@ -250,13 +280,13 @@
 		toolbar.tb.code,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleCode().run()),
-		K_CODE,
+		K.CODE,
 		true,
 		['E']
 	)}
 	{@render toolDropdown('color', 'Text color', toolbar.tb.color !== null, textColorChildren)}
 	{@render toolDropdown('highlight', 'Highlight', toolbar.tb.highlight !== null, highlightChildren)}
-	{@render toolDropdown('link', 'Link', toolbar.tb.link, linkChildren, '', K_LINK, ['K'])}
+	{@render toolDropdown('link', 'Link', toolbar.tb.link, linkChildren, '', K.LINK, ['K'])}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(
 		Quote,
@@ -264,7 +294,7 @@
 		toolbar.tb.quote,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBlockquote().run()),
-		K_QUOTE,
+		K.QUOTE,
 		true,
 		['Shift', 'B']
 	)}
@@ -274,7 +304,7 @@
 		toolbar.tb.codeBlock,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleCodeBlock().run()),
-		K_CODE_BLOCK,
+		K.CODE_BLOCK,
 		true,
 		['Alt', 'C']
 	)}
@@ -293,7 +323,7 @@
 		toolbar.tb.bulletList,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBulletList().run()),
-		K_BULLET,
+		K.BULLET,
 		true,
 		['Shift', '8']
 	)}
@@ -303,7 +333,7 @@
 		toolbar.tb.orderedList,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleOrderedList().run()),
-		K_ORDERED,
+		K.ORDERED,
 		true,
 		['Shift', '7']
 	)}
@@ -323,7 +353,7 @@
 		false,
 		false,
 		() => withEditor((e) => e.chain().focus().setHorizontalRule().run()),
-		K_DIVIDER,
+		K.DIVIDER,
 		undefined,
 		['Alt', '-']
 	)}
@@ -343,12 +373,12 @@
 			{/if}
 		</button>
 	</span>
-	{@render toolButton(ImageOff, 'Delete image', false, !toolbar.tb.image, () =>
+	{@render toolButton(ImageOff, 'Remove image', false, !toolbar.tb.image, () =>
 		withEditor((e) => e.chain().focus().deleteSelection().run())
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(RemoveFormatting, 'Clear marks and nodes', false, false, () =>
 		withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
 	)}
-	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', K_FIND, ['F'])}
+	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', K.FIND, ['F'])}
 </div>

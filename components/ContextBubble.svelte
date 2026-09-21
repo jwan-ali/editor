@@ -9,6 +9,7 @@
 	import { roveFocus } from '../roving';
 	import { BUBBLE_GAP_PX, COPY_FLASH_MS, clampLeft, getViewport } from '../placement';
 	import LinkForm from './LinkForm.svelte';
+	import { mergeOrSplitEnabled } from '../table-handles';
 
 	let {
 		bubble,
@@ -179,6 +180,20 @@
 	function isCopyAction(id: string): boolean {
 		return id === 'copy' || id === 'copyText';
 	}
+	// The smart merge/split action no-ops over a text selection inside one
+	// cell — disable it there instead of swallowing the click. Live: the
+	// bubble re-renders per selection refresh, so the button tracks the caret.
+	// (A disabled button shows no tooltip — `disabled` suppresses pointer
+	// events — but SR announces the state and the sibling actions name it.)
+	function isActionDisabled(id: string): boolean {
+		if (id !== 'mergeOrSplit') return false;
+		try {
+			const ed = getEditor();
+			return !ed || !mergeOrSplitEnabled(ed);
+		} catch {
+			return true;
+		}
+	}
 	function runBubbleAction(action: { id: string }) {
 		// Unsafe Open never dispatches (openInNewTab gates the same way) —
 		// the button renders disabled with an explanatory tip instead.
@@ -303,6 +318,7 @@
 					aria-label={isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}
 					aria-pressed={bubblePressed(action.id)}
 					data-tip={isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}
+					disabled={isActionDisabled(action.id)}
 					onclick={() => runBubbleAction(action)}
 				>
 					{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
@@ -322,6 +338,7 @@
 					aria-label={action.label}
 					aria-pressed={bubblePressed(action.id)}
 					data-tip={action.label}
+					disabled={isActionDisabled(action.id)}
 					onclick={() => runBubbleAction(action)}
 				>
 					{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}

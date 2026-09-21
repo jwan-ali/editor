@@ -61,6 +61,18 @@ describe('panel state', () => {
 		expect(focus).toHaveBeenCalled();
 	});
 
+	it('panelKeys: Escape on find/link skips the trigger refocus (their close hooks own focus)', () => {
+		for (const id of ['find', 'link'] as const) {
+			const p = makePanel();
+			const trg = document.createElement('button');
+			const focus = vi.spyOn(trg, 'focus');
+			p.toggleMenu(id, trg);
+			p.panelKeys(new KeyboardEvent('keydown', { key: 'Escape' }) as unknown as KeyboardEvent);
+			expect(p.openMenu).toBe(null);
+			expect(focus).not.toHaveBeenCalled();
+		}
+	});
+
 	it('panelKeys: ignores INPUT targets for arrows, but Escape still closes', () => {
 		const p = makePanel();
 		const trg = document.createElement('button');

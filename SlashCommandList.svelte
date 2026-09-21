@@ -10,8 +10,11 @@
 	// this, arrow keys can move the active item out of view on short viewports.
 	// Container scroll math (not scrollIntoView): the latter can scroll the
 	// page, which the editor never does for floating surfaces.
-	// (Plain let: the effect below tracks the selection index, not the
-	// binding — the menu mounts before the effect first runs.)
+	// Plain let (not $state): this component already owns a `state` prop, and
+	// `$state` compiles to the `$`+`state` store subscription instead of the
+	// rune when a `state` binding is in scope. The effect below tracks the
+	// selection index, not the binding — the menu mounts before it first runs.
+	// svelte-ignore non_reactive_update
 	let listEl: HTMLDivElement | undefined;
 	$effect(() => {
 		// Reading the index is the tracked dependency: scroll on every selection
@@ -59,7 +62,6 @@
 					tabindex="-1"
 					class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
 					onmouseenter={() => (state.selectedIndex = i)}
-					onfocus={() => (state.selectedIndex = i)}
 					onmousedown={(e) => e.preventDefault()}
 					onclick={() => state.onSelect(i)}
 				>

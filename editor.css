@@ -730,36 +730,48 @@ button.ed-danger {
 }
 
 /* ── Task lists (GFM checkboxes) ───────────────────────── */
-/* Visual-only checkboxes (::before): no native input, so AT announces a
-   plain list item with no checked state and keyboard users toggle via the
-   toolbar/slash task-list commands, not by activating the box. Known gap —
-   a native checkbox pattern would need a node-view change, not CSS. */
+/* Native checkboxes via tiptap v3's TaskItem node view (`li > label >
+   input[type='checkbox'] + div`): keyboard-focusable, Space-toggled, and
+   carrying an aria-label ("Task item checkbox for …") plus a visually-hidden
+   text mirror — so AT announces each item with its checked state and keyboard
+   users toggle the box itself, not just the toolbar/slash commands. The change
+   event writes the `checked` attr in edit mode; readonly reverts the toggle
+   (no `onReadOnlyChecked` is configured). Styling rides `accent-color`
+   (primary in both themes) instead of a drawn box, so the paint can never
+   drift from the mark.
+   Selector note: the node view builds its `li` by hand and never sets
+   `data-type` (only `data-checked`), so `li[data-type='taskItem']` selectors
+   never match the live DOM — key off the parent `ul[data-type] > li`, which
+   TaskList renders through the stock renderHTML path. */
 .tiptap-wrap .tiptap ul[data-type='taskList'] {
 	list-style: none;
 	padding-left: 0;
 }
-.tiptap-wrap .tiptap li[data-type='taskItem'] {
+.tiptap-wrap .tiptap ul[data-type='taskList'] > li {
 	display: flex;
 	align-items: flex-start;
 	gap: 0.5rem;
 }
-.tiptap-wrap .tiptap li[data-type='taskItem'] > div {
+.tiptap-wrap .tiptap ul[data-type='taskList'] > li > div {
 	min-width: 0;
 }
-.tiptap-wrap .tiptap li[data-type='taskItem']::before {
-	content: '';
+.tiptap-wrap .tiptap ul[data-type='taskList'] > li > label {
+	display: inline-flex;
+	flex-shrink: 0;
+	margin-top: 0.25rem;
+	cursor: pointer;
+}
+.tiptap-wrap .tiptap ul[data-type='taskList'] > li input[type='checkbox'] {
 	width: 1rem;
 	height: 1rem;
-	margin-top: 0.25rem;
+	margin: 0;
 	flex-shrink: 0;
-	border: 1.5px solid var(--ed-border);
-	border-radius: 0.25rem;
-	background: transparent;
-	transition: background-color 0.15s ease;
+	accent-color: var(--ed-primary);
+	cursor: pointer;
 }
-.tiptap-wrap .tiptap li[data-type='taskItem'][data-checked='true']::before {
-	background: var(--ed-primary);
-	border-color: var(--ed-primary);
+.tiptap-view .tiptap ul[data-type='taskList'] > li > label,
+.tiptap-view .tiptap ul[data-type='taskList'] > li input[type='checkbox'] {
+	cursor: default;
 }
 
 /* ── Placeholder (empty editor) ────────────────────────── */
@@ -1461,7 +1473,7 @@ button.ed-linkcard-act:hover {
 
 /* ── Coarse pointers (touch) ────────────────────────────── */
 /* Sub-24px controls (WCAG 2.5.8): widen pitch on touch so swatches, grid
-   cells, handles and find toggles are tappable. Unscoped globals
+   cells, handles, find toggles and task checkboxes are tappable. Unscoped globals
    (.ed-panel/.ed-bubble/.tbl-*) are intentional: those surfaces mount at
    document.body outside .tiptap-wrap (see tokens.css) — everything else stays
    wrap-scoped. */
@@ -1488,6 +1500,16 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap button.ed-ftgl {
 		height: 1.75rem;
 		padding: 0 0.375rem;
+	}
+	/* Task checkboxes meet the touch target alongside the other controls. */
+	.tiptap-wrap .tiptap ul[data-type='taskList'] > li input[type='checkbox'] {
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+	/* Coarse toggles run wider (taller box, wider side padding): grow the
+	   input's right clearance with them so typed text never slides under. */
+	.tiptap-wrap .ed-findbox .ed-in {
+		padding-right: 5.75rem;
 	}
 	/* Sub-24px chrome that stays small on desktop: meet the 24px target on touch. */
 	.tiptap-wrap button.ed-tbb,

@@ -193,7 +193,9 @@ export function createToolbarState(getEditor: () => Editor | null) {
 
 	function readToolbar() {
 		const editor = getEditor();
-		if (!editor) return;
+		// A trailing transaction/rAF between editor destroy and shell destroy
+		// must not probe a dead view (same guard as refreshContextMenu).
+		if (!editor || editor.isDestroyed) return;
 		// Direct probes (no focus chain): the full can().chain().focus() machinery
 		// ran on every keystroke's refresh for the same answer.
 		tb.undo = editor.can().undo();

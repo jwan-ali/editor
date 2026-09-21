@@ -269,12 +269,17 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			panel.closeMenu();
 		}
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
-			// Readonly binds on document: never hijack browser find from
-			// another input (panelKeys has the same editable-target guard).
+			// Never hijack browser find from another input: form fields and
+			// foreign contenteditables keep their native find. The editor's
+			// own document is exempt — it is contenteditable too, and matching
+			// it here made Ctrl+F unreachable with the caret in the text
+			// (edit mode binds on the wrapper that contains the editor).
 			const t = e.target as HTMLElement | null;
-			if (t?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) {
-				return;
-			}
+			if (t?.closest?.('input, textarea')) return;
+			const foreignEditable = t?.closest?.(
+				'[contenteditable="true"], [contenteditable=""]'
+			) as HTMLElement | null;
+			if (foreignEditable && !containerEl?.contains(foreignEditable)) return;
 			e.preventDefault();
 			openFindBar();
 		}

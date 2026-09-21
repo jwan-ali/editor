@@ -33,6 +33,7 @@ export {
 	targetBandRect,
 	caretCellInfo,
 	mergeOrSplit,
+	mergeOrSplitEnabled,
 	tableHandleCommands,
 	tableBubbleFlipsBelow,
 	type HandlePosition,

@@ -84,11 +84,20 @@ const FILE_LIKE_EXTENSIONS = new Set([
  * - leaves anything already absolute (`https:`, `http:`, `mailto:`, `tel:`),
  *   anchors (`#x`), and site-relative paths (`/x`, `../x`) untouched
  * - empty/null returns '' so callers can treat it as "remove link"
+ *
+ * The scheme test runs against a C0/DEL/whitespace-stripped copy (the same
+ * rule as `isSafeHref` — the URL parser drops those at click time, so
+ * `https:\t//x` must normalize as https, not as a bare domain) and a
+ * scheme-matched URL returns the stripped candidate, mirroring what
+ * `SafeLink` stores.
  */
 export function normalizeUrl(raw: string | null | undefined): string {
 	const value = raw?.trim() ?? '';
 	if (!value) return '';
-	if (ALLOWED_URL_RE.test(value)) return value;
+	// eslint-disable-next-line no-control-regex
+	const stripped = value.replace(/[\x00-\x1F\x7F\s]/g, '');
+	if (!stripped) return '';
+	if (ALLOWED_URL_RE.test(stripped)) return stripped;
 	if (
 		value.startsWith('#') ||
 		value.startsWith('/') ||
@@ -144,13 +153,13 @@ export function isSafeHref(raw: string | null | undefined): boolean {
 	// eslint-disable-next-line no-control-regex
 	const test = value.replace(/[\x00-\x1F\x7F\s]/g, '');
 	if (ALLOWED_URL_RE.test(test)) return true;
-	// Dev-server shape (`localhost`, `localhost:3000`, `localhost:3000/kb`):
-	// no dot, so it never reaches the bare-domain branch — and the generic
-	// scheme test below would read `localhost:` as an unknown scheme and
-	// reject it. Allowlist it explicitly: it cannot execute script (the
-	// browser treats it as a cannot-be-base URL that simply fails to resolve
-	// off-host), and blocking it breaks pasted dev links.
-	if (/^localhost(:\d+)?([/?#].*)?$/i.test(test)) return true;
+	// Dev-server/loopback shapes (`localhost`, `127.0.0.1`, `[::1]`, each
+	// with optional port/path): no dot, so they never reach the bare-domain
+	// branch — and the generic scheme test below would read `localhost:` as
+	// an unknown scheme and reject them. Allowlisted explicitly: none can
+	// execute script (the browser treats them as hostnames that simply fail
+	// to resolve off-host), and blocking them breaks pasted dev links.
+	if (/^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i.test(test)) return true;
 	// No scheme at all → browser-resolved relative, never executable.
 	if (!/^[a-z][a-z0-9+.-]*:/i.test(test)) return true;
 	return false;

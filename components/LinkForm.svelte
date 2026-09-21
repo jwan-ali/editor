@@ -66,7 +66,7 @@
 	function apply() {
 		const url = normalizeUrl(linkUrl);
 		if (url && !isSafeHref(url)) {
-			linkError = 'Use http(s)://, mailto:, or tel: links.';
+			linkError = 'That URL scheme is blocked — try http(s)://, mailto:, or a relative link.';
 			linkInput?.focus();
 			return;
 		}

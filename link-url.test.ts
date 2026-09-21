@@ -53,6 +53,16 @@ describe('normalizeUrl', () => {
 		expect(normalizeUrl('weblars.com')).toBe('https://weblars.com');
 		expect(normalizeUrl('example.com/about')).toBe('https://example.com/about');
 	});
+
+	it('strips C0/whitespace before the scheme test (parity with isSafeHref)', () => {
+		// Interior obfuscation must not dodge the scheme branch into a bogus
+		// https:// host or a verbatim return.
+		expect(normalizeUrl('https:\t//example.com')).toBe('https://example.com');
+		expect(normalizeUrl('java\tscript:alert(1)')).toBe('java\tscript:alert(1)');
+		expect(isSafeHref(normalizeUrl('java\tscript:alert(1)'))).toBe(false);
+		// Control-only input is empty, not a link.
+		expect(normalizeUrl('\x00')).toBe('');
+	});
 });
 
 describe('openInNewTab', () => {
@@ -126,10 +136,22 @@ describe('isSafeHref', () => {
 			'intranet',
 			'localhost',
 			'localhost:3000',
-			'localhost:3000/kb/page'
+			'localhost:3000/kb/page',
+			'127.0.0.1',
+			'127.0.0.1:4000/kb/page',
+			'[::1]:3000/kb'
 		]) {
 			expect(isSafeHref(ok)).toBe(true);
 		}
+	});
+
+	it('still rejects unknown schemes (the loopback widening is not a blanket pass)', () => {
+		for (const bad of ['evil:payload', 'foo:bar']) {
+			expect(isSafeHref(bad)).toBe(false);
+		}
+		// Scheme-less IPs have no executable scheme — the browser resolves
+		// them relative to the page, so they stay in the relative bucket.
+		expect(isSafeHref('192.168.1.10')).toBe(true);
 	});
 
 	it('rejects executable schemes case-insensitively and with C0 prefixes', () => {

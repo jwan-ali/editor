@@ -164,9 +164,15 @@ const copyText = async (
 		const ta = document.createElement('textarea');
 		ta.value = text;
 		// Position off-screen (not display:none): some browsers refuse to
-		// select/copy from a non-rendered field.
+		// select/copy from a non-rendered field. Readonly + unfocusable so
+		// iOS never pops a keyboard and AT/tab order never lands on it.
 		ta.style.position = 'fixed';
+		ta.style.top = '0';
+		ta.style.left = '0';
 		ta.style.opacity = '0';
+		ta.setAttribute('readonly', '');
+		ta.setAttribute('aria-hidden', 'true');
+		ta.tabIndex = -1;
 		const target = container ?? document.body;
 		if (!target) return false;
 		target.appendChild(ta);

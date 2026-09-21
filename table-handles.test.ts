@@ -6,6 +6,7 @@ import {
 	caretCellInfo,
 	computeHandles,
 	mergeOrSplit,
+	mergeOrSplitEnabled,
 	pointerToCell,
 	tableHandleCommands,
 	targetBandRect
@@ -470,5 +471,37 @@ describe('mergeOrSplit', () => {
 		const { editor, chain } = makeMergeEditor(true, 0, 5);
 		expect(mergeOrSplit(editor)).toBe(true);
 		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+	});
+});
+
+describe('mergeOrSplitEnabled', () => {
+	function makeEnabledEditor(
+		inTable: boolean,
+		from: number,
+		to: number,
+		cellSelection = from !== to
+	) {
+		const selection: unknown =
+			cellSelection && from !== to ? { from, to, $anchorCell: {} } : { from, to };
+		return {
+			state: { selection },
+			isActive: (name: string) => inTable && name === 'table'
+		} as never;
+	}
+
+	it('is false outside a table', () => {
+		expect(mergeOrSplitEnabled(makeEnabledEditor(false, 0, 0))).toBe(false);
+	});
+
+	it('is true for a multi-cell CellSelection', () => {
+		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 0, 5))).toBe(true);
+	});
+
+	it('is false for a text range inside a single cell', () => {
+		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 0, 5, false))).toBe(false);
+	});
+
+	it('is true for a collapsed caret in a table', () => {
+		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 2, 2))).toBe(true);
 	});
 });

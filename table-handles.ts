@@ -247,6 +247,21 @@ export const tableHandleCommands = {
 	deleteTable: (editor: Editor) => editor.chain().focus().deleteTable().run()
 };
 
+/**
+ * Whether the smart merge/split action can do anything right now: a
+ * multi-cell CellSelection merges, a collapsed caret in a table splits.
+ * A text selection inside a single cell is a no-op for both — the bubble
+ * disables the action there instead of swallowing the click. Same probes
+ * as `mergeOrSplit`, without touching the document.
+ */
+export function mergeOrSplitEnabled(editor: Editor): boolean {
+	if (!editor.isActive('table')) return false;
+	const { selection } = editor.state;
+	const isCellSelection = '$anchorCell' in (selection as unknown as Record<string, unknown>);
+	if (isCellSelection) return true;
+	return selection.from === selection.to;
+}
+
 /** Merge if >1 cell selected, else split — the single smart action. */
 export function mergeOrSplit(editor: Editor): boolean {
 	// isActive walks the whole ancestor chain; the old node(1) probe only

@@ -45,7 +45,21 @@ export function createTableGridState(
 			ArrowRight: [0, 1]
 		};
 		const [dr, dc] = step[e.key] ?? [0, 0];
-		if (!dr && !dc) return;
+		if (!dr && !dc) {
+			// Spreadsheet parity with the other floating surfaces (Home/End):
+			// jump to the first/last column of the current row. Without a
+			// hover yet, anchor from 1×1.
+			if (e.key === 'Home' || e.key === 'End') {
+				e.preventDefault();
+				const base = tableHover ?? { rows: 1, cols: 1 };
+				const next = { rows: base.rows, cols: e.key === 'Home' ? 1 : TABLE_GRID_SIZE };
+				tableHover = next;
+				tableGridEl
+					?.querySelector<HTMLButtonElement>(`[data-row="${next.rows}"][data-col="${next.cols}"]`)
+					?.focus();
+			}
+			return;
+		}
 		e.preventDefault();
 		const cell = (e.target as HTMLElement).closest('button') as HTMLElement | null;
 		if (!cell) return;

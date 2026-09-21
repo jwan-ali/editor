@@ -100,4 +100,27 @@ describe('table-grid state', () => {
 		expect(() => s.tableGridKeys(e)).not.toThrow();
 		expect(s.tableHover).toBeNull();
 	});
+
+	it('Home/End jump to the first/last column of the current row', () => {
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		s.tableHover = { rows: 3, cols: 5 };
+		s.tableGridKeys(new KeyboardEvent('keydown', { key: 'Home' }));
+		expect(s.tableHover).toEqual({ rows: 3, cols: 1 });
+		s.tableGridKeys(new KeyboardEvent('keydown', { key: 'End' }));
+		expect(s.tableHover).toEqual({ rows: 3, cols: TABLE_GRID_SIZE });
+	});
+
+	it('Home without a hover anchors from 1x1', () => {
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		s.tableGridKeys(new KeyboardEvent('keydown', { key: 'Home' }));
+		expect(s.tableHover).toEqual({ rows: 1, cols: 1 });
+	});
 });

@@ -276,6 +276,46 @@ describe('wireEditorInstance', () => {
 		expect(ctx.openContextMenu).toHaveBeenCalledWith('link', link);
 	});
 
+	it('Ctrl+F opens the find bar from inside the editor document (own contenteditable)', async () => {
+		const deps = makeDeps();
+		await wireEditorInstance(deps);
+		// The live editor's content DOM is contenteditable inside containerEl:
+		// the foreign-input guard must exempt it, or Ctrl+F is unreachable
+		// with the caret in the text.
+		const doc = document.createElement('div');
+		doc.setAttribute('contenteditable', 'true');
+		deps.containerEl.appendChild(doc);
+		const e = new KeyboardEvent('keydown', {
+			key: 'f',
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		doc.dispatchEvent(e);
+		expect(e.defaultPrevented).toBe(true);
+		expect(deps.panel.openMenu).toBe('find');
+	});
+
+	it('Ctrl+F keeps native find inside a foreign contenteditable (readonly document binding)', async () => {
+		const deps = makeDeps({ readonly: true });
+		await wireEditorInstance(deps);
+		// Readonly binds on document: an event bubbling up from any foreign
+		// contenteditable (another editor, a host field) must keep native find.
+		const foreign = document.createElement('div');
+		foreign.setAttribute('contenteditable', 'true');
+		document.body.appendChild(foreign);
+		const e = new KeyboardEvent('keydown', {
+			key: 'f',
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		foreign.dispatchEvent(e);
+		expect(e.defaultPrevented).toBe(false);
+		expect(deps.panel.openMenu).not.toBe('find');
+		foreign.remove();
+	});
+
 	it('Ctrl+F anchors the find bar at the wrapper when no trigger is registered', async () => {
 		const deps = makeDeps();
 		await wireEditorInstance(deps);

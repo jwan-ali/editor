@@ -121,6 +121,13 @@ describe('toolbar state', () => {
 		expect(() => tb.refreshToolbar()).not.toThrow();
 	});
 
+	it('refreshToolbar is no-op on a destroyed editor', () => {
+		const editor = mockEditor({ isDestroyed: true, isActive: vi.fn() });
+		const tb = createToolbarState(() => editor);
+		expect(() => tb.refreshToolbar()).not.toThrow();
+		expect(editor.isActive).not.toHaveBeenCalled();
+	});
+
 	it('blockTypeItems and alignItems expose same arrays', () => {
 		const tb = createToolbarState(() => null);
 		expect(tb.blockTypeItems).toBe(BLOCK_TYPES);
