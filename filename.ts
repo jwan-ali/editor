@@ -2,9 +2,25 @@
 // markdown export (export-markdown.ts) and the server-side .docx endpoint, so
 // both produce the same basename for the same title.
 
-/** Cap for the stem: a 500-char title must not become a 500-char filename
- * (classic filesystem limits are 255 bytes; leave room for extension/suffixes). */
+/** Cap for the stem in UTF-8 bytes: a 500-char title must not become a
+ * 500-char filename (classic filesystem limits are 255 bytes; leave room
+ * for extension/suffixes). CJK/emoji titles hit this sooner than 100 chars. */
 export const MAX_FILENAME_BASE = 100;
+
+/** Truncate code points to a UTF-8 byte budget without splitting a
+ * character (Array.from already keeps surrogate pairs intact). */
+function truncateToBytes(chars: string[], maxBytes: number): string[] {
+	const out: string[] = [];
+	let bytes = 0;
+	const encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+	for (const ch of chars) {
+		const len = encoder ? encoder.encode(ch).length : ch.length;
+		if (bytes + len > maxBytes) break;
+		out.push(ch);
+		bytes += len;
+	}
+	return out;
+}
 
 /** Windows-reserved basenames: never hand one out (with or without the
  * extension the caller appends after this stem). */
@@ -17,20 +33,22 @@ export function safeFilenameBase(title: string | null | undefined): string {
 	const input = title ?? '';
 	// Array.from (not slice): slicing a UTF-16 string can split a surrogate
 	// pair and leave a lone surrogate in the filename.
-	const base = Array.from(
-		input
-			.trim()
-			// C0 controls + DEL + Unicode format/bidi controls first: \n/\r
-			// would otherwise flow into a Content-Disposition header (500),
-			// \u202E enables `evil\u202Efdp.exe` spoofing, \u200B splits names.
-			// eslint-disable-next-line no-control-regex
-			.replace(/[\x00-\x1F\x7F]/g, '-')
-			.replace(/[\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, '')
-			.replace(/[\\/:*?"<>|]/g, '-')
-			.replace(/\s+/g, '-')
-			.replace(/-+/g, '-')
+	const base = truncateToBytes(
+		Array.from(
+			input
+				.trim()
+				// C0 controls + DEL + Unicode format/bidi controls first: \n/\r
+				// would otherwise flow into a Content-Disposition header (500),
+				// \u202E enables `evil\u202Efdp.exe` spoofing, \u200B splits names.
+				// eslint-disable-next-line no-control-regex
+				.replace(/[\x00-\x1F\x7F]/g, '-')
+				.replace(/[\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, '')
+				.replace(/[\\/:*?"<>|]/g, '-')
+				.replace(/\s+/g, '-')
+				.replace(/-+/g, '-')
+		),
+		MAX_FILENAME_BASE
 	)
-		.slice(0, MAX_FILENAME_BASE)
 		.join('')
 		// Single trim pass (order-independent): leading dashes/dots and
 		// trailing dashes/dots/spaces in one sweep — the old sequential

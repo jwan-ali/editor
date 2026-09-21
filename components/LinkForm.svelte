@@ -52,8 +52,13 @@
 	// Assigned in onMount: Math.random() mismatches SSR ↔ hydration (and can
 	// duplicate), while a render-time counter drifts across SSR requests on a
 	// long-lived server. SSR and the first client render agree on the
-	// placeholder; each mounted instance then takes a unique id.
-	let uid = $state('ed-link-form');
+	// placeholder; each mounted instance then takes a unique id. The
+	// placeholder is per-variant (toolbar vs bubble) so the two co-mounted
+	// forms never share an id before their onMount counters land. `compact`
+	// is a static variant per mount — capturing its initial value is
+	// intentional.
+	// svelte-ignore state_referenced_locally
+	let uid = $state(`ed-link-form-${compact ? 'bubble' : 'toolbar'}`);
 	onMount(() => {
 		uid = `ed-link-${++uidCounter}`;
 	});

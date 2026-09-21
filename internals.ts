@@ -56,6 +56,7 @@ export {
 // `buildLanguageOptions`/`GROUP_ORDER` are canonical in the public barrel
 // (`index.ts`); re-exported here as a rewiring alias so existing
 // `internals` deep-imports keep working — import from the barrel for new code.
+/** @deprecated Import from `$lib/editor` instead — this alias stays only for existing `internals` deep-imports. */
 export {
 	buildLanguageOptions,
 	compareLanguageLabels,
@@ -76,7 +77,7 @@ export {
 } from './slash-command.svelte';
 
 // --- Placement / a11y primitives ---
-export { wrapIndex, roveFocus, handleMenuKeys, handleEscape } from './roving';
+export { wrapIndex, roveFocus, focusEdge, handleMenuKeys, handleEscape } from './roving';
 export {
 	clampLeft,
 	attachBelowOrFlipAbove,
@@ -84,6 +85,7 @@ export {
 	bubbleFlipFor,
 	anchorVisibleInContainer,
 	getViewport,
+	VIEWPORT_MARGIN_PX,
 	TABLE_BUBBLE_HEIGHT_PX,
 	CONTEXT_MENU_FLIP_PX,
 	TOOLTIP_FLIP_PX,

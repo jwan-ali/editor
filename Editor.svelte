@@ -149,9 +149,13 @@
 	// mount-editor; this $effect re-applies `doUpload` on every change
 	// without recreating the editor. Track `instance` (now $state.raw) so
 	// this runs again after the async mount even if uploadUrl never changed.
+	// Track the primitives (not the derived identity) so a derived re-eval
+	// with identical semantics does not rewire.
 	$effect(() => {
 		const editor = instance?.editor;
-		const handler = doUpload;
+		void uploadImage;
+		void uploadUrl;
+		const handler = untrack(() => doUpload);
 		if (editor && !editor.isDestroyed) setSlashUploadHandler(editor, handler);
 	});
 

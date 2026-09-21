@@ -7,7 +7,13 @@
 	import { editorMenus, resolveMenuActions, type EditorMenusConfig } from '../editor-menus';
 	import { isSafeHref } from '../link-url';
 	import { roveFocus } from '../roving';
-	import { BUBBLE_GAP_PX, COPY_FLASH_MS, clampLeft, getViewport } from '../placement';
+	import {
+		BUBBLE_GAP_PX,
+		COPY_FLASH_MS,
+		VIEWPORT_MARGIN_PX,
+		clampLeft,
+		getViewport
+	} from '../placement';
 	import LinkForm from './LinkForm.svelte';
 	import { mergeOrSplitEnabled } from '../table-handles';
 
@@ -52,16 +58,24 @@
 	// read): a resize with the bubble open must re-clamp, and a derived
 	// value cannot track a plain function call.
 	let bubbleW = $state(0);
+	let bubbleH = $state(0);
 	let viewportW = $state(getViewport().width);
+	let viewportH = $state(getViewport().height);
 	$effect(() => {
 		void actions.length;
 		void isLink;
 		void bubble.contextLinkOpen;
 		const el = bubble.contextMenuEl;
-		if (el) bubbleW = el.offsetWidth;
+		if (el) {
+			bubbleW = el.offsetWidth;
+			bubbleH = el.offsetHeight;
+		}
 		if (!el || typeof ResizeObserver === 'undefined') return;
 		const ro = new ResizeObserver(() => {
-			if (bubble.contextMenuEl === el) bubbleW = el.offsetWidth;
+			if (bubble.contextMenuEl === el) {
+				bubbleW = el.offsetWidth;
+				bubbleH = el.offsetHeight;
+			}
 		});
 		ro.observe(el);
 		return () => ro.disconnect();
@@ -74,6 +88,7 @@
 		if (!vv) return;
 		const onResize = () => {
 			viewportW = window.innerWidth;
+			viewportH = window.innerHeight;
 			bubble.repositionContextMenu();
 		};
 		vv.addEventListener('resize', onResize);
@@ -83,6 +98,21 @@
 		const menu = bubble.contextMenu;
 		if (!menu || bubbleW <= 0) return menu?.x ?? 0;
 		return clampLeft(menu.x - bubbleW / 2, bubbleW, viewportW) + bubbleW / 2;
+	});
+	// Y-clamp for tall surfaces (link card + edit form): the flip decides
+	// above/below, but a tall bubble near the edge would still overflow.
+	// Above occupies [top-H, top], below occupies [top, top+H] — clamp the
+	// edge so the whole pill stays inside the viewport margin. Unmeasured
+	// (first frame, jsdom) falls back to the raw anchor.
+	const clampedY = $derived.by(() => {
+		const menu = bubble.contextMenu;
+		if (!menu) return 0;
+		const raw = menu.y + (menu.below ? BUBBLE_GAP_PX : -BUBBLE_GAP_PX);
+		if (bubbleH <= 0) return raw;
+		if (menu.below) {
+			return Math.min(Math.max(raw, VIEWPORT_MARGIN_PX), viewportH - bubbleH - VIEWPORT_MARGIN_PX);
+		}
+		return Math.min(Math.max(raw, VIEWPORT_MARGIN_PX + bubbleH), viewportH - VIEWPORT_MARGIN_PX);
 	});
 
 	// Preview card, link branch: shows where a link goes before you act on it.
@@ -194,13 +224,18 @@
 			return true;
 		}
 	}
-	function runBubbleAction(action: { id: string }) {
+	async function runBubbleAction(action: { id: string }) {
 		// Unsafe Open never dispatches (openInNewTab gates the same way) —
 		// the button renders disabled with an explanatory tip instead.
 		if (action.id === 'open' && !isSafeHref(bubble.contextMenu?.href ?? bubble.contextMenu?.src))
 			return;
-		if (isCopyAction(action.id)) flashCopied(action.id);
-		bubble.runMenuAction(action as Parameters<typeof bubble.runMenuAction>[0]);
+		const result = bubble.runMenuAction(action as Parameters<typeof bubble.runMenuAction>[0]);
+		// Copy confirms only on clipboard success — a denied permission or
+		// empty selection must not flash "Copied".
+		if (isCopyAction(action.id)) {
+			const ok = result instanceof Promise ? await result : result;
+			if (ok) flashCopied(action.id);
+		}
 	}
 </script>
 
@@ -348,7 +383,12 @@
 	</div>
 {/snippet}
 
-<svelte:window onresize={() => (viewportW = window.innerWidth)} />
+<svelte:window
+	onresize={() => {
+		viewportW = window.innerWidth;
+		viewportH = window.innerHeight;
+	}}
+/>
 {#if bubble.contextMenu && actions.length > 0}
 	{@const showCard = isLink && !bubble.contextLinkOpen}
 	{@const showForm =
@@ -359,8 +399,7 @@
 		class="ed-bubble"
 		class:below={bubble.contextMenu.below}
 		class:ed-bubble--card={showCard}
-		style="left: {clampedX}px; top: {bubble.contextMenu.y +
-			(bubble.contextMenu.below ? BUBBLE_GAP_PX : -BUBBLE_GAP_PX)}px;"
+		style="left: {clampedX}px; top: {clampedY}px;"
 		role="toolbar"
 		aria-label={showCard ? 'Link preview' : showForm ? 'Edit link' : 'Editor actions'}
 		aria-orientation="horizontal"

@@ -34,7 +34,7 @@
 	import type { MenuId, PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
-	import { roveFocus } from '../roving';
+	import { focusEdge, roveFocus } from '../roving';
 
 	let {
 		panel,
@@ -120,11 +120,8 @@
 		if (!root) return;
 		e.preventDefault();
 		if (e.key === 'Home' || e.key === 'End') {
-			const items = [...root.querySelectorAll<HTMLElement>('button')].filter(
-				(el) => !el.hasAttribute('disabled') && el.getAttribute('aria-disabled') !== 'true'
-			);
-			if (!items.length) return;
-			items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+			// Same filtered set as the arrow path (disabled/hidden skipped).
+			focusEdge(root, 'button', e.key === 'Home' ? 'first' : 'last');
 			return;
 		}
 		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;

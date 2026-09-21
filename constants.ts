@@ -65,6 +65,9 @@ export const HIGHLIGHT_COLORS = [
 	'#e5e7eb'
 ] as const;
 
+Object.freeze(TEXT_COLORS);
+Object.freeze(HIGHLIGHT_COLORS);
+
 /** Every hex that can appear on a swatch — the union of both palettes. */
 export type SwatchHex = (typeof TEXT_COLORS)[number] | (typeof HIGHLIGHT_COLORS)[number];
 
@@ -84,7 +87,7 @@ if (import.meta.env.DEV && TEXT_COLORS.length !== HIGHLIGHT_COLORS.length) {
  * documents that are no longer in the palette fall back to the code in
  * Swatches.svelte.
  */
-export const COLOR_NAMES: Record<SwatchHex, string> = {
+export const COLOR_NAMES: Record<SwatchHex, string> = Object.freeze({
 	'#ef4444': 'Red',
 	'#f97316': 'Orange',
 	'#f59e0b': 'Amber',
@@ -113,4 +116,4 @@ export const COLOR_NAMES: Record<SwatchHex, string> = {
 	'#fbcfe8': 'Light pink',
 	'#fecdd3': 'Light rose',
 	'#e5e7eb': 'Light gray'
-};
+});

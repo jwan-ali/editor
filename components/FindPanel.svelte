@@ -100,8 +100,12 @@
 				{@render findToggle(CaseSensitive, 'Match case', find.findCaseSensitive, false, () =>
 					find.toggleFindOption('case')
 				)}
-				{@render findToggle(WholeWord, 'Whole word', find.findWholeWord, find.findRegex, () =>
-					find.toggleFindOption('word')
+				{@render findToggle(
+					WholeWord,
+					find.findRegex ? 'Whole word (unavailable with regex)' : 'Whole word',
+					find.findWholeWord,
+					find.findRegex,
+					() => find.toggleFindOption('word')
 				)}
 				{@render findToggle(Regex, 'Use regular expression', find.findRegex, false, () =>
 					find.toggleFindOption('regex')

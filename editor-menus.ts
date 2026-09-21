@@ -138,7 +138,7 @@ export type ContextMenuAction = {
 	id: string;
 	label: string;
 	icon?: Component;
-	run?: (ctx: ContextMenuActionCtx) => void;
+	run?: (ctx: ContextMenuActionCtx) => void | boolean | Promise<boolean>;
 	hook?: 'editLink' | 'bubbleLink';
 	palette?: 'color' | 'highlight';
 	/** Destructive action: renders with danger styling + a preceding divider. */
@@ -218,7 +218,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'copy',
 		label: 'Copy URL',
 		icon: Copy,
-		run: ({ editor, href, src }) => void copyText(href ?? src, editorMount(editor))
+		run: ({ editor, href, src }) => copyText(href ?? src, editorMount(editor))
 	},
 	copyText: {
 		id: 'copyText',
@@ -226,8 +226,8 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		icon: Copy,
 		run: ({ editor }) => {
 			const { from, to, empty } = editor.state.selection;
-			if (empty) return;
-			void copyText(editor.state.doc.textBetween(from, to, ' '), editorMount(editor));
+			if (empty) return false;
+			return copyText(editor.state.doc.textBetween(from, to, ' '), editorMount(editor));
 		}
 	},
 	editLink: { id: 'editLink', label: 'Edit', icon: Pencil, hook: 'editLink' },

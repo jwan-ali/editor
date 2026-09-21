@@ -132,10 +132,10 @@ button.ed-linkcard-act:disabled {
 	cursor: not-allowed;
 }
 
-/* Generic buttons (panels/forms). `button.` prefix: the `.tiptap-wrap
-   button` reset (border/background/padding/`font: inherit`) out-specifies a
-   bare class and would strip font weight/line-height — same trick as
-   `button.ed-btn--find`. Applies to every `ed-btn*`/`ed-tbb`/`ed-trig`/
+/* Generic buttons (panels/forms). `button.` prefix is explicitness, not
+   specificity: the reset is `:where(.tiptap-wrap) button` (0,0,1), so a bare
+   class already wins. The prefix keeps button rules grouped and resistant
+   to host overrides. Applies to every `ed-btn*`/`ed-tbb`/`ed-trig`/
    `ed-item`/`ed-cmb` button rule below. */
 button.ed-btn {
 	display: inline-flex;
@@ -151,10 +151,8 @@ button.ed-btn {
 		color 120ms,
 		border-color 120ms;
 }
-/* `button.` prefix: the `.tiptap-wrap button` reset (border/background/
-   padding/`font: inherit`) out-specifies a bare class and would strip
-   padding and background back to plain text — same trick as
-   `button.ed-btn--find` / `button.ed-btn--outline`. */
+/* `button.` prefix is explicitness (see above): the `:where` reset never
+   out-specifies a bare class. */
 /* Shared primary-button fill (sm + xs differ only in size): one place for
    the background/foreground so the ramp cannot drift. */
 button.ed-btn--sm,
@@ -200,10 +198,8 @@ button.ed-btn--ghost:hover {
 	color: var(--ed-accent-fg);
 }
 /* Outlined buttons — the quiet bordered control used by the link form's
-	   Apply/Cancel, matching the find bar's Replace/All (`button.ed-btn--find`).
-	   `button.` prefix: the `.tiptap-wrap button` reset (border/background/
-	   padding/`font: inherit`) out-specifies a bare class and would strip all
-	   of this back to plain text — same trick as `button.ed-btn--find`. */
+	   Apply/Cancel, matching the find bar's Replace/All (`.ed-btn--find`).
+	   `button.` prefix is explicitness (see above). */
 button.ed-btn--outline {
 	border: 1px solid var(--ed-border);
 	color: var(--ed-fg);
@@ -217,9 +213,7 @@ button.ed-btn--outline:hover {
 /* Replace/All buttons in the find & replace bar: outlined controls sized
 	   to the replace input beside them, so each reads as its own button
 	   instead of the two labels running together as one "Replace All" string.
-	   `button.` prefix: the `.tiptap-wrap button` reset (border/background/
-	   padding/`font: inherit`) out-specifies a bare class and would strip all
-	   of this back to plain text — same trick as `button.ed-tcell`. */
+	   `button.` prefix is explicitness (see above). */
 button.ed-btn--find {
 	height: 2rem;
 	min-width: 3.25rem;
@@ -251,9 +245,8 @@ button.ed-btn--icon:hover {
 	opacity: 0.4;
 	cursor: not-allowed;
 }
-/* Placed after the shared icon-square rule above: at equal specificity
-   the color must win over that rule's --ed-muted-fg. (Before this move,
-   `.ed-cmb.ed-danger` in the table bubble lost its red to `button.ed-cmb`.) */
+/* Placed after the shared icon-square rule above so the danger color wins
+   over that rule's --ed-muted-fg (0,2,0 vs 0,1,1). */
 button.ed-danger {
 	color: var(--ed-destructive);
 }
@@ -895,9 +888,7 @@ button.ed-danger {
 .ed-tgrid-row {
 	display: contents;
 }
-/* `button.` prefix: the `.tiptap-wrap button` base reset (border/background
-	   none) out-specifies a bare `.ed-tcell` class, which would render the
-	   grid as invisible empty squares — same trick as `button.ed-ftgl`. */
+/* `button.` prefix is explicitness (see above). */
 button.ed-tcell {
 	width: 1.125rem;
 	height: 1.125rem;
@@ -929,10 +920,7 @@ button.ed-tcell.is-on {
 	line-height: 1rem;
 	color: var(--ed-muted-fg);
 }
-/* `button.` prefix: the `.tiptap-wrap button` reset (border/background/
-   padding/`font: inherit`) out-specifies a bare class and would strip the
-   padding, leaving text flush against the hover-highlight edge — same
-   trick as `button.ed-btn--find`. */
+/* `button.` prefix is explicitness (see above). */
 button.ed-item {
 	display: flex;
 	width: 100%;
@@ -984,9 +972,7 @@ button.ed-item.is-on {
 .ed-pal-grid .ed-sw + .ed-sw {
 	margin-left: calc(var(--sw-overlap) * -1);
 }
-/* `button.` prefix throughout: the `.tiptap-wrap button` reset
-	   out-specifies a bare class and was dropping the swatch border and the
-	   whole of `.ed-clear`'s box — same trick as `button.ed-tcell`. */
+/* `button.` prefix is explicitness (see above). */
 button.ed-sw {
 	position: relative;
 	width: 1.5rem;

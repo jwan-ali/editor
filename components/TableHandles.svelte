@@ -265,7 +265,8 @@
 
 	// Measured flip correction: the constant assumes ~210px; custom menus
 	// make the bubble taller and mis-flip near the viewport bottom. After
-	// render, re-decide from the real height.
+	// render, re-decide from the real height. Hidden until the measurement
+	// settles so the first frame does not flash in the wrong place and jump.
 	let bubbleEl: HTMLDivElement | null = $state(null);
 	let measuredBelow: boolean | null = $state(null);
 	$effect(() => {
@@ -274,7 +275,9 @@
 			return;
 		}
 		const h = bubbleEl.offsetHeight;
-		if (h > 0) measuredBelow = tableBubbleFlipsBelow(openRect, h);
+		// Zero height (jsdom/no layout): settle on the constant flip so the
+		// bubble still renders instead of staying hidden.
+		measuredBelow = tableBubbleFlipsBelow(openRect, h > 0 ? h : undefined);
 	});
 
 	function onWindowScrollOrResize() {
@@ -337,7 +340,9 @@
 			class:below={measuredBelow ?? below}
 			style="left: {openRect.left + openRect.width / 2}px; top: {(measuredBelow ?? below)
 				? openRect.top - TABLE_BUBBLE_OFFSET_PX
-				: openRect.bottom + TABLE_BUBBLE_OFFSET_PX}px;"
+				: openRect.bottom + TABLE_BUBBLE_OFFSET_PX}px;{measuredBelow === null
+				? ' visibility: hidden;'
+				: ''}"
 			role="toolbar"
 			aria-label="Table actions"
 			aria-orientation="horizontal"

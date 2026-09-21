@@ -12,9 +12,14 @@ import type { Editor } from '@tiptap/core';
 import { contextMenuRegistry, type MenuTargetType } from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
 
-/** Run `fn` against the editor when one exists; silent no-op before mount. */
-export function withEditor(editor: Editor | null | undefined, fn: (editor: Editor) => void): void {
-	if (editor) fn(editor);
+/** Run `fn` against the editor when one exists; silent no-op before mount. Returns whether it dispatched. */
+export function withEditor(
+	editor: Editor | null | undefined,
+	fn: (editor: Editor) => void
+): boolean {
+	if (!editor) return false;
+	fn(editor);
+	return true;
 }
 
 export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> & {

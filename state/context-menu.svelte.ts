@@ -284,13 +284,13 @@ export function createContextMenuState(opts: {
 		setMenu(null);
 	}
 
-	function runMenuAction(action: ContextMenuAction) {
+	function runMenuAction(action: ContextMenuAction): boolean | Promise<boolean> {
 		const menu = contextMenu;
 		const editor = opts.getEditor();
-		if (!menu || !editor) return;
+		if (!menu || !editor) return false;
 		if (action.hook === 'bubbleLink' || action.hook === 'editLink') {
 			// Opening the link form is an edit operation — never in view mode.
-			if (opts.getReadonly()) return;
+			if (opts.getReadonly()) return false;
 			if (action.hook === 'editLink') {
 				// Caret first, form second: the form seeds from the selection,
 				// so moving before opening makes the seed post-move correct
@@ -323,11 +323,11 @@ export function createContextMenuState(opts: {
 						// Editor torn down mid-open — seeds stay as opened.
 					}
 				});
-				return;
+				return true;
 			}
 			// bubbleLink: fresh form for the selection under the bubble.
 			void openLinkForm('', 'replace');
-			return;
+			return true;
 		}
 		// Pick exactly the registry ctx shape ({ type, el, href?, src? }):
 		// the menu state also carries geometry (x/y/below) that actions must
@@ -335,7 +335,21 @@ export function createContextMenuState(opts: {
 		// inline "Copied" feedback; everything else closes first.
 		const keepOpen = action.id === 'copy' || action.id === 'copyText';
 		if (!keepOpen) setMenu(null);
-		action.run?.({ editor, type: menu.type, el: menu.el, href: menu.href, src: menu.src });
+		const result = action.run?.({
+			editor,
+			type: menu.type,
+			el: menu.el,
+			href: menu.href,
+			src: menu.src
+		});
+		// Copy actions resolve to clipboard success — the caller flashes only
+		// on true. Void (custom hosts) means dispatched; treat as success.
+		if (result instanceof Promise)
+			return result.then(
+				(ok) => ok !== false,
+				() => false
+			);
+		return result !== false;
 	}
 
 	/**

@@ -7,10 +7,11 @@ import { safeFilenameBase } from './filename';
 /** How long the blob URL lives before revocation (Firefox/mobile need a tick). */
 export const REVOKE_OBJECT_URL_MS = 1000;
 
-/** Turns a page title into a safe download filename. A trailing `.md`
- * (any case) is stripped first so `notes.md` doesn't become `notes.md.md. */
+/** Turns a page title into a safe download filename. Trailing `.md`
+ * suffixes (any case, repeated) are stripped first so `notes.md` does not
+ * become `notes.md.md`. */
 export function markdownFilename(title: string): string {
-	const stem = title.replace(/\.md$/i, '');
+	const stem = title.replace(/(\.md)+$/i, '');
 	return `${safeFilenameBase(stem)}.md`;
 }
 

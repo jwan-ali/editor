@@ -17,10 +17,12 @@
 	// svelte-ignore non_reactive_update
 	let listEl: HTMLDivElement | undefined;
 	$effect(() => {
-		// Reading the index is the tracked dependency: scroll on every selection
+		// The index is the tracked dependency: scroll on every selection
 		// change (the query itself is what keeps the active row in view).
+		// Indexed lookup (not `.is-active`): the class lags the state by a
+		// frame during filtering, while the index is always current.
 		const idx = state.selectedIndex;
-		const active = listEl?.querySelector('.is-active') as HTMLElement | null;
+		const active = listEl?.querySelectorAll('.sc-item')[idx] as HTMLElement | undefined;
 		if (listEl && active) {
 			const top = active.offsetTop;
 			const bottom = top + active.offsetHeight;
@@ -28,7 +30,6 @@
 			else if (bottom > listEl.scrollTop + listEl.clientHeight)
 				listEl.scrollTop = bottom - listEl.clientHeight;
 		}
-		void idx;
 	});
 </script>
 

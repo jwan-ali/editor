@@ -55,12 +55,12 @@ export type EditorInstance = {
 	teardown: () => void;
 };
 
-/** First image file in a paste/drop payload, if any. Multi-image payloads
- * upload one at a time: only the first file is consumed (the event is still
- * fully handled) — paste again for the next image. Deliberate single-upload
+/** Image files in a paste/drop payload. Multi-image payloads upload one at
+ * a time: only the first file is consumed (the event is still fully
+ * handled) — paste again for the next image. Deliberate single-upload
  * policy, not an oversight: concurrent inserts race the caret. */
-function firstImageFile(list: FileList | null | undefined): File | undefined {
-	return [...(list ?? [])].find((f) => f.type.startsWith('image/'));
+function imageFiles(list: FileList | null | undefined): File[] {
+	return [...(list ?? [])].filter((f) => f.type.startsWith('image/'));
 }
 
 /** Fresh fallback document for any content the schema cannot load. A
@@ -142,18 +142,26 @@ function buildEditorOptions(
 		editorProps: {
 			handlePaste: (_view: unknown, event: ClipboardEvent) => {
 				if (readonly) return false;
-				const file = firstImageFile(event.clipboardData?.files);
-				if (file) {
-					deps.onImageFile(file);
+				const images = imageFiles(event.clipboardData?.files);
+				if (images[0]) {
+					deps.onImageFile(images[0]);
+					if (images.length > 1)
+						deps.showImageStatus(
+							`Only the first of ${images.length} images was inserted — paste again for the rest.`
+						);
 					return true;
 				}
 				return false;
 			},
 			handleDrop: (_view: unknown, event: DragEvent, _slice: unknown, moved: boolean) => {
 				if (readonly || moved) return false;
-				const file = firstImageFile(event.dataTransfer?.files);
-				if (file) {
-					deps.onImageFile(file);
+				const images = imageFiles(event.dataTransfer?.files);
+				if (images[0]) {
+					deps.onImageFile(images[0]);
+					if (images.length > 1)
+						deps.showImageStatus(
+							`Only the first of ${images.length} images was inserted — drop again for the rest.`
+						);
 					return true;
 				}
 				return false;

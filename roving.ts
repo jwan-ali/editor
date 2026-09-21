@@ -51,9 +51,22 @@ export function handleEscape(
 	return true;
 }
 
+/** Focus the first/last rovable item (Home/End). Shared so every floating
+ * surface jumps identically; skips disabled/hidden via `roveFocus`. */
+export function focusEdge(
+	container: HTMLElement | null,
+	selector: string,
+	edge: 'first' | 'last'
+): void {
+	if (!container) return;
+	// From nowhere, dir 1 lands first and dir -1 lands last — reuse it.
+	roveFocus(container, selector, null, edge === 'first' ? 1 : -1);
+}
+
 /** The floating-panel keydown contract, shared by panel state and the
  * code-block language menu: Escape closes and refocuses the trigger, Tab
- * dismisses (the browser moves focus out), arrows rove among items. */
+ * dismisses (the browser moves focus out), arrows rove among items,
+ * Home/End jump to first/last. */
 export type MenuKeysOptions = {
 	/** Element the arrow roving is scoped to (null = no-op). */
 	container: HTMLElement | null;
@@ -77,6 +90,12 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	if (handleEscape(e, opts.close, opts.trigger)) return true;
 	if (e.key === 'Tab') {
 		opts.close();
+		return true;
+	}
+	if (e.key === 'Home' || e.key === 'End') {
+		e.preventDefault();
+		if (typeof document === 'undefined') return false;
+		focusEdge(opts.container, opts.itemSelector, e.key === 'Home' ? 'first' : 'last');
 		return true;
 	}
 	if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return false;
