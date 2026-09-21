@@ -35,13 +35,12 @@ export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> 
  * dispatches (table handle header toggles, delete-table) pass none — callers
  * should be explicit about `type: 'table'` when no anchor is involved.
  *
- * Readonly guard: mutating actions no-op on a non-editable editor. The
- * non-mutating allowlist (`open`/`copy`/`copyText`) still dispatches so
+ * Readonly guard: mutating actions no-op on a non-editable editor. Actions
+ * flagged `readonlySafe` (the built-in `open`/`copy`/`copyText`, plus any
+ * custom non-mutating host action carrying the flag) still dispatch so
  * readonly bubbles keep working; programmatic callers must not use this to
  * mutate a readonly doc.
  */
-const READONLY_SAFE_ACTIONS = new Set(['open', 'copy', 'copyText']);
-
 export function runContextAction(
 	editor: Editor | null | undefined,
 	id: string,
@@ -55,7 +54,7 @@ export function runContextAction(
 		return false;
 	}
 	if (!action.run || !editor) return false;
-	if (editor.isEditable === false && !READONLY_SAFE_ACTIONS.has(id)) return false;
+	if (editor.isEditable === false && !action.readonlySafe) return false;
 	// Anchor-bearing dispatches must name their target type — dev-warn so new
 	// anchors don't hide behind the 'table' fallback below. Production still
 	// dispatches with the fallback so a click never silently no-ops.

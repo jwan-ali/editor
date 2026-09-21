@@ -135,6 +135,28 @@ describe('upload state', () => {
 		expect(state.canRetryUpload).toBe(false);
 	});
 
+	it('retryable failure persists past the fade window until Retry/Dismiss', async () => {
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: () => Promise.resolve({ error: 'too big' })
+		});
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
+		await state.uploadAndInsert(file);
+		expect(state.imageStatus).toBe('too big');
+		// Past the transient fade window the row (and its Retry) survives…
+		await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS + 1000);
+		expect(state.imageStatus).toBe('too big');
+		expect(state.canRetryUpload).toBe(true);
+		// …until the user dismisses it.
+		state.clearImageStatus();
+		expect(state.imageStatus).toBe(null);
+		expect(state.canRetryUpload).toBe(false);
+	});
+
 	it('clearImageStatus dismisses the error and disarms Retry', async () => {
 		const { state } = makeState();
 		state.showImageStatus('boom');

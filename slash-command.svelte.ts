@@ -20,6 +20,7 @@ import { Extension, type Editor, type Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
 import Suggestion, { exitSuggestion, type SuggestionProps } from '@tiptap/suggestion';
 import { mount, unmount, type Component } from 'svelte';
+import { SvelteSet } from 'svelte/reactivity';
 import {
 	Heading1,
 	Heading2,
@@ -58,6 +59,17 @@ export function setSlashUploadHandler(editor: Editor, handler: SlashUploadHandle
 	else slashUploadHandlers.delete(editor);
 }
 
+// One slash upload at a time per editor (same single-upload policy as
+// paste/drop in mount-editor.ts: concurrent inserts race the caret). The
+// flag covers pick + upload so two rapid Image picks cannot overlap; a
+// second pick while one is in flight reports through the error handler
+// instead of silently dropping. Entries are always cleared on settle (or
+// editor teardown via the pick abort), so dead editors never linger.
+const slashUploading = new SvelteSet<Editor>();
+/** Test seam: whether a slash-palette upload is currently in flight. */
+export function isSlashUploadInFlight(editor: Editor): boolean {
+	return slashUploading.has(editor);
+}
 // Thin wrapper over the shared uploadAndInsertImage: failures route to this
 // editor's registered handler (see setSlashErrorHandler), upload goes via
 // per-editor handler (Editor.svelte's doUpload). Without one the portable
@@ -180,6 +192,15 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['picture', 'photo', 'upload', 'img'],
 		icon: ImageIcon,
 		command: ({ editor, range }) => {
+			// Single-upload policy: a second Image pick while one is in
+			// flight reports instead of racing the caret with it.
+			if (slashUploading.has(editor)) {
+				const onError = slashErrorHandlers.get(editor);
+				const message = 'An image is already uploading — wait for it to finish.';
+				if (onError) onError(message);
+				else console.error(message);
+				return;
+			}
 			editor.chain().focus().deleteRange(range).run();
 			// Anchor the picker inside the editor's root so it stays within a shadow
 			// host — document.body would be outside a shadow root.
@@ -194,14 +215,16 @@ export const slashCommands: SlashCommandItem[] = [
 			const controller = new AbortController();
 			const abortOnDestroy = () => controller.abort();
 			editor.on('destroy', abortOnDestroy);
+			slashUploading.add(editor);
 			pickImageFile('image/*', container, controller.signal)
 				.then((file) => {
 					// The picker can outlive the editor (unmount while the native
 					// dialog is open): never start an upload into a dead instance.
 					if (file && !editor.isDestroyed && !controller.signal.aborted)
-						void uploadViaHost(editor, file, controller.signal);
+						return uploadViaHost(editor, file, controller.signal);
 				})
 				.finally(() => {
+					slashUploading.delete(editor);
 					editor.off('destroy', abortOnDestroy);
 				});
 		}

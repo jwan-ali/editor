@@ -15,17 +15,32 @@ import {
 	Type
 } from '@lucide/svelte';
 
-// Platform sniff, evaluated lazily per call (not once at module load):
-// shortcut labels render on every rAF-coalesced toolbar refresh, and a
+// Platform sniff, evaluated lazily and memoized per module lifetime (not
+// once at module load): shortcut labels render on every rAF-coalesced
+// toolbar refresh (a dozen `K.*` getters per Toolbar render), and a
 // module-load sniff bakes the SSR host's platform into the labels for Mac
-// clients (hydration mismatch). `userAgentData.platform` is preferred
-// (`navigator.platform` is deprecated but still the fallback — jsdom and
-// older browsers lack the newer API).
+// clients (hydration mismatch). The memoized value avoids re-running the
+// regex on every label read; the platform cannot change without a page
+// reload, so no invalidation path is needed (tests accept either branch).
+// `userAgentData.platform` is preferred (`navigator.platform` is deprecated
+// but still the fallback — jsdom and older browsers lack the newer API).
+let isMacMemo: boolean | null = null;
+/** Test seam: drop the memoized platform so a test can re-sniff after
+ * mocking `navigator`. Production never calls this (the platform cannot
+ * change without a reload). */
+export function resetPlatformMemo(): void {
+	isMacMemo = null;
+}
 function isMac(): boolean {
-	if (typeof navigator === 'undefined') return false;
+	if (isMacMemo !== null) return isMacMemo;
+	if (typeof navigator === 'undefined') {
+		isMacMemo = false;
+		return false;
+	}
 	const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
 		.userAgentData;
-	return /Mac|iPhone|iPad/.test(userAgentData?.platform ?? navigator.platform ?? '');
+	isMacMemo = /Mac|iPhone|iPad/.test(userAgentData?.platform ?? navigator.platform ?? '');
+	return isMacMemo;
 }
 
 // Default platform-aware formatter (synchronous, reads the lazy sniff).

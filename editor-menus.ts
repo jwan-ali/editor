@@ -143,6 +143,11 @@ export type ContextMenuAction = {
 	palette?: 'color' | 'highlight';
 	/** Destructive action: renders with danger styling + a preceding divider. */
 	danger?: boolean;
+	/** Non-mutating action: still dispatches on a non-editable (readonly)
+	 * editor. The built-in `open`/`copy`/`copyText` set this; a host
+	 * registering custom read-only actions (e.g. its own copy variant) must
+	 * set it too, or the readonly guard in actions.ts drops them. */
+	readonlySafe?: boolean;
 };
 
 // Same async Clipboard API + execCommand fallback the markdown copy button
@@ -212,18 +217,21 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'open',
 		label: 'Open',
 		icon: ArrowUpRight,
+		readonlySafe: true,
 		run: ({ editor, href, src }) => openInNewTab(href ?? src, editorMount(editor))
 	},
 	copy: {
 		id: 'copy',
 		label: 'Copy URL',
 		icon: Copy,
+		readonlySafe: true,
 		run: ({ editor, href, src }) => copyText(href ?? src, editorMount(editor))
 	},
 	copyText: {
 		id: 'copyText',
 		label: 'Copy',
 		icon: Copy,
+		readonlySafe: true,
 		run: ({ editor }) => {
 			const { from, to, empty } = editor.state.selection;
 			if (empty) return false;

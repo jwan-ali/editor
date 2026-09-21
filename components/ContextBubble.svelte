@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Editor } from '@tiptap/core';
 	import { Highlighter, Palette } from '@lucide/svelte';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, type Component } from 'svelte';
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { editorMenus, resolveMenuActions, type EditorMenusConfig } from '../editor-menus';
@@ -87,8 +87,10 @@
 		const vv = typeof window !== 'undefined' ? window.visualViewport : null;
 		if (!vv) return;
 		const onResize = () => {
-			viewportW = window.innerWidth;
-			viewportH = window.innerHeight;
+			// Prefer the visual viewport (iOS keyboards resize it without a
+			// window resize); fall back to the layout viewport.
+			viewportW = Math.round(vv.width || window.innerWidth);
+			viewportH = Math.round(vv.height || window.innerHeight);
 			bubble.repositionContextMenu();
 		};
 		vv.addEventListener('resize', onResize);
@@ -187,34 +189,60 @@
 
 	// Inline copy confirmation: the registry keeps the bubble open for
 	// copy/copyText so this can flash without a toast system. Keyed by action
-	// id + menu anchor so a stale timer cannot confirm the wrong row.
-	let copiedKey: string | null = $state(null);
+	// + anchor element + anchor-specific extra (href/src for link/image, the
+	// selection range for text): the URL string alone collides when two
+	// anchors share one href, and the container element alone collides across
+	// text selections — a stale timer must not confirm the wrong row.
+	// Element + range are stable across scroll-repositions (which only move
+	// x/y), so a legit flash survives scrolling but never leaks onto a new
+	// anchor: a new anchor is a different element (or a different range).
+	let copiedAction: string | null = $state(null);
+	let copiedEl: HTMLElement | null = $state(null);
+	let copiedExtra: string | null = $state(null);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+	function anchorExtra(): string {
+		const anchor = bubble.contextMenu;
+		if (!anchor) return '';
+		if (anchor.href ?? anchor.src) return anchor.href ?? anchor.src ?? '';
+		try {
+			const sel = getEditor()?.state.selection;
+			return sel ? `${sel.from}:${sel.to}` : anchor.type;
+		} catch {
+			return anchor.type;
+		}
+	}
 	onDestroy(() => {
 		clearTimeout(copiedTimer);
 		copiedTimer = undefined;
 	});
 	function flashCopied(actionId: string) {
-		const anchor = bubble.contextMenu;
-		copiedKey = `${actionId}:${anchor?.href ?? anchor?.src ?? anchor?.type ?? ''}`;
+		copiedAction = actionId;
+		copiedEl = bubble.contextMenu?.el ?? null;
+		copiedExtra = anchorExtra();
 		clearTimeout(copiedTimer);
 		copiedTimer = setTimeout(() => {
-			copiedKey = null;
+			copiedAction = null;
+			copiedEl = null;
+			copiedExtra = null;
 			copiedTimer = undefined;
 		}, COPY_FLASH_MS);
 	}
 	function copiedFor(actionId: string): boolean {
 		const anchor = bubble.contextMenu;
-		return copiedKey === `${actionId}:${anchor?.href ?? anchor?.src ?? anchor?.type ?? ''}`;
+		if (!anchor || copiedAction !== actionId || copiedEl !== anchor.el) return false;
+		return copiedExtra === anchorExtra();
 	}
+	// Always-mounted live region reads this (not the per-button label swap).
+	const copiedActive = $derived(copiedAction !== null);
 	function isCopyAction(id: string): boolean {
 		return id === 'copy' || id === 'copyText';
 	}
 	// The smart merge/split action no-ops over a text selection inside one
 	// cell — disable it there instead of swallowing the click. Live: the
 	// bubble re-renders per selection refresh, so the button tracks the caret.
-	// (A disabled button shows no tooltip — `disabled` suppresses pointer
-	// events — but SR announces the state and the sibling actions name it.)
+	// (The tooltip lives on the wrapper span in bubbleButton, so it stays
+	// discoverable while disabled — `disabled` suppresses pointer events on
+	// the button itself.)
 	function isActionDisabled(id: string): boolean {
 		if (id !== 'mergeOrSplit') return false;
 		try {
@@ -288,18 +316,30 @@
 					{@const unsafeOpen =
 						action.id === 'open' &&
 						!isSafeHref(bubble.contextMenu?.href ?? bubble.contextMenu?.src)}
-					<button
-						type="button"
-						class="ed-linkcard-act"
-						class:ed-danger={action.danger}
-						disabled={unsafeOpen}
-						data-tip={unsafeOpen ? 'Unsafe link — not opened' : undefined}
-						aria-label={unsafeOpen ? 'Unsafe link — not opened' : action.label}
-						onclick={() => runBubbleAction(action)}
-					>
-						{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
-						<span>{isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}</span>
-					</button>
+					{@const cardTip = unsafeOpen
+						? 'Unsafe link — not opened'
+						: isCopyAction(action.id) && copiedFor(action.id)
+							? 'Copied'
+							: action.label}
+					<!-- Wrapper carries the tip when disabled (same pattern as
+					     bubbleButton): `disabled` suppresses pointer events on
+					     the button itself, so the unsafe-Open explanation must
+					     live on the wrapper to stay discoverable. -->
+					<span class="ed-tbc" data-tip={unsafeOpen ? cardTip : undefined}>
+						<button
+							type="button"
+							class="ed-linkcard-act"
+							class:ed-danger={action.danger}
+							disabled={unsafeOpen}
+							aria-label={cardTip}
+							onclick={() => runBubbleAction(action)}
+						>
+							{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
+							<span
+								>{isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}</span
+							>
+						</button>
+					</span>
 				{/if}
 			{/each}
 			{#if !readonly}
@@ -327,6 +367,30 @@
 	</button>
 {/snippet}
 
+{#snippet bubbleButton(
+	action: { id: string; label: string; danger?: boolean; icon?: Component },
+	tip: string,
+	pressed: boolean | undefined
+)}
+	<!-- Wrapper carries the tooltip: `disabled` suppresses pointer events on
+	     the button itself, so a data-tip on the button would never show for
+	     disabled actions (mergeOrSplit, unsafe Open) — same pattern as
+	     Toolbar's toolButton and FindPanel's findToggle. -->
+	<span class="ed-tbc" data-tip={tip}>
+		<button
+			type="button"
+			class="ed-cmb"
+			class:ed-danger={action.danger}
+			aria-label={tip}
+			aria-pressed={pressed}
+			disabled={isActionDisabled(action.id)}
+			onclick={() => runBubbleAction(action)}
+		>
+			{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
+		</button>
+	</span>
+{/snippet}
+
 {#snippet actionRow()}
 	<!-- Keyboard table section: the handle bubbles are pointer-only, so when
 	     the selection sits inside a table the configured table actions render
@@ -346,18 +410,11 @@
 			{:else if action.palette === 'highlight'}
 				{@render paletteTrigger('ctxHighlight', 'Highlight', Highlighter)}
 			{:else}
-				<button
-					type="button"
-					class="ed-cmb"
-					class:ed-danger={action.danger}
-					aria-label={isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}
-					aria-pressed={bubblePressed(action.id)}
-					data-tip={isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}
-					disabled={isActionDisabled(action.id)}
-					onclick={() => runBubbleAction(action)}
-				>
-					{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
-				</button>
+				{@render bubbleButton(
+					action,
+					isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label,
+					bubblePressed(action.id)
+				)}
 			{/if}
 		{/each}
 		{#if tableActions.length > 0}
@@ -366,18 +423,7 @@
 				{#if action.danger}
 					<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 				{/if}
-				<button
-					type="button"
-					class="ed-cmb"
-					class:ed-danger={action.danger}
-					aria-label={action.label}
-					aria-pressed={bubblePressed(action.id)}
-					data-tip={action.label}
-					disabled={isActionDisabled(action.id)}
-					onclick={() => runBubbleAction(action)}
-				>
-					{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
-				</button>
+				{@render bubbleButton(action, action.label, bubblePressed(action.id))}
 			{/each}
 		{/if}
 	</div>
@@ -422,6 +468,6 @@
 		{/if}
 		<!-- Always-mounted live region: the copy confirmation only swaps the
 		     button label to "Copied", which SR users would never hear. -->
-		<span class="ed-sr-only" aria-live="polite">{copiedKey ? 'Copied' : ''}</span>
+		<span class="ed-sr-only" aria-live="polite">{copiedActive ? 'Copied' : ''}</span>
 	</div>
 {/if}

@@ -22,18 +22,18 @@ export const lowlight = createLowlight(common);
 
 let extrasRegistered = false;
 let extrasPromise: Promise<void> | null = null;
-/** Lazily load the three ops-y grammars missing from `common`. Awaited by
- * `createClientExtensions` before the editor is created, so the lowlight
- * plugin's init-time decorations (computed once, at first render) already
- * see them — otherwise a saved powershell/dockerfile/nginx block renders
- * via the `highlightAuto` fallback on fresh load. Also called from the
- * language menu open path (a no-op fast path once registered): a document
- * without a code block still never pays for these chunks unless the menu
- * opens. The menu's rows are memoized on the grammar-set key, so late
- * registration recomputes them exactly once (and a first open made before
- * the chunks land simply shows the `common` set). A failed load (offline
- * chunk) resolves silently and retries on the next call instead of
- * rejecting into the caller and pinning the failure. */
+/** Lazily load the three ops-y grammars missing from `common`.
+ * Fire-and-forget from `createClientExtensions` (never awaited there — awaiting
+ * a best-effort chunk blocked first paint on slow/offline networks), so a saved
+ * powershell/dockerfile/nginx block renders via the `highlightAuto` fallback
+ * until the grammars land. Also called from the language menu open path (a
+ * no-op fast path once registered): a document without a code block still never
+ * pays for these chunks unless the menu opens. The menu's rows are memoized on
+ * the grammar-set key, so late registration recomputes them exactly once (and a
+ * first open made before the chunks land simply shows the `common` set, then
+ * rebuilds once they arrive). A failed load (offline chunk) resolves silently
+ * and retries on the next call instead of rejecting into the caller and pinning
+ * the failure. */
 export function ensureExtraGrammars(): Promise<void> {
 	if (extrasRegistered) return Promise.resolve();
 	if (!extrasPromise) {

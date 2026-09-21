@@ -106,8 +106,11 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	) {
 		return value;
 	}
-	// user@host → mailto (no scheme, contains @ before any slash)
-	if (/^[^\s/]+@[^\s/]+\.[^\s/]+$/.test(value)) return `mailto:${value}`;
+	// user@host → mailto (no scheme, contains @ before any slash).
+	// Dotless hosts (`user@localhost`, `user@intranet`) count too — without
+	// this they fall through as relative paths and resolve to a 404.
+	if (/^[^\s/@]+@[^\s/@/]+(\.[^\s/@/]+)*$/.test(value) && value.includes('@'))
+		return `mailto:${value}`;
 	// bare domain: something-dot-something TLD-ish at the start, no spaces.
 	// Filenames (`notes.md`, `report.pdf`) match the same shape — when there
 	// is no path/query/fragment and the suffix is a known file extension,

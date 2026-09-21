@@ -46,7 +46,8 @@
 		uploadImage,
 		uploadUrl,
 		menus = editorMenus,
-		headerHeight
+		headerHeight,
+		contentMaxHeight
 	}: EditorTypes.HostProps = $props();
 
 	// HostProps sync is structural: the destructure's `: EditorTypes.HostProps`
@@ -386,7 +387,15 @@
 	     transparent-but-present host left a ~400px dead gap above the skeleton.
 	     Hidden nodes are still bound via `bind:this`, so `containerEl` is ready
 	     when the async imports resolve in `onMount`. -->
-	<div bind:this={containerEl} class="tiptap-editor" class:hidden={!ready && !readonly}></div>
+	<!-- contentMaxHeight: undefined keeps the CSS viewport clamp; null
+	     uncaps the scroller (max-height:none) for hosts without docked
+	     chrome; a string sets an explicit cap. Readonly has no scroller. -->
+	<div
+		bind:this={containerEl}
+		class="tiptap-editor"
+		class:hidden={!ready && !readonly}
+		style:max-height={contentMaxHeight === undefined ? undefined : (contentMaxHeight ?? 'none')}
+	></div>
 
 	<!-- Skeleton shown while the editor JS loads (view mode's wrapper is
 	     height-less too, so the skeleton reads as "loading" rather than a

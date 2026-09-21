@@ -87,8 +87,15 @@ export function createUploadState(opts: {
 		lastFailedFile = null;
 		try {
 			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
-			if (!ok && !destroyed && imageStatus) lastFailedFile = file;
-			else if (ok) lastFailedFile = null;
+			if (!ok && !destroyed && imageStatus) {
+				lastFailedFile = file;
+				// A retryable failure persists until Retry/Dismiss: disarm
+				// the fade so the row (and its Retry button) cannot vanish
+				// before a slow reader acts. Transient notices (no file
+				// attached, e.g. the multi-image paste hint) still fade.
+				clearTimeout(statusTimer);
+				statusTimer = undefined;
+			} else if (ok) lastFailedFile = null;
 		} finally {
 			uploadControllers.delete(controller);
 			activeUploads = Math.max(0, activeUploads - 1);

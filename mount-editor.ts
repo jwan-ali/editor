@@ -58,9 +58,12 @@ export type EditorInstance = {
 /** Image files in a paste/drop payload. Multi-image payloads upload one at
  * a time: only the first file is consumed (the event is still fully
  * handled) — paste again for the next image. Deliberate single-upload
- * policy, not an oversight: concurrent inserts race the caret. */
+ * policy, not an oversight: concurrent inserts race the caret.
+ * Empty `file.type` is accepted (same contract as the picker in upload.ts:
+ * some OS/browser combos report no MIME for legitimate images — the server
+ * sniffs; the client check is UX-only). */
 function imageFiles(list: FileList | null | undefined): File[] {
-	return [...(list ?? [])].filter((f) => f.type.startsWith('image/'));
+	return [...(list ?? [])].filter((f) => !f.type || f.type.startsWith('image/'));
 }
 
 /** Fresh fallback document for any content the schema cannot load. A
@@ -76,8 +79,12 @@ function reportContentError(message: string, onError?: (message: string) => void
 	else console.warn(`Editor: ${message}`);
 }
 
-/** `{}` is not a valid ProseMirror doc; fall back to an empty one. */
+/** `{}` is not a valid ProseMirror doc; fall back to an empty one.
+ * Empty/whitespace-only input is an intentional clear (the symmetric inverse
+ * of `getJSON() === ''`), not corruption — it resolves silently without
+ * surfacing through `onContentError`. */
 function parseJsonContent(json: string, onError?: (message: string) => void): JSONContent {
+	if (!json || !json.trim()) return emptyDoc();
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(json);
@@ -137,7 +144,10 @@ function buildEditorOptions(
 		element: containerEl,
 		extensions,
 		contentType: 'json',
-		content: initialValue ? parseJsonContent(initialValue, deps.onContentError) : '',
+		content:
+			initialValue && initialValue.trim()
+				? parseJsonContent(initialValue, deps.onContentError)
+				: '',
 		editable: !readonly,
 		editorProps: {
 			handlePaste: (_view: unknown, event: ClipboardEvent) => {
@@ -301,6 +311,27 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		? document
 		: ((wrapEl ?? containerEl) as HTMLDivElement);
 	keydownTarget.addEventListener('keydown', editorKeydown as EventListener);
+	// Body-portalled surfaces (the code-block language menu renders at
+	// document.body, outside the wrapper) never see the wrapper listener.
+	// The slash popup keeps DOM focus in the editor so it is already covered;
+	// this bridge covers the language menu only: Ctrl+F there re-opens the
+	// editor find instead of falling through to browser find. Escape stays
+	// owned by the menu itself (its shared floating-menu contract refocuses
+	// the trigger); edit mode is the only mode with the menu, so readonly
+	// (document-bound above) needs no bridge. Removed on teardown below.
+	let portalKeydown: ((e: KeyboardEvent) => void) | null = null;
+	if (!readonly) {
+		portalKeydown = (e: KeyboardEvent) => {
+			if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'f') return;
+			const t = e.target as HTMLElement | null;
+			if (!t?.closest?.('.code-lang-menu')) return;
+			if (t?.closest?.('input, textarea')) return;
+			e.preventDefault();
+			e.stopPropagation();
+			openFindBar();
+		};
+		document.addEventListener('keydown', portalKeydown as EventListener, true);
+	}
 
 	// These closures live as long as the host keeps its `editorFns` handle,
 	// which can outlast the editor (form unmount, mode swap). A call after
@@ -334,6 +365,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			setSlashUploadHandler(editor, null);
 			setSlashErrorHandler(editor, null);
 			keydownTarget.removeEventListener('keydown', editorKeydown as EventListener);
+			if (portalKeydown)
+				document.removeEventListener('keydown', portalKeydown as EventListener, true);
+			portalKeydown = null;
 			current = null;
 			editor.destroy();
 		}

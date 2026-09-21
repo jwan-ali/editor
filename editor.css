@@ -1207,6 +1207,14 @@ button.ed-ftgl:disabled {
 	background: var(--ed-popover-bg);
 	color: var(--ed-popover-fg);
 	padding: 0.25rem;
+	/* Viewport clamp (same guard as .ed-panel): a tall link card + edit
+	   form near the viewport edge must shrink instead of overflowing. The
+	   JS Y-clamp keeps the anchor; this keeps the whole pill on-screen. */
+	max-width: calc(100vw - 1rem);
+	max-width: calc(100dvw - 1rem);
+	max-height: calc(100vh - 1rem);
+	max-height: calc(100dvh - 1rem);
+	overflow-y: auto;
 }
 .ed-bubble.below {
 	transform: translate(-50%, 0);
@@ -1511,5 +1519,32 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap .tiptap .code-lang-btn {
 		opacity: 1;
 		pointer-events: auto;
+	}
+}
+
+/* ── Print ────────────────────────────────────────────────── */
+/* Editor chrome is interactive UI (toolbar, handles, bubbles, panels,
+   tooltips, find bar): none of it belongs on paper. The document itself
+   (.tiptap) prints normally. Body-portalled surfaces (.code-lang-menu,
+   .sc-pop) are covered too — they live outside .tiptap-wrap. */
+@media print {
+	.ed-tb,
+	.tbl-handle,
+	.tbl-preview,
+	.ed-bubble,
+	.tbl-bubble,
+	.ed-panel,
+	.ed-tip,
+	.sc-pop,
+	.sc-pop-wrap,
+	.code-lang-menu,
+	.code-lang-btn,
+	.ed-imgerr,
+	.ed-skel {
+		display: none !important;
+	}
+	.tiptap-edit .tiptap-editor {
+		max-height: none;
+		overflow: visible;
 	}
 }

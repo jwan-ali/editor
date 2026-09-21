@@ -1,5 +1,15 @@
+/**
+ * @vitest-environment jsdom
+ */
 import { describe, expect, it, vi } from 'vitest';
-import { filterCommands, slashCommands, type SlashCommandItem } from './slash-command.svelte';
+import {
+	filterCommands,
+	isSlashUploadInFlight,
+	setSlashErrorHandler,
+	setSlashUploadHandler,
+	slashCommands,
+	type SlashCommandItem
+} from './slash-command.svelte';
 
 // Icons are the heavy leaves of the module (~12 svelte-compiled components);
 // this suite only exercises filtering, so stub them like extensions.test.ts.
@@ -18,6 +28,13 @@ vi.mock('@lucide/svelte', () => ({
 	Text: {}
 }));
 vi.mock('./SlashCommandList.svelte', () => ({ default: {} }));
+// The Image command's picker/upload core is stubbed: this suite pins the
+// single-upload guard, not the picker lifecycle (covered by upload.test.ts).
+vi.mock('./upload', () => ({
+	pickImageFile: vi.fn(),
+	uploadAndInsertImage: vi.fn()
+}));
+import { pickImageFile } from './upload';
 
 const items: SlashCommandItem[] = [
 	{
@@ -65,6 +82,47 @@ describe('filterCommands', () => {
 			const words = [cmd.title, ...Object.values(cmd.keywords ?? [])];
 			expect(words.length).toBeGreaterThan(0);
 			expect(filterCommands(slashCommands, words[0].split(' ')[0]).length).toBeGreaterThan(0);
+		}
+	});
+});
+
+describe('slash image single-upload guard', () => {
+	function stubEditor() {
+		return {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ deleteRange: () => ({ run: () => {} }) }) }),
+			// A truthy wrap keeps the container resolution off document.body
+			// (this suite runs without jsdom).
+			view: { dom: { closest: () => ({}), getRootNode: () => null } },
+			on: vi.fn(),
+			off: vi.fn()
+		} as never;
+	}
+
+	it('a second Image pick while one is in flight reports instead of racing', async () => {
+		const image = slashCommands.find((c) => c.title === 'Image')!;
+		const editor = stubEditor();
+		const onError = vi.fn();
+		setSlashErrorHandler(editor, onError);
+		setSlashUploadHandler(editor, async () => ({ url: '/u.png' }));
+		try {
+			let resolvePick!: (f: null) => void;
+			vi.mocked(pickImageFile).mockImplementationOnce(
+				() => new Promise((resolve) => (resolvePick = resolve as (f: null) => void))
+			);
+			image.command({ editor, range: { from: 1, to: 2 } });
+			expect(isSlashUploadInFlight(editor)).toBe(true);
+			// Second pick: no second picker, error routed to this editor's handler.
+			image.command({ editor, range: { from: 1, to: 2 } });
+			expect(onError).toHaveBeenCalledWith(expect.stringContaining('already uploading'));
+			expect(pickImageFile).toHaveBeenCalledTimes(1);
+			// Settling the pick (cancel) releases the guard.
+			resolvePick(null);
+			await vi.waitFor(() => expect(isSlashUploadInFlight(editor)).toBe(false));
+		} finally {
+			setSlashErrorHandler(editor, null);
+			setSlashUploadHandler(editor, null);
+			vi.mocked(pickImageFile).mockReset();
 		}
 	});
 });

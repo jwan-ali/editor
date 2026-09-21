@@ -161,6 +161,30 @@ describe('wireEditorInstance', () => {
 		expect(deps.panel.openMenu).toBe('find');
 	});
 
+	it('Ctrl+F from the body-portalled language menu opens find (portal bridge)', async () => {
+		const deps = makeDeps();
+		const inst = await wireEditorInstance(deps);
+		const menu = document.createElement('div');
+		menu.className = 'code-lang-menu';
+		const row = document.createElement('button');
+		menu.appendChild(row);
+		document.body.appendChild(menu);
+		try {
+			const e = new KeyboardEvent('keydown', {
+				key: 'f',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true
+			});
+			row.dispatchEvent(e);
+			expect(e.defaultPrevented).toBe(true);
+			expect(deps.panel.openMenu).toBe('find');
+		} finally {
+			menu.remove();
+			inst!.teardown();
+		}
+	});
+
 	it('onReady hands over fns that read the live editor and guard post-teardown calls', async () => {
 		const onReady = vi.fn();
 		const alive = { value: true };
@@ -189,6 +213,21 @@ describe('wireEditorInstance', () => {
 		// Corrupt JSON falls back to an empty doc rather than throwing.
 		fns.setJSON('not json at all');
 		expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
+	});
+
+	it("setJSON('') clears silently — empty is not corruption", async () => {
+		const onContentError = vi.fn();
+		const deps = makeDeps({ onContentError });
+		await wireEditorInstance(deps);
+		const fns = deps.onReady.mock.calls[0][0];
+		fns.setJSON('');
+		fns.setJSON('   ');
+		expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
+		// An intentional clear never surfaces through onContentError…
+		expect(onContentError).not.toHaveBeenCalled();
+		// …while actual corruption still does.
+		fns.setJSON('not json at all');
+		expect(onContentError).toHaveBeenCalledTimes(1);
 	});
 
 	it('emits markdown through onUpdate and wires the edit-mode events', async () => {

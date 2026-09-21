@@ -164,6 +164,10 @@
 	shortcut = '',
 	keys?: readonly string[]
 )}
+	<!-- Only blockType/align render role="menu" (MenuPanel); color/highlight
+	     (PalettePanel), link (LinkForm wrapper), find (FindPanel) and table
+	     (TableGrid root) all render role="dialog" — the table's inner grid is
+	     a group, but the popup root carrying the label is the dialog. -->
 	{@const isDialog = name !== 'blockType' && name !== 'align'}
 	<button
 		type="button"

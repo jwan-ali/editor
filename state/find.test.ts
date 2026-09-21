@@ -239,6 +239,90 @@ describe('find state', () => {
 		s.destroy();
 	});
 
+	it('invalid regex never reaches the extension and flags the bar', () => {
+		const setSearchTerm = vi.fn();
+		// Mutable storage: the real extension flips its flags on set*, so the
+		// mock mirrors that or syncFindState would rewind the toggled state.
+		const storage = {
+			currentIndex: 0,
+			results: [],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const ed = mockEditor(storage, {
+			setSearchTerm,
+			setReplaceTerm: vi.fn(),
+			setCaseSensitive: vi.fn(),
+			setWholeWord: vi.fn(),
+			setUseRegex: (v: boolean) => {
+				storage.useRegex = v;
+			},
+			goToNextResult: vi.fn(),
+			goToPreviousResult: vi.fn(),
+			replace: vi.fn(),
+			replaceAll: vi.fn(),
+			clearSearch: vi.fn()
+		});
+		const s = createFindState(
+			() => ed,
+			() => null,
+			() => false
+		);
+		s.toggleFindOption('regex');
+		expect(s.findRegex).toBe(true);
+		s.findTerm = '(unclosed';
+		s.applyFindTerm();
+		expect(setSearchTerm).not.toHaveBeenCalled();
+		expect(s.findPatternError).toBe(true);
+		// A fixed pattern clears the flag and searches.
+		s.findTerm = '(closed)';
+		s.applyFindTerm();
+		expect(setSearchTerm).toHaveBeenCalledTimes(1);
+		expect(s.findPatternError).toBe(false);
+		s.destroy();
+	});
+
+	it('applyFindTermDebounced collapses rapid keystrokes into one search', async () => {
+		vi.useFakeTimers();
+		try {
+			const setSearchTerm = vi.fn();
+			const ed = mockEditor(
+				{ currentIndex: 0, results: [], caseSensitive: false, wholeWord: false, useRegex: false },
+				{
+					setSearchTerm,
+					setReplaceTerm: vi.fn(),
+					setCaseSensitive: vi.fn(),
+					setWholeWord: vi.fn(),
+					setUseRegex: vi.fn(),
+					goToNextResult: vi.fn(),
+					goToPreviousResult: vi.fn(),
+					replace: vi.fn(),
+					replaceAll: vi.fn(),
+					clearSearch: vi.fn()
+				}
+			);
+			const s = createFindState(
+				() => ed,
+				() => makeContainer(),
+				() => false
+			);
+			s.findTerm = 'a';
+			s.applyFindTermDebounced();
+			s.findTerm = 'ab';
+			s.applyFindTermDebounced();
+			s.findTerm = 'abc';
+			s.applyFindTermDebounced();
+			expect(setSearchTerm).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(200);
+			expect(setSearchTerm).toHaveBeenCalledTimes(1);
+			expect(setSearchTerm).toHaveBeenCalledWith('abc');
+			s.destroy();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('setters work', () => {
 		const s = createFindState(
 			() => null,

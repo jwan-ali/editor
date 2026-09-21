@@ -27,6 +27,12 @@ describe('normalizeUrl', () => {
 		expect(normalizeUrl('info@weblars.com')).toBe('mailto:info@weblars.com');
 	});
 
+	it('prepends mailto: to dotless hosts (user@localhost)', () => {
+		expect(normalizeUrl('user@localhost')).toBe('mailto:user@localhost');
+		expect(normalizeUrl('user@intranet')).toBe('mailto:user@intranet');
+		expect(isSafeHref(normalizeUrl('user@localhost'))).toBe(true);
+	});
+
 	it('keeps site-relative paths and anchors intact', () => {
 		expect(normalizeUrl('/kb/page')).toBe('/kb/page');
 		expect(normalizeUrl('../up/page')).toBe('../up/page');

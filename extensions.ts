@@ -133,7 +133,9 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		// Markdown stays registered for `getMarkdown()` only — the form's
 		// markdown tab is a read-only source view, see frontend-conventions.
 		Markdown,
-		Placeholder.configure({ placeholder: "Type '/' for commands…" }),
+		// Slash hint only when the palette exists (edit mode): a readonly
+		// empty doc must not advertise a command that does nothing.
+		Placeholder.configure({ placeholder: withSlash ? "Type '/' for commands…" : 'Start typing…' }),
 		// JSON-only formatting — stored inline, dropped from markdown export.
 		// TextStyle must be registered or Color's setColor throws.
 		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }),

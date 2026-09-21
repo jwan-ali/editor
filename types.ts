@@ -13,8 +13,12 @@ export type EditorFns = {
 	/** One-way serialization (tiptap markdown): the form's markdown tab is a read-only view. */
 	getMarkdown: () => string;
 	/** Replace the document; invalid JSON renders an empty doc and surfaces via `onContentError` (never throws).
-	 * The replacement is a normal undoable transaction — undo after a
-	 * programmatic restore returns to the previous document. */
+	 * Empty/whitespace-only input clears to an empty doc silently (the
+	 * symmetric inverse of `getJSON() === ''`) — it is not corruption.
+	 * The replacement applies with `emitUpdate: false`, so `onUpdate` does
+	 * NOT fire for it: a programmatic restore never flips the host's dirty
+	 * flag. Undo still returns to the previous document (it is a normal
+	 * undoable transaction, just without the update event). */
 	setJSON: (json: string) => void;
 };
 
@@ -40,7 +44,9 @@ export type HostProps = {
 	 * (one full-document pass per keystroke by design), so keep the handler
 	 * cheap (flip a dirty flag; defer heavier work). Omit the handler when
 	 * you only need the document at submit time — absence skips the
-	 * serialization entirely. */
+	 * serialization entirely. Does NOT fire for programmatic `setJSON`
+	 * restores (those apply with `emitUpdate: false` by design — see
+	 * `EditorFns.setJSON`), so the dirty flag only tracks user edits. */
 	onUpdate?: (markdown: string) => void;
 	onFindOpen?: (open: boolean) => void;
 	/** Invalid stored JSON (initialValue or setJSON): the editor renders an
@@ -65,4 +71,13 @@ export type HostProps = {
 	 * sum: 56 (NavHeader h-14) + 56 (form bar h-14) = 112 on edit pages, 56 on
 	 * the view page (NavHeader only). Clamped to `max(0, finite)` at mount. */
 	headerHeight?: number;
+	/**
+	 * Cap for the edit-mode document scroller. `undefined` (default) keeps
+	 * the CSS clamp (`100dvh - header - below - 3rem`, see editor.css) so the
+	 * page never strands scroll past the docked box. `null` disables the cap
+	 * (`max-height: none` — the document grows with the page, for ported
+	 * hosts without viewport-docked chrome). A string sets an explicit cap
+	 * (any CSS length, e.g. `'60vh'`). Readonly has no scroller and ignores it.
+	 */
+	contentMaxHeight?: string | null;
 };

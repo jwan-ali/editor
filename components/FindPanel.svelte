@@ -82,6 +82,7 @@
 				bind:value={find.findTerm}
 				placeholder="Find…"
 				aria-label="Find"
+				aria-invalid={find.findPatternError}
 				autocomplete="off"
 				autocapitalize="off"
 				autocorrect="off"
@@ -90,9 +91,10 @@
 				oninput={(e) => {
 					// Explicit event value (not the bound state): the binding
 					// flushes async, so reading findTerm here risks the
-					// previous keystroke.
+					// previous keystroke. Debounced: a large document must
+					// not pay a full scan per keystroke.
 					find.findTerm = e.currentTarget.value;
-					find.applyFindTerm();
+					find.applyFindTermDebounced();
 				}}
 				onkeydown={(e) => findInputKeys(e, false)}
 			/>
@@ -120,10 +122,16 @@
 			aria-live="polite"
 			aria-atomic="true"
 		>
-			{#if find.findTotal > 0}{find.findIndex + 1}/{find.findTotal}{:else if find.findTerm}No
-				results{:else}&nbsp;{/if}
+			{#if find.findPatternError}Invalid regex{:else if find.findTotal > 0}{find.findIndex +
+					1}/{find.findTotal}{:else if find.findTerm}No results{:else}&nbsp;{/if}
 		</span>
 	</div>
+	<!-- No id (two editors on one page could co-mount): the live-region
+	     count above already announces "Invalid regex", so this visible hint
+	     needs only role="alert", not an aria-describedby target. -->
+	{#if find.findPatternError}
+		<p class="ed-form-err" role="alert">That pattern is not a valid regular expression.</p>
+	{/if}
 	<!-- Match navigation is mode-agnostic (readonly users step through
 	     results with Enter too); only the replace fold is edit-only. -->
 	<div class="ed-row ed-gap">

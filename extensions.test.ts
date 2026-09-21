@@ -50,6 +50,21 @@ describe('extensions factories', () => {
 		expect(names(exts as { name: string }[])).not.toContain('slashCommand');
 	});
 
+	it('placeholder advertises slash only when the palette exists', async () => {
+		const withSlash = (await createClientExtensions({ withSlash: true })) as {
+			name: string;
+			options: { placeholder?: string };
+		}[];
+		const without = (await createClientExtensions({ withSlash: false })) as {
+			name: string;
+			options: { placeholder?: string };
+		}[];
+		const editHint = withSlash.find((e) => e.name === 'placeholder')?.options.placeholder;
+		const viewHint = without.find((e) => e.name === 'placeholder')?.options.placeholder;
+		expect(editHint).toContain('/');
+		expect(viewHint).not.toContain('/');
+	});
+
 	it('export set includes TextStyle (setColor guard)', async () => {
 		const exts = await createExportExtensions();
 		expect(names(exts as { name: string }[])).toContain('textStyle');

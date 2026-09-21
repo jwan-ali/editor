@@ -32,6 +32,14 @@ type FindStorage = {
 	useRegex: boolean;
 };
 
+/** Keystroke debounce for the find input: the extension searches
+ * synchronously (`searchDebounceMs: 0`), so without this every keystroke in
+ * a large document pays a full-document scan + decoration pass. Programmatic
+ * paths (open-seed, toggles, stepping) stay immediate — only typing debounces.
+ * Exported (like placement.ts's timing constants) so hosts and tests can pin
+ * the contract instead of re-deriving it. */
+export const FIND_DEBOUNCE_MS = 150;
+
 export function createFindState(
 	getEditor: () => Editor | null,
 	getContainerEl: () => HTMLElement | null | undefined,
@@ -87,11 +95,60 @@ export function createFindState(
 		scrollToCurrentMatch();
 	}
 
+	// Invalid-regex feedback: with regex mode on, a syntactically invalid
+	// pattern never reaches the extension (which would throw or match
+	// nothing with no explanation) — the bar keeps the previous highlights
+	// and shows an inline hint until the pattern parses.
+	let findPatternError = $state(false);
+
+	/** True when the current term cannot run as a regex. Empty is valid. */
+	function isInvalidRegex(): boolean {
+		if (!findRegex || !findTerm) return false;
+		try {
+			new RegExp(findTerm);
+			return false;
+		} catch {
+			return true;
+		}
+	}
+
 	function applyFindTerm() {
 		const cmds = findCommands();
 		if (!cmds) return;
-		cmds.setSearchTerm(findTerm);
+		if (isInvalidRegex()) {
+			findPatternError = true;
+			return;
+		}
+		findPatternError = false;
+		try {
+			cmds.setSearchTerm(findTerm);
+		} catch {
+			// The extension rejected the pattern (defensive: pre-validation
+			// above should have caught syntax errors first).
+			findPatternError = true;
+			return;
+		}
 		afterFindCommand();
+	}
+
+	let findDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function cancelFindDebounce() {
+		if (findDebounceTimer !== undefined) {
+			clearTimeout(findDebounceTimer);
+			findDebounceTimer = undefined;
+		}
+	}
+
+	/** Debounced typing path for the find input (see FIND_DEBOUNCE_MS).
+	 * Rapid keystrokes collapse into one search; a pending search is dropped
+	 * on close/destroy so a torn-down bar never searches into a dead editor. */
+	function applyFindTermDebounced() {
+		cancelFindDebounce();
+		findDebounceTimer = setTimeout(() => {
+			findDebounceTimer = undefined;
+			applyFindTerm();
+		}, FIND_DEBOUNCE_MS);
 	}
 
 	function setReplaceTerm(term: string) {
@@ -115,6 +172,14 @@ export function createFindState(
 			findRegex = !findRegex;
 			cmds.setUseRegex(findRegex);
 		}
+		// Toggling into regex mode can invalidate the current term (or fix
+		// it): reflect that immediately instead of waiting for a keystroke.
+		if (findRegex && isInvalidRegex()) {
+			findPatternError = true;
+			syncFindState();
+			return;
+		}
+		findPatternError = false;
 		afterFindCommand();
 	}
 
@@ -244,6 +309,7 @@ export function createFindState(
 
 	function destroy() {
 		cancelScrollRaf();
+		cancelFindDebounce();
 	}
 
 	// -------------------------------------------------------------------------
@@ -287,6 +353,8 @@ export function createFindState(
 	function afterClosed() {
 		openEpoch++;
 		cancelScrollRaf();
+		cancelFindDebounce();
+		findPatternError = false;
 		clearSearch();
 		findIndex = 0;
 		findTotal = 0;
@@ -362,6 +430,9 @@ export function createFindState(
 		get findRegex() {
 			return findRegex;
 		},
+		get findPatternError() {
+			return findPatternError;
+		},
 		get findInput() {
 			return findInput;
 		},
@@ -370,6 +441,7 @@ export function createFindState(
 		},
 		syncFindState,
 		applyFindTerm,
+		applyFindTermDebounced,
 		setReplaceTerm,
 		toggleFindOption,
 		stepFind,

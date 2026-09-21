@@ -69,6 +69,30 @@ describe('runContextAction', () => {
 		expect(() => runContextAction(null, 'deleteTable')).not.toThrow();
 	});
 
+	it('blocks mutating actions on a readonly editor but keeps readonlySafe ones', async () => {
+		const { contextMenuRegistry } = await import('./editor-menus');
+		const run = vi.fn(() => true);
+		contextMenuRegistry.__readonlySafeProbe = {
+			id: '__readonlySafeProbe',
+			label: 'Probe',
+			readonlySafe: true,
+			run
+		};
+		try {
+			const { editor } = stubEditor();
+			(editor as Record<string, unknown>).isEditable = false;
+			// Built-in non-mutating action still dispatches…
+			expect(runContextAction(editor, 'copyText')).toBe(true);
+			// …mutating ones do not…
+			expect(runContextAction(editor, 'deleteTable', { type: 'table' })).toBe(false);
+			// …and a custom host action carrying the flag dispatches too.
+			expect(runContextAction(editor, '__readonlySafeProbe', { type: 'text' })).toBe(true);
+			expect(run).toHaveBeenCalledTimes(1);
+		} finally {
+			delete contextMenuRegistry.__readonlySafeProbe;
+		}
+	});
+
 	it('returns true when dispatched, false for unknown ids and missing editors', () => {
 		const { editor } = stubEditor();
 		expect(runContextAction(editor, 'deleteTable')).toBe(true);

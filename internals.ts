@@ -17,8 +17,8 @@ export {
 export { createToolbarState, type ToolbarState } from './state/toolbar.svelte';
 // `kbShortcut` (display labels) + `ariaShortcut` (aria-keyshortcuts values)
 // share the lazy platform sniff — import both from here when rewiring.
-export { kbShortcut, ariaShortcut } from './state/toolbar.svelte';
-export { createFindState, type FindState } from './state/find.svelte';
+export { kbShortcut, ariaShortcut, resetPlatformMemo } from './state/toolbar.svelte';
+export { createFindState, FIND_DEBOUNCE_MS, type FindState } from './state/find.svelte';
 export { createContextMenuState, type ContextMenuStore } from './state/context-menu.svelte';
 export { createTooltipState, type TooltipState } from './state/tooltip.svelte';
 export { createTableGridState, TABLE_GRID_SIZE, TABLE_GRID_CELLS } from './state/table-grid.svelte';
@@ -72,6 +72,7 @@ export { FALLBACK_CANCEL_MS, FOCUS_GRACE_MS, PICKER_CEILING_MS } from './upload'
 export {
 	slashCommands,
 	filterCommands,
+	isSlashUploadInFlight,
 	type SlashCommandItem,
 	type SlashCommandPopupState
 } from './slash-command.svelte';
