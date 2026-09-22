@@ -61,7 +61,13 @@ export {
 export type { LanguageOption, GroupedLanguageRow } from './code-languages';
 
 // --- Upload timing (for hosts/tests pinning the picker contract) ---
-export { FALLBACK_CANCEL_MS, FOCUS_GRACE_MS, PICKER_CEILING_MS } from './upload';
+export {
+	FALLBACK_CANCEL_MS,
+	FOCUS_GRACE_MS,
+	PICKER_CEILING_MS,
+	MAX_ALT_LENGTH,
+	sanitizeImageAlt
+} from './upload';
 
 // --- Slash palette (for a host that wants to rewire the command list) ---
 export {
@@ -74,6 +80,7 @@ export {
 
 // --- Placement / a11y primitives ---
 export { wrapIndex, roveFocus, focusEdge, handleMenuKeys, handleEscape } from './roving';
+export type { AnchorGap } from './placement';
 export {
 	clampLeft,
 	attachBelowOrFlipAbove,
@@ -87,5 +94,20 @@ export {
 	TOOLTIP_FLIP_PX,
 	HOVER_CLOSE_GRACE_MS,
 	TOOLTIP_DELAY_MS,
-	SLASH_POPUP_Z_INDEX
+	SLASH_POPUP_Z_INDEX,
+	PANEL_GAP_PX,
+	PANEL_UNANCHORED_TOP_OFFSET_PX,
+	PANEL_UNANCHORED_BREAKPOINT_PX,
+	PANEL_UNANCHORED_MARGIN_WIDE_PX,
+	PANEL_UNANCHORED_MARGIN_NARROW_PX,
+	READONLY_FIND_GAP_PX,
+	BUBBLE_GAP_PX,
+	TABLE_BUBBLE_OFFSET_PX,
+	TOOLTIP_GAP_PX,
+	TOOLTIP_MAX_WIDTH_PX,
+	TOOLTIP_EST_BASE_PX,
+	TOOLTIP_EST_PER_CHAR_PX,
+	TOOLTIP_EST_KBD_BASE_PX,
+	TOOLTIP_EST_KBD_PER_CHAR_PX,
+	COPY_FLASH_MS
 } from './placement';

@@ -84,7 +84,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 		ctx: ctx as never,
 		toolbar: toolbar as never,
 		find,
-		onImageFile: vi.fn(),
+		onImageFiles: vi.fn(),
 		isAlive: () => true,
 		onUpdate: vi.fn(),
 		onReady: vi.fn(),

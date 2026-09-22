@@ -89,7 +89,7 @@
 		data-tip="None"
 		onclick={() => pick(null)}
 	>
-		<Ban class="ed-ic"></Ban>
+		<Ban class="ed-ic" aria-hidden="true"></Ban>
 		None
 	</button>
 </div>

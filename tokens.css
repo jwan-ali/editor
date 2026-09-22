@@ -4,6 +4,7 @@
 .tiptap-wrap,
 .sc-pop,
 .code-lang-menu {
+	color-scheme: light;
 	--ed-border: #e5e5e5;
 	--ed-accent-bg: #f5f5f5;
 	--ed-accent-fg: #171717;
@@ -44,6 +45,7 @@ html.dark .code-lang-menu,
 .tiptap-wrap[data-ed-theme='dark'],
 .sc-pop[data-ed-theme='dark'],
 .code-lang-menu[data-ed-theme='dark'] {
+	color-scheme: dark;
 	--ed-border: rgb(255 255 255 / 0.14);
 	--ed-accent-bg: #303030;
 	--ed-accent-fg: #fafafa;

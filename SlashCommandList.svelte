@@ -49,7 +49,7 @@
 	<!-- Always-mounted live region (find-bar pattern): DOM focus stays in the
 	     editor while arrowing, so the active item is announced politely. -->
 	<span class="sc-live" aria-live="polite">
-		{#if state.items.length > 0}{state.items[state.selectedIndex]?.title ?? ''}
+		{#if state.items.length > 0}{state.items[state.selectedIndex]?.title ?? ''},
 			{state.selectedIndex + 1} of {state.items.length}{/if}
 	</span>
 	{#if state.items.length === 0}
@@ -67,7 +67,7 @@
 					onclick={() => state.onSelect(i)}
 				>
 					{#if item.icon}
-						<item.icon class="sc-ic"></item.icon>
+						<item.icon class="sc-ic" aria-hidden="true"></item.icon>
 					{/if}
 					<span class="sc-txt">
 						<span class="sc-title">{item.title}</span>
@@ -89,6 +89,7 @@
 		max-height: min(24rem, calc(100vh - 1rem));
 		max-height: min(24rem, calc(100dvh - 1rem));
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		border-radius: 0.5rem;
 		border: 1px solid var(--ed-border, #e5e5e5);
 		background: var(--ed-popover-bg, #fff);

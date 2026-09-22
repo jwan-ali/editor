@@ -3,7 +3,12 @@
 // slash-command.svelte.ts).
 
 import type { Editor } from '@tiptap/core';
-import { MAX_IMAGE_BYTES, MAX_IMAGE_MB, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
+import {
+	MAX_IMAGE_BYTES,
+	MAX_IMAGE_MB,
+	SVG_NOT_SUPPORTED_MESSAGE,
+	UPLOAD_NOT_CONFIGURED_MESSAGE
+} from './constants';
 
 /**
  * Upload outcome: `{ url }` on success, `{ error }` on failure. An empty
@@ -11,6 +16,20 @@ import { MAX_IMAGE_BYTES, MAX_IMAGE_MB, UPLOAD_NOT_CONFIGURED_MESSAGE } from './
  * show UI for it (see `uploadAndInsertImage`).
  */
 export type UploadResult = { url: string } | { error: string };
+
+/** Max alt-text length for inserted images (file names can be 255 chars). */
+export const MAX_ALT_LENGTH = 100;
+
+/**
+ * Sanitize a file name into image alt text: strip the extension, trim, and
+ * truncate to MAX_ALT_LENGTH. Falls back to 'Image' when nothing readable
+ * remains. Self-contained (no host deps) so paste/drop/slash share it.
+ */
+export function sanitizeImageAlt(name: string): string {
+	const base = name.replace(/\.[^.]*$/, '').trim();
+	if (!base) return 'Image';
+	return base.length > MAX_ALT_LENGTH ? base.slice(0, MAX_ALT_LENGTH).trimEnd() : base;
+}
 
 /** Grace period after a refocus (or after the picker opens) for browsers that
  * fire neither `change` nor `cancel` when the picker closes empty (Safari and
@@ -147,6 +166,11 @@ export async function uploadImageFile(
 	// Empty `file.type` is common on some OS/browser combos for legitimate
 	// images — accept it and let the server sniff; the client check is UX-only
 	// (MIME is attacker-controlled either way).
+	// SVG is rejected explicitly: inline SVG can carry scripts and the image
+	// pipeline serves files without sanitization. The server enforces the
+	// same rule; this is the early UX path, not the security boundary.
+	if (file.type && file.type.toLowerCase() === 'image/svg+xml')
+		return { error: SVG_NOT_SUPPORTED_MESSAGE };
 	if (file.type && !file.type.startsWith('image/'))
 		return { error: 'Only image files can be uploaded.' };
 	if (file.size > MAX_IMAGE_BYTES) return { error: `Image too large. Maximum ${MAX_IMAGE_MB} MB.` };
@@ -216,6 +240,10 @@ export async function uploadAndInsertImage(
 	// (picker open, slow network): inserting into a destroyed view throws,
 	// so a teardown that lands here is a silent no-op.
 	if (editor.isDestroyed) return false;
-	editor.chain().focus().setImage({ src: result.url, alt: file.name }).run();
+	editor
+		.chain()
+		.focus()
+		.setImage({ src: result.url, alt: sanitizeImageAlt(file.name) })
+		.run();
 	return true;
 }

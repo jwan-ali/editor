@@ -11,7 +11,13 @@
 import type { Editor } from '@tiptap/core';
 import { SvelteSet } from 'svelte/reactivity';
 import { pickImageFile, uploadAndInsertImage, type UploadResult } from '../upload';
-import { IMAGE_STATUS_MS, UPLOAD_IN_FLIGHT_MESSAGE } from '../constants';
+import {
+	IMAGE_INSERTED_MESSAGE,
+	IMAGE_STATUS_MS,
+	PICKER_OPEN_MESSAGE,
+	UPLOAD_IN_FLIGHT_MESSAGE,
+	imagesInsertedMessage
+} from '../constants';
 
 export function createUploadState(opts: {
 	/** Lazily read: the instance only exists after the tiptap chunk loads. */
@@ -25,6 +31,7 @@ export function createUploadState(opts: {
 	getWrapEl: () => HTMLElement | null | undefined;
 }) {
 	let imageStatus = $state<string | null>(null);
+	let imageStatusKind = $state<'error' | 'success'>('error');
 	let imageUploading = $state(false);
 	// Last file that failed to upload — powers the status line's Retry button
 	// (Editor.svelte). Cleared on the next successful pick/insert or dismiss.
@@ -39,13 +46,15 @@ export function createUploadState(opts: {
 	// an unrelated in-flight fetch. Unmounting mid-upload aborts them all.
 	const uploadControllers = new SvelteSet<AbortController>();
 
-	function showImageStatus(message: string) {
+	function showImageStatus(message: string, kind: 'error' | 'success' = 'error') {
 		if (destroyed) return;
 		imageStatus = message;
+		imageStatusKind = kind;
 		clearTimeout(statusTimer);
 		statusTimer = setTimeout(() => {
 			statusTimer = undefined;
 			imageStatus = null;
+			imageStatusKind = 'error';
 			lastFailedFile = null;
 		}, IMAGE_STATUS_MS);
 	}
@@ -54,14 +63,27 @@ export function createUploadState(opts: {
 		clearTimeout(statusTimer);
 		statusTimer = undefined;
 		imageStatus = null;
+		imageStatusKind = 'error';
 		lastFailedFile = null;
 	}
 
+	/** Clear a stale status when a new upload starts, without touching the
+	 * failure slot separately — the caller resets `lastFailedFile` explicitly. */
+	function clearStaleStatus() {
+		clearTimeout(statusTimer);
+		statusTimer = undefined;
+		imageStatus = null;
+		imageStatusKind = 'error';
+	}
+
 	/** Toolbar picker → upload → insert at the caret. A second press while
-	 * the native dialog is still open is ignored (not an abort): killing the
+	 * the native dialog is still open reports (not an abort): killing the
 	 * first dialog mid-browse would swallow the user's eventual selection. */
 	async function pickImage() {
-		if (pickAbort) return;
+		if (pickAbort) {
+			showImageStatus(PICKER_OPEN_MESSAGE);
+			return;
+		}
 		const controller = new AbortController();
 		pickAbort = controller;
 		let file: File | null;
@@ -91,7 +113,9 @@ export function createUploadState(opts: {
 		const signal = controller.signal;
 		activeUploads++;
 		imageUploading = true;
-		// A new attempt supersedes the previous failure (Retry re-enters here).
+		// A new attempt supersedes the previous failure (Retry re-enters here):
+		// clear the stale row so the spinner never sits over yesterday's error.
+		clearStaleStatus();
 		lastFailedFile = null;
 		try {
 			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
@@ -100,16 +124,81 @@ export function createUploadState(opts: {
 				// A retryable failure persists until Retry/Dismiss: disarm
 				// the fade so the row (and its Retry button) cannot vanish
 				// before a slow reader acts. Transient notices (no file
-				// attached, e.g. the multi-image paste hint) still fade.
+				// attached) still fade.
 				clearTimeout(statusTimer);
 				statusTimer = undefined;
-			} else if (ok) lastFailedFile = null;
+			} else if (ok) {
+				lastFailedFile = null;
+				// Success announces through the same polite status row so
+				// screen-reader users learn the insert landed; transient.
+				if (!destroyed) showImageStatus(IMAGE_INSERTED_MESSAGE, 'success');
+			}
 		} finally {
 			uploadControllers.delete(controller);
 			activeUploads = Math.max(0, activeUploads - 1);
 			// Always settle the spinner — including after destroy — so an
 			// overlapping pair cannot flicker it off early and a teardown
 			// mid-flight cannot leave it stuck on.
+			if (activeUploads === 0) imageUploading = false;
+		}
+	}
+
+	/** Multi-image paste/drop batch: uploads sequentially under one lock so
+	 * the files in the batch don't trip the single-flight guard against each
+	 * other. A concurrent upload from another surface still reports via
+	 * UPLOAD_IN_FLIGHT_MESSAGE. All-success announces a summary; any failure
+	 * surfaces the first error retryably (inserted images stay inserted). */
+	async function uploadAndInsertFiles(files: File[]) {
+		if (destroyed || files.length === 0) return;
+		const editor = opts.getEditor();
+		if (!editor || destroyed || editor.isDestroyed) return;
+		if (activeUploads > 0) {
+			showImageStatus(UPLOAD_IN_FLIGHT_MESSAGE);
+			return;
+		}
+		if (files.length === 1) return uploadAndInsert(files[0]);
+		const controller = new AbortController();
+		uploadControllers.add(controller);
+		const signal = controller.signal;
+		activeUploads++;
+		imageUploading = true;
+		clearStaleStatus();
+		lastFailedFile = null;
+		try {
+			let inserted = 0;
+			let firstFailed: File | null = null;
+			// Collect the first failure message without flashing each file's
+			// error in turn — the batch reports once at the end.
+			let firstError: string | null = null;
+			const collectError = (message: string) => {
+				if (firstError === null) firstError = message;
+			};
+			for (const file of files) {
+				if (destroyed || signal.aborted) break;
+				const ok = await uploadAndInsertImage(editor, file, opts.doUpload, collectError, signal);
+				if (signal.aborted || destroyed) break;
+				if (ok) inserted++;
+				else if (!firstFailed && firstError) firstFailed = file;
+			}
+			if (destroyed) return;
+			if (firstFailed && firstError) {
+				lastFailedFile = firstFailed;
+				showImageStatus(
+					inserted > 0
+						? `${inserted} of ${files.length} images inserted — ${firstError}`
+						: firstError
+				);
+				// Retryable: disarm the fade like the single-file path.
+				clearTimeout(statusTimer);
+				statusTimer = undefined;
+			} else if (inserted === files.length) {
+				showImageStatus(imagesInsertedMessage(files.length), 'success');
+			} else if (inserted > 0) {
+				showImageStatus(imagesInsertedMessage(inserted), 'success');
+			}
+		} finally {
+			uploadControllers.delete(controller);
+			activeUploads = Math.max(0, activeUploads - 1);
 			if (activeUploads === 0) imageUploading = false;
 		}
 	}
@@ -140,6 +229,9 @@ export function createUploadState(opts: {
 		get imageStatus() {
 			return imageStatus;
 		},
+		get imageStatusKind() {
+			return imageStatusKind;
+		},
 		get imageUploading() {
 			return imageUploading;
 		},
@@ -148,6 +240,7 @@ export function createUploadState(opts: {
 		},
 		pickImage,
 		uploadAndInsert,
+		uploadAndInsertFiles,
 		showImageStatus,
 		clearImageStatus,
 		retryUpload,

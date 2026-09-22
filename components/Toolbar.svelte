@@ -159,7 +159,7 @@
 			aria-keyshortcuts={keys ? ariaShortcut(keys) : undefined}
 			onclick={action}
 		>
-			<Icon class="ed-ic"></Icon>
+			<Icon class="ed-ic" aria-hidden="true"></Icon>
 		</button>
 	</span>
 {/snippet}
@@ -216,16 +216,20 @@
 		t?.closest?.('button')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
 	}}
 >
-	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic"
-		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown class="ed-ic-s"
+	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic" aria-hidden="true"
+		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown
+			class="ed-ic-s"
+			aria-hidden="true"
 		></ChevronDown>{/snippet}
-	{#snippet textColorChildren()}<Palette class="ed-ic"></Palette>{/snippet}
-	{#snippet highlightChildren()}<Highlighter class="ed-ic"></Highlighter>{/snippet}
-	{#snippet linkChildren()}<Link class="ed-ic"></Link>{/snippet}
-	{#snippet alignChildren()}<toolbar.currentAlign.icon class="ed-ic"
-		></toolbar.currentAlign.icon><ChevronDown class="ed-ic-s"></ChevronDown>{/snippet}
-	{#snippet findChildren()}<Search class="ed-ic"></Search>{/snippet}
-	{#snippet tableChildren()}<Table2 class="ed-ic"></Table2>{/snippet}
+	{#snippet textColorChildren()}<Palette class="ed-ic" aria-hidden="true"></Palette>{/snippet}
+	{#snippet highlightChildren()}<Highlighter class="ed-ic" aria-hidden="true"
+		></Highlighter>{/snippet}
+	{#snippet linkChildren()}<Link class="ed-ic" aria-hidden="true"></Link>{/snippet}
+	{#snippet alignChildren()}<toolbar.currentAlign.icon class="ed-ic" aria-hidden="true"
+		></toolbar.currentAlign.icon><ChevronDown class="ed-ic-s" aria-hidden="true"
+		></ChevronDown>{/snippet}
+	{#snippet findChildren()}<Search class="ed-ic" aria-hidden="true"></Search>{/snippet}
+	{#snippet tableChildren()}<Table2 class="ed-ic" aria-hidden="true"></Table2>{/snippet}
 	{@render toolButton(
 		Undo2,
 		'Undo',
@@ -377,9 +381,9 @@
 			onclick={pickImage}
 		>
 			{#if imageUploading}
-				<LoaderCircle class="ed-ic ed-spin" />
+				<LoaderCircle class="ed-ic ed-spin" aria-hidden="true" />
 			{:else}
-				<ImageIcon class="ed-ic" />
+				<ImageIcon class="ed-ic" aria-hidden="true" />
 			{/if}
 		</button>
 	</span>

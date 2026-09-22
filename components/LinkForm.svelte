@@ -180,7 +180,7 @@
 					disabled={!canOpen}
 					onclick={() => openInNewTab(openHref, formMount())}
 				>
-					<ExternalLink class="ed-ic"></ExternalLink>
+					<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>
 				</button>
 			</span>
 		{:else if href && isSafeHref(href)}
@@ -188,11 +188,11 @@
 				class="ed-form-open"
 				{href}
 				target="_blank"
-				rel="noopener"
+				rel="noopener noreferrer"
 				aria-label="Open current link"
 				data-tip="Open current link"
 			>
-				<ExternalLink class="ed-ic"></ExternalLink>
+				<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>
 			</a>
 		{/if}
 		{#if hasLink}
@@ -211,7 +211,7 @@
 					close();
 				}}
 			>
-				<Unlink class="ed-ic"></Unlink>
+				<Unlink class="ed-ic" aria-hidden="true"></Unlink>
 			</button>
 		{/if}
 		<button type="submit" class="ed-btn ed-btn--sm ed-btn--outline">Apply</button>

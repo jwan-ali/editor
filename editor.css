@@ -340,6 +340,11 @@ button.ed-danger {
 	font-size: 0.75rem;
 	color: var(--ed-destructive);
 }
+/* Success confirmation shares the row (same polite live region) in the
+   normal foreground — destructive red would misread as an error. */
+.ed-imgerr.ed-imgok {
+	color: var(--ed-muted-fg);
+}
 
 /* ── Prose area ────────────────────────────────────────── */
 .tiptap-wrap .tiptap {
@@ -359,7 +364,7 @@ button.ed-danger {
 		sans-serif;
 	color: var(--ed-fg);
 	line-height: 1.7;
-	word-break: break-word;
+	overflow-wrap: break-word;
 }
 .tiptap-wrap .tiptap h1 {
 	font-size: 1.875rem;
@@ -821,6 +826,8 @@ button.ed-danger {
 	max-width: calc(100vw - 1rem);
 	max-width: calc(100dvw - 1rem);
 	overflow-y: auto;
+	/* Scrolling a long menu must not chain-scroll the page/editor behind it. */
+	overscroll-behavior: contain;
 	background: var(--ed-popover-bg);
 	color: var(--ed-popover-fg);
 	border: 1px solid var(--ed-border);
@@ -1209,6 +1216,7 @@ button.ed-ftgl:disabled {
 	max-height: calc(100vh - 1rem);
 	max-height: calc(100dvh - 1rem);
 	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 .ed-bubble.below {
 	transform: translate(-50%, 0);

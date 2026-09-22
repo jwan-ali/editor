@@ -35,7 +35,7 @@ export type EditorInstanceDeps = {
 	ctx: ContextMenuStore;
 	toolbar: ToolbarState;
 	find: FindState;
-	onImageFile: (file: File) => void;
+	onImageFiles: (files: File[]) => void;
 	/** Host upload path (WebLARS passes uploadUrl or uploadImage via Editor; portable default warns).
 	 * Receives the slash upload-session signal; custom hosts may ignore it. */
 	uploadImage?: (file: File, signal?: AbortSignal) => Promise<UploadResult>;
@@ -55,10 +55,10 @@ export type EditorInstance = {
 	teardown: () => void;
 };
 
-/** Image files in a paste/drop payload. Multi-image payloads upload one at
- * a time: only the first file is consumed (the event is still fully
- * handled) — paste again for the next image. Deliberate single-upload
- * policy, not an oversight: concurrent inserts race the caret.
+/** Image files in a paste/drop payload. Every image in the payload is queued
+ * for sequential insert (one lock for the whole batch, so files in the same
+ * paste don't trip the single-flight guard against each other). A concurrent
+ * upload from another surface still reports via UPLOAD_IN_FLIGHT_MESSAGE.
  * Empty `file.type` is accepted (same contract as the picker in upload.ts:
  * some OS/browser combos report no MIME for legitimate images — the server
  * sniffs; the client check is UX-only). */
@@ -154,11 +154,7 @@ function buildEditorOptions(
 				if (readonly) return false;
 				const images = imageFiles(event.clipboardData?.files);
 				if (images[0]) {
-					deps.onImageFile(images[0]);
-					if (images.length > 1)
-						deps.showImageStatus(
-							`Only the first of ${images.length} images was inserted — paste again for the rest.`
-						);
+					deps.onImageFiles(images);
 					return true;
 				}
 				return false;
@@ -167,11 +163,7 @@ function buildEditorOptions(
 				if (readonly || moved) return false;
 				const images = imageFiles(event.dataTransfer?.files);
 				if (images[0]) {
-					deps.onImageFile(images[0]);
-					if (images.length > 1)
-						deps.showImageStatus(
-							`Only the first of ${images.length} images was inserted — drop again for the rest.`
-						);
+					deps.onImageFiles(images);
 					return true;
 				}
 				return false;

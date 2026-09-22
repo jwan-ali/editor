@@ -168,7 +168,7 @@ export function isSafeHref(raw: string | null | undefined): boolean {
 	return false;
 }
 
-/** Open `url` in a new tab via a transient anchor (noopener). No-op when
+/** Open `url` in a new tab via a transient anchor (noopener+noreferrer). No-op when
  * `url` is empty or uses a non-allowlisted protocol (e.g. `javascript:` from
  * a typed draft or legacy stored content) — see `isSafeHref`. Shared by the
  * context-menu Open action and the link form's "open draft" button. `container`
@@ -186,7 +186,7 @@ export function openInNewTab(
 	const a = document.createElement('a');
 	a.href = url;
 	a.target = '_blank';
-	a.rel = 'noopener';
+	a.rel = 'noopener noreferrer';
 	const target = container ?? document.body;
 	target.appendChild(a);
 	a.click();

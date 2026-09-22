@@ -360,7 +360,7 @@
 					data-tip={a.label}
 					onclick={() => act(a.id)}
 				>
-					{#if a.icon}<a.icon class="ed-ic"></a.icon>{/if}
+					{#if a.icon}<a.icon class="ed-ic" aria-hidden="true"></a.icon>{/if}
 				</button>
 			{/each}
 			{#if showDeleteTable}
@@ -372,7 +372,7 @@
 					data-tip="Delete table"
 					onclick={() => act('deleteTable')}
 				>
-					<Table2 class="ed-ic"></Table2>
+					<Table2 class="ed-ic" aria-hidden="true"></Table2>
 				</button>
 			{/if}
 		</div>

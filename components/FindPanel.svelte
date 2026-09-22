@@ -61,7 +61,7 @@
 			aria-pressed={active}
 			onclick={action}
 		>
-			<Icon class="ed-ic-s"></Icon>
+			<Icon class="ed-ic-s" aria-hidden="true"></Icon>
 		</button>
 	</span>
 {/snippet}
@@ -146,9 +146,9 @@
 					onclick={() => (find.findReplaceOpen = !find.findReplaceOpen)}
 				>
 					{#if find.findReplaceOpen}
-						<ChevronUp class="ed-ic"></ChevronUp>
+						<ChevronUp class="ed-ic" aria-hidden="true"></ChevronUp>
 					{:else}
-						<ChevronDown class="ed-ic"></ChevronDown>
+						<ChevronDown class="ed-ic" aria-hidden="true"></ChevronDown>
 					{/if}
 				</button>
 			</span>
@@ -163,7 +163,7 @@
 				disabled={find.findTotal === 0}
 				onclick={() => find.stepFind(-1)}
 			>
-				<ArrowUp class="ed-ic"></ArrowUp>
+				<ArrowUp class="ed-ic" aria-hidden="true"></ArrowUp>
 			</button>
 		</span>
 		<span class="ed-tbc" data-tip="Next match" data-kbd="Enter">
@@ -175,7 +175,7 @@
 				disabled={find.findTotal === 0}
 				onclick={() => find.stepFind(1)}
 			>
-				<ArrowDown class="ed-ic"></ArrowDown>
+				<ArrowDown class="ed-ic" aria-hidden="true"></ArrowDown>
 			</button>
 		</span>
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
@@ -188,7 +188,7 @@
 			data-kbd="Esc"
 			onclick={closeFindBar}
 		>
-			<X class="ed-ic"></X>
+			<X class="ed-ic" aria-hidden="true"></X>
 		</button>
 	</div>
 	{#if !readonly && find.findReplaceOpen}

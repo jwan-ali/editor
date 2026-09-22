@@ -355,7 +355,7 @@
 							aria-label={cardTip}
 							onclick={() => runBubbleAction(action)}
 						>
-							{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
+							{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
 							<span
 								>{isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}</span
 							>
@@ -384,7 +384,7 @@
 		data-tip={label}
 		onclick={(e) => panel.toggleMenu(menuId, e.currentTarget)}
 	>
-		<Icon class="ed-ic"></Icon>
+		<Icon class="ed-ic" aria-hidden="true"></Icon>
 	</button>
 {/snippet}
 

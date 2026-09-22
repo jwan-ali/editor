@@ -32,6 +32,26 @@ export const IMAGE_STATUS_MS = 5000;
  * palette so the two surfaces cannot drift. */
 export const UPLOAD_IN_FLIGHT_MESSAGE = 'An image is already uploading — wait for it to finish.';
 
+/** Toolbar picker pressed while the native dialog is still open. The first
+ * dialog stays alive (aborting it would swallow the user's selection), so
+ * the second press reports instead of silently doing nothing. */
+export const PICKER_OPEN_MESSAGE =
+	'The image picker is already open — finish the current selection.';
+
+/** Transient success notice after an image insert (announced via the same
+ * polite status row as errors, with success styling). */
+export const IMAGE_INSERTED_MESSAGE = 'Image inserted.';
+
+/** Summary notice after a multi-image paste/drop batch that fully succeeds. */
+export function imagesInsertedMessage(count: number): string {
+	return `${count} images inserted.`;
+}
+
+/** SVG uploads are rejected client-side: inline SVG can carry scripts and
+ * the image pipeline serves files without sanitization. */
+export const SVG_NOT_SUPPORTED_MESSAGE =
+	'SVG images are not supported — use PNG, JPEG, GIF or WebP.';
+
 /** Text colors — mid tones readable on both light and dark backgrounds. */
 export const TEXT_COLORS = [
 	'#ef4444',

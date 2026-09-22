@@ -76,6 +76,14 @@ export function flipAboveBelow(
 /** Viewport snapshot — single read site for placement math (injection seam for tests). */
 export function getViewport(): { width: number; height: number } {
 	if (typeof window === 'undefined') return { width: 1024, height: 768 };
+	// visualViewport tracks the keyboard-shrunk / pinch-zoomed viewport on
+	// mobile; fall back to the layout viewport where unavailable (SSR, older
+	// webviews). Values are rounded — fractional viewports would produce
+	// sub-pixel fixed coordinates that shimmer on scroll.
+	const vv = window.visualViewport;
+	if (vv && Number.isFinite(vv.width) && Number.isFinite(vv.height)) {
+		return { width: Math.round(vv.width), height: Math.round(vv.height) };
+	}
 	return { width: window.innerWidth, height: window.innerHeight };
 }
 

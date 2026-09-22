@@ -11,7 +11,7 @@
 
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { CircleAlert } from '@lucide/svelte';
+	import { CircleAlert, CircleCheck } from '@lucide/svelte';
 	import { editorMenus } from './editor-menus';
 	import { uploadImageFile } from './upload';
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
@@ -222,7 +222,7 @@
 				// snapshotted at mount so an absent onUpdate keeps the
 				// mount's `if (deps.onUpdate)` guard false and skips the
 				// per-transaction markdown serialization entirely.
-				onImageFile: (file) => void uploadState.uploadAndInsert(file),
+				onImageFiles: (files) => void uploadState.uploadAndInsertFiles(files),
 				uploadImage: (file, signal) => doUpload(file, signal),
 				isAlive: () => !cancelled && epoch === mountEpoch,
 				onUpdate: onUpdate ? (markdown) => onUpdate?.(markdown) : undefined,
@@ -295,8 +295,13 @@
 		/>
 
 		{#if uploadState.imageStatus}
-			<div class="ed-imgerr" role="status">
-				<CircleAlert class="ed-ic-s"></CircleAlert>
+			{@const isSuccess = uploadState.imageStatusKind === 'success'}
+			<div class="ed-imgerr" class:ed-imgok={isSuccess} role="status">
+				{#if isSuccess}
+					<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
+				{:else}
+					<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
+				{/if}
 				<span class="ed-grow">{uploadState.imageStatus}</span>
 				{#if uploadState.canRetryUpload}
 					<button
@@ -310,7 +315,7 @@
 				<button
 					type="button"
 					class="ed-btn ed-btn--xs ed-btn--outline"
-					aria-label="Dismiss upload error"
+					aria-label={isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'}
 					onclick={() => uploadState.clearImageStatus()}
 				>
 					Dismiss
@@ -403,7 +408,7 @@
 	     CSS design tokens cascade to it. -->
 	{#if loadFailed}
 		<div class="ed-loadfail" role="alert">
-			<CircleAlert class="ed-ic"></CircleAlert>
+			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
 			<span>The editor failed to load.</span>
 			<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={() => retryMount()}>
 				Retry

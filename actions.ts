@@ -17,7 +17,7 @@ export function withEditor(
 	editor: Editor | null | undefined,
 	fn: (editor: Editor) => void
 ): boolean {
-	if (!editor) return false;
+	if (!editor || editor.isDestroyed) return false;
 	fn(editor);
 	return true;
 }
@@ -53,7 +53,7 @@ export function runContextAction(
 		if (import.meta.env.DEV) console.warn(`runContextAction("${id}"): unknown action — dropped.`);
 		return false;
 	}
-	if (!action.run || !editor) return false;
+	if (!action.run || !editor || editor.isDestroyed) return false;
 	if (editor.isEditable === false && !action.readonlySafe) return false;
 	// Anchor-bearing dispatches must name their target type — dev-warn so new
 	// anchors don't hide behind the 'table' fallback below. Production still
