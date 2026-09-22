@@ -26,6 +26,12 @@ export const UPLOAD_NOT_CONFIGURED_MESSAGE =
  * Lives here (not placement.ts) with the other upload contract values. */
 export const IMAGE_STATUS_MS = 5000;
 
+/** Single-upload policy message: concurrent inserts race the caret, so a
+ * second upload while one is in flight reports instead of overlapping.
+ * Shared by the toolbar/paste/drop path (upload state) and the slash
+ * palette so the two surfaces cannot drift. */
+export const UPLOAD_IN_FLIGHT_MESSAGE = 'An image is already uploading — wait for it to finish.';
+
 /** Text colors — mid tones readable on both light and dark backgrounds. */
 export const TEXT_COLORS = [
 	'#ef4444',

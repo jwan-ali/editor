@@ -479,9 +479,11 @@ button.ed-danger {
 }
 /* Floating list, appended to document.body (outside .tiptap-wrap, hence
    no wrap prefix). Token scope comes from .code-lang-menu in tokens.css.
-   `.ed-panel` prefix: that rule sits later in this file and would
-   out-specify a bare `.code-lang-menu`, re-imposing its full-height
-   `max-height: calc(100vh - 1rem)` clamp and 0.5rem padding. */
+   Doubled specificity (`.ed-panel.code-lang-menu`, 0,2,0) is deliberate:
+   the generic `.ed-panel` rule sits later in this file and wins ties, so a
+   bare `.code-lang-menu` (0,1,0) would lose its compact `max-height: 10rem`
+   clamp and 0.25rem padding to the full-height panel defaults. Keep both
+   classes on the menu element when re-skinning. */
 .ed-panel.code-lang-menu {
 	min-width: 9rem;
 	max-width: calc(100vw - 1rem);
@@ -600,95 +602,89 @@ button.ed-danger {
 	font-weight: 700;
 }
 /* Dark code palette — both host contracts (see tokens.css): `.dark` on
-   <html> (WebLARS) OR `data-ed-theme="dark"` per instance (portable). */
-.dark .tiptap-wrap .tiptap pre code .hljs-comment,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-comment,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-comment,
-.dark .tiptap-wrap .tiptap pre code .hljs-quote,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-quote,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-quote {
+   <html> (WebLARS) OR `data-ed-theme="dark"` per instance (portable).
+   `:is()` groups the three theme spellings (dark ancestor, themed ancestor,
+   themed surface itself) so each token needs two selectors, not three —
+   same specificity as before (`:is()` takes its most specific argument). */
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tiptap pre code :is(.hljs-comment, .hljs-quote),
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code :is(.hljs-comment, .hljs-quote) {
 	color: #8b949e;
 }
-.dark .tiptap-wrap .tiptap pre code .hljs-keyword,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-keyword,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-keyword,
-.dark .tiptap-wrap .tiptap pre code .hljs-selector-tag,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-selector-tag,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-selector-tag,
-.dark .tiptap-wrap .tiptap pre code .hljs-doctag,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-doctag,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-doctag,
-.dark .tiptap-wrap .tiptap pre code .hljs-name,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-name,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-name {
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-name),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-name) {
 	color: #ff7b72;
 }
-.dark .tiptap-wrap .tiptap pre code .hljs-string,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-string,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-string,
-.dark .tiptap-wrap .tiptap pre code .hljs-regexp,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-regexp,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-regexp,
-.dark .tiptap-wrap .tiptap pre code .hljs-addition,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-addition,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-addition {
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-string, .hljs-regexp, .hljs-addition),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(.hljs-string, .hljs-regexp, .hljs-addition) {
 	color: #a5d6ff;
 }
-.dark .tiptap-wrap .tiptap pre code .hljs-number,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-number,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-number,
-.dark .tiptap-wrap .tiptap pre code .hljs-bullet,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-bullet,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-bullet,
-.dark .tiptap-wrap .tiptap pre code .hljs-symbol,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-symbol,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-symbol,
-.dark .tiptap-wrap .tiptap pre code .hljs-literal,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-literal,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-literal {
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-number, .hljs-bullet, .hljs-symbol, .hljs-literal),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(.hljs-number, .hljs-bullet, .hljs-symbol, .hljs-literal) {
 	color: #79c0ff;
 }
-.dark .tiptap-wrap .tiptap pre code .hljs-title,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-title,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-title,
-.dark .tiptap-wrap .tiptap pre code .hljs-section,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-section,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-section,
-.dark .tiptap-wrap .tiptap pre code .hljs-function,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-function,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-function {
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-title, .hljs-section, .hljs-function),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(.hljs-title, .hljs-section, .hljs-function) {
 	color: #d2a8ff;
 }
-.dark .tiptap-wrap .tiptap pre code .hljs-attr,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-attr,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-attr,
-.dark .tiptap-wrap .tiptap pre code .hljs-variable,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-variable,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-variable,
-.dark .tiptap-wrap .tiptap pre code .hljs-template-variable,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-template-variable,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-template-variable,
-.dark .tiptap-wrap .tiptap pre code .hljs-params,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-params,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-params,
-.dark .tiptap-wrap .tiptap pre code .hljs-attribute,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-attribute,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-attribute {
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-attr, .hljs-variable, .hljs-template-variable, .hljs-params, .hljs-attribute),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(.hljs-attr, .hljs-variable, .hljs-template-variable, .hljs-params, .hljs-attribute) {
 	color: #ffa657;
 }
-.dark .tiptap-wrap .tiptap pre code .hljs-built_in,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-built_in,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-built_in,
-.dark .tiptap-wrap .tiptap pre code .hljs-type,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-type,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-type,
-.dark .tiptap-wrap .tiptap pre code .hljs-meta,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-meta,
-.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-meta {
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-built_in, .hljs-type, .hljs-meta),
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code :is(.hljs-built_in, .hljs-type, .hljs-meta) {
 	color: #ffa657;
 }
-.dark .tiptap-wrap .tiptap pre code .hljs-deletion,
-[data-ed-theme='dark'] .tiptap-wrap .tiptap pre code .hljs-deletion,
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tiptap pre code .hljs-deletion,
 .tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-deletion {
 	color: #ffa198;
 }
@@ -790,14 +786,12 @@ button.ed-danger {
 	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.85);
 }
 /* Dark: stronger alpha + dark text stays legible over code/pre surfaces. */
-.dark .tiptap-wrap .find-and-replace-result,
-[data-ed-theme='dark'] .tiptap-wrap .find-and-replace-result,
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result,
 .tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result {
 	background: rgb(245 158 11 / 0.45);
 	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.6);
 }
-.dark .tiptap-wrap .find-and-replace-result-current,
-[data-ed-theme='dark'] .tiptap-wrap .find-and-replace-result-current,
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result-current,
 .tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result-current {
 	background: rgb(251 191 36 / 0.85);
 	box-shadow: 0 0 0 1px rgb(251 191 36 / 1);

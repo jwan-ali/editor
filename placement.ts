@@ -8,8 +8,10 @@
 /** Horizontal margin every floating surface keeps from the viewport edge. */
 export const VIEWPORT_MARGIN_PX = 8;
 
-/** Standard gap between a surface and its anchor when attached (12px panels, 4px menus). */
-export type AnchorGap = 4 | 12;
+/** Gap between a surface and its anchor when attached. Named as a type for
+ * readability at call sites — accepts any pixel value (panels use 12,
+ * menus 4, the bubble 8, tooltips 6, readonly-find 16). */
+export type AnchorGap = number;
 
 /**
  * Clamp a horizontally-anchored left coordinate into the viewport.

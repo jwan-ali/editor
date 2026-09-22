@@ -34,7 +34,8 @@
 		hasLink?: boolean;
 		/** The current href, shown as a clickable "test before applying" link. */
 		href?: string;
-		withEditor: (fn: (editor: Editor) => void) => void;
+		/** Returns whether an editor was ready (mirrors `actions.withEditor`). */
+		withEditor: (fn: (editor: Editor) => void) => boolean;
 		/** Bubble variant: no Cancel button (click-away closes). */
 		compact?: boolean;
 		/** Close callback — defaults to panel.closeMenu() (toolbar usage);
@@ -101,6 +102,24 @@
 			close();
 		}
 	}
+
+	// Shadow-root-safe mount for the transient open-link anchor (same seam as
+	// pickImageFile/openInNewTab): inside a shadow host the anchor must mount
+	// under the form's own root — document.body would land outside it.
+	// Derived from the form's own input so no new prop (and no editor
+	// accessor) is needed to stay self-contained.
+	function formMount(): HTMLElement | DocumentFragment {
+		try {
+			const host = (linkInput ?? linkTextInput) as HTMLElement | null;
+			const root = host?.getRootNode?.() as ShadowRoot | Document | null;
+			if (root instanceof ShadowRoot) return root;
+			const wrap = host?.closest?.('.tiptap-wrap') as HTMLElement | null;
+			if (wrap) return wrap;
+		} catch {
+			// Detached input — fall through to the body default.
+		}
+		return document.body;
+	}
 </script>
 
 <form
@@ -159,7 +178,7 @@
 					class="ed-btn ed-btn--icon"
 					aria-label={canOpen ? 'Open link' : 'Open link (disabled — enter a valid URL)'}
 					disabled={!canOpen}
-					onclick={() => openInNewTab(openHref)}
+					onclick={() => openInNewTab(openHref, formMount())}
 				>
 					<ExternalLink class="ed-ic"></ExternalLink>
 				</button>

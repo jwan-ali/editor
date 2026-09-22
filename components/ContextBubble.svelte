@@ -29,7 +29,8 @@
 		bubble: ContextMenuStore;
 		panel: PanelState;
 		readonly: boolean;
-		withEditor: (fn: (editor: Editor) => void) => void;
+		/** Returns whether an editor was ready (mirrors `actions.withEditor`). */
+		withEditor: (fn: (editor: Editor) => void) => boolean;
 		/** Editor accessor for the in-table check (keyboard table section). */
 		getEditor: () => Editor | null;
 		menus?: EditorMenusConfig;
@@ -61,24 +62,44 @@
 	let bubbleH = $state(0);
 	let viewportW = $state(getViewport().width);
 	let viewportH = $state(getViewport().height);
+	// Measurement reads (offsetWidth/Height force layout) are coalesced to
+	// one rAF per burst: content swaps (card ↔ form ↔ action row) and the
+	// ResizeObserver can otherwise fire several synchronous reads per frame.
+	// Same trailing-frame idiom as doc-listeners' scroll/resize coalescing.
+	let measureRaf: ReturnType<typeof requestAnimationFrame> | undefined;
+	function scheduleMeasure(el: HTMLDivElement) {
+		if (measureRaf !== undefined) return;
+		measureRaf = requestAnimationFrame(() => {
+			measureRaf = undefined;
+			if (bubble.contextMenuEl === el) {
+				bubbleW = el.offsetWidth;
+				bubbleH = el.offsetHeight;
+			}
+		});
+	}
 	$effect(() => {
 		void actions.length;
 		void isLink;
 		void bubble.contextLinkOpen;
 		const el = bubble.contextMenuEl;
+		// Sync on open (one read — first paint must clamp correctly), rAF
+		// for the resize bursts after it.
 		if (el) {
 			bubbleW = el.offsetWidth;
 			bubbleH = el.offsetHeight;
 		}
 		if (!el || typeof ResizeObserver === 'undefined') return;
 		const ro = new ResizeObserver(() => {
-			if (bubble.contextMenuEl === el) {
-				bubbleW = el.offsetWidth;
-				bubbleH = el.offsetHeight;
-			}
+			if (bubble.contextMenuEl === el) scheduleMeasure(el);
 		});
 		ro.observe(el);
-		return () => ro.disconnect();
+		return () => {
+			ro.disconnect();
+			if (measureRaf !== undefined) {
+				cancelAnimationFrame(measureRaf);
+				measureRaf = undefined;
+			}
+		};
 	});
 	// iOS keyboards resize visualViewport without a window.resize: re-clamp
 	// X and re-evaluate the flip (the keyboard can cover a below-flipped

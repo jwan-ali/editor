@@ -11,7 +11,7 @@
 import type { Editor } from '@tiptap/core';
 import { SvelteSet } from 'svelte/reactivity';
 import { pickImageFile, uploadAndInsertImage, type UploadResult } from '../upload';
-import { IMAGE_STATUS_MS } from '../constants';
+import { IMAGE_STATUS_MS, UPLOAD_IN_FLIGHT_MESSAGE } from '../constants';
 
 export function createUploadState(opts: {
 	/** Lazily read: the instance only exists after the tiptap chunk loads. */
@@ -57,9 +57,11 @@ export function createUploadState(opts: {
 		lastFailedFile = null;
 	}
 
-	/** Toolbar picker → upload → insert at the caret. */
+	/** Toolbar picker → upload → insert at the caret. A second press while
+	 * the native dialog is still open is ignored (not an abort): killing the
+	 * first dialog mid-browse would swallow the user's eventual selection. */
 	async function pickImage() {
-		pickAbort?.abort();
+		if (pickAbort) return;
 		const controller = new AbortController();
 		pickAbort = controller;
 		let file: File | null;
@@ -72,12 +74,18 @@ export function createUploadState(opts: {
 		if (file) await uploadAndInsert(file);
 	}
 
-	/** Paste/drop/toolbar shared insert path (spinner + status routing). */
+	/** Paste/drop/toolbar shared insert path (spinner + status routing).
+	 * Single-flight like the slash palette: a second upload while one is in
+	 * flight reports instead of racing the caret with it. */
 	let activeUploads = 0;
 	async function uploadAndInsert(file: File) {
 		if (destroyed) return;
 		const editor = opts.getEditor();
 		if (!editor || destroyed || editor.isDestroyed) return;
+		if (activeUploads > 0) {
+			showImageStatus(UPLOAD_IN_FLIGHT_MESSAGE);
+			return;
+		}
 		const controller = new AbortController();
 		uploadControllers.add(controller);
 		const signal = controller.signal;

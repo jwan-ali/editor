@@ -24,7 +24,8 @@
 		panel: PanelState;
 		items: readonly MenuItem[];
 		activeKey: string;
-		withEditor: (fn: (editor: Editor) => void) => void;
+		/** Returns whether an editor was ready (mirrors `actions.withEditor`). */
+		withEditor: (fn: (editor: Editor) => void) => boolean;
 	} = $props();
 
 	let rootEl: HTMLDivElement | null = null;

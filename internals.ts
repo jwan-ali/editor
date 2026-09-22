@@ -54,16 +54,11 @@ export {
 	type CodeBlockNodeView
 } from './code-block-highlight';
 // `buildLanguageOptions`/`GROUP_ORDER` are canonical in the public barrel
-// (`index.ts`); re-exported here as a rewiring alias so existing
-// `internals` deep-imports keep working — import from the barrel for new code.
-/** @deprecated Import from `$lib/editor` instead — this alias stays only for existing `internals` deep-imports. */
-export {
-	buildLanguageOptions,
-	compareLanguageLabels,
-	GROUP_ORDER,
-	type LanguageOption,
-	type GroupedLanguageRow
-} from './code-languages';
+// (`index.ts`) — import from `$lib/editor`, not from here. (A deprecated
+// `internals` re-export alias existed briefly and was removed: nothing in
+// the module or its tests used it, and `internals` is explicitly not part
+// of the drop-in contract.)
+export type { LanguageOption, GroupedLanguageRow } from './code-languages';
 
 // --- Upload timing (for hosts/tests pinning the picker contract) ---
 export { FALLBACK_CANCEL_MS, FOCUS_GRACE_MS, PICKER_CEILING_MS } from './upload';

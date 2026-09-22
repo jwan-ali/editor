@@ -20,7 +20,6 @@ import { Extension, type Editor, type Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
 import Suggestion, { exitSuggestion, type SuggestionProps } from '@tiptap/suggestion';
 import { mount, unmount, type Component } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
 import {
 	Heading1,
 	Heading2,
@@ -37,7 +36,7 @@ import {
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
 import { pickImageFile, uploadAndInsertImage, type UploadResult } from './upload';
-import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
+import { UPLOAD_IN_FLIGHT_MESSAGE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 import { wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
 
@@ -64,8 +63,9 @@ export function setSlashUploadHandler(editor: Editor, handler: SlashUploadHandle
 // flag covers pick + upload so two rapid Image picks cannot overlap; a
 // second pick while one is in flight reports through the error handler
 // instead of silently dropping. Entries are always cleared on settle (or
-// editor teardown via the pick abort), so dead editors never linger.
-const slashUploading = new SvelteSet<Editor>();
+// editor teardown via the pick abort); a WeakSet (not a Set) means even a
+// never-settling pick cannot pin a dead editor past GC.
+const slashUploading = new WeakSet<Editor>();
 /** Test seam: whether a slash-palette upload is currently in flight. */
 export function isSlashUploadInFlight(editor: Editor): boolean {
 	return slashUploading.has(editor);
@@ -196,9 +196,8 @@ export const slashCommands: SlashCommandItem[] = [
 			// flight reports instead of racing the caret with it.
 			if (slashUploading.has(editor)) {
 				const onError = slashErrorHandlers.get(editor);
-				const message = 'An image is already uploading — wait for it to finish.';
-				if (onError) onError(message);
-				else console.error(message);
+				if (onError) onError(UPLOAD_IN_FLIGHT_MESSAGE);
+				else console.error(UPLOAD_IN_FLIGHT_MESSAGE);
 				return;
 			}
 			editor.chain().focus().deleteRange(range).run();

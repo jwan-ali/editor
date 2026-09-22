@@ -286,7 +286,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			bubble.close();
 			panel.closeMenu();
 		}
-		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+		// Plain Ctrl/Cmd+F only: Ctrl+Shift+F / Ctrl+Alt+F belong to other
+		// commands (IDE-style project search, locale input) and must keep
+		// their native behavior.
+		if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
 			// Never hijack browser find from another input: form fields and
 			// foreign contenteditables keep their native find. The editor's
 			// own document is exempt — it is contenteditable too, and matching
@@ -322,7 +325,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	let portalKeydown: ((e: KeyboardEvent) => void) | null = null;
 	if (!readonly) {
 		portalKeydown = (e: KeyboardEvent) => {
-			if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'f') return;
+			if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f')
+				return;
 			const t = e.target as HTMLElement | null;
 			if (!t?.closest?.('.code-lang-menu')) return;
 			if (t?.closest?.('input, textarea')) return;

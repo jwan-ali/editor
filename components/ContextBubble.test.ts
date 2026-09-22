@@ -51,7 +51,10 @@ async function mountBubble(opts: { inTable: boolean; readonly: boolean }) {
 			bubble,
 			panel,
 			readonly: opts.readonly,
-			withEditor: (fn: (e: Editor) => void) => fn(editor),
+			withEditor: (fn: (e: Editor) => void) => {
+				fn(editor);
+				return true;
+			},
 			getEditor: () => editor
 		}
 	});

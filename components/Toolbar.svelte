@@ -46,7 +46,8 @@
 	}: {
 		panel: PanelState;
 		toolbar: ToolbarState;
-		withEditor: (fn: (editor: Editor) => void) => void;
+		/** Returns whether an editor was ready (mirrors `actions.withEditor`). */
+		withEditor: (fn: (editor: Editor) => void) => boolean;
 		pickImage: () => void;
 		imageUploading: boolean;
 		/** False while the tiptap chunk loads: the bar renders but is inert,
@@ -54,50 +55,58 @@
 		ready: boolean;
 	} = $props();
 
-	// Shortcut display labels, formatted lazily per read (not once at init):
-	// the platform sniff must stay live for the component's lifetime, and a
-	// module/init-time const would bake the first evaluation's platform —
-	// same getter idiom as BLOCK_TYPES' `shortcut` getters. `keys` doubles
-	// as the `aria-keyshortcuts` source via `ariaShortcut`.
+	// Shortcut display labels, formatted lazily on first read per instance
+	// (not once at module load): the platform sniff must not bake the SSR
+	// host's platform into client HTML — same getter idiom as BLOCK_TYPES'
+	// `shortcut` getters. Each label formats once and caches: the platform
+	// cannot change without a reload, and the toolbar re-renders on every
+	// caret move. `keys` doubles as the `aria-keyshortcuts` source via
+	// `ariaShortcut`.
+	// Plain record (not Map): no reactivity is needed — the platform cannot
+	// change without a reload — and this keeps the module free of extra imports.
+	const labelCache: Record<string, string> = {};
+	function memoShortcut(key: string, keys: string[]): string {
+		return (labelCache[key] ??= kbShortcut(keys));
+	}
 	const K = {
 		get UNDO() {
-			return kbShortcut(['Z']);
+			return memoShortcut('UNDO', ['Z']);
 		},
 		get REDO() {
-			return kbShortcut(['Shift', 'Z']);
+			return memoShortcut('REDO', ['Shift', 'Z']);
 		},
 		get BOLD() {
-			return kbShortcut(['B']);
+			return memoShortcut('BOLD', ['B']);
 		},
 		get ITALIC() {
-			return kbShortcut(['I']);
+			return memoShortcut('ITALIC', ['I']);
 		},
 		get STRIKE() {
-			return kbShortcut(['Shift', 'S']);
+			return memoShortcut('STRIKE', ['Shift', 'S']);
 		},
 		get CODE() {
-			return kbShortcut(['E']);
+			return memoShortcut('CODE', ['E']);
 		},
 		get LINK() {
-			return kbShortcut(['K']);
+			return memoShortcut('LINK', ['K']);
 		},
 		get QUOTE() {
-			return kbShortcut(['Shift', 'B']);
+			return memoShortcut('QUOTE', ['Shift', 'B']);
 		},
 		get CODE_BLOCK() {
-			return kbShortcut(['Alt', 'C']);
+			return memoShortcut('CODE_BLOCK', ['Alt', 'C']);
 		},
 		get BULLET() {
-			return kbShortcut(['Shift', '8']);
+			return memoShortcut('BULLET', ['Shift', '8']);
 		},
 		get ORDERED() {
-			return kbShortcut(['Shift', '7']);
+			return memoShortcut('ORDERED', ['Shift', '7']);
 		},
 		get DIVIDER() {
-			return kbShortcut(['Alt', '-']);
+			return memoShortcut('DIVIDER', ['Alt', '-']);
 		},
 		get FIND() {
-			return kbShortcut(['F']);
+			return memoShortcut('FIND', ['F']);
 		}
 	};
 

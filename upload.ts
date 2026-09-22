@@ -70,12 +70,10 @@ export function pickImageFile(
 		// Visually hidden (not display:none): iOS Safari/webviews may refuse
 		// programmatic click() on a non-rendered input; off-screen + transparent
 		// keeps it activatable (same pattern as the clipboard fallback textarea).
-		input.style.position = 'fixed';
-		input.style.top = '0';
-		input.style.left = '0';
-		input.style.width = '1px';
-		input.style.height = '1px';
-		input.style.opacity = '0';
+		// One assignment (not six property writes): the input is transient and
+		// never restyled after this.
+		input.style.cssText =
+			'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;';
 		input.setAttribute('aria-hidden', 'true');
 		input.tabIndex = -1;
 		let settled = false;
