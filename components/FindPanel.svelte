@@ -13,6 +13,7 @@
 	} from '@lucide/svelte';
 	import type { FindState } from '../state/find.svelte';
 	import type { PanelState } from '../state/panel.svelte';
+	import TipWrap from './TipWrap.svelte';
 
 	let {
 		panel,
@@ -25,6 +26,9 @@
 		readonly: boolean;
 		closeFindBar: () => void;
 	} = $props();
+
+	// Navigation/replace buttons share one disabled state (no results).
+	const navDisabled = $derived(find.findTotal === 0);
 
 	function findInputKeys(e: KeyboardEvent, replace: boolean) {
 		if (e.key === 'Enter' && e.shiftKey && !replace) {
@@ -48,10 +52,8 @@
 	disabled: boolean,
 	action: () => void
 )}
-	<!-- Span keeps the tooltip discoverable while disabled: `disabled`
-	     suppresses pointer events on the button itself, so data-tip lives on
-	     the wrapper (same pattern as Toolbar's toolButton). -->
-	<span class="ed-tbc" data-tip={label}>
+	<!-- Shared wrapper (see TipWrap) so disabled toggles stay keyboard-reachable. -->
+	<TipWrap tip={label} {disabled} {label}>
 		<button
 			type="button"
 			class="ed-ftgl"
@@ -63,7 +65,7 @@
 		>
 			<Icon class="ed-ic-s" aria-hidden="true"></Icon>
 		</button>
-	</span>
+	</TipWrap>
 {/snippet}
 
 <div
@@ -115,20 +117,23 @@
 			</span>
 		</div>
 		<!-- One always-present live region (the TableGrid label's pattern):
-		     a span that mounts per keystroke is announced unreliably. -->
+		     a span that mounts per keystroke is announced unreliably. The
+		     invalid-regex hint below owns its own role="alert", so this
+		     region stays empty on pattern errors to avoid a double
+		     announcement. Empty (not &nbsp;) when idle — layout holds via
+		     min-width on .ed-count. -->
 		<span
 			class="ed-count"
 			class:ed-miss={find.findTotal === 0}
 			aria-live="polite"
 			aria-atomic="true"
 		>
-			{#if find.findPatternError}Invalid regex{:else if find.findTotal > 0}{find.findIndex +
-					1}/{find.findTotal}{:else if find.findTerm}No results{:else}&nbsp;{/if}
+			{#if find.findPatternError}{:else if find.findTotal > 0}{find.findIndex +
+					1}/{find.findTotal}{:else if find.findTerm}No results{/if}
 		</span>
 	</div>
-	<!-- No id (two editors on one page could co-mount): the live-region
-	     count above already announces "Invalid regex", so this visible hint
-	     needs only role="alert", not an aria-describedby target. -->
+	<!-- No id (two editors on one page could co-mount): announced via its own
+	     role="alert", not the count live region above. -->
 	{#if find.findPatternError}
 		<p class="ed-form-err" role="alert">That pattern is not a valid regular expression.</p>
 	{/if}
@@ -154,30 +159,30 @@
 			</span>
 		{/if}
 		<span class="ed-grow" aria-hidden="true"></span>
-		<span class="ed-tbc" data-tip="Previous match" data-kbd="Shift+Enter">
+		<TipWrap tip="Previous match" kbd="Shift+Enter" disabled={navDisabled} label="Previous match">
 			<button
 				type="button"
 				class="ed-btn ed-btn--icon ed-btn--ghost"
 				aria-label="Previous match"
 				aria-keyshortcuts="Shift+Enter"
-				disabled={find.findTotal === 0}
+				disabled={navDisabled}
 				onclick={() => find.stepFind(-1)}
 			>
 				<ArrowUp class="ed-ic" aria-hidden="true"></ArrowUp>
 			</button>
-		</span>
-		<span class="ed-tbc" data-tip="Next match" data-kbd="Enter">
+		</TipWrap>
+		<TipWrap tip="Next match" kbd="Enter" disabled={navDisabled} label="Next match">
 			<button
 				type="button"
 				class="ed-btn ed-btn--icon ed-btn--ghost"
 				aria-label="Next match"
 				aria-keyshortcuts="Enter"
-				disabled={find.findTotal === 0}
+				disabled={navDisabled}
 				onclick={() => find.stepFind(1)}
 			>
 				<ArrowDown class="ed-ic" aria-hidden="true"></ArrowDown>
 			</button>
-		</span>
+		</TipWrap>
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 		<button
 			type="button"
@@ -208,28 +213,33 @@
 				oninput={(e) => find.setReplaceTerm(e.currentTarget.value)}
 				onkeydown={(e) => findInputKeys(e, true)}
 			/>
-			<span class="ed-tbc" data-tip="Replace current match" data-kbd="Enter">
+			<TipWrap
+				tip="Replace current match"
+				kbd="Enter"
+				disabled={navDisabled}
+				label="Replace current match"
+			>
 				<button
 					type="button"
 					class="ed-btn ed-btn--find"
-					disabled={find.findTotal === 0}
+					disabled={navDisabled}
 					aria-label="Replace current match"
 					onclick={() => find.replaceCurrent()}
 				>
 					Replace
 				</button>
-			</span>
-			<span class="ed-tbc" data-tip="Replace all matches">
+			</TipWrap>
+			<TipWrap tip="Replace all matches" disabled={navDisabled} label="Replace all matches">
 				<button
 					type="button"
 					class="ed-btn ed-btn--find"
-					disabled={find.findTotal === 0}
+					disabled={navDisabled}
 					aria-label="Replace all matches"
 					onclick={() => find.replaceAll()}
 				>
 					Replace all
 				</button>
-			</span>
+			</TipWrap>
 		</div>
 	{/if}
 </div>

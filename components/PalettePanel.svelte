@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PanelState } from '../state/panel.svelte';
 	import Swatches from './Swatches.svelte';
+	import { focusPanelOnOpen } from '../panel-focus';
 
 	let {
 		panel,
@@ -16,31 +17,21 @@
 		pick: (hex: string | null) => void;
 	} = $props();
 
-	let rootEl: HTMLDivElement | null = null;
+	let rootEl: HTMLDivElement | null = $state(null);
 	// Focus the checked swatch on open so keyboard users can arrow
-	// immediately (roving arrows in Swatches take it from there). Same
-	// conditional contract as MenuPanel/TableGrid: only when focus is
-	// already inside the panel or the opener was keyboard-driven — a mouse
-	// open keeps focus on the trigger instead of yanking it.
+	// immediately (roving arrows in Swatches take it from there). Shared
+	// conditional contract via focusPanelOnOpen — falls back to the first
+	// tabbable swatch for retired hexes (Swatches guarantees one).
 	$effect(() => {
-		if (!rootEl) return;
 		// Track the palette identity: the panel element persists while the
 		// slot swaps color ↔ highlight, and the focus must follow.
 		void label;
-		const checked = rootEl.querySelector<HTMLButtonElement>('[aria-checked="true"]');
-		if (!checked) return;
-		if (rootEl.contains(document.activeElement)) {
-			checked.focus();
-			return;
-		}
-		const trigger = panel.openTriggerEl;
-		try {
-			if (trigger && trigger === document.activeElement && trigger.matches(':focus-visible')) {
-				checked.focus();
-			}
-		} catch {
-			// matches() can throw in jsdom — mouse-open path keeps focus.
-		}
+		if (!rootEl) return;
+		const checked = rootEl.querySelector('[aria-checked="true"]');
+		const selector = checked
+			? '[aria-checked="true"]'
+			: '.ed-sw[tabindex="0"], .ed-clear[tabindex="0"]';
+		focusPanelOnOpen(rootEl, panel.openTriggerEl, selector);
 	});
 </script>
 

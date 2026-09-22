@@ -135,7 +135,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		Markdown,
 		// Slash hint only when the palette exists (edit mode): a readonly
 		// empty doc must not advertise a command that does nothing.
-		Placeholder.configure({ placeholder: withSlash ? "Type '/' for commands…" : 'Start typing…' }),
+		Placeholder.configure({ placeholder: withSlash ? "Type '/' for commands…" : 'Empty document' }),
 		// JSON-only formatting — stored inline, dropped from markdown export.
 		// TextStyle must be registered or Color's setColor throws.
 		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }),

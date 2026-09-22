@@ -4,6 +4,7 @@
 	import type { Editor } from '@tiptap/core';
 	import type { PanelState } from '../state/panel.svelte';
 	import { ariaShortcut } from '../state/toolbar.svelte';
+	import { focusPanelOnOpen } from '../panel-focus';
 
 	type MenuItem = {
 		key: string;
@@ -28,46 +29,42 @@
 		withEditor: (fn: (editor: Editor) => void) => boolean;
 	} = $props();
 
-	let rootEl: HTMLDivElement | null = null;
+	let rootEl: HTMLDivElement | null = $state(null);
 	// Focus the active row on open so keyboard users land on the current
 	// value (roving arrows take it from there). Runs once per mount — the
-	// panel unmounts on close, so no update loop. Enters when focus is
-	// already inside the panel (re-render) or the opener was keyboard-driven
-	// (trigger matches :focus-visible, same contract as TableGrid) — a mouse
-	// open keeps focus on the trigger instead of yanking it.
+	// panel unmounts on close, so no update loop. Shared conditional contract
+	// via focusPanelOnOpen (same as PalettePanel/TableGrid).
 	$effect(() => {
-		if (!rootEl) return;
-		const active = rootEl.querySelector<HTMLButtonElement>('.ed-item.is-on');
-		if (!active) return;
-		if (rootEl.contains(document.activeElement)) {
-			active.focus();
-			return;
-		}
-		const trigger = panel.openTriggerEl;
-		try {
-			if (trigger && trigger === document.activeElement && trigger.matches(':focus-visible')) {
-				active.focus();
-			}
-		} catch {
-			// matches() can throw in jsdom — mouse-open path keeps focus.
-		}
+		focusPanelOnOpen(rootEl, panel.openTriggerEl, '.ed-item.is-on');
 	});
 </script>
 
 <!-- role="menu" (not dialog): pure command list. The role spread across
-     popups is deliberate — see docs/editor.md, "Accessibility conventions". -->
-<div
-	bind:this={rootEl}
-	class="ed-panel ed-panel--menu"
-	role="menu"
-	aria-label="Formatting options"
-	tabindex="-1"
-	use:panel.panelAction
-	onkeydown={panel.panelKeys}
->
-	{#if items.length === 0}
+     popups is deliberate — see docs/editor.md, "Accessibility conventions".
+     Empty state renders as a dialog (not a menu containing a status — a
+     menu may only contain menuitems, same rule as the slash popup). -->
+{#if items.length === 0}
+	<div
+		bind:this={rootEl}
+		class="ed-panel ed-panel--menu"
+		role="dialog"
+		aria-label="Formatting options"
+		tabindex="-1"
+		use:panel.panelAction
+		onkeydown={panel.panelKeys}
+	>
 		<div class="ed-item-lbl ed-item--empty" role="status">No options</div>
-	{:else}
+	</div>
+{:else}
+	<div
+		bind:this={rootEl}
+		class="ed-panel ed-panel--menu"
+		role="menu"
+		aria-label="Formatting options"
+		tabindex="-1"
+		use:panel.panelAction
+		onkeydown={panel.panelKeys}
+	>
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}
 			<button
@@ -99,5 +96,5 @@
 				{/if}
 			</button>
 		{/each}
-	{/if}
-</div>
+	</div>
+{/if}

@@ -3,28 +3,21 @@
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { TABLE_GRID_CELLS } from '../state/table-grid.svelte';
+	import { focusPanelOnOpen } from '../panel-focus';
 
 	let { panel, grid }: { panel: PanelState; grid: TableGridState } = $props();
 
+	// Screen-reader announcement tracks keyboard focus only — mouse hover
+	// updates the visual preview every cell, which would spam the live region
+	// on every pointer move. Focus (Tab/arrow keys) sets both the preview and
+	// the announcement; hover sets the preview alone.
+	let announced: { rows: number; cols: number } | null = $state(null);
+
 	// Autofocus 1×1 so keyboard users can arrow immediately (roving tabindex
-	// takes it from there) — but only when focus is already inside the grid
-	// or the opener was keyboard-driven (trigger matches :focus-visible). A
-	// mouse open keeps focus on the trigger instead of yanking it (same
-	// contract as MenuPanel's conditional focus).
+	// takes it from there) — shared conditional contract via focusPanelOnOpen
+	// (same as MenuPanel): a mouse open keeps focus on the trigger.
 	onMount(() => {
-		const root = grid.tableGridEl;
-		if (!root) return;
-		const active = document.activeElement as HTMLElement | null;
-		const trigger = panel.openTriggerEl;
-		let keyboardOpen: boolean;
-		try {
-			keyboardOpen = !!trigger && trigger === active && trigger.matches(':focus-visible');
-		} catch {
-			keyboardOpen = false;
-		}
-		if (root.contains(active) || keyboardOpen) {
-			root.querySelector<HTMLButtonElement>('[data-row="1"][data-col="1"]')?.focus();
-		}
+		focusPanelOnOpen(grid.tableGridEl, panel.openTriggerEl, '[data-row="1"][data-col="1"]');
 	});
 </script>
 
@@ -59,18 +52,25 @@
 						tabindex={grid.tableHover === null && rows === 1 && cols === 1 ? 0 : isActive ? 0 : -1}
 						aria-label={`${rows} by ${cols} table`}
 						onmouseenter={() => (grid.tableHover = { rows, cols })}
-						onfocus={() => (grid.tableHover = { rows, cols })}
+						onfocus={() => {
+							grid.tableHover = { rows, cols };
+							announced = { rows, cols };
+						}}
 						onclick={() => grid.insertTableFromGrid()}
 					></button>
 				{/each}
 			</div>
 		{/each}
 	</div>
-	<div class="ed-tgrid-lbl" aria-live="polite" aria-atomic="true">
+	<div class="ed-tgrid-lbl" aria-hidden="true">
 		{#if grid.tableHover}
 			Insert {grid.tableHover.rows} × {grid.tableHover.cols} table
 		{:else}
 			Choose table size
 		{/if}
 	</div>
+	<!-- Keyboard-only live region (see above): mouse hover never lands here. -->
+	<span class="ed-sr-only" aria-live="polite" aria-atomic="true">
+		{#if announced}Insert {announced.rows} by {announced.cols} table{/if}
+	</span>
 </div>

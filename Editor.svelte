@@ -30,6 +30,7 @@
 	import TooltipOverlay from './components/TooltipOverlay.svelte';
 	import MenuPanel from './components/MenuPanel.svelte';
 	import PalettePanel from './components/PalettePanel.svelte';
+	import PanelShell from './components/PanelShell.svelte';
 	import './tokens.css';
 	import './editor.css';
 
@@ -359,15 +360,9 @@
 	{/if}
 	{#if panel.openMenu === 'link'}
 		<!-- Toolbar-opened link form: anchored at its trigger like Find/Align,
-	     but rendering the SAME shared LinkForm (state lives in the bubble). -->
-		<div
-			class="ed-panel ed-panel--link"
-			role="dialog"
-			aria-label="Add or edit link"
-			tabindex="-1"
-			use:panel.panelAction
-			onkeydown={panel.panelKeys}
-		>
+		     but rendering the SAME shared LinkForm (state lives in the bubble).
+		     Shared chrome via PanelShell (same as MenuPanel/PalettePanel). -->
+		<PanelShell {panel} role="dialog" label="Add or edit link" extraClass="ed-panel--link">
 			<LinkForm
 				{panel}
 				bind:linkUrl={bubble.contextLinkUrl}
@@ -378,7 +373,7 @@
 				href={toolbar.tb.link ? bubble.linkHref : ''}
 				{withEditor}
 			/>
-		</div>
+		</PanelShell>
 	{/if}
 	{#if panel.openMenu === 'find'}
 		<FindPanel {panel} {find} {readonly} closeFindBar={find.close} />

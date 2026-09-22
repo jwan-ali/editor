@@ -96,6 +96,8 @@ export type LanguageMenu = {
 	rows: LanguageMenuRow[];
 	/** Re-mark the row matching `language` (aria-selected + .is-on). */
 	syncSelection: (language: string) => void;
+	/** Filter input (null in jsdom-less SSR callers that never open the menu). */
+	filterInput?: HTMLInputElement | null;
 };
 
 /** Shared row-marking for the language menu: toggles .is-on + aria-selected
@@ -156,25 +158,45 @@ export function buildLanguageMenu(opts: {
 	el.setAttribute('role', 'listbox');
 	el.setAttribute('aria-label', 'Code language');
 	const rows: LanguageMenuRow[] = [];
+	const headers: HTMLDivElement[] = [];
+
+	// Typeahead filter: ~40 rows are unscrollable-by-arrow alone. The input
+	// sits outside the listbox (a listbox may only contain options) and hides
+	// non-matching rows + emptied group headers instead of rebuilding.
+	const filterInput = document.createElement('input');
+	filterInput.type = 'search';
+	filterInput.className = 'code-lang-filter';
+	filterInput.placeholder = 'Filter languages…';
+	filterInput.setAttribute('aria-label', 'Filter languages');
+	filterInput.autocomplete = 'off';
+	filterInput.spellcheck = false;
+	el.append(filterInput);
+
+	const listEl = document.createElement('div');
+	listEl.className = 'code-lang-list';
+	listEl.setAttribute('role', 'group');
+	listEl.setAttribute('aria-label', 'Languages');
+	el.append(listEl);
 
 	// Build the check icon once per menu (not once per row): ~40 rows share
 	// the same static SVG, so clone it into each row instead of constructing
 	// per row.
 	const checkTpl = buildCheck();
 
-	const addRow = (value: string, label: string) => {
+	const addRow = (value: string, label: string, group?: string) => {
 		const row = document.createElement('button');
 		row.type = 'button';
 		row.className = 'code-lang-opt';
 		row.setAttribute('role', 'option');
 		row.setAttribute('tabindex', '-1');
+		if (group) row.dataset.group = group;
 		row.append(checkTpl.cloneNode(true));
 		const lbl = document.createElement('span');
 		lbl.className = 'code-lang-opt-lbl';
 		lbl.textContent = label;
 		row.append(lbl);
 		row.addEventListener('click', () => opts.onPick(value));
-		el.append(row);
+		listEl.append(row);
 		rows.push({ value, label, row });
 	};
 
@@ -184,10 +206,12 @@ export function buildLanguageMenu(opts: {
 			const header = document.createElement('div');
 			header.className = 'code-lang-group';
 			header.setAttribute('role', 'presentation');
+			header.dataset.group = item.group;
 			header.textContent = item.group;
-			el.append(header);
+			listEl.append(header);
+			headers.push(header);
 		} else {
-			addRow(item.value, item.label);
+			addRow(item.value, item.label, item.group);
 		}
 	}
 	// Keep the current language pickable even if no grammar matches
@@ -197,12 +221,48 @@ export function buildLanguageMenu(opts: {
 		addRow(current, current);
 	}
 
+	function applyFilter(query: string): void {
+		const q = query.trim().toLowerCase();
+		if (!q) {
+			for (const { row } of rows) row.hidden = false;
+			for (const h of headers) h.hidden = false;
+			return;
+		}
+		for (const { value, label, row } of rows) {
+			row.hidden = !(label.toLowerCase().includes(q) || value.toLowerCase().includes(q));
+		}
+		// A group header survives only while at least one of its rows does;
+		// the ungrouped `auto` row has no header to maintain.
+		for (const h of headers) {
+			const group = h.dataset.group ?? '';
+			const anyVisible = rows.some((r) => r.row.dataset.group === group && !r.row.hidden);
+			h.hidden = !anyVisible;
+		}
+	}
+
+	filterInput.addEventListener('input', () => applyFilter(filterInput.value));
+	filterInput.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			opts.onClose();
+			return;
+		}
+		if (e.key === 'ArrowDown' || e.key === 'Enter') {
+			e.preventDefault();
+			const first = rows.find((r) => !r.row.hidden)?.row;
+			first?.focus({ preventScroll: true });
+		}
+	});
+
 	// Shared floating-menu contract: Escape refocuses the trigger, Tab
 	// dismisses (browser focus moves on), arrows rove the rows.
 	el.addEventListener('keydown', (e) => {
+		// Typing in the filter must not rove — its own keydown owns
+		// Escape/ArrowDown/Enter above.
+		if (e.target === filterInput && e.key !== 'Tab') return;
 		handleMenuKeys(e, {
-			container: el,
-			itemSelector: '.code-lang-opt',
+			container: listEl,
+			itemSelector: '.code-lang-opt:not([hidden])',
 			close: opts.onClose,
 			trigger: opts.trigger
 		});
@@ -212,7 +272,7 @@ export function buildLanguageMenu(opts: {
 		markSelectedRow(rows, language);
 	}
 
-	return { el, rows, syncSelection };
+	return { el, rows, syncSelection, filterInput };
 }
 
 // ── Testable node-view factory ───────────────────────────────────────
@@ -267,6 +327,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	let trigger: HTMLButtonElement | null = null;
 	let labelEl: HTMLSpanElement | null = null;
 	let menu: HTMLDivElement | null = null;
+	let filterInputEl: HTMLInputElement | null = null;
 	let open = false;
 	let rows: LanguageMenuRow[] = [];
 
@@ -337,6 +398,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			onClose: () => close(true)
 		});
 		rows = m.rows;
+		filterInputEl = m.filterInput ?? null;
 		return m.el;
 	}
 
@@ -358,6 +420,21 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		menu.style.top = `${top}px`;
 	}
 
+	function menuMountTarget(): HTMLElement | DocumentFragment {
+		// Shadow-root-safe mount (same seam as pickImageFile/openInNewTab):
+		// inside a shadow host the menu must mount under the trigger's root —
+		// document.body would land outside it.
+		try {
+			const root = trigger?.getRootNode?.() as ShadowRoot | Document | null;
+			if (root instanceof ShadowRoot) return root;
+			const wrap = trigger?.closest?.('.tiptap-wrap') as HTMLElement | null;
+			if (wrap) return wrap;
+		} catch {
+			// Detached trigger — fall through to the body default.
+		}
+		return document.body;
+	}
+
 	function onDocPointerDown(e: PointerEvent) {
 		if (
 			menu &&
@@ -369,10 +446,13 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	}
 	function onWindowChange(e: Event) {
 		// The menu's own internal scroll (its overflow-y list, e.g. from
-		// focusing/arrowing to an out-of-view row) must not close it —
-		// only scrolls of the page or other ancestors should.
+		// focusing/arrowing to an out-of-view row) must not move it — only
+		// scrolls of the page or other ancestors reposition. Reposition
+		// instead of closing (panels/bubbles do the same): scrolling the doc
+		// with the picker open no longer dismisses it.
 		if (e.target === menu) return;
-		close(false);
+		if (e.target instanceof Node && menu?.contains(e.target)) return;
+		positionMenu();
 	}
 
 	function openMenu() {
@@ -392,12 +472,18 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 				menu.contains(document.activeElement) ? document.activeElement : null
 			) as HTMLElement | null;
 			const focusedValue = rows.find((r) => r.row === focused)?.value;
+			const filterValue = filterInputEl?.value ?? '';
 			menu.remove();
 			menu = buildMenu();
 			syncSelection();
-			document.body.append(menu);
+			menuMountTarget().append(menu);
 			positionMenu();
 			menu.scrollTop = scrollTop;
+			// Preserve the filter across the grammar rebuild.
+			if (filterInputEl && filterValue) {
+				filterInputEl.value = filterValue;
+				filterInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+			}
 			const refocus =
 				(focusedValue ? rows.find((r) => r.value === focusedValue)?.row : null) ??
 				rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''))?.row;
@@ -405,26 +491,30 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		});
 		menu = buildMenu();
 		syncSelection();
-		document.body.append(menu);
+		menuMountTarget().append(menu);
 		positionMenu();
 		trigger.classList.add('is-open');
 		trigger.setAttribute('aria-expanded', 'true');
 		document.addEventListener('pointerdown', onDocPointerDown, true);
 		window.addEventListener('scroll', onWindowChange, true);
 		window.addEventListener('resize', onWindowChange);
-		// Native selects reveal the selected option when opened. Focus
-		// without scrolling (the scroll listener would otherwise see it),
-		// then bring the row into view within the menu container only —
-		// never the page behind it.
-		const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
-		current?.row.focus({ preventScroll: true });
-		if (current && menu) {
-			const menuTop = menu.scrollTop;
-			const menuBottom = menuTop + menu.clientHeight;
-			const rowTop = current.row.offsetTop;
-			const rowBottom = rowTop + current.row.offsetHeight;
-			if (rowTop < menuTop) menu.scrollTop = rowTop;
-			else if (rowBottom > menuBottom) menu.scrollTop = rowBottom - menu.clientHeight;
+		// Focus the filter so typing narrows the list immediately; the
+		// current row stays marked (.is-on) and ArrowDown jumps to it.
+		// Falls back to the row when the filter is unavailable.
+		if (filterInputEl) {
+			filterInputEl.value = '';
+			filterInputEl.focus({ preventScroll: true });
+		} else {
+			const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
+			current?.row.focus({ preventScroll: true });
+			if (current && menu) {
+				const menuTop = menu.scrollTop;
+				const menuBottom = menuTop + menu.clientHeight;
+				const rowTop = current.row.offsetTop;
+				const rowBottom = rowTop + current.row.offsetHeight;
+				if (rowTop < menuTop) menu.scrollTop = rowTop;
+				else if (rowBottom > menuBottom) menu.scrollTop = rowBottom - menu.clientHeight;
+			}
 		}
 	}
 
@@ -433,6 +523,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		open = false;
 		menu?.remove();
 		menu = null;
+		filterInputEl = null;
 		document.removeEventListener('pointerdown', onDocPointerDown, true);
 		window.removeEventListener('scroll', onWindowChange, true);
 		window.removeEventListener('resize', onWindowChange);

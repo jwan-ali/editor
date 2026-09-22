@@ -78,6 +78,9 @@ export {
 	type SlashCommandPopupState
 } from './slash-command.svelte';
 
+// --- Panel chrome (for a host that re-skins floating panels) ---
+export { focusPanelOnOpen } from './panel-focus';
+
 // --- Placement / a11y primitives ---
 export { wrapIndex, roveFocus, focusEdge, handleMenuKeys, handleEscape } from './roving';
 export type { AnchorGap } from './placement';

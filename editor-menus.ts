@@ -1,7 +1,7 @@
 import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { mergeOrSplit } from './table-handles';
-import { openInNewTab } from './link-url';
+import { isSafeHref, openInNewTab } from './link-url';
 import { selectElement, deleteImageAtElement } from './menu-dom';
 import {
 	ArrowUpRight,
@@ -218,7 +218,15 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		label: 'Open',
 		icon: ArrowUpRight,
 		readonlySafe: true,
-		run: ({ editor, href, src }) => openInNewTab(href ?? src, editorMount(editor))
+		run: ({ editor, href, src }) => {
+			const url = href ?? src;
+			// Unsafe hrefs render disabled in the bubble — but a programmatic
+			// dispatch (or a stale anchor) must not silently no-op either.
+			// Return false so callers can tell reject from success.
+			if (!isSafeHref(url)) return false;
+			openInNewTab(url, editorMount(editor));
+			return true;
+		}
 	},
 	copy: {
 		id: 'copy',

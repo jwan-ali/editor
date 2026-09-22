@@ -200,7 +200,6 @@ export const slashCommands: SlashCommandItem[] = [
 				else console.error(UPLOAD_IN_FLIGHT_MESSAGE);
 				return;
 			}
-			editor.chain().focus().deleteRange(range).run();
 			// Anchor the picker inside the editor's root so it stays within a shadow
 			// host — document.body would be outside a shadow root.
 			const viewDom = editor.view.dom as HTMLElement;
@@ -215,15 +214,24 @@ export const slashCommands: SlashCommandItem[] = [
 			const abortOnDestroy = () => controller.abort();
 			editor.on('destroy', abortOnDestroy);
 			slashUploading.add(editor);
+			setPopupUploading(editor, true);
 			pickImageFile('image/*', container, controller.signal)
 				.then((file) => {
-					// The picker can outlive the editor (unmount while the native
-					// dialog is open): never start an upload into a dead instance.
-					if (file && !editor.isDestroyed && !controller.signal.aborted)
-						return uploadViaHost(editor, file, controller.signal);
+					// Cancel leaves the slash query intact — deleting upfront
+					// destroyed typed text even when the user backed out.
+					// The picker can also outlive the editor (unmount while
+					// the native dialog is open): never touch a dead instance.
+					if (!file || editor.isDestroyed || controller.signal.aborted) return;
+					try {
+						editor.chain().focus().deleteRange(range).run();
+					} catch {
+						return;
+					}
+					return uploadViaHost(editor, file, controller.signal);
 				})
 				.finally(() => {
 					slashUploading.delete(editor);
+					setPopupUploading(editor, false);
 					editor.off('destroy', abortOnDestroy);
 				});
 		}
@@ -254,7 +262,22 @@ export type SlashCommandPopupState = {
 	items: SlashCommandItem[];
 	selectedIndex: number;
 	onSelect: (index: number) => void;
+	/** True while the Image pick+upload is in flight — the list disables the
+	 * Image row so a second press cannot spam the picker. Optional so
+	 * test-constructed states without it keep working. */
+	uploading?: boolean;
 };
+
+// Latest live popup per editor so the module-level Image command can flip
+// the list's uploading flag without threading popup state through the
+// suggestion plugin's command args. Set in onStart, cleared in onExit;
+// WeakMap so a leaked popup never pins a dead editor.
+const popupStates = new WeakMap<Editor, SlashCommandPopupState>();
+
+function setPopupUploading(editor: Editor, uploading: boolean): void {
+	const s = popupStates.get(editor);
+	if (s) s.uploading = uploading;
+}
 
 export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 	name: 'slashCommand',
@@ -288,6 +311,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 					const state = $state<SlashCommandPopupState>({
 						items: [],
 						selectedIndex: 0,
+						uploading: false,
 						onSelect: (index) => {
 							const items = props?.items ?? [];
 							if (index >= 0 && index < items.length) props?.command(items[index]);
@@ -299,6 +323,8 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							props = suggestionProps;
 							state.items = suggestionProps.items;
 							state.selectedIndex = 0;
+							state.uploading = false;
+							popupStates.set(suggestionProps.editor, state);
 							lastQuery = suggestionProps.query;
 							// The plugin appends `popup` to document.body and floats
 							// it at the caret — mount the Svelte component after so
@@ -323,6 +349,12 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							}
 						},
 						onExit: () => {
+							if (props?.editor) popupStates.delete(props.editor);
+							// Reset the flag so a reopen never inherits a stale
+							// spinner from a torn-down pick+upload.
+							state.uploading = false;
+							state.items = [];
+							state.selectedIndex = 0;
 							removeFloating?.();
 							removeFloating = undefined;
 							if (component) {

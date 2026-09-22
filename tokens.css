@@ -18,6 +18,18 @@
 	--ed-primary-fg: #fafafa;
 	--ed-destructive: #dc2626;
 	--ed-amber: #f59e0b;
+	/* Layout rhythm — single home so the skeleton, loader and editor stay in
+	   sync and a re-skinned host cannot drift one surface. */
+	--ed-doc-min-h: 400px;
+	--ed-ctl-h: 1.7rem;
+	/* Stacking order — single home (placement.ts documents the same scale
+	   for JS-positioned surfaces): toolbar 20 < bubble/slash 50 < handles 60
+	   < panels 70 < tooltip 90. */
+	--ed-z-toolbar: 20;
+	--ed-z-bubble: 50;
+	--ed-z-handles: 60;
+	--ed-z-panel: 70;
+	--ed-z-tip: 90;
 	/* Elevation, shared by every surface in the module. --ed-shadow-sm: the
 	   hairline lift on small chrome (toolbar, code-lang trigger, table
 	   handles); --ed-shadow-pop: the floating-surface shadow (panels,

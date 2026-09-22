@@ -83,6 +83,13 @@ button.ed-linkcard-act.ed-danger {
 .tiptap-wrap .ed-tbc {
 	display: inline-flex;
 }
+/* Disabled-action wrappers take focus (the inner button is untabbable):
+   same visible ring as the buttons they stand in for. */
+.ed-tbc[tabindex='0']:focus-visible {
+	outline: 2px solid var(--ed-ring);
+	outline-offset: 1px;
+	border-radius: 0.375rem;
+}
 /* Shared 1.75rem icon-square box for toolbar buttons, context-bubble
    buttons (ed-cmb) and the link form's open-link anchor (ed-form-open).
    One box, one hover/is-on state: color-only variants subclass it. */
@@ -253,7 +260,7 @@ button.ed-danger {
 
 /* Text inputs. */
 .ed-in {
-	height: 1.7rem;
+	height: var(--ed-ctl-h, 1.7rem);
 	min-width: 0;
 	border: 1px solid var(--ed-border);
 	border-radius: 0.375rem;
@@ -275,7 +282,7 @@ button.ed-danger {
 	outline: none;
 }
 .tiptap-edit .tiptap-editor {
-	min-height: 400px;
+	min-height: var(--ed-doc-min-h, 400px);
 	/* The document scrolls inside the editor itself — the content area
 	   is capped to the space under the sticky bars (host chrome + this
 	   toolbar), so editing and find & replace move the editor's scroll
@@ -308,7 +315,7 @@ button.ed-danger {
 .ed-tb {
 	position: sticky;
 	top: var(--ed-header-h, 0px);
-	z-index: 20;
+	z-index: var(--ed-z-toolbar, 20);
 	display: flex;
 	align-items: center;
 	gap: 2px;
@@ -495,6 +502,31 @@ button.ed-danger {
 	max-width: calc(100dvw - 1rem);
 	max-height: 10rem;
 	padding: 0.25rem;
+}
+.code-lang-filter {
+	width: 100%;
+	margin-bottom: 0.25rem;
+	padding: 0.25rem 0.5rem;
+	font: inherit;
+	font-size: 0.75rem;
+	line-height: 1rem;
+	color: var(--ed-popover-fg);
+	background: var(--ed-accent-bg);
+	border: 1px solid var(--ed-border);
+	border-radius: 0.25rem;
+	outline: none;
+}
+.code-lang-filter::placeholder {
+	color: var(--ed-muted-fg);
+}
+.code-lang-filter:focus-visible {
+	outline: 2px solid var(--ed-ring);
+	outline-offset: -1px;
+}
+.code-lang-list {
+	max-height: 7.5rem;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 .code-lang-opt {
 	display: flex;
@@ -779,27 +811,36 @@ button.ed-danger {
 
 /* ── Find & replace highlights ──────────────────────────── */
 /* Decorations from the FindAndReplace extension; amber = any match,
-   deeper = current. */
+   deeper = current. Plain rgb first (older webviews), color-mix over
+   --ed-amber second so a re-skinned amber follows automatically. */
 .tiptap-wrap .find-and-replace-result {
 	border-radius: 0.125rem;
 	background: rgb(245 158 11 / 0.35);
+	background: color-mix(in srgb, var(--ed-amber, #f59e0b) 35%, transparent);
 	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.45);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-amber, #f59e0b) 45%, transparent);
 }
 .tiptap-wrap .find-and-replace-result-current {
 	border-radius: 0.125rem;
 	background: rgb(245 158 11 / 0.7);
+	background: color-mix(in srgb, var(--ed-amber, #f59e0b) 70%, transparent);
 	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.85);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-amber, #f59e0b) 85%, transparent);
 }
 /* Dark: stronger alpha + dark text stays legible over code/pre surfaces. */
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result,
 .tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result {
 	background: rgb(245 158 11 / 0.45);
+	background: color-mix(in srgb, var(--ed-amber, #f59e0b) 45%, transparent);
 	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.6);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-amber, #f59e0b) 60%, transparent);
 }
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result-current,
 .tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result-current {
 	background: rgb(251 191 36 / 0.85);
+	background: color-mix(in srgb, var(--ed-amber, #fbbf24) 85%, transparent);
 	box-shadow: 0 0 0 1px rgb(251 191 36 / 1);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-amber, #fbbf24) 100%, transparent);
 	color: #171717;
 }
 
@@ -816,7 +857,7 @@ button.ed-danger {
    the slash popup uses. The tooltip below keeps its own, from scale 0.95.) */
 .ed-panel {
 	position: fixed;
-	z-index: 70;
+	z-index: var(--ed-z-panel, 70);
 	max-height: calc(100vh - 1rem);
 	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
 	max-height: calc(100dvh - 1rem);
@@ -861,10 +902,10 @@ button.ed-danger {
 .ed-panel--find .ed-in,
 .ed-panel--find button.ed-btn--find,
 .ed-panel--find .ed-btn--icon {
-	height: 1.7rem;
+	height: var(--ed-ctl-h, 1.7rem);
 }
 .ed-panel--find .ed-btn--icon {
-	width: 1.7rem;
+	width: var(--ed-ctl-h, 1.7rem);
 }
 .ed-panel--pal {
 	width: fit-content;
@@ -1063,20 +1104,20 @@ button.ed-clear:hover {
    the text buttons' min-width, which the old `.ed-form > .ed-btn` rule no
    longer reaches now that the buttons live inside `.ed-form-row`. */
 .ed-form--link .ed-form-row > .ed-btn--sm {
-	height: 1.7rem;
+	height: var(--ed-ctl-h, 1.7rem);
 	min-width: 3.25rem;
 	flex-shrink: 0;
 }
 .ed-form--link .ed-form-row > .ed-btn--icon {
-	width: 1.7rem;
-	height: 1.7rem;
+	width: var(--ed-ctl-h, 1.7rem);
+	height: var(--ed-ctl-h, 1.7rem);
 	flex-shrink: 0;
 }
 /* The open-link anchor shares the 1.75rem toolbar icon box globally — shrink
    it only inside the link row so it stays flush with the 1.7rem inputs. */
 .ed-form--link .ed-form-row > .ed-form-open {
-	width: 1.7rem;
-	height: 1.7rem;
+	width: var(--ed-ctl-h, 1.7rem);
+	height: var(--ed-ctl-h, 1.7rem);
 }
 /* Rejected-protocol message (LinkForm): full-width row below the inputs. */
 .ed-form-err {
@@ -1096,12 +1137,12 @@ button.ed-clear:hover {
 /* (Removed: `.ed-form > .ed-btn` — buttons moved into `.ed-form-row`; the
    row rule above owns their sizing now.) */
 .ed-form--ctx .ed-in {
-	height: 1.7rem;
+	height: var(--ed-ctl-h, 1.7rem);
 }
 /* Height-match the bubble's Apply/Cancel to its input, like the find
    bar's Replace/All sit flush with the replace input (one 1.7rem rhythm). */
 .ed-form--ctx .ed-btn {
-	height: 1.7rem;
+	height: var(--ed-ctl-h, 1.7rem);
 }
 .ed-form--ctx {
 	width: 20rem;
@@ -1120,6 +1161,8 @@ button.ed-clear:hover {
 }
 .ed-count {
 	flex-shrink: 0;
+	min-width: 3ch;
+	min-height: 1em;
 	font-size: 0.75rem;
 	color: var(--ed-muted-fg);
 	font-variant-numeric: tabular-nums;
@@ -1201,7 +1244,7 @@ button.ed-ftgl:disabled {
 /* ── Floating context-menu bubble ───────────────────────── */
 .ed-bubble {
 	position: fixed;
-	z-index: 50;
+	z-index: var(--ed-z-bubble, 50);
 	transform: translate(-50%, -100%);
 	border-radius: 0.375rem;
 	border: 1px solid var(--ed-border);
@@ -1295,7 +1338,7 @@ button.ed-linkcard-act:hover {
    scope the raw controls to keep them out of other UI. */
 .tiptap-wrap .tbl-handle {
 	position: fixed;
-	z-index: 60;
+	z-index: var(--ed-z-handles, 60);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -1350,14 +1393,14 @@ button.ed-linkcard-act:hover {
 	outline: 1px solid color-mix(in srgb, var(--ed-primary) 30%, transparent);
 }
 .tbl-bubble {
-	z-index: 60;
+	z-index: var(--ed-z-handles, 60);
 	padding: 0.25rem 0.375rem;
 }
 
 /* ── Skeleton ───────────────────────────────────────────── */
 .ed-skel {
 	display: flex;
-	min-height: 400px;
+	min-height: var(--ed-doc-min-h, 400px);
 	flex-direction: column;
 	gap: 0.75rem;
 	border-radius: 0.5rem;
@@ -1395,7 +1438,7 @@ button.ed-linkcard-act:hover {
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
-	min-height: 400px;
+	min-height: var(--ed-doc-min-h, 400px);
 	border-radius: 0.5rem;
 	border: 1px solid var(--ed-border);
 	padding: 1.5rem;
@@ -1414,7 +1457,7 @@ button.ed-linkcard-act:hover {
    small fade/zoom entrance. */
 .ed-tip {
 	position: fixed;
-	z-index: 90;
+	z-index: var(--ed-z-tip, 90);
 	transform: translate(-50%, -100%);
 	border-radius: 0.375rem;
 	background: var(--ed-primary);

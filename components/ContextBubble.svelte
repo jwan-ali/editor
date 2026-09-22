@@ -15,6 +15,7 @@
 		getViewport
 	} from '../placement';
 	import LinkForm from './LinkForm.svelte';
+	import TipWrap from './TipWrap.svelte';
 	import { mergeOrSplitEnabled } from '../table-handles';
 
 	let {
@@ -337,34 +338,35 @@
 					{@const unsafeOpen =
 						action.id === 'open' &&
 						!isSafeHref(bubble.contextMenu?.href ?? bubble.contextMenu?.src)}
-					{@const cardTip = unsafeOpen
-						? 'Unsafe link — not opened'
-						: isCopyAction(action.id) && copiedFor(action.id)
-							? 'Copied'
-							: action.label}
-					<!-- Wrapper carries the tip when disabled (same pattern as
-					     bubbleButton): `disabled` suppresses pointer events on
-					     the button itself, so the unsafe-Open explanation must
-					     live on the wrapper to stay discoverable. -->
-					<span class="ed-tbc" data-tip={unsafeOpen ? cardTip : undefined}>
+					{@const copied = isCopyAction(action.id) && copiedFor(action.id)}
+					{@const cardTip = unsafeOpen ? 'Unsafe link — not opened' : action.label}
+					<!-- Shared wrapper (see TipWrap): the copy confirmation
+					     announces via the live region — the accessible name
+					     keeps the action (`Copy URL — copied`) instead of
+					     flipping to bare "Copied". -->
+					<TipWrap tip={cardTip} disabled={unsafeOpen} label={cardTip}>
 						<button
 							type="button"
 							class="ed-linkcard-act"
 							class:ed-danger={action.danger}
 							disabled={unsafeOpen}
-							aria-label={cardTip}
+							aria-label={copied ? `${action.label} — copied` : cardTip}
 							onclick={() => runBubbleAction(action)}
 						>
 							{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
-							<span
-								>{isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label}</span
-							>
+							<span>{copied ? 'Copied' : action.label}</span>
 						</button>
-					</span>
+					</TipWrap>
 				{/if}
 			{/each}
 			{#if !readonly}
-				<button type="button" class="ed-linkcard-act" onclick={openEditForm}>
+				<button
+					type="button"
+					class="ed-linkcard-act"
+					aria-label="Edit link"
+					data-tip="Edit link"
+					onclick={openEditForm}
+				>
 					<span>Edit</span>
 				</button>
 			{/if}
@@ -393,23 +395,21 @@
 	tip: string,
 	pressed: boolean | undefined
 )}
-	<!-- Wrapper carries the tooltip: `disabled` suppresses pointer events on
-	     the button itself, so a data-tip on the button would never show for
-	     disabled actions (mergeOrSplit, unsafe Open) — same pattern as
-	     Toolbar's toolButton and FindPanel's findToggle. -->
-	<span class="ed-tbc" data-tip={tip}>
+	<!-- Shared wrapper (see TipWrap) so disabled actions stay keyboard-reachable. -->
+	{@const disabled = isActionDisabled(action.id)}
+	<TipWrap {tip} {disabled} label={tip}>
 		<button
 			type="button"
 			class="ed-cmb"
 			class:ed-danger={action.danger}
 			aria-label={tip}
 			aria-pressed={pressed}
-			disabled={isActionDisabled(action.id)}
+			{disabled}
 			onclick={() => runBubbleAction(action)}
 		>
-			{#if action.icon}<action.icon class="ed-ic"></action.icon>{/if}
+			{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
 		</button>
-	</span>
+	</TipWrap>
 {/snippet}
 
 {#snippet actionRow()}
@@ -433,7 +433,9 @@
 			{:else}
 				{@render bubbleButton(
 					action,
-					isCopyAction(action.id) && copiedFor(action.id) ? 'Copied' : action.label,
+					isCopyAction(action.id) && copiedFor(action.id)
+						? `${action.label} — copied`
+						: action.label,
 					bubblePressed(action.id)
 				)}
 			{/if}
@@ -487,8 +489,9 @@
 		{:else}
 			{@render actionRow()}
 		{/if}
-		<!-- Always-mounted live region: the copy confirmation only swaps the
-		     button label to "Copied", which SR users would never hear. -->
-		<span class="ed-sr-only" aria-live="polite">{copiedActive ? 'Copied' : ''}</span>
 	</div>
 {/if}
+<!-- Live region outside the conditional: the bubble unmounts on close, which
+     would drop a "Copied" announcement mid-flight. Always mounted (find-bar
+     pattern) so the confirmation survives the bubble closing. -->
+<span class="ed-sr-only" aria-live="polite">{copiedActive ? 'Copied' : ''}</span>

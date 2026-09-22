@@ -35,6 +35,7 @@
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
 	import { focusEdge, roveFocus } from '../roving';
+	import TipWrap from './TipWrap.svelte';
 
 	let {
 		panel,
@@ -148,7 +149,9 @@
 	toggle?: boolean,
 	keys?: readonly string[]
 )}
-	<span class="ed-tbc" data-tip={label} data-kbd={shortcut || null}>
+	<!-- Disabled proxy lives in TipWrap (shared wrapper so keyboard users
+	     still reach the tip + label when the inner button leaves tab order). -->
+	<TipWrap tip={label} kbd={shortcut || null} {disabled} {label}>
 		<button
 			type="button"
 			class="ed-tbb"
@@ -161,7 +164,7 @@
 		>
 			<Icon class="ed-ic" aria-hidden="true"></Icon>
 		</button>
-	</span>
+	</TipWrap>
 {/snippet}
 
 {#snippet toolDropdown(

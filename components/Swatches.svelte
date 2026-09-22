@@ -32,6 +32,10 @@
 	// Stored colors can arrive in any case (pasted HTML, older documents);
 	// the palette hexes are lowercase, so compare lowered like colorName does.
 	const cur = $derived(current?.toLowerCase() ?? null);
+	// Retired hex (current not in the palette, non-null) would leave every
+	// radio tabindex=-1 with no tab stop — fall back to the first swatch so
+	// keyboard users can still enter the radiogroup.
+	const curInList = $derived(cur !== null && colors.some((c) => c.toLowerCase() === cur));
 
 	// Roving radiogroup: arrows move among the swatches (the roving tabindex
 	// alone leaves keyboard users stuck after tabbing in). Home/End jump;
@@ -63,15 +67,17 @@
 
 <div class="ed-pal" role="radiogroup" aria-label={groupLabel} tabindex="-1" onkeydown={swatchKeys}>
 	<div class="ed-pal-grid">
-		{#each colors as c (c)}
+		{#each colors as c, idx (c)}
+			{@const isChecked = cur === c.toLowerCase()}
+			{@const isFallback = cur !== null && !curInList && idx === 0}
 			<button
 				type="button"
 				class="ed-sw"
-				class:is-on={cur === c}
+				class:is-on={isChecked}
 				style="--sw: {c};"
 				role="radio"
-				aria-checked={cur === c}
-				tabindex={cur === c ? 0 : -1}
+				aria-checked={isChecked}
+				tabindex={isChecked || isFallback ? 0 : -1}
 				aria-label={colorName(c)}
 				data-tip={colorName(c)}
 				onclick={() => pick(c)}
@@ -83,9 +89,9 @@
 		type="button"
 		class="ed-clear"
 		role="radio"
-		aria-checked={current == null}
-		tabindex={current == null ? 0 : -1}
-		aria-label="No color"
+		aria-checked={current === null}
+		tabindex={current === null ? 0 : -1}
+		aria-label="None"
 		data-tip="None"
 		onclick={() => pick(null)}
 	>

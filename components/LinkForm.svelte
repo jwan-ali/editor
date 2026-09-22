@@ -11,6 +11,7 @@
 	import type { Editor } from '@tiptap/core';
 	import type { PanelState } from '../state/panel.svelte';
 	import { applyLink, isSafeHref, normalizeUrl, openInNewTab } from '../link-url';
+	import TipWrap from './TipWrap.svelte';
 
 	let {
 		panel,
@@ -169,20 +170,22 @@
 			>
 		{/if}
 		{#if compact}
-			<!-- Span keeps the tooltip discoverable while disabled: `disabled`
-			     suppresses pointer events on the button itself, so data-tip lives on
-			     the wrapper (same pattern as Toolbar's toolButton). -->
-			<span class="ed-tbc" data-tip={canOpen ? 'Open link' : 'Enter a valid URL to open'}>
+			<!-- Shared wrapper (see TipWrap) so the disabled open-link stays keyboard-reachable. -->
+			<TipWrap
+				tip={canOpen ? 'Open link' : 'Enter a valid URL to open'}
+				disabled={!canOpen}
+				label="Open link (unavailable — enter a valid URL)"
+			>
 				<button
 					type="button"
 					class="ed-btn ed-btn--icon"
-					aria-label={canOpen ? 'Open link' : 'Open link (disabled — enter a valid URL)'}
+					aria-label={canOpen ? 'Open link' : 'Open link (unavailable — enter a valid URL)'}
 					disabled={!canOpen}
 					onclick={() => openInNewTab(openHref, formMount())}
 				>
 					<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>
 				</button>
-			</span>
+			</TipWrap>
 		{:else if href && isSafeHref(href)}
 			<a
 				class="ed-form-open"

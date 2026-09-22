@@ -57,21 +57,28 @@
 	{:else}
 		<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
 			{#each state.items as item, i (item.title)}
+				{@const uploadingRow = Boolean(state.uploading) && item.title === 'Image'}
 				<button
 					type="button"
 					role="menuitem"
 					tabindex="-1"
 					class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
+					disabled={uploadingRow}
+					aria-disabled={uploadingRow || undefined}
+					aria-label={uploadingRow ? 'Image (uploading…)' : undefined}
 					onmouseenter={() => (state.selectedIndex = i)}
 					onmousedown={(e) => e.preventDefault()}
-					onclick={() => state.onSelect(i)}
+					onclick={() => {
+						if (uploadingRow) return;
+						state.onSelect(i);
+					}}
 				>
 					{#if item.icon}
-						<item.icon class="sc-ic" aria-hidden="true"></item.icon>
+						<item.icon class="sc-ic {uploadingRow ? 'sc-spin' : ''}" aria-hidden="true"></item.icon>
 					{/if}
 					<span class="sc-txt">
 						<span class="sc-title">{item.title}</span>
-						<span class="sc-desc">{item.description}</span>
+						<span class="sc-desc">{uploadingRow ? 'Uploading image…' : item.description}</span>
 					</span>
 				</button>
 			{/each}
@@ -125,9 +132,21 @@
 		background: var(--ed-accent-bg, #f5f5f5);
 		color: var(--ed-accent-fg, #171717);
 	}
+	.sc-item:disabled {
+		opacity: 0.6;
+		cursor: progress;
+	}
 	.sc-item:focus-visible {
 		outline: 2px solid var(--ed-ring, #a3a3a3);
 		outline-offset: -2px;
+	}
+	.sc-pop :global(.sc-spin) {
+		animation: sc-spin 1s linear infinite;
+	}
+	@keyframes sc-spin {
+		to {
+			rotate: 360deg;
+		}
 	}
 	/* Icon size is :global under the popup: the class sits on a lucide <svg>
 	   root, which never receives this component's scope class. */

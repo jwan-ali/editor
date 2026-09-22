@@ -28,7 +28,11 @@ export const MAX_ALT_LENGTH = 100;
 export function sanitizeImageAlt(name: string): string {
 	const base = name.replace(/\.[^.]*$/, '').trim();
 	if (!base) return 'Image';
-	return base.length > MAX_ALT_LENGTH ? base.slice(0, MAX_ALT_LENGTH).trimEnd() : base;
+	// Array.from (not slice): slicing UTF-16 can split a surrogate pair and
+	// leave a lone surrogate in the alt (see filename.ts).
+	const chars = Array.from(base);
+	if (chars.length <= MAX_ALT_LENGTH) return base;
+	return chars.slice(0, MAX_ALT_LENGTH).join('').trimEnd();
 }
 
 /** Grace period after a refocus (or after the picker opens) for browsers that
@@ -199,7 +203,10 @@ export async function uploadImageFile(
 			return { error: 'Image upload failed: unexpected server response.' };
 		}
 		return { url: body.url };
-	} catch {
+	} catch (err) {
+		// Surface the cause for diagnostics (network/CSP vs JSON) — the
+		// user-facing message stays stable so hosts can match on it.
+		console.error('Editor: image upload failed.', err);
 		return { error: 'Image upload failed.' };
 	}
 }
@@ -228,7 +235,8 @@ export async function uploadAndInsertImage(
 	let result: UploadResult;
 	try {
 		result = await upload(file, signal);
-	} catch {
+	} catch (err) {
+		console.error('Editor: image upload failed.', err);
 		result = { error: 'Image upload failed.' };
 	}
 	if (signal?.aborted) return false;
