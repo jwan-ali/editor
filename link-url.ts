@@ -2,7 +2,7 @@
 // hover-bubble edit form). Keeps the page's own relative URLs intact while
 // making bare domains usable.
 
-import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './safe-link';
+import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './constants';
 import type { Editor, JSONContent } from '@tiptap/core';
 
 // Single source of truth for "already has a usable protocol" — shares
@@ -111,6 +111,12 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// this they fall through as relative paths and resolve to a 404.
 	if (/^[^\s/@]+@[^\s/@/]+(\.[^\s/@/]+)*$/.test(value) && value.includes('@'))
 		return `mailto:${value}`;
+	// Dev-server/loopback shapes without a scheme (`localhost:3000/x`,
+	// `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
+	// dot, so without this they stay scheme-less and resolve as relative
+	// paths (404) even though `isSafeHref` accepts them. Normalize to http.
+	if (/^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i.test(stripped))
+		return `http://${stripped}`;
 	// bare domain: something-dot-something TLD-ish at the start, no spaces.
 	// Filenames (`notes.md`, `report.pdf`) match the same shape — when there
 	// is no path/query/fragment and the suffix is a known file extension,

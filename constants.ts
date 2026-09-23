@@ -52,6 +52,37 @@ export function imagesInsertedMessage(count: number): string {
 export const SVG_NOT_SUPPORTED_MESSAGE =
 	'SVG images are not supported — use PNG, JPEG, GIF or WebP.';
 
+/**
+ * Mirror of the tiptap Link extension's default `protocols` list — copied
+ * by hand because the extension does not export it. Re-check on every tiptap
+ * upgrade: if upstream adds a protocol, markdown links using it will be
+ * stripped in `safe-link.ts` until this list matches. Lives here (not in
+ * `safe-link.ts`) so `link-url.ts` normalization stays aligned without
+ * pulling `@tiptap/extension-link` into lightweight consumers — a URL
+ * accepted by `normalizeUrl` must never be stripped by `SafeLink`.
+ */
+export const SAFE_PROTOCOLS = [
+	'http',
+	'https',
+	'ftp',
+	'ftps',
+	'mailto',
+	'tel',
+	'callto',
+	'sms',
+	'cid',
+	'xmpp'
+] as const;
+
+/**
+ * Extra non-executable protocol allowed alongside `SAFE_PROTOCOLS`.
+ * Kept out of the upstream-mirrored list on purpose (it is not a tiptap
+ * default): `file:` links round-trip through markdown export → import
+ * instead of silently losing their mark. `link-url.ts` builds its
+ * allowlist from both, so a URL accepted there is never stripped here.
+ */
+export const FILE_PROTOCOL = 'file';
+
 /** Text colors — mid tones readable on both light and dark backgrounds. */
 export const TEXT_COLORS = [
 	'#ef4444',

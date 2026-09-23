@@ -22,6 +22,15 @@
 	   sync and a re-skinned host cannot drift one surface. */
 	--ed-doc-min-h: 400px;
 	--ed-ctl-h: 1.7rem;
+	/* Shape + motion primitives — single home so hover/focus/disabled states
+	   cannot drift between surfaces. */
+	--ed-radius-sm: 0.25rem;
+	--ed-radius-md: 0.375rem;
+	--ed-radius-lg: 0.5rem;
+	--ed-ring-outline: 2px solid var(--ed-ring);
+	--ed-disabled-opacity: 0.4;
+	--ed-transition-quick: background-color 120ms, color 120ms;
+	--ed-viewport-margin: 8px;
 	/* Stacking order — single home (placement.ts documents the same scale
 	   for JS-positioned surfaces): toolbar 20 < bubble/slash 50 < handles 60
 	   < panels 70 < tooltip 90. */
@@ -33,9 +42,12 @@
 	/* Elevation, shared by every surface in the module. --ed-shadow-sm: the
 	   hairline lift on small chrome (toolbar, code-lang trigger, table
 	   handles); --ed-shadow-pop: the floating-surface shadow (panels,
-	   bubbles, slash popup). Redefined below for dark (higher alphas). */
+	   bubbles, slash popup); --ed-shadow-tip: the tooltip's darker pair
+	   (flies over arbitrary content, unlike panels over the page card).
+	   Redefined below for dark (higher alphas). */
 	--ed-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
 	--ed-shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+	--ed-shadow-tip: 0 10px 15px -3px rgb(0 0 0 / 0.25), 0 4px 6px -4px rgb(0 0 0 / 0.2);
 }
 
 /* Dark mode. Two triggers, OR'd together:
@@ -75,6 +87,7 @@ html.dark .code-lang-menu,
 	   #202020/#262626, so lift the alphas (tooltip keeps its own darker pair). */
 	--ed-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
 	--ed-shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.4);
+	--ed-shadow-tip: 0 10px 15px -3px rgb(0 0 0 / 0.6), 0 4px 6px -4px rgb(0 0 0 / 0.5);
 }
 
 /* Base tokens live on all three scopes above so body-portalled surfaces
@@ -85,11 +98,24 @@ html.dark .code-lang-menu,
 /* Shared entrance: panels, bubbles and the slash popup scale-fade
    identically (130ms, from scale 0.97). Single home — editor.css and
    SlashCommandList.svelte reference it; the tooltip keeps its own
-   (from scale 0.95). */
+   (from scale 0.95). `transform` (not the individual `scale` property) so
+   older webviews (Tauri/WebKitGTK) animate it too. */
 @keyframes ed-pop-in {
 	from {
 		opacity: 0;
-		scale: 0.97;
+		transform: scale(0.97);
+	}
+}
+
+/* Self-contained spinner — single home so the toolbar button (editor.css)
+   and the slash Image row (SlashCommandList.svelte, which imports only
+   tokens.css) cannot drift. */
+.ed-spin {
+	animation: ed-spin 1s linear infinite;
+}
+@keyframes ed-spin {
+	to {
+		transform: rotate(360deg);
 	}
 }
 

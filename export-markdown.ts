@@ -10,9 +10,10 @@ export const REVOKE_OBJECT_URL_MS = 1000;
 /** Turns a page title into a safe download filename. Trailing `.md`
  * suffixes (any case, repeated) are stripped first so `notes.md` does not
  * become `notes.md.md`. Trims first so `notes.MD ` does not become
- * `notes.MD.md`. */
-export function markdownFilename(title: string): string {
-	const stem = title.trim().replace(/(\.md)+$/i, '');
+ * `notes.MD.md`. Nullish titles become `'untitled'` (same as
+ * `safeFilenameBase` — a route handing `undefined` must not throw). */
+export function markdownFilename(title: string | null | undefined): string {
+	const stem = (title ?? '').trim().replace(/(\.md)+$/i, '');
 	return `${safeFilenameBase(stem)}.md`;
 }
 

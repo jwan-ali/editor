@@ -18,13 +18,25 @@ export { createToolbarState, type ToolbarState } from './state/toolbar.svelte';
 // `kbShortcut` (display labels) + `ariaShortcut` (aria-keyshortcuts values)
 // share the lazy platform sniff — import both from here when rewiring.
 export { kbShortcut, ariaShortcut, resetPlatformMemo } from './state/toolbar.svelte';
-export { createFindState, FIND_DEBOUNCE_MS, type FindState } from './state/find.svelte';
+export {
+	createFindState,
+	FIND_DEBOUNCE_MS,
+	FIND_SEED_MAX_CHARS,
+	type FindState
+} from './state/find.svelte';
 export { createContextMenuState, type ContextMenuStore } from './state/context-menu.svelte';
 export { createTooltipState, type TooltipState } from './state/tooltip.svelte';
 export { createTableGridState, TABLE_GRID_SIZE, TABLE_GRID_CELLS } from './state/table-grid.svelte';
 export { createUploadState, type UploadState } from './state/upload.svelte';
 export { createHoverTracker, type HoverTracker } from './state/hover.svelte';
-export { createEditorActions, runContextAction, applyTextColor, applyHighlight } from './actions';
+export {
+	createEditorActions,
+	withEditor,
+	runContextAction,
+	applyTextColor,
+	applyHighlight
+} from './actions';
+export type { EditorActions } from './actions';
 
 // --- Table + DOM helpers (for a host that re-skins table UX) ---
 export {
@@ -40,7 +52,7 @@ export {
 	type HandleSide,
 	type CellGeometry
 } from './table-handles';
-export { selectElement, deleteImageAtElement } from './menu-dom';
+export { editorMount, syncPortalTheme, selectElement, deleteImageAtElement } from './menu-dom';
 
 // --- Code-block language menu (for a host that re-skins the picker) ---
 export {
@@ -54,10 +66,9 @@ export {
 	type CodeBlockNodeView
 } from './code-block-highlight';
 // `buildLanguageOptions`/`GROUP_ORDER` are canonical in the public barrel
-// (`index.ts`) — import from `$lib/editor`, not from here. (A deprecated
-// `internals` re-export alias existed briefly and was removed: nothing in
-// the module or its tests used it, and `internals` is explicitly not part
-// of the drop-in contract.)
+// (`index.ts`) — import from `$lib/editor`, not from here. Only the types
+// re-export here (for rewiring hosts that already import state from this
+// module); the runtime catalog stays in the barrel.
 export type { LanguageOption, GroupedLanguageRow } from './code-languages';
 
 // --- Upload timing (for hosts/tests pinning the picker contract) ---
@@ -79,7 +90,7 @@ export {
 } from './slash-command.svelte';
 
 // --- Panel chrome (for a host that re-skins floating panels) ---
-export { focusPanelOnOpen } from './panel-focus';
+export { focusPanelOnOpen, deferDocumentRefocus } from './panel-focus';
 
 // --- Placement / a11y primitives ---
 export { wrapIndex, roveFocus, focusEdge, handleMenuKeys, handleEscape } from './roving';

@@ -78,7 +78,7 @@ export function ariaShortcut(keys: readonly string[]): string {
 // Paragraph + H1–H4 only (not H5/H6): the schema still parses deeper
 // headings from imports, but the toolbar treats them as paragraph-active
 // (HEADING_PROBES below) rather than growing a six-deep picker. The slash
-// palette mirrors this (H1–H3 + paragraph).
+// palette mirrors this (H1–H4 + paragraph).
 //
 // `shortcut` is a getter (not a module-load string): the label formats on
 // read through the lazy platform sniff, so SSR never bakes the server's

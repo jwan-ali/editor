@@ -19,7 +19,8 @@
 }
 .tiptap-wrap button:focus-visible,
 .tiptap-wrap input:focus-visible,
-.tiptap-wrap select:focus-visible {
+.tiptap-wrap select:focus-visible,
+.tiptap-wrap a:focus-visible {
 	outline: 2px solid var(--ed-ring);
 	outline-offset: 1px;
 }
@@ -36,17 +37,9 @@
 	height: 0.75rem;
 	flex-shrink: 0;
 }
-/* Self-contained spinner (no Tailwind dependency): the toolbar upload
-   button swaps to it while imageUploading. Reduced-motion collapses it
-   via the tokens.css guard. */
-.tiptap-wrap .ed-spin {
-	animation: ed-spin 1s linear infinite;
-}
-@keyframes ed-spin {
-	to {
-		transform: rotate(360deg);
-	}
-}
+/* Self-contained spinner lives in tokens.css (shared with the slash
+   popup, which imports only tokens.css) — no local duplicate. Reduced-motion
+   collapses it via the tokens.css guard. */
 .tiptap-wrap .ed-dim {
 	color: var(--ed-muted-fg);
 }
@@ -205,14 +198,17 @@ button.ed-btn--ghost:hover {
 	color: var(--ed-accent-fg);
 }
 /* Outlined buttons — the quiet bordered control used by the link form's
-	   Apply/Cancel, matching the find bar's Replace/All (`.ed-btn--find`).
+	   Apply/Cancel, matching the find bar's Replace/All (`.ed-btn--find`
+	   extends the same border/color/transparent base with its own sizing).
 	   `button.` prefix is explicitness (see above). */
-button.ed-btn--outline {
+button.ed-btn--outline,
+button.ed-btn--find {
 	border: 1px solid var(--ed-border);
 	color: var(--ed-fg);
 	background: transparent;
 }
-button.ed-btn--outline:hover {
+button.ed-btn--outline:hover,
+button.ed-btn--find:hover {
 	border-color: var(--ed-ring);
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
@@ -228,14 +224,6 @@ button.ed-btn--find {
 	padding: 0 0.625rem;
 	font-size: 0.8125rem;
 	font-weight: 500;
-	border: 1px solid var(--ed-border);
-	color: var(--ed-fg);
-	background: transparent;
-}
-button.ed-btn--find:hover {
-	border-color: var(--ed-ring);
-	background: var(--ed-accent-bg);
-	color: var(--ed-accent-fg);
 }
 button.ed-btn--icon {
 	width: 2rem;
@@ -578,7 +566,7 @@ button.ed-danger {
 .code-lang-group {
 	margin-top: 0.375rem;
 	padding: 0.25rem 0.5rem 0.125rem;
-	font-size: 10px;
+	font-size: 0.625rem;
 	font-weight: 600;
 	letter-spacing: 0.08em;
 	text-transform: uppercase;
@@ -589,7 +577,9 @@ button.ed-danger {
 }
 
 /* ── Code token colors (highlight.js classes) ────────── */
-/* GitHub-style palettes, keyed to the component's dark/light themes. */
+/* Fixed GitHub light/dark palettes (not --ed-* tokens) on purpose: code
+   colors track the highlight.js GitHub theme, not the host re-skin — a host
+   overriding --ed-* must not silently recolor code semantics. */
 .tiptap-wrap .tiptap pre code .hljs-comment,
 .tiptap-wrap .tiptap pre code .hljs-quote {
 	color: #6e7781;
@@ -753,6 +743,12 @@ button.ed-danger {
 	pointer-events: none;
 	background: var(--ed-primary);
 	opacity: 0.15;
+}
+/* Dark: near-invisible at 0.15 on dark surfaces — mirror the find-highlight
+   pattern with a stronger wash. */
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .selectedCell::after,
+.tiptap-wrap[data-ed-theme='dark'] .selectedCell::after {
+	opacity: 0.32;
 }
 
 /* ── Task lists (GFM checkboxes) ───────────────────────── */
@@ -945,6 +941,13 @@ button.ed-tcell:hover,
 button.ed-tcell:focus-visible {
 	border-color: var(--ed-ring);
 }
+/* Keyboard focus needs more than the hover border tint: same 2px ring the
+   menu rows use, so arrowing the grid is distinguishable from the hover
+   preview (`.is-on`) at a glance. */
+button.ed-tcell:focus-visible {
+	outline: 2px solid var(--ed-ring);
+	outline-offset: -2px;
+}
 /* The highlighted rectangle from the top-left corner to the hovered
    cell — the "selection" previewing the table that will be inserted. */
 button.ed-tcell.is-on {
@@ -1134,20 +1137,6 @@ button.ed-clear:hover {
 	flex: 1;
 	min-width: 0;
 }
-/* (Removed: `.ed-form > .ed-btn` — buttons moved into `.ed-form-row`; the
-   row rule above owns their sizing now.) */
-.ed-form--ctx .ed-in {
-	height: var(--ed-ctl-h, 1.7rem);
-}
-/* Height-match the bubble's Apply/Cancel to its input, like the find
-   bar's Replace/All sit flush with the replace input (one 1.7rem rhythm). */
-.ed-form--ctx .ed-btn {
-	height: var(--ed-ctl-h, 1.7rem);
-}
-.ed-form--ctx {
-	width: 20rem;
-	max-width: calc(100vw - 2rem);
-}
 .ed-row {
 	display: flex;
 	align-items: center;
@@ -1214,7 +1203,7 @@ button.ed-ftgl {
 	border: 1px solid transparent;
 	border-radius: 0.375rem;
 	padding: 0 0.25rem;
-	font-size: 11px;
+	font-size: 0.6875rem;
 	line-height: 1rem;
 	font-weight: 500;
 	color: var(--ed-muted-fg);
@@ -1316,11 +1305,8 @@ button.ed-linkcard-act:hover {
 .ed-bubble-form {
 	padding: 0.25rem;
 }
-.ed-form--compact .ed-in {
-	width: 14rem;
-}
 /* Stacked link variant keeps its own width in the bubble: the inputs go
-   full-width of the form instead of the legacy 14rem single row. */
+   full-width of the form instead of a legacy fixed single row. */
 .ed-form--link.ed-form--compact {
 	width: 16rem;
 	max-width: calc(100vw - 2rem);
@@ -1477,19 +1463,24 @@ button.ed-linkcard-act:hover {
 	text-align: center;
 	pointer-events: none;
 	/* Same geometry as --ed-shadow-pop but darker alphas: the tooltip
-	   flies over arbitrary content, unlike panels over the page card. */
-	box-shadow:
-		0 10px 15px -3px rgb(0 0 0 / 0.25),
-		0 4px 6px -4px rgb(0 0 0 / 0.2);
+	   flies over arbitrary content, unlike panels over the page card.
+	   Single home in tokens.css (--ed-shadow-tip, with a dark bump). */
+	box-shadow: var(--ed-shadow-tip);
 	animation: ed-tip-in 130ms ease-out;
 }
-@supports (background: color-mix(in srgb, red 50%, transparent)) {
-	.ed-tip {
-		border-color: color-mix(in srgb, var(--ed-primary-fg) 22%, transparent);
-	}
-	.ed-tip-kbd {
-		background: color-mix(in srgb, var(--ed-primary-fg) 18%, transparent);
-	}
+/* Plain fallback first (older webviews), color-mix second — same idiom as
+   the find highlights above (not a separate @supports block). */
+.ed-tip {
+	border-color: var(--ed-primary-fg);
+}
+.ed-tip {
+	border-color: color-mix(in srgb, var(--ed-primary-fg) 22%, transparent);
+}
+.ed-tip-kbd {
+	background: var(--ed-primary-fg);
+}
+.ed-tip-kbd {
+	background: color-mix(in srgb, var(--ed-primary-fg) 18%, transparent);
 }
 .ed-tip.below {
 	transform: translate(-50%, 0);
@@ -1497,7 +1488,7 @@ button.ed-linkcard-act:hover {
 @keyframes ed-tip-in {
 	from {
 		opacity: 0;
-		scale: 0.95;
+		transform: scale(0.95);
 	}
 }
 .ed-tip-kbd {
@@ -1505,7 +1496,7 @@ button.ed-linkcard-act:hover {
 	border-radius: 0.25rem;
 	padding: 0 0.25rem;
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 10px;
+	font-size: 0.625rem;
 	background: var(--ed-primary-fg);
 	/* color-mix enhancement lives in the @supports block above. */
 }
@@ -1567,11 +1558,58 @@ button.ed-linkcard-act:hover {
 	}
 }
 
+/* Narrow viewports (320px): the find field's toggle clearance (5rem) eats
+   ~30% of the input — keep the bar usable by letting the panel go full-width
+   and stacking its rows instead of squeezing one line. The link row already
+   wraps via flex-wrap; the find bar stacks here. */
+@media (max-width: 380px) {
+	.ed-panel--find {
+		max-width: calc(100vw - 1rem);
+		max-width: calc(100dvw - 1rem);
+	}
+	.ed-panel--find .ed-form-row {
+		flex-wrap: wrap;
+	}
+}
+
+/* ── Forced colors (Windows High Contrast) ──────────────── */
+/* Box-shadow rings and translucent washes flatten in forced-colors mode,
+   so selection and focus fall back to system-Highlight outlines. Unscoped
+   like the coarse-pointer block: some surfaces mount at document.body
+   outside .tiptap-wrap. */
+@media (forced-colors: active) {
+	button.ed-sw.is-on,
+	button.ed-sw:hover {
+		box-shadow: none;
+		outline: 2px solid Highlight;
+		outline-offset: 1px;
+	}
+	button.ed-tcell.is-on {
+		border-color: Highlight;
+		outline: 1px solid Highlight;
+	}
+	button.ed-item.is-on,
+	.code-lang-opt.is-on {
+		outline: 1px solid Highlight;
+	}
+	.tiptap-wrap .tiptap .selectedCell::after {
+		background: Highlight;
+		opacity: 0.35;
+	}
+	.tiptap-wrap .find-and-replace-result-current {
+		outline: 2px solid Highlight;
+	}
+	.tiptap-wrap .tbl-preview {
+		outline: 2px solid Highlight;
+	}
+}
+
 /* ── Print ────────────────────────────────────────────────── */
 /* Editor chrome is interactive UI (toolbar, handles, bubbles, panels,
    tooltips, find bar): none of it belongs on paper. The document itself
    (.tiptap) prints normally. Body-portalled surfaces (.code-lang-menu,
-   .sc-pop) are covered too — they live outside .tiptap-wrap. */
+   .sc-pop) are covered too — they live outside .tiptap-wrap. The chunk-load
+   failure is transient UI as well (a reload prompt, not content). */
 @media print {
 	.ed-tb,
 	.tbl-handle,
@@ -1585,11 +1623,42 @@ button.ed-linkcard-act:hover {
 	.code-lang-menu,
 	.code-lang-btn,
 	.ed-imgerr,
+	.ed-loadfail,
 	.ed-skel {
 		display: none !important;
 	}
 	.tiptap-edit .tiptap-editor {
 		max-height: none;
 		overflow: visible;
+	}
+	/* Paper has no scroll container: uncap code/table/image overflow and
+	   keep blocks intact instead of clipping or splitting mid-row. */
+	.tiptap-wrap .tiptap pre,
+	.tiptap-wrap .tiptap table {
+		overflow: visible;
+		max-width: 100%;
+	}
+	.tiptap-wrap .tiptap pre,
+	.tiptap-wrap .tiptap table,
+	.tiptap-wrap .tiptap blockquote,
+	.tiptap-wrap .tiptap img {
+		break-inside: avoid;
+	}
+	.tiptap-wrap .tiptap table {
+		width: 100%;
+	}
+	/* Ink-safe: dark surfaces print as-is without a force-light pass;
+	   keep text dark-on-light so code stays legible on paper. */
+	.tiptap-wrap .tiptap {
+		color: #000;
+		background: #fff;
+		print-color-adjust: economy;
+	}
+	/* Paper copies have no hover: append destinations for http(s) links
+	   (relative anchors print as-is). */
+	.tiptap-wrap .tiptap a[href^='http']::after {
+		content: ' (' attr(href) ')';
+		font-size: 0.85em;
+		word-break: break-all;
 	}
 }

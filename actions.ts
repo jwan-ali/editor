@@ -12,14 +12,17 @@ import type { Editor } from '@tiptap/core';
 import { contextMenuRegistry, type MenuTargetType } from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
 
-/** Run `fn` against the editor when one exists; silent no-op before mount. Returns whether it dispatched. */
-export function withEditor(
+/** Run `fn` against the editor when one exists; silent no-op before mount.
+ * Returns the callback's value (`true` for void callbacks, preserving the
+ * historic boolean contract), or `false` when no editor was ready. Reads
+ * can go through one prop instead of threading `getEditor` alongside. */
+export function withEditor<T>(
 	editor: Editor | null | undefined,
-	fn: (editor: Editor) => void
-): boolean {
+	fn: (editor: Editor) => T
+): T | boolean {
 	if (!editor || editor.isDestroyed) return false;
-	fn(editor);
-	return true;
+	const result = fn(editor);
+	return (result ?? true) as T | boolean;
 }
 
 export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> & {
@@ -28,9 +31,10 @@ export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> 
 };
 
 /**
- * Dispatch a context-menu registry action by id. Returns true when an action
- * was found and dispatched, false when the id is unknown or there is no
- * editor (callers ignoring the result keep the old fire-and-forget behavior).
+ * Dispatch a context-menu registry action by id. Returns the action's result
+ * (`false` for unknown ids / missing editors / unsafe-URL rejects; `true`
+ * for void dispatches; the Promise for async copy actions). Callers ignoring
+ * the result keep the old fire-and-forget behavior.
  * `ctx` supplies the menu anchor (el/href/src) when one exists. Caret-driven
  * dispatches (table handle header toggles, delete-table) pass none — callers
  * should be explicit about `type: 'table'` when no anchor is involved.
@@ -45,8 +49,8 @@ export function runContextAction(
 	editor: Editor | null | undefined,
 	id: string,
 	ctx: RunContextActionCtx = {}
-): boolean {
-	const action = contextMenuRegistry[id];
+): boolean | Promise<boolean> {
+	const action = Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
 	if (!action) {
 		// A registry typo must not silently render a dead button: dev-warn so
 		// the missing action is found, while production keeps rendering.
@@ -56,8 +60,9 @@ export function runContextAction(
 	if (!action.run || !editor || editor.isDestroyed) return false;
 	if (editor.isEditable === false && !action.readonlySafe) return false;
 	// Anchor-bearing dispatches must name their target type — dev-warn so new
-	// anchors don't hide behind the 'table' fallback below. Production still
-	// dispatches with the fallback so a click never silently no-ops.
+	// anchors don't hide behind the fallback below. Production still
+	// dispatches with an anchor-derived fallback (href → link, src → image,
+	// else table) so a click never silently no-ops.
 	if (!ctx.type && typeof ctx.el !== 'undefined') {
 		if (import.meta.env.DEV)
 			console.warn(`runContextAction("${id}"): missing type with anchor — supply ctx.type`);
@@ -66,28 +71,44 @@ export function runContextAction(
 	// still pass one): the explicit `editor` arg always wins. `type` is spread
 	// last so an explicit-but-undefined ctx.type cannot clobber the fallback.
 	const { editor: _ignored, type, ...rest } = ctx as RunContextActionCtx & { editor?: unknown };
-	action.run({ editor, ...rest, type: type ?? 'table' });
-	return true;
+	const result = action.run({
+		editor,
+		...rest,
+		type: type ?? (rest.href ? 'link' : rest.src ? 'image' : 'table')
+	});
+	// Propagate the action's outcome (unsafe-Open returns false; copy returns
+	// a Promise): void means dispatched. Matches context-menu state's
+	// `runMenuAction` contract so both dispatch paths agree.
+	if (result instanceof Promise)
+		return result.then(
+			(ok) => ok !== false,
+			() => false
+		);
+	return result !== false;
 }
 
 /** Apply a text color (null = unset) to the caret's selection. No-op on readonly. */
-export function applyTextColor(editor: Editor | null | undefined, hex: string | null): void {
-	if (editor?.isEditable === false) return;
-	withEditor(editor, (e) => {
-		const chain = e.chain().focus();
-		if (hex) chain.setColor(hex).run();
-		else chain.unsetColor().run();
-	});
+export function applyTextColor(editor: Editor | null | undefined, hex: string | null): boolean {
+	if (editor?.isEditable === false) return false;
+	return (
+		withEditor(editor, (e) => {
+			const chain = e.chain().focus();
+			if (hex) chain.setColor(hex).run();
+			else chain.unsetColor().run();
+		}) !== false
+	);
 }
 
 /** Toggle a highlight (null = unset) on the caret's selection. No-op on readonly. */
-export function applyHighlight(editor: Editor | null | undefined, hex: string | null): void {
-	if (editor?.isEditable === false) return;
-	withEditor(editor, (e) => {
-		const chain = e.chain().focus();
-		if (hex) chain.toggleHighlight({ color: hex }).run();
-		else chain.unsetHighlight().run();
-	});
+export function applyHighlight(editor: Editor | null | undefined, hex: string | null): boolean {
+	if (editor?.isEditable === false) return false;
+	return (
+		withEditor(editor, (e) => {
+			const chain = e.chain().focus();
+			if (hex) chain.toggleHighlight({ color: hex }).run();
+			else chain.unsetHighlight().run();
+		}) !== false
+	);
 }
 
 /**
@@ -96,7 +117,7 @@ export function applyHighlight(editor: Editor | null | undefined, hex: string | 
  */
 export function createEditorActions(getEditor: () => Editor | null) {
 	return {
-		withEditor: (fn: (editor: Editor) => void) => withEditor(getEditor(), fn),
+		withEditor: <T>(fn: (editor: Editor) => T): T | boolean => withEditor(getEditor(), fn),
 		runContextAction: (id: string, ctx?: RunContextActionCtx) =>
 			runContextAction(getEditor(), id, ctx),
 		applyTextColor: (hex: string | null) => applyTextColor(getEditor(), hex),

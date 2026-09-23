@@ -21,6 +21,8 @@ export type { EditorFns, HostProps } from './types';
 // unused component code, but a size-sensitive host can deep-import
 // `./filename` instead, or import the tiptap-free subset from `./pure`
 // (filename + markdown-download helpers, no tiptap/Svelte/DOM at import time).
+// `link-url` itself stays light (its protocol lists live in `./constants`),
+// but the barrel as a whole still pulls the extension via `SafeLink` below.
 export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
 export { SAFE_PROTOCOLS, FILE_PROTOCOL, SafeLink } from './safe-link';
 export { safeFilenameBase, MAX_FILENAME_BASE } from './filename';

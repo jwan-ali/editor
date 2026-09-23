@@ -64,7 +64,7 @@ describe('table-grid state', () => {
 		expect(insertTable).toHaveBeenCalled();
 	});
 
-	it('arrow keys wrap via roving and update hover', () => {
+	it('arrow keys move the hover one cell (clamped at the edges, not wrapped)', () => {
 		const s = createTableGridState(
 			() => null,
 			vi.fn(),
@@ -78,6 +78,7 @@ describe('table-grid state', () => {
 				b.dataset.row = String(r);
 				b.dataset.col = String(c);
 				if (r === 1 && c === 1) b.id = 'cur';
+				if (r === 10 && c === 10) b.id = 'edge';
 				container.appendChild(b);
 			}
 		s.tableGridEl = container;
@@ -86,7 +87,13 @@ describe('table-grid state', () => {
 		const e = new KeyboardEvent('keydown', { key: 'ArrowDown' });
 		Object.defineProperty(e, 'target', { value: cur });
 		s.tableGridKeys(e);
-		expect(s.tableHover).not.toBeNull();
+		expect(s.tableHover).toEqual({ rows: 2, cols: 1 });
+		// At the far edge arrows clamp instead of wrapping to the far side.
+		const edge = container.querySelector('#edge') as HTMLElement;
+		const e2 = new KeyboardEvent('keydown', { key: 'ArrowRight' });
+		Object.defineProperty(e2, 'target', { value: edge });
+		s.tableGridKeys(e2);
+		expect(s.tableHover).toEqual({ rows: 10, cols: 10 });
 	});
 
 	it('arrow keys from a target without cell data leave hover untouched', () => {

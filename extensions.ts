@@ -142,7 +142,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		FindAndReplace.configure({ searchDebounceMs: 0, injectCSS: false })
 	];
 
-	if (withSlash && slashMod) {
+	if (slashMod) {
 		extensions.push(slashMod.SlashCommand);
 	}
 

@@ -63,6 +63,26 @@ describe('runContextAction', () => {
 		expect(() => runContextAction(editor, 'removeLink', { el } as never)).not.toThrow();
 	});
 
+	it('derives the fallback type from the anchor (href → link, src → image)', async () => {
+		const { contextMenuRegistry } = await import('./editor-menus');
+		const seen: (string | undefined)[] = [];
+		contextMenuRegistry.__typeProbe = {
+			id: '__typeProbe',
+			label: 'Probe',
+			run: (ctx) => void seen.push(ctx.type)
+		};
+		try {
+			const { editor } = stubEditor();
+			const el = document.createElement('a');
+			runContextAction(editor, '__typeProbe', { el, href: 'https://x.example' } as never);
+			runContextAction(editor, '__typeProbe', { el, src: '/u/x.png' } as never);
+			runContextAction(editor, '__typeProbe', { el } as never);
+			expect(seen).toEqual(['link', 'image', 'table']);
+		} finally {
+			delete contextMenuRegistry.__typeProbe;
+		}
+	});
+
 	it('no-ops for unknown ids and missing editors', () => {
 		const { editor } = stubEditor();
 		expect(() => runContextAction(editor, 'nope')).not.toThrow();
@@ -81,8 +101,40 @@ describe('runContextAction', () => {
 		try {
 			const { editor } = stubEditor();
 			(editor as Record<string, unknown>).isEditable = false;
-			// Built-in non-mutating action still dispatches…
-			expect(runContextAction(editor, 'copyText')).toBe(true);
+			// Built-in non-mutating action dispatches (empty selection → false
+			// result, but still dispatched — the propagated result mirrors the
+			// action outcome, not just registry lookup).
+			const emptyResult = runContextAction(editor, 'copyText');
+			expect(emptyResult).toBe(false);
+			// Non-empty selection copies successfully.
+			const ed = editor as unknown as {
+				state: {
+					selection: { from: number; to: number; empty: boolean };
+					doc: { textBetween: () => string };
+				};
+			};
+			ed.state.selection = { from: 0, to: 5, empty: false };
+			(ed.state.doc as { textBetween: () => string }).textBetween = () => 'hello';
+			const writeText = vi.fn(async () => {});
+			const nav = navigator as unknown as { clipboard?: unknown };
+			const origClipboard = nav.clipboard;
+			Object.defineProperty(navigator, 'clipboard', {
+				value: { writeText },
+				configurable: true
+			});
+			try {
+				expect(await runContextAction(editor, 'copyText')).toBe(true);
+			} finally {
+				if (origClipboard === undefined) {
+					// jsdom has no clipboard by default — remove the mock.
+					delete nav.clipboard;
+				} else {
+					Object.defineProperty(navigator, 'clipboard', {
+						value: origClipboard,
+						configurable: true
+					});
+				}
+			}
 			// …mutating ones do not…
 			expect(runContextAction(editor, 'deleteTable', { type: 'table' })).toBe(false);
 			// …and a custom host action carrying the flag dispatches too.

@@ -297,7 +297,13 @@
 
 		{#if uploadState.imageStatus}
 			{@const isSuccess = uploadState.imageStatusKind === 'success'}
-			<div class="ed-imgerr" class:ed-imgok={isSuccess} role="status">
+			<div
+				class="ed-imgerr"
+				class:ed-imgok={isSuccess}
+				role={isSuccess ? 'status' : 'alert'}
+				onfocusin={() => uploadState.pauseStatusExpiry()}
+				onfocusout={() => uploadState.resumeStatusExpiry()}
+			>
 				{#if isSuccess}
 					<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
 				{:else}
@@ -389,12 +395,16 @@
 	     when the async imports resolve in `onMount`. -->
 	<!-- contentMaxHeight: undefined keeps the CSS viewport clamp; null
 	     uncaps the scroller (max-height:none) for hosts without docked
-	     chrome; a string sets an explicit cap. Readonly has no scroller. -->
+	     chrome; a string sets an explicit cap. Readonly has no scroller and
+	     ignores it, so the style stays unset there even when a host passes
+	     a cap meant for edit mode. -->
 	<div
 		bind:this={containerEl}
 		class="tiptap-editor"
 		class:hidden={!ready && !readonly}
-		style:max-height={contentMaxHeight === undefined ? undefined : (contentMaxHeight ?? 'none')}
+		style:max-height={readonly || contentMaxHeight === undefined
+			? undefined
+			: (contentMaxHeight ?? 'none')}
 	></div>
 
 	<!-- Skeleton shown while the editor JS loads (view mode's wrapper is
@@ -416,7 +426,7 @@
 			<div class="ed-skel-bar ed-w-60"></div>
 			<div class="ed-skel-bar ed-w-66"></div>
 		</div>
-		<span class="sr-only" role="status">Loading editor…</span>
+		<span class="ed-sr-only" role="status">Loading editor…</span>
 	{/if}
 
 	<TooltipOverlay {tooltip} />

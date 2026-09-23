@@ -2,7 +2,7 @@ import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { mergeOrSplit } from './table-handles';
 import { isSafeHref, openInNewTab } from './link-url';
-import { selectElement, deleteImageAtElement } from './menu-dom';
+import { editorMount, selectElement, deleteImageAtElement } from './menu-dom';
 import {
 	ArrowUpRight,
 	Bold,
@@ -183,7 +183,9 @@ const copyText = async (
 		target.appendChild(ta);
 		try {
 			ta.select();
-			return document.execCommand('copy');
+			// execCommand returns boolean in spec, undefined in older WebKit —
+			// only an explicit `false` is a failure.
+			return document.execCommand('copy') !== false;
 		} catch {
 			return false;
 		} finally {
@@ -192,25 +194,8 @@ const copyText = async (
 	}
 };
 
-/** Transient-node mount for registry actions: the editor's root so a shadow
- * host stays inside it (document.body would be outside a shadow root).
- * Null on the server — callers fall back to their body default. */
-function editorMount(editor: Editor): HTMLElement | DocumentFragment | null {
-	if (typeof document === 'undefined') return null;
-	try {
-		const viewDom = editor.view.dom as HTMLElement | undefined;
-		const rootNode = viewDom?.getRootNode?.() as ShadowRoot | Document | null;
-		if (rootNode instanceof ShadowRoot) return rootNode;
-		const wrap = viewDom?.closest?.('.tiptap-wrap') as HTMLElement | null;
-		if (wrap) return wrap;
-	} catch {
-		// Detached view — fall through to body.
-	}
-	return document.body;
-}
-
 // Link/image actions act on the hovered element via the DOM→caret helpers in
-// menu-dom.ts (selectElement / deleteImageAtElement).
+// menu-dom.ts (selectElement / deleteImageAtElement + the shared editorMount).
 
 export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 	open: {
@@ -253,9 +238,10 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		icon: Unlink,
 		danger: true,
 		run: ({ editor, el }) => {
-			if (!el) return;
-			selectElement(editor, el);
-			editor.chain().focus().extendMarkRange('link').unsetLink().run();
+			if (!el) return false;
+			// Guarded: a detached anchor must not clear the caret's link.
+			if (!selectElement(editor, el)) return false;
+			return editor.chain().focus().extendMarkRange('link').unsetLink().run();
 		}
 	},
 	removeImage: {
@@ -264,8 +250,8 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		icon: Trash2,
 		danger: true,
 		run: ({ editor, el }) => {
-			if (!el) return;
-			deleteImageAtElement(editor, el);
+			if (!el) return false;
+			return deleteImageAtElement(editor, el);
 		}
 	},
 	addRowBefore: {
@@ -333,7 +319,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'mergeOrSplit',
 		label: 'Merge or split cells',
 		icon: TableCellsMerge,
-		run: ({ editor }) => void mergeOrSplit(editor)
+		run: ({ editor }) => mergeOrSplit(editor)
 	},
 	bold: {
 		id: 'bold',
@@ -388,7 +374,14 @@ export function resolveMenuActions(
 			console.warn(`Editor: missing context-menu section "${type}" — empty menu.`);
 		return actions;
 	}
-	for (const id of section[isReadonly ? 'readonly' : 'edit'] ?? []) {
+	const mode = isReadonly ? 'readonly' : 'edit';
+	const ids = section[mode] as readonly string[] | undefined;
+	if (!ids) {
+		if (import.meta.env.DEV)
+			console.warn(`Editor: missing context-menu list "${type}.${mode}" — empty menu.`);
+		return actions;
+	}
+	for (const id of ids) {
 		const action = contextMenuRegistry[id];
 		if (action) actions.push(action);
 		// A config typo must not silently render a shorter menu: dev-warn so

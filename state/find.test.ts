@@ -337,7 +337,7 @@ describe('find state', () => {
 		expect(s.findReplaceOpen).toBe(true);
 	});
 
-	it('close without a panel still clears search and refocuses the editor', () => {
+	it('close without a panel still clears search and refocuses the editor', async () => {
 		const clearSearch = vi.fn();
 		const run = vi.fn();
 		const ed = {
@@ -352,7 +352,33 @@ describe('find state', () => {
 		);
 		s.close();
 		expect(clearSearch).toHaveBeenCalled();
-		expect(run).toHaveBeenCalled();
+		// Refocus is deferred a microtask so an outside press can keep focus.
+		await vi.waitFor(() => expect(run).toHaveBeenCalled());
+	});
+
+	it('close keeps focus when it moved to a host control meanwhile', async () => {
+		const run = vi.fn();
+		const ed = {
+			storage: {},
+			commands: { clearSearch: vi.fn() },
+			chain: () => ({ focus: () => ({ run }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const hostField = document.createElement('input');
+		document.body.appendChild(hostField);
+		const s = createFindState(
+			() => ed,
+			() => null,
+			() => false
+		);
+		try {
+			s.close();
+			// Outside click's default focus lands before the deferred refocus.
+			hostField.focus();
+			await new Promise((r) => setTimeout(r, 0));
+			expect(run).not.toHaveBeenCalled();
+		} finally {
+			hostField.remove();
+		}
 	});
 });
 
@@ -434,7 +460,7 @@ describe('find bar lifecycle', () => {
 		expect(setSearchTerm).toHaveBeenCalledWith('');
 	});
 
-	it('closing via panel clears the search and refocuses the editor', () => {
+	it('closing via panel clears the search and refocuses the editor', async () => {
 		const clearSearch = vi.fn();
 		const run = vi.fn();
 		const ed = {
@@ -449,8 +475,33 @@ describe('find bar lifecycle', () => {
 		s.open(null);
 		panel.closeMenu(); // e.g. Escape via panelKeys, or another panel displacing
 		expect(clearSearch).toHaveBeenCalled();
-		expect(run).toHaveBeenCalled();
+		// Refocus is deferred a microtask so an outside press can keep focus.
+		await vi.waitFor(() => expect(run).toHaveBeenCalled());
 		expect(panel.openMenu).toBe(null);
+	});
+
+	it('closing via panel keeps focus when it moved to a host control meanwhile', async () => {
+		const run = vi.fn();
+		const ed = {
+			storage: {
+				findAndReplace: { results: [], caseSensitive: false, wholeWord: false, useRegex: false }
+			},
+			commands: { clearSearch: vi.fn(), setSearchTerm: vi.fn() },
+			state: { selection: { from: 0, to: 0, empty: true } },
+			chain: () => ({ focus: () => ({ run }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const hostField = document.createElement('input');
+		document.body.appendChild(hostField);
+		try {
+			const { s, panel } = makeWired(ed);
+			s.open(null);
+			panel.closeMenu();
+			hostField.focus();
+			await new Promise((r) => setTimeout(r, 0));
+			expect(run).not.toHaveBeenCalled();
+		} finally {
+			hostField.remove();
+		}
 	});
 
 	it('close() is a no-op when find does not own the slot', () => {

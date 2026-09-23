@@ -4,12 +4,16 @@
 	// Tooltip wrapper shared by every disabled-action affordance (toolbar,
 	// bubble, find toggles, link form): `disabled` suppresses pointer events
 	// on the inner button, so `data-tip` must live on the wrapper to stay
-	// discoverable. When disabled the wrapper is a static
-	// `role="button" tabindex="0"` proxy so keyboard users still reach the tip
-	// + label (focusin shows the tip immediately via the tooltip state);
-	// when enabled it is a plain anchor and the inner button owns focus.
+	// discoverable. When disabled the wrapper is a plain focusable span
+	// (`tabindex="0"` + label, no `role="button"`): it exposes the tip +
+	// label to keyboard/AT users without promising button activation or
+	// nesting an interactive element inside another widget (the inner
+	// button is disabled and out of tab order). When enabled it is a plain
+	// anchor and the inner button owns focus. The disabled span is
+	// intentionally focusable (keyboard path to the tip) — hence the
+	// ignore comment in the template, not a missing role.
 	// Two static branches (not dynamic attrs) so static a11y analysis stays
-	// clean without svelte-ignore comments.
+	// clean otherwise.
 	let {
 		tip,
 		kbd = null,
@@ -27,15 +31,9 @@
 </script>
 
 {#if disabled}
-	<span
-		class="ed-tbc"
-		data-tip={tip}
-		data-kbd={kbd}
-		role="button"
-		tabindex="0"
-		aria-disabled="true"
-		aria-label={label ?? tip}
-	>
+	<!-- Disabled-action tooltip proxy: focusable by design (keyboard path to the tip). -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<span class="ed-tbc" data-tip={tip} data-kbd={kbd} tabindex="0" aria-label={label ?? tip}>
 		{@render children()}
 	</span>
 {:else}

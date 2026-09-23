@@ -34,7 +34,7 @@
 	import type { MenuId, PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
-	import { focusEdge, roveFocus } from '../roving';
+	import { ROVE_BUTTON_SELECTOR, focusEdge, roveFocus } from '../roving';
 	import TipWrap from './TipWrap.svelte';
 
 	let {
@@ -47,8 +47,8 @@
 	}: {
 		panel: PanelState;
 		toolbar: ToolbarState;
-		/** Returns whether an editor was ready (mirrors `actions.withEditor`). */
-		withEditor: (fn: (editor: Editor) => void) => boolean;
+		/** Dispatch + read seam (mirrors `actions.withEditor`: void → boolean, value → value|false). */
+		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
 		pickImage: () => void;
 		imageUploading: boolean;
 		/** False while the tiptap chunk loads: the bar renders but is inert,
@@ -113,7 +113,9 @@
 
 	// APG toolbar contract: arrows move among the buttons (every button stays
 	// Tab-reachable too — a single-tab-stop roving tabindex would strand
-	// pointer-first users). Home/End jump to first/last; other keys (Enter /
+	// pointer-first users). Disabled actions are reached via their TipWrap
+	// proxy spans (ROVE_BUTTON_SELECTOR) so their tips stay discoverable.
+	// Home/End jump to first/last; other keys (Enter /
 	// Space activate natively) pass through.
 	function toolbarKeys(e: KeyboardEvent) {
 		if (
@@ -130,12 +132,13 @@
 		if (!root) return;
 		e.preventDefault();
 		if (e.key === 'Home' || e.key === 'End') {
-			// Same filtered set as the arrow path (disabled/hidden skipped).
-			focusEdge(root, 'button', e.key === 'Home' ? 'first' : 'last');
+			// Same filtered set as the arrow path (disabled/hidden skipped,
+			// TipWrap proxies included).
+			focusEdge(root, ROVE_BUTTON_SELECTOR, e.key === 'Home' ? 'first' : 'last');
 			return;
 		}
 		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
-		roveFocus(root, 'button', document.activeElement, dir as 1 | -1);
+		roveFocus(root, ROVE_BUTTON_SELECTOR, document.activeElement, dir as 1 | -1);
 	}
 </script>
 
@@ -374,7 +377,13 @@
 		undefined,
 		['Alt', '-']
 	)}
-	<span class="ed-tbc" data-tip={imageUploading ? 'Uploading image…' : 'Image'}>
+	<!-- Shared wrapper (see TipWrap) so the uploading state stays
+	     keyboard-reachable with its tip while the inner button is disabled. -->
+	<TipWrap
+		tip={imageUploading ? 'Uploading image' : 'Image'}
+		disabled={imageUploading}
+		label={imageUploading ? 'Uploading image' : 'Image'}
+	>
 		<button
 			type="button"
 			class="ed-tbb"
@@ -389,7 +398,7 @@
 				<ImageIcon class="ed-ic" aria-hidden="true" />
 			{/if}
 		</button>
-	</span>
+	</TipWrap>
 	{@render toolButton(ImageOff, 'Remove image', false, !toolbar.tb.image, () =>
 		withEditor((e) => e.chain().focus().deleteSelection().run())
 	)}

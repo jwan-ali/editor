@@ -6,7 +6,7 @@
 	import type { PanelState } from '../state/panel.svelte';
 	import { editorMenus, resolveMenuActions, type EditorMenusConfig } from '../editor-menus';
 	import { isSafeHref } from '../link-url';
-	import { roveFocus } from '../roving';
+	import { BUBBLE_ROVE_SELECTOR, handleMenuKeys } from '../roving';
 	import {
 		BUBBLE_GAP_PX,
 		COPY_FLASH_MS,
@@ -30,8 +30,8 @@
 		bubble: ContextMenuStore;
 		panel: PanelState;
 		readonly: boolean;
-		/** Returns whether an editor was ready (mirrors `actions.withEditor`). */
-		withEditor: (fn: (editor: Editor) => void) => boolean;
+		/** Dispatch + read seam (mirrors `actions.withEditor`: void → boolean, value → value|false). */
+		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
 		/** Editor accessor for the in-table check (keyboard table section). */
 		getEditor: () => Editor | null;
 		menus?: EditorMenusConfig;
@@ -159,42 +159,24 @@
 	// source): arrows move among the bubble buttons (horizontal toolbar, so
 	// Up/Down mirror Left/Right), Home/End jump to first/last, Escape closes
 	// and refocuses the document. Link-card actions use .ed-linkcard-act, so
-	// both selectors rove (roveFocus skips disabled/hidden itself).
-	const BUBBLE_ROVE_SELECTOR = '.ed-cmb, .ed-linkcard-act';
+	// both selectors rove (roveFocus skips disabled/hidden itself, but lands
+	// on TipWrap proxies so disabled tips stay reachable).
 	function bubbleKeys(e: KeyboardEvent) {
 		const el = bubble.contextMenuEl;
 		if (!el) return;
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			bubble.close();
-			withEditor((ed) => ed.chain().focus().run());
-			return;
-		}
-		// Tab dismisses without preventDefault: the browser moves focus out
-		// naturally (same contract as handleMenuKeys — trapping Tab would
-		// break keyboard flow and leave the bubble floating after tab-out).
-		if (e.key === 'Tab') {
-			bubble.close();
-			return;
-		}
-		if (e.key === 'Home' || e.key === 'End') {
-			e.preventDefault();
-			const items = [...el.querySelectorAll<HTMLElement>(BUBBLE_ROVE_SELECTOR)];
-			if (!items.length) return;
-			items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
-			return;
-		}
-		if (
-			e.key !== 'ArrowRight' &&
-			e.key !== 'ArrowLeft' &&
-			e.key !== 'ArrowDown' &&
-			e.key !== 'ArrowUp'
-		) {
-			return;
-		}
-		e.preventDefault();
-		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
-		roveFocus(el, BUBBLE_ROVE_SELECTOR, document.activeElement, dir as 1 | -1);
+		// Shared contract (Escape closes + refocuses, Tab dismisses without
+		// trapping, both arrow axes rove, Home/End jump). Escape refocuses the
+		// trigger via handleMenuKeys — the bubble has no trigger, so refocus
+		// the document afterwards instead.
+		const wasEscape = e.key === 'Escape';
+		const consumed = handleMenuKeys(e, {
+			container: el,
+			itemSelector: BUBBLE_ROVE_SELECTOR,
+			close: () => bubble.close(),
+			trigger: null,
+			arrows: 'both'
+		});
+		if (consumed && wasEscape) withEditor((ed) => ed.chain().focus().run());
 	}
 
 	// Mark toggles mirror the toolbar's aria-pressed (toolbar.tb.* equivalent
@@ -210,17 +192,16 @@
 	}
 
 	// Inline copy confirmation: the registry keeps the bubble open for
-	// copy/copyText so this can flash without a toast system. Keyed by action
-	// + anchor element + anchor-specific extra (href/src for link/image, the
-	// selection range for text): the URL string alone collides when two
-	// anchors share one href, and the container element alone collides across
-	// text selections — a stale timer must not confirm the wrong row.
-	// Element + range are stable across scroll-repositions (which only move
-	// x/y), so a legit flash survives scrolling but never leaks onto a new
-	// anchor: a new anchor is a different element (or a different range).
-	let copiedAction: string | null = $state(null);
-	let copiedEl: HTMLElement | null = $state(null);
-	let copiedExtra: string | null = $state(null);
+	// copy/copyText so this can flash without a toast system. Single object
+	// (not three parallel states): keyed by action + anchor element +
+	// anchor-specific extra (href/src for link/image, the selection range
+	// for text): the URL string alone collides when two anchors share one
+	// href, and the container element alone collides across text selections —
+	// a stale timer must not confirm the wrong row. Element + range are
+	// stable across scroll-repositions (which only move x/y), so a legit
+	// flash survives scrolling but never leaks onto a new anchor.
+	type CopiedFlash = { id: string; el: HTMLElement | null; extra: string };
+	let copied: CopiedFlash | null = $state(null);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 	function anchorExtra(): string {
 		const anchor = bubble.contextMenu;
@@ -238,24 +219,24 @@
 		copiedTimer = undefined;
 	});
 	function flashCopied(actionId: string) {
-		copiedAction = actionId;
-		copiedEl = bubble.contextMenu?.el ?? null;
-		copiedExtra = anchorExtra();
+		copied = {
+			id: actionId,
+			el: bubble.contextMenu?.el ?? null,
+			extra: anchorExtra()
+		};
 		clearTimeout(copiedTimer);
 		copiedTimer = setTimeout(() => {
-			copiedAction = null;
-			copiedEl = null;
-			copiedExtra = null;
+			copied = null;
 			copiedTimer = undefined;
 		}, COPY_FLASH_MS);
 	}
 	function copiedFor(actionId: string): boolean {
 		const anchor = bubble.contextMenu;
-		if (!anchor || copiedAction !== actionId || copiedEl !== anchor.el) return false;
-		return copiedExtra === anchorExtra();
+		if (!anchor || copied?.id !== actionId || copied.el !== anchor.el) return false;
+		return copied.extra === anchorExtra();
 	}
 	// Always-mounted live region reads this (not the per-button label swap).
-	const copiedActive = $derived(copiedAction !== null);
+	const copiedActive = $derived(copied !== null);
 	function isCopyAction(id: string): boolean {
 		return id === 'copy' || id === 'copyText';
 	}
@@ -454,8 +435,10 @@
 
 <svelte:window
 	onresize={() => {
-		viewportW = window.innerWidth;
-		viewportH = window.innerHeight;
+		// Single read site (visualViewport-aware for the mobile keyboard).
+		const vp = getViewport();
+		viewportW = vp.width;
+		viewportH = vp.height;
 	}}
 />
 {#if bubble.contextMenu && actions.length > 0}

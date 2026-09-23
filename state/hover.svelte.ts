@@ -127,7 +127,9 @@ export function createHoverTracker(opts: {
 			return;
 		}
 		if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return;
-		const under = document.elementFromPoint(e.clientX, e.clientY);
+		// Same injection seam as the open path above, so tests stubbing
+		// elementFromPoint cover the grace-close decision too.
+		const under = hitTest(e.clientX, e.clientY);
 		if (
 			under &&
 			(opts.getMenuEl()?.contains(under) || menu.el.contains(under) || openPanelEl?.contains(under))

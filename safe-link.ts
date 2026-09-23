@@ -1,5 +1,6 @@
 import { Link } from '@tiptap/extension-link';
 import type { MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
+import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './constants';
 
 // The @tiptap/markdown parser copies markdown link destinations into the
 // `link` mark without the protocol filter the Link extension applies to
@@ -12,32 +13,14 @@ import type { MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
 // markdown (its markdown tab is read-only), but WordPress imports still do
 // server-side, and the Link extension itself guards pasted/typed URLs in the
 // visual editor.
-// Mirror of the tiptap Link extension's default `protocols` list — copied
-// by hand because the extension does not export it. Re-check on every tiptap
-// upgrade: if upstream adds a protocol, markdown links using it will be
-// stripped here until this list matches. Exported so link-url normalisation
-// stays aligned — a URL accepted by normalizeUrl must not be stripped here.
-export const SAFE_PROTOCOLS = [
-	'http',
-	'https',
-	'ftp',
-	'ftps',
-	'mailto',
-	'tel',
-	'callto',
-	'sms',
-	'cid',
-	'xmpp'
-] as const;
-
-/**
- * Extra non-executable protocol allowed alongside `SAFE_PROTOCOLS`.
- * Kept out of the upstream-mirrored list on purpose (it is not a tiptap
- * default): `file:` links round-trip through markdown export → import
- * instead of silently losing their mark. `link-url.ts` builds its
- * allowlist from both, so a URL accepted there is never stripped here.
- */
-export const FILE_PROTOCOL = 'file';
+// Mirror of the tiptap Link extension's default `protocols` list lives in
+// `constants.ts` (tiptap-free) so `link-url.ts` can align without importing
+// this module's `@tiptap/extension-link` runtime. Re-exported here so existing
+// `safe-link` importers keep working; re-check on every tiptap upgrade: if
+// upstream adds a protocol, markdown links using it will be stripped here
+// until the list matches. Exported so link-url normalisation stays aligned —
+// a URL accepted by normalizeUrl must not be stripped here.
+export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
 
 /**
  * `SafeLink` guards markdown-parse only (WordPress/Word imports server-side):
@@ -50,7 +33,13 @@ export const FILE_PROTOCOL = 'file';
  * round-trips through markdown export → import instead of silently losing
  * its mark; see link-url.ts.
  */
-export const SafeLink = Link.extend({
+export const SafeLink = Link.configure({
+	// Clicking a link while editing must select it, not navigate away and
+	// lose unsaved edits. `whenNotEditable` keeps the readonly click-to-open
+	// behavior (the readonly bubble intercepts first anyway) while edit-mode
+	// clicks stay in the document.
+	openOnClick: 'whenNotEditable'
+}).extend({
 	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
 		const href = String(token.href ?? '');
 		const candidate = href
@@ -67,11 +56,16 @@ export const SafeLink = Link.extend({
 		if (hasProtocol && !allowed) {
 			return helpers.parseInline(token.tokens || []);
 		}
+		if (!candidate) {
+			// Whitespace/control-only destination: no usable href — keep the
+			// text, drop the mark instead of persisting a `"   "` href.
+			return helpers.parseInline(token.tokens || []);
+		}
 		// Store the normalized candidate (not the verbatim href): leading /
 		// obfuscated whitespace is stripped, so ` https://…` round-trips
 		// cleanly instead of persisting the raw variant.
 		return helpers.applyMark('link', helpers.parseInline(token.tokens || []), {
-			href: candidate || href,
+			href: candidate,
 			title: token.title || null
 		});
 	}

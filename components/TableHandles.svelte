@@ -2,7 +2,7 @@
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
 	import { contextMenuRegistry, editorMenus, type EditorMenusConfig } from '../editor-menus';
-	import { roveFocus } from '../roving';
+	import { handleMenuKeys } from '../roving';
 	import { TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
 		caretCellInfo,
@@ -160,9 +160,11 @@
 	// config ids from editor-menus (not derivable from the command names);
 	// the property accesses below fail to compile if a command is renamed,
 	// and unknown dispatch ids fall through to the shared registry.
+	// deleteTable is band-aware too (focuses the handle's table first so a
+	// multi-table page deletes the right one).
 	const BAND_COMMANDS: Record<
 		string,
-		(editor: Editor, index: number, tableEl: HTMLTableElement) => void
+		(editor: Editor, index: number | undefined, tableEl: HTMLTableElement | undefined) => boolean
 	> = {
 		addRowBefore: tableHandleCommands.addRowBefore,
 		addRowAfter: tableHandleCommands.addRowAfter,
@@ -171,7 +173,8 @@
 		deleteRow: tableHandleCommands.deleteRow,
 		deleteColumn: tableHandleCommands.deleteColumn,
 		toggleHeaderRow: tableHandleCommands.toggleHeaderRow,
-		toggleHeaderColumn: tableHandleCommands.toggleHeaderColumn
+		toggleHeaderColumn: tableHandleCommands.toggleHeaderColumn,
+		deleteTable: tableHandleCommands.deleteTable
 	};
 
 	function act(id: string) {
@@ -179,7 +182,7 @@
 		const editor = getEditor();
 		const tableEl = openTableEl ?? (editor ? caretCellInfo(editor)?.tableEl : undefined);
 		const bandCommand = BAND_COMMANDS[id];
-		if (handle && editor && tableEl && bandCommand) bandCommand(editor, handle.index, tableEl);
+		if (editor && tableEl && bandCommand) bandCommand(editor, handle?.index, tableEl);
 		else runAction(id);
 		closeBubble();
 		handles = [];
@@ -215,37 +218,17 @@
 	}
 
 	function bubbleKeys(e: KeyboardEvent, bubbleEl: HTMLElement | null) {
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			e.stopPropagation();
-			closeBubble();
-			getEditor()?.chain().focus().run();
-			return;
-		}
-		// Tab dismisses without preventDefault: the browser moves focus out
-		// naturally (same contract as handleMenuKeys / ContextBubble).
-		if (e.key === 'Tab') {
-			closeBubble();
-			return;
-		}
-		if (e.key === 'Home' || e.key === 'End') {
-			e.preventDefault();
-			const items = [...(bubbleEl?.querySelectorAll<HTMLElement>('.ed-cmb') ?? [])];
-			if (!items.length) return;
-			items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
-			return;
-		}
-		if (
-			e.key !== 'ArrowRight' &&
-			e.key !== 'ArrowLeft' &&
-			e.key !== 'ArrowDown' &&
-			e.key !== 'ArrowUp'
-		) {
-			return;
-		}
-		e.preventDefault();
-		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
-		roveFocus(bubbleEl, '.ed-cmb', document.activeElement, dir as 1 | -1);
+		// Shared floating-menu contract (same as ContextBubble): Escape closes
+		// + refocuses, Tab dismisses, both arrow axes rove, Home/End jump.
+		const wasEscape = e.key === 'Escape';
+		const consumed = handleMenuKeys(e, {
+			container: bubbleEl,
+			itemSelector: '.ed-cmb',
+			close: () => closeBubble(),
+			trigger: null,
+			arrows: 'both'
+		});
+		if (consumed && wasEscape) getEditor()?.chain().focus().run();
 	}
 
 	function closeBubble() {
@@ -341,10 +324,12 @@
 			style="left: {openRect.left + openRect.width / 2}px; top: {(measuredBelow ?? below)
 				? openRect.top - TABLE_BUBBLE_OFFSET_PX
 				: openRect.bottom + TABLE_BUBBLE_OFFSET_PX}px;{measuredBelow === null
-				? ' visibility: hidden;'
+				? ' visibility: hidden; pointer-events: none;'
 				: ''}"
 			role="toolbar"
 			aria-label="Table actions"
+			aria-hidden={measuredBelow === null ? true : undefined}
+			inert={measuredBelow === null ? true : undefined}
 			aria-orientation="horizontal"
 			tabindex="-1"
 			onpointerdown={(e) => e.stopPropagation()}

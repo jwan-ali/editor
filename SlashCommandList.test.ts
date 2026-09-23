@@ -57,6 +57,29 @@ describe('SlashCommandList', () => {
 		}
 	});
 
+	it('live region follows the keyboard selection, not hover highlight', async () => {
+		// Hover moves selectedIndex (visual) only; the live region reads
+		// announcedIndex so mouse browsing never spams announcements.
+		const state: SlashCommandPopupState = {
+			items: ITEMS,
+			selectedIndex: 1,
+			announcedIndex: 0,
+			onSelect: vi.fn()
+		};
+		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		try {
+			await tick();
+			const options = [...document.body.querySelectorAll('[role="menuitem"]')];
+			expect(options[1].classList.contains('is-active')).toBe(true);
+			const live = document.body.querySelector('.sc-live');
+			expect(live?.textContent).toContain('Paragraph');
+			expect(live?.textContent).toContain(`1 of ${ITEMS.length}`);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+
 	it('renders a status empty state instead of an empty box', async () => {
 		const { instance } = mountList([]);
 		try {

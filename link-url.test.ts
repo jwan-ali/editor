@@ -33,6 +33,16 @@ describe('normalizeUrl', () => {
 		expect(isSafeHref(normalizeUrl('user@localhost'))).toBe(true);
 	});
 
+	it('prepends http:// to schemeless loopback shapes', () => {
+		expect(normalizeUrl('localhost:3000/kb/page')).toBe('http://localhost:3000/kb/page');
+		expect(normalizeUrl('127.0.0.1:4000')).toBe('http://127.0.0.1:4000');
+		expect(normalizeUrl('[::1]:4000/x')).toBe('http://[::1]:4000/x');
+		// Bare loopback normalizes too (a verbatim "localhost" href would
+		// resolve as a relative path, not the dev server).
+		expect(normalizeUrl('localhost')).toBe('http://localhost');
+		expect(isSafeHref(normalizeUrl('localhost:3000/kb/page'))).toBe(true);
+	});
+
 	it('keeps site-relative paths and anchors intact', () => {
 		expect(normalizeUrl('/kb/page')).toBe('/kb/page');
 		expect(normalizeUrl('../up/page')).toBe('../up/page');

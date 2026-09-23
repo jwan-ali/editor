@@ -1,7 +1,7 @@
 // Table size picker state — 10×10 Word-style grid.
 
 import type { Editor } from '@tiptap/core';
-import { handleEscape, wrapIndex } from '../roving';
+import { handleEscape } from '../roving';
 
 export const TABLE_GRID_SIZE = 10;
 export const TABLE_GRID_CELLS = Array.from({ length: TABLE_GRID_SIZE }, (_, i) => i);
@@ -63,16 +63,16 @@ export function createTableGridState(
 		e.preventDefault();
 		const cell = (e.target as HTMLElement).closest('button') as HTMLElement | null;
 		if (!cell) return;
-		// Cells are 1-based (data-row/data-col); wrapIndex is 0-based, hence the
-		// -1 before the wrap and +1 after. Non-cell targets carry no dataset —
+		// Cells are 1-based (data-row/data-col). Clamped (not wrapped like menu
+		// roving): a spatial grid that jumps from edge to edge on arrow keys
+		// reads as a bug, not a shortcut. Non-cell targets carry no dataset —
 		// without the guard the hover becomes {NaN, NaN} and clears the grid.
 		const curR = Number(cell.dataset.row);
 		const curC = Number(cell.dataset.col);
 		if (!Number.isFinite(curR) || !Number.isFinite(curC)) return;
-		const nextR = wrapIndex(curR - 1, TABLE_GRID_SIZE, dr) + 1;
-		const nextC = wrapIndex(curC - 1, TABLE_GRID_SIZE, dc) + 1;
-		const rr = dr !== 0 ? nextR : curR;
-		const cc = dc !== 0 ? nextC : curC;
+		const clampCell = (v: number) => Math.max(1, Math.min(TABLE_GRID_SIZE, v));
+		const rr = dr !== 0 ? clampCell(curR + dr) : curR;
+		const cc = dc !== 0 ? clampCell(curC + dc) : curC;
 		tableHover = { rows: rr, cols: cc };
 		tableGridEl?.querySelector<HTMLButtonElement>(`[data-row="${rr}"][data-col="${cc}"]`)?.focus();
 	}

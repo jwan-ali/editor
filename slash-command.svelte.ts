@@ -24,6 +24,7 @@ import {
 	Heading1,
 	Heading2,
 	Heading3,
+	Heading4,
 	Image as ImageIcon,
 	List,
 	ListChecks,
@@ -37,6 +38,7 @@ import {
 import SlashCommandList from './SlashCommandList.svelte';
 import { pickImageFile, uploadAndInsertImage, type UploadResult } from './upload';
 import { UPLOAD_IN_FLIGHT_MESSAGE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
+import { editorMount, syncPortalTheme } from './menu-dom';
 import { wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
 
@@ -102,37 +104,103 @@ export type SlashCommandItem = {
 
 const slashCommandKey = new PluginKey('slashCommand');
 
+/** Shadow-root-safe mount for transient nodes (picker input): single home in
+ * `menu-dom.ts:editorMount` (shared with `editor-menus.ts`) so the rule
+ * cannot drift. Falls back to body when the mount is null (SSR). */
+function slashMountRoot(editor: Editor): HTMLElement | DocumentFragment {
+	return editorMount(editor) ?? document.body;
+}
+
+/** Delete the slash query, tolerating a stale range (popup outlived an edit).
+ * Returns false when the range cannot be applied — callers must not run
+ * their block command on the wrong text. */
+function deleteSlashQuery(editor: Editor, range: Range): boolean {
+	try {
+		return editor.chain().focus().deleteRange(range).run();
+	} catch {
+		return false;
+	}
+}
+
+/** Explicit block insert (not a toggle): re-invoking the same slash item
+ * must ensure the block, never remove it. Headings use `setHeading`;
+ * list/quote/code have toggle-only APIs, so an already-active node keeps
+ * its type (query deleted only). */
+function ensureHeading(editor: Editor, range: Range, level: 1 | 2 | 3 | 4): void {
+	if (!deleteSlashQuery(editor, range)) return;
+	try {
+		const ok = editor.chain().focus().setHeading({ level }).run();
+		if (!ok) editor.chain().focus().toggleHeading({ level }).run();
+	} catch {
+		// Stale doc — nothing to do.
+	}
+}
+
+function ensureToggle(
+	editor: Editor,
+	range: Range,
+	activeName: string,
+	toggle: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>
+): void {
+	let isActive = false;
+	try {
+		isActive = editor.isActive(activeName);
+	} catch {
+		// Dead editor — treat as inactive (query delete still guarded below).
+	}
+	if (isActive) {
+		deleteSlashQuery(editor, range);
+		return;
+	}
+	if (!deleteSlashQuery(editor, range)) return;
+	try {
+		toggle(editor.chain().focus()).run();
+	} catch {
+		// Stale doc — nothing to do.
+	}
+}
+
 export const slashCommands: SlashCommandItem[] = [
 	{
 		title: 'Paragraph',
 		description: 'Plain text block',
 		keywords: ['text', 'normal', 'body'],
 		icon: Text,
-		command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setParagraph().run()
+		command: ({ editor, range }) => {
+			try {
+				editor.chain().focus().deleteRange(range).setParagraph().run();
+			} catch {
+				// Stale range — no-op.
+			}
+		}
 	},
 	{
 		title: 'Heading 1',
 		description: 'Large section heading',
 		keywords: ['h1', 'title'],
 		icon: Heading1,
-		command: ({ editor, range }) =>
-			editor.chain().focus().deleteRange(range).toggleHeading({ level: 1 }).run()
+		command: ({ editor, range }) => ensureHeading(editor, range, 1)
 	},
 	{
 		title: 'Heading 2',
 		description: 'Section heading',
 		keywords: ['h2', 'subtitle'],
 		icon: Heading2,
-		command: ({ editor, range }) =>
-			editor.chain().focus().deleteRange(range).toggleHeading({ level: 2 }).run()
+		command: ({ editor, range }) => ensureHeading(editor, range, 2)
 	},
 	{
 		title: 'Heading 3',
 		description: 'Subsection heading',
 		keywords: ['h3'],
 		icon: Heading3,
-		command: ({ editor, range }) =>
-			editor.chain().focus().deleteRange(range).toggleHeading({ level: 3 }).run()
+		command: ({ editor, range }) => ensureHeading(editor, range, 3)
+	},
+	{
+		title: 'Heading 4',
+		description: 'Minor heading',
+		keywords: ['h4'],
+		icon: Heading4,
+		command: ({ editor, range }) => ensureHeading(editor, range, 4)
 	},
 	{
 		title: 'Bullet list',
@@ -140,7 +208,7 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['ul', 'list', 'unordered'],
 		icon: List,
 		command: ({ editor, range }) =>
-			editor.chain().focus().deleteRange(range).toggleBulletList().run()
+			ensureToggle(editor, range, 'bulletList', (c) => c.toggleBulletList())
 	},
 	{
 		title: 'Numbered list',
@@ -148,14 +216,15 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['ol', 'list', 'ordered'],
 		icon: ListOrdered,
 		command: ({ editor, range }) =>
-			editor.chain().focus().deleteRange(range).toggleOrderedList().run()
+			ensureToggle(editor, range, 'orderedList', (c) => c.toggleOrderedList())
 	},
 	{
 		title: 'Task list',
 		description: 'Checklist with checkboxes',
 		keywords: ['todo', 'checklist'],
 		icon: ListChecks,
-		command: ({ editor, range }) => editor.chain().focus().deleteRange(range).toggleTaskList().run()
+		command: ({ editor, range }) =>
+			ensureToggle(editor, range, 'taskList', (c) => c.toggleTaskList())
 	},
 	{
 		title: 'Blockquote',
@@ -163,7 +232,7 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['quote'],
 		icon: Quote,
 		command: ({ editor, range }) =>
-			editor.chain().focus().deleteRange(range).toggleBlockquote().run()
+			ensureToggle(editor, range, 'blockquote', (c) => c.toggleBlockquote())
 	},
 	{
 		title: 'Code block',
@@ -171,20 +240,25 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['pre', 'fenced', 'snippet'],
 		icon: SquareCode,
 		command: ({ editor, range }) =>
-			editor.chain().focus().deleteRange(range).toggleCodeBlock().run()
+			ensureToggle(editor, range, 'codeBlock', (c) => c.toggleCodeBlock())
 	},
 	{
 		title: 'Table',
 		description: 'Insert a 3×3 table',
 		keywords: ['grid', 'cells'],
 		icon: Table2,
-		command: ({ editor, range }) =>
-			editor
-				.chain()
-				.focus()
-				.deleteRange(range)
-				.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-				.run()
+		command: ({ editor, range }) => {
+			try {
+				editor
+					.chain()
+					.focus()
+					.deleteRange(range)
+					.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+					.run();
+			} catch {
+				// Stale range — no-op.
+			}
+		}
 	},
 	{
 		title: 'Image',
@@ -192,6 +266,8 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['picture', 'photo', 'upload', 'img'],
 		icon: ImageIcon,
 		command: ({ editor, range }) => {
+			// Destroy race first: never read `view.dom` on a dead instance.
+			if (editor.isDestroyed) return;
 			// Single-upload policy: a second Image pick while one is in
 			// flight reports instead of racing the caret with it.
 			if (slashUploading.has(editor)) {
@@ -200,19 +276,17 @@ export const slashCommands: SlashCommandItem[] = [
 				else console.error(UPLOAD_IN_FLIGHT_MESSAGE);
 				return;
 			}
-			// Anchor the picker inside the editor's root so it stays within a shadow
-			// host — document.body would be outside a shadow root.
-			const viewDom = editor.view.dom as HTMLElement;
-			const rootNode = (viewDom.getRootNode?.() as ShadowRoot | Document | null) ?? null;
-			const shadowRoot = rootNode instanceof ShadowRoot ? rootNode : null;
-			const wrap = viewDom.closest?.('.tiptap-wrap') as HTMLElement | null;
-			const container = wrap ?? shadowRoot ?? document.body;
+			const container = slashMountRoot(editor);
 			// Abortable pick: unmounting with the native dialog open releases
 			// its input + listeners instead of waiting out the ceiling timer
 			// (same contract as the toolbar picker's destroy abort).
 			const controller = new AbortController();
 			const abortOnDestroy = () => controller.abort();
-			editor.on('destroy', abortOnDestroy);
+			try {
+				editor.on('destroy', abortOnDestroy);
+			} catch {
+				return;
+			}
 			slashUploading.add(editor);
 			setPopupUploading(editor, true);
 			pickImageFile('image/*', container, controller.signal)
@@ -229,10 +303,18 @@ export const slashCommands: SlashCommandItem[] = [
 					}
 					return uploadViaHost(editor, file, controller.signal);
 				})
+				.catch(() => {
+					// uploadViaHost never rejects (folded to onError), but a
+					// host picker abort must not surface as unhandled.
+				})
 				.finally(() => {
 					slashUploading.delete(editor);
 					setPopupUploading(editor, false);
-					editor.off('destroy', abortOnDestroy);
+					try {
+						editor.off('destroy', abortOnDestroy);
+					} catch {
+						// Destroyed editor — handler already gone.
+					}
 				});
 		}
 	},
@@ -241,8 +323,13 @@ export const slashCommands: SlashCommandItem[] = [
 		description: 'Horizontal rule',
 		keywords: ['hr', 'line', 'separator'],
 		icon: Minus,
-		command: ({ editor, range }) =>
-			editor.chain().focus().deleteRange(range).setHorizontalRule().run()
+		command: ({ editor, range }) => {
+			try {
+				editor.chain().focus().deleteRange(range).setHorizontalRule().run();
+			} catch {
+				// Stale range — no-op.
+			}
+		}
 	}
 ];
 
@@ -258,6 +345,10 @@ export function filterCommands(items: SlashCommandItem[], query: string): SlashC
 	);
 }
 
+/** True when the row is the Image command mid-upload — keyboard and
+ * pointer selection must skip it (a second pick would hit the
+ * single-flight guard). Self-contained so the list component and the
+ * keydown handler share one predicate. */
 export type SlashCommandPopupState = {
 	items: SlashCommandItem[];
 	selectedIndex: number;
@@ -266,7 +357,59 @@ export type SlashCommandPopupState = {
 	 * Image row so a second press cannot spam the picker. Optional so
 	 * test-constructed states without it keep working. */
 	uploading?: boolean;
+	/** Keyboard-driven selection announced via the live region. Hover updates
+	 * `selectedIndex` (visual highlight) only — otherwise mouse browsing
+	 * would spam screen-reader announcements on every row. Optional so
+	 * test-constructed states keep working; readers fall back to
+	 * `selectedIndex` when absent. */
+	announcedIndex?: number;
 };
+
+/** True when the row is the Image command mid-upload — keyboard and
+ * pointer selection must skip it (a second pick would hit the
+ * single-flight guard). Self-contained so the list component and the
+ * keydown handler share one predicate. */
+export function isImageUploadingRow(
+	state: Pick<SlashCommandPopupState, 'items' | 'uploading'>,
+	index: number
+): boolean {
+	return Boolean(state.uploading) && state.items[index]?.title === 'Image';
+}
+
+/** Keep keyboard + live-region indices together — one setter so a future
+ * update cannot move `selectedIndex` without `announcedIndex`. */
+export function setSelectedIndex(state: SlashCommandPopupState, index: number): void {
+	state.selectedIndex = index;
+	state.announcedIndex = index;
+}
+
+/** Advance the selection skipping the uploading Image row (wraps). */
+function stepSelectable(state: SlashCommandPopupState, dir: 1 | -1): void {
+	if (!state.items.length) return;
+	let next = state.selectedIndex;
+	for (let i = 0; i < state.items.length; i++) {
+		next = wrapIndex(next, state.items.length, dir);
+		if (next < 0) return;
+		if (!isImageUploadingRow(state, next)) break;
+	}
+	setSelectedIndex(state, next);
+}
+
+/** First selectable row (skips a leading uploading Image). */
+function firstSelectable(state: SlashCommandPopupState): number {
+	for (let i = 0; i < state.items.length; i++) {
+		if (!isImageUploadingRow(state, i)) return i;
+	}
+	return 0;
+}
+
+/** Last selectable row (skips a trailing uploading Image). */
+function lastSelectable(state: SlashCommandPopupState): number {
+	for (let i = state.items.length - 1; i >= 0; i--) {
+		if (!isImageUploadingRow(state, i)) return i;
+	}
+	return Math.max(0, state.items.length - 1);
+}
 
 // Latest live popup per editor so the module-level Image command can flip
 // the list's uploading flag without threading popup state through the
@@ -312,9 +455,12 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 						items: [],
 						selectedIndex: 0,
 						uploading: false,
+						announcedIndex: 0,
 						onSelect: (index) => {
 							const items = props?.items ?? [];
-							if (index >= 0 && index < items.length) props?.command(items[index]);
+							if (index < 0 || index >= items.length) return;
+							if (isImageUploadingRow(state, index)) return;
+							props?.command(items[index]);
 						}
 					});
 
@@ -322,7 +468,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 						onStart: (suggestionProps) => {
 							props = suggestionProps;
 							state.items = suggestionProps.items;
-							state.selectedIndex = 0;
+							setSelectedIndex(state, firstSelectable({ ...state, items: suggestionProps.items }));
 							state.uploading = false;
 							popupStates.set(suggestionProps.editor, state);
 							lastQuery = suggestionProps.query;
@@ -333,6 +479,13 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// Styled inline (not a Tailwind class) so the popup keeps its
 							// stacking order in hosts that don't ship the editor's CSS.
 							popup.style.zIndex = SLASH_POPUP_Z_INDEX;
+							// Per-instance dark theme: the popup sits on body,
+							// outside the wrap's [data-ed-theme] subtree.
+							try {
+								syncPortalTheme(suggestionProps.editor.view.dom as Element | null, popup);
+							} catch {
+								// Detached view — light fallback.
+							}
 							removeFloating = suggestionProps.mount(popup);
 							component = mount(SlashCommandList, { target: popup, props: { state } });
 						},
@@ -341,11 +494,17 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							state.items = suggestionProps.items;
 							// Reset on query change: a narrowed list must not
 							// keep a stale mid-list index. Clamp otherwise.
+							// Both indices move together here (the query change
+							// is keyboard-driven); hover never touches
+							// announcedIndex.
 							if (suggestionProps.query !== lastQuery) {
 								lastQuery = suggestionProps.query;
-								state.selectedIndex = 0;
-							} else if (state.selectedIndex >= state.items.length) {
-								state.selectedIndex = 0;
+								setSelectedIndex(state, firstSelectable(state));
+							} else if (
+								state.selectedIndex >= state.items.length ||
+								isImageUploadingRow(state, state.selectedIndex)
+							) {
+								setSelectedIndex(state, firstSelectable(state));
 							}
 						},
 						onExit: () => {
@@ -354,7 +513,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// spinner from a torn-down pick+upload.
 							state.uploading = false;
 							state.items = [];
-							state.selectedIndex = 0;
+							setSelectedIndex(state, 0);
 							removeFloating?.();
 							removeFloating = undefined;
 							if (component) {
@@ -374,38 +533,44 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								return true;
 							}
 							if (!state.items.length) return false;
-							// Tab selects the active item (like Enter): without this
-							// the key falls through to the editor (focus jump) with
-							// the palette still open — a nondeterministic outcome
-							// for keyboard users.
-							if (event.key === 'Tab') {
+							// Plain Tab selects the active item (like Enter):
+							// without this the key falls through to the editor
+							// (focus jump) with the palette still open. Shift+Tab
+							// is left to the browser (reverse tab-out) — hijacking
+							// it would trap keyboard users in the palette.
+							if (event.key === 'Tab' && !event.shiftKey) {
 								event.preventDefault();
-								state.onSelect(state.selectedIndex);
+								if (!isImageUploadingRow(state, state.selectedIndex)) {
+									state.onSelect(state.selectedIndex);
+								}
 								return true;
 							}
+							if (event.key === 'Tab' && event.shiftKey) return false;
 							if (event.key === 'ArrowDown') {
 								event.preventDefault();
-								state.selectedIndex = wrapIndex(state.selectedIndex, state.items.length, 1);
+								stepSelectable(state, 1);
 								return true;
 							}
 							if (event.key === 'ArrowUp') {
 								event.preventDefault();
-								state.selectedIndex = wrapIndex(state.selectedIndex, state.items.length, -1);
+								stepSelectable(state, -1);
 								return true;
 							}
 							if (event.key === 'Home') {
 								event.preventDefault();
-								state.selectedIndex = 0;
+								setSelectedIndex(state, firstSelectable(state));
 								return true;
 							}
 							if (event.key === 'End') {
 								event.preventDefault();
-								state.selectedIndex = state.items.length - 1;
+								setSelectedIndex(state, lastSelectable(state));
 								return true;
 							}
 							if (event.key === 'Enter') {
 								event.preventDefault();
-								state.onSelect(state.selectedIndex);
+								if (!isImageUploadingRow(state, state.selectedIndex)) {
+									state.onSelect(state.selectedIndex);
+								}
 								return true;
 							}
 							return false;

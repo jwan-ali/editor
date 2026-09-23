@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { wrapIndex, roveFocus, handleEscape, handleMenuKeys } from './roving';
+import { ROVE_BUTTON_SELECTOR, wrapIndex, roveFocus, handleEscape, handleMenuKeys } from './roving';
 
 describe('wrapIndex', () => {
 	it('wraps forward from last to first', () => expect(wrapIndex(4, 5, 1)).toBe(0));
@@ -80,6 +80,23 @@ describe('roveFocus', () => {
 		items[1].setAttribute('aria-disabled', 'true');
 		roveFocus(container, 'button', items[0], 1);
 		expect(document.activeElement).toBe(items[2]);
+		container.remove();
+	});
+
+	it('lands on TipWrap disabled proxies (focusable spans)', () => {
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const b0 = document.createElement('button');
+		const proxy = document.createElement('span');
+		proxy.className = 'ed-tbc';
+		proxy.setAttribute('tabindex', '0');
+		const inner = document.createElement('button');
+		inner.setAttribute('disabled', '');
+		proxy.appendChild(inner);
+		const b2 = document.createElement('button');
+		container.append(b0, proxy, b2);
+		roveFocus(container, ROVE_BUTTON_SELECTOR, b0, 1);
+		expect(document.activeElement).toBe(proxy);
 		container.remove();
 	});
 });

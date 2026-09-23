@@ -159,12 +159,14 @@
 			</span>
 		{/if}
 		<span class="ed-grow" aria-hidden="true"></span>
+		<!-- No aria-keyshortcuts here: Enter/Shift+Enter step only while focus
+		     is in the find inputs (findInputKeys) — advertising them as button
+		     shortcuts would imply they work globally. -->
 		<TipWrap tip="Previous match" kbd="Shift+Enter" disabled={navDisabled} label="Previous match">
 			<button
 				type="button"
 				class="ed-btn ed-btn--icon ed-btn--ghost"
 				aria-label="Previous match"
-				aria-keyshortcuts="Shift+Enter"
 				disabled={navDisabled}
 				onclick={() => find.stepFind(-1)}
 			>
@@ -176,7 +178,6 @@
 				type="button"
 				class="ed-btn ed-btn--icon ed-btn--ghost"
 				aria-label="Next match"
-				aria-keyshortcuts="Enter"
 				disabled={navDisabled}
 				onclick={() => find.stepFind(1)}
 			>

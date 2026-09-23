@@ -54,8 +54,19 @@ export function caretCellInfo(editor: Editor): {
 	for (let depth = $from.depth; depth >= 0; depth--) {
 		const node = $from.node(depth);
 		if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
-			const cellDom = editor.view.nodeDOM($from.before(depth));
-			const cellEl = cellDom instanceof HTMLTableCellElement ? cellDom : null;
+			let cellDom: unknown;
+			try {
+				cellDom = editor.view.nodeDOM($from.before(depth));
+			} catch {
+				return null;
+			}
+			const cellEl =
+				cellDom instanceof HTMLTableCellElement
+					? cellDom
+					: (cellDom as Element | null)?.nodeName === 'TD' ||
+						  (cellDom as Element | null)?.nodeName === 'TH'
+						? (cellDom as HTMLTableCellElement)
+						: null;
 			const rowEl = cellEl?.closest('tr');
 			const tableEl = cellEl?.closest('table');
 			if (!cellEl || !rowEl || !tableEl) return null;
@@ -85,9 +96,11 @@ export function computeHandles(
 	cell: CellGeometry,
 	tableRect: DOMRect
 ): HandlePosition[] {
-	const rowSame = prev[0]?.side === 'row' && prev[0].index === cell.row;
-	const colSame = prev[1]?.side === 'column' && prev[1].index === cell.col;
-	if (prev.length === 2 && rowSame && colSame) return prev;
+	// Order-independent: look up by side so any prev order/length still
+	// hits the hysteresis fast path instead of thrashing.
+	const prevRow = prev.find((h) => h.side === 'row');
+	const prevCol = prev.find((h) => h.side === 'column');
+	if (prevRow?.index === cell.row && prevCol?.index === cell.col && prev.length === 2) return prev;
 	return [
 		{
 			side: 'row',
@@ -117,17 +130,32 @@ export function pointerToCell(
 	clientX: number,
 	clientY: number
 ): CellGeometry | null {
-	const tr = tableEl.getBoundingClientRect();
-	const hasLayout = tr.width !== 0 || tr.height !== 0 || tr.top !== 0 || tr.left !== 0;
+	const tableRect = tableEl.getBoundingClientRect();
+	const hasLayout =
+		tableRect.width !== 0 || tableRect.height !== 0 || tableRect.top !== 0 || tableRect.left !== 0;
 	if (
 		hasLayout &&
-		(clientX < tr.left || clientX > tr.right || clientY < tr.top || clientY > tr.bottom)
+		(clientX < tableRect.left ||
+			clientX > tableRect.right ||
+			clientY < tableRect.top ||
+			clientY > tableRect.bottom)
 	)
 		return null;
-	const el =
-		typeof document.elementFromPoint === 'function'
-			? document.elementFromPoint(clientX, clientY)
-			: null;
+	// Shadow-DOM-safe hit test: document.elementFromPoint retargets to the
+	// host for shadow content — prefer the table's own root first.
+	let el: Element | null;
+	try {
+		const root = tableEl.getRootNode?.() as Document | ShadowRoot | null;
+		const fromPoint =
+			root && typeof (root as Document).elementFromPoint === 'function'
+				? (root as Document).elementFromPoint.bind(root)
+				: typeof document.elementFromPoint === 'function'
+					? document.elementFromPoint.bind(document)
+					: null;
+		el = fromPoint?.(clientX, clientY) ?? null;
+	} catch {
+		el = null;
+	}
 	const cell = (el as HTMLElement | null)?.closest?.('td,th') as HTMLTableCellElement | null;
 	if (cell && tableEl.contains(cell)) {
 		const rowEl = cell.closest('tr');
@@ -169,9 +197,9 @@ export function targetBandRect(
 	tableRect: DOMRect
 ): { x: number; y: number; w: number; h: number } | null {
 	if (handle.side === 'row') {
-		const tr = tableEl.rows[handle.index - 1];
-		if (!tr) return null;
-		const r = tr.getBoundingClientRect();
+		const rowEl = tableEl.rows[handle.index - 1];
+		if (!rowEl) return null;
+		const r = rowEl.getBoundingClientRect();
 		return { x: r.left, y: r.top, w: r.width, h: r.height };
 	}
 	const firstRow = tableEl.rows[0];
@@ -187,9 +215,10 @@ export function targetBandRect(
 }
 
 // ── Command wrappers ─────────────────────────────────────────────────
-// Each takes the editor + the 1-based index the handle represents, moves the
-// caret into that band first, then runs the tiptap command (the commands act
-// on the caret's current row/column).
+// Band-aware when the handle supplies its index/table (focus the band
+// first so the command hits the handle's row/column, not the caret's);
+// caret-scoped when called without a band (keyboard table section).
+// Every command returns whether it dispatched (false = stale band).
 
 function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTableElement): boolean {
 	// The table element is required: a document-wide querySelector('table')
@@ -204,47 +233,118 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
 		return false;
 	}
 	if (typeof pos !== 'number') return false;
-	editor.chain().focus().setTextSelection(pos).run();
+	try {
+		editor.chain().focus().setTextSelection(pos).run();
+	} catch {
+		return false;
+	}
 	return true;
 }
 
+function bandCommand(
+	editor: Editor,
+	index: number | undefined,
+	tableEl: HTMLTableElement | undefined,
+	focusRow: number | ((idx: number) => number),
+	focusCol: number | ((idx: number) => number),
+	run: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>
+): boolean {
+	try {
+		if (typeof index === 'number' && tableEl) {
+			const r = typeof focusRow === 'function' ? focusRow(index) : focusRow;
+			const c = typeof focusCol === 'function' ? focusCol(index) : focusCol;
+			if (!focusCellAt(editor, r, c, tableEl)) return false;
+			// Focus once (focusCellAt already focused): chain without a
+			// second focus so the caret isn't yanked twice.
+			return run(editor.chain()).run();
+		}
+		return run(editor.chain().focus()).run();
+	} catch {
+		return false;
+	}
+}
+
 export const tableHandleCommands = {
-	toggleHeaderRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement) => {
-		// Band-aware when the handle supplies its row/table: focus the band
-		// first so the toggle hits the handle's row, not the caret's.
-		// Caret-scoped when called without a band (keyboard table section).
-		if (typeof row === 'number' && tableEl) {
-			if (focusCellAt(editor, row, 1, tableEl)) editor.chain().focus().toggleHeaderRow().run();
-			return;
+	toggleHeaderRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
+		bandCommand(editor, row, tableEl, row ?? 1, 1, (c) => c.toggleHeaderRow()),
+	toggleHeaderColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
+		bandCommand(editor, col, tableEl, 1, col ?? 1, (c) => c.toggleHeaderColumn()),
+	addRowBefore: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean => {
+		if (typeof row !== 'number' || !tableEl) {
+			try {
+				return editor.chain().focus().addRowBefore().run();
+			} catch {
+				return false;
+			}
 		}
-		editor.chain().focus().toggleHeaderRow().run();
+		return bandCommand(editor, row, tableEl, row, 1, (c) => c.addRowBefore());
 	},
-	toggleHeaderColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement) => {
-		if (typeof col === 'number' && tableEl) {
-			if (focusCellAt(editor, 1, col, tableEl)) editor.chain().focus().toggleHeaderColumn().run();
-			return;
+	addRowAfter: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean => {
+		if (typeof row !== 'number' || !tableEl) {
+			try {
+				return editor.chain().focus().addRowAfter().run();
+			} catch {
+				return false;
+			}
 		}
-		editor.chain().focus().toggleHeaderColumn().run();
+		return bandCommand(editor, row, tableEl, row, 1, (c) => c.addRowAfter());
 	},
-	addRowBefore: (editor: Editor, row: number, tableEl: HTMLTableElement) => {
-		if (focusCellAt(editor, row, 1, tableEl)) editor.chain().focus().addRowBefore().run();
+	addColumnBefore: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean => {
+		if (typeof col !== 'number' || !tableEl) {
+			try {
+				return editor.chain().focus().addColumnBefore().run();
+			} catch {
+				return false;
+			}
+		}
+		return bandCommand(editor, col, tableEl, 1, col, (c) => c.addColumnBefore());
 	},
-	addRowAfter: (editor: Editor, row: number, tableEl: HTMLTableElement) => {
-		if (focusCellAt(editor, row, 1, tableEl)) editor.chain().focus().addRowAfter().run();
+	addColumnAfter: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean => {
+		if (typeof col !== 'number' || !tableEl) {
+			try {
+				return editor.chain().focus().addColumnAfter().run();
+			} catch {
+				return false;
+			}
+		}
+		return bandCommand(editor, col, tableEl, 1, col, (c) => c.addColumnAfter());
 	},
-	addColumnBefore: (editor: Editor, col: number, tableEl: HTMLTableElement) => {
-		if (focusCellAt(editor, 1, col, tableEl)) editor.chain().focus().addColumnBefore().run();
+	deleteRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean => {
+		if (typeof row !== 'number' || !tableEl) {
+			try {
+				return editor.chain().focus().deleteRow().run();
+			} catch {
+				return false;
+			}
+		}
+		return bandCommand(editor, row, tableEl, row, 1, (c) => c.deleteRow());
 	},
-	addColumnAfter: (editor: Editor, col: number, tableEl: HTMLTableElement) => {
-		if (focusCellAt(editor, 1, col, tableEl)) editor.chain().focus().addColumnAfter().run();
+	deleteColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean => {
+		if (typeof col !== 'number' || !tableEl) {
+			try {
+				return editor.chain().focus().deleteColumn().run();
+			} catch {
+				return false;
+			}
+		}
+		return bandCommand(editor, col, tableEl, 1, col, (c) => c.deleteColumn());
 	},
-	deleteRow: (editor: Editor, row: number, tableEl: HTMLTableElement) => {
-		if (focusCellAt(editor, row, 1, tableEl)) editor.chain().focus().deleteRow().run();
-	},
-	deleteColumn: (editor: Editor, col: number, tableEl: HTMLTableElement) => {
-		if (focusCellAt(editor, 1, col, tableEl)) editor.chain().focus().deleteColumn().run();
-	},
-	deleteTable: (editor: Editor) => editor.chain().focus().deleteTable().run()
+	deleteTable: (editor: Editor, _index?: number, tableEl?: HTMLTableElement): boolean => {
+		// Band-aware: focus the handle's table first so a multi-table page
+		// deletes the handle's table, not the caret's.
+		try {
+			if (tableEl) {
+				const cell = tableEl.rows[0]?.cells[0];
+				if (cell && !focusCellAt(editor, 1, 1, tableEl)) return false;
+				if (!cell) {
+					// Empty table element — fall through to caret scope.
+				}
+			}
+			return editor.chain().focus().deleteTable().run();
+		} catch {
+			return false;
+		}
+	}
 };
 
 /**

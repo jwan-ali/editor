@@ -22,34 +22,100 @@ function posOfElement(editor: Editor, el: HTMLElement): number | null {
 	}
 }
 
-export const selectElement = (editor: Editor, el: HTMLElement): void => {
+/** Shadow-root-safe mount for transient nodes (clipboard textarea, picker
+ * input, new-tab anchor): the editor's `.tiptap-wrap` when present, else the
+ * shadow root, else body. Single home so `editor-menus.ts` and
+ * `slash-command.svelte.ts` cannot drift. Null on the server. */
+export function editorMount(editor: Editor): HTMLElement | DocumentFragment | null {
+	if (typeof document === 'undefined') return null;
+	try {
+		const viewDom = editor.view.dom as HTMLElement | undefined;
+		const rootNode = viewDom?.getRootNode?.() as ShadowRoot | Document | null;
+		if (rootNode instanceof ShadowRoot) {
+			const wrap = viewDom?.closest?.('.tiptap-wrap') as HTMLElement | null;
+			return wrap ?? rootNode;
+		}
+		const wrap = viewDom?.closest?.('.tiptap-wrap') as HTMLElement | null;
+		if (wrap) return wrap;
+	} catch {
+		// Detached view — fall through to body.
+	}
+	return document.body;
+}
+
+/** Per-instance dark theme for body-portalled surfaces (slash popup,
+ * code-language menu): they mount on `document.body`, outside the
+ * `.tiptap-wrap[data-ed-theme='dark']` subtree, so copy the attribute onto
+ * the portal itself (tokens.css themes `.sc-pop[data-ed-theme='dark']` /
+ * `.code-lang-menu[data-ed-theme='dark']` directly). `html.dark` needs no
+ * copy (ancestor selector covers it). No-op on the server. */
+export function syncPortalTheme(
+	sourceEl: Element | null | undefined,
+	portalEl: HTMLElement | null | undefined
+): void {
+	if (!sourceEl || !portalEl || typeof document === 'undefined') return;
+	try {
+		const themed = sourceEl.closest?.('[data-ed-theme]') as HTMLElement | null;
+		const value = themed?.dataset.edTheme ?? null;
+		if (value) portalEl.setAttribute('data-ed-theme', value);
+		else portalEl.removeAttribute('data-ed-theme');
+	} catch {
+		// Detached source — leave the portal unthemed (light).
+	}
+}
+
+export const selectElement = (editor: Editor, el: HTMLElement): boolean => {
 	// The bubble's anchor can detach between open and click (scroll-away,
 	// re-render): posAtDOM throws on detached nodes, so a stale anchor is a
 	// no-op rather than a crash (DEV-warned so a broken anchor is findable).
+	// Returns whether the caret moved — callers must not act on a stale anchor.
 	const pos = posOfElement(editor, el);
 	if (pos === null) {
 		if (import.meta.env.DEV) console.warn('Editor: context-menu anchor detached — action skipped.');
-		return;
+		return false;
 	}
-	editor.chain().focus().setTextSelection(pos).run();
+	try {
+		const size = (editor.state.doc as { content?: { size?: number } }).content?.size;
+		if (typeof size === 'number' && (pos < 0 || pos > size)) return false;
+	} catch {
+		return false;
+	}
+	try {
+		editor.chain().focus().setTextSelection(pos).run();
+	} catch {
+		return false;
+	}
+	return true;
 };
 
 // Deletes the image node at `el`. Named for what it does to the document —
 // the caret is placed on the node first (leaf nodes report their position one
 // step after their start, hence the +1 retry), then the selection is removed.
-export const deleteImageAtElement = (editor: Editor, el: HTMLElement) => {
+// Returns whether a node was deleted — stale anchors no-op.
+export const deleteImageAtElement = (editor: Editor, el: HTMLElement): boolean => {
 	const pos0 = posOfElement(editor, el);
 	if (pos0 === null) {
 		if (import.meta.env.DEV) console.warn('Editor: context-menu anchor detached — action skipped.');
-		return;
+		return false;
 	}
 	let pos = pos0;
 	let node = editor.state.doc.nodeAt(pos);
 	if (!node || node.type.name !== 'image') {
 		// Leaf nodes report their position one step after their start.
 		pos += 1;
-		node = editor.state.doc.nodeAt(pos);
-		if (!node || node.type.name !== 'image') return;
+		try {
+			node = editor.state.doc.nodeAt(pos);
+		} catch {
+			return false;
+		}
+		if (!node || node.type.name !== 'image') return false;
 	}
-	editor.chain().focus().setNodeSelection(pos).deleteSelection().run();
+	try {
+		const size = (editor.state.doc as { content?: { size?: number } }).content?.size;
+		if (typeof size === 'number' && (pos < 0 || pos > size)) return false;
+		editor.chain().focus().setNodeSelection(pos).deleteSelection().run();
+	} catch {
+		return false;
+	}
+	return true;
 };

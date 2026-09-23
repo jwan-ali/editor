@@ -70,4 +70,14 @@ describe('SafeLink.parseMarkdown', () => {
 		expect(parse('#section')).toMatchObject({ mark: 'link' });
 		expect(parse('/kb/page')).toMatchObject({ mark: 'link' });
 	});
+
+	it('drops whitespace/control-only destinations instead of storing them', () => {
+		expect(parse('   ')).toMatchObject({ inlined: [] });
+		expect(parse('\x00\x01 ')).toMatchObject({ inlined: [] });
+	});
+
+	it('disables click-to-open while editing (selects instead of navigating)', () => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		expect((SafeLink as any).options.openOnClick).toBe('whenNotEditable');
+	});
 });

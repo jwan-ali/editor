@@ -17,6 +17,7 @@ vi.mock('@lucide/svelte', () => ({
 	Heading1: {},
 	Heading2: {},
 	Heading3: {},
+	Heading4: {},
 	Image: {},
 	List: {},
 	ListChecks: {},

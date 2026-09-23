@@ -3,39 +3,40 @@
 	import type { PanelState } from '../state/panel.svelte';
 
 	// Shared floating-panel chrome: one home for the `ed-panel` wrapper
-	// triplicated across MenuPanel / PalettePanel / TableGrid / the toolbar
-	// link form in Editor.svelte (`use:panel` positioning + panelKeys +
-	// role/label/tabindex). Content renders via the children snippet so each
-	// panel keeps its own semantics.
+	// across MenuPanel / PalettePanel / TableGrid / the toolbar link form
+	// (`use:panel` positioning + keydown + role/label/tabindex). Content
+	// renders via the children snippet so each panel keeps its own semantics.
 	let {
 		panel,
 		role = 'dialog',
 		label,
 		extraClass = '',
+		onkeydown,
+		element = $bindable<HTMLDivElement | null>(null),
 		children
 	}: {
 		panel: PanelState;
 		role?: 'dialog' | 'menu';
 		label: string;
 		extraClass?: string;
+		/** Keydown contract — defaults to the shared panel keys (TableGrid
+		 * passes its grid math instead). */
+		onkeydown?: (e: KeyboardEvent) => void;
+		/** Two-way element binding so owners needing the node (focus,
+		 * grid state) keep it without a second wrapper. */
+		element?: HTMLDivElement | null;
 		children: Snippet;
 	} = $props();
-
-	let rootEl: HTMLDivElement | null = $state(null);
-
-	export function getRootEl(): HTMLDivElement | null {
-		return rootEl;
-	}
 </script>
 
 <div
-	bind:this={rootEl}
+	bind:this={element}
 	class="ed-panel {extraClass}"
 	{role}
 	aria-label={label}
 	tabindex="-1"
 	use:panel.panelAction
-	onkeydown={panel.panelKeys}
+	onkeydown={onkeydown ?? panel.panelKeys}
 >
 	{@render children()}
 </div>

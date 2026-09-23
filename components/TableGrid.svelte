@@ -3,6 +3,7 @@
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { TABLE_GRID_CELLS } from '../state/table-grid.svelte';
+	import PanelShell from './PanelShell.svelte';
 	import { focusPanelOnOpen } from '../panel-focus';
 
 	let { panel, grid }: { panel: PanelState; grid: TableGridState } = $props();
@@ -21,14 +22,13 @@
 	});
 </script>
 
-<div
-	bind:this={grid.tableGridEl}
-	class="ed-panel ed-panel--table"
+<PanelShell
+	{panel}
 	role="dialog"
-	aria-label="Insert table"
-	tabindex="-1"
-	use:panel.panelAction
+	label="Insert table"
+	extraClass="ed-panel--table"
 	onkeydown={grid.tableGridKeys}
+	bind:element={grid.tableGridEl}
 >
 	<div class="ed-tgrid" role="group" aria-label="Table size">
 		{#each TABLE_GRID_CELLS as r (r)}
@@ -73,4 +73,4 @@
 	<span class="ed-sr-only" aria-live="polite" aria-atomic="true">
 		{#if announced}Insert {announced.rows} by {announced.cols} table{/if}
 	</span>
-</div>
+</PanelShell>

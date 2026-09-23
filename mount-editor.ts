@@ -66,6 +66,21 @@ function imageFiles(list: FileList | null | undefined): File[] {
 	return [...(list ?? [])].filter((f) => !f.type || f.type.startsWith('image/'));
 }
 
+/** Mixed clipboard (images + text/html): uploading the images must not eat
+ * the text. Returns true when the payload also carries text, so callers can
+ * queue the upload yet let the default paste/drop insert the text. */
+function hasTextPayload(data: DataTransfer | null | undefined): boolean {
+	try {
+		if (!data) return false;
+		const plain = data.getData?.('text/plain') ?? '';
+		if (plain && plain.trim()) return true;
+		const html = data.getData?.('text/html') ?? '';
+		if (html && html.trim()) return true;
+	} catch {
+		// getData can throw on detached payloads — treat as image-only.
+	}
+	return false;
+}
 /** Fresh fallback document for any content the schema cannot load. A
  * factory (not a shared const): the object is handed to tiptap's setContent,
  * which promises nothing about non-mutation, so each fallback gets its own. */
@@ -123,8 +138,9 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 		);
 		try {
 			editor.commands.setContent(emptyDoc(), { emitUpdate: false });
-		} catch {
-			// Empty doc must always be valid; if it throws there is nothing to do.
+		} catch (err) {
+			// Empty doc must always be valid; log a breadcrumb if even it throws.
+			console.error('Editor: failed to render the empty fallback document.', err);
 		}
 		return;
 	}
@@ -155,6 +171,9 @@ function buildEditorOptions(
 				const images = imageFiles(event.clipboardData?.files);
 				if (images[0]) {
 					deps.onImageFiles(images);
+					// Mixed payload (screenshots + copied text): let the text
+					// insert normally instead of swallowing it.
+					if (hasTextPayload(event.clipboardData)) return false;
 					return true;
 				}
 				return false;
@@ -164,6 +183,7 @@ function buildEditorOptions(
 				const images = imageFiles(event.dataTransfer?.files);
 				if (images[0]) {
 					deps.onImageFiles(images);
+					if (hasTextPayload(event.dataTransfer)) return false;
 					return true;
 				}
 				return false;
@@ -197,6 +217,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// alias `bubble` avoids colliding with the dispatch-target `ctx` vocabulary
 	// in actions.ts.
 	const { readonly, containerEl, wrapEl, panel, ctx: bubble, toolbar, find } = deps;
+
+	// Fail fast: no container means no editor — skip the ~200KB chunk load.
+	if (!deps.isAlive() || !containerEl) return null;
 
 	const [{ Editor }, { createClientExtensions }] = await Promise.all([
 		import('@tiptap/core'),
@@ -273,6 +296,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 
 	function editorKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
+			// Owned by floating surfaces first (roving handleEscape calls
+			// preventDefault): a panel/bubble Escape already closed + refocused,
+			// so the document handler must not double-close or fight focus.
+			if (e.defaultPrevented) return;
 			// bubble.close() (not a raw null): palettes and the shared link form
 			// are subordinates that must die with the bubble.
 			bubble.close();
@@ -290,7 +317,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			const t = e.target as HTMLElement | null;
 			if (t?.closest?.('input, textarea')) return;
 			const foreignEditable = t?.closest?.(
-				'[contenteditable="true"], [contenteditable=""]'
+				'[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
 			) as HTMLElement | null;
 			if (foreignEditable && !containerEl?.contains(foreignEditable)) return;
 			e.preventDefault();

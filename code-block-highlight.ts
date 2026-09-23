@@ -6,6 +6,7 @@ import {
 	GROUP_ORDER,
 	type GroupedLanguageRow
 } from './code-languages';
+import { syncPortalTheme } from './menu-dom';
 import { handleMenuKeys } from './roving';
 import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
 
@@ -157,6 +158,9 @@ export function buildLanguageMenu(opts: {
 	el.className = 'ed-panel ed-panel--menu code-lang-menu';
 	el.setAttribute('role', 'listbox');
 	el.setAttribute('aria-label', 'Code language');
+	// Per-instance dark theme: the menu mounts on body (or shadow root),
+	// outside the wrap's [data-ed-theme] subtree.
+	syncPortalTheme(opts.trigger, el);
 	const rows: LanguageMenuRow[] = [];
 	const headers: HTMLDivElement[] = [];
 

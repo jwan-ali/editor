@@ -7,14 +7,16 @@
  * for extension/suffixes). CJK/emoji titles hit this sooner than 100 chars. */
 export const MAX_FILENAME_BASE = 100;
 
+// Module scope (not per call): one encoder per app, not per filename.
+const SHARED_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
 /** Truncate code points to a UTF-8 byte budget without splitting a
  * character (Array.from already keeps surrogate pairs intact). */
 function truncateToBytes(chars: string[], maxBytes: number): string[] {
 	const out: string[] = [];
 	let bytes = 0;
-	const encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 	for (const ch of chars) {
-		const len = encoder ? encoder.encode(ch).length : ch.length;
+		const len = SHARED_ENCODER ? SHARED_ENCODER.encode(ch).length : ch.length;
 		if (bytes + len > maxBytes) break;
 		out.push(ch);
 		bytes += len;

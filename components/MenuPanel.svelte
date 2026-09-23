@@ -5,6 +5,7 @@
 	import type { PanelState } from '../state/panel.svelte';
 	import { ariaShortcut } from '../state/toolbar.svelte';
 	import { focusPanelOnOpen } from '../panel-focus';
+	import PanelShell from './PanelShell.svelte';
 
 	type MenuItem = {
 		key: string;
@@ -25,8 +26,8 @@
 		panel: PanelState;
 		items: readonly MenuItem[];
 		activeKey: string;
-		/** Returns whether an editor was ready (mirrors `actions.withEditor`). */
-		withEditor: (fn: (editor: Editor) => void) => boolean;
+		/** Dispatch + read seam (mirrors `actions.withEditor`: void → boolean, value → value|false). */
+		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
 	} = $props();
 
 	let rootEl: HTMLDivElement | null = $state(null);
@@ -44,26 +45,22 @@
      Empty state renders as a dialog (not a menu containing a status — a
      menu may only contain menuitems, same rule as the slash popup). -->
 {#if items.length === 0}
-	<div
-		bind:this={rootEl}
-		class="ed-panel ed-panel--menu"
+	<PanelShell
+		{panel}
 		role="dialog"
-		aria-label="Formatting options"
-		tabindex="-1"
-		use:panel.panelAction
-		onkeydown={panel.panelKeys}
+		label="Formatting options"
+		extraClass="ed-panel--menu"
+		bind:element={rootEl}
 	>
 		<div class="ed-item-lbl ed-item--empty" role="status">No options</div>
-	</div>
+	</PanelShell>
 {:else}
-	<div
-		bind:this={rootEl}
-		class="ed-panel ed-panel--menu"
+	<PanelShell
+		{panel}
 		role="menu"
-		aria-label="Formatting options"
-		tabindex="-1"
-		use:panel.panelAction
-		onkeydown={panel.panelKeys}
+		label="Formatting options"
+		extraClass="ed-panel--menu"
+		bind:element={rootEl}
 	>
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}
@@ -96,5 +93,5 @@
 				{/if}
 			</button>
 		{/each}
-	</div>
+	</PanelShell>
 {/if}

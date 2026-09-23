@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PanelState } from '../state/panel.svelte';
+	import PanelShell from './PanelShell.svelte';
 	import Swatches from './Swatches.svelte';
 	import { focusPanelOnOpen } from '../panel-focus';
 
@@ -35,14 +36,6 @@
 	});
 </script>
 
-<div
-	bind:this={rootEl}
-	class="ed-panel ed-panel--pal"
-	role="dialog"
-	aria-label={label}
-	tabindex="-1"
-	use:panel.panelAction
-	onkeydown={panel.panelKeys}
->
+<PanelShell {panel} role="dialog" {label} extraClass="ed-panel--pal" bind:element={rootEl}>
 	<Swatches {colors} {current} {pick} groupLabel="{label} options" />
-</div>
+</PanelShell>

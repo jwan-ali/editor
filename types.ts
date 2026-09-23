@@ -77,7 +77,8 @@ export type HostProps = {
 	 * page never strands scroll past the docked box. `null` disables the cap
 	 * (`max-height: none` — the document grows with the page, for ported
 	 * hosts without viewport-docked chrome). A string sets an explicit cap
-	 * (any CSS length, e.g. `'60vh'`). Readonly has no scroller and ignores it.
+	 * (any CSS length, e.g. `'60vh'`). Readonly has no scroller and ignores it
+	 * (the style stays unset there even when a cap is passed).
 	 */
 	contentMaxHeight?: string | null;
 };

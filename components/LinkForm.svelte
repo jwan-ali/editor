@@ -35,8 +35,8 @@
 		hasLink?: boolean;
 		/** The current href, shown as a clickable "test before applying" link. */
 		href?: string;
-		/** Returns whether an editor was ready (mirrors `actions.withEditor`). */
-		withEditor: (fn: (editor: Editor) => void) => boolean;
+		/** Dispatch + read seam (mirrors `actions.withEditor`: void → boolean, value → value|false). */
+		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
 		/** Bubble variant: no Cancel button (click-away closes). */
 		compact?: boolean;
 		/** Close callback — defaults to panel.closeMenu() (toolbar usage);
@@ -51,22 +51,19 @@
 	// keep the form open with an inline error instead of closing as if applied.
 	let linkError = $state<string | null>(null);
 	// Unique ids for the label/error wiring (multiple forms can mount at once).
-	// Assigned in onMount: Math.random() mismatches SSR ↔ hydration (and can
-	// duplicate), while a render-time counter drifts across SSR requests on a
-	// long-lived server. SSR and the first client render agree on the
-	// placeholder; each mounted instance then takes a unique id. The
-	// placeholder is per-variant (toolbar vs bubble) so the two co-mounted
-	// forms never share an id before their onMount counters land. `compact`
-	// is a static variant per mount — capturing its initial value is
-	// intentional.
-	// svelte-ignore state_referenced_locally
-	let uid = $state(`ed-link-form-${compact ? 'bubble' : 'toolbar'}`);
+	// Assigned in onMount (not at init): a render-time counter would drift
+	// across SSR requests on a long-lived server and mismatch hydration,
+	// while Math.random() mismatches SSR ↔ client. SSR and the first client
+	// render agree on "no id" (ids omitted until mount); each mounted form
+	// then takes a unique id. No duplicate-id frame: pre-mount inputs render
+	// without id/for, so co-mounted editors never share an id.
+	let uid: string | null = $state(null);
 	onMount(() => {
 		uid = `ed-link-${++uidCounter}`;
 	});
-	const urlId = $derived(`${uid}-url`);
-	const textId = $derived(`${uid}-text`);
-	const errId = $derived(`${uid}-err`);
+	const urlId = $derived(uid ? `${uid}-url` : undefined);
+	const textId = $derived(uid ? `${uid}-text` : undefined);
+	const errId = $derived(uid ? `${uid}-err` : undefined);
 	const openHref = $derived(normalizeUrl(linkUrl));
 	const canOpen = $derived(Boolean(openHref) && isSafeHref(openHref));
 
@@ -151,7 +148,7 @@
 		bind:value={linkUrl}
 		id={urlId}
 		placeholder="Link URL (https://…)"
-		aria-invalid={linkError !== null}
+		aria-invalid={linkError ? true : undefined}
 		aria-describedby={linkError ? errId : undefined}
 		autocomplete="off"
 		autocapitalize="off"

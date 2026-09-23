@@ -285,7 +285,7 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
-	it('delete-table dispatches through the shared runAction registry path', async () => {
+	it('delete-table dispatches band-aware (handle table, not caret table)', async () => {
 		const m = await mountHandles();
 		pointerMove(60, 30);
 		await Promise.resolve();
@@ -296,7 +296,8 @@ describe('TableHandles.svelte', () => {
 		expect(del.getAttribute('aria-label')).toBe('Delete table');
 		del.click();
 		await Promise.resolve();
-		expect(m.runAction).toHaveBeenCalledWith('deleteTable');
+		expect(m.chain.deleteTable).toHaveBeenCalledTimes(1);
+		expect(m.runAction).not.toHaveBeenCalledWith('deleteTable');
 		expect(bubble()).toBeNull();
 		await m.unmount();
 	});

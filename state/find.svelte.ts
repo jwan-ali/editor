@@ -7,6 +7,7 @@
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { getViewport } from '../placement';
+import { deferDocumentRefocus } from '../panel-focus';
 import type { MenuId, PanelState } from './panel.svelte';
 
 /** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
@@ -39,6 +40,11 @@ type FindStorage = {
  * Exported (like placement.ts's timing constants) so hosts and tests can pin
  * the contract instead of re-deriving it. */
 export const FIND_DEBOUNCE_MS = 150;
+
+/** Selection-seed cap for the find input: a multi-paragraph selection is a
+ * navigation accident, not a query — longer selections leave the term alone.
+ * Named (like FIND_DEBOUNCE_MS) so hosts and tests pin it, not the literal. */
+export const FIND_SEED_MAX_CHARS = 100;
 
 export function createFindState(
 	getEditor: () => Editor | null,
@@ -320,14 +326,15 @@ export function createFindState(
 	// wires them once via panel.setPanelHooks(find.panelHooks).
 	// -------------------------------------------------------------------------
 
-	/** Copy the current selection into the find input (≤100 chars, whitespace-trimmed). */
+	/** Copy the current selection into the find input (whitespace-trimmed,
+	 * capped at FIND_SEED_MAX_CHARS). */
 	function seedFromSelection() {
 		const editor = getEditor();
 		if (!editor) return;
 		const { from, to, empty } = editor.state.selection;
 		if (empty) return;
 		const text = editor.state.doc.textBetween(from, to, ' ').trim();
-		if (text && text.length <= 100) findTerm = text;
+		if (text && text.length <= FIND_SEED_MAX_CHARS) findTerm = text;
 	}
 
 	// After ANY open: seed the input from the selection, run the search on
@@ -348,7 +355,10 @@ export function createFindState(
 	// After ANY close (Escape, ✕, another panel taking the slot): clear the
 	// extension's search — otherwise its decorations outlive the bar. Focus
 	// returns to the document only on explicit close (slot empty); a
-	// displacement to another panel leaves focus for the new panel. Counters
+	// displacement to another panel leaves focus for the new panel. The
+	// refocus is deferred (see deferDocumentRefocus): an outside pointerdown
+	// that closed the bar lets the browser focus the click target first, so
+	// the editor never yanks focus off a host control. Counters
 	// reset so a reopened bar never flashes stale counts.
 	function afterClosed() {
 		openEpoch++;
@@ -359,13 +369,11 @@ export function createFindState(
 		findIndex = 0;
 		findTotal = 0;
 		if (getPanel()?.openMenu) return;
-		const editor = getEditor();
-		if (!editor || editor.isDestroyed) return;
-		try {
-			editor.chain().focus().run();
-		} catch {
-			// Destroyed between close and focus — nothing to do.
-		}
+		deferDocumentRefocus({
+			getEditor,
+			getContainerEl,
+			getOpenMenu: () => getPanel()?.openMenu ?? null
+		});
 	}
 
 	// Programmatic open (Ctrl/Cmd+F). Force-open: re-seeds and re-focuses even

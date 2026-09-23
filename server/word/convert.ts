@@ -86,8 +86,9 @@ export async function docxToPageContent(
 
 	let saved = 0;
 	// One uploads-dir ensure per import, not per image. A failed ensure
-	// degrades every image to its data-URI fallback via the write below —
-	// the import still succeeds.
+	// degrades every image to an empty src (dropped downstream) via the
+	// write below — the import still succeeds. (Empty src, not a data-URI
+	// fallback: embedding multi-MB data-URIs would trip the markdown cap.)
 	await mkdir(uploadsDir, { recursive: true }).catch(() => {});
 	const result = await convertToHtml(
 		{ buffer },
@@ -119,8 +120,12 @@ export async function docxToPageContent(
 	return { content, title: extractTitle(result.value, helpers.decodeEntities), imagesSaved: saved };
 }
 
-/** First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated to 200 chars, or null. */
-export const EXTRACT_TITLE_MAX = 200;
+/** Title truncation for Word import/export (headings + core-properties):
+ * single home so the two surfaces cannot drift. Both keep their historic
+ * export names as aliases. */
+export const WORD_TITLE_MAX = 200;
+/** First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated, or null. */
+export const EXTRACT_TITLE_MAX = WORD_TITLE_MAX;
 function extractTitle(html: string, decodeEntities: (s: string) => string): string | null {
 	const m = html.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i);
 	if (!m) return null;

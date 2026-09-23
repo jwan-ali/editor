@@ -224,6 +224,7 @@ describe('context-menu state', () => {
 		// accumulate: no draft, falls back to the selection's own href.
 		expect(s.contextLinkUrl).toBe('https://current');
 		hooks.onClose!('link');
-		expect(run).toHaveBeenCalledOnce();
+		// Refocus is deferred a microtask so an outside press can keep focus.
+		await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
 	});
 });

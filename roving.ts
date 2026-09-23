@@ -12,7 +12,12 @@ export function wrapIndex(index: number, length: number, delta: number): number 
 }
 
 /** Rove focus among buttons matching `selector` inside `container`.
- * Disabled / hidden items are skipped — landing on them looks like stuck focus. */
+ * Disabled / hidden items are skipped — landing on them looks like stuck focus.
+ * Exception: TipWrap's disabled-action proxy (`span.ed-tbc[tabindex="0"]`,
+ * a plain focusable span exposing the tip + label — see TipWrap.svelte)
+ * stays rovable. It is the keyboard path to the tip + label of an action
+ * whose inner button left tab order; every other aria-disabled item still
+ * skips. */
 export function roveFocus(
 	container: HTMLElement | null,
 	selector: string,
@@ -20,15 +25,30 @@ export function roveFocus(
 	dir: 1 | -1
 ): void {
 	if (!container) return;
-	const items = [...container.querySelectorAll<HTMLElement>(selector)].filter(
-		(el) =>
-			!el.hasAttribute('disabled') &&
-			el.getAttribute('aria-disabled') !== 'true' &&
-			!el.hasAttribute('hidden') &&
-			el.getAttribute('aria-hidden') !== 'true'
-	);
+	const items = [...container.querySelectorAll<HTMLElement>(selector)].filter((el) => {
+		if (el.hasAttribute('disabled')) return false;
+		if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false;
+		if (el.getAttribute('aria-disabled') === 'true' && !isTipProxy(el)) return false;
+		return true;
+	});
 	if (!items.length) return;
-	const idx = current instanceof HTMLElement ? items.indexOf(current) : -1;
+	// Resolve inner targets (lucide <svg>/paths inside a button): focus may
+	// sit on a descendant, so rove from the closest matching ancestor instead
+	// of restarting at first/last.
+	let resolved: Element | null = current;
+	try {
+		if (current instanceof Element && typeof current.closest === 'function') {
+			resolved = current.closest(selector) ?? current;
+		}
+	} catch {
+		resolved = current;
+	}
+	const idx =
+		resolved instanceof HTMLElement
+			? items.indexOf(resolved)
+			: resolved
+				? items.indexOf(resolved as unknown as HTMLElement)
+				: -1;
 	// Roving-tabindex convention: from nowhere, Down lands first, Up lands last.
 	if (idx === -1) {
 		items[dir === 1 ? 0 : items.length - 1]?.focus();
@@ -46,6 +66,7 @@ export function handleEscape(
 	trigger: HTMLElement | null | undefined
 ): boolean {
 	if (e.key !== 'Escape') return false;
+	e.preventDefault();
 	close();
 	trigger?.focus();
 	return true;
@@ -63,6 +84,28 @@ export function focusEdge(
 	roveFocus(container, selector, null, edge === 'first' ? 1 : -1);
 }
 
+/** TipWrap's disabled-action proxy (see TipWrap.svelte): a focusable span
+ * wrapping a disabled button. `matches()` can throw in jsdom — the skip path
+ * keeps prior behavior there. */
+function isTipProxy(el: HTMLElement): boolean {
+	try {
+		return el.matches('.ed-tbc[tabindex="0"]');
+	} catch {
+		return false;
+	}
+}
+
+/** Rove selector for toolbar-style buttons: native buttons plus the TipWrap
+ * disabled proxies (`span.ed-tbc[tabindex="0"]` wrapping a disabled button —
+ * see TipWrap.svelte). `roveFocus` already skips disabled/hidden buttons, so
+ * arrows land on the proxy span (which shows the tip on focus) instead of
+ * skipping the action entirely. */
+export const ROVE_BUTTON_SELECTOR = 'button, .ed-tbc[tabindex="0"]';
+
+/** Rove selector for the selection-bubble action row: bubble buttons, the
+ * link-card actions, and the same TipWrap disabled proxies. */
+export const BUBBLE_ROVE_SELECTOR = '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex="0"]';
+
 /** The floating-panel keydown contract, shared by panel state and the
  * code-block language menu: Escape closes and refocuses the trigger, Tab
  * dismisses (the browser moves focus out), arrows rove among items,
@@ -76,6 +119,9 @@ export type MenuKeysOptions = {
 	close: () => void;
 	/** Trigger to refocus on Escape-close. */
 	trigger: HTMLElement | null | undefined;
+	/** Arrow axes: `vertical` (default) for menus, `both` for toolbar-style
+	 * rows (bubbles) where Left/Right mirror Up/Down. */
+	arrows?: 'vertical' | 'both';
 };
 
 /** Shared keydown handler for floating menus. Returns true when the event
@@ -92,20 +138,17 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 		opts.close();
 		return true;
 	}
+	if (typeof document === 'undefined') return false;
 	if (e.key === 'Home' || e.key === 'End') {
 		e.preventDefault();
-		if (typeof document === 'undefined') return false;
 		focusEdge(opts.container, opts.itemSelector, e.key === 'Home' ? 'first' : 'last');
 		return true;
 	}
-	if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return false;
+	const both = opts.arrows === 'both';
+	const isDown = e.key === 'ArrowDown' || (both && e.key === 'ArrowRight');
+	const isUp = e.key === 'ArrowUp' || (both && e.key === 'ArrowLeft');
+	if (!isDown && !isUp) return false;
 	e.preventDefault();
-	if (typeof document === 'undefined') return false;
-	roveFocus(
-		opts.container,
-		opts.itemSelector,
-		document.activeElement,
-		e.key === 'ArrowDown' ? 1 : -1
-	);
+	roveFocus(opts.container, opts.itemSelector, document.activeElement, isDown ? 1 : -1);
 	return true;
 }

@@ -8,6 +8,7 @@ import type { ContextMenuAction, EditorMenusConfig } from '../editor-menus';
 import type { MenuId } from './panel.svelte';
 import { editorMenus } from '../editor-menus';
 import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
+import { deferDocumentRefocus } from '../panel-focus';
 import { createHoverTracker } from './hover.svelte';
 
 export type ContextMenuState = {
@@ -425,17 +426,17 @@ export function createContextMenuState(opts: {
 			// The flag always clears — a displacement (link → palette) must
 			// not leak it and gate refreshContextMenu forever. Focus returns
 			// only on explicit close (slot empty after closeHooks run during
-			// displacement the slot already holds the new menu).
+			// displacement the slot already holds the new menu), and only
+			// when focus didn't move to a host control meanwhile (outside
+			// press) — see deferDocumentRefocus.
 			if (id !== 'link') return;
 			contextLinkOpen = false;
 			if (opts.getOpenMenu()) return;
-			const editor = opts.getEditor();
-			if (!editor || editor.isDestroyed) return;
-			try {
-				editor.chain().focus().run();
-			} catch {
-				// Torn down between close and focus — nothing to do.
-			}
+			deferDocumentRefocus({
+				getEditor: opts.getEditor,
+				getContainerEl: opts.getContainerEl,
+				getOpenMenu: opts.getOpenMenu
+			});
 		}
 	};
 
