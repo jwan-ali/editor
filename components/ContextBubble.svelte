@@ -304,7 +304,7 @@
 				<a
 					href={bubble.contextMenu?.href ?? '#'}
 					target="_blank"
-					rel="noopener"
+					rel="noopener noreferrer"
 					title={bubble.contextMenu?.href ?? ''}
 				>
 					{bubble.contextMenu?.href}

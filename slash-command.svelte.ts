@@ -333,22 +333,39 @@ export const slashCommands: SlashCommandItem[] = [
 	}
 ];
 
-/** Matched against title, description and keywords; exported for tests. */
+/** Matched against title, description and keywords; exported for tests.
+ * Ranked best-first so keyboard selection lands on the closest match:
+ * title-prefix beats title-substring beats description/keyword hits.
+ * Stable within a rank (catalog order), blank query keeps catalog order. */
 export function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
 	const q = query.trim().toLowerCase();
 	if (!q) return items;
-	return items.filter(
-		(item) =>
-			item.title.toLowerCase().includes(q) ||
+	const scored: { item: SlashCommandItem; score: number }[] = [];
+	for (const item of items) {
+		const title = item.title.toLowerCase();
+		if (title.startsWith(q)) {
+			scored.push({ item, score: 3 });
+			continue;
+		}
+		if (title.includes(q)) {
+			scored.push({ item, score: 2 });
+			continue;
+		}
+		if (
 			item.description.toLowerCase().includes(q) ||
 			item.keywords?.some((k) => k.toLowerCase().includes(q))
-	);
+		) {
+			scored.push({ item, score: 1 });
+		}
+	}
+	// Stable: equal scores keep catalog order (spec-guaranteed since ES2019).
+	return scored.sort((a, b) => b.score - a.score).map((s) => s.item);
 }
 
-/** True when the row is the Image command mid-upload — keyboard and
- * pointer selection must skip it (a second pick would hit the
- * single-flight guard). Self-contained so the list component and the
- * keydown handler share one predicate. */
+/** Live popup state shared by the suggestion renderer and the list component.
+ * `uploading` flips while the Image pick+upload is in flight (see
+ * `isImageUploadingRow`); `announcedIndex` tracks the keyboard selection for
+ * the live region while `selectedIndex` also follows hover. */
 export type SlashCommandPopupState = {
 	items: SlashCommandItem[];
 	selectedIndex: number;

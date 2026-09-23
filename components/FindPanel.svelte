@@ -211,7 +211,12 @@
 				autocorrect="off"
 				spellcheck="false"
 				class="ed-in ed-grow"
-				oninput={(e) => find.setReplaceTerm(e.currentTarget.value)}
+				oninput={(e) => {
+					// Explicit event value like the find input above: the binding
+					// flushes async, so the setter (state + extension sync) takes
+					// the event value, not the bound state.
+					find.setReplaceTerm(e.currentTarget.value);
+				}}
 				onkeydown={(e) => findInputKeys(e, true)}
 			/>
 			<TipWrap

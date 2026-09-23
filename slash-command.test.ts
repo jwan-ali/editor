@@ -78,6 +78,19 @@ describe('filterCommands', () => {
 		expect(filterCommands(items, 'zzz')).toEqual([]);
 	});
 
+	it('ranks title-prefix above title-substring above description/keyword', () => {
+		const ranked: SlashCommandItem[] = [
+			{ title: 'Alpha', description: 'mentions zebra here', command: () => {} },
+			{ title: 'A zebra', description: 'plain', command: () => {} },
+			{ title: 'Zebra', description: 'plain', command: () => {} }
+		];
+		expect(filterCommands(ranked, 'zebra').map((i) => i.title)).toEqual([
+			'Zebra',
+			'A zebra',
+			'Alpha'
+		]);
+	});
+
 	it('the shipped command set survives its own keyword filtering', () => {
 		for (const cmd of slashCommands) {
 			const words = [cmd.title, ...Object.values(cmd.keywords ?? [])];

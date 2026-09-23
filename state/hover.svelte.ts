@@ -63,6 +63,15 @@ export function createHoverTracker(opts: {
 		containerEl: HTMLElement | null | undefined,
 		e: PointerEvent
 	) {
+		// Touch has no hover: a tap scroll can otherwise arm the open timer
+		// and flash the bubble after the gesture. Taps still reach the
+		// selection bubble / readonly click fallback, which are the touch paths.
+		if (e.pointerType === 'touch') {
+			clearTimeout(hoverTimer);
+			hoverTimer = undefined;
+			hoverTargetEl = null;
+			return;
+		}
 		if (!t || opts.isLinkFormOpen() || !containerEl?.contains(t) || e.buttons !== 0) {
 			clearTimeout(hoverTimer);
 			hoverTimer = undefined;

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { contextMenuRegistry, editorMenus, type EditorMenusConfig } from '../editor-menus';
 	import { handleMenuKeys } from '../roving';
 	import { TABLE_BUBBLE_OFFSET_PX } from '../placement';
@@ -59,16 +60,26 @@
 	];
 
 	// Registry-driven (labels/icons/config all come from menus.table.edit via
-	// contextMenuRegistry — same source ContextBubble resolves from), unknown
-	// ids dropped silently like resolveMenuActions does.
+	// contextMenuRegistry — same source ContextBubble resolves from).
+	// Unknown ids warn in DEV like resolveMenuActions does (once per id — this
+	// runs per render); ids outside the row/column band are intentionally
+	// excluded, not unknown. Everything else in menus.table.edit (mergeOrSplit,
+	// etc.) stays reachable through the selection-bubble path.
+	const warnedTableActionIds = new SvelteSet<string>();
 	function bubbleActions(handle: HandlePosition) {
 		const band = handle.side === 'row' ? ROW_BAND_IDS : COLUMN_BAND_IDS;
-		return menus.enabled
-			? menus.table.edit
-					.filter((id) => band.includes(id))
-					.map((id) => contextMenuRegistry[id])
-					.filter((a) => Boolean(a))
-			: [];
+		if (!menus.enabled) return [];
+		const actions = [];
+		for (const id of menus.table.edit) {
+			if (!band.includes(id)) continue;
+			const action = contextMenuRegistry[id];
+			if (action) actions.push(action);
+			else if (import.meta.env.DEV && !warnedTableActionIds.has(id)) {
+				warnedTableActionIds.add(id);
+				console.warn(`Editor: unknown context-menu action "${id}" — dropped.`);
+			}
+		}
+		return actions;
 	}
 
 	const showDeleteTable = $derived(menus.enabled && menus.table.edit.includes('deleteTable'));

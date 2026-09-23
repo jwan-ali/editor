@@ -2,6 +2,11 @@
 
 /* Tokens imported from ./tokens.css — not repeated here. */
 
+/* Host override contract: the `:where(.tiptap-wrap) button` reset is
+   zero-specificity, so a ported host's plain-class rules already win without
+   specificity battles. Keep new selectors at a single class (0,1,0) and rely
+   on source order — never specificity — when one surface tweaks another's rule. */
+
 /* Progressive enhancement: `color-mix()` overrides follow plain-color
    fallbacks throughout (older webviews use the first declaration, modern
    ones the second). Intentional duplication, not dead code. */
@@ -479,18 +484,9 @@ button.ed-danger {
 }
 /* Floating list, appended to document.body (outside .tiptap-wrap, hence
    no wrap prefix). Token scope comes from .code-lang-menu in tokens.css.
-   Doubled specificity (`.ed-panel.code-lang-menu`, 0,2,0) is deliberate:
-   the generic `.ed-panel` rule sits later in this file and wins ties, so a
-   bare `.code-lang-menu` (0,1,0) would lose its compact `max-height: 10rem`
-   clamp and 0.25rem padding to the full-height panel defaults. Keep both
-   classes on the menu element when re-skinning. */
-.ed-panel.code-lang-menu {
-	min-width: 9rem;
-	max-width: calc(100vw - 1rem);
-	max-width: calc(100dvw - 1rem);
-	max-height: 10rem;
-	padding: 0.25rem;
-}
+   The container sizing lives with the other `.ed-panel*` rules below (after
+   `.ed-panel--menu`, so the bare class wins by order — no doubled
+   specificity). */
 .code-lang-filter {
 	width: 100%;
 	margin-bottom: 0.25rem;
@@ -875,6 +871,16 @@ button.ed-danger {
 	min-width: 11rem;
 	max-width: calc(100vw - 1rem);
 	max-width: calc(100dvw - 1rem);
+	padding: 0.25rem;
+}
+/* Compact language list (see the note above `.code-lang-filter`): placed
+   after the generic panel rules so the bare class wins ties by order.
+   Keep this position when re-skinning. */
+.code-lang-menu {
+	min-width: 9rem;
+	max-width: calc(100vw - 1rem);
+	max-width: calc(100dvw - 1rem);
+	max-height: 10rem;
 	padding: 0.25rem;
 }
 .ed-panel--link {
@@ -1338,7 +1344,8 @@ button.ed-linkcard-act:hover {
 	border: 1px solid var(--ed-border);
 	border-radius: 0.25rem;
 	box-shadow: var(--ed-shadow-sm);
-	cursor: grab;
+	/* Click-to-open buttons, not drag handles: `grab` would promise dragging. */
+	cursor: pointer;
 	transition:
 		background-color 120ms,
 		color 120ms;
@@ -1646,6 +1653,21 @@ button.ed-linkcard-act:hover {
 	}
 	.tiptap-wrap .tiptap table {
 		width: 100%;
+	}
+	/* Ink-safe surfaces: dark-mode `pre`/`th` fills would print as solid
+	   ink blocks, and the dark hljs palette is low-contrast on paper.
+	   Force the light fills and solid-black code text instead. */
+	.tiptap-wrap .tiptap pre,
+	.tiptap-wrap .tiptap th {
+		background: #f5f5f5 !important;
+	}
+	.tiptap-wrap .tiptap pre code,
+	.tiptap-wrap .tiptap pre code * {
+		color: #000 !important;
+		background: transparent !important;
+	}
+	.tiptap-wrap .tiptap .selectedCell::after {
+		display: none !important;
 	}
 	/* Ink-safe: dark surfaces print as-is without a force-light pass;
 	   keep text dark-on-light so code stays legible on paper. */

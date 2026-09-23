@@ -84,7 +84,10 @@ export function getViewport(): { width: number; height: number } {
 	if (vv && Number.isFinite(vv.width) && Number.isFinite(vv.height)) {
 		return { width: Math.round(vv.width), height: Math.round(vv.height) };
 	}
-	return { width: window.innerWidth, height: window.innerHeight };
+	// Rounded like the visualViewport path above — fractional layout
+	// viewports (pinch-zoom) would otherwise produce sub-pixel fixed
+	// coordinates that shimmer on scroll.
+	return { width: Math.round(window.innerWidth), height: Math.round(window.innerHeight) };
 }
 
 /**

@@ -94,6 +94,8 @@ export type LanguageMenuRow = { value: string; label: string; row: HTMLButtonEle
 
 export type LanguageMenu = {
 	el: HTMLDivElement;
+	/** Scroll container (`.code-lang-list`) — the outer `el` never scrolls. */
+	listEl: HTMLDivElement;
 	rows: LanguageMenuRow[];
 	/** Re-mark the row matching `language` (aria-selected + .is-on). */
 	syncSelection: (language: string) => void;
@@ -276,7 +278,7 @@ export function buildLanguageMenu(opts: {
 		markSelectedRow(rows, language);
 	}
 
-	return { el, rows, syncSelection, filterInput };
+	return { el, listEl, rows, syncSelection, filterInput };
 }
 
 // ── Testable node-view factory ───────────────────────────────────────
@@ -331,6 +333,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	let trigger: HTMLButtonElement | null = null;
 	let labelEl: HTMLSpanElement | null = null;
 	let menu: HTMLDivElement | null = null;
+	let menuListEl: HTMLDivElement | null = null;
 	let filterInputEl: HTMLInputElement | null = null;
 	let open = false;
 	let rows: LanguageMenuRow[] = [];
@@ -402,6 +405,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			onClose: () => close(true)
 		});
 		rows = m.rows;
+		menuListEl = m.listEl;
 		filterInputEl = m.filterInput ?? null;
 		return m.el;
 	}
@@ -471,7 +475,9 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		void ensureExtraGrammars().then(() => {
 			if (!open || !menu) return;
 			if (lowlight.listLanguages().length === knownAtOpen) return;
-			const scrollTop = menu.scrollTop;
+			// The scroll container is the inner `.code-lang-list`, not the
+			// outer panel — preserving the outer's scrollTop was a no-op.
+			const scrollTop = menuListEl?.scrollTop ?? 0;
 			const focused = (
 				menu.contains(document.activeElement) ? document.activeElement : null
 			) as HTMLElement | null;
@@ -482,7 +488,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			syncSelection();
 			menuMountTarget().append(menu);
 			positionMenu();
-			menu.scrollTop = scrollTop;
+			if (menuListEl) menuListEl.scrollTop = scrollTop;
 			// Preserve the filter across the grammar rebuild.
 			if (filterInputEl && filterValue) {
 				filterInputEl.value = filterValue;
@@ -527,6 +533,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		open = false;
 		menu?.remove();
 		menu = null;
+		menuListEl = null;
 		filterInputEl = null;
 		document.removeEventListener('pointerdown', onDocPointerDown, true);
 		window.removeEventListener('scroll', onWindowChange, true);

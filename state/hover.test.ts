@@ -88,6 +88,18 @@ describe('hover tracker', () => {
 		vi.useRealTimers();
 	});
 
+	it('a touch pointer never arms hover-open (no hover on touch)', () => {
+		vi.useFakeTimers();
+		const { t, opened } = makeTracker();
+		const link = anchorEl('link');
+		const e = pointerMove(link);
+		Object.defineProperty(e, 'pointerType', { value: 'touch' });
+		t.onWindowPointerMove(e);
+		vi.advanceTimersByTime(editorMenus.showDelay + 100);
+		expect(opened).toHaveLength(0);
+		vi.useRealTimers();
+	});
+
 	it('the open link form suppresses hover-open', () => {
 		vi.useFakeTimers();
 		const { t, opened } = makeTracker({ isLinkFormOpen: () => true });
