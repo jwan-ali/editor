@@ -4,9 +4,10 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { contextMenuRegistry, editorMenus, type EditorMenusConfig } from '../editor-menus';
 	import { handleMenuKeys } from '../roving';
-	import { TABLE_BUBBLE_OFFSET_PX } from '../placement';
+	import { clampLeft, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
 		caretCellInfo,
+		cellAtLogicalColumn,
 		computeHandles,
 		pointerToCell,
 		tableBubbleFlipsBelow,
@@ -36,6 +37,15 @@
 	let handles = $state<HandlePosition[]>([]);
 	let openHandle = $state<HandlePosition | null>(null);
 	let openRect = $state<DOMRect | null>(null);
+	let bubbleWidth = $state(0);
+	let viewportWidth = $state(getViewport().width);
+	const bubbleLeft = $derived.by(() => {
+		if (!openRect || bubbleWidth <= 0) return openRect ? openRect.left + openRect.width / 2 : 0;
+		return (
+			clampLeft(openRect.left + openRect.width / 2 - bubbleWidth / 2, bubbleWidth, viewportWidth) +
+			bubbleWidth / 2
+		);
+	});
 	// The hovered (or open) band, drawn as a translucent preview rectangle.
 	let preview = $state<{ x: number; y: number; w: number; h: number } | null>(null);
 	// The table the handles (and their preview) currently belong to. Handles
@@ -68,11 +78,11 @@
 	const warnedTableActionIds = new SvelteSet<string>();
 	function bubbleActions(handle: HandlePosition) {
 		const band = handle.side === 'row' ? ROW_BAND_IDS : COLUMN_BAND_IDS;
-		if (!menus.enabled) return [];
+		if (!menus.enabled || !menus.table || menus.table.event !== 'handle') return [];
 		const actions = [];
 		for (const id of menus.table.edit) {
 			if (!band.includes(id)) continue;
-			const action = contextMenuRegistry[id];
+			const action = Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
 			if (action) actions.push(action);
 			else if (import.meta.env.DEV && !warnedTableActionIds.has(id)) {
 				warnedTableActionIds.add(id);
@@ -82,7 +92,9 @@
 		return actions;
 	}
 
-	const showDeleteTable = $derived(menus.enabled && menus.table.edit.includes('deleteTable'));
+	const showDeleteTable = $derived(
+		menus.enabled && menus.table?.event === 'handle' && menus.table.edit.includes('deleteTable')
+	);
 
 	function onPointerMove(e: PointerEvent) {
 		const editor = getEditor();
@@ -162,6 +174,9 @@
 		openHandle = handle;
 		openTableEl = handlesTableEl;
 		openRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		if (e.detail === 0) {
+			requestAnimationFrame(() => bubbleEl?.querySelector<HTMLElement>('.ed-cmb')?.focus());
+		}
 		const tableEl = openTableEl;
 		if (tableEl) preview = targetBandRect(handle, tableEl, tableEl.getBoundingClientRect());
 	}
@@ -217,10 +232,9 @@
 				return [...rowEl.cells].every((c) => c.tagName === 'TH');
 			}
 			if (id === 'toggleHeaderColumn' && handle.side === 'column') {
-				const col = handle.index - 1;
 				const rows = [...tableEl.rows];
 				if (!rows.length) return undefined;
-				return rows.every((r) => r.cells[col]?.tagName === 'TH');
+				return rows.every((r) => cellAtLogicalColumn(r, handle.index)?.tagName === 'TH');
 			}
 		} catch {
 			return undefined;
@@ -246,6 +260,7 @@
 		openHandle = null;
 		openTableEl = null;
 		openRect = null;
+		bubbleWidth = 0;
 		preview = null;
 		measuredBelow = null;
 	}
@@ -268,13 +283,16 @@
 			measuredBelow = null;
 			return;
 		}
-		const h = bubbleEl.offsetHeight;
+		const rect = bubbleEl.getBoundingClientRect();
+		bubbleWidth = rect.width;
+		const h = rect.height;
 		// Zero height (jsdom/no layout): settle on the constant flip so the
 		// bubble still renders instead of staying hidden.
 		measuredBelow = tableBubbleFlipsBelow(openRect, h > 0 ? h : undefined);
 	});
 
 	function onWindowScrollOrResize() {
+		viewportWidth = getViewport().width;
 		// Any scroll/resize moves the table under the fixed-position handles:
 		// drop the open bubble (its anchor rect is stale) and the handles
 		// themselves (their x/y are stale too). The next pointermove
@@ -307,7 +325,6 @@
 			style="left: {handle.x}px; top: {handle.y}px;"
 			aria-label="{handle.side === 'row' ? 'Row' : 'Column'} {handle.index} actions"
 			aria-expanded={openHandle?.side === handle.side}
-			aria-haspopup="dialog"
 			data-tip="{handle.side === 'row' ? 'Row' : 'Column'} {handle.index} actions"
 			onclick={(e) => onHandleClick(e, handle)}
 			onmouseenter={() => previewHandleBand(handle)}
@@ -332,7 +349,7 @@
 			bind:this={bubbleEl}
 			class="ed-bubble tbl-bubble"
 			class:below={measuredBelow ?? below}
-			style="left: {openRect.left + openRect.width / 2}px; top: {(measuredBelow ?? below)
+			style="left: {bubbleLeft}px; top: {(measuredBelow ?? below)
 				? openRect.top - TABLE_BUBBLE_OFFSET_PX
 				: openRect.bottom + TABLE_BUBBLE_OFFSET_PX}px;{measuredBelow === null
 				? ' visibility: hidden; pointer-events: none;'

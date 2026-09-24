@@ -110,6 +110,7 @@ export function createFindState(
 	/** True when the current term cannot run as a regex. Empty is valid. */
 	function isInvalidRegex(): boolean {
 		if (!findRegex || !findTerm) return false;
+		if (/\(\?<([=!])|\\[1-9]|\\k<|\\C|\\Q|\\E/.test(findTerm)) return true;
 		try {
 			new RegExp(findTerm);
 			return false;
@@ -127,6 +128,7 @@ export function createFindState(
 		}
 		findPatternError = false;
 		try {
+			if (findRegex) cmds.setUseRegex(true);
 			cmds.setSearchTerm(findTerm);
 		} catch {
 			// The extension rejected the pattern (defensive: pre-validation
@@ -168,6 +170,7 @@ export function createFindState(
 	function toggleFindOption(option: 'case' | 'word' | 'regex') {
 		const cmds = findCommands();
 		if (!cmds) return;
+		const hadPatternError = findPatternError;
 		if (option === 'case') {
 			findCaseSensitive = !findCaseSensitive;
 			cmds.setCaseSensitive(findCaseSensitive);
@@ -175,21 +178,21 @@ export function createFindState(
 			findWholeWord = !findWholeWord;
 			cmds.setWholeWord(findWholeWord);
 		} else {
-			findRegex = !findRegex;
-			cmds.setUseRegex(findRegex);
+			const next = !findRegex;
+			findRegex = next;
+			if (next && isInvalidRegex()) {
+				findPatternError = true;
+				return;
+			}
+			cmds.setUseRegex(next);
 		}
-		// Toggling into regex mode can invalidate the current term (or fix
-		// it): reflect that immediately instead of waiting for a keystroke.
-		if (findRegex && isInvalidRegex()) {
-			findPatternError = true;
-			syncFindState();
-			return;
-		}
+		if (hadPatternError && option !== 'regex') return;
 		findPatternError = false;
 		afterFindCommand();
 	}
 
 	function stepFind(dir: 1 | -1) {
+		if (findPatternError) return;
 		const cmds = findCommands();
 		if (!cmds) return;
 		if (dir === 1) cmds.goToNextResult();
@@ -198,6 +201,7 @@ export function createFindState(
 	}
 
 	function replaceCurrent() {
+		if (findPatternError) return;
 		const cmds = findCommands();
 		if (!cmds || findTotal === 0) return;
 		cmds.replace();
@@ -205,6 +209,7 @@ export function createFindState(
 	}
 
 	function replaceAll() {
+		if (findPatternError) return;
 		const cmds = findCommands();
 		if (!cmds || findTotal === 0) return;
 		cmds.replaceAll();

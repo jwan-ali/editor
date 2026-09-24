@@ -18,6 +18,15 @@ import {
  */
 export type UploadResult = { url: string } | { error: string };
 
+function isSafeImageUrl(value: string): boolean {
+	if (/^https?:\/\//i.test(value)) return true;
+	return (
+		(value.startsWith('/') && !value.startsWith('//')) ||
+		value.startsWith('./') ||
+		value.startsWith('../')
+	);
+}
+
 /** Max alt-text length for inserted images (file names can be 255 chars). */
 export const MAX_ALT_LENGTH = 100;
 
@@ -110,6 +119,7 @@ export function pickImageFile(
 		input.setAttribute('aria-hidden', 'true');
 		input.tabIndex = -1;
 		let settled = false;
+		let pickerBlurred = false;
 		let focusGraceTimer: number | undefined;
 		const settle = (file: File | null) => {
 			if (settled) return;
@@ -129,6 +139,8 @@ export function pickImageFile(
 		// which may be a second focus — would be missed. Keep it until
 		// settlement.
 		const onWindowFocus = () => {
+			if (!pickerBlurred) return;
+			pickerBlurred = false;
 			// Give the `change` handler a tick to settle first. Re-arm (not
 			// just defuse) the fallback: a focus without a file means the
 			// dialog closed with no event — settle on the grace path, and
@@ -142,6 +154,7 @@ export function pickImageFile(
 			}, FOCUS_GRACE_MS);
 		};
 		const onWindowBlur = () => {
+			pickerBlurred = true;
 			// Defuse while the native dialog is up (Chrome keeps timers
 			// running behind it). The ceiling stays armed — it is the only
 			// backstop in focus-swallowing webviews; normal browsers settle
@@ -159,7 +172,11 @@ export function pickImageFile(
 		window.addEventListener('focus', onWindowFocus);
 		signal?.addEventListener('abort', onAbort, { once: true });
 		target.appendChild(input);
-		input.click();
+		try {
+			input.click();
+		} catch {
+			settle(null);
+		}
 	});
 }
 
@@ -211,7 +228,7 @@ export async function uploadImageFile(
 		// A 200 with a malformed body (no string url) must not reach the
 		// editor as `src=undefined` — treat it as a failure.
 		const body = (await res.json().catch(() => null)) as { url?: unknown } | null;
-		if (!body || typeof body.url !== 'string' || !body.url) {
+		if (!body || typeof body.url !== 'string' || !body.url || !isSafeImageUrl(body.url)) {
 			return { error: 'Image upload failed: unexpected server response.' };
 		}
 		return { url: body.url };

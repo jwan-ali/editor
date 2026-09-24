@@ -35,7 +35,7 @@ import {
 // the `as const` literal type would reject any differing action set at
 // svelte-check time.
 export type MenuSectionConfig = {
-	event: string;
+	event: 'hover' | 'selection' | 'handle' | 'click';
 	edit: readonly string[];
 	readonly: readonly string[];
 };
@@ -382,7 +382,7 @@ export function resolveMenuActions(
 		return actions;
 	}
 	for (const id of ids) {
-		const action = contextMenuRegistry[id];
+		const action = Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
 		if (action) actions.push(action);
 		// A config typo must not silently render a shorter menu: dev-warn so
 		// the missing action is found, while production keeps rendering.

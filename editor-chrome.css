@@ -275,7 +275,7 @@ button.ed-danger {
 	outline: none;
 }
 .tiptap-edit .tiptap-editor {
-	min-height: var(--ed-doc-min-h, 400px);
+	min-height: var(--ed-editor-min-height, var(--ed-doc-min-h, 400px));
 	/* The document scrolls inside the editor itself — the content area
 	   is capped to the space under the sticky bars (host chrome + this
 	   toolbar), so editing and find & replace move the editor's scroll
@@ -292,9 +292,13 @@ button.ed-danger {
 	   stuck toolbar — never tucked under it (a tuck reads as a clipped line
 	   behind the bar). With header + below exact, the page bottom lands flush
 	   too: no stranded gap. */
-	max-height: calc(100vh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - 3rem);
+	max-height: calc(
+		100vh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - var(--ed-toolbar-h, 3rem) - 0.25rem
+	);
 	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
-	max-height: calc(100dvh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - 3rem);
+	max-height: calc(
+		100dvh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - var(--ed-toolbar-h, 3rem) - 0.25rem
+	);
 	overflow-y: auto;
 	/* Wide tables scroll inside the editor (pre blocks already do) instead of
 	   clipping on narrow viewports — no node-view wrapper needed. */

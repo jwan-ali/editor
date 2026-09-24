@@ -19,6 +19,20 @@ function emptyDoc(): JSONContent {
 	return { type: 'doc', content: [] };
 }
 
+export function sanitizeExportImages(node: JSONContent): JSONContent {
+	const attrs = { ...(node.attrs ?? {}) };
+	if (node.type === 'image' && typeof attrs.src === 'string') {
+		const src = attrs.src.trim();
+		if (!(src.startsWith('/uploads/') || /^data:image\/(?:png|jpeg|jpg|gif|webp);/i.test(src)))
+			attrs.src = '';
+	}
+	return {
+		...node,
+		...(Object.keys(attrs).length ? { attrs } : {}),
+		content: node.content?.map(sanitizeExportImages)
+	};
+}
+
 /** Parse stored content defensively: invalid JSON or a valid-JSON non-doc
  * (e.g. a persisted `{}`) falls back to an empty document instead of
  * throwing into a 500 — mirroring the editor's own `onContentError`
@@ -50,7 +64,7 @@ function safeParseContent(content: string): JSONContent {
  */
 import { WORD_TITLE_MAX } from './convert';
 export async function pageContentToDocx(content: string, title: string): Promise<Buffer> {
-	const doc: JSONContent = safeParseContent(content);
+	const doc = sanitizeExportImages(safeParseContent(content));
 
 	const html = await docToHtml(doc);
 	const { default: htmlToDocx } = await import('html-to-docx');
@@ -66,9 +80,14 @@ export async function pageContentToDocx(content: string, title: string): Promise
 }
 
 async function docToHtml(doc: JSONContent): Promise<string> {
-	const [{ generateHTML }, { createExportExtensions }] = await Promise.all([
-		import('@tiptap/html'),
-		import('../../extensions')
-	]);
-	return generateHTML(doc, await createExportExtensions());
+	try {
+		const [{ generateHTML }, { createExportExtensions }] = await Promise.all([
+			import('@tiptap/html'),
+			import('../../extensions')
+		]);
+		return generateHTML(doc, await createExportExtensions());
+	} catch (error) {
+		console.warn('Editor: stored content could not be rendered for DOCX export.', error);
+		return '<p></p>';
+	}
 }

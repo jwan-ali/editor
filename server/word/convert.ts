@@ -21,8 +21,9 @@
 // (docs/editor.md).
 // ---------------------------------------------------------------------------
 
+import JSZip from 'jszip';
 import { randomBytes } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { markdownToPageContent } from '../to-json';
 
@@ -33,6 +34,11 @@ import { MAX_IMAGE_BYTES } from '../../constants';
  * instead of OOMing the import route. Exported so routes/tests pin the
  * contract instead of re-deriving it. */
 export const MAX_DOCX_BYTES = 50 * 1024 * 1024;
+export const MAX_DOCX_IMAGES = 100;
+export const MAX_DOCX_IMAGE_BYTES = 50 * 1024 * 1024;
+export const MAX_DOCX_CONTENT_BYTES = 10 * 1024 * 1024;
+export const MAX_DOCX_ENTRIES = 10_000;
+export const MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
 
 const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
 
@@ -59,6 +65,8 @@ export interface DocxConversionResult {
 	title: string | null;
 	/** How many embedded images were written to `uploadsDir`. */
 	imagesSaved: number;
+	/** Absolute paths of images written during conversion, for failure cleanup. */
+	writtenFiles: string[];
 }
 
 /**
@@ -82,44 +90,85 @@ export async function docxToPageContent(
 			`Word document too large (${(buffer.length / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_DOCX_BYTES / 1024 / 1024} MB).`
 		);
 	}
+	const archive = await JSZip.loadAsync(buffer);
+	const entries = Object.values(archive.files);
+	if (entries.length > MAX_DOCX_ENTRIES)
+		throw new Error('Word document contains too many entries.');
+	const uncompressedBytes = entries.reduce((total, entry) => {
+		const data = (entry as unknown as { _data?: { uncompressedSize?: number } })._data;
+		return total + (data?.uncompressedSize ?? 0);
+	}, 0);
+	if (uncompressedBytes > MAX_DOCX_UNCOMPRESSED_BYTES) {
+		throw new Error('Word document expands beyond the allowed size.');
+	}
 	// mammoth is a big pure-JS dependency used only by this import surface —
 	// dynamically imported so it never loads at startup.
 	const { convertToHtml, images } = await import('mammoth');
 
 	let saved = 0;
+	let imageBytes = 0;
+	const writtenFiles: string[] = [];
 	// One uploads-dir ensure per import, not per image. A failed ensure
 	// degrades every image to an empty src (dropped downstream) via the
 	// write below — the import still succeeds. (Empty src, not a data-URI
 	// fallback: embedding multi-MB data-URIs would trip the markdown cap.)
 	await mkdir(uploadsDir, { recursive: true }).catch(() => {});
-	const result = await convertToHtml(
-		{ buffer },
-		{
-			convertImage: images.imgElement(async (image) => {
-				// Base64 read is the documented mammoth API; the buffer is
-				// sniffed so only supported raster formats (PNG/JPEG/WebP) are
-				// written — matching the rest of the app's upload handling.
-				// Oversized, unsniffable or unwritable images are skipped
-				// (empty src → dropped downstream): embedding a multi-MB
-				// data-URI would trip the markdown cap into a 500 anyway.
-				const raw = Buffer.from(await image.read('base64'), 'base64');
-				if (raw.length > MAX_IMAGE_BYTES) return { src: '' };
-				const sniffed = helpers.sniffImage(raw);
-				if (!sniffed || !/^[a-z0-9]+$/i.test(sniffed.ext)) return { src: '' };
-				try {
-					const name = docxImageFileName(sniffed.ext.toLowerCase());
-					await writeFile(resolve(uploadsDir, name), raw);
-					saved++;
-					return { src: `${uploadsBase}/${name}` };
-				} catch {
-					return { src: '' };
-				}
-			})
-		}
-	);
+	let result: Awaited<ReturnType<typeof convertToHtml>>;
+	try {
+		result = await convertToHtml(
+			{ buffer },
+			{
+				convertImage: images.imgElement(async (image) => {
+					// Base64 read is the documented mammoth API; the buffer is
+					// sniffed so only supported raster formats (PNG/JPEG/WebP) are
+					// written — matching the rest of the app's upload handling.
+					// Oversized, unsniffable or unwritable images are skipped
+					// (empty src → dropped downstream): embedding a multi-MB
+					// data-URI would trip the markdown cap into a 500 anyway.
+					const raw = Buffer.from(await image.read('base64'), 'base64');
+					if (
+						raw.length > MAX_IMAGE_BYTES ||
+						saved >= MAX_DOCX_IMAGES ||
+						imageBytes + raw.length > MAX_DOCX_IMAGE_BYTES
+					)
+						return { src: '' };
+					const sniffed = helpers.sniffImage(raw);
+					if (!sniffed || !/^[a-z0-9]+$/i.test(sniffed.ext)) return { src: '' };
+					try {
+						const name = docxImageFileName(sniffed.ext.toLowerCase());
+						const path = resolve(uploadsDir, name);
+						await writeFile(path, raw);
+						saved++;
+						imageBytes += raw.length;
+						writtenFiles.push(path);
+						return { src: `${uploadsBase}/${name}` };
+					} catch {
+						return { src: '' };
+					}
+				})
+			}
+		);
+	} catch (error) {
+		await Promise.all(writtenFiles.map((path) => unlink(path).catch(() => undefined)));
+		throw error;
+	}
 
-	const content = await markdownToPageContent(helpers.htmlToMarkdown(result.value));
-	return { content, title: extractTitle(result.value, helpers.decodeEntities), imagesSaved: saved };
+	let content: string;
+	try {
+		content = await markdownToPageContent(helpers.htmlToMarkdown(result.value));
+		if (Buffer.byteLength(content, 'utf8') > MAX_DOCX_CONTENT_BYTES) {
+			throw new Error('Converted Word document is too large.');
+		}
+	} catch (error) {
+		await Promise.all(writtenFiles.map((path) => unlink(path).catch(() => undefined)));
+		throw error;
+	}
+	return {
+		content,
+		title: extractTitle(result.value, helpers.decodeEntities),
+		imagesSaved: saved,
+		writtenFiles
+	};
 }
 
 /** Title truncation for Word import/export (headings + core-properties):

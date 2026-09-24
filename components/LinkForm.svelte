@@ -85,11 +85,8 @@
 			}
 		}
 		linkError = null;
-		withEditor((editor) => {
-			applyLink(editor, linkUrl, linkText);
-		});
-		// Clear the drafts so the next accumulate-mode open re-seeds from the
-		// new selection instead of re-showing this link.
+		const result = withEditor((editor) => applyLink(editor, linkUrl, linkText));
+		if (result === false) return;
 		linkUrl = '';
 		linkText = '';
 		close();
@@ -114,6 +111,7 @@
 </script>
 
 <form
+	novalidate
 	class="ed-form ed-form--link"
 	class:ed-form--compact={compact}
 	onsubmit={(e) => {
@@ -142,7 +140,7 @@
 		bind:value={linkUrl}
 		id={urlId}
 		aria-label={urlId ? undefined : 'Link URL'}
-		type="url"
+		type="text"
 		inputmode="url"
 		placeholder="Link URL (https://…)"
 		aria-invalid={linkError ? true : undefined}

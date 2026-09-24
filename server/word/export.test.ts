@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
-import { pageContentToDocx } from './export';
+import { pageContentToDocx, sanitizeExportImages } from './export';
 
 // The export is a pure serialization: stored JSON → HTML (the editor's own
 // headless renderer) → WordprocessingML via html-to-docx. These tests pin the
@@ -34,6 +34,20 @@ const doc = {
 		}
 	]
 };
+
+describe('export image policy', () => {
+	it('removes remote image sources before conversion', () => {
+		const result = sanitizeExportImages({
+			type: 'doc',
+			content: [
+				{ type: 'image', attrs: { src: 'http://127.0.0.1/secret' } },
+				{ type: 'image', attrs: { src: '/uploads/ok.png' } }
+			]
+		});
+		expect(result.content?.[0].attrs?.src).toBe('');
+		expect(result.content?.[1].attrs?.src).toBe('/uploads/ok.png');
+	});
+});
 
 describe('pageContentToDocx', () => {
 	it('produces a valid docx zip carrying the stored text', async () => {

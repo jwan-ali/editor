@@ -28,7 +28,7 @@
 	} = $props();
 
 	// Navigation/replace buttons share one disabled state (no results).
-	const navDisabled = $derived(find.findTotal === 0);
+	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
 
 	function findInputKeys(e: KeyboardEvent, replace: boolean) {
 		if (e.key === 'Enter' && e.shiftKey && !replace) {

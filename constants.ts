@@ -66,7 +66,7 @@ export const SVG_NOT_SUPPORTED_MESSAGE =
  * pulling `@tiptap/extension-link` into lightweight consumers — a URL
  * accepted by `normalizeUrl` must never be stripped by `SafeLink`.
  */
-export const SAFE_PROTOCOLS = [
+export const SAFE_PROTOCOLS = Object.freeze([
 	'http',
 	'https',
 	'ftp',
@@ -77,7 +77,7 @@ export const SAFE_PROTOCOLS = [
 	'sms',
 	'cid',
 	'xmpp'
-] as const;
+] as const);
 
 /**
  * Extra non-executable protocol allowed alongside `SAFE_PROTOCOLS`.

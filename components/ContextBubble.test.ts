@@ -108,6 +108,26 @@ describe('ContextBubble table section', () => {
 		}
 	});
 
+	it('does not steal arrow keys while editing the link form', async () => {
+		const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
+		try {
+			await bubble.openLinkForm('', 'replace');
+			await tick();
+			const input = document.body.querySelector(
+				'input[placeholder^="Link URL"]'
+			) as HTMLInputElement;
+			const event = new KeyboardEvent('keydown', {
+				key: 'ArrowRight',
+				bubbles: true,
+				cancelable: true
+			});
+			input.dispatchEvent(event);
+			expect(event.defaultPrevented).toBe(false);
+		} finally {
+			await unmount(instance);
+		}
+	});
+
 	it('re-clamps the bubble when the viewport resizes while it is open', async () => {
 		// jsdom has no layout (rect = 0), so stub a 600px bubble surface to
 		// exercise the clamp path instead of the unmeasured fallback. The

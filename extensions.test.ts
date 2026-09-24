@@ -75,8 +75,46 @@ describe('extensions factories', () => {
 		const viewHint = without.find((e) => e.name === 'placeholder')?.options.placeholder;
 		expect(editHint).toContain('/');
 		expect(viewHint).not.toContain('/');
+		expect(
+			(
+				withSlash.find((e) => e.name === 'placeholder')?.options as {
+					showOnlyWhenEditable?: boolean;
+				}
+			).showOnlyWhenEditable
+		).toBe(false);
 	});
 
+	it('renders authored colors with a theme-adjustable marker', async () => {
+		const extensions = await createImportExtensions();
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const editor = new Editor({
+			extensions,
+			element: host,
+			contentType: 'json',
+			content: {
+				type: 'doc',
+				content: [
+					{
+						type: 'paragraph',
+						content: [
+							{
+								type: 'text',
+								text: 'colored',
+								marks: [{ type: 'textStyle', attrs: { color: '#ef4444' } }]
+							}
+						]
+					}
+				]
+			}
+		});
+		try {
+			expect(editor.getHTML()).toContain('data-ed-color="#ef4444"');
+		} finally {
+			editor.destroy();
+			host.remove();
+		}
+	});
 	it('export set includes TextStyle (setColor guard)', async () => {
 		const exts = await createExportExtensions();
 		expect(names(exts as { name: string }[])).toContain('textStyle');
@@ -182,6 +220,27 @@ describe('extensions factories', () => {
 				new KeyboardEvent('keydown', { key: '9', shiftKey: true, ctrlKey: true, bubbles: true })
 			);
 			expect(editor.isActive('taskList')).toBe(true);
+		} finally {
+			editor.destroy();
+			host.remove();
+		}
+	});
+
+	it('the Divider toolbar shortcut inserts a horizontal rule', async () => {
+		const extensions = await createClientExtensions();
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const editor = new Editor({
+			extensions,
+			element: host,
+			contentType: 'json',
+			content: { type: 'doc', content: [{ type: 'paragraph' }] }
+		});
+		try {
+			editor.view.dom.dispatchEvent(
+				new KeyboardEvent('keydown', { key: '-', altKey: true, ctrlKey: true, bubbles: true })
+			);
+			expect(editor.getJSON().content?.some((node) => node.type === 'horizontalRule')).toBe(true);
 		} finally {
 			editor.destroy();
 			host.remove();

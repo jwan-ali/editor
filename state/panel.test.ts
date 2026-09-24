@@ -167,6 +167,15 @@ describe('panel state', () => {
 		expect(onOpen).toHaveBeenCalledTimes(2);
 	});
 
+	it('openMenuForced keeps the mounted panel reference on a same-panel reopen', () => {
+		const p = makePanel();
+		const trigger = document.createElement('button');
+		p.openMenuForced('find', trigger);
+		const panel = document.createElement('div');
+		p.panelAction(panel);
+		p.openMenuForced('find', trigger);
+		expect(p.openPanelEl).toBe(panel);
+	});
 	it('openMenuForced displaces another panel with onClose for it', () => {
 		const p = makePanel();
 		const closed: string[] = [];

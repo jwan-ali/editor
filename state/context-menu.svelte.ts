@@ -6,7 +6,8 @@ import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig } from '../editor-menus';
 import type { MenuId } from './panel.svelte';
-import { editorMenus } from '../editor-menus';
+import { contextMenuRegistry, editorMenus } from '../editor-menus';
+import { isPromiseResult, runContextAction } from '../actions';
 import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
 import { deferDocumentRefocus } from '../panel-focus';
 import { createHoverTracker } from './hover.svelte';
@@ -59,6 +60,18 @@ export function createContextMenuState(opts: {
 	// Generation guard for the shared link form (same pattern as find's
 	// openEpoch): open A → quickly open B must not let A's tick reseed B.
 	let linkFormEpoch = 0;
+	let liveMessage = $state('');
+	let liveTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function announce(message: string) {
+		if (destroyed) return;
+		clearTimeout(liveTimer);
+		liveMessage = '';
+		liveTimer = setTimeout(() => {
+			liveMessage = message;
+			liveTimer = undefined;
+		}, 0);
+	}
 
 	// Hover choreography (arm-on-hover, grace-close) lives in its own module;
 	// this state owns the bubble itself. The funnels below are passed in so
@@ -97,6 +110,11 @@ export function createContextMenuState(opts: {
 	//
 	function setMenu(menu: ContextMenuState | null) {
 		if (menu === null && contextMenu === null && !contextLinkOpen) return;
+		const replacesTarget =
+			menu !== null &&
+			contextMenu !== null &&
+			(menu.type !== contextMenu.type || menu.el !== contextMenu.el);
+		if (replacesTarget) contextLinkOpen = false;
 		contextMenu = menu;
 		if (!menu) {
 			activeContextEl = null;
@@ -156,14 +174,31 @@ export function createContextMenuState(opts: {
 		return { ...base, x: (from.left + to.right) / 2, y, below };
 	}
 
+	function openTableMenu(): boolean {
+		if (opts.getReadonly() || !(opts.getMenus?.() ?? editorMenus).enabled) return false;
+		const editor = opts.getEditor();
+		if (!editor || editor.isDestroyed || !editor.isActive('table')) return false;
+		const containerEl = opts.getContainerEl();
+		if (!containerEl) return false;
+		activeContextEl = null;
+		const menu = placeAtSelection(editor, { type: 'text', el: containerEl });
+		if (!menu) return false;
+		setMenu(menu);
+		return true;
+	}
+
 	function refreshContextMenu() {
 		const menus = opts.getMenus?.() ?? editorMenus;
 		const editor = opts.getEditor();
-		if (!editor || editor.isDestroyed || !menus.enabled) return;
+		if (!editor || editor.isDestroyed) return;
+		if (!menus.enabled) {
+			if (contextMenu) setMenu(null);
+			return;
+		}
 		// The link form and the find bar suppress selection menus.
 		if (contextLinkOpen || opts.getOpenMenu() === 'find') return;
 		if (suppressSelectionMenu) return;
-		if (menus.text.event === 'selection') {
+		if (menus.text?.event === 'selection') {
 			if (!editor.state.selection.empty) {
 				const containerEl = opts.getContainerEl();
 				if (!containerEl) return;
@@ -291,7 +326,7 @@ export function createContextMenuState(opts: {
 	function runMenuAction(action: ContextMenuAction): boolean | Promise<boolean> {
 		const menu = contextMenu;
 		const editor = opts.getEditor();
-		if (!menu || !editor) return false;
+		if (!menu || !editor || editor.isDestroyed) return false;
 		if (action.hook === 'bubbleLink' || action.hook === 'editLink') {
 			// Opening the link form is an edit operation — never in view mode.
 			if (opts.getReadonly()) return false;
@@ -348,20 +383,26 @@ export function createContextMenuState(opts: {
 		// inline "Copied" feedback; everything else closes first.
 		const keepOpen = action.id === 'copy' || action.id === 'copyText';
 		if (!keepOpen) setMenu(null);
-		const result = action.run?.({
-			editor,
+		const ctx = {
 			type: menu.type,
 			el: menu.el,
 			href: menu.href,
 			src: menu.src
-		});
-		// Copy actions resolve to clipboard success — the caller flashes only
-		// on true. Void (custom hosts) means dispatched; treat as success.
-		if (result instanceof Promise)
-			return result.then(
+		};
+		const registered = Object.hasOwn(contextMenuRegistry, action.id)
+			? contextMenuRegistry[action.id]
+			: undefined;
+		if (registered && action === registered) {
+			return runContextAction(editor, action.id, ctx);
+		}
+		if (editor.isEditable === false && !action.readonlySafe) return false;
+		const result = action.run?.({ editor, ...ctx });
+		if (isPromiseResult(result)) {
+			return Promise.resolve(result).then(
 				(ok) => ok !== false,
 				() => false
 			);
+		}
 		return result !== false;
 	}
 
@@ -461,6 +502,10 @@ export function createContextMenuState(opts: {
 	// a raw write would skip the subordinate resets that keep the bubble's
 	// palettes and link form from outliving it.
 	return {
+		get liveMessage() {
+			return liveMessage;
+		},
+		announce,
 		get contextMenu() {
 			return contextMenu;
 		},
@@ -514,12 +559,16 @@ export function createContextMenuState(opts: {
 		},
 		openContextMenu,
 		close,
+		openTableMenu,
 		refreshContextMenu,
 		refreshContextMenuDeferred,
 		cancelDeferred,
 		destroy() {
 			destroyed = true;
 			cancelDeferred();
+			clearTimeout(liveTimer);
+			liveTimer = undefined;
+			liveMessage = '';
 			hover.clearTimers();
 		},
 		repositionContextMenu,

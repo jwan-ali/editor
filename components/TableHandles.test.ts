@@ -237,6 +237,7 @@ describe('TableHandles.svelte', () => {
 		const b = bubble();
 		expect(b).not.toBeNull();
 		expect(b!.getAttribute('role')).toBe('toolbar');
+		expect(rowHandle.getAttribute('aria-haspopup')).toBeNull();
 		const ids = bubbleButtons().map((btn) => btn.getAttribute('aria-label'));
 		expect(ids).toEqual([
 			'Insert row above',

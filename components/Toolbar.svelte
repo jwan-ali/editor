@@ -43,7 +43,8 @@
 		withEditor,
 		pickImage,
 		imageUploading,
-		ready
+		ready,
+		element = $bindable<HTMLDivElement | null>(null)
 	}: {
 		panel: PanelState;
 		toolbar: ToolbarState;
@@ -54,6 +55,7 @@
 		/** False while the tiptap chunk loads: the bar renders but is inert,
 		 * so pre-mount presses cannot hit the silent no-op in `withEditor`. */
 		ready: boolean;
+		element?: HTMLDivElement | null;
 	} = $props();
 
 	// Shortcut display labels, formatted lazily on first read per instance
@@ -180,7 +182,8 @@
 	children: Snippet,
 	extraClass = '',
 	shortcut = '',
-	keys?: readonly string[]
+	keys?: readonly string[],
+	accessibleLabel?: string
 )}
 	<!-- Only blockType/align render role="menu" (MenuPanel); color/highlight
 	     (PalettePanel), link (LinkForm wrapper), find (FindPanel) and table
@@ -192,7 +195,7 @@
 		use:panel.triggerAction={name}
 		class="ed-trig {extraClass}"
 		class:is-on={active || panel.openMenu === name}
-		aria-label={label}
+		aria-label={accessibleLabel ?? label}
 		aria-expanded={panel.openMenu === name}
 		aria-haspopup={isDialog ? 'dialog' : 'menu'}
 		aria-keyshortcuts={keys ? ariaShortcut(keys) : undefined}
@@ -211,6 +214,7 @@
      and the a11y tree while loading; unsupported browsers degrade to the
      old no-op behavior. -->
 <div
+	bind:this={element}
 	class="ed-tb"
 	role="toolbar"
 	aria-label="Formatting"
@@ -265,7 +269,10 @@
 		'Block type',
 		toolbar.tb.blockType !== 'paragraph',
 		blockTypeChildren,
-		'ed-trig--lbl'
+		'ed-trig--lbl',
+		'',
+		undefined,
+		`Block type: ${toolbar.currentBlock.label}`
 	)}
 	{@render toolButton(
 		Bold,
@@ -307,9 +314,36 @@
 		true,
 		['E']
 	)}
-	{@render toolDropdown('color', 'Text color', toolbar.tb.color !== null, textColorChildren)}
-	{@render toolDropdown('highlight', 'Highlight', toolbar.tb.highlight !== null, highlightChildren)}
-	{@render toolDropdown('link', 'Link', toolbar.tb.link, linkChildren, '', K.LINK, ['K'])}
+	{@render toolDropdown(
+		'color',
+		'Text color',
+		toolbar.tb.color !== null,
+		textColorChildren,
+		'',
+		'',
+		undefined,
+		toolbar.tb.color ? 'Text color (active)' : 'Text color'
+	)}
+	{@render toolDropdown(
+		'highlight',
+		'Highlight',
+		toolbar.tb.highlight !== null,
+		highlightChildren,
+		'',
+		'',
+		undefined,
+		toolbar.tb.highlight ? 'Highlight (active)' : 'Highlight'
+	)}
+	{@render toolDropdown(
+		'link',
+		'Link',
+		toolbar.tb.link,
+		linkChildren,
+		'',
+		K.LINK,
+		['K'],
+		toolbar.tb.link ? 'Link (active)' : 'Link'
+	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(
 		Quote,
@@ -337,7 +371,10 @@
 		'Align text',
 		toolbar.tb.align !== 'left',
 		alignChildren,
-		'ed-trig--lbl'
+		'ed-trig--lbl',
+		'',
+		undefined,
+		`Align text: ${toolbar.currentAlign.label}`
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(

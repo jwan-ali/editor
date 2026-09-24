@@ -64,3 +64,20 @@ export function safeFilenameBase(title: string | null | undefined): string {
 	if (WINDOWS_RESERVED_RE.test(base)) return `_${base}`;
 	return base;
 }
+
+export function docxContentDisposition(stem: string | null | undefined): string {
+	const safeStem = safeFilenameBase(stem);
+	const fallbackStem =
+		Array.from(safeStem, (char) => (/[\x20-\x7e]/.test(char) ? char : '_')).join('') || 'download';
+	let encodedStem: string;
+	try {
+		encodedStem = encodeURIComponent(`${safeStem}.docx`);
+	} catch {
+		encodedStem = encodeURIComponent('download.docx');
+	}
+	encodedStem = encodedStem.replace(
+		/[!'()*]/g,
+		(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+	);
+	return `attachment; filename="${fallbackStem}.docx"; filename*=UTF-8''${encodedStem}`;
+}

@@ -84,6 +84,17 @@ describe('context-menu state', () => {
 		expect(s.contextMenu).toBe(null);
 	});
 
+	it('does not run a custom mutating action in readonly mode', () => {
+		const run = vi.fn();
+		const s = makeState({
+			getEditor: () => ({ isEditable: false, chain: () => ({}) }) as never
+		});
+		const el = document.createElement('a');
+		el.setAttribute('href', 'https://example.com');
+		s.openContextMenu('link', el);
+		s.runMenuAction({ id: 'custom-mutate', label: 'Mutate', run });
+		expect(run).not.toHaveBeenCalled();
+	});
 	it('runMenuAction keeps the menu open for copy (inline Copied feedback)', () => {
 		const s = makeState({
 			getEditor: () => ({ chain: () => ({}) }) as never

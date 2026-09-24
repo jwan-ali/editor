@@ -60,15 +60,25 @@ describe('tooltip state', () => {
 		const a = tipEl('A');
 		const b = tipEl('B');
 		t.showTipFor(a, 0);
-		expect(a.getAttribute('aria-describedby')).toBe('ed-tip');
+		expect(a.getAttribute('aria-describedby')).toBe(t.tipId);
 		t.showTipFor(b, 0);
 		expect(a.getAttribute('aria-describedby')).toBe(null);
-		expect(b.getAttribute('aria-describedby')).toBe('ed-tip');
+		expect(b.getAttribute('aria-describedby')).toBe(t.tipId);
 		t.destroy();
 		a.remove();
 		b.remove();
 	});
 
+	it('preserves host aria-describedby tokens', () => {
+		const t = createTooltipState();
+		const el = tipEl('Existing');
+		el.setAttribute('aria-describedby', 'host-help');
+		t.showTipFor(el, 0);
+		expect(el.getAttribute('aria-describedby')).toBe(`host-help ${t.tipId}`);
+		t.hideTip();
+		expect(el.getAttribute('aria-describedby')).toBe('host-help');
+		el.remove();
+	});
 	it('touch pointerover never schedules a tip; touch-tap focus stays silent', () => {
 		const t = createTooltipState();
 		vi.useFakeTimers();

@@ -81,11 +81,13 @@ export function createPanelState(opts: {
 	 * displaced-close then open hooks in registration order. Both toggleMenu
 	 * and openMenuForced land here. */
 	function setSlot(id: MenuId, triggerEl: HTMLElement | null, displaced: MenuId | null) {
+		const samePanel = openMenu === id;
 		openMenu = id;
 		openTriggerEl = triggerEl;
-		openPanelEl = null;
+		if (!samePanel) openPanelEl = null;
 		if (displaced) for (const h of [...closeHooks]) safeCallHook(h, displaced);
 		for (const h of [...openHooks]) safeCallHook(h, id);
+		if (samePanel && openPanelEl) positionPanel(openPanelEl);
 	}
 
 	function safeCallHook(h: (id: MenuId) => void, id: MenuId) {

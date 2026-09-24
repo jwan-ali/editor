@@ -20,7 +20,7 @@
 	import { createUploadState } from './state/upload.svelte';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
-	import { setSlashUploadHandler } from './slash-command.svelte';
+	import { setSlashUploadHandler } from './slash-handlers';
 	import Toolbar from './components/Toolbar.svelte';
 	import LinkForm from './components/LinkForm.svelte';
 	import TableHandles from './components/TableHandles.svelte';
@@ -40,6 +40,8 @@
 	let {
 		initialValue = '',
 		readonly = false,
+		ariaLabel,
+		ariaLabelledby,
 		onReady,
 		onUpdate,
 		onFindOpen,
@@ -53,6 +55,8 @@
 
 	// HostProps sync is structural: the destructure's `: EditorTypes.HostProps`
 	// annotation surfaces drift at svelte-check time. See docs/editor.md.
+	const mountReadonly = untrack(() => readonly);
+	const mountInitialValue = untrack(() => initialValue);
 
 	// Non-nullable until bind:this runs — typed optional so the mount wiring's
 	// null path (`!containerEl`) is honest instead of hidden.
@@ -94,6 +98,8 @@
 	// the async Editor mounts; the editor itself is $state.raw — a deep proxy
 	// would recurse into ProseMirror's circular document/view graph.
 	let instance: EditorInstance | null = $state.raw(null);
+	let toolbarEl: HTMLDivElement | null = $state(null);
+	let toolbarHeight = $state(0);
 	// Derived (not mirrored state): `ready` is exactly "the async mount
 	// resolved", which is the same moment `instance` is set.
 	let ready = $derived(instance !== null);
@@ -118,10 +124,11 @@
 	const getWrapEl = () => wrapEl;
 	const shell = createEditorShellState({
 		getEditor,
-		getReadonly: () => readonly,
+		getReadonly: () => mountReadonly,
 		getMenus: () => menus,
 		getHeaderHeight: () => chromeHeight,
 		getContainerEl,
+		getWrapEl,
 		onFindOpen: (open) => onFindOpen?.(open)
 	});
 
@@ -143,6 +150,19 @@
 		doUpload: (file, signal) => doUpload(file, signal),
 		getWrapEl
 	});
+	$effect(() => {
+		const el = toolbarEl;
+		if (!el) return;
+		const measure = () => {
+			toolbarHeight = el.getBoundingClientRect().height;
+		};
+		measure();
+		if (typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(el);
+		return () => observer.disconnect();
+	});
+
 	const pickImage = uploadState.pickImage;
 	const showImageStatus = uploadState.showImageStatus;
 
@@ -161,6 +181,12 @@
 		if (editor && !editor.isDestroyed) setSlashUploadHandler(editor, handler);
 	});
 
+	$effect(() => {
+		if (menus.enabled) return;
+		bubble.close();
+		if (panel.openMenu?.startsWith('ctx')) panel.closeMenu();
+	});
+
 	// Mount snapshot for the dev-only guard below: `readonly`/`initialValue`
 	// are read once at mount (editable flag, keydown target, edit-only wiring;
 	// initial document). untrack reads the props' current values outside any
@@ -168,8 +194,8 @@
 	// to do by hand. The guard is dev-only: in production the prop change
 	// stays a silent no-op (documented on HostProps).
 	const mountSnapshot = {
-		readonly: untrack(() => readonly),
-		initialValue: untrack(() => initialValue)
+		readonly: mountReadonly,
+		initialValue: mountInitialValue
 	};
 	const warned = { readonly: false, initial: false };
 	$effect(() => {
@@ -209,8 +235,10 @@
 				instance = null;
 			}
 			wireEditorInstance({
-				initialValue,
-				readonly,
+				initialValue: mountInitialValue,
+				readonly: mountReadonly,
+				ariaLabel,
+				ariaLabelledby,
 				getMenus: () => menus,
 				containerEl,
 				wrapEl,
@@ -228,9 +256,9 @@
 				uploadImage: (file, signal) => doUpload(file, signal),
 				isAlive: () => !cancelled && epoch === mountEpoch,
 				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
-				onReady: onReady ? (fns) => onReady?.(fns) : undefined,
+				onReady: (fns) => onReady?.(fns),
 				showImageStatus: (message) => showImageStatus(message),
-				onContentError: onContentError ? (message) => onContentError?.(message) : undefined
+				onContentError: (message) => onContentError?.(message)
 			})
 				.then((inst) => {
 					if (epoch !== mountEpoch) {
@@ -272,11 +300,12 @@
 
 <div
 	bind:this={wrapEl}
-	class="tiptap-wrap {readonly ? 'tiptap-view' : 'tiptap-edit'}"
+	class="tiptap-wrap {mountReadonly ? 'tiptap-view' : 'tiptap-edit'}"
 	style:--ed-header-h={chromeHeight + 'px'}
+	style:--ed-toolbar-h={toolbarHeight ? `${toolbarHeight}px` : undefined}
 	aria-busy={!ready && !loadFailed}
 >
-	{#if !readonly}
+	{#if !mountReadonly}
 		<!--
 			Sits above the editor's internal scroll area, so the formatting
 			controls stay visible while the document scrolls beneath them.
@@ -294,6 +323,7 @@
 			{pickImage}
 			imageUploading={uploadState.imageUploading}
 			{ready}
+			bind:element={toolbarEl}
 		/>
 
 		{#if uploadState.imageStatus}
@@ -334,10 +364,10 @@
 	{/if}
 
 	{#if bubble.contextMenu && menus.enabled}
-		<ContextBubble {bubble} {panel} {readonly} {withEditor} {getEditor} {menus} />
+		<ContextBubble {bubble} {panel} readonly={mountReadonly} {withEditor} {getEditor} {menus} />
 	{/if}
 
-	{#if !readonly && menus.enabled}
+	{#if !mountReadonly && menus.enabled}
 		<TableHandles {getEditor} runAction={runContextAction} {menus} {getContainerEl} />
 	{/if}
 
@@ -391,7 +421,7 @@
 		</PanelShell>
 	{/if}
 	{#if panel.openMenu === 'find'}
-		<FindPanel {panel} {find} {readonly} closeFindBar={find.close} />
+		<FindPanel {panel} {find} readonly={mountReadonly} closeFindBar={find.close} />
 	{/if}
 	{#if panel.openMenu === 'table'}
 		<TableGrid {panel} grid={tableGrid} />
@@ -410,8 +440,11 @@
 	<div
 		bind:this={containerEl}
 		class="tiptap-editor"
-		class:hidden={!ready && !readonly}
-		style:max-height={readonly || contentMaxHeight === undefined
+		class:hidden={!ready && !mountReadonly}
+		style:--ed-editor-min-height={contentMaxHeight && contentMaxHeight !== 'none'
+			? `min(var(--ed-doc-min-h, 400px), ${contentMaxHeight})`
+			: undefined}
+		style:max-height={mountReadonly || contentMaxHeight === undefined
 			? undefined
 			: (contentMaxHeight ?? 'none')}
 	></div>
@@ -439,4 +472,5 @@
 	{/if}
 
 	<TooltipOverlay {tooltip} />
+	<span class="ed-sr-only" aria-live="polite" aria-atomic="true">{bubble.liveMessage}</span>
 </div>

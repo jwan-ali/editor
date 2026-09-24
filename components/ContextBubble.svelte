@@ -4,9 +4,14 @@
 	import { onDestroy, type Component } from 'svelte';
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
-	import { editorMenus, resolveMenuActions, type EditorMenusConfig } from '../editor-menus';
+	import {
+		editorMenus,
+		resolveMenuActions,
+		type ContextMenuAction,
+		type EditorMenusConfig
+	} from '../editor-menus';
 	import { isSafeHref } from '../link-url';
-	import { BUBBLE_ROVE_SELECTOR, handleMenuKeys } from '../roving';
+	import { BUBBLE_ROVE_SELECTOR, handleMenuKeys, isTypingTarget } from '../roving';
 	import {
 		BUBBLE_GAP_PX,
 		COPY_FLASH_MS,
@@ -17,6 +22,7 @@
 	import LinkForm from './LinkForm.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import { mergeOrSplitEnabled } from '../table-handles';
+	import { isPromiseResult } from '../actions';
 
 	let {
 		bubble,
@@ -46,6 +52,7 @@
 		bubble.contextMenu ? resolveMenuActions(bubble.contextMenu.type, readonly, menus) : []
 	);
 	const isLink = $derived(bubble.contextMenu?.type === 'link');
+	const editLinkAction: ContextMenuAction = { id: 'editLink', label: 'Edit', hook: 'editLink' };
 
 	// Viewport clamping for the centered bubble: the template anchors it at
 	// the midpoint and centers via translate(-50%), so an edge anchor would
@@ -143,15 +150,6 @@
 		return Math.min(Math.max(raw, VIEWPORT_MARGIN_PX + bubbleH), viewportH - VIEWPORT_MARGIN_PX);
 	});
 
-	// Preview card, link branch: shows where a link goes before you act on it.
-	// Guarded on readonly — the Edit affordance exists only in edit mode.
-	// 'accumulate': a draft already typed into the form survives re-opening
-	// (falls back to the hovered link's href), matching the other paths.
-	function openEditForm() {
-		if (readonly) return;
-		void bubble.openLinkForm(bubble.contextMenu?.href ?? '', 'accumulate');
-	}
-
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
 	// which does not apply to the bubble.
 	function closeEditForm() {
@@ -166,6 +164,7 @@
 	// both selectors rove (roveFocus skips disabled/hidden itself, but lands
 	// on TipWrap proxies so disabled tips stay reachable).
 	function bubbleKeys(e: KeyboardEvent) {
+		if (isTypingTarget(e.target as Element | null)) return;
 		const el = bubble.contextMenuEl;
 		if (!el) return;
 		// Shared contract (Escape closes + refocuses, Tab dismisses without
@@ -207,8 +206,7 @@
 	type CopiedFlash = { id: string; el: HTMLElement | null; extra: string };
 	let copied: CopiedFlash | null = $state(null);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-	function anchorExtra(): string {
-		const anchor = bubble.contextMenu;
+	function anchorExtra(anchor = bubble.contextMenu): string {
 		if (!anchor) return '';
 		if (anchor.href ?? anchor.src) return anchor.href ?? anchor.src ?? '';
 		try {
@@ -222,11 +220,11 @@
 		clearTimeout(copiedTimer);
 		copiedTimer = undefined;
 	});
-	function flashCopied(actionId: string) {
+	function flashCopied(actionId: string, anchor = bubble.contextMenu, extra = anchorExtra(anchor)) {
 		copied = {
 			id: actionId,
-			el: bubble.contextMenu?.el ?? null,
-			extra: anchorExtra()
+			el: anchor?.el ?? null,
+			extra
 		};
 		clearTimeout(copiedTimer);
 		copiedTimer = setTimeout(() => {
@@ -240,7 +238,6 @@
 		return copied.extra === anchorExtra();
 	}
 	// Always-mounted live region reads this (not the per-button label swap).
-	const copiedActive = $derived(copied !== null);
 	function isCopyAction(id: string): boolean {
 		return id === 'copy' || id === 'copyText';
 	}
@@ -259,17 +256,19 @@
 			return true;
 		}
 	}
-	async function runBubbleAction(action: { id: string }) {
-		// Unsafe Open never dispatches (openInNewTab gates the same way) —
-		// the button renders disabled with an explanatory tip instead.
+	async function runBubbleAction(action: ContextMenuAction) {
 		if (action.id === 'open' && !isSafeHref(bubble.contextMenu?.href ?? bubble.contextMenu?.src))
 			return;
-		const result = bubble.runMenuAction(action as Parameters<typeof bubble.runMenuAction>[0]);
-		// Copy confirms only on clipboard success — a denied permission or
-		// empty selection must not flash "Copied".
-		if (isCopyAction(action.id)) {
-			const ok = result instanceof Promise ? await result : result;
-			if (ok) flashCopied(action.id);
+		const target = bubble.contextMenu;
+		const targetExtra = anchorExtra(target);
+		const result = bubble.runMenuAction(action);
+		if (!isCopyAction(action.id)) return;
+		const ok = isPromiseResult(result) ? await result : result;
+		if (ok && bubble.contextMenu?.el === target?.el && anchorExtra(target) === targetExtra) {
+			flashCopied(action.id, target, targetExtra);
+			bubble.announce('Copied');
+		} else if (!ok) {
+			bubble.announce('Could not copy');
 		}
 	}
 </script>
@@ -347,13 +346,13 @@
 					</TipWrap>
 				{/if}
 			{/each}
-			{#if !readonly}
+			{#if !readonly && actions.some((action) => action.id === 'editLink')}
 				<button
 					type="button"
 					class="ed-linkcard-act"
 					aria-label="Edit link"
 					data-tip="Edit link"
-					onclick={openEditForm}
+					onclick={() => runBubbleAction(editLinkAction)}
 				>
 					<span>Edit</span>
 				</button>
@@ -459,9 +458,9 @@
 		class:below={bubble.contextMenu.below}
 		class:ed-bubble--card={showCard}
 		style="left: {clampedX}px; top: {clampedY}px;"
-		role="toolbar"
+		role={showForm ? 'dialog' : 'toolbar'}
 		aria-label={showCard ? 'Link preview' : showForm ? 'Edit link' : 'Editor actions'}
-		aria-orientation="horizontal"
+		aria-orientation={showForm ? undefined : 'horizontal'}
 		tabindex="-1"
 		onpointerdown={(e) => {
 			// Buttons preventDefault to keep editor focus; links/inputs keep
@@ -481,7 +480,3 @@
 		{/if}
 	</div>
 {/if}
-<!-- Live region outside the conditional: the bubble unmounts on close, which
-     would drop a "Copied" announcement mid-flight. Always mounted (find-bar
-     pattern) so the confirmation survives the bubble closing. -->
-<span class="ed-sr-only" aria-live="polite">{copiedActive ? 'Copied' : ''}</span>

@@ -94,6 +94,16 @@ describe('uploadImageFile', () => {
 		});
 	});
 
+	it('rejects an unsafe returned image URL', async () => {
+		globalThis.fetch = vi.fn().mockResolvedValue({
+			ok: true,
+			json: async () => ({ url: 'javascript:alert(1)' })
+		} as Response);
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			error: expect.stringContaining('unexpected server response')
+		});
+	});
 	it('rejects a 200 with a non-string url', async () => {
 		globalThis.fetch = vi
 			.fn()
@@ -239,6 +249,7 @@ describe('pickImageFile', () => {
 
 	it('resolves null via the focus-grace check (picker closed empty, no cancel event)', async () => {
 		const p = pickImageFile('image/*');
+		window.dispatchEvent(new Event('blur'));
 		window.dispatchEvent(new Event('focus'));
 		await vi.advanceTimersByTimeAsync(300);
 		await expect(p).resolves.toBe(null);

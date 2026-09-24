@@ -122,6 +122,11 @@ describe('wireEditorInstance', () => {
 		const inst = await wireEditorInstance(deps);
 		expect(inst).not.toBeNull();
 		expect((editorStub.opts as { editable?: boolean }).editable).toBe(true);
+		expect((editorStub.opts as { enableContentCheck?: boolean }).enableContentCheck).toBe(true);
+		const attributes = (editorStub.opts as { editorProps: { attributes: Record<string, string> } })
+			.editorProps.attributes;
+		expect(attributes['aria-label']).toBe('Rich text editor');
+		expect(attributes['aria-multiline']).toBe('true');
 		const keydown = new KeyboardEvent('keydown', { key: 'a' });
 		deps.containerEl.dispatchEvent(keydown);
 		// (No throw / no default-prevention on a plain key.)
@@ -132,6 +137,10 @@ describe('wireEditorInstance', () => {
 		const deps = makeDeps({ readonly: true });
 		await wireEditorInstance(deps);
 		expect((editorStub.opts as { editable?: boolean }).editable).toBe(false);
+		expect(
+			(editorStub.opts as { editorProps: { attributes: Record<string, string> } }).editorProps
+				.attributes['aria-readonly']
+		).toBe('true');
 	});
 
 	it('Escape closes the bubble and the panel slot (bubble.close, not a raw null)', async () => {
@@ -442,6 +451,15 @@ describe('wireEditorInstance', () => {
 		expect(editorStub.opts).toEqual({});
 	});
 
+	it('destroys the editor when onReady throws', async () => {
+		const deps = makeDeps({
+			onReady: () => {
+				throw new Error('host failed');
+			}
+		});
+		await expect(wireEditorInstance(deps)).rejects.toThrow('host failed');
+		expect(editorStub.destroy).toHaveBeenCalledTimes(1);
+	});
 	it('teardown unbinds keydown, clears the slash handler and destroys the editor', async () => {
 		const deps = makeDeps();
 		const inst = await wireEditorInstance(deps);

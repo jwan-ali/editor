@@ -9,13 +9,14 @@
 // against a destroyed component.
 
 import type { Editor } from '@tiptap/core';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
 	pickImageFile,
 	uploadAndInsertImage,
 	MAX_STATUS_REARMS,
 	type UploadResult
 } from '../upload';
+import { abortUploadLock, acquireUploadLock, releaseUploadLock } from '../upload-lock';
 import {
 	IMAGE_INSERTED_MESSAGE,
 	IMAGE_STATUS_MS,
@@ -52,9 +53,8 @@ export function createUploadState(opts: {
 	// Abort for a pending native picker: unmounting with the dialog open
 	// releases its input + listeners instead of waiting out the ceiling timer.
 	let pickAbort: AbortController | null = null;
-	// Single-upload lock: one controller set is the whole "in flight" truth
-	// (no separate counter/boolean to drift). Unmounting mid-upload aborts all.
 	const uploadControllers = new SvelteSet<AbortController>();
+	const controllerEditors = new SvelteMap<AbortController, Editor>();
 	// Derived (not mirrored state): uploading is exactly "lock held".
 	const imageUploading = $derived(uploadControllers.size > 0);
 
@@ -129,23 +129,27 @@ export function createUploadState(opts: {
 		imageStatusKind = 'error';
 	}
 
-	/** Single-flight acquire: null + notice when another upload holds the
-	 * lock, otherwise a fresh controller holding it. Callers clear the stale
-	 * row here so the spinner never sits over yesterday's error. */
-	function acquireUpload(): AbortController | null {
-		if (uploadControllers.size > 0) {
+	function acquireUpload(
+		editor: Editor,
+		phase: 'pick' | 'upload' = 'upload'
+	): AbortController | null {
+		const controller = acquireUploadLock(editor, phase);
+		if (!controller) {
 			showImageStatus(UPLOAD_IN_FLIGHT_MESSAGE);
 			return null;
 		}
-		const controller = new AbortController();
-		uploadControllers.add(controller);
+		if (phase === 'upload') uploadControllers.add(controller);
+		controllerEditors.set(controller, editor);
 		clearStaleStatus();
 		failedFiles = [];
 		return controller;
 	}
 
-	function releaseUpload(controller: AbortController): void {
+	function releaseUpload(controller: AbortController, editor?: Editor | null): void {
+		const owner = editor ?? controllerEditors.get(controller);
 		uploadControllers.delete(controller);
+		controllerEditors.delete(controller);
+		if (owner) releaseUploadLock(owner, controller);
 	}
 
 	/** Toolbar picker → upload → insert at the caret. A second press while
@@ -156,47 +160,59 @@ export function createUploadState(opts: {
 			showImageStatus(PICKER_OPEN_MESSAGE);
 			return;
 		}
-		const controller = new AbortController();
+		const editor = opts.getEditor();
+		const lock = editor ? acquireUpload(editor, 'pick') : null;
+		if (editor && !lock) return;
+		const controller = lock ?? new AbortController();
 		pickAbort = controller;
 		let file: File | null;
 		try {
 			file = await pickImageFile('image/*', opts.getWrapEl() ?? undefined, controller.signal);
+		} catch {
+			if (lock && editor) releaseUpload(controller, editor);
+			return;
 		} finally {
 			if (pickAbort === controller) pickAbort = null;
 		}
-		if (destroyed) return;
-		if (file) await uploadAndInsert(file);
+		if (destroyed) {
+			if (lock && editor) releaseUpload(controller, editor);
+			return;
+		}
+		if (file && editor) await uploadAndInsert(file, editor, controller);
+		else if (lock && editor) releaseUpload(controller, editor);
 	}
 
 	/** Paste/drop/toolbar shared insert path (spinner + status routing).
 	 * Single-flight like the slash palette: a second upload while one is in
 	 * flight reports instead of racing the caret with it. */
-	async function uploadAndInsert(file: File) {
+	async function uploadAndInsert(
+		file: File,
+		knownEditor?: Editor,
+		existingController?: AbortController
+	) {
 		if (destroyed) return;
-		const editor = opts.getEditor();
-		if (!editor || destroyed || editor.isDestroyed) return;
-		const controller = acquireUpload();
+		const editor = knownEditor ?? opts.getEditor();
+		if (!editor || destroyed || editor.isDestroyed) {
+			if (existingController) releaseUpload(existingController, editor);
+			return;
+		}
+		const controller = existingController ?? acquireUpload(editor);
 		if (!controller) return;
+		uploadControllers.add(controller);
 		const signal = controller.signal;
 		try {
 			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
 			if (!ok && !destroyed && imageStatus) {
 				failedFiles = [file];
-				// A retryable failure persists until Retry/Dismiss: disarm
-				// the fade so the row (and its Retry button) cannot vanish
-				// before a slow reader acts. Transient notices (no file
-				// attached) still fade.
 				clearTimeout(statusTimer);
 				statusTimer = undefined;
 				statusRearms = 0;
 			} else if (ok) {
 				failedFiles = [];
-				// Success announces through the same polite status row so
-				// screen-reader users learn the insert landed; transient.
 				if (!destroyed) showImageStatus(IMAGE_INSERTED_MESSAGE, 'success');
 			}
 		} finally {
-			releaseUpload(controller);
+			releaseUpload(controller, editor);
 		}
 	}
 
@@ -210,13 +226,9 @@ export function createUploadState(opts: {
 		if (destroyed || files.length === 0) return;
 		const editor = opts.getEditor();
 		if (!editor || destroyed || editor.isDestroyed) return;
-		if (uploadControllers.size > 0) {
-			showImageStatus(UPLOAD_IN_FLIGHT_MESSAGE);
-			return;
-		}
 		if (files.length === 1) return uploadAndInsert(files[0]);
-		const controller = new AbortController();
-		uploadControllers.add(controller);
+		const controller = acquireUpload(editor, 'upload');
+		if (!controller) return;
 		const signal = controller.signal;
 		clearStaleStatus();
 		failedFiles = [];
@@ -254,7 +266,7 @@ export function createUploadState(opts: {
 				showImageStatus(imagesInsertedMessage(inserted), 'success');
 			}
 		} finally {
-			releaseUpload(controller);
+			releaseUpload(controller, editor);
 		}
 	}
 
@@ -272,8 +284,12 @@ export function createUploadState(opts: {
 		destroyed = true;
 		pickAbort?.abort();
 		pickAbort = null;
-		for (const c of uploadControllers) c.abort();
+		for (const [controller, editor] of controllerEditors) {
+			abortUploadLock(editor, controller);
+		}
+		for (const controller of uploadControllers) controller.abort();
 		uploadControllers.clear();
+		controllerEditors.clear();
 		clearTimeout(statusTimer);
 		statusTimer = undefined;
 	}

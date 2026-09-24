@@ -9,7 +9,7 @@
 // can no longer drift between the editor, the import parser and the exporter.
 
 import type { Extensions } from '@tiptap/core';
-import { Extension } from '@tiptap/core';
+import { Extension, getStyleProperty } from '@tiptap/core';
 
 type AnyExtension = Extensions[number];
 
@@ -72,13 +72,58 @@ async function loadSharedParts() {
 function stylingExtensions(parts: {
 	TextStyle: AnyExtension;
 	Color: AnyExtension;
-	Highlight: { configure: (opts: { multicolor: boolean }) => AnyExtension };
+	Highlight: AnyExtension;
 	TextAlign: { configure: (opts: { types: string[] }) => AnyExtension };
 }): Extensions {
+	const color = parts.Color.extend({
+		addGlobalAttributes() {
+			return [
+				{
+					types: this.options.types,
+					attributes: {
+						color: {
+							default: null,
+							parseHTML: (element: HTMLElement) =>
+								element.getAttribute('data-ed-color') ||
+								element.style.getPropertyValue('--ed-authored-color') ||
+								element.style.color,
+							renderHTML: (attributes: { color?: string | null }) =>
+								attributes.color
+									? {
+											'data-ed-color': attributes.color,
+											style: `--ed-authored-color: ${attributes.color}`
+										}
+									: {}
+						}
+					}
+				}
+			];
+		}
+	});
+	const highlight = parts.Highlight.configure({ multicolor: true }).extend({
+		addAttributes() {
+			return {
+				color: {
+					default: null,
+					parseHTML: (element: HTMLElement) =>
+						element.getAttribute('data-ed-highlight') ||
+						element.getAttribute('data-color') ||
+						getStyleProperty(element, 'background-color'),
+					renderHTML: (attributes: { color?: string | null }) =>
+						attributes.color
+							? {
+									'data-ed-highlight': attributes.color,
+									style: `background-color: ${attributes.color}; color: #171717`
+								}
+							: {}
+				}
+			};
+		}
+	});
 	return [
 		parts.TextStyle,
-		parts.Color,
-		parts.Highlight.configure({ multicolor: true }),
+		color,
+		highlight,
 		parts.TextAlign.configure({ types: ['heading', 'paragraph'] })
 	];
 }
@@ -87,6 +132,17 @@ function stylingExtensions(parts: {
  * Mod+Shift+8/7): tiptap ships no binding for `toggleTaskList`, so without
  * this the toolbar's shortcut label would promise a key that does nothing.
  * Client-only (edit affordance): the import/export sets stay keymap-free. */
+function editorKeymap(): AnyExtension {
+	return Extension.create({
+		name: 'weblarsEditorKeymap',
+		addKeyboardShortcuts() {
+			return {
+				'Mod-Alt--': () => this.editor.commands.setHorizontalRule()
+			};
+		}
+	});
+}
+
 function taskListKeymap(): AnyExtension {
 	return Extension.create({
 		name: 'weblarsTaskListKeymap',
@@ -126,7 +182,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		{ Color },
 		{ Highlight },
 		{ FindAndReplace },
-		{ CodeBlockHighlight, ensureExtraGrammars },
+		{ CodeBlockHighlight },
 		slashMod
 	] = await Promise.all([
 		loadSharedParts(),
@@ -149,8 +205,6 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 	// code-block-highlight.ts), so nothing stays stale. Best-effort: a failed
 	// chunk never rejects into the mount (the loader resolves silently and
 	// retries on the next call).
-	void ensureExtraGrammars().catch(() => {});
-
 	const extensions: Extensions = [
 		...baseExtensions(shared, CodeBlockHighlight),
 		// Markdown stays registered for `getMarkdown()` only — the form's
@@ -158,9 +212,13 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		Markdown,
 		// Task-list toggle key (see taskListKeymap above).
 		taskListKeymap(),
+		editorKeymap(),
 		// Slash hint only when the palette exists (edit mode): a readonly
 		// empty doc must not advertise a command that does nothing.
-		Placeholder.configure({ placeholder: withSlash ? "Type '/' for commands…" : 'Empty document' }),
+		Placeholder.configure({
+			placeholder: withSlash ? "Type '/' for commands…" : 'Empty document',
+			showOnlyWhenEditable: false
+		}),
 		// JSON-only formatting — stored inline, dropped from markdown export.
 		// TextStyle must be registered or Color's setColor throws.
 		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }),

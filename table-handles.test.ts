@@ -111,6 +111,28 @@ describe('pointerToCell', () => {
 		}
 	});
 
+	it('keeps logical columns when elementFromPoint hits a colspan cell', () => {
+		const table = document.createElement('table');
+		const row = table.insertRow();
+		const first = row.insertCell();
+		first.colSpan = 2;
+		const target = row.insertCell();
+		document.body.append(table);
+		const tableRect = CELL_RECT(0, 0);
+		const originalTableRect = table.getBoundingClientRect.bind(table);
+		const originalElementFromPoint = document.elementFromPoint;
+		table.getBoundingClientRect = () => ({ ...tableRect, right: 150, bottom: 20 });
+		document.elementFromPoint = vi.fn(() => target);
+		try {
+			const cell = pointerToCell(table, 120, 10);
+			expect(cell?.col).toBe(3);
+		} finally {
+			table.getBoundingClientRect = originalTableRect;
+			document.elementFromPoint = originalElementFromPoint;
+			table.remove();
+		}
+	});
+
 	it('returns null when the pointer is below all rows', () => {
 		const table = makeTable(2, 2);
 		const restore = withRects(
@@ -499,6 +521,31 @@ describe('mergeOrSplitEnabled', () => {
 
 	it('is false for a text range inside a single cell', () => {
 		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 0, 5, false))).toBe(false);
+	});
+
+	it('uses logical columns when probing a colspan cell', () => {
+		const table = document.createElement('table');
+		const row = table.insertRow();
+		const merged = row.insertCell();
+		merged.colSpan = 2;
+		document.body.append(table);
+		const editor = {
+			state: {
+				selection: {
+					from: 2,
+					to: 2,
+					$from: {
+						depth: 1,
+						node: (depth: number) => ({ type: { name: depth === 1 ? 'tableCell' : 'doc' } }),
+						before: () => 0
+					}
+				}
+			},
+			isActive: (name: string) => name === 'table',
+			view: { nodeDOM: () => merged }
+		} as never;
+		expect(mergeOrSplitEnabled(editor)).toBe(true);
+		table.remove();
 	});
 
 	it('is true for a collapsed caret in a table', () => {

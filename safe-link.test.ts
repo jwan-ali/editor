@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { SAFE_PROTOCOLS, SafeLink } from './safe-link';
 import { normalizeUrl } from './link-url';
+import { generateHTML } from '@tiptap/html';
+import { createImportExtensions } from './extensions';
 
 describe('SAFE_PROTOCOLS pin', () => {
 	// Mirror of @tiptap/extension-link's default `protocols` (not exported
@@ -69,6 +71,10 @@ describe('SafeLink.parseMarkdown', () => {
 	it('keeps relative URLs and anchors as links', () => {
 		expect(parse('#section')).toMatchObject({ mark: 'link' });
 		expect(parse('/kb/page')).toMatchObject({ mark: 'link' });
+		expect(parse('docs/my page')).toMatchObject({
+			mark: 'link',
+			attrs: { href: 'docs/my page' }
+		});
 	});
 
 	it('keeps schemeless loopback as links, normalized to http (parity with normalizeUrl)', () => {
@@ -85,6 +91,27 @@ describe('SafeLink.parseMarkdown', () => {
 		expect(parse('\x00\x01 ')).toMatchObject({ inlined: [] });
 	});
 
+	it('renders allowlisted file links with their href', async () => {
+		const html = generateHTML(
+			{
+				type: 'doc',
+				content: [
+					{
+						type: 'paragraph',
+						content: [
+							{
+								type: 'text',
+								text: 'file',
+								marks: [{ type: 'link', attrs: { href: 'file:///tmp/x' } }]
+							}
+						]
+					}
+				]
+			},
+			await createImportExtensions()
+		);
+		expect(html).toContain('href="file:///tmp/x"');
+	});
 	it('disables click-to-open while editing (selects instead of navigating)', () => {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		expect((SafeLink as any).options.openOnClick).toBe('whenNotEditable');

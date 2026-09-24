@@ -11,7 +11,7 @@
 
 import type { Editor, EditorOptions, JSONContent } from '@tiptap/core';
 import type { EditorMenusConfig } from './editor-menus';
-import { setSlashErrorHandler, setSlashUploadHandler } from './slash-command.svelte';
+import { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
 import { isPaletteMenu } from './state/panel.svelte';
 import type { EditorFns } from './types';
 import type { UploadResult } from './upload';
@@ -20,9 +20,13 @@ import type { ContextMenuStore } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
 
+let lastReadonlyEditor: Editor | null = null;
+
 /** Everything the tiptap wiring needs from Editor.svelte. */
 export type EditorInstanceDeps = {
 	initialValue: string;
+	ariaLabel?: string;
+	ariaLabelledby?: string;
 	/** Read once here: this decides `editable`, the keydown target and the edit-only event wiring (see HostProps#readonly). */
 	readonly: boolean;
 	/** Live read (same getter idiom as the shell/hover states): the readonly
@@ -107,8 +111,12 @@ function emptyDoc(): JSONContent {
 
 /** Surface a corrupt-content message to the host callback, else a breadcrumb. */
 function reportContentError(message: string, onError?: (message: string) => void): void {
-	if (onError) onError(message);
-	else console.warn(`Editor: ${message}`);
+	try {
+		if (onError) onError(message);
+		else console.warn(`Editor: ${message}`);
+	} catch (error) {
+		console.error('Editor: content-error handler failed.', error);
+	}
 }
 
 /** `{}` is not a valid ProseMirror doc; fall back to an empty one.
@@ -142,7 +150,7 @@ function parseJsonContent(json: string, onError?: (message: string) => void): JS
 function safeSetContent(editor: Editor, json: string, onError?: (message: string) => void): void {
 	const content = parseJsonContent(json, onError);
 	try {
-		editor.commands.setContent(content, { emitUpdate: false });
+		editor.commands.setContent(content, { emitUpdate: false, errorOnInvalidContent: true });
 		return;
 	} catch (err) {
 		// Valid JSON but ProseMirror rejected the schema (unknown node type,
@@ -154,7 +162,7 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 			onError
 		);
 		try {
-			editor.commands.setContent(emptyDoc(), { emitUpdate: false });
+			editor.commands.setContent(emptyDoc(), { emitUpdate: false, errorOnInvalidContent: true });
 		} catch (err) {
 			// Empty doc must always be valid; log a breadcrumb if even it throws.
 			console.error('Editor: failed to render the empty fallback document.', err);
@@ -173,6 +181,12 @@ function buildEditorOptions(
 	extensions: EditorOptions['extensions']
 ): Partial<EditorOptions> {
 	const { initialValue, readonly, containerEl } = deps;
+	const editorAttributes: Record<string, string> = {
+		'aria-multiline': 'true',
+		'aria-label': deps.ariaLabelledby ? 'Rich text editor' : (deps.ariaLabel ?? 'Rich text editor')
+	};
+	if (deps.ariaLabelledby) editorAttributes['aria-labelledby'] = deps.ariaLabelledby;
+	if (readonly) editorAttributes['aria-readonly'] = 'true';
 	const bubble = deps.bubble ?? deps.ctx!;
 	return {
 		element: containerEl,
@@ -183,7 +197,24 @@ function buildEditorOptions(
 				? parseJsonContent(initialValue, deps.onContentError)
 				: '',
 		editable: !readonly,
+		enableContentCheck: true,
 		editorProps: {
+			attributes: editorAttributes,
+			handleDOMEvents: {
+				pointerup: (_view: unknown, event: Event) => {
+					if (readonly || (event as PointerEvent).pointerType !== 'touch') return false;
+					const menus = deps.getMenus();
+					if (!menus.enabled) return false;
+					const target = event.target as Element | null;
+					const el = target?.closest?.('a, img') as HTMLElement | null;
+					if (!el || !containerEl?.contains(el)) return false;
+					const section = el.tagName === 'A' ? menus.link : menus.image;
+					if (section && section.event !== 'hover' && section.event !== 'click') return false;
+					event.preventDefault();
+					bubble.openContextMenu(el.tagName === 'A' ? 'link' : 'image', el);
+					return true;
+				}
+			},
 			handlePaste: (_view: unknown, event: ClipboardEvent) => {
 				if (readonly) return false;
 				const images = imageFiles(event.clipboardData?.files);
@@ -207,14 +238,14 @@ function buildEditorOptions(
 				return false;
 			},
 			handleClick: (_view: unknown, _pos: unknown, event: MouseEvent) => {
-				// Readonly click fallback: a link/image opens its bubble instead
-				// of navigating away.
-				if (!readonly || !deps.getMenus().enabled) return false;
-				// Guarded: ProseMirror can hand us a Text node (or a detached
-				// target) whose `closest` does not exist.
+				const menus = deps.getMenus();
+				if (!menus.enabled) return false;
+				if (!readonly && event.detail !== 0) return false;
 				const t = event.target as HTMLElement | null;
 				const link = t?.closest?.('a') ?? null;
 				const img = t?.closest?.('img') ?? null;
+				const section = link ? menus.link : img ? menus.image : null;
+				if (section && section.event !== 'hover' && section.event !== 'click') return false;
 				const el = (link ?? img) as HTMLElement | null;
 				if (el) {
 					event.preventDefault();
@@ -253,7 +284,18 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	const extensions = await createClientExtensions({ withSlash: !readonly });
 	if (!deps.isAlive()) return null;
 
-	const editor = new Editor(buildEditorOptions(deps, extensions));
+	const editorOptions = buildEditorOptions(deps, extensions);
+	let editor: Editor;
+	try {
+		editor = new Editor(editorOptions);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		reportContentError(
+			`Stored content failed schema validation — rendering an empty document. (${message})`,
+			deps.onContentError
+		);
+		editor = new Editor({ ...editorOptions, content: emptyDoc() });
+	}
 
 	// Readonly task checkboxes: tiptap renders native inputs that stay
 	// keyboard-focusable when non-editable (Space toggles-then-reverts — a
@@ -347,6 +389,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	}
 
 	function editorKeydown(e: KeyboardEvent) {
+		if (!readonly && e.altKey && e.shiftKey && e.key.toLowerCase() === 't') {
+			if (bubble.openTableMenu()) {
+				e.preventDefault();
+				return;
+			}
+		}
 		if (e.key === 'Escape') {
 			// Owned by floating surfaces first (roving handleEscape calls
 			// preventDefault): a panel/bubble Escape already closed + refocused,
@@ -384,8 +432,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 				try {
 					const otherWrap = t?.closest?.('.tiptap-wrap') as HTMLElement | null;
 					if (otherWrap && wrapEl && otherWrap !== wrapEl) return;
+					if (!otherWrap && lastReadonlyEditor && lastReadonlyEditor !== editor) return;
+					if (!otherWrap) lastReadonlyEditor = editor;
 				} catch {
-					// Detached target — fall through to opening find.
+					lastReadonlyEditor = editor;
 				}
 			}
 			e.preventDefault();
@@ -401,6 +451,16 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		? document
 		: ((wrapEl ?? containerEl) as HTMLDivElement);
 	keydownTarget.addEventListener('keydown', editorKeydown as EventListener);
+	let rememberReadonlyOwner: ((event: Event) => void) | null = null;
+	if (readonly) {
+		rememberReadonlyOwner = (event: Event) => {
+			const target = event.target as Element | null;
+			const wrap = target?.closest?.('.tiptap-wrap');
+			if (wrap === wrapEl) lastReadonlyEditor = editor;
+		};
+		document.addEventListener('pointerdown', rememberReadonlyOwner, true);
+		document.addEventListener('focusin', rememberReadonlyOwner, true);
+	}
 	// Body-portalled surfaces (the code-block language menu renders at
 	// document.body, outside the wrapper) never see the wrapper listener.
 	// The slash popup keeps DOM focus in the editor so it is already covered;
@@ -424,45 +484,51 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		document.addEventListener('keydown', portalKeydown as EventListener, true);
 	}
 
-	// These closures live as long as the host keeps its `editorFns` handle,
-	// which can outlast the editor (form unmount, mode swap). A call after
-	// teardown must be a silent no-op, not a throw on a destroyed editor.
-	// `current` is nulled on teardown so a kept-around handle does not pin
-	// the destroyed editor's whole ProseMirror document graph in memory.
 	let current: Editor | null = editor;
+	let tornDown = false;
 	const alive = () => deps.isAlive() && current !== null && !current.isDestroyed;
-	deps.onReady?.({
-		getJSON: () => {
-			const cur = current;
-			if (!alive() || !cur) return '';
-			return cur.isEmpty ? '' : JSON.stringify(cur.getJSON());
-		},
-		getMarkdown: () => {
-			const cur = current;
-			return alive() && cur ? cur.getMarkdown() : '';
-		},
-		setJSON: (json) => {
-			const cur = current;
-			if (alive() && cur) safeSetContent(cur, json, deps.onContentError);
+	const teardown = () => {
+		if (tornDown) return;
+		tornDown = true;
+		if (refreshRaf !== undefined) cancelAnimationFrame(refreshRaf);
+		refreshQueued = false;
+		refreshRaf = undefined;
+		taskObserver?.disconnect();
+		taskObserver = null;
+		setSlashUploadHandler(editor, null);
+		setSlashErrorHandler(editor, null);
+		keydownTarget.removeEventListener('keydown', editorKeydown as EventListener);
+		if (rememberReadonlyOwner) {
+			document.removeEventListener('pointerdown', rememberReadonlyOwner, true);
+			document.removeEventListener('focusin', rememberReadonlyOwner, true);
+			if (lastReadonlyEditor === editor) lastReadonlyEditor = null;
 		}
-	});
-
-	return {
-		editor,
-		teardown: () => {
-			if (refreshRaf !== undefined) cancelAnimationFrame(refreshRaf);
-			refreshQueued = false;
-			refreshRaf = undefined;
-			taskObserver?.disconnect();
-			taskObserver = null;
-			setSlashUploadHandler(editor, null);
-			setSlashErrorHandler(editor, null);
-			keydownTarget.removeEventListener('keydown', editorKeydown as EventListener);
-			if (portalKeydown)
-				document.removeEventListener('keydown', portalKeydown as EventListener, true);
-			portalKeydown = null;
-			current = null;
-			editor.destroy();
-		}
+		if (portalKeydown)
+			document.removeEventListener('keydown', portalKeydown as EventListener, true);
+		portalKeydown = null;
+		current = null;
+		editor.destroy();
 	};
+	try {
+		deps.onReady?.({
+			getJSON: () => {
+				const cur = current;
+				if (!alive() || !cur) return '';
+				return cur.isEmpty ? '' : JSON.stringify(cur.getJSON());
+			},
+			getMarkdown: () => {
+				const cur = current;
+				return alive() && cur ? cur.getMarkdown() : '';
+			},
+			setJSON: (json) => {
+				const cur = current;
+				if (alive() && cur) safeSetContent(cur, json, deps.onContentError);
+			}
+		});
+	} catch (error) {
+		teardown();
+		throw error;
+	}
+
+	return { editor, teardown };
 }

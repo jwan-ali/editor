@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_FILENAME_BYTES, safeFilenameBase } from './filename';
+import { MAX_FILENAME_BYTES, docxContentDisposition, safeFilenameBase } from './filename';
 
 describe('safeFilenameBase', () => {
 	it('replaces path-hostile characters with dashes', () => {
@@ -60,5 +60,20 @@ describe('safeFilenameBase', () => {
 		expect(safeFilenameBase('a\rb')).toBe('a-b');
 		expect(safeFilenameBase('\x00evil')).toBe('evil');
 		expect(safeFilenameBase('a\x7fb')).toBe('a-b');
+	});
+});
+
+describe('docxContentDisposition', () => {
+	it('uses an ASCII fallback and UTF-8 filename for non-ASCII titles', () => {
+		const value = docxContentDisposition('汉 📝');
+		expect(value).toContain('filename="_-_.docx"');
+		expect(value).toContain("filename*=UTF-8''");
+		expect(() => new Headers({ 'Content-Disposition': value })).not.toThrow();
+	});
+
+	it('keeps an ordinary filename in both forms', () => {
+		expect(docxContentDisposition('Install Guide')).toBe(
+			'attachment; filename="Install-Guide.docx"; filename*=UTF-8\'\'Install-Guide.docx'
+		);
 	});
 });

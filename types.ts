@@ -38,6 +38,8 @@ export type HostProps = {
 	 * so a post-mount flip would leave UI and instance out of sync.
 	 */
 	readonly?: boolean;
+	ariaLabel?: string;
+	ariaLabelledby?: string;
 	onReady?: (fns: EditorFns) => void;
 	/** Fires on every doc-change transaction (not selection-only — wired to
 	 * tiptap's `onUpdate`): the markdown serialization itself runs per call

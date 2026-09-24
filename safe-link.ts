@@ -1,6 +1,7 @@
 import { Link } from '@tiptap/extension-link';
-import type { MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
-import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './constants';
+import type { MarkdownParseHelpers, MarkdownRendererHelpers, MarkdownToken } from '@tiptap/core';
+import { FILE_PROTOCOL } from './constants';
+import { isSafeHref, normalizeUrl } from './link-url';
 
 // The @tiptap/markdown parser copies markdown link destinations into the
 // `link` mark without the protocol filter the Link extension applies to
@@ -34,50 +35,27 @@ export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
  * its mark; see link-url.ts.
  */
 export const SafeLink = Link.configure({
-	// Clicking a link while editing must select it, not navigate away and
-	// lose unsaved edits. `whenNotEditable` keeps the readonly click-to-open
-	// behavior (the readonly bubble intercepts first anyway) while edit-mode
-	// clicks stay in the document.
-	openOnClick: 'whenNotEditable'
+	openOnClick: 'whenNotEditable',
+	protocols: [FILE_PROTOCOL]
 }).extend({
 	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
 		const href = String(token.href ?? '');
-		const candidate = href
-			.trim()
-			// eslint-disable-next-line no-control-regex
-			.replace(/^[\x00-\x20]+/, '')
-			// eslint-disable-next-line no-control-regex
-			.replace(/[\x00-\x1F\x7F\s]/g, '');
-		// Schemeless loopback (localhost/127.x/[::1], optional port/path):
-		// same allowlist as link-url.ts `isSafeHref` — without this
-		// `[dev](localhost:3000/x)` loses its mark on import while the typed
-		// equivalent normalizes to http://. Stored normalized, like
-		// `normalizeUrl`, so typed and imported agree.
-		let normalized = candidate;
-		const isLoopback = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i.test(
-			candidate
-		);
-		if (isLoopback) normalized = `http://${candidate}`;
-		const hasProtocol = /^[a-z][a-z0-9+.-]*:/i.test(candidate);
-		const lower = candidate.toLowerCase();
-		const allowed =
-			isLoopback ||
-			SAFE_PROTOCOLS.some((p) => lower.startsWith(`${p}:`)) ||
-			lower.startsWith(`${FILE_PROTOCOL}:`);
-		if (hasProtocol && !allowed) {
-			return helpers.parseInline(token.tokens || []);
-		}
-		if (!candidate) {
-			// Whitespace/control-only destination: no usable href — keep the
-			// text, drop the mark instead of persisting a `"   "` href.
-			return helpers.parseInline(token.tokens || []);
-		}
-		// Store the normalized candidate (not the verbatim href): leading /
-		// obfuscated whitespace is stripped, so ` https://…` round-trips
-		// cleanly instead of persisting the raw variant.
+		if (!isSafeHref(href)) return helpers.parseInline(token.tokens || []);
+		const normalized = normalizeUrl(href);
+		if (!normalized) return helpers.parseInline(token.tokens || []);
 		return helpers.applyMark('link', helpers.parseInline(token.tokens || []), {
 			href: normalized,
 			title: token.title || null
 		});
+	},
+	renderMarkdown: (
+		node: { attrs?: { href?: string | null; title?: string | null } },
+		helpers: MarkdownRendererHelpers
+	) => {
+		const href = String(node.attrs?.href ?? '');
+		const text = helpers.renderChildren(node as never);
+		if (!isSafeHref(href)) return text;
+		const title = node.attrs?.title ?? '';
+		return title ? `[${text}](${href} "${title}")` : `[${text}](${href})`;
 	}
 });

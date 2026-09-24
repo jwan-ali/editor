@@ -1,5 +1,5 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
-
+import { SvelteSet } from 'svelte/reactivity';
 import {
 	clampLeft,
 	getViewport,
@@ -13,7 +13,11 @@ import {
 	TOOLTIP_MAX_WIDTH_PX
 } from '../placement';
 
-export function createTooltipState() {
+let tooltipUid = 0;
+
+export function createTooltipState(
+	opts: { getRootEl?: () => HTMLElement | null | undefined } = {}
+) {
 	let tip = $state<{
 		label: string;
 		kbd: string | null;
@@ -30,22 +34,43 @@ export function createTooltipState() {
 	let lastTouchPointerDown = 0;
 	const TOUCH_FOCUS_QUIET_MS = 500;
 
-	/** Stable id for the overlay so targets link via `aria-describedby`. */
-	const TIP_ID = 'ed-tip';
+	const TIP_ID = `ed-tip-${++tooltipUid}`;
+	const originalDescribedBy = new WeakMap<HTMLElement, string | null>();
+
+	function ownsTarget(el: HTMLElement): boolean {
+		const root = opts.getRootEl?.();
+		if (!root) return true;
+		try {
+			return root === el || root.contains(el);
+		} catch {
+			return false;
+		}
+	}
 
 	function setDescribedBy(el: HTMLElement) {
 		try {
-			el.setAttribute('aria-describedby', TIP_ID);
+			if (!originalDescribedBy.has(el))
+				originalDescribedBy.set(el, el.getAttribute('aria-describedby'));
+			const ids = new SvelteSet(
+				(el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
+			);
+			ids.add(TIP_ID);
+			el.setAttribute('aria-describedby', [...ids].join(' '));
 		} catch {
-			// Non-element targets (SVG roots without setAttribute) — skip.
+			return;
 		}
 	}
 
 	function clearDescribedBy(el: HTMLElement | null) {
+		if (!el) return;
 		try {
-			if (el?.getAttribute?.('aria-describedby') === TIP_ID) el.removeAttribute('aria-describedby');
+			const original = originalDescribedBy.get(el);
+			if (original === undefined) return;
+			if (original) el.setAttribute('aria-describedby', original);
+			else el.removeAttribute('aria-describedby');
+			originalDescribedBy.delete(el);
 		} catch {
-			// Best-effort cleanup.
+			return;
 		}
 	}
 
@@ -115,6 +140,7 @@ export function createTooltipState() {
 	}
 
 	function showTipFor(el: HTMLElement, delay: number = TOOLTIP_DELAY_MS) {
+		if (!ownsTarget(el)) return;
 		// Empty labels (a bare data-tip="" or a kbd-only marker) would render
 		// an empty bubble — skip them instead of flashing chrome. Inert
 		// ancestors (pre-mount toolbar) never show tips.

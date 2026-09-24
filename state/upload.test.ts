@@ -4,6 +4,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createUploadState } from './upload.svelte';
 import { IMAGE_STATUS_MS } from '../constants';
+import { acquireUploadLock, releaseUploadLock } from '../upload-lock';
 
 // The upload UI state extracted from Editor.svelte: status line + spinner +
 // picker flow. The editor/upload/picker-mount are injected, so this drives
@@ -82,6 +83,33 @@ describe('upload state', () => {
 		await done;
 		expect(state.imageUploading).toBe(false);
 		expect(state.imageStatus).toBe('too big');
+	});
+
+	it('keeps the spinner active while a picked file uploads', async () => {
+		let resolveUpload: (result: { url: string }) => void = () => {};
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: () =>
+				new Promise((resolve) => {
+					resolveUpload = resolve;
+				})
+		});
+		const file = new File([new Uint8Array(1)], 'picked.png', { type: 'image/png' });
+		const pending = state.pickImage();
+		const input = document.body.querySelector('input[type="file"]');
+		expect(input).not.toBeNull();
+		Object.defineProperty(input!, 'files', { configurable: true, value: [file] });
+		input!.dispatchEvent(new Event('change'));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(state.imageUploading).toBe(true);
+		resolveUpload({ url: '/uploads/picked.png' });
+		await pending;
+		expect(state.imageUploading).toBe(false);
 	});
 
 	it('showImageStatus after destroy is ignored (no post-teardown re-arm)', async () => {
@@ -192,5 +220,18 @@ describe('upload state', () => {
 		state.retryUpload();
 		await vi.waitFor(() => expect(attempts).toEqual(['a.png', 'b.png', 'a.png', 'b.png']));
 		expect(state.canRetryUpload).toBe(false);
+	});
+
+	it('shares the per-editor lock with other upload surfaces', async () => {
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state, upload } = makeState({ getEditor: () => editor });
+		const controller = acquireUploadLock(editor as never, 'pick')!;
+		await state.uploadAndInsert(new File([new Uint8Array(1)], 'x.png', { type: 'image/png' }));
+		expect(upload).not.toHaveBeenCalled();
+		expect(state.imageStatus).toContain('already uploading');
+		releaseUploadLock(editor as never, controller);
 	});
 });

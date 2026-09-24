@@ -36,41 +36,19 @@ import {
 	Text
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
-import { pickImageFile, uploadAndInsertImage, type UploadResult } from './upload';
+import { pickImageFile, uploadAndInsertImage } from './upload';
 import { UPLOAD_IN_FLIGHT_MESSAGE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 import { editorMount, syncPortalTheme } from './menu-dom';
 import { wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
+import { getSlashErrorHandler, getSlashUploadHandler } from './slash-handlers';
+import { acquireUploadLock, isUploadInFlight, releaseUploadLock } from './upload-lock';
 
-/** Called when an upload fails, with a user-visible message. */
-type SlashErrorHandler = (message: string) => void;
-type SlashUploadHandler = (file: File, signal?: AbortSignal) => Promise<UploadResult>;
-// Per-editor handlers, not a module global — two editors on one page each
-// route failures to their own host UI. Falls back to console.error.
-const slashErrorHandlers = new WeakMap<Editor, SlashErrorHandler>();
-const slashUploadHandlers = new WeakMap<Editor, SlashUploadHandler>();
+export { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
 
-export function setSlashErrorHandler(editor: Editor, handler: SlashErrorHandler | null): void {
-	if (handler) slashErrorHandlers.set(editor, handler);
-	else slashErrorHandlers.delete(editor);
-}
-
-export function setSlashUploadHandler(editor: Editor, handler: SlashUploadHandler | null): void {
-	if (handler) slashUploadHandlers.set(editor, handler);
-	else slashUploadHandlers.delete(editor);
-}
-
-// One slash upload at a time per editor (same single-upload policy as
-// paste/drop in mount-editor.ts: concurrent inserts race the caret). The
-// flag covers pick + upload so two rapid Image picks cannot overlap; a
-// second pick while one is in flight reports through the error handler
-// instead of silently dropping. Entries are always cleared on settle (or
-// editor teardown via the pick abort); a WeakSet (not a Set) means even a
-// never-settling pick cannot pin a dead editor past GC.
-const slashUploading = new WeakSet<Editor>();
-/** Test seam: whether a slash-palette upload is currently in flight. */
+/** Test seam: whether an upload owned by this editor is currently in flight. */
 export function isSlashUploadInFlight(editor: Editor): boolean {
-	return slashUploading.has(editor);
+	return isUploadInFlight(editor);
 }
 // Thin wrapper over the shared uploadAndInsertImage: failures route to this
 // editor's registered handler (see setSlashErrorHandler), upload goes via
@@ -78,15 +56,15 @@ export function isSlashUploadInFlight(editor: Editor): boolean {
 // default is "not configured" — same path as Editor.svelte's doUpload when
 // no uploadUrl/uploadImage is supplied, instead of posting to a WebLARS path.
 async function uploadViaHost(editor: Editor, file: File, signal?: AbortSignal): Promise<void> {
-	const upload: SlashUploadHandler =
-		slashUploadHandlers.get(editor) ?? (async () => ({ error: UPLOAD_NOT_CONFIGURED_MESSAGE }));
+	const upload =
+		getSlashUploadHandler(editor) ?? (async () => ({ error: UPLOAD_NOT_CONFIGURED_MESSAGE }));
 	await uploadAndInsertImage(
 		editor,
 		file,
 		upload,
 		(message) => {
 			if (editor.isDestroyed) return;
-			const onError = slashErrorHandlers.get(editor);
+			const onError = getSlashErrorHandler(editor);
 			if (onError) onError(message);
 			else console.error(message);
 		},
@@ -167,10 +145,11 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['text', 'normal', 'body'],
 		icon: Text,
 		command: ({ editor, range }) => {
+			if (!deleteSlashQuery(editor, range)) return;
 			try {
-				editor.chain().focus().deleteRange(range).setParagraph().run();
+				editor.chain().focus().setParagraph().run();
 			} catch {
-				// Stale range — no-op.
+				return;
 			}
 		}
 	},
@@ -248,15 +227,11 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['grid', 'cells'],
 		icon: Table2,
 		command: ({ editor, range }) => {
+			if (!deleteSlashQuery(editor, range)) return;
 			try {
-				editor
-					.chain()
-					.focus()
-					.deleteRange(range)
-					.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-					.run();
+				editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
 			} catch {
-				// Stale range — no-op.
+				return;
 			}
 		}
 	},
@@ -266,54 +241,46 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['picture', 'photo', 'upload', 'img'],
 		icon: ImageIcon,
 		command: ({ editor, range }) => {
-			// Destroy race first: never read `view.dom` on a dead instance.
 			if (editor.isDestroyed) return;
-			// Single-upload policy: a second Image pick while one is in
-			// flight reports instead of racing the caret with it.
-			if (slashUploading.has(editor)) {
-				const onError = slashErrorHandlers.get(editor);
+			if (isUploadInFlight(editor)) {
+				const onError = getSlashErrorHandler(editor);
 				if (onError) onError(UPLOAD_IN_FLIGHT_MESSAGE);
 				else console.error(UPLOAD_IN_FLIGHT_MESSAGE);
 				return;
 			}
+			const controller = acquireUploadLock(editor, 'pick');
+			if (!controller) return;
 			const container = slashMountRoot(editor);
-			// Abortable pick: unmounting with the native dialog open releases
-			// its input + listeners instead of waiting out the ceiling timer
-			// (same contract as the toolbar picker's destroy abort).
-			const controller = new AbortController();
 			const abortOnDestroy = () => controller.abort();
 			try {
 				editor.on('destroy', abortOnDestroy);
 			} catch {
+				releaseUploadLock(editor, controller);
 				return;
 			}
-			slashUploading.add(editor);
 			setPopupUploading(editor, true);
-			pickImageFile('image/*', container, controller.signal)
+			let pickPromise: Promise<File | null>;
+			try {
+				pickPromise = pickImageFile('image/*', container, controller.signal);
+			} catch {
+				releaseUploadLock(editor, controller);
+				setPopupUploading(editor, false);
+				return;
+			}
+			pickPromise
 				.then((file) => {
-					// Cancel leaves the slash query intact — deleting upfront
-					// destroyed typed text even when the user backed out.
-					// The picker can also outlive the editor (unmount while
-					// the native dialog is open): never touch a dead instance.
 					if (!file || editor.isDestroyed || controller.signal.aborted) return;
-					try {
-						editor.chain().focus().deleteRange(range).run();
-					} catch {
-						return;
-					}
+					if (!deleteSlashQuery(editor, range)) return;
 					return uploadViaHost(editor, file, controller.signal);
 				})
-				.catch(() => {
-					// uploadViaHost never rejects (folded to onError), but a
-					// host picker abort must not surface as unhandled.
-				})
+				.catch(() => undefined)
 				.finally(() => {
-					slashUploading.delete(editor);
+					releaseUploadLock(editor, controller);
 					setPopupUploading(editor, false);
 					try {
 						editor.off('destroy', abortOnDestroy);
 					} catch {
-						// Destroyed editor — handler already gone.
+						return;
 					}
 				});
 		}
@@ -324,10 +291,11 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['hr', 'line', 'separator'],
 		icon: Minus,
 		command: ({ editor, range }) => {
+			if (!deleteSlashQuery(editor, range)) return;
 			try {
-				editor.chain().focus().deleteRange(range).setHorizontalRule().run();
+				editor.chain().focus().setHorizontalRule().run();
 			} catch {
-				// Stale range — no-op.
+				return;
 			}
 		}
 	}
@@ -511,7 +479,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// guard. The WeakSet stays the source of truth (it
 							// spans popup open/close); this flag is only its UI
 							// mirror, which is why the two structures coexist.
-							state.uploading = slashUploading.has(suggestionProps.editor);
+							state.uploading = isUploadInFlight(suggestionProps.editor);
 							popupStates.set(suggestionProps.editor, state);
 							lastQuery = suggestionProps.query;
 							// The plugin appends `popup` to document.body and floats
@@ -587,7 +555,10 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								}
 								return true;
 							}
-							if (event.key === 'Tab' && event.shiftKey) return false;
+							if (event.key === 'Tab' && event.shiftKey) {
+								exitSuggestion(view, slashCommandKey);
+								return true;
+							}
 							if (event.key === 'ArrowDown') {
 								event.preventDefault();
 								stepSelectable(state, 1);

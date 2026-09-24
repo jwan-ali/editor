@@ -283,6 +283,82 @@ describe('find state', () => {
 		s.destroy();
 	});
 
+	it('blocks navigation and replacement while the pattern is invalid', () => {
+		const goToNextResult = vi.fn();
+		const replaceAll = vi.fn();
+		const storage = {
+			currentIndex: 0,
+			results: [1],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: true
+		};
+		const ed = mockEditor(storage, {
+			setSearchTerm: vi.fn(),
+			setReplaceTerm: vi.fn(),
+			setCaseSensitive: vi.fn(),
+			setWholeWord: vi.fn(),
+			setUseRegex: vi.fn(),
+			goToNextResult,
+			goToPreviousResult: vi.fn(),
+			replace: vi.fn(),
+			replaceAll,
+			clearSearch: vi.fn()
+		});
+		const s = createFindState(
+			() => ed,
+			() => null,
+			() => false
+		);
+		s.toggleFindOption('regex');
+		s.findTerm = '(?<=x)y';
+		s.applyFindTerm();
+		expect(s.findPatternError).toBe(true);
+		s.stepFind(1);
+		s.replaceCurrent();
+		s.replaceAll();
+		expect(goToNextResult).not.toHaveBeenCalled();
+		expect(replaceAll).not.toHaveBeenCalled();
+		s.destroy();
+	});
+
+	it('keeps an invalid-regex error when case or word options are toggled', () => {
+		const storage = {
+			currentIndex: 0,
+			results: [],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: true
+		};
+		const setCaseSensitive = vi.fn((value: boolean) => {
+			storage.caseSensitive = value;
+		});
+		const ed = mockEditor(storage, {
+			setSearchTerm: vi.fn(),
+			setReplaceTerm: vi.fn(),
+			setCaseSensitive,
+			setWholeWord: vi.fn(),
+			setUseRegex: vi.fn(),
+			goToNextResult: vi.fn(),
+			goToPreviousResult: vi.fn(),
+			replace: vi.fn(),
+			replaceAll: vi.fn(),
+			clearSearch: vi.fn()
+		});
+		const s = createFindState(
+			() => ed,
+			() => null,
+			() => false
+		);
+		s.syncFindState();
+		s.findTerm = '(unclosed';
+		s.applyFindTerm();
+		s.toggleFindOption('case');
+		expect(setCaseSensitive).toHaveBeenCalledWith(true);
+		expect(s.findPatternError).toBe(true);
+		s.destroy();
+	});
+
 	it('applyFindTermDebounced collapses rapid keystrokes into one search', async () => {
 		vi.useFakeTimers();
 		try {

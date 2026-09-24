@@ -46,6 +46,7 @@ export type EditorShellOpts = {
 	/** App chrome height for the readonly find-bar clamp. */
 	getHeaderHeight: () => number;
 	getContainerEl: () => HTMLElement | null | undefined;
+	getWrapEl?: () => HTMLElement | null | undefined;
 	/** Host mirror: fires on find-bar transitions while readonly. */
 	onFindOpen?: (open: boolean) => void;
 };
@@ -103,7 +104,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		}
 	});
 
-	const tooltip = createTooltipState();
+	const tooltip = createTooltipState({ getRootEl: opts.getWrapEl });
 	const tableGrid = createTableGridState(getEditor, panel.closeMenu, () => panel.openTriggerEl);
 
 	// Re-opening the grid starts with a fresh hover: the hover survives the
@@ -147,6 +148,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	};
 
 	function destroy() {
+		panel.closeMenu();
+		bubble.close();
 		unsubFind();
 		unsubBubble();
 		unsubFindMirror();
@@ -154,7 +157,6 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		// Panel + grid own no timers/listeners (their ResizeObserver/Action
 		// handles tear down with the DOM), but reset the slot + hover so a
 		// remounted host never inherits a stale open panel or preview.
-		panel.closeMenu();
 		tableGrid.tableHover = null;
 		toolbar.destroy();
 		bubble.destroy();

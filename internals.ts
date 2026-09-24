@@ -33,6 +33,7 @@ export {
 	createEditorActions,
 	withEditor,
 	runContextAction,
+	isPromiseResult,
 	applyTextColor,
 	applyHighlight
 } from './actions';
@@ -44,6 +45,7 @@ export {
 	pointerToCell,
 	targetBandRect,
 	caretCellInfo,
+	cellAtLogicalColumn,
 	mergeOrSplit,
 	mergeOrSplitEnabled,
 	tableHandleCommands,
@@ -65,6 +67,7 @@ export {
 	buildLanguageMenu,
 	createCodeBlockNodeView,
 	ensureExtraGrammars,
+	refreshCodeBlockDecorations,
 	invalidateLanguageMenuMemo,
 	type LanguageMenu,
 	type LanguageMenuRow,
@@ -76,6 +79,15 @@ export {
 // re-export here (for rewiring hosts that already import state from this
 // module); the runtime catalog stays in the barrel.
 export type { LanguageOption, GroupedLanguageRow } from './code-languages';
+
+export {
+	acquireUploadLock,
+	releaseUploadLock,
+	isUploadInFlight,
+	getUploadLockPhase,
+	abortUploadLock,
+	type UploadLockPhase
+} from './upload-lock';
 
 // --- Upload timing (for hosts/tests pinning the picker contract) ---
 export {

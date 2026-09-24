@@ -23,6 +23,17 @@
 	line-height: 1.7;
 	overflow-wrap: break-word;
 }
+.tiptap-wrap .tiptap [data-ed-color] {
+	color: var(--ed-fg);
+	color: color-mix(in srgb, var(--ed-authored-color) 78%, #000);
+}
+.tiptap-wrap .tiptap [data-ed-highlight] {
+	color: #171717;
+}
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tiptap [data-ed-color],
+.tiptap-wrap[data-ed-theme='dark'] .tiptap [data-ed-color] {
+	color: color-mix(in srgb, var(--ed-authored-color) 72%, #fff);
+}
 .tiptap-wrap .tiptap h1 {
 	font-size: 1.875rem;
 	font-weight: 700;
@@ -169,7 +180,8 @@
 	   does not reach it. */
 	font: inherit;
 	/* Tight vertical rhythm for a compact, scrollable language list. */
-	padding: 0.125rem 0.5rem;
+	min-height: 1.5rem;
+	padding: 0.25rem 0.5rem;
 	font-size: 0.75rem;
 	line-height: 1rem;
 	text-align: left;
@@ -460,7 +472,8 @@
 }
 
 /* ── Placeholder (empty editor) ────────────────────────── */
-.tiptap-edit .tiptap p.is-editor-empty:first-child::before {
+.tiptap-edit .tiptap p.is-editor-empty:first-child::before,
+.tiptap-view .tiptap p.is-editor-empty:first-child::before {
 	content: attr(data-placeholder);
 	float: left;
 	height: 0;

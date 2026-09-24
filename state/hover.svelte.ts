@@ -87,7 +87,8 @@ export function createHoverTracker(opts: {
 		const el = (link ?? img) as HTMLElement | null;
 		const type: 'link' | 'image' | null = link ? 'link' : img ? 'image' : null;
 		const menus = opts.getMenus();
-		if (type && el && menus.enabled && menus[type].event === 'hover') {
+		const section = type ? menus[type] : undefined;
+		if (type && el && menus.enabled && section?.event === 'hover') {
 			if (hoverTargetEl !== el) {
 				clearTimeout(hoverTimer);
 				hoverTargetEl = el;

@@ -35,10 +35,31 @@ export type CellGeometry = {
 	rect: DOMRect;
 };
 
+function logicalColumnIndex(row: HTMLTableRowElement, cell: HTMLTableCellElement): number {
+	let column = 0;
+	for (const current of row.cells) {
+		if (current === cell) return column + 1;
+		column += current.colSpan || 1;
+	}
+	return -1;
+}
+
+export function cellAtLogicalColumn(
+	row: HTMLTableRowElement,
+	column: number
+): HTMLTableCellElement | null {
+	let currentColumn = 0;
+	for (const cell of row.cells) {
+		const span = cell.colSpan || 1;
+		if (column > currentColumn && column <= currentColumn + span) return cell;
+		currentColumn += span;
+	}
+	return null;
+}
+
 /** Find the table node + the cell the caret sits in. Returns null outside tables.
- * Note: geometry assumes a uniform grid — merged cells (via mergeOrSplit)
- * shift row/column indices and band rects. Handles stay usable but may
- * misalign until the merge is split. */
+ * Note: geometry uses logical column spans for merged cells; a nonuniform
+ * grid can still have ambiguous DOM geometry until the merge is split. */
 export function caretCellInfo(editor: Editor): {
 	tableEl: HTMLTableElement;
 	/** 1-based */
@@ -49,6 +70,7 @@ export function caretCellInfo(editor: Editor): {
 	cols: number;
 } | null {
 	const $from = editor.state.selection.$from;
+	if (!$from || typeof $from.node !== 'function') return null;
 	// tiptap's schema: regular cells are `tableCell`, header cells are
 	// `tableHeader` (not `tableHeaderCell` — that name matches nothing).
 	for (let depth = $from.depth; depth >= 0; depth--) {
@@ -71,14 +93,21 @@ export function caretCellInfo(editor: Editor): {
 			const tableEl = cellEl?.closest('table');
 			if (!cellEl || !rowEl || !tableEl) return null;
 			const rowIndex = [...tableEl.rows].indexOf(rowEl);
-			const colIndex = [...rowEl.cells].indexOf(cellEl);
+			const colIndex = logicalColumnIndex(rowEl, cellEl);
 			if (rowIndex < 0 || colIndex < 0) return null;
 			return {
 				tableEl,
 				row: rowIndex + 1,
-				col: colIndex + 1,
+				col: colIndex,
 				rows: tableEl.rows.length,
-				cols: rowEl.cells.length
+				cols: [...tableEl.rows].reduce(
+					(max, row) =>
+						Math.max(
+							max,
+							[...row.cells].reduce((sum, cell) => sum + (cell.colSpan || 1), 0)
+						),
+					0
+				)
 			};
 		}
 	}
@@ -161,9 +190,9 @@ export function pointerToCell(
 		const rowEl = cell.closest('tr');
 		if (rowEl) {
 			const rowIdx = [...tableEl.rows].indexOf(rowEl as HTMLTableRowElement);
-			const colIdx = [...rowEl.cells].indexOf(cell);
+			const colIdx = logicalColumnIndex(rowEl, cell);
 			if (rowIdx >= 0 && colIdx >= 0)
-				return { row: rowIdx + 1, col: colIdx + 1, rect: cell.getBoundingClientRect() };
+				return { row: rowIdx + 1, col: colIdx, rect: cell.getBoundingClientRect() };
 		}
 	}
 	// jsdom / no-layout fallback: scan rows and cells by rect (the old path).
@@ -180,10 +209,11 @@ function pointerToCellByScan(
 	for (const [rowIdx, tr] of [...tableEl.rows].entries()) {
 		const r = tr.getBoundingClientRect();
 		if (clientY < r.top || clientY > r.bottom) continue;
-		for (const [colIdx, cell] of [...tr.cells].entries()) {
+		for (const cell of tr.cells) {
+			const colIdx = logicalColumnIndex(tr, cell);
 			const c = cell.getBoundingClientRect();
 			if (clientX >= c.left && clientX <= c.right) {
-				return { row: rowIdx + 1, col: colIdx + 1, rect: c };
+				return { row: rowIdx + 1, col: colIdx, rect: c };
 			}
 		}
 	}
@@ -203,7 +233,7 @@ export function targetBandRect(
 		return { x: r.left, y: r.top, w: r.width, h: r.height };
 	}
 	const firstRow = tableEl.rows[0];
-	const cell = firstRow?.cells[handle.index - 1];
+	const cell = firstRow ? cellAtLogicalColumn(firstRow, handle.index) : null;
 	if (!cell) return null;
 	const c = cell.getBoundingClientRect();
 	return {
@@ -224,7 +254,8 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
 	// The table element is required: a document-wide querySelector('table')
 	// fallback would silently target the wrong table when the page hosts more
 	// than one editor or table. Callers get it from caretCellInfo().
-	const cell = tableEl.rows[row - 1]?.cells[col - 1];
+	const rowEl = tableEl.rows[row - 1];
+	const cell = rowEl ? cellAtLogicalColumn(rowEl, col) : null;
 	if (!cell || !cell.isConnected) return false;
 	let pos: number;
 	try {
@@ -357,9 +388,16 @@ export const tableHandleCommands = {
 export function mergeOrSplitEnabled(editor: Editor): boolean {
 	if (!editor.isActive('table')) return false;
 	const { selection } = editor.state;
-	const isCellSelection = '$anchorCell' in (selection as unknown as Record<string, unknown>);
-	if (isCellSelection) return true;
-	return selection.from === selection.to;
+	const cellSelection = selection as unknown as { $anchorCell?: number; $headCell?: number };
+	if ('$anchorCell' in cellSelection && cellSelection.$anchorCell !== cellSelection.$headCell)
+		return true;
+	if (selection.from !== selection.to) return false;
+	const info = caretCellInfo(editor);
+	if (!info) return selection.from === selection.to;
+	const cell = info.tableEl.rows[info.row - 1]
+		? cellAtLogicalColumn(info.tableEl.rows[info.row - 1], info.col)
+		: null;
+	return Boolean(cell && (cell.colSpan > 1 || cell.rowSpan > 1));
 }
 
 /** Merge if >1 cell selected, else split — the single smart action. */
@@ -374,6 +412,6 @@ export function mergeOrSplit(editor: Editor): boolean {
 	// mergeCells. Feature-check keeps this import-free (no @tiptap/pm/tables).
 	const isCellSelection = '$anchorCell' in (selection as unknown as Record<string, unknown>);
 	if (isCellSelection) return editor.chain().focus().mergeCells().run();
-	if (selection.from !== selection.to) return false;
+	if (selection.from !== selection.to || !mergeOrSplitEnabled(editor)) return false;
 	return editor.chain().focus().splitCell().run();
 }

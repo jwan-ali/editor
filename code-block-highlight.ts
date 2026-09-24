@@ -1,3 +1,4 @@
+import type { Editor } from '@tiptap/core';
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import {
@@ -54,6 +55,20 @@ export function ensureExtraGrammars(): Promise<void> {
 			});
 	}
 	return extrasPromise;
+}
+
+export function refreshCodeBlockDecorations(editor: Editor): void {
+	if (editor.isDestroyed) return;
+	try {
+		const tr = editor.state.tr;
+		tr.setMeta('addToHistory', false);
+		tr.setMeta('preventUpdate', true);
+		tr.setMeta('lowlight-refresh', true);
+		tr.replaceWith(0, tr.doc.content.size, tr.doc.content);
+		editor.view.dispatch(tr);
+	} catch {
+		return;
+	}
 }
 
 // DOM-built icons (a strict Trusted-Types CSP blocks `innerHTML` sinks,
@@ -481,13 +496,12 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// Focus the current row so arrowing starts from the active language.
 		const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
 		current?.row.focus({ preventScroll: true });
-		if (current && menu) {
-			const menuTop = menu.scrollTop;
-			const menuBottom = menuTop + menu.clientHeight;
-			const rowTop = current.row.offsetTop;
-			const rowBottom = rowTop + current.row.offsetHeight;
-			if (rowTop < menuTop) menu.scrollTop = rowTop;
-			else if (rowBottom > menuBottom) menu.scrollTop = rowBottom - menu.clientHeight;
+		if (current && menu && menuListEl) {
+			const listRect = menuListEl.getBoundingClientRect();
+			const rowRect = current.row.getBoundingClientRect();
+			if (rowRect.top < listRect.top) menuListEl.scrollTop -= listRect.top - rowRect.top;
+			else if (rowRect.bottom > listRect.bottom)
+				menuListEl.scrollTop += rowRect.bottom - listRect.bottom;
 		}
 	}
 
@@ -545,6 +559,9 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 	enableTabIndentation: true,
 	tabSize: 4
 }).extend({
+	onCreate() {
+		void ensureExtraGrammars().then(() => refreshCodeBlockDecorations(this.editor));
+	},
 	// Node view wraps the block in a container so an edit-mode language
 	// selector can sit on top of it. The `pre > code` structure is rebuilt
 	// here, so the `language-*` class from renderHTML is reapplied manually.
