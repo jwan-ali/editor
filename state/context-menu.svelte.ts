@@ -45,6 +45,7 @@ export function createContextMenuState(opts: {
 }) {
 	let contextMenu = $state<ContextMenuState | null>(null);
 	let suppressSelectionMenu = $state(false);
+	let selectionPointerActive = $state(false);
 	let contextLinkOpen = $state(false);
 	let contextLinkUrl = $state('');
 	let contextLinkInput = $state<HTMLInputElement | null>(null);
@@ -198,6 +199,10 @@ export function createContextMenuState(opts: {
 		// The link form and the find bar suppress selection menus.
 		if (contextLinkOpen || opts.getOpenMenu() === 'find') return;
 		if (suppressSelectionMenu) return;
+		if (selectionPointerActive) {
+			if (contextMenu?.type === 'text') setMenu(null);
+			return;
+		}
 		if (menus.text?.event === 'selection') {
 			if (!editor.state.selection.empty) {
 				const containerEl = opts.getContainerEl();
@@ -314,6 +319,7 @@ export function createContextMenuState(opts: {
 		if (contextMenuEl?.contains(t)) return;
 		const containerEl = opts.getContainerEl();
 		if (containerEl?.contains(t)) {
+			selectionPointerActive = true;
 			if (contextMenu && (contextMenu.type === 'link' || contextMenu.type === 'image')) {
 				setMenu(null);
 			}
@@ -321,6 +327,12 @@ export function createContextMenuState(opts: {
 		}
 		suppressSelectionMenu = true;
 		setMenu(null);
+	}
+
+	function onDocPointerUp() {
+		if (!selectionPointerActive) return;
+		selectionPointerActive = false;
+		refreshContextMenu();
 	}
 
 	function runMenuAction(action: ContextMenuAction): boolean | Promise<boolean> {
@@ -565,6 +577,7 @@ export function createContextMenuState(opts: {
 		cancelDeferred,
 		destroy() {
 			destroyed = true;
+			selectionPointerActive = false;
 			cancelDeferred();
 			clearTimeout(liveTimer);
 			liveTimer = undefined;
@@ -574,6 +587,7 @@ export function createContextMenuState(opts: {
 		repositionContextMenu,
 		onWindowPointerMove,
 		onDocPointerDown,
+		onDocPointerUp,
 		runMenuAction,
 		openLinkForm,
 		panelHooks,

@@ -103,12 +103,12 @@ html.dark .code-lang-menu,
 /* Shared entrance: panels, bubbles and the slash popup scale-fade
    identically (130ms, from scale 0.97). Single home — editor.css and
    SlashCommandList.svelte reference it; the tooltip keeps its own
-   (from scale 0.95). `transform` (not the individual `scale` property) so
-   older webviews (Tauri/WebKitGTK) animate it too. */
+   (from scale 0.95). The independent `scale` property preserves each
+   surface's positioning transform while it animates. */
 @keyframes ed-pop-in {
 	from {
 		opacity: 0;
-		transform: scale(0.97);
+		scale: 0.97;
 	}
 }
 

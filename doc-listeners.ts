@@ -38,6 +38,7 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 		tooltip.onDocPointerDown(e);
 		bubble.onDocPointerDown(e, panel.openPanelEl, panel.openTriggerEl, panel.closeMenu);
 	};
+	const onPointerUp = () => bubble.onDocPointerUp();
 	const onScrollOrResize = () => {
 		bubble.repositionContextMenu();
 		panel.repositionPanels();
@@ -65,6 +66,8 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	window.addEventListener('pointermove', onPointerMove, { passive: true });
 	// Never `preventDefault`s — passive so it never blocks the scroll pipeline.
 	document.addEventListener('pointerdown', onPointerDown, { passive: true });
+	document.addEventListener('pointerup', onPointerUp, { capture: true });
+	document.addEventListener('pointercancel', onPointerUp, { capture: true });
 	document.addEventListener('pointerover', tooltip.onDocPointerOver);
 	document.addEventListener('focusin', tooltip.onDocFocusIn);
 	document.addEventListener('focusout', tooltip.onDocFocusOut);
@@ -75,6 +78,8 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 		window.removeEventListener('resize', onScrollOrResizeCoalesced);
 		window.removeEventListener('pointermove', onPointerMove);
 		document.removeEventListener('pointerdown', onPointerDown);
+		document.removeEventListener('pointerup', onPointerUp, { capture: true });
+		document.removeEventListener('pointercancel', onPointerUp, { capture: true });
 		document.removeEventListener('pointerover', tooltip.onDocPointerOver);
 		document.removeEventListener('focusin', tooltip.onDocFocusIn);
 		document.removeEventListener('focusout', tooltip.onDocFocusOut);

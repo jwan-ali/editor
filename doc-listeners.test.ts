@@ -49,6 +49,17 @@ describe('attachDocListeners', () => {
 		detach();
 	});
 
+	it('routes pointerup into the bubble state so selection menus wait for release', () => {
+		const deps = makeDeps();
+		const onPointerUp = vi.spyOn(deps.bubble, 'onDocPointerUp');
+		const detach = attachDocListeners(deps);
+		document.dispatchEvent(pointerEvent('pointerup', document.body));
+		expect(onPointerUp).toHaveBeenCalledOnce();
+		detach();
+		document.dispatchEvent(pointerEvent('pointerup', document.body));
+		expect(onPointerUp).toHaveBeenCalledOnce();
+	});
+
 	it('routes pointermove hover into the bubble state (opens the link bubble after the delay)', () => {
 		vi.useFakeTimers();
 		const deps = makeDeps();

@@ -57,6 +57,25 @@ describe('context-menu state', () => {
 		outside.remove();
 	});
 
+	it('waits for pointer release before opening a text-selection bubble', () => {
+		const container = document.createElement('div');
+		const target = document.createElement('p');
+		container.append(target);
+		const editor = {
+			isDestroyed: false,
+			state: { selection: { from: 0, to: 4, empty: false } },
+			view: {
+				coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 40 })
+			}
+		} as never;
+		const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
+		s.onDocPointerDown({ target } as unknown as PointerEvent, null, null, () => {});
+		s.refreshContextMenu();
+		expect(s.contextMenu).toBeNull();
+		s.onDocPointerUp();
+		expect(s.contextMenu?.type).toBe('text');
+	});
+
 	it('setters round-trip', () => {
 		const s = makeState();
 		s.contextLinkUrl = 'https://a';
