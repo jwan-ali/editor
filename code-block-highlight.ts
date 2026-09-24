@@ -331,8 +331,9 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		trigger.addEventListener('keydown', (e) => {
 			// stopEvent keeps these away from ProseMirror; without
 			// preventDefault, Enter/Space would also fire a native click
-			// and immediately toggle the menu back closed.
-			if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+			// and immediately toggle the menu back closed. ArrowUp opens
+			// like ArrowDown (APG listbox pattern).
+			if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
 				e.preventDefault();
 				openMenu();
 			}

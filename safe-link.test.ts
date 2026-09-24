@@ -71,6 +71,15 @@ describe('SafeLink.parseMarkdown', () => {
 		expect(parse('/kb/page')).toMatchObject({ mark: 'link' });
 	});
 
+	it('keeps schemeless loopback as links, normalized to http (parity with normalizeUrl)', () => {
+		for (const raw of ['localhost:3000/kb/page', '127.0.0.1:4000', '[::1]:4000/x', 'localhost']) {
+			const out = parse(raw);
+			expect(out).toMatchObject({ mark: 'link' });
+			expect(out.attrs.href).toBe(`http://${raw}`);
+			expect(normalizeUrl(raw)).toBe(`http://${raw}`);
+		}
+	});
+
 	it('drops whitespace/control-only destinations instead of storing them', () => {
 		expect(parse('   ')).toMatchObject({ inlined: [] });
 		expect(parse('\x00\x01 ')).toMatchObject({ inlined: [] });

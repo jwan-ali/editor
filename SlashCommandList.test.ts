@@ -86,10 +86,33 @@ describe('SlashCommandList', () => {
 			await tick();
 			const empty = document.body.querySelector('.sc-empty');
 			expect(empty?.textContent).toContain('No matching commands');
+			expect(empty?.textContent).toContain('Esc');
 			expect(empty?.getAttribute('role')).toBe('status');
 			// The empty status also lives outside the menu element.
 			expect(document.body.querySelector('.sc-pop [role="menuitem"]')).toBeNull();
 			expect(document.body.querySelectorAll('.sc-item')).toHaveLength(0);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+
+	it('hover skips the uploading Image row (Enter/Tab skip it too)', async () => {
+		const state: SlashCommandPopupState = {
+			items: ITEMS,
+			selectedIndex: 0,
+			uploading: true,
+			onSelect: vi.fn()
+		};
+		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		try {
+			await tick();
+			const options = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
+			expect(options[1].getAttribute('aria-disabled')).toBe('true');
+			options[1].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+			expect(state.selectedIndex).toBe(0);
+			options[0].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+			expect(state.selectedIndex).toBe(0);
 		} finally {
 			await unmount(instance);
 			document.body.replaceChildren();

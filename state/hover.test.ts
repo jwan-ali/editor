@@ -177,6 +177,32 @@ describe('hover tracker', () => {
 		vi.useRealTimers();
 	});
 
+	it('grace-closes via target containment when elementFromPoint is unavailable', () => {
+		vi.useFakeTimers();
+		const { t, closeMenu } = makeTracker();
+		const link = anchorEl('link');
+		t.onWindowPointerMove(pointerMove(link));
+		vi.advanceTimersByTime(editorMenus.showDelay);
+		const had = (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+		delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+		try {
+			// Pointer still over the anchor (target containment): no close.
+			t.onWindowPointerMove(pointerMove(link));
+			vi.advanceTimersByTime(1000);
+			expect(closeMenu).not.toHaveBeenCalled();
+			// Pointer far away: grace timer arms without layout.
+			const far = document.createElement('div');
+			document.body.appendChild(far);
+			t.onWindowPointerMove(pointerMove(far, 999, 999));
+			vi.advanceTimersByTime(120);
+			expect(closeMenu).toHaveBeenCalledTimes(1);
+		} finally {
+			if (had !== undefined)
+				(document as unknown as { elementFromPoint?: unknown }).elementFromPoint = had;
+		}
+		vi.useRealTimers();
+	});
+
 	it('ignores pointer targets without element geometry instead of throwing', () => {
 		vi.useFakeTimers();
 		const { t, opened } = makeTracker();

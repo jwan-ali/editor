@@ -45,6 +45,15 @@ describe('withEditor', () => {
 		withEditor(editor, fn);
 		expect(fn).toHaveBeenCalledTimes(1);
 	});
+
+	it('maps void (undefined) to true but preserves null/0/empty-string results', () => {
+		const { editor } = stubEditor();
+		expect(withEditor(editor, () => {})).toBe(true);
+		expect(withEditor(editor, () => null)).toBe(null);
+		expect(withEditor(editor, () => 0)).toBe(0);
+		expect(withEditor(editor, () => '')).toBe('');
+		expect(withEditor(editor, () => false)).toBe(false);
+	});
 });
 
 describe('runContextAction', () => {

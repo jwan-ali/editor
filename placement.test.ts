@@ -130,5 +130,5 @@ describe('magic numbers are pinned, not drifted', () => {
 	it('table bubble flip height', () => expect(TABLE_BUBBLE_HEIGHT_PX).toBe(210));
 	it('hover close grace', () => expect(HOVER_CLOSE_GRACE_MS).toBe(120));
 	it('tooltip delay', () => expect(TOOLTIP_DELAY_MS).toBe(450));
-	it('slash popup stacking', () => expect(SLASH_POPUP_Z_INDEX).toBe('50'));
+	it('slash popup stacking', () => expect(SLASH_POPUP_Z_INDEX).toBe('var(--ed-z-slash, 50)'));
 });

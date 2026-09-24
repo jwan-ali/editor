@@ -4,8 +4,12 @@
 
 /** Cap for the stem in UTF-8 bytes: a 500-char title must not become a
  * 500-char filename (classic filesystem limits are 255 bytes; leave room
- * for extension/suffixes). CJK/emoji titles hit this sooner than 100 chars. */
-export const MAX_FILENAME_BASE = 100;
+ * for extension/suffixes). CJK/emoji titles hit this sooner than 100 chars.
+ * Units are bytes, not chars — see `truncateToBytes`. */
+export const MAX_FILENAME_BYTES = 100;
+/** Backwards-compat alias (historic name read as chars). Prefer
+ * `MAX_FILENAME_BYTES` for new code. */
+export const MAX_FILENAME_BASE = MAX_FILENAME_BYTES;
 
 // Module scope (not per call): one encoder per app, not per filename.
 const SHARED_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
@@ -49,7 +53,7 @@ export function safeFilenameBase(title: string | null | undefined): string {
 				.replace(/\s+/g, '-')
 				.replace(/-+/g, '-')
 		),
-		MAX_FILENAME_BASE
+		MAX_FILENAME_BYTES
 	)
 		.join('')
 		// Single trim pass (order-independent): leading dashes/dots and

@@ -166,4 +166,31 @@ describe('upload state', () => {
 		await vi.advanceTimersByTimeAsync(IMAGE_STATUS_MS);
 		expect(state.imageStatus).toBe(null);
 	});
+
+	it('batch retry re-attempts every failed file, not just the first', async () => {
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const attempts: string[] = [];
+		let failNames = new Set(['a.png', 'b.png']);
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: (file: File) => {
+				attempts.push(file.name);
+				if (failNames.has(file.name)) return Promise.resolve({ error: 'too big' });
+				return Promise.resolve({ url: `/${file.name}` });
+			}
+		});
+		const files = ['a.png', 'b.png'].map(
+			(name) => new File([new Uint8Array(1)], name, { type: 'image/png' })
+		);
+		await state.uploadAndInsertFiles(files);
+		expect(state.canRetryUpload).toBe(true);
+		expect(attempts).toEqual(['a.png', 'b.png']);
+		failNames = new Set();
+		state.retryUpload();
+		await vi.waitFor(() => expect(attempts).toEqual(['a.png', 'b.png', 'a.png', 'b.png']));
+		expect(state.canRetryUpload).toBe(false);
+	});
 });

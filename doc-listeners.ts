@@ -35,7 +35,7 @@ export type DocListenerDeps = {
 export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps): () => void {
 	const onPointerMove = (e: PointerEvent) => bubble.onWindowPointerMove(e, panel.openPanelEl);
 	const onPointerDown = (e: PointerEvent) => {
-		tooltip.hideTip();
+		tooltip.onDocPointerDown(e);
 		bubble.onDocPointerDown(e, panel.openPanelEl, panel.openTriggerEl, panel.closeMenu);
 	};
 	const onScrollOrResize = () => {

@@ -56,6 +56,9 @@ export function createContextMenuState(opts: {
 	let linkHref = $state('');
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
 	let activeContextEl: HTMLElement | null = null;
+	// Generation guard for the shared link form (same pattern as find's
+	// openEpoch): open A → quickly open B must not let A's tick reseed B.
+	let linkFormEpoch = 0;
 
 	// Hover choreography (arm-on-hover, grace-close) lives in its own module;
 	// this state owns the bubble itself. The funnels below are passed in so
@@ -310,24 +313,33 @@ export function createContextMenuState(opts: {
 				// the form may have closed during the tick (Escape), and the
 				// reseed must not pollute the next open.
 				const seed = menu.href ?? '';
-				void openLinkForm(seed, 'accumulate').then(() => {
-					if (!contextLinkOpen) return;
-					try {
-						const href = editor.getAttributes('link').href;
-						if (typeof href === 'string' && href) {
-							linkHref = href;
-							if (!contextLinkUrl) contextLinkUrl = href;
+				const anchorEl = menu.el;
+				// Fire-and-forget by design (the form focuses after its tick);
+				// the trailing catch keeps a torn-down tick from rejecting
+				// into an unhandled rejection — the guards inside still bail.
+				void openLinkForm(seed, 'accumulate')
+					.then(() => {
+						if (!contextLinkOpen) return;
+						// Stale open (A → quickly B): A's tick must not reseed B's
+						// URL/text. Bail when the bubble moved to another anchor.
+						if (contextMenu && contextMenu.el !== anchorEl) return;
+						try {
+							const href = editor.getAttributes('link').href;
+							if (typeof href === 'string' && href) {
+								linkHref = href;
+								if (!contextLinkUrl) contextLinkUrl = href;
+							}
+							const anchorText = menu.el.textContent ?? '';
+							if (anchorText && !contextLinkText) contextLinkText = anchorText;
+						} catch {
+							// Editor torn down mid-open — seeds stay as opened.
 						}
-						const anchorText = menu.el.textContent ?? '';
-						if (anchorText && !contextLinkText) contextLinkText = anchorText;
-					} catch {
-						// Editor torn down mid-open — seeds stay as opened.
-					}
-				});
+					})
+					.catch(() => {});
 				return true;
 			}
 			// bubbleLink: fresh form for the selection under the bubble.
-			void openLinkForm('', 'replace');
+			void openLinkForm('', 'replace').catch(() => {});
 			return true;
 		}
 		// Pick exactly the registry ctx shape ({ type, el, href?, src? }):
@@ -369,6 +381,7 @@ export function createContextMenuState(opts: {
 	 */
 	async function openLinkForm(seedHref: string, mode: 'replace' | 'accumulate' = 'replace') {
 		if (opts.getReadonly()) return;
+		const epoch = ++linkFormEpoch;
 		contextLinkOpen = true;
 		const editor = opts.getEditor();
 		// getAttributes on a torn-down editor can throw — read defensively.
@@ -394,6 +407,7 @@ export function createContextMenuState(opts: {
 		contextLinkText = mode === 'accumulate' ? contextLinkText || selText : selText;
 		await tick();
 		if (!contextLinkOpen) return;
+		if (epoch !== linkFormEpoch) return;
 		// Focus the field acted on next: an empty fresh form starts with the
 		// label, otherwise the URL (the paste target).
 		try {
@@ -420,7 +434,9 @@ export function createContextMenuState(opts: {
 		onClose: (id: MenuId) => void;
 	} = {
 		onOpen: (id) => {
-			if (id === 'link') void openLinkForm('', 'accumulate');
+			// Fire-and-forget (focus lands after the tick); the catch keeps a
+			// torn-down tick from rejecting unhandled.
+			if (id === 'link') void openLinkForm('', 'accumulate').catch(() => {});
 		},
 		onClose: (id) => {
 			// The flag always clears — a displacement (link → palette) must

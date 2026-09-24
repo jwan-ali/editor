@@ -166,6 +166,16 @@ export function createPanelState(opts: {
 	};
 
 	function getFindTrigger(): HTMLElement | null {
+		// A remounted toolbar leaves a detached anchor — positioning off a
+		// dead rect. Drop it instead of returning a detached node.
+		if (
+			findTriggerEl &&
+			typeof findTriggerEl.isConnected === 'boolean' &&
+			!findTriggerEl.isConnected
+		) {
+			findTriggerEl = null;
+			return null;
+		}
 		return findTriggerEl;
 	}
 
@@ -239,6 +249,10 @@ export function createPanelState(opts: {
 		// stopPropagation their own Escape first, so this is the fallback for
 		// every other panel input). All other keys skip while typing.
 		if (e.key === 'Escape') {
+			// Owned by floating surfaces first: preventDefault so the
+			// wrapper/document handler in mount-editor skips its own
+			// bubble.close + closeMenu instead of double-closing.
+			e.preventDefault();
 			// The find bar and the toolbar link form refocus the document
 			// themselves in their close hooks (find.afterClosed, the bubble's
 			// link onClose) — a trigger refocus after close would steal it

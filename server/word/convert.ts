@@ -78,7 +78,9 @@ export async function docxToPageContent(
 	uploadsBase: string = DEFAULT_UPLOADS_BASE
 ): Promise<DocxConversionResult> {
 	if (buffer.length > MAX_DOCX_BYTES) {
-		throw new Error(`Word document too large (max ${MAX_DOCX_BYTES / 1024 / 1024} MB).`);
+		throw new Error(
+			`Word document too large (${(buffer.length / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_DOCX_BYTES / 1024 / 1024} MB).`
+		);
 	}
 	// mammoth is a big pure-JS dependency used only by this import surface —
 	// dynamically imported so it never loads at startup.
@@ -121,18 +123,18 @@ export async function docxToPageContent(
 }
 
 /** Title truncation for Word import/export (headings + core-properties):
- * single home so the two surfaces cannot drift. Both keep their historic
- * export names as aliases. */
+ * single home so the two surfaces cannot drift. Units are UTF-16 chars
+ * (titles are short UI strings, not byte-budgeted filenames — see
+ * `MAX_FILENAME_BYTES` for the byte side). */
 export const WORD_TITLE_MAX = 200;
 /** First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated, or null. */
-export const EXTRACT_TITLE_MAX = WORD_TITLE_MAX;
 function extractTitle(html: string, decodeEntities: (s: string) => string): string | null {
 	const m = html.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i);
 	if (!m) return null;
 	// Strip tags without breaking on `a > b`: only `<letter …>` looks like a tag.
 	const text = decodeEntities(m[1].replace(/<\/?[a-zA-Z][^>]*>/g, '')).trim();
 	if (!text) return null;
-	return text.length > EXTRACT_TITLE_MAX ? text.slice(0, EXTRACT_TITLE_MAX) : text;
+	return text.length > WORD_TITLE_MAX ? text.slice(0, WORD_TITLE_MAX) : text;
 }
 
 /**

@@ -133,6 +133,7 @@
 		bind:this={linkTextInput}
 		bind:value={linkText}
 		id={textId}
+		aria-label={textId ? undefined : 'Display text'}
 		placeholder="Display text"
 		autocomplete="off"
 		autocapitalize="off"
@@ -147,6 +148,7 @@
 		bind:this={linkInput}
 		bind:value={linkUrl}
 		id={urlId}
+		aria-label={urlId ? undefined : 'Link URL'}
 		type="url"
 		inputmode="url"
 		placeholder="Link URL (https://…)"

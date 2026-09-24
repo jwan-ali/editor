@@ -2,9 +2,9 @@
 //
 // Hosts should reach for `src/lib/editor/index.ts` (aliased as `$lib/editor`
 // inside the app), not for individual modules under `state/` / `components/` /
-// `server/`. Internal wires (`mount-editor`, `doc-listeners`, etc.) are NOT
-// re-exported here and remain importable only via deep imports within the
-// module itself; the rewire seams live in `internals.ts`.
+// `server/`. The supported rewiring seam is `$lib/editor/internals`; other
+// deep imports (e.g. `mount-editor`, `doc-listeners`) are unsupported and may
+// break without notice. Internal wires are NOT re-exported here.
 //
 // For a portable consumer the set is safe: Editor.svelte is the only
 // DOM-bearing import; everything else is a constant/helper/type or a
@@ -16,16 +16,18 @@ export { default as Editor } from './Editor.svelte';
 export type { EditorFns, HostProps } from './types';
 
 // --- Client utilities (directly tied to a mounted editor) ---
-// Note: importing this barrel pulls `@tiptap/extension-link` (via SafeLink)
-// even for `safeFilenameBase`-only consumers — tree-shaking drops the
-// unused component code, but a size-sensitive host can deep-import
-// `./filename` instead, or import the tiptap-free subset from `./pure`
-// (filename + markdown-download helpers, no tiptap/Svelte/DOM at import time).
-// `link-url` itself stays light (its protocol lists live in `./constants`),
-// but the barrel as a whole still pulls the extension via `SafeLink` below.
+// Note: importing this barrel pulls `@tiptap/extension-link` (via SafeLink).
+// Tree-shaking drops the unused component code, but a size-sensitive host can
+// deep-import `./filename` instead, or import the tiptap-free subset from
+// `./pure` (filename + markdown-download helpers, no tiptap/Svelte/DOM at
+// import time). `link-url` itself stays light (its protocol lists live in
+// `./constants`).
 export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
-export { SAFE_PROTOCOLS, FILE_PROTOCOL, SafeLink } from './safe-link';
-export { safeFilenameBase, MAX_FILENAME_BASE } from './filename';
+export { SafeLink } from './safe-link';
+// Light path (tiptap-free): the canonical home is `./constants` —
+// `safe-link.ts` keeps a compat re-export, but import from here for new code.
+export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
+export { safeFilenameBase, MAX_FILENAME_BASE, MAX_FILENAME_BYTES } from './filename';
 export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './export-markdown';
 export { pickImageFile, uploadImageFile, uploadAndInsertImage } from './upload';
 export type { UploadResult } from './upload';

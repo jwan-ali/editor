@@ -397,7 +397,9 @@ export function createFindState(
 
 	const panelHooks = {
 		onOpen: (id: MenuId) => {
-			if (id === 'find') void afterOpened();
+			// Fire-and-forget (focus lands after the tick); the catch keeps a
+			// torn-down tick from rejecting unhandled.
+			if (id === 'find') void afterOpened().catch(() => {});
 		},
 		onClose: (id: MenuId) => {
 			if (id === 'find') afterClosed();

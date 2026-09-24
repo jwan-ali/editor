@@ -124,9 +124,10 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 	// chunk (offline/slow networks delayed the whole mount). A saved
 	// non-common block renders via the `highlightAuto` fallback until the
 	// grammars land; the language menu ensures/rebuilds on open (see
-	// code-block-highlight.ts), so nothing stays stale. Never rejects (the
-	// loader resolves silently and retries on the next call).
-	void ensureExtraGrammars();
+	// code-block-highlight.ts), so nothing stays stale. Best-effort: a failed
+	// chunk never rejects into the mount (the loader resolves silently and
+	// retries on the next call).
+	void ensureExtraGrammars().catch(() => {});
 
 	const extensions: Extensions = [
 		...baseExtensions(shared, CodeBlockHighlight),

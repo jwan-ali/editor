@@ -23,6 +23,12 @@ export function createTooltipState() {
 	} | null>(null);
 	let tipTimer: ReturnType<typeof setTimeout> | undefined;
 	let tipTarget: HTMLElement | null = null;
+	// Touch-tap focus must not flash a tip after the tap already activated
+	// the control: a tap fires pointerdown → focus, and the focus path shows
+	// immediately (delay 0). Remember the last touch pointerdown so focus
+	// within the tap window stays silent. Mouse/keyboard unaffected.
+	let lastTouchPointerDown = 0;
+	const TOUCH_FOCUS_QUIET_MS = 500;
 
 	/** Stable id for the overlay so targets link via `aria-describedby`. */
 	const TIP_ID = 'ed-tip';
@@ -114,6 +120,9 @@ export function createTooltipState() {
 		// ancestors (pre-mount toolbar) never show tips.
 		if (!(el.dataset.tip ?? '').trim()) return;
 		if (typeof el.closest === 'function' && el.closest('[inert]')) return;
+		// Unlink the previous target when switching: otherwise it keeps
+		// aria-describedby pointing at a gone/foreign tip.
+		if (tipTarget && tipTarget !== el) unlinkTarget(tipTarget);
 		tipTarget = el;
 		clearTimeout(tipTimer);
 		if (delay <= 0) {
@@ -137,13 +146,35 @@ export function createTooltipState() {
 	}
 
 	function onDocPointerOver(e: PointerEvent) {
+		// Touch has no hover: a tap can otherwise schedule a tip that fires
+		// after the tap already activated the control.
+		if ((e as PointerEvent).pointerType === 'touch') {
+			hideTip();
+			return;
+		}
 		const el = (e.target as HTMLElement | null)?.closest?.('[data-tip]') as HTMLElement | null;
 		if (el === tipTarget) return;
 		hideTip();
 		if (el) showTipFor(el);
 	}
 
+	function onDocPointerDown(e: PointerEvent) {
+		if ((e as PointerEvent).pointerType === 'touch') {
+			try {
+				lastTouchPointerDown = Date.now();
+			} catch {
+				lastTouchPointerDown = 0;
+			}
+		}
+		hideTip();
+	}
+
 	function onDocFocusIn(e: FocusEvent) {
+		try {
+			if (Date.now() - lastTouchPointerDown < TOUCH_FOCUS_QUIET_MS) return;
+		} catch {
+			// Clock unavailable — fall through to the keyboard path.
+		}
 		const el = (e.target as HTMLElement | null)?.closest?.('[data-tip]') as HTMLElement | null;
 		if (!el || el === tipTarget) return;
 		// Keyboard focus shows immediately (hover keeps the delay): waiting
@@ -179,6 +210,7 @@ export function createTooltipState() {
 		hideTip,
 		reclampTip,
 		onDocPointerOver,
+		onDocPointerDown,
 		onDocFocusIn,
 		onDocFocusOut,
 		destroy

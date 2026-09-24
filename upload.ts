@@ -177,7 +177,10 @@ export async function uploadImageFile(
 		return { error: SVG_NOT_SUPPORTED_MESSAGE };
 	if (file.type && !file.type.startsWith('image/'))
 		return { error: 'Only image files can be uploaded.' };
-	if (file.size > MAX_IMAGE_BYTES) return { error: `Image too large. Maximum ${MAX_IMAGE_MB} MB.` };
+	if (file.size > MAX_IMAGE_BYTES)
+		return {
+			error: `Image too large (${(file.size / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_IMAGE_MB} MB).`
+		};
 	try {
 		const fd = new FormData();
 		fd.set('image', file);

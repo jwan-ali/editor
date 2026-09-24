@@ -32,10 +32,17 @@ export function createUploadState(opts: {
 }) {
 	let imageStatus = $state<string | null>(null);
 	let imageStatusKind = $state<'error' | 'success'>('error');
-	// Last file that failed to upload — powers the status line's Retry button
+	// Files that failed to upload — powers the status line's Retry button
 	// (Editor.svelte). Cleared on the next successful pick/insert or dismiss.
-	let lastFailedFile: File | null = null;
+	// A batch can fail N files, so this is the whole failed subset, not just
+	// the first: Retry re-attempts all of them.
+	let failedFiles: File[] = [];
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
+	// Re-arm cap for the focus guard below: deferring past a focused
+	// Retry/Dismiss is correct, but an unbounded re-arm churns a timer every
+	// IMAGE_STATUS_MS forever while a keyboard user sits on the row.
+	let statusRearms = 0;
+	const MAX_STATUS_REARMS = 12;
 	let destroyed = false;
 	// Abort for a pending native picker: unmounting with the dialog open
 	// releases its input + listeners instead of waiting out the ceiling timer.
@@ -60,15 +67,19 @@ export function createUploadState(opts: {
 		clearTimeout(statusTimer);
 		statusTimer = setTimeout(() => {
 			// Focus guard: the row holds Retry/Dismiss buttons — clearing
-			// under focus drops it to <body>. Defer while focused instead.
-			if (isStatusFocused()) {
+			// under focus drops it to <body>. Defer while focused instead,
+			// up to a cap (then clear anyway: a stale row must not outlive
+			// its relevance for a focus that never leaves).
+			if (isStatusFocused() && statusRearms < MAX_STATUS_REARMS) {
+				statusRearms++;
 				armStatusTimer();
 				return;
 			}
+			statusRearms = 0;
 			statusTimer = undefined;
 			imageStatus = null;
 			imageStatusKind = 'error';
-			lastFailedFile = null;
+			failedFiles = [];
 		}, IMAGE_STATUS_MS);
 	}
 
@@ -76,15 +87,17 @@ export function createUploadState(opts: {
 		if (destroyed) return;
 		imageStatus = message;
 		imageStatusKind = kind;
+		statusRearms = 0;
 		armStatusTimer();
 	}
 
 	function clearImageStatus() {
 		clearTimeout(statusTimer);
 		statusTimer = undefined;
+		statusRearms = 0;
 		imageStatus = null;
 		imageStatusKind = 'error';
-		lastFailedFile = null;
+		failedFiles = [];
 	}
 
 	/** Focus guard seam for the status row (Editor.svelte wires focusin/out):
@@ -97,15 +110,16 @@ export function createUploadState(opts: {
 	}
 
 	function resumeStatusExpiry() {
-		if (destroyed || !imageStatus || lastFailedFile || statusTimer !== undefined) return;
+		if (destroyed || !imageStatus || failedFiles.length > 0 || statusTimer !== undefined) return;
 		armStatusTimer();
 	}
 
 	/** Clear a stale status when a new upload starts, without touching the
-	 * failure slot separately — the caller resets `lastFailedFile` explicitly. */
+	 * failure slot separately — the caller resets `failedFiles` explicitly. */
 	function clearStaleStatus() {
 		clearTimeout(statusTimer);
 		statusTimer = undefined;
+		statusRearms = 0;
 		imageStatus = null;
 		imageStatusKind = 'error';
 	}
@@ -121,7 +135,7 @@ export function createUploadState(opts: {
 		const controller = new AbortController();
 		uploadControllers.add(controller);
 		clearStaleStatus();
-		lastFailedFile = null;
+		failedFiles = [];
 		return controller;
 	}
 
@@ -162,15 +176,16 @@ export function createUploadState(opts: {
 		try {
 			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
 			if (!ok && !destroyed && imageStatus) {
-				lastFailedFile = file;
+				failedFiles = [file];
 				// A retryable failure persists until Retry/Dismiss: disarm
 				// the fade so the row (and its Retry button) cannot vanish
 				// before a slow reader acts. Transient notices (no file
 				// attached) still fade.
 				clearTimeout(statusTimer);
 				statusTimer = undefined;
+				statusRearms = 0;
 			} else if (ok) {
-				lastFailedFile = null;
+				failedFiles = [];
 				// Success announces through the same polite status row so
 				// screen-reader users learn the insert landed; transient.
 				if (!destroyed) showImageStatus(IMAGE_INSERTED_MESSAGE, 'success');
@@ -184,7 +199,8 @@ export function createUploadState(opts: {
 	 * the files in the batch don't trip the single-flight guard against each
 	 * other. A concurrent upload from another surface still reports via
 	 * UPLOAD_IN_FLIGHT_MESSAGE. All-success announces a summary; any failure
-	 * surfaces the first error retryably (inserted images stay inserted). */
+	 * surfaces the first error retryably (inserted images stay inserted) and
+	 * Retry re-attempts the whole failed subset, not just the first file. */
 	async function uploadAndInsertFiles(files: File[]) {
 		if (destroyed || files.length === 0) return;
 		const editor = opts.getEditor();
@@ -198,10 +214,10 @@ export function createUploadState(opts: {
 		uploadControllers.add(controller);
 		const signal = controller.signal;
 		clearStaleStatus();
-		lastFailedFile = null;
+		failedFiles = [];
 		try {
 			let inserted = 0;
-			let firstFailed: File | null = null;
+			const failed: File[] = [];
 			// Collect the first failure message without flashing each file's
 			// error in turn — the batch reports once at the end.
 			let firstError: string | null = null;
@@ -213,11 +229,11 @@ export function createUploadState(opts: {
 				const ok = await uploadAndInsertImage(editor, file, opts.doUpload, collectError, signal);
 				if (signal.aborted || destroyed) break;
 				if (ok) inserted++;
-				else if (!firstFailed && firstError) firstFailed = file;
+				else if (firstError) failed.push(file);
 			}
 			if (destroyed) return;
-			if (firstFailed && firstError) {
-				lastFailedFile = firstFailed;
+			if (failed.length > 0 && firstError) {
+				failedFiles = failed;
 				showImageStatus(
 					inserted > 0
 						? `${inserted} of ${files.length} images inserted — ${firstError}`
@@ -226,6 +242,7 @@ export function createUploadState(opts: {
 				// Retryable: disarm the fade like the single-file path.
 				clearTimeout(statusTimer);
 				statusTimer = undefined;
+				statusRearms = 0;
 			} else if (inserted === files.length) {
 				showImageStatus(imagesInsertedMessage(files.length), 'success');
 			} else if (inserted > 0) {
@@ -237,10 +254,10 @@ export function createUploadState(opts: {
 	}
 
 	function retryUpload() {
-		const file = lastFailedFile;
-		if (!file || destroyed) return;
+		if (failedFiles.length === 0 || destroyed) return;
+		const files = failedFiles;
 		clearImageStatus();
-		void uploadAndInsert(file);
+		void uploadAndInsertFiles(files);
 	}
 
 	/** Component teardown: clear the timer and ignore late status writes so
@@ -267,7 +284,7 @@ export function createUploadState(opts: {
 			return imageUploading;
 		},
 		get canRetryUpload() {
-			return lastFailedFile !== null && !imageUploading;
+			return failedFiles.length > 0 && !imageUploading;
 		},
 		pickImage,
 		uploadAndInsert,

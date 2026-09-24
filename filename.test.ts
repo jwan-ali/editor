@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { safeFilenameBase } from './filename';
+import { MAX_FILENAME_BYTES, safeFilenameBase } from './filename';
 
 describe('safeFilenameBase', () => {
 	it('replaces path-hostile characters with dashes', () => {
@@ -32,6 +32,13 @@ describe('safeFilenameBase', () => {
 		// A lone surrogate throws here; a well-formed string round-trips.
 		expect(() => encodeURIComponent(out)).not.toThrow();
 		expect(out).not.toMatch(/�/);
+	});
+
+	it('caps by UTF-8 bytes, not chars (CJK/emoji hit the budget sooner)', () => {
+		const out = safeFilenameBase('汉'.repeat(80)); // 3 bytes each
+		expect(new TextEncoder().encode(out).length).toBeLessThanOrEqual(MAX_FILENAME_BYTES);
+		const emoji = safeFilenameBase('📝'.repeat(80)); // 4 bytes each
+		expect(new TextEncoder().encode(emoji).length).toBeLessThanOrEqual(MAX_FILENAME_BYTES);
 	});
 
 	it('strips leading dots and trailing dots/spaces', () => {

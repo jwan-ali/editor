@@ -61,6 +61,17 @@ describe('normalizeUrl', () => {
 		expect(normalizeUrl('intranet')).toBe('intranet');
 	});
 
+	it('rejects custom-host ports both ways (unknown scheme — use http:// explicitly)', () => {
+		// normalizeUrl leaves it verbatim (no dot, not loopback)…
+		expect(normalizeUrl('intranet:3000')).toBe('intranet:3000');
+		// …and isSafeHref rejects the unknown scheme, so applyLink removes
+		// instead of inserting an `href="intranet:…"`.
+		expect(isSafeHref('intranet:3000')).toBe(false);
+		expect(isSafeHref(normalizeUrl('intranet:3000'))).toBe(false);
+		expect(normalizeUrl('http://intranet:3000/x')).toBe('http://intranet:3000/x');
+		expect(isSafeHref('http://intranet:3000/x')).toBe(true);
+	});
+
 	it('leaves bare filenames verbatim instead of prefixing https', () => {
 		expect(normalizeUrl('notes.md')).toBe('notes.md');
 		expect(normalizeUrl('report.pdf')).toBe('report.pdf');
@@ -133,6 +144,20 @@ describe('openInNewTab', () => {
 			expect(mount.querySelector('a')).toBe(null); // cleaned up after click
 			mount.remove();
 		} finally {
+			click.mockRestore();
+		}
+	});
+
+	it('no-ops instead of throwing when there is no mount target (null body)', () => {
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		const body = document.body;
+		// Simulate head-phase SSR/hydration with a null body.
+		Object.defineProperty(document, 'body', { value: null, configurable: true });
+		try {
+			expect(() => openInNewTab('https://example.com/x')).not.toThrow();
+			expect(click).not.toHaveBeenCalled();
+		} finally {
+			Object.defineProperty(document, 'body', { value: body, configurable: true });
 			click.mockRestore();
 		}
 	});

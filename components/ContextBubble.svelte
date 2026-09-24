@@ -335,7 +335,10 @@
 							onclick={() => runBubbleAction(action)}
 						>
 							{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
-							<span>{copied ? 'Copied' : action.label}</span>
+							<!-- Stable label: the copy confirmation announces
+							     via the live region — flipping the visual to
+							     bare "Copied" loses which action confirmed. -->
+							<span>{action.label}</span>
 						</button>
 					</TipWrap>
 				{/if}

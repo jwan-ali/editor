@@ -57,14 +57,18 @@
 			{ai + 1} of {state.items.length}{/if}
 	</span>
 	{#if state.items.length === 0}
-		<div class="sc-pop"><div class="sc-empty" role="status">No matching commands</div></div>
+		<div class="sc-pop">
+			<div class="sc-empty" role="status">No matching commands — press Esc to dismiss</div>
+		</div>
 	{:else}
 		<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
 			{#each state.items as item, i (item.title)}
 				{@const uploadingRow = Boolean(state.uploading) && item.title === 'Image'}
 				<!-- Hover highlights visually only (selectedIndex): the live region
 				     follows announcedIndex (keyboard selection) so mouse
-				     browsing never spams announcements. -->
+				     browsing never spams announcements. The uploading Image
+				     row is hover-skipped like Enter/Tab skip it — otherwise
+				     hover lands the selection on a dead row. -->
 				<button
 					type="button"
 					role="menuitem"
@@ -72,7 +76,9 @@
 					class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? 'Image (uploading…)' : undefined}
-					onmouseenter={() => (state.selectedIndex = i)}
+					onmouseenter={() => {
+						if (!uploadingRow) state.selectedIndex = i;
+					}}
 					onmousedown={(e) => e.preventDefault()}
 					onclick={() => {
 						if (uploadingRow) return;

@@ -4,7 +4,8 @@
 // panel (re-render) or the opener was keyboard-driven (trigger matches
 // :focus-visible). A mouse open keeps focus on the trigger instead of
 // yanking it. Returns whether focus moved. `matches()` can throw in jsdom —
-// the mouse-open path keeps focus there.
+// the mouse-open path keeps focus there. The target is any focusable
+// (buttons today; the type stays wide so input-anchored panels can reuse it).
 
 import type { Editor } from '@tiptap/core';
 
@@ -14,9 +15,9 @@ export function focusPanelOnOpen(
 	selector: string
 ): boolean {
 	if (!rootEl || typeof document === 'undefined') return false;
-	let target: HTMLButtonElement | null;
+	let target: HTMLElement | null;
 	try {
-		target = rootEl.querySelector<HTMLButtonElement>(selector);
+		target = rootEl.querySelector<HTMLElement>(selector);
 	} catch {
 		return false;
 	}
@@ -24,7 +25,7 @@ export function focusPanelOnOpen(
 	if (target.hasAttribute('disabled')) {
 		// Prefer the first enabled match when the preferred row is disabled.
 		try {
-			const fallback = [...rootEl.querySelectorAll<HTMLButtonElement>(selector)].find(
+			const fallback = [...rootEl.querySelectorAll<HTMLElement>(selector)].find(
 				(el) => !el.hasAttribute('disabled')
 			);
 			if (!fallback) return false;
@@ -86,6 +87,9 @@ export function deferDocumentRefocus(opts: {
 					// or a Tab move) — leave it there.
 					return;
 				}
+				// Focus never left the document — reclaiming would only
+				// touch the caret for no reason.
+				return;
 			}
 		}
 		try {

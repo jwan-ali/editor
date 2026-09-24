@@ -48,9 +48,20 @@ export const SafeLink = Link.configure({
 			.replace(/^[\x00-\x20]+/, '')
 			// eslint-disable-next-line no-control-regex
 			.replace(/[\x00-\x1F\x7F\s]/g, '');
+		// Schemeless loopback (localhost/127.x/[::1], optional port/path):
+		// same allowlist as link-url.ts `isSafeHref` — without this
+		// `[dev](localhost:3000/x)` loses its mark on import while the typed
+		// equivalent normalizes to http://. Stored normalized, like
+		// `normalizeUrl`, so typed and imported agree.
+		let normalized = candidate;
+		const isLoopback = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i.test(
+			candidate
+		);
+		if (isLoopback) normalized = `http://${candidate}`;
 		const hasProtocol = /^[a-z][a-z0-9+.-]*:/i.test(candidate);
 		const lower = candidate.toLowerCase();
 		const allowed =
+			isLoopback ||
 			SAFE_PROTOCOLS.some((p) => lower.startsWith(`${p}:`)) ||
 			lower.startsWith(`${FILE_PROTOCOL}:`);
 		if (hasProtocol && !allowed) {
@@ -65,7 +76,7 @@ export const SafeLink = Link.configure({
 		// obfuscated whitespace is stripped, so ` https://…` round-trips
 		// cleanly instead of persisting the raw variant.
 		return helpers.applyMark('link', helpers.parseInline(token.tokens || []), {
-			href: candidate,
+			href: normalized,
 			title: token.title || null
 		});
 	}

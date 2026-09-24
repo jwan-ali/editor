@@ -45,9 +45,9 @@ function safeParseContent(content: string): JSONContent {
  * Convert stored KB content (ProseMirror JSON, '' for empty) to a .docx
  * buffer. `title` becomes the document's core-properties title (truncated —
  * core-properties carries no length limit, but an uncapped heading would
- * bloat every export). Cap shared with the import path (`WORD_TITLE_MAX`).
+ * bloat every export). Cap shared with the import path (`WORD_TITLE_MAX`,
+ * UTF-16 chars).
  */
-export { WORD_TITLE_MAX as EXPORT_TITLE_MAX } from './convert';
 import { WORD_TITLE_MAX } from './convert';
 export async function pageContentToDocx(content: string, title: string): Promise<Buffer> {
 	const doc: JSONContent = safeParseContent(content);

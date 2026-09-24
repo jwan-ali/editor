@@ -9,6 +9,19 @@ describe('markdownFilename', () => {
 	it('appends .md to the sanitized stem', () => {
 		expect(markdownFilename('My Page')).toBe(`${safeFilenameBase('My Page')}.md`);
 	});
+
+	it('strips markdown suffixes, trims, and handles nullish/reserved/overlong titles', () => {
+		expect(markdownFilename('notes.md')).toBe('notes.md');
+		expect(markdownFilename('notes.MD ')).toBe('notes.md');
+		expect(markdownFilename('x.md.md')).toBe('x.md');
+		expect(markdownFilename('archive.markdown')).toBe('archive.md');
+		expect(markdownFilename(null)).toBe('untitled.md');
+		expect(markdownFilename(undefined)).toBe('untitled.md');
+		expect(markdownFilename('con.md')).toBe('_con.md');
+		const long = markdownFilename('A very '.repeat(80));
+		expect(long.endsWith('.md')).toBe(true);
+		expect(long.length).toBeLessThanOrEqual(100 + 3);
+	});
 });
 
 describe('downloadMarkdownFile', () => {

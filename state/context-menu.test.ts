@@ -197,6 +197,19 @@ describe('context-menu state', () => {
 		expect(textFocus).not.toHaveBeenCalled();
 	});
 
+	it('rapid link-form re-open does not let the stale open reseed the new one', async () => {
+		const editor = {
+			getAttributes: () => ({}),
+			isActive: () => false,
+			state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => '' } }
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		const first = s.openLinkForm('https://a', 'replace');
+		const second = s.openLinkForm('https://b', 'replace');
+		await Promise.all([first, second]);
+		expect(s.contextLinkUrl).toBe('https://b');
+	});
+
 	it('panelHooks wiring: toolbar-opened link form seeds + focuses, close refocuses', async () => {
 		const input = document.createElement('input');
 		const focus = vi.spyOn(input, 'focus');

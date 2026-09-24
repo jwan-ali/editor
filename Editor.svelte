@@ -215,7 +215,7 @@
 				containerEl,
 				wrapEl,
 				panel,
-				ctx: bubble,
+				bubble,
 				toolbar,
 				find,
 				// Live wrappers (not captured values): a host swapping callbacks
@@ -349,10 +349,17 @@
 			items={toolbar.blockTypeItems}
 			activeKey={toolbar.tb.blockType}
 			{withEditor}
+			label="Block type"
 		/>
 	{/if}
 	{#if panel.openMenu === 'align'}
-		<MenuPanel {panel} items={toolbar.alignItems} activeKey={toolbar.tb.align} {withEditor} />
+		<MenuPanel
+			{panel}
+			items={toolbar.alignItems}
+			activeKey={toolbar.tb.align}
+			{withEditor}
+			label="Align"
+		/>
 	{/if}
 	{#if isPaletteMenu(panel.openMenu)}
 		{@const palette = palettes[panel.openMenu]!}

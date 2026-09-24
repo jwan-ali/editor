@@ -135,7 +135,30 @@ export function createHoverTracker(opts: {
 			opts.closeMenu();
 			return;
 		}
-		if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return;
+		// Without layout (SSR/jsdom) there is no elementFromPoint: fall back
+		// to the event target's containment instead of no-op-ing (which would
+		// stick the bubble forever). The open path keeps its null fall-through
+		// (jsdom has no layout — a null hit must still open), but closing on
+		// a demonstrably-outside target needs no geometry.
+		if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
+			const t = e.target as Element | null;
+			const menuEl = opts.getMenuEl();
+			if (
+				t &&
+				(menuEl?.contains(t) || menu.el.contains(t as Node) || openPanelEl?.contains(t as Node))
+			) {
+				clearTimeout(closeGraceTimer);
+				closeGraceTimer = undefined;
+			} else {
+				clearTimeout(closeGraceTimer);
+				closeGraceTimer = setTimeout(() => {
+					closeGraceTimer = undefined;
+					opts.closeMenu();
+					opts.refresh();
+				}, HOVER_CLOSE_GRACE_MS);
+			}
+			return;
+		}
 		// Same injection seam as the open path above, so tests stubbing
 		// elementFromPoint cover the grace-close decision too.
 		const under = hitTest(e.clientX, e.clientY);

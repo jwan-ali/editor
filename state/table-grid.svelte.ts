@@ -6,6 +6,14 @@ import { handleEscape } from '../roving';
 export const TABLE_GRID_SIZE = 10;
 export const TABLE_GRID_CELLS = Array.from({ length: TABLE_GRID_SIZE }, (_, i) => i);
 
+// Hoisted (not per keydown): the arrow→delta map never changes.
+const GRID_STEP: Record<string, [number, number]> = {
+	ArrowUp: [-1, 0],
+	ArrowDown: [1, 0],
+	ArrowLeft: [0, -1],
+	ArrowRight: [0, 1]
+};
+
 export function createTableGridState(
 	getEditor: () => Editor | null,
 	closeMenu: () => void,
@@ -38,13 +46,7 @@ export function createTableGridState(
 			insertTableFromGrid();
 			return;
 		}
-		const step: Record<string, [number, number]> = {
-			ArrowUp: [-1, 0],
-			ArrowDown: [1, 0],
-			ArrowLeft: [0, -1],
-			ArrowRight: [0, 1]
-		};
-		const [dr, dc] = step[e.key] ?? [0, 0];
+		const [dr, dc] = GRID_STEP[e.key] ?? [0, 0];
 		if (!dr && !dc) {
 			// Spreadsheet parity with the other floating surfaces (Home/End):
 			// jump to the first/last column of the current row. Without a
@@ -61,7 +63,7 @@ export function createTableGridState(
 			return;
 		}
 		e.preventDefault();
-		const cell = (e.target as HTMLElement).closest('button') as HTMLElement | null;
+		const cell = (e.target as HTMLElement | null)?.closest?.('button') as HTMLElement | null;
 		if (!cell) return;
 		// Cells are 1-based (data-row/data-col). Clamped (not wrapped like menu
 		// roving): a spatial grid that jumps from edge to edge on arrow keys

@@ -47,8 +47,23 @@ describe('panel state', () => {
 	it('triggerAction remembers the find trigger for keyboard open (others are never read)', () => {
 		const p = makePanel();
 		const el = document.createElement('button');
+		document.body.appendChild(el);
+		try {
+			p.triggerAction(el, 'find');
+			expect(p.getFindTrigger()).toBe(el);
+		} finally {
+			el.remove();
+		}
+	});
+
+	it('getFindTrigger drops a detached anchor instead of positioning off a dead rect', () => {
+		const p = makePanel();
+		const el = document.createElement('button');
+		document.body.appendChild(el);
 		p.triggerAction(el, 'find');
 		expect(p.getFindTrigger()).toBe(el);
+		el.remove();
+		expect(p.getFindTrigger()).toBe(null);
 	});
 
 	it('panelKeys: Escape closes and refocuses trigger', () => {
@@ -59,6 +74,17 @@ describe('panel state', () => {
 		p.panelKeys(new KeyboardEvent('keydown', { key: 'Escape' }) as unknown as KeyboardEvent);
 		expect(p.openMenu).toBe(null);
 		expect(focus).toHaveBeenCalled();
+	});
+
+	it('panelKeys: Escape preventDefaults so the mount handler skips its double-close', () => {
+		const p = makePanel();
+		p.toggleMenu('color', document.createElement('button'));
+		const e = new KeyboardEvent('keydown', {
+			key: 'Escape',
+			cancelable: true
+		}) as unknown as KeyboardEvent;
+		p.panelKeys(e);
+		expect(e.defaultPrevented).toBe(true);
 	});
 
 	it('panelKeys: Escape on find/link skips the trigger refocus (their close hooks own focus)', () => {

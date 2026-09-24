@@ -32,7 +32,14 @@ export type EditorInstanceDeps = {
 	/** Readonly anchors the find bar at the wrapper (it has no toolbar trigger). */
 	wrapEl: HTMLDivElement | undefined;
 	panel: PanelState;
-	ctx: ContextMenuStore;
+	/** The selection/link/image bubble store (named `bubble` to avoid colliding
+	 * with the dispatch-target `ctx` vocabulary in actions.ts). */
+	bubble: ContextMenuStore;
+	/**
+	 * @deprecated use `bubble` — kept so existing deep-import test literals
+	 * keep working. When both are present, `bubble` wins.
+	 */
+	ctx?: ContextMenuStore;
 	toolbar: ToolbarState;
 	find: FindState;
 	onImageFiles: (files: File[]) => void;
@@ -155,7 +162,8 @@ function buildEditorOptions(
 	deps: EditorInstanceDeps,
 	extensions: EditorOptions['extensions']
 ): Partial<EditorOptions> {
-	const { initialValue, readonly, containerEl, ctx: bubble } = deps;
+	const { initialValue, readonly, containerEl } = deps;
+	const bubble = deps.bubble ?? deps.ctx!;
 	return {
 		element: containerEl,
 		extensions,
@@ -213,10 +221,10 @@ function buildEditorOptions(
 }
 
 export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<EditorInstance | null> {
-	// Deps key stays `ctx` (tests build EditorInstanceDeps literals); the local
-	// alias `bubble` avoids colliding with the dispatch-target `ctx` vocabulary
-	// in actions.ts.
-	const { readonly, containerEl, wrapEl, panel, ctx: bubble, toolbar, find } = deps;
+	// Local alias `bubble` avoids colliding with the dispatch-target `ctx`
+	// vocabulary in actions.ts. `deps.ctx` remains as a deprecated alias.
+	const { readonly, containerEl, wrapEl, panel, toolbar, find } = deps;
+	const bubble = deps.bubble ?? deps.ctx!;
 
 	// Fail fast: no container means no editor — skip the ~200KB chunk load.
 	if (!deps.isAlive() || !containerEl) return null;

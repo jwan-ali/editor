@@ -81,7 +81,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 		containerEl,
 		wrapEl: containerEl,
 		panel,
-		ctx: ctx as never,
+		bubble: ctx as never,
 		toolbar: toolbar as never,
 		find,
 		onImageFiles: vi.fn(),
@@ -134,14 +134,23 @@ describe('wireEditorInstance', () => {
 		expect((editorStub.opts as { editable?: boolean }).editable).toBe(false);
 	});
 
-	it('Escape closes the ctx bubble and the panel slot (ctx.close, not a raw null)', async () => {
+	it('Escape closes the bubble and the panel slot (bubble.close, not a raw null)', async () => {
 		const deps = makeDeps();
 		await wireEditorInstance(deps);
 		deps.containerEl.dispatchEvent(
 			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
 		);
-		expect((deps.ctx as { close: ReturnType<typeof vi.fn> }).close).toHaveBeenCalledTimes(1);
+		expect((deps.bubble as { close: ReturnType<typeof vi.fn> }).close).toHaveBeenCalledTimes(1);
 		expect(deps.panel.openMenu).toBe(null);
+	});
+
+	it('accepts the deprecated ctx alias (bubble wins when both are present)', async () => {
+		const deps = makeDeps();
+		const legacy = (deps as Record<string, unknown>).bubble;
+		const aliased = { ...deps, bubble: undefined, ctx: legacy };
+		const inst = await wireEditorInstance(aliased as never);
+		expect(inst).not.toBeNull();
+		inst!.teardown();
 	});
 
 	it('Ctrl+F force-opens the find bar with the toolbar trigger anchor', async () => {
@@ -265,7 +274,7 @@ describe('wireEditorInstance', () => {
 		const transactionHandlers = calls.filter(([t]) => t === 'transaction').map(([, h]) => h);
 		const selectionHandlers = calls.filter(([t]) => t === 'selectionUpdate').map(([, h]) => h);
 		const toolbar = deps.toolbar as unknown as { refreshToolbar: ReturnType<typeof vi.fn> };
-		const ctx = deps.ctx as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
+		const ctx = deps.bubble as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
 		// The shared scheduler — not the states' own deferreds — owns both paths.
 		expect(transactionHandlers).toHaveLength(2); // scheduleUiRefresh + find.syncFindState
 		expect(selectionHandlers).toHaveLength(1); // merged suppression reset + scheduleUiRefresh
@@ -288,7 +297,7 @@ describe('wireEditorInstance', () => {
 		const schedule = calls.filter(([t]) => t === 'transaction').map(([, h]) => h)[0];
 		schedule();
 		inst!.teardown();
-		const ctx = deps.ctx as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
+		const ctx = deps.bubble as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
 		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
 		expect(ctx.refreshContextMenu).not.toHaveBeenCalled();
 	});
@@ -299,7 +308,7 @@ describe('wireEditorInstance', () => {
 		const props = editorStub.opts.editorProps as {
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
-		const ctx = deps.ctx as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
 		// Text-node target (no `closest`): no throw, no bubble.
 		const textEvent = {
 			target: document.createTextNode('x'),
@@ -382,7 +391,7 @@ describe('wireEditorInstance', () => {
 		deps.containerEl.dispatchEvent(
 			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
 		);
-		expect((deps.ctx as { close: ReturnType<typeof vi.fn> }).close).not.toHaveBeenCalled();
+		expect((deps.bubble as { close: ReturnType<typeof vi.fn> }).close).not.toHaveBeenCalled();
 		expect(editorStub.destroy).toHaveBeenCalledTimes(1);
 	});
 });

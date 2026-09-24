@@ -5,8 +5,8 @@
 import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './constants';
 import type { Editor, JSONContent } from '@tiptap/core';
 
-// Single source of truth for "already has a usable protocol" — shares
-// SafeLink's allowlist so a URL accepted here is never stripped there.
+// Single source of truth for "already has a usable protocol" — shares the
+// `constants.ts` allowlist so a URL accepted here is never stripped by SafeLink.
 function escapeRegExp(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -118,9 +118,17 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	if (/^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i.test(stripped))
 		return `http://${stripped}`;
 	// bare domain: something-dot-something TLD-ish at the start, no spaces.
-	// Filenames (`notes.md`, `report.pdf`) match the same shape — when there
+	// The `{2,}` floor rejects single-char suffixes (`a.b`, filenames like
+	// `notes.c`) so only plausible TLDs gain `https://`. Filenames
+	// (`notes.md`, `report.pdf`) match the same shape — when there
 	// is no path/query/fragment and the suffix is a known file extension,
 	// leave the value verbatim instead of pointing it at a bogus https host.
+	// Custom-host ports (`intranet:3000`) intentionally fall through verbatim
+	// here AND fail `isSafeHref` (unknown `intranet:` scheme): an unschemed
+	// `host:port` is indistinguishable from an executable scheme, so the safe
+	// default is reject — use `http://intranet:3000` explicitly. Loopback
+	// (`localhost`, `127.x`, `[::1]`) is the deliberate exception, allowlisted
+	// in both functions.
 	if (/^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/.test(value)) {
 		const bare = /^([^\s/?#]+)$/.exec(value);
 		if (bare) {
@@ -194,6 +202,8 @@ export function openInNewTab(
 	a.target = '_blank';
 	a.rel = 'noopener noreferrer';
 	const target = container ?? document.body;
+	// Head-phase SSR/hydration can hand us a null body — nothing to mount to.
+	if (!target) return;
 	target.appendChild(a);
 	a.click();
 	a.remove();

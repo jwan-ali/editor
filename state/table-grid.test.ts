@@ -108,6 +108,18 @@ describe('table-grid state', () => {
 		expect(s.tableHover).toBeNull();
 	});
 
+	it('arrow keys with a null target do not throw (guarded closest)', () => {
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		const e = new KeyboardEvent('keydown', { key: 'ArrowDown' });
+		Object.defineProperty(e, 'target', { value: null });
+		expect(() => s.tableGridKeys(e)).not.toThrow();
+		expect(s.tableHover).toBeNull();
+	});
+
 	it('Home/End jump to the first/last column of the current row', () => {
 		const s = createTableGridState(
 			() => null,

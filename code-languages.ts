@@ -152,7 +152,9 @@ const GROUPS: Partial<Record<LangGroup, readonly string[]>> = (() => {
 if (import.meta.env.DEV) {
 	for (const id of Object.keys(LABELS)) {
 		if (!(id in GROUP_OF)) {
-			console.warn(`code-languages: "${id}" has a label but no group — it lands in "Other".`);
+			console.warn(
+				`Editor: code-languages "${id}" has a label but no group — it lands in "Other".`
+			);
 		}
 	}
 }
@@ -164,6 +166,7 @@ export function compareLanguageLabels(a: string, b: string): number {
 	return a.localeCompare(b, 'en', { sensitivity: 'base' });
 }
 
+/** One selectable language in the code-block picker. */
 export interface LanguageOption {
 	/** Value written to the node attribute (the grammar id). */
 	value: string;
@@ -184,6 +187,9 @@ export const GROUP_ORDER: readonly (LangGroup | 'Other')[] = [
 	'Other'
 ] as const;
 
+/** One row in the grouped language menu: a non-focusable group header or a
+ * selectable language item. Headers carry only the group; items carry the
+ * grammar id + label. */
 export type GroupedLanguageRow =
 	| { kind: 'header'; group: LangGroup | 'Other' }
 	| { kind: 'item'; value: string; label: string; group: LangGroup | 'Other' };

@@ -55,6 +55,35 @@ describe('tooltip state', () => {
 		b.remove();
 	});
 
+	it('direct target switch unlinks the previous aria-describedby', () => {
+		const t = createTooltipState();
+		const a = tipEl('A');
+		const b = tipEl('B');
+		t.showTipFor(a, 0);
+		expect(a.getAttribute('aria-describedby')).toBe('ed-tip');
+		t.showTipFor(b, 0);
+		expect(a.getAttribute('aria-describedby')).toBe(null);
+		expect(b.getAttribute('aria-describedby')).toBe('ed-tip');
+		t.destroy();
+		a.remove();
+		b.remove();
+	});
+
+	it('touch pointerover never schedules a tip; touch-tap focus stays silent', () => {
+		const t = createTooltipState();
+		vi.useFakeTimers();
+		const el = tipEl('Touch');
+		t.onDocPointerOver({ target: el, pointerType: 'touch' } as unknown as PointerEvent);
+		vi.advanceTimersByTime(1000);
+		expect(t.tip).toBe(null);
+		t.onDocPointerDown({ pointerType: 'touch' } as unknown as PointerEvent);
+		t.onDocFocusIn({ target: el } as unknown as FocusEvent);
+		vi.advanceTimersByTime(1000);
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+		el.remove();
+	});
+
 	it('pointerover on a non-tip target hides the open tip', () => {
 		const t = createTooltipState();
 		vi.useFakeTimers();

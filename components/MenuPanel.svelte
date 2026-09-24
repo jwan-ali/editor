@@ -21,13 +21,16 @@
 		panel,
 		items,
 		activeKey,
-		withEditor
+		withEditor,
+		label = 'Formatting options'
 	}: {
 		panel: PanelState;
 		items: readonly MenuItem[];
 		activeKey: string;
 		/** Dispatch + read seam (mirrors `actions.withEditor`: void → boolean, value → value|false). */
 		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
+		/** Dialog/menu label — block type vs align (the empty state reads it). */
+		label?: string;
 	} = $props();
 
 	let rootEl: HTMLDivElement | null = $state(null);
@@ -45,23 +48,11 @@
      Empty state renders as a dialog (not a menu containing a status — a
      menu may only contain menuitems, same rule as the slash popup). -->
 {#if items.length === 0}
-	<PanelShell
-		{panel}
-		role="dialog"
-		label="Formatting options"
-		extraClass="ed-panel--menu"
-		bind:element={rootEl}
-	>
+	<PanelShell {panel} role="dialog" {label} extraClass="ed-panel--menu" bind:element={rootEl}>
 		<div class="ed-item-lbl ed-item--empty" role="status">No options</div>
 	</PanelShell>
 {:else}
-	<PanelShell
-		{panel}
-		role="menu"
-		label="Formatting options"
-		extraClass="ed-panel--menu"
-		bind:element={rootEl}
-	>
+	<PanelShell {panel} role="menu" {label} extraClass="ed-panel--menu" bind:element={rootEl}>
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}
 			<button

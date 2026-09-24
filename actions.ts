@@ -30,7 +30,7 @@ export function withEditor<T>(
 ): T | boolean {
 	if (!editor || editor.isDestroyed) return false;
 	const result = fn(editor);
-	return (result ?? true) as T | boolean;
+	return (result === undefined ? true : result) as T | boolean;
 }
 
 export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> & {
@@ -70,7 +70,11 @@ export function runContextAction(
 	// Anchor-bearing dispatches must name their target type — dev-warn so new
 	// anchors don't hide behind the fallback below. Production still
 	// dispatches with an anchor-derived fallback (href → link, src → image,
-	// else table) so a click never silently no-ops.
+	// else table) so a click never silently no-ops. The state path
+	// (`context-menu.runMenuAction`) always passes the exact `menu.type` and
+	// strips geometry itself; this fallback exists for programmatic callers
+	// (handle bubbles, tests) that dispatch without a menu — never a silent
+	// no-op, never a guessed route in the state path.
 	if (!ctx.type && typeof ctx.el !== 'undefined') {
 		if (import.meta.env.DEV)
 			console.warn(`runContextAction("${id}"): missing type with anchor — supply ctx.type`);

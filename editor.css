@@ -1362,11 +1362,20 @@ button.ed-linkcard-act:hover {
 	position: fixed;
 	z-index: 40;
 	pointer-events: none;
+	/* Plain first, color-mix second (older webviews) — same fallback idiom
+	   as the find highlights and skeleton below. */
 	background: var(--ed-accent-bg);
 	border-radius: var(--ed-radius-sm);
 	outline: 1px solid var(--ed-ring);
 	background: color-mix(in srgb, var(--ed-primary) 8%, transparent);
 	outline: 1px solid color-mix(in srgb, var(--ed-primary) 30%, transparent);
+}
+/* Dark: 8% primary wash is near-invisible on dark tables — mirror the
+   selectedCell dark lift. */
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tbl-preview,
+.tiptap-wrap[data-ed-theme='dark'] .tbl-preview {
+	background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
+	outline: 1px solid color-mix(in srgb, var(--ed-primary) 50%, transparent);
 }
 .tbl-bubble {
 	z-index: var(--ed-z-handles, 60);
@@ -1488,9 +1497,8 @@ button.ed-linkcard-act:hover {
 	padding: 0 0.25rem;
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	font-size: 0.625rem;
-	background: var(--ed-primary-fg);
-	color: var(--ed-primary);
-	/* color-mix enhancement lives in the @supports block above. */
+	/* Background/color come from the fallback pair above (plain, then
+	   color-mix) — not repeated here. */
 }
 
 /* ── Coarse pointers (touch) ────────────────────────────── */
@@ -1547,6 +1555,14 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap .tiptap .code-lang-btn {
 		opacity: 1;
 		pointer-events: auto;
+	}
+}
+/* Body-portalled language options (unscoped like .ed-panel above — the menu
+   mounts at document.body outside .tiptap-wrap): meet the 24px touch target. */
+@media (pointer: coarse) {
+	.code-lang-opt {
+		min-height: 2.5rem;
+		padding: 0.5rem;
 	}
 }
 
@@ -1653,6 +1669,13 @@ button.ed-linkcard-act:hover {
 	}
 	.tiptap-wrap .tiptap .selectedCell::after {
 		display: none !important;
+	}
+	/* Ink-safe highlights: the amber find wash prints as a dirty block —
+	   same neutralize as the selection overlay above. */
+	.tiptap-wrap .find-and-replace-result,
+	.tiptap-wrap .find-and-replace-result-current {
+		background: transparent !important;
+		box-shadow: none !important;
 	}
 	/* Ink-safe: dark surfaces print as-is without a force-light pass;
 	   keep text dark-on-light so code stays legible on paper. */
