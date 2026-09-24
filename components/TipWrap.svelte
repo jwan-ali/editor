@@ -5,8 +5,9 @@
 	// bubble, find toggles, link form): `disabled` suppresses pointer events
 	// on the inner button, so `data-tip` must live on the wrapper to stay
 	// discoverable. When disabled the wrapper is a plain focusable span
-	// (`tabindex="0"` + label, no `role="button"`): it exposes the tip +
-	// label to keyboard/AT users without promising button activation or
+	// (`tabindex="0"` + `role="note"` + label, no `role="button"`): the note
+	// role keeps the aria-label in the a11y tree (a role-less span drops it
+	// in most screen readers) without promising button activation or
 	// nesting an interactive element inside another widget (the inner
 	// button is disabled and out of tab order). When enabled it is a plain
 	// anchor and the inner button owns focus. The disabled span is
@@ -33,7 +34,14 @@
 {#if disabled}
 	<!-- Disabled-action tooltip proxy: focusable by design (keyboard path to the tip). -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-	<span class="ed-tbc" data-tip={tip} data-kbd={kbd} tabindex="0" aria-label={label ?? tip}>
+	<span
+		class="ed-tbc"
+		data-tip={tip}
+		data-kbd={kbd}
+		tabindex="0"
+		role="note"
+		aria-label={label ?? tip}
+	>
 		{@render children()}
 	</span>
 {:else}

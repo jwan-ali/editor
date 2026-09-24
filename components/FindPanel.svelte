@@ -84,7 +84,7 @@
 				bind:value={find.findTerm}
 				placeholder="Find…"
 				aria-label="Find"
-				aria-invalid={find.findPatternError}
+				aria-invalid={find.findPatternError ? true : undefined}
 				autocomplete="off"
 				autocapitalize="off"
 				autocorrect="off"

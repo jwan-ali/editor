@@ -8,9 +8,12 @@
 /** Horizontal margin every floating surface keeps from the viewport edge. */
 export const VIEWPORT_MARGIN_PX = 8;
 
-/** Gap between a surface and its anchor when attached. Named as a type for
- * readability at call sites — accepts any pixel value (panels use 12,
- * menus 4, the bubble 8, tooltips 6, readonly-find 16). */
+/** Gap between a surface and its anchor when attached, in pixels.
+ * Plain `number` at call sites (panels use 12, menus 4, the bubble 8,
+ * tooltips 6, readonly-find 16) — the old `AnchorGap` alias implied a
+ * branded type it never was, so signatures take `number` directly.
+ * The alias survives as a deprecated re-export for existing importers. */
+/** @deprecated Import nothing — gap parameters are plain `number`. */
 export type AnchorGap = number;
 
 /**
@@ -39,7 +42,7 @@ export function attachBelowOrFlipAbove(
 	rect: { top: number; bottom: number },
 	height: number,
 	viewportHeight: number,
-	gap: AnchorGap
+	gap: number
 ): number {
 	if (
 		!Number.isFinite(rect.top) ||

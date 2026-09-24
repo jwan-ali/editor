@@ -13,9 +13,17 @@ import { contextMenuRegistry, type MenuTargetType } from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
 
 /** Run `fn` against the editor when one exists; silent no-op before mount.
- * Returns the callback's value (`true` for void callbacks, preserving the
- * historic boolean contract), or `false` when no editor was ready. Reads
- * can go through one prop instead of threading `getEditor` alongside. */
+ * Void callbacks report dispatch (`true`/`false`); value callbacks propagate
+ * the value (`false` when no editor was ready). Reads can go through one
+ * prop instead of threading `getEditor` alongside. */
+export function withEditor(
+	editor: Editor | null | undefined,
+	fn: (editor: Editor) => void
+): boolean;
+export function withEditor<T>(
+	editor: Editor | null | undefined,
+	fn: (editor: Editor) => T
+): T | boolean;
 export function withEditor<T>(
 	editor: Editor | null | undefined,
 	fn: (editor: Editor) => T

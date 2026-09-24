@@ -61,7 +61,12 @@ export {
 export type { ClientExtensionOpts } from './extensions';
 
 // --- Config / menus ---
-export { editorMenus, resolveMenuActions } from './editor-menus';
+export {
+	editorMenus,
+	resolveMenuActions,
+	registerContextAction,
+	unregisterContextAction
+} from './editor-menus';
 export type { EditorMenusConfig, ContextMenuAction, MenuTargetType } from './editor-menus';
 
 // --- Language catalog (canonical home — `internals.ts` re-exports it as a

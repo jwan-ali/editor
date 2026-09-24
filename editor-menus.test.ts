@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { contextMenuRegistry, editorMenus, resolveMenuActions } from './editor-menus';
+import {
+	contextMenuRegistry,
+	editorMenus,
+	registerContextAction,
+	resolveMenuActions,
+	unregisterContextAction
+} from './editor-menus';
 
 describe('editorMenus config', () => {
 	it('every configured action id resolves in the registry', () => {
@@ -129,5 +135,17 @@ describe('editorMenus config', () => {
 				.filter((a) => a.palette)
 				.map((a) => a.palette)
 		).toEqual(['color', 'highlight']);
+	});
+
+	it('built-in actions are frozen; custom actions register/unregister frozen', () => {
+		expect(Object.isFrozen(contextMenuRegistry.open)).toBe(true);
+		registerContextAction({ id: '__probe', label: 'Probe', run: () => true });
+		try {
+			expect(contextMenuRegistry.__probe).toBeDefined();
+			expect(Object.isFrozen(contextMenuRegistry.__probe)).toBe(true);
+		} finally {
+			unregisterContextAction('__probe');
+		}
+		expect(contextMenuRegistry.__probe).toBeUndefined();
 	});
 });

@@ -103,7 +103,7 @@
 		max-height: min(24rem, calc(100dvh - 1rem));
 		overflow-y: auto;
 		overscroll-behavior: contain;
-		border-radius: 0.5rem;
+		border-radius: var(--ed-radius-lg, 0.5rem);
 		border: 1px solid var(--ed-border, #e5e5e5);
 		background: var(--ed-popover-bg, #fff);
 		color: var(--ed-popover-fg, #171717);
@@ -124,7 +124,7 @@
 		width: 100%;
 		align-items: center;
 		gap: 0.625rem;
-		border-radius: 0.375rem;
+		border-radius: var(--ed-radius-md, 0.375rem);
 		padding: 0.375rem 0.5rem;
 		text-align: left;
 		font-size: 0.875rem;
@@ -144,7 +144,7 @@
 		cursor: progress;
 	}
 	.sc-item:focus-visible {
-		outline: 2px solid var(--ed-ring, #a3a3a3);
+		outline: var(--ed-ring-outline, 2px solid var(--ed-ring, #a3a3a3));
 		outline-offset: -2px;
 	}
 	/* Spinner lives in tokens.css (.ed-spin, shared with the toolbar) — no

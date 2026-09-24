@@ -391,3 +391,30 @@ export function resolveMenuActions(
 	}
 	return actions;
 }
+
+// Built-in actions are frozen so a host cannot mutate them in place and leak
+// the change across instances (`contextMenuRegistry.open.label = '…'` throws
+// in strict mode instead of silently retitling every editor). Custom actions
+// go through `registerContextAction` below, which freezes on add; removal is
+// via `unregisterContextAction`. The registry map itself stays extensible so
+// registration keeps working — only the entries are sealed.
+for (const action of Object.values(contextMenuRegistry)) Object.freeze(action);
+
+/**
+ * Register a custom context-menu action (host extension point). The entry is
+ * frozen on add so later mutation cannot leak across instances. Re-registering
+ * an id replaces it (the previous entry is dropped, not merged). Built-in ids
+ * can be overridden the same way — prefer a new id unless replacing
+ * deliberately. Throws when `action.id` is missing.
+ */
+export function registerContextAction(action: ContextMenuAction): void {
+	if (!action || typeof action.id !== 'string' || !action.id) {
+		throw new Error('Editor: registerContextAction needs an action with a string id.');
+	}
+	contextMenuRegistry[action.id] = Object.freeze({ ...action });
+}
+
+/** Remove a previously registered action. No-op when the id is unknown. */
+export function unregisterContextAction(id: string): void {
+	delete contextMenuRegistry[id];
+}

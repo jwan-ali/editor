@@ -99,8 +99,6 @@ export type LanguageMenu = {
 	rows: LanguageMenuRow[];
 	/** Re-mark the row matching `language` (aria-selected + .is-on). */
 	syncSelection: (language: string) => void;
-	/** Filter input (null in jsdom-less SSR callers that never open the menu). */
-	filterInput?: HTMLInputElement | null;
 };
 
 /** Shared row-marking for the language menu: toggles .is-on + aria-selected
@@ -149,6 +147,11 @@ export function invalidateLanguageMenuMemo(): void {
 	groupedRowsMemo = null;
 }
 
+// Per-menu id counter for the listbox/trigger wiring below. Module scope:
+// every open menu takes the next value so co-existing menus (two editors on
+// one page) never share an id.
+let languageMenuUid = 0;
+
 export function buildLanguageMenu(opts: {
 	currentLanguage: string | null;
 	trigger: HTMLButtonElement | null;
@@ -158,31 +161,40 @@ export function buildLanguageMenu(opts: {
 }): LanguageMenu {
 	const el = document.createElement('div');
 	el.className = 'ed-panel ed-panel--menu code-lang-menu';
-	el.setAttribute('role', 'listbox');
-	el.setAttribute('aria-label', 'Code language');
+	// No role on the outer panel: the listbox role lives on `listEl`, the
+	// scroll container, so the panel stays a plain container.
 	// Per-instance dark theme: the menu mounts on body (or shadow root),
 	// outside the wrap's [data-ed-theme] subtree.
 	syncPortalTheme(opts.trigger, el);
 	const rows: LanguageMenuRow[] = [];
-	const headers: HTMLDivElement[] = [];
-
-	// Typeahead filter: ~40 rows are unscrollable-by-arrow alone. The input
-	// sits outside the listbox (a listbox may only contain options) and hides
-	// non-matching rows + emptied group headers instead of rebuilding.
-	const filterInput = document.createElement('input');
-	filterInput.type = 'search';
-	filterInput.className = 'code-lang-filter';
-	filterInput.placeholder = 'Filter languages…';
-	filterInput.setAttribute('aria-label', 'Filter languages');
-	filterInput.autocomplete = 'off';
-	filterInput.spellcheck = false;
-	el.append(filterInput);
 
 	const listEl = document.createElement('div');
 	listEl.className = 'code-lang-list';
-	listEl.setAttribute('role', 'group');
-	listEl.setAttribute('aria-label', 'Languages');
+	listEl.id = `code-lang-list-${++languageMenuUid}`;
+	listEl.setAttribute('role', 'listbox');
+	listEl.setAttribute('aria-label', 'Code language');
 	el.append(listEl);
+
+	// Trigger wiring: the picker button owns the open listbox while mounted.
+	// Removed again on close (see the wrapped onClose below and the node
+	// view's own close paths, which remove the menu element directly).
+	if (opts.trigger) {
+		try {
+			opts.trigger.setAttribute('aria-controls', listEl.id);
+		} catch {
+			// Detached trigger — the menu still works, just unwired.
+		}
+	}
+	const wrappedOnClose = () => {
+		try {
+			if (opts.trigger?.getAttribute('aria-controls') === listEl.id) {
+				opts.trigger.removeAttribute('aria-controls');
+			}
+		} catch {
+			// Detached trigger — nothing to unwire.
+		}
+		opts.onClose();
+	};
 
 	// Build the check icon once per menu (not once per row): ~40 rows share
 	// the same static SVG, so clone it into each row instead of constructing
@@ -215,7 +227,6 @@ export function buildLanguageMenu(opts: {
 			header.dataset.group = item.group;
 			header.textContent = item.group;
 			listEl.append(header);
-			headers.push(header);
 		} else {
 			addRow(item.value, item.label, item.group);
 		}
@@ -227,49 +238,13 @@ export function buildLanguageMenu(opts: {
 		addRow(current, current);
 	}
 
-	function applyFilter(query: string): void {
-		const q = query.trim().toLowerCase();
-		if (!q) {
-			for (const { row } of rows) row.hidden = false;
-			for (const h of headers) h.hidden = false;
-			return;
-		}
-		for (const { value, label, row } of rows) {
-			row.hidden = !(label.toLowerCase().includes(q) || value.toLowerCase().includes(q));
-		}
-		// A group header survives only while at least one of its rows does;
-		// the ungrouped `auto` row has no header to maintain.
-		for (const h of headers) {
-			const group = h.dataset.group ?? '';
-			const anyVisible = rows.some((r) => r.row.dataset.group === group && !r.row.hidden);
-			h.hidden = !anyVisible;
-		}
-	}
-
-	filterInput.addEventListener('input', () => applyFilter(filterInput.value));
-	filterInput.addEventListener('keydown', (e) => {
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			opts.onClose();
-			return;
-		}
-		if (e.key === 'ArrowDown' || e.key === 'Enter') {
-			e.preventDefault();
-			const first = rows.find((r) => !r.row.hidden)?.row;
-			first?.focus({ preventScroll: true });
-		}
-	});
-
 	// Shared floating-menu contract: Escape refocuses the trigger, Tab
 	// dismisses (browser focus moves on), arrows rove the rows.
 	el.addEventListener('keydown', (e) => {
-		// Typing in the filter must not rove — its own keydown owns
-		// Escape/ArrowDown/Enter above.
-		if (e.target === filterInput && e.key !== 'Tab') return;
 		handleMenuKeys(e, {
 			container: listEl,
 			itemSelector: '.code-lang-opt:not([hidden])',
-			close: opts.onClose,
+			close: wrappedOnClose,
 			trigger: opts.trigger
 		});
 	});
@@ -278,7 +253,7 @@ export function buildLanguageMenu(opts: {
 		markSelectedRow(rows, language);
 	}
 
-	return { el, listEl, rows, syncSelection, filterInput };
+	return { el, listEl, rows, syncSelection };
 }
 
 // ── Testable node-view factory ───────────────────────────────────────
@@ -334,7 +309,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	let labelEl: HTMLSpanElement | null = null;
 	let menu: HTMLDivElement | null = null;
 	let menuListEl: HTMLDivElement | null = null;
-	let filterInputEl: HTMLInputElement | null = null;
+	let menuListId: string | null = null;
 	let open = false;
 	let rows: LanguageMenuRow[] = [];
 
@@ -406,7 +381,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		});
 		rows = m.rows;
 		menuListEl = m.listEl;
-		filterInputEl = m.filterInput ?? null;
+		menuListId = m.listEl.id || null;
 		return m.el;
 	}
 
@@ -482,18 +457,12 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 				menu.contains(document.activeElement) ? document.activeElement : null
 			) as HTMLElement | null;
 			const focusedValue = rows.find((r) => r.row === focused)?.value;
-			const filterValue = filterInputEl?.value ?? '';
 			menu.remove();
 			menu = buildMenu();
 			syncSelection();
 			menuMountTarget().append(menu);
 			positionMenu();
 			if (menuListEl) menuListEl.scrollTop = scrollTop;
-			// Preserve the filter across the grammar rebuild.
-			if (filterInputEl && filterValue) {
-				filterInputEl.value = filterValue;
-				filterInputEl.dispatchEvent(new Event('input', { bubbles: true }));
-			}
 			const refocus =
 				(focusedValue ? rows.find((r) => r.value === focusedValue)?.row : null) ??
 				rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''))?.row;
@@ -508,23 +477,16 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		document.addEventListener('pointerdown', onDocPointerDown, true);
 		window.addEventListener('scroll', onWindowChange, true);
 		window.addEventListener('resize', onWindowChange);
-		// Focus the filter so typing narrows the list immediately; the
-		// current row stays marked (.is-on) and ArrowDown jumps to it.
-		// Falls back to the row when the filter is unavailable.
-		if (filterInputEl) {
-			filterInputEl.value = '';
-			filterInputEl.focus({ preventScroll: true });
-		} else {
-			const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
-			current?.row.focus({ preventScroll: true });
-			if (current && menu) {
-				const menuTop = menu.scrollTop;
-				const menuBottom = menuTop + menu.clientHeight;
-				const rowTop = current.row.offsetTop;
-				const rowBottom = rowTop + current.row.offsetHeight;
-				if (rowTop < menuTop) menu.scrollTop = rowTop;
-				else if (rowBottom > menuBottom) menu.scrollTop = rowBottom - menu.clientHeight;
-			}
+		// Focus the current row so arrowing starts from the active language.
+		const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
+		current?.row.focus({ preventScroll: true });
+		if (current && menu) {
+			const menuTop = menu.scrollTop;
+			const menuBottom = menuTop + menu.clientHeight;
+			const rowTop = current.row.offsetTop;
+			const rowBottom = rowTop + current.row.offsetHeight;
+			if (rowTop < menuTop) menu.scrollTop = rowTop;
+			else if (rowBottom > menuBottom) menu.scrollTop = rowBottom - menu.clientHeight;
 		}
 	}
 
@@ -534,7 +496,18 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		menu?.remove();
 		menu = null;
 		menuListEl = null;
-		filterInputEl = null;
+		// The factory sets aria-controls on open; direct-close paths (pick,
+		// click-away, destroy) bypass its wrapped onClose, so unwire here.
+		// The Escape/Tab path runs through wrappedOnClose first (harmless
+		// double-remove: it only removes when the id still matches).
+		try {
+			if (trigger && menuListId && trigger.getAttribute('aria-controls') === menuListId) {
+				trigger.removeAttribute('aria-controls');
+			}
+		} catch {
+			// Detached trigger — nothing to unwire.
+		}
+		menuListId = null;
 		document.removeEventListener('pointerdown', onDocPointerDown, true);
 		window.removeEventListener('scroll', onWindowChange, true);
 		window.removeEventListener('resize', onWindowChange);

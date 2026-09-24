@@ -298,7 +298,7 @@
 		{#if uploadState.imageStatus}
 			{@const isSuccess = uploadState.imageStatusKind === 'success'}
 			<div
-				class="ed-imgerr"
+				class="ed-imgstatus"
 				class:ed-imgok={isSuccess}
 				role={isSuccess ? 'status' : 'alert'}
 				onfocusin={() => uploadState.pauseStatusExpiry()}

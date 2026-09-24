@@ -23,7 +23,11 @@
 	--ed-doc-min-h: 400px;
 	--ed-ctl-h: 1.7rem;
 	/* Shape + motion primitives — single home so hover/focus/disabled states
-	   cannot drift between surfaces. */
+	   cannot drift between surfaces. Consumed in editor.css (radius on
+	   panels/buttons/inputs, ring-outline on every :focus-visible, the
+	   quick transition on icon buttons, disabled-opacity on every
+	   :disabled, viewport-margin on the .ed-panel/.ed-bubble clamp —
+	   keep them wired, don't re-hardcode). */
 	--ed-radius-sm: 0.25rem;
 	--ed-radius-md: 0.375rem;
 	--ed-radius-lg: 0.5rem;

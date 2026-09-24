@@ -297,7 +297,7 @@
 	onresize={onWindowScrollOrResize}
 />
 {#if handles.length > 0}
-	{#each handles as handle (handle.side)}
+	{#each handles as handle (handle.side + '-' + handle.index)}
 		<button
 			type="button"
 			class="tbl-handle"

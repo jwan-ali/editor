@@ -26,7 +26,7 @@
 .tiptap-wrap input:focus-visible,
 .tiptap-wrap select:focus-visible,
 .tiptap-wrap a:focus-visible {
-	outline: 2px solid var(--ed-ring);
+	outline: var(--ed-ring-outline);
 	outline-offset: 1px;
 }
 /* Icon sizing must be :global under the wrap: the classes sit on lucide
@@ -84,9 +84,9 @@ button.ed-linkcard-act.ed-danger {
 /* Disabled-action wrappers take focus (the inner button is untabbable):
    same visible ring as the buttons they stand in for. */
 .ed-tbc[tabindex='0']:focus-visible {
-	outline: 2px solid var(--ed-ring);
+	outline: var(--ed-ring-outline);
 	outline-offset: 1px;
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 }
 /* Shared 1.75rem icon-square box for toolbar buttons, context-bubble
    buttons (ed-cmb) and the link form's open-link anchor (ed-form-open).
@@ -100,11 +100,9 @@ button.ed-cmb {
 	justify-content: center;
 	width: 1.75rem;
 	height: 1.75rem;
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	color: var(--ed-muted-fg);
-	transition:
-		background-color 120ms,
-		color 120ms;
+	transition: var(--ed-transition-quick);
 }
 button.ed-trig--lbl {
 	width: auto;
@@ -125,7 +123,7 @@ button.ed-trig--lbl {
 	color: var(--ed-accent-fg);
 }
 .ed-tbb:disabled {
-	opacity: 0.4;
+	opacity: var(--ed-disabled-opacity);
 	cursor: not-allowed;
 }
 /* Disabled-bubble parity with .ed-tbb/.ed-btn/.ed-ftgl: the unsafe-Open
@@ -133,7 +131,7 @@ button.ed-trig--lbl {
    looks identical to an enabled button. */
 button.ed-cmb:disabled,
 button.ed-linkcard-act:disabled {
-	opacity: 0.4;
+	opacity: var(--ed-disabled-opacity);
 	cursor: not-allowed;
 }
 
@@ -148,7 +146,7 @@ button.ed-btn {
 	justify-content: center;
 	gap: 0.375rem;
 	line-height: 1rem;
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	font-weight: 500;
 	white-space: nowrap;
 	transition:
@@ -192,7 +190,7 @@ button.ed-btn--xs.ed-btn--outline:hover {
 }
 button.ed-btn--xs.ed-btn--outline:disabled {
 	background: transparent;
-	opacity: 0.4;
+	opacity: var(--ed-disabled-opacity);
 }
 button.ed-btn--ghost {
 	background: transparent;
@@ -242,7 +240,7 @@ button.ed-btn--icon:hover {
 	color: var(--ed-accent-fg);
 }
 .ed-btn:disabled {
-	opacity: 0.4;
+	opacity: var(--ed-disabled-opacity);
 	cursor: not-allowed;
 }
 /* Placed after the shared icon-square rule above so the danger color wins
@@ -256,7 +254,7 @@ button.ed-danger {
 	height: var(--ed-ctl-h, 1.7rem);
 	min-width: 0;
 	border: 1px solid var(--ed-border);
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	padding: 0 0.5rem;
 	font-size: 0.875rem;
 	background: transparent;
@@ -314,11 +312,17 @@ button.ed-danger {
 	gap: 2px;
 	overflow-x: auto;
 	scroll-padding-inline: 0.5rem;
+	/* Twenty-plus controls overflow on narrow viewports: keep the scrollbar
+	   thin but present (overlay-scroll platforms hide it until scroll) so the
+	   overflow is discoverable. Keyboard focus already scrolls the focused
+	   control into view (see Toolbar.svelte's focusin handler); a grouped
+	   overflow menu is the future step if the control count grows. */
+	scrollbar-width: thin;
 	border-bottom: 1px solid var(--ed-border);
 	background: var(--ed-muted-bg);
 	padding: 0.375rem 0.5rem;
 	box-shadow: var(--ed-shadow-sm);
-	border-radius: calc(0.5rem - 1px) calc(0.5rem - 1px) 0 0;
+	border-radius: calc(var(--ed-radius-lg) - 1px) calc(var(--ed-radius-lg) - 1px) 0 0;
 }
 .ed-sep {
 	flex-shrink: 0;
@@ -332,7 +336,7 @@ button.ed-danger {
 }
 
 /* Image upload feedback. */
-.ed-imgerr {
+.ed-imgstatus {
 	display: flex;
 	align-items: center;
 	gap: 0.375rem;
@@ -342,7 +346,7 @@ button.ed-danger {
 }
 /* Success confirmation shares the row (same polite live region) in the
    normal foreground — destructive red would misread as an error. */
-.ed-imgerr.ed-imgok {
+.ed-imgstatus.ed-imgok {
 	color: var(--ed-muted-fg);
 }
 
@@ -425,14 +429,14 @@ button.ed-danger {
 }
 .tiptap-wrap .tiptap code {
 	background: var(--ed-muted-bg);
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	padding: 0.125rem 0.375rem;
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
 	font-size: 0.85em;
 }
 .tiptap-wrap .tiptap pre {
 	background: var(--ed-muted-bg);
-	border-radius: 0.5rem;
+	border-radius: var(--ed-radius-lg);
 	padding: 1rem;
 	overflow-x: auto;
 	margin: 1rem 0;
@@ -464,7 +468,7 @@ button.ed-danger {
 	color: var(--ed-muted-fg);
 	background: var(--ed-popover-bg);
 	border: 1px solid var(--ed-border);
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	padding: 0 0.375rem;
 	box-shadow: var(--ed-shadow-sm);
 }
@@ -487,26 +491,6 @@ button.ed-danger {
    The container sizing lives with the other `.ed-panel*` rules below (after
    `.ed-panel--menu`, so the bare class wins by order — no doubled
    specificity). */
-.code-lang-filter {
-	width: 100%;
-	margin-bottom: 0.25rem;
-	padding: 0.25rem 0.5rem;
-	font: inherit;
-	font-size: 0.75rem;
-	line-height: 1rem;
-	color: var(--ed-popover-fg);
-	background: var(--ed-accent-bg);
-	border: 1px solid var(--ed-border);
-	border-radius: 0.25rem;
-	outline: none;
-}
-.code-lang-filter::placeholder {
-	color: var(--ed-muted-fg);
-}
-.code-lang-filter:focus-visible {
-	outline: 2px solid var(--ed-ring);
-	outline-offset: -1px;
-}
 .code-lang-list {
 	max-height: 7.5rem;
 	overflow-y: auto;
@@ -517,7 +501,7 @@ button.ed-danger {
 	width: 100%;
 	align-items: center;
 	gap: 0.5rem;
-	border-radius: 0.25rem;
+	border-radius: var(--ed-radius-sm);
 	/* `font` reset first: the shorthand would otherwise re-reset
 	   font-size after it. The menu lives on document.body, outside
 	   .tiptap-wrap, so the wrap's `button { font: inherit }` reset
@@ -541,7 +525,7 @@ button.ed-danger {
 	outline: none;
 }
 .code-lang-opt:focus-visible {
-	outline: 2px solid var(--ed-ring);
+	outline: var(--ed-ring-outline);
 	outline-offset: -2px;
 }
 .code-lang-ic {
@@ -713,7 +697,7 @@ button.ed-danger {
 }
 .tiptap-wrap .tiptap img {
 	max-width: 100%;
-	border-radius: 0.5rem;
+	border-radius: var(--ed-radius-lg);
 }
 .tiptap-wrap .tiptap table {
 	width: 100%;
@@ -855,16 +839,18 @@ button.ed-danger {
 	max-height: calc(100dvh - 1rem);
 	/* Narrow-viewport guard: when the surface is wider than the viewport the
 	   clampLeft math can only pin to the margin — the CSS shrink keeps it
-	   on-screen instead of overflowing right. */
-	max-width: calc(100vw - 1rem);
-	max-width: calc(100dvw - 1rem);
+	   on-screen instead of overflowing right. Gutter is the shared viewport
+	   margin on both sides (see --ed-viewport-margin in tokens.css and
+	   VIEWPORT_MARGIN_PX in placement.ts). */
+	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
+	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 	overflow-y: auto;
 	/* Scrolling a long menu must not chain-scroll the page/editor behind it. */
 	overscroll-behavior: contain;
 	background: var(--ed-popover-bg);
 	color: var(--ed-popover-fg);
 	border: 1px solid var(--ed-border);
-	border-radius: 0.5rem;
+	border-radius: var(--ed-radius-lg);
 	padding: 0.5rem;
 }
 .ed-panel--menu {
@@ -873,7 +859,7 @@ button.ed-danger {
 	max-width: calc(100dvw - 1rem);
 	padding: 0.25rem;
 }
-/* Compact language list (see the note above `.code-lang-filter`): placed
+/* Compact language list: placed
    after the generic panel rules so the bare class wins ties by order.
    Keep this position when re-skinning. */
 .code-lang-menu {
@@ -951,7 +937,7 @@ button.ed-tcell:focus-visible {
    menu rows use, so arrowing the grid is distinguishable from the hover
    preview (`.is-on`) at a glance. */
 button.ed-tcell:focus-visible {
-	outline: 2px solid var(--ed-ring);
+	outline: var(--ed-ring-outline);
 	outline-offset: -2px;
 }
 /* The highlighted rectangle from the top-left corner to the hovered
@@ -977,7 +963,7 @@ button.ed-item {
 	width: 100%;
 	align-items: center;
 	gap: 0.5rem;
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	/* Sides +2px so labels clear the highlight edge; top/bottom tight. */
 	padding: 0.25rem 0.625rem;
 	font-size: 0.875rem;
@@ -990,7 +976,7 @@ button.ed-item:hover {
 	color: var(--ed-accent-fg);
 }
 button.ed-item:focus-visible {
-	outline: 2px solid var(--ed-ring);
+	outline: var(--ed-ring-outline);
 	outline-offset: -2px;
 }
 button.ed-item.is-on {
@@ -1072,14 +1058,12 @@ button.ed-clear {
 	flex-shrink: 0;
 	align-items: center;
 	gap: 0.375rem;
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	padding: 0 0.5rem;
 	font-size: 0.75rem;
 	line-height: 1rem;
 	color: var(--ed-muted-fg);
-	transition:
-		background-color 120ms,
-		color 120ms;
+	transition: var(--ed-transition-quick);
 }
 button.ed-clear:hover {
 	background: var(--ed-accent-bg);
@@ -1207,7 +1191,7 @@ button.ed-ftgl {
 	align-items: center;
 	justify-content: center;
 	border: 1px solid transparent;
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	padding: 0 0.25rem;
 	font-size: 0.6875rem;
 	line-height: 1rem;
@@ -1232,7 +1216,7 @@ button.ed-ftgl.is-on {
 	color: var(--ed-primary-fg);
 }
 button.ed-ftgl:disabled {
-	opacity: 0.4;
+	opacity: var(--ed-disabled-opacity);
 	cursor: not-allowed;
 }
 
@@ -1241,16 +1225,17 @@ button.ed-ftgl:disabled {
 	position: fixed;
 	z-index: var(--ed-z-bubble, 50);
 	transform: translate(-50%, -100%);
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	border: 1px solid var(--ed-border);
 	background: var(--ed-popover-bg);
 	color: var(--ed-popover-fg);
 	padding: 0.25rem;
 	/* Viewport clamp (same guard as .ed-panel): a tall link card + edit
 	   form near the viewport edge must shrink instead of overflowing. The
-	   JS Y-clamp keeps the anchor; this keeps the whole pill on-screen. */
-	max-width: calc(100vw - 1rem);
-	max-width: calc(100dvw - 1rem);
+	   JS Y-clamp keeps the anchor; this keeps the whole pill on-screen.
+	   Gutter is the shared viewport margin on both sides. */
+	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
+	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 	max-height: calc(100vh - 1rem);
 	max-height: calc(100dvh - 1rem);
 	overflow-y: auto;
@@ -1296,7 +1281,7 @@ button.ed-linkcard-act {
 	border: none;
 	background: none;
 	padding: 0.25rem 0.5rem;
-	border-radius: 0.25rem;
+	border-radius: var(--ed-radius-sm);
 	font-size: 0.75rem;
 	line-height: 1rem;
 	color: var(--ed-popover-fg);
@@ -1342,13 +1327,11 @@ button.ed-linkcard-act:hover {
 	color: var(--ed-muted-fg);
 	background: var(--ed-popover-bg);
 	border: 1px solid var(--ed-border);
-	border-radius: 0.25rem;
+	border-radius: var(--ed-radius-sm);
 	box-shadow: var(--ed-shadow-sm);
 	/* Click-to-open buttons, not drag handles: `grab` would promise dragging. */
 	cursor: pointer;
-	transition:
-		background-color 120ms,
-		color 120ms;
+	transition: var(--ed-transition-quick);
 }
 /* Center the anchor on the handle's edge: the row handle's right edge sits
    on the table's left edge (vertically centered on the row); the column
@@ -1380,7 +1363,7 @@ button.ed-linkcard-act:hover {
 	z-index: 40;
 	pointer-events: none;
 	background: var(--ed-accent-bg);
-	border-radius: 0.25rem;
+	border-radius: var(--ed-radius-sm);
 	outline: 1px solid var(--ed-ring);
 	background: color-mix(in srgb, var(--ed-primary) 8%, transparent);
 	outline: 1px solid color-mix(in srgb, var(--ed-primary) 30%, transparent);
@@ -1396,7 +1379,7 @@ button.ed-linkcard-act:hover {
 	min-height: var(--ed-doc-min-h, 400px);
 	flex-direction: column;
 	gap: 0.75rem;
-	border-radius: 0.5rem;
+	border-radius: var(--ed-radius-lg);
 	border: 1px solid var(--ed-border);
 	background: var(--ed-muted-bg);
 	background: color-mix(in srgb, var(--ed-muted-bg) 30%, transparent);
@@ -1404,7 +1387,7 @@ button.ed-linkcard-act:hover {
 }
 .ed-skel-bar {
 	height: 1rem;
-	border-radius: 0.25rem;
+	border-radius: var(--ed-radius-sm);
 	background: var(--ed-muted-bg);
 	animation: ed-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
@@ -1432,7 +1415,7 @@ button.ed-linkcard-act:hover {
 	align-items: center;
 	gap: 0.5rem;
 	min-height: var(--ed-doc-min-h, 400px);
-	border-radius: 0.5rem;
+	border-radius: var(--ed-radius-lg);
 	border: 1px solid var(--ed-border);
 	padding: 1.5rem;
 	font-size: 0.875rem;
@@ -1452,7 +1435,7 @@ button.ed-linkcard-act:hover {
 	position: fixed;
 	z-index: var(--ed-z-tip, 90);
 	transform: translate(-50%, -100%);
-	border-radius: 0.375rem;
+	border-radius: var(--ed-radius-md);
 	background: var(--ed-primary);
 	color: var(--ed-primary-fg);
 	/* Hairline border in the pill's own foreground keeps the container
@@ -1485,6 +1468,7 @@ button.ed-linkcard-act:hover {
 }
 .ed-tip-kbd {
 	background: var(--ed-primary-fg);
+	color: var(--ed-primary);
 }
 .ed-tip-kbd {
 	background: color-mix(in srgb, var(--ed-primary-fg) 18%, transparent);
@@ -1500,11 +1484,12 @@ button.ed-linkcard-act:hover {
 }
 .ed-tip-kbd {
 	margin-left: 0.375rem;
-	border-radius: 0.25rem;
+	border-radius: var(--ed-radius-sm);
 	padding: 0 0.25rem;
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	font-size: 0.625rem;
 	background: var(--ed-primary-fg);
+	color: var(--ed-primary);
 	/* color-mix enhancement lives in the @supports block above. */
 }
 
@@ -1629,7 +1614,7 @@ button.ed-linkcard-act:hover {
 	.sc-pop-wrap,
 	.code-lang-menu,
 	.code-lang-btn,
-	.ed-imgerr,
+	.ed-imgstatus,
 	.ed-loadfail,
 	.ed-skel {
 		display: none !important;

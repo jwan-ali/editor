@@ -28,6 +28,7 @@ export function roveFocus(
 	const items = [...container.querySelectorAll<HTMLElement>(selector)].filter((el) => {
 		if (el.hasAttribute('disabled')) return false;
 		if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false;
+		if (isInert(el)) return false;
 		if (el.getAttribute('aria-disabled') === 'true' && !isTipProxy(el)) return false;
 		return true;
 	});
@@ -90,6 +91,19 @@ export function focusEdge(
 function isTipProxy(el: HTMLElement): boolean {
 	try {
 		return el.matches('.ed-tbc[tabindex="0"]');
+	} catch {
+		return false;
+	}
+}
+
+/** True when the element sits in an `inert` subtree (e.g. the table bubble's
+ * one-frame measured-hidden state): focus() is a no-op there, so roving must
+ * skip it like a disabled item. `closest()` can throw in jsdom — the skip
+ * path keeps prior behavior there. */
+function isInert(el: HTMLElement): boolean {
+	try {
+		if ((el as HTMLElement & { inert?: boolean }).inert) return true;
+		return el.closest?.('[inert]') != null;
 	} catch {
 		return false;
 	}

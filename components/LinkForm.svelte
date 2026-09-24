@@ -147,6 +147,8 @@
 		bind:this={linkInput}
 		bind:value={linkUrl}
 		id={urlId}
+		type="url"
+		inputmode="url"
 		placeholder="Link URL (https://…)"
 		aria-invalid={linkError ? true : undefined}
 		aria-describedby={linkError ? errId : undefined}
@@ -214,6 +216,6 @@
 				<Unlink class="ed-ic" aria-hidden="true"></Unlink>
 			</button>
 		{/if}
-		<button type="submit" class="ed-btn ed-btn--sm ed-btn--outline">Apply</button>
+		<button type="submit" class="ed-btn ed-btn--sm">Apply</button>
 	</div>
 </form>

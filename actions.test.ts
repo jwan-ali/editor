@@ -64,13 +64,13 @@ describe('runContextAction', () => {
 	});
 
 	it('derives the fallback type from the anchor (href → link, src → image)', async () => {
-		const { contextMenuRegistry } = await import('./editor-menus');
+		const { registerContextAction, unregisterContextAction } = await import('./editor-menus');
 		const seen: (string | undefined)[] = [];
-		contextMenuRegistry.__typeProbe = {
+		registerContextAction({
 			id: '__typeProbe',
 			label: 'Probe',
 			run: (ctx) => void seen.push(ctx.type)
-		};
+		});
 		try {
 			const { editor } = stubEditor();
 			const el = document.createElement('a');
@@ -79,7 +79,7 @@ describe('runContextAction', () => {
 			runContextAction(editor, '__typeProbe', { el } as never);
 			expect(seen).toEqual(['link', 'image', 'table']);
 		} finally {
-			delete contextMenuRegistry.__typeProbe;
+			unregisterContextAction('__typeProbe');
 		}
 	});
 
@@ -90,14 +90,14 @@ describe('runContextAction', () => {
 	});
 
 	it('blocks mutating actions on a readonly editor but keeps readonlySafe ones', async () => {
-		const { contextMenuRegistry } = await import('./editor-menus');
+		const { registerContextAction, unregisterContextAction } = await import('./editor-menus');
 		const run = vi.fn(() => true);
-		contextMenuRegistry.__readonlySafeProbe = {
+		registerContextAction({
 			id: '__readonlySafeProbe',
 			label: 'Probe',
 			readonlySafe: true,
 			run
-		};
+		});
 		try {
 			const { editor } = stubEditor();
 			(editor as Record<string, unknown>).isEditable = false;
@@ -141,7 +141,7 @@ describe('runContextAction', () => {
 			expect(runContextAction(editor, '__readonlySafeProbe', { type: 'text' })).toBe(true);
 			expect(run).toHaveBeenCalledTimes(1);
 		} finally {
-			delete contextMenuRegistry.__readonlySafeProbe;
+			unregisterContextAction('__readonlySafeProbe');
 		}
 	});
 

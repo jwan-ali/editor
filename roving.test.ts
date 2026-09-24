@@ -99,6 +99,15 @@ describe('roveFocus', () => {
 		expect(document.activeElement).toBe(proxy);
 		container.remove();
 	});
+
+	it('skips inert subtrees (measuring bubbles)', () => {
+		const container = row(3);
+		const items = [...container.querySelectorAll('button')];
+		items[1].setAttribute('inert', '');
+		roveFocus(container, 'button', items[0], 1);
+		expect(document.activeElement).toBe(items[2]);
+		container.remove();
+	});
 });
 
 describe('handleEscape', () => {

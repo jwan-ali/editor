@@ -24,18 +24,40 @@ function makeTrigger() {
 }
 
 describe('buildLanguageMenu', () => {
-	it('builds the ed-panel listbox chrome with an auto row first', () => {
-		const { el } = buildLanguageMenu({
+	it('builds the ed-panel chrome with the listbox on the scroll list', () => {
+		const { el, listEl } = buildLanguageMenu({
 			currentLanguage: null,
 			trigger: null,
 			onPick: vi.fn(),
 			onClose: vi.fn()
 		});
 		expect(el.className).toContain('ed-panel');
-		expect(el.getAttribute('role')).toBe('listbox');
-		expect(el.getAttribute('aria-label')).toBe('Code language');
+		// The outer panel stays a plain container — the scroll list owns
+		// the listbox role.
+		expect(el.getAttribute('role')).toBeNull();
+		expect(listEl.getAttribute('role')).toBe('listbox');
+		expect(listEl.getAttribute('aria-label')).toBe('Code language');
 		const first = el.querySelector<HTMLButtonElement>('.code-lang-opt');
 		expect(first?.textContent).toContain('auto');
+	});
+
+	it('wires the trigger with aria-controls while the menu lives', () => {
+		const { trigger } = makeTrigger();
+		const onClose = vi.fn();
+		const { el } = buildLanguageMenu({
+			currentLanguage: null,
+			trigger,
+			onPick: vi.fn(),
+			onClose
+		});
+		const listId = el.querySelector('.code-lang-list')?.id;
+		expect(listId).toBeTruthy();
+		expect(trigger.getAttribute('aria-controls')).toBe(listId);
+		el.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(trigger.getAttribute('aria-controls')).toBeNull();
 	});
 
 	it('marks the current language as selected and keeps unknown languages pickable', () => {
@@ -311,9 +333,13 @@ describe('createCodeBlockNodeView', () => {
 			trigger.click();
 			expect(document.body.querySelector('.code-lang-menu')).not.toBeNull();
 			expect(trigger.getAttribute('aria-expanded')).toBe('true');
+			expect(trigger.getAttribute('aria-controls')).toBe(
+				document.body.querySelector('.code-lang-list')?.id
+			);
 			view.destroy();
 			expect(document.body.querySelector('.code-lang-menu')).toBeNull();
 			expect(trigger.getAttribute('aria-expanded')).toBe('false');
+			expect(trigger.getAttribute('aria-controls')).toBeNull();
 			expect(trigger.classList.contains('is-open')).toBe(false);
 		});
 

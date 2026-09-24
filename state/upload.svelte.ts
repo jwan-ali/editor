@@ -50,7 +50,7 @@ export function createUploadState(opts: {
 		try {
 			if (typeof document === 'undefined') return false;
 			const active = document.activeElement as HTMLElement | null;
-			return Boolean(active?.closest?.('.ed-imgerr'));
+			return Boolean(active?.closest?.('.ed-imgstatus'));
 		} catch {
 			return false;
 		}
