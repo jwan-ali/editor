@@ -61,6 +61,14 @@ describe('normalizeUrl', () => {
 		expect(normalizeUrl('intranet')).toBe('intranet');
 	});
 
+	it('preserves internal spaces in relative output (browser encodes on click)', () => {
+		// The scheme TEST strips whitespace everywhere (so `java\tscript:`
+		// cannot hide), but the RETURNED relative value keeps its spaces —
+		// `my notes/page` is a filename, not an obfuscated scheme.
+		expect(normalizeUrl('my notes/page')).toBe('my notes/page');
+		expect(isSafeHref('my notes/page')).toBe(true);
+	});
+
 	it('rejects custom-host ports both ways (unknown scheme — use http:// explicitly)', () => {
 		// normalizeUrl leaves it verbatim (no dot, not loopback)…
 		expect(normalizeUrl('intranet:3000')).toBe('intranet:3000');
@@ -307,6 +315,16 @@ describe('applyLink', () => {
 		expect(calls).toContain('insertAt');
 		expect(calls).not.toContain('setLink');
 		expect(seen.insertAt?.[1]).toMatchObject({ text: 'Guide' });
+	});
+
+	it('treats whitespace-only differences as unchanged (no replace churn)', () => {
+		// textBetween joins block gaps with spaces while the dialog holds the
+		// raw newlines — an exact compare mis-detected an untouched
+		// multi-line selection as edited and replaced the range.
+		const { editor, calls } = mockEditor({ empty: false, selectedText: 'Docs Guide' });
+		applyLink(editor, 'https://example.com', 'Docs\nGuide');
+		expect(calls).toContain('setLink');
+		expect(calls).not.toContain('insertAt');
 	});
 
 	it('replaces the whole link when a collapsed link caret edits the text', () => {

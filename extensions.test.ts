@@ -51,6 +51,17 @@ describe('extensions factories', () => {
 		expect(names(exts as { name: string }[])).not.toContain('slashCommand');
 	});
 
+	it('client includes the task-list toggle keymap (toolbar shortcut is real)', async () => {
+		const exts = await createClientExtensions({ withSlash: true });
+		expect(names(exts as { name: string }[])).toContain('weblarsTaskListKeymap');
+	});
+
+	it('server sets stay keymap-free (no edit affordances)', async () => {
+		const [i, e] = await Promise.all([createImportExtensions(), createExportExtensions()]);
+		expect(names(i as { name: string }[])).not.toContain('weblarsTaskListKeymap');
+		expect(names(e as { name: string }[])).not.toContain('weblarsTaskListKeymap');
+	});
+
 	it('placeholder advertises slash only when the palette exists', async () => {
 		const withSlash = (await createClientExtensions({ withSlash: true })) as {
 			name: string;
@@ -139,6 +150,41 @@ describe('extensions factories', () => {
 			expect(updates).toBe(0);
 			expect(JSON.stringify(editor.getJSON())).toBe(before);
 			editor.destroy();
+		}
+	});
+
+	// The toolbar advertises Mod+Shift+9 for Task list. Tiptap ships no
+	// binding for toggleTaskList, so the client-only keymap extension is what
+	// makes that label real — this drives the real keymap plugin (a DOM
+	// keydown, the same path a user's keystroke takes) rather than trusting
+	// the extension's presence in the set.
+	it('the Task-list toolbar shortcut (Mod+Shift+9) actually toggles the list', async () => {
+		const extensions = await createClientExtensions();
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const editor = new Editor({
+			extensions,
+			element: host,
+			contentType: 'json',
+			content: {
+				type: 'doc',
+				content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }]
+			}
+		});
+		try {
+			editor.commands.setTextSelection(1);
+			expect(editor.isActive('taskList')).toBe(false);
+			// `Mod` resolves to Ctrl on the jsdom platform (ProseMirror's own
+			// mac sniff), so fire Ctrl here — the keymap binding is the same.
+			// Dispatch on view.dom (the contenteditable ProseMirror binds),
+			// not the host element.
+			editor.view.dom.dispatchEvent(
+				new KeyboardEvent('keydown', { key: '9', shiftKey: true, ctrlKey: true, bubbles: true })
+			);
+			expect(editor.isActive('taskList')).toBe(true);
+		} finally {
+			editor.destroy();
+			host.remove();
 		}
 	});
 });

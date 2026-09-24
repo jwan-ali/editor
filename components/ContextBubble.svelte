@@ -63,18 +63,21 @@
 	let bubbleH = $state(0);
 	let viewportW = $state(getViewport().width);
 	let viewportH = $state(getViewport().height);
-	// Measurement reads (offsetWidth/Height force layout) are coalesced to
+	// Measurement reads (getBoundingClientRect forces layout) are coalesced to
 	// one rAF per burst: content swaps (card ↔ form ↔ action row) and the
 	// ResizeObserver can otherwise fire several synchronous reads per frame.
 	// Same trailing-frame idiom as doc-listeners' scroll/resize coalescing.
+	// One rect read (not offsetWidth + offsetHeight): two property reads
+	// force two layouts back-to-back.
 	let measureRaf: ReturnType<typeof requestAnimationFrame> | undefined;
 	function scheduleMeasure(el: HTMLDivElement) {
 		if (measureRaf !== undefined) return;
 		measureRaf = requestAnimationFrame(() => {
 			measureRaf = undefined;
 			if (bubble.contextMenuEl === el) {
-				bubbleW = el.offsetWidth;
-				bubbleH = el.offsetHeight;
+				const r = el.getBoundingClientRect();
+				bubbleW = r.width;
+				bubbleH = r.height;
 			}
 		});
 	}
@@ -83,11 +86,12 @@
 		void isLink;
 		void bubble.contextLinkOpen;
 		const el = bubble.contextMenuEl;
-		// Sync on open (one read — first paint must clamp correctly), rAF
+		// Sync on open (one rect read — first paint must clamp correctly), rAF
 		// for the resize bursts after it.
 		if (el) {
-			bubbleW = el.offsetWidth;
-			bubbleH = el.offsetHeight;
+			const r = el.getBoundingClientRect();
+			bubbleW = r.width;
+			bubbleH = r.height;
 		}
 		if (!el || typeof ResizeObserver === 'undefined') return;
 		const ro = new ResizeObserver(() => {

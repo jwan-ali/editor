@@ -22,6 +22,26 @@ function posOfElement(editor: Editor, el: HTMLElement): number | null {
 	}
 }
 
+/** Shadow-root-safe mount for transient nodes owned by a plain element
+ * (LinkForm's open-link anchor, which owns no editor accessor by design):
+ * the editor's `.tiptap-wrap` when present, else the shadow root, else body.
+ * Single home so element-owned mounts share the rule with `editorMount`
+ * below instead of hand-mirroring it. Null on the server. */
+export function mountFromElement(
+	el: Element | null | undefined
+): HTMLElement | DocumentFragment | null {
+	if (!el || typeof document === 'undefined') return null;
+	try {
+		const wrap = (el as HTMLElement).closest?.('.tiptap-wrap') as HTMLElement | null;
+		if (wrap) return wrap;
+		const rootNode = el.getRootNode?.() as ShadowRoot | Document | null;
+		if (rootNode instanceof ShadowRoot) return rootNode;
+	} catch {
+		// Detached element — fall through to body.
+	}
+	return document.body;
+}
+
 /** Shadow-root-safe mount for transient nodes (clipboard textarea, picker
  * input, new-tab anchor): the editor's `.tiptap-wrap` when present, else the
  * shadow root, else body. Single home so `editor-menus.ts` and
@@ -30,17 +50,11 @@ export function editorMount(editor: Editor): HTMLElement | DocumentFragment | nu
 	if (typeof document === 'undefined') return null;
 	try {
 		const viewDom = editor.view.dom as HTMLElement | undefined;
-		const rootNode = viewDom?.getRootNode?.() as ShadowRoot | Document | null;
-		if (rootNode instanceof ShadowRoot) {
-			const wrap = viewDom?.closest?.('.tiptap-wrap') as HTMLElement | null;
-			return wrap ?? rootNode;
-		}
-		const wrap = viewDom?.closest?.('.tiptap-wrap') as HTMLElement | null;
-		if (wrap) return wrap;
+		return mountFromElement(viewDom) ?? document.body;
 	} catch {
 		// Detached view — fall through to body.
+		return document.body;
 	}
-	return document.body;
 }
 
 /** Per-instance dark theme for body-portalled surfaces (slash popup,

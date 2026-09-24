@@ -109,13 +109,17 @@ describe('ContextBubble table section', () => {
 	});
 
 	it('re-clamps the bubble when the viewport resizes while it is open', async () => {
-		// jsdom reports offsetWidth 0 (no layout): stub a 600px bubble so the
-		// clamp path runs instead of the unmeasured fallback.
-		const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
-		Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
-			configurable: true,
-			get: () => 600
-		});
+		// jsdom has no layout (rect = 0), so stub a 600px bubble surface to
+		// exercise the clamp path instead of the unmeasured fallback. The
+		// bubble measures via one getBoundingClientRect (both axes), not
+		// offsetWidth/Height, so the rect is the seam to stub.
+		const origRect = HTMLElement.prototype.getBoundingClientRect;
+		HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+			if (this.classList?.contains('ed-bubble')) {
+				return { left: 0, top: 0, right: 600, bottom: 40, width: 600, height: 40 } as DOMRect;
+			}
+			return origRect.call(this);
+		};
 		const origWidth = window.innerWidth;
 		try {
 			const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
@@ -139,7 +143,7 @@ describe('ContextBubble table section', () => {
 				await unmount(instance);
 			}
 		} finally {
-			if (descriptor) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', descriptor);
+			HTMLElement.prototype.getBoundingClientRect = origRect;
 			window.innerWidth = origWidth;
 		}
 	});

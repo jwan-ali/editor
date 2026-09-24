@@ -2,6 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
 	anchorVisibleInContainer,
 	attachBelowOrFlipAbove,
@@ -11,7 +13,8 @@ import {
 	HOVER_CLOSE_GRACE_MS,
 	SLASH_POPUP_Z_INDEX,
 	TABLE_BUBBLE_HEIGHT_PX,
-	TOOLTIP_DELAY_MS
+	TOOLTIP_DELAY_MS,
+	VIEWPORT_MARGIN_PX
 } from './placement';
 
 describe('clampLeft', () => {
@@ -131,4 +134,13 @@ describe('magic numbers are pinned, not drifted', () => {
 	it('hover close grace', () => expect(HOVER_CLOSE_GRACE_MS).toBe(120));
 	it('tooltip delay', () => expect(TOOLTIP_DELAY_MS).toBe(450));
 	it('slash popup stacking', () => expect(SLASH_POPUP_Z_INDEX).toBe('var(--ed-z-slash, 50)'));
+	it('viewport margin matches the CSS twin (--ed-viewport-margin in tokens.css)', () => {
+		// Two homes by necessity (TS math + CSS clamp) — this test is the
+		// sync pin: changing one without the other fails here. Resolved from
+		// the package root (Vite rewrites `import.meta.url` to an http-ish
+		// URL under the test transform, so a relative read is unreliable).
+		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8');
+		const match = /--ed-viewport-margin:\s*(\d+)px/.exec(css);
+		expect(match?.[1]).toBe(String(VIEWPORT_MARGIN_PX));
+	});
 });

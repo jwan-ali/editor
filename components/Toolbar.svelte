@@ -103,6 +103,9 @@
 		get ORDERED() {
 			return memoShortcut('ORDERED', ['Shift', '7']);
 		},
+		get TASK() {
+			return memoShortcut('TASK', ['Shift', '9']);
+		},
 		get DIVIDER() {
 			return memoShortcut('DIVIDER', ['Alt', '-']);
 		},
@@ -363,8 +366,9 @@
 		toolbar.tb.taskList,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleTaskList().run()),
-		undefined,
-		true
+		K.TASK,
+		true,
+		['Shift', '9']
 	)}
 	{@render toolDropdown('table', 'Insert table', false, tableChildren)}
 	{@render toolButton(

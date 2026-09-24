@@ -10,7 +10,12 @@
 
 import type { Editor } from '@tiptap/core';
 import { SvelteSet } from 'svelte/reactivity';
-import { pickImageFile, uploadAndInsertImage, type UploadResult } from '../upload';
+import {
+	pickImageFile,
+	uploadAndInsertImage,
+	MAX_STATUS_REARMS,
+	type UploadResult
+} from '../upload';
 import {
 	IMAGE_INSERTED_MESSAGE,
 	IMAGE_STATUS_MS,
@@ -41,8 +46,8 @@ export function createUploadState(opts: {
 	// Re-arm cap for the focus guard below: deferring past a focused
 	// Retry/Dismiss is correct, but an unbounded re-arm churns a timer every
 	// IMAGE_STATUS_MS forever while a keyboard user sits on the row.
+	// Canonical value lives in `../upload.ts` (MAX_STATUS_REARMS ≈ 60s).
 	let statusRearms = 0;
-	const MAX_STATUS_REARMS = 12;
 	let destroyed = false;
 	// Abort for a pending native picker: unmounting with the dialog open
 	// releases its input + listeners instead of waiting out the ceiling timer.

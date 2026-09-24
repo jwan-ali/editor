@@ -1,0 +1,504 @@
+/* Editor prose styles — the document itself: typography, code blocks +
+   highlight.js palettes, tables, task lists, placeholder, find highlights.
+   Module 2 of 3, imported via ./editor.css (order: chrome → prose → floating).
+   Not scoped. Tokens live in ./tokens.css. */
+
+/* ── Prose area ────────────────────────────────────────── */
+.tiptap-wrap .tiptap {
+	/* The contenteditable is the `.tiptap` child, not `.tiptap-editor` —
+		   the parent's `outline: none` does not cascade to it, and the base
+		   layer paints every element's outline with the ring color. */
+	outline: none;
+	font-family:
+		ui-sans-serif,
+		system-ui,
+		-apple-system,
+		BlinkMacSystemFont,
+		'Segoe UI',
+		Roboto,
+		Helvetica,
+		Arial,
+		sans-serif;
+	color: var(--ed-fg);
+	line-height: 1.7;
+	overflow-wrap: break-word;
+}
+.tiptap-wrap .tiptap h1 {
+	font-size: 1.875rem;
+	font-weight: 700;
+	line-height: 1.25;
+	margin-top: 2rem;
+	margin-bottom: 0.75rem;
+}
+.tiptap-wrap .tiptap h2 {
+	font-size: 1.5rem;
+	font-weight: 600;
+	line-height: 1.3;
+	margin-top: 1.75rem;
+	margin-bottom: 0.5rem;
+}
+.tiptap-wrap .tiptap h3 {
+	font-size: 1.25rem;
+	font-weight: 600;
+	line-height: 1.4;
+	margin-top: 1.5rem;
+	margin-bottom: 0.5rem;
+}
+.tiptap-wrap .tiptap p {
+	margin-top: 0;
+	margin-bottom: 0.75rem;
+}
+.tiptap-wrap .tiptap hr {
+	border: none;
+	border-top: 1px solid var(--ed-border);
+	margin: 1.5rem 0;
+}
+.tiptap-wrap .tiptap blockquote {
+	border-left: 3px solid var(--ed-border);
+	padding-left: 1rem;
+	color: var(--ed-muted-fg);
+	margin: 1rem 0;
+}
+.tiptap-wrap .tiptap ul {
+	list-style: disc;
+	padding-left: 1.5rem;
+	margin: 0.5rem 0 1rem;
+}
+.tiptap-wrap .tiptap ol {
+	list-style: decimal;
+	padding-left: 1.5rem;
+	margin: 0.5rem 0 1rem;
+}
+.tiptap-wrap .tiptap li {
+	margin: 0.25rem 0;
+}
+.tiptap-wrap .tiptap li > p {
+	margin-bottom: 0;
+}
+.tiptap-wrap .tiptap a {
+	color: var(--ed-primary);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.tiptap-wrap .tiptap code {
+	background: var(--ed-muted-bg);
+	border-radius: var(--ed-radius-md);
+	padding: 0.125rem 0.375rem;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
+	font-size: 0.85em;
+}
+.tiptap-wrap .tiptap pre {
+	background: var(--ed-muted-bg);
+	border-radius: var(--ed-radius-lg);
+	padding: 1rem;
+	overflow-x: auto;
+	margin: 1rem 0;
+}
+.tiptap-wrap .tiptap pre code {
+	background: transparent;
+	padding: 0;
+	font-size: 0.875rem;
+}
+
+/* ── Code block language picker (node view) ─────── */
+.tiptap-wrap .tiptap .code-block-node {
+	position: relative;
+}
+.tiptap-wrap .tiptap .code-lang-btn {
+	position: absolute;
+	top: 0.375rem;
+	right: 0.5rem;
+	opacity: 0;
+	/* Hidden-ness must also remove it from keyboard/AT reach: opacity alone
+	   leaves an invisible tab stop (focus would reveal it via :focus-within,
+	   but screen readers list it while hidden). Visibility flips with the
+	   same fade so showing still animates. */
+	visibility: hidden;
+	pointer-events: none;
+	transition:
+		opacity 120ms,
+		visibility 120ms;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	cursor: pointer;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
+	font-size: 0.75rem;
+	line-height: 1.25rem;
+	color: var(--ed-muted-fg);
+	background: var(--ed-popover-bg);
+	border: 1px solid var(--ed-border);
+	border-radius: var(--ed-radius-md);
+	padding: 0 0.375rem;
+	box-shadow: var(--ed-shadow-sm);
+}
+.tiptap-wrap .tiptap .code-block-node:hover .code-lang-btn,
+.tiptap-wrap .tiptap .code-block-node:focus-within .code-lang-btn,
+.tiptap-wrap .tiptap .code-lang-btn.is-open {
+	opacity: 1;
+	visibility: visible;
+	pointer-events: auto;
+}
+.tiptap-wrap .tiptap .code-lang-btn:hover {
+	color: var(--ed-accent-fg);
+	border-color: var(--ed-ring);
+}
+.tiptap-wrap .tiptap .code-lang-btn svg {
+	width: 0.75rem;
+	height: 0.75rem;
+}
+/* Floating list, appended to document.body (outside .tiptap-wrap, hence
+   no wrap prefix). Token scope comes from .code-lang-menu in tokens.css.
+   The container sizing lives with the other `.ed-panel*` rules below (after
+   `.ed-panel--menu`, so the bare class wins by order — no doubled
+   specificity). */
+.code-lang-list {
+	max-height: 7.5rem;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.code-lang-opt {
+	display: flex;
+	width: 100%;
+	align-items: center;
+	gap: 0.5rem;
+	border-radius: var(--ed-radius-sm);
+	/* `font` reset first: the shorthand would otherwise re-reset
+	   font-size after it. The menu lives on document.body, outside
+	   .tiptap-wrap, so the wrap's `button { font: inherit }` reset
+	   does not reach it. */
+	font: inherit;
+	/* Tight vertical rhythm for a compact, scrollable language list. */
+	padding: 0.125rem 0.5rem;
+	font-size: 0.75rem;
+	line-height: 1rem;
+	text-align: left;
+	background: transparent;
+	border: none;
+	cursor: pointer;
+	color: inherit;
+	transition: background-color 120ms;
+}
+.code-lang-opt:hover,
+.code-lang-opt:focus-visible {
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+	outline: none;
+}
+.code-lang-opt:focus-visible {
+	outline: var(--ed-ring-outline);
+	outline-offset: -2px;
+}
+.code-lang-ic {
+	width: 0.75rem;
+	height: 0.75rem;
+	flex-shrink: 0;
+	visibility: hidden;
+	color: var(--ed-accent-fg);
+}
+.code-lang-opt.is-on .code-lang-ic {
+	visibility: visible;
+}
+.code-lang-opt-lbl {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.code-lang-group {
+	margin-top: 0.375rem;
+	padding: 0.25rem 0.5rem 0.125rem;
+	font-size: 0.625rem;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--ed-muted-fg);
+}
+.code-lang-group:first-of-type {
+	margin-top: 0;
+}
+
+/* ── Code token colors (highlight.js classes) ────────── */
+/* Fixed GitHub light/dark palettes (not --ed-* tokens) on purpose: code
+   colors track the highlight.js GitHub theme, not the host re-skin — a host
+   overriding --ed-* must not silently recolor code semantics. */
+.tiptap-wrap .tiptap pre code .hljs-comment,
+.tiptap-wrap .tiptap pre code .hljs-quote {
+	color: #6e7781;
+	font-style: italic;
+}
+.tiptap-wrap .tiptap pre code .hljs-keyword,
+.tiptap-wrap .tiptap pre code .hljs-selector-tag,
+.tiptap-wrap .tiptap pre code .hljs-doctag,
+.tiptap-wrap .tiptap pre code .hljs-name {
+	color: #cf222e;
+}
+.tiptap-wrap .tiptap pre code .hljs-string,
+.tiptap-wrap .tiptap pre code .hljs-regexp,
+.tiptap-wrap .tiptap pre code .hljs-addition {
+	color: #0a3069;
+}
+.tiptap-wrap .tiptap pre code .hljs-number,
+.tiptap-wrap .tiptap pre code .hljs-symbol,
+.tiptap-wrap .tiptap pre code .hljs-bullet,
+.tiptap-wrap .tiptap pre code .hljs-literal {
+	color: #0550ae;
+}
+.tiptap-wrap .tiptap pre code .hljs-title,
+.tiptap-wrap .tiptap pre code .hljs-section,
+.tiptap-wrap .tiptap pre code .hljs-function {
+	color: #8250df;
+}
+.tiptap-wrap .tiptap pre code .hljs-attr,
+.tiptap-wrap .tiptap pre code .hljs-variable,
+.tiptap-wrap .tiptap pre code .hljs-template-variable,
+.tiptap-wrap .tiptap pre code .hljs-params,
+.tiptap-wrap .tiptap pre code .hljs-attribute {
+	color: #953800;
+}
+.tiptap-wrap .tiptap pre code .hljs-built_in,
+.tiptap-wrap .tiptap pre code .hljs-type,
+.tiptap-wrap .tiptap pre code .hljs-meta {
+	color: #116329;
+}
+.tiptap-wrap .tiptap pre code .hljs-deletion {
+	color: #82071e;
+}
+.tiptap-wrap .tiptap pre code .hljs-emphasis {
+	font-style: italic;
+}
+.tiptap-wrap .tiptap pre code .hljs-strong {
+	font-weight: 700;
+}
+/* Dark code palette — both host contracts (see tokens.css): `.dark` on
+   <html> (WebLARS) OR `data-ed-theme="dark"` per instance (portable).
+   `:is()` groups the three theme spellings (dark ancestor, themed ancestor,
+   themed surface itself) so each token needs two selectors, not three —
+   same specificity as before (`:is()` takes its most specific argument). */
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tiptap pre code :is(.hljs-comment, .hljs-quote),
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code :is(.hljs-comment, .hljs-quote) {
+	color: #8b949e;
+}
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-name),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-name) {
+	color: #ff7b72;
+}
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-string, .hljs-regexp, .hljs-addition),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(.hljs-string, .hljs-regexp, .hljs-addition) {
+	color: #a5d6ff;
+}
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-number, .hljs-bullet, .hljs-symbol, .hljs-literal),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(.hljs-number, .hljs-bullet, .hljs-symbol, .hljs-literal) {
+	color: #79c0ff;
+}
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(.hljs-title, .hljs-section, .hljs-function),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(.hljs-title, .hljs-section, .hljs-function) {
+	color: #d2a8ff;
+}
+/* Merged (were two identical blocks): attr/variable and built_in/type/meta
+   share one amber so a palette tweak cannot half-land. */
+:is(.dark, [data-ed-theme='dark'])
+	.tiptap-wrap
+	.tiptap
+	pre
+	code
+	:is(
+		.hljs-attr,
+		.hljs-variable,
+		.hljs-template-variable,
+		.hljs-params,
+		.hljs-attribute,
+		.hljs-built_in,
+		.hljs-type,
+		.hljs-meta
+	),
+.tiptap-wrap[data-ed-theme='dark']
+	.tiptap
+	pre
+	code
+	:is(
+		.hljs-attr,
+		.hljs-variable,
+		.hljs-template-variable,
+		.hljs-params,
+		.hljs-attribute,
+		.hljs-built_in,
+		.hljs-type,
+		.hljs-meta
+	) {
+	color: #ffa657;
+}
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tiptap pre code .hljs-deletion,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap pre code .hljs-deletion {
+	color: #ffa198;
+}
+.tiptap-wrap .tiptap img {
+	max-width: 100%;
+	border-radius: var(--ed-radius-lg);
+}
+.tiptap-wrap .tiptap table {
+	width: 100%;
+	border-collapse: collapse;
+	margin: 1rem 0;
+	font-size: 0.875rem;
+}
+.tiptap-wrap .tiptap th,
+.tiptap-wrap .tiptap td {
+	border: 1px solid var(--ed-border);
+	padding: 0.5rem 0.75rem;
+	text-align: left;
+	vertical-align: top;
+}
+.tiptap-wrap .tiptap th {
+	background: var(--ed-muted-bg);
+	font-weight: 600;
+}
+.tiptap-wrap .tiptap .selectedCell::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: var(--ed-primary);
+	opacity: 0.15;
+}
+/* Dark: near-invisible at 0.15 on dark surfaces — mirror the find-highlight
+   pattern with a stronger wash. */
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .selectedCell::after,
+.tiptap-wrap[data-ed-theme='dark'] .selectedCell::after {
+	opacity: 0.32;
+}
+
+/* ── Task lists (GFM checkboxes) ───────────────────────── */
+/* Native checkboxes via tiptap v3's TaskItem node view (`li > label >
+   input[type='checkbox'] + div`): keyboard-focusable, Space-toggled, and
+   carrying an aria-label ("Task item checkbox for …") plus a visually-hidden
+   text mirror — so AT announces each item with its checked state and keyboard
+   users toggle the box itself, not just the toolbar/slash commands. The change
+   event writes the `checked` attr in edit mode. In readonly the mount wiring
+   disables the inputs (see mount-editor.ts): without that, a keyboard user
+   could focus a box whose Space-toggle instantly reverts — a confusing flash
+   with no state change. Disabled removes them from tab order and announces
+   them dimmed.
+   Styling rides `accent-color`
+   (primary in both themes) instead of a drawn box, so the paint can never
+   drift from the mark.
+   Selector note: the node view builds its `li` by hand and never sets
+   `data-type` (only `data-checked`), so `li[data-type='taskItem']` selectors
+   never match the live DOM — key off the parent `ul[data-type] > li`, which
+   TaskList renders through the stock renderHTML path. */
+.tiptap-wrap .tiptap ul[data-type='taskList'] {
+	list-style: none;
+	padding-left: 0;
+}
+.tiptap-wrap .tiptap ul[data-type='taskList'] > li {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.5rem;
+}
+.tiptap-wrap .tiptap ul[data-type='taskList'] > li > div {
+	min-width: 0;
+}
+.tiptap-wrap .tiptap ul[data-type='taskList'] > li > label {
+	display: inline-flex;
+	flex-shrink: 0;
+	margin-top: 0.25rem;
+	cursor: pointer;
+}
+.tiptap-wrap .tiptap ul[data-type='taskList'] > li input[type='checkbox'] {
+	width: 1rem;
+	height: 1rem;
+	margin: 0;
+	flex-shrink: 0;
+	accent-color: var(--ed-primary);
+	cursor: pointer;
+}
+.tiptap-view .tiptap ul[data-type='taskList'] > li > label,
+.tiptap-view .tiptap ul[data-type='taskList'] > li input[type='checkbox'] {
+	cursor: default;
+}
+/* Readonly boxes are disabled by the mount wiring (see above): keep the
+   accent paint (a greyed box reads as broken, not readonly) while dropping
+   the pointer affordance entirely. */
+.tiptap-view .tiptap ul[data-type='taskList'] > li input[type='checkbox']:disabled {
+	pointer-events: none;
+	opacity: 1;
+}
+
+/* ── Placeholder (empty editor) ────────────────────────── */
+.tiptap-edit .tiptap p.is-editor-empty:first-child::before {
+	content: attr(data-placeholder);
+	float: left;
+	height: 0;
+	pointer-events: none;
+	color: var(--ed-muted-fg);
+}
+
+/* ── Find & replace highlights ──────────────────────────── */
+/* Decorations from the FindAndReplace extension; amber = any match,
+   deeper = current. Plain rgb first (older webviews), color-mix over
+   --ed-amber second so a re-skinned amber follows automatically. */
+.tiptap-wrap .find-and-replace-result {
+	border-radius: 0.125rem;
+	background: rgb(245 158 11 / 0.35);
+	background: color-mix(in srgb, var(--ed-amber, #f59e0b) 35%, transparent);
+	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.45);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-amber, #f59e0b) 45%, transparent);
+}
+.tiptap-wrap .find-and-replace-result-current {
+	border-radius: 0.125rem;
+	background: rgb(245 158 11 / 0.7);
+	background: color-mix(in srgb, var(--ed-amber, #f59e0b) 70%, transparent);
+	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.85);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-amber, #f59e0b) 85%, transparent);
+}
+/* Dark: stronger alpha + dark text stays legible over code/pre surfaces. */
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result,
+.tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result {
+	background: rgb(245 158 11 / 0.45);
+	background: color-mix(in srgb, var(--ed-amber, #f59e0b) 45%, transparent);
+	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.6);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-amber, #f59e0b) 60%, transparent);
+}
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result-current,
+.tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result-current {
+	background: rgb(251 191 36 / 0.85);
+	background: color-mix(in srgb, var(--ed-amber, #fbbf24) 85%, transparent);
+	box-shadow: 0 0 0 1px rgb(251 191 36 / 1);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-amber, #fbbf24) 100%, transparent);
+	color: #171717;
+}

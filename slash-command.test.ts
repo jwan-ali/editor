@@ -98,6 +98,17 @@ describe('filterCommands', () => {
 			expect(filterCommands(slashCommands, words[0].split(' ')[0]).length).toBeGreaterThan(0);
 		}
 	});
+
+	it('normalizes diacritics and whitespace runs in query and catalog', () => {
+		const accented: SlashCommandItem[] = [
+			{ title: 'Café callout', description: 'Quoted block', command: () => {} },
+			{ title: 'Table', description: 'Grid of cells', command: () => {} }
+		];
+		expect(filterCommands(accented, 'cafe').map((i) => i.title)).toEqual(['Café callout']);
+		expect(filterCommands(accented, '  CAFÉ  ').map((i) => i.title)).toEqual(['Café callout']);
+		// Multi-space pasted queries still filter instead of matching nothing.
+		expect(filterCommands(items, 'bullet   list').map((i) => i.title)).toEqual(['Bullet list']);
+	});
 });
 
 describe('slash image single-upload guard', () => {

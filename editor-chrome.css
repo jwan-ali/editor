@@ -1,0 +1,372 @@
+/* Editor chrome styles — toolbar, buttons, inputs, layout, upload status.
+   Module 1 of 3, imported via ./editor.css (order: chrome → prose → floating).
+   Imported as side-effect; not scoped. */
+
+/* Tokens imported from ./tokens.css — not repeated here. */
+
+/* Host override contract: the `:where(.tiptap-wrap) button` reset is
+   zero-specificity, so a ported host's plain-class rules already win without
+   specificity battles. Keep new selectors at a single class (0,1,0) and rely
+   on source order — never specificity — when one surface tweaks another's rule. */
+
+/* Progressive enhancement: `color-mix()` overrides follow plain-color
+   fallbacks throughout (older webviews use the first declaration, modern
+   ones the second). Intentional duplication, not dead code. */
+
+/* ── Shared primitives ──────────────────────────────────── */
+/* Zero-specificity reset: `:where` keeps this at 0,0,0 so bare-class button
+   rules below win without the `button.`-prefix ladder. */
+:where(.tiptap-wrap) button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: none;
+	padding: 0;
+	cursor: pointer;
+}
+.tiptap-wrap button:focus-visible,
+.tiptap-wrap input:focus-visible,
+.tiptap-wrap select:focus-visible,
+.tiptap-wrap a:focus-visible {
+	outline: var(--ed-ring-outline);
+	outline-offset: 1px;
+}
+/* Icon sizing must be :global under the wrap: the classes sit on lucide
+	   <svg> roots, which never receive this component's scope class
+	   (Svelte 5 does not propagate it across component boundaries). */
+.tiptap-wrap .ed-ic {
+	width: 0.875rem;
+	height: 0.875rem;
+	flex-shrink: 0;
+}
+.tiptap-wrap .ed-ic-s {
+	width: 0.75rem;
+	height: 0.75rem;
+	flex-shrink: 0;
+}
+/* Self-contained spinner lives in tokens.css (shared with the slash
+   popup, which imports only tokens.css) — no local duplicate. Reduced-motion
+   collapses it via the tokens.css guard. */
+.tiptap-wrap .ed-dim {
+	color: var(--ed-muted-fg);
+}
+/* Placeholder spacer for menu items that lack a checkmark — same
+   dimensions as .ed-ic so the row stays aligned. Scoped: always inside the
+   wrap (MenuPanel renders at the component root). */
+.tiptap-wrap .ed-ic-sp {
+	display: inline-block;
+	width: 0.875rem;
+	height: 0.875rem;
+	flex-shrink: 0;
+}
+/* Visually-hidden labels live in tokens.css (shared with the slash popup's
+   .sc-live — one declaration, two names). */
+/* Icon wrapper that hides decorative lucide SVGs from AT without hiding
+   the button itself (aria-hidden on the svg root alone is unreliable
+   across renderers). */
+.tiptap-wrap .ed-ic-wrap {
+	display: inline-flex;
+	flex-shrink: 0;
+}
+/* Empty menu fallback (MenuPanel with no items). */
+.tiptap-wrap .ed-item--empty {
+	padding: 0.375rem 0.625rem;
+	font-size: 0.875rem;
+	color: var(--ed-muted-fg);
+}
+/* Dangeric link-card action (Remove) — matches the bubble/table danger ramp. */
+button.ed-linkcard-act.ed-danger {
+	color: var(--ed-destructive);
+}
+/* Toolbar buttons (1.75rem squares) and labeled dropdown triggers. Scoped:
+   always inside the wrap. */
+.tiptap-wrap .ed-tbc {
+	display: inline-flex;
+}
+/* Disabled-action wrappers take focus (the inner button is untabbable):
+   same visible ring as the buttons they stand in for. */
+.ed-tbc[tabindex='0']:focus-visible {
+	outline: var(--ed-ring-outline);
+	outline-offset: 1px;
+	border-radius: var(--ed-radius-md);
+}
+/* Shared 1.75rem icon-square box for toolbar buttons, context-bubble
+   buttons (ed-cmb) and the link form's open-link anchor (ed-form-open).
+   One box, one hover/is-on state: color-only variants subclass it. */
+button.ed-tbb,
+button.ed-trig,
+.ed-form-open,
+button.ed-cmb {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.75rem;
+	height: 1.75rem;
+	border-radius: var(--ed-radius-md);
+	color: var(--ed-muted-fg);
+	transition: var(--ed-transition-quick);
+}
+button.ed-trig--lbl {
+	width: auto;
+	gap: 0.25rem;
+	padding: 0 0.375rem;
+	font-size: 0.75rem;
+	line-height: 1rem;
+	font-weight: 500;
+}
+.ed-tbb:hover,
+.ed-trig:hover,
+.ed-tbb.is-on,
+.ed-trig.is-on,
+.ed-form-open:hover,
+.ed-cmb:hover,
+.ed-cmb.is-active {
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+}
+.ed-tbb:disabled {
+	opacity: var(--ed-disabled-opacity);
+	cursor: not-allowed;
+}
+/* Disabled-bubble parity with .ed-tbb/.ed-btn/.ed-ftgl: the unsafe-Open
+   affordance renders disabled with an explanatory tip — without dimming it
+   looks identical to an enabled button. */
+button.ed-cmb:disabled,
+button.ed-linkcard-act:disabled {
+	opacity: var(--ed-disabled-opacity);
+	cursor: not-allowed;
+}
+
+/* Generic buttons (panels/forms). `button.` prefix is explicitness, not
+   specificity: the reset is `:where(.tiptap-wrap) button` (0,0,1), so a bare
+   class already wins. The prefix keeps button rules grouped and resistant
+   to host overrides. Applies to every `ed-btn*`/`ed-tbb`/`ed-trig`/
+   `ed-item`/`ed-cmb` button rule below. */
+button.ed-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.375rem;
+	line-height: 1rem;
+	border-radius: var(--ed-radius-md);
+	font-weight: 500;
+	white-space: nowrap;
+	transition:
+		background-color 120ms,
+		color 120ms,
+		border-color 120ms;
+}
+/* `button.` prefix is explicitness (see above): the `:where` reset never
+   out-specifies a bare class. */
+/* Shared primary-button fill (sm + xs differ only in size): one place for
+   the background/foreground so the ramp cannot drift. */
+button.ed-btn--sm,
+button.ed-btn--xs {
+	background: var(--ed-primary);
+	color: var(--ed-primary-fg);
+}
+button.ed-btn--sm:hover,
+button.ed-btn--xs:hover {
+	background: var(--ed-primary);
+	background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
+}
+button.ed-btn--sm {
+	height: 2rem;
+	padding: 0 0.75rem;
+	font-size: 0.8125rem;
+}
+button.ed-btn--xs {
+	height: 1.625rem;
+	padding: 0 0.5rem;
+	font-size: 0.75rem;
+}
+button.ed-btn--xs.ed-btn--outline {
+	border: 1px solid var(--ed-muted-fg);
+	border: 1px solid color-mix(in srgb, var(--ed-muted-fg) 60%, transparent);
+	color: var(--ed-fg);
+	background: var(--ed-accent-bg);
+}
+button.ed-btn--xs.ed-btn--outline:hover {
+	background: var(--ed-accent-bg);
+	background: color-mix(in srgb, var(--ed-accent-bg) 80%, var(--ed-fg));
+}
+button.ed-btn--xs.ed-btn--outline:disabled {
+	background: transparent;
+	opacity: var(--ed-disabled-opacity);
+}
+button.ed-btn--ghost {
+	background: transparent;
+	color: var(--ed-muted-fg);
+}
+button.ed-btn--ghost:hover {
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+}
+/* Outlined buttons — the quiet bordered control used by the link form's
+	   Apply/Cancel, matching the find bar's Replace/All (`.ed-btn--find`
+	   extends the same border/color/transparent base with its own sizing).
+	   `button.` prefix is explicitness (see above). */
+button.ed-btn--outline,
+button.ed-btn--find {
+	border: 1px solid var(--ed-border);
+	color: var(--ed-fg);
+	background: transparent;
+}
+button.ed-btn--outline:hover,
+button.ed-btn--find:hover {
+	border-color: var(--ed-ring);
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+}
+/* Replace/All buttons in the find & replace bar: outlined controls sized
+	   to the replace input beside them, so each reads as its own button
+	   instead of the two labels running together as one "Replace All" string.
+	   `button.` prefix is explicitness (see above). */
+button.ed-btn--find {
+	height: 2rem;
+	min-width: 3.25rem;
+	flex-shrink: 0;
+	padding: 0 0.625rem;
+	font-size: 0.8125rem;
+	font-weight: 500;
+}
+button.ed-btn--icon {
+	width: 2rem;
+	height: 2rem;
+	padding: 0;
+	color: var(--ed-muted-fg);
+	background: none;
+}
+button.ed-btn--icon:hover {
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+}
+.ed-btn:disabled {
+	opacity: var(--ed-disabled-opacity);
+	cursor: not-allowed;
+}
+/* Placed after the shared icon-square rule above so the danger color wins
+   over that rule's --ed-muted-fg (0,2,0 vs 0,1,1). */
+button.ed-danger {
+	color: var(--ed-destructive);
+}
+
+/* Text inputs. */
+.ed-in {
+	height: var(--ed-ctl-h, 1.7rem);
+	min-width: 0;
+	border: 1px solid var(--ed-border);
+	border-radius: var(--ed-radius-md);
+	padding: 0 0.5rem;
+	font-size: 0.875rem;
+	background: transparent;
+	color: var(--ed-fg);
+}
+.ed-in::placeholder {
+	color: var(--ed-muted-fg);
+}
+
+/* ── Layout ─────────────────────────────────────────────── */
+.tiptap-wrap {
+	width: 100%;
+	min-width: 0;
+}
+.tiptap-editor {
+	outline: none;
+}
+.tiptap-edit .tiptap-editor {
+	min-height: var(--ed-doc-min-h, 400px);
+	/* The document scrolls inside the editor itself — the content area
+	   is capped to the space under the sticky bars (host chrome + this
+	   toolbar), so editing and find & replace move the editor's scroll
+	   position, never the page's.
+	   --ed-header-h is the stacked sticky chrome height (WebLARS passes 112px
+	   on edit pages = NavHeader 56 + form bar 56, 56px on the view page;
+	   portable default is 0). --ed-below-h is the page chrome BELOW the editor
+	   card (WebLARS sets it to 17px, 25px on lg, on the form's editor card —
+	   kb layout padding + card border; the form container is pb-0 so the two
+	   paddings don't stack — see KbPageForm; portable default is 0). 3rem is
+	   the editor's own chrome:
+	   the toolbar (~41px: 28px buttons + 12px padding + 1px border) + the card
+	   borders + ~5px daylight, so the docked box top lands just BELOW the
+	   stuck toolbar — never tucked under it (a tuck reads as a clipped line
+	   behind the bar). With header + below exact, the page bottom lands flush
+	   too: no stranded gap. */
+	max-height: calc(100vh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - 3rem);
+	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
+	max-height: calc(100dvh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - 3rem);
+	overflow-y: auto;
+	/* Wide tables scroll inside the editor (pre blocks already do) instead of
+	   clipping on narrow viewports — no node-view wrapper needed. */
+	overflow-x: auto;
+	overscroll-behavior: contain;
+	padding: 0.75rem 0.875rem;
+}
+.tiptap-view .tiptap-editor {
+	padding: 0;
+}
+.ed-tb {
+	position: sticky;
+	top: var(--ed-header-h, 0px);
+	z-index: var(--ed-z-toolbar, 20);
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	overflow-x: auto;
+	scroll-padding-inline: 0.5rem;
+	/* Twenty-plus controls overflow on narrow viewports: keep the scrollbar
+	   thin but present (overlay-scroll platforms hide it until scroll) so the
+	   overflow is discoverable. Keyboard focus already scrolls the focused
+	   control into view (see Toolbar.svelte's focusin handler). Under 720px
+	   the bar wraps to two rows instead (see the media query below) — a
+	   wrapped bar beats a hidden scrollbar on touch, where horizontal
+	   scrolling is the least discoverable gesture. */
+	scrollbar-width: thin;
+	border-bottom: 1px solid var(--ed-border);
+	background: var(--ed-muted-bg);
+	padding: 0.375rem 0.5rem;
+	box-shadow: var(--ed-shadow-sm);
+	border-radius: calc(var(--ed-radius-lg) - 1px) calc(var(--ed-radius-lg) - 1px) 0 0;
+}
+.ed-sep {
+	flex-shrink: 0;
+	margin: 0 0.25rem;
+	height: 1rem;
+	width: 1px;
+	background: var(--ed-border);
+}
+.ed-sep--tight {
+	margin: 0 2px;
+}
+/* Narrow viewports (≤720px): wrap the toolbar instead of horizontal
+   scrolling — every control stays visible without a scrollbar gesture, at
+   the cost of a taller sticky bar (the --ed-header-h clamp already accounts
+   for the toolbar's own height approximately; the 5px daylight covers one
+   wrapped row). Separators hide when wrapped so a row never starts with a
+   dangling rule. */
+@media (max-width: 720px) {
+	.ed-tb {
+		flex-wrap: wrap;
+		overflow-x: visible;
+		row-gap: 2px;
+	}
+	.ed-sep,
+	.ed-sep--tight {
+		display: none;
+	}
+}
+
+/* Image upload feedback. */
+.ed-imgstatus {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	padding: 0.375rem 0.5rem 2px;
+	font-size: 0.75rem;
+	color: var(--ed-destructive);
+}
+/* Success confirmation shares the row (same polite live region) in the
+   normal foreground — destructive red would misread as an error. */
+.ed-imgstatus.ed-imgok {
+	color: var(--ed-muted-fg);
+}

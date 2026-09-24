@@ -48,6 +48,16 @@ export type EditorInstanceDeps = {
 	uploadImage?: (file: File, signal?: AbortSignal) => Promise<UploadResult>;
 	/** False once the component has unmounted; aborts the async-load race. */
 	isAlive: () => boolean;
+	/** Live read of the host's update handler (same getter idiom as the
+	 * shell/hover states): presence is evaluated per transaction, so adding
+	 * a handler from `undefined` post-mount takes effect without remounting,
+	 * while an absent handler still skips the per-transaction markdown
+	 * serialization entirely. */
+	getOnUpdate?: () => ((markdown: string) => void) | undefined;
+	/**
+	 * @deprecated use `getOnUpdate` — kept so existing deep-import test literals
+	 * keep working. When both are present, `getOnUpdate` wins.
+	 */
 	onUpdate?: (markdown: string) => void;
 	onReady?: (fns: EditorFns) => void;
 	showImageStatus: (message: string) => void;
@@ -215,7 +225,11 @@ function buildEditorOptions(
 			}
 		},
 		onUpdate: ({ editor: ed }: { editor: Editor }) => {
-			if (deps.onUpdate) deps.onUpdate(ed.getMarkdown());
+			// Live presence check (not a mount snapshot): the getter is read
+			// per transaction so a host-added handler takes effect, while an
+			// absent handler skips the full-document serialization entirely.
+			const fn = deps.getOnUpdate?.() ?? deps.onUpdate;
+			if (fn) fn(ed.getMarkdown());
 		}
 	};
 }
@@ -241,9 +255,39 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 
 	const editor = new Editor(buildEditorOptions(deps, extensions));
 
+	// Readonly task checkboxes: tiptap renders native inputs that stay
+	// keyboard-focusable when non-editable (Space toggles-then-reverts — a
+	// confusing flash with no state change). Disable them instead: out of
+	// tab order, announced dimmed, no flash. Content can arrive later via
+	// programmatic setJSON, so a childList observer covers replacements;
+	// edit mode never installs it. containerEl is defined here (the
+	// !containerEl early-return above guards it).
+	let taskObserver: MutationObserver | null = null;
+	if (readonly && typeof MutationObserver !== 'undefined' && containerEl) {
+		const mountRoot: HTMLDivElement = containerEl;
+		const disableTaskBoxes = () => {
+			try {
+				for (const box of mountRoot.querySelectorAll(
+					'ul[data-type="taskList"] input[type="checkbox"]'
+				)) {
+					(box as HTMLInputElement).disabled = true;
+				}
+			} catch {
+				// Detached root — nothing to disable.
+			}
+		};
+		disableTaskBoxes();
+		taskObserver = new MutationObserver(disableTaskBoxes);
+		taskObserver.observe(mountRoot, { childList: true, subtree: true });
+	}
+
 	// The component can unmount in the gap between construction and wiring:
 	// a dead host must not keep a live editor (or fire onReady into it).
 	if (!deps.isAlive()) {
+		// The readonly observer was installed before this guard — release it
+		// on the same path, or it outlives the abandoned editor.
+		taskObserver?.disconnect();
+		taskObserver = null;
 		try {
 			editor.destroy();
 		} catch {
@@ -322,12 +366,28 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// own document is exempt — it is contenteditable too, and matching
 			// it here made Ctrl+F unreachable with the caret in the text
 			// (edit mode binds on the wrapper that contains the editor).
+			// (The "typing target" flavors mirror `isTypingTarget` in
+			// roving.ts; the own-document exemption here is why the call
+			// sites are not shared.)
 			const t = e.target as HTMLElement | null;
 			if (t?.closest?.('input, textarea')) return;
 			const foreignEditable = t?.closest?.(
 				'[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
 			) as HTMLElement | null;
 			if (foreignEditable && !containerEl?.contains(foreignEditable)) return;
+			// Readonly binds on `document` (shortcuts must work wherever focus
+			// sits), so two readonly editors on one page would both answer a
+			// single Ctrl+F. A press inside another editor's wrap belongs to
+			// that instance — ignore it here (body/chrome focus still opens
+			// this editor's bar; the other instance ignores us symmetrically).
+			if (readonly) {
+				try {
+					const otherWrap = t?.closest?.('.tiptap-wrap') as HTMLElement | null;
+					if (otherWrap && wrapEl && otherWrap !== wrapEl) return;
+				} catch {
+					// Detached target — fall through to opening find.
+				}
+			}
 			e.preventDefault();
 			openFindBar();
 		}
@@ -393,6 +453,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			if (refreshRaf !== undefined) cancelAnimationFrame(refreshRaf);
 			refreshQueued = false;
 			refreshRaf = undefined;
+			taskObserver?.disconnect();
+			taskObserver = null;
 			setSlashUploadHandler(editor, null);
 			setSlashErrorHandler(editor, null);
 			keydownTarget.removeEventListener('keydown', editorKeydown as EventListener);

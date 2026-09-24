@@ -5,7 +5,7 @@
 // their trigger. See Editor.svelte for lifecycle wiring.
 
 import type { Action } from 'svelte/action';
-import { handleMenuKeys } from '../roving';
+import { handleMenuKeys, isTypingTarget } from '../roving';
 import {
 	attachBelowOrFlipAbove,
 	clampLeft,
@@ -264,9 +264,11 @@ export function createPanelState(opts: {
 			if (closing !== 'find' && closing !== 'link') trigger?.focus();
 			return;
 		}
-		// Skip while typing in editable fields — INPUT/TEXTAREA/contenteditable.
+		// Skip while typing in editable fields — shared predicate with the
+		// mount keydown (see `isTypingTarget` in roving.ts), so new
+		// contenteditable flavors cannot drift between the two sites.
 		const t = e.target as HTMLElement | null;
-		if (t?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
+		if (isTypingTarget(t)) return;
 		handleMenuKeys(e, {
 			container: openPanelEl,
 			itemSelector: PANEL_ROVE_SELECTOR,

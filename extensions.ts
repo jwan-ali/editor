@@ -9,8 +9,9 @@
 // can no longer drift between the editor, the import parser and the exporter.
 
 import type { Extensions } from '@tiptap/core';
+import { Extension } from '@tiptap/core';
 
-type Extension = Extensions[number];
+type AnyExtension = Extensions[number];
 
 // ---------------------------------------------------------------------------
 // Shared base
@@ -29,15 +30,15 @@ type Extension = Extensions[number];
 function baseExtensions(
 	parts: {
 		StarterKit: {
-			configure: (opts: { link: false; codeBlock: false; trailingNode: false }) => Extension;
+			configure: (opts: { link: false; codeBlock: false; trailingNode: false }) => AnyExtension;
 		};
-		SafeLink: Extension;
-		Image: Extension;
-		TableKit: Extension;
-		TaskList: Extension;
-		TaskItem: { configure: (opts: { nested: boolean }) => Extension };
+		SafeLink: AnyExtension;
+		Image: AnyExtension;
+		TableKit: AnyExtension;
+		TaskList: AnyExtension;
+		TaskItem: { configure: (opts: { nested: boolean }) => AnyExtension };
 	},
-	codeBlock: Extension
+	codeBlock: AnyExtension
 ): Extensions {
 	return [
 		parts.StarterKit.configure({ link: false, codeBlock: false, trailingNode: false }),
@@ -69,10 +70,10 @@ async function loadSharedParts() {
 
 /** JSON-only text styling (color / highlight / align) as an ordered delta. */
 function stylingExtensions(parts: {
-	TextStyle: Extension;
-	Color: Extension;
-	Highlight: { configure: (opts: { multicolor: boolean }) => Extension };
-	TextAlign: { configure: (opts: { types: string[] }) => Extension };
+	TextStyle: AnyExtension;
+	Color: AnyExtension;
+	Highlight: { configure: (opts: { multicolor: boolean }) => AnyExtension };
+	TextAlign: { configure: (opts: { types: string[] }) => AnyExtension };
 }): Extensions {
 	return [
 		parts.TextStyle,
@@ -80,6 +81,27 @@ function stylingExtensions(parts: {
 		parts.Highlight.configure({ multicolor: true }),
 		parts.TextAlign.configure({ types: ['heading', 'paragraph'] })
 	];
+}
+
+/** Task-list toggle keymap (Mod+Shift+9, next to the bullet/ordered
+ * Mod+Shift+8/7): tiptap ships no binding for `toggleTaskList`, so without
+ * this the toolbar's shortcut label would promise a key that does nothing.
+ * Client-only (edit affordance): the import/export sets stay keymap-free. */
+function taskListKeymap(): AnyExtension {
+	return Extension.create({
+		name: 'weblarsTaskListKeymap',
+		addKeyboardShortcuts() {
+			return {
+				'Mod-Shift-9': () => {
+					try {
+						return this.editor.commands.toggleTaskList();
+					} catch {
+						return false;
+					}
+				}
+			};
+		}
+	});
 }
 
 // ---------------------------------------------------------------------------
@@ -134,6 +156,8 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		// Markdown stays registered for `getMarkdown()` only — the form's
 		// markdown tab is a read-only source view, see frontend-conventions.
 		Markdown,
+		// Task-list toggle key (see taskListKeymap above).
+		taskListKeymap(),
 		// Slash hint only when the palette exists (edit mode): a readonly
 		// empty doc must not advertise a command that does nothing.
 		Placeholder.configure({ placeholder: withSlash ? "Type '/' for commands…" : 'Empty document' }),

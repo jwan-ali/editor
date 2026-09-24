@@ -10,11 +10,11 @@ export const VIEWPORT_MARGIN_PX = 8;
 
 /** Gap between a surface and its anchor when attached, in pixels.
  * Plain `number` at call sites (panels use 12, menus 4, the bubble 8,
- * tooltips 6, readonly-find 16) — the old `AnchorGap` alias implied a
- * branded type it never was, so signatures take `number` directly.
- * The alias survives as a deprecated re-export for existing importers. */
-/** @deprecated Import nothing — gap parameters are plain `number`. */
-export type AnchorGap = number;
+ * tooltips 6, readonly-find 16).
+ *
+ * Single source of truth for the horizontal margin: `VIEWPORT_MARGIN_PX`
+ * above. The CSS twin is `--ed-viewport-margin` in `tokens.css` — keep the
+ * two in sync (pinned by `placement.test.ts`). */
 
 /**
  * Clamp a horizontally-anchored left coordinate into the viewport.

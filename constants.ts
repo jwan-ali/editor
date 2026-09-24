@@ -47,6 +47,11 @@ export function imagesInsertedMessage(count: number): string {
 	return `${count} images inserted.`;
 }
 
+/** Rejected non-image file (client MIME check is UX-only; the server sniffs).
+ * Named here with the other upload contract values so the picker, the
+ * direct uploader and their tests cannot drift. */
+export const NON_IMAGE_MESSAGE = 'Only image files can be uploaded.';
+
 /** SVG uploads are rejected client-side: inline SVG can carry scripts and
  * the image pipeline serves files without sanitization. */
 export const SVG_NOT_SUPPORTED_MESSAGE =

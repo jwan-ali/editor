@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { pickImageFile, uploadAndInsertImage, uploadImageFile } from './upload';
+import { NON_IMAGE_MESSAGE } from './constants';
 
 describe('uploadImageFile', () => {
 	let origFetch: typeof fetch;
@@ -18,7 +19,7 @@ describe('uploadImageFile', () => {
 	it('rejects non-image types', async () => {
 		const file = new File(['hi'], 'a.txt', { type: 'text/plain' });
 		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
-			error: 'Only image files can be uploaded.'
+			error: NON_IMAGE_MESSAGE
 		});
 	});
 

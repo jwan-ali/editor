@@ -6,6 +6,7 @@ import type { Editor } from '@tiptap/core';
 import {
 	MAX_IMAGE_BYTES,
 	MAX_IMAGE_MB,
+	NON_IMAGE_MESSAGE,
 	SVG_NOT_SUPPORTED_MESSAGE,
 	UPLOAD_NOT_CONFIGURED_MESSAGE
 } from './constants';
@@ -55,6 +56,13 @@ export const FOCUS_GRACE_MS = 300;
  * IMAGE_STATUS_MS lives in constants.ts with the other upload values. */
 export const PICKER_CEILING_MS = 5 * 60 * 1000;
 
+/** Status-row focus-guard re-arm cap: deferring the fade past a focused
+ * Retry/Dismiss is correct, but an unbounded re-arm churns a timer every
+ * IMAGE_STATUS_MS forever while a keyboard user sits on the row. Canonical
+ * home (consumed by `state/upload.svelte.ts`); 12 rearms ≈ 60s, then the
+ * row clears anyway so stale UI never outlives its relevance. */
+export const MAX_STATUS_REARMS = 12;
+
 /**
  * Open a native file picker and resolve with the chosen image file, or null
  * on cancel. `container` is where the transient input is mounted — pass the
@@ -94,9 +102,11 @@ export function pickImageFile(
 		// programmatic click() on a non-rendered input; off-screen + transparent
 		// keeps it activatable (same pattern as the clipboard fallback textarea).
 		// One assignment (not six property writes): the input is transient and
-		// never restyled after this.
+		// never restyled after this. Top-layer z-index so a host modal overlay
+		// cannot paint over the (1px, transparent) activatable box on
+		// hit-testing webviews.
 		input.style.cssText =
-			'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;';
+			'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:2147483647;';
 		input.setAttribute('aria-hidden', 'true');
 		input.tabIndex = -1;
 		let settled = false;
@@ -175,8 +185,7 @@ export async function uploadImageFile(
 	// same rule; this is the early UX path, not the security boundary.
 	if (file.type && file.type.toLowerCase() === 'image/svg+xml')
 		return { error: SVG_NOT_SUPPORTED_MESSAGE };
-	if (file.type && !file.type.startsWith('image/'))
-		return { error: 'Only image files can be uploaded.' };
+	if (file.type && !file.type.startsWith('image/')) return { error: NON_IMAGE_MESSAGE };
 	if (file.size > MAX_IMAGE_BYTES)
 		return {
 			error: `Image too large (${(file.size / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_IMAGE_MB} MB).`

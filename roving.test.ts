@@ -2,7 +2,14 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { ROVE_BUTTON_SELECTOR, wrapIndex, roveFocus, handleEscape, handleMenuKeys } from './roving';
+import {
+	ROVE_BUTTON_SELECTOR,
+	wrapIndex,
+	roveFocus,
+	handleEscape,
+	handleMenuKeys,
+	isTypingTarget
+} from './roving';
 
 describe('wrapIndex', () => {
 	it('wraps forward from last to first', () => expect(wrapIndex(4, 5, 1)).toBe(0));
@@ -220,5 +227,32 @@ describe('handleMenuKeys (shared floating-menu contract)', () => {
 			handleMenuKeys(e, { container: null, itemSelector: 'button', close, trigger: null })
 		).toBe(false);
 		expect(close).not.toHaveBeenCalled();
+	});
+});
+
+describe('isTypingTarget (shared skip-while-typing guard)', () => {
+	function el(html: string): Element {
+		const wrap = document.createElement('div');
+		wrap.innerHTML = html;
+		document.body.appendChild(wrap);
+		return wrap.firstElementChild!;
+	}
+	it('matches inputs, textareas and every contenteditable flavor', () => {
+		for (const target of [
+			el('<input>'),
+			el('<textarea></textarea>'),
+			el('<div contenteditable="true"></div>'),
+			el('<div contenteditable=""></div>'),
+			el('<div contenteditable="plaintext-only"></div>')
+		]) {
+			expect(isTypingTarget(target)).toBe(true);
+			target.parentElement!.remove();
+		}
+	});
+	it('rejects plain elements and null', () => {
+		const plain = el('<button>hi</button>');
+		expect(isTypingTarget(plain)).toBe(false);
+		expect(isTypingTarget(null)).toBe(false);
+		plain.parentElement!.remove();
 	});
 });

@@ -185,18 +185,22 @@ describe('Editor.svelte mount lifecycle', () => {
 		expect(h.calls.filter((c) => c === 'inst.teardown')).toHaveLength(1);
 	});
 
-	it('absent onUpdate skips the markdown serialization path (no handler wired)', async () => {
+	it('absent onUpdate still wires a live getter that reads undefined (skips serialization)', async () => {
 		const m = await mountEditor();
-		expect(h.capturedDeps!.onUpdate).toBeUndefined();
+		const getOnUpdate = h.capturedDeps!.getOnUpdate as () => unknown;
+		expect(typeof getOnUpdate).toBe('function');
+		expect(getOnUpdate()).toBeUndefined();
 		resolveWire(makeInstance());
 		await vi.waitFor(() => expect(skeleton()).toBeNull());
 		await m.unmount();
 	});
 
-	it('present onUpdate is wired through (live wrapper)', async () => {
+	it('present onUpdate is wired through the live getter', async () => {
 		const onUpdate = vi.fn();
 		const m = await mountEditor({ onUpdate });
-		expect(typeof h.capturedDeps!.onUpdate).toBe('function');
+		const getOnUpdate = h.capturedDeps!.getOnUpdate as () => unknown;
+		expect(typeof getOnUpdate).toBe('function');
+		expect(typeof getOnUpdate()).toBe('function');
 		resolveWire(makeInstance());
 		await vi.waitFor(() => expect(skeleton()).toBeNull());
 		await m.unmount();

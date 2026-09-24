@@ -90,6 +90,12 @@ const FILE_LIKE_EXTENSIONS = new Set([
  * `https:\t//x` must normalize as https, not as a bare domain) and a
  * scheme-matched URL returns the stripped candidate, mirroring what
  * `SafeLink` stores.
+ *
+ * Internal spaces are preserved in the RETURNED value (a relative
+ * `my notes/page` stays verbatim — the browser encodes it on click), while
+ * the scheme TEST strips them everywhere so `java\tscript:` cannot hide an
+ * executable protocol behind whitespace. Same split as `isSafeHref`, which
+ * only ever tests (it returns a boolean, never a URL).
  */
 export function normalizeUrl(raw: string | null | undefined): string {
 	const value = raw?.trim() ?? '';
@@ -210,6 +216,16 @@ export function openInNewTab(
 }
 
 /**
+ * Collapse runs of whitespace (spaces, tabs, newlines from pasted
+ * selections) so a display-text comparison is not defeated by layout
+ * whitespace. Internal single spaces survive — only the comparison
+ * normalizes, never the stored text.
+ */
+function collapseWS(s: string): string {
+	return s.replace(/\s+/g, ' ').trim();
+}
+
+/**
  * Apply a link from the two-field (Text + URL) dialog. The single entry
  * point for the toolbar form and the bubble edit form, so both surfaces
  * share the collapsed-caret fix:
@@ -262,7 +278,10 @@ export function applyLink(
 		return 'applied';
 	}
 	// Edited display text → replace the target range (expanded to the whole
-	// link when the caret sits inside one).
+	// link when the caret sits inside one). Compared whitespace-insensitively:
+	// `textBetween` joins block gaps with spaces while the dialog holds raw
+	// newlines, so an exact compare mis-detected unchanged multi-line text
+	// as edited.
 	if (text) {
 		let current = '';
 		if (!sel.empty) {
@@ -273,7 +292,7 @@ export function applyLink(
 				current = '';
 			}
 		}
-		if (text !== current) {
+		if (collapseWS(text) !== collapseWS(current)) {
 			editor.chain().focus().extendMarkRange('link').run();
 			const { from, to } = editor.state.selection;
 			const content: JSONContent = {

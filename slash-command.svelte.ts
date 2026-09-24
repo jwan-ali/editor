@@ -336,13 +336,17 @@ export const slashCommands: SlashCommandItem[] = [
 /** Matched against title, description and keywords; exported for tests.
  * Ranked best-first so keyboard selection lands on the closest match:
  * title-prefix beats title-substring beats description/keyword hits.
- * Stable within a rank (catalog order), blank query keeps catalog order. */
+ * Stable within a rank (catalog order), blank query keeps catalog order.
+ * Queries normalize (case, diacritics, whitespace runs) so `cafe` matches
+ * `Café` and pasted multi-space queries still filter. No result cap: the
+ * catalog is ~13 rows and the popup scrolls — truncating would hide
+ * commands with no scroll affordance. */
 export function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
-	const q = query.trim().toLowerCase();
+	const q = normalizeFilterQuery(query);
 	if (!q) return items;
 	const scored: { item: SlashCommandItem; score: number }[] = [];
 	for (const item of items) {
-		const title = item.title.toLowerCase();
+		const title = normalizeFilterQuery(item.title);
 		if (title.startsWith(q)) {
 			scored.push({ item, score: 3 });
 			continue;
@@ -352,14 +356,26 @@ export function filterCommands(items: SlashCommandItem[], query: string): SlashC
 			continue;
 		}
 		if (
-			item.description.toLowerCase().includes(q) ||
-			item.keywords?.some((k) => k.toLowerCase().includes(q))
+			normalizeFilterQuery(item.description).includes(q) ||
+			item.keywords?.some((k) => normalizeFilterQuery(k).includes(q))
 		) {
 			scored.push({ item, score: 1 });
 		}
 	}
 	// Stable: equal scores keep catalog order (spec-guaranteed since ES2019).
 	return scored.sort((a, b) => b.score - a.score).map((s) => s.item);
+}
+
+/** Lowercase + strip diacritics + collapse whitespace runs. `normalize('NFD')`
+ * may throw on exotic lone surrogates in older webviews — fall back to the
+ * raw lowercased query rather than breaking the palette. */
+function normalizeFilterQuery(s: string): string {
+	const lowered = s.trim().toLowerCase().replace(/\s+/g, ' ');
+	try {
+		return lowered.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+	} catch {
+		return lowered;
+	}
 }
 
 /** Live popup state shared by the suggestion renderer and the list component.
@@ -431,7 +447,10 @@ function lastSelectable(state: SlashCommandPopupState): number {
 // Latest live popup per editor so the module-level Image command can flip
 // the list's uploading flag without threading popup state through the
 // suggestion plugin's command args. Set in onStart, cleared in onExit;
-// WeakMap so a leaked popup never pins a dead editor.
+// WeakMap so a leaked popup never pins a dead editor. Lifetimes differ from
+// `slashUploading` above on purpose: the upload outlives the popup (pick →
+// select → popup closes → upload lands), so the WeakSet is the truth and
+// this flag is only its while-open mirror (synced in onStart).
 const popupStates = new WeakMap<Editor, SlashCommandPopupState>();
 
 function setPopupUploading(editor: Editor, uploading: boolean): void {
@@ -486,7 +505,13 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							props = suggestionProps;
 							state.items = suggestionProps.items;
 							setSelectedIndex(state, firstSelectable({ ...state, items: suggestionProps.items }));
-							state.uploading = false;
+							// Sync (not reset): a pick+upload outlives the popup —
+							// reopening mid-upload must show the spinner instead
+							// of a live Image row that hits the single-flight
+							// guard. The WeakSet stays the source of truth (it
+							// spans popup open/close); this flag is only its UI
+							// mirror, which is why the two structures coexist.
+							state.uploading = slashUploading.has(suggestionProps.editor);
 							popupStates.set(suggestionProps.editor, state);
 							lastQuery = suggestionProps.query;
 							// The plugin appends `popup` to document.body and floats

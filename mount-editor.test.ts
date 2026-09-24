@@ -255,6 +255,65 @@ describe('wireEditorInstance', () => {
 		expect(types).toContain('blur');
 	});
 
+	it('getOnUpdate is read live per transaction (presence not snapshotted)', async () => {
+		// Mutable box so the getter sees a handler added after mount.
+		const box: { current: ((markdown: string) => void) | undefined } = { current: undefined };
+		const deps = makeDeps({ onUpdate: undefined, getOnUpdate: () => box.current });
+		await wireEditorInstance(deps);
+		const opts = editorStub.opts as {
+			onUpdate: (p: { editor: TiptapEditor }) => void;
+		};
+		// Absent at first: the markdown serialization is skipped entirely.
+		const getMarkdown = vi.spyOn(editorStub, 'getMarkdown');
+		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		expect(getMarkdown).not.toHaveBeenCalled();
+		// Added later: takes effect without remounting.
+		const handler = (box.current = vi.fn());
+		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		expect(getMarkdown).toHaveBeenCalledTimes(1);
+		expect(handler).toHaveBeenCalledWith('# hello');
+	});
+
+	it('readonly disables task checkboxes (no toggle-then-revert flash); edit mode leaves them alone', async () => {
+		const box = (container: HTMLElement) => {
+			container.innerHTML =
+				'<ul data-type="taskList"><li><label><input type="checkbox"></label><div>x</div></li></ul>';
+			return container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+		};
+		const roDeps = makeDeps({ readonly: true });
+		const roBox = box(roDeps.containerEl);
+		const roInst = await wireEditorInstance(roDeps);
+		expect(roBox.disabled).toBe(true);
+		roInst?.teardown();
+
+		const editDeps = makeDeps({ readonly: false });
+		const editBox = box(editDeps.containerEl);
+		const editInst = await wireEditorInstance(editDeps);
+		expect(editBox.disabled).toBe(false);
+		editInst?.teardown();
+	});
+
+	it('readonly Ctrl+F inside another editor wrap belongs to that instance', async () => {
+		const deps = makeDeps({ readonly: true });
+		await wireEditorInstance(deps);
+		const foreignWrap = document.createElement('div');
+		foreignWrap.className = 'tiptap-wrap';
+		const target = document.createElement('div');
+		foreignWrap.appendChild(target);
+		document.body.appendChild(foreignWrap);
+		const e = new KeyboardEvent('keydown', {
+			key: 'f',
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		// Dispatch from inside the foreign wrap: document-bound listener sees it.
+		target.dispatchEvent(e);
+		expect(e.defaultPrevented).toBe(false);
+		expect(deps.panel.openMenu).toBe(null);
+		foreignWrap.remove();
+	});
+
 	it('readonly skips the edit-only wiring (toolbar refresh, blur handler)', async () => {
 		const deps = makeDeps({ readonly: true });
 		await wireEditorInstance(deps);

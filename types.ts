@@ -44,7 +44,9 @@ export type HostProps = {
 	 * (one full-document pass per keystroke by design), so keep the handler
 	 * cheap (flip a dirty flag; defer heavier work). Omit the handler when
 	 * you only need the document at submit time — absence skips the
-	 * serialization entirely. Does NOT fire for programmatic `setJSON`
+	 * serialization entirely. Presence is read live per transaction (not
+	 * snapshotted at mount), so adding a handler from `undefined` later
+	 * takes effect without remounting. Does NOT fire for programmatic `setJSON`
 	 * restores (those apply with `emitUpdate: false` by design — see
 	 * `EditorFns.setJSON`), so the dirty flag only tracks user edits. */
 	onUpdate?: (markdown: string) => void;

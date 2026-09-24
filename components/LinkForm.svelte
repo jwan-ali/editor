@@ -11,6 +11,7 @@
 	import type { Editor } from '@tiptap/core';
 	import type { PanelState } from '../state/panel.svelte';
 	import { applyLink, isSafeHref, normalizeUrl, openInNewTab } from '../link-url';
+	import { mountFromElement } from '../menu-dom';
 	import TipWrap from './TipWrap.svelte';
 
 	let {
@@ -104,19 +105,11 @@
 	// Shadow-root-safe mount for the transient open-link anchor (same seam as
 	// pickImageFile/openInNewTab): inside a shadow host the anchor must mount
 	// under the form's own root — document.body would land outside it.
-	// Derived from the form's own input so no new prop (and no editor
-	// accessor) is needed to stay self-contained.
+	// Resolved through the shared `mountFromElement` (menu-dom.ts) from the
+	// form's own input, so no new prop (and no editor accessor) is needed to
+	// stay self-contained.
 	function formMount(): HTMLElement | DocumentFragment {
-		try {
-			const host = (linkInput ?? linkTextInput) as HTMLElement | null;
-			const root = host?.getRootNode?.() as ShadowRoot | Document | null;
-			if (root instanceof ShadowRoot) return root;
-			const wrap = host?.closest?.('.tiptap-wrap') as HTMLElement | null;
-			if (wrap) return wrap;
-		} catch {
-			// Detached input — fall through to the body default.
-		}
-		return document.body;
+		return mountFromElement((linkInput ?? linkTextInput) as Element | null) ?? document.body;
 	}
 </script>
 

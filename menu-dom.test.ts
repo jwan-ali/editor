@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { deleteImageAtElement, selectElement } from './menu-dom';
+import { deleteImageAtElement, editorMount, mountFromElement, selectElement } from './menu-dom';
 
 function chainStub() {
 	const c: Record<string, unknown> = {};
@@ -78,5 +78,32 @@ describe('deleteImageAtElement', () => {
 		expect(() =>
 			deleteImageAtElement(detached.editor, document.createElement('img'))
 		).not.toThrow();
+	});
+});
+
+describe('mountFromElement (shared transient-mount rule)', () => {
+	it('prefers the editor wrap, then falls back to body', () => {
+		const wrap = document.createElement('div');
+		wrap.className = 'tiptap-wrap';
+		const inner = document.createElement('input');
+		wrap.appendChild(inner);
+		document.body.appendChild(wrap);
+		expect(mountFromElement(inner)).toBe(wrap);
+		const orphan = document.createElement('input');
+		document.body.appendChild(orphan);
+		expect(mountFromElement(orphan)).toBe(document.body);
+		expect(mountFromElement(null)).toBeNull();
+		wrap.remove();
+		orphan.remove();
+	});
+
+	it('editorMount resolves through the same rule (wrap wins)', () => {
+		const wrap = document.createElement('div');
+		wrap.className = 'tiptap-wrap';
+		const viewDom = document.createElement('div');
+		wrap.appendChild(viewDom);
+		document.body.appendChild(wrap);
+		expect(editorMount({ view: { dom: viewDom } } as never)).toBe(wrap);
+		wrap.remove();
 	});
 });

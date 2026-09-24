@@ -52,7 +52,13 @@ export {
 	type HandleSide,
 	type CellGeometry
 } from './table-handles';
-export { editorMount, syncPortalTheme, selectElement, deleteImageAtElement } from './menu-dom';
+export {
+	editorMount,
+	mountFromElement,
+	syncPortalTheme,
+	selectElement,
+	deleteImageAtElement
+} from './menu-dom';
 
 // --- Code-block language menu (for a host that re-skins the picker) ---
 export {
@@ -77,6 +83,7 @@ export {
 	FOCUS_GRACE_MS,
 	PICKER_CEILING_MS,
 	MAX_ALT_LENGTH,
+	MAX_STATUS_REARMS,
 	sanitizeImageAlt
 } from './upload';
 
@@ -93,8 +100,14 @@ export {
 export { focusPanelOnOpen, deferDocumentRefocus } from './panel-focus';
 
 // --- Placement / a11y primitives ---
-export { wrapIndex, roveFocus, focusEdge, handleMenuKeys, handleEscape } from './roving';
-export type { AnchorGap } from './placement';
+export {
+	wrapIndex,
+	roveFocus,
+	focusEdge,
+	handleMenuKeys,
+	handleEscape,
+	isTypingTarget
+} from './roving';
 export {
 	clampLeft,
 	attachBelowOrFlipAbove,

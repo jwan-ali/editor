@@ -219,14 +219,15 @@
 				toolbar,
 				find,
 				// Live wrappers (not captured values): a host swapping callbacks
-				// post-mount takes effect without remounting. Presence is
-				// snapshotted at mount so an absent onUpdate keeps the
-				// mount's `if (deps.onUpdate)` guard false and skips the
-				// per-transaction markdown serialization entirely.
+				// post-mount takes effect without remounting. onUpdate goes
+				// one step further as a getter: presence is evaluated per
+				// transaction, so adding a handler from `undefined` later
+				// starts serialization without a remount, while an absent
+				// handler keeps skipping it entirely.
 				onImageFiles: (files) => void uploadState.uploadAndInsertFiles(files),
 				uploadImage: (file, signal) => doUpload(file, signal),
 				isAlive: () => !cancelled && epoch === mountEpoch,
-				onUpdate: onUpdate ? (markdown) => onUpdate?.(markdown) : undefined,
+				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
 				onReady: onReady ? (fns) => onReady?.(fns) : undefined,
 				showImageStatus: (message) => showImageStatus(message),
 				onContentError: onContentError ? (message) => onContentError?.(message) : undefined
@@ -301,6 +302,7 @@
 				class="ed-imgstatus"
 				class:ed-imgok={isSuccess}
 				role={isSuccess ? 'status' : 'alert'}
+				aria-atomic="true"
 				onfocusin={() => uploadState.pauseStatusExpiry()}
 				onfocusout={() => uploadState.resumeStatusExpiry()}
 			>

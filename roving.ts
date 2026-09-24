@@ -109,6 +109,23 @@ function isInert(el: HTMLElement): boolean {
 	}
 }
 
+/** True when the event target is a text-entry field (input, textarea, or any
+ * contenteditable flavor including `plaintext-only`). Single home for the
+ * "skip while typing" guard so the panel keydown (`state/panel.svelte.ts`)
+ * and the mount keydown (`mount-editor.ts`) cannot drift — the latter
+ * additionally exempts the editor's own document, which it handles inline. */
+export function isTypingTarget(t: Element | null): boolean {
+	try {
+		return (
+			t?.closest?.(
+				'input, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
+			) != null
+		);
+	} catch {
+		return false;
+	}
+}
+
 /** Rove selector for toolbar-style buttons: native buttons plus the TipWrap
  * disabled proxies (`span.ed-tbc[tabindex="0"]` wrapping a disabled button —
  * see TipWrap.svelte). `roveFocus` already skips disabled/hidden buttons, so
