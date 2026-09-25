@@ -636,4 +636,55 @@ describe('find bar lifecycle', () => {
 		expect(panel.openMenu).toBe('color');
 		expect(clearSearch).toHaveBeenCalled();
 	});
+
+	it('validates an invalid literal before enabling regex', () => {
+		const storage = {
+			currentIndex: 0,
+			results: [],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const setUseRegex = vi.fn((value: boolean) => {
+			storage.useRegex = value;
+		});
+		const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
+		const s = createFindState(
+			() => ed,
+			() => null,
+			() => false
+		);
+		s.findTerm = '(unclosed';
+		s.toggleFindOption('regex');
+		expect(s.findPatternError).toBe(true);
+		expect(s.findRegex).toBe(false);
+		expect(setUseRegex).not.toHaveBeenCalled();
+		s.destroy();
+	});
+
+	it('allows regex to be disabled while a pending pattern is invalid', () => {
+		const storage = {
+			currentIndex: 0,
+			results: [],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: true
+		};
+		const setUseRegex = vi.fn((value: boolean) => {
+			storage.useRegex = value;
+		});
+		const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
+		const s = createFindState(
+			() => ed,
+			() => null,
+			() => false
+		);
+		s.syncFindState();
+		s.findTerm = '(unclosed';
+		s.toggleFindOption('regex');
+		expect(s.findRegex).toBe(false);
+		expect(s.findPatternError).toBe(false);
+		expect(setUseRegex).toHaveBeenCalledWith(false);
+		s.destroy();
+	});
 });

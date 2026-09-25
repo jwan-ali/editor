@@ -59,6 +59,8 @@
 	);
 	const isLink = $derived(bubble.contextMenu?.type === 'link');
 	const isImage = $derived(bubble.contextMenu?.type === 'image');
+	const liveHref = $derived(bubble.linkHref || bubble.contextMenu?.href || '');
+	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
 	const editLinkAction: ContextMenuAction = { id: 'editLink', label: 'Edit', hook: 'editLink' };
 
 	// Viewport clamping for the centered bubble: the template anchors it at
@@ -167,6 +169,16 @@
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
 	// which does not apply to the bubble.
 	function closeEditForm() {
+		try {
+			const editor = getEditor();
+			const href = editor?.getAttributes('link')?.href;
+			const active = editor?.isActive?.('link') ?? false;
+			bubble.linkHref = typeof href === 'string' ? href : '';
+			bubble.contextLinkHasLink = Boolean(href || active);
+		} catch {
+			bubble.linkHref = '';
+			bubble.contextLinkHasLink = false;
+		}
 		bubble.contextLinkOpen = false;
 		withEditor((ed) => ed.chain().focus().run());
 	}
@@ -227,7 +239,8 @@
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 	function anchorExtra(anchor = bubble.contextMenu): string {
 		if (!anchor) return '';
-		if (anchor.href ?? anchor.src) return anchor.href ?? anchor.src ?? '';
+		if (anchor.type === 'link') return bubble.linkHref || anchor.href || '';
+		if (anchor.src) return anchor.src;
 		try {
 			const sel = getEditor()?.state.selection;
 			return sel ? `${sel.from}:${sel.to}` : anchor.type;
@@ -279,18 +292,22 @@
 		action: ContextMenuAction,
 		actionType?: 'text' | 'link' | 'image' | 'table'
 	) {
-		if (action.id === 'open' && !isSafeHref(bubble.contextMenu?.href ?? bubble.contextMenu?.src))
-			return;
+		if (action.id === 'open' && !isSafeHref(liveTargetUrl)) return;
 		const target = bubble.contextMenu;
 		const targetExtra = anchorExtra(target);
 		const result = bubble.runMenuAction(action, actionType);
-		if (!isCopyAction(action.id)) return;
 		const ok = isPromiseResult(result) ? await result : result;
-		if (ok && bubble.contextMenu?.el === target?.el && anchorExtra(target) === targetExtra) {
+		if (!ok) {
+			bubble.announce(isCopyAction(action.id) ? 'Could not copy' : 'Action could not be completed');
+			return;
+		}
+		if (
+			isCopyAction(action.id) &&
+			bubble.contextMenu?.el === target?.el &&
+			anchorExtra(target) === targetExtra
+		) {
 			flashCopied(action.id, target, targetExtra);
 			bubble.announce('Copied');
-		} else if (!ok) {
-			bubble.announce('Could not copy');
 		}
 	}
 </script>
@@ -326,8 +343,8 @@
 			bind:linkInput={bubble.contextLinkInput}
 			bind:linkText={bubble.contextLinkText}
 			bind:linkTextInput={bubble.contextLinkTextInput}
-			hasLink={isLink}
-			href={bubble.contextMenu?.href ?? ''}
+			hasLink={bubble.contextLinkHasLink}
+			href={bubble.linkHref || bubble.contextMenu?.href || ''}
 			compact
 			{withEditor}
 			onclose={closeEditForm}
@@ -341,25 +358,18 @@
 	     URL still reveals itself on hover. -->
 	<div class="ed-linkcard">
 		<div class="ed-linkcard-url">
-			{#if isSafeHref(bubble.contextMenu?.href)}
-				<a
-					href={bubble.contextMenu?.href ?? '#'}
-					target="_blank"
-					rel="noopener noreferrer"
-					title={bubble.contextMenu?.href ?? ''}
-				>
-					{bubble.contextMenu?.href}
+			{#if isSafeHref(liveHref)}
+				<a href={liveHref} target="_blank" rel="noopener noreferrer" title={liveHref}>
+					{liveHref}
 				</a>
 			{:else}
-				<span title={bubble.contextMenu?.href ?? ''}>{bubble.contextMenu?.href}</span>
+				<span title={liveHref}>{liveHref}</span>
 			{/if}
 		</div>
 		<div class="ed-linkcard-actions">
 			{#each actions as action (action.id)}
 				{#if action.id !== 'editLink'}
-					{@const unsafeOpen =
-						action.id === 'open' &&
-						!isSafeHref(bubble.contextMenu?.href ?? bubble.contextMenu?.src)}
+					{@const unsafeOpen = action.id === 'open' && !isSafeHref(liveTargetUrl)}
 					{@const copied = isCopyAction(action.id) && copiedFor(action.id)}
 					{@const cardTip = unsafeOpen ? 'Unsafe link — not opened' : action.label}
 					<!-- Shared wrapper (see TipWrap): the copy confirmation

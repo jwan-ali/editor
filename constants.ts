@@ -42,6 +42,8 @@ export const PICKER_OPEN_MESSAGE =
  * polite status row as errors, with success styling). */
 export const IMAGE_INSERTED_MESSAGE = 'Image inserted.';
 
+export const IMAGE_INSERT_FAILED_MESSAGE = 'Image could not be inserted.';
+
 /** Summary notice after a multi-image paste/drop batch that fully succeeds. */
 export function imagesInsertedMessage(count: number): string {
 	return `${count} ${count === 1 ? 'image' : 'images'} inserted.`;

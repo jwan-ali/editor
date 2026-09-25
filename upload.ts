@@ -6,6 +6,7 @@ import type { Editor } from '@tiptap/core';
 import {
 	MAX_IMAGE_BYTES,
 	MAX_IMAGE_MB,
+	IMAGE_INSERT_FAILED_MESSAGE,
 	NON_IMAGE_MESSAGE,
 	SVG_NOT_SUPPORTED_MESSAGE,
 	UNSUPPORTED_IMAGE_MESSAGE,
@@ -72,6 +73,7 @@ export const FOCUS_GRACE_MS = 300;
  * Timing homes: picker timers live here (the picker's contract);
  * IMAGE_STATUS_MS lives in constants.ts with the other upload values. */
 export const PICKER_CEILING_MS = 5 * 60 * 1000;
+export const UPLOAD_FETCH_TIMEOUT_MS = 30 * 1000;
 
 /** Status-row focus-guard re-arm cap: deferring the fade past a focused
  * Retry/Dismiss is correct, but an unbounded re-arm churns a timer every
@@ -158,7 +160,7 @@ export function pickImageFile(
 			fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
 			window.clearTimeout(focusGraceTimer);
 			focusGraceTimer = window.setTimeout(() => {
-				if (!settled && (!input.files || input.files.length === 0)) settle(null);
+				if (!settled) settle(input.files?.[0] ?? null);
 			}, FOCUS_GRACE_MS);
 		};
 		const onWindowBlur = () => {
@@ -170,7 +172,7 @@ export function pickImageFile(
 			window.clearTimeout(fallbackTimer);
 		};
 		const onFallbackTimer = () => {
-			if (!settled && (!input.files || input.files.length === 0)) settle(null);
+			if (!settled) settle(input.files?.[0] ?? null);
 		};
 		let fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
 		const ceilingTimer = window.setTimeout(() => settle(null), PICKER_CEILING_MS);
@@ -208,45 +210,51 @@ export async function uploadImageFile(
 	// SVG is rejected explicitly: inline SVG can carry scripts and the image
 	// pipeline serves files without sanitization. The server enforces the
 	// same rule; this is the early UX path, not the security boundary.
-	if (file.type && file.type.toLowerCase() === 'image/svg+xml')
-		return { error: SVG_NOT_SUPPORTED_MESSAGE };
-	if (file.type && file.type.toLowerCase() === 'image/gif')
-		return { error: UNSUPPORTED_IMAGE_MESSAGE };
-	if (file.type && !file.type.startsWith('image/')) return { error: NON_IMAGE_MESSAGE };
+	const mime = file.type.toLowerCase();
+	if (mime === 'image/svg+xml') return { error: SVG_NOT_SUPPORTED_MESSAGE };
+	if (mime === 'image/gif') return { error: UNSUPPORTED_IMAGE_MESSAGE };
+	if (mime && !mime.startsWith('image/')) return { error: NON_IMAGE_MESSAGE };
 	if (file.size > MAX_IMAGE_BYTES)
 		return {
 			error: `Image too large (${(file.size / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_IMAGE_MB} MB).`
 		};
+	const requestController = new AbortController();
+	let timedOut = false;
+	const abortRequest = () => requestController.abort();
+	signal?.addEventListener('abort', abortRequest, { once: true });
+	const timeout = setTimeout(() => {
+		timedOut = true;
+		requestController.abort();
+	}, UPLOAD_FETCH_TIMEOUT_MS);
 	try {
 		const fd = new FormData();
 		fd.set('image', file);
-		let res: Response;
-		try {
-			res = await fetch(uploadUrl, { method: 'POST', body: fd, signal });
-		} catch (err) {
-			// Abort/offline vs server failure: hosts distinguish cancel from error.
-			if (err instanceof DOMException && err.name === 'AbortError') {
-				return { error: '' };
-			}
-			throw err;
-		}
+		const res = await fetch(uploadUrl, {
+			method: 'POST',
+			body: fd,
+			signal: requestController.signal
+		});
 		if (!res.ok) {
 			const body = (await res.json().catch(() => null)) as { message?: string } | null;
 			const detail = body?.message ? ` ${body.message}` : '';
 			return { error: `Image upload failed (HTTP ${res.status}).${detail}`.trim() };
 		}
-		// A 200 with a malformed body (no string url) must not reach the
-		// editor as `src=undefined` — treat it as a failure.
 		const body = (await res.json().catch(() => null)) as { url?: unknown } | null;
 		if (!body || typeof body.url !== 'string' || !body.url || !isSafeImageUrl(body.url)) {
 			return { error: 'Image upload failed: unexpected server response.' };
 		}
 		return { url: body.url };
 	} catch (err) {
-		// Surface the cause for diagnostics (network/CSP vs JSON) — the
-		// user-facing message stays stable so hosts can match on it.
+		const isAbortError = Boolean(
+			err && typeof err === 'object' && 'name' in err && err.name === 'AbortError'
+		);
+		if (signal?.aborted && !timedOut) return { error: '' };
+		if (timedOut || isAbortError) return { error: 'Image upload timed out.' };
 		console.error('Editor: image upload failed.', err);
 		return { error: 'Image upload failed.' };
+	} finally {
+		clearTimeout(timeout);
+		signal?.removeEventListener('abort', abortRequest);
 	}
 }
 
@@ -306,13 +314,20 @@ export async function uploadAndInsertImage(
 		detach();
 		return false;
 	}
+	const reportError = (message: string) => {
+		try {
+			onError(message);
+		} catch (error) {
+			console.error('Editor: image upload error handler failed.', error);
+		}
+	};
 	if (!isUploadResult(result)) {
-		onError('Image upload failed: unexpected server response.');
+		reportError('Image upload failed: unexpected server response.');
 		detach();
 		return false;
 	}
 	if ('error' in result) {
-		if (result.error) onError(result.error);
+		if (result.error) reportError(result.error);
 		detach();
 		return false;
 	}
@@ -330,8 +345,16 @@ export async function uploadAndInsertImage(
 							{ type: 'image', attrs: { src: result.url, alt: sanitizeImageAlt(file.name) } }
 						)
 						.run();
-		return inserted !== false;
-	} catch {
+		if (inserted === false) {
+			reportError(IMAGE_INSERT_FAILED_MESSAGE);
+			return false;
+		}
+		return true;
+	} catch (error) {
+		if (!signal?.aborted && !editor.isDestroyed) {
+			console.error('Editor: image insertion failed.', error);
+			reportError(IMAGE_INSERT_FAILED_MESSAGE);
+		}
 		return false;
 	} finally {
 		detach();

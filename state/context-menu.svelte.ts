@@ -10,6 +10,7 @@ import { contextMenuRegistry, editorMenus } from '../editor-menus';
 import { isPromiseResult, runContextAction } from '../actions';
 import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
 import { composedElementFromEvent, selectImageElement } from '../menu-dom';
+import { roveFocus } from '../roving';
 import { deferDocumentRefocus } from '../panel-focus';
 import { createHoverTracker } from './hover.svelte';
 
@@ -56,6 +57,7 @@ export function createContextMenuState(opts: {
 	let contextImageAltOpen = $state(false);
 	let contextImageAlt = $state('');
 	let contextImageAltInput = $state<HTMLInputElement | null>(null);
+	let contextLinkHasLink = $state(false);
 	// Mirror of the selection's link href for the toolbar-opened form: the
 	// template must not read the editor instance (deliberately a plain,
 	// non-$state variable in Editor.svelte).
@@ -66,6 +68,8 @@ export function createContextMenuState(opts: {
 	// Generation guard for the shared link form (same pattern as find's
 	// openEpoch): open A → quickly open B must not let A's tick reseed B.
 	let linkFormEpoch = 0;
+	type LinkDraftTarget = { anchor: HTMLElement | null; from: number | null; to: number | null };
+	let linkDraftTarget: LinkDraftTarget | null = null;
 	let liveMessage = $state('');
 	let liveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -79,13 +83,31 @@ export function createContextMenuState(opts: {
 		}, 0);
 	}
 
+	function currentLinkDraftTarget(): LinkDraftTarget {
+		if (contextMenu?.type === 'link') return { anchor: contextMenu.el, from: null, to: null };
+		try {
+			const selection = opts.getEditor()?.state.selection;
+			return {
+				anchor: null,
+				from: typeof selection?.from === 'number' ? selection.from : null,
+				to: typeof selection?.to === 'number' ? selection.to : null
+			};
+		} catch {
+			return { anchor: null, from: null, to: null };
+		}
+	}
+
+	function sameLinkDraftTarget(a: LinkDraftTarget | null, b: LinkDraftTarget): boolean {
+		return Boolean(a && a.anchor === b.anchor && a.from === b.from && a.to === b.to);
+	}
+
 	// Hover choreography (arm-on-hover, grace-close) lives in its own module;
 	// this state owns the bubble itself. The funnels below are passed in so
 	// every write still goes through setMenu.
 	const hover = createHoverTracker({
 		getMenus: () => opts.getMenus?.() ?? editorMenus,
 		getContainerEl: opts.getContainerEl,
-		isLinkFormOpen: () => contextLinkOpen,
+		isFormOpen: () => contextLinkOpen || contextImageAltOpen,
 		getMenu: () => contextMenu,
 		getMenuEl: () => contextMenuEl,
 		openMenu: (type, el) => openContextMenu(type, el),
@@ -115,20 +137,24 @@ export function createContextMenuState(opts: {
 	// refreshContextMenu forever.
 	//
 	function setMenu(menu: ContextMenuState | null) {
+		if (menu === null) hover.clearTimers();
 		if (menu === null && contextMenu === null && !contextLinkOpen && !contextImageAltOpen) return;
 		const replacesTarget =
 			menu !== null &&
 			contextMenu !== null &&
 			(menu.type !== contextMenu.type || menu.el !== contextMenu.el);
 		if (replacesTarget) {
+			hover.clearTimers();
 			keepOpenForKeyboardFocus = false;
 			contextLinkOpen = false;
 			contextImageAltOpen = false;
+			contextLinkHasLink = false;
 			opts.closeOrphanPalettes?.();
 		}
 		contextMenu = menu;
 		if (!menu) {
 			keepOpenForKeyboardFocus = false;
+			contextLinkHasLink = false;
 			activeContextEl = null;
 			opts.closeOrphanPalettes?.();
 		}
@@ -151,10 +177,7 @@ export function createContextMenuState(opts: {
 		if (!contextMenu) return;
 		keepOpenForKeyboardFocus = true;
 		await tick();
-		const el = contextMenuEl?.querySelector<HTMLElement>(
-			'.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex="0"]'
-		);
-		el?.focus();
+		roveFocus(contextMenuEl, '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex="0"]', null, 1);
 		queueMicrotask(() => {
 			keepOpenForKeyboardFocus = false;
 		});
@@ -165,15 +188,17 @@ export function createContextMenuState(opts: {
 		const x = rect.left + rect.width / 2;
 		activeContextEl = el;
 		const { y, below } = flipAboveBelow(rect, CONTEXT_MENU_FLIP_PX);
+		const href = type === 'link' ? (el.getAttribute('href') ?? undefined) : undefined;
 		setMenu({
 			type,
 			x,
 			y,
 			below,
 			el,
-			href: type === 'link' ? (el.getAttribute('href') ?? undefined) : undefined,
+			href,
 			src: type === 'image' ? (el.getAttribute('src') ?? undefined) : undefined
 		});
+		if (type === 'link') linkHref = href ?? '';
 	}
 
 	/** Selection geometry → bubble position: shared by the open path
@@ -228,8 +253,8 @@ export function createContextMenuState(opts: {
 			if (contextMenu) setMenu(null);
 			return;
 		}
-		// The link form and the find bar suppress selection menus.
-		if (contextLinkOpen || opts.getOpenMenu() === 'find') return;
+		// Context forms and the find bar suppress selection menus.
+		if (contextLinkOpen || contextImageAltOpen || opts.getOpenMenu() === 'find') return;
 		if (suppressSelectionMenu) return;
 		if (selectionPointerActive) {
 			if (contextMenu?.type === 'text') setMenu(null);
@@ -345,11 +370,14 @@ export function createContextMenuState(opts: {
 			}
 			const rect = activeContextEl.getBoundingClientRect();
 			const { y, below } = flipAboveBelow(rect, CONTEXT_MENU_FLIP_PX);
+			const href = activeContextEl.getAttribute('href') ?? contextMenu.href;
+			if (href !== undefined) linkHref = href;
 			setMenu({
 				...contextMenu,
 				x: rect.left + rect.width / 2,
 				y,
-				below
+				below,
+				href
 			});
 		}
 	}
@@ -462,33 +490,44 @@ export function createContextMenuState(opts: {
 			void openLinkForm('', 'replace').catch(() => {});
 			return true;
 		}
-		// Pick exactly the registry ctx shape ({ type, el, href?, src? }):
-		// the menu state also carries geometry (x/y/below) that actions must
-		// never see. Copy actions keep the bubble open so the caller can flash
-		// inline "Copied" feedback; everything else closes first.
 		const keepOpen = action.id === 'copy' || action.id === 'copyText';
-		if (!keepOpen) setMenu(null);
+		const liveHref =
+			targetType === 'link' ? (menu.el.getAttribute('href') ?? menu.href ?? linkHref) : menu.href;
+		if (targetType === 'link' && typeof liveHref === 'string') linkHref = liveHref;
 		const ctx = {
 			type: targetType,
 			el: menu.el,
-			href: menu.href,
+			href: liveHref,
 			src: menu.src
 		};
 		const registered = Object.hasOwn(contextMenuRegistry, action.id)
 			? contextMenuRegistry[action.id]
 			: undefined;
-		if (registered && action === registered) {
-			return runContextAction(editor, action.id, ctx);
+		let result: void | boolean | Promise<boolean>;
+		try {
+			if (registered && action === registered) {
+				result = runContextAction(editor, action.id, ctx);
+			} else {
+				if (editor.isEditable === false && !action.readonlySafe) return false;
+				result = action.run?.({ editor, ...ctx });
+			}
+		} catch (error) {
+			console.error('Editor: context action failed.', error);
+			return false;
 		}
-		if (editor.isEditable === false && !action.readonlySafe) return false;
-		const result = action.run?.({ editor, ...ctx });
+		const finish = (ok: boolean) => {
+			if (ok && !keepOpen && contextMenu?.el === menu.el && contextMenu.type === menu.type) {
+				setMenu(null);
+			}
+			return ok;
+		};
 		if (isPromiseResult(result)) {
 			return Promise.resolve(result).then(
-				(ok) => ok !== false,
+				(value) => finish(value !== false),
 				() => false
 			);
 		}
-		return result !== false;
+		return finish(result !== false);
 	}
 
 	/**
@@ -508,20 +547,26 @@ export function createContextMenuState(opts: {
 	async function openLinkForm(seedHref: string, mode: 'replace' | 'accumulate' = 'replace') {
 		if (opts.getReadonly()) return;
 		const epoch = ++linkFormEpoch;
-		contextLinkOpen = true;
 		const editor = opts.getEditor();
-		// getAttributes on a torn-down editor can throw — read defensively.
-		let editorHref: string;
+		const target = currentLinkDraftTarget();
+		const keepDraft = mode === 'accumulate' && sameLinkDraftTarget(linkDraftTarget, target);
+		let editorHref = '';
+		let hasLink: boolean;
 		try {
 			editorHref = editor?.getAttributes('link').href || '';
+			hasLink = Boolean(
+				editorHref ||
+				seedHref ||
+				(typeof editor?.isActive === 'function' && editor.isActive('link'))
+			);
 		} catch {
-			editorHref = '';
+			hasLink = Boolean(seedHref);
 		}
-		// The "open current link" affordance always shows the selection's real
-		// href, independent of the draft in the input.
-		linkHref = editorHref;
-		contextLinkUrl = mode === 'accumulate' ? contextLinkUrl || seedHref || editorHref : seedHref;
-		// Display-text seed: the selection's text, or the kept draft.
+		contextLinkOpen = true;
+		contextLinkHasLink = hasLink;
+		linkHref = editorHref || seedHref;
+		linkDraftTarget = target;
+		contextLinkUrl = keepDraft ? contextLinkUrl || seedHref || editorHref : seedHref || editorHref;
 		let selText = '';
 		try {
 			const sel = editor?.state.selection;
@@ -530,12 +575,10 @@ export function createContextMenuState(opts: {
 		} catch {
 			selText = '';
 		}
-		contextLinkText = mode === 'accumulate' ? contextLinkText || selText : selText;
+		contextLinkText = keepDraft ? contextLinkText || selText : selText;
 		await tick();
 		if (!contextLinkOpen) return;
 		if (epoch !== linkFormEpoch) return;
-		// Focus the field acted on next: an empty fresh form starts with the
-		// label, otherwise the URL (the paste target).
 		try {
 			const sel = editor?.state.selection;
 			const empty = sel?.empty ?? true;
@@ -565,14 +608,15 @@ export function createContextMenuState(opts: {
 			if (id === 'link') void openLinkForm('', 'accumulate').catch(() => {});
 		},
 		onClose: (id) => {
-			// The flag always clears — a displacement (link → palette) must
-			// not leak it and gate refreshContextMenu forever. Focus returns
+			// The flag always clears — a displacement (link → palette) must not
+			// leak it and gate refreshContextMenu forever. Focus returns
 			// only on explicit close (slot empty after closeHooks run during
 			// displacement the slot already holds the new menu), and only
 			// when focus didn't move to a host control meanwhile (outside
 			// press) — see deferDocumentRefocus.
 			if (id !== 'link') return;
 			contextLinkOpen = false;
+			contextLinkHasLink = false;
 			if (opts.getOpenMenu()) return;
 			deferDocumentRefocus({
 				getEditor: opts.getEditor,
@@ -657,6 +701,12 @@ export function createContextMenuState(opts: {
 		set linkHref(v: string) {
 			linkHref = v;
 		},
+		get contextLinkHasLink() {
+			return contextLinkHasLink;
+		},
+		set contextLinkHasLink(v: boolean) {
+			contextLinkHasLink = v;
+		},
 		get contextMenuEl() {
 			return contextMenuEl;
 		},
@@ -674,6 +724,10 @@ export function createContextMenuState(opts: {
 			destroyed = true;
 			keepOpenForKeyboardFocus = false;
 			selectionPointerActive = false;
+			contextLinkOpen = false;
+			contextImageAltOpen = false;
+			contextLinkHasLink = false;
+			linkDraftTarget = null;
 			cancelDeferred();
 			clearTimeout(liveTimer);
 			liveTimer = undefined;

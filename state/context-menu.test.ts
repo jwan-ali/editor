@@ -311,4 +311,65 @@ describe('context-menu state', () => {
 		// Refocus is deferred a microtask so an outside press can keep focus.
 		await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
 	});
+
+	it('keeps the image alt form open during a selection refresh', () => {
+		const editor = {
+			state: { selection: { from: 0, to: 4, empty: false } }
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		const image = document.createElement('img');
+		s.openContextMenu('image', image);
+		s.contextImageAltOpen = true;
+		s.refreshContextMenu();
+		expect(s.contextImageAltOpen).toBe(true);
+	});
+
+	it('tracks an existing link on a text selection', async () => {
+		const editor = {
+			getAttributes: () => ({ href: 'https://current.example' }),
+			isActive: () => true,
+			state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => 'Docs' } }
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		await s.openLinkForm('', 'replace');
+		expect(s.contextLinkHasLink).toBe(true);
+	});
+
+	it('does not reuse a link draft for a different anchor', async () => {
+		const editor = {
+			getAttributes: () => ({}),
+			isActive: () => false,
+			state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => '' } }
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		const first = document.createElement('a');
+		first.href = 'https://a.example';
+		const second = document.createElement('a');
+		second.href = 'https://b.example';
+		s.openContextMenu('link', first);
+		await s.openLinkForm(first.href, 'replace');
+		s.contextLinkUrl = 'draft-a';
+		s.openContextMenu('link', second);
+		await s.openLinkForm(second.href, 'accumulate');
+		expect(s.contextLinkUrl).toBe(second.href);
+	});
+
+	it('keeps a failed context action open and contains synchronous throws', () => {
+		const editor = { isDestroyed: false, isEditable: true, chain: () => ({}) } as never;
+		const s = makeState({ getEditor: () => editor });
+		const anchor = document.createElement('a');
+		s.openContextMenu('link', anchor);
+		expect(s.runMenuAction({ id: 'fail', label: 'Fail', run: () => false })).toBe(false);
+		expect(s.contextMenu).not.toBeNull();
+		expect(() =>
+			s.runMenuAction({
+				id: 'throws',
+				label: 'Throws',
+				run: () => {
+					throw new Error('boom');
+				}
+			})
+		).not.toThrow();
+		expect(s.contextMenu).not.toBeNull();
+	});
 });

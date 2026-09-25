@@ -22,6 +22,7 @@ import type { FindState } from './state/find.svelte';
 import { composedElementFromEvent } from './menu-dom';
 
 let lastReadonlyEditor: Editor | null = null;
+let editorOwnerUid = 0;
 
 /** Everything the tiptap wiring needs from Editor.svelte. */
 export type EditorInstanceDeps = {
@@ -86,7 +87,7 @@ export type EditorInstance = {
  * some OS/browser combos report no MIME for legitimate images — the server
  * sniffs; the client check is UX-only). */
 function imageFiles(list: FileList | null | undefined): File[] {
-	return [...(list ?? [])].filter((f) => !f.type || f.type.startsWith('image/'));
+	return [...(list ?? [])].filter((f) => !f.type || f.type.toLowerCase().startsWith('image/'));
 }
 
 /** Mixed clipboard (images + text/html): uploading the images must not eat
@@ -98,11 +99,19 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 		const plain = data.getData?.('text/plain') ?? '';
 		if (plain && plain.trim()) return true;
 		const html = data.getData?.('text/html') ?? '';
-		if (html && html.trim()) return true;
+		if (!html || !html.trim()) return false;
+		if (typeof DOMParser !== 'undefined') {
+			const body = new DOMParser().parseFromString(html, 'text/html').body;
+			const hasContent = (element: Element): boolean => {
+				if (element.textContent?.trim()) return true;
+				return [...element.children].some((child) => child.tagName !== 'IMG' && hasContent(child));
+			};
+			return hasContent(body);
+		}
+		return /\S/.test(html.replace(/<img\b[^>]*>/gi, '').replace(/<[^>]+>/g, ''));
 	} catch {
-		// getData can throw on detached payloads — treat as image-only.
+		return false;
 	}
-	return false;
 }
 /** Fresh fallback document for any content the schema cannot load. A
  * factory (not a shared const): the object is handed to tiptap's setContent,
@@ -119,6 +128,24 @@ function reportContentError(message: string, onError?: (message: string) => void
 	} catch (error) {
 		console.error('Editor: content-error handler failed.', error);
 	}
+}
+
+function currentUpdateHandler(deps: EditorInstanceDeps): ((markdown: string) => void) | undefined {
+	return deps.getOnUpdate ? deps.getOnUpdate() : deps.onUpdate;
+}
+
+function currentContentErrorHandler(
+	deps: EditorInstanceDeps
+): ((message: string) => void) | undefined {
+	return deps.getOnContentError ? deps.getOnContentError() : deps.onContentError;
+}
+
+function isContentValidationError(error: unknown): boolean {
+	return (
+		error instanceof Error &&
+		(error.message === '[tiptap error]: Invalid JSON content' ||
+			error.message === '[tiptap error]: Invalid HTML content')
+	);
 }
 
 /** `{}` is not a valid ProseMirror doc; fall back to an empty one.
@@ -155,9 +182,10 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 		editor.commands.setContent(content, { emitUpdate: false, errorOnInvalidContent: true });
 		return;
 	} catch (err) {
-		// Valid JSON but ProseMirror rejected the schema (unknown node type,
-		// illegal nesting from a DB corruption or a future extension that was
-		// saved without being registered on this client).
+		if (!isContentValidationError(err)) {
+			console.error('Editor: failed to apply valid stored content.', err);
+			return;
+		}
 		const message = err instanceof Error ? err.message : String(err);
 		reportContentError(
 			`Stored content failed schema validation — rendering an empty document. (${message})`,
@@ -165,9 +193,8 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 		);
 		try {
 			editor.commands.setContent(emptyDoc(), { emitUpdate: false, errorOnInvalidContent: true });
-		} catch (err) {
-			// Empty doc must always be valid; log a breadcrumb if even it throws.
-			console.error('Editor: failed to render the empty fallback document.', err);
+		} catch (fallbackError) {
+			console.error('Editor: failed to render the empty fallback document.', fallbackError);
 		}
 		return;
 	}
@@ -196,9 +223,10 @@ function buildEditorOptions(
 		contentType: 'json',
 		content:
 			initialValue && initialValue.trim()
-				? parseJsonContent(initialValue, deps.getOnContentError?.() ?? deps.onContentError)
+				? parseJsonContent(initialValue, currentContentErrorHandler(deps))
 				: '',
 		editable: !readonly,
+		coreExtensionOptions: { tabindex: { value: readonly ? '0' : undefined } },
 		enableContentCheck: true,
 		editorProps: {
 			attributes: editorAttributes,
@@ -258,11 +286,13 @@ function buildEditorOptions(
 			}
 		},
 		onUpdate: ({ editor: ed }: { editor: Editor }) => {
-			// Live presence check (not a mount snapshot): the getter is read
-			// per transaction so a host-added handler takes effect, while an
-			// absent handler skips the full-document serialization entirely.
-			const fn = deps.getOnUpdate?.() ?? deps.onUpdate;
-			if (fn) fn(ed.getMarkdown());
+			const fn = currentUpdateHandler(deps);
+			if (!fn) return;
+			try {
+				fn(ed.getMarkdown());
+			} catch (error) {
+				console.error('Editor: onUpdate handler failed.', error);
+			}
 		}
 	};
 }
@@ -291,12 +321,21 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	try {
 		editor = new Editor(editorOptions);
 	} catch (error) {
+		if (!isContentValidationError(error)) {
+			console.error('Editor: failed to create the editor instance.', error);
+			throw error;
+		}
 		const message = error instanceof Error ? error.message : String(error);
 		reportContentError(
 			`Stored content failed schema validation — rendering an empty document. (${message})`,
-			deps.getOnContentError?.() ?? deps.onContentError
+			currentContentErrorHandler(deps)
 		);
 		editor = new Editor({ ...editorOptions, content: emptyDoc() });
+	}
+	const editorOwnerId = `ed-editor-${++editorOwnerUid}`;
+	const viewDom = editor.view.dom as HTMLElement | undefined;
+	if (viewDom && typeof viewDom.setAttribute === 'function') {
+		viewDom.setAttribute('data-ed-editor-owner', editorOwnerId);
 	}
 
 	// Readonly task checkboxes: tiptap renders native inputs that stay
@@ -375,7 +414,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		editor.on('blur', () => {
 			// Opening a bubble palette is exempt: its trigger's press is
 			// preventDefault'd by the bubble, so focus should never leave.
-			if (isPaletteMenu(panel.openMenu) || bubble.contextLinkOpen || bubble.shouldKeepOpenOnBlur)
+			if (
+				isPaletteMenu(panel.openMenu) ||
+				bubble.contextLinkOpen ||
+				bubble.contextImageAltOpen ||
+				bubble.shouldKeepOpenOnBlur
+			)
 				return;
 			// bubble.close() (not a raw null): subordinates die with the bubble.
 			bubble.close();
@@ -408,14 +452,23 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	function editorKeydown(e: KeyboardEvent) {
 		const contextKey = e.key === 'ContextMenu' || e.key === 'F10';
 		if (contextKey) {
+			if (!deps.getMenus().enabled) return;
 			const target = composedElementFromEvent(e);
 			if (target?.closest?.('input, textarea')) return;
 			const editable = target?.closest?.(
 				'[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
 			);
 			if (editable && !containerEl?.contains(editable)) return;
+			const eventTarget = target?.closest?.('a, img') as HTMLElement | null;
+			const eventContextTarget =
+				eventTarget && containerEl?.contains(eventTarget)
+					? {
+							type: eventTarget.tagName === 'A' ? ('link' as const) : ('image' as const),
+							el: eventTarget
+						}
+					: null;
 			e.preventDefault();
-			const contextTarget = contextTargetAtSelection(editor);
+			const contextTarget = eventContextTarget ?? contextTargetAtSelection(editor);
 			if (contextTarget) bubble.openContextMenu(contextTarget.type, contextTarget.el);
 			else if (typeof editor.isActive === 'function' && editor.isActive('table'))
 				bubble.openTableMenu();
@@ -523,7 +576,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f')
 				return;
 			const t = composedElementFromEvent(e);
-			if (!t?.closest?.('.code-lang-menu')) return;
+			const menu = t?.closest?.('.code-lang-menu') as HTMLElement | null;
+			if (!menu) return;
+			const owner = menu.getAttribute('data-ed-editor-owner');
+			if (owner && owner !== editorOwnerId) return;
 			if (t?.closest?.('input, textarea')) return;
 			e.preventDefault();
 			e.stopPropagation();
@@ -570,8 +626,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			},
 			setJSON: (json) => {
 				const cur = current;
-				if (alive() && cur)
-					safeSetContent(cur, json, deps.getOnContentError?.() ?? deps.onContentError);
+				if (alive() && cur) safeSetContent(cur, json, currentContentErrorHandler(deps));
 			}
 		});
 	} catch (error) {

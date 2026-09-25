@@ -24,18 +24,18 @@ export const lowlight = createLowlight(common);
 
 let extrasRegistered = false;
 let extrasPromise: Promise<void> | null = null;
-/** Lazily load the three ops-y grammars missing from `common`.
- * Fire-and-forget from `createClientExtensions` (never awaited there — awaiting
- * a best-effort chunk blocked first paint on slow/offline networks), so a saved
- * powershell/dockerfile/nginx block renders via the `highlightAuto` fallback
- * until the grammars land. Also called from the language menu open path (a
- * no-op fast path once registered): a document without a code block still never
- * pays for these chunks unless the menu opens. The menu's rows are memoized on
- * the grammar-set key, so late registration recomputes them exactly once (and a
- * first open made before the chunks land simply shows the `common` set, then
- * rebuilds once they arrive). A failed load (offline chunk) resolves silently
- * and retries on the next call instead of rejecting into the caller and pinning
- * the failure. */
+const warmingEditors = new WeakSet<Editor>();
+/* * Lazily load the three ops-y grammars missing from `common`.
+ * Fire-and-forget when a document first contains a code block (never awaited
+ * there — awaiting a best-effort chunk blocked first paint on slow/offline
+ * networks), so a saved powershell/dockerfile/nginx block renders via the
+ * `highlightAuto` fallback until the grammars land. Also called from the language
+ * menu open path (a no-op fast path once registered). The menu's rows are
+ * memoized on the grammar-set key, so late registration recomputes them exactly
+ * once (and a first open made before the chunks land simply shows the `common`
+ * set, then rebuilds once they arrive). A failed load (offline chunk) resolves
+ * silently and retries on the next call instead of rejecting into the caller and
+ * pinning the failure. */
 export function ensureExtraGrammars(): Promise<void> {
 	if (extrasRegistered) return Promise.resolve();
 	if (!extrasPromise) {
@@ -57,14 +57,46 @@ export function ensureExtraGrammars(): Promise<void> {
 	return extrasPromise;
 }
 
+function firstCodeBlockPosition(editor: Editor): number | null {
+	if (editor.isDestroyed) return null;
+	let found: number | null = null;
+	editor.state.doc.descendants((node, pos) => {
+		if (node.type.name === 'codeBlock') {
+			found = pos;
+			return false;
+		}
+		return found === null;
+	});
+	return found;
+}
+
+function hasCodeBlock(editor: Editor): boolean {
+	return firstCodeBlockPosition(editor) !== null;
+}
+
+export function warmExtraGrammars(editor: Editor): void {
+	if (extrasRegistered || warmingEditors.has(editor) || !hasCodeBlock(editor)) return;
+	warmingEditors.add(editor);
+	void ensureExtraGrammars()
+		.then(() => {
+			if (!editor.isDestroyed && extrasRegistered && hasCodeBlock(editor)) {
+				refreshCodeBlockDecorations(editor);
+			}
+		})
+		.finally(() => warmingEditors.delete(editor));
+}
+
 export function refreshCodeBlockDecorations(editor: Editor): void {
-	if (editor.isDestroyed) return;
+	const position = firstCodeBlockPosition(editor);
+	if (position === null) return;
 	try {
+		const node = editor.state.doc.nodeAt(position);
+		if (!node) return;
 		const tr = editor.state.tr;
 		tr.setMeta('addToHistory', false);
 		tr.setMeta('preventUpdate', true);
 		tr.setMeta('lowlight-refresh', true);
-		tr.replaceWith(0, tr.doc.content.size, tr.doc.content);
+		tr.setNodeMarkup(position, undefined, { ...node.attrs });
 		editor.view.dispatch(tr);
 	} catch {
 		return;
@@ -170,12 +202,14 @@ let languageMenuUid = 0;
 export function buildLanguageMenu(opts: {
 	currentLanguage: string | null;
 	trigger: HTMLButtonElement | null;
+	ownerId?: string | null;
 	onPick: (language: string) => void;
 	/** Escape path — refocuses the trigger (shared floating-menu contract). */
 	onClose: () => void;
 }): LanguageMenu {
 	const el = document.createElement('div');
 	el.className = 'ed-panel ed-panel--menu code-lang-menu';
+	if (opts.ownerId) el.setAttribute('data-ed-editor-owner', opts.ownerId);
 	// No role on the outer panel: the listbox role lives on `listEl`, the
 	// scroll container, so the panel stays a plain container.
 	// Per-instance dark theme: the menu mounts on body (or shadow root),
@@ -341,7 +375,9 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		labelEl.className = 'code-lang-lbl';
 		trigger.append(buildChevron());
 		trigger.prepend(labelEl);
-		const initialLang = labelForId((node.attrs.language as string) ?? '');
+		const initialLanguage = (node.attrs.language as string) ?? '';
+		const initialLang = labelForId(initialLanguage);
+		code.className = initialLanguage ? `language-${initialLanguage}` : '';
 		labelEl.textContent = initialLang;
 		trigger.setAttribute('aria-label', `Code language: ${initialLang || 'auto'}`);
 
@@ -389,9 +425,11 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		editor.view.focus();
 	}
 	function buildMenu() {
+		const owner = trigger?.closest('.tiptap')?.getAttribute('data-ed-editor-owner') ?? '';
 		const m = buildLanguageMenu({
 			currentLanguage: (node.attrs.language as string | null) ?? null,
 			trigger,
+			ownerId: owner,
 			onPick: (value) => {
 				setLanguage(value || null);
 				close(false);
@@ -557,7 +595,10 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 	tabSize: 4
 }).extend({
 	onCreate() {
-		void ensureExtraGrammars().then(() => refreshCodeBlockDecorations(this.editor));
+		warmExtraGrammars(this.editor);
+	},
+	onTransaction() {
+		warmExtraGrammars(this.editor);
 	},
 	// Node view wraps the block in a container so an edit-mode language
 	// selector can sit on top of it. The `pre > code` structure is rebuilt

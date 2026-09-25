@@ -169,6 +169,9 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 		opts.close();
 		return true;
 	}
+	if (e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow')) {
+		if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+	}
 	if (typeof document === 'undefined') return false;
 	if (e.key === 'Home' || e.key === 'End') {
 		e.preventDefault();

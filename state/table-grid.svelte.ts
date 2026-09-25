@@ -37,6 +37,10 @@ export function createTableGridState(
 
 	function tableGridKeys(e: KeyboardEvent) {
 		if (handleEscape(e, closeMenu, getOpenTriggerEl())) return;
+		if (e.key === 'Tab') {
+			closeMenu();
+			return;
+		}
 		if (e.key === 'Enter' || e.key === ' ') {
 			// Native button activation already clicks: let it win on button
 			// targets so Enter/Space doesn't insert twice (keydown insert +
@@ -47,6 +51,16 @@ export function createTableGridState(
 			insertTableFromGrid();
 			return;
 		}
+		if (
+			(e.key === 'ArrowUp' ||
+				e.key === 'ArrowDown' ||
+				e.key === 'ArrowLeft' ||
+				e.key === 'ArrowRight' ||
+				e.key === 'Home' ||
+				e.key === 'End') &&
+			(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)
+		)
+			return;
 		const [dr, dc] = GRID_STEP[e.key] ?? [0, 0];
 		if (!dr && !dc) {
 			// Spreadsheet parity with the other floating surfaces (Home/End):

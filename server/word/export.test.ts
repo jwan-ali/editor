@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import JSZip from 'jszip';
 import { pageContentToDocx, sanitizeExportImages } from './export';
+import { MAX_DOCX_IMAGES } from './convert';
 
 // The export is a pure serialization: stored JSON → HTML (the editor's own
 // headless renderer) → WordprocessingML via html-to-docx. These tests pin the
@@ -47,6 +51,14 @@ describe('export image policy', () => {
 		expect(result.content?.[0].attrs?.src).toBe('');
 		expect(result.content?.[1].attrs?.src).toBe('/uploads/ok.png');
 	});
+
+	it('trims a safe local image source before export embedding', () => {
+		const result = sanitizeExportImages({
+			type: 'doc',
+			content: [{ type: 'image', attrs: { src: '  /uploads/ok.png  ' } }]
+		});
+		expect(result.content?.[0].attrs?.src).toBe('/uploads/ok.png');
+	});
 });
 
 describe('pageContentToDocx', () => {
@@ -71,6 +83,61 @@ describe('pageContentToDocx', () => {
 		expect(zip.file('word/document.xml')).not.toBeNull();
 	});
 
+	it('embeds a local uploaded image in the DOCX package', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-export-'));
+		const name = 'local.png';
+		const bytes = Buffer.from(
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+			'base64'
+		);
+		try {
+			await writeFile(join(dir, name), bytes);
+			const buf = await pageContentToDocx(
+				JSON.stringify({
+					type: 'doc',
+					content: [{ type: 'image', attrs: { src: `/uploads/${name}` } }]
+				}),
+				'Image',
+				dir
+			);
+			const zip = await JSZip.loadAsync(buf);
+			expect(Object.keys(zip.files).some((file) => file.startsWith('word/media/'))).toBe(true);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('embeds repeated local image references within the bounded budget', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-export-repeat-'));
+		const name = 'local.png';
+		const bytes = Buffer.from(
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+			'base64'
+		);
+		try {
+			await writeFile(join(dir, name), bytes);
+			const buf = await pageContentToDocx(
+				JSON.stringify({
+					type: 'doc',
+					content: Array.from({ length: 101 }, () => ({
+						type: 'image',
+						attrs: { src: `/uploads/${name}` }
+					}))
+				}),
+				'Images',
+				dir
+			);
+			const zip = await JSZip.loadAsync(buf);
+			const mediaFiles = Object.keys(zip.files).filter(
+				(file) => file.startsWith('word/media/') && file !== 'word/media/'
+			);
+			expect(mediaFiles.length).toBeGreaterThan(0);
+			expect(mediaFiles.length).toBeLessThanOrEqual(MAX_DOCX_IMAGES * 2);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
 	it('returns a non-empty buffer (content round-trips)', async () => {
 		const buf = await pageContentToDocx(JSON.stringify(doc), 'Install Guide');
 		expect(buf.byteLength).toBeGreaterThan(1000);
@@ -81,6 +148,14 @@ describe('pageContentToDocx', () => {
 		expect(buf.subarray(0, 2).toString()).toBe('PK');
 		const zip = await JSZip.loadAsync(buf);
 		expect(zip.file('word/document.xml')).not.toBeNull();
+	});
+
+	it('falls back for malformed nested content instead of throwing', async () => {
+		const buf = await pageContentToDocx(
+			JSON.stringify({ type: 'doc', content: { unexpected: true } }),
+			'Broken'
+		);
+		expect(buf.subarray(0, 2).toString()).toBe('PK');
 	});
 
 	it('falls back to an empty document for valid-JSON non-docs', async () => {

@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	caretCellInfo,
+	cellAtLogicalColumn,
 	computeHandles,
 	mergeOrSplit,
 	mergeOrSplitEnabled,
@@ -126,6 +127,32 @@ describe('pointerToCell', () => {
 		try {
 			const cell = pointerToCell(table, 120, 10);
 			expect(cell?.col).toBe(3);
+		} finally {
+			table.getBoundingClientRect = originalTableRect;
+			document.elementFromPoint = originalElementFromPoint;
+			table.remove();
+		}
+	});
+
+	it('keeps logical columns when a previous row spans cells', () => {
+		const table = document.createElement('table');
+		const firstRow = table.insertRow();
+		const spanning = firstRow.insertCell();
+		spanning.rowSpan = 2;
+		firstRow.insertCell();
+		firstRow.insertCell();
+		const secondRow = table.insertRow();
+		const second = secondRow.insertCell();
+		const third = secondRow.insertCell();
+		document.body.append(table);
+		const originalElementFromPoint = document.elementFromPoint;
+		document.elementFromPoint = vi.fn(() => second);
+		const originalTableRect = table.getBoundingClientRect.bind(table);
+		table.getBoundingClientRect = () => ({ ...CELL_RECT(0, 0), right: 150, bottom: 40 });
+		try {
+			expect(pointerToCell(table, 60, 30)?.col).toBe(2);
+			expect(cellAtLogicalColumn(secondRow, 2)).toBe(second);
+			expect(cellAtLogicalColumn(secondRow, 3)).toBe(third);
 		} finally {
 			table.getBoundingClientRect = originalTableRect;
 			document.elementFromPoint = originalElementFromPoint;

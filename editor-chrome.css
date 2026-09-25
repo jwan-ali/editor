@@ -367,11 +367,16 @@ button.ed-danger {
 /* Image upload feedback. */
 .ed-imgstatus {
 	display: flex;
+	min-width: 0;
 	align-items: center;
 	gap: 0.375rem;
 	padding: 0.375rem 0.5rem 2px;
 	font-size: 0.75rem;
 	color: var(--ed-destructive);
+}
+.ed-imgstatus .ed-grow {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 /* Success confirmation shares the row (same polite live region) in the
    normal foreground — destructive red would misread as an error. */

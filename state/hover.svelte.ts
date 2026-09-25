@@ -15,8 +15,8 @@ export function createHoverTracker(opts: {
 	/** Resolved menu config (never undefined). */
 	getMenus: () => EditorMenusConfig;
 	getContainerEl: () => HTMLElement | null | undefined;
-	/** The shared link form suppresses hover-open and grace-close. */
-	isLinkFormOpen: () => boolean;
+	isFormOpen?: () => boolean;
+	isLinkFormOpen?: () => boolean;
 	/** Current bubble, if any — grace-close applies to link/image menus only. */
 	getMenu: () => ContextMenuState | null;
 	/** The bubble's DOM element (a pointer over the menu counts as "on it"). */
@@ -47,6 +47,10 @@ export function createHoverTracker(opts: {
 		return null;
 	}
 
+	function isFormOpen(): boolean {
+		return Boolean(opts.isFormOpen?.() ?? opts.isLinkFormOpen?.() ?? false);
+	}
+
 	// Hover tracking: arm the open timer for the link/image under the pointer.
 	// Skipped while a drag is in progress (e.buttons), while the link form is
 	// open, or when the pointer is outside the editor container. The target
@@ -66,7 +70,7 @@ export function createHoverTracker(opts: {
 			hoverTargetEl = null;
 			return;
 		}
-		if (!t || opts.isLinkFormOpen() || !containerEl?.contains(t) || e.buttons !== 0) {
+		if (!t || isFormOpen() || !containerEl?.contains(t) || e.buttons !== 0) {
 			clearTimeout(hoverTimer);
 			hoverTimer = undefined;
 			hoverTargetEl = null;
@@ -90,10 +94,10 @@ export function createHoverTracker(opts: {
 				hoverTimer = setTimeout(() => {
 					hoverTargetEl = null;
 					hoverTimer = undefined;
-					// Re-check at fire time: a link form opened during the
-					// delay must suppress the bubble underneath it, and a
-					// pointer that already left must not flash the bubble.
-					if (opts.isLinkFormOpen()) return;
+					if (isFormOpen()) return;
+					const currentMenus = opts.getMenus();
+					const currentSection = currentMenus[type];
+					if (!currentMenus.enabled || currentSection?.event !== 'hover') return;
 					if (typeof document !== 'undefined' && !el.isConnected) return;
 					// Pointer demonstrably elsewhere — suppress the flash.
 					// (Containment counts as "on it". jsdom has no
@@ -118,7 +122,7 @@ export function createHoverTracker(opts: {
 		if (!menu || (menu.type !== 'link' && menu.type !== 'image')) return;
 		// The link form opening cancels any pending grace-close: the timer
 		// below would otherwise kill the newborn form via closeMenu.
-		if (opts.isLinkFormOpen()) {
+		if (isFormOpen()) {
 			clearTimeout(closeGraceTimer);
 			closeGraceTimer = undefined;
 			return;

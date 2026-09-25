@@ -262,6 +262,7 @@ export const slashCommands: SlashCommandItem[] = [
 			}
 			const controller = acquireUploadLock(editor, 'pick');
 			if (!controller) return;
+			const popupState = popupStates.get(editor) ?? null;
 			const container = slashMountRoot(editor);
 			const abortOnDestroy = () => controller.abort();
 			try {
@@ -270,13 +271,13 @@ export const slashCommands: SlashCommandItem[] = [
 				releaseUploadLock(editor, controller);
 				return;
 			}
-			setPopupUploading(editor, true);
+			setPopupUploading(editor, true, popupState);
 			let pickPromise: Promise<File | null>;
 			try {
 				pickPromise = pickImageFile('image/*', container, controller.signal);
 			} catch {
 				releaseUploadLock(editor, controller);
-				setPopupUploading(editor, false);
+				setPopupUploading(editor, false, popupState);
 				return;
 			}
 			pickPromise
@@ -289,7 +290,7 @@ export const slashCommands: SlashCommandItem[] = [
 				.catch(() => undefined)
 				.finally(() => {
 					releaseUploadLock(editor, controller);
-					setPopupUploading(editor, false);
+					setPopupUploading(editor, false, popupState);
 					try {
 						editor.off('destroy', abortOnDestroy);
 					} catch {
@@ -434,8 +435,13 @@ function lastSelectable(state: SlashCommandPopupState): number {
 // this flag is only its while-open mirror (synced in onStart).
 const popupStates = new WeakMap<Editor, SlashCommandPopupState>();
 
-function setPopupUploading(editor: Editor, uploading: boolean): void {
+function setPopupUploading(
+	editor: Editor,
+	uploading: boolean,
+	expected: SlashCommandPopupState | null
+): void {
 	const s = popupStates.get(editor);
+	if (s !== expected) return;
 	if (s) s.uploading = uploading;
 }
 
@@ -572,6 +578,14 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								exitSuggestion(view, slashCommandKey);
 								return true;
 							}
+							if (
+								(event.key === 'ArrowDown' ||
+									event.key === 'ArrowUp' ||
+									event.key === 'Home' ||
+									event.key === 'End') &&
+								(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
+							)
+								return false;
 							if (event.key === 'ArrowDown') {
 								event.preventDefault();
 								stepSelectable(state, 1);

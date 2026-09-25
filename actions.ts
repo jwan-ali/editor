@@ -89,11 +89,17 @@ export function runContextAction(
 	// still pass one): the explicit `editor` arg always wins. `type` is spread
 	// last so an explicit-but-undefined ctx.type cannot clobber the fallback.
 	const { editor: _ignored, type, ...rest } = ctx as RunContextActionCtx & { editor?: unknown };
-	const result = action.run({
-		editor,
-		...rest,
-		type: type ?? (rest.href ? 'link' : rest.src ? 'image' : 'table')
-	});
+	let result: void | boolean | Promise<boolean>;
+	try {
+		result = action.run({
+			editor,
+			...rest,
+			type: type ?? (rest.href ? 'link' : rest.src ? 'image' : 'table')
+		});
+	} catch (error) {
+		console.error(`runContextAction("${id}"): action failed.`, error);
+		return false;
+	}
 	// Propagate the action's outcome (unsafe-Open returns false; copy returns
 	// a Promise): void means dispatched. Matches context-menu state's
 	// `runMenuAction` contract so both dispatch paths agree.

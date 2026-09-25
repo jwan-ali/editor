@@ -220,6 +220,28 @@ describe('handleMenuKeys (shared floating-menu contract)', () => {
 		expect(e.defaultPrevented).toBe(false);
 	});
 
+	it('leaves modified navigation keys to the browser and assistive tech', () => {
+		const container = row(2);
+		const items = [...container.querySelectorAll('button')];
+		items[0].focus();
+		const e = new KeyboardEvent('keydown', {
+			key: 'ArrowRight',
+			ctrlKey: true,
+			cancelable: true
+		});
+		expect(
+			handleMenuKeys(e, {
+				container,
+				itemSelector: 'button',
+				close: vi.fn(),
+				trigger: null
+			})
+		).toBe(false);
+		expect(e.defaultPrevented).toBe(false);
+		expect(document.activeElement).toBe(items[0]);
+		container.remove();
+	});
+
 	it('other keys are not consumed', () => {
 		const close = vi.fn();
 		const e = new KeyboardEvent('keydown', { key: 'x' });

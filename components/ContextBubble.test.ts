@@ -128,6 +128,23 @@ describe('ContextBubble table section', () => {
 		}
 	});
 
+	it('Escape on a form button closes only the form', async () => {
+		const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
+		try {
+			await bubble.openLinkForm('', 'replace');
+			await tick();
+			const apply = document.body.querySelector('button[type="submit"]') as HTMLButtonElement;
+			apply.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+			);
+			await tick();
+			expect(bubble.contextLinkOpen).toBe(false);
+			expect(bubble.contextMenu).not.toBeNull();
+		} finally {
+			await unmount(instance);
+		}
+	});
+
 	it('re-clamps the bubble when the viewport resizes while it is open', async () => {
 		// jsdom has no layout (rect = 0), so stub a 600px bubble surface to
 		// exercise the clamp path instead of the unmeasured fallback. The

@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Editor, type JSONContent } from '@tiptap/core';
+import { MarkdownManager } from '@tiptap/markdown';
 import { isSafeCssColor } from './constants';
 import {
 	createClientExtensions,
@@ -111,6 +112,43 @@ describe('extensions factories', () => {
 		});
 		try {
 			expect(editor.getHTML()).toContain('data-ed-color="#ef4444"');
+		} finally {
+			editor.destroy();
+			host.remove();
+		}
+	});
+
+	it('drops unsafe table alignment values before rendering', async () => {
+		const extensions = await createImportExtensions();
+		const host = document.createElement('div');
+		document.body.append(host);
+		const editor = new Editor({
+			extensions,
+			element: host,
+			contentType: 'json',
+			content: {
+				type: 'doc',
+				content: [
+					{
+						type: 'table',
+						content: [
+							{
+								type: 'tableRow',
+								content: [
+									{
+										type: 'tableCell',
+										attrs: { align: 'center; position: fixed' },
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }]
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		});
+		try {
+			expect(editor.getHTML()).not.toContain('position: fixed');
 		} finally {
 			editor.destroy();
 			host.remove();
@@ -285,5 +323,18 @@ describe('extensions factories', () => {
 			editor.destroy();
 			host.remove();
 		}
+	});
+
+	it('rejects unsafe markdown image destinations and escapes image markdown', async () => {
+		const extensions = await createImportExtensions();
+		const manager = new MarkdownManager({ extensions });
+		const parsed = manager.parse('![x](javascript:alert(1))');
+		expect(JSON.stringify(parsed)).not.toContain('javascript:');
+		expect(JSON.stringify(parsed)).not.toContain('"type":"image"');
+		const rendered = manager.serialize({
+			type: 'doc',
+			content: [{ type: 'image', attrs: { src: '/uploads/a(b).png', alt: 'a]b', title: 'a "b"' } }]
+		});
+		expect(rendered).toContain('![a\\]b](</uploads/a(b).png> "a \\"b\\"")');
 	});
 });

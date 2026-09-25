@@ -162,7 +162,11 @@
 	{/if}
 	<div class="ed-form-row">
 		{#if !compact}
-			<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={close}>Cancel</button
+			<button
+				type="button"
+				class="ed-btn ed-btn--sm ed-btn--outline"
+				onclick={close}
+				onkeydown={closeOnEscape}>Cancel</button
 			>
 		{/if}
 		{#if compact}
@@ -200,22 +204,23 @@
 				class="ed-btn ed-btn--icon ed-danger"
 				aria-label="Remove link"
 				data-tip="Remove link"
+				onkeydown={closeOnEscape}
 				onclick={() => {
-					linkUrl = '';
-					linkText = '';
-					// Act first, close second (same order as Apply): the
-					// close path refocuses the document, which must land
-					// after the unlink chain runs.
 					const result = withEditor((e) =>
 						e.chain().focus().extendMarkRange('link').unsetLink().run()
 					);
-					if (result === false) return;
+					if (result === false) {
+						linkError = 'The link could not be removed.';
+						return;
+					}
+					linkUrl = '';
+					linkText = '';
 					close();
 				}}
 			>
 				<Unlink class="ed-ic" aria-hidden="true"></Unlink>
 			</button>
 		{/if}
-		<button type="submit" class="ed-btn ed-btn--sm">Apply</button>
+		<button type="submit" class="ed-btn ed-btn--sm" onkeydown={closeOnEscape}>Apply</button>
 	</div>
 </form>

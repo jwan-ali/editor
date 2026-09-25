@@ -25,6 +25,7 @@ import {
 } from '../upload-lock';
 import {
 	IMAGE_INSERTED_MESSAGE,
+	IMAGE_INSERT_FAILED_MESSAGE,
 	IMAGE_STATUS_MS,
 	PICKER_OPEN_MESSAGE,
 	UPLOAD_IN_FLIGHT_MESSAGE,
@@ -212,7 +213,7 @@ export function createUploadState(opts: {
 		const signal = controller.signal;
 		try {
 			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
-			if (!ok && !destroyed && imageStatus) {
+			if (!ok && !destroyed && !signal.aborted && !editor.isDestroyed) {
 				failedFiles = [file];
 				clearTimeout(statusTimer);
 				statusTimer = undefined;
@@ -256,15 +257,14 @@ export function createUploadState(opts: {
 				const ok = await uploadAndInsertImage(editor, file, opts.doUpload, collectError, signal);
 				if (signal.aborted || destroyed) break;
 				if (ok) inserted++;
-				else if (firstError) failed.push(file);
+				else failed.push(file);
 			}
 			if (destroyed) return;
-			if (failed.length > 0 && firstError) {
+			if (failed.length > 0) {
+				const error = firstError ?? IMAGE_INSERT_FAILED_MESSAGE;
 				failedFiles = failed;
 				showImageStatus(
-					inserted > 0
-						? `${inserted} of ${files.length} images inserted — ${firstError}`
-						: firstError
+					inserted > 0 ? `${inserted} of ${files.length} images inserted — ${error}` : error
 				);
 				// Retryable: disarm the fade like the single-file path.
 				clearTimeout(statusTimer);

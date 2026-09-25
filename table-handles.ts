@@ -35,9 +35,33 @@ export type CellGeometry = {
 	rect: DOMRect;
 };
 
+function occupiedColumnsBeforeRow(row: HTMLTableRowElement): Set<number> {
+	const table = row.closest('table');
+	const rows = table ? [...table.rows] : [];
+	const rowIndex = rows.indexOf(row);
+	const occupied = new Set<number>();
+	if (rowIndex < 0) return occupied;
+	for (let index = 0; index < rowIndex; index++) {
+		let column = 0;
+		for (const cell of rows[index].cells) {
+			while (occupied.has(column)) column++;
+			const rowSpan = cell.rowSpan || 1;
+			if (rowSpan > rowIndex - index) {
+				for (let offset = 0; offset < (cell.colSpan || 1); offset++) {
+					occupied.add(column + offset);
+				}
+			}
+			column += cell.colSpan || 1;
+		}
+	}
+	return occupied;
+}
+
 function logicalColumnIndex(row: HTMLTableRowElement, cell: HTMLTableCellElement): number {
+	const occupied = occupiedColumnsBeforeRow(row);
 	let column = 0;
 	for (const current of row.cells) {
+		while (occupied.has(column)) column++;
 		if (current === cell) return column + 1;
 		column += current.colSpan || 1;
 	}
@@ -48,8 +72,10 @@ export function cellAtLogicalColumn(
 	row: HTMLTableRowElement,
 	column: number
 ): HTMLTableCellElement | null {
+	const occupied = occupiedColumnsBeforeRow(row);
 	let currentColumn = 0;
 	for (const cell of row.cells) {
+		while (occupied.has(currentColumn)) currentColumn++;
 		const span = cell.colSpan || 1;
 		if (column > currentColumn && column <= currentColumn + span) return cell;
 		currentColumn += span;

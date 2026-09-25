@@ -12,8 +12,57 @@
 // ---------------------------------------------------------------------------
 
 import type { MarkdownManager } from '@tiptap/markdown';
+import { createNodeFromContent, getSchema, type JSONContent } from '@tiptap/core';
+import type { Schema } from '@tiptap/pm/model';
+import { isSafeCssColor } from '../constants';
+import { isSafeHref } from '../link-url';
 
 let managerPromise: Promise<MarkdownManager> | null = null;
+let schemaPromise: Promise<Schema> | null = null;
+
+async function getImportSchema(): Promise<Schema> {
+	schemaPromise ??= (async () => {
+		const { createImportExtensions } = await import('../extensions');
+		return getSchema(await createImportExtensions());
+	})().catch((err) => {
+		schemaPromise = null;
+		throw err;
+	});
+	return schemaPromise;
+}
+
+function hasSafeImportedAttributes(node: JSONContent): boolean {
+	const attrs = node.attrs ?? {};
+	if (node.type === 'image' && !isSafeHref(String(attrs.src ?? ''))) return false;
+	if (
+		(node.type === 'textStyle' || node.type === 'highlight') &&
+		attrs.color != null &&
+		!isSafeCssColor(attrs.color)
+	)
+		return false;
+	if (
+		(node.type === 'tableCell' || node.type === 'tableHeader') &&
+		attrs.align != null &&
+		!['left', 'center', 'right'].includes(String(attrs.align))
+	)
+		return false;
+	if (
+		(node.type === 'heading' || node.type === 'paragraph') &&
+		attrs.textAlign != null &&
+		!['left', 'center', 'right', 'justify'].includes(String(attrs.textAlign))
+	)
+		return false;
+	for (const mark of node.marks ?? []) {
+		if (mark.type === 'link' && !isSafeHref(String(mark.attrs?.href ?? ''))) return false;
+		if (
+			(mark.type === 'textStyle' || mark.type === 'highlight') &&
+			mark.attrs?.color != null &&
+			!isSafeCssColor(mark.attrs.color)
+		)
+			return false;
+	}
+	return (node.content ?? []).every(hasSafeImportedAttributes);
+}
 
 async function getManager(): Promise<MarkdownManager> {
 	managerPromise ??= (async () => {
@@ -56,5 +105,15 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
 	}
 	const manager = await getManager();
 	const doc = manager.parse(markdown);
+	if (doc.content && doc.content.length > 0) {
+		try {
+			createNodeFromContent(doc, await getImportSchema(), { errorOnInvalidContent: true });
+		} catch (error) {
+			throw new Error('Imported markdown produced invalid editor content.', { cause: error });
+		}
+	}
+	if (!hasSafeImportedAttributes(doc)) {
+		throw new Error('Imported markdown contained unsafe editor content.');
+	}
 	return doc.content && doc.content.length > 0 ? JSON.stringify(doc) : '';
 }

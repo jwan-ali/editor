@@ -107,12 +107,11 @@ export function createFindState(
 	// and shows an inline hint until the pattern parses.
 	let findPatternError = $state(false);
 
-	/** True when the current term cannot run as a regex. Empty is valid. */
-	function isInvalidRegex(): boolean {
-		if (!findRegex || !findTerm) return false;
-		if (/\(\?<([=!])|\\[1-9]|\\k<|\\C|\\Q|\\E/.test(findTerm)) return true;
+	function isInvalidRegex(term = findTerm, useRegex = findRegex): boolean {
+		if (!useRegex || !term) return false;
+		if (/\(\?<([=!])|\\[1-9]|\\k<|\\C|\\Q|\\E/.test(term)) return true;
 		try {
-			new RegExp(findTerm);
+			new RegExp(term);
 			return false;
 		} catch {
 			return true;
@@ -176,25 +175,37 @@ export function createFindState(
 	function toggleFindOption(option: 'case' | 'word' | 'regex') {
 		const cmds = findCommands();
 		if (!cmds) return;
+		if (option === 'regex') {
+			cancelFindDebounce();
+			const next = !findRegex;
+			if (next && isInvalidRegex(findTerm, true)) {
+				findPatternError = true;
+				return;
+			}
+			findRegex = next;
+			try {
+				cmds.setUseRegex(next);
+				if (findTerm) cmds.setSearchTerm(findTerm);
+			} catch {
+				findRegex = !next;
+				findPatternError = true;
+				return;
+			}
+			findPatternError = false;
+			afterFindCommand();
+			return;
+		}
 		const hadPatternError = findPatternError;
 		flushFindTerm();
 		if (!hadPatternError && findPatternError) return;
 		if (option === 'case') {
 			findCaseSensitive = !findCaseSensitive;
 			cmds.setCaseSensitive(findCaseSensitive);
-		} else if (option === 'word') {
+		} else {
 			findWholeWord = !findWholeWord;
 			cmds.setWholeWord(findWholeWord);
-		} else {
-			const next = !findRegex;
-			if (next && isInvalidRegex()) {
-				findPatternError = true;
-				return;
-			}
-			findRegex = next;
-			cmds.setUseRegex(next);
 		}
-		if (hadPatternError && option !== 'regex') return;
+		if (hadPatternError) return;
 		findPatternError = false;
 		afterFindCommand();
 	}

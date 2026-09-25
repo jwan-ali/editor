@@ -140,6 +140,7 @@
 		) {
 			return;
 		}
+		if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
 		const root = e.currentTarget as HTMLElement | null;
 		if (!root) return;
 		e.preventDefault();

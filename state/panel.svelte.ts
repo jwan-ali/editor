@@ -153,14 +153,16 @@ export function createPanelState(opts: {
 	const triggerEls = new SvelteMap<MenuId, HTMLElement>();
 
 	const triggerAction: Action<HTMLElement, MenuId> = (el, id) => {
-		triggerEls.set(id, el);
+		let currentId = id;
+		triggerEls.set(currentId, el);
 		return {
 			update: (next: MenuId) => {
-				triggerEls.set(next, el);
-				if (next !== id && triggerEls.get(id) === el) triggerEls.delete(id);
+				if (triggerEls.get(currentId) === el) triggerEls.delete(currentId);
+				currentId = next;
+				triggerEls.set(currentId, el);
 			},
 			destroy: () => {
-				if (triggerEls.get(id) === el) triggerEls.delete(id);
+				if (triggerEls.get(currentId) === el) triggerEls.delete(currentId);
 			}
 		};
 	};

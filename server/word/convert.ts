@@ -37,6 +37,7 @@ export const MAX_DOCX_BYTES = 50 * 1024 * 1024;
 export const MAX_DOCX_IMAGES = 100;
 export const MAX_DOCX_IMAGE_BYTES = 50 * 1024 * 1024;
 export const MAX_DOCX_CONTENT_BYTES = 10 * 1024 * 1024;
+export const MAX_DOCX_HTML_BYTES = 20 * 1024 * 1024;
 export const MAX_DOCX_ENTRIES = 10_000;
 export const MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
 
@@ -54,10 +55,91 @@ export function sumDocxUncompressedBytes(entries: readonly unknown[]): number {
 	}, 0);
 }
 
+type ZipEntryStream = {
+	on: (event: string, callback: (value?: unknown) => void) => ZipEntryStream;
+	resume: () => ZipEntryStream;
+	pause: () => ZipEntryStream;
+};
+
+type ZipEntryWithStream = {
+	dir?: unknown;
+	internalStream?: (type: 'nodebuffer') => ZipEntryStream;
+};
+
+function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
+	const candidate = entry as ZipEntryWithStream | null;
+	if (!candidate || typeof candidate.internalStream !== 'function') {
+		return Promise.reject(new Error('Word document contains an unreadable ZIP entry.'));
+	}
+	return new Promise<number>((resolve, reject) => {
+		const stream = candidate.internalStream!('nodebuffer');
+		let bytes = 0;
+		let settled = false;
+		const fail = (error: unknown) => {
+			if (settled) return;
+			settled = true;
+			try {
+				stream.pause();
+			} catch {
+				reject(error instanceof Error ? error : new Error(String(error)));
+				return;
+			}
+			reject(error instanceof Error ? error : new Error(String(error)));
+		};
+		stream.on('data', (value) => {
+			if (settled) return;
+			if (!(value instanceof Uint8Array)) {
+				fail(new Error('Word document contains an invalid ZIP entry.'));
+				return;
+			}
+			bytes += value.byteLength;
+			if (bytes > maxBytes) {
+				fail(new Error('Word document expands beyond the allowed size.'));
+			}
+		});
+		stream.on('error', fail);
+		stream.on('end', () => {
+			if (settled) return;
+			settled = true;
+			resolve(bytes);
+		});
+		try {
+			stream.resume();
+		} catch (error) {
+			fail(error);
+		}
+	});
+}
+
+export async function assertDocxArchiveSize(
+	entries: readonly unknown[],
+	maxBytes = MAX_DOCX_UNCOMPRESSED_BYTES
+): Promise<number> {
+	if (entries.length > MAX_DOCX_ENTRIES) {
+		throw new Error('Word document contains too many entries.');
+	}
+	if (sumDocxUncompressedBytes(entries) > maxBytes) {
+		throw new Error('Word document expands beyond the allowed size.');
+	}
+	let actualBytes = 0;
+	for (const entry of entries) {
+		if ((entry as { dir?: unknown } | null)?.dir === true) continue;
+		actualBytes += await countStreamedEntry(entry, maxBytes - actualBytes);
+		if (actualBytes > maxBytes) {
+			throw new Error('Word document expands beyond the allowed size.');
+		}
+	}
+	return actualBytes;
+}
+
 /** Injectable public base path for written images (tests point `uploadsDir`
  * at a temp dir whose URL is unresolvable — pass the matching base there).
  * Defaults to the WebLARS `/uploads` mount. */
 const DEFAULT_UPLOADS_BASE = '/uploads';
+
+function assertByteLimit(value: string, maxBytes: number, message: string): void {
+	if (Buffer.byteLength(value, 'utf8') > maxBytes) throw new Error(message);
+}
 
 /** Host-injected dependencies — the WebLARS implementations live in `$lib/server`.
  * Kept required (not defaulted) so the module's portability contract can't silently regress. */
@@ -104,12 +186,7 @@ export async function docxToPageContent(
 	}
 	const archive = await JSZip.loadAsync(buffer);
 	const entries = Object.values(archive.files);
-	if (entries.length > MAX_DOCX_ENTRIES)
-		throw new Error('Word document contains too many entries.');
-	const uncompressedBytes = sumDocxUncompressedBytes(entries);
-	if (uncompressedBytes > MAX_DOCX_UNCOMPRESSED_BYTES) {
-		throw new Error('Word document expands beyond the allowed size.');
-	}
+	await assertDocxArchiveSize(entries);
 	// mammoth is a big pure-JS dependency used only by this import surface —
 	// dynamically imported so it never loads at startup.
 	const { convertToHtml, images } = await import('mammoth');
@@ -128,19 +205,17 @@ export async function docxToPageContent(
 			{ buffer },
 			{
 				convertImage: images.imgElement(async (image) => {
-					// Base64 read is the documented mammoth API; the buffer is
-					// sniffed so only supported raster formats (PNG/JPEG/WebP) are
-					// written — matching the rest of the app's upload handling.
-					// Oversized, unsniffable or unwritable images are skipped
-					// (empty src → dropped downstream): embedding a multi-MB
-					// data-URI would trip the markdown cap into a 500 anyway.
-					const raw = Buffer.from(await image.read('base64'), 'base64');
 					if (
-						raw.length > MAX_IMAGE_BYTES ||
 						saved >= MAX_DOCX_IMAGES ||
-						imageBytes + raw.length > MAX_DOCX_IMAGE_BYTES
-					)
+						imageBytes >= MAX_DOCX_IMAGE_BYTES ||
+						!/^image\/(?:png|jpe?g|webp)$/i.test(image.contentType)
+					) {
 						return { src: '' };
+					}
+					const raw = Buffer.from(await image.readAsBuffer());
+					if (raw.length > MAX_IMAGE_BYTES || imageBytes + raw.length > MAX_DOCX_IMAGE_BYTES) {
+						return { src: '' };
+					}
 					const sniffed = helpers.sniffImage(raw);
 					if (!sniffed || !/^[a-z0-9]+$/i.test(sniffed.ext)) return { src: '' };
 					try {
@@ -164,10 +239,15 @@ export async function docxToPageContent(
 
 	let content: string;
 	try {
-		content = await markdownToPageContent(helpers.htmlToMarkdown(result.value));
-		if (Buffer.byteLength(content, 'utf8') > MAX_DOCX_CONTENT_BYTES) {
-			throw new Error('Converted Word document is too large.');
-		}
+		assertByteLimit(
+			result.value,
+			MAX_DOCX_HTML_BYTES,
+			'Converted Word document HTML is too large.'
+		);
+		const markdown = helpers.htmlToMarkdown(result.value);
+		assertByteLimit(markdown, MAX_DOCX_CONTENT_BYTES, 'Converted Word document is too large.');
+		content = await markdownToPageContent(markdown);
+		assertByteLimit(content, MAX_DOCX_CONTENT_BYTES, 'Converted Word document is too large.');
 	} catch (error) {
 		await Promise.all(writtenFiles.map((path) => unlink(path).catch(() => undefined)));
 		throw error;
@@ -181,10 +261,16 @@ export async function docxToPageContent(
 }
 
 /** Title truncation for Word import/export (headings + core-properties):
- * single home so the two surfaces cannot drift. Units are UTF-16 chars
+ * single home so the two surfaces cannot drift. Units are Unicode code points
  * (titles are short UI strings, not byte-budgeted filenames — see
  * `MAX_FILENAME_BYTES` for the byte side). */
 export const WORD_TITLE_MAX = 200;
+
+export function truncateWordTitle(title: string, maxLength = WORD_TITLE_MAX): string {
+	if (title.length <= maxLength) return title;
+	return Array.from(title).slice(0, maxLength).join('');
+}
+
 /** First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated, or null. */
 function extractTitle(html: string, decodeEntities: (s: string) => string): string | null {
 	const m = html.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i);
@@ -192,7 +278,7 @@ function extractTitle(html: string, decodeEntities: (s: string) => string): stri
 	// Strip tags without breaking on `a > b`: only `<letter …>` looks like a tag.
 	const text = decodeEntities(m[1].replace(/<\/?[a-zA-Z][^>]*>/g, '')).trim();
 	if (!text) return null;
-	return text.length > WORD_TITLE_MAX ? text.slice(0, WORD_TITLE_MAX) : text;
+	return truncateWordTitle(text);
 }
 
 /**

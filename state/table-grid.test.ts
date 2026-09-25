@@ -142,4 +142,17 @@ describe('table-grid state', () => {
 		s.tableGridKeys(new KeyboardEvent('keydown', { key: 'Home' }));
 		expect(s.tableHover).toEqual({ rows: 1, cols: 1 });
 	});
+
+	it('Tab dismisses the grid without preventing the browser default', () => {
+		const close = vi.fn();
+		const s = createTableGridState(
+			() => null,
+			close,
+			() => null
+		);
+		const e = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+		s.tableGridKeys(e);
+		expect(close).toHaveBeenCalledOnce();
+		expect(e.defaultPrevented).toBe(false);
+	});
 });

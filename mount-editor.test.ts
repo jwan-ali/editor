@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Editor as TiptapEditor } from '@tiptap/core';
 
 // wireEditorInstance is Editor.svelte's extracted tiptap wiring. The tiptap
@@ -46,6 +46,19 @@ vi.mock('@tiptap/core', async (importOriginal) => {
 });
 
 const { wireEditorInstance } = await import('./mount-editor');
+const activeInstances: { teardown: () => void }[] = [];
+async function trackedWireEditorInstance(
+	deps: Parameters<typeof wireEditorInstance>[0]
+): ReturnType<typeof wireEditorInstance> {
+	const instance = await wireEditorInstance(deps);
+	if (instance) activeInstances.push(instance);
+	return instance;
+}
+afterEach(() => {
+	for (const instance of activeInstances) instance.teardown();
+	activeInstances.length = 0;
+	document.body.replaceChildren();
+});
 import { createPanelState } from './state/panel.svelte';
 import { createFindState } from './state/find.svelte';
 
@@ -122,7 +135,7 @@ beforeEach(() => {
 describe('wireEditorInstance', () => {
 	it('creates the editor editable in edit mode and wires the wrapper keydown', async () => {
 		const deps = makeDeps();
-		const inst = await wireEditorInstance(deps);
+		const inst = await trackedWireEditorInstance(deps);
 		expect(inst).not.toBeNull();
 		expect((editorStub.opts as { editable?: boolean }).editable).toBe(true);
 		expect((editorStub.opts as { enableContentCheck?: boolean }).enableContentCheck).toBe(true);
@@ -138,17 +151,21 @@ describe('wireEditorInstance', () => {
 
 	it('creates the editor non-editable in readonly mode and binds keydown on document', async () => {
 		const deps = makeDeps({ readonly: true });
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		expect((editorStub.opts as { editable?: boolean }).editable).toBe(false);
 		expect(
 			(editorStub.opts as { editorProps: { attributes: Record<string, string> } }).editorProps
 				.attributes['aria-readonly']
 		).toBe('true');
+		expect(
+			(editorStub.opts as { coreExtensionOptions?: { tabindex?: { value?: string } } })
+				.coreExtensionOptions?.tabindex?.value
+		).toBe('0');
 	});
 
 	it('Escape closes the bubble and the panel slot (bubble.close, not a raw null)', async () => {
 		const deps = makeDeps();
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		deps.containerEl.dispatchEvent(
 			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
 		);
@@ -160,14 +177,14 @@ describe('wireEditorInstance', () => {
 		const deps = makeDeps();
 		const legacy = (deps as Record<string, unknown>).bubble;
 		const aliased = { ...deps, bubble: undefined, ctx: legacy };
-		const inst = await wireEditorInstance(aliased as never);
+		const inst = await trackedWireEditorInstance(aliased as never);
 		expect(inst).not.toBeNull();
 		inst!.teardown();
 	});
 
 	it('Ctrl+F force-opens the find bar with the toolbar trigger anchor', async () => {
 		const deps = makeDeps();
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const trigger = document.createElement('button');
 		deps.panel.triggerAction(trigger, 'find');
 		// getFindTrigger is the Ctrl+F anchor the openFindBar path reads back.
@@ -184,7 +201,7 @@ describe('wireEditorInstance', () => {
 
 	it('Cmd/Ctrl+K opens the shared link form at its toolbar trigger', async () => {
 		const deps = makeDeps();
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const trigger = document.createElement('button');
 		document.body.append(trigger);
 		deps.panel.triggerAction(trigger, 'link');
@@ -202,7 +219,7 @@ describe('wireEditorInstance', () => {
 
 	it('the context-menu key opens and focuses editor actions', async () => {
 		const deps = makeDeps();
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const event = new KeyboardEvent('keydown', {
 			key: 'ContextMenu',
 			bubbles: true,
@@ -218,9 +235,23 @@ describe('wireEditorInstance', () => {
 		expect(bubble.focusContextMenu).toHaveBeenCalled();
 	});
 
+	it('does not intercept the context-menu key when menus are disabled', async () => {
+		const deps = makeDeps({ getMenus: () => ({ enabled: false }) as never });
+		await trackedWireEditorInstance(deps);
+		const event = new KeyboardEvent('keydown', {
+			key: 'F10',
+			bubbles: true,
+			cancelable: true
+		});
+		deps.containerEl.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(false);
+		const bubble = deps.bubble as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
+		expect(bubble.refreshContextMenu).not.toHaveBeenCalled();
+	});
+
 	it('Ctrl+F from the body-portalled language menu opens find (portal bridge)', async () => {
 		const deps = makeDeps();
-		const inst = await wireEditorInstance(deps);
+		const inst = await trackedWireEditorInstance(deps);
 		const menu = document.createElement('div');
 		menu.className = 'code-lang-menu';
 		const row = document.createElement('button');
@@ -246,7 +277,7 @@ describe('wireEditorInstance', () => {
 		const onReady = vi.fn();
 		const alive = { value: true };
 		const deps = makeDeps({ onReady, isAlive: () => alive.value });
-		const inst = await wireEditorInstance(deps);
+		const inst = await trackedWireEditorInstance(deps);
 		expect(onReady).toHaveBeenCalledTimes(1);
 		const fns = onReady.mock.calls[0][0];
 		expect(fns.getJSON()).toBe('{"type":"doc"}');
@@ -263,7 +294,7 @@ describe('wireEditorInstance', () => {
 
 	it('setJSON parses and forwards to setContent', async () => {
 		const deps = makeDeps();
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const fns = deps.onReady.mock.calls[0][0];
 		fns.setJSON('{"type":"doc"}');
 		expect(editorStub.commands.setContent).toHaveBeenCalledTimes(1);
@@ -275,15 +306,47 @@ describe('wireEditorInstance', () => {
 	it('uses the console fallback when no content-error callback is supplied', async () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const deps = makeDeps({ initialValue: 'not json' });
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		expect(warn).toHaveBeenCalledWith(expect.stringContaining('not valid JSON'));
 		warn.mockRestore();
+	});
+
+	it('falls back only for Tiptap content-validation failures', async () => {
+		const onContentError = vi.fn();
+		editorStub.commands.setContent.mockImplementationOnce(() => {
+			throw new Error('[tiptap error]: Invalid JSON content');
+		});
+		const deps = makeDeps({ onContentError });
+		await trackedWireEditorInstance(deps);
+		const fns = deps.onReady.mock.calls[0][0];
+		fns.setJSON('{"type":"doc"}');
+		expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
+		expect(onContentError).toHaveBeenCalledWith(expect.stringContaining('schema validation'));
+	});
+
+	it('does not clear or report content corruption when applying valid content fails', async () => {
+		const onContentError = vi.fn();
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		editorStub.commands.setContent.mockImplementationOnce(() => {
+			throw new Error('plugin dispatch failed');
+		});
+		const deps = makeDeps({ onContentError });
+		await trackedWireEditorInstance(deps);
+		const fns = deps.onReady.mock.calls[0][0];
+		fns.setJSON('{"type":"doc"}');
+		expect(editorStub.commands.setContent).toHaveBeenCalledTimes(1);
+		expect(onContentError).not.toHaveBeenCalled();
+		expect(consoleError).toHaveBeenCalledWith(
+			'Editor: failed to apply valid stored content.',
+			expect.any(Error)
+		);
+		consoleError.mockRestore();
 	});
 
 	it("setJSON('') clears silently — empty is not corruption", async () => {
 		const onContentError = vi.fn();
 		const deps = makeDeps({ onContentError });
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const fns = deps.onReady.mock.calls[0][0];
 		fns.setJSON('');
 		fns.setJSON('   ');
@@ -298,7 +361,7 @@ describe('wireEditorInstance', () => {
 	it('emits markdown through onUpdate and wires the edit-mode events', async () => {
 		const onUpdate = vi.fn();
 		const deps = makeDeps({ onUpdate });
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const opts = editorStub.opts as {
 			onUpdate: (p: { editor: TiptapEditor }) => void;
 		};
@@ -311,11 +374,27 @@ describe('wireEditorInstance', () => {
 		expect(types).toContain('blur');
 	});
 
+	it('contains host onUpdate exceptions', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const deps = makeDeps({
+			onUpdate: () => {
+				throw new Error('host failed');
+			}
+		});
+		await trackedWireEditorInstance(deps);
+		const opts = editorStub.opts as {
+			onUpdate: (p: { editor: TiptapEditor }) => void;
+		};
+		expect(() => opts.onUpdate({ editor: editorStub as unknown as TiptapEditor })).not.toThrow();
+		expect(error).toHaveBeenCalled();
+		error.mockRestore();
+	});
+
 	it('getOnUpdate is read live per transaction (presence not snapshotted)', async () => {
 		// Mutable box so the getter sees a handler added after mount.
 		const box: { current: ((markdown: string) => void) | undefined } = { current: undefined };
 		const deps = makeDeps({ onUpdate: undefined, getOnUpdate: () => box.current });
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const opts = editorStub.opts as {
 			onUpdate: (p: { editor: TiptapEditor }) => void;
 		};
@@ -330,6 +409,27 @@ describe('wireEditorInstance', () => {
 		expect(handler).toHaveBeenCalledWith('# hello');
 	});
 
+	it('does not fall back to deprecated callbacks when a live getter returns undefined', async () => {
+		const onUpdate = vi.fn();
+		const onContentError = vi.fn();
+		const deps = makeDeps({
+			onUpdate,
+			getOnUpdate: () => undefined,
+			onContentError,
+			getOnContentError: () => undefined
+		});
+		const inst = await trackedWireEditorInstance(deps);
+		const opts = editorStub.opts as {
+			onUpdate: (p: { editor: TiptapEditor }) => void;
+		};
+		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		expect(onUpdate).not.toHaveBeenCalled();
+		const fns = deps.onReady.mock.calls[0][0];
+		fns.setJSON('not json');
+		expect(onContentError).not.toHaveBeenCalled();
+		inst!.teardown();
+	});
+
 	it('readonly disables task checkboxes (no toggle-then-revert flash); edit mode leaves them alone', async () => {
 		const box = (container: HTMLElement) => {
 			container.innerHTML =
@@ -338,20 +438,20 @@ describe('wireEditorInstance', () => {
 		};
 		const roDeps = makeDeps({ readonly: true });
 		const roBox = box(roDeps.containerEl);
-		const roInst = await wireEditorInstance(roDeps);
+		const roInst = await trackedWireEditorInstance(roDeps);
 		expect(roBox.disabled).toBe(true);
 		roInst?.teardown();
 
 		const editDeps = makeDeps({ readonly: false });
 		const editBox = box(editDeps.containerEl);
-		const editInst = await wireEditorInstance(editDeps);
+		const editInst = await trackedWireEditorInstance(editDeps);
 		expect(editBox.disabled).toBe(false);
 		editInst?.teardown();
 	});
 
 	it('readonly Ctrl+F inside another editor wrap belongs to that instance', async () => {
 		const deps = makeDeps({ readonly: true });
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const foreignWrap = document.createElement('div');
 		foreignWrap.className = 'tiptap-wrap';
 		const target = document.createElement('div');
@@ -372,7 +472,7 @@ describe('wireEditorInstance', () => {
 
 	it('readonly skips the edit-only wiring (toolbar refresh, blur handler)', async () => {
 		const deps = makeDeps({ readonly: true });
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const types = editorStub.on.mock.calls.map((c: unknown[]) => c[0]);
 		expect(types).not.toContain('blur');
 		const toolbar = deps.toolbar as unknown as { refreshToolbar: ReturnType<typeof vi.fn> };
@@ -384,7 +484,7 @@ describe('wireEditorInstance', () => {
 	// every mark (and re-run coordsAtPos) twice per keystroke.
 	it('coalesces transaction + selectionUpdate into one shared refresh frame', async () => {
 		const deps = makeDeps();
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const calls = editorStub.on.mock.calls as [string, () => void][];
 		const transactionHandlers = calls.filter(([t]) => t === 'transaction').map(([, h]) => h);
 		const selectionHandlers = calls.filter(([t]) => t === 'selectionUpdate').map(([, h]) => h);
@@ -407,7 +507,7 @@ describe('wireEditorInstance', () => {
 
 	it('teardown cancels a queued refresh frame', async () => {
 		const deps = makeDeps();
-		const inst = await wireEditorInstance(deps);
+		const inst = await trackedWireEditorInstance(deps);
 		const calls = editorStub.on.mock.calls as [string, () => void][];
 		const schedule = calls.filter(([t]) => t === 'transaction').map(([, h]) => h)[0];
 		schedule();
@@ -419,7 +519,7 @@ describe('wireEditorInstance', () => {
 
 	it('readonly handleClick tolerates a non-Element target and opens the bubble for links', async () => {
 		const deps = makeDeps({ readonly: true });
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		const props = editorStub.opts.editorProps as {
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
@@ -441,7 +541,7 @@ describe('wireEditorInstance', () => {
 
 	it('Ctrl+F opens the find bar from inside the editor document (own contenteditable)', async () => {
 		const deps = makeDeps();
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		// The live editor's content DOM is contenteditable inside containerEl:
 		// the foreign-input guard must exempt it, or Ctrl+F is unreachable
 		// with the caret in the text.
@@ -461,7 +561,7 @@ describe('wireEditorInstance', () => {
 
 	it('Ctrl+F keeps native find inside a foreign contenteditable (readonly document binding)', async () => {
 		const deps = makeDeps({ readonly: true });
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		// Readonly binds on document: an event bubbling up from any foreign
 		// contenteditable (another editor, a host field) must keep native find.
 		const foreign = document.createElement('div');
@@ -481,7 +581,7 @@ describe('wireEditorInstance', () => {
 
 	it('Ctrl+F anchors the find bar at the wrapper when no trigger is registered', async () => {
 		const deps = makeDeps();
-		await wireEditorInstance(deps);
+		await trackedWireEditorInstance(deps);
 		// No Toolbar mounts in this harness, so getFindTrigger() is null and
 		// the wrapper must anchor the panel instead of an unanchored render.
 		const open = vi.spyOn(deps.panel, 'openMenuForced');
@@ -493,7 +593,7 @@ describe('wireEditorInstance', () => {
 
 	it('returns null without creating anything when the component died mid-load', async () => {
 		const deps = makeDeps({ isAlive: () => false });
-		const inst = await wireEditorInstance(deps);
+		const inst = await trackedWireEditorInstance(deps);
 		expect(inst).toBeNull();
 		expect(editorStub.opts).toEqual({});
 	});
@@ -504,12 +604,12 @@ describe('wireEditorInstance', () => {
 				throw new Error('host failed');
 			}
 		});
-		await expect(wireEditorInstance(deps)).rejects.toThrow('host failed');
+		await expect(trackedWireEditorInstance(deps)).rejects.toThrow('host failed');
 		expect(editorStub.destroy).toHaveBeenCalledTimes(1);
 	});
 	it('teardown unbinds keydown, clears the slash handler and destroys the editor', async () => {
 		const deps = makeDeps();
-		const inst = await wireEditorInstance(deps);
+		const inst = await trackedWireEditorInstance(deps);
 		// Escape no longer reaches ctx.close after teardown.
 		inst!.teardown();
 		deps.containerEl.dispatchEvent(

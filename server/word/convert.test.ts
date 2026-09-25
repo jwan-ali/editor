@@ -4,9 +4,15 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+	MAX_DOCX_CONTENT_BYTES,
+	MAX_DOCX_ENTRIES,
+	MAX_DOCX_IMAGES,
 	MAX_DOCX_UNCOMPRESSED_BYTES,
+	WORD_TITLE_MAX,
+	assertDocxArchiveSize,
 	docxToPageContent,
 	sumDocxUncompressedBytes,
+	truncateWordTitle,
 	type DocxConversionHelpers
 } from './convert';
 import { sniffImage } from '$lib/server/image-type';
@@ -87,6 +93,13 @@ function paragraph(text: string): string {
 }
 
 describe('docxToPageContent', () => {
+	it('truncates titles without splitting a surrogate pair', () => {
+		const title = '😀'.repeat(WORD_TITLE_MAX + 10);
+		const truncated = truncateWordTitle(title);
+		expect(Array.from(truncated)).toHaveLength(WORD_TITLE_MAX);
+		expect(truncated.endsWith('\ud83d')).toBe(false);
+	});
+
 	it('converts a heading + paragraph and derives the title from the first heading', async () => {
 		const buf = await buildDocx(documentXml(heading1('Install Guide') + paragraph('Body text.')));
 		const result = await docxToPageContent(buf, WORD_HELPERS);
@@ -115,6 +128,44 @@ describe('docxToPageContent', () => {
 
 		expect(result.title).toBeNull();
 		expect(result.content).not.toBe('');
+	});
+
+	it('rejects archives with too many entries before conversion', async () => {
+		const zip = new JSZip();
+		for (let i = 0; i <= MAX_DOCX_ENTRIES; i++) zip.file(`extra-${i}.txt`, 'x');
+		const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
+		await expect(docxToPageContent(buf, WORD_HELPERS)).rejects.toThrow('too many entries');
+	});
+
+	it('caps the number of images extracted from one document', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-images-'));
+		try {
+			const body = Array.from(
+				{ length: MAX_DOCX_IMAGES + 1 },
+				(_value, index) => `<w:p>${drawingXml(`rIdImg${index + 1}`)}</w:p>`
+			).join('');
+			const buf = await buildDocx(documentXml(body), MAX_DOCX_IMAGES + 1);
+			const result = await docxToPageContent(buf, WORD_HELPERS, dir);
+			expect(result.imagesSaved).toBe(MAX_DOCX_IMAGES);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('rejects oversized converted Markdown before parsing it', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-limit-'));
+		try {
+			const buf = await buildDocx(documentXml(paragraph('Body text.')));
+			await expect(
+				docxToPageContent(
+					buf,
+					{ ...WORD_HELPERS, htmlToMarkdown: () => 'x'.repeat(MAX_DOCX_CONTENT_BYTES + 1) },
+					dir
+				)
+			).rejects.toThrow('too large');
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 
 	it('extracts embedded images into the uploads dir and rewrites their src', async () => {
@@ -153,6 +204,30 @@ describe('docxToPageContent', () => {
 		expect(
 			sumDocxUncompressedBytes([{ _data: { uncompressedSize: MAX_DOCX_UNCOMPRESSED_BYTES + 1 } }])
 		).toBe(MAX_DOCX_UNCOMPRESSED_BYTES + 1);
+	});
+
+	it('counts streamed bytes instead of trusting understated ZIP metadata', async () => {
+		const listeners = new Map<string, (value?: unknown) => void>();
+		const stream: {
+			on: (event: string, callback: (value?: unknown) => void) => typeof stream;
+			resume: () => typeof stream;
+			pause: () => typeof stream;
+		} = {
+			on(event, callback) {
+				listeners.set(event, callback);
+				return stream;
+			},
+			resume() {
+				listeners.get('data')?.(new Uint8Array([1, 2, 3, 4, 5]));
+				listeners.get('end')?.();
+				return stream;
+			},
+			pause: () => stream
+		};
+		const entry = { _data: { uncompressedSize: 1 }, internalStream: () => stream };
+		await expect(assertDocxArchiveSize([entry], 4)).rejects.toThrow(
+			'expands beyond the allowed size'
+		);
 	});
 
 	it('removes extracted images when conversion fails after mammoth writes them', async () => {

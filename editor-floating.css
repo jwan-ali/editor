@@ -724,8 +724,8 @@ button.ed-linkcard-act:hover {
 	}
 	/* Task checkboxes meet the touch target alongside the other controls. */
 	.tiptap-wrap .tiptap ul[data-type='taskList'] > li input[type='checkbox'] {
-		width: 1.25rem;
-		height: 1.25rem;
+		width: 1.5rem;
+		height: 1.5rem;
 	}
 	/* Coarse toggles run wider (taller box, wider side padding): grow the
 	   input's right clearance with them so typed text never slides under. */

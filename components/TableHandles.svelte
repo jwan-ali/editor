@@ -132,6 +132,10 @@
 	}
 
 	$effect(() => {
+		if (!menus.enabled || menus.table?.event !== 'handle') {
+			clearHandles();
+			return;
+		}
 		const activeEditor = editor ?? getEditor();
 		if (!activeEditor || typeof activeEditor.on !== 'function') return;
 		const onSelectionUpdate = () => {
@@ -145,6 +149,10 @@
 	});
 
 	function onPointerMove(e: PointerEvent) {
+		if (!menus.enabled || menus.table?.event !== 'handle') {
+			clearHandles();
+			return;
+		}
 		const activeEditor = editor ?? getEditor();
 		if (!activeEditor || openHandle) return;
 		const target = composedElementFromEvent(e);

@@ -167,7 +167,12 @@
 	const pickImage = uploadState.pickImage;
 	const showImageStatus = uploadState.showImageStatus;
 
-	async function focusEditorSurface() {
+	async function focusEditorSurface(waitForMount = false) {
+		if (waitForMount && typeof requestAnimationFrame === 'function') {
+			for (let attempt = 0; attempt < 120 && !ready && !loadFailed; attempt++) {
+				await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+			}
+		}
 		await tick();
 		const surface = containerEl?.querySelector<HTMLElement>('.tiptap');
 		(surface ?? wrapEl)?.focus();
@@ -185,8 +190,7 @@
 
 	async function retryEditorLoad() {
 		retryMount();
-		await tick();
-		wrapEl?.focus();
+		await focusEditorSurface(true);
 	}
 
 	// Keep slash palette's upload handler in sync when the host changes
@@ -392,7 +396,7 @@
 		<ContextBubble {bubble} {panel} readonly={mountReadonly} {withEditor} {getEditor} {menus} />
 	{/if}
 
-	{#if !mountReadonly && menus.enabled}
+	{#if !mountReadonly && menus.enabled && menus.table?.event === 'handle'}
 		<TableHandles
 			{getEditor}
 			editor={instance?.editor ?? null}
@@ -445,8 +449,8 @@
 				bind:linkInput={bubble.contextLinkInput}
 				bind:linkText={bubble.contextLinkText}
 				bind:linkTextInput={bubble.contextLinkTextInput}
-				hasLink={toolbar.tb.link}
-				href={toolbar.tb.link ? bubble.linkHref : ''}
+				hasLink={bubble.contextLinkHasLink}
+				href={bubble.linkHref}
 				{withEditor}
 			/>
 		</PanelShell>

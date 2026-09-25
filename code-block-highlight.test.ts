@@ -2,11 +2,16 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Editor } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
 import {
 	buildLanguageMenu,
+	CodeBlockHighlight,
 	createCodeBlockNodeView,
 	ensureExtraGrammars,
-	lowlight
+	lowlight,
+	refreshCodeBlockDecorations,
+	warmExtraGrammars
 } from './code-block-highlight';
 
 // buildLanguageMenu is the node view's menu construction, extracted so the
@@ -39,6 +44,17 @@ describe('buildLanguageMenu', () => {
 		expect(listEl.getAttribute('aria-label')).toBe('Code language');
 		const first = el.querySelector<HTMLButtonElement>('.code-lang-opt');
 		expect(first?.textContent).toContain('auto');
+	});
+
+	it('tags a language menu with its owning editor', () => {
+		const { el } = buildLanguageMenu({
+			currentLanguage: null,
+			trigger: null,
+			ownerId: 'editor-7',
+			onPick: vi.fn(),
+			onClose: vi.fn()
+		});
+		expect(el.getAttribute('data-ed-editor-owner')).toBe('editor-7');
 	});
 
 	it('wires the trigger with aria-controls while the menu lives', () => {
@@ -138,6 +154,84 @@ describe('buildLanguageMenu', () => {
 	});
 });
 
+describe('refreshCodeBlockDecorations', () => {
+	it('does not dispatch a full-document transaction without a code block', () => {
+		const dispatch = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			state: {
+				doc: {
+					descendants: (visit: (node: { type: { name: string } }) => boolean) => {
+						visit({ type: { name: 'paragraph' } });
+					}
+				}
+			},
+			view: { dispatch }
+		} as never;
+		refreshCodeBlockDecorations(editor);
+		expect(dispatch).not.toHaveBeenCalled();
+	});
+
+	it('warms extras when a code block is inserted after an editor starts', async () => {
+		const dispatch = vi.fn();
+		const tr = {
+			setMeta: vi.fn().mockReturnThis(),
+			setNodeMarkup: vi.fn().mockReturnThis(),
+			doc: { content: { size: 1 } }
+		};
+		const editor = {
+			isDestroyed: false,
+			state: {
+				tr,
+				doc: {
+					nodeAt: () => ({ attrs: { language: 'powershell' } }),
+					descendants: (visit: (node: { type: { name: string } }) => boolean) => {
+						visit({ type: { name: 'codeBlock' } });
+					}
+				}
+			},
+			view: { dispatch }
+		} as never;
+		warmExtraGrammars(editor);
+		await ensureExtraGrammars();
+		await Promise.resolve();
+		expect(dispatch).toHaveBeenCalledTimes(1);
+	});
+
+	it('preserves the active selection while refreshing decorations', () => {
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const editor = new Editor({
+			extensions: [StarterKit.configure({ codeBlock: false }), CodeBlockHighlight],
+			element: host,
+			content: {
+				type: 'doc',
+				content: [
+					{ type: 'paragraph', content: [{ type: 'text', text: 'Before' }] },
+					{
+						type: 'codeBlock',
+						attrs: { language: 'bash' },
+						content: [{ type: 'text', text: 'echo hello' }]
+					}
+				]
+			}
+		});
+		try {
+			let codePosition = 0;
+			editor.state.doc.descendants((node, pos) => {
+				if (node.type.name === 'codeBlock') codePosition = pos;
+			});
+			editor.commands.setTextSelection(codePosition + 1);
+			const before = editor.state.selection.from;
+			refreshCodeBlockDecorations(editor);
+			expect(editor.state.selection.from).toBe(before);
+		} finally {
+			editor.destroy();
+			host.remove();
+		}
+	});
+});
+
 describe('createCodeBlockNodeView', () => {
 	function makeEditor(
 		overrides: Partial<{ isEditable: boolean; getPos: () => number | null }> = {}
@@ -172,6 +266,7 @@ describe('createCodeBlockNodeView', () => {
 		});
 		expect(view.dom.className).toContain('code-block-node');
 		expect(view.contentDOM.tagName).toBe('CODE');
+		expect(view.contentDOM.className).toBe('language-javascript');
 		const pre = view.dom.querySelector('pre');
 		expect(pre?.tabIndex).toBe(0);
 		expect(pre?.getAttribute('role')).toBe('region');
@@ -385,8 +480,8 @@ describe('createCodeBlockNodeView', () => {
 	describe('ensureExtraGrammars', () => {
 		// Regression pin for fresh-load highlighting: the lowlight plugin
 		// computes decorations once at editor creation, so the non-`common`
-		// grammars must already be registered by then (createClientExtensions
-		// awaits this before returning). A second call is a fast no-op.
+		// grammars are registered in the background for documents that contain
+		// code. A second call is a fast no-op.
 		it('registers powershell/dockerfile/nginx and resolves again when settled', async () => {
 			await ensureExtraGrammars();
 			for (const id of ['powershell', 'dockerfile', 'nginx']) {

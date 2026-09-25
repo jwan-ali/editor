@@ -2,7 +2,12 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { pickImageFile, uploadAndInsertImage, uploadImageFile } from './upload';
+import {
+	pickImageFile,
+	UPLOAD_FETCH_TIMEOUT_MS,
+	uploadAndInsertImage,
+	uploadImageFile
+} from './upload';
 import { NON_IMAGE_MESSAGE, UNSUPPORTED_IMAGE_MESSAGE } from './constants';
 
 describe('uploadImageFile', () => {
@@ -20,6 +25,16 @@ describe('uploadImageFile', () => {
 		const file = new File(['hi'], 'a.txt', { type: 'text/plain' });
 		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
 			error: NON_IMAGE_MESSAGE
+		});
+	});
+
+	it('accepts an uppercase image MIME type', async () => {
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue({ ok: true, json: async () => ({ url: '/uploads/x.png' }) } as Response);
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'IMAGE/PNG' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			url: '/uploads/x.png'
 		});
 	});
 
@@ -76,6 +91,26 @@ describe('uploadImageFile', () => {
 		const res = await uploadImageFile(file, '/api/kb/images');
 		expect(res).toEqual({ error: expect.stringContaining('too big') });
 		expect(res).toEqual({ error: expect.stringContaining('413') });
+	});
+
+	it('times out a stalled upload', async () => {
+		vi.useFakeTimers();
+		globalThis.fetch = vi.fn(
+			(_url: RequestInfo | URL, init?: RequestInit) =>
+				new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener('abort', () =>
+						reject(new DOMException('Aborted', 'AbortError'))
+					);
+				})
+		);
+		try {
+			const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+			const pending = uploadImageFile(file, '/api/kb/images');
+			await vi.advanceTimersByTimeAsync(UPLOAD_FETCH_TIMEOUT_MS);
+			await expect(pending).resolves.toEqual({ error: 'Image upload timed out.' });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('returns generic error on network failure', async () => {
@@ -143,7 +178,7 @@ describe('uploadImageFile', () => {
 		await uploadImageFile(file, '/api/kb/images', controller.signal);
 		expect(fetch).toHaveBeenCalledWith(
 			'/api/kb/images',
-			expect.objectContaining({ signal: controller.signal })
+			expect.objectContaining({ signal: expect.any(AbortSignal) })
 		);
 	});
 
@@ -373,5 +408,32 @@ describe('pickImageFile', () => {
 		controller.abort();
 		await expect(pickImageFile('image/*', undefined, controller.signal)).resolves.toBe(null);
 		expect(document.body.querySelector('input[type="file"]')).toBeNull();
+	});
+
+	it('picks a populated file when the change event is lost', async () => {
+		const p = pickImageFile('image/*');
+		const file = new File([new Uint8Array(1)], 'lost.png', { type: 'image/png' });
+		setFiles(pickerInput(), [file]);
+		window.dispatchEvent(new Event('blur'));
+		window.dispatchEvent(new Event('focus'));
+		await vi.advanceTimersByTimeAsync(300);
+		await expect(p).resolves.toBe(file);
+	});
+
+	it('reports insertion failure after a successful upload', async () => {
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
+		const onError = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			isFocused: false,
+			state: { selection: { from: 0 }, doc: { content: { size: 4 } } },
+			on: vi.fn(),
+			off: vi.fn(),
+			chain: () => ({ focus: () => ({ insertContentAt: () => ({ run: () => false }) }) })
+		} as never;
+		await expect(
+			uploadAndInsertImage(editor, file, () => Promise.resolve({ url: '/uploads/x.png' }), onError)
+		).resolves.toBe(false);
+		expect(onError).toHaveBeenCalledWith(expect.stringContaining('could not be inserted'));
 	});
 });

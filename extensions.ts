@@ -4,15 +4,102 @@
 // ~200 KB tiptap graph never loads at startup.
 //
 // All three sets are the SAME base (StarterKit with Link/CodeBlock disabled +
-// SafeLink + Image + a code block + TableKit + task list) plus per-surface
+// SafeLink + Image + a code block + the table node set + task list) plus per-surface
 // deltas. The base lives in `baseExtensions()` so a node-registration change
 // can no longer drift between the editor, the import parser and the exporter.
 
-import type { Extensions } from '@tiptap/core';
+import type { Extensions, MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
 import { Extension, getStyleProperty } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
+import { isSafeHref, normalizeUrl } from './link-url';
 
 type AnyExtension = Extensions[number];
+
+function markdownDestination(value: string): string {
+	return `<${value.replace(/\\/g, '%5C').replace(/</g, '%3C').replace(/>/g, '%3E')}>`;
+}
+
+function markdownTitle(value: string): string {
+	return value
+		.replace(/\\/g, '\\\\')
+		.replace(/"/g, '\\"')
+		.replace(/[\r\n]+/g, ' ');
+}
+
+function markdownAlt(value: string): string {
+	return value
+		.replace(/\\/g, '\\\\')
+		.replace(/\]/g, '\\]')
+		.replace(/[\r\n]+/g, ' ');
+}
+
+function isSafeRenderedImageSource(value: string): boolean {
+	return isSafeHref(value) || /^data:image\/(?:png|jpeg|jpg|webp);/i.test(value);
+}
+
+function safeImage(image: AnyExtension): AnyExtension {
+	return image.extend({
+		parseHTML() {
+			return [
+				{
+					tag: 'img[src]',
+					getAttrs: (element: HTMLElement) =>
+						isSafeHref(element.getAttribute('src')) ? null : false
+				}
+			];
+		},
+		renderHTML({
+			node,
+			HTMLAttributes
+		}: {
+			node: { attrs?: Record<string, unknown> };
+			HTMLAttributes: Record<string, unknown>;
+		}) {
+			const src = typeof node.attrs?.src === 'string' ? node.attrs.src : '';
+			return [
+				'img',
+				isSafeRenderedImageSource(src) ? HTMLAttributes : { ...HTMLAttributes, src: '' }
+			];
+		},
+		parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
+			const href = String(token.href ?? '');
+			if (!isSafeHref(href)) {
+				const text = String(token.text ?? '');
+				return text ? helpers.createTextNode(text) : [];
+			}
+			const normalized = normalizeUrl(href);
+			if (!normalized) return [];
+			return helpers.createNode('image', {
+				src: normalized,
+				title: token.title || null,
+				alt: token.text || null
+			});
+		},
+		renderMarkdown: (node: { attrs?: Record<string, unknown> }) => {
+			const src = String(node.attrs?.src ?? '');
+			if (!isSafeHref(src)) return String(node.attrs?.alt ?? '');
+			const alt = markdownAlt(String(node.attrs?.alt ?? ''));
+			const title = String(node.attrs?.title ?? '');
+			const destination = markdownDestination(normalizeUrl(src));
+			return title
+				? `![${alt}](${destination} "${markdownTitle(title)}")`
+				: `![${alt}](${destination})`;
+		}
+	});
+}
+
+function safeTableCell(cell: AnyExtension, tag: 'td' | 'th'): AnyExtension {
+	return cell.extend({
+		renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) {
+			const attrs = { ...HTMLAttributes };
+			const align = typeof attrs.align === 'string' ? attrs.align : '';
+			delete attrs.align;
+			delete attrs.style;
+			if (['left', 'center', 'right'].includes(align)) attrs.style = `text-align: ${align}`;
+			return [tag, attrs, 0];
+		}
+	});
+}
 
 // ---------------------------------------------------------------------------
 // Shared base
@@ -35,7 +122,10 @@ function baseExtensions(
 		};
 		SafeLink: AnyExtension;
 		Image: AnyExtension;
-		TableKit: AnyExtension;
+		Table: AnyExtension;
+		TableCell: AnyExtension;
+		TableHeader: AnyExtension;
+		TableRow: AnyExtension;
 		TaskList: AnyExtension;
 		TaskItem: { configure: (opts: { nested: boolean }) => AnyExtension };
 	},
@@ -44,12 +134,12 @@ function baseExtensions(
 	return [
 		parts.StarterKit.configure({ link: false, codeBlock: false, trailingNode: false }),
 		parts.SafeLink,
-		// Stock Image config: pasted web content keeps its remote `src`
-		// verbatim (no stripping, no re-hosting) — deliberate policy, not an
-		// oversight. Revisit if tracking/offline-view concerns change.
-		parts.Image,
+		safeImage(parts.Image),
 		codeBlock,
-		parts.TableKit,
+		parts.Table,
+		safeTableCell(parts.TableCell, 'td'),
+		safeTableCell(parts.TableHeader, 'th'),
+		parts.TableRow,
 		parts.TaskList,
 		parts.TaskItem.configure({ nested: true })
 	];
@@ -57,16 +147,32 @@ function baseExtensions(
 
 /** The six shared dynamic imports (Tiptap nodes/marks, no surface-specifics). */
 async function loadSharedParts() {
-	const [{ StarterKit }, { SafeLink }, { Image }, { TableKit }, { TaskList }, { TaskItem }] =
-		await Promise.all([
-			import('@tiptap/starter-kit'),
-			import('./safe-link'),
-			import('@tiptap/extension-image'),
-			import('@tiptap/extension-table'),
-			import('@tiptap/extension-task-list'),
-			import('@tiptap/extension-task-item')
-		]);
-	return { StarterKit, SafeLink, Image, TableKit, TaskList, TaskItem };
+	const [
+		{ StarterKit },
+		{ SafeLink },
+		{ Image },
+		{ Table, TableCell, TableHeader, TableRow },
+		{ TaskList },
+		{ TaskItem }
+	] = await Promise.all([
+		import('@tiptap/starter-kit'),
+		import('./safe-link'),
+		import('@tiptap/extension-image'),
+		import('@tiptap/extension-table'),
+		import('@tiptap/extension-task-list'),
+		import('@tiptap/extension-task-item')
+	]);
+	return {
+		StarterKit,
+		SafeLink,
+		Image,
+		Table,
+		TableCell,
+		TableHeader,
+		TableRow,
+		TaskList,
+		TaskItem
+	};
 }
 
 function safeColor(value: unknown): string | null {
