@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
-	import { TABLE_GRID_CELLS } from '../state/table-grid.svelte';
+	import { TABLE_GRID_CELLS, TABLE_GRID_SIZE } from '../state/table-grid.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import { focusPanelOnOpen } from '../panel-focus';
 
@@ -30,7 +30,12 @@
 	onkeydown={grid.tableGridKeys}
 	bind:element={grid.tableGridEl}
 >
-	<div class="ed-tgrid" role="group" aria-label="Table size">
+	<div
+		class="ed-tgrid"
+		style:--ed-tgrid-size={TABLE_GRID_SIZE}
+		role="group"
+		aria-label="Table size"
+	>
 		{#each TABLE_GRID_CELLS as r (r)}
 			<!-- Plain layout row (not role="row"): the cells are buttons, not
 			     gridcells — a gridcell role on a <button> hides its button

@@ -19,6 +19,7 @@ import type { PanelState } from './state/panel.svelte';
 import type { ContextMenuStore } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
+import { composedElementFromEvent } from './menu-dom';
 
 let lastReadonlyEditor: Editor | null = null;
 
@@ -63,6 +64,7 @@ export type EditorInstanceDeps = {
 	 * keep working. When both are present, `getOnUpdate` wins.
 	 */
 	onUpdate?: (markdown: string) => void;
+	getOnContentError?: () => ((message: string) => void) | undefined;
 	onReady?: (fns: EditorFns) => void;
 	showImageStatus: (message: string) => void;
 	/** Invalid stored JSON. Omitted → the fallback console.warn breadcrumb. */
@@ -194,7 +196,7 @@ function buildEditorOptions(
 		contentType: 'json',
 		content:
 			initialValue && initialValue.trim()
-				? parseJsonContent(initialValue, deps.onContentError)
+				? parseJsonContent(initialValue, deps.getOnContentError?.() ?? deps.onContentError)
 				: '',
 		editable: !readonly,
 		enableContentCheck: true,
@@ -292,7 +294,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		const message = error instanceof Error ? error.message : String(error);
 		reportContentError(
 			`Stored content failed schema validation — rendering an empty document. (${message})`,
-			deps.onContentError
+			deps.getOnContentError?.() ?? deps.onContentError
 		);
 		editor = new Editor({ ...editorOptions, content: emptyDoc() });
 	}
@@ -373,7 +375,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		editor.on('blur', () => {
 			// Opening a bubble palette is exempt: its trigger's press is
 			// preventDefault'd by the bubble, so focus should never leave.
-			if (isPaletteMenu(panel.openMenu) || bubble.contextLinkOpen) return;
+			if (isPaletteMenu(panel.openMenu) || bubble.contextLinkOpen || bubble.shouldKeepOpenOnBlur)
+				return;
 			// bubble.close() (not a raw null): subordinates die with the bubble.
 			bubble.close();
 			bubble.suppressSelectionMenu = true;
@@ -388,10 +391,55 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		find.open(readonly ? wrapEl : (panel.getFindTrigger() ?? wrapEl));
 	}
 
+	function contextTargetAtSelection(
+		ed: Editor
+	): { type: 'link' | 'image'; el: HTMLElement } | null {
+		try {
+			const node = ed.view.domAtPos(ed.state.selection.from).node;
+			const element = node instanceof Element ? node : node.parentElement;
+			const el = element?.closest('a, img') as HTMLElement | null;
+			if (!el || (containerEl && !containerEl.contains(el))) return null;
+			return { type: el.tagName === 'A' ? 'link' : 'image', el };
+		} catch {
+			return null;
+		}
+	}
+
 	function editorKeydown(e: KeyboardEvent) {
+		const contextKey = e.key === 'ContextMenu' || e.key === 'F10';
+		if (contextKey) {
+			const target = composedElementFromEvent(e);
+			if (target?.closest?.('input, textarea')) return;
+			const editable = target?.closest?.(
+				'[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
+			);
+			if (editable && !containerEl?.contains(editable)) return;
+			e.preventDefault();
+			const contextTarget = contextTargetAtSelection(editor);
+			if (contextTarget) bubble.openContextMenu(contextTarget.type, contextTarget.el);
+			else if (typeof editor.isActive === 'function' && editor.isActive('table'))
+				bubble.openTableMenu();
+			else bubble.refreshContextMenu();
+			void bubble.focusContextMenu();
+			return;
+		}
+		if (
+			!readonly &&
+			(e.metaKey || e.ctrlKey) &&
+			!e.shiftKey &&
+			!e.altKey &&
+			e.key.toLowerCase() === 'k'
+		) {
+			const target = composedElementFromEvent(e);
+			if (target?.closest?.('input, textarea')) return;
+			e.preventDefault();
+			panel.openMenuForced('link', panel.getTrigger('link'));
+			return;
+		}
 		if (!readonly && e.altKey && e.shiftKey && e.key.toLowerCase() === 't') {
 			if (bubble.openTableMenu()) {
 				e.preventDefault();
+				void bubble.focusContextMenu();
 				return;
 			}
 		}
@@ -417,7 +465,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// (The "typing target" flavors mirror `isTypingTarget` in
 			// roving.ts; the own-document exemption here is why the call
 			// sites are not shared.)
-			const t = e.target as HTMLElement | null;
+			const t = composedElementFromEvent(e);
 			if (t?.closest?.('input, textarea')) return;
 			const foreignEditable = t?.closest?.(
 				'[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
@@ -454,7 +502,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	let rememberReadonlyOwner: ((event: Event) => void) | null = null;
 	if (readonly) {
 		rememberReadonlyOwner = (event: Event) => {
-			const target = event.target as Element | null;
+			const target = composedElementFromEvent(event);
 			const wrap = target?.closest?.('.tiptap-wrap');
 			if (wrap === wrapEl) lastReadonlyEditor = editor;
 		};
@@ -474,7 +522,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		portalKeydown = (e: KeyboardEvent) => {
 			if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f')
 				return;
-			const t = e.target as HTMLElement | null;
+			const t = composedElementFromEvent(e);
 			if (!t?.closest?.('.code-lang-menu')) return;
 			if (t?.closest?.('input, textarea')) return;
 			e.preventDefault();
@@ -522,7 +570,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			},
 			setJSON: (json) => {
 				const cur = current;
-				if (alive() && cur) safeSetContent(cur, json, deps.onContentError);
+				if (alive() && cur)
+					safeSetContent(cur, json, deps.getOnContentError?.() ?? deps.onContentError);
 			}
 		});
 	} catch (error) {

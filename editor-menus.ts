@@ -60,7 +60,7 @@ export const editorMenus = {
 	},
 	image: {
 		event: 'hover',
-		edit: ['open', 'copy', 'removeImage'],
+		edit: ['open', 'copy', 'editImage', 'removeImage'],
 		readonly: ['open', 'copy']
 	},
 	table: {
@@ -139,7 +139,7 @@ export type ContextMenuAction = {
 	label: string;
 	icon?: Component;
 	run?: (ctx: ContextMenuActionCtx) => void | boolean | Promise<boolean>;
-	hook?: 'editLink' | 'bubbleLink';
+	hook?: 'editLink' | 'bubbleLink' | 'editImage';
 	palette?: 'color' | 'highlight';
 	/** Destructive action: renders with danger styling + a preceding divider. */
 	danger?: boolean;
@@ -244,6 +244,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 			return editor.chain().focus().extendMarkRange('link').unsetLink().run();
 		}
 	},
+	editImage: { id: 'editImage', label: 'Edit alt text', icon: Pencil, hook: 'editImage' },
 	removeImage: {
 		id: 'removeImage',
 		label: 'Remove',
@@ -358,6 +359,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		run: ({ editor }) => editor.chain().focus().unsetAllMarks().run()
 	}
 };
+Object.setPrototypeOf(contextMenuRegistry, null);
 
 export function resolveMenuActions(
 	type: MenuTargetType,
@@ -365,6 +367,7 @@ export function resolveMenuActions(
 	menus: EditorMenusConfig = editorMenus
 ): ContextMenuAction[] {
 	const actions: ContextMenuAction[] = [];
+	const seen = new Set<string>();
 	// A host config missing a whole section (or a list) degrades to an empty
 	// menu instead of throwing on `undefined[mode]` — DEV-warned so the gap
 	// is findable.
@@ -382,7 +385,16 @@ export function resolveMenuActions(
 		return actions;
 	}
 	for (const id of ids) {
+		if (seen.has(id)) continue;
+		seen.add(id);
 		const action = Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
+		if (action && isReadonly && !action.readonlySafe) {
+			if (import.meta.env.DEV)
+				console.warn(
+					`Editor: readonly context-menu action "${id}" is not readonly-safe — dropped.`
+				);
+			continue;
+		}
 		if (action) actions.push(action);
 		// A config typo must not silently render a shorter menu: dev-warn so
 		// the missing action is found, while production keeps rendering.
@@ -399,22 +411,60 @@ export function resolveMenuActions(
 // via `unregisterContextAction`. The registry map itself stays extensible so
 // registration keeps working — only the entries are sealed.
 for (const action of Object.values(contextMenuRegistry)) Object.freeze(action);
+const builtInActions = new Map(Object.entries(contextMenuRegistry));
 
 /**
  * Register a custom context-menu action (host extension point). The entry is
  * frozen on add so later mutation cannot leak across instances. Re-registering
  * an id replaces it (the previous entry is dropped, not merged). Built-in ids
  * can be overridden the same way — prefer a new id unless replacing
- * deliberately. Throws when `action.id` is missing.
+ * deliberately. Throws when `action.id` is missing or the action has no
+ * implementation.
  */
-export function registerContextAction(action: ContextMenuAction): void {
+export function registerContextAction(action: ContextMenuAction): () => void {
 	if (!action || typeof action.id !== 'string' || !action.id) {
 		throw new Error('Editor: registerContextAction needs an action with a string id.');
 	}
-	contextMenuRegistry[action.id] = Object.freeze({ ...action });
+	if (typeof action.label !== 'string' || !action.label.trim()) {
+		throw new Error('Editor: registerContextAction needs a non-empty label.');
+	}
+	const implementations = [action.run, action.hook, action.palette].filter(
+		(value) => value !== undefined
+	);
+	if (implementations.length !== 1) {
+		throw new Error('Editor: registerContextAction needs exactly one run, hook, or palette.');
+	}
+	if (action.run !== undefined && typeof action.run !== 'function') {
+		throw new Error('Editor: registerContextAction run must be a function.');
+	}
+	if (
+		action.hook !== undefined &&
+		action.hook !== 'editLink' &&
+		action.hook !== 'bubbleLink' &&
+		action.hook !== 'editImage'
+	) {
+		throw new Error('Editor: registerContextAction has an unknown hook.');
+	}
+	if (
+		action.palette !== undefined &&
+		action.palette !== 'color' &&
+		action.palette !== 'highlight'
+	) {
+		throw new Error('Editor: registerContextAction has an unknown palette.');
+	}
+	const previous = contextMenuRegistry[action.id];
+	const installed = Object.freeze({ ...action });
+	contextMenuRegistry[action.id] = installed;
+	return () => {
+		if (contextMenuRegistry[action.id] !== installed) return;
+		if (previous) contextMenuRegistry[action.id] = previous;
+		else delete contextMenuRegistry[action.id];
+	};
 }
 
-/** Remove a previously registered action. No-op when the id is unknown. */
+/** Remove a previously registered action. Built-in entries are restored. */
 export function unregisterContextAction(id: string): void {
-	delete contextMenuRegistry[id];
+	const builtIn = builtInActions.get(id);
+	if (builtIn) contextMenuRegistry[id] = builtIn;
+	else delete contextMenuRegistry[id];
 }

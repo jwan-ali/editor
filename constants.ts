@@ -44,7 +44,7 @@ export const IMAGE_INSERTED_MESSAGE = 'Image inserted.';
 
 /** Summary notice after a multi-image paste/drop batch that fully succeeds. */
 export function imagesInsertedMessage(count: number): string {
-	return `${count} images inserted.`;
+	return `${count} ${count === 1 ? 'image' : 'images'} inserted.`;
 }
 
 /** Rejected non-image file (client MIME check is UX-only; the server sniffs).
@@ -54,8 +54,8 @@ export const NON_IMAGE_MESSAGE = 'Only image files can be uploaded.';
 
 /** SVG uploads are rejected client-side: inline SVG can carry scripts and
  * the image pipeline serves files without sanitization. */
-export const SVG_NOT_SUPPORTED_MESSAGE =
-	'SVG images are not supported — use PNG, JPEG, GIF or WebP.';
+export const SVG_NOT_SUPPORTED_MESSAGE = 'SVG images are not supported.';
+export const UNSUPPORTED_IMAGE_MESSAGE = 'Only PNG, JPEG, or WebP images are supported.';
 
 /**
  * Mirror of the tiptap Link extension's default `protocols` list — copied
@@ -87,6 +87,21 @@ export const SAFE_PROTOCOLS = Object.freeze([
  * allowlist from both, so a URL accepted there is never stripped here.
  */
 export const FILE_PROTOCOL = 'file';
+
+const SAFE_CSS_COLOR_CHARS = /^[a-zA-Z0-9#(),.%+\-/\s]+$/;
+const UNSAFE_CSS_COLOR_FUNCTION = /(?:url|expression|javascript|data|behavior|attr)\s*\(/i;
+
+export function isSafeCssColor(value: unknown): value is string {
+	if (typeof value !== 'string') return false;
+	const color = value.trim();
+	return (
+		color.length > 0 &&
+		color.length <= 100 &&
+		SAFE_CSS_COLOR_CHARS.test(color) &&
+		!UNSAFE_CSS_COLOR_FUNCTION.test(color) &&
+		!color.includes('!')
+	);
+}
 
 /** Text colors — mid tones readable on both light and dark backgrounds. */
 export const TEXT_COLORS = [

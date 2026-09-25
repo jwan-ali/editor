@@ -139,7 +139,7 @@ describe('slash image single-upload guard', () => {
 			expect(isSlashUploadInFlight(editor)).toBe(true);
 			// Second pick: no second picker, error routed to this editor's handler.
 			image.command({ editor, range: { from: 1, to: 2 } });
-			expect(onError).toHaveBeenCalledWith(expect.stringContaining('already uploading'));
+			expect(onError).toHaveBeenCalledWith(expect.stringContaining('picker is already open'));
 			expect(pickImageFile).toHaveBeenCalledTimes(1);
 			// Settling the pick (cancel) releases the guard.
 			resolvePick(null);

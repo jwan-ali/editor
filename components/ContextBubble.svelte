@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Editor } from '@tiptap/core';
-	import { Highlighter, Palette } from '@lucide/svelte';
+	import { Check, Highlighter, Palette } from '@lucide/svelte';
 	import { onDestroy, type Component } from 'svelte';
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -19,6 +19,7 @@
 		clampLeft,
 		getViewport
 	} from '../placement';
+	import ImageForm from './ImageForm.svelte';
 	import LinkForm from './LinkForm.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import { mergeOrSplitEnabled } from '../table-handles';
@@ -51,7 +52,13 @@
 	const actions = $derived(
 		bubble.contextMenu ? resolveMenuActions(bubble.contextMenu.type, readonly, menus) : []
 	);
+	const tableActions = $derived(
+		!readonly && bubble.contextMenu?.type === 'text' && (getEditor()?.isActive('table') ?? false)
+			? resolveMenuActions('table', false, menus)
+			: []
+	);
 	const isLink = $derived(bubble.contextMenu?.type === 'link');
+	const isImage = $derived(bubble.contextMenu?.type === 'image');
 	const editLinkAction: ContextMenuAction = { id: 'editLink', label: 'Edit', hook: 'editLink' };
 
 	// Viewport clamping for the centered bubble: the template anchors it at
@@ -91,7 +98,9 @@
 	$effect(() => {
 		void actions.length;
 		void isLink;
+		void isImage;
 		void bubble.contextLinkOpen;
+		void bubble.contextImageAltOpen;
 		const el = bubble.contextMenuEl;
 		// Sync on open (one rect read — first paint must clamp correctly), rAF
 		// for the resize bursts after it.
@@ -144,16 +153,26 @@
 		if (!menu) return 0;
 		const raw = menu.y + (menu.below ? BUBBLE_GAP_PX : -BUBBLE_GAP_PX);
 		if (bubbleH <= 0) return raw;
+		const available = Math.max(0, viewportH - VIEWPORT_MARGIN_PX * 2);
+		const height = Math.min(bubbleH, available);
 		if (menu.below) {
-			return Math.min(Math.max(raw, VIEWPORT_MARGIN_PX), viewportH - bubbleH - VIEWPORT_MARGIN_PX);
+			return Math.min(
+				Math.max(raw, VIEWPORT_MARGIN_PX),
+				Math.max(VIEWPORT_MARGIN_PX, viewportH - height - VIEWPORT_MARGIN_PX)
+			);
 		}
-		return Math.min(Math.max(raw, VIEWPORT_MARGIN_PX + bubbleH), viewportH - VIEWPORT_MARGIN_PX);
+		return Math.min(Math.max(raw, VIEWPORT_MARGIN_PX + height), viewportH - VIEWPORT_MARGIN_PX);
 	});
 
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
 	// which does not apply to the bubble.
 	function closeEditForm() {
 		bubble.contextLinkOpen = false;
+		withEditor((ed) => ed.chain().focus().run());
+	}
+
+	function closeImageForm() {
+		bubble.contextImageAltOpen = false;
 		withEditor((ed) => ed.chain().focus().run());
 	}
 
@@ -256,12 +275,15 @@
 			return true;
 		}
 	}
-	async function runBubbleAction(action: ContextMenuAction) {
+	async function runBubbleAction(
+		action: ContextMenuAction,
+		actionType?: 'text' | 'link' | 'image' | 'table'
+	) {
 		if (action.id === 'open' && !isSafeHref(bubble.contextMenu?.href ?? bubble.contextMenu?.src))
 			return;
 		const target = bubble.contextMenu;
 		const targetExtra = anchorExtra(target);
-		const result = bubble.runMenuAction(action);
+		const result = bubble.runMenuAction(action, actionType);
 		if (!isCopyAction(action.id)) return;
 		const ok = isPromiseResult(result) ? await result : result;
 		if (ok && bubble.contextMenu?.el === target?.el && anchorExtra(target) === targetExtra) {
@@ -272,6 +294,22 @@
 		}
 	}
 </script>
+
+{#snippet imageForm()}
+	<div
+		class="ed-bubble-form"
+		role="group"
+		aria-label="Edit image alt text"
+		onpointerdown={(e) => e.stopPropagation()}
+	>
+		<ImageForm
+			bind:alt={bubble.contextImageAlt}
+			bind:input={bubble.contextImageAltInput}
+			{withEditor}
+			onclose={closeImageForm}
+		/>
+	</div>
+{/snippet}
 
 {#snippet editForm()}
 	<!-- stopPropagation keeps the bubble's pointerdown-preventDefault
@@ -342,6 +380,7 @@
 							     via the live region — flipping the visual to
 							     bare "Copied" loses which action confirmed. -->
 							<span>{action.label}</span>
+							{#if copied}<Check class="ed-ic ed-copy-check" aria-hidden="true" />{/if}
 						</button>
 					</TipWrap>
 				{/if}
@@ -380,7 +419,9 @@
 {#snippet bubbleButton(
 	action: { id: string; label: string; danger?: boolean; icon?: Component },
 	tip: string,
-	pressed: boolean | undefined
+	pressed: boolean | undefined,
+	actionType?: 'text' | 'link' | 'image' | 'table',
+	copied = false
 )}
 	<!-- Shared wrapper (see TipWrap) so disabled actions stay keyboard-reachable. -->
 	{@const disabled = isActionDisabled(action.id)}
@@ -392,9 +433,13 @@
 			aria-label={tip}
 			aria-pressed={pressed}
 			{disabled}
-			onclick={() => runBubbleAction(action)}
+			onclick={() => runBubbleAction(action, actionType)}
 		>
-			{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
+			{#if copied}
+				<Check class="ed-ic ed-copy-check" aria-hidden="true" />
+			{:else if action.icon}
+				<action.icon class="ed-ic" aria-hidden="true"></action.icon>
+			{/if}
 		</button>
 	</TipWrap>
 {/snippet}
@@ -402,12 +447,8 @@
 {#snippet actionRow()}
 	<!-- Keyboard table section: the handle bubbles are pointer-only, so when
 	     the selection sits inside a table the configured table actions render
-	     here too. They are caret-scoped (act on the caret's row/column), so
-	     the registry dispatch needs no handle anchor. Edit mode only. -->
-	{@const tableActions =
-		!readonly && bubble.contextMenu?.type === 'text' && (getEditor()?.isActive('table') ?? false)
-			? resolveMenuActions('table', false, menus)
-			: []}
+	     here too. They are caret-scoped (act on the caret's row/column), so the
+	     registry dispatch needs no handle anchor. Edit mode only. -->
 	<div class="ed-row">
 		{#each actions as action (action.id)}
 			{#if action.danger}
@@ -423,7 +464,9 @@
 					isCopyAction(action.id) && copiedFor(action.id)
 						? `${action.label} — copied`
 						: action.label,
-					bubblePressed(action.id)
+					bubblePressed(action.id),
+					undefined,
+					isCopyAction(action.id) && copiedFor(action.id)
 				)}
 			{/if}
 		{/each}
@@ -433,7 +476,7 @@
 				{#if action.danger}
 					<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 				{/if}
-				{@render bubbleButton(action, action.label, bubblePressed(action.id))}
+				{@render bubbleButton(action, action.label, bubblePressed(action.id), 'table')}
 			{/each}
 		{/if}
 	</div>
@@ -447,20 +490,27 @@
 		viewportH = vp.height;
 	}}
 />
-{#if bubble.contextMenu && actions.length > 0}
+{#if bubble.contextMenu && (actions.length > 0 || tableActions.length > 0)}
 	{@const showCard = isLink && !bubble.contextLinkOpen}
 	{@const showForm =
 		(bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') &&
 		bubble.contextLinkOpen}
+	{@const showImageForm = isImage && bubble.contextImageAltOpen}
 	<div
 		bind:this={bubble.contextMenuEl}
 		class="ed-bubble"
 		class:below={bubble.contextMenu.below}
 		class:ed-bubble--card={showCard}
 		style="left: {clampedX}px; top: {clampedY}px;"
-		role={showForm ? 'dialog' : 'toolbar'}
-		aria-label={showCard ? 'Link preview' : showForm ? 'Edit link' : 'Editor actions'}
-		aria-orientation={showForm ? undefined : 'horizontal'}
+		role={showForm || showImageForm ? 'dialog' : 'toolbar'}
+		aria-label={showCard
+			? 'Link preview'
+			: showImageForm
+				? 'Edit image alt text'
+				: showForm
+					? 'Edit link'
+					: 'Editor actions'}
+		aria-orientation={showForm || showImageForm ? undefined : 'horizontal'}
 		tabindex="-1"
 		onpointerdown={(e) => {
 			// Buttons preventDefault to keep editor focus; links/inputs keep
@@ -471,7 +521,9 @@
 		}}
 		onkeydown={bubbleKeys}
 	>
-		{#if showForm}
+		{#if showImageForm}
+			{@render imageForm()}
+		{:else if showForm}
 			{@render editForm()}
 		{:else if showCard}
 			{@render linkPreviewCard()}

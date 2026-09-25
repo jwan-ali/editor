@@ -33,7 +33,7 @@
 	} from '@lucide/svelte';
 	import type { MenuId, PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
-	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
+	import { ariaShortcut, isPlatformReady, kbShortcut } from '../state/toolbar.svelte';
 	import { ROVE_BUTTON_SELECTOR, focusEdge, roveFocus } from '../roving';
 	import TipWrap from './TipWrap.svelte';
 
@@ -68,7 +68,14 @@
 	// Plain record (not Map): no reactivity is needed — the platform cannot
 	// change without a reload — and this keeps the module free of extra imports.
 	const labelCache: Record<string, string> = {};
+	let cachedPlatformReady = false;
 	function memoShortcut(key: string, keys: string[]): string {
+		const ready = isPlatformReady();
+		if (ready !== cachedPlatformReady) {
+			for (const cacheKey of Object.keys(labelCache)) delete labelCache[cacheKey];
+			cachedPlatformReady = ready;
+		}
+		if (!ready) return 'Ctrl+' + keys.join('+');
 		return (labelCache[key] ??= kbShortcut(keys));
 	}
 	const K = {

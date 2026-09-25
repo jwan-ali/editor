@@ -159,6 +159,12 @@ export function createFindState(
 		}, FIND_DEBOUNCE_MS);
 	}
 
+	function flushFindTerm() {
+		if (findDebounceTimer === undefined) return;
+		cancelFindDebounce();
+		applyFindTerm();
+	}
+
 	function setReplaceTerm(term: string) {
 		// Symmetric with `findTerm` state: keep the bound input and the
 		// extension in sync (FindPanel binds `findReplaceTerm` and calls this
@@ -171,6 +177,8 @@ export function createFindState(
 		const cmds = findCommands();
 		if (!cmds) return;
 		const hadPatternError = findPatternError;
+		flushFindTerm();
+		if (!hadPatternError && findPatternError) return;
 		if (option === 'case') {
 			findCaseSensitive = !findCaseSensitive;
 			cmds.setCaseSensitive(findCaseSensitive);
@@ -179,11 +187,11 @@ export function createFindState(
 			cmds.setWholeWord(findWholeWord);
 		} else {
 			const next = !findRegex;
-			findRegex = next;
 			if (next && isInvalidRegex()) {
 				findPatternError = true;
 				return;
 			}
+			findRegex = next;
 			cmds.setUseRegex(next);
 		}
 		if (hadPatternError && option !== 'regex') return;
@@ -195,6 +203,8 @@ export function createFindState(
 		if (findPatternError) return;
 		const cmds = findCommands();
 		if (!cmds) return;
+		flushFindTerm();
+		if (findPatternError) return;
 		if (dir === 1) cmds.goToNextResult();
 		else cmds.goToPreviousResult();
 		afterFindCommand();
@@ -203,7 +213,9 @@ export function createFindState(
 	function replaceCurrent() {
 		if (findPatternError) return;
 		const cmds = findCommands();
-		if (!cmds || findTotal === 0) return;
+		if (!cmds) return;
+		flushFindTerm();
+		if (findTotal === 0) return;
 		cmds.replace();
 		afterFindCommand();
 	}
@@ -211,7 +223,9 @@ export function createFindState(
 	function replaceAll() {
 		if (findPatternError) return;
 		const cmds = findCommands();
-		if (!cmds || findTotal === 0) return;
+		if (!cmds) return;
+		flushFindTerm();
+		if (findTotal === 0) return;
 		cmds.replaceAll();
 		// Same housekeeping as every other find action: re-read storage and
 		// scroll the (possibly shifted) current match into view.
@@ -457,6 +471,7 @@ export function createFindState(
 		syncFindState,
 		applyFindTerm,
 		applyFindTermDebounced,
+		flushFindTerm,
 		setReplaceTerm,
 		toggleFindOption,
 		stepFind,

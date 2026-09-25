@@ -7,6 +7,7 @@
 // and a target), the .svelte extension keeps the module in the state/ family.
 
 import type { EditorMenusConfig } from '../editor-menus';
+import { composedElementFromEvent, elementFromPointFor } from '../menu-dom';
 import { HOVER_CLOSE_GRACE_MS } from '../placement';
 import type { ContextMenuState } from './context-menu.svelte';
 
@@ -34,22 +35,15 @@ export function createHoverTracker(opts: {
 	let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
 	let lastPointer = { x: 0, y: 0 };
 
-	function hitTest(x: number, y: number): Element | null {
+	function hitTest(x: number, y: number, container?: HTMLElement | null): Element | null {
 		if (opts.elementFromPoint) {
 			try {
 				return opts.elementFromPoint(x, y);
 			} catch {
-				// No layout — the caller falls through to open.
 				return null;
 			}
 		}
-		if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
-			try {
-				return document.elementFromPoint(x, y);
-			} catch {
-				return null;
-			}
-		}
+		if (container) return elementFromPointFor(container, x, y);
 		return null;
 	}
 
@@ -59,7 +53,7 @@ export function createHoverTracker(opts: {
 	// is guarded: pointer events over text nodes (or outside the document)
 	// carry targets without `closest` or `contains` operands.
 	function trackHoverTarget(
-		t: HTMLElement | null | undefined,
+		t: Element | null | undefined,
 		containerEl: HTMLElement | null | undefined,
 		e: PointerEvent
 	) {
@@ -104,7 +98,7 @@ export function createHoverTracker(opts: {
 					// Pointer demonstrably elsewhere — suppress the flash.
 					// (Containment counts as "on it". jsdom has no
 					// layout — fall through to open on throw/null.)
-					const under = hitTest(lastPointer.x, lastPointer.y);
+					const under = hitTest(lastPointer.x, lastPointer.y, containerEl);
 					if (under && under !== el && !el.contains(under)) return;
 					opts.openMenu(type, el);
 				}, showDelay);
@@ -142,7 +136,7 @@ export function createHoverTracker(opts: {
 		// (jsdom has no layout — a null hit must still open), but closing on
 		// a demonstrably-outside target needs no geometry.
 		if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
-			const t = e.target as Element | null;
+			const t = composedElementFromEvent(e);
 			const menuEl = opts.getMenuEl();
 			if (
 				t &&
@@ -162,7 +156,7 @@ export function createHoverTracker(opts: {
 		}
 		// Same injection seam as the open path above, so tests stubbing
 		// elementFromPoint cover the grace-close decision too.
-		const under = hitTest(e.clientX, e.clientY);
+		const under = hitTest(e.clientX, e.clientY, opts.getContainerEl());
 		if (
 			under &&
 			(opts.getMenuEl()?.contains(under) || menu.el.contains(under) || openPanelEl?.contains(under))
@@ -180,7 +174,7 @@ export function createHoverTracker(opts: {
 	}
 
 	function onWindowPointerMove(e: PointerEvent, openPanelEl?: HTMLDivElement | null) {
-		trackHoverTarget(e.target as HTMLElement, opts.getContainerEl(), e);
+		trackHoverTarget(composedElementFromEvent(e), opts.getContainerEl(), e);
 		graceCloseHoverMenu(e, openPanelEl ?? null);
 	}
 

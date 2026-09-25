@@ -94,6 +94,15 @@ describe('bubbleFlipFor', () => {
 		expect(bubbleFlipFor({ bottom: 700 }, 210)).toBe(true);
 	});
 
+	it('places a top-edge handle below when above would clip', () => {
+		window.resizeTo(800, 800);
+		expect(bubbleFlipFor({ top: 20, bottom: 100 }, 210, 800)).toBe(true);
+	});
+
+	it('stays above when that side has room even if below does not', () => {
+		expect(bubbleFlipFor({ top: 650, bottom: 700 }, 210, 800)).toBe(false);
+	});
+
 	it('never flips on non-finite inputs (never NaNpx)', () => {
 		expect(bubbleFlipFor({ bottom: NaN }, 210)).toBe(false);
 		expect(bubbleFlipFor({ bottom: 700 }, NaN)).toBe(false);

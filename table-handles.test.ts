@@ -433,6 +433,16 @@ describe('tableHandleCommands', () => {
 		}
 		table.remove();
 	});
+
+	it('band commands stop when the target cell cannot be selected', () => {
+		const table = makeTable(2, 2);
+		document.body.append(table);
+		const editor = makeEditorForCommand(table, 10);
+		(editor._chain.run as ReturnType<typeof vi.fn>).mockReturnValue(false);
+		expect(tableHandleCommands.addRowBefore(editor as never, 1, table)).toBe(false);
+		expect(editor._chain.addRowBefore).not.toHaveBeenCalled();
+		table.remove();
+	});
 });
 
 describe('mergeOrSplit', () => {

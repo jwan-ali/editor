@@ -10,6 +10,7 @@
 
 import type { Extensions } from '@tiptap/core';
 import { Extension, getStyleProperty } from '@tiptap/core';
+import { isSafeCssColor } from './constants';
 
 type AnyExtension = Extensions[number];
 
@@ -68,6 +69,10 @@ async function loadSharedParts() {
 	return { StarterKit, SafeLink, Image, TableKit, TaskList, TaskItem };
 }
 
+function safeColor(value: unknown): string | null {
+	return isSafeCssColor(value) ? value.trim() : null;
+}
+
 /** JSON-only text styling (color / highlight / align) as an ordered delta. */
 function stylingExtensions(parts: {
 	TextStyle: AnyExtension;
@@ -84,16 +89,20 @@ function stylingExtensions(parts: {
 						color: {
 							default: null,
 							parseHTML: (element: HTMLElement) =>
-								element.getAttribute('data-ed-color') ||
-								element.style.getPropertyValue('--ed-authored-color') ||
-								element.style.color,
-							renderHTML: (attributes: { color?: string | null }) =>
-								attributes.color
+								safeColor(
+									element.getAttribute('data-ed-color') ||
+										element.style.getPropertyValue('--ed-authored-color') ||
+										element.style.color
+								),
+							renderHTML: (attributes: { color?: string | null }) => {
+								const color = safeColor(attributes.color);
+								return color
 									? {
-											'data-ed-color': attributes.color,
-											style: `--ed-authored-color: ${attributes.color}`
+											'data-ed-color': color,
+											style: `--ed-authored-color: ${color}`
 										}
-									: {}
+									: {};
+							}
 						}
 					}
 				}
@@ -106,16 +115,20 @@ function stylingExtensions(parts: {
 				color: {
 					default: null,
 					parseHTML: (element: HTMLElement) =>
-						element.getAttribute('data-ed-highlight') ||
-						element.getAttribute('data-color') ||
-						getStyleProperty(element, 'background-color'),
-					renderHTML: (attributes: { color?: string | null }) =>
-						attributes.color
+						safeColor(
+							element.getAttribute('data-ed-highlight') ||
+								element.getAttribute('data-color') ||
+								getStyleProperty(element, 'background-color')
+						),
+					renderHTML: (attributes: { color?: string | null }) => {
+						const color = safeColor(attributes.color);
+						return color
 							? {
-									'data-ed-highlight': attributes.color,
-									style: `background-color: ${attributes.color}; color: #171717`
+									'data-ed-highlight': color,
+									style: `background-color: ${color}; color: #171717`
 								}
-							: {}
+							: {};
+					}
 				}
 			};
 		}

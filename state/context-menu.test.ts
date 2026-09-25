@@ -103,6 +103,18 @@ describe('context-menu state', () => {
 		expect(s.contextMenu).toBe(null);
 	});
 
+	it('uses the explicit semantic target for table actions', () => {
+		let seenType: string | undefined;
+		const editor = { isDestroyed: false, isEditable: true, chain: () => ({}) } as never;
+		const s = makeState({ getEditor: () => editor });
+		s.openContextMenu('text', document.createElement('div'));
+		s.runMenuAction(
+			{ id: 'custom-table', label: 'Table action', run: (ctx) => void (seenType = ctx.type) },
+			'table'
+		);
+		expect(seenType).toBe('table');
+	});
+
 	it('does not run a custom mutating action in readonly mode', () => {
 		const run = vi.fn();
 		const s = makeState({
@@ -134,6 +146,14 @@ describe('context-menu state', () => {
 		expect(s.contextLinkOpen).toBe(false);
 	});
 
+	it('replacing a target closes subordinate palettes', () => {
+		const closeOrphanPalettes = vi.fn();
+		const s = makeState({ closeOrphanPalettes });
+		s.openContextMenu('link', document.createElement('a'));
+		s.openContextMenu('image', document.createElement('img'));
+		expect(closeOrphanPalettes).toHaveBeenCalledOnce();
+	});
+
 	it('a null write on a fully-closed state is a no-op (idempotent close)', () => {
 		const closeOrphanPalettes = vi.fn();
 		const s = makeState({ closeOrphanPalettes });
@@ -152,6 +172,27 @@ describe('context-menu state', () => {
 		s.contextLinkOpen = true;
 		s.close(); // contextMenu was already null; the form flag must clear
 		expect(s.contextLinkOpen).toBe(false);
+	});
+
+	it('opens the image alt form on the anchored image', async () => {
+		const chain: Record<string, ReturnType<typeof vi.fn>> = {};
+		chain.focus = vi.fn(() => chain);
+		chain.setNodeSelection = vi.fn(() => ({ run: vi.fn(() => true) }));
+		const editor = {
+			isDestroyed: false,
+			state: { doc: { nodeAt: () => ({ type: { name: 'image' } }) } },
+			view: { posAtDOM: vi.fn(() => 3) },
+			chain: () => chain,
+			getAttributes: () => ({ alt: 'Network diagram' })
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		const image = document.createElement('img');
+		s.openContextMenu('image', image);
+		expect(s.runMenuAction({ id: 'editImage', label: 'Edit alt text', hook: 'editImage' })).toBe(
+			true
+		);
+		expect(s.contextImageAltOpen).toBe(true);
+		expect(s.contextImageAlt).toBe('Network diagram');
 	});
 
 	it('openContextMenu on text/link keeps the link form; table/image target resets it', () => {

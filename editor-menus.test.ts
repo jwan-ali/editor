@@ -56,6 +56,7 @@ describe('editorMenus config', () => {
 		expect(resolveMenuActions('image', false).map((a) => a.id)).toEqual([
 			'open',
 			'copy',
+			'editImage',
 			'removeImage'
 		]);
 		// Table bubble is opened by the row/column handles; the full config
@@ -147,5 +148,39 @@ describe('editorMenus config', () => {
 			unregisterContextAction('__probe');
 		}
 		expect(contextMenuRegistry.__probe).toBeUndefined();
+	});
+
+	it('deduplicates configured action ids', () => {
+		const menus = {
+			...editorMenus,
+			text: {
+				event: 'selection' as const,
+				edit: ['bold', 'bold'] as never,
+				readonly: [] as never
+			}
+		};
+		expect(resolveMenuActions('text', false, menus).map((action) => action.id)).toEqual(['bold']);
+	});
+
+	it('validates custom implementations and restores overridden built-ins', () => {
+		expect(() => registerContextAction({ id: '__empty', label: 'Empty' })).toThrow();
+		expect(() =>
+			registerContextAction({ id: '__bad-run', label: 'Bad run', run: 1 as never })
+		).toThrow('run must be a function');
+		expect(() =>
+			registerContextAction({ id: '__bad-hook', label: 'Bad hook', hook: 'nope' as never })
+		).toThrow('unknown hook');
+		expect(() =>
+			registerContextAction({ id: '__proto__', label: 'Proto', run: () => true })
+		).not.toThrow();
+		unregisterContextAction('__proto__');
+		const original = contextMenuRegistry.open;
+		const dispose = registerContextAction({ id: 'open', label: 'Custom open', run: () => true });
+		expect(contextMenuRegistry.open?.label).toBe('Custom open');
+		dispose();
+		expect(contextMenuRegistry.open).toBe(original);
+		registerContextAction({ id: 'open', label: 'Another open', run: () => true });
+		unregisterContextAction('open');
+		expect(contextMenuRegistry.open).toBe(original);
 	});
 });

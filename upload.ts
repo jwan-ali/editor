@@ -8,6 +8,7 @@ import {
 	MAX_IMAGE_MB,
 	NON_IMAGE_MESSAGE,
 	SVG_NOT_SUPPORTED_MESSAGE,
+	UNSUPPORTED_IMAGE_MESSAGE,
 	UPLOAD_NOT_CONFIGURED_MESSAGE
 } from './constants';
 
@@ -25,6 +26,13 @@ function isSafeImageUrl(value: string): boolean {
 		value.startsWith('./') ||
 		value.startsWith('../')
 	);
+}
+
+function isUploadResult(value: unknown): value is UploadResult {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+	const result = value as Record<string, unknown>;
+	if ('url' in result) return typeof result.url === 'string' && isSafeImageUrl(result.url);
+	return typeof result.error === 'string';
 }
 
 /** Max alt-text length for inserted images (file names can be 255 chars). */
@@ -202,6 +210,8 @@ export async function uploadImageFile(
 	// same rule; this is the early UX path, not the security boundary.
 	if (file.type && file.type.toLowerCase() === 'image/svg+xml')
 		return { error: SVG_NOT_SUPPORTED_MESSAGE };
+	if (file.type && file.type.toLowerCase() === 'image/gif')
+		return { error: UNSUPPORTED_IMAGE_MESSAGE };
 	if (file.type && !file.type.startsWith('image/')) return { error: NON_IMAGE_MESSAGE };
 	if (file.size > MAX_IMAGE_BYTES)
 		return {
@@ -261,6 +271,30 @@ export async function uploadAndInsertImage(
 	signal?: AbortSignal
 ): Promise<boolean> {
 	if (signal?.aborted) return false;
+	let insertAt: number | null = null;
+	try {
+		const from = editor.state.selection.from;
+		if (typeof from === 'number' && Number.isFinite(from)) insertAt = from;
+	} catch {
+		insertAt = null;
+	}
+	const onTransaction = (payload: {
+		transaction: { mapping: { map: (pos: number, assoc?: number) => number } };
+	}) => {
+		if (insertAt !== null) insertAt = payload.transaction.mapping.map(insertAt, -1);
+	};
+	try {
+		editor.on('transaction', onTransaction);
+	} catch {
+		// Minimal editor doubles may not expose event APIs.
+	}
+	const detach = () => {
+		try {
+			editor.off('transaction', onTransaction);
+		} catch {
+			// The editor may already be torn down.
+		}
+	};
 	let result: UploadResult;
 	try {
 		result = await upload(file, signal);
@@ -268,19 +302,38 @@ export async function uploadAndInsertImage(
 		console.error('Editor: image upload failed.', err);
 		result = { error: 'Image upload failed.' };
 	}
-	if (signal?.aborted) return false;
-	if ('error' in result) {
-		if (result.error) onError(result.error);
+	if (signal?.aborted || editor.isDestroyed) {
+		detach();
 		return false;
 	}
-	// The upload outlives the editor when the host unmounts mid-upload
-	// (picker open, slow network): inserting into a destroyed view throws,
-	// so a teardown that lands here is a silent no-op.
-	if (editor.isDestroyed) return false;
-	editor
-		.chain()
-		.focus()
-		.setImage({ src: result.url, alt: sanitizeImageAlt(file.name) })
-		.run();
-	return true;
+	if (!isUploadResult(result)) {
+		onError('Image upload failed: unexpected server response.');
+		detach();
+		return false;
+	}
+	if ('error' in result) {
+		if (result.error) onError(result.error);
+		detach();
+		return false;
+	}
+	try {
+		const position =
+			insertAt === null ? null : Math.max(0, Math.min(insertAt, editor.state.doc.content.size));
+		const chain = editor.chain();
+		const insertionChain = editor.isFocused !== false ? chain.focus() : chain;
+		const inserted =
+			position === null
+				? insertionChain.setImage({ src: result.url, alt: sanitizeImageAlt(file.name) }).run()
+				: insertionChain
+						.insertContentAt(
+							{ from: position, to: position },
+							{ type: 'image', attrs: { src: result.url, alt: sanitizeImageAlt(file.name) } }
+						)
+						.run();
+		return inserted !== false;
+	} catch {
+		return false;
+	} finally {
+		detach();
+	}
 }

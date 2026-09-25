@@ -86,7 +86,11 @@
 		}
 		linkError = null;
 		const result = withEditor((editor) => applyLink(editor, linkUrl, linkText));
-		if (result === false) return;
+		if (result === false || result === 'failed') {
+			linkError = 'The link could not be applied.';
+			linkInput?.focus();
+			return;
+		}
 		linkUrl = '';
 		linkText = '';
 		close();
@@ -202,7 +206,10 @@
 					// Act first, close second (same order as Apply): the
 					// close path refocuses the document, which must land
 					// after the unlink chain runs.
-					withEditor((e) => e.chain().focus().extendMarkRange('link').unsetLink().run());
+					const result = withEditor((e) =>
+						e.chain().focus().extendMarkRange('link').unsetLink().run()
+					);
+					if (result === false) return;
 					close();
 				}}
 			>

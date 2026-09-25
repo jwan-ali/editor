@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { COLOR_NAMES, HIGHLIGHT_COLORS, TEXT_COLORS } from './constants';
+import { COLOR_NAMES, HIGHLIGHT_COLORS, TEXT_COLORS, imagesInsertedMessage } from './constants';
 
 describe('palette ramp invariant', () => {
 	it('text and highlight palettes walk the same hues in the same order', () => {
@@ -7,6 +7,11 @@ describe('palette ramp invariant', () => {
 		// constants.ts is not CI-pinned, so pin the lengths here.
 		expect(TEXT_COLORS.length).toBe(HIGHLIGHT_COLORS.length);
 		expect(TEXT_COLORS.length).toBeGreaterThan(0);
+	});
+
+	it('uses singular and plural image summaries', () => {
+		expect(imagesInsertedMessage(1)).toBe('1 image inserted.');
+		expect(imagesInsertedMessage(2)).toBe('2 images inserted.');
 	});
 
 	it('every swatch hex has an accessible name', () => {

@@ -48,6 +48,8 @@ function makeEditor(cellRef: { el: HTMLTableElement | null }, cellPos = 3) {
 			nodeDOM: () => (cellRef.el ? cellRef.el.rows[0].cells[0] : null),
 			posAtDOM: vi.fn(() => cellPos)
 		},
+		on: vi.fn(),
+		off: vi.fn(),
 		chain: () => chain,
 		_chain: chain
 	};
@@ -93,6 +95,7 @@ const TABLE_RECT = {
 type Mount = {
 	unmount: () => Promise<void>;
 	runAction: ReturnType<typeof vi.fn>;
+	editor: Editor;
 	chain: Record<string, ReturnType<typeof vi.fn>> & { run: ReturnType<typeof vi.fn> };
 	/** Set `.el = null` to simulate the caret leaving the table. */
 	cellRef: { el: HTMLTableElement | null };
@@ -128,6 +131,7 @@ async function mountHandles(): Promise<Mount> {
 			table.remove();
 		},
 		runAction,
+		editor,
 		chain,
 		cellRef
 	};
@@ -180,6 +184,21 @@ describe('TableHandles.svelte', () => {
 		expect(labels[1]).toBe('Column 2 actions');
 		// The translucent band preview follows the hovered row.
 		expect(document.body.querySelector('.tbl-preview')).not.toBeNull();
+		await m.unmount();
+	});
+
+	it('retargets and clears handles from editor selection updates', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(2);
+		const selectionHandler = (m.editor.on as ReturnType<typeof vi.fn>).mock.calls.find(
+			([event]) => event === 'selectionUpdate'
+		)?.[1] as () => void;
+		m.cellRef.el = null;
+		selectionHandler();
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(0);
 		await m.unmount();
 	});
 

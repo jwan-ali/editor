@@ -63,6 +63,8 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 
 	window.addEventListener('scroll', onScrollOrResizeCoalesced, true);
 	window.addEventListener('resize', onScrollOrResizeCoalesced);
+	window.visualViewport?.addEventListener('resize', onScrollOrResizeCoalesced);
+	window.visualViewport?.addEventListener('scroll', onScrollOrResizeCoalesced);
 	window.addEventListener('pointermove', onPointerMove, { passive: true });
 	// Never `preventDefault`s — passive so it never blocks the scroll pipeline.
 	document.addEventListener('pointerdown', onPointerDown, { passive: true });
@@ -76,6 +78,8 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 		if (raf !== undefined) cancelAnimationFrame(raf);
 		window.removeEventListener('scroll', onScrollOrResizeCoalesced, true);
 		window.removeEventListener('resize', onScrollOrResizeCoalesced);
+		window.visualViewport?.removeEventListener('resize', onScrollOrResizeCoalesced);
+		window.visualViewport?.removeEventListener('scroll', onScrollOrResizeCoalesced);
 		window.removeEventListener('pointermove', onPointerMove);
 		document.removeEventListener('pointerdown', onPointerDown);
 		document.removeEventListener('pointerup', onPointerUp, { capture: true });

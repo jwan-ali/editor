@@ -195,6 +195,15 @@ describe('Editor.svelte mount lifecycle', () => {
 		await m.unmount();
 	});
 
+	it('passes an absent content-error handler as undefined for console fallback', async () => {
+		const m = await mountEditor();
+		const getOnContentError = h.capturedDeps!.getOnContentError as () => unknown;
+		expect(getOnContentError()).toBeUndefined();
+		resolveWire(makeInstance());
+		await vi.waitFor(() => expect(document.querySelector('.ed-skel')).toBeNull());
+		await m.unmount();
+	});
+
 	it('present onUpdate is wired through the live getter', async () => {
 		const onUpdate = vi.fn();
 		const m = await mountEditor({ onUpdate });

@@ -265,11 +265,10 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
 	}
 	if (typeof pos !== 'number') return false;
 	try {
-		editor.chain().focus().setTextSelection(pos).run();
+		return editor.chain().focus().setTextSelection(pos).run() !== false;
 	} catch {
 		return false;
 	}
-	return true;
 }
 
 function bandCommand(

@@ -29,10 +29,10 @@ import { markdownToPageContent } from '../to-json';
 
 import { MAX_IMAGE_BYTES } from '../../constants';
 
-/** Cap for the input buffer: interactive uploads cap at 5 MB; a whole .docx
- * re-encoded via Buffer doubles memory, so reject absurd inputs early
- * instead of OOMing the import route. Exported so routes/tests pin the
- * contract instead of re-deriving it. */
+/** Cap for the input buffer: a whole .docx is re-encoded via Buffer and can
+ * otherwise consume an unreasonable amount of memory, so reject oversized
+ * inputs early instead of OOMing the import route. Exported so routes/tests pin
+ * the contract instead of re-deriving it. */
 export const MAX_DOCX_BYTES = 50 * 1024 * 1024;
 export const MAX_DOCX_IMAGES = 100;
 export const MAX_DOCX_IMAGE_BYTES = 50 * 1024 * 1024;
@@ -41,6 +41,18 @@ export const MAX_DOCX_ENTRIES = 10_000;
 export const MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
 
 const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
+
+export function sumDocxUncompressedBytes(entries: readonly unknown[]): number {
+	return entries.reduce<number>((total, entry) => {
+		if ((entry as { dir?: unknown } | null)?.dir === true) return total;
+		const size = (entry as { _data?: { uncompressedSize?: unknown } } | null)?._data
+			?.uncompressedSize;
+		if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) {
+			throw new Error('Word document contains invalid ZIP size metadata.');
+		}
+		return total + size;
+	}, 0);
+}
 
 /** Injectable public base path for written images (tests point `uploadsDir`
  * at a temp dir whose URL is unresolvable — pass the matching base there).
@@ -94,10 +106,7 @@ export async function docxToPageContent(
 	const entries = Object.values(archive.files);
 	if (entries.length > MAX_DOCX_ENTRIES)
 		throw new Error('Word document contains too many entries.');
-	const uncompressedBytes = entries.reduce((total, entry) => {
-		const data = (entry as unknown as { _data?: { uncompressedSize?: number } })._data;
-		return total + (data?.uncompressedSize ?? 0);
-	}, 0);
+	const uncompressedBytes = sumDocxUncompressedBytes(entries);
 	if (uncompressedBytes > MAX_DOCX_UNCOMPRESSED_BYTES) {
 		throw new Error('Word document expands beyond the allowed size.');
 	}

@@ -16,6 +16,15 @@ export function acquireUploadLock(editor: Editor, phase: UploadLockPhase = 'uplo
 	return controller;
 }
 
+export function setUploadLockPhase(
+	editor: Editor,
+	controller: AbortController,
+	phase: UploadLockPhase
+): void {
+	const lock = locks.get(editor);
+	if (lock?.controller === controller) lock.phase = phase;
+}
+
 export function releaseUploadLock(editor: Editor, controller: AbortController): void {
 	if (locks.get(editor)?.controller === controller) locks.delete(editor);
 }

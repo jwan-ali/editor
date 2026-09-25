@@ -17,7 +17,13 @@ export {
 export { createToolbarState, type ToolbarState } from './state/toolbar.svelte';
 // `kbShortcut` (display labels) + `ariaShortcut` (aria-keyshortcuts values)
 // share the lazy platform sniff — import both from here when rewiring.
-export { kbShortcut, ariaShortcut, resetPlatformMemo } from './state/toolbar.svelte';
+export {
+	kbShortcut,
+	ariaShortcut,
+	isPlatformReady,
+	markPlatformReady,
+	resetPlatformMemo
+} from './state/toolbar.svelte';
 export {
 	createFindState,
 	FIND_DEBOUNCE_MS,
@@ -59,6 +65,7 @@ export {
 	mountFromElement,
 	syncPortalTheme,
 	selectElement,
+	selectImageElement,
 	deleteImageAtElement
 } from './menu-dom';
 
@@ -82,6 +89,7 @@ export type { LanguageOption, GroupedLanguageRow } from './code-languages';
 
 export {
 	acquireUploadLock,
+	setUploadLockPhase,
 	releaseUploadLock,
 	isUploadInFlight,
 	getUploadLockPhase,

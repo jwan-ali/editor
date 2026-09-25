@@ -1,4 +1,9 @@
+<script module lang="ts">
+	let uidCounter = 0;
+</script>
+
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import {
 		ArrowDown,
 		ArrowUp,
@@ -26,6 +31,11 @@
 		readonly: boolean;
 		closeFindBar: () => void;
 	} = $props();
+	let uid = $state<string | null>(null);
+	onMount(() => {
+		uid = `ed-find-${++uidCounter}`;
+	});
+	const errorId = $derived(uid ? `${uid}-error` : undefined);
 
 	// Navigation/replace buttons share one disabled state (no results).
 	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
@@ -85,6 +95,7 @@
 				placeholder="Find…"
 				aria-label="Find"
 				aria-invalid={find.findPatternError ? true : undefined}
+				aria-describedby={find.findPatternError ? errorId : undefined}
 				autocomplete="off"
 				autocapitalize="off"
 				autocorrect="off"
@@ -135,7 +146,9 @@
 	<!-- No id (two editors on one page could co-mount): announced via its own
 	     role="alert", not the count live region above. -->
 	{#if find.findPatternError}
-		<p class="ed-form-err" role="alert">That pattern is not a valid regular expression.</p>
+		<p id={errorId} class="ed-form-err" role="alert">
+			That pattern is not a valid regular expression.
+		</p>
 	{/if}
 	<!-- Match navigation is mode-agnostic (readonly users step through
 	     results with Enter too); only the replace fold is edit-only. -->

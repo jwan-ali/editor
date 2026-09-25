@@ -85,6 +85,9 @@ button.ed-linkcard-act.ed-danger {
 }
 /* Disabled-action wrappers take focus (the inner button is untabbable):
    same visible ring as the buttons they stand in for. */
+.ed-tbc {
+	flex: 0 0 auto;
+}
 .ed-tbc[tabindex='0']:focus-visible {
 	outline: var(--ed-ring-outline);
 	outline-offset: 1px;
@@ -98,6 +101,7 @@ button.ed-trig,
 .ed-form-open,
 button.ed-cmb {
 	display: inline-flex;
+	flex: 0 0 auto;
 	align-items: center;
 	justify-content: center;
 	width: 1.75rem;

@@ -34,6 +34,17 @@ describe('SAFE_PROTOCOLS pin', () => {
 	});
 });
 
+describe('SafeLink.renderMarkdown', () => {
+	it('escapes destinations and titles without changing their meaning', () => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const render = (SafeLink as any).config.renderMarkdown;
+		const helpers = { renderChildren: () => 'Docs' };
+		expect(
+			render({ attrs: { href: 'https://example.com/a(b)', title: 'A "quoted" title' } }, helpers)
+		).toBe('[Docs](<https://example.com/a(b)> "A \\"quoted\\" title")');
+	});
+});
+
 describe('SafeLink.parseMarkdown', () => {
 	const parseInline = (tokens: unknown) => ({ inlined: tokens });
 	const applyMark = (mark: string, content: unknown, attrs: unknown) => ({ mark, content, attrs });

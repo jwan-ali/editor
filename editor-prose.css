@@ -25,7 +25,7 @@
 }
 .tiptap-wrap .tiptap [data-ed-color] {
 	color: var(--ed-fg);
-	color: color-mix(in srgb, var(--ed-authored-color) 78%, #000);
+	color: color-mix(in srgb, var(--ed-authored-color) 90%, #000);
 }
 .tiptap-wrap .tiptap [data-ed-highlight] {
 	color: #171717;
@@ -100,10 +100,15 @@
 }
 .tiptap-wrap .tiptap pre {
 	background: var(--ed-muted-bg);
+	scrollbar-width: thin;
 	border-radius: var(--ed-radius-lg);
 	padding: 1rem;
 	overflow-x: auto;
 	margin: 1rem 0;
+}
+.tiptap-wrap .tiptap pre:focus-visible {
+	outline: var(--ed-ring-outline);
+	outline-offset: 2px;
 }
 .tiptap-wrap .tiptap pre code {
 	background: transparent;
@@ -120,11 +125,7 @@
 	top: 0.375rem;
 	right: 0.5rem;
 	opacity: 0;
-	/* Hidden-ness must also remove it from keyboard/AT reach: opacity alone
-	   leaves an invisible tab stop (focus would reveal it via :focus-within,
-	   but screen readers list it while hidden). Visibility flips with the
-	   same fade so showing still animates. */
-	visibility: hidden;
+	visibility: visible;
 	pointer-events: none;
 	transition:
 		opacity 120ms,
@@ -145,6 +146,7 @@
 }
 .tiptap-wrap .tiptap .code-block-node:hover .code-lang-btn,
 .tiptap-wrap .tiptap .code-block-node:focus-within .code-lang-btn,
+.tiptap-wrap .tiptap .code-lang-btn:focus-visible,
 .tiptap-wrap .tiptap .code-lang-btn.is-open {
 	opacity: 1;
 	visibility: visible;
@@ -391,6 +393,7 @@
 }
 .tiptap-wrap .tiptap th,
 .tiptap-wrap .tiptap td {
+	position: relative;
 	border: 1px solid var(--ed-border);
 	padding: 0.5rem 0.75rem;
 	text-align: left;

@@ -8,6 +8,7 @@ describe('Editor SSR', () => {
 		expect(body).toContain('Block type');
 		expect(body).toContain('Paragraph');
 		expect(body).toContain('tiptap-edit');
+		expect(body).toContain('aria-keyshortcuts="Control+b"');
 	});
 
 	it('renders the readonly view without a toolbar', () => {

@@ -25,11 +25,20 @@ import {
 // `userAgentData.platform` is preferred (`navigator.platform` is deprecated
 // but still the fallback — jsdom and older browsers lack the newer API).
 let isMacMemo: boolean | null = null;
+let platformReady = $state(false);
+export function isPlatformReady(): boolean {
+	return platformReady;
+}
+export function markPlatformReady(): void {
+	isMacMemo = null;
+	platformReady = true;
+}
 /** Test seam: drop the memoized platform so a test can re-sniff after
  * mocking `navigator`. Production never calls this (the platform cannot
  * change without a reload). */
 export function resetPlatformMemo(): void {
 	isMacMemo = null;
+	platformReady = false;
 }
 function isMac(): boolean {
 	if (isMacMemo !== null) return isMacMemo;
@@ -45,6 +54,7 @@ function isMac(): boolean {
 
 // Default platform-aware formatter (synchronous, reads the lazy sniff).
 function defaultShortcutFormatter(keys: string[]): string {
+	if (!platformReady) return 'Ctrl+' + keys.join('+');
 	return isMac()
 		? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
 		: 'Ctrl+' + keys.join('+');
@@ -70,7 +80,7 @@ export function kbShortcut(
  * entries pass through, anything else lowercases to the key name.
  */
 export function ariaShortcut(keys: readonly string[]): string {
-	const mod = isMac() ? 'Meta' : 'Control';
+	const mod = !platformReady || !isMac() ? 'Control' : 'Meta';
 	const parts = keys.map((k) => (k === 'Shift' || k === 'Alt' ? k : k.toLowerCase()));
 	return [mod, ...parts].join('+');
 }

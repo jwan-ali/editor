@@ -231,7 +231,7 @@ describe('upload state', () => {
 		const controller = acquireUploadLock(editor as never, 'pick')!;
 		await state.uploadAndInsert(new File([new Uint8Array(1)], 'x.png', { type: 'image/png' }));
 		expect(upload).not.toHaveBeenCalled();
-		expect(state.imageStatus).toContain('already uploading');
+		expect(state.imageStatus).toContain('picker is already open');
 		releaseUploadLock(editor as never, controller);
 	});
 });

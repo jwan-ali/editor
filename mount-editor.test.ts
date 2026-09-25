@@ -62,6 +62,9 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 		onWindowPointerMove: vi.fn(),
 		onDocPointerDown: vi.fn(),
 		openContextMenu: vi.fn(),
+		openTableMenu: vi.fn(() => false),
+		focusContextMenu: vi.fn(async () => undefined),
+		shouldKeepOpenOnBlur: false,
 		clearHoverTimers: vi.fn()
 	};
 	// The mount path coalesces bubble + toolbar refreshes into one shared rAF
@@ -179,6 +182,42 @@ describe('wireEditorInstance', () => {
 		expect(deps.panel.openMenu).toBe('find');
 	});
 
+	it('Cmd/Ctrl+K opens the shared link form at its toolbar trigger', async () => {
+		const deps = makeDeps();
+		await wireEditorInstance(deps);
+		const trigger = document.createElement('button');
+		document.body.append(trigger);
+		deps.panel.triggerAction(trigger, 'link');
+		const event = new KeyboardEvent('keydown', {
+			key: 'k',
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		deps.containerEl.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(true);
+		expect(deps.panel.openMenu).toBe('link');
+		expect(deps.panel.openTriggerEl).toBe(trigger);
+	});
+
+	it('the context-menu key opens and focuses editor actions', async () => {
+		const deps = makeDeps();
+		await wireEditorInstance(deps);
+		const event = new KeyboardEvent('keydown', {
+			key: 'ContextMenu',
+			bubbles: true,
+			cancelable: true
+		});
+		deps.containerEl.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(true);
+		const bubble = deps.bubble as unknown as {
+			refreshContextMenu: ReturnType<typeof vi.fn>;
+			focusContextMenu: ReturnType<typeof vi.fn>;
+		};
+		expect(bubble.refreshContextMenu).toHaveBeenCalled();
+		expect(bubble.focusContextMenu).toHaveBeenCalled();
+	});
+
 	it('Ctrl+F from the body-portalled language menu opens find (portal bridge)', async () => {
 		const deps = makeDeps();
 		const inst = await wireEditorInstance(deps);
@@ -231,6 +270,14 @@ describe('wireEditorInstance', () => {
 		// Corrupt JSON falls back to an empty doc rather than throwing.
 		fns.setJSON('not json at all');
 		expect(editorStub.commands.setContent).toHaveBeenCalledTimes(2);
+	});
+
+	it('uses the console fallback when no content-error callback is supplied', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const deps = makeDeps({ initialValue: 'not json' });
+		await wireEditorInstance(deps);
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('not valid JSON'));
+		warn.mockRestore();
 	});
 
 	it("setJSON('') clears silently — empty is not corruption", async () => {

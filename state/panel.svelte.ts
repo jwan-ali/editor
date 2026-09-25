@@ -4,6 +4,7 @@
 // the toolbar scroller and editor card clip; `positionPanel` anchors them to
 // their trigger. See Editor.svelte for lifecycle wiring.
 
+import { SvelteMap } from 'svelte/reactivity';
 import type { Action } from 'svelte/action';
 import { handleMenuKeys, isTypingTarget } from '../roving';
 import {
@@ -148,37 +149,33 @@ export function createPanelState(opts: {
 		};
 	}
 
-	// use:trigger — remember a trigger button for keyboard-opened panels.
-	// Only 'find' is ever read back (Ctrl+F's anchor, see mount-editor); other
-	// menus are always opened by their own trigger's click, which supplies the
-	// anchor directly. Storing anything else would be dead retention.
-	let findTriggerEl: HTMLElement | null = null;
+	// use:trigger — remember trigger buttons for keyboard-opened panels.
+	const triggerEls = new SvelteMap<MenuId, HTMLElement>();
 
 	const triggerAction: Action<HTMLElement, MenuId> = (el, id) => {
-		if (id === 'find') findTriggerEl = el;
+		triggerEls.set(id, el);
 		return {
 			update: (next: MenuId) => {
-				if (next === 'find') findTriggerEl = el;
-				else if (findTriggerEl === el) findTriggerEl = null;
+				triggerEls.set(next, el);
+				if (next !== id && triggerEls.get(id) === el) triggerEls.delete(id);
 			},
 			destroy: () => {
-				if (findTriggerEl === el) findTriggerEl = null;
+				if (triggerEls.get(id) === el) triggerEls.delete(id);
 			}
 		};
 	};
 
-	function getFindTrigger(): HTMLElement | null {
-		// A remounted toolbar leaves a detached anchor — positioning off a
-		// dead rect. Drop it instead of returning a detached node.
-		if (
-			findTriggerEl &&
-			typeof findTriggerEl.isConnected === 'boolean' &&
-			!findTriggerEl.isConnected
-		) {
-			findTriggerEl = null;
+	function getTrigger(id: MenuId): HTMLElement | null {
+		const el = triggerEls.get(id) ?? null;
+		if (el && typeof el.isConnected === 'boolean' && !el.isConnected) {
+			triggerEls.delete(id);
 			return null;
 		}
-		return findTriggerEl;
+		return el;
+	}
+
+	function getFindTrigger(): HTMLElement | null {
+		return getTrigger('find');
 	}
 
 	// use:panel — position a freshly-rendered panel under its trigger. The
@@ -293,6 +290,7 @@ export function createPanelState(opts: {
 			return openPanelEl;
 		},
 		getFindTrigger,
+		getTrigger,
 		toggleMenu,
 		openMenuForced,
 		closeMenu,

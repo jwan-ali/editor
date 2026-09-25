@@ -9,6 +9,7 @@
 // Editor.svelte hands out ONE object and tests can drive it with a stub.
 
 import type { Editor } from '@tiptap/core';
+import { isSafeCssColor } from './constants';
 import { contextMenuRegistry, type MenuTargetType } from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
 
@@ -106,24 +107,22 @@ export function runContextAction(
 
 /** Apply a text color (null = unset) to the caret's selection. No-op on readonly. */
 export function applyTextColor(editor: Editor | null | undefined, hex: string | null): boolean {
-	if (editor?.isEditable === false) return false;
+	if (editor?.isEditable === false || (hex !== null && !isSafeCssColor(hex))) return false;
 	return (
 		withEditor(editor, (e) => {
 			const chain = e.chain().focus();
-			if (hex) chain.setColor(hex).run();
-			else chain.unsetColor().run();
+			return hex ? chain.setColor(hex).run() : chain.unsetColor().run();
 		}) !== false
 	);
 }
 
 /** Toggle a highlight (null = unset) on the caret's selection. No-op on readonly. */
 export function applyHighlight(editor: Editor | null | undefined, hex: string | null): boolean {
-	if (editor?.isEditable === false) return false;
+	if (editor?.isEditable === false || (hex !== null && !isSafeCssColor(hex))) return false;
 	return (
 		withEditor(editor, (e) => {
 			const chain = e.chain().focus();
-			if (hex) chain.toggleHighlight({ color: hex }).run();
-			else chain.unsetHighlight().run();
+			return hex ? chain.toggleHighlight({ color: hex }).run() : chain.unsetHighlight().run();
 		}) !== false
 	);
 }

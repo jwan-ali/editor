@@ -16,7 +16,13 @@ import {
 	MAX_STATUS_REARMS,
 	type UploadResult
 } from '../upload';
-import { abortUploadLock, acquireUploadLock, releaseUploadLock } from '../upload-lock';
+import {
+	abortUploadLock,
+	acquireUploadLock,
+	getUploadLockPhase,
+	releaseUploadLock,
+	setUploadLockPhase
+} from '../upload-lock';
 import {
 	IMAGE_INSERTED_MESSAGE,
 	IMAGE_STATUS_MS,
@@ -135,7 +141,9 @@ export function createUploadState(opts: {
 	): AbortController | null {
 		const controller = acquireUploadLock(editor, phase);
 		if (!controller) {
-			showImageStatus(UPLOAD_IN_FLIGHT_MESSAGE);
+			showImageStatus(
+				getUploadLockPhase(editor) === 'pick' ? PICKER_OPEN_MESSAGE : UPLOAD_IN_FLIGHT_MESSAGE
+			);
 			return null;
 		}
 		if (phase === 'upload') uploadControllers.add(controller);
@@ -178,8 +186,10 @@ export function createUploadState(opts: {
 			if (lock && editor) releaseUpload(controller, editor);
 			return;
 		}
-		if (file && editor) await uploadAndInsert(file, editor, controller);
-		else if (lock && editor) releaseUpload(controller, editor);
+		if (file && editor) {
+			setUploadLockPhase(editor, controller, 'upload');
+			await uploadAndInsert(file, editor, controller);
+		} else if (lock && editor) releaseUpload(controller, editor);
 	}
 
 	/** Paste/drop/toolbar shared insert path (spinner + status routing).

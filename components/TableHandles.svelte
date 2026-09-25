@@ -3,6 +3,8 @@
 	import type { Editor } from '@tiptap/core';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { contextMenuRegistry, editorMenus, type EditorMenusConfig } from '../editor-menus';
+	import { composedElementFromEvent } from '../menu-dom';
+	import { isPromiseResult } from '../actions';
 	import { handleMenuKeys } from '../roving';
 	import { clampLeft, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
@@ -18,13 +20,15 @@
 
 	let {
 		getEditor,
+		editor = null,
 		runAction,
 		menus = editorMenus,
 		getContainerEl
 	}: {
 		getEditor: () => Editor | null;
+		editor?: Editor | null;
 		/** Registry action dispatch (same path ContextBubble uses). */
-		runAction: (id: string) => void;
+		runAction: (id: string) => void | boolean | Promise<boolean>;
 		/** Menu config — the bubble lists the band's actions from menus.table.edit. */
 		menus?: EditorMenusConfig;
 		/** The editor's scroll container. When supplied, pointer moves outside it
@@ -96,10 +100,54 @@
 		menus.enabled && menus.table?.event === 'handle' && menus.table.edit.includes('deleteTable')
 	);
 
+	function clearHandles() {
+		handles = [];
+		preview = null;
+		handlesTableEl = null;
+	}
+
+	function syncHandlesFromCaret(activeEditor: Editor) {
+		try {
+			const info = caretCellInfo(activeEditor);
+			if (!info) {
+				clearHandles();
+				return;
+			}
+			const row = info.tableEl.rows[info.row - 1];
+			const cell = row ? cellAtLogicalColumn(row, info.col) : null;
+			if (!cell) {
+				clearHandles();
+				return;
+			}
+			handlesTableEl = info.tableEl;
+			handles = computeHandles(
+				[],
+				{ row: info.row, col: info.col, rect: cell.getBoundingClientRect() },
+				info.tableEl.getBoundingClientRect()
+			);
+			preview = targetBandRect(handles[0], info.tableEl, info.tableEl.getBoundingClientRect());
+		} catch {
+			clearHandles();
+		}
+	}
+
+	$effect(() => {
+		const activeEditor = editor ?? getEditor();
+		if (!activeEditor || typeof activeEditor.on !== 'function') return;
+		const onSelectionUpdate = () => {
+			if (openHandle) closeBubble();
+			syncHandlesFromCaret(activeEditor);
+		};
+		activeEditor.on('selectionUpdate', onSelectionUpdate);
+		return () => {
+			activeEditor.off?.('selectionUpdate', onSelectionUpdate);
+		};
+	});
+
 	function onPointerMove(e: PointerEvent) {
-		const editor = getEditor();
-		if (!editor || openHandle) return; // frozen while the bubble is open
-		const target = e.target as Element | null;
+		const activeEditor = editor ?? getEditor();
+		if (!activeEditor || openHandle) return;
+		const target = composedElementFromEvent(e);
 		// Pointer over the overlay chrome is not a document hover: leave
 		// handles and preview untouched (this also keeps a handle-button hover
 		// preview from being reset by the move events the hover itself fires).
@@ -113,11 +161,9 @@
 		// or the pointer resting on non-table content).
 		const hovered =
 			target instanceof Element ? (target.closest('table') as HTMLTableElement | null) : null;
-		const tableEl = hovered ?? caretCellInfo(editor)?.tableEl ?? null;
+		const tableEl = hovered ?? caretCellInfo(activeEditor)?.tableEl ?? null;
 		if (!tableEl) {
-			handles = [];
-			preview = null;
-			handlesTableEl = null;
+			clearHandles();
 			return;
 		}
 		const info = pointerToCell(tableEl, e.clientX, e.clientY);
@@ -203,18 +249,38 @@
 		deleteTable: tableHandleCommands.deleteTable
 	};
 
-	function act(id: string) {
+	async function act(id: string) {
 		const handle = openHandle;
-		const editor = getEditor();
-		const tableEl = openTableEl ?? (editor ? caretCellInfo(editor)?.tableEl : undefined);
+		const activeEditor = editor ?? getEditor();
+		const tableEl =
+			openTableEl ?? (activeEditor ? caretCellInfo(activeEditor)?.tableEl : undefined);
 		const bandCommand = BAND_COMMANDS[id];
-		if (editor && tableEl && bandCommand) bandCommand(editor, handle?.index, tableEl);
-		else runAction(id);
+		if (activeEditor && tableEl && bandCommand) {
+			if (bandCommand(activeEditor, handle?.index, tableEl) === false) return;
+		} else {
+			let result: void | boolean | Promise<boolean>;
+			try {
+				result = runAction(id);
+			} catch {
+				return;
+			}
+			if (isPromiseResult(result)) {
+				try {
+					if ((await result) === false) return;
+				} catch {
+					return;
+				}
+			} else if (result === false) return;
+		}
 		closeBubble();
-		handles = [];
+		clearHandles();
 		// Focus returns to the document: the bubble unmounts on act and focus
 		// must not be dropped on body.
-		getEditor()?.chain().focus().run();
+		try {
+			getEditor()?.chain().focus().run();
+		} catch {
+			return;
+		}
 	}
 
 	// Header toggles are band-scoped (not caret-scoped): pressed state comes
@@ -293,15 +359,20 @@
 
 	function onWindowScrollOrResize() {
 		viewportWidth = getViewport().width;
-		// Any scroll/resize moves the table under the fixed-position handles:
-		// drop the open bubble (its anchor rect is stale) and the handles
-		// themselves (their x/y are stale too). The next pointermove
-		// recomputes them from the fresh geometry.
 		closeBubble();
-		handles = [];
-		handlesTableEl = null;
-		preview = null;
+		clearHandles();
 	}
+
+	$effect(() => {
+		const viewport = typeof window !== 'undefined' ? window.visualViewport : null;
+		if (!viewport) return;
+		viewport.addEventListener('resize', onWindowScrollOrResize);
+		viewport.addEventListener('scroll', onWindowScrollOrResize);
+		return () => {
+			viewport.removeEventListener('resize', onWindowScrollOrResize);
+			viewport.removeEventListener('scroll', onWindowScrollOrResize);
+		};
+	});
 </script>
 
 <!-- Declarative globals: capture-phase pointerdown (outside press closes the

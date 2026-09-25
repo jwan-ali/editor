@@ -4,7 +4,8 @@ import {
 	acquireUploadLock,
 	getUploadLockPhase,
 	isUploadInFlight,
-	releaseUploadLock
+	releaseUploadLock,
+	setUploadLockPhase
 } from './upload-lock';
 
 function editor() {
@@ -19,6 +20,8 @@ describe('upload lock coordinator', () => {
 		expect(acquireUploadLock(target, 'upload')).toBeNull();
 		expect(isUploadInFlight(target)).toBe(true);
 		expect(getUploadLockPhase(target)).toBe('pick');
+		setUploadLockPhase(target, first!, 'upload');
+		expect(getUploadLockPhase(target)).toBe('upload');
 		releaseUploadLock(target, {} as AbortController);
 		expect(isUploadInFlight(target)).toBe(true);
 		releaseUploadLock(target, first!);

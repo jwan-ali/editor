@@ -1,5 +1,6 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
 import { SvelteSet } from 'svelte/reactivity';
+import { composedElementFromEvent } from '../menu-dom';
 import {
 	clampLeft,
 	getViewport,
@@ -178,7 +179,7 @@ export function createTooltipState(
 			hideTip();
 			return;
 		}
-		const el = (e.target as HTMLElement | null)?.closest?.('[data-tip]') as HTMLElement | null;
+		const el = composedElementFromEvent(e)?.closest?.('[data-tip]') as HTMLElement | null;
 		if (el === tipTarget) return;
 		hideTip();
 		if (el) showTipFor(el);
@@ -201,7 +202,7 @@ export function createTooltipState(
 		} catch {
 			// Clock unavailable — fall through to the keyboard path.
 		}
-		const el = (e.target as HTMLElement | null)?.closest?.('[data-tip]') as HTMLElement | null;
+		const el = composedElementFromEvent(e)?.closest?.('[data-tip]') as HTMLElement | null;
 		if (!el || el === tipTarget) return;
 		// Keyboard focus shows immediately (hover keeps the delay): waiting
 		// 450ms after Tab leaves keyboard users without feedback, and the
@@ -211,7 +212,7 @@ export function createTooltipState(
 	}
 
 	function onDocFocusOut(e: FocusEvent) {
-		if (tipTarget?.contains(e.target as Node)) hideTip();
+		if (tipTarget?.contains(composedElementFromEvent(e) as Node)) hideTip();
 	}
 
 	function destroy() {

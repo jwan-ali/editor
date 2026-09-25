@@ -37,12 +37,22 @@ import {
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
 import { pickImageFile, uploadAndInsertImage } from './upload';
-import { UPLOAD_IN_FLIGHT_MESSAGE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
+import {
+	PICKER_OPEN_MESSAGE,
+	UPLOAD_IN_FLIGHT_MESSAGE,
+	UPLOAD_NOT_CONFIGURED_MESSAGE
+} from './constants';
 import { editorMount, syncPortalTheme } from './menu-dom';
 import { wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
 import { getSlashErrorHandler, getSlashUploadHandler } from './slash-handlers';
-import { acquireUploadLock, isUploadInFlight, releaseUploadLock } from './upload-lock';
+import {
+	acquireUploadLock,
+	getUploadLockPhase,
+	isUploadInFlight,
+	releaseUploadLock,
+	setUploadLockPhase
+} from './upload-lock';
 
 export { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
 
@@ -243,9 +253,11 @@ export const slashCommands: SlashCommandItem[] = [
 		command: ({ editor, range }) => {
 			if (editor.isDestroyed) return;
 			if (isUploadInFlight(editor)) {
+				const message =
+					getUploadLockPhase(editor) === 'pick' ? PICKER_OPEN_MESSAGE : UPLOAD_IN_FLIGHT_MESSAGE;
 				const onError = getSlashErrorHandler(editor);
-				if (onError) onError(UPLOAD_IN_FLIGHT_MESSAGE);
-				else console.error(UPLOAD_IN_FLIGHT_MESSAGE);
+				if (onError) onError(message);
+				else console.error(message);
 				return;
 			}
 			const controller = acquireUploadLock(editor, 'pick');
@@ -271,6 +283,7 @@ export const slashCommands: SlashCommandItem[] = [
 				.then((file) => {
 					if (!file || editor.isDestroyed || controller.signal.aborted) return;
 					if (!deleteSlashQuery(editor, range)) return;
+					setUploadLockPhase(editor, controller, 'upload');
 					return uploadViaHost(editor, file, controller.signal);
 				})
 				.catch(() => undefined)
@@ -472,14 +485,14 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 						onStart: (suggestionProps) => {
 							props = suggestionProps;
 							state.items = suggestionProps.items;
-							setSelectedIndex(state, firstSelectable({ ...state, items: suggestionProps.items }));
+							state.uploading = isUploadInFlight(suggestionProps.editor);
+							setSelectedIndex(state, firstSelectable(state));
 							// Sync (not reset): a pick+upload outlives the popup —
 							// reopening mid-upload must show the spinner instead
 							// of a live Image row that hits the single-flight
 							// guard. The WeakSet stays the source of truth (it
 							// spans popup open/close); this flag is only its UI
 							// mirror, which is why the two structures coexist.
-							state.uploading = isUploadInFlight(suggestionProps.editor);
 							popupStates.set(suggestionProps.editor, state);
 							lastQuery = suggestionProps.query;
 							// The plugin appends `popup` to document.body and floats

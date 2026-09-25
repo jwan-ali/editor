@@ -94,7 +94,7 @@
 	display: grid;
 	/* Fixed tracks (not 1fr): the panel is `width: fit-content`, where
 	   fr tracks resolve against an indefinite container size. */
-	grid-template-columns: repeat(10, 1.5rem);
+	grid-template-columns: repeat(var(--ed-tgrid-size, 10), 1.5rem);
 	gap: 2px;
 	padding: 2px;
 }
@@ -477,6 +477,9 @@ button.ed-linkcard-act {
 	white-space: nowrap;
 	transition: background-color 120ms;
 }
+.ed-copy-check {
+	color: var(--ed-accent-fg);
+}
 button.ed-linkcard-act:hover {
 	background: var(--ed-accent-bg);
 }
@@ -701,7 +704,7 @@ button.ed-linkcard-act:hover {
 		height: 1.5rem;
 	}
 	.tiptap-wrap .ed-tgrid {
-		grid-template-columns: repeat(10, 1.5rem);
+		grid-template-columns: repeat(var(--ed-tgrid-size, 10), 1.5rem);
 	}
 	.tiptap-wrap .ed-pal-grid {
 		--sw-overlap: 0;
@@ -764,7 +767,7 @@ button.ed-linkcard-act:hover {
 		max-width: calc(100vw - 1rem);
 		max-width: calc(100dvw - 1rem);
 	}
-	.ed-panel--find .ed-form-row {
+	.ed-panel--find .ed-row {
 		flex-wrap: wrap;
 	}
 }

@@ -99,7 +99,7 @@ export function getViewport(): { width: number; height: number } {
  * transform instead of recomputing y, so the anchor y is stable.
  */
 export function bubbleFlipFor(
-	openRect: { bottom: number },
+	openRect: { bottom: number; top?: number },
 	bubbleHeight: number,
 	viewportHeight: number = getViewport().height
 ): boolean {
@@ -109,6 +109,14 @@ export function bubbleFlipFor(
 		!Number.isFinite(viewportHeight)
 	) {
 		return false;
+	}
+	const top = openRect.top;
+	if (typeof top === 'number' && Number.isFinite(top)) {
+		const above = top - VIEWPORT_MARGIN_PX;
+		const below = viewportHeight - VIEWPORT_MARGIN_PX - openRect.bottom;
+		if (above >= bubbleHeight) return false;
+		if (below >= bubbleHeight) return true;
+		return above >= below ? false : true;
 	}
 	return openRect.bottom + bubbleHeight > viewportHeight;
 }

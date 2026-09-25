@@ -23,6 +23,14 @@ import { isSafeHref, normalizeUrl } from './link-url';
 // a URL accepted by normalizeUrl must not be stripped here.
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
 
+function markdownDestination(value: string): string {
+	return `<${value.replace(/\\/g, '%5C').replace(/</g, '%3C').replace(/>/g, '%3E')}>`;
+}
+
+function markdownTitle(value: string): string {
+	return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
 /**
  * `SafeLink` guards markdown-parse only (WordPress/Word imports server-side):
  * a rejected link keeps its text but loses the mark. Pasted/typed URLs in the
@@ -56,6 +64,9 @@ export const SafeLink = Link.configure({
 		const text = helpers.renderChildren(node as never);
 		if (!isSafeHref(href)) return text;
 		const title = node.attrs?.title ?? '';
-		return title ? `[${text}](${href} "${title}")` : `[${text}](${href})`;
+		const destination = markdownDestination(href);
+		return title
+			? `[${text}](${destination} "${markdownTitle(title)}")`
+			: `[${text}](${destination})`;
 	}
 });

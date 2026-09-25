@@ -7,7 +7,7 @@ import {
 	GROUP_ORDER,
 	type GroupedLanguageRow
 } from './code-languages';
-import { syncPortalTheme } from './menu-dom';
+import { composedElementFromEvent, mountFromElement, syncPortalTheme } from './menu-dom';
 import { handleMenuKeys } from './roving';
 import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
 
@@ -309,6 +309,9 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	container.className = 'code-block-node';
 
 	const pre = document.createElement('pre');
+	pre.tabIndex = 0;
+	pre.setAttribute('role', 'region');
+	pre.setAttribute('aria-label', 'Code block');
 	const code = document.createElement('code');
 	pre.append(code);
 	container.append(pre);
@@ -420,25 +423,15 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	}
 
 	function menuMountTarget(): HTMLElement | DocumentFragment {
-		// Shadow-root-safe mount (same seam as pickImageFile/openInNewTab):
-		// inside a shadow host the menu must mount under the trigger's root —
-		// document.body would land outside it.
-		try {
-			const root = trigger?.getRootNode?.() as ShadowRoot | Document | null;
-			if (root instanceof ShadowRoot) return root;
-			const wrap = trigger?.closest?.('.tiptap-wrap') as HTMLElement | null;
-			if (wrap) return wrap;
-		} catch {
-			// Detached trigger — fall through to the body default.
-		}
-		return document.body;
+		return mountFromElement(trigger) ?? document.body;
 	}
 
 	function onDocPointerDown(e: PointerEvent) {
+		const target = composedElementFromEvent(e);
 		if (
 			menu &&
-			!(e.target instanceof Node && menu.contains(e.target)) &&
-			!(trigger && e.target instanceof Node && trigger.contains(e.target))
+			!(target && menu.contains(target)) &&
+			!(trigger && target && trigger.contains(target))
 		) {
 			close(false);
 		}
@@ -493,6 +486,8 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		document.addEventListener('pointerdown', onDocPointerDown, true);
 		window.addEventListener('scroll', onWindowChange, true);
 		window.addEventListener('resize', onWindowChange);
+		window.visualViewport?.addEventListener('scroll', onWindowChange);
+		window.visualViewport?.addEventListener('resize', onWindowChange);
 		// Focus the current row so arrowing starts from the active language.
 		const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
 		current?.row.focus({ preventScroll: true });
@@ -526,6 +521,8 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		document.removeEventListener('pointerdown', onDocPointerDown, true);
 		window.removeEventListener('scroll', onWindowChange, true);
 		window.removeEventListener('resize', onWindowChange);
+		window.visualViewport?.removeEventListener('scroll', onWindowChange);
+		window.visualViewport?.removeEventListener('resize', onWindowChange);
 		trigger?.classList.remove('is-open');
 		trigger?.setAttribute('aria-expanded', 'false');
 		if (refocusTrigger) trigger?.focus();

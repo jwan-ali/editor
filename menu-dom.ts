@@ -57,6 +57,39 @@ export function editorMount(editor: Editor): HTMLElement | DocumentFragment | nu
 	}
 }
 
+export function composedElementFromEvent(event: Event): Element | null {
+	const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+	for (const item of path) {
+		if (typeof Element !== 'undefined' && item instanceof Element) return item;
+	}
+	const target = event.target;
+	if (typeof Element !== 'undefined' && target instanceof Element) return target;
+	return typeof Node !== 'undefined' && target instanceof Node ? target.parentElement : null;
+}
+
+export function elementFromPointFor(
+	container: Element,
+	clientX: number,
+	clientY: number
+): Element | null {
+	try {
+		const root = container.getRootNode?.() as Document | ShadowRoot | null;
+		const fromPoint =
+			root &&
+			typeof (root as Document & { elementFromPoint?: typeof document.elementFromPoint })
+				.elementFromPoint === 'function'
+				? (
+						root as Document & { elementFromPoint: typeof document.elementFromPoint }
+					).elementFromPoint.bind(root)
+				: typeof document !== 'undefined' && typeof document.elementFromPoint === 'function'
+					? document.elementFromPoint.bind(document)
+					: null;
+		return fromPoint?.(clientX, clientY) ?? null;
+	} catch {
+		return null;
+	}
+}
+
 /** Per-instance dark theme for body-portalled surfaces (slash popup,
  * code-language menu): they mount on `document.body`, outside the
  * `.tiptap-wrap[data-ed-theme='dark']` subtree, so copy the attribute onto
@@ -95,11 +128,29 @@ export const selectElement = (editor: Editor, el: HTMLElement): boolean => {
 		return false;
 	}
 	try {
-		editor.chain().focus().setTextSelection(pos).run();
+		return editor.chain().focus().setTextSelection(pos).run() !== false;
 	} catch {
 		return false;
 	}
-	return true;
+};
+
+export const selectImageElement = (editor: Editor, el: HTMLElement): boolean => {
+	const pos0 = posOfElement(editor, el);
+	if (pos0 === null) return false;
+	try {
+		let pos = pos0;
+		let node = editor.state.doc.nodeAt(pos);
+		if (!node || node.type.name !== 'image') {
+			pos += 1;
+			node = editor.state.doc.nodeAt(pos);
+		}
+		if (!node || node.type.name !== 'image') return false;
+		const size = (editor.state.doc as { content?: { size?: number } }).content?.size;
+		if (typeof size === 'number' && (pos < 0 || pos > size)) return false;
+		return editor.chain().focus().setNodeSelection(pos).run() !== false;
+	} catch {
+		return false;
+	}
 };
 
 // Deletes the image node at `el`. Named for what it does to the document —
@@ -107,29 +158,13 @@ export const selectElement = (editor: Editor, el: HTMLElement): boolean => {
 // step after their start, hence the +1 retry), then the selection is removed.
 // Returns whether a node was deleted — stale anchors no-op.
 export const deleteImageAtElement = (editor: Editor, el: HTMLElement): boolean => {
-	const pos0 = posOfElement(editor, el);
-	if (pos0 === null) {
-		if (import.meta.env.DEV) console.warn('Editor: context-menu anchor detached — action skipped.');
+	if (!selectImageElement(editor, el)) {
+		if (import.meta.env.DEV) console.warn('Editor: image anchor unavailable — action skipped.');
 		return false;
 	}
-	let pos = pos0;
-	let node = editor.state.doc.nodeAt(pos);
-	if (!node || node.type.name !== 'image') {
-		// Leaf nodes report their position one step after their start.
-		pos += 1;
-		try {
-			node = editor.state.doc.nodeAt(pos);
-		} catch {
-			return false;
-		}
-		if (!node || node.type.name !== 'image') return false;
-	}
 	try {
-		const size = (editor.state.doc as { content?: { size?: number } }).content?.size;
-		if (typeof size === 'number' && (pos < 0 || pos > size)) return false;
-		editor.chain().focus().setNodeSelection(pos).deleteSelection().run();
+		return editor.chain().deleteSelection().run() !== false;
 	} catch {
 		return false;
 	}
-	return true;
 };

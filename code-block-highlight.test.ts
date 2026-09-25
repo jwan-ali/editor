@@ -172,9 +172,34 @@ describe('createCodeBlockNodeView', () => {
 		});
 		expect(view.dom.className).toContain('code-block-node');
 		expect(view.contentDOM.tagName).toBe('CODE');
+		const pre = view.dom.querySelector('pre');
+		expect(pre?.tabIndex).toBe(0);
+		expect(pre?.getAttribute('role')).toBe('region');
+		expect(pre?.getAttribute('aria-label')).toBe('Code block');
 		expect(view.dom.contains(view.contentDOM)).toBe(true);
 		// Editable view shows the language picker trigger
 		expect(view.dom.querySelector('.code-lang-btn')).not.toBeNull();
+	});
+
+	it('mounts the language menu inside the editor wrap within a shadow root', () => {
+		const { editor, getPos } = makeEditor();
+		const view = createCodeBlockNodeView({
+			node: { type: { name: 'codeBlock' }, attrs: { language: 'javascript' } },
+			editor: editor as never,
+			getPos
+		});
+		const host = document.createElement('div');
+		document.body.append(host);
+		const shadow = host.attachShadow({ mode: 'open' });
+		const wrap = document.createElement('div');
+		wrap.className = 'tiptap-wrap';
+		wrap.append(view.dom);
+		shadow.append(wrap);
+		(view.dom.querySelector('.code-lang-btn') as HTMLButtonElement).click();
+		expect(wrap.querySelector('.code-lang-menu')).not.toBeNull();
+		expect(shadow.querySelector('.code-lang-menu')).not.toBeNull();
+		view.destroy();
+		host.remove();
 	});
 
 	it('non-editable view omits the language picker', () => {

@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { pickImageFile, uploadAndInsertImage, uploadImageFile } from './upload';
-import { NON_IMAGE_MESSAGE } from './constants';
+import { NON_IMAGE_MESSAGE, UNSUPPORTED_IMAGE_MESSAGE } from './constants';
 
 describe('uploadImageFile', () => {
 	let origFetch: typeof fetch;
@@ -20,6 +20,13 @@ describe('uploadImageFile', () => {
 		const file = new File(['hi'], 'a.txt', { type: 'text/plain' });
 		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
 			error: NON_IMAGE_MESSAGE
+		});
+	});
+
+	it('rejects GIF before the server rejects its unsupported format', async () => {
+		const file = new File(['hi'], 'a.gif', { type: 'image/gif' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			error: UNSUPPORTED_IMAGE_MESSAGE
 		});
 	});
 
@@ -192,6 +199,61 @@ describe('uploadImageFile', () => {
 			uploadAndInsertImage(editor, file, () => Promise.resolve({ error: 'nope' }), onError)
 		).resolves.toBe(false);
 		expect(onError).toHaveBeenCalledWith('nope');
+	});
+
+	it('validates custom upload result shape and URL before insertion', async () => {
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const onError = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: vi.fn(() => true) }) }) })
+		} as never;
+		await expect(
+			uploadAndInsertImage(editor, file, () => Promise.resolve(null as never), onError)
+		).resolves.toBe(false);
+		await expect(
+			uploadAndInsertImage(
+				editor,
+				file,
+				() => Promise.resolve({ url: 'javascript:alert(1)' } as never),
+				onError
+			)
+		).resolves.toBe(false);
+		expect(onError).toHaveBeenCalledTimes(2);
+	});
+
+	it('maps the initiating position and avoids focus theft', async () => {
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const focus = vi.fn();
+		const insertContentAt = vi.fn(() => ({ run: vi.fn(() => true) }));
+		let transactionHandler: ((payload: unknown) => void) | undefined;
+		const editor = {
+			isDestroyed: false,
+			isFocused: false,
+			state: { selection: { from: 4 }, doc: { content: { size: 20 } } },
+			on: vi.fn((_event: string, handler: (payload: unknown) => void) => {
+				transactionHandler = handler;
+			}),
+			off: vi.fn(),
+			chain: () => ({ focus, insertContentAt })
+		} as never;
+		let resolveUpload!: (result: { url: string }) => void;
+		const pending = uploadAndInsertImage(
+			editor,
+			file,
+			() => new Promise((resolve) => (resolveUpload = resolve)),
+			vi.fn()
+		);
+		transactionHandler?.({
+			transaction: { mapping: { map: (position: number) => position + 2 } }
+		});
+		resolveUpload({ url: '/u.png' });
+		await expect(pending).resolves.toBe(true);
+		expect(focus).not.toHaveBeenCalled();
+		expect(insertContentAt).toHaveBeenCalledWith(
+			{ from: 6, to: 6 },
+			expect.objectContaining({ type: 'image' })
+		);
 	});
 
 	it('uploadAndInsertImage skips the insert when the editor was destroyed mid-upload', async () => {

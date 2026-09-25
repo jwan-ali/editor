@@ -10,13 +10,17 @@ import {
 	withEditor
 } from './actions';
 
-function stubEditor() {
+function stubEditor(runResult: boolean | undefined = undefined) {
 	const calls: string[] = [];
 	const chainObj: Record<string, unknown> = new Proxy(
 		{},
 		{
 			get: (t, p) => {
-				if (p === 'run') return vi.fn(() => void calls.push('run'));
+				if (p === 'run')
+					return vi.fn(() => {
+						calls.push('run');
+						return runResult;
+					});
 				return vi.fn(() => chainObj);
 			}
 		}
@@ -186,6 +190,15 @@ describe('applyTextColor / applyHighlight', () => {
 		expect(calls.length).toBe(4);
 		applyTextColor(null, '#ef4444');
 		applyHighlight(undefined, '#fef08a');
+	});
+
+	it('propagates failed commands and rejects unsafe style values', () => {
+		const failed = stubEditor(false);
+		expect(applyTextColor(failed.editor, '#ef4444')).toBe(false);
+		expect(applyHighlight(failed.editor, '#fef08a')).toBe(false);
+		const editor = stubEditor(true).editor;
+		expect(applyTextColor(editor, 'red; position: fixed')).toBe(false);
+		expect(applyHighlight(editor, 'url(https://example.com/x)')).toBe(false);
 	});
 });
 

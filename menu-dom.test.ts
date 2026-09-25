@@ -2,7 +2,13 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { deleteImageAtElement, editorMount, mountFromElement, selectElement } from './menu-dom';
+import {
+	deleteImageAtElement,
+	editorMount,
+	mountFromElement,
+	selectElement,
+	selectImageElement
+} from './menu-dom';
 
 function chainStub() {
 	const c: Record<string, unknown> = {};
@@ -48,6 +54,22 @@ describe('selectElement', () => {
 		expect(() => selectElement(broken.editor, document.createElement('a'))).not.toThrow();
 		expect(broken.chain.setTextSelection).not.toHaveBeenCalled();
 	});
+
+	it('reports a failed selection command', () => {
+		const { editor, chain } = makeEditor({ pos: 3 });
+		(chain.run as ReturnType<typeof vi.fn>).mockReturnValue(false);
+		expect(selectElement(editor, document.createElement('a'))).toBe(false);
+	});
+});
+
+describe('selectImageElement', () => {
+	it('places a node selection and propagates failure', () => {
+		const { editor, chain } = makeEditor({ pos: 5, docNode: { type: { name: 'image' } } });
+		expect(selectImageElement(editor, document.createElement('img'))).toBe(true);
+		expect(chain.setNodeSelection).toHaveBeenCalledWith(5);
+		(chain.run as ReturnType<typeof vi.fn>).mockReturnValue(false);
+		expect(selectImageElement(editor, document.createElement('img'))).toBe(false);
+	});
 });
 
 describe('deleteImageAtElement', () => {
@@ -78,6 +100,17 @@ describe('deleteImageAtElement', () => {
 		expect(() =>
 			deleteImageAtElement(detached.editor, document.createElement('img'))
 		).not.toThrow();
+	});
+
+	it('does not delete when selection or deletion fails', () => {
+		const failed = makeEditor({ pos: 5, docNode: { type: { name: 'image' } } });
+		(failed.chain.run as ReturnType<typeof vi.fn>).mockReturnValue(false);
+		expect(deleteImageAtElement(failed.editor, document.createElement('img'))).toBe(false);
+		const deletionFailed = makeEditor({ pos: 5, docNode: { type: { name: 'image' } } });
+		(deletionFailed.chain.run as ReturnType<typeof vi.fn>)
+			.mockReturnValueOnce(true)
+			.mockReturnValueOnce(false);
+		expect(deleteImageAtElement(deletionFailed.editor, document.createElement('img'))).toBe(false);
 	});
 });
 

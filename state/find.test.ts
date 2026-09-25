@@ -399,6 +399,31 @@ describe('find state', () => {
 		}
 	});
 
+	it('flushes a pending term before immediate navigation', () => {
+		vi.useFakeTimers();
+		try {
+			const setSearchTerm = vi.fn();
+			const goToNextResult = vi.fn();
+			const ed = mockEditor(
+				{ currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: false },
+				{ setSearchTerm, goToNextResult }
+			);
+			const s = createFindState(
+				() => ed,
+				() => null,
+				() => false
+			);
+			s.findTerm = 'new query';
+			s.applyFindTermDebounced();
+			s.stepFind(1);
+			expect(setSearchTerm).toHaveBeenCalledWith('new query');
+			expect(goToNextResult).toHaveBeenCalledTimes(1);
+			s.destroy();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('setters work', () => {
 		const s = createFindState(
 			() => null,

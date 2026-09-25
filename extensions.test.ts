@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Editor, type JSONContent } from '@tiptap/core';
+import { isSafeCssColor } from './constants';
 import {
 	createClientExtensions,
 	createExportExtensions,
@@ -115,6 +116,45 @@ describe('extensions factories', () => {
 			host.remove();
 		}
 	});
+
+	it('drops unsafe authored style values before rendering', async () => {
+		expect(isSafeCssColor('#ef4444')).toBe(true);
+		expect(isSafeCssColor('rgb(1 2 3 / 50%)')).toBe(true);
+		expect(isSafeCssColor('red; position: fixed')).toBe(false);
+		expect(isSafeCssColor('url(https://example.com/x)')).toBe(false);
+		const extensions = await createImportExtensions();
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const editor = new Editor({
+			extensions,
+			element: host,
+			contentType: 'json',
+			content: {
+				type: 'doc',
+				content: [
+					{
+						type: 'paragraph',
+						content: [
+							{
+								type: 'text',
+								text: 'unsafe',
+								marks: [{ type: 'textStyle', attrs: { color: 'red; position: fixed' } }]
+							}
+						]
+					}
+				]
+			}
+		});
+		try {
+			const html = editor.getHTML();
+			expect(html).not.toContain('position: fixed');
+			expect(html).not.toContain('--ed-authored-color');
+		} finally {
+			editor.destroy();
+			host.remove();
+		}
+	});
+
 	it('export set includes TextStyle (setColor guard)', async () => {
 		const exts = await createExportExtensions();
 		expect(names(exts as { name: string }[])).toContain('textStyle');

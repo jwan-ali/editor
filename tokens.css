@@ -8,8 +8,8 @@
 	--ed-border: #e5e5e5;
 	--ed-accent-bg: #f5f5f5;
 	--ed-accent-fg: #171717;
-	--ed-muted-fg: #737373;
-	--ed-ring: #a3a3a3;
+	--ed-muted-fg: #666666;
+	--ed-ring: #525252;
 	--ed-popover-bg: #ffffff;
 	--ed-popover-fg: #0a0a0a;
 	--ed-fg: #0a0a0a;
@@ -17,7 +17,7 @@
 	--ed-primary: #171717;
 	--ed-primary-fg: #fafafa;
 	--ed-destructive: #dc2626;
-	--ed-amber: #f59e0b;
+	--ed-amber: #b45309;
 	/* Layout rhythm — single home so the skeleton, loader and editor stay in
 	   sync and a re-skinned host cannot drift one surface. */
 	--ed-doc-min-h: 400px;
@@ -79,7 +79,7 @@ html.dark .code-lang-menu,
 	--ed-accent-bg: #303030;
 	--ed-accent-fg: #fafafa;
 	--ed-muted-fg: #a3a3a3;
-	--ed-ring: rgb(255 255 255 / 0.45);
+	--ed-ring: rgb(255 255 255 / 0.7);
 	--ed-popover-bg: #202020;
 	--ed-popover-fg: #ededed;
 	--ed-fg: #ededed;
@@ -156,5 +156,10 @@ html.dark .code-lang-menu,
 	.ed-tip {
 		animation-duration: 0.01ms !important;
 		transition-duration: 0.01ms !important;
+	}
+	.tiptap-wrap .ed-spin,
+	.tiptap-wrap .ed-skel-bar,
+	.sc-pop .ed-spin {
+		animation: none !important;
 	}
 }

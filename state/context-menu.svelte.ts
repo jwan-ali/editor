@@ -9,6 +9,7 @@ import type { MenuId } from './panel.svelte';
 import { contextMenuRegistry, editorMenus } from '../editor-menus';
 import { isPromiseResult, runContextAction } from '../actions';
 import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
+import { composedElementFromEvent, selectImageElement } from '../menu-dom';
 import { deferDocumentRefocus } from '../panel-focus';
 import { createHoverTracker } from './hover.svelte';
 
@@ -52,12 +53,16 @@ export function createContextMenuState(opts: {
 	// Display-text field of the two-field link dialog (bindable like the URL).
 	let contextLinkText = $state('');
 	let contextLinkTextInput = $state<HTMLInputElement | null>(null);
+	let contextImageAltOpen = $state(false);
+	let contextImageAlt = $state('');
+	let contextImageAltInput = $state<HTMLInputElement | null>(null);
 	// Mirror of the selection's link href for the toolbar-opened form: the
 	// template must not read the editor instance (deliberately a plain,
 	// non-$state variable in Editor.svelte).
 	let linkHref = $state('');
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
 	let activeContextEl: HTMLElement | null = null;
+	let keepOpenForKeyboardFocus = false;
 	// Generation guard for the shared link form (same pattern as find's
 	// openEpoch): open A → quickly open B must not let A's tick reseed B.
 	let linkFormEpoch = 0;
@@ -110,14 +115,20 @@ export function createContextMenuState(opts: {
 	// refreshContextMenu forever.
 	//
 	function setMenu(menu: ContextMenuState | null) {
-		if (menu === null && contextMenu === null && !contextLinkOpen) return;
+		if (menu === null && contextMenu === null && !contextLinkOpen && !contextImageAltOpen) return;
 		const replacesTarget =
 			menu !== null &&
 			contextMenu !== null &&
 			(menu.type !== contextMenu.type || menu.el !== contextMenu.el);
-		if (replacesTarget) contextLinkOpen = false;
+		if (replacesTarget) {
+			keepOpenForKeyboardFocus = false;
+			contextLinkOpen = false;
+			contextImageAltOpen = false;
+			opts.closeOrphanPalettes?.();
+		}
 		contextMenu = menu;
 		if (!menu) {
+			keepOpenForKeyboardFocus = false;
 			activeContextEl = null;
 			opts.closeOrphanPalettes?.();
 		}
@@ -127,12 +138,26 @@ export function createContextMenuState(opts: {
 		// refreshContextMenu and silence selection menus forever.
 		if (!menu || menu.type === 'image') {
 			contextLinkOpen = false;
+			contextImageAltOpen = false;
 		}
 	}
 
 	/** Close the menu (releasing its anchor and subordinates). */
 	function close() {
 		setMenu(null);
+	}
+
+	async function focusContextMenu() {
+		if (!contextMenu) return;
+		keepOpenForKeyboardFocus = true;
+		await tick();
+		const el = contextMenuEl?.querySelector<HTMLElement>(
+			'.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex="0"]'
+		);
+		el?.focus();
+		queueMicrotask(() => {
+			keepOpenForKeyboardFocus = false;
+		});
 	}
 
 	function openContextMenu(type: 'link' | 'image' | 'text', el: HTMLElement) {
@@ -176,7 +201,14 @@ export function createContextMenuState(opts: {
 	}
 
 	function openTableMenu(): boolean {
-		if (opts.getReadonly() || !(opts.getMenus?.() ?? editorMenus).enabled) return false;
+		const menus = opts.getMenus?.() ?? editorMenus;
+		if (
+			opts.getReadonly() ||
+			!menus.enabled ||
+			menus.table?.event !== 'handle' ||
+			menus.table.edit.length === 0
+		)
+			return false;
 		const editor = opts.getEditor();
 		if (!editor || editor.isDestroyed || !editor.isActive('table')) return false;
 		const containerEl = opts.getContainerEl();
@@ -260,11 +292,29 @@ export function createContextMenuState(opts: {
 		const containerEl = opts.getContainerEl();
 		const containerRect = containerEl?.getBoundingClientRect();
 		if (!containerRect) return false;
-		const box =
-			activeContextEl && activeContextEl !== containerEl
-				? activeContextEl.getBoundingClientRect()
-				: containerRect;
-		return anchorVisibleInContainer(box, containerRect);
+		if (activeContextEl && activeContextEl !== containerEl) {
+			return anchorVisibleInContainer(activeContextEl.getBoundingClientRect(), containerRect);
+		}
+		const editor = opts.getEditor();
+		if (contextMenu?.type === 'text' && editor) {
+			try {
+				const { from, to } = editor.state.selection;
+				const start = editor.view.coordsAtPos(from);
+				const end = editor.view.coordsAtPos(to);
+				return anchorVisibleInContainer(
+					{
+						top: Math.min(start.top, end.top),
+						bottom: Math.max(start.bottom, end.bottom),
+						left: Math.min(start.left, end.left),
+						right: Math.max(start.right, end.right)
+					},
+					containerRect
+				);
+			} catch {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	function repositionContextMenu() {
@@ -310,7 +360,7 @@ export function createContextMenuState(opts: {
 		openTriggerEl: HTMLElement | null,
 		closeMenu: () => void
 	) {
-		const t = e.target as HTMLElement;
+		const t = composedElementFromEvent(e);
 		if (openPanelEl) {
 			if (openPanelEl.contains(t)) return;
 			if (!openTriggerEl?.contains(t)) closeMenu();
@@ -335,10 +385,31 @@ export function createContextMenuState(opts: {
 		refreshContextMenu();
 	}
 
-	function runMenuAction(action: ContextMenuAction): boolean | Promise<boolean> {
+	function runMenuAction(
+		action: ContextMenuAction,
+		actionType?: 'text' | 'link' | 'image' | 'table'
+	): boolean | Promise<boolean> {
 		const menu = contextMenu;
 		const editor = opts.getEditor();
 		if (!menu || !editor || editor.isDestroyed) return false;
+		const targetType = actionType ?? menu.type;
+		if (action.hook === 'editImage') {
+			if (opts.getReadonly() || menu.type !== 'image' || !selectImageElement(editor, menu.el))
+				return false;
+			let alt: string;
+			try {
+				const attrs = editor.getAttributes('image');
+				alt = typeof attrs.alt === 'string' ? attrs.alt : '';
+			} catch {
+				return false;
+			}
+			contextImageAlt = alt;
+			contextImageAltOpen = true;
+			void tick().then(() => {
+				if (contextImageAltOpen) contextImageAltInput?.focus();
+			});
+			return true;
+		}
 		if (action.hook === 'bubbleLink' || action.hook === 'editLink') {
 			// Opening the link form is an edit operation — never in view mode.
 			if (opts.getReadonly()) return false;
@@ -348,11 +419,13 @@ export function createContextMenuState(opts: {
 				// (the old order opened first and re-seeded after).
 				try {
 					const pos = editor.view.posAtDOM(menu.el, 0);
-					if (typeof pos === 'number') {
-						editor.chain().focus().setTextSelection(pos).run();
-					}
+					if (
+						typeof pos !== 'number' ||
+						editor.chain().focus().setTextSelection(pos).run() === false
+					)
+						return false;
 				} catch {
-					// Detached anchor — the form still opens; caret move is best-effort.
+					return false;
 				}
 				hover.clearTimers();
 				// Flag-first open is handled inside openLinkForm; re-seed the
@@ -396,7 +469,7 @@ export function createContextMenuState(opts: {
 		const keepOpen = action.id === 'copy' || action.id === 'copyText';
 		if (!keepOpen) setMenu(null);
 		const ctx = {
-			type: menu.type,
+			type: targetType,
 			el: menu.el,
 			href: menu.href,
 			src: menu.src
@@ -521,6 +594,9 @@ export function createContextMenuState(opts: {
 		get contextMenu() {
 			return contextMenu;
 		},
+		get shouldKeepOpenOnBlur() {
+			return keepOpenForKeyboardFocus;
+		},
 		get suppressSelectionMenu() {
 			return suppressSelectionMenu;
 		},
@@ -557,6 +633,24 @@ export function createContextMenuState(opts: {
 		set contextLinkTextInput(v: HTMLInputElement | null) {
 			contextLinkTextInput = v;
 		},
+		get contextImageAltOpen() {
+			return contextImageAltOpen;
+		},
+		set contextImageAltOpen(v: boolean) {
+			contextImageAltOpen = v;
+		},
+		get contextImageAlt() {
+			return contextImageAlt;
+		},
+		set contextImageAlt(v: string) {
+			contextImageAlt = v;
+		},
+		get contextImageAltInput() {
+			return contextImageAltInput;
+		},
+		set contextImageAltInput(v: HTMLInputElement | null) {
+			contextImageAltInput = v;
+		},
 		get linkHref() {
 			return linkHref;
 		},
@@ -570,6 +664,7 @@ export function createContextMenuState(opts: {
 			contextMenuEl = v;
 		},
 		openContextMenu,
+		focusContextMenu,
 		close,
 		openTableMenu,
 		refreshContextMenu,
@@ -577,6 +672,7 @@ export function createContextMenuState(opts: {
 		cancelDeferred,
 		destroy() {
 			destroyed = true;
+			keepOpenForKeyboardFocus = false;
 			selectionPointerActive = false;
 			cancelDeferred();
 			clearTimeout(liveTimer);

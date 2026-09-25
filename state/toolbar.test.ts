@@ -1,5 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
-import { ALIGN_OPTIONS, ariaShortcut, BLOCK_TYPES, createToolbarState } from './toolbar.svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+	ALIGN_OPTIONS,
+	ariaShortcut,
+	BLOCK_TYPES,
+	createToolbarState,
+	kbShortcut,
+	markPlatformReady,
+	resetPlatformMemo
+} from './toolbar.svelte';
 
 function mockEditor(overrides: Record<string, unknown> = {}) {
 	const defaultState = {
@@ -19,6 +27,10 @@ function mockEditor(overrides: Record<string, unknown> = {}) {
 	};
 	return defaultState as unknown as import('@tiptap/core').Editor;
 }
+
+beforeEach(() => {
+	resetPlatformMemo();
+});
 
 describe('toolbar state', () => {
 	it('BLOCK_TYPES has 5 entries with unique keys', () => {
@@ -46,6 +58,24 @@ describe('toolbar state', () => {
 		expect(ariaShortcut(['Z'])).toMatch(/^(Meta|Control)\+z$/);
 		expect(ariaShortcut(['Shift', 'Z'])).toMatch(/^(Meta|Control)\+Shift\+z$/);
 		expect(ariaShortcut(['Alt', '0'])).toMatch(/^(Meta|Control)\+Alt\+0$/);
+	});
+
+	it('keeps SSR and first client render platform-neutral until mount', () => {
+		expect(kbShortcut(['B'])).toBe('Ctrl+B');
+		expect(ariaShortcut(['B'])).toBe('Control+b');
+		const platform = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform');
+		Object.defineProperty(Navigator.prototype, 'platform', {
+			value: 'MacIntel',
+			configurable: true
+		});
+		try {
+			markPlatformReady();
+			expect(kbShortcut(['B'])).toBe('⌘B');
+			expect(ariaShortcut(['B'])).toBe('Meta+b');
+		} finally {
+			if (platform) Object.defineProperty(Navigator.prototype, 'platform', platform);
+			else delete (Navigator.prototype as unknown as Record<string, unknown>).platform;
+		}
 	});
 
 	it('refreshToolbar maps isActive and getAttributes', () => {

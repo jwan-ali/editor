@@ -247,18 +247,20 @@ export function applyLink(
 	editor: Editor,
 	rawUrl: string | null | undefined,
 	rawText: string | null | undefined
-): 'applied' | 'removed' {
+): 'applied' | 'removed' | 'failed' {
 	const url = normalizeUrl(rawUrl);
 	if (!url) {
-		editor.chain().focus().extendMarkRange('link').unsetLink().run();
-		return 'removed';
+		return editor.chain().focus().extendMarkRange('link').unsetLink().run() === false
+			? 'failed'
+			: 'removed';
 	}
 	// `insertContent` with link marks bypasses tiptap's `setLink` protocol
 	// filter — never insert an executable scheme verbatim. Unsafe input
 	// removes the link instead of creating an `href="javascript:…"`.
 	if (!isSafeHref(url)) {
-		editor.chain().focus().extendMarkRange('link').unsetLink().run();
-		return 'removed';
+		return editor.chain().focus().extendMarkRange('link').unsetLink().run() === false
+			? 'failed'
+			: 'removed';
 	}
 	const text = rawText?.trim() ?? '';
 	const sel = editor.state.selection;
@@ -266,7 +268,7 @@ export function applyLink(
 	// Fresh insert: no selection to attach to, so create the linked text.
 	if (sel.empty && !inLink) {
 		const display = text || url;
-		editor
+		return editor
 			.chain()
 			.focus()
 			.insertContent({
@@ -274,8 +276,9 @@ export function applyLink(
 				text: display,
 				marks: [{ type: 'link', attrs: { href: url } }]
 			})
-			.run();
-		return 'applied';
+			.run() === false
+			? 'failed'
+			: 'applied';
 	}
 	// Edited display text → replace the target range (expanded to the whole
 	// link when the caret sits inside one). Compared whitespace-insensitively:
@@ -293,21 +296,21 @@ export function applyLink(
 			}
 		}
 		if (collapseWS(text) !== collapseWS(current)) {
-			editor.chain().focus().extendMarkRange('link').run();
+			if (editor.chain().focus().extendMarkRange('link').run() === false) return 'failed';
 			const { from, to } = editor.state.selection;
 			const content: JSONContent = {
 				type: 'text',
 				text,
 				marks: [{ type: 'link', attrs: { href: url } }]
 			};
-			if (from === to) {
-				editor.chain().focus().insertContent(content).run();
-			} else {
-				editor.chain().focus().insertContentAt({ from, to }, content).run();
-			}
-			return 'applied';
+			const inserted =
+				from === to
+					? editor.chain().focus().insertContent(content).run()
+					: editor.chain().focus().insertContentAt({ from, to }, content).run();
+			return inserted === false ? 'failed' : 'applied';
 		}
 	}
-	editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
-	return 'applied';
+	return editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run() === false
+		? 'failed'
+		: 'applied';
 }

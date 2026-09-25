@@ -228,6 +228,7 @@ describe('applyLink', () => {
 		selectedText?: string;
 		inLink?: boolean;
 		linkRange?: { from: number; to: number };
+		runResult?: boolean;
 	}) {
 		const calls: string[] = [];
 		const seen: { setLink?: unknown; insert?: unknown; insertAt?: unknown[] } = {};
@@ -277,7 +278,7 @@ describe('applyLink', () => {
 					seen.insertAt = args;
 					return api;
 				};
-				api.run = () => true;
+				api.run = () => opts.runResult ?? true;
 				return api;
 			}
 		};
@@ -342,5 +343,10 @@ describe('applyLink', () => {
 		const { editor, calls } = mockEditor({ empty: false, selectedText: 'Docs' });
 		expect(applyLink(editor, '', 'Docs')).toBe('removed');
 		expect(calls).toContain('unset');
+	});
+
+	it('returns failed when the editor command rejects the change', () => {
+		const { editor } = mockEditor({ empty: false, selectedText: 'Docs', runResult: false });
+		expect(applyLink(editor, 'https://example.com', 'Docs')).toBe('failed');
 	});
 });

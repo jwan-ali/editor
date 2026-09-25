@@ -3,7 +3,12 @@ import JSZip from 'jszip';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { docxToPageContent, type DocxConversionHelpers } from './convert';
+import {
+	MAX_DOCX_UNCOMPRESSED_BYTES,
+	docxToPageContent,
+	sumDocxUncompressedBytes,
+	type DocxConversionHelpers
+} from './convert';
 import { sniffImage } from '$lib/server/image-type';
 import { htmlToMarkdown } from '$lib/server/html-to-markdown';
 import { decodeEntities } from '$lib/server/html-entities';
@@ -137,6 +142,36 @@ describe('docxToPageContent', () => {
 			};
 			const img = doc.content.find((n) => n.type === 'image');
 			expect(img?.attrs?.src).toBe(`/uploads/${files[0]}`);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('fails closed when ZIP size metadata is missing', () => {
+		expect(sumDocxUncompressedBytes([{ _data: { uncompressedSize: 4 } }])).toBe(4);
+		expect(() => sumDocxUncompressedBytes([{}])).toThrow('invalid ZIP size metadata');
+		expect(
+			sumDocxUncompressedBytes([{ _data: { uncompressedSize: MAX_DOCX_UNCOMPRESSED_BYTES + 1 } }])
+		).toBe(MAX_DOCX_UNCOMPRESSED_BYTES + 1);
+	});
+
+	it('removes extracted images when conversion fails after mammoth writes them', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-cleanup-'));
+		try {
+			const buf = await buildDocx(documentXml(heading1('Cleanup') + drawingXml('rIdImg1')), 1);
+			await expect(
+				docxToPageContent(
+					buf,
+					{
+						...WORD_HELPERS,
+						htmlToMarkdown: () => {
+							throw new Error('conversion failed');
+						}
+					},
+					dir
+				)
+			).rejects.toThrow('conversion failed');
+			expect(await readdir(dir)).toHaveLength(0);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}

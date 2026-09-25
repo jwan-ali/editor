@@ -51,7 +51,8 @@
 	     Reads announcedIndex (not selectedIndex): hover highlights rows
 	     visually without spamming announcements. Falls back to selectedIndex
 	     for test-constructed states without the field. -->
-	<span class="sc-live" aria-live="polite">
+	<span class="sc-live" aria-live="polite" aria-atomic="true">
+		{#if state.uploading}Image upload in progress.{/if}
 		{#if state.items.length > 0}{@const ai = state.announcedIndex ?? state.selectedIndex}{state
 				.items[ai]?.title ?? ''},
 			{ai + 1} of {state.items.length}{/if}

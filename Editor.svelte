@@ -10,13 +10,14 @@
 </script>
 
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { CircleAlert, CircleCheck } from '@lucide/svelte';
 	import { editorMenus } from './editor-menus';
 	import { uploadImageFile } from './upload';
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { isPaletteMenu } from './state/panel.svelte';
+	import { markPlatformReady } from './state/toolbar.svelte';
 	import { createUploadState } from './state/upload.svelte';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
@@ -166,6 +167,28 @@
 	const pickImage = uploadState.pickImage;
 	const showImageStatus = uploadState.showImageStatus;
 
+	async function focusEditorSurface() {
+		await tick();
+		const surface = containerEl?.querySelector<HTMLElement>('.tiptap');
+		(surface ?? wrapEl)?.focus();
+	}
+
+	function retryImageUpload() {
+		uploadState.retryUpload();
+		void focusEditorSurface();
+	}
+
+	function dismissImageStatus() {
+		uploadState.clearImageStatus();
+		void focusEditorSurface();
+	}
+
+	async function retryEditorLoad() {
+		retryMount();
+		await tick();
+		wrapEl?.focus();
+	}
+
 	// Keep slash palette's upload handler in sync when the host changes
 	// uploadUrl / uploadImage after mount. The initial wiring lives in
 	// mount-editor; this $effect re-applies `doUpload` on every change
@@ -217,6 +240,7 @@
 	});
 
 	onMount(() => {
+		markPlatformReady();
 		// Synchronous part first: the pointer handlers must be live even while
 		// the editor's dynamic imports are still loading (teardown unmounts them).
 		const detachListeners = attachDocListeners({ panel, bubble, tooltip });
@@ -258,7 +282,7 @@
 				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
 				onReady: (fns) => onReady?.(fns),
 				showImageStatus: (message) => showImageStatus(message),
-				onContentError: (message) => onContentError?.(message)
+				getOnContentError: () => onContentError
 			})
 				.then((inst) => {
 					if (epoch !== mountEpoch) {
@@ -301,6 +325,7 @@
 <div
 	bind:this={wrapEl}
 	class="tiptap-wrap {mountReadonly ? 'tiptap-view' : 'tiptap-edit'}"
+	tabindex="-1"
 	style:--ed-header-h={chromeHeight + 'px'}
 	style:--ed-toolbar-h={toolbarHeight ? `${toolbarHeight}px` : undefined}
 	aria-busy={!ready && !loadFailed}
@@ -346,7 +371,7 @@
 					<button
 						type="button"
 						class="ed-btn ed-btn--xs ed-btn--outline"
-						onclick={() => uploadState.retryUpload()}
+						onclick={retryImageUpload}
 					>
 						Retry
 					</button>
@@ -355,7 +380,7 @@
 					type="button"
 					class="ed-btn ed-btn--xs ed-btn--outline"
 					aria-label={isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'}
-					onclick={() => uploadState.clearImageStatus()}
+					onclick={dismissImageStatus}
 				>
 					Dismiss
 				</button>
@@ -368,7 +393,13 @@
 	{/if}
 
 	{#if !mountReadonly && menus.enabled}
-		<TableHandles {getEditor} runAction={runContextAction} {menus} {getContainerEl} />
+		<TableHandles
+			{getEditor}
+			editor={instance?.editor ?? null}
+			runAction={runContextAction}
+			{menus}
+			{getContainerEl}
+		/>
 	{/if}
 
 	<!-- Dropdown panels. Fixed-position at the component root: outside the
@@ -457,7 +488,7 @@
 		<div class="ed-loadfail" role="alert">
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
 			<span>The editor failed to load.</span>
-			<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={() => retryMount()}>
+			<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={retryEditorLoad}>
 				Retry
 			</button>
 		</div>

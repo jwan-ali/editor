@@ -56,6 +56,15 @@ describe('panel state', () => {
 		}
 	});
 
+	it('remembers non-find triggers for keyboard shortcuts', () => {
+		const p = makePanel();
+		const el = document.createElement('button');
+		document.body.append(el);
+		p.triggerAction(el, 'link');
+		expect(p.getTrigger('link')).toBe(el);
+		el.remove();
+	});
+
 	it('getFindTrigger drops a detached anchor instead of positioning off a dead rect', () => {
 		const p = makePanel();
 		const el = document.createElement('button');

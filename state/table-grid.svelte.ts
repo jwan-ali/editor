@@ -30,8 +30,9 @@ export function createTableGridState(
 		const editor = getEditor();
 		if (!editor || editor.isDestroyed || !hover) return;
 		const { rows, cols } = hover;
+		if (editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run() === false)
+			return;
 		closeMenu();
-		editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run();
 	}
 
 	function tableGridKeys(e: KeyboardEvent) {
