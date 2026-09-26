@@ -20,7 +20,7 @@ import type { ContextMenuStore } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
-import { composedElementFromEvent } from './menu-dom';
+import { closestEditorWrap, composedElementFromEvent } from './menu-dom';
 
 let lastReadonlyEditor: Editor | null = null;
 let editorOwnerUid = 0;
@@ -552,7 +552,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// this editor's bar; the other instance ignores us symmetrically).
 			if (readonly) {
 				try {
-					const otherWrap = t?.closest?.('.tiptap-wrap') as HTMLElement | null;
+					const otherWrap = closestEditorWrap(t);
 					if (otherWrap && wrapEl && otherWrap !== wrapEl) return;
 					if (!otherWrap && lastReadonlyEditor && lastReadonlyEditor !== editor) return;
 					if (!otherWrap) lastReadonlyEditor = editor;
@@ -576,9 +576,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	let rememberReadonlyOwner: ((event: Event) => void) | null = null;
 	if (readonly) {
 		rememberReadonlyOwner = (event: Event) => {
-			const target = composedElementFromEvent(event);
-			const wrap = target?.closest?.('.tiptap-wrap');
-			if (wrap === wrapEl) lastReadonlyEditor = editor;
+			if (closestEditorWrap(composedElementFromEvent(event)) === wrapEl) {
+				lastReadonlyEditor = editor;
+			}
 		};
 		document.addEventListener('pointerdown', rememberReadonlyOwner, true);
 		document.addEventListener('focusin', rememberReadonlyOwner, true);

@@ -6,6 +6,8 @@
  * because the module has no DOM and no tiptap runtime — importing it must stay
  * free of both, and this file is where that is worth asserting.
  */
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // Type-only: the module under test must stay importable with no tiptap runtime
 // (a server `load` and the client extension set both reach it).
@@ -157,5 +159,26 @@ describe('inline image formats', () => {
 		expect(SAFE_DATA_IMAGE_RE.test('x data:image/png;base64,AA==')).toBe(false);
 		// The prefix alone is not a data URL — the `;` and metadata are required.
 		expect(SAFE_DATA_IMAGE_RE.test('data:image/png')).toBe(false);
+	});
+});
+
+describe('MAX_CONTENT_WALK_DEPTH', () => {
+	it("matches the DOCX exporter's depth cap", async () => {
+		// Two depth-capped walkers over the same trees, and the comment in
+		// `safe-content.ts` says to keep the NUMBERS aligned (the policies
+		// differ deliberately: this one fails closed, the exporter truncates).
+		// Nothing enforced the number, so retuning one silently un-balanced
+		// them. `MAX_CONTENT_DEPTH` is module-private to the exporter, so it
+		// is read out of the source rather than imported.
+		// Resolved against the repo root, not `import.meta.url` (which vitest
+		// rewrites), and read with a path that works whether the run is from
+		// the source tree or a build output dir.
+		const source = await readFile(
+			resolve(process.cwd(), 'src/lib/editor/server/word/export.ts'),
+			'utf8'
+		);
+		const match = /const MAX_CONTENT_DEPTH = (\d+);/.exec(source);
+		expect(match).not.toBeNull();
+		expect(Number(match?.[1])).toBe(MAX_CONTENT_WALK_DEPTH);
 	});
 });

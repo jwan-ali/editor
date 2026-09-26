@@ -29,8 +29,16 @@
 		readonly: boolean;
 		closeFindBar: () => void;
 	} = $props();
-	// Hydration-safety rationale lives with the helper.
-	const errorId = $derived(createFormIds('ed-find').id('error'));
+	// Hydration-safety rationale lives with the helper. The factory is created
+	// at component scope, NOT inside the `$derived`: it is not pure (it
+	// allocates `$state` and registers an `onMount`), so a derived that called
+	// it re-ran `createFormIds` on every evaluation, re-registered the mount
+	// hook each time, and read a FRESH ids object whose `uid` is still null —
+	// `errorId` was therefore permanently `undefined` and the input's
+	// `aria-describedby` never wired. `LinkForm` and `ImageForm` both get this
+	// right; the find bar was the odd one out.
+	const formIds = createFormIds('ed-find');
+	const errorId = $derived(formIds.id('error'));
 
 	// Navigation/replace buttons share one disabled state (no results).
 	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
@@ -54,14 +62,21 @@
 </script>
 
 {#snippet findToggle(
-	Icon: typeof Search,
+	Icon: Component,
 	label: string,
 	active: boolean,
 	disabled: boolean,
-	action: () => void
+	action: () => void,
+	// The REASON a control is unavailable rides in the tip (which TipWrap
+	// exposes via `aria-describedby`), never in the accessible name — naming a
+	// button "Whole word (unavailable with regex)" breaks voice control ("click
+	// Whole word" no longer matches) and announces a label with no visible
+	// counterpart. Same split `ContextBubble` and `LinkForm` already use, so
+	// this is the third site that had to be taught it separately.
+	reason?: string
 )}
 	<!-- Shared wrapper (see TipWrap) so disabled toggles stay keyboard-reachable. -->
-	<TipWrap tip={label} {disabled} {label}>
+	<TipWrap tip={reason ?? label} {disabled} {label}>
 		<button
 			type="button"
 			class="ed-ftgl"
@@ -131,10 +146,11 @@
 				)}
 				{@render findToggle(
 					WholeWord,
-					find.findRegex ? 'Whole word (unavailable with regex)' : 'Whole word',
+					'Whole word',
 					find.findWholeWord,
 					find.findRegex,
-					() => find.toggleFindOption('word')
+					() => find.toggleFindOption('word'),
+					find.findRegex ? 'Whole word (unavailable with regex)' : undefined
 				)}
 				{@render findToggle(Regex, 'Use regular expression', find.findRegex, false, () =>
 					find.toggleFindOption('regex')

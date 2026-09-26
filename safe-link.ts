@@ -1,5 +1,10 @@
 import { Link } from '@tiptap/extension-link';
-import type { MarkdownParseHelpers, MarkdownRendererHelpers, MarkdownToken } from '@tiptap/core';
+import type {
+	JSONContent,
+	MarkdownParseHelpers,
+	MarkdownRendererHelpers,
+	MarkdownToken
+} from '@tiptap/core';
 import { FILE_PROTOCOL } from './constants';
 import { isSafeHref, markdownDestination, markdownTitle, safeHrefOrNull } from './link-url';
 
@@ -49,19 +54,21 @@ export const SafeLink = Link.configure({
 			title: token.title || null
 		});
 	},
-	renderMarkdown: (
-		node: { attrs?: { href?: string | null; title?: string | null } },
-		helpers: MarkdownRendererHelpers
-	) => {
-		const href = String(node.attrs?.href ?? '');
-		const text = helpers.renderChildren(node as never);
+	renderMarkdown: (node: JSONContent, helpers: MarkdownRendererHelpers) => {
+		// ProseMirror attrs are untyped by design; the Link mark declares
+		// `href`/`title` without attribute types. One localized cast beats
+		// hand-typing the whole node param (which then forced an
+		// `as never` on `renderChildren`, disabling its checking entirely).
+		const attrs = (node.attrs ?? {}) as { href?: unknown; title?: unknown };
+		const href = String(attrs.href ?? '');
+		const text = helpers.renderChildren(node);
 		if (!isSafeHref(href)) return text;
 		// `String()` is load-bearing: the Link mark declares `title` with no
 		// attribute type, so ProseMirror does not coerce it, and the stored-
 		// content validator only checks `href`. A numeric `title` would
 		// otherwise reach `markdownTitle` and throw, breaking every markdown
 		// render for the whole document.
-		const title = String(node.attrs?.title ?? '');
+		const title = String(attrs.title ?? '');
 		const destination = markdownDestination(href);
 		return title
 			? `[${text}](${destination} "${markdownTitle(title)}")`

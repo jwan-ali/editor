@@ -44,9 +44,11 @@ export function roveFocus(
 	} catch {
 		resolved = current;
 	}
-	// `indexOf` returns -1 for anything not in the list, so a non-HTMLElement
-	// `resolved` (or none at all) needs no separate branch.
-	const idx = resolved ? items.indexOf(resolved as HTMLElement) : -1;
+	// `findIndex` over `===` rather than `indexOf(resolved as HTMLElement)`:
+	// same result, and it drops a cast that papered over an `Element | null`
+	// vs `HTMLElement[]` mismatch. Returns -1 for anything not in the list, so
+	// a non-HTMLElement `resolved` (or none at all) needs no separate branch.
+	const idx = resolved ? items.findIndex((el) => el === resolved) : -1;
 	// Roving-tabindex convention: from nowhere, Down lands first, Up lands last.
 	if (idx === -1) {
 		items[dir === 1 ? 0 : items.length - 1]?.focus();
@@ -99,6 +101,8 @@ function isTipProxy(el: HTMLElement): boolean {
  * path keeps prior behavior there. */
 function isInert(el: HTMLElement): boolean {
 	try {
+		// `HTMLElement.inert` is absent from lib.dom as of TypeScript 6.0.3
+		// even though every browser has shipped it — hence the intersection.
 		if ((el as HTMLElement & { inert?: boolean }).inert) return true;
 		return el.closest?.('[inert]') != null;
 	} catch {
@@ -110,11 +114,16 @@ function isInert(el: HTMLElement): boolean {
  * contenteditable flavor including `plaintext-only`). Single home for the
  * "skip while typing" guard so the panel keydown (`state/panel.svelte.ts`)
  * and the mount keydown (`mount-editor.ts`) cannot drift — the latter
- * additionally exempts the editor's own document, which it handles inline. */
-export function isTypingTarget(t: Element | null): boolean {
+ * additionally exempts the editor's own document, which it handles inline.
+ *
+ * Typed `EventTarget | null` rather than `Element | null` because a
+ * `document`-level keydown hands the whole thing a `Document`; the body is
+ * already written defensively (`?.closest?.`), so narrowing the parameter
+ * only bought an unchecked cast at each call site. */
+export function isTypingTarget(t: EventTarget | null): boolean {
 	try {
 		return (
-			t?.closest?.(
+			(t as Element | null)?.closest?.(
 				'input, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
 			) != null
 		);
@@ -137,8 +146,11 @@ export const BUBBLE_ROVE_SELECTOR = '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex
 /** The floating-panel keydown contract, shared by panel state and the
  * code-block language menu: Escape closes and refocuses the trigger, Tab
  * dismisses (the browser moves focus out), arrows rove among items,
- * Home/End jump to first/last. */
-export type MenuKeysOptions = {
+ * Home/End jump to first/last. Not exported: nothing outside this module
+ * names it — callers pass an object literal, and the two sites that could
+ * have (`panel.svelte.ts`, `code-block-highlight.ts`) let inference carry the
+ * shape. `Parameters<typeof handleMenuKeys>[1]` if that ever changes. */
+type MenuKeysOptions = {
 	/** Element the arrow roving is scoped to (null = no-op). */
 	container: HTMLElement | null;
 	/** Selector matching the rovable rows. */

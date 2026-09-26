@@ -2,7 +2,13 @@
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { contextMenuRegistry, editorMenus, type EditorMenusConfig } from '../editor-menus';
+	import type { Component } from 'svelte';
+	import {
+		contextMenuRegistry,
+		editorMenus,
+		type ContextMenuAction,
+		type EditorMenusConfig
+	} from '../editor-menus';
 	import { composedElementFromEvent } from '../menu-dom';
 	import { isPromiseResult } from '../actions';
 	import { BUBBLE_ROVE_SELECTOR, handleMenuKeys } from '../roving';
@@ -72,7 +78,14 @@
 	// The table the open bubble acts on — captured on handle click, when the
 	// click target is the overlay button (not the table) and the source can
 	// no longer be re-derived from the event.
-	let openTableEl: HTMLTableElement | null = null;
+	// `$state.raw`, not a bare `let`: `headerPressedState` (below) is a
+	// `$derived` whose only source for WHICH table it probes is this field, and
+	// a plain `let` invalidates no reaction. It happened to recompute anyway
+	// because both writers (`onHandleClick`, `closeBubble`) touch the reactive
+	// `openHandle`/`openRect` in the same synchronous block — so the next
+	// writer that touched only this would render the PREVIOUS table's header
+	// state, with no error. `raw` because it is only ever replaced wholesale.
+	let openTableEl = $state.raw<HTMLTableElement | null>(null);
 
 	// Band membership: which configured action ids belong on the row vs column
 	// bubble. Everything else in menus.table.edit (mergeOrSplit, etc.) stays
@@ -250,10 +263,11 @@
 	}
 
 	function resetHandlePreview() {
-		const tableEl = handlesTableEl;
-		if (openHandle || !tableEl) return;
+		// `previewHandleBand` already opens the same `handlesTableEl` guard and
+		// ends on the same `targetBandRect` write; only the band differs.
+		if (openHandle) return;
 		const row = handles.find((h) => h.side === 'row');
-		if (row) preview = targetBandRect(row, tableEl, tableEl.getBoundingClientRect());
+		if (row) previewHandleBand(row);
 	}
 
 	function onHandleClick(e: MouseEvent, handle: HandlePosition) {
@@ -447,6 +461,13 @@
 		clearHandles();
 	}
 
+	// Two paths to the same handler, deliberately. `svelte:window
+	// onscrollcapture` covers the desktop case (capture-phase scroll on ANY
+	// scroller on the page, plus window resize); this effect covers the
+	// mobile one (an iOS keyboard or a collapsing URL bar resizes the
+	// VISUAL viewport, which does not reliably fire a window resize).
+	// Idempotent — the handler re-reads and clears — so the overlap is cheap,
+	// and dropping either path loses a real case.
 	$effect(() => {
 		const viewport = typeof window !== 'undefined' ? window.visualViewport : null;
 		if (!viewport) return;
@@ -458,6 +479,32 @@
 		};
 	});
 </script>
+
+<!-- One band-bubble button. The band loop and the delete-table button were the
+     same six attributes written out twice (with the second also carrying a
+     `Table2` icon fallback the first lacked); `pressed` is the only difference,
+     and it is absent on delete. -->
+{#snippet bubbleButton(
+	action: ContextMenuAction,
+	pressed: boolean | undefined,
+	fallbackIcon?: Component
+)}
+	<button
+		type="button"
+		class="ed-cmb"
+		class:ed-danger={action.danger}
+		aria-label={action.label}
+		aria-pressed={pressed}
+		data-tip={action.label}
+		onclick={() => act(action.id)}
+	>
+		{#if action.icon}
+			<action.icon class="ed-ic" aria-hidden="true"></action.icon>
+		{:else if fallbackIcon}
+			<fallbackIcon class="ed-ic" aria-hidden="true"></fallbackIcon>
+		{/if}
+	</button>
+{/snippet}
 
 <!-- Declarative globals: capture-phase pointerdown (outside press closes the
      bubble) + scroll/resize (geometry goes stale → close). Svelte tears them
@@ -526,35 +573,12 @@
 			onkeydown={bubbleKeys}
 		>
 			{#each bubbleButtons.band as a (a.id)}
-				<button
-					type="button"
-					class="ed-cmb"
-					class:ed-danger={a.danger}
-					aria-label={a.label}
-					aria-pressed={headerPressed(a.id)}
-					data-tip={a.label}
-					onclick={() => act(a.id)}
-				>
-					{#if a.icon}<a.icon class="ed-ic" aria-hidden="true"></a.icon>{/if}
-				</button>
+				{@render bubbleButton(a, headerPressed(a.id))}
 			{/each}
 			{#if bubbleButtons.deleteTable}
 				{@const del = bubbleButtons.deleteTable}
 				<span class="ed-sep" aria-hidden="true"></span>
-				<button
-					type="button"
-					class="ed-cmb"
-					class:ed-danger={del.danger}
-					aria-label={del.label}
-					data-tip={del.label}
-					onclick={() => act('deleteTable')}
-				>
-					{#if del.icon}
-						<del.icon class="ed-ic" aria-hidden="true"></del.icon>
-					{:else}
-						<Table2 class="ed-ic" aria-hidden="true"></Table2>
-					{/if}
-				</button>
+				{@render bubbleButton(del, undefined, Table2)}
 			{/if}
 		</div>
 	{/if}

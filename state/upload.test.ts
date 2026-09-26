@@ -58,12 +58,17 @@ describe('upload state', () => {
 		expect(state.imageStatus).toBe(null);
 	});
 
-	it('destroy stops the auto-clear timer (teardown contract)', async () => {
+	it('destroy stops the auto-clear timer and clears the status (teardown contract)', async () => {
 		const { state } = makeState();
 		state.showImageStatus('boom');
 		state.destroy();
 		await vi.advanceTimersByTimeAsync(10_000);
-		expect(state.imageStatus).toBe('boom'); // timer gone; no post-teardown write
+		// The file header calls destroy "the one place that owns the status
+		// invariant", so it clears the row rather than leaving a destroyed
+		// store reporting a live message (and a populated retry set). The
+		// auto-clear timer is gone too — no post-teardown write either way.
+		expect(state.imageStatus).toBe(null);
+		expect(state.canRetryUpload).toBe(false);
 	});
 
 	it('uploadAndInsert sets the spinner while running and routes errors to the status line', async () => {

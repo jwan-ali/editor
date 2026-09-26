@@ -42,6 +42,19 @@ export const PICKER_OPEN_MESSAGE =
  * polite status row as errors, with success styling). */
 export const IMAGE_INSERTED_MESSAGE = 'Image inserted.';
 
+/** Label while an upload is in flight. The toolbar's Image button, its
+ * tooltip, and the slash palette's Image row all name this fact, and the
+ * toolbar used to carry THREE copies of the same ternary (tip, TipWrap
+ * `label`, `aria-label`) plus a fourth in the slash popup. It is an announced
+ * string, so the three surfaces must not drift. */
+export const UPLOADING_IMAGE_MESSAGE = 'Uploading image…';
+
+/** `aria-label` for the slash palette's Image row while uploading — distinct
+ * from `UPLOADING_IMAGE_MESSAGE` so the announced name matches the visible
+ * row title ("Image") with the state as the description, rather than replacing
+ * the title with a phrase that has no visible counterpart. */
+export const UPLOADING_IMAGE_ROW_LABEL = 'Image (uploading…)';
+
 export const IMAGE_INSERT_FAILED_MESSAGE = 'Image could not be inserted.';
 
 /** Oversized file. A function so the size and the cap cannot drift apart

@@ -381,7 +381,12 @@ describe('find state', () => {
 			getReadonly: () => false
 		});
 		s.toggleFindOption('regex');
-		s.findTerm = '(?<=x)y';
+		// A genuinely unparseable pattern. This used to be `(?<=x)y`, which the
+		// removed syntax heuristic flagged as invalid — lookbehind is valid
+		// ES2018 (Safari 16.4+, so every webview Tauri ships), and the
+		// heuristic also rejected any backslash-digit, so a Windows path like
+		// `C:\Users\1photo` could not be searched in regex mode.
+		s.findTerm = '(unclosed';
 		s.applyFindTerm();
 		expect(s.findPatternError).toBe(true);
 		s.stepFind(1);
@@ -389,6 +394,43 @@ describe('find state', () => {
 		s.replaceAll();
 		expect(goToNextResult).not.toHaveBeenCalled();
 		expect(replaceAll).not.toHaveBeenCalled();
+		s.destroy();
+	});
+
+	it('accepts lookbehind and backslash-digit terms in regex mode', () => {
+		const setSearchTerm = vi.fn();
+		const ed = mockEditor(
+			{
+				currentIndex: 0,
+				results: [1],
+				caseSensitive: false,
+				wholeWord: false,
+				useRegex: true
+			},
+			{
+				setSearchTerm,
+				setReplaceTerm: vi.fn(),
+				setCaseSensitive: vi.fn(),
+				setWholeWord: vi.fn(),
+				setUseRegex: vi.fn(),
+				goToNextResult: vi.fn(),
+				goToPreviousResult: vi.fn(),
+				replace: vi.fn(),
+				replaceAll: vi.fn(),
+				clearSearch: vi.fn()
+			}
+		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.toggleFindOption('regex');
+		for (const term of ['(?<=x)y', '(?<!x)y', 'C:\\Users\\1photo']) {
+			s.findTerm = term;
+			s.applyFindTerm();
+			expect(s.findPatternError, term).toBe(false);
+		}
 		s.destroy();
 	});
 

@@ -74,22 +74,19 @@
 	font-size: 0.875rem;
 	color: var(--ed-muted-fg);
 }
-/* Dangeric link-card action (Remove) — matches the bubble/table danger ramp. */
-button.ed-linkcard-act.ed-danger {
-	color: var(--ed-destructive);
-}
 /* TipWrap proxy wrapper: an inline-flex box so a disabled action's focusable
    `<span>` still participates in the toolbar's single-row layout. Scoped:
-   always inside the wrap. */
+   every TipWrap call site (Toolbar, ContextBubble, TableHandles, FindPanel,
+   LinkForm) is a `.tiptap-wrap` descendant. The two properties were split
+   across one scoped and one unscoped rule five lines apart — the comment
+   promised scoping the next rule did not keep. */
 .tiptap-wrap .ed-tbc {
 	display: inline-flex;
+	flex: 0 0 auto;
 }
 /* Disabled-action wrappers take focus (the inner button is untabbable):
    same visible ring as the buttons they stand in for. */
-.ed-tbc {
-	flex: 0 0 auto;
-}
-.ed-tbc[tabindex='0']:focus-visible {
+.tiptap-wrap .ed-tbc[tabindex='0']:focus-visible {
 	outline: var(--ed-ring-outline);
 	outline-offset: 1px;
 	border-radius: var(--ed-radius-md);
@@ -158,10 +155,20 @@ button.ed-btn {
 	white-space: nowrap;
 	transition:
 		var(--ed-transition-quick),
-		border-color 120ms;
+		border-color var(--ed-dur-quick);
 }
 /* `button.` prefix is explicitness (see above): the `:where` reset never
-   out-specifies a bare class. */
+   out-specifies a bare class.
+
+   ON THE REPEATED `background: var(--ed-accent-bg); color: var(--ed-accent-fg);`
+   PAIR: it appears in ~9 hover/active blocks across all three modules and has
+   deliberately NOT been collapsed into one shared selector list. Collecting
+   them would move each block out of its own file's position, and this module
+   depends on source order in ways its own comments name — `.code-lang-menu`
+   after `.ed-panel--menu`, `button.ed-danger` after the shared icon-square
+   rule, `button.ed-btn--sm:hover` after the accent hover. One combined list
+   is a tidier-looking rule and a subtler break than the duplication it
+   removes. The pair is two lines and reads identically everywhere; leave it. */
 /* Shared primary-button fill (sm + xs differ only in size): one place for
    the background/foreground so the ramp cannot drift. */
 button.ed-btn--sm,
@@ -186,7 +193,9 @@ button.ed-btn--xs {
 }
 button.ed-btn--xs.ed-btn--outline {
 	border: 1px solid var(--ed-muted-fg);
-	border: 1px solid color-mix(in srgb, var(--ed-muted-fg) 60%, transparent);
+	/* 80%, not 60%: 60% lands at ~2.3:1 on --ed-muted-bg, under the 3:1
+   non-text floor; 80% clears it comfortably and stays translucent. */
+	border: 1px solid color-mix(in srgb, var(--ed-muted-fg) 80%, transparent);
 	color: var(--ed-fg);
 	background: var(--ed-accent-bg);
 }
@@ -249,9 +258,16 @@ button.ed-btn--icon:hover {
 	opacity: var(--ed-disabled-opacity);
 	cursor: not-allowed;
 }
-/* Placed after the shared icon-square rule above so the danger color wins
-   over that rule's --ed-muted-fg (0,2,0 vs 0,1,1). */
-button.ed-danger {
+/* The one danger ramp, at the specificity every carrier needs. The previous
+   single `button.ed-danger` rule was (0,1,1) and tied with the hover rules it
+   has to beat, so the source order decided — and two of its three carriers
+   (`.ed-cmb`, `.ed-btn--icon`, both hovered at (0,2,1)) turned from red to
+   `--ed-accent-fg` on hover. Only `.ed-linkcard-act` kept its colour, by
+   accident of its hover rule declaring no `color`. */
+button.ed-danger,
+button.ed-cmb.ed-danger,
+button.ed-btn--icon.ed-danger,
+button.ed-linkcard-act.ed-danger {
 	color: var(--ed-destructive);
 }
 
@@ -292,16 +308,18 @@ button.ed-danger {
 	   paddings don't stack — see KbPageForm; portable default is 0). 3rem is
 	   the editor's own chrome:
 	   the toolbar (~41px: 28px buttons + 12px padding + 1px border) + the card
-	   borders + ~5px daylight, so the docked box top lands just BELOW the
+	   borders + the daylight token, so the docked box top lands just BELOW the
 	   stuck toolbar — never tucked under it (a tuck reads as a clipped line
 	   behind the bar). With header + below exact, the page bottom lands flush
 	   too: no stranded gap. */
 	max-height: calc(
-		100vh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - var(--ed-toolbar-h, 3rem) - 0.25rem
+		100vh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - var(--ed-toolbar-h, 3rem) -
+			var(--ed-editor-daylight, 0.25rem)
 	);
 	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
 	max-height: calc(
-		100dvh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - var(--ed-toolbar-h, 3rem) - 0.25rem
+		100dvh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - var(--ed-toolbar-h, 3rem) -
+			var(--ed-editor-daylight, 0.25rem)
 	);
 	overflow-y: auto;
 	/* Wide tables scroll inside the editor (pre blocks already do) instead of
@@ -356,10 +374,15 @@ button.ed-danger {
 	.ed-tb {
 		flex-wrap: wrap;
 		overflow-x: visible;
-		row-gap: 2px;
 	}
-	.ed-sep,
-	.ed-sep--tight {
+	/* Scoped to the toolbar, which is the ONLY surface that wraps. These
+	   classes are shared: ContextBubble (the danger group AND the whole table
+	   section), TableHandles and FindPanel all render separators, none of them
+	   wrap, and the context/table bubbles are exactly the narrow pills most
+	   likely to be under 720px. An unscoped rule here stripped the group
+	   separators from all three on every phone. */
+	.ed-tb .ed-sep,
+	.ed-tb .ed-sep--tight {
 		display: none;
 	}
 }

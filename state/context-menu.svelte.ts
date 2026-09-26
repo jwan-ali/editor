@@ -46,7 +46,11 @@ export function createContextMenuState(opts: {
 }) {
 	let contextMenu = $state<ContextMenuState | null>(null);
 	let suppressSelectionMenu = $state(false);
-	let selectionPointerActive = $state(false);
+	// Read imperatively only (the in-container pointerdown latch), never by
+	// a derived or the template — a plain `let` keeps the write off the proxy
+	// without losing anything. `suppressSelectionMenu` above is read by
+	// `mount-editor.ts`, so that one must stay `$state`.
+	let selectionPointerActive = false;
 	let contextLinkOpen = $state(false);
 	let contextLinkUrl = $state('');
 	let contextLinkInput = $state<HTMLInputElement | null>(null);
@@ -65,6 +69,11 @@ export function createContextMenuState(opts: {
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
 	let activeContextEl: HTMLElement | null = null;
 	let keepOpenForKeyboardFocus = false;
+	// Teardown latch, declared with the rest of the module state rather than
+	// next to the refresh coalescer below: `announce` reads it, and a reader
+	// hitting a TDZ-looking reference 200 lines above its declaration is a
+	// trap this file has already paid for once.
+	let destroyed = false;
 	// Generation guard for the shared link form (same pattern as find's
 	// openEpoch): open A → quickly open B must not let A's tick reseed B.
 	let linkFormEpoch = 0;
@@ -154,11 +163,23 @@ export function createContextMenuState(opts: {
 			activeContextEl = null;
 			opts.closeOrphanPalettes?.();
 		}
-		// The shared link form lives inside the text/link bubble; it dies
-		// with the bubble, or when an image target replaces it. The reset is
-		// load-bearing: a stale `contextLinkOpen` would gate
-		// refreshContextMenu and silence selection menus forever.
-		if (!menu || menu.type === 'image') {
+		// The shared link form lives inside the text/link bubble; the image-alt
+		// form lives inside the image bubble. Both die with the bubble, and
+		// both must be reset when an image target takes over — a stale
+		// `contextLinkOpen` would gate refreshContextMenu and silence
+		// selection menus forever.
+		//
+		// The reset is keyed on the TARGET changing, never on the new menu's
+		// type alone. A geometry-only refresh — `repositionContextMenu` on
+		// every scroll/resize, `refreshContextMenu` on selection churn —
+		// rebuilds the menu from the same anchor, and keying on the type made
+		// every one of those writes dismiss the form being typed in. The
+		// target change is already handled by the `replacesTarget` branch
+		// above; the one case it cannot cover is a bubble opening with no
+		// prior bubble, which is the panel-slot toolbar link form sitting
+		// open behind it.
+		const imageTakesOver = menu !== null && contextMenu === null && menu.type === 'image';
+		if (!menu || replacesTarget || imageTakesOver) {
 			contextLinkOpen = false;
 			contextImageAltOpen = false;
 		}
@@ -210,6 +231,12 @@ export function createContextMenuState(opts: {
 			})
 		);
 		if (type === 'link') linkHref = href ?? '';
+		// An image bubble is NOT the toolbar form's owner, so nothing needs
+		// `linkHref` preserved for it — and leaving a previous link's href in
+		// place made `ContextBubble`'s `liveHref`/`liveTargetUrl` resolve the
+		// OLD link's URL for the image's Open/Copy safety gate. Cleared, not
+		// blanked wholesale: the toolbar form reads this field directly.
+		else if (type === 'image') linkHref = '';
 	}
 
 	/** Selection geometry → bubble position: shared by the open path
@@ -292,7 +319,6 @@ export function createContextMenuState(opts: {
 		}
 	}
 
-	let destroyed = false;
 	const refreshCoalescer = createRafCoalescer();
 
 	/** Coalesced to next frame — for `transaction`/`selectionUpdate` (both
@@ -312,7 +338,8 @@ export function createContextMenuState(opts: {
 	 * scroll area) clips the anchor without changing its rect, so a link
 	 * scrolled out of the card can still sit in the viewport — there it must
 	 * close, not float over the toolbar/chrome. (The check itself lives in
-	 * placement.ts.) Allocated once per state, not per scroll event. */
+	 * placement.ts.) Two rect reads per call, both inside the
+	 * `repositionContextMenu` caller's coalesced frame. */
 	function anchorIsVisible(): boolean {
 		const containerEl = opts.getContainerEl();
 		const containerRect = containerEl?.getBoundingClientRect();
@@ -463,12 +490,26 @@ export function createContextMenuState(opts: {
 				// Fire-and-forget by design (the form focuses after its tick);
 				// the trailing catch keeps a torn-down tick from rejecting
 				// into an unhandled rejection — the guards inside still bail.
-				void openLinkForm(seed, 'accumulate')
+				const promise = openLinkForm(seed, 'accumulate');
+				const epoch = linkFormEpoch;
+				void promise
 					.then(() => {
+						// `openLinkForm` bumps `linkFormEpoch` synchronously
+						// before its first await, so reading it right after the
+						// call yields the ticket this open is about to take.
+						// A superseded open (A → quickly B on another anchor)
+						// must not seed A's href/text into B's form.
+						if (epoch !== linkFormEpoch) return;
 						if (!contextLinkOpen) return;
-						// Stale open (A → quickly B): A's tick must not reseed B's
-						// URL/text. Bail when the bubble moved to another anchor.
-						if (contextMenu && contextMenu.el !== anchorEl) return;
+						// The bubble must still be open AND still be the one
+						// this form belongs to. A null `contextMenu` is a
+						// FAILURE, not a pass: the bubble closed and the
+						// panel-slot toolbar form took the slot over, and the
+						// remaining guards (`contextLinkOpen`,
+						// `isSameLiveEditor`) are both true for that surface —
+						// so a closed bubble's anchor text would be written
+						// into the live toolbar form.
+						if (!contextMenu || contextMenu.el !== anchorEl) return;
 						// …and when the editor behind this form was replaced
 						// (the load-failure Retry builds a new instance). Reading
 						// `getAttributes` off the old one would write the detached

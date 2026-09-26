@@ -19,10 +19,11 @@
 	} = $props();
 
 	let rootEl: HTMLDivElement | null = $state(null);
-	// Focus the checked swatch on open so keyboard users can arrow
+	// Focus the checked swatch on a KEYBOARD open so keyboard users can arrow
 	// immediately (roving arrows in Swatches take it from there). Shared
-	// conditional contract via focusPanelOnOpen — falls back to the first
-	// tabbable swatch for retired hexes (Swatches guarantees one).
+	// conditional contract via focusPanelOnOpen — a mouse open keeps focus on
+	// the trigger — and it falls back to the first tabbable swatch for retired
+	// hexes (Swatches guarantees one).
 	$effect(() => {
 		// Track the palette identity: the panel element persists while the
 		// slot swaps color ↔ highlight, and the focus must follow.

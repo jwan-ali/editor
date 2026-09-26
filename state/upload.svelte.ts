@@ -221,7 +221,9 @@ export function createUploadState(opts: {
 	) {
 		if (destroyed) return;
 		const editor = knownEditor ?? opts.getEditor();
-		if (!editor || destroyed || editor.isDestroyed) {
+		// No second `destroyed` read here: there is no `await` between the
+		// guard above and this check, so nothing could have set it.
+		if (!editor || editor.isDestroyed) {
 			if (existingController) releaseUpload(existingController, editor);
 			return;
 		}
@@ -257,7 +259,7 @@ export function createUploadState(opts: {
 	async function uploadAndInsertFiles(files: File[]) {
 		if (destroyed || files.length === 0) return;
 		const editor = opts.getEditor();
-		if (!editor || destroyed || editor.isDestroyed) return;
+		if (!editor || editor.isDestroyed) return;
 		if (files.length === 1) return uploadAndInsert(files[0]);
 		const controller = acquireUpload(editor, 'upload');
 		if (!controller) return;
@@ -307,7 +309,12 @@ export function createUploadState(opts: {
 
 	/** Component teardown: clear the timer and ignore late status writes so
 	 * an upload that resolves after unmount cannot re-arm a timer against
-	 * a destroyed component. Aborts the picker and any in-flight upload. */
+	 * a destroyed component. Aborts the picker and any in-flight upload.
+	 *
+	 * The status fields are cleared too. The file header calls destroy "the
+	 * one place that owns the status invariant", and that was not true while
+	 * a destroyed store still reported a live message, a `success` kind, and
+	 * a populated `failedFiles` retry set. */
 	function destroy() {
 		destroyed = true;
 		pickAbort?.abort();
@@ -319,6 +326,9 @@ export function createUploadState(opts: {
 		uploadControllers.clear();
 		controllerEditors.clear();
 		pauseStatusExpiry();
+		imageStatus = null;
+		imageStatusKind = 'error';
+		failedFiles = [];
 	}
 
 	return {

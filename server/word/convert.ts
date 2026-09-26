@@ -72,8 +72,12 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
 	if (!candidate || typeof candidate.internalStream !== 'function') {
 		return Promise.reject(new Error('Word document contains an unreadable ZIP entry.'));
 	}
+	// `candidate` is a const already narrowed by the guard above, so the
+	// `!` only hid a future signature change. Hoisted out of the Promise: it
+	// cannot throw for a validated JSZip entry, and if it ever does the
+	// caller's `.catch` handles it without a rejection wrapper.
+	const stream = candidate.internalStream('nodebuffer');
 	return new Promise<number>((resolve, reject) => {
-		const stream = candidate.internalStream!('nodebuffer');
 		let bytes = 0;
 		let settled = false;
 		const fail = (error: unknown) => {
@@ -153,6 +157,12 @@ export interface DocxConversionHelpers {
 	decodeEntities: (s: string) => string;
 }
 
+/**
+ * What a successful import produced. Named and imported by the import route
+ * (`kb/import/word/+page.server.ts`) so the destructured shape is one contract
+ * rather than an inferred one — it was exported with zero readers, so nothing
+ * held it to the return type it is paired with.
+ */
 export interface DocxConversionResult {
 	/** The stored ProseMirror JSON document ('' for an empty document). */
 	content: string;
@@ -195,6 +205,10 @@ export async function docxToPageContent(
 	let saved = 0;
 	let imageBytes = 0;
 	const writtenFiles: string[] = [];
+	// Both failure paths below remove the files this run wrote. One helper so
+	// the list cannot grow a second un-removed file when a branch is added.
+	const cleanupWritten = () =>
+		Promise.all(writtenFiles.map((path) => unlink(path).catch(() => undefined)));
 	// One uploads-dir ensure per import, not per image. A failed ensure
 	// degrades every image to an empty src (dropped downstream) via the
 	// write below — the import still succeeds. (Empty src, not a data-URI
@@ -234,7 +248,7 @@ export async function docxToPageContent(
 			}
 		);
 	} catch (error) {
-		await Promise.all(writtenFiles.map((path) => unlink(path).catch(() => undefined)));
+		await cleanupWritten();
 		throw error;
 	}
 
@@ -250,7 +264,7 @@ export async function docxToPageContent(
 		content = await markdownToPageContent(markdown);
 		assertByteLimit(content, MAX_DOCX_CONTENT_BYTES, 'Converted Word document is too large.');
 	} catch (error) {
-		await Promise.all(writtenFiles.map((path) => unlink(path).catch(() => undefined)));
+		await cleanupWritten();
 		throw error;
 	}
 	return {

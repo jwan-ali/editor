@@ -130,12 +130,19 @@ describe('copyText', () => {
 });
 
 describe('COPY_FLASH_MS', () => {
-	it('is the one confirmation duration, shared with placement.ts re-export', async () => {
-		// The bubble uses it via `placement.ts`'s re-export; the app's copy
-		// button imports it from `pure.ts`. One number, so the two surfaces
-		// cannot show different "Copied" windows.
-		const placement = await import('./placement');
-		expect(placement.COPY_FLASH_MS).toBe(COPY_FLASH_MS);
+	it('is the one confirmation duration, and placement.ts does NOT re-export it', async () => {
+		// The bubble imports it from this module; the app's copy button imports
+		// it from `pure.ts` (which re-exports this one). One number, so the two
+		// surfaces cannot show different "Copied" windows.
+		//
+		// The negative half is the load-bearing part: `placement.ts` used to
+		// re-export it too, giving one value four import paths (owner, a
+		// placement re-export, `internals.ts`, `pure.ts`). This asserts the
+		// geometry module stays out of it.
 		expect(COPY_FLASH_MS).toBe(1500);
+		const placement = await import('./placement');
+		expect('COPY_FLASH_MS' in placement).toBe(false);
+		const pure = await import('./pure');
+		expect(pure.COPY_FLASH_MS).toBe(COPY_FLASH_MS);
 	});
 });

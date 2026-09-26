@@ -147,13 +147,23 @@ const GROUPS: Partial<Record<LangGroup, readonly string[]>> = (() => {
 	return g;
 })();
 
-// Catalog coverage: a labeled id without a group silently lands in "Other".
-// Fail fast in DEV so a label addition that forgot its group is found.
+// Catalog coverage, both directions. A labeled id without a group silently
+// lands in "Other"; a grouped id without a label renders as the raw grammar id
+// (worse — the user sees `nginx` where every neighbour says "Nginx config").
+// Both fail fast in DEV so a one-sided addition is found at the call site
+// rather than in a screenshot.
 if (import.meta.env.DEV) {
 	for (const id of Object.keys(LABELS)) {
 		if (!(id in GROUP_OF)) {
 			console.warn(
 				`Editor: code-languages "${id}" has a label but no group — it lands in "Other".`
+			);
+		}
+	}
+	for (const id of Object.keys(GROUP_OF)) {
+		if (!(id in LABELS)) {
+			console.warn(
+				`Editor: code-languages "${id}" has a group but no label — it renders as its raw grammar id.`
 			);
 		}
 	}
@@ -213,10 +223,12 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 	};
 
 	// GROUP_ORDER is canonical (not Object.keys(GROUPS)): a later group
-	// addition must not silently drift menu order.
+	// addition must not silently drift menu order. `isGroup` narrows so the
+	// lookup needs no `as LangGroup`.
+	const isGroup = (g: LangGroup | 'Other'): g is LangGroup => g !== 'Other';
 	for (const group of GROUP_ORDER) {
-		if (group === 'Other') continue;
-		for (const id of GROUPS[group as LangGroup] ?? []) {
+		if (!isGroup(group)) continue;
+		for (const id of GROUPS[group] ?? []) {
 			if (!available.has(id) || seen.has(id)) continue;
 			seen.add(id);
 			options.push({

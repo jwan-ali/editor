@@ -2,8 +2,35 @@
    context bubble, table handles, skeleton/load-failure, tooltip, plus the
    coarse-pointer, narrow-viewport, forced-colors and print overrides.
    Module 3 of 3, imported via ./editor.css (order: chrome → prose → floating).
-   Not scoped. Unscoped globals (.ed-panel/.ed-bubble/.tbl-*) are intentional:
-   those surfaces mount at document.body outside .tiptap-wrap. */
+   Not scoped, and the bare-class form is deliberate — see the note below the
+   palette heading. */
+
+/* SCOPE CONTRACT (read before adding a rule here).
+
+   Most of this module is written with BARE classes (`.ed-panel`, `.ed-bubble`,
+   `.tbl-*`, `.ed-tip`) rather than a `.tiptap-wrap` prefix. Only two families
+   are genuinely portalled to `document.body`, outside the wrap:
+     - `.sc-*`  — the slash popup (slash-command.svelte.ts)
+     - `.code-lang-*` — the code-language menu, which is itself an
+       `ed-panel ed-panel--menu code-lang-menu` node (code-block-highlight.ts)
+       — that is the ONE reason the bare `.ed-panel` rules must stay bare.
+   Everything else here (the panels, the bubble, the table handles, the
+   skeleton) is a `.tiptap-wrap` DESCENDANT that merely PAINTS outside the
+   wrap via `position: fixed`. `position` does not move a node in the DOM, so
+   the tokens cascade into it and `.tiptap-wrap *` still matches it.
+
+   The earlier version of this comment claimed the whole `.ed-panel`/
+   `.ed-bubble`/`.tbl-*` set was portalled. That was false, and it mattered:
+   it read as a general licence, so the next surface added would be left
+   unscoped too — and an unscoped utility-class name in this module is
+   exactly what once shadowed Tailwind's responsive `hidden lg:block` and made
+   the KB layout vanish a second after load.
+
+   So: prefix with `.tiptap-wrap` unless the node is one of the two portalled
+   families. Doing that retroactively is a separate change — it would raise
+   these selectors from (0,1,0)/(0,1,1) to (0,2,0)/(0,2,1) and re-break the
+   bare-class-wins-by-order ladder that editor-chrome.css, `.code-lang-menu`
+   and `button.ed-danger` all document. */
 
 /* ── Dropdown panels ────────────────────────────────────── */
 /* Floating-surface elevation — the two-line shadow shared by panels,
@@ -12,16 +39,16 @@
 .ed-panel,
 .ed-bubble {
 	box-shadow: var(--ed-shadow-pop);
-	animation: ed-pop-in 130ms ease-out;
+	animation: ed-pop-in var(--ed-dur-pop) ease-out;
 }
 /* (Shared @keyframes ed-pop-in lives in tokens.css — same 130ms fade/scale
    the slash popup uses. The tooltip below keeps its own, from scale 0.95.) */
 .ed-panel {
 	position: fixed;
 	z-index: var(--ed-z-panel, 70);
-	max-height: calc(100vh - 1rem);
+	max-height: calc(100vh - (var(--ed-viewport-margin, 8px) * 2));
 	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
-	max-height: calc(100dvh - 1rem);
+	max-height: calc(100dvh - (var(--ed-viewport-margin, 8px) * 2));
 	/* Narrow-viewport guard: when the surface is wider than the viewport the
 	   clampLeft math can only pin to the margin — the CSS shrink keeps it
 	   on-screen instead of overflowing right. Gutter is the shared viewport
@@ -40,8 +67,8 @@
 }
 .ed-panel--menu {
 	min-width: 11rem;
-	max-width: calc(100vw - 1rem);
-	max-width: calc(100dvw - 1rem);
+	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
+	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 	padding: 0.25rem;
 }
 /* Compact language list: placed
@@ -49,15 +76,15 @@
    Keep this position when re-skinning. */
 .code-lang-menu {
 	min-width: 9rem;
-	max-width: calc(100vw - 1rem);
-	max-width: calc(100dvw - 1rem);
+	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
+	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 	max-height: 10rem;
 	padding: 0.25rem;
 }
 .ed-panel--link {
 	width: 22rem;
-	max-width: calc(100vw - 2rem);
-	max-width: calc(100dvw - 2rem);
+	max-width: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	max-width: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
 }
 /* Find & replace bar. A flex column owns *all* vertical rhythm: every row
 	   is spaced by this one gap (matching `.ed-gap` horizontally), so folding
@@ -65,16 +92,18 @@
 	   not have. Nothing inside the panel sets its own margin. */
 .ed-panel--find {
 	display: flex;
-	width: min(27rem, calc(100vw - 2rem));
-	width: min(27rem, calc(100dvw - 2rem));
+	width: min(27rem, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
+	width: min(27rem, calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2)));
 	flex-direction: column;
 	gap: 0.375rem;
 	padding: 0.5rem 0.625rem;
 }
 /* Every control in the bar runs one notch under the 2rem panel default,
 	   so all three rows are the same height and the bar stays compact. The
-	   fold toggle keeps `.ed-lead`'s smaller size — it sits in the rail. */
-.ed-panel--find .ed-in,
+	   fold toggle keeps `.ed-lead`'s smaller size — it sits in the rail.
+	   `.ed-in` is NOT in this list: `editor-chrome.css` already gives it
+	   exactly `--ed-ctl-h`, so listing it here restated the same value at a
+	   higher specificity for no effect. */
 .ed-panel--find button.ed-btn--find,
 .ed-panel--find .ed-btn--icon {
 	height: var(--ed-ctl-h, 1.7rem);
@@ -89,8 +118,8 @@
 .ed-panel--pal,
 .ed-panel--table {
 	width: fit-content;
-	max-width: calc(100vw - 2rem);
-	max-width: calc(100dvw - 2rem);
+	max-width: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	max-width: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
 }
 .ed-tgrid {
 	display: grid;
@@ -110,11 +139,11 @@ button.ed-tcell {
 	width: 1.5rem;
 	height: 1.5rem;
 	border: 1px solid var(--ed-border);
-	border-radius: 0.125rem;
+	border-radius: var(--ed-radius-xs, 0.125rem);
 	background: var(--ed-accent-bg);
 	transition:
 		var(--ed-transition-quick),
-		border-color 120ms;
+		border-color var(--ed-dur-quick);
 }
 button.ed-tcell:hover,
 button.ed-tcell:focus-visible {
@@ -210,24 +239,25 @@ button.ed-sw {
 		   highlight tint from the inside (a border would eat into the color),
 		   and the outer one in the panel's own background is the gap between
 		   overlapping swatches — without it, neighbouring hues merge. */
-	box-shadow:
-		inset 0 0 0 1px rgb(0 0 0 / 0.16),
-		0 0 0 2px var(--ed-popover-bg);
+	/* The pair every state below re-states, named once (same local-token
+	   pattern as --sw-overlap above). It was spelled out in full three times
+	   and had already begun to drift. */
+	--sw-base: inset 0 0 0 1px rgb(0 0 0 / 0.16), 0 0 0 2px var(--ed-popover-bg);
+	box-shadow: var(--sw-base);
 	transition:
 		var(--ed-transition-quick),
-		box-shadow 120ms;
+		box-shadow var(--ed-dur-quick);
 }
 /* Lift out of the stack so the ring is not clipped by the swatch painted
    after it — the whole circle has to be visible to judge the color. */
 button.ed-sw:hover,
 button.ed-sw.is-on,
 button.ed-sw:focus-visible {
-	z-index: 1;
+	z-index: var(--ed-z-lift, 1);
 }
 button.ed-sw:hover {
 	box-shadow:
-		inset 0 0 0 1px rgb(0 0 0 / 0.16),
-		0 0 0 2px var(--ed-popover-bg),
+		var(--sw-base),
 		0 0 0 3px var(--ed-ring);
 }
 /* Selection reads as a ring in the panel's own background, so it stays
@@ -235,8 +265,7 @@ button.ed-sw:hover {
 	   the shared `:focus-visible` ring, and the two would stack. */
 button.ed-sw.is-on {
 	box-shadow:
-		inset 0 0 0 1px rgb(0 0 0 / 0.16),
-		0 0 0 2px var(--ed-popover-bg),
+		var(--sw-base),
 		0 0 0 3.5px var(--ed-fg);
 }
 .ed-vsep {
@@ -271,7 +300,7 @@ button.ed-clear:hover {
 }
 /* Two-field link dialog: Text over URL, actions in their own row. Both
    inputs stretch full-width so a pasted URL never truncates beside the
-   label field (the toolbar panel is 22rem, the bubble form 20rem). */
+   label field (the toolbar panel is 22rem, the bubble form 16rem). */
 .ed-form--link {
 	flex-direction: column;
 	align-items: stretch;
@@ -282,7 +311,7 @@ button.ed-clear:hover {
 	justify-content: flex-end;
 	gap: 0.5rem;
 }
-/* Action-row normalization: the row sits flush with the 1.75rem inputs.
+/* Action-row normalization: the row sits flush with the `--ed-ctl-h` inputs.
    Apply/Cancel (`ed-btn--sm`) and the open/remove icon buttons are 2rem by
    default while the toolbar `ed-form-open` anchor is already 1.75rem — scope
    the whole row to the input height (same rhythm as the find bar) and restore
@@ -310,14 +339,6 @@ button.ed-clear:hover {
 	margin: 0;
 	font-size: 0.75rem;
 	color: var(--ed-destructive);
-}
-/* Horizontal-row growth only: in the stacked `.ed-form--link` column the main
-   axis is vertical, so `flex-basis: 0%` would override the inputs' 1.75rem
-   height (the cramped-input bug — find inputs never sit inside `.ed-form` and
-   were unaffected). Stacked inputs size by height + column stretch instead. */
-.ed-form:not(.ed-form--link) .ed-in {
-	flex: 1;
-	min-width: 0;
 }
 .ed-row {
 	display: flex;
@@ -391,7 +412,7 @@ button.ed-ftgl {
 	color: var(--ed-muted-fg);
 	transition:
 		var(--ed-transition-quick),
-		border-color 120ms;
+		border-color var(--ed-dur-quick);
 }
 button.ed-ftgl:hover {
 	border-color: var(--ed-border);
@@ -427,8 +448,8 @@ button.ed-ftgl:disabled {
 	   Gutter is the shared viewport margin on both sides. */
 	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
 	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
-	max-height: calc(100vh - 1rem);
-	max-height: calc(100dvh - 1rem);
+	max-height: calc(100vh - (var(--ed-viewport-margin, 8px) * 2));
+	max-height: calc(100dvh - (var(--ed-viewport-margin, 8px) * 2));
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
@@ -444,10 +465,10 @@ button.ed-ftgl:disabled {
 .ed-linkcard {
 	display: flex;
 	flex-direction: column;
-	min-width: min(16rem, calc(100vw - 2rem));
-	min-width: min(16rem, calc(100dvw - 2rem));
-	max-width: min(24rem, calc(100vw - 1rem));
-	max-width: min(24rem, calc(100dvw - 1rem));
+	min-width: min(16rem, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
+	min-width: min(16rem, calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2)));
+	max-width: min(24rem, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
+	max-width: min(24rem, calc(100dvw - (var(--ed-viewport-margin, 8px) * 2)));
 }
 .ed-linkcard-url {
 	padding: 0.375rem 0.625rem;
@@ -496,8 +517,8 @@ button.ed-linkcard-act:hover {
    full-width of the form instead of a legacy fixed single row. */
 .ed-form--link.ed-form--compact {
 	width: 16rem;
-	max-width: calc(100vw - 2rem);
-	max-width: calc(100dvw - 2rem);
+	max-width: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	max-width: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
 }
 .ed-form--link.ed-form--compact .ed-in {
 	width: 100%;
@@ -506,10 +527,11 @@ button.ed-linkcard-act:hover {
    1.75rem icon-square rule at the top of the file. */
 
 /* ── Table handles (Notion-style, TableHandles.svelte) ───── */
-/* Buttons live on document.body via fixed positioning; token scope comes
-   from .ed-bubble. These need no .tiptap-wrap prefix — but the overlay
-   renders inside the component root, which is under .tiptap-wrap, so
-   scope the raw controls to keep them out of other UI. */
+/* The bubble paints over the document via fixed positioning; token scope
+   comes from `.ed-bubble`. No `.tiptap-wrap` prefix needed — see the scope
+   contract at the top of this file. The overlay itself renders inside the
+   component root, which IS under `.tiptap-wrap`, so the raw controls below
+   are scoped to keep them out of other UI. */
 .tiptap-wrap .tbl-handle {
 	position: fixed;
 	z-index: var(--ed-z-handles, 60);
@@ -564,13 +586,21 @@ button.ed-linkcard-act:hover {
 	background: var(--ed-accent-bg);
 	border-radius: var(--ed-radius-sm);
 	outline: 1px solid var(--ed-ring);
-	background: color-mix(in srgb, var(--ed-primary) 8%, transparent);
-	outline: 1px solid color-mix(in srgb, var(--ed-primary) 30%, transparent);
+	background: color-mix(in srgb, var(--ed-primary) 12%, transparent);
+	/* 60%, not 30%: a 30% tint lands at ~1.96:1 on white, so the band this
+	   exists to show was effectively invisible in every modern browser. */
+	outline: 1px solid color-mix(in srgb, var(--ed-primary) 60%, transparent);
 }
 /* Dark: 8% primary wash is near-invisible on dark tables — mirror the
    selectedCell dark lift. */
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tbl-preview,
 .tiptap-wrap[data-ed-theme='dark'] .tbl-preview {
+	/* Plain first, color-mix second (older webviews) — the same pair the light
+	   block above declares. Without it a color-mix-less webview in DARK mode
+	   loses the band preview's background AND its outline: the feature becomes
+	   invisible, which is worse there than in light mode. */
+	background: var(--ed-accent-bg);
+	outline: 1px solid var(--ed-ring);
 	background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
 	outline: 1px solid color-mix(in srgb, var(--ed-primary) 50%, transparent);
 }
@@ -600,16 +630,16 @@ button.ed-linkcard-act:hover {
 .ed-skel-bar--lg {
 	height: 1.75rem;
 }
-.ed-w-40 {
+.tiptap-wrap .ed-w-40 {
 	width: 40%;
 }
-.ed-w-60 {
+.tiptap-wrap .ed-w-60 {
 	width: 60%;
 }
-.ed-w-66 {
+.tiptap-wrap .ed-w-66 {
 	width: 66%;
 }
-.ed-w-80 {
+.tiptap-wrap .ed-w-80 {
 	width: 80%;
 }
 
@@ -645,8 +675,14 @@ button.ed-linkcard-act:hover {
 	background: var(--ed-primary);
 	color: var(--ed-primary-fg);
 	/* Hairline border in the pill's own foreground keeps the container
-	   readable when it floats over a surface close to its own colour. */
+	   readable when it floats over a surface close to its own colour. Plain
+	   first, color-mix second (older webviews) — the same in-block pair
+	   `button.ed-tcell.is-on` and `.tbl-preview` use. The mix is 75%, not the
+	   22% it was: a 22% tint of the pill's OWN foreground into the pill is
+	   ~2:1 against it by construction, so it REPLACED the plain 17:1 border
+	   rather than supplementing it, defeating the stated purpose. */
 	border: 1px solid var(--ed-primary-fg);
+	border-color: color-mix(in srgb, var(--ed-primary-fg) 75%, transparent);
 	padding: 0.25rem 0.625rem;
 	font-size: 0.75rem;
 	line-height: 1.125rem;
@@ -654,30 +690,29 @@ button.ed-linkcard-act:hover {
 	/* Wrap (not nowrap): clamped x still overflows on narrow viewports with
 	   long labels — max-width keeps the pill on-screen. */
 	white-space: normal;
-	max-width: min(20rem, calc(100vw - 2rem));
-	max-width: min(20rem, calc(100dvw - 2rem));
+	max-width: min(20rem, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
+	max-width: min(20rem, calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2)));
 	text-align: center;
 	pointer-events: none;
 	/* Same geometry as --ed-shadow-pop but darker alphas: the tooltip
 	   flies over arbitrary content, unlike panels over the page card.
 	   Single home in tokens.css (--ed-shadow-tip, with a dark bump). */
 	box-shadow: var(--ed-shadow-tip);
-	animation: ed-tip-in 130ms ease-out;
+	animation: ed-tip-in var(--ed-dur-pop) ease-out;
 }
-/* Plain fallback first (older webviews), color-mix second — same idiom as
-   the find highlights above (not a separate @supports block). */
-.ed-tip {
-	border-color: var(--ed-primary-fg);
-}
-.ed-tip {
-	border-color: color-mix(in srgb, var(--ed-primary-fg) 22%, transparent);
-}
+/* One block: the fallback pair lived in two rules that restated the main
+   block's values verbatim (the middle one was a no-op in every engine), and
+   the geometry lived in a third that carried a comment explaining it was not
+   repeating them. */
 .ed-tip-kbd {
 	background: var(--ed-primary-fg);
 	color: var(--ed-primary);
-}
-.ed-tip-kbd {
 	background: color-mix(in srgb, var(--ed-primary-fg) 18%, transparent);
+	margin-left: 0.375rem;
+	border-radius: var(--ed-radius-sm);
+	padding: 0 0.25rem;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 0.625rem;
 }
 .ed-tip.below {
 	transform: translate(-50%, 0);
@@ -688,21 +723,12 @@ button.ed-linkcard-act:hover {
 		scale: 0.95;
 	}
 }
-.ed-tip-kbd {
-	margin-left: 0.375rem;
-	border-radius: var(--ed-radius-sm);
-	padding: 0 0.25rem;
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 0.625rem;
-	/* Background/color come from the fallback pair above (plain, then
-	   color-mix) — not repeated here. */
-}
-
 /* ── Coarse pointers (touch) ────────────────────────────── */
 /* Sub-24px controls (WCAG 2.5.8): widen pitch on touch so swatches, grid
-   cells, handles, find toggles and task checkboxes are tappable. Unscoped globals
-   (.ed-panel/.ed-bubble/.tbl-*) are intentional: those surfaces mount at
-   document.body outside .tiptap-wrap (see tokens.css) — everything else stays
+   cells, handles, find toggles and task checkboxes are tappable. Same scoping
+   as the base rules above (see the scope contract at the top of this file):
+   the portalled code-language menu needs its own block below, everything
+   else stays
    wrap-scoped. */
 @media (pointer: coarse) {
 	/* The grid rules below used to restate the base values verbatim
@@ -780,8 +806,8 @@ button.ed-linkcard-act:hover {
    wraps via flex-wrap; the find bar stacks here. */
 @media (max-width: 380px) {
 	.ed-panel--find {
-		max-width: calc(100vw - 1rem);
-		max-width: calc(100dvw - 1rem);
+		max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
+		max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 	}
 	.ed-panel--find .ed-row {
 		flex-wrap: wrap;
@@ -790,9 +816,10 @@ button.ed-linkcard-act:hover {
 
 /* ── Forced colors (Windows High Contrast) ──────────────── */
 /* Box-shadow rings and translucent washes flatten in forced-colors mode,
-   so selection and focus fall back to system-Highlight outlines. Unscoped
-   like the coarse-pointer block: some surfaces mount at document.body
-   outside .tiptap-wrap. */
+   so selection and focus fall back to system-Highlight outlines. Scoped like
+   the coarse-pointer block above (see the scope contract at the top of this
+   file): the portalled code-language menu is the one surface that needs the
+   bare form. */
 @media (forced-colors: active) {
 	button.ed-sw.is-on,
 	button.ed-sw:hover {
@@ -925,6 +952,7 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap .tiptap {
 		color: #000;
 		background: #fff;
+		-webkit-print-color-adjust: economy;
 		print-color-adjust: economy;
 	}
 	/* Paper copies have no hover: append destinations for http(s) links

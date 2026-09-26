@@ -17,11 +17,12 @@ export type { EditorFns, HostProps } from './types';
 
 // --- Client utilities (directly tied to a mounted editor) ---
 // Note: importing this barrel pulls `@tiptap/extension-link` (via SafeLink).
-// Tree-shaking drops the unused component code, but a size-sensitive host can
-// deep-import `./filename` instead, or import the tiptap-free subset from
-// `./pure` (filename + markdown-download helpers, no tiptap/Svelte/DOM at
-// import time). `link-url` itself stays light (its protocol lists live in
-// `./constants`).
+// Tree-shaking drops the unused component code, but a size-sensitive host
+// should import the tiptap-free subset from `./pure` (filename +
+// markdown-download + clipboard helpers, no tiptap/Svelte/DOM at import
+// time) — NOT by deep-importing `./filename`, which is the unsupported path
+// `pure.ts` exists to retire. `link-url` itself stays light (its protocol
+// lists live in `./constants`).
 export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
 export { SafeLink } from './safe-link';
 // Light path (tiptap-free): the canonical home is `./constants` —

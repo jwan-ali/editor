@@ -249,9 +249,7 @@ function stylingExtensions(parts: {
 	];
 }
 
-/** Task-list toggle keymap (Mod+Shift+9, next to the bullet/ordered
- * Mod+Shift+8/7): tiptap ships no binding for `toggleTaskList`, so without
- * this the toolbar's shortcut label would promise a key that does nothing.
+/** Horizontal-rule shortcut (Mod+Alt+--), the toolbar's Divider binding.
  * Client-only (edit affordance): the import/export sets stay keymap-free. */
 function editorKeymap(): AnyExtension {
 	return Extension.create({
@@ -264,6 +262,9 @@ function editorKeymap(): AnyExtension {
 	});
 }
 
+/** Task-list toggle keymap (Mod+Shift+9, next to the bullet/ordered
+ * Mod+Shift+8/7): tiptap ships no binding for `toggleTaskList`, so without
+ * this the toolbar's shortcut label would promise a key that does nothing. */
 function taskListKeymap(): AnyExtension {
 	return Extension.create({
 		name: 'weblarsTaskListKeymap',

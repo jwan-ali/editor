@@ -58,21 +58,26 @@ export function ensureExtraGrammars(): Promise<void> {
 	return extrasPromise;
 }
 
-function firstCodeBlockPosition(editor: Editor): number | null {
-	if (editor.isDestroyed) return null;
-	let found: number | null = null;
+/** Every `codeBlock` position in the document, in document order. Used both
+ * to decide whether the editor needs the extra grammars at all and to repaint
+ * every block when they land. ALL of them, not the first: a document whose
+ * `nginx` block is second never left `highlightAuto` after the grammars
+ * registered. */
+function codeBlockPositions(editor: Editor): number[] {
+	if (editor.isDestroyed) return [];
+	const out: number[] = [];
 	editor.state.doc.descendants((node, pos) => {
-		if (node.type.name === 'codeBlock') {
-			found = pos;
-			return false;
-		}
-		return found === null;
+		if (node.type.name === 'codeBlock') out.push(pos);
+		// `true` = keep descending into this node's children. Returning
+		// `false` only prunes THAT node's subtree, so an early return here
+		// never actually stopped the sibling walk.
+		return true;
 	});
-	return found;
+	return out;
 }
 
 function hasCodeBlock(editor: Editor): boolean {
-	return firstCodeBlockPosition(editor) !== null;
+	return codeBlockPositions(editor).length > 0;
 }
 
 export function warmExtraGrammars(editor: Editor): void {
@@ -88,16 +93,21 @@ export function warmExtraGrammars(editor: Editor): void {
 }
 
 export function refreshCodeBlockDecorations(editor: Editor): void {
-	const position = firstCodeBlockPosition(editor);
-	if (position === null) return;
+	const positions = codeBlockPositions(editor);
+	if (positions.length === 0) return;
 	try {
-		const node = editor.state.doc.nodeAt(position);
-		if (!node) return;
 		const tr = editor.state.tr;
 		tr.setMeta('addToHistory', false);
+		// Suppresses the `update` EVENT only, not the ProseMirror re-render —
+		// which is exactly what lets the repaint below happen without firing
+		// the host's `onUpdate` (and so without marking the form dirty).
 		tr.setMeta('preventUpdate', true);
-		tr.setMeta('lowlight-refresh', true);
-		tr.setNodeMarkup(position, undefined, { ...node.attrs });
+		for (const pos of positions) {
+			const node = editor.state.doc.nodeAt(pos);
+			// Re-writing the same attrs makes the node view rebuild, which is
+			// what re-runs the highlighter against the now-registered grammar.
+			if (node) tr.setNodeMarkup(pos, undefined, { ...node.attrs });
+		}
 		editor.view.dispatch(tr);
 	} catch {
 		return;
@@ -360,6 +370,14 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	let menuListId: string | null = null;
 	let open = false;
 	let rows: LanguageMenuRow[] = [];
+	let rebuildPending = false;
+	// value -> label for the last built menu, kept after `rows` is dropped on
+	// close so `labelFor` can still prefer a selection made this session over
+	// the memoized catalog.
+	let rowLabels = new Map<string, string>();
+	// The current menu's own selection-marking function, captured by
+	// `buildMenu` so `syncSelection` has one implementation.
+	let syncMenuSelection: (language: string) => void = () => {};
 
 	if (editor.isEditable) {
 		trigger = document.createElement('button');
@@ -393,11 +411,12 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 
 	function labelFor(language: string): string {
 		if (!language) return 'auto';
-		// The open menu's own rows first (a selection made in this session is
+		// The open menu's own labels first (a selection made in this session is
 		// the freshest catalog), then the memoized group rows, then the raw
 		// grammar id for a language lowlight does not know (a stale persisted
-		// `language` attr, or one whose grammar has not loaded yet).
-		return rows.find((r) => r.value === language)?.label ?? labelForId(language) ?? language;
+		// `language` attr, or one whose grammar has not loaded yet). Read from
+		// `rowLabels`, not `rows`, so a closed menu releases its buttons.
+		return rowLabels.get(language) ?? labelForId(language) ?? language;
 	}
 
 	function labelForId(language: string): string | undefined {
@@ -435,6 +454,16 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			onClose: () => close(true)
 		});
 		rows = m.rows;
+		// Values, not DOM: `labelFor` must keep resolving the freshest labels
+		// after a close, and keeping the row ELEMENTS to do that pinned ~40
+		// detached buttons (each with a cloned icon) per code block for the
+		// editor's lifetime. `close()` drops `rows`; this map survives.
+		rowLabels = new Map(m.rows.map((r) => [r.value, r.label]));
+		// Delegate to the factory's own implementation rather than keeping a
+		// second copy in the node view: `markSelectedRow` is shared, and two
+		// callers were the reason the returned `syncSelection` member was
+		// dead outside the test.
+		syncMenuSelection = m.syncSelection;
 		menuListEl = m.listEl;
 		menuListId = m.listEl.id || null;
 		return m.el;
@@ -442,7 +471,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 
 	function syncSelection() {
 		if (!menu) return;
-		markSelectedRow(rows, (node.attrs.language as string) ?? '');
+		syncMenuSelection((node.attrs.language as string) ?? '');
 	}
 	function positionMenu() {
 		if (!menu || !trigger) return;
@@ -506,27 +535,38 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// lists them, preserving scroll + focus. `ensureExtraGrammars` never
 		// rejects (offline resolves silently), so no catch is needed — a
 		// failed load simply rebuilds nothing.
-		void ensureExtraGrammars().then(() => {
-			if (!open || !menu) return;
-			if (lowlight.listLanguages().length === knownAtOpen) return;
-			// The scroll container is the inner `.code-lang-list`, not the
-			// outer panel — preserving the outer's scrollTop was a no-op.
-			const scrollTop = menuListEl?.scrollTop ?? 0;
-			const focused = (
-				menu.contains(document.activeElement) ? document.activeElement : null
-			) as HTMLElement | null;
-			const focusedValue = rows.find((r) => r.row === focused)?.value;
-			menu.remove();
-			menu = buildMenu();
-			syncSelection();
-			menuMountTarget().append(menu);
-			positionMenu();
-			if (menuListEl) menuListEl.scrollTop = scrollTop;
-			const refocus =
-				(focusedValue ? rows.find((r) => r.value === focusedValue)?.row : null) ??
-				rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''))?.row;
-			refocus?.focus({ preventScroll: true });
-		});
+		//
+		// One rebuild in flight per node view: a close→reopen before the
+		// chunks land used to leave two live `.then`s, both of which saw
+		// `open === true` and a non-null `menu` and so tore down and rebuilt
+		// the same menu twice — two extra `listEl` ids and six forced layouts
+		// for one registration.
+		if (!rebuildPending) {
+			rebuildPending = true;
+			void ensureExtraGrammars()
+				.then(() => {
+					if (!open || !menu) return;
+					if (lowlight.listLanguages().length === knownAtOpen) return;
+					// The scroll container is the inner `.code-lang-list`, not the
+					// outer panel — preserving the outer's scrollTop was a no-op.
+					const scrollTop = menuListEl?.scrollTop ?? 0;
+					const focused = menu.contains(document.activeElement) ? document.activeElement : null;
+					const focusedValue = rows.find((r) => r.row === focused)?.value;
+					menu.remove();
+					menu = buildMenu();
+					syncSelection();
+					menuMountTarget().append(menu);
+					positionMenu();
+					if (menuListEl) menuListEl.scrollTop = scrollTop;
+					const refocus =
+						(focusedValue ? rows.find((r) => r.value === focusedValue)?.row : null) ??
+						rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''))?.row;
+					refocus?.focus({ preventScroll: true });
+				})
+				.finally(() => {
+					rebuildPending = false;
+				});
+		}
 		menu = buildMenu();
 		syncSelection();
 		menuMountTarget().append(menu);
@@ -573,6 +613,10 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			// Detached trigger — nothing to unwire.
 		}
 		menuListId = null;
+		// Release the row BUTTONS (each with a cloned icon) the removed menu
+		// held. `rowLabels` keeps the values `labelFor` needs, so nothing else
+		// reads them.
+		rows = [];
 		document.removeEventListener('pointerdown', onDocPointerDown, true);
 		window.removeEventListener('scroll', onWindowChange, true);
 		window.removeEventListener('resize', onWindowChange);

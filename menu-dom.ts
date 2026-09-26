@@ -22,6 +22,23 @@ function posOfElement(editor: Editor, el: HTMLElement): number | null {
 	}
 }
 
+/** The `.tiptap-wrap` that owns `el`, or null when `el` is on page chrome
+ * outside every editor. Deliberately NOT `mountFromElement`: that one answers
+ * "where do I mount a transient node" and falls back to `document.body`,
+ * whereas this one answers "which editor instance does this press belong to"
+ * and must report null for a body/chrome press so the owning instance can
+ * claim it. One home so the readonly Ctrl+F owner check and the
+ * pointerdown/focusin owner latch cannot drift — they used to spell
+ * `closest('.tiptap-wrap')` out in three places. */
+export function closestEditorWrap(el: Element | null | undefined): HTMLElement | null {
+	try {
+		return el?.closest<HTMLElement>('.tiptap-wrap') ?? null;
+	} catch (error) {
+		if (import.meta.env.DEV) console.warn('Editor: wrap lookup failed.', error);
+		return null;
+	}
+}
+
 /** Shadow-root-safe mount for transient nodes owned by a plain element
  * (LinkForm's open-link anchor, which owns no editor accessor by design):
  * the editor's `.tiptap-wrap` when present, else the shadow root, else body.
@@ -32,7 +49,7 @@ export function mountFromElement(
 ): HTMLElement | DocumentFragment | null {
 	if (!el || typeof document === 'undefined') return null;
 	try {
-		const wrap = (el as HTMLElement).closest?.('.tiptap-wrap') as HTMLElement | null;
+		const wrap = el.closest<HTMLElement>('.tiptap-wrap');
 		if (wrap) return wrap;
 		const rootNode = el.getRootNode?.() as ShadowRoot | Document | null;
 		if (rootNode instanceof ShadowRoot) return rootNode;
@@ -49,8 +66,8 @@ export function mountFromElement(
 export function editorMount(editor: Editor): HTMLElement | DocumentFragment | null {
 	if (typeof document === 'undefined') return null;
 	try {
-		const viewDom = editor.view.dom as HTMLElement | undefined;
-		return mountFromElement(viewDom) ?? document.body;
+		const viewDom = editor.view.dom;
+		return mountFromElement(viewDom);
 	} catch {
 		// Detached view — fall through to body.
 		return document.body;
@@ -117,8 +134,8 @@ export function syncPortalTheme(
 ): void {
 	if (!sourceEl || !portalEl || typeof document === 'undefined') return;
 	try {
-		const themed = sourceEl.closest?.('[data-ed-theme]') as HTMLElement | null;
-		const value = themed?.dataset.edTheme ?? null;
+		const themed = sourceEl.closest<HTMLElement>('[data-ed-theme]');
+		const value = themed?.getAttribute('data-ed-theme');
 		if (value) portalEl.setAttribute('data-ed-theme', value);
 		else portalEl.removeAttribute('data-ed-theme');
 	} catch {
@@ -126,25 +143,45 @@ export function syncPortalTheme(
 	}
 }
 
-export const selectElement = (editor: Editor, el: HTMLElement): boolean => {
+/** The document's end position, or `undefined` when it cannot be read — the
+ * upper bound a resolved `pos` is checked against before it is handed to
+ * `setTextSelection`/`setNodeSelection`. One home: the read (and its
+ * `as { content?: { size?: number } }` hole, since a minimal editor double in
+ * a test has no `doc.content`) was spelled out in two of the three select
+ * helpers below. */
+function docSize(editor: Editor): number | undefined {
+	try {
+		const size = (editor.state.doc as { content?: { size?: number } }).content?.size;
+		return typeof size === 'number' ? size : undefined;
+	} catch (error) {
+		// A test double, or an editor mid-teardown. A missing bound is not a
+		// reason to refuse the action, so this degrades to "no check".
+		if (import.meta.env.DEV) console.warn('Editor: could not read the document size.', error);
+		return undefined;
+	}
+}
+
+export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boolean => {
 	// The bubble's anchor can detach between open and click (scroll-away,
 	// re-render): posAtDOM throws on detached nodes, so a stale anchor is a
 	// no-op rather than a crash (DEV-warned so a broken anchor is findable).
 	// Returns whether the caret moved — callers must not act on a stale anchor.
+	// `warn: false` for callers where a detached anchor is a NORMAL outcome
+	// (`table-handles`' `focusCellAt`, where the band was just deleted) and
+	// the warning would be noise.
 	const pos = posOfElement(editor, el);
 	if (pos === null) {
-		if (import.meta.env.DEV) console.warn('Editor: context-menu anchor detached — action skipped.');
+		if (warn && import.meta.env.DEV) {
+			console.warn('Editor: context-menu anchor detached — action skipped.');
+		}
 		return false;
 	}
-	try {
-		const size = (editor.state.doc as { content?: { size?: number } }).content?.size;
-		if (typeof size === 'number' && (pos < 0 || pos > size)) return false;
-	} catch {
-		return false;
-	}
+	const size = docSize(editor);
+	if (size !== undefined && (pos < 0 || pos > size)) return false;
 	try {
 		return editor.chain().focus().setTextSelection(pos).run() !== false;
-	} catch {
+	} catch (error) {
+		if (import.meta.env.DEV) console.warn('Editor: caret placement failed.', error);
 		return false;
 	}
 };
@@ -160,10 +197,11 @@ export const selectImageElement = (editor: Editor, el: HTMLElement): boolean => 
 			node = editor.state.doc.nodeAt(pos);
 		}
 		if (!node || node.type.name !== 'image') return false;
-		const size = (editor.state.doc as { content?: { size?: number } }).content?.size;
-		if (typeof size === 'number' && (pos < 0 || pos > size)) return false;
+		const size = docSize(editor);
+		if (size !== undefined && (pos < 0 || pos > size)) return false;
 		return editor.chain().focus().setNodeSelection(pos).run() !== false;
-	} catch {
+	} catch (error) {
+		if (import.meta.env.DEV) console.warn('Editor: image selection failed.', error);
 		return false;
 	}
 };

@@ -14,13 +14,8 @@
 	} from '../editor-menus';
 	import { isSafeHref } from '../link-url';
 	import { BUBBLE_ROVE_SELECTOR, handleMenuKeys, isTypingTarget } from '../roving';
-	import {
-		BUBBLE_GAP_PX,
-		COPY_FLASH_MS,
-		VIEWPORT_MARGIN_PX,
-		clampLeft,
-		getViewport
-	} from '../placement';
+	import { COPY_FLASH_MS } from '../clipboard';
+	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampLeft, getViewport } from '../placement';
 	import ImageForm from './ImageForm.svelte';
 	import LinkForm from './LinkForm.svelte';
 	import TipWrap from './TipWrap.svelte';
@@ -128,7 +123,13 @@
 		ro.observe(el);
 		return () => {
 			ro.disconnect();
-			measureCoalescer.destroy();
+			// `cancel`, NOT `destroy`: this is a re-init (the effect re-runs on
+			// every content swap and on every open), and `destroy` is a
+			// permanent latch — one card↔form swap would leave the coalescer
+			// dead for the rest of the component's life and every later
+			// ResizeObserver fire would measure nothing. Teardown of the
+			// coalescer itself is `onDestroy` below.
+			measureCoalescer.cancel();
 		};
 	});
 	// iOS keyboards resize visualViewport without a window.resize, so both
@@ -216,7 +217,7 @@
 	// both selectors rove (roveFocus skips disabled/hidden itself, but lands
 	// on TipWrap proxies so disabled tips stay reachable).
 	function bubbleKeys(e: KeyboardEvent) {
-		if (isTypingTarget(e.target as Element | null)) return;
+		if (isTypingTarget(e.target)) return;
 		const el = bubble.contextMenuEl;
 		if (!el) return;
 		// Shared contract (Escape closes + refocuses, Tab dismisses without
@@ -272,6 +273,9 @@
 	onDestroy(() => {
 		clearTimeout(copiedTimer);
 		copiedTimer = undefined;
+		// Real teardown of the measure coalescer (the effect above only
+		// cancels — it re-runs on every content swap).
+		measureCoalescer.destroy();
 	});
 	function flashCopied(actionId: string, anchor = bubble.contextMenu, extra = anchorExtra(anchor)) {
 		copied = {
@@ -481,20 +485,21 @@
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
 			{#if action.palette === 'color'}
-				{@render paletteTrigger('ctxColor', 'Text color', Palette)}
+				{@render paletteTrigger('ctxColor', action.label, Palette)}
 			{:else if action.palette === 'highlight'}
-				{@render paletteTrigger('ctxHighlight', 'Highlight', Highlighter)}
+				{@render paletteTrigger('ctxHighlight', action.label, Highlighter)}
 			{:else}
 				<!-- `copied` hoisted: it re-reads the editor selection and
 				     builds a string, and the loop body used to ask for it
-				     twice per action. -->
-				{@const copied = isCopyAction(action.id) && copiedFor(action.id)}
+				     twice per action. Named `justCopied` so it does not
+				     shadow the component-level `copied` flash state. -->
+				{@const justCopied = isCopyAction(action.id) && copiedFor(action.id)}
 				{@render bubbleButton(
 					action,
-					copied ? `${action.label} — copied` : action.label,
+					justCopied ? `${action.label} — copied` : action.label,
 					bubblePressed(action.id),
 					undefined,
-					copied
+					justCopied
 				)}
 			{/if}
 		{/each}
@@ -516,6 +521,16 @@
 		(bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') &&
 		bubble.contextLinkOpen}
 	{@const showImageForm = isImage && bubble.contextImageAltOpen}
+	<!-- One flag + one label for the three form-ish surfaces: the block below
+	     wrote `showCard || showForm || showImageForm` three times over. -->
+	{@const isFormSurface = showCard || showForm || showImageForm}
+	{@const surfaceLabel = showCard
+		? 'Link preview'
+		: showImageForm
+			? 'Edit image alt text'
+			: showForm
+				? 'Edit link'
+				: 'Editor actions'}
 	<div
 		bind:this={bubble.contextMenuEl}
 		class="ed-bubble"
@@ -523,16 +538,9 @@
 		class:ed-bubble--card={showCard}
 		style:left={`${clampedX}px`}
 		style:top={`${clampedY}px`}
-		role={showCard || showForm || showImageForm ? 'dialog' : 'toolbar'}
-		aria-label={showCard
-			? 'Link preview'
-			: showImageForm
-				? 'Edit image alt text'
-				: showForm
-					? 'Edit link'
-					: 'Editor actions'}
-		aria-orientation={showCard || showForm || showImageForm ? undefined : 'horizontal'}
-		tabindex="-1"
+		role={isFormSurface ? 'dialog' : 'toolbar'}
+		aria-label={surfaceLabel}
+		aria-orientation={isFormSurface ? undefined : 'horizontal'}
 		onpointerdown={(e) => {
 			// Buttons preventDefault to keep editor focus; links/inputs keep
 			// native behavior (drag, selection, AT focus).

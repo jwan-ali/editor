@@ -6,8 +6,9 @@
 // `@tiptap/core` (via the extension factories) — tree-shaking drops the unused
 // component code, yet a size-sensitive or non-editor consumer (an SSR `load`, a
 // download button, a `Content-Disposition` header) should import here instead.
-// This module imports only `./filename` / `./export-markdown`: no tiptap, no
-// Svelte, no DOM at import time (browser-only functions no-op on the server).
+// This module imports only `./filename`, `./export-markdown` and `./clipboard`:
+// no tiptap, no Svelte, no DOM at import time (the browser-only functions
+// no-op on the server).
 //
 // This is the ONLY supported non-editor entry point. Deep-importing
 // `$lib/editor/filename` or `$lib/editor/export-markdown` directly is

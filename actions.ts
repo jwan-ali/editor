@@ -96,26 +96,29 @@ export function runContextAction(
 	// still pass one): the explicit `editor` arg always wins. `type` is spread
 	// last so an explicit-but-undefined ctx.type cannot clobber the fallback.
 	const { editor: _ignored, type, ...rest } = ctx as RunContextActionCtx & { editor?: unknown };
-	let result: void | boolean | Promise<boolean>;
+	// The `isPromiseResult` read is INSIDE the try: it dereferences `value.then`
+	// on whatever `action.run` returned, and a thenable with a throwing `then`
+	// getter would otherwise escape this function — which is documented as
+	// never throwing, and whose every other entry point is guarded.
 	try {
-		result = action.run({
+		const result = action.run({
 			editor,
 			...rest,
 			type: type ?? (rest.href ? 'link' : rest.src ? 'image' : 'table')
 		});
+		// Propagate the action's outcome (unsafe-Open returns false; copy
+		// returns a Promise): void means dispatched. Matches context-menu
+		// state's `runMenuAction` contract so both dispatch paths agree.
+		if (isPromiseResult(result))
+			return Promise.resolve(result).then(
+				(ok) => ok !== false,
+				() => false
+			);
+		return result !== false;
 	} catch (error) {
 		console.error(`runContextAction("${id}"): action failed.`, error);
 		return false;
 	}
-	// Propagate the action's outcome (unsafe-Open returns false; copy returns
-	// a Promise): void means dispatched. Matches context-menu state's
-	// `runMenuAction` contract so both dispatch paths agree.
-	if (isPromiseResult(result))
-		return Promise.resolve(result).then(
-			(ok) => ok !== false,
-			() => false
-		);
-	return result !== false;
 }
 
 /** Apply a text color (null = unset) to the caret's selection. No-op on readonly. */

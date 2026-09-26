@@ -80,14 +80,24 @@ describe('SlashCommandList', () => {
 		}
 	});
 
-	it('renders a status empty state instead of an empty box', async () => {
+	it('renders an empty state that is announced by the always-mounted live region', async () => {
 		const { instance } = mountList([]);
 		try {
 			await tick();
 			const empty = document.body.querySelector('.sc-empty');
 			expect(empty?.textContent).toContain('No matching commands');
 			expect(empty?.textContent).toContain('Esc');
-			expect(empty?.getAttribute('role')).toBe('status');
+			// The visible empty div is `aria-hidden`: it is NOT its own live
+			// region. A `role="status"` inside an `{#if}` mounted and unmounted
+			// once per keystroke of the slash query, and a region that
+			// re-mounts is announced unreliably — the exact failure the
+			// always-mounted `.sc-live` below exists to avoid.
+			expect(empty?.getAttribute('aria-hidden')).toBe('true');
+			expect(empty?.getAttribute('role')).toBeNull();
+			const live = document.body.querySelector('.sc-live');
+			expect(live?.getAttribute('aria-live')).toBe('polite');
+			expect(live?.getAttribute('aria-atomic')).toBe('true');
+			expect(live?.textContent).toContain('No matching commands');
 			// The empty status also lives outside the menu element.
 			expect(document.body.querySelector('.sc-pop [role="menuitem"]')).toBeNull();
 			expect(document.body.querySelectorAll('.sc-item')).toHaveLength(0);

@@ -32,6 +32,11 @@
 }
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tiptap [data-ed-color],
 .tiptap-wrap[data-ed-theme='dark'] .tiptap [data-ed-color] {
+	/* Plain fallback first: without it a color-mix-less webview drops the
+	   authored colour entirely (the declaration is invalid at computed-value
+	   time, so `color` inherits instead of falling back to the light branch's
+	   --ed-fg). Same pair-then-enhancement idiom as every other mix here. */
+	color: var(--ed-fg);
 	color: color-mix(in srgb, var(--ed-authored-color) 72%, #fff);
 }
 .tiptap-wrap .tiptap h1 {
@@ -128,8 +133,8 @@
 	visibility: visible;
 	pointer-events: none;
 	transition:
-		opacity 120ms,
-		visibility 120ms;
+		opacity var(--ed-dur-quick),
+		visibility var(--ed-dur-quick);
 	display: inline-flex;
 	align-items: center;
 	gap: 0.25rem;
@@ -159,6 +164,13 @@
 .tiptap-wrap .tiptap .code-lang-btn svg {
 	width: 0.75rem;
 	height: 0.75rem;
+}
+/* The trigger's language label. It carried a class with NO rule in any module,
+   so it looked right only by inheriting the button's mono 0.75rem — while the
+   menu rows' labels had a home (`.code-lang-opt-lbl`). Named here so the two
+   label elements share an owner instead of one of them meaning nothing. */
+.tiptap-wrap .tiptap .code-lang-btn .code-lang-lbl {
+	white-space: nowrap;
 }
 /* Floating list, appended to document.body (outside .tiptap-wrap, hence
    no wrap prefix). Token scope comes from .code-lang-menu in tokens.css.
@@ -191,7 +203,7 @@
 	border: none;
 	cursor: pointer;
 	color: inherit;
-	transition: background-color 120ms;
+	transition: background-color var(--ed-dur-quick);
 }
 .code-lang-opt:hover,
 .code-lang-opt:focus-visible {
@@ -489,14 +501,14 @@
    deeper = current. Plain rgb first (older webviews), color-mix over
    --ed-amber second so a re-skinned amber follows automatically. */
 .tiptap-wrap .find-and-replace-result {
-	border-radius: 0.125rem;
+	border-radius: var(--ed-radius-xs, 0.125rem);
 	background: rgb(245 158 11 / 0.35);
 	background: color-mix(in srgb, var(--ed-amber, #f59e0b) 35%, transparent);
 	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.45);
 	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-amber, #f59e0b) 45%, transparent);
 }
 .tiptap-wrap .find-and-replace-result-current {
-	border-radius: 0.125rem;
+	border-radius: var(--ed-radius-xs, 0.125rem);
 	background: rgb(245 158 11 / 0.7);
 	background: color-mix(in srgb, var(--ed-amber, #f59e0b) 70%, transparent);
 	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.85);

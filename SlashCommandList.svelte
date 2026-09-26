@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from './constants';
+	import { isImageUploadingRow } from './slash-command.svelte.ts';
 	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
 	// tokens.css only: all styling here is scoped; the editor's shared
 	// chrome (editor.css) is imported by Editor.svelte, not this popup.
@@ -51,20 +53,32 @@
 	     Reads announcedIndex (not selectedIndex): hover highlights rows
 	     visually without spamming announcements. Falls back to selectedIndex
 	     for test-constructed states without the field. -->
+	<!-- One always-mounted live region carries EVERY dynamic message, including
+	     the empty state. The empty state used to be its own `role="status"`
+	     inside an `{#if}`, so it mounted and unmounted once per keystroke of
+	     the slash query — and a region that re-mounts is announced
+	     unreliably, which is the opposite of what the empty state is for. -->
 	<span class="sc-live" aria-live="polite" aria-atomic="true">
-		{#if state.uploading}Image upload in progress.{/if}
+		{#if state.uploading}{UPLOADING_IMAGE_MESSAGE}{/if}
+		{#if state.items.length === 0}No matching commands — press Esc to dismiss{/if}
 		{#if state.items.length > 0}{@const ai = state.announcedIndex ?? state.selectedIndex}{state
 				.items[ai]?.title ?? ''},
 			{ai + 1} of {state.items.length}{/if}
 	</span>
 	{#if state.items.length === 0}
 		<div class="sc-pop">
-			<div class="sc-empty" role="status">No matching commands — press Esc to dismiss</div>
+			<div class="sc-empty" aria-hidden="true">No matching commands — press Esc to dismiss</div>
 		</div>
 	{:else}
 		<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
 			{#each state.items as item, i (item.title)}
-				{@const uploadingRow = Boolean(state.uploading) && item.title === 'Image'}
+				<!-- `isImageUploadingRow` is the single guard, already used by every
+				     keyboard path in `slash-command.svelte.ts`. Re-deriving it here
+				     matched the human-facing catalog LABEL, so relabelling that
+				     one command would silently drop the whole upload lock: the
+				     spinner reverts, `aria-disabled` disappears, and hover lands
+				     the selection on a row whose click is a no-op. -->
+				{@const uploadingRow = isImageUploadingRow(state, i)}
 				<!-- Hover highlights visually only (selectedIndex): the live region
 				     follows announcedIndex (keyboard selection) so mouse
 				     browsing never spams announcements. The uploading Image
@@ -76,7 +90,7 @@
 					tabindex="-1"
 					class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
 					aria-disabled={uploadingRow || undefined}
-					aria-label={uploadingRow ? 'Image (uploading…)' : undefined}
+					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : undefined}
 					onmouseenter={() => {
 						if (!uploadingRow) state.selectedIndex = i;
 					}}
@@ -91,7 +105,7 @@
 					{/if}
 					<span class="sc-txt">
 						<span class="sc-title">{item.title}</span>
-						<span class="sc-desc">{uploadingRow ? 'Uploading image…' : item.description}</span>
+						<span class="sc-desc">{uploadingRow ? UPLOADING_IMAGE_MESSAGE : item.description}</span>
 					</span>
 				</button>
 			{/each}
@@ -103,11 +117,11 @@
 	.sc-pop {
 		position: relative;
 		width: 16rem;
-		max-width: calc(100vw - 1rem);
-		max-width: calc(100dvw - 1rem);
+		max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
+		max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 		max-height: 24rem;
-		max-height: min(24rem, calc(100vh - 1rem));
-		max-height: min(24rem, calc(100dvh - 1rem));
+		max-height: min(24rem, calc(100vh - (var(--ed-viewport-margin, 8px) * 2)));
+		max-height: min(24rem, calc(100dvh - (var(--ed-viewport-margin, 8px) * 2)));
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		border-radius: var(--ed-radius-lg, 0.5rem);
@@ -118,7 +132,7 @@
 		padding: 0.25rem;
 		/* Shared entrance with panels/bubbles (@keyframes ed-pop-in lives in
 		   tokens.css — this popup imports only tokens.css, not editor.css). */
-		animation: ed-pop-in 130ms ease-out;
+		animation: ed-pop-in var(--ed-dur-pop) ease-out;
 	}
 	@media (pointer: coarse) {
 		.sc-item {
@@ -139,7 +153,7 @@
 		background: transparent;
 		border: none;
 		cursor: pointer;
-		transition: background-color 120ms;
+		transition: var(--ed-transition-quick);
 	}
 	.sc-item.is-active {
 		background: var(--ed-accent-bg, #f5f5f5);

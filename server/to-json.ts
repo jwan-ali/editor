@@ -12,38 +12,51 @@
 // ---------------------------------------------------------------------------
 
 import type { MarkdownManager } from '@tiptap/markdown';
+import type { Extensions } from '@tiptap/core';
 import { createNodeFromContent, getSchema } from '@tiptap/core';
 import type { Schema } from '@tiptap/pm/model';
 import { hasSafeContentAttributes } from '../safe-content';
 
 let managerPromise: Promise<MarkdownManager> | null = null;
 let schemaPromise: Promise<Schema> | null = null;
+// The extension SET, memoized once and shared. The manager and the validation
+// schema used to be built from two separate `createImportExtensions()` calls,
+// so `errorOnInvalidContent` validated against a DIFFERENT schema instance
+// than the one that produced the document — the drift is invisible until
+// `createServerExtensions` stops being deterministic. The dynamic import is
+// cached by the bundler; the set construction is not, and now happens once.
+let extensionsPromise: Promise<Extensions> | null = null;
+
+function getImportExtensions(): Promise<Extensions> {
+	extensionsPromise ??= import('../extensions')
+		.then((m) => m.createImportExtensions())
+		.catch((err) => {
+			// Transient failure (chunk load, cold start) must not poison every
+			// later import until restart — same reset pattern as
+			// code-block-highlight's extrasPromise.
+			extensionsPromise = null;
+			throw err;
+		});
+	return extensionsPromise;
+}
 
 async function getImportSchema(): Promise<Schema> {
-	schemaPromise ??= (async () => {
-		const { createImportExtensions } = await import('../extensions');
-		return getSchema(await createImportExtensions());
-	})().catch((err) => {
-		schemaPromise = null;
-		throw err;
-	});
+	schemaPromise ??= getImportExtensions()
+		.then(getSchema)
+		.catch((err) => {
+			schemaPromise = null;
+			throw err;
+		});
 	return schemaPromise;
 }
 
 async function getManager(): Promise<MarkdownManager> {
-	managerPromise ??= (async () => {
-		const [{ MarkdownManager }, { createImportExtensions }] = await Promise.all([
-			import('@tiptap/markdown'),
-			import('../extensions')
-		]);
-		return new MarkdownManager({ extensions: await createImportExtensions() });
-	})().catch((err) => {
-		// Transient failure (chunk load, cold start) must not poison every
-		// later import until restart — same reset pattern as
-		// code-block-highlight's extrasPromise.
-		managerPromise = null;
-		throw err;
-	});
+	managerPromise ??= Promise.all([import('@tiptap/markdown'), getImportExtensions()])
+		.then(([{ MarkdownManager }, extensions]) => new MarkdownManager({ extensions }))
+		.catch((err) => {
+			managerPromise = null;
+			throw err;
+		});
 	return managerPromise;
 }
 

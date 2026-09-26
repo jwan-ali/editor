@@ -135,6 +135,19 @@ export function pickImageFile(
 		let settled = false;
 		let pickerBlurred = false;
 		let focusGraceTimer: number | undefined;
+		// Declared BEFORE `settle` (and before the handlers it references),
+		// which is the point: `settle` closes over both, and the previous order
+		// left them ~45 lines below their first reader — safe on every path as
+		// written, and an immediate `ReferenceError` the day `input.click()` or
+		// the listener block moves up.
+		let fallbackTimer: number | undefined;
+		// `let` + a later assignment (not `const` in place): the ceiling's
+		// callback closes over `settle`, so arming it here would read `settle`
+		// before its `const` initializer. It is never reassigned — the
+		// `prefer-const` rule is disabled for this one line with that as the
+		// reason, rather than restoring the TDZ trap.
+		// eslint-disable-next-line prefer-const
+		let ceilingTimer: number | undefined;
 		const settle = (file: File | null) => {
 			if (settled) return;
 			settled = true;
@@ -175,11 +188,18 @@ export function pickImageFile(
 			// via the re-armed fallback / focus-grace above.
 			window.clearTimeout(fallbackTimer);
 		};
+		// Settles from whatever the input already holds, never from "there is
+		// no file yet". That distinction is the whole reason this path exists:
+		// the fallback used to settle `null` outright, so a webview that
+		// swallows `blur` while the native dialog is open cancelled the pick
+		// mid-browse — and because `settle` removes the input, the user's
+		// eventual `change` had nothing left to read. The ceiling (5 min)
+		// remains the only path that settles null with no selection.
 		const onFallbackTimer = () => {
 			if (!settled) settle(input.files?.[0] ?? null);
 		};
-		let fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
-		const ceilingTimer = window.setTimeout(() => settle(null), PICKER_CEILING_MS);
+		fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
+		ceilingTimer = window.setTimeout(() => settle(null), PICKER_CEILING_MS);
 		window.addEventListener('blur', onWindowBlur);
 		input.addEventListener('change', () => settle(input.files?.[0] ?? null));
 		input.addEventListener('cancel', () => settle(null));
@@ -188,7 +208,10 @@ export function pickImageFile(
 		target.appendChild(input);
 		try {
 			input.click();
-		} catch {
+		} catch (error) {
+			// A webview that refuses a programmatic click on a 1px input would
+			// otherwise report nothing at all — the picker silently no-ops.
+			if (import.meta.env.DEV) console.warn('Editor: file picker click failed.', error);
 			settle(null);
 		}
 	});
@@ -238,7 +261,11 @@ export async function uploadImageFile(
 		if (!res.ok) {
 			// Drain the body so the connection can be reused, but do NOT put it
 			// in the message: it is unbounded server-controlled text and this
-			// string is announced in a polite live region.
+			// string is announced in a polite live region. The same bound
+			// applies to memory — a large HTML error page is fully buffered
+			// before `json()` rejects — but the read is not aborted here,
+			// because cancelling it forfeits connection reuse, which is the
+			// whole point of draining. The upload timeout already bounds it.
 			await res.json().catch(() => null);
 			return { error: imageUploadHttpMessage(res.status) };
 		}
@@ -251,7 +278,12 @@ export async function uploadImageFile(
 		const isAbortError = Boolean(
 			err && typeof err === 'object' && 'name' in err && err.name === 'AbortError'
 		);
-		if (signal?.aborted && !timedOut) return { error: '' };
+		// Abort wins over timeout, and the test is ordered accordingly: a
+		// teardown that lands AFTER the 30s timeout has a real, already-in-
+		// flight upload to explain, and reporting it as "timed out" puts a
+		// message in a live region for work the user never sees. `timedOut`
+		// alone as the guard reported that case.
+		if (signal?.aborted) return { error: '' };
 		if (timedOut || isAbortError) return { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
 		console.error('Editor: image upload failed.', err);
 		return { error: IMAGE_UPLOAD_FAILED_MESSAGE };
@@ -273,6 +305,14 @@ export async function uploadImageFile(
  * exposed) — a throw is folded into the same `onError` path. `signal`
  * makes teardown silent: an abort before or during the upload returns false
  * with no `onError` and no insert (the teardown already owns the UI).
+ *
+ * A host callback is also bounded by the same ceiling the built-in fetch is,
+ * and `detach()` runs in a `finally` either way. Without both, a callback that
+ * never settles (or that ignores the signal, which a custom callback is free
+ * to do) leaves `imageUploading` pinned true for the editor's lifetime — every
+ * later image reports `UPLOAD_IN_FLIGHT_MESSAGE` until a remount — and leaks
+ * one `transaction` listener per hang, since the detach only ran after the
+ * awaited promise resolved.
  */
 export async function uploadAndInsertImage(
 	editor: Editor,
@@ -316,13 +356,33 @@ export async function uploadAndInsertImage(
 	};
 	let result: UploadResult;
 	try {
-		result = await upload(file, signal);
+		// Bounded like the built-in fetch, so a host callback that ignores the
+		// signal (custom `uploadImage` props are free to) cannot pin the
+		// upload state forever. The losing promise is intentionally NOT
+		// cancelled — a callback that settles later is harmless here, because
+		// `signal?.aborted` / the `result` check below drop a stale answer, and
+		// `finally` has already detached the listener by then.
+		let ceiling: ReturnType<typeof setTimeout> | undefined;
+		const bounded = new Promise<UploadResult>((resolve) => {
+			ceiling = setTimeout(
+				() => resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE }),
+				UPLOAD_FETCH_TIMEOUT_MS
+			);
+		});
+		try {
+			result = await Promise.race([upload(file, signal), bounded]);
+		} finally {
+			clearTimeout(ceiling);
+		}
 	} catch (err) {
 		console.error('Editor: image upload failed.', err);
 		result = { error: IMAGE_UPLOAD_FAILED_MESSAGE };
+	} finally {
+		// Every exit path releases the transaction listener, including one
+		// that never reaches the awaits below.
+		detach();
 	}
 	if (signal?.aborted || editor.isDestroyed) {
-		detach();
 		return false;
 	}
 	const reportError = (message: string) => {
@@ -334,12 +394,10 @@ export async function uploadAndInsertImage(
 	};
 	if (!isUploadResult(result)) {
 		reportError(IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE);
-		detach();
 		return false;
 	}
 	if ('error' in result) {
 		if (result.error) reportError(result.error);
-		detach();
 		return false;
 	}
 	try {
@@ -367,7 +425,5 @@ export async function uploadAndInsertImage(
 			reportError(IMAGE_INSERT_FAILED_MESSAGE);
 		}
 		return false;
-	} finally {
-		detach();
 	}
 }

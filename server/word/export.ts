@@ -216,7 +216,11 @@ function safeParseContent(content: string): JSONContent {
  * buffer. `title` becomes the document's core-properties title (truncated —
  * core-properties carries no length limit, but an uncapped heading would
  * bloat every export). Cap shared with the import path (`WORD_TITLE_MAX`,
- * UTF-16 chars).
+ * counted in UNICODE CODE POINTS — `Array.from(title).slice(0, max)`, as
+ * `truncateWordTitle` in `convert.ts` documents. It is not UTF-16 length, and
+ * the two disagree for any astral-plane title (an emoji in a heading is not
+ * exotic), so a host budgeting a filename from the cap would be off by one
+ * unit per surrogate pair).
  */
 export const MAX_DOCX_EXPORT_BYTES = 100 * 1024 * 1024;
 
@@ -254,17 +258,19 @@ export async function pageContentToDocx(
 		}
 	};
 	const buf = await convert(html || '<p></p>');
-	const outputBytes =
-		typeof Blob !== 'undefined' && buf instanceof Blob
-			? buf.size
-			: Buffer.byteLength(buf as ArrayBuffer);
-	if (outputBytes > MAX_DOCX_EXPORT_BYTES) {
+	// This module statically imports `node:fs/promises` and `node:path`, so it
+	// can only run in Node, where `html-to-docx` always resolves a Buffer. The
+	// `instanceof Blob` branch the @types invite is unreachable here — and
+	// `Buffer.from(blobAsArrayBuffer)` would throw a confusing TypeError if it
+	// ever were reached. Assert once, with a message that says which library
+	// changed, instead of two half-guards.
+	if (!Buffer.isBuffer(buf)) {
+		throw new TypeError('html-to-docx did not return a Buffer.');
+	}
+	if (buf.byteLength > MAX_DOCX_EXPORT_BYTES) {
 		throw new Error('Exported Word document is too large.');
 	}
-	// Node returns a Buffer; the @types cover the browser path
-	// (ArrayBuffer | Blob) — pass Buffers through unwrapped for version drift.
-	if (typeof Buffer !== 'undefined' && Buffer.isBuffer(buf)) return buf;
-	return Buffer.from(buf as ArrayBuffer);
+	return buf;
 }
 
 async function docToHtml(doc: JSONContent): Promise<string> {

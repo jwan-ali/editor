@@ -29,6 +29,7 @@
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import { ariaShortcut, isPlatformReady, kbShortcut } from '../state/toolbar.svelte';
 	import { ROVE_BUTTON_SELECTOR, focusEdge, roveFocus } from '../roving';
+	import { UPLOADING_IMAGE_MESSAGE } from '../constants';
 	import TipWrap from './TipWrap.svelte';
 
 	let {
@@ -50,6 +51,12 @@
 		ready: boolean;
 		element?: HTMLDivElement | null;
 	} = $props();
+
+	// One label feeds all three of the Image button's attributes (tip,
+	// TipWrap `label`, `aria-label`). They were three copies of the same
+	// ternary in a 20-line block, and the string is announced, so a host
+	// re-skin that touched one would desync the other two.
+	const imageLabel = $derived(imageUploading ? UPLOADING_IMAGE_MESSAGE : 'Image');
 
 	// Shortcut display labels, formatted lazily on first read per instance
 	// and never at module load: the platform sniff must not bake the SSR
@@ -216,7 +223,13 @@
 		// not just buttons: disabled Undo/Redo/Remove-image are exactly the
 		// controls that overflow, and they are the ones Tab lands on.
 		const t = e.target as HTMLElement | null;
-		t?.closest?.('button, .ed-tbc[tabindex="0"]')?.scrollIntoView?.({
+		// The imported selector, not a literal copy: a change to TipWrap's
+		// class or tabindex would otherwise keep the arrow roving working
+		// while the scroll-into-view silently stopped matching — the two
+		// halves of one contract drifting, which this file refuses to allow
+		// everywhere else (one `SHORTCUTS` row feeds both the kbd chip and
+		// `aria-keyshortcuts`).
+		t?.closest?.(ROVE_BUTTON_SELECTOR)?.scrollIntoView?.({
 			inline: 'nearest',
 			block: 'nearest'
 		});
@@ -393,16 +406,12 @@
 	)}
 	<!-- Shared wrapper (see TipWrap) so the uploading state stays
 	     keyboard-reachable with its tip while the inner button is disabled. -->
-	<TipWrap
-		tip={imageUploading ? 'Uploading image…' : 'Image'}
-		disabled={imageUploading}
-		label={imageUploading ? 'Uploading image…' : 'Image'}
-	>
+	<TipWrap tip={imageLabel} disabled={imageUploading} label={imageLabel}>
 		<button
 			type="button"
 			class="ed-tbb"
 			disabled={imageUploading}
-			aria-label={imageUploading ? 'Uploading image…' : 'Image'}
+			aria-label={imageLabel}
 			aria-busy={imageUploading}
 			onclick={pickImage}
 		>

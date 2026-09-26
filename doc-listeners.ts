@@ -10,8 +10,9 @@ import type { PanelState } from './state/panel.svelte';
 import type { TooltipState } from './state/tooltip.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
 
-/** Everything the listener bundle needs from Editor.svelte's wiring. */
-export type DocListenerDeps = {
+/** Everything the listener bundle needs from Editor.svelte's wiring. Not
+ * exported: `attachDocListeners` infers it, and nothing names the shape. */
+type DocListenerDeps = {
 	panel: PanelState;
 	/** The selection/link/image bubble store (named `bubble` to avoid colliding
 	 * with the dispatch-target `ctx` vocabulary in actions.ts). */

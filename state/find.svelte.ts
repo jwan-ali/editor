@@ -8,6 +8,7 @@ import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { getViewport } from '../placement';
 import { deferDocumentRefocus, isSameLiveEditor } from '../panel-focus';
+import { createRafCoalescer } from './raf-coalesce';
 import type { MenuId, PanelState } from './panel.svelte';
 
 /** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
@@ -121,7 +122,12 @@ export function createFindState(opts: {
 
 	function isInvalidRegex(term = findTerm, useRegex = findRegex): boolean {
 		if (!useRegex || !term) return false;
-		if (/\(\?<([=!])|\\[1-9]|\\k<|\\C|\\Q|\\E/.test(term)) return true;
+		// The engine is the only gate. A hand-rolled syntax heuristic ran FIRST
+		// and could only ever add false positives: `\(\?<([=!])` flagged
+		// lookbehind, which is valid ES2018 (Safari 16.4+, so every webview
+		// Tauri ships), and `\\[1-9]` flagged any backslash-digit — a Windows
+		// path like `C:\Users\1photo` could not be searched in regex mode. Both
+		// reported "invalid pattern" for a pattern the engine accepts.
 		try {
 			new RegExp(term);
 			return false;
@@ -283,25 +289,28 @@ export function createFindState(opts: {
 		withFindCommand((cmds) => cmds.replaceAll(), { requireMatch: true });
 	}
 
-	let scrollRaf: ReturnType<typeof requestAnimationFrame> | undefined;
+	// One pending frame for `scrollToCurrentMatch`, through the module's shared
+	// coalescer like every other per-frame site. This one is latest-wins rather
+	// than coalesce-then-run: a second call in the same frame must scroll to
+	// the NEW match, and `schedule()` alone is a no-op while a frame is
+	// pending. Hence the `cancel()`-then-`schedule()` pair — and hence
+	// `cancel()` (not `destroy()`) on the close path, because the bar can be
+	// reopened and find-scrolling must survive that.
+	const scrollCoalescer = createRafCoalescer();
 
-	function cancelScrollRaf() {
-		if (scrollRaf !== undefined) {
-			cancelAnimationFrame(scrollRaf);
-			scrollRaf = undefined;
-		}
-	}
+	// Reduced-motion preference, read once per module load rather than per
+	// scroll frame: `matchMedia` allocates a fresh MediaQueryList on every
+	// call. Hoisted behind the same `typeof window` guard the per-call version
+	// had, so SSR still returns the default. Same rationale as the other
+	// per-frame allocations in this family (`HEADING_PROBES`, `GRID_STEP`).
+	const prefersReducedMotion =
+		typeof window !== 'undefined' &&
+		typeof window.matchMedia === 'function' &&
+		window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 	/** Scroll behavior honoring reduced-motion (guarded: no matchMedia in SSR). */
 	function scrollBehavior(): ScrollBehavior {
-		if (
-			typeof window !== 'undefined' &&
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(prefers-reduced-motion: reduce)').matches
-		) {
-			return 'auto';
-		}
-		return 'smooth';
+		return prefersReducedMotion ? 'auto' : 'smooth';
 	}
 
 	function scrollToCurrentMatch() {
@@ -315,9 +324,8 @@ export function createFindState(opts: {
 		// querying the current-result decoration in the DOM (which would couple
 		// us to the extension's decoration class names and to a layout flush).
 		// coordsAtPos is also stable even while decorations are still flushing.
-		cancelScrollRaf();
-		scrollRaf = requestAnimationFrame(() => {
-			scrollRaf = undefined;
+		scrollCoalescer.cancel();
+		scrollCoalescer.schedule(() => {
 			// Re-read inside the frame: a keystroke between schedule and run
 			// must scroll to the new match, not the stale captured one.
 			// (No isConnected guard: scrolling a detached node in tests is a
@@ -380,6 +388,14 @@ export function createFindState(opts: {
 	}
 
 	function clearSearch() {
+		// Guarded: `afterClosed` reaches this from `shell.destroy()` AFTER
+		// `instance.teardown()` has destroyed the tiptap instance, and
+		// `editor.commands.*` on a destroyed editor throws (its `view` getter
+		// returns null). `safeCallHook` swallowed it as a console error on
+		// every unmount that had the find bar open. Every sibling teardown path
+		// here carries this check.
+		const editor = getEditor();
+		if (!editor || editor.isDestroyed) return;
 		findCommands()?.clearSearch();
 	}
 
@@ -389,7 +405,7 @@ export function createFindState(opts: {
 		// same, and the other timer-owning states latch on destroy for the same
 		// reason.
 		openEpoch++;
-		cancelScrollRaf();
+		scrollCoalescer.destroy();
 		cancelFindDebounce();
 	}
 
@@ -436,7 +452,9 @@ export function createFindState(opts: {
 	// reset so a reopened bar never flashes stale counts.
 	function afterClosed() {
 		openEpoch++;
-		cancelScrollRaf();
+		// `cancel`, not `destroy`: the bar can be reopened, and the coalescer
+		// must survive that (see the note at its declaration).
+		scrollCoalescer.cancel();
 		cancelFindDebounce();
 		findPatternError = false;
 		clearSearch();

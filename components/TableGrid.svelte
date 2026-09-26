@@ -32,9 +32,11 @@
 	// the announcement; hover sets the preview alone.
 	let announced: { rows: number; cols: number } | null = $state(null);
 
-	// Autofocus 1×1 so keyboard users can arrow immediately (roving tabindex
-	// takes it from there) — shared conditional contract via focusPanelOnOpen
-	// (same as MenuPanel): a mouse open keeps focus on the trigger.
+	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow
+	// immediately (roving tabindex takes it from there) — the shared
+	// conditional contract via focusPanelOnOpen (same as MenuPanel): a mouse
+	// open keeps focus on the trigger. Stated as "on open" this read as an
+	// unconditional promise the helper does not keep.
 	onMount(() => {
 		focusPanelOnOpen(grid.tableGridEl, panel.openTriggerEl, '[data-row="1"][data-col="1"]');
 	});

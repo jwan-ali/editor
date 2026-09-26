@@ -139,6 +139,12 @@ function parserView(raw: string): string {
  * `\\evil.com/x` is returned verbatim (it IS protocol-relative, and the
  * browser navigates to `evil.com`) rather than gaining an `https://` prefix
  * that would make it display as a path while navigating off-origin.
+ *
+ * NOT a safety gate. An unschemed `host:port` shape (`intranet:3000`) is
+ * indistinguishable from an executable scheme, so `normalizeUrl` returns it
+ * verbatim and `isSafeHref` rejects it afterwards. Always pair the two
+ * (`isSafeHref(normalizeUrl(x))`), or use `safeHrefOrNull` which is the
+ * single two-step gate.
  */
 export function normalizeUrl(raw: string | null | undefined): string {
 	const value = raw?.trim() ?? '';
@@ -151,8 +157,11 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// Dotless hosts (`user@localhost`, `user@intranet`) count too — without
 	// this they fall through as relative paths and resolve to a 404.
 	// The regex requires the literal `@` itself, so no second `includes('@')`
-	// guard is needed.
-	if (/^[^\s/@]+@[^\s/@/]+(\.[^\s/@/]+)*$/.test(value)) return `mailto:${value}`;
+	// guard is needed. Tested against the parser view, like every other
+	// prefix branch: `\s` does not match the C0 range below `\x0e` or DEL,
+	// so the raw value would carry a `\x00` through into the stored href and
+	// into a `mailto:` the browser reads as a different local part.
+	if (/^[^\s/@]+@[^\s/@/]+(\.[^\s/@/]+)*$/.test(view)) return `mailto:${view}`;
 	// Dev-server/loopback shapes without a scheme (`localhost:3000/x`,
 	// `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
 	// dot, so without this they stay scheme-less and resolve as relative
@@ -170,13 +179,18 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// default is reject — use `http://intranet:3000` explicitly. Loopback
 	// (`localhost`, `127.x`, `[::1]`) is the deliberate exception, allowlisted
 	// in both functions.
-	if (/^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/.test(value)) {
-		const bare = /^([^\s/?#]+)$/.exec(value);
+	// Tested against the parser view: on the raw value `x.com\x00/../evil`
+	// matched this branch and came back as
+	// `https://x.com\x00/../../evil`, which the browser resolves to
+	// `https://evil/` — the exact "looks local, navigates off-origin" shape
+	// the view exists to prevent.
+	if (/^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/.test(view)) {
+		const bare = /^([^\s/?#]+)$/.exec(view);
 		if (bare) {
-			const suffix = value.slice(value.lastIndexOf('.') + 1).toLowerCase();
-			if (FILE_LIKE_EXTENSIONS.has(suffix)) return value;
+			const suffix = view.slice(view.lastIndexOf('.') + 1).toLowerCase();
+			if (FILE_LIKE_EXTENSIONS.has(suffix)) return view;
 		}
-		return `https://${value}`;
+		return `https://${view}`;
 	}
 	return value;
 }
@@ -222,14 +236,23 @@ export function isSafeHref(raw: string | null | undefined): boolean {
 }
 
 /**
- * Whether `url` is safe to use as an `<img src>`: an absolute `http(s)` URL, or
- * a root-relative path the parser will not read as protocol-relative.
+ * Whether `url` is safe to use as an `<img src>`: an absolute `http(s)` URL,
+ * or a document-relative path the parser will not read as protocol-relative.
  *
  * Deliberately stricter than `isSafeHref`, which allows `//host/…` for links —
  * a navigation the user can see and back out of. An image `src` is a silent
  * subresource fetch, so a protocol-relative one hands the reader's IP and
  * Referer to a third party with no visible destination. The upload/insert path
  * uses this gate; the link path uses `isSafeHref`.
+ *
+ * "Document-relative" — not literally "root-relative" as the name's second
+ * half suggests — because the shared `isRelativeRef` prefix set also admits
+ * `#anchor`, `./x` and `../x`, and the callers rely on all three: a
+ * `./icon.png` beside a stored page and a `#id` must keep working. Those
+ * resolve same-origin, so the leak this predicate exists to stop (a
+ * third-party host) is still stopped. The name is kept because it is the
+ * name the public surface and the docs use; the accepted shape is spelled
+ * out here so nobody tightens the prefix set by accident.
  *
  * Named for the *shape* it accepts, not an origin comparison: it deliberately
  * permits any `https` host (the server answers for a CDN, and rejecting
@@ -259,6 +282,13 @@ export function safeHrefOrNull(raw: unknown): string | null {
 	return normalizeUrl(value) || null;
 }
 
+/** Collapse the line terminators a markdown consumer may treat as a break.
+ * `destination` collapses all `\\s` (any of them terminates a `<…>`
+ * destination); title/alt collapse the line-end set only, so interior
+ * spaces survive. U+2028/U+2029 are in the set — they are line terminators
+ * to several markdown readers and were passing through verbatim. */
+const LINE_END_RE = /[\r\n\u2028\u2029]+/g;
+
 /**
  * Markdown serialization escapers, shared by every renderer in the module
  * (`safe-link.ts` and `extensions.ts` used to carry separate copies, which
@@ -280,18 +310,19 @@ export function markdownDestination(value: string): string {
 
 /** Escape a markdown link/image title: backslashes and the delimiting quote. */
 export function markdownTitle(value: string): string {
-	return value
-		.replace(/\\/g, '\\\\')
-		.replace(/"/g, '\\"')
-		.replace(/[\r\n]+/g, ' ');
+	return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(LINE_END_RE, ' ');
 }
 
-/** Escape markdown link/image alt text: backslashes and the closing bracket. */
+/**
+ * Escape markdown link/image alt text: backslashes and both brackets.
+ * `[` matters as much as `]`: an unescaped opening bracket starts a link
+ * label, so `![a[x](<d>)](<d2>)` does not re-parse to the same alt text.
+ */
 export function markdownAlt(value: string): string {
 	return value
 		.replace(/\\/g, '\\\\')
-		.replace(/\]/g, '\\]')
-		.replace(/[\r\n]+/g, ' ');
+		.replace(/([[\]])/g, '\\$1')
+		.replace(LINE_END_RE, ' ');
 }
 
 /** Open `url` in a new tab via a transient anchor (noopener+noreferrer). No-op when
@@ -395,8 +426,16 @@ export function applyLink(
 		if (!sel.empty) {
 			try {
 				current = editor.state.doc.textBetween(sel.from, sel.to, ' ');
-			} catch {
-				// Selection out of range after unmount/schema change — treat as empty.
+			} catch (error) {
+				// Selection out of range after unmount/schema change — treat as
+				// empty. Reported rather than swallowed: unlike the other
+				// catches in this module (which no-op), this one changes the
+				// SHAPE of the document, because "text looks unchanged" routes
+				// to `setLink` (a stored mark on the existing range) instead
+				// of replacing the range.
+				if (import.meta.env.DEV) {
+					console.warn('Editor: could not read the selection text while applying a link.', error);
+				}
 				current = '';
 			}
 		}

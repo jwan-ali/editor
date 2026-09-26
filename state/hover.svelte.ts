@@ -30,6 +30,12 @@ export function createHoverTracker(opts: {
 	let hoverTargetEl: HTMLElement | null = null;
 	let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
 	let lastPointer = { x: 0, y: 0 };
+	// Teardown latch. `createHoverTracker` is a supported rewire seam
+	// (`internals.ts`), and `onWindowPointerMove` stays reachable on the
+	// returned object after `destroy()` — without the latch, one more move
+	// re-arms both timers and the hover-open callback then drives
+	// `openContextMenu`/`closeMenu` on a destroyed bubble store.
+	let destroyed = false;
 
 	/**
 	 * What is under the pointer at the tracked position, or `null` when there
@@ -150,6 +156,10 @@ export function createHoverTracker(opts: {
 	}
 
 	function onWindowPointerMove(e: PointerEvent, openPanelEl?: HTMLDivElement | null) {
+		// Teardown latch — `destroy()` below stays reachable on the returned
+		// object, and one more pointermove would otherwise re-arm both timers
+		// and drive `openContextMenu`/`closeMenu` on a destroyed bubble store.
+		if (destroyed) return;
 		trackHoverTarget(composedElementFromEvent(e), opts.getContainerEl(), e);
 		graceCloseHoverMenu(e, openPanelEl ?? null);
 	}
@@ -164,8 +174,11 @@ export function createHoverTracker(opts: {
 
 	// `createHoverTracker` is a supported rewire seam (see `internals.ts`), so
 	// it needs a teardown entry point like every other factory here — it owns
-	// two timers and `clearTimers` alone reads as an internal detail. Idempotent.
+	// two timers and `clearTimers` alone reads as an internal detail. Latches
+	// as well as clearing, matching `tooltip.destroy()` (a `showTipFor`
+	// reaching a destroyed tooltip would re-arm its timer). Idempotent.
 	function destroy() {
+		destroyed = true;
 		clearTimers();
 	}
 

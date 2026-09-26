@@ -203,6 +203,21 @@ describe('hover tracker', () => {
 		vi.useRealTimers();
 	});
 
+	it('stays quiet after destroy() — a later pointermove must not re-arm the timers', () => {
+		vi.useFakeTimers();
+		const { t, opened } = makeTracker();
+		const link = anchorEl('link');
+		document.body.appendChild(link);
+		t.destroy();
+		// `onWindowPointerMove` stays reachable on the returned object, which is
+		// exactly the hazard: without the teardown latch this re-arms the open
+		// timer and then drives `openMenu` on an already-destroyed bubble store.
+		t.onWindowPointerMove(pointerMove(link), null);
+		vi.advanceTimersByTime(editorMenus.showDelay + 100);
+		expect(opened).toHaveLength(0);
+		vi.useRealTimers();
+	});
+
 	it('ignores pointer targets without element geometry instead of throwing', () => {
 		vi.useFakeTimers();
 		const { t, opened } = makeTracker();

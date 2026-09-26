@@ -43,7 +43,11 @@ export {
 	applyTextColor,
 	applyHighlight
 } from './actions';
-export type { EditorActions } from './actions';
+// `RunContextActionCtx` and `WithEditor` are here because `runContextAction` is
+// a rewire seam: without them a host cannot name the type of the `ctx` it is
+// about to pass, and `WithEditor` is what a host-supplied `menus` config has to
+// type its `withEditor` field against.
+export type { EditorActions, RunContextActionCtx, WithEditor } from './actions';
 
 // --- Table + DOM helpers (for a host that re-skins table UX) ---
 export {
@@ -60,13 +64,21 @@ export {
 	type HandleSide,
 	type CellGeometry
 } from './table-handles';
+// `isDetached` / `composedElementFromEvent` / `elementFromPointFor` are here
+// too: they were missing from an otherwise complete list, and they are the
+// three a host rewiring a portal or a pointer path needs most — its own
+// tooltip, its own hit test, its own shadow-safe mount.
 export {
 	editorMount,
 	mountFromElement,
 	syncPortalTheme,
 	selectElement,
 	selectImageElement,
-	deleteImageAtElement
+	deleteImageAtElement,
+	isDetached,
+	composedElementFromEvent,
+	elementFromPointFor,
+	closestEditorWrap
 } from './menu-dom';
 
 // --- Code-block language menu (for a host that re-skins the picker) ---
@@ -128,6 +140,23 @@ export {
 	type SlashCommandPopupState
 } from './slash-command.svelte';
 
+// --- URL gates (for a host with a custom image/link path) ---
+// `uploadAndInsertImage` (public) takes a host `upload` callback and its
+// returned URL is validated, but `isHttpOrRootRelativeUrl` / `safeHrefOrNull`
+// were on NO re-export surface — so a host writing that callback had no
+// supported way to validate a URL and had to deep-import `link-url`, which
+// `index.ts` calls "unsupported and may break without notice".
+export {
+	isSafeHref,
+	isHttpOrRootRelativeUrl,
+	safeHrefOrNull,
+	normalizeUrl,
+	openInNewTab,
+	markdownDestination,
+	markdownTitle,
+	markdownAlt
+} from './link-url';
+
 // --- Panel chrome (for a host that re-skins floating panels) ---
 export { focusPanelOnOpen, deferDocumentRefocus } from './panel-focus';
 
@@ -171,5 +200,11 @@ export {
 	TOOLTIP_EST_PER_CHAR_PX,
 	TOOLTIP_EST_KBD_BASE_PX,
 	TOOLTIP_EST_KBD_PER_CHAR_PX,
-	COPY_FLASH_MS
+	CODE_LANG_MENU_GAP_PX
 } from './placement';
+// `COPY_FLASH_MS` is NOT in the `placement` block above: it is a copy-UI
+// duration, and that block is geometry. Its single home is `./clipboard`,
+// which `pure.ts` also re-exports — two paths, not the four it had (owner, a
+// `placement` re-export, this file, `pure.ts`), any of which a host could
+// have picked and then had invalidated by an edit to another.
+export { COPY_FLASH_MS } from './clipboard';

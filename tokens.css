@@ -1,5 +1,7 @@
-/* Shared design tokens for the editor — imported by both Editor.svelte
-   and SlashCommandList.svelte so the palette stays in sync. */
+/* Shared design tokens for the editor — imported by `editor.css` (which every
+   consumer reaches through the barrel) as well as directly by
+   SlashCommandList.svelte, which must not pull in the editor chrome. The
+   palette stays in sync because there is exactly one file. */
 
 .tiptap-wrap,
 .sc-pop,
@@ -22,19 +24,35 @@
 	   sync and a re-skinned host cannot drift one surface. */
 	--ed-doc-min-h: 400px;
 	--ed-ctl-h: 1.7rem;
+	/* Daylight below the editor's scroll clamp, so the last line is never
+	   flush against the fold. Was a hand-edited `0.25rem` pair in the clamp
+	   itself, duplicated across its vh/dvh twin. */
+	--ed-editor-daylight: 0.25rem;
 	/* Shape + motion primitives — single home so hover/focus/disabled states
 	   cannot drift between surfaces. Consumed in editor.css (radius on
 	   panels/buttons/inputs, ring-outline on every :focus-visible, the
 	   quick transition on icon buttons, disabled-opacity on every
 	   :disabled, viewport-margin on the .ed-panel/.ed-bubble clamp —
 	   keep them wired, don't re-hardcode). */
+	--ed-radius-xs: 0.125rem;
 	--ed-radius-sm: 0.25rem;
 	--ed-radius-md: 0.375rem;
 	--ed-radius-lg: 0.5rem;
 	--ed-ring-outline: 2px solid var(--ed-ring);
 	--ed-disabled-opacity: 0.4;
-	--ed-transition-quick: background-color 120ms, color 120ms;
+	/* Durations. 120ms is the module-wide rhythm and 130ms the popup rhythm;
+	   both were restated as bare literals in nine places, so a re-skin that
+	   wanted a different feel had to find all nine. */
+	--ed-dur-quick: 120ms;
+	--ed-dur-pop: 130ms;
+	--ed-transition-quick: background-color var(--ed-dur-quick), color var(--ed-dur-quick);
+	/* Single home for the value `VIEWPORT_MARGIN_PX` mirrors in
+	   placement.ts (pinned against it by placement.test.ts). Every viewport
+	   gutter in the module reads this rather than restating `1rem`, which also
+	   scaled with the host's root font-size while this does not. The `-lg` twin
+	   is the wider gutter the menus and link card use. */
 	--ed-viewport-margin: 8px;
+	--ed-viewport-margin-lg: 16px;
 	/* Stacking order — single home (placement.ts documents the same scale
 	   for JS-positioned surfaces): toolbar 20 < table preview 40
 	   < bubble/slash 50 < handles 60 < panels 70 < tooltip 90. */
@@ -47,6 +65,10 @@
 	--ed-z-handles: 60;
 	--ed-z-panel: 70;
 	--ed-z-tip: 90;
+	/* NOT a surface tier: an intra-stack lift for the swatch row, where
+	   adjacent swatches overlap by design and a hovered/selected one must come
+	   off the top. */
+	--ed-z-lift: 1;
 	/* Elevation, shared by every surface in the module. --ed-shadow-sm: the
 	   hairline lift on small chrome (toolbar, code-lang trigger, table
 	   handles); --ed-shadow-pop: the floating-surface shadow (panels,
@@ -139,6 +161,11 @@ html.dark .code-lang-menu,
 	width: 1px;
 	height: 1px;
 	overflow: hidden;
+	/* Legacy twin, then the modern form. Without `clip`, an engine that
+	   lacks `clip-path` still has `overflow: hidden` + a 1px box + nowrap,
+	   which paints a 1px sliver of the label. Every other progressive pair in
+	   the module ships both. */
+	clip: rect(0, 0, 0, 0);
 	clip-path: inset(50%);
 	white-space: nowrap;
 }
@@ -160,9 +187,19 @@ html.dark .code-lang-menu,
 		animation-duration: 0.01ms !important;
 		transition-duration: 0.01ms !important;
 	}
-	.tiptap-wrap .ed-spin,
-	.tiptap-wrap .ed-skel-bar,
-	.sc-pop .ed-spin {
+	/* The skeleton pulse is decorative, so stopping it entirely is the right
+	   reduced-motion rendering. The SPINNER is not: it is the only progress
+	   affordance for an in-flight image upload (the toolbar Image button and
+	   the slash palette's Image row both swap to it), and `animation: none`
+	   fires no events at all — directly negating the `0.01ms` rationale above
+	   and leaving a frozen icon with no indication that work is happening.
+	   Slowing it keeps the animation (so `iteration`/`animationend` still
+	   fire) and keeps the state legible. */
+	.tiptap-wrap .ed-skel-bar {
 		animation: none !important;
+	}
+	.tiptap-wrap .ed-spin,
+	.sc-pop .ed-spin {
+		animation-duration: 1.8s !important;
 	}
 }

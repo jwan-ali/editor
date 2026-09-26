@@ -324,6 +324,55 @@ describe('context-menu state', () => {
 		expect(s.contextImageAltOpen).toBe(true);
 	});
 
+	it('keeps the image alt form open through a reposition (scroll/resize)', () => {
+		// `repositionContextMenu` runs on every capture-phase window scroll, so
+		// ANY scroller on the page reached it — and its write carries the same
+		// (type, el), which the form reset used to read as "an image target
+		// replaced the link one". One trackpad scroll closed the alt-text form
+		// the user was typing in. The reset is keyed on the TARGET changing
+		// now, so a geometry-only refresh is a no-op for the forms.
+		//
+		// Rect stubs are load-bearing: with jsdom's all-zero rects the anchor
+		// reads as scrolled away and `repositionContextMenu` closes the bubble
+		// (a different, correct path), which would make this pass for the
+		// wrong reason.
+		const container = document.createElement('div');
+		container.getBoundingClientRect = () =>
+			({ top: 0, bottom: 2000, left: 0, right: 2000, width: 2000, height: 2000 }) as DOMRect;
+		document.body.appendChild(container);
+		const img = document.createElement('img');
+		img.getAttribute = () => '/uploads/a.png';
+		img.getBoundingClientRect = () =>
+			({ top: 100, bottom: 200, left: 10, right: 60, width: 50, height: 100 }) as DOMRect;
+		container.appendChild(img);
+		const s = makeState({ getContainerEl: () => container });
+		s.openContextMenu('image', img);
+		expect(s.contextImageAltOpen).toBe(false);
+		s.contextImageAltOpen = true;
+		s.repositionContextMenu();
+		expect(s.contextMenu).not.toBeNull();
+		expect(s.contextImageAltOpen).toBe(true);
+		s.repositionContextMenu();
+		expect(s.contextImageAltOpen).toBe(true);
+	});
+
+	it('clears linkHref for an image target so the Open gate reads the image src', () => {
+		// `ContextBubble`'s `liveHref` is `linkHref || contextMenu.href`, and
+		// an image menu has no `href` — a leftover link href made the image's
+		// Open/Copy safety gate evaluate the PREVIOUS link's URL.
+		const s = makeState();
+		const a = document.createElement('a');
+		a.getAttribute = (name: string) => (name === 'href' ? 'https://old.example' : null);
+		document.body.appendChild(a);
+		s.openContextMenu('link', a);
+		expect(s.linkHref).toBe('https://old.example');
+		const img = document.createElement('img');
+		img.getAttribute = (name: string) => (name === 'src' ? '/uploads/a.png' : null);
+		document.body.appendChild(img);
+		s.openContextMenu('image', img);
+		expect(s.linkHref).toBe('');
+	});
+
 	it('tracks an existing link on a text selection', async () => {
 		const editor = {
 			getAttributes: () => ({ href: 'https://current.example' }),

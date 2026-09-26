@@ -4,6 +4,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { bubbleFlipFor, TABLE_BUBBLE_HEIGHT_PX } from './placement';
+import { elementFromPointFor, selectElement } from './menu-dom';
 
 // Re-exported for TableHandles.svelte: the bubble's flip decision lives with
 // the other placement math, and the component shouldn't import placement.ts
@@ -53,12 +54,34 @@ function hasSpans(tableEl: HTMLTableElement): boolean {
 	return false;
 }
 
-function occupiedColumnsBeforeRow(row: HTMLTableRowElement): Set<number> {
+/** Logical columns already claimed by `rowSpan` cells in rows BEFORE `row`.
+ *
+ * `rowIndex` is a parameter, not something to look up: both callers already
+ * have it (the hot `pointerToCellByScan` loop, and `logicalColumnIndex`'s
+ * caller `caretCellInfo`), and deriving it here meant the `[...table.rows]`
+ * spread + `indexOf` on every call — the same allocation
+ * `pointerToCellByScan`'s own comment says it was written to eliminate, left
+ * behind in the one function both of them call. */
+/** Narrow an unknown node to a table cell. `HTMLTableCellElement` is
+ * referenced through `typeof` so the check is a plain `false` outside a DOM
+ * realm (a server import, a worker) rather than a `ReferenceError`; the
+ * `nodeName` fallback is what a cross-realm cell (an iframe document, or
+ * jsdom's separate window) actually needs, and it is the only thing that
+ * justifies the assertion of the full cell interface. */
+function asTableCell(dom: unknown): HTMLTableCellElement | null {
+	if (typeof HTMLTableCellElement !== 'undefined' && dom instanceof HTMLTableCellElement) {
+		return dom;
+	}
+	const name = (dom as Element | null | undefined)?.nodeName;
+	return name === 'TD' || name === 'TH' ? (dom as HTMLTableCellElement) : null;
+}
+
+function occupiedColumnsBeforeRow(row: HTMLTableRowElement, rowIndex: number): Set<number> {
 	const table = row.closest('table');
-	const rows = table ? [...table.rows] : [];
-	const rowIndex = rows.indexOf(row);
 	const occupied = new Set<number>();
 	if (rowIndex < 0) return occupied;
+	const rows = table?.rows;
+	if (!rows) return occupied;
 	for (let index = 0; index < rowIndex; index++) {
 		let column = 0;
 		for (const cell of rows[index].cells) {
@@ -89,15 +112,21 @@ function logicalColumnIndexWith(
 	return -1;
 }
 
-function logicalColumnIndex(row: HTMLTableRowElement, cell: HTMLTableCellElement): number {
-	return logicalColumnIndexWith(occupiedColumnsBeforeRow(row), row, cell);
+function logicalColumnIndex(
+	row: HTMLTableRowElement,
+	cell: HTMLTableCellElement,
+	rowIndex: number
+): number {
+	return logicalColumnIndexWith(occupiedColumnsBeforeRow(row, rowIndex), row, cell);
 }
 
 export function cellAtLogicalColumn(
 	row: HTMLTableRowElement,
-	column: number
+	column: number,
+	rowIndex?: number
 ): HTMLTableCellElement | null {
-	const occupied = occupiedColumnsBeforeRow(row);
+	const index = rowIndex ?? Array.prototype.indexOf.call(row.closest('table')?.rows ?? [], row);
+	const occupied = occupiedColumnsBeforeRow(row, index);
 	let currentColumn = 0;
 	for (const cell of row.cells) {
 		while (occupied.has(currentColumn)) currentColumn++;
@@ -133,13 +162,7 @@ export function caretCellInfo(editor: Editor): {
 			} catch {
 				return null;
 			}
-			const cellEl =
-				cellDom instanceof HTMLTableCellElement
-					? cellDom
-					: (cellDom as Element | null)?.nodeName === 'TD' ||
-						  (cellDom as Element | null)?.nodeName === 'TH'
-						? (cellDom as HTMLTableCellElement)
-						: null;
+			const cellEl = asTableCell(cellDom);
 			const rowEl = cellEl?.closest('tr');
 			const tableEl = cellEl?.closest('table');
 			if (!cellEl || !rowEl || !tableEl) return null;
@@ -149,7 +172,7 @@ export function caretCellInfo(editor: Editor): {
 			// `[...rows]` / `[...cells]` spreads per call were pure garbage —
 			// the only allocations in the function.
 			const rowIndex = Array.prototype.indexOf.call(tableEl.rows, rowEl);
-			const colIndex = logicalColumnIndex(rowEl, cellEl);
+			const colIndex = logicalColumnIndex(rowEl, cellEl, rowIndex);
 			if (rowIndex < 0 || colIndex < 0) return null;
 			let cols = 0;
 			for (let r = 0; r < tableEl.rows.length; r++) {
@@ -227,29 +250,20 @@ export function pointerToCell(
 		(clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom)
 	)
 		return null;
-	// Shadow-DOM-safe hit test: document.elementFromPoint retargets to the
-	// host for shadow content — prefer the table's own root first.
-	let el: Element | null;
-	try {
-		const root = tableEl.getRootNode?.() as Document | ShadowRoot | null;
-		const fromPoint =
-			root && typeof (root as Document).elementFromPoint === 'function'
-				? (root as Document).elementFromPoint.bind(root)
-				: typeof document.elementFromPoint === 'function'
-					? document.elementFromPoint.bind(document)
-					: null;
-		el = fromPoint?.(clientX, clientY) ?? null;
-	} catch {
-		el = null;
-	}
-	const cell = (el as HTMLElement | null)?.closest?.('td,th') as HTMLTableCellElement | null;
+	// Shadow-DOM-safe hit test via the shared seam — `document.elementFromPoint`
+	// retargets to the host for shadow content, so the table's own root is
+	// preferred. This used to be an inline copy of `menu-dom.ts`'s
+	// `elementFromPointFor`, minus its SSR guard, so the two could drift; the
+	// shared one is the single home and is what `menu-dom.test.ts` stubs.
+	const el = elementFromPointFor(tableEl, clientX, clientY);
+	const cell = asTableCell(el?.closest('td,th'));
 	if (cell && tableEl.contains(cell)) {
 		const rowEl = cell.closest('tr');
 		if (rowEl) {
 			// Index loop over the live collection — the spread copied the whole
 			// row list on every pointermove for one index lookup.
 			const rowIdx = Array.prototype.indexOf.call(tableEl.rows, rowEl);
-			const colIdx = logicalColumnIndex(rowEl, cell);
+			const colIdx = logicalColumnIndex(rowEl, cell, rowIdx);
 			if (rowIdx >= 0 && colIdx >= 0)
 				return { row: rowIdx + 1, col: colIdx, rect: cell.getBoundingClientRect() };
 		}
@@ -270,12 +284,18 @@ function pointerToCellByScan(
 	clientX: number,
 	clientY: number
 ): CellGeometry | null {
+	// Hoisted out of the row loop, not just the cell loop: `hasSpans` is a
+	// full-table walk of every cell's colspan/rowspan, so calling it per row
+	// made even the UNMERGED case O(rows x cells) on every window
+	// `pointermove` — the cost this function's own comment says the per-row
+	// `occupied` set exists to avoid. One call, one answer.
+	const spanned = hasSpans(tableEl);
 	for (let rowIdx = 0; rowIdx < tableEl.rows.length; rowIdx++) {
 		const tr = tableEl.rows[rowIdx];
 		const r = tr.getBoundingClientRect();
 		if (clientY < r.top || clientY > r.bottom) continue;
-		// Hoisted out of the cell loop — the expensive part of the span math.
-		const occupied = hasSpans(tableEl) ? occupiedColumnsBeforeRow(tr) : EMPTY_OCCUPIED;
+		// Also out of the cell loop — the expensive part of the span math.
+		const occupied = spanned ? occupiedColumnsBeforeRow(tr, rowIdx) : EMPTY_OCCUPIED;
 		for (const cell of tr.cells) {
 			const c = cell.getBoundingClientRect();
 			if (clientX >= c.left && clientX <= c.right) {
@@ -321,34 +341,35 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
 	// fallback would silently target the wrong table when the page hosts more
 	// than one editor or table. Callers get it from caretCellInfo().
 	const rowEl = tableEl.rows[row - 1];
-	const cell = rowEl ? cellAtLogicalColumn(rowEl, col) : null;
+	const cell = rowEl ? cellAtLogicalColumn(rowEl, col, row - 1) : null;
 	if (!cell || !cell.isConnected) return false;
-	let pos: number;
-	try {
-		pos = editor.view.posAtDOM(cell, 0);
-	} catch {
-		return false;
-	}
-	if (typeof pos !== 'number') return false;
-	try {
-		return editor.chain().focus().setTextSelection(pos).run() !== false;
-	} catch {
-		return false;
-	}
+	// `selectElement` owns the posAtDOM + doc-size-bounds + chain tail that
+	// this used to re-implement; `warn: false` because a band deleted under an
+	// open bubble is a normal outcome here, not a broken anchor.
+	return selectElement(editor, cell, false);
 }
 
+/**
+ * Run `run` band-aware when the caller supplies `index` + `tableEl`, else
+ * caret-scoped. `focusRow`/`focusCol` may be `undefined`: they are read ONLY
+ * on the band path, and the six row/column commands each pass their own
+ * optional index straight through rather than duplicating this function's
+ * caret-scoped branch. Each of those six used to open with a 7-line copy of
+ * it, so the two could drift.
+ */
 function bandCommand(
 	editor: Editor,
 	index: number | undefined,
 	tableEl: HTMLTableElement | undefined,
-	focusRow: number | ((idx: number) => number),
-	focusCol: number | ((idx: number) => number),
+	focusRow: number | ((idx: number) => number) | undefined,
+	focusCol: number | ((idx: number) => number) | undefined,
 	run: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>
 ): boolean {
 	try {
 		if (typeof index === 'number' && tableEl) {
 			const r = typeof focusRow === 'function' ? focusRow(index) : focusRow;
 			const c = typeof focusCol === 'function' ? focusCol(index) : focusCol;
+			if (r === undefined || c === undefined) return false;
 			if (!focusCellAt(editor, r, c, tableEl)) return false;
 			// Focus once (focusCellAt already focused): chain without a
 			// second focus so the caret isn't yanked twice.
@@ -365,66 +386,22 @@ export const tableHandleCommands = {
 		bandCommand(editor, row, tableEl, row ?? 1, 1, (c) => c.toggleHeaderRow()),
 	toggleHeaderColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
 		bandCommand(editor, col, tableEl, 1, col ?? 1, (c) => c.toggleHeaderColumn()),
-	addRowBefore: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean => {
-		if (typeof row !== 'number' || !tableEl) {
-			try {
-				return editor.chain().focus().addRowBefore().run();
-			} catch {
-				return false;
-			}
-		}
-		return bandCommand(editor, row, tableEl, row, 1, (c) => c.addRowBefore());
-	},
-	addRowAfter: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean => {
-		if (typeof row !== 'number' || !tableEl) {
-			try {
-				return editor.chain().focus().addRowAfter().run();
-			} catch {
-				return false;
-			}
-		}
-		return bandCommand(editor, row, tableEl, row, 1, (c) => c.addRowAfter());
-	},
-	addColumnBefore: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean => {
-		if (typeof col !== 'number' || !tableEl) {
-			try {
-				return editor.chain().focus().addColumnBefore().run();
-			} catch {
-				return false;
-			}
-		}
-		return bandCommand(editor, col, tableEl, 1, col, (c) => c.addColumnBefore());
-	},
-	addColumnAfter: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean => {
-		if (typeof col !== 'number' || !tableEl) {
-			try {
-				return editor.chain().focus().addColumnAfter().run();
-			} catch {
-				return false;
-			}
-		}
-		return bandCommand(editor, col, tableEl, 1, col, (c) => c.addColumnAfter());
-	},
-	deleteRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean => {
-		if (typeof row !== 'number' || !tableEl) {
-			try {
-				return editor.chain().focus().deleteRow().run();
-			} catch {
-				return false;
-			}
-		}
-		return bandCommand(editor, row, tableEl, row, 1, (c) => c.deleteRow());
-	},
-	deleteColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean => {
-		if (typeof col !== 'number' || !tableEl) {
-			try {
-				return editor.chain().focus().deleteColumn().run();
-			} catch {
-				return false;
-			}
-		}
-		return bandCommand(editor, col, tableEl, 1, col, (c) => c.deleteColumn());
-	},
+	// Each of the six row/column commands is a bare delegation: `bandCommand`
+	// already contains the caret-scoped fallback (no index, or no table) in its
+	// own `try`, so the six copies of that branch were re-executing its
+	// else-path with a second implementation to drift.
+	addRowBefore: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
+		bandCommand(editor, row, tableEl, row, 1, (c) => c.addRowBefore()),
+	addRowAfter: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
+		bandCommand(editor, row, tableEl, row, 1, (c) => c.addRowAfter()),
+	addColumnBefore: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
+		bandCommand(editor, col, tableEl, 1, col, (c) => c.addColumnBefore()),
+	addColumnAfter: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
+		bandCommand(editor, col, tableEl, 1, col, (c) => c.addColumnAfter()),
+	deleteRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
+		bandCommand(editor, row, tableEl, row, 1, (c) => c.deleteRow()),
+	deleteColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
+		bandCommand(editor, col, tableEl, 1, col, (c) => c.deleteColumn()),
 	deleteTable: (editor: Editor, _index?: number, tableEl?: HTMLTableElement): boolean => {
 		// Band-aware: focus the handle's table first so a multi-table page
 		// deletes the handle's table, not the caret's. `focusCellAt` already

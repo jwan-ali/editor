@@ -1,7 +1,17 @@
-/* Editor stylesheet entry — three modules, cascade order is load-bearing.
-   Import order (chrome → prose → floating) matches the original single-file
-   order exactly: the bare-class-wins-by-order rules in each module assume it.
-   Keep this order when re-skinning. Editor.svelte imports this file. */
+/* Editor stylesheet entry — tokens plus three modules; cascade order is
+   load-bearing. Import order (tokens → chrome → prose → floating) matches the
+   original single-file order exactly: the bare-class-wins-by-order rules in
+   each module assume it. Keep this order when re-skinning.
+   Editor.svelte imports this file.
+
+   `tokens.css` is imported HERE, not only by Editor.svelte. It used to be
+   imported by Editor.svelte and SlashCommandList.svelte alone, while this
+   file's own header and two module headers all claimed otherwise — so a
+   ported host that imported the barrel (the one documented entry point) got
+   ZERO `--ed-*` tokens and rendered unstyled, with every `var(--ed-*)`
+   unresolved. It is first so a module can never win a cascade against a
+   token it reads. */
+@import './tokens.css';
 @import './editor-chrome.css';
 @import './editor-prose.css';
 @import './editor-floating.css';

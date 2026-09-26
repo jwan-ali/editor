@@ -52,6 +52,12 @@ export async function copyText(
 		ta.tabIndex = -1;
 		const target = container ?? document.body;
 		if (!target) return false;
+		// The fallback steals focus: `select()` moves `activeElement` onto the
+		// transient field, and removing it drops focus to `<body>`. Every call
+		// site is a mid-edit action (the context bubble, the toolbar), so
+		// losing the caret means the next keystrokes go nowhere until the user
+		// clicks back in. Captured and restored in the `finally`.
+		const previous = document.activeElement as HTMLElement | null;
 		target.appendChild(ta);
 		try {
 			ta.select();
@@ -62,6 +68,10 @@ export async function copyText(
 			return false;
 		} finally {
 			ta.remove();
+			// `isConnected` guards the case where the focus holder was itself
+			// removed while the copy was in flight (a re-render that
+			// replaced the caret's node).
+			if (previous && previous.isConnected) previous.focus();
 		}
 	}
 }

@@ -5,7 +5,7 @@
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
 	import type { PanelState } from '../state/panel.svelte';
-	import { ariaShortcut } from '../state/toolbar.svelte';
+	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
 	import { focusPanelOnOpen } from '../panel-focus';
 	import PanelShell from './PanelShell.svelte';
 
@@ -13,8 +13,17 @@
 		key: string;
 		label: string;
 		icon: Component;
-		shortcut?: string;
-		/** Machine-readable shortcut for `aria-keyshortcuts` (see `ariaShortcut`). */
+		/**
+		 * The shortcut's machine-readable key list, and the ONLY shortcut field.
+		 * Both the visible `aria-hidden` `kbd` chip and `aria-keyshortcuts` are
+		 * derived from it below, so a row cannot announce a binding its chip
+		 * does not show.
+		 *
+		 * A separate display `shortcut` sat beside this until now, and `Toolbar`
+		 * had to be rebuilt around one `SHORTCUTS` row precisely because that
+		 * parallel pair could drift — the same invariant the toolbar's own
+		 * `SHORTCUTS` table carries. One field makes it inexpressible here.
+		 */
 		keys?: readonly string[];
 		action: (e: Editor) => void;
 	};
@@ -88,11 +97,14 @@
 				{:else}
 					<span class="ed-ic-sp" aria-hidden="true"></span>
 				{/if}
-				{#if item.shortcut}
+				{#if item.keys}
 					<!-- aria-hidden: the kbd text would otherwise pollute the
 					     accessible name ("Heading 1 ⌘Alt1"); the key binding
-					     is exposed via aria-keyshortcuts on the button. -->
-					<kbd aria-hidden="true" class="ed-kbd">{item.shortcut}</kbd>
+					     is exposed via aria-keyshortcuts on the button.
+					     `kbShortcut` is the same platform-aware formatter the
+					     toolbar's own labels use, so a row here and a button
+					     there cannot spell one binding two ways. -->
+					<kbd aria-hidden="true" class="ed-kbd">{kbShortcut(item.keys)}</kbd>
 				{/if}
 			</button>
 		{/each}

@@ -30,7 +30,11 @@ export function clampLeft(left: number, width: number, viewportWidth: number): n
  * Vertical attach/flip decision shared by the menu-style surfaces:
  * prefer below the anchor at `gap`; flip above when the surface would spill
  * past the viewport bottom (keeping the same margin). Returns the top
- * coordinate.
+ * coordinate. `gap` is finite-checked alongside the rect and the viewport:
+ * a non-finite gap produces `rect.bottom + NaN` on the first line, and
+ * `Math.max(margin, NaN)` is `NaN` — which renders as `top: NaNpx` and
+ * silently hides the surface, the one outcome every helper here promises it
+ * cannot produce.
  */
 export function attachBelowOrFlipAbove(
 	rect: { top: number; bottom: number },
@@ -42,7 +46,8 @@ export function attachBelowOrFlipAbove(
 		!Number.isFinite(rect.top) ||
 		!Number.isFinite(rect.bottom) ||
 		!Number.isFinite(height) ||
-		!Number.isFinite(viewportHeight)
+		!Number.isFinite(viewportHeight) ||
+		!Number.isFinite(gap)
 	) {
 		return VIEWPORT_MARGIN_PX;
 	}
@@ -197,7 +202,9 @@ export const TOOLTIP_EST_BASE_PX = 24;
 export const TOOLTIP_EST_PER_CHAR_PX = 7;
 export const TOOLTIP_EST_KBD_BASE_PX = 8;
 export const TOOLTIP_EST_KBD_PER_CHAR_PX = 6;
-// The copy-confirmation flash lives with the clipboard helper it belongs to;
-// re-exported here so the `internals` seam (which reaches for geometry values)
-// keeps its existing surface.
-export { COPY_FLASH_MS } from './clipboard';
+// `COPY_FLASH_MS` is NOT re-exported here. It is a copy-UI duration that lives
+// with the clipboard helper it belongs to, and this module is geometry — the
+// re-export gave one number four import paths (owner, here, `internals.ts`,
+// `pure.ts`), so a host could pick a different one after an edit to any of
+// them. It is exported from `./clipboard` and from `pure.ts`; those two are
+// the contract. `internals.ts` points at both rather than adding a third.
