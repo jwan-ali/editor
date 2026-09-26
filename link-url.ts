@@ -15,6 +15,12 @@ const ALLOWED_URL_RE = new RegExp(
 	'i'
 );
 
+// Loopback hostnames with an optional port/path. Defined once because
+// `normalizeUrl` and `isSafeHref` MUST agree on this set — the whole point of
+// the loopback carve-out is that a pasted dev link behaves the same on both
+// sides, and a copy-pasted regex is exactly how that parity silently breaks.
+const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i;
+
 // File-ish suffixes that share the bare-domain shape (`notes.md` vs
 // `example.com`). Matched only when the value carries no path/query/fragment
 // — `docs/report.pdf` never reaches the domain branch (it contains a slash).
@@ -77,6 +83,26 @@ const FILE_LIKE_EXTENSIONS = new Set([
 ]);
 
 /**
+ * What the URL parser actually sees for `raw`: C0/DEL/space removed
+ * everywhere (the parser drops tab/LF/CR mid-string and trims leading and
+ * trailing C0+space), then `\` folded to `/` — the parser treats a
+ * backslash as a path separator for every *special* scheme, which is every
+ * scheme a relative value here can resolve against.
+ *
+ * Every prefix branch in this module decides on this view, never on the raw
+ * string. Otherwise `/\n//evil.com/x` and `/\/evil.com/x` both read as
+ * "root-relative" and the browser resolves them to `//evil.com/x` —
+ * cross-origin. Not an XSS vector (a `\` can never *start* a scheme, so
+ * `javascript:` still cannot execute) but it breaks the contract this module
+ * documents, and it lets `normalizeUrl` return a value that *looks* local
+ * while navigating off-origin.
+ */
+function parserView(raw: string): string {
+	// eslint-disable-next-line no-control-regex
+	return raw.replace(/[\x00-\x20\x7F]/g, '').replace(/\\/g, '/');
+}
+
+/**
  * Normalize a user-typed URL for the `link` mark:
  * - trims whitespace
  * - prepends `https://` for bare domains (`weblars.com/x`, `www.x.com`)
@@ -96,22 +122,25 @@ const FILE_LIKE_EXTENSIONS = new Set([
  * the scheme TEST strips them everywhere so `java\tscript:` cannot hide an
  * executable protocol behind whitespace. Same split as `isSafeHref`, which
  * only ever tests (it returns a boolean, never a URL).
+ *
+ * The relative-prefix branch decides on the parser view too, so
+ * `\\evil.com/x` is returned verbatim (it IS protocol-relative, and the
+ * browser navigates to `evil.com`) rather than gaining an `https://` prefix
+ * that would make it display as a path while navigating off-origin.
  */
 export function normalizeUrl(raw: string | null | undefined): string {
 	const value = raw?.trim() ?? '';
 	if (!value) return '';
-	// eslint-disable-next-line no-control-regex
-	const stripped = value.replace(/[\x00-\x1F\x7F\s]/g, '');
-	if (!stripped) return '';
-	if (ALLOWED_URL_RE.test(stripped)) return stripped;
+	const view = parserView(value);
+	if (!view) return '';
+	if (ALLOWED_URL_RE.test(view)) return view;
 	if (
-		value.startsWith('#') ||
-		value.startsWith('/') ||
-		value.startsWith('./') ||
-		value.startsWith('../')
-	) {
+		view.startsWith('#') ||
+		view.startsWith('/') ||
+		view.startsWith('./') ||
+		view.startsWith('../')
+	)
 		return value;
-	}
 	// user@host → mailto (no scheme, contains @ before any slash).
 	// Dotless hosts (`user@localhost`, `user@intranet`) count too — without
 	// this they fall through as relative paths and resolve to a 404.
@@ -121,8 +150,7 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
 	// dot, so without this they stay scheme-less and resolve as relative
 	// paths (404) even though `isSafeHref` accepts them. Normalize to http.
-	if (/^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i.test(stripped))
-		return `http://${stripped}`;
+	if (LOOPBACK_RE.test(view)) return `http://${view}`;
 	// bare domain: something-dot-something TLD-ish at the start, no spaces.
 	// The `{2,}` floor rejects single-char suffixes (`a.b`, filenames like
 	// `notes.c`) so only plausible TLDs gain `https://`. Filenames
@@ -156,36 +184,93 @@ export function normalizeUrl(raw: string | null | undefined): string {
  * rejected. C0 controls / DEL / whitespace are stripped everywhere (not just
  * leading) before the scheme test — the URL parser drops them at click time,
  * so `java\tscript:` / `java\x00script:` must not pass as "relative"
- * (defense-in-depth alongside `SafeLink`).
+ * (defense-in-depth alongside `SafeLink`). The relative-prefix branch tests
+ * the same parser view, so a value the browser will read as
+ * protocol-relative is recognized as one (`//host/…` and `/\/host/…` alike).
  */
 export function isSafeHref(raw: string | null | undefined): boolean {
 	if (!raw) return false;
-	// eslint-disable-next-line no-control-regex
-	const value = raw.trim().replace(/^[\x00-\x20]+/, '');
-	if (!value) return false;
+	const view = parserView(raw);
+	if (!view) return false;
 	if (
-		value.startsWith('#') ||
-		value.startsWith('/') ||
-		value.startsWith('./') ||
-		value.startsWith('../')
-	) {
+		view.startsWith('#') ||
+		view.startsWith('/') ||
+		view.startsWith('./') ||
+		view.startsWith('../')
+	)
 		return true;
-	}
-	// Scheme test runs against a fully-stripped copy so interior obfuscation
-	// cannot hide an executable protocol.
-	// eslint-disable-next-line no-control-regex
-	const test = value.replace(/[\x00-\x1F\x7F\s]/g, '');
-	if (ALLOWED_URL_RE.test(test)) return true;
+	// Scheme test runs against the fully-stripped view so interior
+	// obfuscation cannot hide an executable protocol.
+	if (ALLOWED_URL_RE.test(view)) return true;
 	// Dev-server/loopback shapes (`localhost`, `127.0.0.1`, `[::1]`, each
 	// with optional port/path): no dot, so they never reach the bare-domain
 	// branch — and the generic scheme test below would read `localhost:` as
 	// an unknown scheme and reject them. Allowlisted explicitly: none can
 	// execute script (the browser treats them as hostnames that simply fail
 	// to resolve off-host), and blocking them breaks pasted dev links.
-	if (/^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i.test(test)) return true;
+	if (LOOPBACK_RE.test(view)) return true;
 	// No scheme at all → browser-resolved relative, never executable.
-	if (!/^[a-z][a-z0-9+.-]*:/i.test(test)) return true;
+	if (!/^[a-z][a-z0-9+.-]*:/i.test(view)) return true;
 	return false;
+}
+
+/**
+ * Whether `url` resolves to a *same-origin* destination: an absolute
+ * `http(s)` URL, or a relative path the parser will not read as
+ * protocol-relative.
+ *
+ * Deliberately stricter than `isSafeHref`, which allows `//host/…` for links
+ * — a navigation the user can see and back out of. An image `src` is a
+ * silent subresource fetch, so a protocol-relative one hands the reader's IP
+ * and Referer to a third party with no visible destination. The upload/insert
+ * path uses this gate; the link path uses `isSafeHref`.
+ */
+export function isSameOriginUrl(raw: string | null | undefined): boolean {
+	if (!raw) return false;
+	const view = parserView(raw);
+	if (!view) return false;
+	if (/^https?:\/\//i.test(view)) return true;
+	// Same prefix test as `isSafeHref`, minus the protocol-relative
+	// allowance — that guard is the entire point of this predicate.
+	return (
+		(view.startsWith('/') || view.startsWith('./') || view.startsWith('../')) &&
+		!view.startsWith('//')
+	);
+}
+
+/**
+ * Markdown serialization escapers, shared by every renderer in the module
+ * (`safe-link.ts` and `extensions.ts` used to carry separate copies, which
+ * had already drifted). `destination` wraps in `<…>` and percent-encodes the
+ * characters that would otherwise terminate or restructure the destination —
+ * including `(` and `)`, without which `![a](x/a)b)` parses as a different
+ * src, and whitespace, which terminates the destination outright.
+ */
+export function markdownDestination(value: string): string {
+	const encoded = value
+		.replace(/\\/g, '%5C')
+		.replace(/</g, '%3C')
+		.replace(/>/g, '%3E')
+		.replace(/\(/g, '%28')
+		.replace(/\)/g, '%29')
+		.replace(/\s/g, '%20');
+	return `<${encoded}>`;
+}
+
+/** Escape a markdown link/image title: backslashes and the delimiting quote. */
+export function markdownTitle(value: string): string {
+	return value
+		.replace(/\\/g, '\\\\')
+		.replace(/"/g, '\\"')
+		.replace(/[\r\n]+/g, ' ');
+}
+
+/** Escape markdown link/image alt text: backslashes and the closing bracket. */
+export function markdownAlt(value: string): string {
+	return value
+		.replace(/\\/g, '\\\\')
+		.replace(/\]/g, '\\]')
+		.replace(/[\r\n]+/g, ' ');
 }
 
 /** Open `url` in a new tab via a transient anchor (noopener+noreferrer). No-op when

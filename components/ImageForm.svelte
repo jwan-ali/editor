@@ -20,10 +20,17 @@
 	} = $props();
 
 	let error = $state(false);
+	// Same id strategy as LinkForm: assigned in onMount (a render-time counter
+	// drifts across SSR requests and mismatches hydration), and the
+	// pre-mount frame carries no `for`/`id` so co-mounted editors never share
+	// one. The `<label>` + `aria-label` fallback below is what LinkForm does;
+	// this form had the uid machinery but skipped the label half, leaving the
+	// two sibling forms with different labelling strategies for no reason.
 	let uid = $state<string | null>(null);
 	onMount(() => {
 		uid = `ed-image-alt-${++uidCounter}`;
 	});
+	const inputId = $derived(uid ? `${uid}-input` : undefined);
 	const errorId = $derived(uid ? `${uid}-error` : undefined);
 
 	function apply() {
@@ -52,10 +59,12 @@
 		apply();
 	}}
 >
+	<label class="ed-sr-only" for={inputId}>Image alt text</label>
 	<input
 		bind:this={input}
 		bind:value={alt}
-		aria-label="Image alt text"
+		id={inputId}
+		aria-label={inputId ? undefined : 'Image alt text'}
 		class="ed-in"
 		placeholder="Describe the image"
 		autocomplete="off"

@@ -11,28 +11,24 @@
 import type { Extensions, MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
 import { Extension, getStyleProperty } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
-import { isSafeHref, normalizeUrl } from './link-url';
+import {
+	isSafeHref,
+	markdownAlt,
+	markdownDestination,
+	markdownTitle,
+	normalizeUrl
+} from './link-url';
 
 type AnyExtension = Extensions[number];
 
-function markdownDestination(value: string): string {
-	return `<${value.replace(/\\/g, '%5C').replace(/</g, '%3C').replace(/>/g, '%3E')}>`;
-}
-
-function markdownTitle(value: string): string {
-	return value
-		.replace(/\\/g, '\\\\')
-		.replace(/"/g, '\\"')
-		.replace(/[\r\n]+/g, ' ');
-}
-
-function markdownAlt(value: string): string {
-	return value
-		.replace(/\\/g, '\\\\')
-		.replace(/\]/g, '\\]')
-		.replace(/[\r\n]+/g, ' ');
-}
-
+/**
+ * Whether an image `src` may reach `renderHTML` as a live `<img>`. Stricter
+ * than the parse gate: `data:` is inert (no network) so it is safe to
+ * *render*, which is what the DOCX embedding path needs. It is still
+ * rejected on the way in by the stored-content validator and by
+ * `parseMarkdown`, so in practice only a host that bypasses those can
+ * produce one.
+ */
 function isSafeRenderedImageSource(value: string): boolean {
 	return isSafeHref(value) || /^data:image\/(?:png|jpeg|jpg|webp);/i.test(value);
 }
@@ -56,10 +52,12 @@ function safeImage(image: AnyExtension): AnyExtension {
 			HTMLAttributes: Record<string, unknown>;
 		}) {
 			const src = typeof node.attrs?.src === 'string' ? node.attrs.src : '';
-			return [
-				'img',
-				isSafeRenderedImageSource(src) ? HTMLAttributes : { ...HTMLAttributes, src: '' }
-			];
+			if (isSafeRenderedImageSource(src)) return ['img', HTMLAttributes];
+			// Drop `src` rather than blanking it: `<img src="">` is NOT inert —
+			// the browser resolves it against the document URL and re-requests
+			// the current page as an image.
+			const { src: _dropped, ...safeAttrs } = HTMLAttributes;
+			return ['img', safeAttrs];
 		},
 		parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
 			const href = String(token.href ?? '');

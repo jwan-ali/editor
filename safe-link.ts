@@ -1,7 +1,7 @@
 import { Link } from '@tiptap/extension-link';
 import type { MarkdownParseHelpers, MarkdownRendererHelpers, MarkdownToken } from '@tiptap/core';
 import { FILE_PROTOCOL } from './constants';
-import { isSafeHref, normalizeUrl } from './link-url';
+import { isSafeHref, markdownDestination, markdownTitle, normalizeUrl } from './link-url';
 
 // The @tiptap/markdown parser copies markdown link destinations into the
 // `link` mark without the protocol filter the Link extension applies to
@@ -22,14 +22,6 @@ import { isSafeHref, normalizeUrl } from './link-url';
 // until the list matches. Exported so link-url normalisation stays aligned —
 // a URL accepted by normalizeUrl must not be stripped here.
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
-
-function markdownDestination(value: string): string {
-	return `<${value.replace(/\\/g, '%5C').replace(/</g, '%3C').replace(/>/g, '%3E')}>`;
-}
-
-function markdownTitle(value: string): string {
-	return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-}
 
 /**
  * `SafeLink` guards markdown-parse only (WordPress/Word imports server-side):
@@ -63,7 +55,12 @@ export const SafeLink = Link.configure({
 		const href = String(node.attrs?.href ?? '');
 		const text = helpers.renderChildren(node as never);
 		if (!isSafeHref(href)) return text;
-		const title = node.attrs?.title ?? '';
+		// `String()` is load-bearing: the Link mark declares `title` with no
+		// attribute type, so ProseMirror does not coerce it, and the stored-
+		// content validator only checks `href`. A numeric `title` would
+		// otherwise reach `markdownTitle` and throw, breaking every markdown
+		// render for the whole document.
+		const title = String(node.attrs?.title ?? '');
 		const destination = markdownDestination(href);
 		return title
 			? `[${text}](${destination} "${markdownTitle(title)}")`

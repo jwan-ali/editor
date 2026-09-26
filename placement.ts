@@ -159,6 +159,9 @@ export const TOOLTIP_FLIP_PX = 70;
 export const HOVER_CLOSE_GRACE_MS = 120;
 /** Tooltip: hover delay before showing. */
 export const TOOLTIP_DELAY_MS = 450;
+/** Tooltip: how long after a touch pointerdown a resulting focus is silenced,
+ * so a tap that just activated a control does not flash its tooltip. */
+export const TOUCH_FOCUS_QUIET_MS = 500;
 /** Slash popup: stacking above editor chrome (see --ed-z-* in tokens.css).
  * A `var()` expression (not a bare number) so a re-skinned host follows its
  * own `--ed-z-slash` — falls back to 50, the bubble tier. Assigned straight

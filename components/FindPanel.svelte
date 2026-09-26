@@ -41,13 +41,14 @@
 	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
 
 	function findInputKeys(e: KeyboardEvent, replace: boolean) {
-		if (e.key === 'Enter' && e.shiftKey && !replace) {
+		if (e.key === 'Enter') {
 			e.preventDefault();
-			find.stepFind(-1);
-		} else if (e.key === 'Enter') {
-			e.preventDefault();
-			if (replace) find.replaceCurrent();
-			else find.stepFind(e.shiftKey ? -1 : 1);
+			// Shift+Enter is "previous match" in BOTH fields. The shift test
+			// has to come before the `replace` split — otherwise Shift+Enter
+			// in the replace field falls through and replaces instead.
+			if (e.shiftKey) find.stepFind(-1);
+			else if (replace) find.replaceCurrent();
+			else find.stepFind(1);
 		} else if (e.key === 'Escape') {
 			e.stopPropagation();
 			closeFindBar();
@@ -102,10 +103,16 @@
 				spellcheck="false"
 				class="ed-in"
 				oninput={(e) => {
-					// Explicit event value (not the bound state): the binding
-					// flushes async, so reading findTerm here risks the
-					// previous keystroke. Debounced: a large document must
-					// not pay a full scan per keystroke.
+					// Two writers, two directions — both required:
+					// `bind:value` above owns state → DOM (seeding the term from
+					// the selection on open, clearing it on close), and this
+					// handler owns DOM → state + the extension sync. The bound
+					// setter is a bare state write (see `find.svelte.ts`), so
+					// dropping this would silently desync the extension with no
+					// error. Read `e.currentTarget.value`, not the bound state:
+					// the binding flushes async, so the state can still be the
+					// previous keystroke. Debounced — a large document must not
+					// pay a full scan per keystroke.
 					find.findTerm = e.currentTarget.value;
 					find.applyFindTermDebounced();
 				}}
@@ -225,9 +232,10 @@
 				spellcheck="false"
 				class="ed-in ed-grow"
 				oninput={(e) => {
-					// Explicit event value like the find input above: the binding
-					// flushes async, so the setter (state + extension sync) takes
-					// the event value, not the bound state.
+					// Same two-writer split as the find input above:
+					// `bind:value` owns state → DOM, this owns DOM → state +
+					// the extension sync, and reads the event value because the
+					// binding flush is async.
 					find.setReplaceTerm(e.currentTarget.value);
 				}}
 				onkeydown={(e) => findInputKeys(e, true)}

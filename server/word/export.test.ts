@@ -164,4 +164,37 @@ describe('pageContentToDocx', () => {
 		const zip = await JSZip.loadAsync(buf);
 		expect(zip.file('word/document.xml')).not.toBeNull();
 	});
+
+	it('survives a pathologically nested document instead of overflowing the stack', async () => {
+		// 3k nested blockquotes serializes fine but used to throw
+		// RangeError: Maximum call stack size exceeded inside the walkers,
+		// which escaped as a 500 rather than the documented empty-document
+		// fallback. The depth cap degrades it to a truncated (still valid) export.
+		let node: Record<string, unknown> = {
+			type: 'paragraph',
+			content: [{ type: 'text', text: 'x' }]
+		};
+		for (let i = 0; i < 3_000; i++) node = { type: 'blockquote', content: [node] };
+		const buf = await pageContentToDocx(JSON.stringify({ type: 'doc', content: [node] }), 'Deep');
+		expect(buf.subarray(0, 2).toString()).toBe('PK');
+	});
+
+	it('truncates rather than recursing past the depth cap in sanitizeExportImages', () => {
+		let node: Record<string, unknown> = {
+			type: 'image',
+			attrs: { src: 'https://evil.example/beacon.png' }
+		};
+		for (let i = 0; i < 500; i++) node = { type: 'blockquote', content: [node] };
+		const out = sanitizeExportImages(node as never) as Record<string, unknown>;
+		// The walk terminates and the deep subtree is dropped rather than
+		// descended — so the remote src that deep is removed with it.
+		let depth = 0;
+		let cursor: Record<string, unknown> | undefined = out;
+		while (cursor?.content) {
+			depth++;
+			cursor = (cursor.content as Record<string, unknown>[])[0];
+		}
+		expect(depth).toBeLessThan(500);
+		expect(JSON.stringify(out)).not.toContain('evil.example');
+	});
 });

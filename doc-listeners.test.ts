@@ -107,4 +107,36 @@ describe('attachDocListeners', () => {
 		expect(deps.bubble.contextMenu).toBeNull();
 		vi.useRealTimers();
 	});
+
+	it('detaches visualViewport listeners from the object it attached to', () => {
+		// Mobile browsers REPLACE the VisualViewport when the on-screen
+		// keyboard opens or the URL bar collapses. Re-reading
+		// `window.visualViewport` at teardown (minutes or navigations later)
+		// can therefore target a different object, and both listeners would
+		// leak for the life of the page — a retired editor would keep
+		// repositioning panels on every scroll. The bundle must capture the
+		// object once.
+		const first = new EventTarget() as unknown as VisualViewport;
+		const second = new EventTarget() as unknown as VisualViewport;
+		const descriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+		Object.defineProperty(window, 'visualViewport', { value: first, configurable: true });
+		const addFirst = vi.spyOn(first, 'addEventListener');
+		const removeFirst = vi.spyOn(first, 'removeEventListener');
+		const addSecond = vi.spyOn(second, 'addEventListener');
+		const removeSecond = vi.spyOn(second, 'removeEventListener');
+		try {
+			const deps = makeDeps();
+			const detach = attachDocListeners(deps);
+			// The browser swaps the object mid-session, as iOS does on focus.
+			Object.defineProperty(window, 'visualViewport', { value: second, configurable: true });
+			detach();
+			expect(addFirst).toHaveBeenCalled();
+			expect(removeFirst).toHaveBeenCalledTimes(addFirst.mock.calls.length);
+			expect(addSecond).not.toHaveBeenCalled();
+			expect(removeSecond).not.toHaveBeenCalled();
+		} finally {
+			if (descriptor) Object.defineProperty(window, 'visualViewport', descriptor);
+			else Reflect.deleteProperty(window, 'visualViewport');
+		}
+	});
 });

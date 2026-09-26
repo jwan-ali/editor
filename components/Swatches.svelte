@@ -10,7 +10,6 @@
 
 <script lang="ts">
 	import { Ban } from '@lucide/svelte';
-	import { roveFocus } from '../roving';
 
 	let {
 		colors,
@@ -36,37 +35,17 @@
 	// radio tabindex=-1 with no tab stop — fall back to the first swatch so
 	// keyboard users can still enter the radiogroup.
 	const curInList = $derived(cur !== null && colors.some((c) => c.toLowerCase() === cur));
-
-	// Roving radiogroup: arrows move among the swatches (the roving tabindex
-	// alone leaves keyboard users stuck after tabbing in). Home/End jump;
-	// Enter/Space activate natively.
-	function swatchKeys(e: KeyboardEvent) {
-		if (
-			e.key !== 'ArrowRight' &&
-			e.key !== 'ArrowLeft' &&
-			e.key !== 'ArrowDown' &&
-			e.key !== 'ArrowUp' &&
-			e.key !== 'Home' &&
-			e.key !== 'End'
-		) {
-			return;
-		}
-		if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-		const root = e.currentTarget as HTMLElement | null;
-		if (!root) return;
-		e.preventDefault();
-		if (e.key === 'Home' || e.key === 'End') {
-			const items = [...root.querySelectorAll<HTMLElement>('.ed-sw, .ed-clear')];
-			if (!items.length) return;
-			items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
-			return;
-		}
-		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
-		roveFocus(root, '.ed-sw, .ed-clear', document.activeElement, dir as 1 | -1);
-	}
 </script>
 
-<div class="ed-pal" role="radiogroup" aria-label={groupLabel} tabindex="-1" onkeydown={swatchKeys}>
+<!--
+	Roving arrows/Home/End are NOT handled here. This component only ever
+	renders inside PalettePanel's PanelShell, whose keydown is the panel's
+	own `panelKeys` — and `PANEL_ROVE_SELECTOR` already covers `.ed-sw` and
+	`.ed-clear` alongside `.ed-item`. A local handler would run first and the
+	event would still bubble, so every arrow press would move focus twice.
+	Enter/Space activate natively.
+-->
+<div class="ed-pal" role="radiogroup" aria-label={groupLabel} tabindex="-1">
 	<div class="ed-pal-grid">
 		{#each colors as c, idx (c)}
 			{@const isChecked = cur === c.toLowerCase()}

@@ -6,6 +6,17 @@
 	import PanelShell from './PanelShell.svelte';
 	import { focusPanelOnOpen } from '../panel-focus';
 
+	/**
+	 * Pre-built `aria-label` strings, one per cell. A diagonal pointer sweep
+	 * fires ~10 `mouseenter` events, each re-rendering all 100 cells — building
+	 * 100 template literals per event (~1000 per sweep) for a value that never
+	 * changes. Hoisted to module scope, next to the size constants it derives
+	 * from.
+	 */
+	const TABLE_GRID_LABELS: string[][] = TABLE_GRID_CELLS.map((r) =>
+		TABLE_GRID_CELLS.map((c) => `${r + 1} by ${c + 1} table`)
+	);
+
 	let { panel, grid }: { panel: PanelState; grid: TableGridState } = $props();
 
 	// Screen-reader announcement tracks keyboard focus only — mouse hover
@@ -55,7 +66,7 @@
 						data-row={rows}
 						data-col={cols}
 						tabindex={grid.tableHover === null && rows === 1 && cols === 1 ? 0 : isActive ? 0 : -1}
-						aria-label={`${rows} by ${cols} table`}
+						aria-label={TABLE_GRID_LABELS[r][c]}
 						onmouseenter={() => (grid.tableHover = { rows, cols })}
 						onfocus={() => {
 							grid.tableHover = { rows, cols };

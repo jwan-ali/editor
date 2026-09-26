@@ -5,11 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	filterCommands,
 	isSlashUploadInFlight,
-	setSlashErrorHandler,
-	setSlashUploadHandler,
 	slashCommands,
 	type SlashCommandItem
 } from './slash-command.svelte';
+// Canonical home for the handler registry — deliberately NOT re-exported from
+// `./slash-command.svelte`, which would drag @tiptap/core into an eager graph.
+import { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
 
 // Icons are the heavy leaves of the module (~12 svelte-compiled components);
 // this suite only exercises filtering, so stub them like extensions.test.ts.

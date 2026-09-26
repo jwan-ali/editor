@@ -49,7 +49,13 @@ export function createUploadState(opts: {
 	// (Editor.svelte). Cleared on the next successful pick/insert or dismiss.
 	// A batch can fail N files, so this is the whole failed subset, not just
 	// the first: Retry re-attempts all of them.
-	let failedFiles: File[] = [];
+	// MUST be reactive: `canRetryUpload` is read from a template `{#if}`, and
+	// it is only ever replaced wholesale (never mutated in place), so
+	// `$state.raw` is the right fit. As a plain `let` the getter read a
+	// non-reactive variable and the Retry button only appeared or vanished as
+	// a side effect of an `imageUploading` transition — masked today, wrong
+	// the moment a `failedFiles` write lands without one.
+	let failedFiles = $state.raw<File[]>([]);
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
 	// Re-arm cap for the focus guard below: deferring past a focused
 	// Retry/Dismiss is correct, but an unbounded re-arm churns a timer every
@@ -103,15 +109,6 @@ export function createUploadState(opts: {
 		armStatusTimer();
 	}
 
-	function clearImageStatus() {
-		clearTimeout(statusTimer);
-		statusTimer = undefined;
-		statusRearms = 0;
-		imageStatus = null;
-		imageStatusKind = 'error';
-		failedFiles = [];
-	}
-
 	/** Focus guard seam for the status row (Editor.svelte wires focusin/out):
 	 * focusing Retry/Dismiss disarms the fade; leaving re-arms it unless the
 	 * row is retryable (which never fades). Self-contained — no DOM lookup
@@ -129,11 +126,21 @@ export function createUploadState(opts: {
 	/** Clear a stale status when a new upload starts, without touching the
 	 * failure slot separately — the caller resets `failedFiles` explicitly. */
 	function clearStaleStatus() {
-		clearTimeout(statusTimer);
-		statusTimer = undefined;
+		pauseStatusExpiry();
+		// A new upload starts a fresh re-arm budget; the old row's backstop
+		// count must not carry over (it exists to stop a focused row from
+		// churning its timer forever).
 		statusRearms = 0;
 		imageStatus = null;
 		imageStatusKind = 'error';
+	}
+
+	/** Dismiss the whole row: status, timer, re-arm budget, and the failed
+	 * set that powers Retry. `clearStaleStatus` + the failure slot, in that
+	 * order — the one place that owns the full invariant. */
+	function clearImageStatus() {
+		clearStaleStatus();
+		failedFiles = [];
 	}
 
 	function acquireUpload(
@@ -215,8 +222,9 @@ export function createUploadState(opts: {
 			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
 			if (!ok && !destroyed && !signal.aborted && !editor.isDestroyed) {
 				failedFiles = [file];
-				clearTimeout(statusTimer);
-				statusTimer = undefined;
+				// Retryable row: disarm the fade (it never fades while a failed
+				// set is pending) and reset the re-arm budget.
+				pauseStatusExpiry();
 				statusRearms = 0;
 			} else if (ok) {
 				failedFiles = [];
@@ -267,8 +275,7 @@ export function createUploadState(opts: {
 					inserted > 0 ? `${inserted} of ${files.length} images inserted — ${error}` : error
 				);
 				// Retryable: disarm the fade like the single-file path.
-				clearTimeout(statusTimer);
-				statusTimer = undefined;
+				pauseStatusExpiry();
 				statusRearms = 0;
 			} else if (inserted === files.length) {
 				showImageStatus(imagesInsertedMessage(files.length), 'success');

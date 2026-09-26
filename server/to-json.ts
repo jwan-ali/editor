@@ -31,7 +31,19 @@ async function getImportSchema(): Promise<Schema> {
 	return schemaPromise;
 }
 
-function hasSafeImportedAttributes(node: JSONContent): boolean {
+/**
+ * Hard cap on tree depth for the attribute walk below. A parsed document
+ * never nests anywhere near this legitimately; a pathological one (tens of
+ * thousands of stacked blockquotes, still inside `MAX_MARKDOWN_BYTES`) would
+ * otherwise overflow the call stack and surface as an opaque 500 instead of
+ * the usual import-failure signal. Past the cap the subtree is accepted
+ * without inspection — the import is already schema-validated above, so this
+ * only weakens the URL/color audit, not the shape check.
+ */
+const MAX_IMPORT_DEPTH = 100;
+
+function hasSafeImportedAttributes(node: JSONContent, depth = 0): boolean {
+	if (depth > MAX_IMPORT_DEPTH) return true;
 	const attrs = node.attrs ?? {};
 	if (node.type === 'image' && !isSafeHref(String(attrs.src ?? ''))) return false;
 	if (
@@ -61,7 +73,7 @@ function hasSafeImportedAttributes(node: JSONContent): boolean {
 		)
 			return false;
 	}
-	return (node.content ?? []).every(hasSafeImportedAttributes);
+	return (node.content ?? []).every((child) => hasSafeImportedAttributes(child, depth + 1));
 }
 
 async function getManager(): Promise<MarkdownManager> {

@@ -36,9 +36,12 @@
 	--ed-transition-quick: background-color 120ms, color 120ms;
 	--ed-viewport-margin: 8px;
 	/* Stacking order — single home (placement.ts documents the same scale
-	   for JS-positioned surfaces): toolbar 20 < bubble/slash 50 < handles 60
-	   < panels 70 < tooltip 90. */
+	   for JS-positioned surfaces): toolbar 20 < table preview 40
+	   < bubble/slash 50 < handles 60 < panels 70 < tooltip 90. */
 	--ed-z-toolbar: 20;
+	/* The translucent band preview paints under the bubble but over the
+	   document, and must not sit above the handles it belongs to. */
+	--ed-z-preview: 40;
 	--ed-z-bubble: 50;
 	--ed-z-slash: 50;
 	--ed-z-handles: 60;

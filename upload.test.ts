@@ -81,7 +81,7 @@ describe('uploadImageFile', () => {
 		});
 	});
 
-	it('returns error message from server on failure', async () => {
+	it('reports the HTTP status but not the server body on failure', async () => {
 		globalThis.fetch = vi.fn().mockResolvedValue({
 			ok: false,
 			status: 413,
@@ -89,8 +89,11 @@ describe('uploadImageFile', () => {
 		} as Response);
 		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
 		const res = await uploadImageFile(file, '/api/kb/images');
-		expect(res).toEqual({ error: expect.stringContaining('too big') });
 		expect(res).toEqual({ error: expect.stringContaining('413') });
+		// The body is drained but never concatenated into the message: it is
+		// unbounded server-controlled text and this string is announced in a
+		// polite live region.
+		expect(res).toEqual({ error: expect.not.stringContaining('too big') });
 	});
 
 	it('times out a stalled upload', async () => {

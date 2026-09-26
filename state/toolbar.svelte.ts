@@ -3,6 +3,7 @@
 
 import type { Editor } from '@tiptap/core';
 import type { Component } from 'svelte';
+import { createRafCoalescer } from './raf-coalesce';
 import {
 	AlignCenter,
 	AlignJustify,
@@ -53,20 +54,20 @@ function isMac(): boolean {
 }
 
 // Default platform-aware formatter (synchronous, reads the lazy sniff).
-function defaultShortcutFormatter(keys: string[]): string {
+function defaultShortcutFormatter(keys: readonly string[]): string {
 	if (!platformReady) return 'Ctrl+' + keys.join('+');
 	return isMac()
 		? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
 		: 'Ctrl+' + keys.join('+');
 }
 
-export type ShortcutFormatter = (keys: string[]) => string;
+export type ShortcutFormatter = (keys: readonly string[]) => string;
 
 /** Format a shortcut list as a platform-aware label (tooltips, menus).
  * The `formatter` parameter is the override/test seam — the default reads
  * the lazy platform sniff, so repeated calls stay cheap. */
 export function kbShortcut(
-	keys: string[],
+	keys: readonly string[],
 	formatter: ShortcutFormatter = defaultShortcutFormatter
 ): string {
 	return formatter(keys);
@@ -102,7 +103,7 @@ export const BLOCK_TYPES = [
 		keys: ['Alt', '0'] as const,
 		// kbShortcut's `formatter` param is the override/test seam.
 		get shortcut() {
-			return kbShortcut([...this.keys]);
+			return kbShortcut(this.keys);
 		},
 		action: (e: Editor) => e.chain().focus().setParagraph().run()
 	},
@@ -112,7 +113,7 @@ export const BLOCK_TYPES = [
 		icon: Heading1 as Component,
 		keys: ['Alt', '1'] as const,
 		get shortcut() {
-			return kbShortcut([...this.keys]);
+			return kbShortcut(this.keys);
 		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 1 }).run()
 	},
@@ -122,7 +123,7 @@ export const BLOCK_TYPES = [
 		icon: Heading2 as Component,
 		keys: ['Alt', '2'] as const,
 		get shortcut() {
-			return kbShortcut([...this.keys]);
+			return kbShortcut(this.keys);
 		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 2 }).run()
 	},
@@ -132,7 +133,7 @@ export const BLOCK_TYPES = [
 		icon: Heading3 as Component,
 		keys: ['Alt', '3'] as const,
 		get shortcut() {
-			return kbShortcut([...this.keys]);
+			return kbShortcut(this.keys);
 		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 3 }).run()
 	},
@@ -142,7 +143,7 @@ export const BLOCK_TYPES = [
 		icon: Heading4 as Component,
 		keys: ['Alt', '4'] as const,
 		get shortcut() {
-			return kbShortcut([...this.keys]);
+			return kbShortcut(this.keys);
 		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 4 }).run()
 	}
@@ -212,9 +213,8 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		align: 'left' as AlignKey
 	});
 
-	let pending = false;
-	let raf: ReturnType<typeof requestAnimationFrame> | undefined;
 	let destroyed = false;
+	const coalescer = createRafCoalescer();
 
 	function readToolbar() {
 		const editor = getEditor();
@@ -253,11 +253,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 
 	/** Coalesced to next frame — for `transaction` (fires on every keystroke). */
 	function refreshToolbarDeferred() {
-		if (destroyed || pending) return;
-		pending = true;
-		raf = requestAnimationFrame(() => {
-			pending = false;
-			raf = undefined;
+		coalescer.schedule(() => {
 			if (destroyed) return;
 			readToolbar();
 		});
@@ -269,14 +265,12 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	 * only need to drop one frame use this.
 	 */
 	function cancelDeferred() {
-		if (raf !== undefined) cancelAnimationFrame(raf);
-		raf = undefined;
-		pending = false;
+		coalescer.cancel();
 	}
 
 	function destroy() {
 		destroyed = true;
-		cancelDeferred();
+		coalescer.destroy();
 	}
 
 	return {

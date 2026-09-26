@@ -35,6 +35,24 @@ export type CellGeometry = {
 	rect: DOMRect;
 };
 
+/** Shared empty set for tables with no merged cells — `hasSpans` lets the
+ * hot scan path skip the span walk entirely in the common case. */
+const EMPTY_OCCUPIED: ReadonlySet<number> = new Set<number>();
+
+/** Whether any cell in the table spans, i.e. whether the logical-column walk
+ * can differ from the DOM index at all. Cheap pre-check over the live
+ * `HTMLCollection`, so the scan path stays O(cells) for unmerged tables. */
+function hasSpans(tableEl: HTMLTableElement): boolean {
+	for (let i = 0; i < tableEl.rows.length; i++) {
+		const cells = tableEl.rows[i].cells;
+		for (let j = 0; j < cells.length; j++) {
+			const cell = cells[j];
+			if ((cell.colSpan || 1) > 1 || (cell.rowSpan || 1) > 1) return true;
+		}
+	}
+	return false;
+}
+
 function occupiedColumnsBeforeRow(row: HTMLTableRowElement): Set<number> {
 	const table = row.closest('table');
 	const rows = table ? [...table.rows] : [];
@@ -57,8 +75,11 @@ function occupiedColumnsBeforeRow(row: HTMLTableRowElement): Set<number> {
 	return occupied;
 }
 
-function logicalColumnIndex(row: HTMLTableRowElement, cell: HTMLTableCellElement): number {
-	const occupied = occupiedColumnsBeforeRow(row);
+function logicalColumnIndexWith(
+	occupied: ReadonlySet<number>,
+	row: HTMLTableRowElement,
+	cell: HTMLTableCellElement
+): number {
 	let column = 0;
 	for (const current of row.cells) {
 		while (occupied.has(column)) column++;
@@ -66,6 +87,10 @@ function logicalColumnIndex(row: HTMLTableRowElement, cell: HTMLTableCellElement
 		column += current.colSpan || 1;
 	}
 	return -1;
+}
+
+function logicalColumnIndex(row: HTMLTableRowElement, cell: HTMLTableCellElement): number {
+	return logicalColumnIndexWith(occupiedColumnsBeforeRow(row), row, cell);
 }
 
 export function cellAtLogicalColumn(
@@ -118,22 +143,27 @@ export function caretCellInfo(editor: Editor): {
 			const rowEl = cellEl?.closest('tr');
 			const tableEl = cellEl?.closest('table');
 			if (!cellEl || !rowEl || !tableEl) return null;
-			const rowIndex = [...tableEl.rows].indexOf(rowEl);
+			// Index loops over the LIVE collections. This runs on every
+			// rAF-coalesced bubble refresh (via mergeOrSplitEnabled) and from
+			// the handle hover path, so the previous version's three
+			// `[...rows]` / `[...cells]` spreads per call were pure garbage —
+			// the only allocations in the function.
+			const rowIndex = Array.prototype.indexOf.call(tableEl.rows, rowEl);
 			const colIndex = logicalColumnIndex(rowEl, cellEl);
 			if (rowIndex < 0 || colIndex < 0) return null;
+			let cols = 0;
+			for (let r = 0; r < tableEl.rows.length; r++) {
+				const cells = tableEl.rows[r].cells;
+				let width = 0;
+				for (let c = 0; c < cells.length; c++) width += cells[c].colSpan || 1;
+				if (width > cols) cols = width;
+			}
 			return {
 				tableEl,
 				row: rowIndex + 1,
 				col: colIndex,
 				rows: tableEl.rows.length,
-				cols: [...tableEl.rows].reduce(
-					(max, row) =>
-						Math.max(
-							max,
-							[...row.cells].reduce((sum, cell) => sum + (cell.colSpan || 1), 0)
-						),
-					0
-				)
+				cols
 			};
 		}
 	}
@@ -179,21 +209,22 @@ export function computeHandles(
  * rect is read on every pointermove (the old loop touched every cell).
  * Falls back to the scan when elementFromPoint is unavailable or yields no
  * cell (jsdom tests stub per-cell rects rather than layout).
+ *
+ * `tableRect` is an optional pre-read rect: the caller usually just read it
+ * (for the band preview) in the same event, and re-reading costs a forced
+ * layout on a per-`pointermove` path.
  */
 export function pointerToCell(
 	tableEl: HTMLTableElement,
 	clientX: number,
-	clientY: number
+	clientY: number,
+	tableRect?: DOMRect
 ): CellGeometry | null {
-	const tableRect = tableEl.getBoundingClientRect();
-	const hasLayout =
-		tableRect.width !== 0 || tableRect.height !== 0 || tableRect.top !== 0 || tableRect.left !== 0;
+	const rect = tableRect ?? tableEl.getBoundingClientRect();
+	const hasLayout = rect.width !== 0 || rect.height !== 0 || rect.top !== 0 || rect.left !== 0;
 	if (
 		hasLayout &&
-		(clientX < tableRect.left ||
-			clientX > tableRect.right ||
-			clientY < tableRect.top ||
-			clientY > tableRect.bottom)
+		(clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom)
 	)
 		return null;
 	// Shadow-DOM-safe hit test: document.elementFromPoint retargets to the
@@ -215,7 +246,9 @@ export function pointerToCell(
 	if (cell && tableEl.contains(cell)) {
 		const rowEl = cell.closest('tr');
 		if (rowEl) {
-			const rowIdx = [...tableEl.rows].indexOf(rowEl as HTMLTableRowElement);
+			// Index loop over the live collection — the spread copied the whole
+			// row list on every pointermove for one index lookup.
+			const rowIdx = Array.prototype.indexOf.call(tableEl.rows, rowEl);
 			const colIdx = logicalColumnIndex(rowEl, cell);
 			if (rowIdx >= 0 && colIdx >= 0)
 				return { row: rowIdx + 1, col: colIdx, rect: cell.getBoundingClientRect() };
@@ -226,20 +259,27 @@ export function pointerToCell(
 }
 
 /** Legacy loop-based hit test — jsdom fallback for pointerToCell's
- * elementFromPoint fast path (internal; use pointerToCell). */
+ * elementFromPoint fast path (internal; use pointerToCell).
+ *
+ * The per-row `occupied` set is computed ONCE per row and threaded through
+ * every cell in it. Calling `logicalColumnIndex` per cell instead made this
+ * O(rows² × cells²) — each call re-walked every prior row and re-copied
+ * `table.rows` — and this runs on every window `pointermove` over the table. */
 function pointerToCellByScan(
 	tableEl: HTMLTableElement,
 	clientX: number,
 	clientY: number
 ): CellGeometry | null {
-	for (const [rowIdx, tr] of [...tableEl.rows].entries()) {
+	for (let rowIdx = 0; rowIdx < tableEl.rows.length; rowIdx++) {
+		const tr = tableEl.rows[rowIdx];
 		const r = tr.getBoundingClientRect();
 		if (clientY < r.top || clientY > r.bottom) continue;
+		// Hoisted out of the cell loop — the expensive part of the span math.
+		const occupied = hasSpans(tableEl) ? occupiedColumnsBeforeRow(tr) : EMPTY_OCCUPIED;
 		for (const cell of tr.cells) {
-			const colIdx = logicalColumnIndex(tr, cell);
 			const c = cell.getBoundingClientRect();
 			if (clientX >= c.left && clientX <= c.right) {
-				return { row: rowIdx + 1, col: colIdx, rect: c };
+				return { row: rowIdx + 1, col: logicalColumnIndexWith(occupied, tr, cell), rect: c };
 			}
 		}
 	}
@@ -387,15 +427,12 @@ export const tableHandleCommands = {
 	},
 	deleteTable: (editor: Editor, _index?: number, tableEl?: HTMLTableElement): boolean => {
 		// Band-aware: focus the handle's table first so a multi-table page
-		// deletes the handle's table, not the caret's.
+		// deletes the handle's table, not the caret's. `focusCellAt` already
+		// handles the empty-table case (it re-reads `rows[row - 1]` and
+		// returns false for a missing cell), so there is no separate probe
+		// here — the old one existed only to feed a comment-only `if`.
 		try {
-			if (tableEl) {
-				const cell = tableEl.rows[0]?.cells[0];
-				if (cell && !focusCellAt(editor, 1, 1, tableEl)) return false;
-				if (!cell) {
-					// Empty table element — fall through to caret scope.
-				}
-			}
+			if (tableEl && !focusCellAt(editor, 1, 1, tableEl)) return false;
 			return editor.chain().focus().deleteTable().run();
 		} catch {
 			return false;
@@ -418,7 +455,10 @@ export function mergeOrSplitEnabled(editor: Editor): boolean {
 		return true;
 	if (selection.from !== selection.to) return false;
 	const info = caretCellInfo(editor);
-	if (!info) return selection.from === selection.to;
+	// Reached only with a collapsed caret, so a missing cell just means
+	// "not a splittable cell" — the old `from === to` here was a tautology
+	// (the guard above already returned when they differed).
+	if (!info) return false;
 	const cell = info.tableEl.rows[info.row - 1]
 		? cellAtLogicalColumn(info.tableEl.rows[info.row - 1], info.col)
 		: null;
@@ -432,11 +472,15 @@ export function mergeOrSplit(editor: Editor): boolean {
 	// inside blockquotes or other wrappers.
 	if (!editor.isActive('table')) return false;
 	const { selection } = editor.state;
-	// Merge only on a multi-cell CellSelection (has $anchorCell): a text
-	// selection inside a single cell (from !== to) is a confusing no-op for
-	// mergeCells. Feature-check keeps this import-free (no @tiptap/pm/tables).
-	const isCellSelection = '$anchorCell' in (selection as unknown as Record<string, unknown>);
-	if (isCellSelection) return editor.chain().focus().mergeCells().run();
+	// Merge only on a multi-cell CellSelection (a text selection inside one
+	// cell is a confusing no-op for mergeCells — feature-check keeps this
+	// import-free, no @tiptap/pm/tables). The `$anchorCell !== $headCell`
+	// comparison must match `mergeOrSplitEnabled` exactly: a single-cell
+	// CellSelection is not mergeable, and dispatching on it would make the
+	// action fire from a button the probe reports as disabled.
+	const cellSelection = selection as unknown as { $anchorCell?: number; $headCell?: number };
+	if ('$anchorCell' in cellSelection && cellSelection.$anchorCell !== cellSelection.$headCell)
+		return editor.chain().focus().mergeCells().run();
 	if (selection.from !== selection.to || !mergeOrSplitEnabled(editor)) return false;
 	return editor.chain().focus().splitCell().run();
 }

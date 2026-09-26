@@ -77,8 +77,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 		openContextMenu: vi.fn(),
 		openTableMenu: vi.fn(() => false),
 		focusContextMenu: vi.fn(async () => undefined),
-		shouldKeepOpenOnBlur: false,
-		clearHoverTimers: vi.fn()
+		shouldKeepOpenOnBlur: false
 	};
 	// The mount path coalesces bubble + toolbar refreshes into one shared rAF
 	// (selectionUpdate always rides a transaction in tiptap); the states' own
@@ -537,6 +536,87 @@ describe('wireEditorInstance', () => {
 		const linkEvent = { target: link, preventDefault: vi.fn() } as unknown as MouseEvent;
 		expect(props.handleClick({}, {}, linkEvent)).toBe(true);
 		expect(ctx.openContextMenu).toHaveBeenCalledWith('link', link);
+	});
+
+	it('a touch tap opens the bubble without also following the link', async () => {
+		// `preventDefault()` on `pointerup` cannot suppress the compat click
+		// that drives link activation, and `handleClick` bails in edit mode for
+		// any `detail !== 0` — which a tap has. Without the one-shot guard a tap
+		// would open the bubble AND navigate away with unsaved edits, the exact
+		// outcome `openOnClick: 'whenNotEditable'` exists to prevent.
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleDOMEvents: {
+				pointerup: (view: unknown, event: Event) => boolean;
+			};
+			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
+		};
+		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		deps.containerEl?.appendChild(link);
+
+		const pointerUp = {
+			pointerType: 'touch',
+			target: link,
+			preventDefault: vi.fn()
+		} as unknown as Event;
+		expect(props.handleDOMEvents.pointerup({}, pointerUp)).toBe(true);
+		expect(ctx.openContextMenu).toHaveBeenCalledWith('link', link);
+
+		// The synthesized click that follows the tap is swallowed.
+		const click = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, click)).toBe(true);
+		expect(ctx.openContextMenu).toHaveBeenCalledTimes(1);
+
+		// The guard is one-shot: a later real click still dispatches.
+		const later = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, later)).toBe(false);
+	});
+
+	it('a click elsewhere is not swallowed by a touch guard on another element', async () => {
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleDOMEvents: { pointerup: (view: unknown, event: Event) => boolean };
+			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
+		};
+		const guarded = document.createElement('a');
+		guarded.setAttribute('href', 'https://example.com/a');
+		const other = document.createElement('a');
+		other.setAttribute('href', 'https://example.com/b');
+		deps.containerEl?.append(guarded, other);
+		props.handleDOMEvents.pointerup({}, {
+			pointerType: 'touch',
+			target: guarded,
+			preventDefault: vi.fn()
+		} as unknown as Event);
+		// A click on a DIFFERENT anchor in the same frame is not the guarded
+		// one, so it must not be swallowed.
+		const click = { target: other, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, click)).toBe(false);
+	});
+
+	it('a tap that never produces a click does not leave the guard armed', async () => {
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleDOMEvents: { pointerup: (view: unknown, event: Event) => boolean };
+			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
+		};
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		deps.containerEl?.appendChild(link);
+		props.handleDOMEvents.pointerup({}, {
+			pointerType: 'touch',
+			target: link,
+			preventDefault: vi.fn()
+		} as unknown as Event);
+		// Microtask fallback: some webviews send no click at all.
+		await Promise.resolve();
+		const later = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, later)).toBe(false);
 	});
 
 	it('Ctrl+F opens the find bar from inside the editor document (own contenteditable)', async () => {

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createPanelState } from './panel.svelte';
+import { createPanelState, isCtxPaletteMenu } from './panel.svelte';
 
 function makePanel(opts?: { readonly?: boolean; headerHeight?: number }) {
 	return createPanelState({
@@ -218,5 +218,36 @@ describe('panel state', () => {
 		expect(p.openMenu).toBe(null);
 		expect(onClose).toHaveBeenCalledWith('ctxColor');
 		expect(p.closeIfMenu('ctxColor')).toBe(false); // already closed
+	});
+
+	it('a panel keydown reports the id it captured, not whatever owns the slot after', () => {
+		// Svelte unmounts a displaced panel asynchronously, so a keydown can
+		// land in the frame AFTER the slot changed hands. Both the Escape path
+		// and the roving path capture the owner and close only that one
+		// (`closeIfMenu`), instead of calling an unscoped `closeMenu()` that
+		// would shut whatever panel now owns the slot.
+		const p = makePanel();
+		const onClose = vi.fn();
+		p.setPanelHooks({ onClose });
+		p.toggleMenu('color', document.createElement('button'));
+		p.panelKeys(new KeyboardEvent('keydown', { key: 'Escape' }) as unknown as KeyboardEvent);
+		expect(onClose).toHaveBeenCalledWith('color');
+		expect(p.openMenu).toBe(null);
+		// A stale id is a silent no-op, so a late keydown cannot close a
+		// panel it never owned.
+		p.toggleMenu('align', document.createElement('button'));
+		onClose.mockClear();
+		expect(p.closeIfMenu('color')).toBe(false);
+		expect(p.openMenu).toBe('align');
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it('isCtxPaletteMenu prefix-matches, so future ctx palettes orphan too', () => {
+		expect(isCtxPaletteMenu('ctxColor')).toBe(true);
+		expect(isCtxPaletteMenu('ctxHighlight')).toBe(true);
+		expect(isCtxPaletteMenu('color')).toBe(false);
+		expect(isCtxPaletteMenu('link')).toBe(false);
+		expect(isCtxPaletteMenu(null)).toBe(false);
+		expect(isCtxPaletteMenu(undefined)).toBe(false);
 	});
 });

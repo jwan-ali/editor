@@ -473,6 +473,30 @@ describe('tableHandleCommands', () => {
 });
 
 describe('mergeOrSplit', () => {
+	/**
+	 * A real merged (colspan) cell in the DOM plus a `$from`/`view` that
+	 * resolve to it, so `caretCellInfo` can actually answer for a collapsed
+	 * caret. Without this the mock's lookup returns null and the split path
+	 * can never be reached — the old test passed only because a tautological
+	 * `from === to` returned `true` when the probe gave up.
+	 */
+	function mergedCellContext() {
+		const table = document.createElement('table');
+		const cell = table.insertRow().insertCell();
+		cell.colSpan = 2;
+		cell.textContent = 'x';
+		document.body.append(table);
+		return {
+			$from: {
+				depth: 1,
+				node: (depth: number) => ({ type: { name: depth === 1 ? 'tableCell' : 'doc' } }),
+				before: () => 0
+			},
+			nodeDOM: () => cell,
+			cleanup: () => table.remove()
+		};
+	}
+
 	function makeMergeEditor(
 		inTable: boolean,
 		from: number,
@@ -518,10 +542,15 @@ describe('mergeOrSplit', () => {
 		expect((chain.splitCell as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
 	});
 
-	it('split when selection is collapsed inside a table', () => {
+	it('split when a collapsed caret sits in a merged cell', () => {
+		const cell = mergedCellContext();
 		const { editor, chain } = makeMergeEditor(true, 2, 2);
+		const withContext = editor as unknown as Record<string, unknown>;
+		withContext.state = { selection: { from: 2, to: 2, $from: cell.$from } };
+		withContext.view = { nodeDOM: cell.nodeDOM };
 		expect(mergeOrSplit(editor)).toBe(true);
 		expect((chain.splitCell as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+		cell.cleanup();
 	});
 
 	it('detects nested tables via isActive rather than the top-level node', () => {
@@ -560,6 +589,17 @@ describe('mergeOrSplitEnabled', () => {
 		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 0, 5, false))).toBe(false);
 	});
 
+	it('is false for a single-cell CellSelection (not mergeable)', () => {
+		// `$anchorCell === $headCell` is present-but-single. `mergeOrSplit`
+		// compares the two the same way, so the button's disabled state and
+		// its dispatch always agree.
+		const single = {
+			state: { selection: { from: 1, to: 1, $anchorCell: 0, $headCell: 0 } },
+			isActive: (name: string) => name === 'table'
+		} as never;
+		expect(mergeOrSplitEnabled(single)).toBe(false);
+	});
+
 	it('uses logical columns when probing a colspan cell', () => {
 		const table = document.createElement('table');
 		const row = table.insertRow();
@@ -585,7 +625,34 @@ describe('mergeOrSplitEnabled', () => {
 		table.remove();
 	});
 
-	it('is true for a collapsed caret in a table', () => {
-		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 2, 2))).toBe(true);
+	it('is true for a collapsed caret in a splittable cell', () => {
+		const table = document.createElement('table');
+		const merged = table.insertRow().insertCell();
+		merged.colSpan = 2;
+		document.body.append(table);
+		const editor = {
+			state: {
+				selection: {
+					from: 2,
+					to: 2,
+					$from: {
+						depth: 1,
+						node: (depth: number) => ({ type: { name: depth === 1 ? 'tableCell' : 'doc' } }),
+						before: () => 0
+					}
+				}
+			},
+			isActive: (name: string) => name === 'table',
+			view: { nodeDOM: () => merged }
+		} as never;
+		expect(mergeOrSplitEnabled(editor)).toBe(true);
+		table.remove();
+	});
+
+	it('is false for a collapsed caret that resolves to no cell', () => {
+		// A caret the probe cannot place must read as "nothing to do", not
+		// "available" — that inverted answer is what the tautological
+		// `from === to` used to return when `caretCellInfo` gave up.
+		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 2, 2))).toBe(false);
 	});
 });

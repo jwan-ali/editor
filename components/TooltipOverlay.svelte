@@ -6,9 +6,16 @@
 	// Post-render re-clamp: the state's pre-render width is an estimate —
 	// correct the center from the measured pill once it mounts. The state's
 	// 0.5px guard makes the second run a no-op, so this settles in one frame.
+	//
+	// The dependency is a primitive KEY, not `tooltip.tip`. Reading the object
+	// re-triggered this effect on every clamp (reclampTip replaces the
+	// reference with a new `x`), so each clamp re-ran `offsetWidth` — a
+	// forced layout inside the clamp loop.
+	const tipKey = $derived(
+		tooltip.tip ? `${tooltip.tip.label}\u0000${tooltip.tip.kbd ?? ''}` : null
+	);
 	$effect(() => {
-		void tooltip.tip?.label;
-		void tooltip.tip?.kbd;
+		void tipKey;
 		const el = tipEl;
 		if (el && tooltip.tip) tooltip.reclampTip(el.offsetWidth);
 	});

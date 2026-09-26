@@ -335,6 +335,8 @@ describe('extensions factories', () => {
 			type: 'doc',
 			content: [{ type: 'image', attrs: { src: '/uploads/a(b).png', alt: 'a]b', title: 'a "b"' } }]
 		});
-		expect(rendered).toContain('![a\\]b](</uploads/a(b).png> "a \\"b\\"")');
+		// Parens in the destination are percent-encoded — left literal they
+		// terminate the destination early and change the parsed src.
+		expect(rendered).toContain('![a\\]b](</uploads/a%28b%29.png> "a \\"b\\"")');
 	});
 });

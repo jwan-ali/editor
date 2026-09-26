@@ -40,7 +40,12 @@
 	// Handles for the band the pointer is over; empty hides the whole overlay.
 	let handles = $state<HandlePosition[]>([]);
 	let openHandle = $state<HandlePosition | null>(null);
-	let openRect = $state<DOMRect | null>(null);
+	// `$state.raw`, not `$state`: a DOMRect's top/left/width/height are
+	// PROTOTYPE accessors, so a deep proxy turns every read into a `get` trap
+	// — and these reads are on the hot path (bubbleLeft, the template,
+	// tableBubbleFlipsBelow). The rect is replaced wholesale on every open,
+	// never mutated, which is exactly what raw is for.
+	let openRect = $state.raw<DOMRect | null>(null);
 	let bubbleWidth = $state(0);
 	let viewportWidth = $state(getViewport().width);
 	const bubbleLeft = $derived.by(() => {
@@ -174,9 +179,12 @@
 			clearHandles();
 			return;
 		}
-		const info = pointerToCell(tableEl, e.clientX, e.clientY);
-		if (!info) return;
+		// One table-rect read per move, threaded into both consumers —
+		// `pointerToCell` used to re-read it itself, and `targetBandRect`
+		// reads it again, so a single pointermove cost three forced layouts.
 		const rect = tableEl.getBoundingClientRect();
+		const info = pointerToCell(tableEl, e.clientX, e.clientY, rect);
+		if (!info) return;
 		// Hysteresis is per table: crossing into another table recomputes
 		// even when the row/column indices coincide with the previous set
 		// (computeHandles alone would return the stale positions).
@@ -284,35 +292,58 @@
 		clearHandles();
 		// Focus returns to the document: the bubble unmounts on act and focus
 		// must not be dropped on body.
-		try {
-			getEditor()?.chain().focus().run();
-		} catch {
-			return;
-		}
+		focusDocument();
 	}
 
 	// Header toggles are band-scoped (not caret-scoped): pressed state comes
 	// from the band's DOM (all-TH row / column), not editor.isActive, which
 	// probes the caret. Falls back to undefined (no aria-pressed) when the
 	// table is gone.
-	function headerPressed(id: string): boolean | undefined {
+	/**
+	 * `aria-pressed` for the two header-toggle actions, computed ONCE per
+	 * open/handle change. `headerPressed(a.id)` used to re-walk the table DOM
+	 * (a `[...tableEl.rows]` copy plus `cellAtLogicalColumn` per row) for every
+	 * action on every render of the bubble. `undefined` means "don't render the
+	 * attribute" — the table went away, or this handle side has no such action.
+	 */
+	const headerPressedState = $derived.by(() => {
 		const tableEl = openTableEl;
 		const handle = openHandle;
-		if (!tableEl || !handle) return undefined;
+		const none: { row?: boolean; column?: boolean } = {};
+		if (!tableEl || !handle) return none;
 		try {
-			if (id === 'toggleHeaderRow' && handle.side === 'row') {
+			if (handle.side === 'row') {
 				const rowEl = tableEl.rows[handle.index - 1];
-				if (!rowEl || rowEl.cells.length === 0) return undefined;
-				return [...rowEl.cells].every((c) => c.tagName === 'TH');
+				if (!rowEl || rowEl.cells.length === 0) return none;
+				let allHeader = true;
+				for (let i = 0; i < rowEl.cells.length; i++) {
+					if (rowEl.cells[i].tagName !== 'TH') {
+						allHeader = false;
+						break;
+					}
+				}
+				return { row: allHeader };
 			}
-			if (id === 'toggleHeaderColumn' && handle.side === 'column') {
-				const rows = [...tableEl.rows];
-				if (!rows.length) return undefined;
-				return rows.every((r) => cellAtLogicalColumn(r, handle.index)?.tagName === 'TH');
+			if (handle.side === 'column') {
+				if (tableEl.rows.length === 0) return none;
+				let allHeader = true;
+				for (let i = 0; i < tableEl.rows.length; i++) {
+					if (cellAtLogicalColumn(tableEl.rows[i], handle.index)?.tagName !== 'TH') {
+						allHeader = false;
+						break;
+					}
+				}
+				return { column: allHeader };
 			}
 		} catch {
-			return undefined;
+			// Table gone mid-read — leave the entries off.
 		}
+		return none;
+	});
+
+	function headerPressed(id: string): boolean | undefined {
+		if (id === 'toggleHeaderRow') return headerPressedState.row;
+		if (id === 'toggleHeaderColumn') return headerPressedState.column;
 		return undefined;
 	}
 
@@ -327,7 +358,23 @@
 			trigger: null,
 			arrows: 'both'
 		});
-		if (consumed && wasEscape) getEditor()?.chain().focus().run();
+		if (consumed && wasEscape) focusDocument();
+	}
+
+	/**
+	 * Return focus to the document after the bubble closes. `getEditor()`
+	 * returns a non-null instance even after teardown, so the `isDestroyed`
+	 * check is load-bearing — and the Escape path had no try/catch at all, so
+	 * a teardown racing the keydown threw out of the event handler.
+	 */
+	function focusDocument() {
+		const ed = getEditor();
+		if (!ed || ed.isDestroyed) return;
+		try {
+			ed.chain().focus().run();
+		} catch {
+			// Destroyed between the check and the call — nothing to reclaim.
+		}
 	}
 
 	function closeBubble() {

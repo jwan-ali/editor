@@ -21,7 +21,6 @@
 	import { createUploadState } from './state/upload.svelte';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
-	import { setSlashUploadHandler } from './slash-handlers';
 	import Toolbar from './components/Toolbar.svelte';
 	import LinkForm from './components/LinkForm.svelte';
 	import TableHandles from './components/TableHandles.svelte';
@@ -193,26 +192,14 @@
 		await focusEditorSurface(true);
 	}
 
-	// Keep slash palette's upload handler in sync when the host changes
-	// uploadUrl / uploadImage after mount. The initial wiring lives in
-	// mount-editor; this $effect re-applies `doUpload` on every change
-	// without recreating the editor. Track `instance` (now $state.raw) so
-	// this runs again after the async mount even if uploadUrl never changed.
-	// Track the primitives (not the derived identity) so a derived re-eval
-	// with identical semantics does not rewire.
-	$effect(() => {
-		const editor = instance?.editor;
-		void uploadImage;
-		void uploadUrl;
-		const handler = untrack(() => doUpload);
-		if (editor && !editor.isDestroyed) setSlashUploadHandler(editor, handler);
-	});
-
-	$effect(() => {
-		if (menus.enabled) return;
-		bubble.close();
-		if (panel.openMenu?.startsWith('ctx')) panel.closeMenu();
-	});
+	// The slash palette's upload handler is registered once, by
+	// `mount-editor.ts`, from `deps.uploadImage` — which is
+	// `(file, signal) => doUpload(file, signal)`. That closure dereferences
+	// `doUpload` at CALL time, so a later `uploadUrl` / `uploadImage` swap is
+	// already honored without re-registering. An `$effect` here used to
+	// re-apply it on every prop change; it re-ran with an equivalent closure
+	// and its dep list was wrong in both directions (`void uploadUrl`
+	// over-broad, `untrack(doUpload)` dropping a real dependency).
 
 	// Mount snapshot for the dev-only guard below: `readonly`/`initialValue`
 	// are read once at mount (editable flag, keydown target, edit-only wiring;
@@ -280,7 +267,15 @@
 				// transaction, so adding a handler from `undefined` later
 				// starts serialization without a remount, while an absent
 				// handler keeps skipping it entirely.
-				onImageFiles: (files) => void uploadState.uploadAndInsertFiles(files),
+				onImageFiles: (files) => {
+					// `.catch` here rather than inside `uploadAndInsertFiles`:
+					// this is the paste/drop path, it fires on every image paste,
+					// and `void promise` with no handler is an unhandled-rejection
+					// seam — a future edit inside that function's `try` would
+					// silently turn a paste into an unhandled rejection instead
+					// of a status row.
+					void uploadState.uploadAndInsertFiles(files).catch(() => {});
+				},
 				uploadImage: (file, signal) => doUpload(file, signal),
 				isAlive: () => !cancelled && epoch === mountEpoch,
 				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),

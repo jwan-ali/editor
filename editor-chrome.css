@@ -78,7 +78,8 @@
 button.ed-linkcard-act.ed-danger {
 	color: var(--ed-destructive);
 }
-/* Toolbar buttons (1.75rem squares) and labeled dropdown triggers. Scoped:
+/* TipWrap proxy wrapper: an inline-flex box so a disabled action's focusable
+   `<span>` still participates in the toolbar's single-row layout. Scoped:
    always inside the wrap. */
 .tiptap-wrap .ed-tbc {
 	display: inline-flex;
@@ -156,8 +157,7 @@ button.ed-btn {
 	font-weight: 500;
 	white-space: nowrap;
 	transition:
-		background-color 120ms,
-		color 120ms,
+		var(--ed-transition-quick),
 		border-color 120ms;
 }
 /* `button.` prefix is explicitness (see above): the `:where` reset never

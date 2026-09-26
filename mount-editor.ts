@@ -186,9 +186,14 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 			console.error('Editor: failed to apply valid stored content.', err);
 			return;
 		}
-		const message = err instanceof Error ? err.message : String(err);
+		// The host renders this string verbatim, so it must be a stable,
+		// user-facing sentence — `isContentValidationError` already
+		// classified the error, and tiptap's own message ("[tiptap error]:
+		// Invalid JSON content") is an internal detail that belongs in the
+		// console, not in an admin's DOM.
+		console.error('Editor: stored content failed schema validation.', err);
 		reportContentError(
-			`Stored content failed schema validation — rendering an empty document. (${message})`,
+			'Stored content failed schema validation — rendering an empty document.',
 			onError
 		);
 		try {
@@ -217,6 +222,16 @@ function buildEditorOptions(
 	if (deps.ariaLabelledby) editorAttributes['aria-labelledby'] = deps.ariaLabelledby;
 	if (readonly) editorAttributes['aria-readonly'] = 'true';
 	const bubble = deps.bubble ?? deps.ctx!;
+	// A touch tap synthesizes a `click` immediately after `pointerup`, and
+	// `preventDefault()` on `pointerup` cannot suppress it — link activation
+	// is driven by the click. `handleClick` bails on `detail !== 0` in edit
+	// mode and a tap has `detail === 1`, so without this one-shot guard the
+	// tap would open the bubble AND follow the link, discarding unsaved
+	// edits (the exact outcome `openOnClick: 'whenNotEditable'` prevents).
+	// Set on the pointerup that opens the bubble, consumed by the click.
+	// The microtask is the safety net for a browser that never sends the
+	// click; if it lands first the behavior is no worse than before.
+	let touchBubbleEl: HTMLElement | null = null;
 	return {
 		element: containerEl,
 		extensions,
@@ -240,7 +255,13 @@ function buildEditorOptions(
 					if (!el || !containerEl?.contains(el)) return false;
 					const section = el.tagName === 'A' ? menus.link : menus.image;
 					if (section && section.event !== 'hover' && section.event !== 'click') return false;
+					// Best-effort only — the click guard below is what actually
+					// stops the navigation.
 					event.preventDefault();
+					touchBubbleEl = el;
+					queueMicrotask(() => {
+						if (touchBubbleEl === el) touchBubbleEl = null;
+					});
 					bubble.openContextMenu(el.tagName === 'A' ? 'link' : 'image', el);
 					return true;
 				}
@@ -268,6 +289,19 @@ function buildEditorOptions(
 				return false;
 			},
 			handleClick: (_view: unknown, _pos: unknown, event: MouseEvent) => {
+				// The click that follows a touch tap which already opened the
+				// bubble: swallow it so the link is not also followed. Scoped
+				// to the guarded element so a real click elsewhere in the same
+				// frame still dispatches normally.
+				if (touchBubbleEl) {
+					const guarded = touchBubbleEl;
+					touchBubbleEl = null;
+					const guardTarget = (event.target as HTMLElement | null)?.closest?.('a, img');
+					if (guardTarget === guarded) {
+						event.preventDefault();
+						return true;
+					}
+				}
 				const menus = deps.getMenus();
 				if (!menus.enabled) return false;
 				if (!readonly && event.detail !== 0) return false;
@@ -325,9 +359,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			console.error('Editor: failed to create the editor instance.', error);
 			throw error;
 		}
-		const message = error instanceof Error ? error.message : String(error);
+		// Same reasoning as the constructor-time `setContent` failure below:
+		// the diagnostic goes to the console, the host gets the stable
+		// user-facing sentence.
+		console.error('Editor: initial content failed schema validation.', error);
 		reportContentError(
-			`Stored content failed schema validation — rendering an empty document. (${message})`,
+			'Stored content failed schema validation — rendering an empty document.',
 			currentContentErrorHandler(deps)
 		);
 		editor = new Editor({ ...editorOptions, content: emptyDoc() });
@@ -473,7 +510,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			else if (typeof editor.isActive === 'function' && editor.isActive('table'))
 				bubble.openTableMenu();
 			else bubble.refreshContextMenu();
-			void bubble.focusContextMenu();
+			void bubble.focusContextMenu().catch(() => {});
 			return;
 		}
 		if (
@@ -492,7 +529,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		if (!readonly && e.altKey && e.shiftKey && e.key.toLowerCase() === 't') {
 			if (bubble.openTableMenu()) {
 				e.preventDefault();
-				void bubble.focusContextMenu();
+				void bubble.focusContextMenu().catch(() => {});
 				return;
 			}
 		}

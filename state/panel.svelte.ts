@@ -41,10 +41,25 @@ export function isPaletteMenu(id: MenuId | null): id is PaletteId {
 	return id === 'color' || id === 'highlight' || id === 'ctxColor' || id === 'ctxHighlight';
 }
 
-/** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
+/**
+ * Whether `id` is a palette subordinate to the selection bubble. Prefix-
+ * matched, NOT enumerated against the `PaletteId` union, so a future `ctx*`
+ * palette orphans with the bubble without anyone updating this predicate.
+ * Lives here because `panel.svelte.ts` owns the `MenuId` vocabulary — two
+ * string-literal copies of this rule is how they drift.
+ */
+export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
+	return Boolean(id?.startsWith('ctx'));
+}
+
 /** Rove selector for panel keydown: command rows plus palette swatches
- * (PalettePanel/Swatches render `.ed-sw` + `.ed-clear` radios, not `.ed-item`). */
+ * (PalettePanel/Swatches render `.ed-sw` + `.ed-clear` radios, not `.ed-item`).
+ * This is the ONLY arrow/Home/End handler a panel's contents need — a nested
+ * component adding its own would double-step, because the event still bubbles
+ * to here after the inner handler has already moved focus once. */
 const PANEL_ROVE_SELECTOR = '.ed-item, .ed-sw, .ed-clear';
+
+/** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 	blockType: 'start',
 	align: 'start',
@@ -209,8 +224,13 @@ export function createPanelState(opts: {
 		// Unanchored open (openMenuForced('find', null)): pin to the
 		// viewport default margin instead of rendering at the CSS top-left.
 		if (!id) return;
+		// ONE snapshot per pass. `getViewport()` re-reads window.visualViewport
+		// and re-rounds every call, so three calls could disagree mid
+		// keyboard-animation — a panel clamped against one width and placed
+		// against another.
+		const viewport = getViewport();
 		if (!anchor) {
-			el.style.left = `${getViewport().width > PANEL_UNANCHORED_BREAKPOINT_PX ? PANEL_UNANCHORED_MARGIN_WIDE_PX : PANEL_UNANCHORED_MARGIN_NARROW_PX}px`;
+			el.style.left = `${viewport.width > PANEL_UNANCHORED_BREAKPOINT_PX ? PANEL_UNANCHORED_MARGIN_WIDE_PX : PANEL_UNANCHORED_MARGIN_NARROW_PX}px`;
 			el.style.top = `${headerH() + PANEL_UNANCHORED_TOP_OFFSET_PX}px`;
 			return;
 		}
@@ -219,26 +239,25 @@ export function createPanelState(opts: {
 		if (opts.getReadonly() && id === 'find') {
 			const gap = READONLY_FIND_GAP_PX;
 			const top = Math.max(headerH() + gap, rect.top - el.offsetHeight - gap);
-			const viewportWidth = getViewport().width;
 			let left: number;
-			if (viewportWidth - rect.right >= width + gap * 2) {
+			if (viewport.width - rect.right >= width + gap * 2) {
 				left = Math.max(gap, rect.right + gap);
 			} else {
 				left = Math.max(gap, rect.left + rect.width / 2 - width / 2);
 			}
-			el.style.left = `${clampLeft(left, width, viewportWidth)}px`;
+			el.style.left = `${clampLeft(left, width, viewport.width)}px`;
 			el.style.top = `${top}px`;
 			return;
 		}
 		const left = clampLeft(
 			PANEL_ALIGN[id] === 'end' ? rect.right - width : rect.left,
 			width,
-			getViewport().width
+			viewport.width
 		);
 		el.style.left = `${left}px`;
 		// Flip above when the panel would spill past the viewport bottom
 		// (same shared math as the code-language menu); otherwise attach below.
-		el.style.top = `${attachBelowOrFlipAbove(rect, el.offsetHeight, getViewport().height, PANEL_GAP_PX)}px`;
+		el.style.top = `${attachBelowOrFlipAbove(rect, el.offsetHeight, viewport.height, PANEL_GAP_PX)}px`;
 	}
 
 	function repositionPanels() {
@@ -261,7 +280,11 @@ export function createPanelState(opts: {
 			// refocus trigger).
 			const trigger = openTriggerEl;
 			const closing = openMenu;
-			closeMenu();
+			// Scoped, not a bare `closeMenu()`: a keydown can arrive in the
+			// frame after the slot changed hands (Svelte unmounts the displaced
+			// panel asynchronously), and an unscoped close would shut whatever
+			// panel now owns the slot.
+			if (closing) closeIfMenu(closing);
 			if (closing !== 'find' && closing !== 'link') trigger?.focus();
 			return;
 		}
@@ -270,10 +293,15 @@ export function createPanelState(opts: {
 		// contenteditable flavors cannot drift between the two sites.
 		const t = e.target as HTMLElement | null;
 		if (isTypingTarget(t)) return;
+		// Same scoping for the roving path: capture the owner now and only
+		// close if it still holds the slot when the key resolves.
+		const owner = openMenu;
 		handleMenuKeys(e, {
 			container: openPanelEl,
 			itemSelector: PANEL_ROVE_SELECTOR,
-			close: closeMenu,
+			close: () => {
+				if (owner) closeIfMenu(owner);
+			},
 			trigger: openTriggerEl
 		});
 	}

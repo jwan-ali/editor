@@ -1,5 +1,4 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
-import { SvelteSet } from 'svelte/reactivity';
 import { composedElementFromEvent } from '../menu-dom';
 import {
 	clampLeft,
@@ -11,7 +10,8 @@ import {
 	TOOLTIP_EST_PER_CHAR_PX,
 	TOOLTIP_FLIP_PX,
 	TOOLTIP_GAP_PX,
-	TOOLTIP_MAX_WIDTH_PX
+	TOOLTIP_MAX_WIDTH_PX,
+	TOUCH_FOCUS_QUIET_MS
 } from '../placement';
 
 let tooltipUid = 0;
@@ -33,7 +33,6 @@ export function createTooltipState(
 	// immediately (delay 0). Remember the last touch pointerdown so focus
 	// within the tap window stays silent. Mouse/keyboard unaffected.
 	let lastTouchPointerDown = 0;
-	const TOUCH_FOCUS_QUIET_MS = 500;
 
 	const TIP_ID = `ed-tip-${++tooltipUid}`;
 	const originalDescribedBy = new WeakMap<HTMLElement, string | null>();
@@ -52,11 +51,12 @@ export function createTooltipState(
 		try {
 			if (!originalDescribedBy.has(el))
 				originalDescribedBy.set(el, el.getAttribute('aria-describedby'));
-			const ids = new SvelteSet(
-				(el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
-			);
-			ids.add(TIP_ID);
-			el.setAttribute('aria-describedby', [...ids].join(' '));
+			// Array, not a Set: this runs inside a DOM helper called from
+			// pointerover/focusin, never from a render, so a reactive Set proxy
+			// would buy nothing — and the list is 1–3 tokens.
+			const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+			if (!ids.includes(TIP_ID)) ids.push(TIP_ID);
+			el.setAttribute('aria-describedby', ids.join(' '));
 		} catch {
 			return;
 		}
@@ -186,22 +186,14 @@ export function createTooltipState(
 	}
 
 	function onDocPointerDown(e: PointerEvent) {
-		if ((e as PointerEvent).pointerType === 'touch') {
-			try {
-				lastTouchPointerDown = Date.now();
-			} catch {
-				lastTouchPointerDown = 0;
-			}
-		}
+		if ((e as PointerEvent).pointerType === 'touch') lastTouchPointerDown = Date.now();
 		hideTip();
 	}
 
 	function onDocFocusIn(e: FocusEvent) {
-		try {
-			if (Date.now() - lastTouchPointerDown < TOUCH_FOCUS_QUIET_MS) return;
-		} catch {
-			// Clock unavailable — fall through to the keyboard path.
-		}
+		// A tap that just activated a control must not flash its tooltip on
+		// the focus that follows, so focus inside the quiet window is silent.
+		if (Date.now() - lastTouchPointerDown < TOUCH_FOCUS_QUIET_MS) return;
 		const el = composedElementFromEvent(e)?.closest?.('[data-tip]') as HTMLElement | null;
 		if (!el || el === tipTarget) return;
 		// Keyboard focus shows immediately (hover keeps the delay): waiting
@@ -226,9 +218,6 @@ export function createTooltipState(
 	return {
 		get tip() {
 			return tip;
-		},
-		get tipTarget() {
-			return tipTarget;
 		},
 		get tipId() {
 			return TIP_ID;

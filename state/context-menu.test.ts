@@ -35,9 +35,9 @@ describe('context-menu state', () => {
 		expect(s.contextMenu?.src).toBe('/uploads/x.png');
 	});
 
-	it('clearHoverTimers is callable without timers', () => {
+	it('destroy is safe with no timers armed', () => {
 		const s = makeState();
-		expect(() => s.clearHoverTimers()).not.toThrow();
+		expect(() => s.destroy()).not.toThrow();
 	});
 
 	it('repositionContextMenu is no-op when no menu', () => {

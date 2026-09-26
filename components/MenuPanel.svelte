@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { Check } from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
@@ -35,10 +36,13 @@
 
 	let rootEl: HTMLDivElement | null = $state(null);
 	// Focus the active row on open so keyboard users land on the current
-	// value (roving arrows take it from there). Runs once per mount — the
-	// panel unmounts on close, so no update loop. Shared conditional contract
-	// via focusPanelOnOpen (same as PalettePanel/TableGrid).
-	$effect(() => {
+	// value (roving arrows take it from there). onMount, not $effect: the
+	// panel unmounts on close so this can never re-run, and the effect's only
+	// reads (`rootEl`, `panel.openTriggerEl`) are both settled by mount.
+	// Shared conditional contract via focusPanelOnOpen (same as
+	// PalettePanel/TableGrid). PalettePanel keeps an $effect because it also
+	// tracks `label` for the color↔highlight swap.
+	onMount(() => {
 		focusPanelOnOpen(rootEl, panel.openTriggerEl, '.ed-item.is-on');
 	});
 </script>

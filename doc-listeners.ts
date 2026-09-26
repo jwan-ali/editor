@@ -8,6 +8,7 @@
 import type { ContextMenuStore } from './state/context-menu.svelte';
 import type { PanelState } from './state/panel.svelte';
 import type { TooltipState } from './state/tooltip.svelte';
+import { createRafCoalescer } from './state/raf-coalesce';
 
 /** Everything the listener bundle needs from Editor.svelte's wiring. */
 export type DocListenerDeps = {
@@ -49,22 +50,21 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	// placement, so coalescing is purely a win. Detach cancels a pending run,
 	// matching the module's "unmount = everything stops" contract (same as
 	// find.destroy()'s rAF cancel).
-	let raf: ReturnType<typeof requestAnimationFrame> | undefined;
-	let queued = false;
-	const onScrollOrResizeCoalesced = () => {
-		if (queued) return;
-		queued = true;
-		raf = requestAnimationFrame(() => {
-			queued = false;
-			raf = undefined;
-			onScrollOrResize();
-		});
-	};
+	const coalescer = createRafCoalescer();
+	const onScrollOrResizeCoalesced = () => coalescer.schedule(onScrollOrResize);
+
+	// Capture the VisualViewport ONCE. Re-reading `window.visualViewport` at
+	// teardown (minutes or navigations later) can target a different object:
+	// mobile browsers replace it when the on-screen keyboard opens or the URL
+	// bar collapses, and the removals would then silently miss, leaking both
+	// listeners for the life of the page — a retired editor would keep
+	// repositioning panels on every scroll.
+	const visualViewport = window.visualViewport;
 
 	window.addEventListener('scroll', onScrollOrResizeCoalesced, true);
 	window.addEventListener('resize', onScrollOrResizeCoalesced);
-	window.visualViewport?.addEventListener('resize', onScrollOrResizeCoalesced);
-	window.visualViewport?.addEventListener('scroll', onScrollOrResizeCoalesced);
+	visualViewport?.addEventListener('resize', onScrollOrResizeCoalesced);
+	visualViewport?.addEventListener('scroll', onScrollOrResizeCoalesced);
 	window.addEventListener('pointermove', onPointerMove, { passive: true });
 	// Never `preventDefault`s — passive so it never blocks the scroll pipeline.
 	document.addEventListener('pointerdown', onPointerDown, { passive: true });
@@ -75,11 +75,11 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	document.addEventListener('focusout', tooltip.onDocFocusOut);
 
 	return () => {
-		if (raf !== undefined) cancelAnimationFrame(raf);
+		coalescer.destroy();
 		window.removeEventListener('scroll', onScrollOrResizeCoalesced, true);
 		window.removeEventListener('resize', onScrollOrResizeCoalesced);
-		window.visualViewport?.removeEventListener('resize', onScrollOrResizeCoalesced);
-		window.visualViewport?.removeEventListener('scroll', onScrollOrResizeCoalesced);
+		visualViewport?.removeEventListener('resize', onScrollOrResizeCoalesced);
+		visualViewport?.removeEventListener('scroll', onScrollOrResizeCoalesced);
 		window.removeEventListener('pointermove', onPointerMove);
 		document.removeEventListener('pointerdown', onPointerDown);
 		document.removeEventListener('pointerup', onPointerUp, { capture: true });

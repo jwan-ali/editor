@@ -474,6 +474,24 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			close(false);
 		}
 	}
+	// Repositioning is rAF-coalesced. `onWindowChange` is registered as a
+	// CAPTURE-phase scroll listener, so it fires for the editor's own
+	// 10,000px content scroller too, and `positionMenu` costs three forced
+	// layouts (`getBoundingClientRect` + `offsetWidth` + `offsetHeight`) plus
+	// two style writes. Un-coalesced, a single scroll flick paid that per
+	// event. Every other floating surface in the module goes through the
+	// shared `createRafCoalescer`; this menu was the outlier.
+	let positionRaf: ReturnType<typeof requestAnimationFrame> | undefined;
+	// The VisualViewport this menu's listeners were attached to, so teardown
+	// removes from the same object even if the browser swapped it meanwhile.
+	let openViewport: VisualViewport | null = null;
+	function schedulePosition() {
+		if (positionRaf !== undefined) return;
+		positionRaf = requestAnimationFrame(() => {
+			positionRaf = undefined;
+			positionMenu();
+		});
+	}
 	function onWindowChange(e: Event) {
 		// The menu's own internal scroll (its overflow-y list, e.g. from
 		// focusing/arrowing to an out-of-view row) must not move it — only
@@ -482,7 +500,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// with the picker open no longer dismisses it.
 		if (e.target === menu) return;
 		if (e.target instanceof Node && menu?.contains(e.target)) return;
-		positionMenu();
+		schedulePosition();
 	}
 
 	function openMenu() {
@@ -524,8 +542,12 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		document.addEventListener('pointerdown', onDocPointerDown, true);
 		window.addEventListener('scroll', onWindowChange, true);
 		window.addEventListener('resize', onWindowChange);
-		window.visualViewport?.addEventListener('scroll', onWindowChange);
-		window.visualViewport?.addEventListener('resize', onWindowChange);
+		// Captured once: mobile browsers REPLACE the VisualViewport object when
+		// the keyboard opens or the URL bar collapses, so a re-read at teardown
+		// would target a different object and leak both listeners.
+		openViewport = window.visualViewport;
+		openViewport?.addEventListener('scroll', onWindowChange);
+		openViewport?.addEventListener('resize', onWindowChange);
 		// Focus the current row so arrowing starts from the active language.
 		const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
 		current?.row.focus({ preventScroll: true });
@@ -541,6 +563,10 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	function close(refocusTrigger: boolean) {
 		if (!open) return;
 		open = false;
+		if (positionRaf !== undefined) {
+			cancelAnimationFrame(positionRaf);
+			positionRaf = undefined;
+		}
 		menu?.remove();
 		menu = null;
 		menuListEl = null;
@@ -559,8 +585,9 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		document.removeEventListener('pointerdown', onDocPointerDown, true);
 		window.removeEventListener('scroll', onWindowChange, true);
 		window.removeEventListener('resize', onWindowChange);
-		window.visualViewport?.removeEventListener('scroll', onWindowChange);
-		window.visualViewport?.removeEventListener('resize', onWindowChange);
+		openViewport?.removeEventListener('scroll', onWindowChange);
+		openViewport?.removeEventListener('resize', onWindowChange);
+		openViewport = null;
 		trigger?.classList.remove('is-open');
 		trigger?.setAttribute('aria-expanded', 'false');
 		if (refocusTrigger) trigger?.focus();

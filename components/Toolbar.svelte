@@ -69,7 +69,7 @@
 	// change without a reload — and this keeps the module free of extra imports.
 	const labelCache: Record<string, string> = {};
 	let cachedPlatformReady = false;
-	function memoShortcut(key: string, keys: string[]): string {
+	function memoShortcut(key: string, keys: readonly string[]): string {
 		const ready = isPlatformReady();
 		if (ready !== cachedPlatformReady) {
 			for (const cacheKey of Object.keys(labelCache)) delete labelCache[cacheKey];
@@ -78,48 +78,70 @@
 		if (!ready) return 'Ctrl+' + keys.join('+');
 		return (labelCache[key] ??= kbShortcut(keys));
 	}
+	// Single source for both halves of a shortcut: the memoized display label
+	// (`K.X`) and the `aria-keyshortcuts` value (`KEYS.X`) that `toolButton`
+	// receives. They used to be written out twice per button with no type or
+	// lint link, so changing the binding drifted the visible label away from
+	// what the button announced. Same shape as `BLOCK_TYPES[].keys` +
+	// `.shortcut`.
+	const KEYS = {
+		UNDO: ['Z'],
+		REDO: ['Shift', 'Z'],
+		BOLD: ['B'],
+		ITALIC: ['I'],
+		STRIKE: ['Shift', 'S'],
+		CODE: ['E'],
+		LINK: ['K'],
+		QUOTE: ['Shift', 'B'],
+		CODE_BLOCK: ['Alt', 'C'],
+		BULLET: ['Shift', '8'],
+		ORDERED: ['Shift', '7'],
+		TASK: ['Shift', '9'],
+		DIVIDER: ['Alt', '-'],
+		FIND: ['F']
+	} as const satisfies Record<string, readonly string[]>;
 	const K = {
 		get UNDO() {
-			return memoShortcut('UNDO', ['Z']);
+			return memoShortcut('UNDO', KEYS.UNDO);
 		},
 		get REDO() {
-			return memoShortcut('REDO', ['Shift', 'Z']);
+			return memoShortcut('REDO', KEYS.REDO);
 		},
 		get BOLD() {
-			return memoShortcut('BOLD', ['B']);
+			return memoShortcut('BOLD', KEYS.BOLD);
 		},
 		get ITALIC() {
-			return memoShortcut('ITALIC', ['I']);
+			return memoShortcut('ITALIC', KEYS.ITALIC);
 		},
 		get STRIKE() {
-			return memoShortcut('STRIKE', ['Shift', 'S']);
+			return memoShortcut('STRIKE', KEYS.STRIKE);
 		},
 		get CODE() {
-			return memoShortcut('CODE', ['E']);
+			return memoShortcut('CODE', KEYS.CODE);
 		},
 		get LINK() {
-			return memoShortcut('LINK', ['K']);
+			return memoShortcut('LINK', KEYS.LINK);
 		},
 		get QUOTE() {
-			return memoShortcut('QUOTE', ['Shift', 'B']);
+			return memoShortcut('QUOTE', KEYS.QUOTE);
 		},
 		get CODE_BLOCK() {
-			return memoShortcut('CODE_BLOCK', ['Alt', 'C']);
+			return memoShortcut('CODE_BLOCK', KEYS.CODE_BLOCK);
 		},
 		get BULLET() {
-			return memoShortcut('BULLET', ['Shift', '8']);
+			return memoShortcut('BULLET', KEYS.BULLET);
 		},
 		get ORDERED() {
-			return memoShortcut('ORDERED', ['Shift', '7']);
+			return memoShortcut('ORDERED', KEYS.ORDERED);
 		},
 		get TASK() {
-			return memoShortcut('TASK', ['Shift', '9']);
+			return memoShortcut('TASK', KEYS.TASK);
 		},
 		get DIVIDER() {
-			return memoShortcut('DIVIDER', ['Alt', '-']);
+			return memoShortcut('DIVIDER', KEYS.DIVIDER);
 		},
 		get FIND() {
-			return memoShortcut('FIND', ['F']);
+			return memoShortcut('FIND', KEYS.FIND);
 		}
 	};
 
@@ -232,9 +254,15 @@
 	onkeydown={toolbarKeys}
 	onfocusin={(e) => {
 		// Horizontal scroller: a keyboard-focused trigger can hide under
-		// overflow — keep it in view without scrolling the page.
+		// overflow — keep it in view without scrolling the page. The selector
+		// must include the TipWrap disabled proxy (`span.ed-tbc[tabindex="0"]`),
+		// not just buttons: disabled Undo/Redo/Remove-image are exactly the
+		// controls that overflow, and they are the ones Tab lands on.
 		const t = e.target as HTMLElement | null;
-		t?.closest?.('button')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+		t?.closest?.('button, .ed-tbc[tabindex="0"]')?.scrollIntoView?.({
+			inline: 'nearest',
+			block: 'nearest'
+		});
 	}}
 >
 	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic" aria-hidden="true"
@@ -259,7 +287,7 @@
 		() => withEditor((e) => e.chain().focus().undo().run()),
 		K.UNDO,
 		undefined,
-		['Z']
+		KEYS.UNDO
 	)}
 	{@render toolButton(
 		Redo2,
@@ -269,7 +297,7 @@
 		() => withEditor((e) => e.chain().focus().redo().run()),
 		K.REDO,
 		undefined,
-		['Shift', 'Z']
+		KEYS.REDO
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown(
@@ -290,7 +318,7 @@
 		() => withEditor((e) => e.chain().focus().toggleBold().run()),
 		K.BOLD,
 		true,
-		['B']
+		KEYS.BOLD
 	)}
 	{@render toolButton(
 		Italic,
@@ -300,7 +328,7 @@
 		() => withEditor((e) => e.chain().focus().toggleItalic().run()),
 		K.ITALIC,
 		true,
-		['I']
+		KEYS.ITALIC
 	)}
 	{@render toolButton(
 		Strikethrough,
@@ -310,7 +338,7 @@
 		() => withEditor((e) => e.chain().focus().toggleStrike().run()),
 		K.STRIKE,
 		true,
-		['Shift', 'S']
+		KEYS.STRIKE
 	)}
 	{@render toolButton(
 		Code,
@@ -320,7 +348,7 @@
 		() => withEditor((e) => e.chain().focus().toggleCode().run()),
 		K.CODE,
 		true,
-		['E']
+		KEYS.CODE
 	)}
 	{@render toolDropdown(
 		'color',
@@ -349,7 +377,7 @@
 		linkChildren,
 		'',
 		K.LINK,
-		['K'],
+		KEYS.LINK,
 		toolbar.tb.link ? 'Link (active)' : 'Link'
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
@@ -361,7 +389,7 @@
 		() => withEditor((e) => e.chain().focus().toggleBlockquote().run()),
 		K.QUOTE,
 		true,
-		['Shift', 'B']
+		KEYS.QUOTE
 	)}
 	{@render toolButton(
 		SquareCode,
@@ -371,7 +399,7 @@
 		() => withEditor((e) => e.chain().focus().toggleCodeBlock().run()),
 		K.CODE_BLOCK,
 		true,
-		['Alt', 'C']
+		KEYS.CODE_BLOCK
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown(
@@ -393,7 +421,7 @@
 		() => withEditor((e) => e.chain().focus().toggleBulletList().run()),
 		K.BULLET,
 		true,
-		['Shift', '8']
+		KEYS.BULLET
 	)}
 	{@render toolButton(
 		ListOrdered,
@@ -403,7 +431,7 @@
 		() => withEditor((e) => e.chain().focus().toggleOrderedList().run()),
 		K.ORDERED,
 		true,
-		['Shift', '7']
+		KEYS.ORDERED
 	)}
 	{@render toolButton(
 		ListChecks,
@@ -413,7 +441,7 @@
 		() => withEditor((e) => e.chain().focus().toggleTaskList().run()),
 		K.TASK,
 		true,
-		['Shift', '9']
+		KEYS.TASK
 	)}
 	{@render toolDropdown('table', 'Insert table', false, tableChildren)}
 	{@render toolButton(
@@ -424,7 +452,7 @@
 		() => withEditor((e) => e.chain().focus().setHorizontalRule().run()),
 		K.DIVIDER,
 		undefined,
-		['Alt', '-']
+		KEYS.DIVIDER
 	)}
 	<!-- Shared wrapper (see TipWrap) so the uploading state stays
 	     keyboard-reachable with its tip while the inner button is disabled. -->
@@ -455,5 +483,5 @@
 	{@render toolButton(RemoveFormatting, 'Clear marks and nodes', false, false, () =>
 		withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
 	)}
-	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', K.FIND, ['F'])}
+	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', K.FIND, KEYS.FIND)}
 </div>

@@ -26,7 +26,7 @@ function makeTracker(overrides: Record<string, unknown> = {}) {
 	const t = createHoverTracker({
 		getMenus: () => editorMenus,
 		getContainerEl: () => document.body,
-		isLinkFormOpen: () => false,
+		isFormOpen: () => false,
 		getMenu: () => menu,
 		getMenuEl: () => null,
 		openMenu: (type, el) => {
@@ -102,7 +102,7 @@ describe('hover tracker', () => {
 
 	it('the open link form suppresses hover-open', () => {
 		vi.useFakeTimers();
-		const { t, opened } = makeTracker({ isLinkFormOpen: () => true });
+		const { t, opened } = makeTracker({ isFormOpen: () => true });
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link));
 		vi.advanceTimersByTime(editorMenus.showDelay + 100);
@@ -164,7 +164,7 @@ describe('hover tracker', () => {
 		const t = createHoverTracker({
 			getMenus: () => editorMenus,
 			getContainerEl: () => document.body,
-			isLinkFormOpen: () => false,
+			isFormOpen: () => false,
 			getMenu: () => menu,
 			getMenuEl: () => null,
 			openMenu: vi.fn(),

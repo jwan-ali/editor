@@ -23,7 +23,7 @@ import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
 import { createEditorActions } from '../actions';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '../constants';
-import { createPanelState, type PaletteId } from './panel.svelte';
+import { createPanelState, isCtxPaletteMenu, type PaletteId } from './panel.svelte';
 import { createToolbarState } from './toolbar.svelte';
 import { createFindState } from './find.svelte';
 import { createContextMenuState } from './context-menu.svelte';
@@ -81,10 +81,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		// Palettes opened from the selection bubble are subordinate to it:
 		// when the bubble dies (any path — selection change, outside press,
 		// blur, Escape, scroll-away), any ctx* palette dies with it.
-		// Prefix-matched (not hardcoded ids) so future ctx palettes orphan too.
 		closeOrphanPalettes: () => {
-			const open = panel.openMenu;
-			if (open?.startsWith('ctx')) panel.closeMenu();
+			if (isCtxPaletteMenu(panel.openMenu)) panel.closeMenu();
 		}
 	});
 	// Canonical hook wiring (uniform with find.panelHooks): the bubble exposes
@@ -105,7 +103,12 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	});
 
 	const tooltip = createTooltipState({ getRootEl: opts.getWrapEl });
-	const tableGrid = createTableGridState(getEditor, panel.closeMenu, () => panel.openTriggerEl);
+	// Scoped closer — see `createTableGridState`'s parameter note.
+	const tableGrid = createTableGridState(
+		getEditor,
+		() => panel.closeIfMenu('table'),
+		() => panel.openTriggerEl
+	);
 
 	// Re-opening the grid starts with a fresh hover: the hover survives the
 	// panel being closed (Escape mid-hover), and the old $effect used to
@@ -113,6 +116,18 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	const unsubTable = panel.setPanelHooks({
 		onOpen: (id) => {
 			if (id === 'table') tableGrid.tableHover = null;
+		}
+	});
+
+	// A `ctx*` palette is opened from the selection bubble, and the bubble is
+	// never opened while menus are disabled — so with the config off, a
+	// displaced ctx palette has no owner left. Close it on the way in. This
+	// used to be an `$effect` in Editor.svelte watching `panel.openMenu` and
+	// writing it, which docs/editor.md explicitly forbids (the slot is the
+	// single source of truth; a hook cannot be bypassed).
+	const unsubCtxGuard = panel.setPanelHooks({
+		onOpen: (id) => {
+			if (isCtxPaletteMenu(id) && !getMenus().enabled) panel.closeMenu();
 		}
 	});
 
@@ -154,6 +169,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		unsubBubble();
 		unsubFindMirror();
 		unsubTable();
+		unsubCtxGuard();
 		// Panel + grid own no timers/listeners (their ResizeObserver/Action
 		// handles tear down with the DOM), but reset the slot + hover so a
 		// remounted host never inherits a stale open panel or preview.

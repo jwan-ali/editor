@@ -39,6 +39,12 @@ export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> 
 	/** Anchor element — requires `type` (compile-time hint; runtime warns in DEV). */
 };
 
+/** Narrow an action's return value to a promise (async copy actions). */
+export function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
+	if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
+	return typeof (value as PromiseLike<unknown>).then === 'function';
+}
+
 /**
  * Dispatch a context-menu registry action by id. Returns the action's result
  * (`false` for unknown ids / missing editors / unsafe-URL rejects; `true`
@@ -54,11 +60,6 @@ export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> 
  * readonly bubbles keep working; programmatic callers must not use this to
  * mutate a readonly doc.
  */
-export function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
-	if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
-	return typeof (value as PromiseLike<unknown>).then === 'function';
-}
-
 export function runContextAction(
 	editor: Editor | null | undefined,
 	id: string,

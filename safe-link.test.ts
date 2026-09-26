@@ -39,9 +39,28 @@ describe('SafeLink.renderMarkdown', () => {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		const render = (SafeLink as any).config.renderMarkdown;
 		const helpers = { renderChildren: () => 'Docs' };
+		// The parens must be percent-encoded: `[D](<…a(b)>)` terminates the
+		// destination early and parses as a different target, so leaving them
+		// literal silently rewrites the link on a markdown round-trip.
 		expect(
 			render({ attrs: { href: 'https://example.com/a(b)', title: 'A "quoted" title' } }, helpers)
-		).toBe('[Docs](<https://example.com/a(b)> "A \\"quoted\\" title")');
+		).toBe('[Docs](<https://example.com/a%28b%29> "A \\"quoted\\" title")');
+	});
+
+	it('coerces a non-string title instead of throwing', () => {
+		// The Link mark declares `title` with no attribute type, so
+		// ProseMirror never coerces it and the stored-content validator only
+		// checks `href`. A numeric title must not break every markdown render
+		// for the whole document.
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const render = (SafeLink as any).config.renderMarkdown;
+		const helpers = { renderChildren: () => 'Docs' };
+		expect(() =>
+			render({ attrs: { href: 'https://example.com', title: 123 } }, helpers)
+		).not.toThrow();
+		expect(render({ attrs: { href: 'https://example.com', title: 123 } }, helpers)).toBe(
+			'[Docs](<https://example.com> "123")'
+		);
 	});
 });
 

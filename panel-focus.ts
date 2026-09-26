@@ -53,9 +53,9 @@ export function focusPanelOnOpen(
 /**
  * Refocus the document after a floating panel closes, without stealing focus
  * the user already moved elsewhere. Deferred one microtask so an outside
- * pointerdown's default focus (and Tab moves) land first: when focus ends up
- * on a host control outside the editor, it stays there; when it ends up on
- * body (keyboard/✕ close of an unmounting panel) or inside the editor, the
+ * pointerdown's default focus (and Tab moves) land first. If focus ended up
+ * on a live element, it stays exactly where it is; if it is about to be lost
+ * to nowhere (body, or the just-unmounted panel's detached node), the
  * document is reclaimed. Previously every close path focused synchronously,
  * which yanked focus off a host field the user had just clicked (the
  * browser's default focus then had to fight it back, with a scroll jump).
@@ -66,7 +66,6 @@ export function focusPanelOnOpen(
  */
 export function deferDocumentRefocus(opts: {
 	getEditor: () => Editor | null;
-	getContainerEl?: () => HTMLElement | null | undefined;
 	getOpenMenu?: () => string | null;
 }): void {
 	const target = opts.getEditor();
@@ -78,19 +77,18 @@ export function deferDocumentRefocus(opts: {
 		if (!current || current !== target || current.isDestroyed) return;
 		if (typeof document !== 'undefined') {
 			const active = document.activeElement as HTMLElement | null;
-			const containerEl = opts.getContainerEl?.();
-			// A detached active element (just-removed panel) is not a host
-			// control — reclaim instead of abandoning focus to body.
-			if (active && active !== document.body && active.isConnected) {
-				if (!containerEl || !containerEl.contains(active)) {
-					// Focus moved to a host control (outside click's default focus,
-					// or a Tab move) — leave it there.
-					return;
-				}
-				// Focus never left the document — reclaiming would only
-				// touch the caret for no reason.
-				return;
-			}
+			// A connected, non-body activeElement means focus is parked
+			// somewhere real. Whether that is a host control (an outside
+			// click's default focus, a Tab move) or the editor's own surface,
+			// the answer is the same: the user moved focus deliberately, so
+			// leave it. Reclaiming would either steal from a host control or
+			// re-focus a surface that already has focus.
+			//
+			// The case this function EXISTS for is the one below: a detached
+			// activeElement (the panel that had focus just unmounted) or plain
+			// body (keyboard/✕ close) — focus is about to be lost to nowhere,
+			// so the document is reclaimed.
+			if (active && active !== document.body && active.isConnected) return;
 		}
 		try {
 			current.chain().focus(undefined, { scrollIntoView: false }).run();

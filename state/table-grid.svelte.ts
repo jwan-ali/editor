@@ -16,6 +16,10 @@ const GRID_STEP: Record<string, [number, number]> = {
 
 export function createTableGridState(
 	getEditor: () => Editor | null,
+	/** Scoped closer: closes the slot ONLY while this grid still owns it.
+	 * A keydown can land in the frame after a panel swap (Svelte unmounts the
+	 * displaced panel asynchronously), and an unscoped `closeMenu` would shut
+	 * whatever panel took the slot. The shell wires `() => panel.closeIfMenu('table')`. */
 	closeMenu: () => void,
 	getOpenTriggerEl: () => HTMLElement | null
 ) {
@@ -30,8 +34,16 @@ export function createTableGridState(
 		const editor = getEditor();
 		if (!editor || editor.isDestroyed || !hover) return;
 		const { rows, cols } = hover;
-		if (editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run() === false)
+		// The one editor-mutating `.run()` in the state layer that was not
+		// guarded; a throw here escaped through Svelte's event dispatch with
+		// the panel already open and the preview gone.
+		try {
+			if (editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run() === false)
+				return;
+		} catch (error) {
+			console.error('Editor: table insert failed.', error);
 			return;
+		}
 		closeMenu();
 	}
 

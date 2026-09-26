@@ -13,6 +13,7 @@ import { composedElementFromEvent, selectImageElement } from '../menu-dom';
 import { roveFocus } from '../roving';
 import { deferDocumentRefocus } from '../panel-focus';
 import { createHoverTracker } from './hover.svelte';
+import { createRafCoalescer } from './raf-coalesce';
 
 export type ContextMenuState = {
 	/** The bubble only ever targets link/image (hover + readonly click) or
@@ -119,10 +120,6 @@ export function createContextMenuState(opts: {
 		hover.onWindowPointerMove(e, openPanelEl);
 	}
 
-	function clearHoverTimers() {
-		hover.clearTimers();
-	}
-
 	//
 	// Every write to `contextMenu` goes through this funnel. `null` closes
 	// the menu and releases its anchor; the selection bubble's palettes
@@ -174,13 +171,19 @@ export function createContextMenuState(opts: {
 	}
 
 	async function focusContextMenu() {
-		if (!contextMenu) return;
+		if (!contextMenu || destroyed) return;
 		keepOpenForKeyboardFocus = true;
-		await tick();
-		roveFocus(contextMenuEl, '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex="0"]', null, 1);
-		queueMicrotask(() => {
-			keepOpenForKeyboardFocus = false;
-		});
+		try {
+			await tick();
+			// The state may have closed (or been torn down) across the tick;
+			// roving a detached node would strand the keyboard.
+			if (destroyed || !contextMenu) return;
+			roveFocus(contextMenuEl, '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex="0"]', null, 1);
+		} finally {
+			queueMicrotask(() => {
+				keepOpenForKeyboardFocus = false;
+			});
+		}
 	}
 
 	function openContextMenu(type: 'link' | 'image' | 'text', el: HTMLElement) {
@@ -281,29 +284,22 @@ export function createContextMenuState(opts: {
 		}
 	}
 
-	let refreshPending = false;
-	let refreshRaf: ReturnType<typeof requestAnimationFrame> | undefined;
 	let destroyed = false;
+	const refreshCoalescer = createRafCoalescer();
 
 	/** Coalesced to next frame — for `transaction`/`selectionUpdate` (both
 	 * fire per keystroke, and each refresh does `coordsAtPos` layout reads).
-	 * Same idiom as the toolbar's `refreshToolbarDeferred`; the immediate
+	 * Same shared `createRafCoalescer` as the toolbar; the immediate
 	 * `refreshContextMenu` stays for the hover grace-close path and tests. */
 	function refreshContextMenuDeferred() {
-		if (destroyed || refreshPending) return;
-		refreshPending = true;
-		refreshRaf = requestAnimationFrame(() => {
-			refreshPending = false;
-			refreshRaf = undefined;
+		refreshCoalescer.schedule(() => {
 			if (destroyed) return;
 			refreshContextMenu();
 		});
 	}
 
 	function cancelDeferred() {
-		if (refreshRaf !== undefined) cancelAnimationFrame(refreshRaf);
-		refreshRaf = undefined;
-		refreshPending = false;
+		refreshCoalescer.cancel();
 	}
 
 	/** Floating surfaces may only follow their anchor while the anchor is
@@ -433,9 +429,14 @@ export function createContextMenuState(opts: {
 			}
 			contextImageAlt = alt;
 			contextImageAltOpen = true;
-			void tick().then(() => {
-				if (contextImageAltOpen) contextImageAltInput?.focus();
-			});
+			// `tick()` rejects when any $effect throws, so the trailing catch
+			// keeps a torn-down tick off the unhandled-rejection path — every
+			// sibling async continuation in this file does the same.
+			void tick()
+				.then(() => {
+					if (contextImageAltOpen) contextImageAltInput?.focus();
+				})
+				.catch(() => {});
 			return true;
 		}
 		if (action.hook === 'bubbleLink' || action.hook === 'editLink') {
@@ -471,6 +472,12 @@ export function createContextMenuState(opts: {
 						// Stale open (A → quickly B): A's tick must not reseed B's
 						// URL/text. Bail when the bubble moved to another anchor.
 						if (contextMenu && contextMenu.el !== anchorEl) return;
+						// …and when the editor behind this form was replaced
+						// (the load-failure Retry builds a new instance). Reading
+						// `getAttributes` off the old one would write the detached
+						// document's href into the live form. This is the same
+						// identity + destroyed pair `panel-focus.ts` checks.
+						if (editor.isDestroyed || opts.getEditor() !== editor) return;
 						try {
 							const href = editor.getAttributes('link').href;
 							if (typeof href === 'string' && href) {
@@ -620,7 +627,6 @@ export function createContextMenuState(opts: {
 			if (opts.getOpenMenu()) return;
 			deferDocumentRefocus({
 				getEditor: opts.getEditor,
-				getContainerEl: opts.getContainerEl,
 				getOpenMenu: opts.getOpenMenu
 			});
 		}
@@ -728,7 +734,7 @@ export function createContextMenuState(opts: {
 			contextImageAltOpen = false;
 			contextLinkHasLink = false;
 			linkDraftTarget = null;
-			cancelDeferred();
+			refreshCoalescer.destroy();
 			clearTimeout(liveTimer);
 			liveTimer = undefined;
 			liveMessage = '';
@@ -740,8 +746,7 @@ export function createContextMenuState(opts: {
 		onDocPointerUp,
 		runMenuAction,
 		openLinkForm,
-		panelHooks,
-		clearHoverTimers
+		panelHooks
 	};
 }
 

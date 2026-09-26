@@ -173,6 +173,9 @@ describe('ContextBubble table section', () => {
 				expect(el.style.left).toBe('716px');
 				window.innerWidth = 500;
 				window.dispatchEvent(new Event('resize'));
+				// The viewport sync is rAF-coalesced (a resize burst fires many
+				// events and each one is a layout read).
+				await new Promise((r) => requestAnimationFrame(() => r(null)));
 				await tick();
 				// The 600px bubble no longer fits: pinned to the margin → center 308.
 				expect(el.style.left).toBe('308px');

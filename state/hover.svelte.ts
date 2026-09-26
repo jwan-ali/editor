@@ -16,7 +16,6 @@ export function createHoverTracker(opts: {
 	getMenus: () => EditorMenusConfig;
 	getContainerEl: () => HTMLElement | null | undefined;
 	isFormOpen?: () => boolean;
-	isLinkFormOpen?: () => boolean;
 	/** Current bubble, if any — grace-close applies to link/image menus only. */
 	getMenu: () => ContextMenuState | null;
 	/** The bubble's DOM element (a pointer over the menu counts as "on it"). */
@@ -48,7 +47,7 @@ export function createHoverTracker(opts: {
 	}
 
 	function isFormOpen(): boolean {
-		return Boolean(opts.isFormOpen?.() ?? opts.isLinkFormOpen?.() ?? false);
+		return Boolean(opts.isFormOpen?.() ?? false);
 	}
 
 	// Hover tracking: arm the open timer for the link/image under the pointer.
@@ -190,7 +189,14 @@ export function createHoverTracker(opts: {
 		closeGraceTimer = undefined;
 	}
 
-	return { onWindowPointerMove, clearTimers };
+	// `createHoverTracker` is a supported rewire seam (see `internals.ts`), so
+	// it needs a teardown entry point like every other factory here — it owns
+	// two timers and `clearTimers` alone reads as an internal detail. Idempotent.
+	function destroy() {
+		clearTimers();
+	}
+
+	return { onWindowPointerMove, clearTimers, destroy };
 }
 
 export type HoverTracker = ReturnType<typeof createHoverTracker>;

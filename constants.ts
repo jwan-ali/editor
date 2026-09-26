@@ -44,6 +44,24 @@ export const IMAGE_INSERTED_MESSAGE = 'Image inserted.';
 
 export const IMAGE_INSERT_FAILED_MESSAGE = 'Image could not be inserted.';
 
+/** Oversized file. A function so the size and the cap cannot drift apart
+ * (the value is derived from `MAX_IMAGE_BYTES`, which the same message names). */
+export function imageTooLargeMessage(bytes: number): string {
+	return `Image too large (${(bytes / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_IMAGE_MB} MB).`;
+}
+
+/** Non-2xx from the upload endpoint. `status` only — the response body is
+ * server-controlled and unbounded, and this string lands in a polite live
+ * region, so an arbitrary server message must not be concatenated into an
+ * a11y announcement. The raw response is the server's own log to keep. */
+export function imageUploadHttpMessage(status: number): string {
+	return `Image upload failed (HTTP ${status}).`;
+}
+
+export const IMAGE_UPLOAD_TIMEOUT_MESSAGE = 'Image upload timed out.';
+export const IMAGE_UPLOAD_FAILED_MESSAGE = 'Image upload failed.';
+export const IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE = 'Image upload failed: unexpected server response.';
+
 /** Summary notice after a multi-image paste/drop batch that fully succeeds. */
 export function imagesInsertedMessage(count: number): string {
 	return `${count} ${count === 1 ? 'image' : 'images'} inserted.`;

@@ -61,7 +61,11 @@
 	const isImage = $derived(bubble.contextMenu?.type === 'image');
 	const liveHref = $derived(bubble.linkHref || bubble.contextMenu?.href || '');
 	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
-	const editLinkAction: ContextMenuAction = { id: 'editLink', label: 'Edit', hook: 'editLink' };
+	// `editLink` now comes from the SAME registry as every other bubble action
+	// (it renders inside the shared `{#each}` with no bespoke button), so a host
+	// that relabels it via `menus.link.edit` or overrides it through
+	// `registerContextAction` is honored. It used to be a hand-built literal
+	// outside the loop, which silently ignored both.
 
 	// Viewport clamping for the centered bubble: the template anchors it at
 	// the midpoint and centers via translate(-50%), so an edge anchor would
@@ -97,12 +101,22 @@
 			}
 		});
 	}
+	// One content key instead of a hand-maintained `void` list: the old list
+	// missed any `menus` change that kept the action count identical, and every
+	// content swap tore down + rebuilt the ResizeObserver and cancelled the
+	// pending measure frame.
+	const contentKey = $derived(
+		[
+			isLink,
+			isImage,
+			bubble.contextLinkOpen,
+			bubble.contextImageAltOpen,
+			actions.map((a) => a.id).join(','),
+			tableActions.map((a) => a.id).join(',')
+		].join('|')
+	);
 	$effect(() => {
-		void actions.length;
-		void isLink;
-		void isImage;
-		void bubble.contextLinkOpen;
-		void bubble.contextImageAltOpen;
+		void contentKey;
 		const el = bubble.contextMenuEl;
 		// Sync on open (one rect read — first paint must clamp correctly), rAF
 		// for the resize bursts after it.
@@ -124,21 +138,35 @@
 			}
 		};
 	});
-	// iOS keyboards resize visualViewport without a window.resize: re-clamp
-	// X and re-evaluate the flip (the keyboard can cover a below-flipped
-	// bubble).
+	// iOS keyboards resize visualViewport without a window.resize, so both
+	// events feed the same two numbers. This is the component's ONLY viewport
+	// listener: it tracks the dims the clamp math derives from, nothing else.
+	// Repositioning the bubble (`repositionContextMenu`) is
+	// `doc-listeners.ts`'s job — it already coalesces scroll/resize/
+	// visualViewport into one rAF run per frame, so calling it from here too
+	// (as two uncoalesced listeners used to) doubled the work per event and
+	// the two paths could disagree about the final position.
 	$effect(() => {
-		const vv = typeof window !== 'undefined' ? window.visualViewport : null;
-		if (!vv) return;
-		const onResize = () => {
-			// Prefer the visual viewport (iOS keyboards resize it without a
-			// window resize); fall back to the layout viewport.
-			viewportW = Math.round(vv.width || window.innerWidth);
-			viewportH = Math.round(vv.height || window.innerHeight);
-			bubble.repositionContextMenu();
+		if (typeof window === 'undefined') return;
+		const vv = window.visualViewport;
+		let raf: ReturnType<typeof requestAnimationFrame> | undefined;
+		const sync = () => {
+			if (raf !== undefined) return;
+			raf = requestAnimationFrame(() => {
+				raf = undefined;
+				// Single read site (visualViewport-aware for the mobile keyboard).
+				const vp = getViewport();
+				viewportW = vp.width;
+				viewportH = vp.height;
+			});
 		};
-		vv.addEventListener('resize', onResize);
-		return () => vv.removeEventListener('resize', onResize);
+		window.addEventListener('resize', sync);
+		vv?.addEventListener('resize', sync);
+		return () => {
+			if (raf !== undefined) cancelAnimationFrame(raf);
+			window.removeEventListener('resize', sync);
+			vv?.removeEventListener('resize', sync);
+		};
 	});
 	const clampedX = $derived.by(() => {
 		const menu = bubble.contextMenu;
@@ -368,44 +396,33 @@
 		</div>
 		<div class="ed-linkcard-actions">
 			{#each actions as action (action.id)}
-				{#if action.id !== 'editLink'}
-					{@const unsafeOpen = action.id === 'open' && !isSafeHref(liveTargetUrl)}
-					{@const copied = isCopyAction(action.id) && copiedFor(action.id)}
-					{@const cardTip = unsafeOpen ? 'Unsafe link — not opened' : action.label}
-					<!-- Shared wrapper (see TipWrap): the copy confirmation
-					     announces via the live region — the accessible name
-					     keeps the action (`Copy URL — copied`) instead of
-					     flipping to bare "Copied". -->
-					<TipWrap tip={cardTip} disabled={unsafeOpen} label={cardTip}>
-						<button
-							type="button"
-							class="ed-linkcard-act"
-							class:ed-danger={action.danger}
-							disabled={unsafeOpen}
-							aria-label={copied ? `${action.label} — copied` : cardTip}
-							onclick={() => runBubbleAction(action)}
-						>
-							{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
-							<!-- Stable label: the copy confirmation announces
-							     via the live region — flipping the visual to
-							     bare "Copied" loses which action confirmed. -->
-							<span>{action.label}</span>
-							{#if copied}<Check class="ed-ic ed-copy-check" aria-hidden="true" />{/if}
-						</button>
-					</TipWrap>
-				{/if}
+				{@const unsafeOpen = action.id === 'open' && !isSafeHref(liveTargetUrl)}
+				{@const copied = isCopyAction(action.id) && copiedFor(action.id)}
+				<!-- WCAG 2.5.3 (Label in Name): the accessible name must
+				     CONTAIN the visible label. The reason rides in
+				     `aria-describedby` via the TipWrap tip, never in the
+				     name — naming the button "Unsafe link — not opened"
+				     breaks voice control ("click Open link") and leaves AT
+				     announcing a label with no visible counterpart. -->
+				{@const cardTip = unsafeOpen ? 'Unsafe link — not opened' : action.label}
+				<TipWrap tip={cardTip} disabled={unsafeOpen} label={action.label}>
+					<button
+						type="button"
+						class="ed-linkcard-act"
+						class:ed-danger={action.danger}
+						disabled={unsafeOpen}
+						aria-label={copied ? `${action.label} — copied` : action.label}
+						onclick={() => runBubbleAction(action)}
+					>
+						{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
+						<!-- Stable label: the copy confirmation announces
+						     via the live region — flipping the visual to
+						     bare "Copied" loses which action confirmed. -->
+						<span>{action.label}</span>
+						{#if copied}<Check class="ed-ic ed-copy-check" aria-hidden="true" />{/if}
+					</button>
+				</TipWrap>
 			{/each}
-			{#if !readonly && actions.some((action) => action.id === 'editLink')}
-				<button
-					type="button"
-					class="ed-linkcard-act"
-					aria-label="Edit link"
-					data-tip="Edit link"
-					onclick={() => runBubbleAction(editLinkAction)}
-				>
-					<span>Edit</span>
-				</button>
-			{/if}
 		</div>
 	</div>
 {/snippet}
@@ -492,14 +509,6 @@
 	</div>
 {/snippet}
 
-<svelte:window
-	onresize={() => {
-		// Single read site (visualViewport-aware for the mobile keyboard).
-		const vp = getViewport();
-		viewportW = vp.width;
-		viewportH = vp.height;
-	}}
-/>
 {#if bubble.contextMenu && (actions.length > 0 || tableActions.length > 0)}
 	{@const showCard = isLink && !bubble.contextLinkOpen}
 	{@const showForm =
@@ -511,8 +520,9 @@
 		class="ed-bubble"
 		class:below={bubble.contextMenu.below}
 		class:ed-bubble--card={showCard}
-		style="left: {clampedX}px; top: {clampedY}px;"
-		role={showForm || showImageForm ? 'dialog' : 'toolbar'}
+		style:left={`${clampedX}px`}
+		style:top={`${clampedY}px`}
+		role={showCard || showForm || showImageForm ? 'dialog' : 'toolbar'}
 		aria-label={showCard
 			? 'Link preview'
 			: showImageForm
@@ -520,7 +530,7 @@
 				: showForm
 					? 'Edit link'
 					: 'Editor actions'}
-		aria-orientation={showForm || showImageForm ? undefined : 'horizontal'}
+		aria-orientation={showCard || showForm || showImageForm ? undefined : 'horizontal'}
 		tabindex="-1"
 		onpointerdown={(e) => {
 			// Buttons preventDefault to keep editor focus; links/inputs keep

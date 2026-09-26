@@ -54,7 +54,12 @@ import {
 	setUploadLockPhase
 } from './upload-lock';
 
-export { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
+// NOTE: `setSlashErrorHandler` / `setSlashUploadHandler` are deliberately
+// NOT re-exported here. Their canonical home is `./slash-handlers`, which both
+// production callers already import — re-exporting them from this module (which
+// statically pulls @tiptap/core, @tiptap/suggestion and SlashCommandList.svelte)
+// would hand any consumer a path that silently undoes the deferred-import
+// contract in mount-editor.ts.
 
 /** Test seam: whether an upload owned by this editor is currently in flight. */
 export function isSlashUploadInFlight(editor: Editor): boolean {
@@ -562,19 +567,24 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								return true;
 							}
 							if (!state.items.length) return false;
+							// Modified Tab/Enter belong to the browser/host:
+							// Cmd+Tab (background tab / app switcher) and
+							// Shift+Enter (soft line break) must not be swallowed.
+							// Same rule the arrow/Home/End branches below apply.
+							const modified = event.ctrlKey || event.metaKey || event.altKey;
 							// Plain Tab selects the active item (like Enter):
 							// without this the key falls through to the editor
 							// (focus jump) with the palette still open. Shift+Tab
 							// is left to the browser (reverse tab-out) — hijacking
 							// it would trap keyboard users in the palette.
-							if (event.key === 'Tab' && !event.shiftKey) {
+							if (event.key === 'Tab' && !event.shiftKey && !modified) {
 								event.preventDefault();
 								if (!isImageUploadingRow(state, state.selectedIndex)) {
 									state.onSelect(state.selectedIndex);
 								}
 								return true;
 							}
-							if (event.key === 'Tab' && event.shiftKey) {
+							if (event.key === 'Tab' && (event.shiftKey || modified)) {
 								exitSuggestion(view, slashCommandKey);
 								return true;
 							}
@@ -606,7 +616,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								setSelectedIndex(state, lastSelectable(state));
 								return true;
 							}
-							if (event.key === 'Enter') {
+							if (event.key === 'Enter' && !modified) {
 								event.preventDefault();
 								if (!isImageUploadingRow(state, state.selectedIndex)) {
 									state.onSelect(state.selectedIndex);

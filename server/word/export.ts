@@ -57,15 +57,22 @@ function exportImageMime(name: string, bytes: Buffer): string | null {
 async function inlineLocalExportImages(
 	node: JSONContent,
 	uploadsDir: string,
-	budget: ExportImageBudget
+	budget: ExportImageBudget,
+	depth = 0
 ): Promise<JSONContent> {
 	const source = isRecord(node) ? node : emptyDoc();
 	const attrs = isRecord(source.attrs) ? { ...source.attrs } : {};
+	// Did anything about THIS node change? Only nodes on the spine to a
+	// rewritten image need a fresh object — rebuilding the whole tree would
+	// double peak memory on a 10 MB document and await once per node for no
+	// reason.
+	let changed = false;
 	if (
 		source.type === 'image' &&
 		typeof attrs.src === 'string' &&
 		attrs.src.startsWith('/uploads/')
 	) {
+		changed = true;
 		const name = exportImageName(attrs.src);
 		if (!name) {
 			attrs.src = '';
@@ -107,10 +114,24 @@ async function inlineLocalExportImages(
 	}
 	const content: JSONContent[] = [];
 	if (Array.isArray(source.content)) {
+		if (depth >= MAX_CONTENT_DEPTH) {
+			// Past the cap: keep the subtree verbatim (no descent, no
+			// embedding) so a pathological document renders truncated rather
+			// than overflowing the stack.
+			return source as JSONContent;
+		}
 		for (const child of source.content) {
-			content.push(await inlineLocalExportImages(child as JSONContent, uploadsDir, budget));
+			const next = await inlineLocalExportImages(
+				child as JSONContent,
+				uploadsDir,
+				budget,
+				depth + 1
+			);
+			if (next !== child) changed = true;
+			content.push(next);
 		}
 	}
+	if (!changed) return source as JSONContent;
 	return {
 		...source,
 		...(Object.keys(attrs).length ? { attrs } : {}),
@@ -122,14 +143,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-function isContentNode(value: unknown): value is JSONContent {
+/**
+ * Hard cap on how deep a stored document tree may nest before the walkers
+ * below refuse to descend. Every legitimate ProseMirror document is a few
+ * levels deep; a pathologically nested one (tens of thousands of stacked
+ * `blockquote`s, still well inside `MAX_PAGE_CONTENT_BYTES`) would blow the
+ * call stack and surface as a 500 rather than the documented "empty document
+ * for a malformed tree" fallback. Past the cap the node is kept but not
+ * walked, so the document still renders (truncated) instead of vanishing.
+ */
+const MAX_CONTENT_DEPTH = 100;
+
+function isContentNode(value: unknown, depth = 0): value is JSONContent {
+	if (depth > MAX_CONTENT_DEPTH) return false;
 	if (!isRecord(value) || typeof value.type !== 'string') return false;
 	if (value.content !== undefined && !Array.isArray(value.content)) return false;
 	if (value.attrs !== undefined && !isRecord(value.attrs)) return false;
-	return (value.content ?? []).every((child) => isContentNode(child));
+	return (value.content ?? []).every((child) => isContentNode(child, depth + 1));
 }
 
-export function sanitizeExportImages(node: JSONContent): JSONContent {
+export function sanitizeExportImages(node: JSONContent, depth = 0): JSONContent {
 	const source = isRecord(node) ? node : emptyDoc();
 	const attrs = isRecord(source.attrs) ? { ...source.attrs } : {};
 	if (source.type === 'image' && typeof attrs.src === 'string') {
@@ -138,8 +171,13 @@ export function sanitizeExportImages(node: JSONContent): JSONContent {
 		if (!(src.startsWith('/uploads/') || /^data:image\/(?:png|jpeg|jpg|webp);/i.test(src)))
 			attrs.src = '';
 	}
+	if (depth >= MAX_CONTENT_DEPTH) {
+		// Too deep to inspect further: drop the subtree rather than recurse.
+		const { content: _dropped, ...shallow } = source;
+		return { ...shallow, ...(Object.keys(attrs).length ? { attrs } : {}) } as JSONContent;
+	}
 	const content = Array.isArray(source.content)
-		? source.content.map((child) => sanitizeExportImages(child as JSONContent))
+		? source.content.map((child) => sanitizeExportImages(child as JSONContent, depth + 1))
 		: undefined;
 	return {
 		...source,
@@ -159,12 +197,15 @@ function safeParseContent(content: string): JSONContent {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(content);
+		// `isContentNode` walks the whole tree. It is depth-capped, but keep it
+		// inside the same try so any other surprise in an attacker-shaped
+		// document still degrades to an empty doc instead of a 500.
+		if (!isContentNode(parsed) || parsed.type !== 'doc') {
+			console.warn('Editor: stored content is not a valid document — exporting an empty document.');
+			return emptyDoc();
+		}
 	} catch {
 		console.warn('Editor: stored content is not valid JSON — exporting an empty document.');
-		return emptyDoc();
-	}
-	if (!isContentNode(parsed) || parsed.type !== 'doc') {
-		console.warn('Editor: stored content is not a valid document — exporting an empty document.');
 		return emptyDoc();
 	}
 	return parsed;
@@ -227,11 +268,17 @@ export async function pageContentToDocx(
 }
 
 async function docToHtml(doc: JSONContent): Promise<string> {
+	// The renderer and the extension set are loaded OUTSIDE the try on
+	// purpose. A chunk-load failure here (stale deploy, offline CDN, version
+	// skew) is not "malformed content" — swallowing it would return a valid,
+	// empty-looking .docx with a 200 and lose the whole page silently. Let it
+	// reject so the route surfaces a real failure; only a genuine render error
+	// on a valid tree degrades to an empty paragraph.
+	const [{ generateHTML }, { createExportExtensions }] = await Promise.all([
+		import('@tiptap/html'),
+		import('../../extensions')
+	]);
 	try {
-		const [{ generateHTML }, { createExportExtensions }] = await Promise.all([
-			import('@tiptap/html'),
-			import('../../extensions')
-		]);
 		return generateHTML(doc, await createExportExtensions());
 	} catch (error) {
 		console.warn('Editor: stored content could not be rendered for DOCX export.', error);

@@ -290,8 +290,11 @@ export function createFindState(
 			// leave `current.from` past the new document end (or the editor
 			// destroyed), where coordsAtPos throws — clamp into range and
 			// bail on anything still unresolvable instead of rejecting into
-			// the rAF callback.
-			if (editor.isDestroyed) return;
+			// the rAF callback. The identity check matters as much as the
+			// destroyed check: a remount (the load-failure Retry path builds a
+			// new Editor) between schedule and run would scroll the OLD
+			// instance's document, which is detached and scrolls nowhere.
+			if (editor.isDestroyed || getEditor() !== editor) return;
 			let top: number;
 			let bottom: number;
 			try {
@@ -401,7 +404,6 @@ export function createFindState(
 		if (getPanel()?.openMenu) return;
 		deferDocumentRefocus({
 			getEditor,
-			getContainerEl,
 			getOpenMenu: () => getPanel()?.openMenu ?? null
 		});
 	}

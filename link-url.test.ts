@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { applyLink, isSafeHref, normalizeUrl, openInNewTab } from './link-url';
+import { applyLink, isSafeHref, isSameOriginUrl, normalizeUrl, openInNewTab } from './link-url';
 
 describe('normalizeUrl', () => {
 	it('leaves absolute http/https URLs untouched', () => {
@@ -217,6 +217,74 @@ describe('isSafeHref', () => {
 		}
 		expect(isSafeHref('')).toBe(false);
 		expect(isSafeHref(null)).toBe(false);
+	});
+
+	it('classifies backslash and whitespace-obfuscated relatives as the parser does', () => {
+		// The prefix branches test the parser view (C0/DEL/space removed,
+		// `\` folded to `/`), so these are recognized as what they really are
+		// rather than as innocent root-relative paths. A single leading
+		// backslash is just a separator (`\evil.com/x` → `/evil.com/x`, still
+		// same-origin); TWO of them are an authority marker and go off-origin.
+		const oneBackslash = String.raw`\evil.com/x`;
+		const twoBackslashes = String.raw`\\evil.com/x`;
+		for (const relative of [
+			'/kb/page',
+			'/kb/my page',
+			'/\n//evil.com/x',
+			oneBackslash,
+			twoBackslashes,
+			String.raw`/\/evil.com/x`
+		]) {
+			expect(isSafeHref(relative)).toBe(true);
+		}
+		// …but the off-origin ones are not same-origin, which is the
+		// distinction `isSameOriginUrl` exists to make.
+		expect(isSameOriginUrl('/kb/page')).toBe(true);
+		expect(isSameOriginUrl('/kb/my page')).toBe(true);
+		expect(isSameOriginUrl(oneBackslash)).toBe(true);
+		expect(isSameOriginUrl('//evil.com/x')).toBe(false);
+		expect(isSameOriginUrl(String.raw`/\/evil.com/x`)).toBe(false);
+		expect(isSameOriginUrl('/\n//evil.com/x')).toBe(false);
+		expect(isSameOriginUrl(twoBackslashes)).toBe(false);
+		expect(isSameOriginUrl('https://cdn.example.com/a.png')).toBe(true);
+	});
+
+	it('never lets a backslash smuggle a scheme past the gate', () => {
+		// A `\` can never *start* a scheme, so this is relative, not
+		// executable — and it stays same-origin (`/javascript:alert(1)`).
+		expect(isSafeHref(String.raw`\javascript:alert(1)`)).toBe(true);
+		expect(isSafeHref(String.raw`\\javascript:alert(1)`)).toBe(true);
+		expect(isSameOriginUrl(String.raw`\javascript:alert(1)`)).toBe(true);
+		// `normalizeUrl` returns the two-backslash form verbatim (it IS
+		// protocol-relative) rather than letting the bare-domain branch
+		// prepend `https://` and produce a value that displays as a path but
+		// navigates off-origin.
+		const offOrigin = String.raw`\\evil.com/x`;
+		expect(normalizeUrl(offOrigin)).toBe(offOrigin);
+		expect(new URL(normalizeUrl(offOrigin), 'https://host.example/kb/x').host).toBe('evil.com');
+	});
+});
+
+describe('isSameOriginUrl', () => {
+	it('accepts absolute http(s) and same-origin relative shapes only', () => {
+		for (const ok of [
+			'https://example.com/a.png',
+			'http://example.com/a.png',
+			'/uploads/a.png',
+			'./a.png',
+			'../a.png'
+		]) {
+			expect(isSameOriginUrl(ok)).toBe(true);
+		}
+		for (const bad of [
+			'//evil.com/a.png',
+			'javascript:alert(1)',
+			'data:image/png;base64,AAA',
+			'',
+			null
+		]) {
+			expect(isSameOriginUrl(bad)).toBe(false);
+		}
 	});
 });
 

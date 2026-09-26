@@ -109,10 +109,19 @@ export {
 } from './upload';
 
 // --- Slash palette (for a host that wants to rewire the command list) ---
+// `SlashCommand` is here because a host composing its own extension set cannot
+// add the palette without it, and `internals` is the supported seam. The
+// handler registry (`setSlashErrorHandler` / `setSlashUploadHandler`) is
+// deliberately NOT re-exported from `slash-command.svelte` — its canonical
+// home is `$lib/editor/slash-handlers`, which a host can import without
+// pulling the tiptap suggestion graph into an eager chunk.
 export {
+	SlashCommand,
 	slashCommands,
 	filterCommands,
 	isSlashUploadInFlight,
+	isImageUploadingRow,
+	setSelectedIndex,
 	type SlashCommandItem,
 	type SlashCommandPopupState
 } from './slash-command.svelte';
@@ -122,6 +131,8 @@ export { focusPanelOnOpen, deferDocumentRefocus } from './panel-focus';
 
 // --- Placement / a11y primitives ---
 export {
+	ROVE_BUTTON_SELECTOR,
+	BUBBLE_ROVE_SELECTOR,
 	wrapIndex,
 	roveFocus,
 	focusEdge,
@@ -142,6 +153,7 @@ export {
 	TOOLTIP_FLIP_PX,
 	HOVER_CLOSE_GRACE_MS,
 	TOOLTIP_DELAY_MS,
+	TOUCH_FOCUS_QUIET_MS,
 	SLASH_POPUP_Z_INDEX,
 	PANEL_GAP_PX,
 	PANEL_UNANCHORED_TOP_OFFSET_PX,

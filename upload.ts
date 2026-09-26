@@ -3,14 +3,19 @@
 // slash-command.svelte.ts).
 
 import type { Editor } from '@tiptap/core';
+import { isSameOriginUrl } from './link-url';
 import {
 	MAX_IMAGE_BYTES,
-	MAX_IMAGE_MB,
 	IMAGE_INSERT_FAILED_MESSAGE,
+	IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE,
+	IMAGE_UPLOAD_FAILED_MESSAGE,
+	IMAGE_UPLOAD_TIMEOUT_MESSAGE,
 	NON_IMAGE_MESSAGE,
 	SVG_NOT_SUPPORTED_MESSAGE,
 	UNSUPPORTED_IMAGE_MESSAGE,
-	UPLOAD_NOT_CONFIGURED_MESSAGE
+	UPLOAD_NOT_CONFIGURED_MESSAGE,
+	imageTooLargeMessage,
+	imageUploadHttpMessage
 } from './constants';
 
 /**
@@ -20,19 +25,16 @@ import {
  */
 export type UploadResult = { url: string } | { error: string };
 
-function isSafeImageUrl(value: string): boolean {
-	if (/^https?:\/\//i.test(value)) return true;
-	return (
-		(value.startsWith('/') && !value.startsWith('//')) ||
-		value.startsWith('./') ||
-		value.startsWith('../')
-	);
-}
+// A returned `url` is inserted as an `<img src>`, i.e. a silent subresource
+// fetch, so it must be same-origin. The gate lives in `link-url.ts` next to
+// `isSafeHref` because the two must answer "where does this URL point" the
+// same way; only the protocol-relative allowance differs, and the reason is
+// documented there (navigation vs. beacon).
 
 function isUploadResult(value: unknown): value is UploadResult {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
 	const result = value as Record<string, unknown>;
-	if ('url' in result) return typeof result.url === 'string' && isSafeImageUrl(result.url);
+	if ('url' in result) return typeof result.url === 'string' && isSameOriginUrl(result.url);
 	return typeof result.error === 'string';
 }
 
@@ -214,10 +216,7 @@ export async function uploadImageFile(
 	if (mime === 'image/svg+xml') return { error: SVG_NOT_SUPPORTED_MESSAGE };
 	if (mime === 'image/gif') return { error: UNSUPPORTED_IMAGE_MESSAGE };
 	if (mime && !mime.startsWith('image/')) return { error: NON_IMAGE_MESSAGE };
-	if (file.size > MAX_IMAGE_BYTES)
-		return {
-			error: `Image too large (${(file.size / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_IMAGE_MB} MB).`
-		};
+	if (file.size > MAX_IMAGE_BYTES) return { error: imageTooLargeMessage(file.size) };
 	const requestController = new AbortController();
 	let timedOut = false;
 	const abortRequest = () => requestController.abort();
@@ -235,13 +234,15 @@ export async function uploadImageFile(
 			signal: requestController.signal
 		});
 		if (!res.ok) {
-			const body = (await res.json().catch(() => null)) as { message?: string } | null;
-			const detail = body?.message ? ` ${body.message}` : '';
-			return { error: `Image upload failed (HTTP ${res.status}).${detail}`.trim() };
+			// Drain the body so the connection can be reused, but do NOT put it
+			// in the message: it is unbounded server-controlled text and this
+			// string is announced in a polite live region.
+			await res.json().catch(() => null);
+			return { error: imageUploadHttpMessage(res.status) };
 		}
 		const body = (await res.json().catch(() => null)) as { url?: unknown } | null;
-		if (!body || typeof body.url !== 'string' || !body.url || !isSafeImageUrl(body.url)) {
-			return { error: 'Image upload failed: unexpected server response.' };
+		if (!body || typeof body.url !== 'string' || !body.url || !isSameOriginUrl(body.url)) {
+			return { error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE };
 		}
 		return { url: body.url };
 	} catch (err) {
@@ -249,9 +250,9 @@ export async function uploadImageFile(
 			err && typeof err === 'object' && 'name' in err && err.name === 'AbortError'
 		);
 		if (signal?.aborted && !timedOut) return { error: '' };
-		if (timedOut || isAbortError) return { error: 'Image upload timed out.' };
+		if (timedOut || isAbortError) return { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
 		console.error('Editor: image upload failed.', err);
-		return { error: 'Image upload failed.' };
+		return { error: IMAGE_UPLOAD_FAILED_MESSAGE };
 	} finally {
 		clearTimeout(timeout);
 		signal?.removeEventListener('abort', abortRequest);
@@ -289,7 +290,15 @@ export async function uploadAndInsertImage(
 	const onTransaction = (payload: {
 		transaction: { mapping: { map: (pos: number, assoc?: number) => number } };
 	}) => {
-		if (insertAt !== null) insertAt = payload.transaction.mapping.map(insertAt, -1);
+		if (insertAt === null) return;
+		// The initial value is `Number.isFinite`-checked; every remap must be
+		// too. A `NaN` here reached `Math.max(0, Math.min(NaN, size))` →
+		// `insertContentAt({ from: NaN })`, which only the blanket catch
+		// stopped — and it then reported a misleading IMAGE_INSERT_FAILED for
+		// what is not an error. (Negative results are clamped; NaN was the
+		// asymmetry that gave it away.)
+		const mapped = payload.transaction.mapping.map(insertAt, -1);
+		if (Number.isFinite(mapped)) insertAt = mapped;
 	};
 	try {
 		editor.on('transaction', onTransaction);
@@ -308,7 +317,7 @@ export async function uploadAndInsertImage(
 		result = await upload(file, signal);
 	} catch (err) {
 		console.error('Editor: image upload failed.', err);
-		result = { error: 'Image upload failed.' };
+		result = { error: IMAGE_UPLOAD_FAILED_MESSAGE };
 	}
 	if (signal?.aborted || editor.isDestroyed) {
 		detach();
@@ -322,7 +331,7 @@ export async function uploadAndInsertImage(
 		}
 	};
 	if (!isUploadResult(result)) {
-		reportError('Image upload failed: unexpected server response.');
+		reportError(IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE);
 		detach();
 		return false;
 	}
