@@ -114,12 +114,14 @@ const UNSAFE_CSS_COLOR_FUNCTION = /(?:url|expression|javascript|data|behavior|at
 export function isSafeCssColor(value: unknown): value is string {
 	if (typeof value !== 'string') return false;
 	const color = value.trim();
+	// `!` needs no explicit check: it is not in `SAFE_CSS_COLOR_CHARS`, so a
+	// value carrying one (which is what blocks a CSS `!important` override)
+	// already fails the allowlist above.
 	return (
 		color.length > 0 &&
 		color.length <= 100 &&
 		SAFE_CSS_COLOR_CHARS.test(color) &&
-		!UNSAFE_CSS_COLOR_FUNCTION.test(color) &&
-		!color.includes('!')
+		!UNSAFE_CSS_COLOR_FUNCTION.test(color)
 	);
 }
 

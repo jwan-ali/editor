@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	deleteImageAtElement,
 	editorMount,
+	elementFromPointFor,
+	isDetached,
 	mountFromElement,
 	selectElement,
 	selectImageElement
@@ -138,5 +140,56 @@ describe('mountFromElement (shared transient-mount rule)', () => {
 		document.body.appendChild(wrap);
 		expect(editorMount({ view: { dom: viewDom } } as never)).toBe(wrap);
 		wrap.remove();
+	});
+
+	it('elementFromPointFor accepts a null container (ambient document)', () => {
+		// The hover tracker has no container to scope the lookup to, and a
+		// missing `elementFromPoint` (SSR/jsdom) must come back as `null`
+		// rather than throwing — every caller has a null-tolerant branch.
+		const probe = document.createElement('div');
+		document.body.appendChild(probe);
+		(document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () =>
+			probe;
+		expect(elementFromPointFor(null, 1, 2)).toBe(probe);
+		expect(elementFromPointFor(undefined, 1, 2)).toBe(probe);
+		Reflect.deleteProperty(document, 'elementFromPoint');
+		expect(elementFromPointFor(null, 1, 2)).toBe(null);
+		probe.remove();
+	});
+
+	it('elementFromPointFor hits through the container shadow root, not the document', () => {
+		// A link inside a shadow root must be hit-tested through THAT root: the
+		// outer document's `elementFromPoint` cannot see into it, so using it
+		// would report a miss and mis-arm the hover grace-close.
+		const rootProbe = document.createElement('div');
+		const docProbe = document.createElement('div');
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const root = host.attachShadow({ mode: 'open' });
+		const inner = document.createElement('div');
+		root.appendChild(inner);
+		(document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () =>
+			docProbe;
+		(root as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () =>
+			rootProbe;
+		expect(elementFromPointFor(inner, 0, 0)).toBe(rootProbe);
+		// No container → the ambient document.
+		expect(elementFromPointFor(null, 0, 0)).toBe(docProbe);
+		host.remove();
+	});
+});
+
+describe('isDetached', () => {
+	it('reports attachment, and treats a missing property as attached', () => {
+		const el = document.createElement('div');
+		document.body.appendChild(el);
+		expect(isDetached(el)).toBe(false);
+		el.remove();
+		expect(isDetached(el)).toBe(true);
+		// Every caller uses this to SKIP work, so an unknown shape must read as
+		// "attached" (do the work) rather than "detached".
+		expect(isDetached({})).toBe(false);
+		expect(isDetached(null)).toBe(false);
+		expect(isDetached(undefined)).toBe(false);
 	});
 });

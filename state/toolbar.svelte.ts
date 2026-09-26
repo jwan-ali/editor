@@ -251,21 +251,13 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		readToolbar();
 	}
 
-	/** Coalesced to next frame — for `transaction` (fires on every keystroke). */
+	/** Coalesced to next frame — for `transaction` (fires on every keystroke).
+	 * No `destroyed` check inside: `coalescer.destroy()` both cancels the
+	 * pending frame and latches, so the body cannot run after teardown. The
+	 * module-level `destroyed` flag still guards the immediate `refreshToolbar`
+	 * above. */
 	function refreshToolbarDeferred() {
-		coalescer.schedule(() => {
-			if (destroyed) return;
-			readToolbar();
-		});
-	}
-
-	/**
-	 * Cancel a pending deferred refresh without tearing down the state.
-	 * `destroy()` calls this and then blocks future refreshes; callers that
-	 * only need to drop one frame use this.
-	 */
-	function cancelDeferred() {
-		coalescer.cancel();
+		coalescer.schedule(readToolbar);
 	}
 
 	function destroy() {
@@ -279,7 +271,6 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		},
 		refreshToolbar,
 		refreshToolbarDeferred,
-		cancelDeferred,
 		destroy,
 		get currentBlock() {
 			return BLOCK_TYPES.find((b) => b.key === tb.blockType) ?? BLOCK_TYPES[0];

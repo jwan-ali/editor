@@ -1,9 +1,11 @@
 <script lang="ts">
 	import type { Editor } from '@tiptap/core';
+	import type { WithEditor } from '../actions';
 	import { Check, Highlighter, Palette } from '@lucide/svelte';
-	import { onDestroy, type Component } from 'svelte';
+	import { onDestroy, type Component, type Snippet } from 'svelte';
 	import type { ContextMenuStore } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
+	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		editorMenus,
 		resolveMenuActions,
@@ -37,15 +39,11 @@
 		bubble: ContextMenuStore;
 		panel: PanelState;
 		readonly: boolean;
-		/** Dispatch + read seam (mirrors `actions.withEditor`: void → boolean, value → value|false). */
-		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
+		withEditor: WithEditor;
 		/** Editor accessor for the in-table check (keyboard table section). */
 		getEditor: () => Editor | null;
 		menus?: EditorMenusConfig;
 	} = $props();
-
-	/** Gap between the bubble and its anchor, both above and below.
-	 * Single home: placement.ts. */
 
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
@@ -86,14 +84,12 @@
 	// Measurement reads (getBoundingClientRect forces layout) are coalesced to
 	// one rAF per burst: content swaps (card ↔ form ↔ action row) and the
 	// ResizeObserver can otherwise fire several synchronous reads per frame.
-	// Same trailing-frame idiom as doc-listeners' scroll/resize coalescing.
-	// One rect read (not offsetWidth + offsetHeight): two property reads
+	// Uses the module's shared `createRafCoalescer` like every other per-frame
+	// site. One rect read (not offsetWidth + offsetHeight): two property reads
 	// force two layouts back-to-back.
-	let measureRaf: ReturnType<typeof requestAnimationFrame> | undefined;
+	const measureCoalescer = createRafCoalescer();
 	function scheduleMeasure(el: HTMLDivElement) {
-		if (measureRaf !== undefined) return;
-		measureRaf = requestAnimationFrame(() => {
-			measureRaf = undefined;
+		measureCoalescer.schedule(() => {
 			if (bubble.contextMenuEl === el) {
 				const r = el.getBoundingClientRect();
 				bubbleW = r.width;
@@ -132,10 +128,7 @@
 		ro.observe(el);
 		return () => {
 			ro.disconnect();
-			if (measureRaf !== undefined) {
-				cancelAnimationFrame(measureRaf);
-				measureRaf = undefined;
-			}
+			measureCoalescer.destroy();
 		};
 	});
 	// iOS keyboards resize visualViewport without a window.resize, so both
@@ -149,11 +142,11 @@
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 		const vv = window.visualViewport;
-		let raf: ReturnType<typeof requestAnimationFrame> | undefined;
+		// Declared inside the effect (not at module scope) so teardown can
+		// destroy exactly the instance this effect created.
+		const viewportCoalescer = createRafCoalescer();
 		const sync = () => {
-			if (raf !== undefined) return;
-			raf = requestAnimationFrame(() => {
-				raf = undefined;
+			viewportCoalescer.schedule(() => {
 				// Single read site (visualViewport-aware for the mobile keyboard).
 				const vp = getViewport();
 				viewportW = vp.width;
@@ -163,7 +156,7 @@
 		window.addEventListener('resize', sync);
 		vv?.addEventListener('resize', sync);
 		return () => {
-			if (raf !== undefined) cancelAnimationFrame(raf);
+			viewportCoalescer.destroy();
 			window.removeEventListener('resize', sync);
 			vv?.removeEventListener('resize', sync);
 		};
@@ -340,44 +333,50 @@
 	}
 </script>
 
-{#snippet imageForm()}
+{#snippet bubbleForm(label: string, form: Snippet)}
+	<!-- stopPropagation keeps the bubble's pointerdown-preventDefault
+	     from stealing focus while typing in the shared form. Both bubble forms
+	     use it, so the wrapper (and the reason for it) is written once. -->
 	<div
 		class="ed-bubble-form"
 		role="group"
-		aria-label="Edit image alt text"
+		aria-label={label}
 		onpointerdown={(e) => e.stopPropagation()}
 	>
-		<ImageForm
-			bind:alt={bubble.contextImageAlt}
-			bind:input={bubble.contextImageAltInput}
-			{withEditor}
-			onclose={closeImageForm}
-		/>
+		{@render form()}
 	</div>
 {/snippet}
 
+{#snippet imageForm()}
+	{@render bubbleForm('Edit image alt text', imageFormInner)}
+{/snippet}
+
+{#snippet imageFormInner()}
+	<ImageForm
+		bind:alt={bubble.contextImageAlt}
+		bind:input={bubble.contextImageAltInput}
+		{withEditor}
+		onclose={closeImageForm}
+	/>
+{/snippet}
+
 {#snippet editForm()}
-	<!-- stopPropagation keeps the bubble's pointerdown-preventDefault
-	     from stealing focus while typing in the shared form. -->
-	<div
-		class="ed-bubble-form"
-		role="group"
-		aria-label="Edit link"
-		onpointerdown={(e) => e.stopPropagation()}
-	>
-		<LinkForm
-			{panel}
-			bind:linkUrl={bubble.contextLinkUrl}
-			bind:linkInput={bubble.contextLinkInput}
-			bind:linkText={bubble.contextLinkText}
-			bind:linkTextInput={bubble.contextLinkTextInput}
-			hasLink={bubble.contextLinkHasLink}
-			href={bubble.linkHref || bubble.contextMenu?.href || ''}
-			compact
-			{withEditor}
-			onclose={closeEditForm}
-		/>
-	</div>
+	{@render bubbleForm('Edit link', editFormInner)}
+{/snippet}
+
+{#snippet editFormInner()}
+	<LinkForm
+		{panel}
+		bind:linkUrl={bubble.contextLinkUrl}
+		bind:linkInput={bubble.contextLinkInput}
+		bind:linkText={bubble.contextLinkText}
+		bind:linkTextInput={bubble.contextLinkTextInput}
+		hasLink={bubble.contextLinkHasLink}
+		href={liveHref}
+		compact
+		{withEditor}
+		onclose={closeEditForm}
+	/>
 {/snippet}
 
 {#snippet linkPreviewCard()}
@@ -432,7 +431,7 @@
 		type="button"
 		use:panel.triggerAction={menuId}
 		class="ed-cmb"
-		class:is-active={panel.openMenu === menuId}
+		class:is-on={panel.openMenu === menuId}
 		aria-label={label}
 		aria-expanded={panel.openMenu === menuId}
 		aria-haspopup="dialog"
@@ -486,14 +485,16 @@
 			{:else if action.palette === 'highlight'}
 				{@render paletteTrigger('ctxHighlight', 'Highlight', Highlighter)}
 			{:else}
+				<!-- `copied` hoisted: it re-reads the editor selection and
+				     builds a string, and the loop body used to ask for it
+				     twice per action. -->
+				{@const copied = isCopyAction(action.id) && copiedFor(action.id)}
 				{@render bubbleButton(
 					action,
-					isCopyAction(action.id) && copiedFor(action.id)
-						? `${action.label} — copied`
-						: action.label,
+					copied ? `${action.label} — copied` : action.label,
 					bubblePressed(action.id),
 					undefined,
-					isCopyAction(action.id) && copiedFor(action.id)
+					copied
 				)}
 			{/if}
 		{/each}

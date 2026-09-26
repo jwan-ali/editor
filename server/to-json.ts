@@ -12,10 +12,9 @@
 // ---------------------------------------------------------------------------
 
 import type { MarkdownManager } from '@tiptap/markdown';
-import { createNodeFromContent, getSchema, type JSONContent } from '@tiptap/core';
+import { createNodeFromContent, getSchema } from '@tiptap/core';
 import type { Schema } from '@tiptap/pm/model';
-import { isSafeCssColor } from '../constants';
-import { isSafeHref } from '../link-url';
+import { hasSafeContentAttributes } from '../safe-content';
 
 let managerPromise: Promise<MarkdownManager> | null = null;
 let schemaPromise: Promise<Schema> | null = null;
@@ -29,51 +28,6 @@ async function getImportSchema(): Promise<Schema> {
 		throw err;
 	});
 	return schemaPromise;
-}
-
-/**
- * Hard cap on tree depth for the attribute walk below. A parsed document
- * never nests anywhere near this legitimately; a pathological one (tens of
- * thousands of stacked blockquotes, still inside `MAX_MARKDOWN_BYTES`) would
- * otherwise overflow the call stack and surface as an opaque 500 instead of
- * the usual import-failure signal. Past the cap the subtree is accepted
- * without inspection — the import is already schema-validated above, so this
- * only weakens the URL/color audit, not the shape check.
- */
-const MAX_IMPORT_DEPTH = 100;
-
-function hasSafeImportedAttributes(node: JSONContent, depth = 0): boolean {
-	if (depth > MAX_IMPORT_DEPTH) return true;
-	const attrs = node.attrs ?? {};
-	if (node.type === 'image' && !isSafeHref(String(attrs.src ?? ''))) return false;
-	if (
-		(node.type === 'textStyle' || node.type === 'highlight') &&
-		attrs.color != null &&
-		!isSafeCssColor(attrs.color)
-	)
-		return false;
-	if (
-		(node.type === 'tableCell' || node.type === 'tableHeader') &&
-		attrs.align != null &&
-		!['left', 'center', 'right'].includes(String(attrs.align))
-	)
-		return false;
-	if (
-		(node.type === 'heading' || node.type === 'paragraph') &&
-		attrs.textAlign != null &&
-		!['left', 'center', 'right', 'justify'].includes(String(attrs.textAlign))
-	)
-		return false;
-	for (const mark of node.marks ?? []) {
-		if (mark.type === 'link' && !isSafeHref(String(mark.attrs?.href ?? ''))) return false;
-		if (
-			(mark.type === 'textStyle' || mark.type === 'highlight') &&
-			mark.attrs?.color != null &&
-			!isSafeCssColor(mark.attrs.color)
-		)
-			return false;
-	}
-	return (node.content ?? []).every((child) => hasSafeImportedAttributes(child, depth + 1));
 }
 
 async function getManager(): Promise<MarkdownManager> {
@@ -124,7 +78,7 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
 			throw new Error('Imported markdown produced invalid editor content.', { cause: error });
 		}
 	}
-	if (!hasSafeImportedAttributes(doc)) {
+	if (!hasSafeContentAttributes(doc)) {
 		throw new Error('Imported markdown contained unsafe editor content.');
 	}
 	return doc.content && doc.content.length > 0 ? JSON.stringify(doc) : '';

@@ -125,7 +125,7 @@ button.ed-trig--lbl {
 .ed-trig.is-on,
 .ed-form-open:hover,
 .ed-cmb:hover,
-.ed-cmb.is-active {
+.ed-cmb.is-on {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }

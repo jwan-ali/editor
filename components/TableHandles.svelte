@@ -5,7 +5,7 @@
 	import { contextMenuRegistry, editorMenus, type EditorMenusConfig } from '../editor-menus';
 	import { composedElementFromEvent } from '../menu-dom';
 	import { isPromiseResult } from '../actions';
-	import { handleMenuKeys } from '../roving';
+	import { BUBBLE_ROVE_SELECTOR, handleMenuKeys } from '../roving';
 	import { clampLeft, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
 		caretCellInfo,
@@ -36,6 +36,13 @@
 		 * document); omitted — as in tests — no gating happens. */
 		getContainerEl?: () => HTMLElement | null | undefined;
 	} = $props();
+
+	// The `editor` prop (the live instance) or the getter, once. The prop is
+	// load-bearing, not redundant: a bare `getEditor()` inside the subscription
+	// effect below would not re-run when the async tiptap instance resolves,
+	// so the value form is the reactive edge. The getter is the fallback for
+	// hosts that pass neither.
+	const activeEditor = (): Editor | null => editor ?? getEditor();
 
 	// Handles for the band the pointer is over; empty hides the whole overlay.
 	let handles = $state<HandlePosition[]>([]);
@@ -84,8 +91,12 @@
 	// runs per render); ids outside the row/column band are intentionally
 	// excluded, not unknown. Everything else in menus.table.edit (mergeOrSplit,
 	// etc.) stays reachable through the selection-bubble path.
+	// A `SvelteSet` because the project lint requires one for a mutable
+	// built-in. Nothing reactive reads this — it is a warn-once ledger, and
+	// `bubbleButtons` below is what re-runs on a config change.
 	const warnedTableActionIds = new SvelteSet<string>();
-	function bubbleActions(handle: HandlePosition) {
+	function resolveBandActions(handle: HandlePosition | null) {
+		if (!handle) return [];
 		const band = handle.side === 'row' ? ROW_BAND_IDS : COLUMN_BAND_IDS;
 		if (!menus.enabled || !menus.table || menus.table.event !== 'handle') return [];
 		const actions = [];
@@ -101,9 +112,23 @@
 		return actions;
 	}
 
-	const showDeleteTable = $derived(
-		menus.enabled && menus.table?.event === 'handle' && menus.table.edit.includes('deleteTable')
-	);
+	// Resolved once per config/handle change, not once per render: the
+	// template used to call `bubbleActions(openHandle)` inline, re-walking
+	// `menus.table.edit` and re-doing the `Object.hasOwn` lookups on every
+	// render. `deleteTable` comes from the same registry resolution as the band
+	// actions, so a host overriding its label/icon is honored here too (it
+	// used to be hardcoded, which silently ignored that override).
+	const bubbleButtons = $derived.by(() => {
+		const handle = openHandle;
+		if (!menus.enabled || !menus.table || menus.table.event !== 'handle') return null;
+		const band = resolveBandActions(handle);
+		const wantsDelete = menus.table.edit.includes('deleteTable');
+		const deleteTable =
+			wantsDelete && Object.hasOwn(contextMenuRegistry, 'deleteTable')
+				? contextMenuRegistry.deleteTable
+				: null;
+		return { band, deleteTable };
+	});
 
 	function clearHandles() {
 		handles = [];
@@ -111,9 +136,9 @@
 		handlesTableEl = null;
 	}
 
-	function syncHandlesFromCaret(activeEditor: Editor) {
+	function syncHandlesFromCaret(ed: Editor) {
 		try {
-			const info = caretCellInfo(activeEditor);
+			const info = caretCellInfo(ed);
 			if (!info) {
 				clearHandles();
 				return;
@@ -141,15 +166,15 @@
 			clearHandles();
 			return;
 		}
-		const activeEditor = editor ?? getEditor();
-		if (!activeEditor || typeof activeEditor.on !== 'function') return;
+		const ed = activeEditor();
+		if (!ed || typeof ed.on !== 'function') return;
 		const onSelectionUpdate = () => {
 			if (openHandle) closeBubble();
-			syncHandlesFromCaret(activeEditor);
+			syncHandlesFromCaret(ed);
 		};
-		activeEditor.on('selectionUpdate', onSelectionUpdate);
+		ed.on('selectionUpdate', onSelectionUpdate);
 		return () => {
-			activeEditor.off?.('selectionUpdate', onSelectionUpdate);
+			ed.off?.('selectionUpdate', onSelectionUpdate);
 		};
 	});
 
@@ -158,8 +183,8 @@
 			clearHandles();
 			return;
 		}
-		const activeEditor = editor ?? getEditor();
-		if (!activeEditor || openHandle) return;
+		const ed = activeEditor();
+		if (!ed || openHandle) return;
 		const target = composedElementFromEvent(e);
 		// Pointer over the overlay chrome is not a document hover: leave
 		// handles and preview untouched (this also keeps a handle-button hover
@@ -174,7 +199,7 @@
 		// or the pointer resting on non-table content).
 		const hovered =
 			target instanceof Element ? (target.closest('table') as HTMLTableElement | null) : null;
-		const tableEl = hovered ?? caretCellInfo(activeEditor)?.tableEl ?? null;
+		const tableEl = hovered ?? caretCellInfo(ed)?.tableEl ?? null;
 		if (!tableEl) {
 			clearHandles();
 			return;
@@ -237,7 +262,9 @@
 		openTableEl = handlesTableEl;
 		openRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		if (e.detail === 0) {
-			requestAnimationFrame(() => bubbleEl?.querySelector<HTMLElement>('.ed-cmb')?.focus());
+			requestAnimationFrame(() =>
+				bubbleEl?.querySelector<HTMLElement>(BUBBLE_ROVE_SELECTOR)?.focus()
+			);
 		}
 		const tableEl = openTableEl;
 		if (tableEl) preview = targetBandRect(handle, tableEl, tableEl.getBoundingClientRect());
@@ -267,12 +294,11 @@
 
 	async function act(id: string) {
 		const handle = openHandle;
-		const activeEditor = editor ?? getEditor();
-		const tableEl =
-			openTableEl ?? (activeEditor ? caretCellInfo(activeEditor)?.tableEl : undefined);
+		const ed = activeEditor();
+		const tableEl = openTableEl ?? (ed ? caretCellInfo(ed)?.tableEl : undefined);
 		const bandCommand = BAND_COMMANDS[id];
-		if (activeEditor && tableEl && bandCommand) {
-			if (bandCommand(activeEditor, handle?.index, tableEl) === false) return;
+		if (ed && tableEl && bandCommand) {
+			if (bandCommand(ed, handle?.index, tableEl) === false) return;
 		} else {
 			let result: void | boolean | Promise<boolean>;
 			try {
@@ -347,13 +373,16 @@
 		return undefined;
 	}
 
-	function bubbleKeys(e: KeyboardEvent, bubbleEl: HTMLElement | null) {
+	function bubbleKeys(e: KeyboardEvent) {
 		// Shared floating-menu contract (same as ContextBubble): Escape closes
 		// + refocuses, Tab dismisses, both arrow axes rove, Home/End jump.
+		// The container is the module-scope `bubbleEl` bound on the bubble div
+		// below — the sole call site used to pass `e.currentTarget`, which is
+		// that same element, as a redundant second argument.
 		const wasEscape = e.key === 'Escape';
 		const consumed = handleMenuKeys(e, {
 			container: bubbleEl,
-			itemSelector: '.ed-cmb',
+			itemSelector: BUBBLE_ROVE_SELECTOR,
 			close: () => closeBubble(),
 			trigger: null,
 			arrows: 'both'
@@ -434,6 +463,12 @@
      bubble) + scroll/resize (geometry goes stale → close). Svelte tears them
      down with the component; no manual add/remove pair to keep in sync. -->
 <svelte:document onpointerdowncapture={onDocPointerDown} />
+<!-- `onpointerdown` shares the hover path on purpose: a touch tap fires
+     pointerdown → pointerup → click with NO pointermove in between, so without
+     it the handles would never appear on a coarse pointer (there is no hover).
+     The capture handler above runs first and may clear `openHandle`, so a
+     press that closes a bubble pays one extra geometry walk — bounded, and the
+     only way a tap can reach the handles. -->
 <svelte:window
 	onpointermove={onPointerMove}
 	onpointerdown={onPointerMove}
@@ -468,28 +503,29 @@
 			aria-hidden="true"
 		></div>
 	{/if}
-	{#if openHandle && openRect}
-		{@const actions = bubbleActions(openHandle)}
+	{#if openHandle && openRect && bubbleButtons}
 		{@const below = tableBubbleFlipsBelow(openRect)}
+		{@const unmeasured = measuredBelow === null}
+		{@const placedBelow = measuredBelow ?? below}
 		<div
 			bind:this={bubbleEl}
 			class="ed-bubble tbl-bubble"
-			class:below={measuredBelow ?? below}
-			style="left: {bubbleLeft}px; top: {(measuredBelow ?? below)
+			class:below={placedBelow}
+			style="left: {bubbleLeft}px; top: {placedBelow
 				? openRect.top - TABLE_BUBBLE_OFFSET_PX
-				: openRect.bottom + TABLE_BUBBLE_OFFSET_PX}px;{measuredBelow === null
+				: openRect.bottom + TABLE_BUBBLE_OFFSET_PX}px;{unmeasured
 				? ' visibility: hidden; pointer-events: none;'
 				: ''}"
 			role="toolbar"
 			aria-label="Table actions"
-			aria-hidden={measuredBelow === null ? true : undefined}
-			inert={measuredBelow === null ? true : undefined}
+			aria-hidden={unmeasured ? true : undefined}
+			inert={unmeasured ? true : undefined}
 			aria-orientation="horizontal"
 			tabindex="-1"
 			onpointerdown={(e) => e.stopPropagation()}
-			onkeydown={(e) => bubbleKeys(e, e.currentTarget)}
+			onkeydown={bubbleKeys}
 		>
-			{#each actions as a (a.id)}
+			{#each bubbleButtons.band as a (a.id)}
 				<button
 					type="button"
 					class="ed-cmb"
@@ -502,16 +538,22 @@
 					{#if a.icon}<a.icon class="ed-ic" aria-hidden="true"></a.icon>{/if}
 				</button>
 			{/each}
-			{#if showDeleteTable}
+			{#if bubbleButtons.deleteTable}
+				{@const del = bubbleButtons.deleteTable}
 				<span class="ed-sep" aria-hidden="true"></span>
 				<button
 					type="button"
-					class="ed-cmb ed-danger"
-					aria-label="Delete table"
-					data-tip="Delete table"
+					class="ed-cmb"
+					class:ed-danger={del.danger}
+					aria-label={del.label}
+					data-tip={del.label}
 					onclick={() => act('deleteTable')}
 				>
-					<Table2 class="ed-ic" aria-hidden="true"></Table2>
+					{#if del.icon}
+						<del.icon class="ed-ic" aria-hidden="true"></del.icon>
+					{:else}
+						<Table2 class="ed-ic" aria-hidden="true"></Table2>
+					{/if}
 				</button>
 			{/if}
 		</div>

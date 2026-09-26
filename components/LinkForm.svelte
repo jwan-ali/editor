@@ -1,17 +1,11 @@
-<script module lang="ts">
-	// Per-instance counter for the label/error ids below. Module scope: one
-	// instance per app, not per component — every mounted form takes the next
-	// value in onMount (SSR and first client render agree on the placeholder).
-	let uidCounter = 0;
-</script>
-
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { ExternalLink, Unlink } from '@lucide/svelte';
-	import type { Editor } from '@tiptap/core';
+	import type { WithEditor } from '../actions';
 	import type { PanelState } from '../state/panel.svelte';
 	import { applyLink, isSafeHref, normalizeUrl, openInNewTab } from '../link-url';
 	import { mountFromElement } from '../menu-dom';
+	import { escapeToClose } from '../panel-focus';
+	import { createFormIds } from '../state/form-ids.svelte';
 	import TipWrap from './TipWrap.svelte';
 
 	let {
@@ -36,8 +30,7 @@
 		hasLink?: boolean;
 		/** The current href, shown as a clickable "test before applying" link. */
 		href?: string;
-		/** Dispatch + read seam (mirrors `actions.withEditor`: void → boolean, value → value|false). */
-		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
+		withEditor: WithEditor;
 		/** Bubble variant: no Cancel button (click-away closes). */
 		compact?: boolean;
 		/** Close callback — defaults to panel.closeMenu() (toolbar usage);
@@ -52,19 +45,11 @@
 	// keep the form open with an inline error instead of closing as if applied.
 	let linkError = $state<string | null>(null);
 	// Unique ids for the label/error wiring (multiple forms can mount at once).
-	// Assigned in onMount (not at init): a render-time counter would drift
-	// across SSR requests on a long-lived server and mismatch hydration,
-	// while Math.random() mismatches SSR ↔ client. SSR and the first client
-	// render agree on "no id" (ids omitted until mount); each mounted form
-	// then takes a unique id. No duplicate-id frame: pre-mount inputs render
-	// without id/for, so co-mounted editors never share an id.
-	let uid: string | null = $state(null);
-	onMount(() => {
-		uid = `ed-link-${++uidCounter}`;
-	});
-	const urlId = $derived(uid ? `${uid}-url` : undefined);
-	const textId = $derived(uid ? `${uid}-text` : undefined);
-	const errId = $derived(uid ? `${uid}-err` : undefined);
+	// Hydration-safety rationale lives with the helper.
+	const formIds = createFormIds('ed-link');
+	const urlId = $derived(formIds.id('url'));
+	const textId = $derived(formIds.id('text'));
+	const errId = $derived(formIds.id('err'));
 	const openHref = $derived(normalizeUrl(linkUrl));
 	const canOpen = $derived(Boolean(openHref) && isSafeHref(openHref));
 
@@ -96,12 +81,12 @@
 		close();
 	}
 
-	function closeOnEscape(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			e.stopPropagation();
-			close();
-		}
-	}
+	// Escape closes the form. Per-control rather than one handler on the
+	// <form>: Svelte's a11y rule rejects a keydown listener on a
+	// non-interactive element, and keydown bubbles anyway, so the observable
+	// behaviour is identical. `stopPropagation` keeps it from also reaching
+	// PanelShell's panel keydown (which would close the whole panel too).
+	const closeOnEscape = escapeToClose(() => close());
 
 	// Shadow-root-safe mount for the transient open-link anchor (same seam as
 	// pickImageFile/openInNewTab): inside a shadow host the anchor must mount
@@ -171,15 +156,21 @@
 		{/if}
 		{#if compact}
 			<!-- Shared wrapper (see TipWrap) so the disabled open-link stays keyboard-reachable. -->
+			<!-- WCAG 2.5.3 (Label in Name), same as the bubble's preview-card
+			     actions: the accessible name stays the plain "Open link" (so
+			     voice control's "click Open link" still works) and the REASON it
+			     is unavailable rides in the tip as the description. Naming the
+			     button "Open link (unavailable…)" instead would announce a label
+			     with no visible counterpart. -->
 			<TipWrap
-				tip={canOpen ? 'Open link' : 'Enter a valid URL to open'}
+				tip={canOpen ? 'Open link' : 'Open link — unavailable until the URL is valid'}
 				disabled={!canOpen}
-				label="Open link (unavailable — enter a valid URL)"
+				label="Open link"
 			>
 				<button
 					type="button"
 					class="ed-btn ed-btn--icon"
-					aria-label={canOpen ? 'Open link' : 'Open link (unavailable — enter a valid URL)'}
+					aria-label="Open link"
 					disabled={!canOpen}
 					onclick={() => openInNewTab(openHref, formMount())}
 				>

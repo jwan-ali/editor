@@ -250,4 +250,52 @@ describe('panel state', () => {
 		expect(isCtxPaletteMenu(null)).toBe(false);
 		expect(isCtxPaletteMenu(undefined)).toBe(false);
 	});
+
+	describe('destroy', () => {
+		it('drops the trigger map and both hook registries', () => {
+			// Nothing leaks today (getTrigger prunes disconnected triggers
+			// lazily, and the shell collects all five disposers), but a
+			// registration that forgets its disposer must be observable rather
+			// than silent.
+			const panel = createPanelState({ getReadonly: () => false });
+			let opened = 0;
+			let closed = 0;
+			panel.setPanelHooks({
+				onOpen: () => {
+					opened++;
+				},
+				onClose: () => {
+					closed++;
+				}
+			});
+			const trigger = document.createElement('button');
+			document.body.appendChild(trigger);
+			panel.triggerAction(trigger, 'find');
+			expect(panel.getTrigger('find')).toBe(trigger);
+			panel.toggleMenu('find', trigger);
+			expect(opened).toBe(1);
+
+			panel.closeMenu();
+			expect(closed).toBe(1);
+			panel.openMenuForced('find', trigger);
+			panel.destroy();
+
+			// Slot and trigger map are empty…
+			expect(panel.openMenu).toBe(null);
+			expect(panel.openTriggerEl).toBe(null);
+			expect(panel.getTrigger('find')).toBe(null);
+			// …and a torn-down state is no longer reachable through a hook: the
+			// slot still opens (it is plain state), but nothing dispatches.
+			const openedBefore = opened;
+			panel.toggleMenu('find', trigger);
+			expect(opened).toBe(openedBefore);
+			trigger.remove();
+		});
+
+		it('is idempotent', () => {
+			const panel = createPanelState({ getReadonly: () => false });
+			panel.destroy();
+			expect(() => panel.destroy()).not.toThrow();
+		});
+	});
 });

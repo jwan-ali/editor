@@ -12,12 +12,12 @@ import { createPanelState } from '../state/panel.svelte';
 
 async function mountPanel(readonly: boolean) {
 	const panel = createPanelState({ getReadonly: () => readonly });
-	const find = createFindState(
-		() => null,
-		() => null,
-		() => readonly,
-		() => panel
-	);
+	const find = createFindState({
+		getEditor: () => null,
+		getContainerEl: () => null,
+		getReadonly: () => readonly,
+		getPanel: () => panel
+	});
 	const instance = mount(FindPanel, {
 		target: document.body,
 		props: { panel, find, readonly, closeFindBar: vi.fn() }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLanguageOptions } from './code-languages';
+import { buildLanguageOptions, compareLanguageLabels, GROUP_ORDER } from './code-languages';
 
 // The `common` bundle ids (superset of what the editor actually loads)
 // plus the three ops-y grammars registered individually in
@@ -85,5 +85,31 @@ describe('buildLanguageOptions', () => {
 
 	it('handles an empty grammar list', () => {
 		expect(buildLanguageOptions([])).toEqual([]);
+	});
+
+	describe('compareLanguageLabels', () => {
+		it('orders case- and accent-insensitively', () => {
+			// Shared by the catalog's "Other" bucket and the menu's group
+			// buckets, so the two orderings cannot drift — that is the reason it
+			// is exported at all.
+			expect(compareLanguageLabels('AppleScript', 'applescript')).toBe(0);
+			expect(compareLanguageLabels('Café', 'cafe')).toBe(0);
+			expect(compareLanguageLabels('a', 'B')).toBeLessThan(0);
+			expect(compareLanguageLabels('B', 'a')).toBeGreaterThan(0);
+		});
+
+		it('is a total order over a mixed-case set', () => {
+			const sorted = ['ada', 'C', 'bash', 'Zebra'].sort(compareLanguageLabels);
+			expect(sorted).toEqual(['ada', 'bash', 'C', 'Zebra']);
+		});
+	});
+
+	describe('GROUP_ORDER', () => {
+		it('ends with Other, so an ungrouped grammar is never lost', () => {
+			// The menu renders headers in this order; anything outside it would
+			// have no header at all.
+			expect(GROUP_ORDER[GROUP_ORDER.length - 1]).toBe('Other');
+			expect(new Set(GROUP_ORDER).size).toBe(GROUP_ORDER.length);
+		});
 	});
 });

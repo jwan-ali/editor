@@ -35,21 +35,18 @@ export function roveFocus(
 	if (!items.length) return;
 	// Resolve inner targets (lucide <svg>/paths inside a button): focus may
 	// sit on a descendant, so rove from the closest matching ancestor instead
-	// of restarting at first/last.
+	// of restarting at first/last. `try` because `closest` is a DOM API a host
+	// may be running against a partial polyfill of; a throw must not take the
+	// whole keydown down.
 	let resolved: Element | null = current;
 	try {
-		if (current instanceof Element && typeof current.closest === 'function') {
-			resolved = current.closest(selector) ?? current;
-		}
+		if (current instanceof Element) resolved = current.closest(selector) ?? current;
 	} catch {
 		resolved = current;
 	}
-	const idx =
-		resolved instanceof HTMLElement
-			? items.indexOf(resolved)
-			: resolved
-				? items.indexOf(resolved as unknown as HTMLElement)
-				: -1;
+	// `indexOf` returns -1 for anything not in the list, so a non-HTMLElement
+	// `resolved` (or none at all) needs no separate branch.
+	const idx = resolved ? items.indexOf(resolved as HTMLElement) : -1;
 	// Roving-tabindex convention: from nowhere, Down lands first, Up lands last.
 	if (idx === -1) {
 		items[dir === 1 ? 0 : items.length - 1]?.focus();

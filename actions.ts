@@ -13,6 +13,12 @@ import { isSafeCssColor } from './constants';
 import { contextMenuRegistry, type MenuTargetType } from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
 
+/** Dispatch + read seam as a bound prop: void callbacks report `true`/`false`,
+ * value callbacks propagate their value (`false` when no editor was ready).
+ * One type for the five components that take it as a prop, and for
+ * `createEditorActions().withEditor` below. */
+export type WithEditor = <T>(fn: (editor: Editor) => T) => T | boolean;
+
 /** Run `fn` against the editor when one exists; silent no-op before mount.
  * Void callbacks report dispatch (`true`/`false`); value callbacks propagate
  * the value (`false` when no editor was ready). Reads can go through one
@@ -140,7 +146,8 @@ export function applyHighlight(editor: Editor | null | undefined, hex: string | 
  */
 export function createEditorActions(getEditor: () => Editor | null) {
 	return {
-		withEditor: <T>(fn: (editor: Editor) => T): T | boolean => withEditor(getEditor(), fn),
+		withEditor: (<T>(fn: (editor: Editor) => T) =>
+			withEditor(getEditor(), fn)) satisfies WithEditor,
 		runContextAction: (id: string, ctx?: RunContextActionCtx) =>
 			runContextAction(getEditor(), id, ctx),
 		applyTextColor: (hex: string | null) => applyTextColor(getEditor(), hex),

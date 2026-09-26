@@ -9,7 +9,8 @@ import {
 } from './code-languages';
 import { composedElementFromEvent, mountFromElement, syncPortalTheme } from './menu-dom';
 import { handleMenuKeys } from './roving';
-import { attachBelowOrFlipAbove, clampLeft, getViewport } from './placement';
+import { createRafCoalescer } from './state/raf-coalesce';
+import { attachBelowOrFlipAbove, clampLeft, CODE_LANG_MENU_GAP_PX, getViewport } from './placement';
 
 // highlight.js grammars — `common` (~35 grammars) ships synchronously with
 // the code-block chunk; the few ops-y grammars missing from it are loaded
@@ -187,11 +188,6 @@ function getGroupedLanguageRows(): GroupedLanguageRow[] {
 	}
 	groupedRowsMemo = { key, rows };
 	return rows;
-}
-
-/** Test seam: clear the grouped-rows memo (e.g. after lowlight.register in tests). */
-export function invalidateLanguageMenuMemo(): void {
-	groupedRowsMemo = null;
 }
 
 // Per-menu id counter for the listbox/trigger wiring below. Module scope:
@@ -376,7 +372,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		trigger.append(buildChevron());
 		trigger.prepend(labelEl);
 		const initialLanguage = (node.attrs.language as string) ?? '';
-		const initialLang = labelForId(initialLanguage);
+		const initialLang = labelForId(initialLanguage) ?? initialLanguage;
 		code.className = initialLanguage ? `language-${initialLanguage}` : '';
 		labelEl.textContent = initialLang;
 		trigger.setAttribute('aria-label', `Code language: ${initialLang || 'auto'}`);
@@ -397,20 +393,22 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 
 	function labelFor(language: string): string {
 		if (!language) return 'auto';
-		// Pure map (not menu rows): rows is empty until the first menu opens,
-		// which showed the raw grammar id on the trigger before then.
-		return rows.find((r) => r.value === language)?.label ?? labelForId(language);
+		// The open menu's own rows first (a selection made in this session is
+		// the freshest catalog), then the memoized group rows, then the raw
+		// grammar id for a language lowlight does not know (a stale persisted
+		// `language` attr, or one whose grammar has not loaded yet).
+		return rows.find((r) => r.value === language)?.label ?? labelForId(language) ?? language;
 	}
 
-	function labelForId(language: string): string {
-		// Memoized rows carry the same labels without rebuilding from
-		// `listLanguages()` per node update — fall back to a fresh build only
-		// when the memo is empty (SSR/first render).
-		const rows = getGroupedLanguageRows();
-		const hit = rows.find((r) => r.kind === 'item' && r.value === language);
-		if (hit && hit.kind === 'item') return hit.label;
-		const options = buildLanguageOptions(lowlight.listLanguages());
-		return options.find((o) => o.value === language)?.label ?? language;
+	function labelForId(language: string): string | undefined {
+		// The memoized rows already cover every id `buildLanguageOptions` would
+		// produce, so there is nothing to rebuild from `listLanguages()` here:
+		// a fresh build could only ever resolve to the same labels, or to the
+		// `undefined` that leaves the raw id as the label.
+		for (const row of getGroupedLanguageRows()) {
+			if (row.kind === 'item' && row.value === language) return row.label;
+		}
+		return undefined;
 	}
 
 	function setLanguage(language: string | null) {
@@ -454,7 +452,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// Shared viewport math (placement.ts): below at 4px, flip above
 		// at the viewport edge; right-aligned, clamped.
 		const vp = getViewport();
-		const top = attachBelowOrFlipAbove(rect, height, vp.height, 4);
+		const top = attachBelowOrFlipAbove(rect, height, vp.height, CODE_LANG_MENU_GAP_PX);
 		const left = clampLeft(rect.right - width, width, vp.width);
 		menu.style.left = `${left}px`;
 		menu.style.top = `${top}px`;
@@ -479,18 +477,14 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	// 10,000px content scroller too, and `positionMenu` costs three forced
 	// layouts (`getBoundingClientRect` + `offsetWidth` + `offsetHeight`) plus
 	// two style writes. Un-coalesced, a single scroll flick paid that per
-	// event. Every other floating surface in the module goes through the
-	// shared `createRafCoalescer`; this menu was the outlier.
-	let positionRaf: ReturnType<typeof requestAnimationFrame> | undefined;
+	// event. Uses the shared `createRafCoalescer`, like every other floating
+	// surface in the module.
+	const positionCoalescer = createRafCoalescer();
 	// The VisualViewport this menu's listeners were attached to, so teardown
 	// removes from the same object even if the browser swapped it meanwhile.
 	let openViewport: VisualViewport | null = null;
 	function schedulePosition() {
-		if (positionRaf !== undefined) return;
-		positionRaf = requestAnimationFrame(() => {
-			positionRaf = undefined;
-			positionMenu();
-		});
+		positionCoalescer.schedule(positionMenu);
 	}
 	function onWindowChange(e: Event) {
 		// The menu's own internal scroll (its overflow-y list, e.g. from
@@ -563,10 +557,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	function close(refocusTrigger: boolean) {
 		if (!open) return;
 		open = false;
-		if (positionRaf !== undefined) {
-			cancelAnimationFrame(positionRaf);
-			positionRaf = undefined;
-		}
+		positionCoalescer.cancel();
 		menu?.remove();
 		menu = null;
 		menuListEl = null;

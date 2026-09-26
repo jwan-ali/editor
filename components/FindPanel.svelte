@@ -1,9 +1,5 @@
-<script module lang="ts">
-	let uidCounter = 0;
-</script>
-
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import type { Component } from 'svelte';
 	import {
 		ArrowDown,
 		ArrowUp,
@@ -18,6 +14,8 @@
 	} from '@lucide/svelte';
 	import type { FindState } from '../state/find.svelte';
 	import type { PanelState } from '../state/panel.svelte';
+	import { createFormIds } from '../state/form-ids.svelte';
+	import PanelShell from './PanelShell.svelte';
 	import TipWrap from './TipWrap.svelte';
 
 	let {
@@ -31,14 +29,13 @@
 		readonly: boolean;
 		closeFindBar: () => void;
 	} = $props();
-	let uid = $state<string | null>(null);
-	onMount(() => {
-		uid = `ed-find-${++uidCounter}`;
-	});
-	const errorId = $derived(uid ? `${uid}-error` : undefined);
+	// Hydration-safety rationale lives with the helper.
+	const errorId = $derived(createFormIds('ed-find').id('error'));
 
 	// Navigation/replace buttons share one disabled state (no results).
 	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
+	// The icon-button chrome, named once: it was written out four times.
+	const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost';
 
 	function findInputKeys(e: KeyboardEvent, replace: boolean) {
 		if (e.key === 'Enter') {
@@ -79,14 +76,24 @@
 	</TipWrap>
 {/snippet}
 
-<div
-	class="ed-panel ed-panel--find"
-	role="dialog"
-	aria-label="Find and replace"
-	tabindex="-1"
-	use:panel.panelAction
-	onkeydown={panel.panelKeys}
->
+<!-- The two match steppers: identical chrome, differing only in icon, label,
+     kbd and direction. They are wrapped in TipWrap (not bare buttons) so a
+     disabled stepper still exposes its tip and label to the keyboard. -->
+{#snippet stepper(label: string, kbd: string, Icon: Component, action: () => void)}
+	<TipWrap tip={label} {kbd} disabled={navDisabled} {label}>
+		<button
+			type="button"
+			class={GHOST_BTN}
+			aria-label={label}
+			disabled={navDisabled}
+			onclick={action}
+		>
+			<Icon class="ed-ic" aria-hidden="true"></Icon>
+		</button>
+	</TipWrap>
+{/snippet}
+
+<PanelShell {panel} role="dialog" label="Find and replace" extraClass="ed-panel--find">
 	<div class="ed-row ed-gap">
 		<span class="ed-lead" aria-hidden="true"><Search class="ed-ic ed-dim"></Search></span>
 		<div class="ed-findbox ed-grow">
@@ -164,7 +171,7 @@
 			<span class="ed-lead">
 				<button
 					type="button"
-					class="ed-btn ed-btn--icon ed-btn--ghost"
+					class={GHOST_BTN}
 					aria-label="Toggle replace"
 					aria-pressed={find.findReplaceOpen}
 					data-tip="Toggle replace"
@@ -182,32 +189,12 @@
 		<!-- No aria-keyshortcuts here: Enter/Shift+Enter step only while focus
 		     is in the find inputs (findInputKeys) — advertising them as button
 		     shortcuts would imply they work globally. -->
-		<TipWrap tip="Previous match" kbd="Shift+Enter" disabled={navDisabled} label="Previous match">
-			<button
-				type="button"
-				class="ed-btn ed-btn--icon ed-btn--ghost"
-				aria-label="Previous match"
-				disabled={navDisabled}
-				onclick={() => find.stepFind(-1)}
-			>
-				<ArrowUp class="ed-ic" aria-hidden="true"></ArrowUp>
-			</button>
-		</TipWrap>
-		<TipWrap tip="Next match" kbd="Enter" disabled={navDisabled} label="Next match">
-			<button
-				type="button"
-				class="ed-btn ed-btn--icon ed-btn--ghost"
-				aria-label="Next match"
-				disabled={navDisabled}
-				onclick={() => find.stepFind(1)}
-			>
-				<ArrowDown class="ed-ic" aria-hidden="true"></ArrowDown>
-			</button>
-		</TipWrap>
+		{@render stepper('Previous match', 'Shift+Enter', ArrowUp, () => find.stepFind(-1))}
+		{@render stepper('Next match', 'Enter', ArrowDown, () => find.stepFind(1))}
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 		<button
 			type="button"
-			class="ed-btn ed-btn--icon ed-btn--ghost"
+			class={GHOST_BTN}
 			aria-label="Close find and replace"
 			aria-keyshortcuts="Escape"
 			data-tip="Close"
@@ -269,4 +256,4 @@
 			</TipWrap>
 		</div>
 	{/if}
-</div>
+</PanelShell>

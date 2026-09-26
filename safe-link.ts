@@ -1,7 +1,7 @@
 import { Link } from '@tiptap/extension-link';
 import type { MarkdownParseHelpers, MarkdownRendererHelpers, MarkdownToken } from '@tiptap/core';
 import { FILE_PROTOCOL } from './constants';
-import { isSafeHref, markdownDestination, markdownTitle, normalizeUrl } from './link-url';
+import { isSafeHref, markdownDestination, markdownTitle, safeHrefOrNull } from './link-url';
 
 // The @tiptap/markdown parser copies markdown link destinations into the
 // `link` mark without the protocol filter the Link extension applies to
@@ -16,12 +16,12 @@ import { isSafeHref, markdownDestination, markdownTitle, normalizeUrl } from './
 // visual editor.
 // Mirror of the tiptap Link extension's default `protocols` list lives in
 // `constants.ts` (tiptap-free) so `link-url.ts` can align without importing
-// this module's `@tiptap/extension-link` runtime. Re-exported here so existing
-// `safe-link` importers keep working; re-check on every tiptap upgrade: if
-// upstream adds a protocol, markdown links using it will be stripped here
-// until the list matches. Exported so link-url normalisation stays aligned —
-// a URL accepted by normalizeUrl must not be stripped here.
-export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
+// this module's `@tiptap/extension-link` runtime. Import `SAFE_PROTOCOLS` and
+// `FILE_PROTOCOL` from `./constants` (or the public barrel) for new code —
+// re-checking on every tiptap upgrade: if upstream adds a protocol, markdown
+// links using it will be stripped here until the list matches. Exported so
+// link-url normalisation stays aligned — a URL accepted by normalizeUrl must
+// not be stripped here.
 
 /**
  * `SafeLink` guards markdown-parse only (WordPress/Word imports server-side):
@@ -39,12 +39,13 @@ export const SafeLink = Link.configure({
 	protocols: [FILE_PROTOCOL]
 }).extend({
 	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
-		const href = String(token.href ?? '');
-		if (!isSafeHref(href)) return helpers.parseInline(token.tokens || []);
-		const normalized = normalizeUrl(href);
-		if (!normalized) return helpers.parseInline(token.tokens || []);
+		// Reject the scheme, then normalize — `safeHrefOrNull` is both steps,
+		// shared with the image renderer in `extensions.ts` so the two markdown
+		// parse gates cannot drift.
+		const href = safeHrefOrNull(token.href);
+		if (!href) return helpers.parseInline(token.tokens || []);
 		return helpers.applyMark('link', helpers.parseInline(token.tokens || []), {
-			href: normalized,
+			href,
 			title: token.title || null
 		});
 	},

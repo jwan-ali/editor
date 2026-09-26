@@ -6,6 +6,7 @@
 
 import { SvelteMap } from 'svelte/reactivity';
 import type { Action } from 'svelte/action';
+import { isDetached } from '../menu-dom';
 import { handleMenuKeys, isTypingTarget } from '../roving';
 import {
 	attachBelowOrFlipAbove,
@@ -184,7 +185,7 @@ export function createPanelState(opts: {
 
 	function getTrigger(id: MenuId): HTMLElement | null {
 		const el = triggerEls.get(id) ?? null;
-		if (el && typeof el.isConnected === 'boolean' && !el.isConnected) {
+		if (el && isDetached(el)) {
 			triggerEls.delete(id);
 			return null;
 		}
@@ -329,7 +330,22 @@ export function createPanelState(opts: {
 		triggerAction,
 		panelAction,
 		repositionPanels,
-		panelKeys
+		panelKeys,
+		/** The other states in this family all take a `destroy()`; the panel
+		 * holds the same kind of resources (the trigger map and both hook
+		 * registries, which five call sites register into) and should clear
+		 * them the same way. Nothing leaks today — `getTrigger` prunes
+		 * disconnected triggers lazily and the shell collects all five hook
+		 * disposers — but without this a future sixth registration that
+		 * forgets to store its disposer fails silently. Idempotent. */
+		destroy() {
+			openHooks.length = 0;
+			closeHooks.length = 0;
+			triggerEls.clear();
+			openMenu = null;
+			openTriggerEl = null;
+			openPanelEl = null;
+		}
 	};
 }
 

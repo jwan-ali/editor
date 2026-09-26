@@ -2,12 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import {
-	filterCommands,
-	isSlashUploadInFlight,
-	slashCommands,
-	type SlashCommandItem
-} from './slash-command.svelte';
+import { isUploadInFlight } from './upload-lock';
+import { filterCommands, slashCommands, type SlashCommandItem } from './slash-command.svelte';
 // Canonical home for the handler registry — deliberately NOT re-exported from
 // `./slash-command.svelte`, which would drag @tiptap/core into an eager graph.
 import { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
@@ -137,14 +133,14 @@ describe('slash image single-upload guard', () => {
 				() => new Promise((resolve) => (resolvePick = resolve as (f: null) => void))
 			);
 			image.command({ editor, range: { from: 1, to: 2 } });
-			expect(isSlashUploadInFlight(editor)).toBe(true);
+			expect(isUploadInFlight(editor)).toBe(true);
 			// Second pick: no second picker, error routed to this editor's handler.
 			image.command({ editor, range: { from: 1, to: 2 } });
 			expect(onError).toHaveBeenCalledWith(expect.stringContaining('picker is already open'));
 			expect(pickImageFile).toHaveBeenCalledTimes(1);
 			// Settling the pick (cancel) releases the guard.
 			resolvePick(null);
-			await vi.waitFor(() => expect(isSlashUploadInFlight(editor)).toBe(false));
+			await vi.waitFor(() => expect(isUploadInFlight(editor)).toBe(false));
 		} finally {
 			setSlashErrorHandler(editor, null);
 			setSlashUploadHandler(editor, null);

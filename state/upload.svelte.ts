@@ -143,6 +143,17 @@ export function createUploadState(opts: {
 		failedFiles = [];
 	}
 
+	/**
+	 * Take the per-editor upload lease. The returned controller is registered
+	 * for BOTH phases unconditionally: `phase` is advisory metadata for the
+	 * lock (it decides which "already busy" message a second caller sees), not
+	 * a switch on whether the controller is abortable. A `pick`-phase lease
+	 * still has to be abortable by `destroy()`, and the pick → upload handoff
+	 * must not need a second registration.
+	 *
+	 * Also the one place that clears the previous attempt's status + failed
+	 * set, so a new upload never sits on yesterday's error row.
+	 */
 	function acquireUpload(
 		editor: Editor,
 		phase: 'pick' | 'upload' = 'upload'
@@ -154,7 +165,7 @@ export function createUploadState(opts: {
 			);
 			return null;
 		}
-		if (phase === 'upload') uploadControllers.add(controller);
+		uploadControllers.add(controller);
 		controllerEditors.set(controller, editor);
 		clearStaleStatus();
 		failedFiles = [];
@@ -214,9 +225,11 @@ export function createUploadState(opts: {
 			if (existingController) releaseUpload(existingController, editor);
 			return;
 		}
+		// `acquireUpload` already registered the controller (both when it made
+		// it here and when the pick phase handed it over) and cleared the
+		// previous attempt's status — nothing to repeat.
 		const controller = existingController ?? acquireUpload(editor);
 		if (!controller) return;
-		uploadControllers.add(controller);
 		const signal = controller.signal;
 		try {
 			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
@@ -249,8 +262,6 @@ export function createUploadState(opts: {
 		const controller = acquireUpload(editor, 'upload');
 		if (!controller) return;
 		const signal = controller.signal;
-		clearStaleStatus();
-		failedFiles = [];
 		try {
 			let inserted = 0;
 			const failed: File[] = [];
@@ -307,8 +318,7 @@ export function createUploadState(opts: {
 		for (const controller of uploadControllers) controller.abort();
 		uploadControllers.clear();
 		controllerEditors.clear();
-		clearTimeout(statusTimer);
-		statusTimer = undefined;
+		pauseStatusExpiry();
 	}
 
 	return {

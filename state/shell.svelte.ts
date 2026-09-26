@@ -63,13 +63,13 @@ export function createEditorShellState(opts: EditorShellOpts) {
 
 	const toolbar = createToolbarState(getEditor);
 
-	const find = createFindState(
+	const find = createFindState({
 		getEditor,
-		opts.getContainerEl,
+		getContainerEl: opts.getContainerEl,
 		getReadonly,
-		() => panel,
-		opts.getHeaderHeight
-	);
+		getPanel: () => panel,
+		getHeaderHeight: opts.getHeaderHeight
+	});
 	const unsubFind = panel.setPanelHooks(find.panelHooks);
 
 	const bubble = createContextMenuState({
@@ -170,14 +170,19 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		unsubFindMirror();
 		unsubTable();
 		unsubCtxGuard();
-		// Panel + grid own no timers/listeners (their ResizeObserver/Action
-		// handles tear down with the DOM), but reset the slot + hover so a
-		// remounted host never inherits a stale open panel or preview.
+		// Reset the slot + hover so a remounted host never inherits a stale
+		// open panel or preview. `panel.destroy()` then drops the trigger map
+		// and both hook registries, so the fan-out below is the only teardown
+		// path and a registration that forgets its disposer fails loudly.
 		tableGrid.tableHover = null;
 		toolbar.destroy();
 		bubble.destroy();
 		tooltip.destroy();
 		find.destroy();
+		// Last: the panel's registries are what the states above were
+		// registered into, so clearing them last also stops a torn-down state
+		// from being reachable through a stale hook.
+		panel.destroy();
 	}
 
 	return { panel, toolbar, find, bubble, tooltip, tableGrid, actions, palettes, destroy };

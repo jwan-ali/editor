@@ -27,6 +27,7 @@ export function createTooltipState(
 		below: boolean;
 	} | null>(null);
 	let tipTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
 	let tipTarget: HTMLElement | null = null;
 	// Touch-tap focus must not flash a tip after the tap already activated
 	// the control: a tap fires pointerdown → focus, and the focus path shows
@@ -141,7 +142,7 @@ export function createTooltipState(
 	}
 
 	function showTipFor(el: HTMLElement, delay: number = TOOLTIP_DELAY_MS) {
-		if (!ownsTarget(el)) return;
+		if (destroyed || !ownsTarget(el)) return;
 		// Empty labels (a bare data-tip="" or a kbd-only marker) would render
 		// an empty bubble — skip them instead of flashing chrome. Inert
 		// ancestors (pre-mount toolbar) never show tips.
@@ -208,11 +209,13 @@ export function createTooltipState(
 	}
 
 	function destroy() {
-		clearTimeout(tipTimer);
-		tipTimer = undefined;
-		unlinkTarget(tipTarget);
-		tipTarget = null;
-		tip = null;
+		// Latch like the other timer-owning states (toolbar, bubble, upload):
+		// a `showTipFor` reaching a destroyed tooltip would otherwise re-arm
+		// the timer and re-attach `aria-describedby` to a dead component.
+		// `createTooltipState` is an `internals` rewire seam, where the
+		// teardown order is the host's problem, not ours.
+		destroyed = true;
+		hideTip();
 	}
 
 	return {

@@ -4,8 +4,11 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+	MAX_DOCX_BYTES,
 	MAX_DOCX_CONTENT_BYTES,
 	MAX_DOCX_ENTRIES,
+	MAX_DOCX_HTML_BYTES,
+	MAX_DOCX_IMAGE_BYTES,
 	MAX_DOCX_IMAGES,
 	MAX_DOCX_UNCOMPRESSED_BYTES,
 	WORD_TITLE_MAX,
@@ -15,6 +18,7 @@ import {
 	truncateWordTitle,
 	type DocxConversionHelpers
 } from './convert';
+import { MAX_DOCX_EXPORT_BYTES } from './export';
 import { sniffImage } from '$lib/server/image-type';
 import { htmlToMarkdown } from '$lib/server/html-to-markdown';
 import { decodeEntities } from '$lib/server/html-entities';
@@ -264,5 +268,24 @@ describe('docxToPageContent', () => {
 
 		expect(result.title).toBeNull();
 		expect(result.content).toBe('');
+	});
+
+	describe('byte caps', () => {
+		// These are the documented contract, and a silent edit to one would let
+		// an import or an export quietly grow without anybody noticing. They are
+		// exported *so tests pin them* — this is that test.
+		it('pins the import-side caps', () => {
+			expect(MAX_DOCX_BYTES).toBe(50 * 1024 * 1024);
+			expect(MAX_DOCX_IMAGE_BYTES).toBe(50 * 1024 * 1024);
+			expect(MAX_DOCX_CONTENT_BYTES).toBe(10 * 1024 * 1024);
+			// The rendered-HTML budget must stay under the output budget, or a
+			// large document could pass the HTML check and blow the writer.
+			expect(MAX_DOCX_HTML_BYTES).toBe(20 * 1024 * 1024);
+			expect(MAX_DOCX_HTML_BYTES).toBeLessThan(MAX_DOCX_EXPORT_BYTES);
+			// The preflight uncompressed ceiling bounds the zip bomb the HTML cap
+			// never sees.
+			expect(MAX_DOCX_UNCOMPRESSED_BYTES).toBe(200 * 1024 * 1024);
+			expect(MAX_DOCX_UNCOMPRESSED_BYTES).toBeGreaterThan(MAX_DOCX_BYTES);
+		});
 	});
 });

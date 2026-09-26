@@ -1,11 +1,5 @@
-<script module lang="ts">
-	// No module state: shortcut labels format per instance (see below) through
-	// the lazy platform sniff, so SSR never bakes the server's platform into
-	// client HTML.
-</script>
-
 <script lang="ts">
-	import type { Editor } from '@tiptap/core';
+	import type { WithEditor } from '../actions';
 	import type { Component, Snippet } from 'svelte';
 	import {
 		Bold,
@@ -48,8 +42,7 @@
 	}: {
 		panel: PanelState;
 		toolbar: ToolbarState;
-		/** Dispatch + read seam (mirrors `actions.withEditor`: void → boolean, value → value|false). */
-		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
+		withEditor: WithEditor;
 		pickImage: () => void;
 		imageUploading: boolean;
 		/** False while the tiptap chunk loads: the bar renders but is inert,
@@ -59,14 +52,12 @@
 	} = $props();
 
 	// Shortcut display labels, formatted lazily on first read per instance
-	// (not once at module load): the platform sniff must not bake the SSR
+	// and never at module load: the platform sniff must not bake the SSR
 	// host's platform into client HTML — same getter idiom as BLOCK_TYPES'
-	// `shortcut` getters. Each label formats once and caches: the platform
-	// cannot change without a reload, and the toolbar re-renders on every
-	// caret move. `keys` doubles as the `aria-keyshortcuts` source via
-	// `ariaShortcut`.
-	// Plain record (not Map): no reactivity is needed — the platform cannot
-	// change without a reload — and this keeps the module free of extra imports.
+	// `shortcut` getters. (It is also why this file has no module-scope
+	// state at all.) Each label formats once and caches: the platform cannot
+	// change without a reload, and the toolbar re-renders on every caret
+	// move. Plain record (not Map): no reactivity is needed.
 	const labelCache: Record<string, string> = {};
 	let cachedPlatformReady = false;
 	function memoShortcut(key: string, keys: readonly string[]): string {
@@ -78,13 +69,18 @@
 		if (!ready) return 'Ctrl+' + keys.join('+');
 		return (labelCache[key] ??= kbShortcut(keys));
 	}
-	// Single source for both halves of a shortcut: the memoized display label
-	// (`K.X`) and the `aria-keyshortcuts` value (`KEYS.X`) that `toolButton`
-	// receives. They used to be written out twice per button with no type or
-	// lint link, so changing the binding drifted the visible label away from
-	// what the button announced. Same shape as `BLOCK_TYPES[].keys` +
-	// `.shortcut`.
-	const KEYS = {
+	// One row per toolbar shortcut. BOTH halves of a shortcut — the memoized
+	// display label and the `aria-keyshortcuts` value the button announces —
+	// are derived from the same `keys` array by the `toolButton`/`toolDropdown`
+	// snippets, so a binding cannot drift from the label shown for it.
+	//
+	// This replaced a `KEYS` record paired with a parallel `K` object of
+	// getters, passed as two separate positional arguments at 14 call sites.
+	// Nothing linked the two, so renaming a key in one was silent and the
+	// button then showed the wrong `kbd` next to a wrong `aria-keyshortcuts`.
+	// Same shape as `BLOCK_TYPES[].keys` + `.shortcut`, which is what the old
+	// comment claimed to be mirroring.
+	const SHORTCUTS = {
 		UNDO: ['Z'],
 		REDO: ['Shift', 'Z'],
 		BOLD: ['B'],
@@ -100,50 +96,13 @@
 		DIVIDER: ['Alt', '-'],
 		FIND: ['F']
 	} as const satisfies Record<string, readonly string[]>;
-	const K = {
-		get UNDO() {
-			return memoShortcut('UNDO', KEYS.UNDO);
-		},
-		get REDO() {
-			return memoShortcut('REDO', KEYS.REDO);
-		},
-		get BOLD() {
-			return memoShortcut('BOLD', KEYS.BOLD);
-		},
-		get ITALIC() {
-			return memoShortcut('ITALIC', KEYS.ITALIC);
-		},
-		get STRIKE() {
-			return memoShortcut('STRIKE', KEYS.STRIKE);
-		},
-		get CODE() {
-			return memoShortcut('CODE', KEYS.CODE);
-		},
-		get LINK() {
-			return memoShortcut('LINK', KEYS.LINK);
-		},
-		get QUOTE() {
-			return memoShortcut('QUOTE', KEYS.QUOTE);
-		},
-		get CODE_BLOCK() {
-			return memoShortcut('CODE_BLOCK', KEYS.CODE_BLOCK);
-		},
-		get BULLET() {
-			return memoShortcut('BULLET', KEYS.BULLET);
-		},
-		get ORDERED() {
-			return memoShortcut('ORDERED', KEYS.ORDERED);
-		},
-		get TASK() {
-			return memoShortcut('TASK', KEYS.TASK);
-		},
-		get DIVIDER() {
-			return memoShortcut('DIVIDER', KEYS.DIVIDER);
-		},
-		get FIND() {
-			return memoShortcut('FIND', KEYS.FIND);
-		}
-	};
+
+	type ShortcutId = keyof typeof SHORTCUTS;
+
+	/** The display label for a shortcut row, or null when the control has none. */
+	function shortcutLabel(id: ShortcutId | undefined): string | null {
+		return id ? memoShortcut(id, SHORTCUTS[id]) : null;
+	}
 
 	// APG toolbar contract: arrows move among the buttons (every button stays
 	// Tab-reachable too — a single-tab-stop roving tabindex would strand
@@ -183,13 +142,12 @@
 	active: boolean,
 	disabled: boolean,
 	action: () => void,
-	shortcut?: string,
-	toggle?: boolean,
-	keys?: readonly string[]
+	shortcut?: ShortcutId,
+	toggle?: boolean
 )}
 	<!-- Disabled proxy lives in TipWrap (shared wrapper so keyboard users
 	     still reach the tip + label when the inner button leaves tab order). -->
-	<TipWrap tip={label} kbd={shortcut || null} {disabled} {label}>
+	<TipWrap tip={label} kbd={shortcutLabel(shortcut)} {disabled} {label}>
 		<button
 			type="button"
 			class="ed-tbb"
@@ -197,7 +155,7 @@
 			{disabled}
 			aria-label={label}
 			aria-pressed={toggle ? active : undefined}
-			aria-keyshortcuts={keys ? ariaShortcut(keys) : undefined}
+			aria-keyshortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
 			onclick={action}
 		>
 			<Icon class="ed-ic" aria-hidden="true"></Icon>
@@ -211,8 +169,7 @@
 	active: boolean,
 	children: Snippet,
 	extraClass = '',
-	shortcut = '',
-	keys?: readonly string[],
+	shortcut?: ShortcutId,
 	accessibleLabel?: string
 )}
 	<!-- Only blockType/align render role="menu" (MenuPanel); color/highlight
@@ -228,9 +185,9 @@
 		aria-label={accessibleLabel ?? label}
 		aria-expanded={panel.openMenu === name}
 		aria-haspopup={isDialog ? 'dialog' : 'menu'}
-		aria-keyshortcuts={keys ? ariaShortcut(keys) : undefined}
+		aria-keyshortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
 		data-tip={label}
-		data-kbd={shortcut || null}
+		data-kbd={shortcutLabel(shortcut)}
 		onclick={(e) => panel.toggleMenu(name, e.currentTarget)}
 	>
 		{@render children()}
@@ -285,9 +242,7 @@
 		false,
 		!toolbar.tb.undo,
 		() => withEditor((e) => e.chain().focus().undo().run()),
-		K.UNDO,
-		undefined,
-		KEYS.UNDO
+		'UNDO'
 	)}
 	{@render toolButton(
 		Redo2,
@@ -295,9 +250,7 @@
 		false,
 		!toolbar.tb.redo,
 		() => withEditor((e) => e.chain().focus().redo().run()),
-		K.REDO,
-		undefined,
-		KEYS.REDO
+		'REDO'
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown(
@@ -306,7 +259,6 @@
 		toolbar.tb.blockType !== 'paragraph',
 		blockTypeChildren,
 		'ed-trig--lbl',
-		'',
 		undefined,
 		`Block type: ${toolbar.currentBlock.label}`
 	)}
@@ -316,9 +268,8 @@
 		toolbar.tb.bold,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBold().run()),
-		K.BOLD,
-		true,
-		KEYS.BOLD
+		'BOLD',
+		true
 	)}
 	{@render toolButton(
 		Italic,
@@ -326,9 +277,8 @@
 		toolbar.tb.italic,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleItalic().run()),
-		K.ITALIC,
-		true,
-		KEYS.ITALIC
+		'ITALIC',
+		true
 	)}
 	{@render toolButton(
 		Strikethrough,
@@ -336,9 +286,8 @@
 		toolbar.tb.strike,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleStrike().run()),
-		K.STRIKE,
-		true,
-		KEYS.STRIKE
+		'STRIKE',
+		true
 	)}
 	{@render toolButton(
 		Code,
@@ -346,16 +295,14 @@
 		toolbar.tb.code,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleCode().run()),
-		K.CODE,
-		true,
-		KEYS.CODE
+		'CODE',
+		true
 	)}
 	{@render toolDropdown(
 		'color',
 		'Text color',
 		toolbar.tb.color !== null,
 		textColorChildren,
-		'',
 		'',
 		undefined,
 		toolbar.tb.color ? 'Text color (active)' : 'Text color'
@@ -366,7 +313,6 @@
 		toolbar.tb.highlight !== null,
 		highlightChildren,
 		'',
-		'',
 		undefined,
 		toolbar.tb.highlight ? 'Highlight (active)' : 'Highlight'
 	)}
@@ -376,8 +322,7 @@
 		toolbar.tb.link,
 		linkChildren,
 		'',
-		K.LINK,
-		KEYS.LINK,
+		'LINK',
 		toolbar.tb.link ? 'Link (active)' : 'Link'
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
@@ -387,9 +332,8 @@
 		toolbar.tb.quote,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBlockquote().run()),
-		K.QUOTE,
-		true,
-		KEYS.QUOTE
+		'QUOTE',
+		true
 	)}
 	{@render toolButton(
 		SquareCode,
@@ -397,9 +341,8 @@
 		toolbar.tb.codeBlock,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleCodeBlock().run()),
-		K.CODE_BLOCK,
-		true,
-		KEYS.CODE_BLOCK
+		'CODE_BLOCK',
+		true
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolDropdown(
@@ -408,7 +351,6 @@
 		toolbar.tb.align !== 'left',
 		alignChildren,
 		'ed-trig--lbl',
-		'',
 		undefined,
 		`Align text: ${toolbar.currentAlign.label}`
 	)}
@@ -419,9 +361,8 @@
 		toolbar.tb.bulletList,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleBulletList().run()),
-		K.BULLET,
-		true,
-		KEYS.BULLET
+		'BULLET',
+		true
 	)}
 	{@render toolButton(
 		ListOrdered,
@@ -429,9 +370,8 @@
 		toolbar.tb.orderedList,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleOrderedList().run()),
-		K.ORDERED,
-		true,
-		KEYS.ORDERED
+		'ORDERED',
+		true
 	)}
 	{@render toolButton(
 		ListChecks,
@@ -439,9 +379,8 @@
 		toolbar.tb.taskList,
 		false,
 		() => withEditor((e) => e.chain().focus().toggleTaskList().run()),
-		K.TASK,
-		true,
-		KEYS.TASK
+		'TASK',
+		true
 	)}
 	{@render toolDropdown('table', 'Insert table', false, tableChildren)}
 	{@render toolButton(
@@ -450,9 +389,7 @@
 		false,
 		false,
 		() => withEditor((e) => e.chain().focus().setHorizontalRule().run()),
-		K.DIVIDER,
-		undefined,
-		KEYS.DIVIDER
+		'DIVIDER'
 	)}
 	<!-- Shared wrapper (see TipWrap) so the uploading state stays
 	     keyboard-reachable with its tip while the inner button is disabled. -->
@@ -483,5 +420,5 @@
 	{@render toolButton(RemoveFormatting, 'Clear marks and nodes', false, false, () =>
 		withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
 	)}
-	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', K.FIND, KEYS.FIND)}
+	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', 'FIND')}
 </div>

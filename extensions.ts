@@ -16,21 +16,22 @@ import {
 	markdownAlt,
 	markdownDestination,
 	markdownTitle,
-	normalizeUrl
+	safeHrefOrNull
 } from './link-url';
+import { SAFE_DATA_IMAGE_RE, TABLE_ALIGNMENTS } from './safe-content';
 
 type AnyExtension = Extensions[number];
 
 /**
- * Whether an image `src` may reach `renderHTML` as a live `<img>`. Stricter
- * than the parse gate: `data:` is inert (no network) so it is safe to
- * *render*, which is what the DOCX embedding path needs. It is still
- * rejected on the way in by the stored-content validator and by
- * `parseMarkdown`, so in practice only a host that bypasses those can
- * produce one.
+ * Whether an image `src` may reach `renderHTML` as a live `<img>`. Looser than
+ * the upload/insert gate on purpose: `data:` is inert (no network) so it is
+ * safe to *render*, which is what the DOCX embedding path needs. It is still
+ * rejected on the way in by the stored-content validator
+ * (`hasSafeContentAttributes`) and by `parseMarkdown`, so in practice only a
+ * host that bypasses those can produce one.
  */
 function isSafeRenderedImageSource(value: string): boolean {
-	return isSafeHref(value) || /^data:image\/(?:png|jpeg|jpg|webp);/i.test(value);
+	return isSafeHref(value) || SAFE_DATA_IMAGE_RE.test(value);
 }
 
 function safeImage(image: AnyExtension): AnyExtension {
@@ -60,25 +61,28 @@ function safeImage(image: AnyExtension): AnyExtension {
 			return ['img', safeAttrs];
 		},
 		parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
-			const href = String(token.href ?? '');
-			if (!isSafeHref(href)) {
+			// Reject unsafe schemes, then normalize — one gate so the image and
+			// link parse paths cannot drift. `safeHrefOrNull` folds both steps.
+			const src = safeHrefOrNull(token.href);
+			if (!src) {
 				const text = String(token.text ?? '');
 				return text ? helpers.createTextNode(text) : [];
 			}
-			const normalized = normalizeUrl(href);
-			if (!normalized) return [];
 			return helpers.createNode('image', {
-				src: normalized,
+				src,
 				title: token.title || null,
 				alt: token.text || null
 			});
 		},
 		renderMarkdown: (node: { attrs?: Record<string, unknown> }) => {
-			const src = String(node.attrs?.src ?? '');
-			if (!isSafeHref(src)) return String(node.attrs?.alt ?? '');
+			// `safeHrefOrNull` also rejects the values that normalize to empty
+			// (whitespace-only, Unicode-space-only), which would otherwise emit
+			// a broken `![](<>)` destination that re-imports with no source.
+			const src = safeHrefOrNull(node.attrs?.src);
+			if (!src) return String(node.attrs?.alt ?? '');
 			const alt = markdownAlt(String(node.attrs?.alt ?? ''));
 			const title = String(node.attrs?.title ?? '');
-			const destination = markdownDestination(normalizeUrl(src));
+			const destination = markdownDestination(src);
 			return title
 				? `![${alt}](${destination} "${markdownTitle(title)}")`
 				: `![${alt}](${destination})`;
@@ -93,7 +97,7 @@ function safeTableCell(cell: AnyExtension, tag: 'td' | 'th'): AnyExtension {
 			const align = typeof attrs.align === 'string' ? attrs.align : '';
 			delete attrs.align;
 			delete attrs.style;
-			if (['left', 'center', 'right'].includes(align)) attrs.style = `text-align: ${align}`;
+			if (TABLE_ALIGNMENTS.has(align)) attrs.style = `text-align: ${align}`;
 			return [tag, attrs, 0];
 		}
 	});

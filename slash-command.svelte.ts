@@ -61,10 +61,6 @@ import {
 // would hand any consumer a path that silently undoes the deferred-import
 // contract in mount-editor.ts.
 
-/** Test seam: whether an upload owned by this editor is currently in flight. */
-export function isSlashUploadInFlight(editor: Editor): boolean {
-	return isUploadInFlight(editor);
-}
 // Thin wrapper over the shared uploadAndInsertImage: failures route to this
 // editor's registered handler (see setSlashErrorHandler), upload goes via
 // per-editor handler (Editor.svelte's doUpload). Without one the portable

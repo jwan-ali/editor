@@ -3,6 +3,7 @@
 	import { Check } from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
+	import type { WithEditor } from '../actions';
 	import type { PanelState } from '../state/panel.svelte';
 	import { ariaShortcut } from '../state/toolbar.svelte';
 	import { focusPanelOnOpen } from '../panel-focus';
@@ -23,15 +24,16 @@
 		items,
 		activeKey,
 		withEditor,
-		label = 'Formatting options'
+		label
 	}: {
 		panel: PanelState;
 		items: readonly MenuItem[];
 		activeKey: string;
-		/** Dispatch + read seam (mirrors `actions.withEditor`: void → boolean, value → value|false). */
-		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
-		/** Dialog/menu label — block type vs align (the empty state reads it). */
-		label?: string;
+		withEditor: WithEditor;
+		/** Dialog/menu label — block type vs align (the empty state reads it).
+		 * Required: both call sites name the panel, and a generic default would
+		 * be the accessible name a screen reader announces. */
+		label: string;
 	} = $props();
 
 	let rootEl: HTMLDivElement | null = $state(null);
@@ -47,16 +49,22 @@
 	});
 </script>
 
-<!-- role="menu" (not dialog): pure command list. The role spread across
-     popups is deliberate — see docs/editor.md, "Accessibility conventions".
-     Empty state renders as a dialog (not a menu containing a status — a
-     menu may only contain menuitems, same rule as the slash popup). -->
-{#if items.length === 0}
-	<PanelShell {panel} role="dialog" {label} extraClass="ed-panel--menu" bind:element={rootEl}>
+<!-- The role spread across popups is deliberate — see docs/editor.md,
+     "Accessibility conventions". A populated list is role="menu" (a pure
+     command list); the empty state is role="dialog", because a menu may only
+     contain menuitems and its empty state is a status. One shell, one role
+     expression: the two branches used to render the whole panel twice, so the
+     chrome (class, label, bind, positioning) had two homes. -->
+<PanelShell
+	{panel}
+	role={items.length === 0 ? 'dialog' : 'menu'}
+	{label}
+	extraClass="ed-panel--menu"
+	bind:element={rootEl}
+>
+	{#if items.length === 0}
 		<div class="ed-item-lbl ed-item--empty" role="status">No options</div>
-	</PanelShell>
-{:else}
-	<PanelShell {panel} role="menu" {label} extraClass="ed-panel--menu" bind:element={rootEl}>
+	{:else}
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}
 			<button
@@ -88,5 +96,5 @@
 				{/if}
 			</button>
 		{/each}
-	</PanelShell>
-{/if}
+	{/if}
+</PanelShell>

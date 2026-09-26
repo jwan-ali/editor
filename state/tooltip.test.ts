@@ -189,4 +189,23 @@ describe('tooltip state', () => {
 		expect(t.tip!.x).toBe(settled);
 		el.remove();
 	});
+
+	it('refuses to show a tip after destroy', () => {
+		// `createTooltipState` is an `internals` rewire seam, where teardown
+		// order is the host's problem. Without the latch a late `showTipFor`
+		// would re-arm the timer and re-attach `aria-describedby` to a dead
+		// component.
+		vi.useFakeTimers();
+		try {
+			const t = createTooltipState();
+			const el = tipEl('Hello');
+			t.destroy();
+			t.showTipFor(el);
+			vi.advanceTimersByTime(1000);
+			expect(t.tip).toBe(null);
+			expect(el.getAttribute('aria-describedby')).toBe(null);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

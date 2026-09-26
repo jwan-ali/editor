@@ -13,10 +13,8 @@
 // `$lib/editor/filename` or `$lib/editor/export-markdown` directly is
 // unsupported and may break without notice.
 
-export {
-	safeFilenameBase,
-	docxContentDisposition,
-	MAX_FILENAME_BASE,
-	MAX_FILENAME_BYTES
-} from './filename';
+export { safeFilenameBase, docxContentDisposition, MAX_FILENAME_BYTES } from './filename';
 export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './export-markdown';
+// Clipboard helper (async Clipboard API + shadow-root-safe execCommand
+// fallback). Browser-only, no-op on the server — same as the download helper.
+export { copyText, COPY_FLASH_MS } from './clipboard';

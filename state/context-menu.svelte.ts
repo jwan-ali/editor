@@ -10,8 +10,9 @@ import { contextMenuRegistry, editorMenus } from '../editor-menus';
 import { isPromiseResult, runContextAction } from '../actions';
 import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
 import { composedElementFromEvent, selectImageElement } from '../menu-dom';
-import { roveFocus } from '../roving';
-import { deferDocumentRefocus } from '../panel-focus';
+import { BUBBLE_ROVE_SELECTOR, roveFocus } from '../roving';
+import { isDetached } from '../menu-dom';
+import { deferDocumentRefocus, isSameLiveEditor } from '../panel-focus';
 import { createHoverTracker } from './hover.svelte';
 import { createRafCoalescer } from './raf-coalesce';
 
@@ -28,9 +29,6 @@ export type ContextMenuState = {
 	href?: string;
 	src?: string;
 };
-
-// (The caret-triggered table bubble was replaced by the Notion-style
-// row/column handles — see TableHandles.svelte + table-handles.ts.)
 
 export function createContextMenuState(opts: {
 	getEditor: () => Editor | null;
@@ -60,8 +58,9 @@ export function createContextMenuState(opts: {
 	let contextImageAltInput = $state<HTMLInputElement | null>(null);
 	let contextLinkHasLink = $state(false);
 	// Mirror of the selection's link href for the toolbar-opened form: the
-	// template must not read the editor instance (deliberately a plain,
-	// non-$state variable in Editor.svelte).
+	// template must not read the editor instance, so the href is snapshotted
+	// into state here when a menu opens. `$state` (not a plain variable) so the
+	// bound inputs re-render when it changes.
 	let linkHref = $state('');
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
 	let activeContextEl: HTMLElement | null = null;
@@ -178,7 +177,7 @@ export function createContextMenuState(opts: {
 			// The state may have closed (or been torn down) across the tick;
 			// roving a detached node would strand the keyboard.
 			if (destroyed || !contextMenu) return;
-			roveFocus(contextMenuEl, '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex="0"]', null, 1);
+			roveFocus(contextMenuEl, BUBBLE_ROVE_SELECTOR, null, 1);
 		} finally {
 			queueMicrotask(() => {
 				keepOpenForKeyboardFocus = false;
@@ -186,21 +185,30 @@ export function createContextMenuState(opts: {
 		}
 	}
 
+	/** Element-anchor geometry → bubble position: the counterpart of
+	 * `placeAtSelection` below, shared by the open path (`openContextMenu`)
+	 * and the reposition path (`repositionContextMenu`) so the midpoint-x rule
+	 * and `CONTEXT_MENU_FLIP_PX` live here once. */
+	function placeAtAnchor(
+		rect: DOMRect,
+		base: Omit<ContextMenuState, 'x' | 'y' | 'below'>
+	): ContextMenuState {
+		const { y, below } = flipAboveBelow(rect, CONTEXT_MENU_FLIP_PX);
+		return { ...base, x: rect.left + rect.width / 2, y, below };
+	}
+
 	function openContextMenu(type: 'link' | 'image' | 'text', el: HTMLElement) {
 		const rect = el.getBoundingClientRect();
-		const x = rect.left + rect.width / 2;
 		activeContextEl = el;
-		const { y, below } = flipAboveBelow(rect, CONTEXT_MENU_FLIP_PX);
 		const href = type === 'link' ? (el.getAttribute('href') ?? undefined) : undefined;
-		setMenu({
-			type,
-			x,
-			y,
-			below,
-			el,
-			href,
-			src: type === 'image' ? (el.getAttribute('src') ?? undefined) : undefined
-		});
+		setMenu(
+			placeAtAnchor(rect, {
+				type,
+				el,
+				href,
+				src: type === 'image' ? (el.getAttribute('src') ?? undefined) : undefined
+			})
+		);
 		if (type === 'link') linkHref = href ?? '';
 	}
 
@@ -290,16 +298,12 @@ export function createContextMenuState(opts: {
 	/** Coalesced to next frame — for `transaction`/`selectionUpdate` (both
 	 * fire per keystroke, and each refresh does `coordsAtPos` layout reads).
 	 * Same shared `createRafCoalescer` as the toolbar; the immediate
-	 * `refreshContextMenu` stays for the hover grace-close path and tests. */
+	 * `refreshContextMenu` stays for the hover grace-close path and tests.
+	 * No `destroyed` check inside: the coalescer's own latch already refuses
+	 * to run a queued frame after teardown. The module-level `destroyed` flag
+	 * still guards the immediate `announce` path. */
 	function refreshContextMenuDeferred() {
-		refreshCoalescer.schedule(() => {
-			if (destroyed) return;
-			refreshContextMenu();
-		});
-	}
-
-	function cancelDeferred() {
-		refreshCoalescer.cancel();
+		refreshCoalescer.schedule(refreshContextMenu);
 	}
 
 	/** Floating surfaces may only follow their anchor while the anchor is
@@ -360,21 +364,14 @@ export function createContextMenuState(opts: {
 		if (activeContextEl) {
 			// Detached anchor (row deleted under an open bubble): close instead
 			// of jumping to 0,0.
-			if (typeof activeContextEl.isConnected === 'boolean' && !activeContextEl.isConnected) {
+			if (isDetached(activeContextEl)) {
 				setMenu(null);
 				return;
 			}
 			const rect = activeContextEl.getBoundingClientRect();
-			const { y, below } = flipAboveBelow(rect, CONTEXT_MENU_FLIP_PX);
 			const href = activeContextEl.getAttribute('href') ?? contextMenu.href;
 			if (href !== undefined) linkHref = href;
-			setMenu({
-				...contextMenu,
-				x: rect.left + rect.width / 2,
-				y,
-				below,
-				href
-			});
+			setMenu({ ...placeAtAnchor(rect, contextMenu), href });
 		}
 	}
 
@@ -477,18 +474,22 @@ export function createContextMenuState(opts: {
 						// `getAttributes` off the old one would write the detached
 						// document's href into the live form. This is the same
 						// identity + destroyed pair `panel-focus.ts` checks.
-						if (editor.isDestroyed || opts.getEditor() !== editor) return;
+						if (!isSameLiveEditor(opts.getEditor, editor)) return;
+						// Read first, write second: a throw from `getAttributes`
+						// (editor torn down mid-open) must not leave the form
+						// half-seeded with a URL but no display text.
+						let href = '';
 						try {
-							const href = editor.getAttributes('link').href;
-							if (typeof href === 'string' && href) {
-								linkHref = href;
-								if (!contextLinkUrl) contextLinkUrl = href;
-							}
-							const anchorText = menu.el.textContent ?? '';
-							if (anchorText && !contextLinkText) contextLinkText = anchorText;
+							href = editor.getAttributes('link').href;
 						} catch {
 							// Editor torn down mid-open — seeds stay as opened.
 						}
+						if (typeof href === 'string' && href) {
+							linkHref = href;
+							if (!contextLinkUrl) contextLinkUrl = href;
+						}
+						const anchorText = menu.el.textContent ?? '';
+						if (anchorText && !contextLinkText) contextLinkText = anchorText;
 					})
 					.catch(() => {});
 				return true;
@@ -580,7 +581,8 @@ export function createContextMenuState(opts: {
 			if (sel && !sel.empty && typeof editor.state.doc?.textBetween === 'function')
 				selText = editor.state.doc.textBetween(sel.from, sel.to, ' ') ?? '';
 		} catch {
-			selText = '';
+			// Range read failed (detached doc): keep the empty seed, so the form
+			// opens blank rather than with a stale selection's text.
 		}
 		contextLinkText = keepDraft ? contextLinkText || selText : selText;
 		await tick();
@@ -725,7 +727,6 @@ export function createContextMenuState(opts: {
 		openTableMenu,
 		refreshContextMenu,
 		refreshContextMenuDeferred,
-		cancelDeferred,
 		destroy() {
 			destroyed = true;
 			keepOpenForKeyboardFocus = false;
@@ -738,7 +739,10 @@ export function createContextMenuState(opts: {
 			clearTimeout(liveTimer);
 			liveTimer = undefined;
 			liveMessage = '';
-			hover.clearTimers();
+			// `destroy`, not `clearTimers`: this is the tracker's teardown (the
+			// tracker is an `internals` seam, so the public entry point should
+			// be the exercised one).
+			hover.destroy();
 		},
 		repositionContextMenu,
 		onWindowPointerMove,

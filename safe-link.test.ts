@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it } from 'vitest';
-import { SAFE_PROTOCOLS, SafeLink } from './safe-link';
+import { SAFE_PROTOCOLS } from './constants';
+import { SafeLink } from './safe-link';
 import { normalizeUrl } from './link-url';
 import { generateHTML } from '@tiptap/html';
 import { createImportExtensions } from './extensions';

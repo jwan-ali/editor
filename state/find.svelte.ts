@@ -7,7 +7,7 @@
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { getViewport } from '../placement';
-import { deferDocumentRefocus } from '../panel-focus';
+import { deferDocumentRefocus, isSameLiveEditor } from '../panel-focus';
 import type { MenuId, PanelState } from './panel.svelte';
 
 /** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
@@ -46,13 +46,25 @@ export const FIND_DEBOUNCE_MS = 150;
  * Named (like FIND_DEBOUNCE_MS) so hosts and tests pin it, not the literal. */
 export const FIND_SEED_MAX_CHARS = 100;
 
-export function createFindState(
-	getEditor: () => Editor | null,
-	getContainerEl: () => HTMLElement | null | undefined,
-	getReadonly: () => boolean,
-	getPanel: () => PanelState | null = () => null,
-	getHeaderHeight: () => number = () => 0
-) {
+export function createFindState(opts: {
+	getEditor: () => Editor | null;
+	getContainerEl: () => HTMLElement | null | undefined;
+	getReadonly: () => boolean;
+	/** The panel slot, for the open/close hooks. Optional: a host that drives
+	 * the bar itself (tests, a custom shell) has no panel to register with. */
+	getPanel?: () => PanelState | null;
+	/** Stacked sticky chrome above the document, for the readonly window-scroll
+	 * fallback. Clamped by the caller (Editor.svelte normalizes `headerHeight`),
+	 * and clamped again here so a host passing a raw negative cannot scroll up. */
+	getHeaderHeight?: () => number;
+}) {
+	const {
+		getEditor,
+		getContainerEl,
+		getReadonly,
+		getPanel = () => null,
+		getHeaderHeight = () => 0
+	} = opts;
 	let findTerm = $state('');
 	let findReplaceTerm = $state('');
 	let findReplaceOpen = $state(false);
@@ -118,26 +130,56 @@ export function createFindState(
 		}
 	}
 
-	function applyFindTerm() {
+	/**
+	 * The one place a search term + regex mode reaches the extension. Both
+	 * entry points (typing via `applyFindTerm`, the regex toggle) used to carry
+	 * their own copy of this block, which is how they drifted: only one
+	 * forwarded an EMPTY term, only one rolled its own state back on a throw,
+	 * and only one ran the post-command housekeeping.
+	 *
+	 * `onReject` is the rollback for a caller that has already committed its own
+	 * state before calling (the regex toggle flips `findRegex` first). It runs
+	 * on both rejection paths — pre-validation and a throw from the extension.
+	 *
+	 * `skipEmptyTerm` is the one real difference between the callers: typing
+	 * must forward `''` (an emptied input is how the extension's search gets
+	 * cleared), while the regex toggle has nothing to re-push when the box is
+	 * empty and the extension's flags are already right.
+	 */
+	function commitFindTerm(
+		useRegex: boolean,
+		opts: { onReject?: () => void; skipEmptyTerm?: boolean } = {}
+	): boolean {
 		const cmds = findCommands();
-		if (!cmds) return;
-		if (isInvalidRegex()) {
+		if (!cmds) return false;
+		if (isInvalidRegex(findTerm, useRegex)) {
+			opts.onReject?.();
 			findPatternError = true;
-			return;
+			return false;
 		}
-		findPatternError = false;
 		try {
-			if (findRegex) cmds.setUseRegex(true);
-			cmds.setSearchTerm(findTerm);
+			cmds.setUseRegex(useRegex);
+			if (findTerm || !opts.skipEmptyTerm) cmds.setSearchTerm(findTerm);
 		} catch {
 			// The extension rejected the pattern (defensive: pre-validation
 			// above should have caught syntax errors first).
+			opts.onReject?.();
 			findPatternError = true;
-			return;
+			return false;
 		}
+		findPatternError = false;
 		afterFindCommand();
+		return true;
 	}
 
+	function applyFindTerm() {
+		commitFindTerm(findRegex);
+	}
+
+	// Generation guard for the bar lifecycle: every open takes a ticket and
+	// every close (and `destroy`) invalidates the outstanding ones, so a
+	// close → reopen race cannot let a stale frame focus or seed the new bar.
+	let openEpoch = 0;
 	let findDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function cancelFindDebounce() {
@@ -178,21 +220,10 @@ export function createFindState(
 		if (option === 'regex') {
 			cancelFindDebounce();
 			const next = !findRegex;
-			if (next && isInvalidRegex(findTerm, true)) {
-				findPatternError = true;
-				return;
-			}
+			// The rollback restores the previous mode if the extension refuses
+			// the term — see `commitFindTerm`.
 			findRegex = next;
-			try {
-				cmds.setUseRegex(next);
-				if (findTerm) cmds.setSearchTerm(findTerm);
-			} catch {
-				findRegex = !next;
-				findPatternError = true;
-				return;
-			}
-			findPatternError = false;
-			afterFindCommand();
+			commitFindTerm(next, { onReject: () => (findRegex = !next), skipEmptyTerm: true });
 			return;
 		}
 		const hadPatternError = findPatternError;
@@ -210,37 +241,46 @@ export function createFindState(
 		afterFindCommand();
 	}
 
-	function stepFind(dir: 1 | -1) {
+	/**
+	 * Shared prologue + tail for the three result actions (step / replace /
+	 * replace-all): each had to remember the same guards — a bar showing a
+	 * pattern error does nothing, a disconnected extension does nothing, and
+	 * any pending debounced term is flushed before the command runs so the
+	 * action applies to what the user can see.
+	 *
+	 * `requireMatch` is the one real difference: replacing needs a match
+	 * (`findTotal` is synced by the flush above), but stepping must NOT be
+	 * gated on it. The mirror `findTotal` is 0 for the frame between a
+	 * keystroke and the extension's storage read, and gating there would make
+	 * Enter/Shift+Enter a dead key for that frame.
+	 */
+	function withFindCommand(
+		run: (cmds: NonNullable<ReturnType<typeof findCommands>>) => void,
+		{ requireMatch = false }: { requireMatch?: boolean } = {}
+	) {
 		if (findPatternError) return;
 		const cmds = findCommands();
 		if (!cmds) return;
 		flushFindTerm();
 		if (findPatternError) return;
-		if (dir === 1) cmds.goToNextResult();
-		else cmds.goToPreviousResult();
+		if (requireMatch && findTotal === 0) return;
+		run(cmds);
 		afterFindCommand();
+	}
+
+	function stepFind(dir: 1 | -1) {
+		withFindCommand((cmds) => {
+			if (dir === 1) cmds.goToNextResult();
+			else cmds.goToPreviousResult();
+		});
 	}
 
 	function replaceCurrent() {
-		if (findPatternError) return;
-		const cmds = findCommands();
-		if (!cmds) return;
-		flushFindTerm();
-		if (findTotal === 0) return;
-		cmds.replace();
-		afterFindCommand();
+		withFindCommand((cmds) => cmds.replace(), { requireMatch: true });
 	}
 
 	function replaceAll() {
-		if (findPatternError) return;
-		const cmds = findCommands();
-		if (!cmds) return;
-		flushFindTerm();
-		if (findTotal === 0) return;
-		cmds.replaceAll();
-		// Same housekeeping as every other find action: re-read storage and
-		// scroll the (possibly shifted) current match into view.
-		afterFindCommand();
+		withFindCommand((cmds) => cmds.replaceAll(), { requireMatch: true });
 	}
 
 	let scrollRaf: ReturnType<typeof requestAnimationFrame> | undefined;
@@ -294,7 +334,7 @@ export function createFindState(
 			// destroyed check: a remount (the load-failure Retry path builds a
 			// new Editor) between schedule and run would scroll the OLD
 			// instance's document, which is detached and scrolls nowhere.
-			if (editor.isDestroyed || getEditor() !== editor) return;
+			if (!isSameLiveEditor(getEditor, editor)) return;
 			let top: number;
 			let bottom: number;
 			try {
@@ -309,37 +349,34 @@ export function createFindState(
 			// without touching the DOM.
 			const mid = top + (bottom - top) / 2;
 			const behavior = scrollBehavior();
-			if (getReadonly()) {
-				// Center the match in the visible area below the sticky chrome
-				// (WebLARS passes 112 on edit pages): without the header offset
-				// the match centers under NavHeader + form bar. A readonly
-				// editor inside a modal/card scroller scrolls its own
-				// container instead — the window is the fallback for a
-				// page-level (non-scrolling) container.
-				const scrollerRect = containerEl.getBoundingClientRect();
-				if (containerEl.scrollHeight > containerEl.clientHeight + 1) {
-					const scrollerMid = scrollerRect.top + containerEl.clientHeight / 2;
-					containerEl.scrollTo({
-						top: containerEl.scrollTop + mid - scrollerMid,
-						behavior
-					});
-					return;
-				}
-				const headerH = Math.max(0, getHeaderHeight() || 0);
-				const visibleH = Math.max(0, getViewport().height - headerH);
-				window.scrollTo({
-					top: Math.max(0, window.scrollY + mid - headerH - visibleH / 2),
-					behavior
-				});
+			// The editor's own scroller is the target in both modes — the
+			// container scroll for edit, and for readonly whenever the
+			// container actually scrolls. Only the fallback below (a readonly
+			// editor inside a non-scrolling container) has to move the window.
+			if (!getReadonly() || containerEl.scrollHeight > containerEl.clientHeight + 1) {
+				// One rect read, one midpoint formula: this block used to be
+				// written twice (once inside the readonly branch, once after
+				// it), so a fix to the centring math could land in one mode
+				// only.
+				scrollContainerTo(containerEl, mid, behavior);
 				return;
 			}
-			const scrollerRect = containerEl.getBoundingClientRect();
-			const scrollerMid = scrollerRect.top + containerEl.clientHeight / 2;
-			containerEl.scrollTo({
-				top: containerEl.scrollTop + mid - scrollerMid,
+			// Center the match in the visible area below the sticky chrome
+			// (WebLARS passes 112 on edit pages): without the header offset
+			// the match centers under NavHeader + form bar.
+			const headerH = Math.max(0, getHeaderHeight() || 0);
+			const visibleH = Math.max(0, getViewport().height - headerH);
+			window.scrollTo({
+				top: Math.max(0, window.scrollY + mid - headerH - visibleH / 2),
 				behavior
 			});
 		});
+	}
+
+	/** Scroll `containerEl` so the point at viewport y `mid` sits in its middle. */
+	function scrollContainerTo(containerEl: HTMLElement, mid: number, behavior: ScrollBehavior) {
+		const scrollerMid = containerEl.getBoundingClientRect().top + containerEl.clientHeight / 2;
+		containerEl.scrollTo({ top: containerEl.scrollTop + mid - scrollerMid, behavior });
 	}
 
 	function clearSearch() {
@@ -347,6 +384,11 @@ export function createFindState(
 	}
 
 	function destroy() {
+		// Bump the epoch first: an `afterOpened` awaiting `tick()` must not
+		// reach its `findInput?.focus()` after teardown. `afterClosed` does the
+		// same, and the other timer-owning states latch on destroy for the same
+		// reason.
+		openEpoch++;
 		cancelScrollRaf();
 		cancelFindDebounce();
 	}
@@ -374,7 +416,6 @@ export function createFindState(
 	// it, and focus the input (next tick — the panel only renders after the
 	// slot change). Generation-guarded: close → reopen races a stale frame
 	// that must not focus after displacement.
-	let openEpoch = 0;
 	async function afterOpened() {
 		const epoch = ++openEpoch;
 		seedFromSelection();

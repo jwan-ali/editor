@@ -2,7 +2,14 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { applyLink, isSafeHref, isSameOriginUrl, normalizeUrl, openInNewTab } from './link-url';
+import {
+	applyLink,
+	isHttpOrRootRelativeUrl,
+	isSafeHref,
+	normalizeUrl,
+	openInNewTab,
+	safeHrefOrNull
+} from './link-url';
 
 describe('normalizeUrl', () => {
 	it('leaves absolute http/https URLs untouched', () => {
@@ -237,24 +244,24 @@ describe('isSafeHref', () => {
 		]) {
 			expect(isSafeHref(relative)).toBe(true);
 		}
-		// …but the off-origin ones are not same-origin, which is the
-		// distinction `isSameOriginUrl` exists to make.
-		expect(isSameOriginUrl('/kb/page')).toBe(true);
-		expect(isSameOriginUrl('/kb/my page')).toBe(true);
-		expect(isSameOriginUrl(oneBackslash)).toBe(true);
-		expect(isSameOriginUrl('//evil.com/x')).toBe(false);
-		expect(isSameOriginUrl(String.raw`/\/evil.com/x`)).toBe(false);
-		expect(isSameOriginUrl('/\n//evil.com/x')).toBe(false);
-		expect(isSameOriginUrl(twoBackslashes)).toBe(false);
-		expect(isSameOriginUrl('https://cdn.example.com/a.png')).toBe(true);
+		// …but the off-origin ones are not, which is the distinction
+		// `isHttpOrRootRelativeUrl` exists to make.
+		expect(isHttpOrRootRelativeUrl('/kb/page')).toBe(true);
+		expect(isHttpOrRootRelativeUrl('/kb/my page')).toBe(true);
+		expect(isHttpOrRootRelativeUrl(oneBackslash)).toBe(true);
+		expect(isHttpOrRootRelativeUrl('//evil.com/x')).toBe(false);
+		expect(isHttpOrRootRelativeUrl(String.raw`/\/evil.com/x`)).toBe(false);
+		expect(isHttpOrRootRelativeUrl('/\n//evil.com/x')).toBe(false);
+		expect(isHttpOrRootRelativeUrl(twoBackslashes)).toBe(false);
+		expect(isHttpOrRootRelativeUrl('https://cdn.example.com/a.png')).toBe(true);
 	});
 
 	it('never lets a backslash smuggle a scheme past the gate', () => {
 		// A `\` can never *start* a scheme, so this is relative, not
-		// executable — and it stays same-origin (`/javascript:alert(1)`).
+		// executable — and it stays root-relative (`/javascript:alert(1)`).
 		expect(isSafeHref(String.raw`\javascript:alert(1)`)).toBe(true);
 		expect(isSafeHref(String.raw`\\javascript:alert(1)`)).toBe(true);
-		expect(isSameOriginUrl(String.raw`\javascript:alert(1)`)).toBe(true);
+		expect(isHttpOrRootRelativeUrl(String.raw`\javascript:alert(1)`)).toBe(true);
 		// `normalizeUrl` returns the two-backslash form verbatim (it IS
 		// protocol-relative) rather than letting the bare-domain branch
 		// prepend `https://` and produce a value that displays as a path but
@@ -265,8 +272,8 @@ describe('isSafeHref', () => {
 	});
 });
 
-describe('isSameOriginUrl', () => {
-	it('accepts absolute http(s) and same-origin relative shapes only', () => {
+describe('isHttpOrRootRelativeUrl', () => {
+	it('accepts absolute http(s) and root-relative shapes only', () => {
 		for (const ok of [
 			'https://example.com/a.png',
 			'http://example.com/a.png',
@@ -274,7 +281,7 @@ describe('isSameOriginUrl', () => {
 			'./a.png',
 			'../a.png'
 		]) {
-			expect(isSameOriginUrl(ok)).toBe(true);
+			expect(isHttpOrRootRelativeUrl(ok)).toBe(true);
 		}
 		for (const bad of [
 			'//evil.com/a.png',
@@ -283,8 +290,47 @@ describe('isSameOriginUrl', () => {
 			'',
 			null
 		]) {
-			expect(isSameOriginUrl(bad)).toBe(false);
+			expect(isHttpOrRootRelativeUrl(bad)).toBe(false);
 		}
+	});
+});
+
+describe('isSafeHref / normalizeUrl agreement', () => {
+	// The two used to disagree on values that `String.prototype.trim()` strips
+	// but the C0/DEL parser view does not: `isSafeHref('\uFEFF')` was true while
+	// `normalizeUrl('\uFEFF')` was '', so a value could clear the gate and still
+	// normalize to an empty destination (which is how the image renderer ended
+	// up emitting `![](<>)`). `isSafeHref` now rejects what trims away.
+	for (const blank of ['\u00A0', '\u3000', '\uFEFF', '\u202F', ' \t ']) {
+		it(`rejects a whitespace-only value (${JSON.stringify(blank)})`, () => {
+			expect(isSafeHref(blank)).toBe(false);
+			expect(normalizeUrl(blank)).toBe('');
+			expect(safeHrefOrNull(blank)).toBe(null);
+		});
+	}
+});
+
+describe('safeHrefOrNull', () => {
+	it('rejects an unallowlisted protocol', () => {
+		expect(safeHrefOrNull('javascript:alert(1)')).toBe(null);
+		expect(safeHrefOrNull('data:text/html,<script>')).toBe(null);
+	});
+	it('normalizes what it accepts', () => {
+		expect(safeHrefOrNull('example.com/x')).toBe('https://example.com/x');
+		expect(safeHrefOrNull('user@host.com')).toBe('mailto:user@host.com');
+		expect(safeHrefOrNull('https://example.com/x')).toBe('https://example.com/x');
+		// Internal spaces survive in a returned relative value (the browser
+		// encodes on click) — the gate must not strip them.
+		expect(safeHrefOrNull('my notes/page')).toBe('my notes/page');
+	});
+	it('coerces non-string input the way the parsers already did', () => {
+		// The call sites used to write `String(token.href ?? '')` themselves, so
+		// the coercion is preserved: a stored non-string attr becomes its
+		// string form and then faces the ordinary gate.
+		expect(safeHrefOrNull(undefined)).toBe(null);
+		expect(safeHrefOrNull(null)).toBe(null);
+		expect(safeHrefOrNull(42)).toBe('42');
+		expect(safeHrefOrNull({ toString: () => 'javascript:alert(1)' })).toBe(null);
 	});
 });
 

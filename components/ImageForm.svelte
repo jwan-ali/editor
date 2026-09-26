@@ -1,11 +1,8 @@
-<script module lang="ts">
-	let uidCounter = 0;
-</script>
-
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import type { Editor } from '@tiptap/core';
 	import { Check, X } from '@lucide/svelte';
+	import type { WithEditor } from '../actions';
+	import { escapeToClose } from '../panel-focus';
+	import { createFormIds } from '../state/form-ids.svelte';
 
 	let {
 		alt = $bindable(''),
@@ -15,23 +12,18 @@
 	}: {
 		alt: string;
 		input: HTMLInputElement | null;
-		withEditor: <T>(fn: (editor: Editor) => T) => T | boolean;
+		withEditor: WithEditor;
 		onclose: () => void;
 	} = $props();
 
 	let error = $state(false);
-	// Same id strategy as LinkForm: assigned in onMount (a render-time counter
-	// drifts across SSR requests and mismatches hydration), and the
-	// pre-mount frame carries no `for`/`id` so co-mounted editors never share
-	// one. The `<label>` + `aria-label` fallback below is what LinkForm does;
-	// this form had the uid machinery but skipped the label half, leaving the
-	// two sibling forms with different labelling strategies for no reason.
-	let uid = $state<string | null>(null);
-	onMount(() => {
-		uid = `ed-image-alt-${++uidCounter}`;
-	});
-	const inputId = $derived(uid ? `${uid}-input` : undefined);
-	const errorId = $derived(uid ? `${uid}-error` : undefined);
+	// Same id strategy as LinkForm, from the shared helper. The `<label>` +
+	// pre-mount `aria-label` fallback below is LinkForm's approach too — this
+	// form had the uid machinery but skipped the label half, leaving the two
+	// sibling forms with different labelling strategies for no reason.
+	const formIds = createFormIds('ed-image-alt');
+	const inputId = $derived(formIds.id('input'));
+	const errorId = $derived(formIds.id('error'));
 
 	function apply() {
 		const result = withEditor((editor) =>
@@ -44,13 +36,16 @@
 		onclose();
 	}
 
-	function closeOnEscape(event: KeyboardEvent) {
-		if (event.key !== 'Escape') return;
-		event.stopPropagation();
-		onclose();
-	}
+	// Same shared Escape-closes handler LinkForm uses (see there for why it is
+	// per-control rather than on the <form>). The thunk form reads `onclose`
+	// at press time, so a parent that swaps the callback is honoured.
+	const closeOnEscape = escapeToClose(() => onclose());
 </script>
 
+<!-- `ed-form--link` is the two-field dialog's layout modifier, but the compact
+     row rules are written as `.ed-form--link.ed-form--compact`, so a single-field
+     form has to carry both to get them. Renaming the pair is a CSS change; this
+     note records the coupling until then. -->
 <form
 	novalidate
 	class="ed-form ed-form--link ed-form--compact"

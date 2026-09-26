@@ -3,7 +3,7 @@
 // slash-command.svelte.ts).
 
 import type { Editor } from '@tiptap/core';
-import { isSameOriginUrl } from './link-url';
+import { isHttpOrRootRelativeUrl } from './link-url';
 import {
 	MAX_IMAGE_BYTES,
 	IMAGE_INSERT_FAILED_MESSAGE,
@@ -26,15 +26,17 @@ import {
 export type UploadResult = { url: string } | { error: string };
 
 // A returned `url` is inserted as an `<img src>`, i.e. a silent subresource
-// fetch, so it must be same-origin. The gate lives in `link-url.ts` next to
+// fetch, so it must be an http(s) URL or a root-relative path — never
+// protocol-relative, which would hand the reader's IP and Referer to a third
+// party with no visible destination. The gate lives in `link-url.ts` next to
 // `isSafeHref` because the two must answer "where does this URL point" the
 // same way; only the protocol-relative allowance differs, and the reason is
-// documented there (navigation vs. beacon).
-
+// documented there (navigation vs. beacon). It is stricter than the *render*
+// gate in `extensions.ts`, which also allows inert `data:` URLs.
 function isUploadResult(value: unknown): value is UploadResult {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
 	const result = value as Record<string, unknown>;
-	if ('url' in result) return typeof result.url === 'string' && isSameOriginUrl(result.url);
+	if ('url' in result) return typeof result.url === 'string' && isHttpOrRootRelativeUrl(result.url);
 	return typeof result.error === 'string';
 }
 
@@ -241,7 +243,7 @@ export async function uploadImageFile(
 			return { error: imageUploadHttpMessage(res.status) };
 		}
 		const body = (await res.json().catch(() => null)) as { url?: unknown } | null;
-		if (!body || typeof body.url !== 'string' || !body.url || !isSameOriginUrl(body.url)) {
+		if (!body || typeof body.url !== 'string' || !isHttpOrRootRelativeUrl(body.url)) {
 			return { error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE };
 		}
 		return { url: body.url };

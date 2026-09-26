@@ -69,12 +69,12 @@ export function deferDocumentRefocus(opts: {
 	getOpenMenu?: () => string | null;
 }): void {
 	const target = opts.getEditor();
-	if (!target || target.isDestroyed) return;
+	if (!target) return;
 	void Promise.resolve().then(() => {
 		// Reopened meanwhile, or torn down / swapped: never focus a stale target.
 		if (opts.getOpenMenu?.()) return;
 		const current = opts.getEditor();
-		if (!current || current !== target || current.isDestroyed) return;
+		if (!isSameLiveEditor(opts.getEditor, current)) return;
 		if (typeof document !== 'undefined') {
 			const active = document.activeElement as HTMLElement | null;
 			// A connected, non-body activeElement means focus is parked
@@ -91,9 +91,47 @@ export function deferDocumentRefocus(opts: {
 			if (active && active !== document.body && active.isConnected) return;
 		}
 		try {
-			current.chain().focus(undefined, { scrollIntoView: false }).run();
+			current?.chain().focus(undefined, { scrollIntoView: false }).run();
 		} catch {
 			// Destroyed between close and focus — nothing to do.
 		}
 	});
+}
+
+/**
+ * A keydown handler that closes a form on Escape and stops the key from
+ * reaching the enclosing surface.
+ *
+ * Shared by the two form components, which had carried byte-identical bodies
+ * (differing only in the parameter's name). `stopPropagation` is the
+ * load-bearing half: the find bar and the link form both sit inside a panel
+ * whose own keydown would otherwise also close the panel.
+ *
+ * Bound per control rather than once on the surrounding `<form>`: keydown
+ * bubbles, so the behaviour is identical, but Svelte's a11y rule rejects a
+ * keydown listener on a non-interactive element.
+ *
+ * `close` is a thunk, not the callback: call sites pass `() => prop()` so a
+ * parent that swaps the callback between render and press is honoured.
+ */
+export function escapeToClose(close: () => void): (e: KeyboardEvent) => void {
+	return (e) => {
+		if (e.key !== 'Escape') return;
+		e.stopPropagation();
+		close();
+	};
+}
+
+/**
+ * "Is `e` still the editor the host is pointing at, and is it usable?"
+ *
+ * The whole value is in the exact three conditions, and the module had three
+ * hand-written copies of it — `find.svelte.ts`, `context-menu.svelte.ts` and
+ * `deferDocumentRefocus` above, two of them in a different operand order. The
+ * identity check matters as much as the destroyed check: a remount (the
+ * load-failure Retry builds a new Editor) between scheduling a read and
+ * running it would otherwise read or focus the OLD instance.
+ */
+export function isSameLiveEditor(getEditor: () => Editor | null, e: Editor | null): boolean {
+	return !!e && !e.isDestroyed && getEditor() === e;
 }

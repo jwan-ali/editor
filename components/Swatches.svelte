@@ -15,12 +15,15 @@
 		colors,
 		current,
 		pick,
-		groupLabel = 'Colors'
+		groupLabel
 	}: {
 		colors: readonly string[];
 		current: string | null;
 		pick: (hex: string | null) => void;
-		groupLabel?: string;
+		/** Accessible name for the radiogroup. Required: it IS the group's
+		 * name, and the sole caller builds it from the palette's own label —
+		 * a generic default here would be what a screen reader announces. */
+		groupLabel: string;
 	} = $props();
 
 	/** Human-readable name for aria-label/tooltips — hex codes read terribly. */

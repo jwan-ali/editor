@@ -5,16 +5,10 @@
 // only the arithmetic below is shared. All functions take plain rects so
 // tests need no layout engine.
 
-/** Horizontal margin every floating surface keeps from the viewport edge. */
+/** Horizontal margin every floating surface keeps from the viewport edge.
+ * Single source of truth for the same number in CSS: `--ed-viewport-margin`
+ * in `tokens.css` — keep the two in sync (pinned by `placement.test.ts`). */
 export const VIEWPORT_MARGIN_PX = 8;
-
-/** Gap between a surface and its anchor when attached, in pixels.
- * Plain `number` at call sites (panels use 12, menus 4, the bubble 8,
- * tooltips 6, readonly-find 16).
- *
- * Single source of truth for the horizontal margin: `VIEWPORT_MARGIN_PX`
- * above. The CSS twin is `--ed-viewport-margin` in `tokens.css` — keep the
- * two in sync (pinned by `placement.test.ts`). */
 
 /**
  * Clamp a horizontally-anchored left coordinate into the viewport.
@@ -192,6 +186,8 @@ export const READONLY_FIND_GAP_PX = 16;
 export const BUBBLE_GAP_PX = 8;
 /** Offset between a table-handle bubble and its handle rect. */
 export const TABLE_BUBBLE_OFFSET_PX = 4;
+/** Gap between a code block's language menu and its trigger. */
+export const CODE_LANG_MENU_GAP_PX = 4;
 /** Gap between the tooltip pill and its target. */
 export const TOOLTIP_GAP_PX = 6;
 /** Tooltip width estimate cap (matches the CSS max-width 20rem). */
@@ -201,5 +197,7 @@ export const TOOLTIP_EST_BASE_PX = 24;
 export const TOOLTIP_EST_PER_CHAR_PX = 7;
 export const TOOLTIP_EST_KBD_BASE_PX = 8;
 export const TOOLTIP_EST_KBD_PER_CHAR_PX = 6;
-/** Inline copy confirmation flash ("Copied") duration. */
-export const COPY_FLASH_MS = 1500;
+// The copy-confirmation flash lives with the clipboard helper it belongs to;
+// re-exported here so the `internals` seam (which reaches for geometry values)
+// keeps its existing surface.
+export { COPY_FLASH_MS } from './clipboard';

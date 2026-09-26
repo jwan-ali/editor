@@ -14,6 +14,7 @@ import type { JSONContent } from '@tiptap/core';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { MAX_IMAGE_BYTES } from '../../constants';
+import { SAFE_DATA_IMAGE_RE } from '../../safe-content';
 import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from './convert';
 
 /** Fresh fallback document for any content the schema cannot load. A
@@ -168,8 +169,7 @@ export function sanitizeExportImages(node: JSONContent, depth = 0): JSONContent 
 	if (source.type === 'image' && typeof attrs.src === 'string') {
 		const src = attrs.src.trim();
 		attrs.src = src;
-		if (!(src.startsWith('/uploads/') || /^data:image\/(?:png|jpeg|jpg|webp);/i.test(src)))
-			attrs.src = '';
+		if (!(src.startsWith('/uploads/') || SAFE_DATA_IMAGE_RE.test(src))) attrs.src = '';
 	}
 	if (depth >= MAX_CONTENT_DEPTH) {
 		// Too deep to inspect further: drop the subtree rather than recurse.

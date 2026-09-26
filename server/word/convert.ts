@@ -28,6 +28,7 @@ import { resolve } from 'node:path';
 import { markdownToPageContent } from '../to-json';
 
 import { MAX_IMAGE_BYTES } from '../../constants';
+import { SAFE_IMAGE_MIME_RE } from '../../safe-content';
 
 /** Cap for the input buffer: a whole .docx is re-encoded via Buffer and can
  * otherwise consume an unreasonable amount of memory, so reject oversized
@@ -208,7 +209,7 @@ export async function docxToPageContent(
 					if (
 						saved >= MAX_DOCX_IMAGES ||
 						imageBytes >= MAX_DOCX_IMAGE_BYTES ||
-						!/^image\/(?:png|jpe?g|webp)$/i.test(image.contentType)
+						!SAFE_IMAGE_MIME_RE.test(image.contentType)
 					) {
 						return { src: '' };
 					}

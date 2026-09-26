@@ -27,7 +27,7 @@ export { SafeLink } from './safe-link';
 // Light path (tiptap-free): the canonical home is `./constants` —
 // `safe-link.ts` keeps a compat re-export, but import from here for new code.
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
-export { safeFilenameBase, MAX_FILENAME_BASE, MAX_FILENAME_BYTES } from './filename';
+export { safeFilenameBase, MAX_FILENAME_BYTES } from './filename';
 export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './export-markdown';
 export { pickImageFile, uploadImageFile, uploadAndInsertImage } from './upload';
 export type { UploadResult } from './upload';

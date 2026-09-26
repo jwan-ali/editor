@@ -7,9 +7,6 @@
  * for extension/suffixes). CJK/emoji titles hit this sooner than 100 chars.
  * Units are bytes, not chars — see `truncateToBytes`. */
 export const MAX_FILENAME_BYTES = 100;
-/** Backwards-compat alias (historic name read as chars). Prefer
- * `MAX_FILENAME_BYTES` for new code. */
-export const MAX_FILENAME_BASE = MAX_FILENAME_BYTES;
 
 // Module scope (not per call): one encoder per app, not per filename.
 const SHARED_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;

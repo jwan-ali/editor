@@ -8,7 +8,23 @@ import { createPanelState } from './panel.svelte';
 function mockEditor(storage?: Record<string, unknown>, cmds: Record<string, unknown> = {}) {
 	return {
 		storage: { findAndReplace: storage },
-		commands: cmds,
+		// Full command surface by default, so a test only names the commands it
+		// asserts on. `setUseRegex` in particular must be present even for a
+		// non-regex test: the term path forwards the mode on every commit (the
+		// extension is the source of truth for it, not the bar's mirror).
+		commands: {
+			setSearchTerm: vi.fn(),
+			setReplaceTerm: vi.fn(),
+			setCaseSensitive: vi.fn(),
+			setWholeWord: vi.fn(),
+			setUseRegex: vi.fn(),
+			goToNextResult: vi.fn(),
+			goToPreviousResult: vi.fn(),
+			replace: vi.fn(),
+			replaceAll: vi.fn(),
+			clearSearch: vi.fn(),
+			...cmds
+		},
 		state: { doc: { content: { size: 50 } } },
 		// scrollToCurrentMatch reads coords from the view (never the DOM);
 		// jsdom has no layout, so any finite pair works.
@@ -32,11 +48,11 @@ describe('find state', () => {
 			wholeWord: false,
 			useRegex: true
 		});
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.syncFindState();
 		expect(s.findTotal).toBe(3);
 		expect(s.findIndex).toBe(2);
@@ -47,29 +63,29 @@ describe('find state', () => {
 
 	it('syncFindState defaults currentIndex to -1 when missing', () => {
 		const ed = mockEditor({ results: [], caseSensitive: false, wholeWord: false, useRegex: false });
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.syncFindState();
 		expect(s.findIndex).toBe(-1);
 	});
 
 	it('syncFindState is no-op without editor or storage', () => {
-		const s1 = createFindState(
-			() => null,
-			() => null,
-			() => false
-		);
+		const s1 = createFindState({
+			getEditor: () => null,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		expect(() => s1.syncFindState()).not.toThrow();
 		const ed = mockEditor(undefined);
 		(ed as unknown as { storage: unknown }).storage = {};
-		const s2 = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s2 = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		expect(() => s2.syncFindState()).not.toThrow();
 	});
 
@@ -79,11 +95,11 @@ describe('find state', () => {
 			{ currentIndex: 0, results: [], caseSensitive: false, wholeWord: false, useRegex: false },
 			{ setCaseSensitive, setWholeWord: vi.fn(), setUseRegex: vi.fn() }
 		);
-		const s = createFindState(
-			() => ed,
-			makeContainer,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
 		s.toggleFindOption('case');
 		expect(setCaseSensitive).toHaveBeenCalledWith(true);
 	});
@@ -95,11 +111,11 @@ describe('find state', () => {
 			{ currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: false },
 			{ goToNextResult, goToPreviousResult }
 		);
-		const s = createFindState(
-			() => ed,
-			makeContainer,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
 		s.stepFind(1);
 		expect(goToNextResult).toHaveBeenCalled();
 		s.stepFind(-1);
@@ -112,11 +128,11 @@ describe('find state', () => {
 			{ currentIndex: -1, results: [], caseSensitive: false, wholeWord: false, useRegex: false },
 			{ replace }
 		);
-		const s = createFindState(
-			() => ed,
-			makeContainer,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
 		s.syncFindState();
 		s.replaceCurrent();
 		expect(replace).not.toHaveBeenCalled();
@@ -125,11 +141,11 @@ describe('find state', () => {
 	it('clearSearch delegates to editor', () => {
 		const clearSearch = vi.fn();
 		const ed = mockEditor({}, { clearSearch });
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.clearSearch();
 		expect(clearSearch).toHaveBeenCalled();
 	});
@@ -159,11 +175,11 @@ describe('find state', () => {
 			commands: {},
 			view: { coordsAtPos }
 		} as unknown as import('@tiptap/core').Editor;
-		const s = createFindState(
-			() => ed,
-			() => container,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => container,
+			getReadonly: () => false
+		});
 		s.scrollToCurrentMatch();
 		await new Promise((r) => setTimeout(r, 50)); // let the rAF frame fire
 		// Clamped into range — never the stale 9999, and the scroll ran.
@@ -196,11 +212,11 @@ describe('find state', () => {
 				commands: {},
 				view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) }
 			} as unknown as import('@tiptap/core').Editor;
-			const s = createFindState(
-				() => ed,
-				() => container,
-				() => false
-			);
+			const s = createFindState({
+				getEditor: () => ed,
+				getContainerEl: () => container,
+				getReadonly: () => false
+			});
 			s.scrollToCurrentMatch();
 			await new Promise((r) => setTimeout(r, 50));
 			expect(scrollTo).toHaveBeenCalledTimes(1);
@@ -228,11 +244,11 @@ describe('find state', () => {
 			commands: {},
 			view: { coordsAtPos }
 		} as unknown as import('@tiptap/core').Editor;
-		const s = createFindState(
-			() => ed,
-			makeContainer,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
 		s.scrollToCurrentMatch();
 		await new Promise((r) => setTimeout(r, 50));
 		expect(coordsAtPos).not.toHaveBeenCalled();
@@ -264,11 +280,11 @@ describe('find state', () => {
 			replaceAll: vi.fn(),
 			clearSearch: vi.fn()
 		});
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.toggleFindOption('regex');
 		expect(s.findRegex).toBe(true);
 		s.findTerm = '(unclosed';
@@ -280,6 +296,60 @@ describe('find state', () => {
 		s.applyFindTerm();
 		expect(setSearchTerm).toHaveBeenCalledTimes(1);
 		expect(s.findPatternError).toBe(false);
+		s.destroy();
+	});
+
+	it('stepFind is not gated on the match count, replace is', () => {
+		// The mirror `findTotal` is 0 until the pending term is flushed and the
+		// extension's storage is read. Enter/Shift+Enter must still reach the
+		// extension through that window (otherwise the keys read as dead for a
+		// frame after every keystroke); Replace has nothing to act on with an
+		// empty result set, so it stays gated on the synced count.
+		const goToNextResult = vi.fn();
+		const replace = vi.fn();
+		const replaceAll = vi.fn();
+		const storage = {
+			currentIndex: -1,
+			results: [],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		// Never synced by hand: findTotal is 0 going in and stays 0 after the
+		// flush reads this empty result set.
+		const ed = mockEditor(storage, { goToNextResult, replace, replaceAll });
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
+		s.stepFind(1);
+		expect(s.findTotal).toBe(0);
+		expect(goToNextResult).toHaveBeenCalledTimes(1);
+		s.replaceCurrent();
+		s.replaceAll();
+		expect(replace).not.toHaveBeenCalled();
+		expect(replaceAll).not.toHaveBeenCalled();
+		s.destroy();
+	});
+
+	it('forwards the regex mode on every commit, not only when it is on', () => {
+		// The extension owns the mode, not the bar's mirror: turning regex off
+		// in the bar has to reach it immediately, or the extension keeps
+		// matching as a regex until the next storage read heals it.
+		const setUseRegex = vi.fn();
+		const ed = mockEditor(
+			{ currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: false },
+			{ setUseRegex }
+		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
+		s.findTerm = 'plain text';
+		s.applyFindTerm();
+		expect(setUseRegex).toHaveBeenCalledWith(false);
 		s.destroy();
 	});
 
@@ -305,11 +375,11 @@ describe('find state', () => {
 			replaceAll,
 			clearSearch: vi.fn()
 		});
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.toggleFindOption('regex');
 		s.findTerm = '(?<=x)y';
 		s.applyFindTerm();
@@ -345,11 +415,11 @@ describe('find state', () => {
 			replaceAll: vi.fn(),
 			clearSearch: vi.fn()
 		});
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.syncFindState();
 		s.findTerm = '(unclosed';
 		s.applyFindTerm();
@@ -378,11 +448,11 @@ describe('find state', () => {
 					clearSearch: vi.fn()
 				}
 			);
-			const s = createFindState(
-				() => ed,
-				() => makeContainer(),
-				() => false
-			);
+			const s = createFindState({
+				getEditor: () => ed,
+				getContainerEl: () => makeContainer(),
+				getReadonly: () => false
+			});
 			s.findTerm = 'a';
 			s.applyFindTermDebounced();
 			s.findTerm = 'ab';
@@ -408,11 +478,11 @@ describe('find state', () => {
 				{ currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: false },
 				{ setSearchTerm, goToNextResult }
 			);
-			const s = createFindState(
-				() => ed,
-				() => null,
-				() => false
-			);
+			const s = createFindState({
+				getEditor: () => ed,
+				getContainerEl: () => null,
+				getReadonly: () => false
+			});
 			s.findTerm = 'new query';
 			s.applyFindTermDebounced();
 			s.stepFind(1);
@@ -425,11 +495,11 @@ describe('find state', () => {
 	});
 
 	it('setters work', () => {
-		const s = createFindState(
-			() => null,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => null,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.findTerm = 'hello';
 		expect(s.findTerm).toBe('hello');
 		s.findReplaceTerm = 'bye';
@@ -446,11 +516,11 @@ describe('find state', () => {
 			commands: { clearSearch },
 			chain: () => ({ focus: () => ({ run }) })
 		} as unknown as import('@tiptap/core').Editor;
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.close();
 		expect(clearSearch).toHaveBeenCalled();
 		// Refocus is deferred a microtask so an outside press can keep focus.
@@ -466,11 +536,11 @@ describe('find state', () => {
 		} as unknown as import('@tiptap/core').Editor;
 		const hostField = document.createElement('input');
 		document.body.appendChild(hostField);
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		try {
 			s.close();
 			// Outside click's default focus lands before the deferred refocus.
@@ -496,7 +566,9 @@ describe('find bar lifecycle', () => {
 					useRegex: false
 				}
 			},
-			commands: cmds,
+			// Full command surface (see `mockEditor`): the term path forwards
+			// the regex mode on every commit.
+			commands: { setUseRegex: vi.fn(), setSearchTerm: vi.fn(), ...cmds },
 			state: {
 				selection: { from: 0, to: 5, empty: false },
 				doc: { textBetween: () => text }
@@ -510,12 +582,12 @@ describe('find bar lifecycle', () => {
 		const panel = createPanelState({
 			getReadonly: () => readonly
 		});
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => readonly,
-			() => panel
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => readonly,
+			getPanel: () => panel
+		});
 		// Hooks must be registered BEFORE any open fires them — as in Editor.svelte.
 		panel.setPanelHooks(s.panelHooks);
 		return { s, panel };
@@ -649,11 +721,11 @@ describe('find bar lifecycle', () => {
 			storage.useRegex = value;
 		});
 		const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.findTerm = '(unclosed';
 		s.toggleFindOption('regex');
 		expect(s.findPatternError).toBe(true);
@@ -674,11 +746,11 @@ describe('find bar lifecycle', () => {
 			storage.useRegex = value;
 		});
 		const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
-		const s = createFindState(
-			() => ed,
-			() => null,
-			() => false
-		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
 		s.syncFindState();
 		s.findTerm = '(unclosed';
 		s.toggleFindOption('regex');

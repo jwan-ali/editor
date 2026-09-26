@@ -7,7 +7,7 @@
 // and a target), the .svelte extension keeps the module in the state/ family.
 
 import type { EditorMenusConfig } from '../editor-menus';
-import { composedElementFromEvent, elementFromPointFor } from '../menu-dom';
+import { composedElementFromEvent, elementFromPointFor, isDetached } from '../menu-dom';
 import { HOVER_CLOSE_GRACE_MS } from '../placement';
 import type { ContextMenuState } from './context-menu.svelte';
 
@@ -25,29 +25,35 @@ export function createHoverTracker(opts: {
 	closeMenu: () => void;
 	/** Re-evaluate the bubble after a grace close (a selection may still own it). */
 	refresh: () => void;
-	/** Hit-test seam (default: `document.elementFromPoint`): injected so
-	 * tests and non-DOM hosts don't depend on layout globals. */
-	elementFromPoint?: (x: number, y: number) => Element | null;
 }) {
 	let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 	let hoverTargetEl: HTMLElement | null = null;
 	let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
 	let lastPointer = { x: 0, y: 0 };
 
-	function hitTest(x: number, y: number, container?: HTMLElement | null): Element | null {
-		if (opts.elementFromPoint) {
-			try {
-				return opts.elementFromPoint(x, y);
-			} catch {
-				return null;
-			}
-		}
-		if (container) return elementFromPointFor(container, x, y);
-		return null;
+	/**
+	 * What is under the pointer at the tracked position, or `null` when there
+	 * is no layout to test with. `null` is a real answer here, not a failure:
+	 * the open path falls through it (a null hit must still open, so jsdom can
+	 * drive the timers) while the close path treats it as "not on the menu".
+	 */
+	function hitTest(x: number, y: number): Element | null {
+		return elementFromPointFor(null, x, y);
 	}
 
 	function isFormOpen(): boolean {
 		return Boolean(opts.isFormOpen?.() ?? false);
+	}
+
+	function clearHover() {
+		if (hoverTimer !== undefined) clearTimeout(hoverTimer);
+		hoverTimer = undefined;
+		hoverTargetEl = null;
+	}
+
+	function clearGrace() {
+		if (closeGraceTimer !== undefined) clearTimeout(closeGraceTimer);
+		closeGraceTimer = undefined;
 	}
 
 	// Hover tracking: arm the open timer for the link/image under the pointer.
@@ -64,15 +70,11 @@ export function createHoverTracker(opts: {
 		// and flash the bubble after the gesture. Taps still reach the
 		// selection bubble / readonly click fallback, which are the touch paths.
 		if (e.pointerType === 'touch') {
-			clearTimeout(hoverTimer);
-			hoverTimer = undefined;
-			hoverTargetEl = null;
+			clearHover();
 			return;
 		}
 		if (!t || isFormOpen() || !containerEl?.contains(t) || e.buttons !== 0) {
-			clearTimeout(hoverTimer);
-			hoverTimer = undefined;
-			hoverTargetEl = null;
+			clearHover();
 			return;
 		}
 		// Recorded only for pointers that pass the guards: the fire-time
@@ -87,29 +89,26 @@ export function createHoverTracker(opts: {
 		const section = type ? menus[type] : undefined;
 		if (type && el && menus.enabled && section?.event === 'hover') {
 			if (hoverTargetEl !== el) {
-				clearTimeout(hoverTimer);
+				clearHover();
 				hoverTargetEl = el;
 				const showDelay = menus.showDelay;
 				hoverTimer = setTimeout(() => {
-					hoverTargetEl = null;
-					hoverTimer = undefined;
+					clearHover();
 					if (isFormOpen()) return;
 					const currentMenus = opts.getMenus();
 					const currentSection = currentMenus[type];
 					if (!currentMenus.enabled || currentSection?.event !== 'hover') return;
-					if (typeof document !== 'undefined' && !el.isConnected) return;
+					if (typeof document !== 'undefined' && isDetached(el)) return;
 					// Pointer demonstrably elsewhere — suppress the flash.
 					// (Containment counts as "on it". jsdom has no
 					// layout — fall through to open on throw/null.)
-					const under = hitTest(lastPointer.x, lastPointer.y, containerEl);
+					const under = hitTest(lastPointer.x, lastPointer.y);
 					if (under && under !== el && !el.contains(under)) return;
 					opts.openMenu(type, el);
 				}, showDelay);
 			}
 		} else {
-			clearTimeout(hoverTimer);
-			hoverTimer = undefined;
-			hoverTargetEl = null;
+			clearHover();
 		}
 	}
 
@@ -122,58 +121,32 @@ export function createHoverTracker(opts: {
 		// The link form opening cancels any pending grace-close: the timer
 		// below would otherwise kill the newborn form via closeMenu.
 		if (isFormOpen()) {
-			clearTimeout(closeGraceTimer);
-			closeGraceTimer = undefined;
+			clearGrace();
 			return;
 		}
 		const menus = opts.getMenus();
 		if (!menus.enabled) {
-			clearTimeout(closeGraceTimer);
-			closeGraceTimer = undefined;
+			clearGrace();
 			opts.closeMenu();
 			return;
 		}
-		// Without layout (SSR/jsdom) there is no elementFromPoint: fall back
-		// to the event target's containment instead of no-op-ing (which would
-		// stick the bubble forever). The open path keeps its null fall-through
-		// (jsdom has no layout — a null hit must still open), but closing on
-		// a demonstrably-outside target needs no geometry.
-		if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
-			const t = composedElementFromEvent(e);
-			const menuEl = opts.getMenuEl();
-			if (
-				t &&
-				(menuEl?.contains(t) || menu.el.contains(t as Node) || openPanelEl?.contains(t as Node))
-			) {
-				clearTimeout(closeGraceTimer);
-				closeGraceTimer = undefined;
-			} else {
-				clearTimeout(closeGraceTimer);
-				closeGraceTimer = setTimeout(() => {
-					closeGraceTimer = undefined;
-					opts.closeMenu();
-					opts.refresh();
-				}, HOVER_CLOSE_GRACE_MS);
-			}
-			return;
-		}
-		// Same injection seam as the open path above, so tests stubbing
-		// elementFromPoint cover the grace-close decision too.
-		const under = hitTest(e.clientX, e.clientY, opts.getContainerEl());
-		if (
-			under &&
-			(opts.getMenuEl()?.contains(under) || menu.el.contains(under) || openPanelEl?.contains(under))
-		) {
-			clearTimeout(closeGraceTimer);
+		// One probe, one decision: prefer a real hit test, and fall back to the
+		// event target when there is no layout to test with (SSR/jsdom) — a null
+		// hit must not stick the bubble open forever. Either way the answer is
+		// the same 3-way containment check, and both branches arm the same
+		// timer, so the arming is written once.
+		const under = hitTest(e.clientX, e.clientY) ?? composedElementFromEvent(e);
+		const menuEl = opts.getMenuEl();
+		const inside = Boolean(
+			under && (menuEl?.contains(under) || menu.el.contains(under) || openPanelEl?.contains(under))
+		);
+		clearGrace();
+		if (inside) return;
+		closeGraceTimer = setTimeout(() => {
 			closeGraceTimer = undefined;
-		} else {
-			clearTimeout(closeGraceTimer);
-			closeGraceTimer = setTimeout(() => {
-				closeGraceTimer = undefined;
-				opts.closeMenu();
-				opts.refresh();
-			}, HOVER_CLOSE_GRACE_MS);
-		}
+			opts.closeMenu();
+			opts.refresh();
+		}, HOVER_CLOSE_GRACE_MS);
 	}
 
 	function onWindowPointerMove(e: PointerEvent, openPanelEl?: HTMLDivElement | null) {
@@ -181,12 +154,12 @@ export function createHoverTracker(opts: {
 		graceCloseHoverMenu(e, openPanelEl ?? null);
 	}
 
+	/** Drop both pending timers but stay usable: the tracker's normal
+	 * "stop arming for now" verb, used whenever a menu closes or its target
+	 * is replaced. */
 	function clearTimers() {
-		clearTimeout(hoverTimer);
-		hoverTimer = undefined;
-		hoverTargetEl = null;
-		clearTimeout(closeGraceTimer);
-		closeGraceTimer = undefined;
+		clearHover();
+		clearGrace();
 	}
 
 	// `createHoverTracker` is a supported rewire seam (see `internals.ts`), so

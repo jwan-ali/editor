@@ -70,12 +70,15 @@ export {
 } from './menu-dom';
 
 // --- Code-block language menu (for a host that re-skins the picker) ---
+// The grouped-rows memo is self-invalidating: its change key is the registered
+// grammar set, so a late `lowlight.register` (the background powershell /
+// dockerfile / nginx grammars) recomputes the rows on the next read. No manual
+// invalidation seam is needed — and none is exported.
 export {
 	buildLanguageMenu,
 	createCodeBlockNodeView,
 	ensureExtraGrammars,
 	refreshCodeBlockDecorations,
-	invalidateLanguageMenuMemo,
 	type LanguageMenu,
 	type LanguageMenuRow,
 	type CodeBlockViewProps,
@@ -119,7 +122,6 @@ export {
 	SlashCommand,
 	slashCommands,
 	filterCommands,
-	isSlashUploadInFlight,
 	isImageUploadingRow,
 	setSelectedIndex,
 	type SlashCommandItem,

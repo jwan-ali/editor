@@ -163,4 +163,60 @@ describe('toolbar state', () => {
 		expect(tb.blockTypeItems).toBe(BLOCK_TYPES);
 		expect(tb.alignItems).toBe(ALIGN_OPTIONS);
 	});
+
+	it('refreshToolbarDeferred coalesces to one frame and drops on destroy', () => {
+		// This is the rewiring seam for a host that wires its own `transaction`
+		// handler instead of going through mount-editor: a burst of events must
+		// collapse into ONE read, and destroy must cancel what is pending.
+		const isActive = vi.fn(() => true);
+		const editor = mockEditor({ isActive });
+		const tb = createToolbarState(() => editor);
+		// Baseline: what one full probe pass costs. A pass calls `isActive`
+		// once per mark/node probe, so the burst must cost exactly this — three
+		// times that would mean the coalescing did nothing.
+		tb.refreshToolbar();
+		const onePass = isActive.mock.calls.length;
+		isActive.mockClear();
+		const realRaf = globalThis.requestAnimationFrame;
+		const realCancel = globalThis.cancelAnimationFrame;
+		const frames: FrameRequestCallback[] = [];
+		globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+			frames.push(cb);
+			return frames.length;
+		}) as typeof requestAnimationFrame;
+		const cancelled: number[] = [];
+		globalThis.cancelAnimationFrame = ((handle: number) => {
+			cancelled.push(handle);
+		}) as typeof cancelAnimationFrame;
+		try {
+			tb.refreshToolbarDeferred();
+			tb.refreshToolbarDeferred();
+			tb.refreshToolbarDeferred();
+			// One frame for the whole burst.
+			expect(frames).toHaveLength(1);
+			frames[0]?.(0);
+			expect(isActive).toHaveBeenCalledTimes(onePass);
+
+			// A frame queued before teardown must not run: the coalescer's latch
+			// refuses to schedule AND to run, which is why no per-site
+			// `if (destroyed) return` guard is needed inside the callback.
+			isActive.mockClear();
+			tb.refreshToolbarDeferred();
+			tb.destroy();
+			expect(cancelled).not.toHaveLength(0);
+			frames[1]?.(0);
+			expect(isActive).not.toHaveBeenCalled();
+		} finally {
+			globalThis.requestAnimationFrame = realRaf;
+			globalThis.cancelAnimationFrame = realCancel;
+		}
+	});
+
+	it('refreshToolbar is inert after destroy', () => {
+		const isActive = vi.fn(() => true);
+		const tb = createToolbarState(() => mockEditor({ isActive }));
+		tb.destroy();
+		tb.refreshToolbar();
+		expect(isActive).not.toHaveBeenCalled();
+	});
 });

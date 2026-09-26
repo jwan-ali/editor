@@ -5,15 +5,27 @@
 import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './constants';
 import type { Editor, JSONContent } from '@tiptap/core';
 
-// Single source of truth for "already has a usable protocol" — shares the
-// `constants.ts` allowlist so a URL accepted here is never stripped by SafeLink.
 function escapeRegExp(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+/** Single source of truth for "already has a usable protocol" — shares the
+ * `constants.ts` allowlist so a URL accepted here is never stripped by SafeLink. */
 const ALLOWED_URL_RE = new RegExp(
 	`^(${[...SAFE_PROTOCOLS, FILE_PROTOCOL].map(escapeRegExp).join('|')}):`,
 	'i'
 );
+
+/** Root-relative, dot-relative or a same-page anchor — the shapes a browser
+ * resolves against the current document. Tested on the parser view so
+ * `/\n//evil.com/x` is recognized as the protocol-relative URL it actually
+ * becomes. Hoisted because `normalizeUrl`, `isSafeHref` and the image-src gate
+ * must agree on the set: a copy-pasted prefix list is exactly how that parity
+ * silently breaks. */
+function isRelativeRef(view: string): boolean {
+	return (
+		view.startsWith('#') || view.startsWith('/') || view.startsWith('./') || view.startsWith('../')
+	);
+}
 
 // Loopback hostnames with an optional port/path. Defined once because
 // `normalizeUrl` and `isSafeHref` MUST agree on this set — the whole point of
@@ -134,18 +146,13 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	const view = parserView(value);
 	if (!view) return '';
 	if (ALLOWED_URL_RE.test(view)) return view;
-	if (
-		view.startsWith('#') ||
-		view.startsWith('/') ||
-		view.startsWith('./') ||
-		view.startsWith('../')
-	)
-		return value;
+	if (isRelativeRef(view)) return value;
 	// user@host → mailto (no scheme, contains @ before any slash).
 	// Dotless hosts (`user@localhost`, `user@intranet`) count too — without
 	// this they fall through as relative paths and resolve to a 404.
-	if (/^[^\s/@]+@[^\s/@/]+(\.[^\s/@/]+)*$/.test(value) && value.includes('@'))
-		return `mailto:${value}`;
+	// The regex requires the literal `@` itself, so no second `includes('@')`
+	// guard is needed.
+	if (/^[^\s/@]+@[^\s/@/]+(\.[^\s/@/]+)*$/.test(value)) return `mailto:${value}`;
 	// Dev-server/loopback shapes without a scheme (`localhost:3000/x`,
 	// `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
 	// dot, so without this they stay scheme-less and resolve as relative
@@ -190,15 +197,15 @@ export function normalizeUrl(raw: string | null | undefined): string {
  */
 export function isSafeHref(raw: string | null | undefined): boolean {
 	if (!raw) return false;
-	const view = parserView(raw);
+	// `normalizeUrl` trims before it decides, so a value that trims away to
+	// nothing (`'\uFEFF'`, a bare non-breaking space) would clear every test
+	// below and still normalize to an empty destination. Reject it up front so
+	// the two agree — `safeHrefOrNull` depends on that agreement.
+	const value = raw.trim();
+	if (!value) return false;
+	const view = parserView(value);
 	if (!view) return false;
-	if (
-		view.startsWith('#') ||
-		view.startsWith('/') ||
-		view.startsWith('./') ||
-		view.startsWith('../')
-	)
-		return true;
+	if (isRelativeRef(view)) return true;
 	// Scheme test runs against the fully-stripped view so interior
 	// obfuscation cannot hide an executable protocol.
 	if (ALLOWED_URL_RE.test(view)) return true;
@@ -215,27 +222,41 @@ export function isSafeHref(raw: string | null | undefined): boolean {
 }
 
 /**
- * Whether `url` resolves to a *same-origin* destination: an absolute
- * `http(s)` URL, or a relative path the parser will not read as
- * protocol-relative.
+ * Whether `url` is safe to use as an `<img src>`: an absolute `http(s)` URL, or
+ * a root-relative path the parser will not read as protocol-relative.
  *
- * Deliberately stricter than `isSafeHref`, which allows `//host/…` for links
- * — a navigation the user can see and back out of. An image `src` is a
- * silent subresource fetch, so a protocol-relative one hands the reader's IP
- * and Referer to a third party with no visible destination. The upload/insert
- * path uses this gate; the link path uses `isSafeHref`.
+ * Deliberately stricter than `isSafeHref`, which allows `//host/…` for links —
+ * a navigation the user can see and back out of. An image `src` is a silent
+ * subresource fetch, so a protocol-relative one hands the reader's IP and
+ * Referer to a third party with no visible destination. The upload/insert path
+ * uses this gate; the link path uses `isSafeHref`.
+ *
+ * Named for the *shape* it accepts, not an origin comparison: it deliberately
+ * permits any `https` host (the server answers for a CDN, and rejecting
+ * off-origin images would break every hosted asset). It rejects the
+ * scheme-less and protocol-relative shapes, which is the whole point.
  */
-export function isSameOriginUrl(raw: string | null | undefined): boolean {
+export function isHttpOrRootRelativeUrl(raw: string | null | undefined): boolean {
 	if (!raw) return false;
-	const view = parserView(raw);
+	const view = parserView(raw.trim());
 	if (!view) return false;
 	if (/^https?:\/\//i.test(view)) return true;
-	// Same prefix test as `isSafeHref`, minus the protocol-relative
-	// allowance — that guard is the entire point of this predicate.
-	return (
-		(view.startsWith('/') || view.startsWith('./') || view.startsWith('../')) &&
-		!view.startsWith('//')
-	);
+	// Same prefix set as `isSafeHref`, minus the protocol-relative allowance —
+	// that exclusion is the entire point of this predicate.
+	return isRelativeRef(view) && !view.startsWith('//');
+}
+
+/**
+ * The two-step href gate every markdown parse path needs: reject an
+ * unallowlisted protocol, then normalize. `null` means "render this as plain
+ * text" — which covers both an unsafe scheme and a value that normalizes to
+ * nothing, so callers cannot forget the second check (the image renderer in
+ * `extensions.ts` did, and emitted `![](<>)` for it).
+ */
+export function safeHrefOrNull(raw: unknown): string | null {
+	const value = String(raw ?? '');
+	if (!isSafeHref(value)) return null;
+	return normalizeUrl(value) || null;
 }
 
 /**
@@ -333,20 +354,19 @@ export function applyLink(
 	rawUrl: string | null | undefined,
 	rawText: string | null | undefined
 ): 'applied' | 'removed' | 'failed' {
-	const url = normalizeUrl(rawUrl);
-	if (!url) {
-		return editor.chain().focus().extendMarkRange('link').unsetLink().run() === false
+	// Both "no URL given" and "URL rejected" land here: an empty field is the
+	// documented way to clear a link, and an unallowlisted scheme must not
+	// leave a live mark behind either.
+	const removeLink = (): 'removed' | 'failed' =>
+		editor.chain().focus().extendMarkRange('link').unsetLink().run() === false
 			? 'failed'
 			: 'removed';
-	}
+	const url = normalizeUrl(rawUrl);
+	if (!url) return removeLink();
 	// `insertContent` with link marks bypasses tiptap's `setLink` protocol
 	// filter — never insert an executable scheme verbatim. Unsafe input
 	// removes the link instead of creating an `href="javascript:…"`.
-	if (!isSafeHref(url)) {
-		return editor.chain().focus().extendMarkRange('link').unsetLink().run() === false
-			? 'failed'
-			: 'removed';
-	}
+	if (!isSafeHref(url)) return removeLink();
 	const text = rawText?.trim() ?? '';
 	const sel = editor.state.selection;
 	const inLink = editor.isActive('link');

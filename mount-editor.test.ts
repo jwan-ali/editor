@@ -68,7 +68,6 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 	const panel = createPanelState({ getReadonly: () => false });
 	const ctx = {
 		refreshContextMenu: vi.fn(),
-		refreshContextMenuDeferred: vi.fn(),
 		suppressSelectionMenu: false,
 		contextLinkOpen: false,
 		close: vi.fn(),
@@ -80,15 +79,16 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 		shouldKeepOpenOnBlur: false
 	};
 	// The mount path coalesces bubble + toolbar refreshes into one shared rAF
-	// (selectionUpdate always rides a transaction in tiptap); the states' own
-	// `*Deferred` helpers remain for rewiring via internals.
-	const toolbar = { refreshToolbar: vi.fn(), refreshToolbarDeferred: vi.fn() };
-	const find = createFindState(
-		() => null,
-		() => null,
-		() => false,
-		() => panel
-	);
+	// (selectionUpdate always rides a transaction in tiptap), so neither
+	// `*Deferred` state helper is called from here — the states' own coalescers
+	// are the rewiring seam, exercised in their own state tests.
+	const toolbar = { refreshToolbar: vi.fn() };
+	const find = createFindState({
+		getEditor: () => null,
+		getContainerEl: () => null,
+		getReadonly: () => false,
+		getPanel: () => panel
+	});
 	return {
 		initialValue: '',
 		readonly: false,
@@ -101,7 +101,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 		find,
 		onImageFiles: vi.fn(),
 		isAlive: () => true,
-		onUpdate: vi.fn(),
+		getOnUpdate: () => undefined,
 		onReady: vi.fn(),
 		showImageStatus: vi.fn(),
 		...overrides
@@ -170,15 +170,6 @@ describe('wireEditorInstance', () => {
 		);
 		expect((deps.bubble as { close: ReturnType<typeof vi.fn> }).close).toHaveBeenCalledTimes(1);
 		expect(deps.panel.openMenu).toBe(null);
-	});
-
-	it('accepts the deprecated ctx alias (bubble wins when both are present)', async () => {
-		const deps = makeDeps();
-		const legacy = (deps as Record<string, unknown>).bubble;
-		const aliased = { ...deps, bubble: undefined, ctx: legacy };
-		const inst = await trackedWireEditorInstance(aliased as never);
-		expect(inst).not.toBeNull();
-		inst!.teardown();
 	});
 
 	it('Ctrl+F force-opens the find bar with the toolbar trigger anchor', async () => {
@@ -315,7 +306,7 @@ describe('wireEditorInstance', () => {
 		editorStub.commands.setContent.mockImplementationOnce(() => {
 			throw new Error('[tiptap error]: Invalid JSON content');
 		});
-		const deps = makeDeps({ onContentError });
+		const deps = makeDeps({ getOnContentError: () => onContentError });
 		await trackedWireEditorInstance(deps);
 		const fns = deps.onReady.mock.calls[0][0];
 		fns.setJSON('{"type":"doc"}');
@@ -329,7 +320,7 @@ describe('wireEditorInstance', () => {
 		editorStub.commands.setContent.mockImplementationOnce(() => {
 			throw new Error('plugin dispatch failed');
 		});
-		const deps = makeDeps({ onContentError });
+		const deps = makeDeps({ getOnContentError: () => onContentError });
 		await trackedWireEditorInstance(deps);
 		const fns = deps.onReady.mock.calls[0][0];
 		fns.setJSON('{"type":"doc"}');
@@ -344,7 +335,7 @@ describe('wireEditorInstance', () => {
 
 	it("setJSON('') clears silently — empty is not corruption", async () => {
 		const onContentError = vi.fn();
-		const deps = makeDeps({ onContentError });
+		const deps = makeDeps({ getOnContentError: () => onContentError });
 		await trackedWireEditorInstance(deps);
 		const fns = deps.onReady.mock.calls[0][0];
 		fns.setJSON('');
@@ -357,9 +348,9 @@ describe('wireEditorInstance', () => {
 		expect(onContentError).toHaveBeenCalledTimes(1);
 	});
 
-	it('emits markdown through onUpdate and wires the edit-mode events', async () => {
+	it('emits markdown through the update handler and wires the edit-mode events', async () => {
 		const onUpdate = vi.fn();
-		const deps = makeDeps({ onUpdate });
+		const deps = makeDeps({ getOnUpdate: () => onUpdate });
 		await trackedWireEditorInstance(deps);
 		const opts = editorStub.opts as {
 			onUpdate: (p: { editor: TiptapEditor }) => void;
@@ -373,10 +364,10 @@ describe('wireEditorInstance', () => {
 		expect(types).toContain('blur');
 	});
 
-	it('contains host onUpdate exceptions', async () => {
+	it('contains host update-handler exceptions', async () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const deps = makeDeps({
-			onUpdate: () => {
+			getOnUpdate: () => () => {
 				throw new Error('host failed');
 			}
 		});
@@ -392,7 +383,7 @@ describe('wireEditorInstance', () => {
 	it('getOnUpdate is read live per transaction (presence not snapshotted)', async () => {
 		// Mutable box so the getter sees a handler added after mount.
 		const box: { current: ((markdown: string) => void) | undefined } = { current: undefined };
-		const deps = makeDeps({ onUpdate: undefined, getOnUpdate: () => box.current });
+		const deps = makeDeps({ getOnUpdate: () => box.current });
 		await trackedWireEditorInstance(deps);
 		const opts = editorStub.opts as {
 			onUpdate: (p: { editor: TiptapEditor }) => void;
@@ -406,27 +397,6 @@ describe('wireEditorInstance', () => {
 		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
 		expect(getMarkdown).toHaveBeenCalledTimes(1);
 		expect(handler).toHaveBeenCalledWith('# hello');
-	});
-
-	it('does not fall back to deprecated callbacks when a live getter returns undefined', async () => {
-		const onUpdate = vi.fn();
-		const onContentError = vi.fn();
-		const deps = makeDeps({
-			onUpdate,
-			getOnUpdate: () => undefined,
-			onContentError,
-			getOnContentError: () => undefined
-		});
-		const inst = await trackedWireEditorInstance(deps);
-		const opts = editorStub.opts as {
-			onUpdate: (p: { editor: TiptapEditor }) => void;
-		};
-		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
-		expect(onUpdate).not.toHaveBeenCalled();
-		const fns = deps.onReady.mock.calls[0][0];
-		fns.setJSON('not json');
-		expect(onContentError).not.toHaveBeenCalled();
-		inst!.teardown();
 	});
 
 	it('readonly disables task checkboxes (no toggle-then-revert flash); edit mode leaves them alone', async () => {

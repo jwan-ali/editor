@@ -1,21 +1,28 @@
-<script lang="ts">
-	import { onMount } from 'svelte';
-	import type { TableGridState } from '../state/table-grid.svelte';
-	import type { PanelState } from '../state/panel.svelte';
+<script module lang="ts">
+	// Module scope so the label table below is built once per module, not once
+	// per mount (this panel mounts on every open of the table menu). The size
+	// constants ride along here because the labels derive from them, and
+	// Svelte forbids re-declaring a module binding in the instance script —
+	// which can still read both.
 	import { TABLE_GRID_CELLS, TABLE_GRID_SIZE } from '../state/table-grid.svelte';
-	import PanelShell from './PanelShell.svelte';
-	import { focusPanelOnOpen } from '../panel-focus';
 
 	/**
 	 * Pre-built `aria-label` strings, one per cell. A diagonal pointer sweep
 	 * fires ~10 `mouseenter` events, each re-rendering all 100 cells — building
 	 * 100 template literals per event (~1000 per sweep) for a value that never
-	 * changes. Hoisted to module scope, next to the size constants it derives
-	 * from.
+	 * changes.
 	 */
 	const TABLE_GRID_LABELS: string[][] = TABLE_GRID_CELLS.map((r) =>
 		TABLE_GRID_CELLS.map((c) => `${r + 1} by ${c + 1} table`)
 	);
+</script>
+
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import type { TableGridState } from '../state/table-grid.svelte';
+	import type { PanelState } from '../state/panel.svelte';
+	import PanelShell from './PanelShell.svelte';
+	import { focusPanelOnOpen } from '../panel-focus';
 
 	let { panel, grid }: { panel: PanelState; grid: TableGridState } = $props();
 

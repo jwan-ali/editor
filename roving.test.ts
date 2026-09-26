@@ -3,9 +3,11 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
+	BUBBLE_ROVE_SELECTOR,
 	ROVE_BUTTON_SELECTOR,
 	wrapIndex,
 	roveFocus,
+	focusEdge,
 	handleEscape,
 	handleMenuKeys,
 	isTypingTarget
@@ -114,6 +116,90 @@ describe('roveFocus', () => {
 		roveFocus(container, 'button', items[0], 1);
 		expect(document.activeElement).toBe(items[2]);
 		container.remove();
+	});
+});
+
+describe('focusEdge (Home/End)', () => {
+	function row(count: number): HTMLElement {
+		const container = document.createElement('div');
+		for (let i = 0; i < count; i++) {
+			const btn = document.createElement('button');
+			container.append(btn);
+		}
+		document.body.append(container);
+		return container;
+	}
+
+	it('jumps to the first and last rovable item', () => {
+		// Reached through `handleMenuKeys` elsewhere, but Home/End is the
+		// toolbar's and the palette radiogroups' own path — pin it directly.
+		const container = row(3);
+		const items = [...container.querySelectorAll('button')];
+		focusEdge(container, 'button', 'first');
+		expect(document.activeElement).toBe(items[0]);
+		focusEdge(container, 'button', 'last');
+		expect(document.activeElement).toBe(items[2]);
+	});
+
+	it('skips disabled and hidden items', () => {
+		const container = row(3);
+		const items = [...container.querySelectorAll('button')];
+		items[0].setAttribute('disabled', '');
+		items[2].setAttribute('hidden', '');
+		focusEdge(container, 'button', 'first');
+		expect(document.activeElement).toBe(items[1]);
+		focusEdge(container, 'button', 'last');
+		expect(document.activeElement).toBe(items[1]);
+	});
+
+	it('is a no-op without a container or a match', () => {
+		const container = row(1);
+		expect(() => focusEdge(null, 'button', 'first')).not.toThrow();
+		expect(() => focusEdge(container, '.nope', 'first')).not.toThrow();
+	});
+});
+
+describe('rove selectors', () => {
+	// The bubble's rove selector is used by THREE call sites (the bubble
+	// keydown, the state module's focus-on-open, and the table-handle bubble).
+	// It used to be re-typed verbatim in the state module, where adding a class
+	// to the bubble would have made arrows find it while initial focus did not.
+	// Pin that it is a valid selector and that it covers every rovable bubble
+	// class the components render.
+	it('BUBBLE_ROVE_SELECTOR covers the bubble controls', () => {
+		const bubble = document.createElement('div');
+		bubble.innerHTML = `
+			<button class="ed-cmb">action</button>
+			<button class="ed-linkcard-act">preview action</button>
+			<span class="ed-tbc" tabindex="0"><button class="ed-cmb" disabled>x</button></span>
+		`;
+		document.body.append(bubble);
+		// Four raw matches: the two actions, the TipWrap proxy, and the
+		// disabled button nested inside it (which `roveFocus` then skips).
+		expect(bubble.querySelectorAll(BUBBLE_ROVE_SELECTOR).length).toBe(4);
+		// Behaviourally: the proxy is reachable (it survives the disabled/hidden
+		// filter) and the nested disabled button is not a stop.
+		const items = [...bubble.querySelectorAll<HTMLElement>(BUBBLE_ROVE_SELECTOR)];
+		// From the first action, Down must land on the link-card action — not
+		// skip it, and not land on the disabled button inside the proxy.
+		roveFocus(bubble, BUBBLE_ROVE_SELECTOR, items[0], 1);
+		expect(document.activeElement).toBe(items[1]);
+		// …and from the last action, the proxy itself.
+		roveFocus(bubble, BUBBLE_ROVE_SELECTOR, items[1], 1);
+		expect(document.activeElement).toBe(items[2]);
+	});
+
+	it('ROVE_BUTTON_SELECTOR includes the TipWrap disabled proxy', () => {
+		// A disabled toolbar action leaves tab order, so its tip/label would be
+		// unreachable without the proxy.
+		const bar = document.createElement('div');
+		bar.innerHTML = `<button>enabled</button><span class="ed-tbc" tabindex="0"><button disabled>x</button></span>`;
+		document.body.append(bar);
+		// Three raw matches; the inner disabled button is filtered out.
+		expect(bar.querySelectorAll(ROVE_BUTTON_SELECTOR).length).toBe(3);
+		// Land on the proxy, never on the disabled button inside it.
+		roveFocus(bar, ROVE_BUTTON_SELECTOR, null, -1);
+		expect(document.activeElement).toBe(bar.querySelector('.ed-tbc'));
 	});
 });
 

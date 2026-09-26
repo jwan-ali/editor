@@ -2,6 +2,7 @@ import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { mergeOrSplit } from './table-handles';
 import { isSafeHref, openInNewTab } from './link-url';
+import { copyText } from './clipboard';
 import { editorMount, selectElement, deleteImageAtElement } from './menu-dom';
 import {
 	ArrowUpRight,
@@ -150,49 +151,9 @@ export type ContextMenuAction = {
 	readonlySafe?: boolean;
 };
 
-// Same async Clipboard API + execCommand fallback the markdown copy button
-// uses (older WebKitGTK has no async clipboard). Browser-only: SSR callers
-// get a silent no-op instead of a ReferenceError. `container` is where the
-// fallback textarea mounts — inside a shadow root the body fallback sits
-// outside it (same seam as pickImageFile/openInNewTab); callers derive it
-// from the editor below. Returns whether the text reached the clipboard.
-const copyText = async (
-	text?: string,
-	container?: HTMLElement | DocumentFragment | null
-): Promise<boolean> => {
-	if (!text) return false;
-	if (typeof navigator === 'undefined' || typeof document === 'undefined') return false;
-	try {
-		await navigator.clipboard.writeText(text);
-		return true;
-	} catch {
-		const ta = document.createElement('textarea');
-		ta.value = text;
-		// Position off-screen (not display:none): some browsers refuse to
-		// select/copy from a non-rendered field. Readonly + unfocusable so
-		// iOS never pops a keyboard and AT/tab order never lands on it.
-		ta.style.position = 'fixed';
-		ta.style.top = '0';
-		ta.style.left = '0';
-		ta.style.opacity = '0';
-		ta.setAttribute('readonly', '');
-		ta.setAttribute('aria-hidden', 'true');
-		ta.tabIndex = -1;
-		const target = container ?? document.body;
-		if (!target) return false;
-		target.appendChild(ta);
-		try {
-			ta.select();
-			// execCommand returns boolean in spec, undefined in older WebKit —
-			// only an explicit `false` is a failure.
-			return document.execCommand('copy') !== false;
-		} catch {
-			return false;
-		} finally {
-			ta.remove();
-		}
-	}
-};
+// The copy actions dispatch through `copyText` (./clipboard) — the same helper
+// `$lib/editor/pure` exports for host copy buttons, so the async Clipboard API
+// + shadow-root-safe execCommand fallback lives in one place.
 
 // Link/image actions act on the hovered element via the DOM→caret helpers in
 // menu-dom.ts (selectElement / deleteImageAtElement + the shared editorMount).

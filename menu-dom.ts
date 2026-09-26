@@ -67,13 +67,19 @@ export function composedElementFromEvent(event: Event): Element | null {
 	return typeof Node !== 'undefined' && target instanceof Node ? target.parentElement : null;
 }
 
+/** Shadow-root-safe `elementFromPoint`. `container` narrows the root the
+ * lookup runs against (a link in a shadow root must be hit-tested through that
+ * root, not the outer document); omit or pass null to use the ambient document.
+ * `null` is also the answer when there is no layout at all (SSR/jsdom) — every
+ * caller must have a null-tolerant branch, which both current ones do. */
 export function elementFromPointFor(
-	container: Element,
+	container: Element | null | undefined,
 	clientX: number,
 	clientY: number
 ): Element | null {
+	if (typeof document === 'undefined') return null;
 	try {
-		const root = container.getRootNode?.() as Document | ShadowRoot | null;
+		const root = container?.getRootNode?.() as Document | ShadowRoot | null | undefined;
 		const fromPoint =
 			root &&
 			typeof (root as Document & { elementFromPoint?: typeof document.elementFromPoint })
@@ -81,13 +87,22 @@ export function elementFromPointFor(
 				? (
 						root as Document & { elementFromPoint: typeof document.elementFromPoint }
 					).elementFromPoint.bind(root)
-				: typeof document !== 'undefined' && typeof document.elementFromPoint === 'function'
+				: typeof document.elementFromPoint === 'function'
 					? document.elementFromPoint.bind(document)
 					: null;
 		return fromPoint?.(clientX, clientY) ?? null;
 	} catch {
 		return null;
 	}
+}
+
+/** Whether `el` is no longer in the document. One home for the check: two
+ * sites spelled it `typeof el.isConnected === 'boolean' && !el.isConnected`
+ * and two others the bare `!el.isConnected`, so the defensive form was not
+ * uniform. Treat a missing property as "attached" — the safe default, since
+ * every caller uses this to *skip* work. */
+export function isDetached(el: { isConnected?: boolean } | null | undefined): boolean {
+	return typeof el?.isConnected === 'boolean' && !el.isConnected;
 }
 
 /** Per-instance dark theme for body-portalled surfaces (slash popup,

@@ -19,6 +19,7 @@ import type { PanelState } from './state/panel.svelte';
 import type { ContextMenuStore } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
+import { createRafCoalescer } from './state/raf-coalesce';
 import { composedElementFromEvent } from './menu-dom';
 
 let lastReadonlyEditor: Editor | null = null;
@@ -41,11 +42,6 @@ export type EditorInstanceDeps = {
 	/** The selection/link/image bubble store (named `bubble` to avoid colliding
 	 * with the dispatch-target `ctx` vocabulary in actions.ts). */
 	bubble: ContextMenuStore;
-	/**
-	 * @deprecated use `bubble` — kept so existing deep-import test literals
-	 * keep working. When both are present, `bubble` wins.
-	 */
-	ctx?: ContextMenuStore;
 	toolbar: ToolbarState;
 	find: FindState;
 	onImageFiles: (files: File[]) => void;
@@ -60,16 +56,9 @@ export type EditorInstanceDeps = {
 	 * while an absent handler still skips the per-transaction markdown
 	 * serialization entirely. */
 	getOnUpdate?: () => ((markdown: string) => void) | undefined;
-	/**
-	 * @deprecated use `getOnUpdate` — kept so existing deep-import test literals
-	 * keep working. When both are present, `getOnUpdate` wins.
-	 */
-	onUpdate?: (markdown: string) => void;
 	getOnContentError?: () => ((message: string) => void) | undefined;
 	onReady?: (fns: EditorFns) => void;
 	showImageStatus: (message: string) => void;
-	/** Invalid stored JSON. Omitted → the fallback console.warn breadcrumb. */
-	onContentError?: (message: string) => void;
 };
 
 /** The created editor plus everything teardown needs for it. */
@@ -131,13 +120,13 @@ function reportContentError(message: string, onError?: (message: string) => void
 }
 
 function currentUpdateHandler(deps: EditorInstanceDeps): ((markdown: string) => void) | undefined {
-	return deps.getOnUpdate ? deps.getOnUpdate() : deps.onUpdate;
+	return deps.getOnUpdate?.();
 }
 
 function currentContentErrorHandler(
 	deps: EditorInstanceDeps
 ): ((message: string) => void) | undefined {
-	return deps.getOnContentError ? deps.getOnContentError() : deps.onContentError;
+	return deps.getOnContentError?.();
 }
 
 function isContentValidationError(error: unknown): boolean {
@@ -221,7 +210,7 @@ function buildEditorOptions(
 	};
 	if (deps.ariaLabelledby) editorAttributes['aria-labelledby'] = deps.ariaLabelledby;
 	if (readonly) editorAttributes['aria-readonly'] = 'true';
-	const bubble = deps.bubble ?? deps.ctx!;
+	const bubble = deps.bubble;
 	// A touch tap synthesizes a `click` immediately after `pointerup`, and
 	// `preventDefault()` on `pointerup` cannot suppress it — link activation
 	// is driven by the click. `handleClick` bails on `detail !== 0` in edit
@@ -333,9 +322,9 @@ function buildEditorOptions(
 
 export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<EditorInstance | null> {
 	// Local alias `bubble` avoids colliding with the dispatch-target `ctx`
-	// vocabulary in actions.ts. `deps.ctx` remains as a deprecated alias.
+	// vocabulary in actions.ts.
 	const { readonly, containerEl, wrapEl, panel, toolbar, find } = deps;
-	const bubble = deps.bubble ?? deps.ctx!;
+	const bubble = deps.bubble;
 
 	// Fail fast: no container means no editor — skip the ~200KB chunk load.
 	if (!deps.isAlive() || !containerEl) return null;
@@ -423,19 +412,14 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 
 	// One shared rAF for bubble + toolbar refreshes: selectionUpdate always
 	// arrives on a transaction in tiptap, so separate deferreds would schedule
-	// two frames (two coordsAtPos + mark-probe passes) per keystroke. The
-	// suppression reset below stays immediate — it is a flag write, not a
-	// layout read. The states' own `*Deferred` helpers remain for rewiring
-	// (see internals); the mount path coalesces here so both reads land in
-	// the same frame.
-	let refreshRaf: ReturnType<typeof requestAnimationFrame> | undefined;
-	let refreshQueued = false;
+	// two frames (two coordsAtPos + mark-probe passes) per keystroke. Uses the
+	// module's `createRafCoalescer` like every other per-frame site — this one
+	// used to hand-roll the same pending-flag + cancel pair. The states' own
+	// `*Deferred` helpers stay for rewiring (see internals); the mount path
+	// coalesces here so both reads land in the same frame.
+	const refreshCoalescer = createRafCoalescer();
 	function scheduleUiRefresh() {
-		if (refreshQueued) return;
-		refreshQueued = true;
-		refreshRaf = requestAnimationFrame(() => {
-			refreshQueued = false;
-			refreshRaf = undefined;
+		refreshCoalescer.schedule(() => {
 			bubble.refreshContextMenu();
 			if (!readonly) toolbar.refreshToolbar();
 		});
@@ -631,9 +615,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	const teardown = () => {
 		if (tornDown) return;
 		tornDown = true;
-		if (refreshRaf !== undefined) cancelAnimationFrame(refreshRaf);
-		refreshQueued = false;
-		refreshRaf = undefined;
+		refreshCoalescer.destroy();
 		taskObserver?.disconnect();
 		taskObserver = null;
 		setSlashUploadHandler(editor, null);

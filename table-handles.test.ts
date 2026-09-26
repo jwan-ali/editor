@@ -9,9 +9,11 @@ import {
 	mergeOrSplit,
 	mergeOrSplitEnabled,
 	pointerToCell,
+	tableBubbleFlipsBelow,
 	tableHandleCommands,
 	targetBandRect
 } from './table-handles';
+import { TABLE_BUBBLE_HEIGHT_PX } from './placement';
 
 function makeTable(rows: number, cols: number): HTMLTableElement {
 	const table = document.createElement('table');
@@ -654,5 +656,32 @@ describe('mergeOrSplitEnabled', () => {
 		// "available" — that inverted answer is what the tautological
 		// `from === to` used to return when `caretCellInfo` gave up.
 		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 2, 2))).toBe(false);
+	});
+});
+describe('tableBubbleFlipsBelow', () => {
+	it('flips below only when the bubble would not fit above the handle', () => {
+		// The `openRect` / `bubbleHeight` pair is the load-bearing argument
+		// (docs/editor.md) — pin both directions, plus the constant fallback
+		// that a taller custom menu overrides.
+		const high = TABLE_BUBBLE_HEIGHT_PX;
+		// A handle near the top: no room above, so it sits below.
+		expect(tableBubbleFlipsBelow({ top: 20, bottom: 40 })).toBe(true);
+		// A handle with the viewport's height of room above: sits above.
+		expect(tableBubbleFlipsBelow({ top: 600, bottom: 620 })).toBe(false);
+		// A measured height wins over the constant: at a handle with 292px of
+		// room above and 440px below, the 210px constant fits above (no flip),
+		// but a 350px custom-menu bubble does not.
+		const mid = { top: 300, bottom: 320 };
+		expect(tableBubbleFlipsBelow(mid)).toBe(false);
+		expect(tableBubbleFlipsBelow(mid, 350)).toBe(true);
+		expect(tableBubbleFlipsBelow(mid, 10)).toBe(false);
+		// A nullish measurement means "not measured yet" and falls back to the
+		// constant. A literal 0 is NOT nullish, so it is taken at face value
+		// (a zero-height bubble trivially fits above) — harmless, because every
+		// caller passes `undefined` rather than 0 when the height is unusable.
+		const nearTop = { top: 20, bottom: 40 };
+		expect(tableBubbleFlipsBelow(nearTop, null)).toBe(tableBubbleFlipsBelow(nearTop));
+		expect(tableBubbleFlipsBelow(nearTop, undefined)).toBe(true);
+		expect(high).toBeGreaterThan(0);
 	});
 });
