@@ -78,6 +78,77 @@ describe('hover tracker', () => {
 		vi.useRealTimers();
 	});
 
+	it('a pointer RESTING on a link does not re-fire openMenu', () => {
+		// The timer callback used to `clearHover()`, which also nulled
+		// `hoverTargetEl` — so the next pointermove over the same link armed a
+		// fresh timer and the bubble was re-opened (forced layout + a new
+		// setMenu identity = a full bubble re-render) every showDelay for as
+		// long as the pointer stayed put.
+		vi.useFakeTimers();
+		const { t, opened } = makeTracker();
+		const link = anchorEl('link');
+		t.onWindowPointerMove(pointerMove(link));
+		vi.advanceTimersByTime(editorMenus.showDelay);
+		expect(opened).toHaveLength(1);
+		for (let i = 0; i < 10; i++) {
+			t.onWindowPointerMove(pointerMove(link));
+			vi.advanceTimersByTime(editorMenus.showDelay);
+		}
+		expect(opened).toHaveLength(1);
+		vi.useRealTimers();
+	});
+
+	it('leaving the link and coming back re-arms the timer', () => {
+		// The guard above must not pin the handle forever: a pointer that
+		// leaves releases it via clearHover, so returning re-opens.
+		vi.useFakeTimers();
+		const { t, opened } = makeTracker();
+		const first = anchorEl('link');
+		t.onWindowPointerMove(pointerMove(first));
+		vi.advanceTimersByTime(editorMenus.showDelay);
+		expect(opened).toHaveLength(1);
+		// Pointer moves off the anchor onto plain text.
+		t.onWindowPointerMove(pointerMove(document.createElement('p')));
+		vi.advanceTimersByTime(editorMenus.showDelay);
+		expect(opened).toHaveLength(1);
+		t.onWindowPointerMove(pointerMove(first));
+		vi.advanceTimersByTime(editorMenus.showDelay);
+		expect(opened).toHaveLength(2);
+		vi.useRealTimers();
+	});
+
+	it('hit-tests through the container shadow root, not the ambient document', () => {
+		// `hitTest` used to hard-code a `null` container, which made the
+		// shadow-root seam unreachable: the ambient document's
+		// `elementFromPoint` returns the shadow HOST, the host is not contained
+		// by the link, and `under !== el && !el.contains(under)` suppressed the
+		// hover-open entirely.
+		vi.useFakeTimers();
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const root = host.attachShadow({ mode: 'open' });
+		const container = document.createElement('div');
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		container.appendChild(link);
+		root.appendChild(container);
+
+		const docProbe = host;
+		(document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () =>
+			docProbe;
+		(root as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () => link;
+
+		try {
+			const { t, opened } = makeTracker({ getContainerEl: () => container });
+			t.onWindowPointerMove(pointerMove(link));
+			vi.advanceTimersByTime(editorMenus.showDelay);
+			expect(opened).toEqual([{ type: 'link', el: link }]);
+		} finally {
+			Reflect.deleteProperty(document, 'elementFromPoint');
+		}
+		vi.useRealTimers();
+	});
+
 	it('a drag (e.buttons) suppresses hover-open', () => {
 		vi.useFakeTimers();
 		const { t, opened } = makeTracker();

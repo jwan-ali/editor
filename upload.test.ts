@@ -8,7 +8,11 @@ import {
 	uploadAndInsertImage,
 	uploadImageFile
 } from './upload';
-import { NON_IMAGE_MESSAGE, UNSUPPORTED_IMAGE_MESSAGE } from './constants';
+import {
+	NON_IMAGE_MESSAGE,
+	SVG_NOT_SUPPORTED_MESSAGE,
+	UNSUPPORTED_IMAGE_MESSAGE
+} from './constants';
 
 describe('uploadImageFile', () => {
 	let origFetch: typeof fetch;
@@ -42,6 +46,43 @@ describe('uploadImageFile', () => {
 		const file = new File(['hi'], 'a.gif', { type: 'image/gif' });
 		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
 			error: UNSUPPORTED_IMAGE_MESSAGE
+		});
+	});
+
+	it('rejects every image/* format outside the shared allow-list, without a POST', async () => {
+		// The gate used to be a deny-list of svg + gif, so these passed the
+		// client, were POSTed, and came back as a generic 415 — while
+		// `safe-content.ts` and the server both used a png/jpeg/webp
+		// allow-list. Asserted against the same alternation those two share.
+		for (const mime of [
+			'image/bmp',
+			'image/avif',
+			'image/tiff',
+			'image/heic',
+			'image/x-icon',
+			'image/jpg ' // trailing space: the anchored allow-list must not match
+		]) {
+			const fetchSpy = vi.fn();
+			globalThis.fetch = fetchSpy as never;
+			const file = new File(['hi'], 'a.bin', { type: mime });
+			await expect(uploadImageFile(file, '/api/kb/images'), mime).resolves.toEqual({
+				error: UNSUPPORTED_IMAGE_MESSAGE
+			});
+			expect(fetchSpy, `${mime} must not reach the network`).not.toHaveBeenCalled();
+		}
+	});
+
+	it('still gives SVG its own message', async () => {
+		const file = new File(['hi'], 'a.svg', { type: 'image/svg+xml' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			error: SVG_NOT_SUPPORTED_MESSAGE
+		});
+	});
+
+	it('still separates a non-image from an unsupported image', async () => {
+		const file = new File(['hi'], 'a.txt', { type: 'text/plain' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			error: NON_IMAGE_MESSAGE
 		});
 	});
 

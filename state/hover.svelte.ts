@@ -42,9 +42,16 @@ export function createHoverTracker(opts: {
 	 * is no layout to test with. `null` is a real answer here, not a failure:
 	 * the open path falls through it (a null hit must still open, so jsdom can
 	 * drive the timers) while the close path treats it as "not on the menu".
+	 *
+	 * The container is threaded through rather than hard-coded to `null`: a
+	 * link inside a shadow root is only hit-testable through that root, and
+	 * with the ambient document `under` comes back as the shadow HOST — which
+	 * is not contained by the link, so `el.contains(under)` is false and both
+	 * callers invert their decision (hover-open suppressed, grace close armed
+	 * on a bubble the pointer is sitting on).
 	 */
 	function hitTest(x: number, y: number): Element | null {
-		return elementFromPointFor(null, x, y);
+		return elementFromPointFor(opts.getContainerEl(), x, y);
 	}
 
 	function isFormOpen(): boolean {
@@ -99,7 +106,16 @@ export function createHoverTracker(opts: {
 				hoverTargetEl = el;
 				const showDelay = menus.showDelay;
 				hoverTimer = setTimeout(() => {
-					clearHover();
+					// Drop the TIMER only. Clearing `hoverTargetEl` here (as
+					// `clearHover` does) makes the very next pointermove over
+					// this same link re-arm, so a pointer resting on a link
+					// re-fired `openMenu` — a forced layout plus a fresh
+					// `setMenu` object identity, re-rendering the whole bubble —
+					// every `showDelay` for as long as it stayed there. The
+					// handle is released by `clearHover` anyway when the
+					// pointer leaves, the bubble closes (`clearTimers`), or
+					// the target is replaced, which is where it must be.
+					hoverTimer = undefined;
 					if (isFormOpen()) return;
 					const currentMenus = opts.getMenus();
 					const currentSection = currentMenus[type];

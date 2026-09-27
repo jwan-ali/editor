@@ -31,7 +31,10 @@
 	import MenuPanel from './components/MenuPanel.svelte';
 	import PalettePanel from './components/PalettePanel.svelte';
 	import PanelShell from './components/PanelShell.svelte';
-	import './tokens.css';
+	// `tokens.css` reaches this component through the `editor.css` barrel
+	// (first, so a module can never win a cascade against a token it reads).
+	// `SlashCommandList.svelte` imports it directly because the body-portalled
+	// popup must not pull in the chrome — this component is not that case.
 	import './editor.css';
 
 	// Props kept structurally in sync with HostProps in types.ts (the type is

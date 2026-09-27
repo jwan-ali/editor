@@ -3,7 +3,13 @@
    SlashCommandList.svelte, which must not pull in the editor chrome. The
    palette stays in sync because there is exactly one file. */
 
+/* `.sc-portal` is the wrapper `slash-command.svelte.ts` creates on
+   document.body and mounts the popup into; it carries the popup's inline
+   `z-index: var(--ed-z-slash)`, so it must be in this list or the var() falls
+   back and a host's own `--ed-z-slash` is ignored. The other three are the
+   surfaces themselves. */
 .tiptap-wrap,
+.sc-portal,
 .sc-pop,
 .code-lang-menu {
 	color-scheme: light;
@@ -20,10 +26,33 @@
 	--ed-primary-fg: #fafafa;
 	--ed-destructive: #dc2626;
 	--ed-amber: #b45309;
+	/* Find-and-replace decorations are a HIGHLIGHT tint, not body text, so
+	   they cannot borrow `--ed-amber` (which is a readable text amber:
+	   #b45309 light / #fbbf24 dark). Their own pair, with a real light and
+	   dark value each — the rules previously fell back to a literal
+	   `#f59e0b` that matched NEITHER branch, so a `color-mix`-less webview
+	   rendered a different hue than every modern engine, and a host changing
+	   `--ed-amber` moved the wrong surface. */
+	--ed-find-match: #f59e0b;
+	--ed-find-current: #f59e0b;
+	/* Ink over an authored highlight tint. Constant across themes by design:
+	   every `HIGHLIGHT_COLORS` entry is a light pastel, so the text on top of
+	   one stays dark even in dark mode. (Distinct from `--ed-primary`, which
+	   IS theme-branched, and from `--ed-primary-fg`, which is its dark-mode
+	   twin — the value was a bare `#171717` literal in prose, drifting from
+	   both.) */
+	--ed-on-tint: #171717;
 	/* Layout rhythm — single home so the skeleton, loader and editor stay in
 	   sync and a re-skinned host cannot drift one surface. */
 	--ed-doc-min-h: 400px;
 	--ed-ctl-h: 1.7rem;
+	/* Table size picker's dimension. The source of truth is
+	   `TABLE_GRID_SIZE` in state/table-grid.svelte.ts (the labels and the cell
+	   count are built from it); this is its CSS twin, pinned by
+	   table-grid.test.ts the same way `--ed-viewport-margin` is. It was
+	   previously absent, so both `repeat()` rules carried an unpinned literal
+	   `10` fallback that the inline `style:--ed-tgrid-size` always shadowed. */
+	--ed-tgrid-size: 10;
 	/* Daylight below the editor's scroll clamp, so the last line is never
 	   flush against the fold. Was a hand-edited `0.25rem` pair in the clamp
 	   itself, duplicated across its vh/dvh twin. */
@@ -78,6 +107,17 @@
 	--ed-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
 	--ed-shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
 	--ed-shadow-tip: 0 10px 15px -3px rgb(0 0 0 / 0.25), 0 4px 6px -4px rgb(0 0 0 / 0.2);
+	/* Print overrides (see the @media print block in editor-floating.css).
+	   Named rather than spelled as `#f5f5f5` / `#000` / `#fff` at the use
+	   site: those were byte-duplicates of `--ed-muted-bg` / a missing ink
+	   token / `--ed-popover-bg`, so a re-skin that moved the palette silently
+	   did not reach paper. They are deliberately NOT theme-branched — paper is
+	   always light, which is the point of the block. */
+	--ed-print-surface: #f5f5f5;
+	--ed-print-ink: #000;
+	/* The swatch row's separation hairline: a black ring is invisible on a
+	   dark popover, so the dark branch inverts it to white. */
+	--ed-sw-hairline: rgb(0 0 0 / 0.16);
 }
 
 /* Dark mode. Two triggers, OR'd together:
@@ -113,11 +153,16 @@ html.dark .code-lang-menu,
 	--ed-primary-fg: #171717;
 	--ed-destructive: #f87171;
 	--ed-amber: #fbbf24;
+	--ed-find-match: #fbbf24;
+	--ed-find-current: #fbbf24;
 	/* Elevation must survive dark surfaces: 0.1-alpha black vanishes on
 	   #202020/#262626, so lift the alphas (tooltip keeps its own darker pair). */
 	--ed-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
 	--ed-shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.4);
 	--ed-shadow-tip: 0 10px 15px -3px rgb(0 0 0 / 0.6), 0 4px 6px -4px rgb(0 0 0 / 0.5);
+	/* The swatch row's separation hairline, for the same reason: a black ring
+	   is invisible on a dark popover, so dark mode inverts it to white. */
+	--ed-sw-hairline: rgb(255 255 255 / 0.24);
 }
 
 /* Base tokens live on all three scopes above so body-portalled surfaces
@@ -194,7 +239,14 @@ html.dark .code-lang-menu,
 	   fires no events at all — directly negating the `0.01ms` rationale above
 	   and leaving a frozen icon with no indication that work is happening.
 	   Slowing it keeps the animation (so `iteration`/`animationend` still
-	   fire) and keeps the state legible. */
+	   fire) and keeps the state legible.
+
+	   Both overrides NEED their `!important`: an important declaration beats
+	   a more specific non-important one, so without the flag the `0.01ms`
+	   above would still win over `none` / `1.8s` regardless of specificity.
+	   The selector is still load-bearing — it picks the spinner out of the
+	   blanket `*` — and among two important declarations specificity decides,
+	   which is why `.ed-spin` is named rather than left to `*`. */
 	.tiptap-wrap .ed-skel-bar {
 		animation: none !important;
 	}

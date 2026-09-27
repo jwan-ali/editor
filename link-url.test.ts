@@ -40,6 +40,56 @@ describe('normalizeUrl', () => {
 		expect(isSafeHref(normalizeUrl('user@localhost'))).toBe(true);
 	});
 
+	// ReDoS guards. `normalizeUrl` runs on every keystroke of the link form's
+	// URL field and once per link token of an imported markdown document, so
+	// both shape heuristics must stay linear. The mailto pattern used to allow
+	// ~2^k decompositions of a k-dot run (4.5s at 61 chars); the bare-domain
+	// pattern backtracks quadratically. The assertions are a wall-clock budget
+	// rather than an exact time so they are not flaky on a loaded CI box — the
+	// old code blew past this by five orders of magnitude.
+	describe('pathological inputs stay fast', () => {
+		it('a long dotted mailto shape does not backtrack exponentially', () => {
+			const attack = `a@a${'.a'.repeat(400)}`;
+			const started = performance.now();
+			const out = normalizeUrl(attack);
+			const elapsed = performance.now() - started;
+			expect(out).toBe(`mailto:${attack}`);
+			expect(elapsed).toBeLessThan(250);
+		});
+
+		it('a long dotted non-mailto shape does not backtrack either', () => {
+			// The `/x` tail puts this past the mailto pattern, so the OLD
+			// spelling explored every decomposition before failing. It must now
+			// be rejected linearly — and rejected, not normalized to a mailto.
+			const attack = `a@a${'.a'.repeat(400)}/x`;
+			const started = performance.now();
+			const out = normalizeUrl(attack);
+			const elapsed = performance.now() - started;
+			expect(out).not.toMatch(/^mailto:/);
+			expect(elapsed).toBeLessThan(250);
+		});
+
+		it('a long dotted bare-domain shape does not backtrack quadratically', () => {
+			const attack = `${'a'.repeat(60)}${'.'.repeat(4000)}`;
+			const started = performance.now();
+			const out = normalizeUrl(attack);
+			const elapsed = performance.now() - started;
+			// Past MAX_SHAPE_TEST_LENGTH the heuristic is skipped, so the value
+			// comes back verbatim rather than gaining an https:// prefix.
+			expect(out).toBe(attack);
+			expect(elapsed).toBeLessThan(250);
+		});
+
+		it('still accepts a real multi-label host of realistic length', () => {
+			expect(normalizeUrl('info@mail.corp.weblars.co.uk')).toBe(
+				'mailto:info@mail.corp.weblars.co.uk'
+			);
+			expect(normalizeUrl('a.b.c.d.example.com/deep/path?q=1#f')).toBe(
+				'https://a.b.c.d.example.com/deep/path?q=1#f'
+			);
+		});
+	});
+
 	it('prepends http:// to schemeless loopback shapes', () => {
 		expect(normalizeUrl('localhost:3000/kb/page')).toBe('http://localhost:3000/kb/page');
 		expect(normalizeUrl('127.0.0.1:4000')).toBe('http://127.0.0.1:4000');

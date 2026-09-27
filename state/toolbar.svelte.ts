@@ -15,6 +15,7 @@ import {
 	Heading4,
 	Type
 } from '@lucide/svelte';
+import { liveEditor } from '../panel-focus';
 
 // Platform sniff, evaluated lazily and memoized per module lifetime (not
 // once at module load): shortcut labels render on every rAF-coalesced
@@ -217,10 +218,10 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	const coalescer = createRafCoalescer();
 
 	function readToolbar() {
-		const editor = getEditor();
 		// A trailing transaction/rAF between editor destroy and shell destroy
 		// must not probe a dead view (same guard as refreshContextMenu).
-		if (!editor || editor.isDestroyed) return;
+		const editor = liveEditor(getEditor());
+		if (!editor) return;
 		// Direct probes (no focus chain): the full can().chain().focus() machinery
 		// ran on every keystroke's refresh for the same answer.
 		tb.undo = editor.can().undo();

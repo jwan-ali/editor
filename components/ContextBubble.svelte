@@ -409,18 +409,21 @@
 				     announcing a label with no visible counterpart. -->
 				{@const cardTip = unsafeOpen ? 'Unsafe link — not opened' : action.label}
 				<TipWrap tip={cardTip} disabled={unsafeOpen} label={action.label}>
+					<!-- Stable name AND stable label: `runBubbleAction` announces
+					     the copy through the editor-owned polite live region
+					     (`bubble.announce`), so flipping the accessible name
+					     to "… — copied" announced twice — the name change
+					     here, then the live region. The visual confirmation is
+					     the Check icon plus the label's own styling. -->
 					<button
 						type="button"
 						class="ed-linkcard-act"
 						class:ed-danger={action.danger}
 						disabled={unsafeOpen}
-						aria-label={copied ? `${action.label} — copied` : action.label}
+						aria-label={action.label}
 						onclick={() => runBubbleAction(action)}
 					>
 						{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
-						<!-- Stable label: the copy confirmation announces
-						     via the live region — flipping the visual to
-						     bare "Copied" loses which action confirmed. -->
 						<span>{action.label}</span>
 						{#if copied}<Check class="ed-ic ed-copy-check" aria-hidden="true" />{/if}
 					</button>
@@ -453,9 +456,11 @@
 	actionType?: 'text' | 'link' | 'image' | 'table',
 	copied = false
 )}
-	<!-- Shared wrapper (see TipWrap) so disabled actions stay keyboard-reachable. -->
+	<!-- Shared wrapper (see TipWrap) so disabled actions stay keyboard-reachable.
+	     `pressed` is mirrored so a disabled toggle's state survives the inner
+	     button leaving the tab order. -->
 	{@const disabled = isActionDisabled(action.id)}
-	<TipWrap {tip} {disabled} label={tip}>
+	<TipWrap {tip} {disabled} label={tip} {pressed}>
 		<button
 			type="button"
 			class="ed-cmb"
@@ -490,13 +495,21 @@
 				{@render paletteTrigger('ctxHighlight', action.label, Highlighter)}
 			{:else}
 				<!-- `copied` hoisted: it re-reads the editor selection and
-				     builds a string, and the loop body used to ask for it
-				     twice per action. Named `justCopied` so it does not
-				     shadow the component-level `copied` flash state. -->
+			     builds a string, and the loop body used to ask for it
+			     twice per action. Named `justCopied` so it does not
+			     shadow the component-level `copied` flash state.
+
+			     The name passed as `tip` (which IS this button's
+			     `aria-label`) stays stable across the copy flash: the
+			     confirmation is announced by the editor-owned polite live
+			     region in `runBubbleAction`, so a "— copied" suffix here
+			     announced twice over — the focused button's own name,
+			     then the region. `justCopied` drives the Check icon and
+			     the label styling only. -->
 				{@const justCopied = isCopyAction(action.id) && copiedFor(action.id)}
 				{@render bubbleButton(
 					action,
-					justCopied ? `${action.label} — copied` : action.label,
+					action.label,
 					bubblePressed(action.id),
 					undefined,
 					justCopied

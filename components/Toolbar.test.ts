@@ -118,14 +118,31 @@ describe('Toolbar shortcut pairing', () => {
 		expect_('Numbered list', 'Control+Shift+7');
 		expect_('Task list', 'Control+Shift+9');
 		expect_('Divider', 'Control+Alt+-');
+		expect_('Insert table', 'Control+Alt+Shift+t');
 		expect_('Find & replace', 'Control+f');
 		// Controls with no shortcut must advertise none.
 		expect_('Block type', null);
 		expect_('Text color', null);
 		expect_('Highlight', null);
 		expect_('Align text', null);
-		expect_('Insert table', null);
 		expect_('Image', null);
+		unmount(instance);
+	});
+
+	it('advertises every binding mount-editor actually registers', () => {
+		// The pairing above only checks the two halves of a shortcut AGREE.
+		// This is the other direction: a binding wired in `mount-editor`'s
+		// keydown that no toolbar row advertises. `Alt+Shift+T` was such a
+		// row — registered, documented, and invisible on the button.
+		markPlatformReady();
+		const instance = mountToolbar(makeDeps());
+		const advertised = new Set(
+			readRows()
+				.map((r) => r.aria)
+				.filter((a): a is string => a !== null)
+		);
+		for (const aria of ['Control+z', 'Control+b', 'Control+k', 'Control+f', 'Control+Alt+Shift+t'])
+			expect(advertised, aria).toContain(aria);
 		unmount(instance);
 	});
 

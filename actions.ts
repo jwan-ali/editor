@@ -10,6 +10,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
+import { liveEditor } from './panel-focus';
 import { contextMenuRegistry, type MenuTargetType } from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
 
@@ -35,8 +36,9 @@ export function withEditor<T>(
 	editor: Editor | null | undefined,
 	fn: (editor: Editor) => T
 ): T | boolean {
-	if (!editor || editor.isDestroyed) return false;
-	const result = fn(editor);
+	const live = liveEditor(editor);
+	if (!live) return false;
+	const result = fn(live);
 	return (result === undefined ? true : result) as T | boolean;
 }
 
@@ -78,8 +80,10 @@ export function runContextAction(
 		if (import.meta.env.DEV) console.warn(`runContextAction("${id}"): unknown action — dropped.`);
 		return false;
 	}
-	if (!action.run || !editor || editor.isDestroyed) return false;
-	if (editor.isEditable === false && !action.readonlySafe) return false;
+	if (!action.run) return false;
+	const live = liveEditor(editor);
+	if (!live) return false;
+	if (live.isEditable === false && !action.readonlySafe) return false;
 	// Anchor-bearing dispatches must name their target type — dev-warn so new
 	// anchors don't hide behind the fallback below. Production still
 	// dispatches with an anchor-derived fallback (href → link, src → image,
@@ -102,7 +106,7 @@ export function runContextAction(
 	// never throwing, and whose every other entry point is guarded.
 	try {
 		const result = action.run({
-			editor,
+			editor: live,
 			...rest,
 			type: type ?? (rest.href ? 'link' : rest.src ? 'image' : 'table')
 		});

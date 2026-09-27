@@ -158,7 +158,18 @@ export {
 } from './link-url';
 
 // --- Panel chrome (for a host that re-skins floating panels) ---
-export { focusPanelOnOpen, deferDocumentRefocus } from './panel-focus';
+// All four exports, not two: `escapeToClose` is the Escape handler every
+// shared form control wires (LinkForm, ImageForm), and `isSameLiveEditor` is
+// this module's single home for the "same live editor" identity guard that
+// both state stores read. A rewiring host had to deep-import `../panel-focus`
+// for them — the unsupported path this file exists to retire.
+export {
+	focusPanelOnOpen,
+	deferDocumentRefocus,
+	escapeToClose,
+	isSameLiveEditor,
+	liveEditor
+} from './panel-focus';
 
 // --- Placement / a11y primitives ---
 export {

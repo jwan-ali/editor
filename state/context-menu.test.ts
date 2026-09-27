@@ -206,6 +206,34 @@ describe('context-menu state', () => {
 		expect(s.contextLinkOpen).toBe(false);
 	});
 
+	it('an image bubble with NO prior bubble still clears the toolbar link form', () => {
+		// The panel-slot toolbar form owns `contextLinkOpen` while
+		// `contextMenu` is still null, so there is no target to "replace" —
+		// this is the one case `replacesTarget` cannot cover, and it used to be
+		// guarded by a predicate that read `contextMenu === null` AFTER the
+		// write, making it permanently false. A stale flag here gates
+		// `refreshContextMenu`, so the image bubble would refuse to die on
+		// blur and would silence selection menus behind it.
+		const s = makeState();
+		s.contextLinkOpen = true;
+		const img = document.createElement('img');
+		s.openContextMenu('image', img);
+		expect(s.contextLinkOpen).toBe(false);
+		expect(s.contextImageAltOpen).toBe(false);
+		// The image bubble itself is live.
+		expect(s.contextMenu?.type).toBe('image');
+	});
+
+	it('a link bubble with no prior bubble does NOT clear the link form flags', () => {
+		// The reset is specific to an image taking over: a link bubble opening
+		// behind the toolbar form is a legitimate continuation, not a takeover.
+		const s = makeState();
+		s.contextLinkOpen = true;
+		const linkEl = document.createElement('a');
+		s.openContextMenu('link', linkEl);
+		expect(s.contextLinkOpen).toBe(true);
+	});
+
 	it('openLinkForm refuses in readonly mode', async () => {
 		const s = makeState({ getReadonly: () => true });
 		await s.openLinkForm('https://x');

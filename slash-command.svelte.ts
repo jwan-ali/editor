@@ -506,8 +506,18 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// it at the caret — mount the Svelte component after so
 							// its effects run against a connected element.
 							popup = document.createElement('div');
-							// Styled inline (not a Tailwind class) so the popup keeps its
-							// stacking order in hosts that don't ship the editor's CSS.
+							// The class is what puts the popup INSIDE the
+							// `tokens.css` custom-property scope: the z-index
+							// below is a `var(--ed-z-slash)`, and the token is
+							// declared on `.tiptap-wrap, .sc-pop, …` — the
+							// unclassed wrapper was the popup's PARENT of
+							// `.sc-pop`, so the var() never resolved and every
+							// host's own `--ed-z-slash` was silently ignored
+							// (the fallback 50 always won). A class beats an
+							// inline fallback here because the z-index stays
+							// inline: the wrapper is created before the Svelte
+							// component's scoped CSS is attached to the document.
+							popup.className = 'sc-portal';
 							popup.style.zIndex = SLASH_POPUP_Z_INDEX;
 							// Per-instance dark theme: the popup sits on body,
 							// outside the wrap's [data-ed-theme] subtree.

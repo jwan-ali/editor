@@ -30,7 +30,17 @@
    families. Doing that retroactively is a separate change — it would raise
    these selectors from (0,1,0)/(0,1,1) to (0,2,0)/(0,2,1) and re-break the
    bare-class-wins-by-order ladder that editor-chrome.css, `.code-lang-menu`
-   and `button.ed-danger` all document. */
+   and `button.ed-danger` all document.
+
+   Note this is the OPPOSITE of the host-override contract at the top of
+   editor-chrome.css ("keep it at a single class and let source order decide").
+   The two are both correct for their own module: chrome is in-flow inside the
+   host's own card, so bare classes there are safe and are what keeps host
+   overrides winning; floating surfaces paint above host chrome (and some are
+   portalled), so they are scoped to stay out of the host's cascade. Take the
+   contract from the file you are editing, and never mix them in one selector
+   — a `.tiptap-wrap`-prefixed rule in chrome would out-rank the plain-class
+   host rules the contract there exists to let through. */
 
 /* ── Dropdown panels ────────────────────────────────────── */
 /* Floating-surface elevation — the two-line shadow shared by panels,
@@ -107,8 +117,8 @@
 .ed-panel--find button.ed-btn--find,
 .ed-panel--find .ed-btn--icon {
 	height: var(--ed-ctl-h, 1.7rem);
-}
-.ed-panel--find .ed-btn--icon {
+	/* Square icon buttons, on the same token as the height above — stated
+	   here rather than in a second adjacent rule that only set `width`. */
 	width: var(--ed-ctl-h, 1.7rem);
 }
 /* Palette panel and the Word-style table size picker (a square grid whose
@@ -125,7 +135,7 @@
 	display: grid;
 	/* Fixed tracks (not 1fr): the panel is `width: fit-content`, where
 	   fr tracks resolve against an indefinite container size. */
-	grid-template-columns: repeat(var(--ed-tgrid-size, 10), 1.5rem);
+	grid-template-columns: repeat(var(--ed-tgrid-size), 1.5rem);
 	gap: 2px;
 	padding: 2px;
 }
@@ -241,8 +251,11 @@ button.ed-sw {
 		   overlapping swatches — without it, neighbouring hues merge. */
 	/* The pair every state below re-states, named once (same local-token
 	   pattern as --sw-overlap above). It was spelled out in full three times
-	   and had already begun to drift. */
-	--sw-base: inset 0 0 0 1px rgb(0 0 0 / 0.16), 0 0 0 2px var(--ed-popover-bg);
+	   and had already begun to drift. The hairline is a shared token (not a
+	   literal) because the outer ring tracks `--ed-popover-bg` and adapts on
+	   its own, while a 16%-black ring is invisible on `#202020` — the same
+	   reason every `--ed-shadow-*` alpha is lifted in the dark branch. */
+	--sw-base: inset 0 0 0 1px var(--ed-sw-hairline), 0 0 0 2px var(--ed-popover-bg);
 	box-shadow: var(--sw-base);
 	transition:
 		var(--ed-transition-quick),
@@ -347,9 +360,6 @@ button.ed-clear:hover {
 }
 .ed-gap {
 	gap: 0.375rem;
-}
-.ed-grow {
-	flex: 1;
 }
 .ed-count {
 	flex-shrink: 0;
@@ -604,22 +614,35 @@ button.ed-linkcard-act:hover {
 	background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
 	outline: 1px solid color-mix(in srgb, var(--ed-primary) 50%, transparent);
 }
-.tbl-bubble {
+/* `TableHandles` renders `class="ed-bubble tbl-bubble"`, so this element IS a
+   `.ed-bubble` (bubble tier, z 50) that the table handle bubble must lift to
+   the handles tier. Written as a two-class selector rather than a bare
+   `.tbl-bubble` so the lift is a specificity decision: the bare version tied
+   with `.ed-bubble` at (0,1,0) and won purely by being 170 lines further down
+   this file, so moving either block silently dropped the table bubble below
+   the panels. */
+.ed-bubble.tbl-bubble {
 	z-index: var(--ed-z-handles, 60);
 	padding: 0.25rem 0.375rem;
 }
 
-/* ── Skeleton ───────────────────────────────────────────── */
-.ed-skel {
-	display: flex;
+/* ── Skeleton + load failure ──────────────────────────────── */
+/* The two share the card chrome so the failed-load state occupies the same
+   box the skeleton did (no layout jump on the swap); only the fill and the
+   content differ. Grouped rather than restating four declarations in each. */
+.ed-skel,
+.ed-loadfail {
 	min-height: var(--ed-doc-min-h, 400px);
-	flex-direction: column;
-	gap: 0.75rem;
 	border-radius: var(--ed-radius-lg);
 	border: 1px solid var(--ed-border);
+	padding: 1.5rem;
+}
+.ed-skel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
 	background: var(--ed-muted-bg);
 	background: color-mix(in srgb, var(--ed-muted-bg) 30%, transparent);
-	padding: 1.5rem;
 }
 .ed-skel-bar {
 	height: 1rem;
@@ -642,18 +665,12 @@ button.ed-linkcard-act:hover {
 .tiptap-wrap .ed-w-80 {
 	width: 80%;
 }
-
 /* Chunk-load failure: replaces the skeleton when the tiptap bundle cannot
-   load (the promise's .catch in Editor.svelte flips the state). Reuses the
-   image-error row's look at skeleton scale so the card keeps its height. */
+   load (the promise's .catch in Editor.svelte flips the state). */
 .ed-loadfail {
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
-	min-height: var(--ed-doc-min-h, 400px);
-	border-radius: var(--ed-radius-lg);
-	border: 1px solid var(--ed-border);
-	padding: 1.5rem;
 	font-size: 0.875rem;
 	color: var(--ed-destructive);
 }
@@ -741,7 +758,7 @@ button.ed-linkcard-act:hover {
 		height: 1.75rem;
 	}
 	.tiptap-wrap .ed-tgrid {
-		grid-template-columns: repeat(var(--ed-tgrid-size, 10), 1.75rem);
+		grid-template-columns: repeat(var(--ed-tgrid-size), 1.75rem);
 	}
 	.tiptap-wrap .ed-pal-grid {
 		--sw-overlap: 0;
@@ -821,9 +838,37 @@ button.ed-linkcard-act:hover {
    file): the portalled code-language menu is the one surface that needs the
    bare form. */
 @media (forced-colors: active) {
+	/* Swatches. `background-color` is forced to Canvas for every swatch and
+	   the separation ring is a box-shadow, which forced-colors does not paint
+	   — so 14 overlapping swatches collapsed into one indistinguishable blob
+	   and a core feature became unusable in Windows HCM. Opt the swatch out
+	   of the adjustment (it is a colour sample, so its colour IS the content)
+	   and re-express the separation as a border, which does paint. */
+	button.ed-sw {
+		forced-color-adjust: none;
+		box-shadow: none;
+		border: 1px solid rgb(0 0 0 / 0.45);
+	}
 	button.ed-sw.is-on,
 	button.ed-sw:hover {
-		box-shadow: none;
+		outline: 2px solid Highlight;
+		outline-offset: 1px;
+	}
+	/* Hover feedback, which forced-colors otherwise erases module-wide: the
+	   whole editor expresses hover as a background+color pair, and BOTH are
+	   forced (background → Canvas, color → CanvasText), so a pointer user got
+	   no feedback at all on any control. `.is-on` and `:focus-visible` were
+	   covered above; only the swatch had a `:hover` rule. */
+	.tiptap-wrap button:hover,
+	.code-lang-opt:hover,
+	.tiptap-wrap .tbl-handle:hover {
+		outline: 1px solid Highlight;
+		outline-offset: 1px;
+	}
+	button.ed-tcell:hover {
+		outline: 1px solid Highlight;
+	}
+	.tiptap-wrap .tbl-handle.is-open {
 		outline: 2px solid Highlight;
 		outline-offset: 1px;
 	}
@@ -843,6 +888,16 @@ button.ed-linkcard-act:hover {
 		color: CanvasText;
 		border: 1px solid CanvasText;
 		box-shadow: none;
+	}
+	/* `.ed-tip-kbd` is a child of `.ed-tip`, and `forced-color-adjust`
+	   INHERITS — so the chip kept its own translucent fill over the pill's
+	   Canvas and became indistinguishable from it in both themes. Opt the
+	   chip back in and give it a real edge. */
+	.ed-tip-kbd {
+		forced-color-adjust: auto;
+		background: Canvas;
+		color: CanvasText;
+		border: 1px solid CanvasText;
 	}
 	.ed-panel,
 	.ed-bubble {
@@ -888,6 +943,7 @@ button.ed-linkcard-act:hover {
 	.ed-tip,
 	.sc-pop,
 	.sc-pop-wrap,
+	.sc-portal,
 	.code-lang-menu,
 	.code-lang-btn,
 	.ed-imgstatus,
@@ -927,10 +983,12 @@ button.ed-linkcard-act:hover {
 	   those only compete with same-or-lower-specificity, earlier-in-file rules,
 	   so they already win on order. It IS needed on the `pre code *` pair and
 	   the find-highlight pair, which lose to the `:is(.dark, …)` dark branches
-	   in editor-prose.css regardless of position. */
+	   in editor-prose.css regardless of position. The `[data-ed-color]` /
+	   `a` / `blockquote` / `[data-ed-highlight]` block at the end needs it for
+	   the same reason — they lose to the dark `:is(.dark, …)` branches too. */
 	.tiptap-wrap .tiptap pre,
 	.tiptap-wrap .tiptap th {
-		background: #f5f5f5;
+		background: var(--ed-print-surface);
 	}
 	.tiptap-wrap .tiptap pre code,
 	.tiptap-wrap .tiptap pre code * {
@@ -950,8 +1008,8 @@ button.ed-linkcard-act:hover {
 	/* Ink-safe: dark surfaces print as-is without a force-light pass;
 	   keep text dark-on-light so code stays legible on paper. */
 	.tiptap-wrap .tiptap {
-		color: #000;
-		background: #fff;
+		color: var(--ed-print-ink);
+		background: var(--ed-print-surface);
 		-webkit-print-color-adjust: economy;
 		print-color-adjust: economy;
 	}

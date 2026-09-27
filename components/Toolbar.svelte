@@ -101,6 +101,7 @@
 		ORDERED: ['Shift', '7'],
 		TASK: ['Shift', '9'],
 		DIVIDER: ['Alt', '-'],
+		TABLE: ['Alt', 'Shift', 'T'],
 		FIND: ['F']
 	} as const satisfies Record<string, readonly string[]>;
 
@@ -395,7 +396,11 @@
 		'TASK',
 		true
 	)}
-	{@render toolDropdown('table', 'Insert table', false, tableChildren)}
+	<!-- `Alt+Shift+T` (wired in mount-editor's keydown) reaches the same panel
+	     from the document, so it belongs in SHORTCUTS like every other
+	     registered binding — it was the one keymap row the record did not
+	     know about, which is the drift the record exists to prevent. -->
+	{@render toolDropdown('table', 'Insert table', false, tableChildren, '', 'TABLE')}
 	{@render toolButton(
 		Minus,
 		'Divider',

@@ -2,10 +2,23 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createTableGridState, TABLE_GRID_SIZE } from './table-grid.svelte';
 
 describe('table-grid state', () => {
 	it('TABLE_GRID_SIZE is 10', () => expect(TABLE_GRID_SIZE).toBe(10));
+
+	it('the grid dimension matches its CSS twin (--ed-tgrid-size in tokens.css)', () => {
+		// Two homes by necessity (the cell loop builds from the constant, the
+		// `repeat()` needs a CSS length) — this test is the sync pin, the same
+		// shape placement.test.ts uses for `--ed-viewport-margin`. Resolved from
+		// the package root (Vite rewrites `import.meta.url` under the test
+		// transform, so a relative read is unreliable).
+		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8');
+		const match = /--ed-tgrid-size:\s*(\d+)/.exec(css);
+		expect(match?.[1]).toBe(String(TABLE_GRID_SIZE));
+	});
 
 	it('insertTableFromGrid is no-op without editor or hover', () => {
 		const s = createTableGridState(
@@ -118,6 +131,36 @@ describe('table-grid state', () => {
 		Object.defineProperty(e, 'target', { value: null });
 		expect(() => s.tableGridKeys(e)).not.toThrow();
 		expect(s.tableHover).toBeNull();
+	});
+
+	it('Home/End follow KEYBOARD focus, not a mouse hover on another row', () => {
+		// `tableHover` is a preview written by `onmouseenter` with no focus
+		// involved. Reading it here meant a pointer resting on row 7 while the
+		// keyboard sat on row 3 sent `End` to row 7 — a row the keyboard user
+		// never navigated to, and (via the template's `tabindex`) a migrated
+		// tab stop.
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		s.tableHover = { rows: 3, cols: 5 };
+		const cell = document.createElement('button');
+		cell.dataset.row = '3';
+		cell.dataset.col = '5';
+		s.tableGridKeys(new KeyboardEvent('keydown', { key: 'End' }));
+		// Sanity: no target → falls back to the preview row.
+		expect(s.tableHover).toEqual({ rows: 3, cols: TABLE_GRID_SIZE });
+		// Now a pointer parks the preview on row 7 while focus stays on row 3.
+		s.tableHover = { rows: 7, cols: 1 };
+		s.tableGridKeys(new KeyboardEvent('keydown', { key: 'Home' }));
+		expect(s.tableHover).toEqual({ rows: 7, cols: 1 });
+		// The focused cell is the authority when the event lands on one.
+		Object.defineProperty(cell, 'closest', { value: () => cell });
+		const keyed = new KeyboardEvent('keydown', { key: 'Home' });
+		Object.defineProperty(keyed, 'target', { value: cell });
+		s.tableGridKeys(keyed);
+		expect(s.tableHover).toEqual({ rows: 3, cols: 1 });
 	});
 
 	it('Home/End jump to the first/last column of the current row', () => {

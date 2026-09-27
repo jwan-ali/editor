@@ -7,7 +7,15 @@
 /* Host override contract: the `:where(.tiptap-wrap) button` reset is
    zero-specificity, so a ported host's plain-class rules already win without
    specificity battles. Keep new selectors at a single class (0,1,0) and rely
-   on source order — never specificity — when one surface tweaks another's rule. */
+   on source order — never specificity — when one surface tweaks another's rule.
+
+   This is the OPPOSITE policy to the scope contract at the top of
+   editor-floating.css (prefix with `.tiptap-wrap`, i.e. (0,2,0)), and the
+   difference is load-bearing rather than an oversight: chrome is in-flow
+   inside the host's own card, so bare classes are safe here and are what
+   keeps host overrides winning; floating surfaces are portalled or sit above
+   host chrome, so they are scoped to stay out of the host's cascade. Pick the
+   contract from the file you are editing — do not mix them in one selector. */
 
 /* Progressive enhancement: `color-mix()` overrides follow plain-color
    fallbacks throughout (older webviews use the first declaration, modern
@@ -24,10 +32,15 @@
 	padding: 0;
 	cursor: pointer;
 }
-.tiptap-wrap button:focus-visible,
-.tiptap-wrap input:focus-visible,
-.tiptap-wrap select:focus-visible,
-.tiptap-wrap a:focus-visible {
+/* Shared focus ring. `:where` on BOTH the wrap and the pseudo-class keeps
+   this at (0,1,0) instead of (0,2,1): `:focus-visible` is a pseudo-CLASS, so
+   the un-`:where`d version of this rule tied exactly with
+   `button.ed-item:focus-visible` and `button.ed-tcell:focus-visible` in
+   editor-floating.css — both of which set a different `outline-offset` and
+   carry comments saying they are "the same 2px ring". They won only because
+   floating loads after chrome, so re-ordering the barrel silently flipped
+   every menu row's and grid cell's focus ring from inset to outset. */
+:where(.tiptap-wrap) :where(button, input, select, a):focus-visible {
 	outline: var(--ed-ring-outline);
 	outline-offset: 1px;
 }
@@ -45,8 +58,10 @@
 	flex-shrink: 0;
 }
 /* Self-contained spinner lives in tokens.css (shared with the slash
-   popup, which imports only tokens.css) — no local duplicate. Reduced-motion
-   collapses it via the tokens.css guard. */
+   popup, which imports only tokens.css) — no local duplicate. Under
+   reduced motion it is SLOWED, not stopped: it is the only progress
+   affordance for an in-flight upload, and `animation: none` fires no
+   events. See the guard in tokens.css. */
 .tiptap-wrap .ed-dim {
 	color: var(--ed-muted-fg);
 }
@@ -385,6 +400,15 @@ button.ed-linkcard-act.ed-danger {
 	.ed-tb .ed-sep--tight {
 		display: none;
 	}
+}
+
+/* ── Shared flex utility ─────────────────────────────────── */
+/* Single home for `.ed-grow` (was split: `flex: 1` in editor-floating.css,
+   the status-row override below in this file). Used by the image status row
+   AND the find panel, so one definition in the module that loads first is
+   what keeps the two from drifting. */
+.ed-grow {
+	flex: 1;
 }
 
 /* Image upload feedback. */

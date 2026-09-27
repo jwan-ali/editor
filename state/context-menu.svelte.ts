@@ -9,10 +9,9 @@ import type { MenuId } from './panel.svelte';
 import { contextMenuRegistry, editorMenus } from '../editor-menus';
 import { isPromiseResult, runContextAction } from '../actions';
 import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
-import { composedElementFromEvent, selectImageElement } from '../menu-dom';
+import { composedElementFromEvent, isDetached, selectImageElement } from '../menu-dom';
 import { BUBBLE_ROVE_SELECTOR, roveFocus } from '../roving';
-import { isDetached } from '../menu-dom';
-import { deferDocumentRefocus, isSameLiveEditor } from '../panel-focus';
+import { deferDocumentRefocus, isSameLiveEditor, liveEditor } from '../panel-focus';
 import { createHoverTracker } from './hover.svelte';
 import { createRafCoalescer } from './raf-coalesce';
 
@@ -144,6 +143,10 @@ export function createContextMenuState(opts: {
 	function setMenu(menu: ContextMenuState | null) {
 		if (menu === null) hover.clearTimers();
 		if (menu === null && contextMenu === null && !contextLinkOpen && !contextImageAltOpen) return;
+		// Both predicates are read BEFORE the write below, or they are
+		// unreachable: `contextMenu = menu` on the next-but-one line makes
+		// `contextMenu === null` false for every non-null `menu`.
+		const noPriorBubble = contextMenu === null;
 		const replacesTarget =
 			menu !== null &&
 			contextMenu !== null &&
@@ -177,8 +180,9 @@ export function createContextMenuState(opts: {
 		// target change is already handled by the `replacesTarget` branch
 		// above; the one case it cannot cover is a bubble opening with no
 		// prior bubble, which is the panel-slot toolbar link form sitting
-		// open behind it.
-		const imageTakesOver = menu !== null && contextMenu === null && menu.type === 'image';
+		// open behind it. Reads the pre-write `noPriorBubble` for the same
+		// reason `replacesTarget` does — after line 159 this is always false.
+		const imageTakesOver = menu !== null && noPriorBubble && menu.type === 'image';
 		if (!menu || replacesTarget || imageTakesOver) {
 			contextLinkOpen = false;
 			contextImageAltOpen = false;
@@ -272,8 +276,8 @@ export function createContextMenuState(opts: {
 			menus.table.edit.length === 0
 		)
 			return false;
-		const editor = opts.getEditor();
-		if (!editor || editor.isDestroyed || !editor.isActive('table')) return false;
+		const editor = liveEditor(opts.getEditor());
+		if (!editor || !editor.isActive('table')) return false;
 		const containerEl = opts.getContainerEl();
 		if (!containerEl) return false;
 		activeContextEl = null;
@@ -285,8 +289,8 @@ export function createContextMenuState(opts: {
 
 	function refreshContextMenu() {
 		const menus = opts.getMenus?.() ?? editorMenus;
-		const editor = opts.getEditor();
-		if (!editor || editor.isDestroyed) return;
+		const editor = liveEditor(opts.getEditor());
+		if (!editor) return;
 		if (!menus.enabled) {
 			if (contextMenu) setMenu(null);
 			return;
@@ -376,8 +380,8 @@ export function createContextMenuState(opts: {
 			return;
 		}
 		if (contextMenu.type === 'text') {
-			const editor = opts.getEditor();
-			if (!editor || editor.isDestroyed) return;
+			const editor = liveEditor(opts.getEditor());
+			if (!editor) return;
 			if (editor.state.selection.empty) {
 				setMenu(null);
 				return;
@@ -438,8 +442,8 @@ export function createContextMenuState(opts: {
 		actionType?: 'text' | 'link' | 'image' | 'table'
 	): boolean | Promise<boolean> {
 		const menu = contextMenu;
-		const editor = opts.getEditor();
-		if (!menu || !editor || editor.isDestroyed) return false;
+		const editor = liveEditor(opts.getEditor());
+		if (!menu || !editor) return false;
 		const targetType = actionType ?? menu.type;
 		if (action.hook === 'editImage') {
 			if (opts.getReadonly() || menu.type !== 'image' || !selectImageElement(editor, menu.el))

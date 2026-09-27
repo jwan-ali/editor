@@ -2,6 +2,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { handleEscape } from '../roving';
+import { liveEditor } from '../panel-focus';
 
 export const TABLE_GRID_SIZE = 10;
 export const TABLE_GRID_CELLS = Array.from({ length: TABLE_GRID_SIZE }, (_, i) => i);
@@ -13,6 +14,16 @@ const GRID_STEP: Record<string, [number, number]> = {
 	ArrowLeft: [0, -1],
 	ArrowRight: [0, 1]
 };
+
+// The "not an arrow key" answer. Hoisted with the map so a non-arrow keydown
+// does not allocate a fresh tuple on every press.
+const NO_STEP: [number, number] = [0, 0];
+
+// 1-based cell index → 1-based cell index. Clamped, never wrapped (see the
+// arrow branch): a spatial grid that jumps edge to edge reads as a bug.
+function clampCell(v: number): number {
+	return Math.max(1, Math.min(TABLE_GRID_SIZE, v));
+}
 
 export function createTableGridState(
 	getEditor: () => Editor | null,
@@ -31,8 +42,8 @@ export function createTableGridState(
 		// Always clear the preview — even when there is no editor — so a
 		// failed/early attempt never leaves a stale highlight.
 		tableHover = null;
-		const editor = getEditor();
-		if (!editor || editor.isDestroyed || !hover) return;
+		const editor = liveEditor(getEditor());
+		if (!editor || !hover) return;
 		const { rows, cols } = hover;
 		// The one editor-mutating `.run()` in the state layer that was not
 		// guarded; a throw here escaped through Svelte's event dispatch with
@@ -73,15 +84,24 @@ export function createTableGridState(
 			(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)
 		)
 			return;
-		const [dr, dc] = GRID_STEP[e.key] ?? [0, 0];
+		const [dr, dc] = GRID_STEP[e.key] ?? NO_STEP;
 		if (!dr && !dc) {
 			// Spreadsheet parity with the other floating surfaces (Home/End):
-			// jump to the first/last column of the current row. Without a
-			// hover yet, anchor from 1×1.
+			// jump to the first/last column of the current row. The row comes
+			// from the FOCUSED cell, so a pointer resting on cell (7,1) while
+			// the keyboard sat on (3,3) sends `End` to row 3, not to a row the
+			// keyboard user never navigated to (the preview is written by
+			// `onmouseenter`, with no focus involved). Only when the key landed
+			// on no cell at all — nothing focused yet, so the preview is the
+			// only cursor that exists — does the hover row stand in.
 			if (e.key === 'Home' || e.key === 'End') {
+				const cell = (e.target as HTMLElement | null)?.closest?.('button') as HTMLElement | null;
+				const focusedRow = cell ? Number(cell.dataset.row) : Number.NaN;
+				const row = Number.isFinite(focusedRow)
+					? clampCell(focusedRow)
+					: clampCell(tableHover?.rows ?? 1);
 				e.preventDefault();
-				const base = tableHover ?? { rows: 1, cols: 1 };
-				const next = { rows: base.rows, cols: e.key === 'Home' ? 1 : TABLE_GRID_SIZE };
+				const next = { rows: row, cols: e.key === 'Home' ? 1 : TABLE_GRID_SIZE };
 				tableHover = next;
 				tableGridEl
 					?.querySelector<HTMLButtonElement>(`[data-row="${next.rows}"][data-col="${next.cols}"]`)
@@ -99,7 +119,6 @@ export function createTableGridState(
 		const curR = Number(cell.dataset.row);
 		const curC = Number(cell.dataset.col);
 		if (!Number.isFinite(curR) || !Number.isFinite(curC)) return;
-		const clampCell = (v: number) => Math.max(1, Math.min(TABLE_GRID_SIZE, v));
 		const rr = dr !== 0 ? clampCell(curR + dr) : curR;
 		const cc = dc !== 0 ? clampCell(curC + dc) : curC;
 		tableHover = { rows: rr, cols: cc };

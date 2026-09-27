@@ -28,6 +28,34 @@ function makeTrigger() {
 	return { trigger, focus };
 }
 
+/**
+ * Minimal stand-in for a ProseMirror `Node` for the code-block walker stubs
+ * below. The walker carries its own depth so it can be capped, which means it
+ * recurses through `forEach` rather than using `doc.descendants` (whose
+ * callback gets no depth) — so a stub that only implements `descendants` is
+ * not a node any more.
+ */
+type FakeNode = {
+	type: { name: string };
+	/** Mirrors ProseMirror's own arithmetic: open token + children + close. */
+	nodeSize: number;
+	forEach: (f: (child: FakeNode, offset: number) => void) => void;
+};
+
+function fakeNode(typeName: string, children: FakeNode[] = []): FakeNode {
+	let offset = 0;
+	return {
+		type: { name: typeName },
+		nodeSize: children.length ? 2 + children.reduce((n, c) => n + c.nodeSize, 0) : 1,
+		forEach: (f) => {
+			for (const child of children) {
+				f(child, offset);
+				offset += child.nodeSize;
+			}
+		}
+	};
+}
+
 describe('buildLanguageMenu', () => {
 	it('builds the ed-panel chrome with the listbox on the scroll list', () => {
 		const { el, listEl } = buildLanguageMenu({
@@ -160,16 +188,51 @@ describe('refreshCodeBlockDecorations', () => {
 		const editor = {
 			isDestroyed: false,
 			state: {
-				doc: {
-					descendants: (visit: (node: { type: { name: string } }) => boolean) => {
-						visit({ type: { name: 'paragraph' } });
-					}
-				}
+				doc: fakeNode('doc', [fakeNode('paragraph')])
 			},
 			view: { dispatch }
 		} as never;
 		refreshCodeBlockDecorations(editor);
 		expect(dispatch).not.toHaveBeenCalled();
+	});
+
+	it('skips a subtree nested past the walk-depth cap instead of overflowing', () => {
+		// The walker used `doc.descendants`, whose callback carries no depth,
+		// so it was the module's only uncapped tree walker — and nothing
+		// upstream caps it either (`Node.fromJSON` and the content validator
+		// both accept a document nested past MAX_CONTENT_WALK_DEPTH). Past the
+		// cap the subtree is skipped, so the code block is simply not found.
+		let deep = fakeNode('codeBlock');
+		for (let i = 0; i < 400; i++) deep = fakeNode('blockquote', [deep]);
+		const dispatch = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			state: { doc: fakeNode('doc', [deep]) },
+			view: { dispatch }
+		} as never;
+		expect(() => refreshCodeBlockDecorations(editor)).not.toThrow();
+		expect(dispatch).not.toHaveBeenCalled();
+	});
+
+	it('still finds a code block nested within the walk-depth cap', () => {
+		const dispatch = vi.fn();
+		const tr = {
+			setMeta: vi.fn().mockReturnThis(),
+			setNodeMarkup: vi.fn().mockReturnThis()
+		};
+		const editor = {
+			isDestroyed: false,
+			state: {
+				tr,
+				doc: Object.assign(fakeNode('doc', [fakeNode('blockquote', [fakeNode('codeBlock')])]), {
+					nodeAt: () => ({ attrs: { language: 'bash' } })
+				})
+			},
+			view: { dispatch }
+		} as never;
+		refreshCodeBlockDecorations(editor);
+		expect(dispatch).toHaveBeenCalledTimes(1);
+		expect(tr.setNodeMarkup).toHaveBeenCalledTimes(1);
 	});
 
 	it('warms extras when a code block is inserted after an editor starts', async () => {
@@ -183,12 +246,9 @@ describe('refreshCodeBlockDecorations', () => {
 			isDestroyed: false,
 			state: {
 				tr,
-				doc: {
-					nodeAt: () => ({ attrs: { language: 'powershell' } }),
-					descendants: (visit: (node: { type: { name: string } }) => boolean) => {
-						visit({ type: { name: 'codeBlock' } });
-					}
-				}
+				doc: Object.assign(fakeNode('doc', [fakeNode('codeBlock')]), {
+					nodeAt: () => ({ attrs: { language: 'powershell' } })
+				})
 			},
 			view: { dispatch }
 		} as never;
@@ -375,6 +435,29 @@ describe('createCodeBlockNodeView', () => {
 			expect(pythonRow ?? selected[0]).toBeTruthy();
 			// Cleanup: close via destroy so document listeners are cleaned up
 			view.destroy();
+		});
+
+		it('destroy() closes the menu and unwires the trigger', () => {
+			// The retention half of `close()` (releasing the menu factory's row
+			// closure alongside the node view's own `rows` alias) has no
+			// deterministic assertion — observing it needs a `WeakRef` and a
+			// GC, which is not something a test can rely on. Its observable
+			// half is pinned here: the teardown path really does run `close()`.
+			const { editor, getPos } = makeEditor();
+			const view = createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: { language: 'bash' } },
+				editor: editor as never,
+				getPos
+			});
+			const trigger = view.dom.querySelector('.code-lang-btn') as HTMLButtonElement;
+			trigger.click();
+			const listId = trigger.getAttribute('aria-controls');
+			expect(document.body.querySelector('.code-lang-menu')).not.toBeNull();
+			expect(listId).toBeTruthy();
+			view.destroy();
+			expect(document.body.querySelector('.code-lang-menu')).toBeNull();
+			expect(trigger.getAttribute('aria-controls')).toBeNull();
+			expect(trigger.classList.contains('is-open')).toBe(false);
 		});
 	});
 

@@ -7,7 +7,7 @@
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { getViewport } from '../placement';
-import { deferDocumentRefocus, isSameLiveEditor } from '../panel-focus';
+import { deferDocumentRefocus, isSameLiveEditor, liveEditor } from '../panel-focus';
 import { createRafCoalescer } from './raf-coalesce';
 import type { MenuId, PanelState } from './panel.svelte';
 
@@ -394,8 +394,7 @@ export function createFindState(opts: {
 		// returns null). `safeCallHook` swallowed it as a console error on
 		// every unmount that had the find bar open. Every sibling teardown path
 		// here carries this check.
-		const editor = getEditor();
-		if (!editor || editor.isDestroyed) return;
+		if (!liveEditor(getEditor())) return;
 		findCommands()?.clearSearch();
 	}
 

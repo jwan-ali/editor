@@ -75,8 +75,12 @@
 	// this is the third site that had to be taught it separately.
 	reason?: string
 )}
-	<!-- Shared wrapper (see TipWrap) so disabled toggles stay keyboard-reachable. -->
-	<TipWrap tip={reason ?? label} {disabled} {label}>
+	<!-- Shared wrapper (see TipWrap) so disabled toggles stay keyboard-reachable.
+	     `pressed` is mirrored onto the proxy: a disabled toggle drops the inner
+	     button out of the tab order, so without it the on/off state is
+	     announced by nothing at all — reachable in the default config, where
+	     "Whole word" disables as soon as "Use regular expression" is on. -->
+	<TipWrap tip={reason ?? label} {disabled} {label} pressed={active}>
 		<button
 			type="button"
 			class="ed-ftgl"

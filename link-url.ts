@@ -33,6 +33,33 @@ function isRelativeRef(view: string): boolean {
 // sides, and a copy-pasted regex is exactly how that parity silently breaks.
 const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i;
 
+// `user@host`, tested on the parser view. The local part may not contain `@` or
+// `/`; each host label may not contain `.`, which is what makes the `(?:\.…)*`
+// repetition UNAMBIGUOUS and the whole match linear. The obvious spelling
+// `(\.[^\s/@/]+)*` lets the label class swallow the `.` that the group's
+// leading literal also matches, so a run of k dots has ~2^k decompositions:
+// `a@a.a.a…/x` was measured at 4.5s for 61 characters and 74s for 69, and
+// `normalizeUrl` runs on every keystroke of the link form's URL field
+// (`LinkForm.svelte`) and once per link token of an imported markdown
+// document. Excluding `.` from the label class accepts exactly the same
+// values in linear time.
+const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/;
+
+// Ceiling for the bare-domain shape test only (see the call site). That regex
+// has two overlapping `[^\s/]` runs, so it backtracks quadratically in the dot
+// count: ~57ms at 3200 dots. Cheap to bound, because unlike the mailto branch
+// this one cannot be rewritten without risking the accept set — a value past
+// the ceiling simply skips the heuristic and is returned verbatim, which is
+// also the safest reading of a 2KB "domain". The mailto and loopback branches
+// are linear and stay ungated, so the loopback/`isSafeHref` parity holds at
+// any length.
+const MAX_SHAPE_TEST_LENGTH = 2048;
+
+// something-dot-something TLD-ish at the start, no spaces, with an optional
+// path/query/fragment tail. Hoisted beside the other shape patterns so all
+// three read as one block, and paired with the length gate at the call site.
+const BARE_DOMAIN_SHAPE_RE = /^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/;
+
 // File-ish suffixes that share the bare-domain shape (`notes.md` vs
 // `example.com`). Matched only when the value carries no path/query/fragment
 // — `docs/report.pdf` never reaches the domain branch (it contains a slash).
@@ -161,7 +188,8 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// prefix branch: `\s` does not match the C0 range below `\x0e` or DEL,
 	// so the raw value would carry a `\x00` through into the stored href and
 	// into a `mailto:` the browser reads as a different local part.
-	if (/^[^\s/@]+@[^\s/@/]+(\.[^\s/@/]+)*$/.test(view)) return `mailto:${view}`;
+	// (See `MAILTO_SHAPE_RE` for why the host labels exclude `.`.)
+	if (MAILTO_SHAPE_RE.test(view)) return `mailto:${view}`;
 	// Dev-server/loopback shapes without a scheme (`localhost:3000/x`,
 	// `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
 	// dot, so without this they stay scheme-less and resolve as relative
@@ -183,8 +211,10 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// matched this branch and came back as
 	// `https://x.com\x00/../../evil`, which the browser resolves to
 	// `https://evil/` — the exact "looks local, navigates off-origin" shape
-	// the view exists to prevent.
-	if (/^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/.test(view)) {
+	// the view exists to prevent. Length-bounded because this pattern (unlike
+	// the mailto and loopback branches) backtracks quadratically — see
+	// `MAX_SHAPE_TEST_LENGTH`.
+	if (view.length <= MAX_SHAPE_TEST_LENGTH && BARE_DOMAIN_SHAPE_RE.test(view)) {
 		const bare = /^([^\s/?#]+)$/.exec(view);
 		if (bare) {
 			const suffix = view.slice(view.lastIndexOf('.') + 1).toLowerCase();

@@ -30,7 +30,15 @@
 	// updates the visual preview every cell, which would spam the live region
 	// on every pointer move. Focus (Tab/arrow keys) sets both the preview and
 	// the announcement; hover sets the preview alone.
+	//
+	// `tableHover` is deliberately NOT the roving cursor, though the template
+	// below reads it for `tabindex`: it is a replace-only preview, and letting
+	// a mouse hover drive `tabindex` moved the tab stop out from under the
+	// focused cell (Shift+Tab then exited the grid) and fed the Home/End row
+	// in `tableGridKeys`. `roving` is the focus-only cursor, written from
+	// `onfocus` alongside the announcement.
 	let announced: { rows: number; cols: number } | null = $state(null);
+	let roving: { rows: number; cols: number } | null = $state(null);
 
 	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow
 	// immediately (roving tabindex takes it from there) — the shared
@@ -67,17 +75,24 @@
 					{@const cols = c + 1}
 					{@const highlighted =
 						grid.tableHover !== null && r < grid.tableHover.rows && c < grid.tableHover.cols}
-					{@const isActive = grid.tableHover?.rows === rows && grid.tableHover?.cols === cols}
+					{@const isActive =
+						(roving ?? grid.tableHover)?.rows === rows &&
+						(roving ?? grid.tableHover)?.cols === cols}
 					<button
 						type="button"
 						class="ed-tcell"
 						class:is-on={highlighted}
 						data-row={rows}
 						data-col={cols}
-						tabindex={grid.tableHover === null && rows === 1 && cols === 1 ? 0 : isActive ? 0 : -1}
+						tabindex={roving === null && grid.tableHover === null && rows === 1 && cols === 1
+							? 0
+							: isActive
+								? 0
+								: -1}
 						aria-label={TABLE_GRID_LABELS[r][c]}
 						onmouseenter={() => (grid.tableHover = { rows, cols })}
 						onfocus={() => {
+							roving = { rows, cols };
 							grid.tableHover = { rows, cols };
 							announced = { rows, cols };
 						}}

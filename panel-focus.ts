@@ -135,3 +135,21 @@ export function escapeToClose(close: () => void): (e: KeyboardEvent) => void {
 export function isSameLiveEditor(getEditor: () => Editor | null, e: Editor | null): boolean {
 	return !!e && !e.isDestroyed && getEditor() === e;
 }
+
+/**
+ * Read the current editor, or `null` when there is none to talk to.
+ *
+ * The presence half of `isSameLiveEditor` above, factored out because ten
+ * sites across the state stores, the dispatch surface and `TableHandles`
+ * hand-wrote `if (!editor || editor.isDestroyed) return` — a fifth and sixth
+ * copy in the "live editor" vocabulary the module owns. Use this for a plain
+ * "do I have an editor right now?" read; use `isSameLiveEditor` when the
+ * identity matters too (a read scheduled against a specific instance).
+ *
+ * Deliberately NOT a wrapper around `isSameLiveEditor`: that one also
+ * compares against a captured instance, which is meaningless for a read that
+ * just wants whatever is current.
+ */
+export function liveEditor(editor: Editor | null | undefined): Editor | null {
+	return editor && !editor.isDestroyed ? editor : null;
+}

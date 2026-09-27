@@ -31,6 +31,7 @@ import {
 	UPLOAD_IN_FLIGHT_MESSAGE,
 	imagesInsertedMessage
 } from '../constants';
+import { liveEditor } from '../panel-focus';
 
 export function createUploadState(opts: {
 	/** Lazily read: the instance only exists after the tiptap chunk loads. */
@@ -220,11 +221,11 @@ export function createUploadState(opts: {
 		existingController?: AbortController
 	) {
 		if (destroyed) return;
-		const editor = knownEditor ?? opts.getEditor();
+		const editor = liveEditor(knownEditor ?? opts.getEditor());
 		// No second `destroyed` read here: there is no `await` between the
 		// guard above and this check, so nothing could have set it.
-		if (!editor || editor.isDestroyed) {
-			if (existingController) releaseUpload(existingController, editor);
+		if (!editor) {
+			if (existingController) releaseUpload(existingController, null);
 			return;
 		}
 		// `acquireUpload` already registered the controller (both when it made
@@ -258,8 +259,8 @@ export function createUploadState(opts: {
 	 * Retry re-attempts the whole failed subset, not just the first file. */
 	async function uploadAndInsertFiles(files: File[]) {
 		if (destroyed || files.length === 0) return;
-		const editor = opts.getEditor();
-		if (!editor || editor.isDestroyed) return;
+		const editor = liveEditor(opts.getEditor());
+		if (!editor) return;
 		if (files.length === 1) return uploadAndInsert(files[0]);
 		const controller = acquireUpload(editor, 'upload');
 		if (!controller) return;

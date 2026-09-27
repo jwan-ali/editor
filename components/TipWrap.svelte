@@ -4,15 +4,23 @@
 	// Tooltip wrapper shared by every disabled-action affordance (toolbar,
 	// bubble, find toggles, link form): `disabled` suppresses pointer events
 	// on the inner button, so `data-tip` must live on the wrapper to stay
-	// discoverable. When disabled the wrapper is a plain focusable span
-	// (`tabindex="0"` + `role="note"` + label, no `role="button"`): the note
-	// role keeps the aria-label in the a11y tree (a role-less span drops it
-	// in most screen readers) without promising button activation or
-	// nesting an interactive element inside another widget (the inner
-	// button is disabled and out of tab order). When enabled it is a plain
-	// anchor and the inner button owns focus. The disabled span is
-	// intentionally focusable (keyboard path to the tip) — hence the
-	// ignore comment in the template, not a missing role.
+	// discoverable. When disabled the wrapper becomes the focusable proxy
+	// (`tabindex="0"` + `role="button"` + `aria-disabled="true"` + the name):
+	//
+	// - `role="button"`, not a role-less span, so the name survives into the
+	//   a11y tree, and so a toggle's `aria-pressed` is a legal attribute
+	//   (it was `role="note"`, which does not support `aria-pressed` — a
+	//   disabled toggle's state was announced by nothing).
+	// - `aria-disabled="true"`, not a real `disabled`, because a disabled
+	//   element is not focusable and this span must be reachable by keyboard.
+	//   It promises no activation: AT announces it as unavailable, and
+	//   `roving.ts` already skips `aria-disabled` items when roving.
+	// - The inner button is disabled and out of the tab order, so nothing
+	//   interactive is actually nested inside the proxy.
+	//
+	// When enabled it is a plain span and the inner button owns focus. The
+	// disabled proxy is intentionally focusable (keyboard path to the tip) —
+	// hence the ignore comment in the template, not a missing role.
 	// Two static branches (not dynamic attrs) so static a11y analysis stays
 	// clean otherwise.
 	let {
@@ -20,6 +28,7 @@
 		kbd = null,
 		disabled = false,
 		label,
+		pressed,
 		children
 	}: {
 		tip: string | undefined;
@@ -27,20 +36,32 @@
 		disabled?: boolean;
 		/** Accessible name for the disabled proxy (defaults to the tip). */
 		label?: string;
+		/**
+		 * Toggle state of the wrapped control, mirrored onto the disabled
+		 * proxy. Without it a disabled toggle is announced as a bare
+		 * labelled note: the inner button carries `aria-pressed` but has left
+		 * the tab order, so the ONLY focusable element is this span — and a
+		 * state the component tracks was unreachable. `undefined` (the
+		 * default) means "not a toggle" and renders no attribute.
+		 */
+		pressed?: boolean;
 		children: Snippet;
 	} = $props();
 </script>
 
 {#if disabled}
-	<!-- Disabled-action tooltip proxy: focusable by design (keyboard path to the tip). -->
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<!-- Disabled-action tooltip proxy: focusable by design (keyboard path to the
+	     tip). `role="button"` makes it an interactive element, so the tabindex
+	     needs no a11y escape hatch. -->
 	<span
 		class="ed-tbc"
 		data-tip={tip}
 		data-kbd={kbd}
 		tabindex="0"
-		role="note"
+		role="button"
+		aria-disabled="true"
 		aria-label={label ?? tip}
+		aria-pressed={pressed}
 	>
 		{@render children()}
 	</span>

@@ -10,6 +10,7 @@
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import { composedElementFromEvent } from '../menu-dom';
+	import { liveEditor } from '../panel-focus';
 	import { isPromiseResult } from '../actions';
 	import { BUBBLE_ROVE_SELECTOR, handleMenuKeys } from '../roving';
 	import { clampLeft, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
@@ -405,14 +406,19 @@
 	}
 
 	/**
-	 * Return focus to the document after the bubble closes. `getEditor()`
-	 * returns a non-null instance even after teardown, so the `isDestroyed`
-	 * check is load-bearing — and the Escape path had no try/catch at all, so
-	 * a teardown racing the keydown threw out of the event handler.
+	 * Return focus to the document after the bubble closes. Reads
+	 * `activeEditor()` (the `editor` prop with `getEditor()` as fallback), like
+	 * every other editor touchpoint in this file — a bare `getEditor()` here
+	 * meant a host that passed only the `editor` prop, the shape
+	 * `activeEditor` exists to serve, silently dropped focus to `<body>` after
+	 * every bubble close and every Escape. The instance can still be
+	 * non-null after teardown, so the `isDestroyed` check is load-bearing —
+	 * and the Escape path had no try/catch at all, so a teardown racing the
+	 * keydown threw out of the event handler.
 	 */
 	function focusDocument() {
-		const ed = getEditor();
-		if (!ed || ed.isDestroyed) return;
+		const ed = liveEditor(activeEditor());
+		if (!ed) return;
 		try {
 			ed.chain().focus().run();
 		} catch {
@@ -431,7 +437,11 @@
 
 	function onDocPointerDown(e: PointerEvent) {
 		if (!openHandle) return;
-		const t = e.target as HTMLElement | null;
+		// Composed, not `e.target`: this is a document-level capture listener,
+		// so for an editor inside a shadow root the target is retargeted to the
+		// shadow HOST and `closest('.tbl-handle')` never matches — a press on a
+		// handle always closed the bubble. Same seam as `onPointerMove` below.
+		const t = composedElementFromEvent(e);
 		if (t && (t.closest('.tbl-handle') || t.closest('.tbl-bubble'))) return;
 		closeBubble();
 	}

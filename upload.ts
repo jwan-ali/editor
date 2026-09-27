@@ -17,6 +17,7 @@ import {
 	imageTooLargeMessage,
 	imageUploadHttpMessage
 } from './constants';
+import { SAFE_IMAGE_MIME_RE } from './safe-content';
 
 /**
  * Upload outcome: `{ url }` on success, `{ error }` on failure. An empty
@@ -234,13 +235,20 @@ export async function uploadImageFile(
 	// Empty `file.type` is common on some OS/browser combos for legitimate
 	// images — accept it and let the server sniff; the client check is UX-only
 	// (MIME is attacker-controlled either way).
-	// SVG is rejected explicitly: inline SVG can carry scripts and the image
-	// pipeline serves files without sanitization. The server enforces the
-	// same rule; this is the early UX path, not the security boundary.
+	//
+	// The gate is the SHARED allow-list (`SAFE_IMAGE_MIME_RE`, the same
+	// `png|jpe?g|webp` alternation `safe-content.ts` uses for stored inline
+	// images and that `content.test.ts` pins against the server's
+	// `ACCEPTED_IMAGE_MIMES`), not a local deny-list. It was a deny-list of
+	// svg + gif, which let `image/bmp`, `image/avif`, `image/tiff` and
+	// `image/heic` past the client, through a POST, and back as a generic 415
+	// — three spellings of one allow-list, with the client's the odd one out.
+	// `SVG_NOT_SUPPORTED_MESSAGE` stays reserved for SVG, which has its own
+	// explanation to give the user.
 	const mime = file.type.toLowerCase();
 	if (mime === 'image/svg+xml') return { error: SVG_NOT_SUPPORTED_MESSAGE };
-	if (mime === 'image/gif') return { error: UNSUPPORTED_IMAGE_MESSAGE };
 	if (mime && !mime.startsWith('image/')) return { error: NON_IMAGE_MESSAGE };
+	if (mime && !SAFE_IMAGE_MIME_RE.test(mime)) return { error: UNSUPPORTED_IMAGE_MESSAGE };
 	if (file.size > MAX_IMAGE_BYTES) return { error: imageTooLargeMessage(file.size) };
 	const requestController = new AbortController();
 	let timedOut = false;

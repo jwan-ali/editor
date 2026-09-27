@@ -101,8 +101,12 @@ type Mount = {
 	cellRef: { el: HTMLTableElement | null };
 };
 
-/** Mount the component with a 2×3 table as the caret's cell context. */
-async function mountHandles(): Promise<Mount> {
+/** Mount the component with a 2×3 table as the caret's cell context.
+ *
+ * `propWins` mounts the shape where the `editor` prop has resolved but the
+ * getter has not — the window the prop exists to cover, since a bare
+ * `getEditor()` is not the reactive edge the subscription effect needs. */
+async function mountHandles(propWins = false): Promise<Mount> {
 	const table = makeTable(2, 3);
 	document.body.append(table);
 	const restore = withRects(
@@ -122,7 +126,11 @@ async function mountHandles(): Promise<Mount> {
 	const runAction = vi.fn();
 	const cellRef: Mount['cellRef'] = { el: table };
 	const { editor, chain } = makeEditor(cellRef);
-	const props = { getEditor: () => editor, runAction };
+	const props = {
+		editor: propWins ? editor : null,
+		getEditor: () => (propWins ? null : editor),
+		runAction
+	};
 	const instance = mount(TableHandles, { target: document.body, props });
 	return {
 		unmount: async () => {
@@ -319,6 +327,55 @@ describe('TableHandles.svelte', () => {
 		expect(m.chain.deleteTable).toHaveBeenCalledTimes(1);
 		expect(m.runAction).not.toHaveBeenCalledWith('deleteTable');
 		expect(bubble()).toBeNull();
+		await m.unmount();
+	});
+
+	it('a pointerdown on a HANDLE is not treated as an outside press', async () => {
+		// The document-level capture listener must go through
+		// `composedElementFromEvent`. A raw `e.target` is retargeted to the
+		// shadow HOST for an editor inside a shadow root, so `closest()` never
+		// matched and every press on a handle closed the bubble it was aiming.
+		// Simulated here by giving the event a `composedPath()` whose first
+		// element is the handle while `target` is a foreign ancestor.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const handle = handleButtons()[0]!;
+		handle.click();
+		await Promise.resolve();
+		expect(bubble()).not.toBeNull();
+
+		const e = new Event('pointerdown', { bubbles: true }) as PointerEvent;
+		const foreign = document.createElement('div');
+		document.body.append(foreign);
+		Object.defineProperty(e, 'target', { value: foreign });
+		Object.defineProperty(e, 'composedPath', { value: () => [handle, document.body] });
+		document.dispatchEvent(e);
+		await Promise.resolve();
+		expect(bubble()).not.toBeNull();
+		foreign.remove();
+		await m.unmount();
+	});
+
+	it('reclaims document focus when the editor prop has outrun the getter', async () => {
+		// `focusDocument` used to read `getEditor()` while the rest of the file
+		// reads `activeEditor()` (the `editor` prop, with the getter as
+		// fallback). The prop is the reactive edge — a bare `getEditor()` does
+		// not re-run the subscription effect when the async instance resolves —
+		// so any window where the prop has resolved and the getter has not left
+		// focus dropping to <body> after every bubble close and every Escape.
+		const m = await mountHandles(true);
+		pointerMove(60, 30);
+		await Promise.resolve();
+		handleButtons()[0]!.click();
+		await Promise.resolve();
+		expect(bubble()).not.toBeNull();
+		// Escape in the bubble closes it and hands focus back to the document —
+		// which is exactly the call `focusDocument` makes.
+		bubble()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		await Promise.resolve();
+		expect(bubble()).toBeNull();
+		expect(m.chain.focus).toHaveBeenCalled();
 		await m.unmount();
 	});
 

@@ -11,6 +11,7 @@ import { composedElementFromEvent, mountFromElement, syncPortalTheme } from './m
 import { handleMenuKeys } from './roving';
 import { createRafCoalescer } from './state/raf-coalesce';
 import { attachBelowOrFlipAbove, clampLeft, CODE_LANG_MENU_GAP_PX, getViewport } from './placement';
+import { MAX_CONTENT_WALK_DEPTH } from './safe-content';
 
 // highlight.js grammars — `common` (~35 grammars) ships synchronously with
 // the code-block chunk; the few ops-y grammars missing from it are loaded
@@ -58,21 +59,38 @@ export function ensureExtraGrammars(): Promise<void> {
 	return extrasPromise;
 }
 
+/** ProseMirror's `Node`, reached through the editor rather than imported:
+ * `@tiptap/core`'s `Node` is the extension builder, and `prosemirror-model` is
+ * not a direct dependency of this package. */
+type DocNode = Editor['state']['doc'];
+
 /** Every `codeBlock` position in the document, in document order. Used both
  * to decide whether the editor needs the extra grammars at all and to repaint
  * every block when they land. ALL of them, not the first: a document whose
  * `nginx` block is second never left `highlightAuto` after the grammars
- * registered. */
+ * registered.
+ *
+ * Walks an explicit stack instead of `doc.descendants` so it can carry a
+ * DEPTH. The `descendants` callback receives `(node, pos, parent, index)` and
+ * no depth, so it cannot enforce a cap — and neither `Node.fromJSON` nor the
+ * content validator does: a stored document nested past
+ * `MAX_CONTENT_WALK_DEPTH` is accepted and loaded, then overflowed the stack
+ * here. This was the module's only uncapped tree walker; the other four
+ * (`hasSafeContentAttributes`, `isContentNode`, `sanitizeExportImages`,
+ * `inlineLocalExportImages`) all cap. Past the cap the subtree is skipped, so
+ * a code block nested too deep is simply left unhighlighted.
+ *
+ * Child positions use ProseMirror's own arithmetic (see `Fragment#nodesBetween`:
+ * a child at offset `o` within a node at `p` sits at `p + 1 + o`). */
 function codeBlockPositions(editor: Editor): number[] {
 	if (editor.isDestroyed) return [];
 	const out: number[] = [];
-	editor.state.doc.descendants((node, pos) => {
+	const visit = (node: DocNode, pos: number, depth: number) => {
+		if (depth > MAX_CONTENT_WALK_DEPTH) return;
 		if (node.type.name === 'codeBlock') out.push(pos);
-		// `true` = keep descending into this node's children. Returning
-		// `false` only prunes THAT node's subtree, so an early return here
-		// never actually stopped the sibling walk.
-		return true;
-	});
+		node.forEach((child: DocNode, offset: number) => visit(child, pos + 1 + offset, depth + 1));
+	};
+	visit(editor.state.doc, 0, 0);
 	return out;
 }
 
@@ -614,9 +632,15 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		}
 		menuListId = null;
 		// Release the row BUTTONS (each with a cloned icon) the removed menu
-		// held. `rowLabels` keeps the values `labelFor` needs, so nothing else
-		// reads them.
+		// held. Two references to them, not one: `rows` is the node view's
+		// alias, and `syncMenuSelection` is the menu FACTORY's `syncSelection`
+		// — a closure over the factory's own `rows`. Dropping only the alias
+		// left ~40 detached buttons per open→close cycle pinned for the
+		// editor's lifetime, which is exactly the leak the "values, not DOM"
+		// change above was fixing. `rowLabels` keeps the values `labelFor`
+		// needs, so nothing else reads them.
 		rows = [];
+		syncMenuSelection = () => {};
 		document.removeEventListener('pointerdown', onDocPointerDown, true);
 		window.removeEventListener('scroll', onWindowChange, true);
 		window.removeEventListener('resize', onWindowChange);
@@ -642,7 +666,15 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			if (open) syncSelection();
 			return true;
 		},
-		destroy: () => close(false),
+		// `destroy()` on the coalescer, not `cancel()`: this is the node view's
+		// real teardown, and `cancel()` only drops the pending frame without
+		// latching — so a queued position pass would still run against a
+		// destroyed view if a listener ever outlived `close`. `close()` keeps
+		// the `cancel()` because the menu can be reopened.
+		destroy: () => {
+			positionCoalescer.destroy();
+			close(false);
+		},
 		ignoreMutation: (mutation) => mutation.type === 'attributes',
 		stopEvent: (event) =>
 			event.target instanceof Node &&
