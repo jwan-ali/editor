@@ -2,16 +2,171 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
 	BUBBLE_ROVE_SELECTOR,
 	ROVE_BUTTON_SELECTOR,
+	CONTENTEDITABLE_SELECTOR,
+	TEXT_FIELD_SELECTOR,
 	wrapIndex,
 	roveFocus,
 	focusEdge,
 	handleEscape,
 	handleMenuKeys,
+	isNavKey,
+	isRovingNavKey,
 	isTypingTarget
 } from './roving';
+
+function moduleSources(ext: string): { base: string; source: string }[] {
+	const out: { base: string; source: string }[] = [];
+	const walk = (dir: string) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const path = `${dir}/${entry.name}`;
+			if (entry.isDirectory()) walk(path);
+			else if (entry.name.endsWith(ext) && !/\.test\.ts$/.test(entry.name)) {
+				out.push({
+					base: path.slice(path.lastIndexOf('/') + 1),
+					source: readFileSync(path, 'utf8')
+				});
+			}
+		}
+	};
+	walk(resolve(process.cwd(), 'src/lib/editor'));
+	return out;
+}
+
+describe('the editable-selector lists are the only spelling of them', () => {
+	// `isTypingTarget` is documented as the single home for "did this press land
+	// in an editable?", and its two selector lists are exported so a caller that
+	// CANNOT use the predicate (the mount path, which exempts the editor's own
+	// document) can at least share the FLAVORS. That only works while nobody
+	// hand-writes a list — and one did, in a `closest()` guard two hundred lines
+	// from the predicate, spelling `'a, input, textarea, [contenteditable]'`.
+	// A fence rather than a convention because the drift is invisible: the bare
+	// attribute is a SUPERSET of the flavor list, so it throws nothing, fails no
+	// type check, and quietly matches `[contenteditable="false"]` too.
+	//
+	// `?.` matters in the pattern: nearly every call site in the module is
+	// optional-chained (`target?.closest?.(…)`), so a version without it matches
+	// nothing at all — which is exactly how the first attempt at this fence
+	// passed against a live violation.
+	const SELECTOR_CALL =
+		/\b(?:closest|querySelector|querySelectorAll|matches)\s*(?:<[^>]*>)?\??\.??\s*\(\s*(['"`])([^'"`]*)\1/g;
+	const INTERPOLATED_PART = /^\$\{(?:CONTENTEDITABLE|TEXT_FIELD)_SELECTOR\}$/;
+	const INTERPOLATES = new RegExp(INTERPOLATED_PART.source.slice(1, -1));
+	/** The editable family, by element or attribute name. */
+	const FAMILY = /\b(?:contenteditable|input|textarea|select)\b/;
+	/** What a selector built FROM the exported lists may still add: `a` (the
+	 * bubble's pointerdown keeps native behavior for a press on a link) plus any
+	 * token the lists themselves already contain. Derived from the lists rather
+	 * than restated, so this fence cannot drift from what it fences. */
+	const ALLOWED_EXTRA = new Set(
+		['a', ...TEXT_FIELD_SELECTOR.split(','), ...CONTENTEDITABLE_SELECTOR.split(',')].map((token) =>
+			token.trim()
+		)
+	);
+
+	function selectorOffense(selector: string): boolean {
+		const parts = selector
+			.split(',')
+			.map((part) => part.trim())
+			.filter(Boolean);
+		// A selector built FROM an exported list may add only non-editable
+		// tokens; a selector that builds its own must not name the family at all.
+		if (INTERPOLATES.test(selector)) {
+			return parts
+				.filter((part) => !INTERPOLATED_PART.test(part))
+				.some((part) => !ALLOWED_EXTRA.has(part));
+		}
+		return FAMILY.test(selector);
+	}
+
+	it('no file outside roving.ts spells an editable selector inline', () => {
+		const offenders: string[] = [];
+		for (const { base, source } of [...moduleSources('.ts'), ...moduleSources('.svelte')]) {
+			if (base === 'roving.ts') continue;
+			for (const raw of source.split('\n')) {
+				const line = raw.trim();
+				// Comment lines legitimately NAME these attributes in prose —
+				// several do, to explain what a list covers.
+				if (line.startsWith('//') || line.startsWith('*') || line.startsWith('<!--')) continue;
+				for (const [, , selector] of line.matchAll(SELECTOR_CALL)) {
+					if (selectorOffense(selector)) offenders.push(`${base}: '${selector}'`);
+				}
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	it('the exported lists still cover every flavor the guard claims', () => {
+		// The other direction: a fence that only bans hand-written lists would
+		// still pass if someone trimmed the list itself.
+		for (const flavor of ['true', '', 'plaintext-only']) {
+			expect(CONTENTEDITABLE_SELECTOR).toContain(`[contenteditable="${flavor}"]`);
+		}
+		for (const field of ['input', 'textarea']) {
+			expect(TEXT_FIELD_SELECTOR).toContain(field);
+		}
+		// `[contenteditable="false"]` must NOT be in the list — a non-editable
+		// surface is not a typing target.
+		expect(CONTENTEDITABLE_SELECTOR).not.toContain('false');
+		expect(isTypingTarget(document.createElement('div'))).toBe(false);
+		const notEditable = document.createElement('div');
+		notEditable.setAttribute('contenteditable', 'false');
+		expect(isTypingTarget(notEditable)).toBe(false);
+	});
+});
+
+describe('the navigation key set is spelled once', () => {
+	// `isRovingNavKey` is documented as the single answer to "is this a
+	// navigation key we own?", but only the MODIFIER half was shared: two of its
+	// three consumers pre-guarded with the key test and then called the
+	// predicate, and the slash palette enumerated four keys by hand. A new
+	// navigation key reached the toolbar (no pre-guard) and was silently dropped
+	// by the others — the half-shared-seam shape the module has been bitten by
+	// before.
+	//
+	// The fence is the PREFIX FORM, not "no `Home`/`End` anywhere": a consumer
+	// legitimately has to tell Home from End once it passes the guard (pick
+	// first vs last), so a per-key `===` after the gate is dispatch, not a
+	// second spelling of the set. `startsWith('Arrow')` has no such use — it
+	// exists only to say "any arrow", which is set membership, so it is the one
+	// spelling that must not be re-derived. (A re-spelling that wrote all four
+	// arrow names out would slip past; `isNavKey` being the definition plus this
+	// is what the module actually relies on.)
+	it('derives the arrow prefix form only in roving.ts', () => {
+		const offenders: string[] = [];
+		for (const { base, source } of [...moduleSources('.ts'), ...moduleSources('.svelte')]) {
+			if (base === 'roving.ts') continue;
+			for (const [i, raw] of source.split('\n').entries()) {
+				const line = raw.trim();
+				if (line.startsWith('//') || line.startsWith('*') || line.startsWith('<!--')) continue;
+				if (line.includes("startsWith('Arrow')")) offenders.push(`${base}:${i + 1}: ${line}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	it('the two halves agree on every key, and the modifier exemption is the only difference', () => {
+		const ev = (key: string, mods: Partial<KeyboardEventInit> = {}) =>
+			new KeyboardEvent('keydown', { key, ...mods });
+		for (const key of ['Home', 'End', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+			expect(isNavKey(ev(key)), key).toBe(true);
+			expect(isRovingNavKey(ev(key)), key).toBe(true);
+			// …and the modifier exemption, which is the half the callers used to
+			// re-implement by pre-guarding on the key set.
+			for (const mod of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey'] as const) {
+				expect(isRovingNavKey(ev(key, { [mod]: true })), `${key}+${mod}`).toBe(false);
+			}
+		}
+		for (const key of ['a', 'Enter', 'Escape', 'Tab', 'PageDown', 'F10', ' ']) {
+			expect(isNavKey(ev(key)), key).toBe(false);
+			expect(isRovingNavKey(ev(key)), key).toBe(false);
+		}
+	});
+});
 
 describe('wrapIndex', () => {
 	it('wraps forward from last to first', () => expect(wrapIndex(4, 5, 1)).toBe(0));

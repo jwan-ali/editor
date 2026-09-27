@@ -1,7 +1,7 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
 import { composedElementFromEvent } from '../menu-dom';
 import {
-	clampLeft,
+	clampCenter,
 	getViewport,
 	REPOSITION_EPSILON_PX,
 	TOOLTIP_DELAY_MS,
@@ -14,6 +14,7 @@ import {
 	TOOLTIP_MAX_WIDTH_PX,
 	TOUCH_FOCUS_QUIET_MS
 } from '../placement';
+import { createTimeout } from './defer';
 
 let tooltipUid = 0;
 
@@ -31,7 +32,10 @@ export function createTooltipState(
 		y: number;
 		below: boolean;
 	} | null>(null);
-	let tipTimer: ReturnType<typeof setTimeout> | undefined;
+	// `createTimeout` — see `state/defer.ts`. The delay here is either the hover
+	// delay or the touch-quiet window, and both were armed by writing an id and
+	// disarmed by clearing it and writing `undefined` back, in three places.
+	const tipTimer = createTimeout();
 	let destroyed = false;
 	let tipTarget: HTMLElement | null = null;
 	// Touch-tap focus must not flash a tip after the tap already activated
@@ -122,9 +126,7 @@ export function createTooltipState(
 		tip = {
 			label,
 			kbd: el.dataset.kbd ?? null,
-			x:
-				clampLeft(rect.left + rect.width / 2 - estWidth / 2, estWidth, getViewport().width) +
-				estWidth / 2,
+			x: clampCenter(rect.left + rect.width / 2, estWidth, getViewport().width),
 			y: below ? rect.bottom + TOOLTIP_GAP_PX : rect.top - TOOLTIP_GAP_PX,
 			below
 		};
@@ -141,8 +143,7 @@ export function createTooltipState(
 		if (!Number.isFinite(measuredWidth) || measuredWidth <= 0) return;
 		const rect = target.getBoundingClientRect();
 		const width = Math.min(measuredWidth, TOOLTIP_MAX_WIDTH_PX);
-		const x =
-			clampLeft(rect.left + rect.width / 2 - width / 2, width, getViewport().width) + width / 2;
+		const x = clampCenter(rect.left + rect.width / 2, width, getViewport().width);
 		// `REPOSITION_EPSILON_PX` (placement.ts): a re-clamp that lands within
 		// half a pixel of the current value must not replace the object, or
 		// every resize/scroll frame re-renders the pill for nothing.
@@ -160,22 +161,21 @@ export function createTooltipState(
 		// aria-describedby pointing at a gone/foreign tip.
 		if (tipTarget && tipTarget !== el) unlinkTarget(tipTarget);
 		tipTarget = el;
-		clearTimeout(tipTimer);
+		// Replace, never stack: a pointer that crosses two controls inside one
+		// delay window would otherwise show the second tip on top of the first.
+		tipTimer.clear();
 		if (delay <= 0) {
 			placeTip(el);
-			tipTimer = undefined;
 			return;
 		}
-		tipTimer = setTimeout(() => {
-			tipTimer = undefined;
+		tipTimer.set(() => {
 			if (!tipTarget || !tipTarget.isConnected) return;
 			placeTip(tipTarget);
 		}, delay);
 	}
 
 	function hideTip() {
-		clearTimeout(tipTimer);
-		tipTimer = undefined;
+		tipTimer.clear();
 		unlinkTarget(tipTarget);
 		tipTarget = null;
 		tip = null;
@@ -224,6 +224,7 @@ export function createTooltipState(
 		// teardown order is the host's problem, not ours.
 		destroyed = true;
 		hideTip();
+		tipTimer.destroy();
 	}
 
 	return {

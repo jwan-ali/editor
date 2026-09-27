@@ -11,8 +11,15 @@
 // timer handles, a last-pointer position, and the tracked target element.
 
 import type { EditorMenusConfig } from '../editor-menus';
-import { composedElementFromEvent, elementFromPointFor, isDetached } from '../menu-dom';
+import { sectionOpensOnHover } from '../editor-menus';
+import {
+	composedElementFromEvent,
+	elementFromPointFor,
+	isDetached,
+	resolveBubbleTarget
+} from '../menu-dom';
 import { HOVER_CLOSE_GRACE_MS } from '../placement';
+import { createTimeout } from './defer';
 import type { ContextMenuTarget } from './context-menu.svelte';
 
 export function createHoverTracker(opts: {
@@ -30,9 +37,15 @@ export function createHoverTracker(opts: {
 	/** Re-evaluate the bubble after a grace close (a selection may still own it). */
 	refresh: () => void;
 }) {
-	let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+	// `createTimeout`, not a bare id: the open and grace timers are cleared from
+	// three different places each, and the two `clearX` helpers below were
+	// byte-identical two-liners (an `if (t !== undefined) clearTimeout(t)` then
+	// the `undefined` write that stops a dead id reading as armed).
+	const hoverTimer = createTimeout();
+	const closeGraceTimer = createTimeout();
+	/** The element the open timer is armed against. OUTLIVES the timer on
+	 * purpose — see the comment at the arming site. */
 	let hoverTargetEl: HTMLElement | null = null;
-	let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
 	let lastPointer = { x: 0, y: 0 };
 	// Teardown latch. `createHoverTracker` is a supported rewire seam
 	// (`internals.ts`), and `onWindowPointerMove` stays reachable on the
@@ -63,14 +76,12 @@ export function createHoverTracker(opts: {
 	}
 
 	function clearHover() {
-		if (hoverTimer !== undefined) clearTimeout(hoverTimer);
-		hoverTimer = undefined;
+		hoverTimer.clear();
 		hoverTargetEl = null;
 	}
 
 	function clearGrace() {
-		if (closeGraceTimer !== undefined) clearTimeout(closeGraceTimer);
-		closeGraceTimer = undefined;
+		closeGraceTimer.clear();
 	}
 
 	// Hover tracking: arm the open timer for the link/image under the pointer.
@@ -98,39 +109,37 @@ export function createHoverTracker(opts: {
 		// `elementFromPoint(lastPointer)` check must see the tracked
 		// position, never a stale drag/outside coordinate.
 		lastPointer = { x: e.clientX, y: e.clientY };
-		const link = t.closest?.('a');
-		const img = t.closest?.('img');
-		const el = (link ?? img) as HTMLElement | null;
-		const type: 'link' | 'image' | null = link ? 'link' : img ? 'image' : null;
+		// Same resolver as the press paths in mount-editor.ts, and the same
+		// containment scope: a pointer over page chrome must not arm this
+		// editor's bubble for the chrome's own links.
+		const target = resolveBubbleTarget(t, containerEl);
 		const menus = opts.getMenus();
-		const section = type ? menus[type] : undefined;
-		if (type && el && menus.enabled && section?.event === 'hover') {
+		if (target && menus.enabled && sectionOpensOnHover(menus[target.type])) {
+			const { el } = target;
 			if (hoverTargetEl !== el) {
 				clearHover();
 				hoverTargetEl = el;
 				const showDelay = menus.showDelay;
-				hoverTimer = setTimeout(() => {
-					// Drop the TIMER only. Clearing `hoverTargetEl` here (as
-					// `clearHover` does) makes the very next pointermove over
-					// this same link re-arm, so a pointer resting on a link
-					// re-fired `openMenu` — a forced layout plus a fresh
-					// `setMenu` object identity, re-rendering the whole bubble —
-					// every `showDelay` for as long as it stayed there. The
-					// handle is released by `clearHover` anyway when the
-					// pointer leaves, the bubble closes (`clearTimers`), or
-					// the target is replaced, which is where it must be.
-					hoverTimer = undefined;
+				hoverTimer.set(() => {
+					// The TIMER drops itself on fire; `hoverTargetEl` is
+					// deliberately NOT cleared here (as `clearHover` does), or the
+					// very next pointermove over this same link re-arms, so a
+					// pointer resting on a link re-fired `openMenu` — a forced
+					// layout plus a fresh `setMenu` object identity, re-rendering
+					// the whole bubble — every `showDelay` for as long as it stayed
+					// there. The target is released by `clearHover` anyway when the
+					// pointer leaves, the bubble closes (`clearTimers`), or the
+					// target is replaced, which is where it must be.
 					if (isFormOpen()) return;
 					const currentMenus = opts.getMenus();
-					const currentSection = currentMenus[type];
-					if (!currentMenus.enabled || currentSection?.event !== 'hover') return;
+					if (!currentMenus.enabled || !sectionOpensOnHover(currentMenus[target.type])) return;
 					if (typeof document !== 'undefined' && isDetached(el)) return;
 					// Pointer demonstrably elsewhere — suppress the flash.
 					// (Containment counts as "on it". jsdom has no
 					// layout — fall through to open on throw/null.)
 					const under = hitTest(lastPointer.x, lastPointer.y);
 					if (under && under !== el && !el.contains(under)) return;
-					opts.openMenu(type, el);
+					opts.openMenu(target.type, el);
 				}, showDelay);
 			}
 		} else {
@@ -168,8 +177,7 @@ export function createHoverTracker(opts: {
 		);
 		clearGrace();
 		if (inside) return;
-		closeGraceTimer = setTimeout(() => {
-			closeGraceTimer = undefined;
+		closeGraceTimer.set(() => {
 			opts.closeMenu();
 			opts.refresh();
 		}, HOVER_CLOSE_GRACE_MS);
@@ -224,6 +232,11 @@ export function createHoverTracker(opts: {
 	function destroy() {
 		destroyed = true;
 		clearTimers();
+		// `destroy`, not `clear`: the module-level `destroyed` flag above guards
+		// the pointer entry points, and these two latch independently so a
+		// callback already queued when teardown ran cannot fire either.
+		hoverTimer.destroy();
+		closeGraceTimer.destroy();
 	}
 
 	return { onWindowPointerMove, clearTimers, destroy };

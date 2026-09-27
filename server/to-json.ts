@@ -69,6 +69,11 @@ async function getManager(): Promise<MarkdownManager> {
  * `$lib/editor/server/to-json` — `server/` has no barrel by intent (server
  * code must never leak into the client barrel).
  */
+// Exported so `to-json.test.ts` can build a payload one byte over the cap
+// without re-deriving it. `server/` has no barrel by design, so there is no
+// rewiring seam behind the keyword — see the budget-block note in
+// `server/word/convert.ts`. The alias itself is the point: it is what makes the
+// markdown route and the .docx route quote the same number.
 export const MAX_MARKDOWN_BYTES = MAX_IMPORT_CONTENT_BYTES;
 
 /**

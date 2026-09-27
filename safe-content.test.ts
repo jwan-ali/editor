@@ -274,12 +274,16 @@ describe('MAX_CONTENT_WALK_DEPTH', () => {
 			'utf8'
 		);
 		expect(source).toMatch(/MAX_CONTENT_WALK_DEPTH/);
-		// Matched loosely on purpose: a whole-statement regex fails on a pure
-		// rename of the local alias, which is a zero-behaviour-change edit and
-		// would train the next author to expect this fence to complain about
-		// cosmetics. What must hold is the ASSIGNMENT, not its punctuation.
-		expect(source).toMatch(/MAX_CONTENT_DEPTH\s*=\s*MAX_CONTENT_WALK_DEPTH/);
-		// No hard-coded second number to drift from.
-		expect(source).not.toMatch(/MAX_CONTENT_DEPTH\s*=\s*\d+\s*;/);
+		// It used to re-alias it to a local `MAX_CONTENT_DEPTH`, and this fence
+		// existed to make sure the alias stayed an alias rather than a second
+		// number. A second NAME for a value the whole module shares is the same
+		// shape of hazard as a second number, so the alias is gone and the
+		// walkers read the imported one directly — three sites, all the same
+		// `depth > cap` comparison.
+		const comparisons = source.match(/depth > MAX_CONTENT_WALK_DEPTH/g) ?? [];
+		expect(comparisons).toHaveLength(3);
+		// No local alias, and no hard-coded number of any name.
+		expect(source).not.toMatch(/const MAX_CONTENT_DEPTH/);
+		expect(source).not.toMatch(/depth > \d+/);
 	});
 });

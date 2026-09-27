@@ -422,12 +422,19 @@ export function applyLink(
 		editor.chain().focus().extendMarkRange('link').unsetLink().run() === false
 			? 'failed'
 			: 'removed';
-	const url = normalizeUrl(rawUrl);
+	// `safeHrefOrNull`, not a hand-rolled pair: this is the path that WRITES an
+	// `href` into the document, and it used to normalize first and gate second
+	// — the reverse of the canonical order, one file below. Both orders reject
+	// the same values here (`normalizeUrl` returns the input verbatim for an
+	// unschemed `host:port`, so the gate still sees it), but the module's
+	// stated contract is reject-then-normalize, and a second spelling of it in
+	// the write path is the one place a future change to either half would
+	// silently skip. The comment that used to sit here — `insertContent` with
+	// link marks bypasses tiptap's `setLink` protocol filter, so an executable
+	// scheme must never be inserted verbatim — still holds; the gate is simply
+	// now the shared one rather than a second implementation of it.
+	const url = safeHrefOrNull(rawUrl);
 	if (!url) return removeLink();
-	// `insertContent` with link marks bypasses tiptap's `setLink` protocol
-	// filter — never insert an executable scheme verbatim. Unsafe input
-	// removes the link instead of creating an `href="javascript:…"`.
-	if (!isSafeHref(url)) return removeLink();
 	const text = rawText?.trim() ?? '';
 	const sel = editor.state.selection;
 	const inLink = editor.isActive('link');

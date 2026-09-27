@@ -31,6 +31,7 @@ import {
 	imagesInsertedMessage
 } from '../constants';
 import { liveEditor } from '../panel-focus';
+import { createTimeout } from './defer';
 import { composedActiveElement } from '../menu-dom';
 
 export function createUploadState(opts: {
@@ -57,7 +58,10 @@ export function createUploadState(opts: {
 	// a side effect of an `imageUploading` transition — masked today, wrong
 	// the moment a `failedFiles` write lands without one.
 	let failedFiles = $state.raw<File[]>([]);
-	let statusTimer: ReturnType<typeof setTimeout> | undefined;
+	// `createTimeout` — see `state/defer.ts`. This one re-arms ITSELF from
+	// inside its own callback (the focus guard below), which is the case a bare
+	// id cannot express without a clear-then-reassign dance at every level.
+	const statusTimer = createTimeout();
 	// Re-arm cap for the focus guard below: deferring past a focused
 	// Retry/Dismiss is correct, but an unbounded re-arm churns a timer every
 	// IMAGE_STATUS_MS forever while a keyboard user sits on the row.
@@ -109,8 +113,8 @@ export function createUploadState(opts: {
 	}
 
 	function armStatusTimer() {
-		clearTimeout(statusTimer);
-		statusTimer = setTimeout(() => {
+		// `createTimeout`'s `set` replaces, so this needs no clear first.
+		statusTimer.set(() => {
 			// Focus guard: the row holds Retry/Dismiss buttons — clearing
 			// under focus drops it to <body>. Defer while focused instead,
 			// up to a cap (then clear anyway: a stale row must not outlive
@@ -121,7 +125,6 @@ export function createUploadState(opts: {
 				return;
 			}
 			statusRearms = 0;
-			statusTimer = undefined;
 			imageStatus = null;
 			imageStatusKind = 'error';
 			failedFiles = [];
@@ -141,12 +144,11 @@ export function createUploadState(opts: {
 	 * row is retryable (which never fades). Self-contained — no DOM lookup
 	 * here, the component owns the listeners. */
 	function pauseStatusExpiry() {
-		clearTimeout(statusTimer);
-		statusTimer = undefined;
+		statusTimer.clear();
 	}
 
 	function resumeStatusExpiry() {
-		if (destroyed || !imageStatus || failedFiles.length > 0 || statusTimer !== undefined) return;
+		if (destroyed || !imageStatus || failedFiles.length > 0 || statusTimer.pending) return;
 		armStatusTimer();
 	}
 
@@ -396,6 +398,10 @@ export function createUploadState(opts: {
 		}
 		leases.clear();
 		pauseStatusExpiry();
+		// `destroy`, not `clear`: a callback that re-arms itself (the focus
+		// guard) would otherwise re-arm after teardown and pin the status row
+		// open forever.
+		statusTimer.destroy();
 		imageStatus = null;
 		imageStatusKind = 'error';
 		failedFiles = [];

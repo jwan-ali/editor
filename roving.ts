@@ -179,6 +179,20 @@ export const BUBBLE_ROVE_SELECTOR = '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex
  */
 export function isRovingNavKey(e: KeyboardEvent): boolean {
 	if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+	return isNavKey(e);
+}
+
+/**
+ * The KEY half of {@link isRovingNavKey}, with no modifier test.
+ *
+ * A caller that wants the same key set but its own modifier handling needs
+ * this one, and two of the three `isRovingNavKey` consumers had exactly that —
+ * they pre-guarded with the key test and then called the predicate, so the key
+ * set was spelled out three times against one definition. A new navigation key
+ * added to `isRovingNavKey` alone therefore reached the toolbar (which has no
+ * pre-guard) and was silently dropped by the other two.
+ */
+export function isNavKey(e: KeyboardEvent): boolean {
 	return e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow');
 }
 
@@ -224,9 +238,7 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 		opts.close();
 		return true;
 	}
-	if (e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow')) {
-		if (!isRovingNavKey(e)) return false;
-	}
+	if (isNavKey(e) && !isRovingNavKey(e)) return false;
 	if (typeof document === 'undefined') return false;
 	if (e.key === 'Home' || e.key === 'End') {
 		e.preventDefault();

@@ -75,9 +75,20 @@ export {
 	type ContextMenuIdentity
 } from './state/context-menu.svelte';
 export { createTooltipState, type TooltipState } from './state/tooltip.svelte';
-export { createTableGridState, TABLE_GRID_SIZE, TABLE_GRID_CELLS } from './state/table-grid.svelte';
+export {
+	createTableGridState,
+	TABLE_GRID_SIZE,
+	TABLE_GRID_CELLS,
+	type TableGridState
+} from './state/table-grid.svelte';
 export { createUploadState, type UploadState } from './state/upload.svelte';
 export { createHoverTracker, type HoverTracker } from './state/hover';
+// The per-frame and per-timer helpers, for a host replacing the shell with its
+// own surfaces: both are the module's single answer to "collapse a burst" and
+// "run this later, once", and both carry a teardown verb that a hand-rolled
+// equivalent has to re-derive.
+export { createRafCoalescer } from './state/raf-coalesce';
+export { createTimeout } from './state/defer';
 export {
 	createEditorActions,
 	withEditor,
@@ -128,6 +139,8 @@ export {
 	composedElementFromEvent,
 	composedActiveElement,
 	elementFromPointFor,
+	setAriaControls,
+	resolveBubbleTarget,
 	closestEditorWrap
 } from './menu-dom';
 
@@ -262,13 +275,17 @@ export {
 } from './safe-content';
 
 // --- Panel chrome (for a host that re-skins floating panels) ---
-// All FIVE exports, not two: `escapeToClose` is the Escape handler every
-// shared form control wires (LinkForm, ImageForm), and `isSameLiveEditor` is
+// All SIX exports, not two: `escapeToClose` is the Escape handler every
+// shared form control wires (LinkForm, ImageForm), `isSameLiveEditor` is
 // this module's single home for the "same live editor" identity guard that
-// both state stores read. A rewiring host had to deep-import `../panel-focus`
-// for them — the unsupported path this file exists to retire.
+// both state stores read, and `focusEditor` is the synchronous half of
+// `deferDocumentRefocus` — the one every keyboard close has to use, since
+// the deferred half self-suppresses while the closing surface is still
+// mounted. A rewiring host had to deep-import `../panel-focus` for them —
+// the unsupported path this file exists to retire.
 export {
 	focusPanelOnOpen,
+	focusEditor,
 	deferDocumentRefocus,
 	escapeToClose,
 	isSameLiveEditor,
@@ -293,12 +310,14 @@ export {
 	// for three symbols the module already owns.
 	handleBubbleKeys,
 	isRovingNavKey,
+	isNavKey,
 	bubbleFocusLatch,
 	handleEscape,
 	isTypingTarget
 } from './roving';
 export {
 	clampLeft,
+	clampCenter,
 	attachBelowOrFlipAbove,
 	flipAboveBelow,
 	bubbleFlipFor,

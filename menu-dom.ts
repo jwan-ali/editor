@@ -84,6 +84,47 @@ export function composedElementFromEvent(event: Event): Element | null {
 	return typeof Node !== 'undefined' && target instanceof Node ? target.parentElement : null;
 }
 
+/** A resolved link/image press target, with the section that owns it. The
+ * shape `ContextMenuState#openContextMenu` takes, so no call site rebuilds it. */
+export type BubbleTarget = { type: 'link' | 'image'; el: HTMLElement };
+
+/**
+ * Which link/image does this target resolve to, and does it belong to
+ * `container`?
+ *
+ * ONE home because four call sites each answered it themselves, two ways, and
+ * the two ways disagree. The `a`-then-`img` order is the answer three of them
+ * already gave (`hover.ts`, `handleClick`, and the touch guard): for a link
+ * mark spanning an image — `<a href><img></a>`, which `extendMarkRange` can
+ * produce and `applyLink` on an image selection will — the press activates the
+ * LINK, so the link bubble is the one that belongs to it. The sites that used
+ * a combined `closest('a, img')` got the NEARER match instead, so the same
+ * linked image opened the **image** bubble on touch and via the ContextMenu
+ * key, and the **link** bubble on a mouse click.
+ *
+ * `container` scopes the answer: a press on page chrome resolves to that
+ * chrome's own links, which this editor must not open a bubble for. Pass null
+ * to skip the scoping.
+ */
+export function resolveBubbleTarget(
+	target: Element | null | undefined,
+	container?: Element | null
+): BubbleTarget | null {
+	if (!target) return null;
+	let link: Element | null;
+	let img: Element | null;
+	try {
+		link = target.closest('a');
+		img = target.closest('img');
+	} catch {
+		return null;
+	}
+	const el = (link ?? img) as HTMLElement | null;
+	if (!el) return null;
+	if (container && !container.contains(el)) return null;
+	return { type: link ? 'link' : 'image', el };
+}
+
 /**
  * The deepest focused element, descending through open shadow roots.
  *
@@ -100,13 +141,20 @@ export function composedElementFromEvent(event: Event): Element | null {
  * six call sites were the ones that read the ambient document. The loops are
  * bounded by nesting depth, and each hop has to be guarded — a closed root
  * stops reporting.
+ *
+ * The bound is a SAFETY net, not a policy: a real document nests a handful of
+ * shadow roots deep, and each hop strictly descends (`shadowRoot.activeElement`
+ * is inside `el`), so 32 is far past anything legitimate while still bounding
+ * the loop against a synthetic `shadowRoot` that reports itself forever.
  */
+const MAX_SHADOW_HOPS = 32;
+
 export function composedActiveElement(): Element | null {
 	if (typeof document === 'undefined') return null;
 	let el: Element | null = document.activeElement;
 	// `shadowRoot` is null for a closed root and for every light-DOM element,
 	// so this terminates on the first hop in the common case.
-	for (let hops = 0; el?.shadowRoot?.activeElement && hops < 32; hops++) {
+	for (let hops = 0; el?.shadowRoot?.activeElement && hops < MAX_SHADOW_HOPS; hops++) {
 		el = el.shadowRoot.activeElement;
 	}
 	return el;
@@ -151,6 +199,44 @@ export function elementFromPointFor(
  * every caller uses this to *skip* work. */
 export function isDetached(el: { isConnected?: boolean } | null | undefined): boolean {
 	return typeof el?.isConnected === 'boolean' && !el.isConnected;
+}
+
+/**
+ * Point `trigger`'s `aria-controls` at `id`, and hand back the release.
+ *
+ * The pair every popup trigger in the module needs, in one home, because four
+ * sites across three files each wrote the same two lines and the RELEASE half
+ * is the one that carries the rule: it is ownership-checked, so it only
+ * removes the token when this surface is still the one holding it. Without the
+ * check, a surface tearing down asynchronously strips the value its
+ * replacement just wrote — and in the table handles that stranded the row
+ * handle's token forever, pointing at an id no longer in the DOM (clicking the
+ * row handle and then the column handle never closed the bubble in between).
+ *
+ * A no-op (returning a no-op) for a missing trigger or id, so callers do not
+ * each re-derive the two guards. Detached elements make `getAttribute` throw in
+ * some engines, so both directions are guarded; a trigger that detached is
+ * unwireable anyway.
+ */
+export function setAriaControls(
+	trigger: HTMLElement | null | undefined,
+	id: string | null | undefined
+): () => void {
+	const release = () => {
+		if (!trigger || !id) return;
+		try {
+			if (trigger.getAttribute('aria-controls') === id) trigger.removeAttribute('aria-controls');
+		} catch {
+			// Detached trigger — nothing to unwire.
+		}
+	};
+	if (!trigger || !id) return release;
+	try {
+		trigger.setAttribute('aria-controls', id);
+	} catch {
+		// Detached trigger — the surface still works, just unwired.
+	}
+	return release;
 }
 
 /** Per-instance dark theme for body-portalled surfaces (slash popup,

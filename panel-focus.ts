@@ -56,6 +56,39 @@ export function focusPanelOnOpen(
 }
 
 /**
+ * Reclaim the caret NOW, without moving the viewport.
+ *
+ * The synchronous half of {@link deferDocumentRefocus}, and the one every
+ * keyboard path has to use. The deferred half cannot cover a close whose
+ * surface still holds focus: it checks on the microtask, and Svelte unmounts
+ * asynchronously, so the check runs while the button that was pressed is
+ * still connected and the reclaim self-suppresses — the caret then lands on
+ * `<body>` when the surface does unmount, which is the case it exists to
+ * prevent. So the timing has to be synchronous.
+ *
+ * `scrollIntoView: false` is the other half and it is a POLICY, not a
+ * default: tiptap's `focus` command defaults to `true`, so the bare
+ * `chain().focus()` the bubbles used to spell inline scrolled the caret back
+ * into view on every Escape and every dispatched table action. Returning the
+ * caret is not the same request as showing the user where it is, and the rest
+ * of the module (every panel and find-bar close) already refocused without
+ * scrolling.
+ *
+ * Returns whether focus was actually reclaimed.
+ */
+export function focusEditor(editor: Editor | null | undefined): boolean {
+	const target = liveEditor(editor);
+	if (!target) return false;
+	try {
+		target.chain().focus(undefined, { scrollIntoView: false }).run();
+		return true;
+	} catch {
+		// Destroyed between the check and the call — nothing to do.
+		return false;
+	}
+}
+
+/**
  * Refocus the document after a floating panel closes, without stealing focus
  * the user already moved elsewhere. Deferred one microtask so an outside
  * pointerdown's default focus (and Tab moves) land first. If focus ended up
@@ -65,9 +98,17 @@ export function focusPanelOnOpen(
  * which yanked focus off a host field the user had just clicked (the
  * browser's default focus then had to fight it back, with a scroll jump).
  *
+ * The reclaim itself is {@link focusEditor}, so both halves share one policy
+ * — in particular the same `scrollIntoView: false`. What this adds over it is
+ * the DEFER and the self-suppression, and those are why it is the right half
+ * for a close that walks away from live focus (a wheel scroll, a scrollbar
+ * drag, an outside press that landed on nothing focusable). A close that is
+ * driven from inside the surface has to reclaim through `focusEditor`
+ * directly — see its note on why the deferral would miss it.
+ *
  * Guards: skips when another panel owns the slot by run time, when the
  * editor was torn down or swapped meanwhile, and (SSR) when no document
- * exists — the immediate `chain().focus()` still runs for the reclaim case.
+ * exists.
  */
 export function deferDocumentRefocus(opts: {
 	getEditor: () => Editor | null;
@@ -100,11 +141,7 @@ export function deferDocumentRefocus(opts: {
 			// so the document is reclaimed.
 			if (active && active !== document.body && active.isConnected) return;
 		}
-		try {
-			current?.chain().focus(undefined, { scrollIntoView: false }).run();
-		} catch {
-			// Destroyed between close and focus — nothing to do.
-		}
+		focusEditor(current);
 	});
 }
 

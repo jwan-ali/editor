@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from './constants';
 	import { isImageUploadingRow } from './slash-command.svelte.ts';
+	import { scrollItemIntoContainer } from './placement';
 	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
 	// tokens.css only: all styling here is scoped; the editor's shared
 	// chrome (editor.css) is imported by Editor.svelte, not this popup.
@@ -25,13 +26,7 @@
 		// frame during filtering, while the index is always current.
 		const idx = state.selectedIndex;
 		const active = listEl?.querySelectorAll('.sc-item')[idx] as HTMLElement | undefined;
-		if (listEl && active) {
-			const top = active.offsetTop;
-			const bottom = top + active.offsetHeight;
-			if (top < listEl.scrollTop) listEl.scrollTop = top;
-			else if (bottom > listEl.scrollTop + listEl.clientHeight)
-				listEl.scrollTop = bottom - listEl.clientHeight;
-		}
+		if (listEl && active) scrollItemIntoContainer(listEl, active);
 	});
 </script>
 
@@ -115,13 +110,23 @@
 
 <style>
 	.sc-pop {
+		/* The viewport gutter, read once. `--ed-viewport-margin` is the token and
+		   the `8px` fallback restates `VIEWPORT_MARGIN_PX` (placement.ts) —
+		   declaring it here and referencing it below keeps that ONE restatement
+		   instead of four. It matters that it is here: this is a Svelte-scoped
+		   stylesheet, so it sits outside both fences that police the token's
+		   other uses — `placement.test.ts` reads `tokens.css` and
+		   `media-queries.test.ts` reads `editor-floating.css` — and the old
+		   four-literal form was exactly the kind of copy that rots unwatched.
+		   `placement.test.ts` now reads this file too. */
+		--ed-sc-gutter: var(--ed-viewport-margin, 8px);
 		position: relative;
 		width: 16rem;
-		max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
-		max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
+		max-width: calc(100vw - (var(--ed-sc-gutter) * 2));
+		max-width: calc(100dvw - (var(--ed-sc-gutter) * 2));
 		max-height: 24rem;
-		max-height: min(24rem, calc(100vh - (var(--ed-viewport-margin, 8px) * 2)));
-		max-height: min(24rem, calc(100dvh - (var(--ed-viewport-margin, 8px) * 2)));
+		max-height: min(24rem, calc(100vh - (var(--ed-sc-gutter) * 2)));
+		max-height: min(24rem, calc(100dvh - (var(--ed-sc-gutter) * 2)));
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		border-radius: var(--ed-radius-lg, 0.5rem);

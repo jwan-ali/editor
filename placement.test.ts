@@ -2,17 +2,19 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
 	anchorVisibleInContainer,
 	attachBelowOrFlipAbove,
 	bubbleFlipFor,
+	clampCenter,
 	clampLeft,
 	flipAboveBelow,
 	getViewport,
 	HOVER_CLOSE_GRACE_MS,
 	REPOSITION_EPSILON_PX,
+	scrollItemIntoContainer,
 	SLASH_POPUP_Z_INDEX,
 	TABLE_BUBBLE_HEIGHT_PX,
 	TOOLTIP_DELAY_MS,
@@ -43,6 +45,96 @@ describe('clampLeft', () => {
 		expect(clampLeft(100, 200, NaN)).toBe(8);
 		expect(clampLeft(Infinity, 200, 1024)).toBe(8);
 		expect(attachBelowOrFlipAbove({ top: NaN, bottom: 140 }, 50, 800, 12)).toBe(8);
+	});
+});
+
+describe('clampCenter', () => {
+	// The centred counterpart of `clampLeft`, extracted from four call sites
+	// that each wrote the same `- width / 2 … + width / 2` round-trip.
+	it('leaves a centre that fits untouched', () => {
+		expect(clampCenter(512, 200, 1024)).toBe(512);
+	});
+
+	it('clamps a centre whose surface would spill off an edge', () => {
+		// The right edge lands on 1024 - 8 = 1016, so the centre is 1016 - 100.
+		expect(clampCenter(1000, 200, 1024)).toBe(916);
+		expect(clampCenter(20, 200, 1024)).toBe(108);
+	});
+
+	it('round-trips to the same answer as the hand-written expression', () => {
+		// The regression this exists to prevent: a fix to the centring math
+		// landing in one of the four copies only.
+		const naive = (c: number, w: number, vw: number) => clampLeft(c - w / 2, w, vw) + w / 2;
+		for (const [c, w, vw] of [
+			[512, 200, 1024],
+			[0, 200, 1024],
+			[1024, 200, 1024],
+			[600, 40, 800],
+			[100, 900, 1000]
+		]) {
+			expect(clampCenter(c, w, vw)).toBe(naive(c, w, vw));
+		}
+	});
+
+	it('pins the wider-than-viewport case once, instead of at each call site', () => {
+		// `clampLeft` pins the LEFT edge to the margin when the surface cannot
+		// fit, so a naive round-trip puts the centre at `margin + width / 2` and
+		// hangs half the surface off the right edge. Here that is the contract.
+		expect(clampCenter(500, 5000, 1000)).toBe(VIEWPORT_MARGIN_PX + 5000 / 2);
+	});
+
+	it('falls back to the margin on non-finite inputs (never NaNpx)', () => {
+		expect(clampCenter(NaN, 200, 1024)).toBe(VIEWPORT_MARGIN_PX);
+		expect(clampCenter(512, NaN, 1024)).toBe(VIEWPORT_MARGIN_PX);
+		expect(clampCenter(512, 200, NaN)).toBe(VIEWPORT_MARGIN_PX);
+	});
+});
+
+describe('scrollItemIntoContainer', () => {
+	/** jsdom has no layout, so both rects are stubbed. */
+	function pair(list: Partial<DOMRect>, row: Partial<DOMRect>) {
+		const container = document.createElement('div');
+		const item = document.createElement('div');
+		container.getBoundingClientRect = () => ({ top: 0, bottom: 300, ...list }) as DOMRect;
+		item.getBoundingClientRect = () => ({ top: 0, bottom: 20, ...row }) as DOMRect;
+		container.scrollTop = 0;
+		return { container, item };
+	}
+
+	it('leaves a row already in view alone', () => {
+		const { container, item } = pair({}, { top: 100, bottom: 120 });
+		expect(scrollItemIntoContainer(container, item)).toBe(false);
+		expect(container.scrollTop).toBe(0);
+	});
+
+	it('scrolls up by exactly the overflow when the row is above the top', () => {
+		const { container, item } = pair({}, { top: -20, bottom: 0 });
+		expect(scrollItemIntoContainer(container, item)).toBe(true);
+		expect(container.scrollTop).toBe(-20);
+	});
+
+	it('scrolls down by exactly the overflow when the row is below the bottom', () => {
+		const { container, item } = pair({}, { top: 290, bottom: 310 });
+		expect(scrollItemIntoContainer(container, item)).toBe(true);
+		expect(container.scrollTop).toBe(10);
+	});
+
+	it('aligns an over-tall row to the TOP, not the bottom', () => {
+		// The slash palette and the language menu both render the active row
+		// with a text label at its start; bottom-aligning an over-tall row would
+		// scroll the user's eye point out of view.
+		const { container, item } = pair({}, { top: 280, bottom: 600 });
+		scrollItemIntoContainer(container, item);
+		expect(container.scrollTop).toBe(280);
+	});
+
+	it('reports false rather than throwing when a rect cannot be read', () => {
+		const container = document.createElement('div');
+		const item = document.createElement('div');
+		container.getBoundingClientRect = () => {
+			throw new Error('detached');
+		};
+		expect(scrollItemIntoContainer(container, item)).toBe(false);
 	});
 });
 
@@ -153,6 +245,40 @@ describe('magic numbers are pinned, not drifted', () => {
 		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8');
 		const match = /--ed-viewport-margin:\s*(\d+)px/.exec(css);
 		expect(match?.[1]).toBe(String(VIEWPORT_MARGIN_PX));
+	});
+
+	it('every OTHER restatement of the margin in the module matches it too', () => {
+		// The slash popup is a Svelte-scoped stylesheet, so it was outside the
+		// pin above: it carried its own `var(--ed-viewport-margin, 8px)` four
+		// times, in a file neither this test nor `media-queries.test.ts` reads.
+		// The fallback literal is the thing that can rot — the token name
+		// cannot — so this asserts every `var(--ed-viewport-margin, Npx)`
+		// fallback anywhere in the module quotes this number.
+		const dir = resolve(process.cwd(), 'src/lib/editor');
+		const files: string[] = [];
+		const walk = (d: string) => {
+			for (const entry of readdirSync(d, { withFileTypes: true })) {
+				const path = `${d}/${entry.name}`;
+				if (entry.isDirectory()) walk(path);
+				else if (/\.(?:css|svelte)$/.test(entry.name)) files.push(path);
+			}
+		};
+		walk(dir);
+		const offenders: string[] = [];
+		let uses = 0;
+		for (const file of files) {
+			const source = readFileSync(file, 'utf8');
+			for (const m of source.matchAll(/var\(\s*--ed-viewport-margin\s*,\s*([\d.]+)px\s*\)/g)) {
+				uses += 1;
+				if (Number(m[1]) !== VIEWPORT_MARGIN_PX) {
+					offenders.push(`${file.slice(dir.length + 1)}: ${m[0]}`);
+				}
+			}
+		}
+		expect(offenders).toEqual([]);
+		// …and the token is still actually read somewhere, so this cannot pass
+		// by the module deleting every reference.
+		expect(uses).toBeGreaterThan(0);
 	});
 });
 

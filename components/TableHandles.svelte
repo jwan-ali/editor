@@ -6,16 +6,17 @@
 	import {
 		editorMenus,
 		lookupContextAction,
+		sectionOpensOnHandle,
 		unknownContextActionWarning,
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
-	import { composedElementFromEvent } from '../menu-dom';
+	import { composedElementFromEvent, setAriaControls } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { deferDocumentRefocus, liveEditor } from '../panel-focus';
+	import { deferDocumentRefocus, focusEditor } from '../panel-focus';
 	import { isPromiseResult } from '../actions';
 	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatch, handleBubbleKeys } from '../roving';
-	import { clampLeft, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
+	import { clampCenter, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
 		caretCellInfo,
 		computeHandles,
@@ -80,30 +81,28 @@
 	// `createFormIds`): null until mount, so the attribute is omitted on the
 	// server and the first client render.
 	const ids = createFormIds('ed-tblbubble');
-	// The handle that currently owns the bubble, so the unwire is symmetric with
-	// the wire. Plain, not `$state`: read only from `closeBubble`.
-	let openTriggerEl: HTMLElement | null = null;
+	// The unwire for whichever handle currently owns the bubble. The trigger
+	// element itself is deliberately NOT kept: `setAriaControls` closes over it,
+	// so holding the release is all the state that was ever needed — the
+	// `openTriggerEl` field existed only so `closeBubble` had something to
+	// unwire, and a write-only field is a place for the two to drift.
+	let releaseBubbleTrigger: () => void = () => {};
 	/** Point a handle button's `aria-controls` at the bubble id, and release
 	 * the PREVIOUS one.
 	 *
-	 * One function for both directions, because assigning `openTriggerEl`
-	 * directly is what stranded the token: `onDocPointerDown` deliberately
+	 * One function for both directions, because releasing only the latest
+	 * trigger is what stranded the token: `onDocPointerDown` deliberately
 	 * ignores a press on `.tbl-handle`, so clicking the row handle and then the
 	 * column handle never closed the bubble in between — the column handle got
-	 * the id while the row handle kept its copy, and since only the LATEST
-	 * trigger was ever unwired, that copy survived the close and pointed at an
-	 * id no longer in the DOM.
+	 * the id while the row handle kept its copy, and that copy survived the
+	 * close and pointed at an id no longer in the DOM.
 	 *
-	 * Ownership-checked on release for the same reason `PanelShell`'s `$effect`
-	 * is: the check is what makes "remove the token" safe when the holder has
-	 * legitimately moved on. */
+	 * The release is ownership-checked inside `setAriaControls`, which is what
+	 * makes "remove the token" safe when the holder has legitimately moved on —
+	 * the same property `PanelShell`'s `$effect` cleanup depends on. */
 	function setBubbleTrigger(el: HTMLElement | null) {
-		const prev = openTriggerEl;
-		if (prev && ids.uid && prev.getAttribute('aria-controls') === ids.uid) {
-			prev.removeAttribute('aria-controls');
-		}
-		openTriggerEl = el;
-		if (el && ids.uid) el.setAttribute('aria-controls', ids.uid);
+		releaseBubbleTrigger();
+		releaseBubbleTrigger = setAriaControls(el, ids.uid);
 	}
 	// Whether the pointer is currently over a table, so releasing the focus
 	// guard can also drop the stale handles it kept alive. Plain, not `$state`:
@@ -140,10 +139,7 @@
 	let viewportWidth = $state(getViewport().width);
 	const bubbleLeft = $derived.by(() => {
 		if (!openRect || bubbleWidth <= 0) return openRect ? openRect.left + openRect.width / 2 : 0;
-		return (
-			clampLeft(openRect.left + openRect.width / 2 - bubbleWidth / 2, bubbleWidth, viewportWidth) +
-			bubbleWidth / 2
-		);
+		return clampCenter(openRect.left + openRect.width / 2, bubbleWidth, viewportWidth);
 	});
 	// The hovered (or open) band, drawn as a translucent preview rectangle.
 	// Declared `$state.raw` up with `openRect` above (one rationale, one place).
@@ -192,7 +188,7 @@
 	function resolveBandActions(handle: HandlePosition | null) {
 		if (!handle) return [];
 		const band = handle.side === 'row' ? ROW_BAND_IDS : COLUMN_BAND_IDS;
-		if (!menus.enabled || !menus.table || menus.table.event !== 'handle') return [];
+		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) return [];
 		const actions = [];
 		for (const id of menus.table.edit) {
 			if (!band.includes(id)) continue;
@@ -214,7 +210,7 @@
 	// used to be hardcoded, which silently ignored that override).
 	const bubbleButtons = $derived.by(() => {
 		const handle = openHandle;
-		if (!menus.enabled || !menus.table || menus.table.event !== 'handle') return null;
+		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) return null;
 		const band = resolveBandActions(handle);
 		const wantsDelete = menus.table.edit.includes('deleteTable');
 		const deleteTable = wantsDelete ? (lookupContextAction('deleteTable') ?? null) : null;
@@ -273,7 +269,7 @@
 	}
 
 	$effect(() => {
-		if (!menus.enabled || menus.table?.event !== 'handle') {
+		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) {
 			dropHandles();
 			return;
 		}
@@ -290,7 +286,7 @@
 	});
 
 	function onPointerMove(e: PointerEvent) {
-		if (!menus.enabled || menus.table?.event !== 'handle') {
+		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) {
 			dropHandles();
 			return;
 		}
@@ -479,7 +475,12 @@
 		closeBubble();
 		clearHandles();
 		// Focus returns to the document: the bubble unmounts on act and focus
-		// must not be dropped on body.
+		// must not be dropped on body. `closeBubble` queues the DEFERRED reclaim
+		// only when the BUBBLE held focus; this action is dispatched from a
+		// handle button, so `bubbleFocused` is false and this synchronous call is
+		// the only reclaim. Both now go through `focusEditor`, so there is one
+		// policy and the deferred one is a no-op safety net rather than a second
+		// differently-behaving implementation.
 		focusDocument();
 	}
 
@@ -536,19 +537,15 @@
 	 * every other editor touchpoint in this file — a bare `getEditor()` here
 	 * meant a host that passed only the `editor` prop, the shape
 	 * `activeEditor` exists to serve, silently dropped focus to `<body>` after
-	 * every bubble close and every Escape. The instance can still be
-	 * non-null after teardown, so the `isDestroyed` check is load-bearing —
-	 * and the Escape path had no try/catch at all, so a teardown racing the
-	 * keydown threw out of the event handler.
+	 * every bubble close and every Escape.
+	 *
+	 * The body is `focusEditor`'s, the shared reclaim seam, so the liveness
+	 * check and the try/catch live there rather than here (this one had no
+	 * try/catch at all, so a teardown racing the keydown threw out of the event
+	 * handler) and the reclaim does not scroll the viewport.
 	 */
 	function focusDocument() {
-		const ed = liveEditor(activeEditor());
-		if (!ed) return;
-		try {
-			ed.chain().focus().run();
-		} catch {
-			// Destroyed between the check and the call — nothing to reclaim.
-		}
+		focusEditor(activeEditor());
 	}
 
 	function closeBubble() {
@@ -685,6 +682,12 @@
 />
 {#if handles.length > 0}
 	{#each handles as handle (handle.side + '-' + handle.index)}
+		<!-- One name, used for BOTH the accessible name and the tip, because
+		     they were the same string written twice: renaming one left the other
+		     describing a control that no longer existed. This is the pairing
+		     `Toolbar`'s `SHORTCUTS` row and `MenuPanel`'s single `keys` field
+		     exist to make inexpressible, applied here at its smallest scale. -->
+		{@const handleName = `${handle.side === 'row' ? 'Row' : 'Column'} ${handle.index} actions`}
 		<button
 			type="button"
 			class="tbl-handle"
@@ -692,9 +695,9 @@
 			class:tbl-handle--col={handle.side === 'column'}
 			class:is-open={openHandle?.side === handle.side}
 			style="left: {handle.x}px; top: {handle.y}px;"
-			aria-label="{handle.side === 'row' ? 'Row' : 'Column'} {handle.index} actions"
+			aria-label={handleName}
 			aria-expanded={openHandle?.side === handle.side}
-			data-tip="{handle.side === 'row' ? 'Row' : 'Column'} {handle.index} actions"
+			data-tip={handleName}
 			onclick={(e) => onHandleClick(e, handle)}
 			onmouseenter={() => previewHandleBand(handle)}
 			onmouseleave={resetHandlePreview}

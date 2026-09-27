@@ -590,6 +590,126 @@ describe('wireEditorInstance', () => {
 		expect(props.handleClick({}, {}, later)).toBe(false);
 	});
 
+	it('a disabled menu config opens nothing on any press path', async () => {
+		// Regression guard for the extraction: `pointerup` carried its own
+		// `menus.enabled` check, and moving the resolution into the shared
+		// resolver dropped it — a tap would still have opened a bubble with
+		// menus disabled.
+		const deps = makeDeps({ getMenus: () => ({ enabled: false }) as never });
+		await trackedWireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleDOMEvents: { pointerup: (view: unknown, event: Event) => boolean };
+			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
+		};
+		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		deps.containerEl?.appendChild(link);
+		const pointerUp = {
+			pointerType: 'touch',
+			target: link,
+			preventDefault: vi.fn()
+		} as unknown as Event;
+		expect(props.handleDOMEvents.pointerup({}, pointerUp)).toBe(false);
+		const click = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, click)).toBe(false);
+		expect(ctx.openContextMenu).not.toHaveBeenCalled();
+	});
+
+	it('a linked image opens the LINK bubble on touch AND on click', async () => {
+		// The drift this pins: `pointerup` resolved the target with a combined
+		// `closest('a, img')` (nearest match → the inner `img`) while
+		// `handleClick` preferred the ancestor link. A touch tap on a link-wrapped
+		// image therefore opened the IMAGE bubble and a mouse click on the same
+		// pixels opened the LINK one. One resolver, link-preferred, both paths.
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleDOMEvents: { pointerup: (view: unknown, event: Event) => boolean };
+			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
+		};
+		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		const img = document.createElement('img');
+		img.setAttribute('src', '/a.png');
+		link.appendChild(img);
+		deps.containerEl?.appendChild(link);
+
+		const pointerUp = {
+			pointerType: 'touch',
+			target: img,
+			preventDefault: vi.fn()
+		} as unknown as Event;
+		expect(props.handleDOMEvents.pointerup({}, pointerUp)).toBe(true);
+		expect(ctx.openContextMenu).toHaveBeenLastCalledWith('link', link);
+		// The synthesized click is swallowed by the one-shot guard.
+		const click = { target: img, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, click)).toBe(true);
+		expect(ctx.openContextMenu).toHaveBeenCalledTimes(1);
+	});
+
+	it('a linked image opens the LINK bubble on a plain mouse click', async () => {
+		// The other half of the same divergence, on the path that was already
+		// correct: `handleClick` preferred the ancestor link, and now reaches
+		// that answer through the shared resolver instead of its own copy of it.
+		// Readonly, because in edit mode `handleClick` bails on `detail !== 0`
+		// (a real click) — the tap above is the edit-mode press path.
+		const deps = makeDeps({ readonly: true });
+		await trackedWireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
+		};
+		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		const img = document.createElement('img');
+		img.setAttribute('src', '/a.png');
+		link.appendChild(img);
+		deps.containerEl?.appendChild(link);
+		const click = { target: img, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, click)).toBe(true);
+		expect(ctx.openContextMenu).toHaveBeenCalledWith('link', link);
+	});
+
+	it('the ContextMenu key is scoped to the container and ignores the pointer config', async () => {
+		// Two properties of the keyboard route, both of which had to be stated
+		// rather than left emergent: the listener binds to `document` in
+		// readonly, so its target can be anywhere on the page and MUST be
+		// containment-checked; and it deliberately carries NO press-section
+		// gate, because a bubble a host restricted to hover/click would
+		// otherwise be unreachable without a pointer.
+		const deps = makeDeps({
+			readonly: true,
+			getMenus: () =>
+				({
+					enabled: true,
+					link: { event: 'handle', edit: [], readonly: [] },
+					image: { event: 'handle', edit: [], readonly: [] }
+				}) as never
+		});
+		await trackedWireEditorInstance(deps);
+		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		const chrome = document.createElement('a');
+		chrome.setAttribute('href', 'https://chrome.example');
+		document.body.appendChild(chrome);
+		chrome.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true })
+		);
+		expect(ctx.openContextMenu).not.toHaveBeenCalled();
+		chrome.remove();
+
+		// Inside the container, with a section that no press may open: the
+		// keyboard route still opens it.
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		deps.containerEl?.appendChild(link);
+		link.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true })
+		);
+		expect(ctx.openContextMenu).toHaveBeenCalledWith('link', link);
+	});
+
 	it('a click elsewhere is not swallowed by a touch guard on another element', async () => {
 		const deps = makeDeps();
 		await trackedWireEditorInstance(deps);

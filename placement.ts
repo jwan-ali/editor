@@ -27,6 +27,28 @@ export function clampLeft(left: number, width: number, viewportWidth: number): n
 }
 
 /**
+ * The CENTER x for a surface that is positioned by its midpoint (the tooltip,
+ * the selection bubble, the table-handle bubble: all three render the anchor
+ * centered via `translate(-50%)`).
+ *
+ * A `clampLeft` round-trip in one expression, and it was written out at four
+ * call sites across three files. `clampLeft` is a LEFT-edge clamp, so a centred
+ * surface has to convert, clamp, and convert back — and `clampLeft` deliberately
+ * pins to the margin when the surface is wider than the viewport, which through
+ * a naive round-trip lands the centre at `margin + width / 2` and pushes half
+ * the surface off the right edge. Doing the conversion here means that
+ * edge case is decided once. The non-finite contract is `clampLeft`'s, and it
+ * is what the callers were relying on when they hand-wrote the round-trip:
+ * `NaNpx` would silently hide the surface.
+ */
+export function clampCenter(centerX: number, width: number, viewportWidth: number): number {
+	if (!Number.isFinite(centerX) || !Number.isFinite(width) || !Number.isFinite(viewportWidth)) {
+		return VIEWPORT_MARGIN_PX;
+	}
+	return clampLeft(centerX - width / 2, width, viewportWidth) + width / 2;
+}
+
+/**
  * Vertical attach/flip decision shared by the menu-style surfaces:
  * prefer below the anchor at `gap`; flip above when the surface would spill
  * past the viewport bottom (keeping the same margin). Returns the top
@@ -75,9 +97,17 @@ export function flipAboveBelow(
 	return { y: below ? rect.bottom : rect.top, below };
 }
 
+/** The viewport `getViewport` reports when there is no `window` (SSR, and any
+ * test that has not stubbed one). A conventional desktop viewport, and only a
+ * fallback: no surface positions during SSR, so the numbers exist to keep the
+ * math finite — which is the property callers actually depend on, and which
+ * the non-finite branches above and below are there to guarantee. Named so a
+ * reader does not have to wonder whether the pair is load-bearing. */
+export const SSR_VIEWPORT_FALLBACK = { width: 1024, height: 768 } as const;
+
 /** Viewport snapshot — single read site for placement math (injection seam for tests). */
 export function getViewport(): { width: number; height: number } {
-	if (typeof window === 'undefined') return { width: 1024, height: 768 };
+	if (typeof window === 'undefined') return { ...SSR_VIEWPORT_FALLBACK };
 	// visualViewport tracks the keyboard-shrunk / pinch-zoomed viewport on
 	// mobile; fall back to the layout viewport where unavailable (SSR, older
 	// webviews). Values are rounded — fractional viewports would produce
@@ -143,6 +173,44 @@ export function anchorVisibleInContainer(
 		box.right > containerRect.left &&
 		box.left < containerRect.right
 	);
+}
+
+/**
+ * Scroll `container` just far enough to bring `item` fully into view, and
+ * report whether it had to.
+ *
+ * Never `scrollIntoView()`: that scrolls EVERY scrollable ancestor, so a
+ * keyboard step through a floating row would also yank the page (and, on a host
+ * page, whatever else scrolls). Both floating row lists — the slash palette and
+ * the code-language menu — need "keep the active row visible WITHOUT moving the
+ * page", and they had each written it: one against `offsetTop`/`offsetHeight`,
+ * one against `getBoundingClientRect`, with different behaviour when the row is
+ * taller than the container. The rect form is the one both want — it is the
+ * only one that works when the container is not the row's offset parent — and
+ * it costs the two rects a caller already had.
+ *
+ * A row taller than the container is aligned to the container's TOP rather
+ * than its bottom: bottom-aligning would scroll the row's beginning, which is
+ * where the user's eye is, out of view.
+ */
+export function scrollItemIntoContainer(container: HTMLElement, item: HTMLElement): boolean {
+	try {
+		const box = container.getBoundingClientRect();
+		const rect = item.getBoundingClientRect();
+		if (rect.top < box.top) {
+			container.scrollTop -= box.top - rect.top;
+			return true;
+		}
+		if (rect.bottom > box.bottom) {
+			container.scrollTop += Math.min(rect.bottom - box.bottom, rect.top - box.top);
+			return true;
+		}
+		return false;
+	} catch {
+		// A detached list (closed between the state change and this read) — the
+		// caller has nothing left to keep in view.
+		return false;
+	}
 }
 
 // ── Named constants for the numeric UX contracts ───────────────────────────

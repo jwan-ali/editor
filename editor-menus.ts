@@ -35,11 +35,56 @@ import {
 // Widened (not `typeof editorMenus`): hosts pass custom `menus` objects and
 // the `as const` literal type would reject any differing action set at
 // svelte-check time.
-type MenuSectionConfig = {
+export type MenuSectionConfig = {
 	event: 'hover' | 'selection' | 'handle' | 'click';
 	edit: readonly string[];
 	readonly: readonly string[];
 };
+
+/**
+ * The three "may THIS trigger open THIS section's bubble?" gates, in one home
+ * because the module spelled them out at seven call sites across three files,
+ * in four different spellings — including two byte-identical guards 22 lines
+ * apart inside `TableHandles.svelte`, one of which null-checked the section
+ * with `!menus.table` and the other with `menus.table?.`. Each takes the
+ * possibly-absent SECTION rather than a whole config, so "not configured" is a
+ * decision each of the three states on purpose rather than an emergent
+ * difference between two spellings of the same check.
+ *
+ * They are three predicates and not one because the three questions are
+ * genuinely different, and collapsing them would change behaviour: `press` is
+ * the union the pointer/click/tap paths want, `hover` is the narrower one the
+ * pointer-resting path wants (a `click` section must NOT arm on hover), and
+ * `handle` is the table row/column band. A section declaring `'selection'`
+ * opens on none of them — that is the text bubble, which is caret-driven and
+ * never resolved from a target element.
+ *
+ * May a PRESS (pointer, click, tap) open this section's bubble?
+ *
+ * A section that is not configured at all is NOT a denial here, and that
+ * asymmetry with `sectionOpensOnHover` is deliberate: the press path is
+ * additive — a tap or click that finds a link opens the bubble for it — so an
+ * absent section must not silently turn a working click into a dead one. The
+ * hover path is strict about absence because there the section is what ARMS
+ * the timer; no section, nothing to arm. A real `EditorMenusConfig` always
+ * carries all four sections, so the two only diverge for a partial config.
+ */
+export function sectionOpensOnPress(section: MenuSectionConfig | undefined): boolean {
+	if (!section) return true;
+	return section.event === 'hover' || section.event === 'click';
+}
+
+/** Narrower than {@link sectionOpensOnPress}: the pointer-resting open path
+ * arms only for a `hover` section, so a host that moved a section to `click`
+ * does not also get the hover bubble. */
+export function sectionOpensOnHover(section: MenuSectionConfig | undefined): boolean {
+	return section?.event === 'hover';
+}
+
+/** The table row/column band handles (`TableHandles.svelte`). */
+export function sectionOpensOnHandle(section: MenuSectionConfig | undefined): boolean {
+	return section?.event === 'handle';
+}
 
 export type EditorMenusConfig = {
 	enabled: boolean;

@@ -12,6 +12,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import {
 	deferDocumentRefocus,
 	escapeToClose,
+	focusEditor,
 	focusPanelOnOpen,
 	isSameLiveEditor
 } from './panel-focus';
@@ -21,13 +22,22 @@ const flush = () => Promise.resolve().then(() => {});
 
 type EditorStub = {
 	isDestroyed: boolean;
+	/** Every `focus(position, options)` call, so the scroll policy is assertable. */
+	focusCalls: { position: unknown; options: unknown }[];
 	chain: () => { focus: (sel?: unknown, o?: unknown) => { run: () => boolean } };
 };
 
 function mockEditor(): EditorStub {
+	const focusCalls: { position: unknown; options: unknown }[] = [];
 	return {
 		isDestroyed: false,
-		chain: () => ({ focus: () => ({ run: () => true }) })
+		focusCalls,
+		chain: () => ({
+			focus: (position: unknown, options: unknown) => {
+				focusCalls.push({ position, options });
+				return { run: () => true };
+			}
+		})
 	};
 }
 
@@ -223,6 +233,52 @@ describe('deferDocumentRefocus', () => {
 		editor.isDestroyed = false;
 		expect(() => deferDocumentRefocus({ getEditor: () => editor as never })).not.toThrow();
 		await flush();
+	});
+});
+
+describe('focusEditor', () => {
+	it('passes scrollIntoView: false — reclaiming the caret is not showing it', () => {
+		// The policy, and the reason this seam exists. tiptap's `focus` command
+		// defaults to `scrollIntoView: true`, so the bare `chain().focus()` the
+		// two bubbles spelled inline scrolled the viewport to the caret on every
+		// Escape and every dispatched table action, while every panel and
+		// find-bar close refocused without scrolling.
+		const editor = mockEditor();
+		expect(focusEditor(editor as never)).toBe(true);
+		expect(editor.focusCalls).toEqual([
+			{ position: undefined, options: { scrollIntoView: false } }
+		]);
+	});
+
+	it('is the same policy the deferred reclaim uses', async () => {
+		// One policy, two timings: both halves go through this function, so a
+		// bubble's keyboard close and a panel's walk-away close cannot drift.
+		const editor = mockEditor();
+		document.body.focus();
+		deferDocumentRefocus({ getEditor: () => editor as never });
+		await flush();
+		expect(editor.focusCalls).toEqual([
+			{ position: undefined, options: { scrollIntoView: false } }
+		]);
+	});
+
+	it('is a no-op for a missing, null or destroyed editor, and survives a throw', () => {
+		expect(focusEditor(null)).toBe(false);
+		expect(focusEditor(undefined)).toBe(false);
+		const destroyed = mockEditor();
+		destroyed.isDestroyed = true;
+		expect(focusEditor(destroyed as never)).toBe(false);
+		expect(destroyed.focusCalls).toEqual([]);
+		// Torn down between the liveness read and the chain call.
+		const racing = mockEditor();
+		racing.chain = () => ({
+			focus: () => ({
+				run: () => {
+					throw new Error('destroyed');
+				}
+			})
+		});
+		expect(focusEditor(racing as never)).toBe(false);
 	});
 });
 

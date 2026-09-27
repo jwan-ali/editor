@@ -1,7 +1,7 @@
 // Table size picker state — 10×10 Word-style grid.
 
 import type { Editor } from '@tiptap/core';
-import { handleEscape, isRovingNavKey } from '../roving';
+import { handleEscape, isNavKey, isRovingNavKey } from '../roving';
 import { liveEditor } from '../panel-focus';
 
 export const TABLE_GRID_SIZE = 10;
@@ -85,8 +85,7 @@ export function createTableGridState(
 		// It previously enumerated six keys by hand against roving's `prefix
 		// match`, so any future navigation key got the exemption in every
 		// panel and silently stole it here.
-		if ((e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow')) && !isRovingNavKey(e))
-			return;
+		if (isNavKey(e) && !isRovingNavKey(e)) return;
 		const [dr, dc] = GRID_STEP[e.key] ?? NO_STEP;
 		// The focused cell, read once: `Home`/`End` and the arrow path below
 		// both want it, and the expression was spelled twice in this one

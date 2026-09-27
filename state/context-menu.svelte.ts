@@ -24,6 +24,7 @@ import { BUBBLE_ROVE_SELECTOR, roveFocus } from '../roving';
 import { deferDocumentRefocus, isSameLiveEditor, liveEditor } from '../panel-focus';
 import { createHoverTracker } from './hover';
 import { createRafCoalescer } from './raf-coalesce';
+import { createTimeout } from './defer';
 
 /** The identity half of a {@link ContextMenuTarget} — the fields that decide
  * whether two targets are the SAME bubble. Exported because the selection
@@ -179,15 +180,17 @@ export function createContextMenuState(opts: {
 	type LinkDraftTarget = { anchor: HTMLElement | null; from: number | null; to: number | null };
 	let linkDraftTarget: LinkDraftTarget | null = null;
 	let liveMessage = $state('');
-	let liveTimer: ReturnType<typeof setTimeout> | undefined;
+	// `createTimeout` — see `state/defer.ts`. This is a zero-delay repaint of
+	// the live region, and it is REPLACED on every announce, so a burst of
+	// announcements only speaks the last one.
+	const liveTimer = createTimeout();
 
 	function announce(message: string) {
 		if (destroyed) return;
-		clearTimeout(liveTimer);
+		liveTimer.clear();
 		liveMessage = '';
-		liveTimer = setTimeout(() => {
+		liveTimer.set(() => {
 			liveMessage = message;
-			liveTimer = undefined;
 		}, 0);
 	}
 
@@ -475,13 +478,17 @@ export function createContextMenuState(opts: {
 
 	const refreshCoalescer = createRafCoalescer();
 
-	/** Coalesced to next frame — for `transaction`/`selectionUpdate` (both
-	 * fire per keystroke, and each refresh does `coordsAtPos` layout reads).
-	 * Same shared `createRafCoalescer` as the toolbar; the immediate
-	 * `refreshContextMenu` stays for the hover grace-close path and tests.
-	 * No `destroyed` check inside: the coalescer's own latch already refuses
-	 * to run a queued frame after teardown. The module-level `destroyed` flag
-	 * still guards the immediate `announce` path. */
+	/** Coalesced to next frame — the rewiring seam for a host that wires the
+	 * per-keystroke read itself. NO production caller: `mount-editor.ts`
+	 * coalesces `transaction`/`selectionUpdate` through its own shared
+	 * `scheduleUiRefresh`, which calls the IMMEDIATE `refreshContextMenu` so
+	 * the bubble read and the toolbar read land in the same frame. It is kept
+	 * for the host that replaces the shell, and it is pinned as a name by
+	 * `surface.test.ts`.
+	 * Same shared `createRafCoalescer` as the toolbar. No `destroyed` check
+	 * inside: the coalescer's own latch already refuses to run a queued frame
+	 * after teardown. The module-level `destroyed` flag still guards the
+	 * immediate `announce` path. */
 	function refreshContextMenuDeferred() {
 		refreshCoalescer.schedule(refreshContextMenu);
 	}
@@ -985,8 +992,7 @@ export function createContextMenuState(opts: {
 			bubbleFocused = false;
 			linkDraftTarget = null;
 			refreshCoalescer.destroy();
-			clearTimeout(liveTimer);
-			liveTimer = undefined;
+			liveTimer.destroy();
 			liveMessage = '';
 			// `destroy`, not `clearTimers`: this is the tracker's teardown (the
 			// tracker is an `internals` seam, so the public entry point should

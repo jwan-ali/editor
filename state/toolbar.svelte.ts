@@ -309,7 +309,13 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		readToolbar();
 	}
 
-	/** Coalesced to next frame — for `transaction` (fires on every keystroke).
+	/** Coalesced to next frame — the rewiring seam for a host that wires the
+	 * per-keystroke read itself. NO production caller: `mount-editor.ts`
+	 * coalesces `transaction`/`selectionUpdate` through its own shared
+	 * `scheduleUiRefresh`, which calls the IMMEDIATE `refreshToolbar` so the
+	 * toolbar read and the bubble read land in the same frame. This exists for
+	 * the host that replaces the shell, and it is pinned as a name by
+	 * `surface.test.ts`.
 	 * No `destroyed` check inside: `coalescer.destroy()` both cancels the
 	 * pending frame and latches, so the body cannot run after teardown. The
 	 * module-level `destroyed` flag still guards the immediate `refreshToolbar`

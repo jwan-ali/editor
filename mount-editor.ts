@@ -23,7 +23,13 @@ import { createRafCoalescer } from './state/raf-coalesce';
 import { emptyDoc, MAX_CONTENT_WALK_DEPTH } from './safe-content';
 import { CONTENTEDITABLE_SELECTOR, TEXT_FIELD_SELECTOR } from './roving';
 import { liveEditor } from './panel-focus';
-import { closestEditorWrap, composedElementFromEvent } from './menu-dom';
+import {
+	closestEditorWrap,
+	composedElementFromEvent,
+	resolveBubbleTarget,
+	type BubbleTarget
+} from './menu-dom';
+import { sectionOpensOnPress } from './editor-menus';
 
 let lastReadonlyEditor: Editor | null = null;
 let editorOwnerUid = 0;
@@ -220,6 +226,57 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 	}
 }
 
+/**
+ * The link/image bubble a PRESS should open, or null when there is none.
+ *
+ * One resolver for the three press paths (`pointerup` on touch, `handleClick`,
+ * and the ContextMenu key) plus the selection fallback. It reads the COMPOSED
+ * target, not `event.target`: inside a shadow root the raw target is
+ * retargeted to the shadow HOST, so `closest(...)` never matched and the whole
+ * tiptap click path was inert in that topology. `hover.ts` had been audited
+ * onto `composedElementFromEvent` for exactly this; these three had not, and
+ * the divergence was visible inside one file.
+ *
+ * `scoped` says whether to require the target to sit inside this editor's
+ * container. It must be set for a listener bound to `document`/`window` (the
+ * ContextMenu key in readonly), whose target can be anywhere on the page; it
+ * is redundant for the two tiptap `editorProps` handlers, which only ever fire
+ * for events inside the view — the old code checked containment on one of them
+ * and not the other for that reason, and neither needed it.
+ *
+ * `requirePressSection` is the config gate, and it is deliberately OFF for the
+ * keyboard path: a section a host restricted to `hover`/`click` is still
+ * reachable via the ContextMenu key, and a bubble reachable only by hovering
+ * would leave a keyboard user with no route to it at all. A `'selection'`
+ * section resolves to no target here (there is no `a`/`img` under the press),
+ * so the table/selection fallbacks downstream still run.
+ */
+function pressBubbleTarget(
+	event: Event,
+	deps: EditorInstanceDeps,
+	opts: { scoped: boolean; requirePressSection: boolean }
+): BubbleTarget | null {
+	// `enabled` belongs here rather than at each caller: all three press paths
+	// want it, and the touch path lost its own copy when the resolution was
+	// extracted — a disabled config would still have opened a bubble on tap.
+	if (!deps.getMenus().enabled) return null;
+	const target = resolveBubbleTarget(
+		composedElementFromEvent(event),
+		opts.scoped ? deps.containerEl : null
+	);
+	if (!target) return null;
+	if (opts.requirePressSection && !sectionOpensOnPress(deps.getMenus()[target.type])) return null;
+	return target;
+}
+
+/** A tiptap `editorProps` press (`pointerup` / `handleClick`): already scoped to
+ * the view by tiptap, and the pointer config decides whether it opens. */
+const PRESS_IN_VIEW = { scoped: false, requirePressSection: true } as const;
+
+/** The ContextMenu key: bound to `document`, so its target can be anywhere on
+ * the page, and the pointer config must not close off the keyboard route. */
+const PRESS_ANYWHERE = { scoped: true, requirePressSection: false } as const;
+
 /** The paste/drop/click contract and the content wiring, extracted from
  * `wireEditorInstance` so the constructor call reads as one line and the
  * editorProps behavior is visible (and testable via editorStub.opts) on its
@@ -263,21 +320,16 @@ function buildEditorOptions(
 			handleDOMEvents: {
 				pointerup: (_view: unknown, event: Event) => {
 					if (readonly || (event as PointerEvent).pointerType !== 'touch') return false;
-					const menus = deps.getMenus();
-					if (!menus.enabled) return false;
-					const target = event.target as Element | null;
-					const el = target?.closest?.('a, img') as HTMLElement | null;
-					if (!el || !containerEl?.contains(el)) return false;
-					const section = el.tagName === 'A' ? menus.link : menus.image;
-					if (section && section.event !== 'hover' && section.event !== 'click') return false;
+					const target = pressBubbleTarget(event, deps, PRESS_IN_VIEW);
+					if (!target) return false;
 					// Best-effort only — the click guard below is what actually
 					// stops the navigation.
 					event.preventDefault();
-					touchBubbleEl = el;
+					touchBubbleEl = target.el;
 					queueMicrotask(() => {
-						if (touchBubbleEl === el) touchBubbleEl = null;
+						if (touchBubbleEl === target.el) touchBubbleEl = null;
 					});
-					bubble.openContextMenu(el.tagName === 'A' ? 'link' : 'image', el);
+					bubble.openContextMenu(target.type, target.el);
 					return true;
 				}
 			},
@@ -307,31 +359,23 @@ function buildEditorOptions(
 				// The click that follows a touch tap which already opened the
 				// bubble: swallow it so the link is not also followed. Scoped
 				// to the guarded element so a real click elsewhere in the same
-				// frame still dispatches normally.
+				// frame still dispatches normally. Resolved through the same
+				// `resolveBubbleTarget` as the press paths, so the guard matches
+				// the element the tap actually claimed.
 				if (touchBubbleEl) {
 					const guarded = touchBubbleEl;
 					touchBubbleEl = null;
-					const guardTarget = (event.target as HTMLElement | null)?.closest?.('a, img');
-					if (guardTarget === guarded) {
+					if (pressBubbleTarget(event, deps, PRESS_IN_VIEW)?.el === guarded) {
 						event.preventDefault();
 						return true;
 					}
 				}
-				const menus = deps.getMenus();
-				if (!menus.enabled) return false;
 				if (!readonly && event.detail !== 0) return false;
-				const t = event.target as HTMLElement | null;
-				const link = t?.closest?.('a') ?? null;
-				const img = t?.closest?.('img') ?? null;
-				const section = link ? menus.link : img ? menus.image : null;
-				if (section && section.event !== 'hover' && section.event !== 'click') return false;
-				const el = (link ?? img) as HTMLElement | null;
-				if (el) {
-					event.preventDefault();
-					bubble.openContextMenu(link ? 'link' : 'image', el);
-					return true;
-				}
-				return false;
+				const target = pressBubbleTarget(event, deps, PRESS_IN_VIEW);
+				if (!target) return false;
+				event.preventDefault();
+				bubble.openContextMenu(target.type, target.el);
+				return true;
 			}
 		},
 		onUpdate: ({ editor: ed }: { editor: Editor }) => {
@@ -482,15 +526,11 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		find.open(readonly ? wrapEl : (panel.getFindTrigger() ?? wrapEl));
 	}
 
-	function contextTargetAtSelection(
-		ed: Editor
-	): { type: 'link' | 'image'; el: HTMLElement } | null {
+	function contextTargetAtSelection(ed: Editor): BubbleTarget | null {
 		try {
 			const node = ed.view.domAtPos(ed.state.selection.from).node;
 			const element = node instanceof Element ? node : node.parentElement;
-			const el = element?.closest('a, img') as HTMLElement | null;
-			if (!el || (containerEl && !containerEl.contains(el))) return null;
-			return { type: el.tagName === 'A' ? 'link' : 'image', el };
+			return resolveBubbleTarget(element, containerEl);
 		} catch {
 			return null;
 		}
@@ -498,12 +538,17 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 
 	/**
 	 * Whether the press landed in a text field. The three modifier-combo
-	 * branches below (Ctrl+K, Alt+Shift+T, Ctrl+F) all need this half of the
-	 * typing guard; it is one local rather than three copies of the same two
-	 * lines. It tests the composed target, not `e.target` — this listener is
+	 * branches below (Ctrl+K, Alt+Shift+T, Ctrl+F) plus the ContextMenu key
+	 * and the portal keydown bridge all need this half of the typing guard.
+	 * It tests the composed target, not `e.target` — this listener is
 	 * bound to the wrapper in edit mode but to `document` in readonly, and for
 	 * the latter the target is retargeted to the shadow HOST inside a shadow
 	 * root, so `e.target.closest(...)` never matches.
+	 *
+	 * ONE local, called at all five sites. It used to be one local for two of
+	 * them with the other three re-deriving the same two lines inline, under a
+	 * comment here claiming there were no copies — the seam existed, it just
+	 * wasn't used.
 	 */
 	function inTextField(e: KeyboardEvent): boolean {
 		const target = composedElementFromEvent(e);
@@ -514,20 +559,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		const contextKey = e.key === 'ContextMenu' || e.key === 'F10';
 		if (contextKey) {
 			if (!deps.getMenus().enabled) return;
+			if (inTextField(e)) return;
 			const target = composedElementFromEvent(e);
-			if (target?.closest?.(TEXT_FIELD_SELECTOR)) return;
 			const editable = target?.closest?.(CONTENTEDITABLE_SELECTOR);
 			if (editable && !containerEl?.contains(editable)) return;
-			const eventTarget = target?.closest?.('a, img') as HTMLElement | null;
-			const eventContextTarget =
-				eventTarget && containerEl?.contains(eventTarget)
-					? {
-							type: eventTarget.tagName === 'A' ? ('link' as const) : ('image' as const),
-							el: eventTarget
-						}
-					: null;
+			// No press-section gate here — see `pressBubbleTarget`: the keyboard
+			// route to a bubble must not be closed off by the pointer config.
+			const contextTarget =
+				pressBubbleTarget(e, deps, PRESS_ANYWHERE) ?? contextTargetAtSelection(editor);
 			e.preventDefault();
-			const contextTarget = eventContextTarget ?? contextTargetAtSelection(editor);
 			if (contextTarget) bubble.openContextMenu(contextTarget.type, contextTarget.el);
 			else if (typeof editor.isActive === 'function' && editor.isActive('table'))
 				bubble.openTableMenu();
@@ -595,7 +635,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// to `isTypingTarget`; the selector lists themselves are shared with
 			// it (see roving.ts) so the FLAVORS cannot drift.
 			const t = composedElementFromEvent(e);
-			if (t?.closest?.(TEXT_FIELD_SELECTOR)) return;
+			if (inTextField(e)) return;
 			const foreignEditable = t?.closest?.(CONTENTEDITABLE_SELECTOR) as HTMLElement | null;
 			if (foreignEditable && !containerEl?.contains(foreignEditable)) return;
 			// Readonly binds on `document` (shortcuts must work wherever focus
@@ -654,7 +694,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			if (!menu) return;
 			const owner = menu.getAttribute('data-ed-editor-owner');
 			if (owner && owner !== editorOwnerId) return;
-			if (t?.closest?.(TEXT_FIELD_SELECTOR)) return;
+			if (inTextField(e)) return;
 			e.preventDefault();
 			e.stopPropagation();
 			openFindBar();

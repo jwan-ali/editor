@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
+	import { setAriaControls } from '../menu-dom';
 
 	// Shared floating-panel chrome: one home for the `ed-panel` wrapper
 	// across MenuPanel / PalettePanel / TableGrid / the toolbar link form
@@ -43,20 +44,11 @@
 	//
 	// An effect, not a read at mount: `createFormIds` allocates in `onMount`, so
 	// the id does not exist yet when the element first renders — reading it in
-	// `panelAction` silently wired nothing. The ownership check on teardown
-	// matters because the effect re-runs when the slot swaps to a different
-	// trigger, and the previous one must not keep a stale token.
-	$effect(() => {
-		const trigger = panel.openTriggerEl;
-		const id = ids.uid;
-		if (!trigger || !id) return;
-		trigger.setAttribute('aria-controls', id);
-		return () => {
-			if (trigger.getAttribute('aria-controls') === id) {
-				trigger.removeAttribute('aria-controls');
-			}
-		};
-	});
+	// `panelAction` silently wired nothing. `setAriaControls` returns the
+	// ownership-checked release, which matters because the effect re-runs when
+	// the slot swaps to a different trigger: the previous one must not keep a
+	// stale token, and must not strip the one its replacement just wrote.
+	$effect(() => setAriaControls(panel.openTriggerEl, ids.uid));
 </script>
 
 <div

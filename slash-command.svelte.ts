@@ -40,7 +40,7 @@ import { pickImageFile, uploadAndInsertImage } from './upload';
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 import { editorMount, syncPortalTheme } from './menu-dom';
 import { liveEditor } from './panel-focus';
-import { wrapIndex } from './roving';
+import { isNavKey, wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
 import { getSlashErrorHandler, getSlashUploadHandler } from './slash-handlers';
 import {
@@ -146,6 +146,11 @@ function ensureToggle(
 	}
 }
 
+/** Rows × columns for the slash palette's Table row. A constant because the
+ * row's visible description and the command it runs must agree; they were the
+ * same number written twice. */
+const SLASH_TABLE_SIZE = 3;
+
 export const slashCommands: SlashCommandItem[] = [
 	{
 		title: 'Paragraph',
@@ -231,13 +236,20 @@ export const slashCommands: SlashCommandItem[] = [
 	},
 	{
 		title: 'Table',
-		description: 'Insert a 3×3 table',
+		// The size is named once and used for BOTH the label and the command.
+		// They were the same number written twice, so changing what the command
+		// inserts left the row promising a different table.
+		description: `Insert a ${SLASH_TABLE_SIZE}×${SLASH_TABLE_SIZE} table`,
 		keywords: ['grid', 'cells'],
 		icon: Table2,
 		command: ({ editor, range }) => {
 			if (!deleteSlashQuery(editor, range)) return;
 			try {
-				editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+				editor
+					.chain()
+					.focus()
+					.insertTable({ rows: SLASH_TABLE_SIZE, cols: SLASH_TABLE_SIZE, withHeaderRow: true })
+					.run();
 			} catch {
 				return;
 			}
@@ -593,14 +605,14 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								exitSuggestion(view, slashCommandKey);
 								return true;
 							}
-							if (
-								(event.key === 'ArrowDown' ||
-									event.key === 'ArrowUp' ||
-									event.key === 'Home' ||
-									event.key === 'End') &&
-								(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
-							)
-								return false;
+							// `isNavKey` is the shared key SET; the modifier half is
+							// local and deliberately EXCLUDES shift, because shift is
+							// load-bearing for the Tab branch just above (Shift+Tab
+							// dismisses the suggestion without selecting) — so this is
+							// not a plain `isRovingNavKey` call. The set was spelled out
+							// here as a four-way enumeration, which is how a future
+							// navigation key would reach every panel and be dropped here.
+							if (isNavKey(event) && (event.ctrlKey || event.metaKey || event.altKey)) return false;
 							if (event.key === 'ArrowDown') {
 								event.preventDefault();
 								stepSelectable(state, 1);

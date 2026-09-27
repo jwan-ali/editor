@@ -19,6 +19,7 @@ import {
 } from './constants';
 import { SAFE_IMAGE_MIME_RE } from './safe-content';
 import { liveEditor } from './panel-focus';
+import { createTimeout } from './state/defer';
 
 /**
  * Upload outcome: `{ url }` on success, `{ error }` on failure. An empty
@@ -147,26 +148,22 @@ export function pickImageFile(
 		input.tabIndex = -1;
 		let settled = false;
 		let pickerBlurred = false;
-		let focusGraceTimer: number | undefined;
-		// Declared BEFORE `settle` (and before the handlers it references),
-		// which is the point: `settle` closes over both, and the previous order
-		// left them ~45 lines below their first reader — safe on every path as
-		// written, and an immediate `ReferenceError` the day `input.click()` or
-		// the listener block moves up.
-		let fallbackTimer: number | undefined;
-		// `let` + a later assignment (not `const` in place): the ceiling's
-		// callback closes over `settle`, so arming it here would read `settle`
-		// before its `const` initializer. It is never reassigned — the
-		// `prefer-const` rule is disabled for this one line with that as the
-		// reason, rather than restoring the TDZ trap.
-		// eslint-disable-next-line prefer-const
-		let ceilingTimer: number | undefined;
+		// `createTimeout` handles rather than raw ids — see `state/defer.ts`.
+		// Beyond removing the repeated clear-then-reassign, this dissolves the
+		// TDZ hazard the ids carried: `settle` and the handlers below close over
+		// these, and arming any of them in place would have read `settle` before
+		// its `const` initializer. The old comment said so and paid for it with
+		// an `eslint-disable prefer-const`; a handle has no initializer to
+		// order, so the ordering constraint is simply gone.
+		const focusGraceTimer = createTimeout();
+		const fallbackTimer = createTimeout();
+		const ceilingTimer = createTimeout();
 		const settle = (file: File | null) => {
 			if (settled) return;
 			settled = true;
-			window.clearTimeout(fallbackTimer);
-			window.clearTimeout(ceilingTimer);
-			window.clearTimeout(focusGraceTimer);
+			fallbackTimer.clear();
+			ceilingTimer.clear();
+			focusGraceTimer.clear();
 			window.removeEventListener('focus', onWindowFocus);
 			window.removeEventListener('blur', onWindowBlur);
 			signal?.removeEventListener('abort', onAbort);
@@ -186,10 +183,8 @@ export function pickImageFile(
 			// dialog closed with no event — settle on the grace path, and
 			// restart the fallback so a post-blur stall still has a backstop
 			// short of the 5-minute ceiling.
-			window.clearTimeout(fallbackTimer);
-			fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
-			window.clearTimeout(focusGraceTimer);
-			focusGraceTimer = window.setTimeout(() => {
+			fallbackTimer.set(onFallbackTimer, FALLBACK_CANCEL_MS);
+			focusGraceTimer.set(() => {
 				if (!settled) settle(input.files?.[0] ?? null);
 			}, FOCUS_GRACE_MS);
 		};
@@ -199,7 +194,7 @@ export function pickImageFile(
 			// running behind it). The ceiling stays armed — it is the only
 			// backstop in focus-swallowing webviews; normal browsers settle
 			// via the re-armed fallback / focus-grace above.
-			window.clearTimeout(fallbackTimer);
+			fallbackTimer.clear();
 		};
 		// Settles from whatever the input already holds, never from "there is
 		// no file yet". That distinction is the whole reason this path exists:
@@ -211,8 +206,8 @@ export function pickImageFile(
 		const onFallbackTimer = () => {
 			if (!settled) settle(input.files?.[0] ?? null);
 		};
-		fallbackTimer = window.setTimeout(onFallbackTimer, FALLBACK_CANCEL_MS);
-		ceilingTimer = window.setTimeout(() => settle(null), PICKER_CEILING_MS);
+		fallbackTimer.set(onFallbackTimer, FALLBACK_CANCEL_MS);
+		ceilingTimer.set(() => settle(null), PICKER_CEILING_MS);
 		window.addEventListener('blur', onWindowBlur);
 		input.addEventListener('change', () => settle(input.files?.[0] ?? null));
 		input.addEventListener('cancel', () => settle(null));
@@ -266,7 +261,8 @@ export async function uploadImageFile(
 	let timedOut = false;
 	const abortRequest = () => requestController.abort();
 	signal?.addEventListener('abort', abortRequest, { once: true });
-	const timeout = setTimeout(() => {
+	const uploadTimeout = createTimeout();
+	uploadTimeout.set(() => {
 		timedOut = true;
 		requestController.abort();
 	}, UPLOAD_FETCH_TIMEOUT_MS);
@@ -308,7 +304,7 @@ export async function uploadImageFile(
 		console.error('Editor: image upload failed.', err);
 		return { error: IMAGE_UPLOAD_FAILED_MESSAGE };
 	} finally {
-		clearTimeout(timeout);
+		uploadTimeout.clear();
 		signal?.removeEventListener('abort', abortRequest);
 	}
 }
@@ -382,17 +378,14 @@ export async function uploadAndInsertImage(
 		// cancelled — a callback that settles later is harmless here, because
 		// `signal?.aborted` / the `result` check below drop a stale answer, and
 		// `finally` has already detached the listener by then.
-		let ceiling: ReturnType<typeof setTimeout> | undefined;
+		const ceiling = createTimeout();
 		const bounded = new Promise<UploadResult>((resolve) => {
-			ceiling = setTimeout(
-				() => resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE }),
-				UPLOAD_FETCH_TIMEOUT_MS
-			);
+			ceiling.set(() => resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE }), UPLOAD_FETCH_TIMEOUT_MS);
 		});
 		try {
 			result = await Promise.race([upload(file, signal), bounded]);
 		} finally {
-			clearTimeout(ceiling);
+			ceiling.clear();
 		}
 	} catch (err) {
 		console.error('Editor: image upload failed.', err);

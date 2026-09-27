@@ -120,7 +120,7 @@ async function inlineLocalExportImages(
 	}
 	const content: JSONContent[] = [];
 	if (Array.isArray(source.content)) {
-		if (depth > MAX_CONTENT_DEPTH) {
+		if (depth > MAX_CONTENT_WALK_DEPTH) {
 			// Past the cap: keep the subtree verbatim (no descent, no
 			// embedding) so a pathological document renders truncated rather
 			// than overflowing the stack.
@@ -156,12 +156,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * walkers truncate so a pathological document renders instead of vanishing,
  * `hasSafeContentAttributes` accepts the subtree uninspected because every
  * caller schema-validates first — but all of them now answer "is this deeper
- * than the cap?" with the same comparison.
+ * than the cap?" with the same comparison. They use the one imported name
+ * directly: it used to be re-aliased to `MAX_CONTENT_DEPTH` here, and a second
+ * name for a value the whole module shares is the exact shape of thing that
+ * later drifts, even when it does not today.
  */
-const MAX_CONTENT_DEPTH = MAX_CONTENT_WALK_DEPTH;
 
 function isContentNode(value: unknown, depth = 0): value is JSONContent {
-	if (depth > MAX_CONTENT_DEPTH) return false;
+	if (depth > MAX_CONTENT_WALK_DEPTH) return false;
 	if (!isRecord(value) || typeof value.type !== 'string') return false;
 	if (value.content !== undefined && !Array.isArray(value.content)) return false;
 	if (value.attrs !== undefined && !isRecord(value.attrs)) return false;
@@ -179,7 +181,7 @@ export function sanitizeExportImages(node: JSONContent, depth = 0): JSONContent 
 		// dropped, because this exporter can only inline bytes it can read.
 		if (!(src.startsWith(LOCAL_UPLOAD_PREFIX) || SAFE_DATA_IMAGE_RE.test(src))) attrs.src = '';
 	}
-	if (depth > MAX_CONTENT_DEPTH) {
+	if (depth > MAX_CONTENT_WALK_DEPTH) {
 		// Too deep to inspect further: drop the subtree rather than recurse.
 		const { content: _dropped, ...shallow } = source;
 		return { ...shallow, ...(Object.keys(attrs).length ? { attrs } : {}) } as JSONContent;
@@ -230,6 +232,10 @@ function safeParseContent(content: string): JSONContent {
  * exotic), so a host budgeting a filename from the cap would be off by one
  * unit per surrogate pair).
  */
+// Exported for `convert.test.ts`, which cross-checks it against the IMPORT
+// caps (the export ceiling must exceed the import HTML ceiling). `server/` has
+// no barrel by design, so there is no rewiring seam behind the keyword — see
+// the budget-block note in `convert.ts`.
 export const MAX_DOCX_EXPORT_BYTES = 100 * 1024 * 1024;
 
 type CachedExportImage = { src: string; bytes: number };

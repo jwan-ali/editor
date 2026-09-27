@@ -9,7 +9,9 @@ import {
 	elementFromPointFor,
 	isDetached,
 	mountFromElement,
+	resolveBubbleTarget,
 	selectElement,
+	setAriaControls,
 	selectImageElement
 } from './menu-dom';
 
@@ -234,5 +236,120 @@ describe('isDetached', () => {
 		expect(isDetached({})).toBe(false);
 		expect(isDetached(null)).toBe(false);
 		expect(isDetached(undefined)).toBe(false);
+	});
+});
+
+describe('resolveBubbleTarget', () => {
+	function build() {
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		container.appendChild(link);
+		const img = document.createElement('img');
+		img.setAttribute('src', '/a.png');
+		container.appendChild(img);
+		// A link MARK spanning an image — legal ProseMirror, and what
+		// `applyLink` on an image selection produces.
+		const nested = document.createElement('a');
+		nested.setAttribute('href', 'https://example.com/nested');
+		const inner = document.createElement('img');
+		inner.setAttribute('src', '/b.png');
+		nested.appendChild(inner);
+		container.appendChild(nested);
+		return { container, link, img, nested, inner };
+	}
+
+	it('prefers the LINK for a link that wraps an image', () => {
+		// The regression: `closest('a, img')` returns the NEARER match, so a
+		// tap on a linked image opened the IMAGE bubble while a mouse click on
+		// the same pixels opened the LINK one. The link is what the press
+		// activates, so it wins.
+		const { inner, nested } = build();
+		expect(resolveBubbleTarget(inner)).toEqual({ type: 'link', el: nested });
+	});
+
+	it('resolves a bare image and a bare link from the element itself', () => {
+		const { link, img } = build();
+		expect(resolveBubbleTarget(link)).toEqual({ type: 'link', el: link });
+		expect(resolveBubbleTarget(img)).toEqual({ type: 'image', el: img });
+		// A text node's parent, the shape `contextTargetAtSelection` passes.
+		const holder = document.createElement('span');
+		holder.appendChild(document.createTextNode('x'));
+		link.appendChild(holder);
+		expect(resolveBubbleTarget(holder)).toEqual({ type: 'link', el: link });
+	});
+
+	it('rejects a target outside the container, and accepts everything without one', () => {
+		const { container, link } = build();
+		const elsewhere = document.createElement('a');
+		elsewhere.setAttribute('href', 'https://other.example');
+		document.body.appendChild(elsewhere);
+		// A press on page chrome must not open THIS editor's bubble for the
+		// chrome's own links.
+		expect(resolveBubbleTarget(elsewhere, container)).toBeNull();
+		expect(resolveBubbleTarget(elsewhere, null)).toEqual({ type: 'link', el: elsewhere });
+		expect(resolveBubbleTarget(link, container)).toEqual({ type: 'link', el: link });
+		elsewhere.remove();
+	});
+
+	it('answers null for a target that is not a link or an image', () => {
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const para = document.createElement('p');
+		container.appendChild(para);
+		expect(resolveBubbleTarget(para, container)).toBeNull();
+		expect(resolveBubbleTarget(null, container)).toBeNull();
+		expect(resolveBubbleTarget(undefined)).toBeNull();
+	});
+});
+
+describe('setAriaControls', () => {
+	function trigger() {
+		const el = document.createElement('button');
+		document.body.appendChild(el);
+		return el;
+	}
+
+	it('sets the pair and releases exactly what it set', () => {
+		const t = trigger();
+		const release = setAriaControls(t, 'ed-panel-1');
+		expect(t.getAttribute('aria-controls')).toBe('ed-panel-1');
+		release();
+		expect(t.hasAttribute('aria-controls')).toBe(false);
+	});
+
+	it('does not strip a value a replacement surface has since written', () => {
+		// The load-bearing property, and the one every hand-written copy risked:
+		// a surface tearing down asynchronously must not remove the token its
+		// replacement just claimed. In the table handles this stranded the row
+		// handle's copy forever, pointing at an id no longer in the DOM.
+		const t = trigger();
+		const release = setAriaControls(t, 'ed-tblbubble-1');
+		t.setAttribute('aria-controls', 'ed-tblbubble-2');
+		release();
+		expect(t.getAttribute('aria-controls')).toBe('ed-tblbubble-2');
+	});
+
+	it('is a no-op for a missing trigger or id, and safe to release twice', () => {
+		expect(() => setAriaControls(null, 'x')()).not.toThrow();
+		expect(() => setAriaControls(undefined, undefined)()).not.toThrow();
+		const t = trigger();
+		const release = setAriaControls(t, null);
+		expect(t.hasAttribute('aria-controls')).toBe(false);
+		expect(() => release()).not.toThrow();
+		const real = setAriaControls(t, 'y');
+		real();
+		expect(() => real()).not.toThrow();
+		expect(t.hasAttribute('aria-controls')).toBe(false);
+	});
+
+	it('survives a detached trigger instead of throwing', () => {
+		const t = trigger();
+		const release = setAriaControls(t, 'z');
+		// jsdom's getAttribute does not throw on a detached node, so assert the
+		// contract that matters: the release is callable and the DOM is untouched.
+		t.remove();
+		expect(() => release()).not.toThrow();
 	});
 });

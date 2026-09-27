@@ -39,11 +39,25 @@ export const MAX_DOCX_IMAGES = 100;
 export const MAX_DOCX_IMAGE_BYTES = 50 * 1024 * 1024;
 export const MAX_DOCX_CONTENT_BYTES = MAX_IMPORT_CONTENT_BYTES;
 export const MAX_DOCX_HTML_BYTES = 20 * 1024 * 1024;
+/** The budget block as a whole: `server/` has no barrel by design (server code
+ * must never reach a client chunk), so there is no `internals`-style seam
+ * behind these `export` keywords — they are here for the IMPORTING ROUTE and
+ * for `convert.test.ts`, and nothing else. That is a deliberate trade, not
+ * dead surface: `MAX_DOCX_ENTRIES` and `MAX_DOCX_UNCOMPRESSED_BYTES` are
+ * asserted as boundary values (`cap + 1`) and cross-checked against each other,
+ * which a test cannot do without reading the numbers from here. The two
+ * archive helpers below are the same story one level up — a 40-line ZIP guard
+ * and a metadata validator, unit-tested directly rather than only through the
+ * route. Do not de-export any of them to tidy the surface; that only moves the
+ * magic numbers into the test. */
 export const MAX_DOCX_ENTRIES = 10_000;
 export const MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
 
 const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
 
+/** Exported for the same reason as the caps above: the malformed-metadata
+ * branch is unit-tested directly, and it is the branch a route can least
+ * afford to have regress. */
 export function sumDocxUncompressedBytes(entries: readonly unknown[]): number {
 	return entries.reduce<number>((total, entry) => {
 		if ((entry as { dir?: unknown } | null)?.dir === true) return total;
@@ -116,6 +130,9 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
 	});
 }
 
+/** Exported for the same reason as the caps above: this is the 40-line ZIP
+ * guard, and its own ceiling argument is what makes each of its three failure
+ * branches reachable in a test without building a 200 MB archive. */
 export async function assertDocxArchiveSize(
 	entries: readonly unknown[],
 	maxBytes = MAX_DOCX_UNCOMPRESSED_BYTES

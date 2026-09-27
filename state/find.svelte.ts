@@ -9,6 +9,7 @@ import type { Editor } from '@tiptap/core';
 import { getViewport } from '../placement';
 import { deferDocumentRefocus, isSameLiveEditor, liveEditor } from '../panel-focus';
 import { createRafCoalescer } from './raf-coalesce';
+import { createTimeout } from './defer';
 import type { MenuId, PanelState } from './panel.svelte';
 
 /** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
@@ -216,28 +217,23 @@ export function createFindState(opts: {
 	// every close (and `destroy`) invalidates the outstanding ones, so a
 	// close → reopen race cannot let a stale frame focus or seed the new bar.
 	let openEpoch = 0;
-	let findDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+	// `createTimeout` — see `state/defer.ts`. `pending` replaces the
+	// `!== undefined` test this used to carry in three places.
+	const findDebounceTimer = createTimeout();
 
 	function cancelFindDebounce() {
-		if (findDebounceTimer !== undefined) {
-			clearTimeout(findDebounceTimer);
-			findDebounceTimer = undefined;
-		}
+		findDebounceTimer.clear();
 	}
 
 	/** Debounced typing path for the find input (see FIND_DEBOUNCE_MS).
 	 * Rapid keystrokes collapse into one search; a pending search is dropped
 	 * on close/destroy so a torn-down bar never searches into a dead editor. */
 	function applyFindTermDebounced() {
-		cancelFindDebounce();
-		findDebounceTimer = setTimeout(() => {
-			findDebounceTimer = undefined;
-			applyFindTerm();
-		}, FIND_DEBOUNCE_MS);
+		findDebounceTimer.set(applyFindTerm, FIND_DEBOUNCE_MS);
 	}
 
 	function flushFindTerm() {
-		if (findDebounceTimer === undefined) return;
+		if (!findDebounceTimer.pending) return;
 		cancelFindDebounce();
 		applyFindTerm();
 	}
@@ -442,6 +438,10 @@ export function createFindState(opts: {
 		openEpoch++;
 		scrollCoalescer.destroy();
 		cancelFindDebounce();
+		// `destroy`, not `clear`: the bar can be REOPENED, so this store's
+		// teardown is only real for the component — and a pending debounce that
+		// fired afterwards would search into a dead editor.
+		findDebounceTimer.destroy();
 	}
 
 	// -------------------------------------------------------------------------
@@ -578,7 +578,13 @@ export function createFindState(opts: {
 		syncFindState,
 		applyFindTerm,
 		applyFindTermDebounced,
-		flushFindTerm,
+		// `flushFindTerm` is deliberately NOT exposed: it exists for the two
+		// internal paths that must apply a pending debounced term BEFORE a
+		// programmatic option/step/replace read the extension (a keystroke
+		// followed immediately by Enter must step the match the user can see).
+		// It had no caller outside this module and no test, so the exposure was
+		// an unreachable, unfenced surface entry — a rewire host that reached for
+		// it would get a second, racing way to drive the term.
 		setReplaceTerm,
 		toggleFindOption,
 		stepFind,

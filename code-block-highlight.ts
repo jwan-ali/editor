@@ -16,12 +16,19 @@ import {
 	composedActiveElement,
 	composedElementFromEvent,
 	mountFromElement,
+	setAriaControls,
 	syncPortalTheme
 } from './menu-dom';
 import { liveEditor } from './panel-focus';
 import { handleMenuKeys } from './roving';
 import { createRafCoalescer } from './state/raf-coalesce';
-import { attachBelowOrFlipAbove, clampLeft, CODE_LANG_MENU_GAP_PX, getViewport } from './placement';
+import {
+	attachBelowOrFlipAbove,
+	clampLeft,
+	CODE_LANG_MENU_GAP_PX,
+	getViewport,
+	scrollItemIntoContainer
+} from './placement';
 import { MAX_CONTENT_WALK_DEPTH } from './safe-content';
 
 // highlight.js grammars — `common` (~35 grammars) ships synchronously with
@@ -405,21 +412,9 @@ export function buildLanguageMenu(opts: {
 	// Trigger wiring: the picker button owns the open listbox while mounted.
 	// Removed again on close (see the wrapped onClose below and the node
 	// view's own close paths, which remove the menu element directly).
-	if (opts.trigger) {
-		try {
-			opts.trigger.setAttribute('aria-controls', listEl.id);
-		} catch {
-			// Detached trigger — the menu still works, just unwired.
-		}
-	}
+	const releaseAriaControls = setAriaControls(opts.trigger, listEl.id);
 	const wrappedOnClose = () => {
-		try {
-			if (opts.trigger?.getAttribute('aria-controls') === listEl.id) {
-				opts.trigger.removeAttribute('aria-controls');
-			}
-		} catch {
-			// Detached trigger — nothing to unwire.
-		}
+		releaseAriaControls();
 		opts.onClose();
 	};
 
@@ -768,13 +763,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// Focus the current row so arrowing starts from the active language.
 		const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
 		current?.row.focus({ preventScroll: true });
-		if (current && menu && menuListEl) {
-			const listRect = menuListEl.getBoundingClientRect();
-			const rowRect = current.row.getBoundingClientRect();
-			if (rowRect.top < listRect.top) menuListEl.scrollTop -= listRect.top - rowRect.top;
-			else if (rowRect.bottom > listRect.bottom)
-				menuListEl.scrollTop += rowRect.bottom - listRect.bottom;
-		}
+		if (current && menu && menuListEl) scrollItemIntoContainer(menuListEl, current.row);
 	}
 
 	function close(refocusTrigger: boolean) {
@@ -786,15 +775,11 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		menuListEl = null;
 		// The factory sets aria-controls on open; direct-close paths (pick,
 		// click-away, destroy) bypass its wrapped onClose, so unwire here.
-		// The Escape/Tab path runs through wrappedOnClose first (harmless
-		// double-remove: it only removes when the id still matches).
-		try {
-			if (trigger && menuListId && trigger.getAttribute('aria-controls') === menuListId) {
-				trigger.removeAttribute('aria-controls');
-			}
-		} catch {
-			// Detached trigger — nothing to unwire.
-		}
+		// The Escape/Tab path runs through wrappedOnClose first, which is
+		// harmless precisely because `setAriaControls`'s release is
+		// ownership-checked — it only removes the token when the id still
+		// matches, so the second call is a no-op.
+		setAriaControls(trigger, menuListId)();
 		menuListId = null;
 		// Release the row BUTTONS (each with a cloned icon) the removed menu
 		// held. Two references to them, not one: `rows` is the node view's

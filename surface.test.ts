@@ -117,10 +117,15 @@ const REWIRING_SEAMS = [
 	'createHoverTracker',
 	'createToolbarState',
 	'createFormIds',
-	// Liveness / focus vocabulary.
+	'createRafCoalescer',
+	'createTimeout',
+	// Liveness / focus vocabulary. `focusEditor` is the synchronous reclaim
+	// seam every keyboard close has to use (the deferred half self-suppresses
+	// while the closing surface is still mounted).
 	'liveEditor',
 	'isSameLiveEditor',
 	'focusPanelOnOpen',
+	'focusEditor',
 	'deferDocumentRefocus',
 	'escapeToClose',
 	// Dispatch surface.
@@ -131,6 +136,7 @@ const REWIRING_SEAMS = [
 	'createEditorActions',
 	// Floating-surface math + roving.
 	'clampLeft',
+	'clampCenter',
 	'flipAboveBelow',
 	'getViewport',
 	'REPOSITION_EPSILON_PX',
@@ -140,11 +146,14 @@ const REWIRING_SEAMS = [
 	// The bubble trio: all three were absent from this seam.
 	'handleBubbleKeys',
 	'isRovingNavKey',
+	'isNavKey',
 	'bubbleFocusLatch',
 	// DOM seams.
 	'composedActiveElement',
 	'composedElementFromEvent',
 	'elementFromPointFor',
+	'setAriaControls',
+	'resolveBubbleTarget',
 	'editorMount',
 	'mountFromElement',
 	// Table geometry + the header-toggle state walk.
@@ -237,6 +246,38 @@ describe('internals rewiring seam', () => {
 		// extension set gets it from `internals` (asserted above).
 		expect(publicSurface).not.toHaveProperty('SafeLink');
 		expect(internals).toHaveProperty('SafeLink');
+	});
+
+	it('reaches the *Deferred refresh seam structurally, and the pair stays a pair', () => {
+		// The two per-keystroke coalescing helpers have NO production caller —
+		// `mount-editor.ts` coalesces `transaction`/`selectionUpdate` through its
+		// own shared frame so the bubble and toolbar reads land together. They
+		// are the rewire seam for a host that replaces the shell, and they are
+		// reachable ONLY through the factory return types: nothing else in the
+		// repo references the exposure lines, so deleting one is silent, and
+		// `REWIRING_SEAMS` above cannot see a store member at all.
+		const toolbar: Record<string, unknown> = internals.createToolbarState(() => null);
+		const bubble: Record<string, unknown> = internals.createContextMenuState({
+			getEditor: () => null,
+			getContainerEl: () => null,
+			getReadonly: () => false,
+			getOpenMenu: () => null
+		});
+		for (const [store, name] of [
+			[toolbar, 'refreshToolbarDeferred'],
+			[bubble, 'refreshContextMenuDeferred']
+		] as const) {
+			expect(typeof store[name], name).toBe('function');
+			// …and its immediate sibling, or a host that swaps one for the other
+			// has no seam to reach.
+			expect(typeof store[name.replace('Deferred', '')], name.replace('Deferred', '')).toBe(
+				'function'
+			);
+		}
+		// Both are covered by their own state tests; neither may leave a queued
+		// frame behind on teardown.
+		(toolbar.destroy as () => void)();
+		(bubble.destroy as () => void)();
 	});
 
 	it('does not re-export the runtime language catalog (barrel owns it)', () => {
