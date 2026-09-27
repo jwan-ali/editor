@@ -9,7 +9,7 @@
 import type { EditorMenusConfig } from '../editor-menus';
 import { composedElementFromEvent, elementFromPointFor, isDetached } from '../menu-dom';
 import { HOVER_CLOSE_GRACE_MS } from '../placement';
-import type { ContextMenuState } from './context-menu.svelte';
+import type { ContextMenuTarget } from './context-menu.svelte';
 
 export function createHoverTracker(opts: {
 	/** Resolved menu config (never undefined). */
@@ -17,7 +17,7 @@ export function createHoverTracker(opts: {
 	getContainerEl: () => HTMLElement | null | undefined;
 	isFormOpen?: () => boolean;
 	/** Current bubble, if any — grace-close applies to link/image menus only. */
-	getMenu: () => ContextMenuState | null;
+	getMenu: () => ContextMenuTarget | null;
 	/** The bubble's DOM element (a pointer over the menu counts as "on it"). */
 	getMenuEl: () => HTMLDivElement | null;
 	/** Open the bubble for a link/image (after the config's showDelay). */

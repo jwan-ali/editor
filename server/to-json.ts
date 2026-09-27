@@ -16,6 +16,7 @@ import type { Extensions } from '@tiptap/core';
 import { createNodeFromContent, getSchema } from '@tiptap/core';
 import type { Schema } from '@tiptap/pm/model';
 import { hasSafeContentAttributes } from '../safe-content';
+import { MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from '../constants';
 
 let managerPromise: Promise<MarkdownManager> | null = null;
 let schemaPromise: Promise<Schema> | null = null;
@@ -68,7 +69,7 @@ async function getManager(): Promise<MarkdownManager> {
  * `$lib/editor/server/to-json` — `server/` has no barrel by intent (server
  * code must never leak into the client barrel).
  */
-export const MAX_MARKDOWN_BYTES = 10 * 1024 * 1024;
+export const MAX_MARKDOWN_BYTES = MAX_IMPORT_CONTENT_BYTES;
 
 /**
  * Convert imported markdown to the stored JSON document. Empty documents
@@ -78,9 +79,7 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
 	const bytes =
 		typeof Buffer !== 'undefined' ? Buffer.byteLength(markdown, 'utf8') : markdown.length * 3;
 	if (bytes > MAX_MARKDOWN_BYTES) {
-		throw new Error(
-			`Import too large (${(bytes / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_MARKDOWN_BYTES / 1024 / 1024} MB).`
-		);
+		throw new Error(oversizeMessage('Import', bytes, MAX_MARKDOWN_BYTES));
 	}
 	const manager = await getManager();
 	const doc = manager.parse(markdown);

@@ -348,7 +348,7 @@ export function resolveMenuActions(
 	for (const id of ids) {
 		if (seen.has(id)) continue;
 		seen.add(id);
-		const action = Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
+		const action = lookupContextAction(id);
 		if (action && isReadonly && !action.readonlySafe) {
 			if (import.meta.env.DEV)
 				console.warn(
@@ -359,8 +359,7 @@ export function resolveMenuActions(
 		if (action) actions.push(action);
 		// A config typo must not silently render a shorter menu: dev-warn so
 		// the missing action is found, while production keeps rendering.
-		else if (import.meta.env.DEV)
-			console.warn(`Editor: unknown context-menu action "${id}" — dropped.`);
+		else if (import.meta.env.DEV) console.warn(unknownContextActionWarning(id));
 	}
 	return actions;
 }
@@ -373,6 +372,28 @@ export function resolveMenuActions(
 // registration keeps working — only the entries are sealed.
 for (const action of Object.values(contextMenuRegistry)) Object.freeze(action);
 const builtInActions = new Map(Object.entries(contextMenuRegistry));
+
+/**
+ * Resolve a config action id against the registry.
+ *
+ * `Object.hasOwn` rather than a bare `registry[id]` truthiness test, so a
+ * prototype key (`toString`, `constructor`) can never resolve to an action.
+ * Five call sites spelled this themselves — `resolveMenuActions`, the dispatch
+ * surface, and the table-handle band's two resolvers — which is how the same
+ * lookup ended up with two different miss behaviours.
+ */
+export function lookupContextAction(id: string): ContextMenuAction | undefined {
+	return Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
+}
+
+/**
+ * The DEV warning for a config id the registry does not know, so a typo cannot
+ * silently render a shorter menu. One string: the menu resolver and the
+ * table-handle band resolver each spelled their own copy of it.
+ */
+export function unknownContextActionWarning(id: string): string {
+	return `Editor: unknown context-menu action "${id}" — dropped.`;
+}
 
 /**
  * Register a custom context-menu action (host extension point). The entry is

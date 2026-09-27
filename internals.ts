@@ -8,6 +8,11 @@
 // changes. Import from `$lib/editor/internals` explicitly.
 
 // --- State (for a host that wants to rewire) ---
+// The whole-graph factory, for a host replacing `Editor.svelte` with its own
+// shell. Its return type rides along so the seam is nameable without
+// instantiating it — the same `XState = ReturnType<typeof createXState>`
+// convention every other state module here follows.
+export { createEditorShellState, type EditorShellState } from './state/shell.svelte';
 export {
 	createPanelState,
 	type PanelState,
@@ -30,7 +35,14 @@ export {
 	FIND_SEED_MAX_CHARS,
 	type FindState
 } from './state/find.svelte';
-export { createContextMenuState, type ContextMenuStore } from './state/context-menu.svelte';
+// Both names: the store AND the bubble descriptor. `createHoverTracker` below
+// takes a `getMenu: () => ContextMenuTarget | null`, so re-exporting only the
+// store left this seam unusable without a deep import of the state module.
+export {
+	createContextMenuState,
+	type ContextMenuState,
+	type ContextMenuTarget
+} from './state/context-menu.svelte';
 export { createTooltipState, type TooltipState } from './state/tooltip.svelte';
 export { createTableGridState, TABLE_GRID_SIZE, TABLE_GRID_CELLS } from './state/table-grid.svelte';
 export { createUploadState, type UploadState } from './state/upload.svelte';
@@ -158,7 +170,7 @@ export {
 } from './link-url';
 
 // --- Panel chrome (for a host that re-skins floating panels) ---
-// All four exports, not two: `escapeToClose` is the Escape handler every
+// All FIVE exports, not two: `escapeToClose` is the Escape handler every
 // shared form control wires (LinkForm, ImageForm), and `isSameLiveEditor` is
 // this module's single home for the "same live editor" identity guard that
 // both state stores read. A rewiring host had to deep-import `../panel-focus`
@@ -175,6 +187,8 @@ export {
 export {
 	ROVE_BUTTON_SELECTOR,
 	BUBBLE_ROVE_SELECTOR,
+	TEXT_FIELD_SELECTOR,
+	CONTENTEDITABLE_SELECTOR,
 	wrapIndex,
 	roveFocus,
 	focusEdge,
@@ -196,6 +210,7 @@ export {
 	HOVER_CLOSE_GRACE_MS,
 	TOOLTIP_DELAY_MS,
 	TOUCH_FOCUS_QUIET_MS,
+	MOUNT_WAIT_FRAMES,
 	SLASH_POPUP_Z_INDEX,
 	PANEL_GAP_PX,
 	PANEL_UNANCHORED_TOP_OFFSET_PX,
@@ -217,5 +232,7 @@ export {
 // duration, and that block is geometry. Its single home is `./clipboard`,
 // which `pure.ts` also re-exports — two paths, not the four it had (owner, a
 // `placement` re-export, this file, `pure.ts`), any of which a host could
-// have picked and then had invalidated by an edit to another.
+// have picked and then had invalidated by an edit to another. This file
+// re-exports it anyway so a host rewiring the floating surfaces has ONE place
+// to look; the placement block's comment says the same thing.
 export { COPY_FLASH_MS } from './clipboard';

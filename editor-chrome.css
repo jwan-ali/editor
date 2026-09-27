@@ -4,10 +4,11 @@
 
 /* Tokens imported from ./tokens.css — not repeated here. */
 
-/* Host override contract: the `:where(.tiptap-wrap) button` reset is
-   zero-specificity, so a ported host's plain-class rules already win without
-   specificity battles. Keep new selectors at a single class (0,1,0) and rely
-   on source order — never specificity — when one surface tweaks another's rule.
+/* Host override contract: the `.tiptap-wrap :where(button)` reset is
+   single-class (0,1,0) with the element zeroed, so a ported host's plain-class
+   rules win without specificity battles. Keep new selectors at a single class
+   (0,1,0) and rely on source order — never specificity — when one surface
+   tweaks another's rule.
 
    This is the OPPOSITE policy to the scope contract at the top of
    editor-floating.css (prefix with `.tiptap-wrap`, i.e. (0,2,0)), and the
@@ -22,9 +23,16 @@
    ones the second). Intentional duplication, not dead code. */
 
 /* ── Shared primitives ──────────────────────────────────── */
-/* Zero-specificity reset: `:where` keeps this at 0,0,0 so bare-class button
-   rules below win without the `button.`-prefix ladder. */
-:where(.tiptap-wrap) button {
+/* Button reset. The wrap is a REAL class and the element is `:where`d, so this
+   sits at the file's stated single-class (0,1,0) target and every `button.ed-*`
+   rule below (0,1,1) still wins without a specificity ladder.
+
+   The wrap must NOT be `:where`d: `:where` does not merely zero a selector's
+   weight, it DELETES the requirement. The unscoped form this replaced matched
+   every button in the host document, flattening them with the same
+   `background: none; border: none; padding: 0` the editor wants only on its
+   own chrome. */
+.tiptap-wrap :where(button) {
 	font: inherit;
 	color: inherit;
 	background: none;
@@ -32,15 +40,24 @@
 	padding: 0;
 	cursor: pointer;
 }
-/* Shared focus ring. `:where` on BOTH the wrap and the pseudo-class keeps
-   this at (0,1,0) instead of (0,2,1): `:focus-visible` is a pseudo-CLASS, so
-   the un-`:where`d version of this rule tied exactly with
-   `button.ed-item:focus-visible` and `button.ed-tcell:focus-visible` in
-   editor-floating.css — both of which set a different `outline-offset` and
-   carry comments saying they are "the same 2px ring". They won only because
-   floating loads after chrome, so re-ordering the barrel silently flipped
-   every menu row's and grid cell's focus ring from inset to outset. */
-:where(.tiptap-wrap) :where(button, input, select, a):focus-visible {
+/* Shared focus ring. `:where` on the SUBJECT list keeps this at (0,2,0)
+   instead of (0,3,1): `:focus-visible` is a pseudo-CLASS, so an un-`:where`d
+   subject tied exactly with `button.ed-item:focus-visible` and
+   `button.ed-tcell:focus-visible` in editor-floating.css (both (0,2,1)) — they
+   set a different `outline-offset` and carry comments saying they are "the same
+   2px ring". They won only because floating loads after chrome, so re-ordering
+   the barrel silently flipped every menu row's and grid cell's focus ring from
+   inset to outset. (0,2,0) still loses to both.
+
+   The wrap stays a real class for the reason above — `:where(.tiptap-wrap)`
+   here matched every control in the host document, and `--ed-ring-outline` is
+   declared only on `.tiptap-wrap, .sc-portal, .sc-pop, .code-lang-menu`
+   (tokens.css), so the shorthand was invalid-at-computed-value-time out there
+   and resolved to `outline-style: none`: the editor's stylesheet ERASED focus
+   rings across the host app. The body-portalled families carry their own rings
+   (`.code-lang-opt:focus-visible` in editor-prose.css, `.sc-item:focus-visible`
+   in SlashCommandList.svelte). */
+.tiptap-wrap :where(button, input, select, a):focus-visible {
 	outline: var(--ed-ring-outline);
 	outline-offset: 1px;
 }
@@ -155,10 +172,10 @@ button.ed-linkcard-act:disabled {
 }
 
 /* Generic buttons (panels/forms). `button.` prefix is explicitness, not
-   specificity: the reset is `:where(.tiptap-wrap) button` (0,0,1), so a bare
-   class already wins. The prefix keeps button rules grouped and resistant
-   to host overrides. Applies to every `ed-btn*`/`ed-tbb`/`ed-trig`/
-   `ed-item`/`ed-cmb` button rule below. */
+   specificity: the reset is `.tiptap-wrap :where(button)` (0,1,0), so a bare
+   class wins on order and a `button.ed-*` rule (0,1,1) wins outright. The prefix
+   keeps button rules grouped and resistant to host overrides. Applies to every
+   `ed-btn*`/`ed-tbb`/`ed-trig`/`ed-item`/`ed-cmb` button rule below. */
 button.ed-btn {
 	display: inline-flex;
 	align-items: center;

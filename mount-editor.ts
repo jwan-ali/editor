@@ -16,10 +16,13 @@ import { isPaletteMenu } from './state/panel.svelte';
 import type { EditorFns } from './types';
 import type { UploadResult } from './upload';
 import type { PanelState } from './state/panel.svelte';
-import type { ContextMenuStore } from './state/context-menu.svelte';
+import type { ContextMenuState } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
+import { emptyDoc } from './safe-content';
+import { CONTENTEDITABLE_SELECTOR, TEXT_FIELD_SELECTOR } from './roving';
+import { liveEditor } from './panel-focus';
 import { closestEditorWrap, composedElementFromEvent } from './menu-dom';
 
 let lastReadonlyEditor: Editor | null = null;
@@ -41,7 +44,7 @@ export type EditorInstanceDeps = {
 	panel: PanelState;
 	/** The selection/link/image bubble store (named `bubble` to avoid colliding
 	 * with the dispatch-target `ctx` vocabulary in actions.ts). */
-	bubble: ContextMenuStore;
+	bubble: ContextMenuState;
 	toolbar: ToolbarState;
 	find: FindState;
 	onImageFiles: (files: File[]) => void;
@@ -102,13 +105,6 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 		return false;
 	}
 }
-/** Fresh fallback document for any content the schema cannot load. A
- * factory (not a shared const): the object is handed to tiptap's setContent,
- * which promises nothing about non-mutation, so each fallback gets its own. */
-function emptyDoc(): JSONContent {
-	return { type: 'doc', content: [] };
-}
-
 /** Surface a corrupt-content message to the host callback, else a breadcrumb. */
 function reportContentError(message: string, onError?: (message: string) => void): void {
 	try {
@@ -475,10 +471,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		if (contextKey) {
 			if (!deps.getMenus().enabled) return;
 			const target = composedElementFromEvent(e);
-			if (target?.closest?.('input, textarea')) return;
-			const editable = target?.closest?.(
-				'[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
-			);
+			if (target?.closest?.(TEXT_FIELD_SELECTOR)) return;
+			const editable = target?.closest?.(CONTENTEDITABLE_SELECTOR);
 			if (editable && !containerEl?.contains(editable)) return;
 			const eventTarget = target?.closest?.('a, img') as HTMLElement | null;
 			const eventContextTarget =
@@ -505,7 +499,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			e.key.toLowerCase() === 'k'
 		) {
 			const target = composedElementFromEvent(e);
-			if (target?.closest?.('input, textarea')) return;
+			if (target?.closest?.(TEXT_FIELD_SELECTOR)) return;
 			e.preventDefault();
 			panel.openMenuForced('link', panel.getTrigger('link'));
 			return;
@@ -535,15 +529,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// foreign contenteditables keep their native find. The editor's
 			// own document is exempt — it is contenteditable too, and matching
 			// it here made Ctrl+F unreachable with the caret in the text
-			// (edit mode binds on the wrapper that contains the editor).
-			// (The "typing target" flavors mirror `isTypingTarget` in
-			// roving.ts; the own-document exemption here is why the call
-			// sites are not shared.)
+			// (edit mode binds on the wrapper that contains the editor). That
+			// exemption is why these two lines cannot just call
+			// `isTypingTarget`; the selector lists themselves are shared with
+			// it (see roving.ts) so the FLAVORS cannot drift.
 			const t = composedElementFromEvent(e);
-			if (t?.closest?.('input, textarea')) return;
-			const foreignEditable = t?.closest?.(
-				'[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
-			) as HTMLElement | null;
+			if (t?.closest?.(TEXT_FIELD_SELECTOR)) return;
+			const foreignEditable = t?.closest?.(CONTENTEDITABLE_SELECTOR) as HTMLElement | null;
 			if (foreignEditable && !containerEl?.contains(foreignEditable)) return;
 			// Readonly binds on `document` (shortcuts must work wherever focus
 			// sits), so two readonly editors on one page would both answer a
@@ -601,7 +593,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			if (!menu) return;
 			const owner = menu.getAttribute('data-ed-editor-owner');
 			if (owner && owner !== editorOwnerId) return;
-			if (t?.closest?.('input, textarea')) return;
+			if (t?.closest?.(TEXT_FIELD_SELECTOR)) return;
 			e.preventDefault();
 			e.stopPropagation();
 			openFindBar();
@@ -611,7 +603,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 
 	let current: Editor | null = editor;
 	let tornDown = false;
-	const alive = () => deps.isAlive() && current !== null && !current.isDestroyed;
+	// `liveEditor(current)` is the last operand: the instance can be non-null
+	// after teardown, so the liveness check is load-bearing.
+	const alive = () => deps.isAlive() && liveEditor(current) !== null;
 	const teardown = () => {
 		if (tornDown) return;
 		tornDown = true;

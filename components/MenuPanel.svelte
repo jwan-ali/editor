@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { Check } from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
@@ -46,15 +45,27 @@
 	} = $props();
 
 	let rootEl: HTMLDivElement | null = $state(null);
-	// Focus the active row on open so keyboard users land on the current
-	// value (roving arrows take it from there). onMount, not $effect: the
-	// panel unmounts on close so this can never re-run, and the effect's only
-	// reads (`rootEl`, `panel.openTriggerEl`) are both settled by mount.
-	// Shared conditional contract via focusPanelOnOpen (same as
-	// PalettePanel/TableGrid). PalettePanel keeps an $effect because it also
-	// tracks `label` for the color↔highlight swap.
-	onMount(() => {
-		focusPanelOnOpen(rootEl, panel.openTriggerEl, '.ed-item.is-on');
+	// Focus the active row on open so keyboard users land on the current value
+	// (roving arrows take it from there). Shared conditional contract via
+	// focusPanelOnOpen (same as PalettePanel/TableGrid), and the same `$effect`
+	// keyed on `label` — the panel element PERSISTS while the slot swaps
+	// blockType ↔ align, so an `onMount` here would leave the swap without a
+	// refocus while PalettePanel's colour ↔ highlight swap got one. The same
+	// event, two mechanisms, was the drift.
+	//
+	// The tab stops are roving (`-1` on every row, `0` on the active one), the
+	// same shape `code-block-highlight.ts` and `SlashCommandList.svelte` use:
+	// a `role="menu"` is ONE tab stop, so the rows cannot each be one. Tab from
+	// the trigger dismisses the panel rather than walking the rows
+	// (`panelKeys` → `handleMenuKeys`), which is only deterministic when the
+	// container is not a queue of tab stops being torn down in the same keydown.
+	$effect(() => {
+		// Track the panel identity so the focus follows the swap.
+		void label;
+		if (!rootEl) return;
+		// Fallback to the roving tab stop when nothing is checked (an activeKey
+		// the item list does not contain). Both siblings have one.
+		focusPanelOnOpen(rootEl, panel.openTriggerEl, '.ed-item.is-on, .ed-item[tabindex="0"]');
 	});
 </script>
 
@@ -76,6 +87,8 @@
 	{:else}
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}
+			<!-- Roving tabindex (see the `tabindex` line below): a `role="menu"`
+			     is a single tab stop, so the rows must not each be one. -->
 			<button
 				type="button"
 				role="menuitemradio"
@@ -83,6 +96,7 @@
 				aria-keyshortcuts={item.keys ? ariaShortcut(item.keys) : undefined}
 				class="ed-item"
 				class:is-on={active}
+				tabindex={active ? 0 : -1}
 				onclick={() => {
 					panel.closeMenu();
 					withEditor(item.action);

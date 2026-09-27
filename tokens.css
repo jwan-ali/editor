@@ -118,6 +118,14 @@
 	/* The swatch row's separation hairline: a black ring is invisible on a
 	   dark popover, so the dark branch inverts it to white. */
 	--ed-sw-hairline: rgb(0 0 0 / 0.16);
+	/* Its forced-colors twin. Under HCM the swatch opts out of the adjustment
+	   (its colour IS the content) and forced-colors does not paint the
+	   `box-shadow` ring, so the separation is re-expressed as a border — and it
+	   has to be a REAL colour, which rules the token above out: 0.16-alpha black
+	   is near-invisible against a forced Canvas, which is the exact failure the
+	   HCM rule exists to prevent. Deliberately a third value rather than either
+	   theme branch, so a `.dark`-less HCM page and a `.dark` one stay legible. */
+	--ed-sw-hairline-hcm: rgb(0 0 0 / 0.45);
 }
 
 /* Dark mode. Two triggers, OR'd together:

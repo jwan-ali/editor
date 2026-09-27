@@ -167,9 +167,11 @@ describe('MAX_CONTENT_WALK_DEPTH', () => {
 		// Two depth-capped walkers over the same trees, and the comment in
 		// `safe-content.ts` says to keep the NUMBERS aligned (the policies
 		// differ deliberately: this one fails closed, the exporter truncates).
-		// Nothing enforced the number, so retuning one silently un-balanced
-		// them. `MAX_CONTENT_DEPTH` is module-private to the exporter, so it
-		// is read out of the source rather than imported.
+		// The number used to be a private literal in the exporter, which this
+		// test scraped out of the source text — so the two could still drift,
+		// and the comparison operators could too. The exporter now imports the
+		// constant, which makes drift impossible; what is left to pin is that
+		// it really does import it rather than re-deriving a local.
 		// Resolved against the repo root, not `import.meta.url` (which vitest
 		// rewrites), and read with a path that works whether the run is from
 		// the source tree or a build output dir.
@@ -177,8 +179,9 @@ describe('MAX_CONTENT_WALK_DEPTH', () => {
 			resolve(process.cwd(), 'src/lib/editor/server/word/export.ts'),
 			'utf8'
 		);
-		const match = /const MAX_CONTENT_DEPTH = (\d+);/.exec(source);
-		expect(match).not.toBeNull();
-		expect(Number(match?.[1])).toBe(MAX_CONTENT_WALK_DEPTH);
+		expect(source).toMatch(/MAX_CONTENT_WALK_DEPTH/);
+		expect(source).toMatch(/const MAX_CONTENT_DEPTH = MAX_CONTENT_WALK_DEPTH;/);
+		// No hard-coded second number to drift from.
+		expect(source).not.toMatch(/const MAX_CONTENT_DEPTH = \d+;/);
 	});
 });

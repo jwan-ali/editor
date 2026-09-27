@@ -37,21 +37,18 @@ import {
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
 import { pickImageFile, uploadAndInsertImage } from './upload';
-import {
-	PICKER_OPEN_MESSAGE,
-	UPLOAD_IN_FLIGHT_MESSAGE,
-	UPLOAD_NOT_CONFIGURED_MESSAGE
-} from './constants';
+import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 import { editorMount, syncPortalTheme } from './menu-dom';
+import { liveEditor } from './panel-focus';
 import { wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
 import { getSlashErrorHandler, getSlashUploadHandler } from './slash-handlers';
 import {
 	acquireUploadLock,
-	getUploadLockPhase,
 	isUploadInFlight,
 	releaseUploadLock,
-	setUploadLockPhase
+	setUploadLockPhase,
+	uploadLockRefusedMessage
 } from './upload-lock';
 
 // NOTE: `setSlashErrorHandler` / `setSlashUploadHandler` are deliberately
@@ -74,7 +71,7 @@ async function uploadViaHost(editor: Editor, file: File, signal?: AbortSignal): 
 		file,
 		upload,
 		(message) => {
-			if (editor.isDestroyed) return;
+			if (!liveEditor(editor)) return;
 			const onError = getSlashErrorHandler(editor);
 			if (onError) onError(message);
 			else console.error(message);
@@ -252,10 +249,9 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['picture', 'photo', 'upload', 'img'],
 		icon: ImageIcon,
 		command: ({ editor, range }) => {
-			if (editor.isDestroyed) return;
+			if (!liveEditor(editor)) return;
 			if (isUploadInFlight(editor)) {
-				const message =
-					getUploadLockPhase(editor) === 'pick' ? PICKER_OPEN_MESSAGE : UPLOAD_IN_FLIGHT_MESSAGE;
+				const message = uploadLockRefusedMessage(editor);
 				const onError = getSlashErrorHandler(editor);
 				if (onError) onError(message);
 				else console.error(message);
@@ -283,7 +279,7 @@ export const slashCommands: SlashCommandItem[] = [
 			}
 			pickPromise
 				.then((file) => {
-					if (!file || editor.isDestroyed || controller.signal.aborted) return;
+					if (!file || !liveEditor(editor) || controller.signal.aborted) return;
 					if (!deleteSlashQuery(editor, range)) return;
 					setUploadLockPhase(editor, controller, 'upload');
 					return uploadViaHost(editor, file, controller.signal);

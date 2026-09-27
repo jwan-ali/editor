@@ -145,7 +145,7 @@ export function anchorVisibleInContainer(
 	);
 }
 
-// ── Named constants for magic numbers the polish list flagged ────────────
+// ── Named constants for the numeric UX contracts ───────────────────────────
 // (Numbers stay asserted in the tests that pin their behavior.)
 
 /** TableHandles: assumed bubble height used for the below-flip decision. */
@@ -171,6 +171,13 @@ export const TOUCH_FOCUS_QUIET_MS = 500;
  * caret-anchored inside the document, while handles/panels anchor to chrome
  * the popup must never cover. */
 export const SLASH_POPUP_Z_INDEX = 'var(--ed-z-slash, 50)';
+/** Frames Editor.svelte's `focusEditorSurface` will spin waiting for the async
+ * tiptap mount to resolve before focusing the surface anyway. ~2s at 60fps: long
+ * enough to cover a slow chunk load on a cold cache, short enough that a mount
+ * that never lands (a failed import) still hands focus back promptly. A frame
+ * budget, not a deadline, so it is unaffected by a background tab's throttled
+ * rAF — the loop also exits as soon as `ready`/`loadFailed` flips. */
+export const MOUNT_WAIT_FRAMES = 120;
 
 // ── Floating-surface geometry (single home for panel/tooltip/bubble gaps) ──
 // Per-surface thresholds stay local; only the shared arithmetic constants
@@ -207,4 +214,6 @@ export const TOOLTIP_EST_KBD_PER_CHAR_PX = 6;
 // re-export gave one number four import paths (owner, here, `internals.ts`,
 // `pure.ts`), so a host could pick a different one after an edit to any of
 // them. It is exported from `./clipboard` and from `pure.ts`; those two are
-// the contract. `internals.ts` points at both rather than adding a third.
+// the contract. `internals.ts` re-exports it too, so a host rewiring the
+// floating surfaces has one place to look even though it is a third path —
+// documented here rather than left to look like an accident.

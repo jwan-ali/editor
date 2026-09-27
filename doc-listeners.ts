@@ -5,7 +5,7 @@
 // injected-getter idiom as the state modules, so tests can drive it without a
 // mounted editor.
 
-import type { ContextMenuStore } from './state/context-menu.svelte';
+import type { ContextMenuState } from './state/context-menu.svelte';
 import type { PanelState } from './state/panel.svelte';
 import type { TooltipState } from './state/tooltip.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
@@ -16,7 +16,7 @@ type DocListenerDeps = {
 	panel: PanelState;
 	/** The selection/link/image bubble store (named `bubble` to avoid colliding
 	 * with the dispatch-target `ctx` vocabulary in actions.ts). */
-	bubble: ContextMenuStore;
+	bubble: ContextMenuState;
 	tooltip: TooltipState;
 };
 

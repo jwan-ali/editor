@@ -110,11 +110,27 @@ function isInert(el: HTMLElement): boolean {
 	}
 }
 
+/** Native form fields — the half of the typing guard that never has an
+ * editable-flavor ambiguity, so a caller can test it on its own. */
+export const TEXT_FIELD_SELECTOR = 'input, textarea';
+
+/** Every contenteditable flavor the typing guard must recognise, including
+ * `plaintext-only`. Exported because `mount-editor.ts` needs the flavor list
+ * SEPARATELY from the field list: its own document is contenteditable too, and
+ * it exempts that one while still deferring to a foreign editable (another
+ * editor's surface, a host field). The list itself is still single-sourced
+ * here, which is what the two call sites were hand-copying past. */
+export const CONTENTEDITABLE_SELECTOR =
+	'[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]';
+
+const TYPING_TARGET_SELECTOR = `${TEXT_FIELD_SELECTOR}, ${CONTENTEDITABLE_SELECTOR}`;
+
 /** True when the event target is a text-entry field (input, textarea, or any
  * contenteditable flavor including `plaintext-only`). Single home for the
  * "skip while typing" guard so the panel keydown (`state/panel.svelte.ts`)
  * and the mount keydown (`mount-editor.ts`) cannot drift — the latter
- * additionally exempts the editor's own document, which it handles inline.
+ * additionally exempts the editor's own document, which it handles inline
+ * (see `CONTENTEDITABLE_SELECTOR`).
  *
  * Typed `EventTarget | null` rather than `Element | null` because a
  * `document`-level keydown hands the whole thing a `Document`; the body is
@@ -122,11 +138,7 @@ function isInert(el: HTMLElement): boolean {
  * only bought an unchecked cast at each call site. */
 export function isTypingTarget(t: EventTarget | null): boolean {
 	try {
-		return (
-			(t as Element | null)?.closest?.(
-				'input, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
-			) != null
-		);
+		return (t as Element | null)?.closest?.(TYPING_TARGET_SELECTOR) != null;
 	} catch {
 		return false;
 	}
@@ -194,4 +206,34 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	e.preventDefault();
 	roveFocus(opts.container, opts.itemSelector, document.activeElement, isDown ? 1 : -1);
 	return true;
+}
+
+/**
+ * The bubble variant of {@link handleMenuKeys}: the same contract, plus the
+ * typing guard, plus a refocus of the DOCUMENT on Escape.
+ *
+ * A bubble has no trigger to send focus back to, so `handleMenuKeys` gets
+ * `trigger: null` and the caller has to reclaim the caret itself. Both bubbles
+ * (the selection bubble in `ContextBubble.svelte` and the table-handle bubble
+ * in `TableHandles.svelte`) carried that same ten-line wrapper — the Escape
+ * capture, the `BUBBLE_ROVE_SELECTOR`/`arrows: 'both'` pair, the
+ * `consumed && wasEscape` refocus — so a change to the contract had to land in
+ * two files and could land in one.
+ */
+export function handleBubbleKeys(
+	e: KeyboardEvent,
+	opts: { container: HTMLElement | null; close: () => void; focusDocument: () => void }
+): boolean {
+	if (isTypingTarget(e.target)) return false;
+	if (!opts.container) return false;
+	const wasEscape = e.key === 'Escape';
+	const consumed = handleMenuKeys(e, {
+		container: opts.container,
+		itemSelector: BUBBLE_ROVE_SELECTOR,
+		close: opts.close,
+		trigger: null,
+		arrows: 'both'
+	});
+	if (consumed && wasEscape) opts.focusDocument();
+	return consumed;
 }

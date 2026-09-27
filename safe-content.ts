@@ -53,10 +53,11 @@ export const SAFE_IMAGE_MIME_RE = new RegExp(`^image/(?:${RASTER_FORMATS})$`, 'i
  * every caller schema-validates the document first, so this only weakens the
  * URL/colour audit, never the shape check.
  *
- * The DOCX exporter has a same-valued constant (`MAX_CONTENT_DEPTH` in
- * `server/word/export.ts`) with a deliberately *different* past-cap policy —
- * it truncates the subtree so the export degrades instead of vanishing. Keep
- * the two numbers aligned and the policies apart.
+ * The DOCX exporter (`server/word/export.ts`) imports this same number for a
+ * deliberately *different* past-cap policy — it truncates the subtree so the
+ * export degrades instead of vanishing. The number is single-sourced and both
+ * policies use the same `depth > cap` comparison, so "deeper than the cap" means
+ * one thing across every walker in the module.
  */
 export const MAX_CONTENT_WALK_DEPTH = 100;
 
@@ -99,4 +100,17 @@ export function hasSafeContentAttributes(node: JSONContent, depth = 0): boolean 
 			return false;
 	}
 	return (node.content ?? []).every((child) => hasSafeContentAttributes(child, depth + 1));
+}
+
+/**
+ * A fresh, empty document — the fallback for content the schema cannot load.
+ *
+ * A FACTORY, not a shared const: the object is handed to tiptap's `setContent`
+ * and to the DOCX exporter, neither of which promises non-mutation, so every
+ * caller must get its own. Two byte-identical copies of this (with two
+ * near-identical rationale comments) lived in `mount-editor.ts` and
+ * `server/word/export.ts`; this module is the tiptap-free home both can reach.
+ */
+export function emptyDoc(): JSONContent {
+	return { type: 'doc', content: [] };
 }

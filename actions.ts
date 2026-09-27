@@ -11,7 +11,7 @@
 import type { Editor } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
 import { liveEditor } from './panel-focus';
-import { contextMenuRegistry, type MenuTargetType } from './editor-menus';
+import { lookupContextAction, type MenuTargetType } from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
 
 /** Dispatch + read seam as a bound prop: void callbacks report `true`/`false`,
@@ -73,7 +73,7 @@ export function runContextAction(
 	id: string,
 	ctx: RunContextActionCtx = {}
 ): boolean | Promise<boolean> {
-	const action = Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
+	const action = lookupContextAction(id);
 	if (!action) {
 		// A registry typo must not silently render a dead button: dev-warn so
 		// the missing action is found, while production keeps rendering.
@@ -125,25 +125,41 @@ export function runContextAction(
 	}
 }
 
-/** Apply a text color (null = unset) to the caret's selection. No-op on readonly. */
-export function applyTextColor(editor: Editor | null | undefined, hex: string | null): boolean {
+/** Shared body of the two mark appliers below. They were byte-identical apart
+ * from the tiptap command, so the readonly guard and the `isSafeCssColor`
+ * validation existed twice and a change to one could miss the other. */
+function applyMark(
+	editor: Editor | null | undefined,
+	hex: string | null,
+	set: (chain: ReturnType<Editor['chain']>, hex: string) => boolean,
+	unset: (chain: ReturnType<Editor['chain']>) => boolean
+): boolean {
 	if (editor?.isEditable === false || (hex !== null && !isSafeCssColor(hex))) return false;
 	return (
 		withEditor(editor, (e) => {
 			const chain = e.chain().focus();
-			return hex ? chain.setColor(hex).run() : chain.unsetColor().run();
+			return hex ? set(chain, hex) : unset(chain);
 		}) !== false
+	);
+}
+
+/** Apply a text color (null = unset) to the caret's selection. No-op on readonly. */
+export function applyTextColor(editor: Editor | null | undefined, hex: string | null): boolean {
+	return applyMark(
+		editor,
+		hex,
+		(chain, value) => chain.setColor(value).run(),
+		(chain) => chain.unsetColor().run()
 	);
 }
 
 /** Toggle a highlight (null = unset) on the caret's selection. No-op on readonly. */
 export function applyHighlight(editor: Editor | null | undefined, hex: string | null): boolean {
-	if (editor?.isEditable === false || (hex !== null && !isSafeCssColor(hex))) return false;
-	return (
-		withEditor(editor, (e) => {
-			const chain = e.chain().focus();
-			return hex ? chain.toggleHighlight({ color: hex }).run() : chain.unsetHighlight().run();
-		}) !== false
+	return applyMark(
+		editor,
+		hex,
+		(chain, value) => chain.toggleHighlight({ color: value }).run(),
+		(chain) => chain.unsetHighlight().run()
 	);
 }
 

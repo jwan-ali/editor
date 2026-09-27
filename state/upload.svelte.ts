@@ -19,16 +19,15 @@ import {
 import {
 	abortUploadLock,
 	acquireUploadLock,
-	getUploadLockPhase,
 	releaseUploadLock,
-	setUploadLockPhase
+	setUploadLockPhase,
+	uploadLockRefusedMessage
 } from '../upload-lock';
 import {
 	IMAGE_INSERTED_MESSAGE,
 	IMAGE_INSERT_FAILED_MESSAGE,
 	IMAGE_STATUS_MS,
 	PICKER_OPEN_MESSAGE,
-	UPLOAD_IN_FLIGHT_MESSAGE,
 	imagesInsertedMessage
 } from '../constants';
 import { liveEditor } from '../panel-focus';
@@ -161,9 +160,7 @@ export function createUploadState(opts: {
 	): AbortController | null {
 		const controller = acquireUploadLock(editor, phase);
 		if (!controller) {
-			showImageStatus(
-				getUploadLockPhase(editor) === 'pick' ? PICKER_OPEN_MESSAGE : UPLOAD_IN_FLIGHT_MESSAGE
-			);
+			showImageStatus(uploadLockRefusedMessage(editor));
 			return null;
 		}
 		uploadControllers.add(controller);
@@ -236,7 +233,13 @@ export function createUploadState(opts: {
 		const signal = controller.signal;
 		try {
 			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
-			if (!ok && !destroyed && !signal.aborted && !editor.isDestroyed) {
+			// `liveEditor(editor)` where this used to read a raw
+			// `!editor.isDestroyed`: the await above can land after teardown, and
+			// this file already speaks the module's liveness vocabulary. Live is
+			// the positive case here — a failure on a still-usable editor is the
+			// user's problem, so it earns a retryable row; a torn-down one has
+			// nowhere to show it.
+			if (!ok && !destroyed && !signal.aborted && liveEditor(editor)) {
 				failedFiles = [file];
 				// Retryable row: disarm the fade (it never fades while a failed
 				// set is pending) and reset the re-arm budget.

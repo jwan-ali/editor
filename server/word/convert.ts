@@ -27,7 +27,7 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { markdownToPageContent } from '../to-json';
 
-import { MAX_IMAGE_BYTES } from '../../constants';
+import { MAX_IMAGE_BYTES, MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from '../../constants';
 import { SAFE_IMAGE_MIME_RE } from '../../safe-content';
 
 /** Cap for the input buffer: a whole .docx is re-encoded via Buffer and can
@@ -37,7 +37,7 @@ import { SAFE_IMAGE_MIME_RE } from '../../safe-content';
 export const MAX_DOCX_BYTES = 50 * 1024 * 1024;
 export const MAX_DOCX_IMAGES = 100;
 export const MAX_DOCX_IMAGE_BYTES = 50 * 1024 * 1024;
-export const MAX_DOCX_CONTENT_BYTES = 10 * 1024 * 1024;
+export const MAX_DOCX_CONTENT_BYTES = MAX_IMPORT_CONTENT_BYTES;
 export const MAX_DOCX_HTML_BYTES = 20 * 1024 * 1024;
 export const MAX_DOCX_ENTRIES = 10_000;
 export const MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
@@ -191,9 +191,7 @@ export async function docxToPageContent(
 	uploadsBase: string = DEFAULT_UPLOADS_BASE
 ): Promise<DocxConversionResult> {
 	if (buffer.length > MAX_DOCX_BYTES) {
-		throw new Error(
-			`Word document too large (${(buffer.length / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_DOCX_BYTES / 1024 / 1024} MB).`
-		);
+		throw new Error(oversizeMessage('Word document', buffer.length, MAX_DOCX_BYTES));
 	}
 	const archive = await JSZip.loadAsync(buffer);
 	const entries = Object.values(archive.files);

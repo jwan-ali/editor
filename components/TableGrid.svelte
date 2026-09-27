@@ -11,9 +11,15 @@
 	 * fires ~10 `mouseenter` events, each re-rendering all 100 cells — building
 	 * 100 template literals per event (~1000 per sweep) for a value that never
 	 * changes.
+	 *
+	 * The verb is IN the label, and there is deliberately no live region
+	 * alongside it. The cell used to be named "3 by 4 table" while a polite
+	 * region announced "Insert 3 by 4 table" on the same focus, so every arrow
+	 * press spoke twice. One focus move announces one name; hover still says
+	 * nothing, because a button's label is only spoken when focus lands on it.
 	 */
 	const TABLE_GRID_LABELS: string[][] = TABLE_GRID_CELLS.map((r) =>
-		TABLE_GRID_CELLS.map((c) => `${r + 1} by ${c + 1} table`)
+		TABLE_GRID_CELLS.map((c) => `Insert ${r + 1} by ${c + 1} table`)
 	);
 </script>
 
@@ -26,18 +32,13 @@
 
 	let { panel, grid }: { panel: PanelState; grid: TableGridState } = $props();
 
-	// Screen-reader announcement tracks keyboard focus only — mouse hover
-	// updates the visual preview every cell, which would spam the live region
-	// on every pointer move. Focus (Tab/arrow keys) sets both the preview and
-	// the announcement; hover sets the preview alone.
-	//
-	// `tableHover` is deliberately NOT the roving cursor, though the template
-	// below reads it for `tabindex`: it is a replace-only preview, and letting
-	// a mouse hover drive `tabindex` moved the tab stop out from under the
-	// focused cell (Shift+Tab then exited the grid) and fed the Home/End row
-	// in `tableGridKeys`. `roving` is the focus-only cursor, written from
-	// `onfocus` alongside the announcement.
-	let announced: { rows: number; cols: number } | null = $state(null);
+	// Two cursors, and neither is the live-region announcement any more (the
+	// cell's own `aria-label` carries it — see the module block). `roving` is
+	// focus-only, written from `onfocus`; `tableHover` is a replace-only
+	// pointer preview. The template reads `tableHover` for `tabindex`'s
+	// initial value only: driving the tab stop from hover moved it out from
+	// under the focused cell (Shift+Tab then exited the grid) and fed the
+	// Home/End row in `tableGridKeys`.
 	let roving: { rows: number; cols: number } | null = $state(null);
 
 	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow
@@ -94,7 +95,6 @@
 						onfocus={() => {
 							roving = { rows, cols };
 							grid.tableHover = { rows, cols };
-							announced = { rows, cols };
 						}}
 						onclick={() => grid.insertTableFromGrid()}
 					></button>
@@ -109,8 +109,4 @@
 			Choose table size
 		{/if}
 	</div>
-	<!-- Keyboard-only live region (see above): mouse hover never lands here. -->
-	<span class="ed-sr-only" aria-live="polite" aria-atomic="true">
-		{#if announced}Insert {announced.rows} by {announced.cols} table{/if}
-	</span>
 </PanelShell>

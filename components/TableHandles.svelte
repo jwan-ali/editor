@@ -4,15 +4,17 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { Component } from 'svelte';
 	import {
-		contextMenuRegistry,
 		editorMenus,
+		lookupContextAction,
+		unknownContextActionWarning,
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import { composedElementFromEvent } from '../menu-dom';
-	import { liveEditor } from '../panel-focus';
+	import { createFormIds } from '../state/form-ids.svelte';
+	import { deferDocumentRefocus, liveEditor } from '../panel-focus';
 	import { isPromiseResult } from '../actions';
-	import { BUBBLE_ROVE_SELECTOR, handleMenuKeys } from '../roving';
+	import { BUBBLE_ROVE_SELECTOR, handleBubbleKeys } from '../roving';
 	import { clampLeft, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
 		caretCellInfo,
@@ -54,6 +56,30 @@
 	// Handles for the band the pointer is over; empty hides the whole overlay.
 	let handles = $state<HandlePosition[]>([]);
 	let openHandle = $state<HandlePosition | null>(null);
+	// True while a handle button holds DOM focus, so the hover/selection paths
+	// cannot unmount it. Tracked with the buttons' own focus/blur rather than an
+	// `activeElement` read: the editor can live inside a shadow root, where
+	// `document.activeElement` is the shadow HOST and any `contains` test against
+	// the button always fails.
+	let handleFocused = false;
+	// Instance-scoped id for the bubble, so the handle button that opened it can
+	// point `aria-controls` at it — the pair `aria-expanded` cannot express on
+	// its own. Same hydration-safe allocation as the panels' (see
+	// `createFormIds`): null until mount, so the attribute is omitted on the
+	// server and the first client render.
+	const ids = createFormIds('ed-tblbubble');
+	// The handle that currently owns the bubble, so the unwire is symmetric with
+	// the wire. Plain, not `$state`: read only from `closeBubble`.
+	let openTriggerEl: HTMLElement | null = null;
+	// Whether the pointer is currently over a table, so releasing the focus
+	// guard can also drop the stale handles it kept alive. Plain, not `$state`:
+	// read only from the blur path, never in the template.
+	let pointerOverTable = false;
+	// Whether focus is parked inside the bubble, so `closeBubble` knows a
+	// dismissal has to hand focus back. Tracked with focusin/focusout on the
+	// bubble (composed events cross the shadow boundary; an `activeElement`
+	// read would not) rather than a `contains` probe.
+	let bubbleFocused = false;
 	// `$state.raw`, not `$state`: a DOMRect's top/left/width/height are
 	// PROTOTYPE accessors, so a deep proxy turns every read into a `get` trap
 	// — and these reads are on the hot path (bubbleLeft, the template,
@@ -116,11 +142,11 @@
 		const actions = [];
 		for (const id of menus.table.edit) {
 			if (!band.includes(id)) continue;
-			const action = Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
+			const action = lookupContextAction(id);
 			if (action) actions.push(action);
 			else if (import.meta.env.DEV && !warnedTableActionIds.has(id)) {
 				warnedTableActionIds.add(id);
-				console.warn(`Editor: unknown context-menu action "${id}" — dropped.`);
+				console.warn(unknownContextActionWarning(id));
 			}
 		}
 		return actions;
@@ -137,17 +163,26 @@
 		if (!menus.enabled || !menus.table || menus.table.event !== 'handle') return null;
 		const band = resolveBandActions(handle);
 		const wantsDelete = menus.table.edit.includes('deleteTable');
-		const deleteTable =
-			wantsDelete && Object.hasOwn(contextMenuRegistry, 'deleteTable')
-				? contextMenuRegistry.deleteTable
-				: null;
+		const deleteTable = wantsDelete ? (lookupContextAction('deleteTable') ?? null) : null;
 		return { band, deleteTable };
 	});
 
-	function clearHandles() {
+	/** Unconditional teardown — a real close, like `destroy()` on a coalescer. */
+	function dropHandles() {
 		handles = [];
 		preview = null;
 		handlesTableEl = null;
+	}
+
+	/** Transient clear — the hover/selection paths, which a keyboard user must
+	 * not be able to strand focus on. The handle buttons are plain `<button>`s
+	 * with no `tabindex`, so they are ordinary tab stops; unmounting the focused
+	 * one drops focus to `<body>` with no target to fall back to. Same guard the
+	 * selection bubble uses (`keepOpenForKeyboardFocus` in
+	 * state/context-menu.svelte.ts) for the same class of bug. */
+	function clearHandles() {
+		if (handleFocused) return;
+		dropHandles();
 	}
 
 	function syncHandlesFromCaret(ed: Editor) {
@@ -177,7 +212,7 @@
 
 	$effect(() => {
 		if (!menus.enabled || menus.table?.event !== 'handle') {
-			clearHandles();
+			dropHandles();
 			return;
 		}
 		const ed = activeEditor();
@@ -194,7 +229,7 @@
 
 	function onPointerMove(e: PointerEvent) {
 		if (!menus.enabled || menus.table?.event !== 'handle') {
-			clearHandles();
+			dropHandles();
 			return;
 		}
 		const ed = activeEditor();
@@ -215,9 +250,11 @@
 			target instanceof Element ? (target.closest('table') as HTMLTableElement | null) : null;
 		const tableEl = hovered ?? caretCellInfo(ed)?.tableEl ?? null;
 		if (!tableEl) {
+			pointerOverTable = false;
 			clearHandles();
 			return;
 		}
+		pointerOverTable = true;
 		// One table-rect read per move, threaded into both consumers —
 		// `pointerToCell` used to re-read it itself, and `targetBandRect`
 		// reads it again, so a single pointermove cost three forced layouts.
@@ -271,11 +308,39 @@
 		if (row) previewHandleBand(row);
 	}
 
+	function onHandleFocus(handle: HandlePosition) {
+		handleFocused = true;
+		previewHandleBand(handle);
+	}
+
+	function onBubbleFocusOut(e: FocusEvent) {
+		// Roving between the bubble's own buttons fires focusout for the button
+		// being left, so only clear once focus has genuinely left the container.
+		const next = composedElementFromEvent(e);
+		if (next && bubbleEl?.contains(next)) return;
+		bubbleFocused = false;
+	}
+
+	function onHandleBlur() {
+		handleFocused = false;
+		resetHandlePreview();
+		// The guard can strand stale handles: they materialise from the caret
+		// with no pointer involved, so a keyboard user can Tab onto one and Tab
+		// off again with nothing having ever hovered a table. Release them here
+		// rather than waiting for a move that may never come. Focus landing in
+		// the bubble keeps them (the bubble's own Escape/act paths close it).
+		if (!openHandle && !pointerOverTable) dropHandles();
+	}
+
 	function onHandleClick(e: MouseEvent, handle: HandlePosition) {
 		e.stopPropagation();
 		openHandle = handle;
 		openTableEl = handlesTableEl;
 		openRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		// `aria-expanded` says the button owns a popup; `aria-controls` names it.
+		// Same seam as the panels' (`panelAction` wires theirs centrally).
+		openTriggerEl = e.currentTarget as HTMLElement;
+		if (ids.uid) openTriggerEl.setAttribute('aria-controls', ids.uid);
 		if (e.detail === 0) {
 			requestAnimationFrame(() =>
 				bubbleEl?.querySelector<HTMLElement>(BUBBLE_ROVE_SELECTOR)?.focus()
@@ -389,20 +454,16 @@
 	}
 
 	function bubbleKeys(e: KeyboardEvent) {
-		// Shared floating-menu contract (same as ContextBubble): Escape closes
+		// Shared bubble contract (same as ContextBubble): Escape closes
 		// + refocuses, Tab dismisses, both arrow axes rove, Home/End jump.
 		// The container is the module-scope `bubbleEl` bound on the bubble div
 		// below — the sole call site used to pass `e.currentTarget`, which is
 		// that same element, as a redundant second argument.
-		const wasEscape = e.key === 'Escape';
-		const consumed = handleMenuKeys(e, {
+		handleBubbleKeys(e, {
 			container: bubbleEl,
-			itemSelector: BUBBLE_ROVE_SELECTOR,
 			close: () => closeBubble(),
-			trigger: null,
-			arrows: 'both'
+			focusDocument
 		});
-		if (consumed && wasEscape) focusDocument();
 	}
 
 	/**
@@ -427,12 +488,33 @@
 	}
 
 	function closeBubble() {
+		// A close that walks away from live focus drops the caret on `<body>`
+		// with the bubble gone. The keyboard paths reclaim through
+		// `focusDocument` below; this is the half they never see — a wheel
+		// scroll, a scrollbar drag, a mobile-keyboard resize, an outside press
+		// that landed on nothing focusable. `deferDocumentRefocus` is the shared
+		// seam for exactly this, and it self-suppresses when the browser has
+		// already parked focus somewhere real (the outside-press case).
+		const refocus = bubbleFocused;
 		openHandle = null;
 		openTableEl = null;
 		openRect = null;
 		bubbleWidth = 0;
 		preview = null;
 		measuredBelow = null;
+		if (openTriggerEl) {
+			openTriggerEl.removeAttribute('aria-controls');
+			openTriggerEl = null;
+		}
+		if (refocus) {
+			deferDocumentRefocus({
+				getEditor: activeEditor,
+				// A re-open between here and the microtask (a click on another
+				// handle) must keep its own focus — same guard the find bar and
+				// the shared link form pass.
+				getOpenMenu: () => (openHandle ? 'tbl' : null)
+			});
+		}
 	}
 
 	function onDocPointerDown(e: PointerEvent) {
@@ -547,8 +629,8 @@
 			onclick={(e) => onHandleClick(e, handle)}
 			onmouseenter={() => previewHandleBand(handle)}
 			onmouseleave={resetHandlePreview}
-			onfocus={() => previewHandleBand(handle)}
-			onblur={resetHandlePreview}
+			onfocus={() => onHandleFocus(handle)}
+			onblur={onHandleBlur}
 		>
 			<span class="tbl-handle-dots" aria-hidden="true">⋮⋮</span>
 		</button>
@@ -568,6 +650,7 @@
 			bind:this={bubbleEl}
 			class="ed-bubble tbl-bubble"
 			class:below={placedBelow}
+			id={ids.uid ?? undefined}
 			style="left: {bubbleLeft}px; top: {placedBelow
 				? openRect.top - TABLE_BUBBLE_OFFSET_PX
 				: openRect.bottom + TABLE_BUBBLE_OFFSET_PX}px;{unmeasured
@@ -581,6 +664,8 @@
 			tabindex="-1"
 			onpointerdown={(e) => e.stopPropagation()}
 			onkeydown={bubbleKeys}
+			onfocusin={() => (bubbleFocused = true)}
+			onfocusout={onBubbleFocusOut}
 		>
 			{#each bubbleButtons.band as a (a.id)}
 				{@render bubbleButton(a, headerPressed(a.id))}

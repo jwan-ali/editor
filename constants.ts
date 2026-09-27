@@ -60,8 +60,25 @@ export const IMAGE_INSERT_FAILED_MESSAGE = 'Image could not be inserted.';
 /** Oversized file. A function so the size and the cap cannot drift apart
  * (the value is derived from `MAX_IMAGE_BYTES`, which the same message names). */
 export function imageTooLargeMessage(bytes: number): string {
-	return `Image too large (${(bytes / 1024 / 1024).toFixed(1)} MB — maximum ${MAX_IMAGE_MB} MB).`;
+	return oversizeMessage('Image', bytes, MAX_IMAGE_BYTES);
 }
+
+/** The `N.N MB — maximum M MB` oversize sentence every import/upload path
+ * reports through. Each of the three (image, markdown, .docx) spelled the
+ * division, the rounding and the em-dash clause itself, so a change to the unit
+ * or the precision had to land in three files and could land in two. `label` is
+ * the subject noun; `maxBytes` is passed rather than read so the sentence can
+ * never quote a different cap than the guard it sits behind. */
+export function oversizeMessage(label: string, bytes: number, maxBytes: number): string {
+	return `${label} too large (${(bytes / 1024 / 1024).toFixed(1)} MB — maximum ${maxBytes / 1024 / 1024} MB).`;
+}
+
+/** Cap on the CONTENT an import may produce (the markdown document and the
+ * .docx's converted body). 10 MB either way: orders of magnitude beyond a real
+ * document, small enough that a pathological input cannot OOM the headless
+ * parse. One value because the two import routes quote it in the same
+ * oversize sentence and had each hard-coded the same `10 * 1024 * 1024`. */
+export const MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024;
 
 /** Non-2xx from the upload endpoint. `status` only — the response body is
  * server-controlled and unbounded, and this string lands in a polite live

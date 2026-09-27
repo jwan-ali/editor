@@ -14,15 +14,8 @@ import type { JSONContent } from '@tiptap/core';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { MAX_IMAGE_BYTES } from '../../constants';
-import { SAFE_DATA_IMAGE_RE } from '../../safe-content';
+import { MAX_CONTENT_WALK_DEPTH, SAFE_DATA_IMAGE_RE, emptyDoc } from '../../safe-content';
 import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from './convert';
-
-/** Fresh fallback document for any content the schema cannot load. A
- * factory (not a shared const): the object is handed downstream, which
- * promises nothing about non-mutation, so each fallback gets its own. */
-function emptyDoc(): JSONContent {
-	return { type: 'doc', content: [] };
-}
 
 function exportImageName(src: string): string | null {
 	if (!src.startsWith('/uploads/')) return null;
@@ -115,7 +108,7 @@ async function inlineLocalExportImages(
 	}
 	const content: JSONContent[] = [];
 	if (Array.isArray(source.content)) {
-		if (depth >= MAX_CONTENT_DEPTH) {
+		if (depth > MAX_CONTENT_DEPTH) {
 			// Past the cap: keep the subtree verbatim (no descent, no
 			// embedding) so a pathological document renders truncated rather
 			// than overflowing the stack.
@@ -145,15 +138,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Hard cap on how deep a stored document tree may nest before the walkers
- * below refuse to descend. Every legitimate ProseMirror document is a few
- * levels deep; a pathologically nested one (tens of thousands of stacked
- * `blockquote`s, still well inside `MAX_PAGE_CONTENT_BYTES`) would blow the
- * call stack and surface as a 500 rather than the documented "empty document
- * for a malformed tree" fallback. Past the cap the node is kept but not
- * walked, so the document still renders (truncated) instead of vanishing.
+ * The walk-depth cap, shared with `safe-content.ts` (and so with the markdown
+ * importer and the KB save validator). Single-sourced rather than redeclared so
+ * the number cannot drift: the policies stay deliberately different — these
+ * walkers truncate so a pathological document renders instead of vanishing,
+ * `hasSafeContentAttributes` accepts the subtree uninspected because every
+ * caller schema-validates first — but all of them now answer "is this deeper
+ * than the cap?" with the same comparison.
  */
-const MAX_CONTENT_DEPTH = 100;
+const MAX_CONTENT_DEPTH = MAX_CONTENT_WALK_DEPTH;
 
 function isContentNode(value: unknown, depth = 0): value is JSONContent {
 	if (depth > MAX_CONTENT_DEPTH) return false;
@@ -171,7 +164,7 @@ export function sanitizeExportImages(node: JSONContent, depth = 0): JSONContent 
 		attrs.src = src;
 		if (!(src.startsWith('/uploads/') || SAFE_DATA_IMAGE_RE.test(src))) attrs.src = '';
 	}
-	if (depth >= MAX_CONTENT_DEPTH) {
+	if (depth > MAX_CONTENT_DEPTH) {
 		// Too deep to inspect further: drop the subtree rather than recurse.
 		const { content: _dropped, ...shallow } = source;
 		return { ...shallow, ...(Object.keys(attrs).length ? { attrs } : {}) } as JSONContent;

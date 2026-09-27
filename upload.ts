@@ -18,6 +18,7 @@ import {
 	imageUploadHttpMessage
 } from './constants';
 import { SAFE_IMAGE_MIME_RE } from './safe-content';
+import { liveEditor } from './panel-focus';
 
 /**
  * Upload outcome: `{ url }` on success, `{ error }` on failure. An empty
@@ -390,7 +391,7 @@ export async function uploadAndInsertImage(
 		// that never reaches the awaits below.
 		detach();
 	}
-	if (signal?.aborted || editor.isDestroyed) {
+	if (signal?.aborted || !liveEditor(editor)) {
 		return false;
 	}
 	const reportError = (message: string) => {
@@ -428,7 +429,7 @@ export async function uploadAndInsertImage(
 		}
 		return true;
 	} catch (error) {
-		if (!signal?.aborted && !editor.isDestroyed) {
+		if (!signal?.aborted && liveEditor(editor)) {
 			console.error('Editor: image insertion failed.', error);
 			reportError(IMAGE_INSERT_FAILED_MESSAGE);
 		}

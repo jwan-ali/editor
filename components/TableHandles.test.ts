@@ -172,6 +172,12 @@ function bubbleButtons(): HTMLButtonElement[] {
 	return [...document.body.querySelectorAll<HTMLButtonElement>('.tbl-bubble .ed-cmb')];
 }
 
+/** The component tracks bubble focus with focusin/focusout, which jsdom does
+ * not synthesise from `.focus()` the way a browser does for a composed event. */
+function bubbleFocused(): boolean {
+	return document.body.contains(document.activeElement);
+}
+
 beforeEach(() => {
 	document.body.replaceChildren();
 });
@@ -476,6 +482,72 @@ describe('TableHandles.svelte', () => {
 		expect(bubble()).toBeNull();
 		expect(handleButtons()).toHaveLength(0);
 		expect(document.body.querySelector('.tbl-preview')).toBeNull();
+		await m.unmount();
+	});
+
+	it('keeps the handles mounted while a handle button holds keyboard focus', async () => {
+		// The regression: the handle buttons are ordinary tab stops, so the
+		// pointer path's `clearHandles()` could unmount the focused one and drop
+		// focus to <body> with nothing to fall back to. Tab onto a handle, then
+		// move the pointer somewhere that is not a table.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const handle = handleButtons()[0]!;
+		handle.focus();
+		handle.dispatchEvent(new Event('focus', { bubbles: false }));
+		document.body.append(document.createElement('p'));
+		// `cellRef.el = null` walks the caret out of the table, which is what a
+		// pointermove over non-table content resolves to.
+		m.cellRef.el = null;
+		pointerMove(500, 500);
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(2);
+		// …and the guard releases on blur, dropping the stale handles the
+		// focus-guard kept alive (nothing ever hovered a table here).
+		handle.dispatchEvent(new FocusEvent('focusout', { bubbles: false }));
+		handle.dispatchEvent(new Event('blur', { bubbles: false }));
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(0);
+		await m.unmount();
+	});
+
+	it('points the handle at its bubble with aria-controls, and unwires on close', async () => {
+		// `aria-expanded` says the handle owns a popup; `aria-controls` names it.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const handle = handleButtons()[0]!;
+		handle.click();
+		await Promise.resolve();
+		expect(handle.getAttribute('aria-expanded')).toBe('true');
+		expect(handle.getAttribute('aria-controls')).toBe(bubble()!.id);
+		window.dispatchEvent(new Event('scroll'));
+		await Promise.resolve();
+		expect(handle.hasAttribute('aria-controls')).toBe(false);
+		await m.unmount();
+	});
+
+	it('hands focus back to the document when a scroll dismissal unmounts the bubble', async () => {
+		// The keyboard paths (Escape, a band action) already reclaim focus; a
+		// wheel scroll or a scrollbar drag went through the same `closeBubble()`
+		// and left the caret on <body> with the bubble gone.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		handleButtons()[0]!.click();
+		await Promise.resolve();
+		const action = bubbleButtons()[0]!;
+		action.focus();
+		bubble()!.dispatchEvent(new Event('focusin', { bubbles: true }));
+		expect(bubbleFocused()).toBe(true);
+		window.dispatchEvent(new Event('scroll'));
+		await Promise.resolve();
+		expect(bubble()).toBeNull();
+		// `deferDocumentRefocus` reclaims one microtask later.
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(m.chain.focus).toHaveBeenCalled();
 		await m.unmount();
 	});
 });

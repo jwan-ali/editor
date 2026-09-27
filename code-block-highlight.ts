@@ -8,6 +8,7 @@ import {
 	type GroupedLanguageRow
 } from './code-languages';
 import { composedElementFromEvent, mountFromElement, syncPortalTheme } from './menu-dom';
+import { liveEditor } from './panel-focus';
 import { handleMenuKeys } from './roving';
 import { createRafCoalescer } from './state/raf-coalesce';
 import { attachBelowOrFlipAbove, clampLeft, CODE_LANG_MENU_GAP_PX, getViewport } from './placement';
@@ -27,7 +28,9 @@ export const lowlight = createLowlight(common);
 let extrasRegistered = false;
 let extrasPromise: Promise<void> | null = null;
 const warmingEditors = new WeakSet<Editor>();
-/* * Lazily load the three ops-y grammars missing from `common`.
+
+/**
+ * Lazily load the three ops-y grammars missing from `common`.
  * Fire-and-forget when a document first contains a code block (never awaited
  * there — awaiting a best-effort chunk blocked first paint on slow/offline
  * networks), so a saved powershell/dockerfile/nginx block renders via the
@@ -83,7 +86,7 @@ type DocNode = Editor['state']['doc'];
  * Child positions use ProseMirror's own arithmetic (see `Fragment#nodesBetween`:
  * a child at offset `o` within a node at `p` sits at `p + 1 + o`). */
 function codeBlockPositions(editor: Editor): number[] {
-	if (editor.isDestroyed) return [];
+	if (!liveEditor(editor)) return [];
 	const out: number[] = [];
 	const visit = (node: DocNode, pos: number, depth: number) => {
 		if (depth > MAX_CONTENT_WALK_DEPTH) return;
@@ -103,7 +106,16 @@ export function warmExtraGrammars(editor: Editor): void {
 	warmingEditors.add(editor);
 	void ensureExtraGrammars()
 		.then(() => {
-			if (!editor.isDestroyed && extrasRegistered && hasCodeBlock(editor)) {
+			// `liveEditor`, not a raw `isDestroyed` — the module's own liveness
+			// vocabulary. The IDENTITY half of `isSameLiveEditor` is
+			// deliberately absent: this module is reached only from tiptap
+			// extension hooks (`onCreate`/`onTransaction`, which hand it
+			// `this.editor`) and a node view, so there is no owner getter to
+			// compare a captured instance against. It is also not needed — a
+			// tiptap remount always destroys the previous instance, so a
+			// chunk load that lands after the host swapped `{#key readonly}`
+			// sees `isDestroyed` and stops here.
+			if (liveEditor(editor) && extrasRegistered && hasCodeBlock(editor)) {
 				refreshCodeBlockDecorations(editor);
 			}
 		})

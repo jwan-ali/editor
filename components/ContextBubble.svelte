@@ -3,7 +3,7 @@
 	import type { WithEditor } from '../actions';
 	import { Check, Highlighter, Palette } from '@lucide/svelte';
 	import { onDestroy, type Component, type Snippet } from 'svelte';
-	import type { ContextMenuStore } from '../state/context-menu.svelte';
+	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
@@ -13,7 +13,7 @@
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import { isSafeHref } from '../link-url';
-	import { BUBBLE_ROVE_SELECTOR, handleMenuKeys, isTypingTarget } from '../roving';
+	import { handleBubbleKeys } from '../roving';
 	import { COPY_FLASH_MS } from '../clipboard';
 	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampLeft, getViewport } from '../placement';
 	import ImageForm from './ImageForm.svelte';
@@ -31,7 +31,7 @@
 		menus = editorMenus
 	}: {
 		/** The selection/link/image bubble store. */
-		bubble: ContextMenuStore;
+		bubble: ContextMenuState;
 		panel: PanelState;
 		readonly: boolean;
 		withEditor: WithEditor;
@@ -74,8 +74,13 @@
 	// value cannot track a plain function call.
 	let bubbleW = $state(0);
 	let bubbleH = $state(0);
-	let viewportW = $state(getViewport().width);
-	let viewportH = $state(getViewport().height);
+	// ONE snapshot, per the same rule panel.svelte.ts states: `getViewport()`
+	// re-reads window.visualViewport and re-rounds every call, so reading `.width`
+	// and `.height` in two calls could disagree mid keyboard-animation and give
+	// the bubble a viewport that no single moment actually had.
+	const initialViewport = getViewport();
+	let viewportW = $state(initialViewport.width);
+	let viewportH = $state(initialViewport.height);
 	// Measurement reads (getBoundingClientRect forces layout) are coalesced to
 	// one rAF per burst: content swaps (card ↔ form ↔ action row) and the
 	// ResizeObserver can otherwise fire several synchronous reads per frame.
@@ -217,22 +222,11 @@
 	// both selectors rove (roveFocus skips disabled/hidden itself, but lands
 	// on TipWrap proxies so disabled tips stay reachable).
 	function bubbleKeys(e: KeyboardEvent) {
-		if (isTypingTarget(e.target)) return;
-		const el = bubble.contextMenuEl;
-		if (!el) return;
-		// Shared contract (Escape closes + refocuses, Tab dismisses without
-		// trapping, both arrow axes rove, Home/End jump). Escape refocuses the
-		// trigger via handleMenuKeys — the bubble has no trigger, so refocus
-		// the document afterwards instead.
-		const wasEscape = e.key === 'Escape';
-		const consumed = handleMenuKeys(e, {
-			container: el,
-			itemSelector: BUBBLE_ROVE_SELECTOR,
+		handleBubbleKeys(e, {
+			container: bubble.contextMenuEl,
 			close: () => bubble.close(),
-			trigger: null,
-			arrows: 'both'
+			focusDocument: () => withEditor((ed) => ed.chain().focus().run())
 		});
-		if (consumed && wasEscape) withEditor((ed) => ed.chain().focus().run());
 	}
 
 	// Mark toggles mirror the toolbar's aria-pressed (toolbar.tb.* equivalent

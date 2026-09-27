@@ -18,6 +18,7 @@
 	import { createEditorShellState } from './state/shell.svelte';
 	import { isPaletteMenu } from './state/panel.svelte';
 	import { markPlatformReady } from './state/toolbar.svelte';
+	import { MOUNT_WAIT_FRAMES } from './placement';
 	import { createUploadState } from './state/upload.svelte';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
@@ -171,7 +172,12 @@
 
 	async function focusEditorSurface(waitForMount = false) {
 		if (waitForMount && typeof requestAnimationFrame === 'function') {
-			for (let attempt = 0; attempt < 120 && !ready && !loadFailed; attempt++) {
+			// The mount is a deferred dynamic import, so the surface may not exist
+			// on the frame the caller asks. Spin for a bounded number of frames
+			// (MOUNT_WAIT_FRAMES) rather than a wall-clock deadline, and bail the
+			// instant `ready`/`loadFailed` flips — a failed chunk load then hands
+			// focus back immediately instead of burning the whole budget.
+			for (let frame = 0; frame < MOUNT_WAIT_FRAMES && !ready && !loadFailed; frame++) {
 				await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 			}
 		}

@@ -788,13 +788,17 @@ button.ed-linkcard-act:hover {
 	}
 	/* Sub-24px chrome that stays small on desktop: meet the 24px target on touch.
 	   `button.ed-clear` (the palette's "None" row) and `.ed-form-open` (the link
-	   form's Open button) were both missing from this list, so those two stayed
-	   under 24px on a phone while every sibling around them grew. */
+	   form's Open control) were both missing from this list, so those two stayed
+	   under 24px on a phone while every sibling around them grew.
+	   `.ed-form-open` is listed BARE: it is the one control here that is not a
+	   <button> — LinkForm.svelte renders it as an <a> — so a `button.` prefix
+	   would make the rule inert. It already clears the bar via the shared
+	   1.75rem icon box in editor-chrome.css; this raises it to 2rem like the rest. */
 	.tiptap-wrap button.ed-tbb,
 	.tiptap-wrap button.ed-cmb,
 	.tiptap-wrap button.ed-linkcard-act,
 	.tiptap-wrap button.ed-clear,
-	.tiptap-wrap button.ed-form-open {
+	.tiptap-wrap .ed-form-open {
 		min-width: 2rem;
 		min-height: 2rem;
 	}
@@ -847,7 +851,7 @@ button.ed-linkcard-act:hover {
 	button.ed-sw {
 		forced-color-adjust: none;
 		box-shadow: none;
-		border: 1px solid rgb(0 0 0 / 0.45);
+		border: 1px solid var(--ed-sw-hairline-hcm);
 	}
 	button.ed-sw.is-on,
 	button.ed-sw:hover {
@@ -992,7 +996,7 @@ button.ed-linkcard-act:hover {
 	}
 	.tiptap-wrap .tiptap pre code,
 	.tiptap-wrap .tiptap pre code * {
-		color: #000 !important;
+		color: var(--ed-print-ink) !important;
 		background: transparent !important;
 	}
 	.tiptap-wrap .tiptap .selectedCell::after {
@@ -1019,7 +1023,7 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap .tiptap a,
 	.tiptap-wrap .tiptap blockquote,
 	.tiptap-wrap .tiptap [data-ed-highlight] {
-		color: #000 !important;
+		color: var(--ed-print-ink) !important;
 	}
 	.tiptap-wrap .tiptap a[href^='http']::after {
 		content: ' (' attr(href) ')';

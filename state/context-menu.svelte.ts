@@ -6,7 +6,7 @@ import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig } from '../editor-menus';
 import type { MenuId } from './panel.svelte';
-import { contextMenuRegistry, editorMenus } from '../editor-menus';
+import { editorMenus, lookupContextAction } from '../editor-menus';
 import { isPromiseResult, runContextAction } from '../actions';
 import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
 import { composedElementFromEvent, isDetached, selectImageElement } from '../menu-dom';
@@ -15,7 +15,7 @@ import { deferDocumentRefocus, isSameLiveEditor, liveEditor } from '../panel-foc
 import { createHoverTracker } from './hover.svelte';
 import { createRafCoalescer } from './raf-coalesce';
 
-export type ContextMenuState = {
+export type ContextMenuTarget = {
 	/** The bubble only ever targets link/image (hover + readonly click) or
 	 * text (selection). The caret-triggered `'table'` bubble was replaced by
 	 * the Notion-style handles (TableHandles.svelte) — the widened
@@ -43,7 +43,7 @@ export function createContextMenuState(opts: {
 	 */
 	closeOrphanPalettes?: () => void;
 }) {
-	let contextMenu = $state<ContextMenuState | null>(null);
+	let contextMenu = $state<ContextMenuTarget | null>(null);
 	let suppressSelectionMenu = $state(false);
 	// Read imperatively only (the in-container pointerdown latch), never by
 	// a derived or the template — a plain `let` keeps the write off the proxy
@@ -140,7 +140,7 @@ export function createContextMenuState(opts: {
 	// reset below is what clears the stale flag that would otherwise gate
 	// refreshContextMenu forever.
 	//
-	function setMenu(menu: ContextMenuState | null) {
+	function setMenu(menu: ContextMenuTarget | null) {
 		if (menu === null) hover.clearTimers();
 		if (menu === null && contextMenu === null && !contextLinkOpen && !contextImageAltOpen) return;
 		// Both predicates are read BEFORE the write below, or they are
@@ -216,8 +216,8 @@ export function createContextMenuState(opts: {
 	 * and `CONTEXT_MENU_FLIP_PX` live here once. */
 	function placeAtAnchor(
 		rect: DOMRect,
-		base: Omit<ContextMenuState, 'x' | 'y' | 'below'>
-	): ContextMenuState {
+		base: Omit<ContextMenuTarget, 'x' | 'y' | 'below'>
+	): ContextMenuTarget {
 		const { y, below } = flipAboveBelow(rect, CONTEXT_MENU_FLIP_PX);
 		return { ...base, x: rect.left + rect.width / 2, y, below };
 	}
@@ -249,7 +249,7 @@ export function createContextMenuState(opts: {
 	function placeAtSelection(
 		editor: Editor,
 		base: { type: 'text' | 'link' | 'image'; el: HTMLElement; href?: string; src?: string }
-	): ContextMenuState | null {
+	): ContextMenuTarget | null {
 		const { selection } = editor.state;
 		let from;
 		let to;
@@ -553,9 +553,7 @@ export function createContextMenuState(opts: {
 			href: liveHref,
 			src: menu.src
 		};
-		const registered = Object.hasOwn(contextMenuRegistry, action.id)
-			? contextMenuRegistry[action.id]
-			: undefined;
+		const registered = lookupContextAction(action.id);
 		let result: void | boolean | Promise<boolean>;
 		try {
 			if (registered && action === registered) {
@@ -799,4 +797,11 @@ export function createContextMenuState(opts: {
 	};
 }
 
-export type ContextMenuStore = ReturnType<typeof createContextMenuState>;
+/** The store — `ContextMenuState` like every other `create*(…)` return in the
+ * `state/` family, and `ContextMenuTarget` above is the bubble descriptor it
+ * holds. The data shape used to own the `State` name, which forced this one to
+ * be called `ContextMenuStore`; that collision then leaked into `internals.ts`,
+ * which could re-export the return type but not the descriptor `createHoverTracker`
+ * requires — so a rewiring host had to deep-import this module, the exact thing
+ * the seam exists to prevent. Both names ship from `internals.ts` now. */
+export type ContextMenuState = ReturnType<typeof createContextMenuState>;

@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHoverTracker } from './hover.svelte';
-import type { ContextMenuState } from './context-menu.svelte';
+import type { ContextMenuTarget } from './context-menu.svelte';
 import { editorMenus } from '../editor-menus';
 
 // Hover choreography extracted from context-menu.svelte.ts: arm-on-hover
@@ -21,7 +21,7 @@ function anchorEl(kind: 'link' | 'img'): HTMLAnchorElement | HTMLImageElement {
 
 function makeTracker(overrides: Record<string, unknown> = {}) {
 	const opened: Array<{ type: 'link' | 'image'; el: HTMLElement }> = [];
-	let menu: ContextMenuState | null = null;
+	let menu: ContextMenuTarget | null = null;
 	const closeMenu = vi.fn(() => (menu = null));
 	const t = createHoverTracker({
 		getMenus: () => editorMenus,
@@ -224,7 +224,7 @@ describe('hover tracker', () => {
 
 	it('does not grace-close a text-selection bubble', () => {
 		vi.useFakeTimers();
-		const menu: ContextMenuState = {
+		const menu: ContextMenuTarget = {
 			type: 'text',
 			x: 0,
 			y: 0,
