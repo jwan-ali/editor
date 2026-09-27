@@ -20,7 +20,7 @@ import type { ContextMenuState } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
-import { emptyDoc } from './safe-content';
+import { emptyDoc, MAX_CONTENT_WALK_DEPTH } from './safe-content';
 import { CONTENTEDITABLE_SELECTOR, TEXT_FIELD_SELECTOR } from './roving';
 import { liveEditor } from './panel-focus';
 import { closestEditorWrap, composedElementFromEvent } from './menu-dom';
@@ -29,7 +29,7 @@ let lastReadonlyEditor: Editor | null = null;
 let editorOwnerUid = 0;
 
 /** Everything the tiptap wiring needs from Editor.svelte. */
-export type EditorInstanceDeps = {
+type EditorInstanceDeps = {
 	initialValue: string;
 	ariaLabel?: string;
 	ariaLabelledby?: string;
@@ -106,15 +106,21 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 			// pasted text and upload only the image", not a crash, but still a
 			// wrong answer to a legitimate paste.
 			//
-			// The cap matches the module's own `MAX_CONTENT_WALK_DEPTH` precedent
-			// (same question, same comparison). Real clipboard HTML is nowhere
-			// near this deep; the DOMParser itself caps nesting far lower, so this
-			// is belt-and-braces.
+			// The cap is the module's own `MAX_CONTENT_WALK_DEPTH`, asked the same
+			// way as every other tree walker here — `depth > cap` — so "deeper
+			// than the cap" means one thing module-wide. This walk used to carry a
+			// bare `64` with `depth >= 64` and a comment claiming it matched that
+			// precedent; it did not, and the doc inherited the claim. A paste
+			// payload is a different question from stored content (it arrives as
+			// a string, and the DOMParser already caps nesting far lower), which
+			// is a reason to think about the number here — not a reason to invent
+			// one. Real clipboard HTML is nowhere near this deep; this is
+			// belt-and-braces.
 			const stack: { el: Element; depth: number }[] = [{ el: body, depth: 0 }];
 			while (stack.length > 0) {
 				const { el, depth } = stack.pop() as { el: Element; depth: number };
 				if (el.textContent?.trim()) return true;
-				if (depth >= 64) continue;
+				if (depth > MAX_CONTENT_WALK_DEPTH) continue;
 				// `for…of` over the live HTMLCollection, not a spread copy: no
 				// per-node array allocation.
 				for (const child of el.children) {
@@ -526,6 +532,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			else if (typeof editor.isActive === 'function' && editor.isActive('table'))
 				bubble.openTableMenu();
 			else bubble.refreshContextMenu();
+			// Fire-and-forget: the focus lands after a `tick`, so a rejection here
+			// can only come from a torn-down tick or a host callback inside
+			// `focusContextMenu`. The bubble's own guards already bail in those
+			// cases, and there is no status row to put a focus failure into — the
+			// cost of logging would be a console line on every teardown race.
+			// (The bubble-open paths here are already `preventDefault`ed, so the
+			// fallback state is the caret, which the keydown came from.)
 			void bubble.focusContextMenu().catch(() => {});
 			return;
 		}
@@ -552,6 +565,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			if (inTextField(e)) return;
 			if (bubble.openTableMenu()) {
 				e.preventDefault();
+				// Same fire-and-forget contract as the ContextMenu-key branch
+				// above, and for the same reason: a focus failure has no status
+				// row, and the bubble's guards already handle the torn-down case.
 				void bubble.focusContextMenu().catch(() => {});
 				return;
 			}
@@ -669,7 +685,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			document.removeEventListener('keydown', portalKeydown as EventListener, true);
 		portalKeydown = null;
 		current = null;
-		editor.destroy();
+		// Guarded, like the abandoned-instance teardown above: the same call on
+		// the same kind of object, and a throw here would abort the rest of the
+		// host's teardown (`Editor.svelte` fans out to the whole state graph from
+		// here). One policy, both sites.
+		try {
+			editor.destroy();
+		} catch {
+			// Best-effort teardown of an instance the host already tore down.
+		}
 	};
 	try {
 		deps.onReady?.({

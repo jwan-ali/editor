@@ -247,6 +247,17 @@ button.ed-btn--ghost:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
+/* The ghost variant's ON state, which it had no rule for. Every other toggle
+   in the module pairs its `aria-pressed`/`aria-checked` with `class:is-on` and
+   gets an accent rule; nothing in any stylesheet keys off the ARIA attribute,
+   so a ghost toggle that sets one announced its state to assistive tech only.
+   Used by the find bar's replace-fold chevron, whose up/down icon swap carries
+   the state visually too — this makes the pressed *button* read as pressed as
+   well. Specificity matches the `:hover` above (0,2,1) and wins on order. */
+button.ed-btn--ghost.is-on {
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+}
 /* Outlined buttons — the quiet bordered control used by the link form's
 	   Apply/Cancel, matching the find bar's Replace/All (`.ed-btn--find`
 	   extends the same border/color/transparent base with its own sizing).

@@ -110,3 +110,72 @@ describe('createRafCoalescer', () => {
 		expect(fn).not.toHaveBeenCalled();
 	});
 });
+
+describe('no frame scheduler', () => {
+	// The guard that makes `requestAnimationFrame` consistent with every other
+	// DOM API this module touches. The degradation is INLINE, not "drop": a
+	// coalescer that silently discarded its work would leave a toolbar or a
+	// bubble permanently stale, whereas one extra synchronous pass is merely
+	// un-coalesced — and on a host with no rAF there is no frame to coalesce to.
+	let realRaf: typeof globalThis.requestAnimationFrame;
+	let realCancel: typeof globalThis.cancelAnimationFrame;
+
+	function withoutRaf<T>(fn: () => T): T {
+		realRaf = globalThis.requestAnimationFrame;
+		realCancel = globalThis.cancelAnimationFrame;
+		// @ts-expect-error — deliberately removing the global to model an old
+		// webview / a test environment that never provided it.
+		delete globalThis.requestAnimationFrame;
+		try {
+			return fn();
+		} finally {
+			globalThis.requestAnimationFrame = realRaf;
+			globalThis.cancelAnimationFrame = realCancel;
+		}
+	}
+
+	it('runs the work inline rather than dropping it', () => {
+		withoutRaf(() => {
+			const c = createRafCoalescer();
+			const run = vi.fn();
+			c.schedule(run);
+			expect(run).toHaveBeenCalledTimes(1);
+			// Nothing was queued, so there is nothing to cancel.
+			expect(c.pending).toBe(false);
+			c.destroy();
+		});
+	});
+
+	it('cancel() and destroy() are safe with no scheduler', () => {
+		withoutRaf(() => {
+			const c = createRafCoalescer();
+			expect(() => c.cancel()).not.toThrow();
+			expect(() => c.destroy()).not.toThrow();
+		});
+	});
+
+	it('resolves the global at CALL time, so a late stub is honoured', () => {
+		// A captured reference at construction would bind before the stub below
+		// existed and silently freeze the coalescer — which is what a captured
+		// const did here before this test.
+		const frames: FrameRequestCallback[] = [];
+		const real = globalThis.requestAnimationFrame;
+		globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+			frames.push(cb);
+			return frames.length;
+		}) as typeof requestAnimationFrame;
+		try {
+			const c = createRafCoalescer();
+			const run = vi.fn();
+			c.schedule(run);
+			// Queued, not run inline.
+			expect(run).not.toHaveBeenCalled();
+			expect(frames).toHaveLength(1);
+			frames[0]?.(0);
+			expect(run).toHaveBeenCalledTimes(1);
+			c.destroy();
+		} finally {
+			globalThis.requestAnimationFrame = real;
+		}
+	});
+});

@@ -1,13 +1,14 @@
 // Tiptap-free utilities — import from `$lib/editor/pure` when you need
-// filenames / markdown-download helpers without pulling the tiptap graph.
+// filenames / markdown-download helpers without pulling any of the editor's
+// component code.
 //
-// The main barrel (`index.ts`) re-exports some of these too, but importing the
-// barrel also pulls `@tiptap/extension-link` (via SafeLink) and
-// `@tiptap/core` (via the extension factories) — tree-shaking drops the unused
-// component code, yet a size-sensitive or non-editor consumer (an SSR `load`, a
-// download button, a `Content-Disposition` header) should import here instead.
-// This module imports only `./filename`, `./export-markdown` and `./clipboard`:
-// no tiptap, no Svelte, no DOM at import time (the browser-only functions
+// The main barrel (`index.ts`) re-exports these too and is now itself free of
+// tiptap at load time (see its header), but it still imports `Editor.svelte`
+// and the panel components, so it is the wrong entry point for a size-sensitive
+// or non-editor consumer — an SSR `load`, a download button, a
+// `Content-Disposition` header. Those should import here instead: this module
+// imports only `./filename`, `./export-markdown` and `./clipboard`, with no
+// Svelte, no components and no DOM at import time (the browser-only functions
 // no-op on the server).
 //
 // This is the ONLY supported non-editor entry point. Deep-importing

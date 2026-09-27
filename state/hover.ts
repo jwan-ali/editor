@@ -180,7 +180,31 @@ export function createHoverTracker(opts: {
 		// object, and one more pointermove would otherwise re-arm both timers
 		// and drive `openContextMenu`/`closeMenu` on a destroyed bubble store.
 		if (destroyed) return;
-		trackHoverTarget(composedElementFromEvent(e), opts.getContainerEl(), e);
+		// The cheap gate FIRST, before `composedElementFromEvent`.
+		//
+		// This listener is on `window`, so it sees every pointermove on the page.
+		// `composedElementFromEvent` allocates a `composedPath()` array and then
+		// walks it with `closest` selectors, and `trackHoverTarget` rejects the
+		// result with `containerEl.contains(t)` a few lines below — so before this
+		// gate, moving the mouse anywhere outside the editor paid a path
+		// allocation plus two `closest` walks per event, twice over (this tracker
+		// and `TableHandles`' own window listener). `contains` on the event target
+		// is a pointer-identity check and costs a fraction of that.
+		//
+		// Soundness: `composedElementFromEvent` retargets into a shadow root, but
+		// a node inside a shadow tree still satisfies `containerEl.contains(node)`
+		// when the container is in that same tree, and a node in a DIFFERENT tree
+		// is correctly rejected — which is exactly what the guard below would
+		// have decided anyway. Nothing that `trackHoverTarget` would have acted on
+		// is lost.
+		const containerEl = opts.getContainerEl();
+		if (containerEl && !containerEl.contains(e.target as Node)) {
+			// Still clear: a pointer that LEFT the container must drop its armed
+			// timer, or a bubble opens for a target the pointer abandoned.
+			clearHover();
+			return;
+		}
+		trackHoverTarget(composedElementFromEvent(e), containerEl, e);
 		graceCloseHoverMenu(e, openPanelEl ?? null);
 	}
 

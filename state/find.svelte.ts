@@ -74,6 +74,11 @@ export function createFindState(opts: {
 	let findCaseSensitive = $state(false);
 	let findWholeWord = $state(false);
 	let findRegex = $state(false);
+	/** What the extension's `useRegex` plugin flag is currently set to, so
+	 * `commitFindTerm` can skip a no-op re-push. Starts `null` (unknown), not
+	 * `false`, so the FIRST commit always pushes — the extension's own initial
+	 * value is not something this module should assume. */
+	let lastPushedRegex: boolean | null = null;
 	let findInput = $state<HTMLInputElement | null>(null);
 
 	/** The extension's commands, typed. Returns null when no LIVE editor.
@@ -176,7 +181,20 @@ export function createFindState(opts: {
 			return false;
 		}
 		try {
-			cmds.setUseRegex(useRegex);
+			// `setUseRegex` ONLY on the regex toggle, which is the one path that
+			// can have changed the flag. It used to run on every committed term,
+			// so each debounced find keystroke dispatched an extra transaction
+			// whose only job was to re-set a meta flag to the value it already
+			// had — and every transaction re-enters the whole per-transaction
+			// path (the code-block grammar probe, find's own sync, and a
+			// coalesced toolbar + bubble refresh), so a single find keystroke
+			// cost 3 refreshes instead of 1. `toggleFindOption` sets `findRegex`
+			// first and passes the new value in, so it still reaches the
+			// extension.
+			if (useRegex !== lastPushedRegex) {
+				cmds.setUseRegex(useRegex);
+				lastPushedRegex = useRegex;
+			}
 			if (findTerm || !opts.skipEmptyTerm) cmds.setSearchTerm(findTerm);
 		} catch {
 			// The extension rejected the pattern (defensive: pre-validation

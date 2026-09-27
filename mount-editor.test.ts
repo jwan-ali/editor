@@ -51,6 +51,7 @@ vi.mock('@tiptap/core', async (importOriginal) => {
 });
 
 const { wireEditorInstance } = await import('./mount-editor');
+const { MAX_CONTENT_WALK_DEPTH } = await import('./safe-content');
 const activeInstances: { teardown: () => void }[] = [];
 async function trackedWireEditorInstance(
 	deps: Parameters<typeof wireEditorInstance>[0]
@@ -711,5 +712,226 @@ describe('wireEditorInstance', () => {
 		);
 		expect((deps.bubble as { close: ReturnType<typeof vi.fn> }).close).not.toHaveBeenCalled();
 		expect(editorStub.destroy).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('handlePaste / handleDrop', () => {
+	// The clipboard contract, which had NO test at all: `imageFiles`, the
+	// mixed-payload branch, and the iterative depth-bounded `DOMParser` walk
+	// behind `hasTextPayload`. `handleClick` is driven through the same
+	// `editorStub.opts` seam these use, so the extraction's stated purpose
+	// ("testable via `editorStub.opts`") was simply not applied here.
+	//
+	// The behaviour is asserted in docs/editor.md as fact in two places
+	// ("one paste of N images inserts all N sequentially", "Mixed paste/drop
+	// queues the upload yet lets the text insert instead of swallowing it"),
+	// and neither was pinned.
+	type EditorProps = {
+		// The production handlers take the real DOM event types; the tests build
+		// a `{ clipboardData }` / `{ dataTransfer }` double, so the parameter is
+		// typed as the structural minimum the handler actually reads.
+		handlePaste: (view: unknown, event: { clipboardData?: unknown }) => boolean;
+		handleDrop: (
+			view: unknown,
+			event: { dataTransfer?: unknown },
+			slice: unknown,
+			moved: boolean
+		) => boolean;
+	};
+
+	function image(name: string, type = 'image/png'): File {
+		return new File(['x'], name, { type });
+	}
+
+	/** A clipboard/drag payload: `files` plus whatever `getData` answers. */
+	function payload(files: File[], html?: string, text?: string) {
+		return {
+			files,
+			getData: (kind: string) => {
+				if (kind === 'text/html') return html ?? '';
+				if (kind === 'text/plain') return text ?? '';
+				return '';
+			}
+		};
+	}
+
+	async function wire(overrides: Record<string, unknown> = {}) {
+		const deps = makeDeps(overrides);
+		await trackedWireEditorInstance(deps);
+		return {
+			deps,
+			onImageFiles: deps.onImageFiles as ReturnType<typeof vi.fn>,
+			props: editorStub.opts.editorProps as EditorProps
+		};
+	}
+
+	it('queues EVERY image in the batch, not just the first', async () => {
+		// One lock for the whole batch is the point (docs: "so files in the same
+		// paste don't trip the single-flight guard against each other"), and it
+		// only holds if all of them are handed over at once.
+		const { onImageFiles, props } = await wire();
+		const files = [image('a.png'), image('b.png'), image('c.png')];
+		const handled = props.handlePaste({}, { clipboardData: payload(files) });
+		expect(handled).toBe(true);
+		expect(onImageFiles).toHaveBeenCalledTimes(1);
+		expect(onImageFiles.mock.calls[0][0]).toHaveLength(3);
+	});
+
+	it('accepts an empty file.type (the server sniffs; the client check is UX-only)', async () => {
+		const { onImageFiles, props } = await wire();
+		const handled = props.handlePaste(
+			{},
+			{ clipboardData: payload([new File(['x'], 'no-type.png', { type: '' })]) }
+		);
+		expect(handled).toBe(true);
+		expect(onImageFiles).toHaveBeenCalledTimes(1);
+	});
+
+	it('ignores non-image files and defers to the default paste', async () => {
+		const { onImageFiles, props } = await wire();
+		const pdf = new File(['x'], 'doc.pdf', { type: 'application/pdf' });
+		expect(props.handlePaste({}, { clipboardData: payload([pdf]) })).toBe(false);
+		expect(onImageFiles).not.toHaveBeenCalled();
+	});
+
+	it('lets a MIXED payload insert its text (uploads queued, text not swallowed)', async () => {
+		const { onImageFiles, props } = await wire();
+		// `false` = "not handled", so ProseMirror performs the default paste and
+		// the copied text lands in the document.
+		const handled = props.handlePaste(
+			{},
+			{ clipboardData: payload([image('shot.png')], '<p>caption</p>', 'caption') }
+		);
+		expect(handled).toBe(false);
+		// …and the upload is STILL queued, which is the half that was unpinned.
+		expect(onImageFiles).toHaveBeenCalledTimes(1);
+	});
+
+	it('an images-only payload is fully handled, so nothing else is inserted', async () => {
+		const { props } = await wire();
+		// HTML carrying ONLY an `<img>` must not read as a text payload — the
+		// walk skips `IMG` nodes and finds no other content.
+		expect(
+			props.handlePaste({}, { clipboardData: payload([image('a.png')], '<img src="x.png">') })
+		).toBe(true);
+	});
+
+	it('survives a pathological nesting depth instead of overflowing the stack', async () => {
+		// The walk is iterative and depth-capped precisely because the old
+		// recursive version recursed to the stack limit on a payload of tens of
+		// thousands of nested `<div>`s — and that throw was caught and degraded to
+		// `false`, i.e. "swallow the user's text and upload only the image".
+		const { onImageFiles, props } = await wire();
+		const deep = `${'<div>'.repeat(5000)}text${'</div>'.repeat(5000)}`;
+		const handled = props.handlePaste({}, { clipboardData: payload([image('a.png')], deep) });
+		// Text found ⇒ mixed payload ⇒ default paste still runs. (`body`'s own
+		// `textContent` sees the whole subtree, so this returns on the first
+		// node — the point here is that it does not throw.)
+		expect(handled).toBe(false);
+		expect(onImageFiles).toHaveBeenCalledTimes(1);
+	});
+
+	it('stops descending at MAX_CONTENT_WALK_DEPTH, and still finds the text', async () => {
+		// What the cap actually bounds, stated precisely because it is easy to
+		// assume the opposite: it bounds how far the walk DESCENDS, not whether
+		// text can be found. `textContent` is transitive, so the node at the cap
+		// already reports everything below it — which is why the answer here is
+		// still "there is text", and why that is the CORRECT answer for "does
+		// this payload also carry text?" (a payload is mixed iff any text exists
+		// in it, at any depth).
+		//
+		// The cap exists to bound the walk, and the walk used to recurse to the
+		// stack limit. It is now the module's single `MAX_CONTENT_WALK_DEPTH`
+		// asked the same way as every other tree walker (`depth > cap`); it used
+		// to be a bare literal `64` with `depth >= 64` and a comment claiming it
+		// matched that precedent, which it did not.
+		const { onImageFiles, props } = await wire();
+		const depth = MAX_CONTENT_WALK_DEPTH + 40;
+		const beyondCap = `${'<div>'.repeat(depth)}deep text${'</div>'.repeat(depth)}`;
+		// Text present ⇒ mixed payload ⇒ the default paste still runs, so the
+		// user's text is inserted rather than swallowed.
+		expect(props.handlePaste({}, { clipboardData: payload([image('a.png')], beyondCap) })).toBe(
+			false
+		);
+		expect(onImageFiles).toHaveBeenCalledTimes(1);
+	});
+
+	it('caps the number of nodes it visits rather than the answer it reaches', async () => {
+		// The property that makes the cap a bound at all, and the ONLY payload
+		// shape that can reach it: because `textContent` is transitive, any node
+		// with text below it reports that text, so the walk returns on the first
+		// node whenever there is any text at all. It only descends — and so only
+		// ever hits the cap — for a payload with NO text anywhere, which is
+		// exactly the attacker-shaped one the cap is for.
+		//
+		// `textContent` is read once per visited node, so counting reads counts
+		// the walk. The assertion is that the count is INDEPENDENT of the payload
+		// depth rather than a specific integer: a visitor can count the walk's
+		// own overhead here, but the property that matters is that a 10x deeper
+		// payload costs the same. With the cap lifted the second number is
+		// ~10x the first, which is exactly what this catches.
+		const original = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+		let reads = 0;
+		Object.defineProperty(Node.prototype, 'textContent', {
+			configurable: true,
+			get(this: Node) {
+				reads++;
+				return original?.get?.call(this) ?? '';
+			}
+		});
+		try {
+			async function walkDepth(depth: number) {
+				reads = 0;
+				const { props, onImageFiles } = await wire();
+				// Empty nesting: no text at any level, so the walk must descend.
+				expect(
+					props.handlePaste({}, { clipboardData: payload([image('a.png')], '<div>'.repeat(depth)) })
+				).toBe(true);
+				expect(onImageFiles).toHaveBeenCalledTimes(1);
+				return reads;
+			}
+			const shallow = await walkDepth(MAX_CONTENT_WALK_DEPTH + 400);
+			const deep = await walkDepth((MAX_CONTENT_WALK_DEPTH + 400) * 10);
+			// Both are capped, and the cost is the SAME — not merely bounded.
+			expect(shallow).toBe(deep);
+			// Sanity that the counter is really counting the walk, and that the
+			// walk is not trivially short-circuiting on the first node.
+			expect(shallow).toBeGreaterThan(1);
+		} finally {
+			if (original) Object.defineProperty(Node.prototype, 'textContent', original);
+		}
+	});
+
+	it('drop: queues the batch, and a drag WITHIN the document is not an upload', async () => {
+		const { onImageFiles, props } = await wire();
+		const files = [image('a.png'), image('b.png')];
+		expect(props.handleDrop({}, { dataTransfer: payload(files) }, null, false)).toBe(true);
+		expect(onImageFiles.mock.calls[0][0]).toHaveLength(2);
+
+		onImageFiles.mockClear();
+		// `moved` is an internal drag (moving existing content), not a file drop.
+		expect(props.handleDrop({}, { dataTransfer: payload(files) }, null, true)).toBe(false);
+		expect(onImageFiles).not.toHaveBeenCalled();
+	});
+
+	it('drop: a mixed payload lets the text in too', async () => {
+		const { onImageFiles, props } = await wire();
+		expect(
+			props.handleDrop(
+				{},
+				{ dataTransfer: payload([image('a.png')], '<p>dropped caption</p>') },
+				null,
+				false
+			)
+		).toBe(false);
+		expect(onImageFiles).toHaveBeenCalledTimes(1);
+	});
+
+	it('readonly ignores both entirely', async () => {
+		const { onImageFiles, props } = await wire({ readonly: true });
+		const files = [image('a.png')];
+		expect(props.handlePaste({}, { clipboardData: payload(files) })).toBe(false);
+		expect(props.handleDrop({}, { dataTransfer: payload(files) }, null, false)).toBe(false);
+		expect(onImageFiles).not.toHaveBeenCalled();
 	});
 });

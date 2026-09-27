@@ -15,7 +15,7 @@
 // re-run. An `$effect` that re-initialises on every content swap wants
 // `cancel()`.
 
-export type RafCoalescer = {
+type RafCoalescer = {
 	/** Queue `fn` for the next frame unless one is already queued. */
 	schedule: (fn: () => void) => void;
 	/** Drop the pending frame without tearing the coalescer down. */
@@ -29,9 +29,30 @@ export type RafCoalescer = {
 export function createRafCoalescer(): RafCoalescer {
 	let handle: ReturnType<typeof requestAnimationFrame> | undefined;
 	let destroyed = false;
+	// `requestAnimationFrame` is the one DOM API this module calls WITHOUT a
+	// `typeof` guard, while every other one it touches is guarded at each site
+	// (`ResizeObserver`, `matchMedia`, `visualViewport`, `DOMParser`,
+	// `MutationObserver`). No store schedules during SSR, so this cannot fire on
+	// the server today — but the guard costs nothing and the inconsistency is
+	// the kind of thing a reader auditing the module has to stop and re-check.
+	// Same guard shape as `Editor.svelte`'s own `focusEditorSurface`.
+	//
+	// Resolved at CALL time, not captured in a const at construction: a captured
+	// reference would bind before a test's stub (or a late polyfill) installs
+	// itself, silently freezing the coalescer onto whatever was there at
+	// creation. The `typeof` check is per call, which is what "guarded" has to
+	// mean for a global that can appear or disappear.
+	const rafAvailable = () => typeof requestAnimationFrame === 'function';
 	return {
 		schedule(fn) {
 			if (destroyed || handle !== undefined) return;
+			if (!rafAvailable()) {
+				// No frame scheduler: run inline. A coalescer that silently
+				// dropped its work would leave a toolbar stale forever; one
+				// extra synchronous pass is the correct degradation.
+				fn();
+				return;
+			}
 			handle = requestAnimationFrame(() => {
 				handle = undefined;
 				if (destroyed) return;
@@ -39,12 +60,16 @@ export function createRafCoalescer(): RafCoalescer {
 			});
 		},
 		cancel() {
-			if (handle !== undefined) cancelAnimationFrame(handle);
+			if (handle !== undefined && typeof cancelAnimationFrame === 'function') {
+				cancelAnimationFrame(handle);
+			}
 			handle = undefined;
 		},
 		destroy() {
 			destroyed = true;
-			if (handle !== undefined) cancelAnimationFrame(handle);
+			if (handle !== undefined && typeof cancelAnimationFrame === 'function') {
+				cancelAnimationFrame(handle);
+			}
 			handle = undefined;
 		},
 		get pending() {

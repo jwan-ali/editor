@@ -9,7 +9,13 @@ import {
 	runContextAction,
 	withEditor
 } from './actions';
-import { unknownContextActionWarning } from './editor-menus';
+import {
+	contextActionFailedMessage,
+	missingContextTypeWarning,
+	registerContextAction,
+	unknownContextActionWarning,
+	unregisterContextAction
+} from './editor-menus';
 
 function stubEditor(runResult: boolean | undefined = undefined) {
 	const calls: string[] = [];
@@ -218,6 +224,84 @@ describe('runContextAction', () => {
 			expect(warn.mock.calls[0][0]).toContain('does-not-exist');
 		} finally {
 			warn.mockRestore();
+		}
+	});
+
+	it('warns in DEV on a missing type, from the shared builder', () => {
+		// Same single-dialect discipline as the unknown-id case above. This one
+		// was an inline template literal, and it was the module's only `console.*`
+		// call without the `Editor: ` prefix that the other 39 carry.
+		const { editor } = stubEditor();
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const el = document.createElement('a');
+		try {
+			runContextAction(editor, 'open', { el });
+			expect(warn).toHaveBeenCalledWith(missingContextTypeWarning('open'));
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('logs a REJECTED async action instead of folding it to a silent false', async () => {
+		// The fault that motivated `contextActionFailedMessage`. A host-registered
+		// async action — an upload, a copy — that rejects used to become `false`
+		// with no log, which is the same value a DECLINED action returns, so the
+		// documented contract made the failure look deliberate. The synchronous
+		// throw on the same path was already logged; only the async arm was mute.
+		const boom = new Error('host upload failed');
+		registerContextAction({
+			id: '__rejecting',
+			label: 'Rejecting',
+			run: () => Promise.reject(boom)
+		});
+		const { editor } = stubEditor();
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			await expect(runContextAction(editor, '__rejecting')).resolves.toBe(false);
+			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__rejecting'), boom);
+		} finally {
+			error.mockRestore();
+			unregisterContextAction('__rejecting');
+		}
+	});
+
+	it('does NOT log a declined async action', async () => {
+		// The other direction, so the test above is not passing for the wrong
+		// reason: `false` is a decline, not a fault, and logging it would make the
+		// real faults unfindable.
+		registerContextAction({
+			id: '__declining',
+			label: 'Declining',
+			run: () => Promise.resolve(false)
+		});
+		const { editor } = stubEditor();
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			await expect(runContextAction(editor, '__declining')).resolves.toBe(false);
+			expect(error).not.toHaveBeenCalled();
+		} finally {
+			error.mockRestore();
+			unregisterContextAction('__declining');
+		}
+	});
+
+	it('logs a SYNCHRONOUS throw with the same shared string', () => {
+		const boom = new Error('host action threw');
+		registerContextAction({
+			id: '__throwing',
+			label: 'Throwing',
+			run: () => {
+				throw boom;
+			}
+		});
+		const { editor } = stubEditor();
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			expect(runContextAction(editor, '__throwing')).toBe(false);
+			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__throwing'), boom);
+		} finally {
+			error.mockRestore();
+			unregisterContextAction('__throwing');
 		}
 	});
 });

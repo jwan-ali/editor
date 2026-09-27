@@ -120,6 +120,40 @@ function logicalColumnIndex(
 	return logicalColumnIndexWith(occupiedColumnsBeforeRow(row, rowIndex), row, cell);
 }
 
+/**
+ * `(rowIndex, logicalColumnIndex)` for a cell, taking the `hasSpans` answer
+ * ONCE for the whole table.
+ *
+ * The span walk is what makes a logical column differ from the DOM index, and
+ * it costs a `Set` plus a rows×cells walk. Without merged cells it can only
+ * ever produce the identity mapping, so one `hasSpans` walk (allocation-free,
+ * and short-circuiting on the first spanning cell) replaces it. Callers that
+ * need several cells from the same table — `headerPressedState` asks one
+ * question per row — pass the flag in and get O(rows) instead of O(rows² ×
+ * cells).
+ *
+ * `hasSpans` is not memoised on the element on purpose: a merge changes the
+ * cell count, and a stale cache here would silently mis-resolve which cell a
+ * header toggle acts on. One linear scan per question is not worth that class
+ * of bug.
+ */
+function cellIndices(
+	tableEl: HTMLTableElement,
+	row: HTMLTableRowElement,
+	cell: HTMLTableCellElement,
+	rowIndex: number,
+	spanned: boolean
+): { rowIndex: number; colIndex: number } | null {
+	if (rowIndex < 0) return null;
+	if (!spanned) {
+		// No merged cells: logical column === DOM index + 1, exactly.
+		const col = Array.prototype.indexOf.call(row.cells, cell);
+		return col < 0 ? null : { rowIndex, colIndex: col + 1 };
+	}
+	const colIndex = logicalColumnIndex(row, cell, rowIndex);
+	return colIndex < 0 ? null : { rowIndex, colIndex };
+}
+
 export function cellAtLogicalColumn(
 	row: HTMLTableRowElement,
 	column: number,
@@ -211,13 +245,15 @@ export function caretCellInfo(editor: Editor): {
 			// `[...rows]` / `[...cells]` spreads per call were pure garbage —
 			// the only allocations in the function.
 			const rowIndex = Array.prototype.indexOf.call(tableEl.rows, rowEl);
-			const colIndex = logicalColumnIndex(rowEl, cellEl, rowIndex);
-			if (rowIndex < 0 || colIndex < 0) return null;
+			// One `hasSpans` walk for the whole table, so the common
+			// unmerged case skips the per-row `Set` walk entirely.
+			const indices = cellIndices(tableEl, rowEl, cellEl, rowIndex, hasSpans(tableEl));
+			if (!indices) return null;
 			return {
 				tableEl,
 				cell: cellEl,
-				row: rowIndex + 1,
-				col: colIndex,
+				row: indices.rowIndex + 1,
+				col: indices.colIndex,
 				rows: tableEl.rows.length,
 				get cols() {
 					return tableLogicalCols(tableEl);
@@ -260,9 +296,24 @@ export function headerPressedState(
 			none.row = allHeader;
 		}
 		if (col > 0 && tableEl.rows.length > 0) {
+			// ONE `hasSpans` walk decides the whole column. The per-row
+			// `cellAtLogicalColumn` call below is O(rows × cells) on its own —
+			// it builds a fresh `occupied` `Set` per row — so the loop was
+			// O(rows² × cells): 7,200 cell visits on a 30×8 table and 20,000 on
+			// 50×8, for a table with no merged cells anywhere (counted, not
+			// estimated). It also re-ran per keystroke, because the bubble's
+			// `headerState` derived depends on `contextMenu`, which the selection
+			// refresh replaces every time. Now 270 and 450.
+			//
+			// Without spans, logical column `col` IS `cells[col - 1]`, so the
+			// question is one `tagName` read per row: O(rows), no allocation.
+			const spanned = hasSpans(tableEl);
 			let allHeader = true;
 			for (let i = 0; i < tableEl.rows.length; i++) {
-				if (cellAtLogicalColumn(tableEl.rows[i], col, i)?.tagName !== 'TH') {
+				const cell = spanned
+					? cellAtLogicalColumn(tableEl.rows[i], col, i)
+					: (tableEl.rows[i].cells[col - 1] ?? null);
+				if (cell?.tagName !== 'TH') {
 					allHeader = false;
 					break;
 				}
@@ -359,10 +410,19 @@ export function pointerToCell(
 		if (rowEl) {
 			// Index loop over the live collection — the spread copied the whole
 			// row list on every pointermove for one index lookup.
-			const rowIdx = Array.prototype.indexOf.call(tableEl.rows, rowEl);
-			const colIdx = logicalColumnIndex(rowEl, cell, rowIdx);
-			if (rowIdx >= 0 && colIdx >= 0)
-				return { row: rowIdx + 1, col: colIdx, rect: cell.getBoundingClientRect() };
+			const indices = cellIndices(
+				tableEl,
+				rowEl,
+				cell,
+				Array.prototype.indexOf.call(tableEl.rows, rowEl),
+				hasSpans(tableEl)
+			);
+			if (indices)
+				return {
+					row: indices.rowIndex + 1,
+					col: indices.colIndex,
+					rect: cell.getBoundingClientRect()
+				};
 		}
 	}
 	// Scan fallback — for jsdom, which has no `elementFromPoint` at all, and so

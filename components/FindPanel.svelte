@@ -192,6 +192,7 @@
 				<button
 					type="button"
 					class={GHOST_BTN}
+					class:is-on={find.findReplaceOpen}
 					aria-label="Toggle replace"
 					aria-pressed={find.findReplaceOpen}
 					data-tip="Toggle replace"

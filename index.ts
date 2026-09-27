@@ -9,6 +9,17 @@
 // For a portable consumer the set is safe: Editor.svelte is the only
 // DOM-bearing import; everything else is a constant/helper/type or a
 // `helpers`-injected server conversion.
+//
+// **This barrel pulls no tiptap package at load time.** It used to, by two
+// routes, and both are gone: the extension factories now read
+// `@tiptap/core` through their own `import()` (`extensions.ts`'s `loadCore`),
+// and `SafeLink` moved to `internals.ts` — a host composing its OWN extension
+// set is rewiring the editor, which is what that seam is for, and every host
+// that just wants `normalizeUrl` or a message constant now gets it for free.
+// A bundler-graph regression here is silent (nothing throws, the code still
+// works), so `surface.test.ts` fences both halves: no static value import of
+// `@tiptap/*` outside three named files, and `SafeLink` absent from this
+// surface.
 
 // --- Component & its contract ---
 export { default } from './Editor.svelte';
@@ -16,17 +27,12 @@ export { default as Editor } from './Editor.svelte';
 export type { EditorFns, HostProps } from './types';
 
 // --- Client utilities (directly tied to a mounted editor) ---
-// Note: importing this barrel pulls `@tiptap/extension-link` (via SafeLink).
-// Tree-shaking drops the unused component code, but a size-sensitive host
-// should import the tiptap-free subset from `./pure` (filename +
-// markdown-download + clipboard helpers, no tiptap/Svelte/DOM at import
-// time) — NOT by deep-importing `./filename`, which is the unsupported path
-// `pure.ts` exists to retire. `link-url` itself stays light (its protocol
-// lists live in `./constants`).
+// Light path: `link-url` itself stays light — its protocol lists live in
+// `./constants` and every `@tiptap` import in it is `import type`.
 export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
-export { SafeLink } from './safe-link';
-// Light path (tiptap-free): the canonical home is `./constants` — import the
-// protocol allowlist from here, not via `safe-link` (which pulls tiptap in).
+// Import `SAFE_PROTOCOLS` and `FILE_PROTOCOL` from here (or `./constants` for
+// new code), not via `safe-link`, which is tiptap-backed and now lives on
+// `internals` along with `SafeLink` itself.
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
 export { safeFilenameBase, MAX_FILENAME_BYTES } from './filename';
 export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './export-markdown';

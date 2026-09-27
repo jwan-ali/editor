@@ -10,11 +10,23 @@ import {
 } from './toolbar.svelte';
 
 function mockEditor(overrides: Record<string, unknown> = {}) {
+	// `state.selection` + `state.doc.nodesBetween` back the align probe
+	// (`activeAligns`), which reads the selection's `textAlign` attributes
+	// directly instead of calling `isActive` four times. The empty selection
+	// over an empty doc is the neutral answer — `left` — which is what the
+	// `isActive: () => false` mock already implied for every probe.
+	const emptyDoc = {
+		nodesBetween: () => {}
+	};
 	const defaultState = {
 		isActive: vi.fn(() => false),
 		getAttributes: vi.fn((name: string) =>
 			name === 'textStyle' ? { color: null } : { color: null }
 		),
+		state: {
+			doc: emptyDoc,
+			selection: { from: 0, to: 0, empty: true }
+		},
 		// readToolbar probes undo/redo directly on can() (no focus chain).
 		can: vi.fn(() => ({
 			undo: () => true,
@@ -130,22 +142,32 @@ describe('toolbar state', () => {
 	});
 
 	it('refreshToolbar resolves align', () => {
+		// The align no longer comes from `isActive({ textAlign })` — it comes
+		// from one walk of the selection's node attributes (see `activeAligns`),
+		// so the double is driven through `nodesBetween`. The behaviour matrix
+		// and the tiptap equivalence live in `toolbar.align.test.ts`, which
+		// needs a real editor to be meaningful.
 		const editor = mockEditor({
-			isActive: vi.fn((what: unknown) => {
-				if (
-					typeof what === 'object' &&
-					what !== null &&
-					'textAlign' in (what as Record<string, unknown>)
-				) {
-					return (what as { textAlign: string }).textAlign === 'center';
-				}
-				return false;
-			})
+			state: {
+				doc: {
+					nodesBetween: (_from: number, _to: number, visit: (n: unknown, pos: number) => void) =>
+						visit({ isText: false, nodeSize: 4, attrs: { textAlign: 'center' } }, 0)
+				},
+				selection: { from: 0, to: 4, empty: false }
+			}
 		});
 		const tb = createToolbarState(() => editor);
 		tb.refreshToolbar();
 		expect(tb.tb.align).toBe('center');
 		expect(tb.currentAlign.key).toBe('center');
+	});
+
+	it('refreshToolbar falls back to left when nothing is aligned', () => {
+		// `textAlign` absent on every node in range — the common case, and the
+		// one the `isActive: () => false` default already described.
+		const tb = createToolbarState(() => mockEditor());
+		tb.refreshToolbar();
+		expect(tb.tb.align).toBe('left');
 	});
 
 	it('refreshToolbar is no-op without editor', () => {

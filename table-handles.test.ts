@@ -4,8 +4,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	caretCellInfo,
+	caretHeaderPressedState,
 	cellAtLogicalColumn,
 	computeHandles,
+	headerPressedState,
 	mergeOrSplit,
 	mergeOrSplitEnabled,
 	pointerToCell,
@@ -710,5 +712,102 @@ describe('tableBubbleFlipsBelow', () => {
 		expect(tableBubbleFlipsBelow(nearTop, null)).toBe(tableBubbleFlipsBelow(nearTop));
 		expect(tableBubbleFlipsBelow(nearTop, undefined)).toBe(true);
 		expect(high).toBeGreaterThan(0);
+	});
+});
+
+describe('headerPressedState', () => {
+	// The `aria-pressed` state of the two header toggles, and the walk behind
+	// it. This is the only place a header toggle's state is computed, so a
+	// wrong answer here is a toggle that announces the opposite of the truth.
+	//
+	// It carries a `hasSpans` fast path — without merged cells a logical column
+	// is just the DOM index, so the column question is one `tagName` read per
+	// row instead of a per-row `cellAtLogicalColumn` (which builds a fresh
+	// `occupied` `Set`). Both paths are pinned below, because the fast path
+	// firing on a MERGED table is exactly the bug the gate exists to avoid: it
+	// would read the wrong cell and toggle the wrong column.
+
+	it('reads row and column header state on an unmerged table', () => {
+		const table = makeTable(3, 3);
+		// Row 1 all header, columns 1 and 2 all header, column 3 not.
+		for (let c = 0; c < 3; c++) table.rows[0].cells[c].replaceWith(document.createElement('th'));
+		for (let r = 0; r < 3; r++) {
+			table.rows[r].cells[0].replaceWith(document.createElement('th'));
+			table.rows[r].cells[1].replaceWith(document.createElement('th'));
+		}
+		expect(headerPressedState(table, 1, 1)).toEqual({ row: true, column: true });
+		expect(headerPressedState(table, 2, 1)).toEqual({ row: false, column: true });
+		expect(headerPressedState(table, 1, 3)).toEqual({ row: true, column: false });
+		expect(headerPressedState(table, 2, 3)).toEqual({ row: false, column: false });
+	});
+
+	it('omits the attribute for an unaddressable row or column', () => {
+		const table = makeTable(2, 2);
+		// Per-field, and "unaddressable" is NOT "false" — the docstring makes
+		// that distinction, and a component reading a missing key must not
+		// render `aria-pressed="false"`. An addressable axis still answers.
+		expect(headerPressedState(table, 0, 1).row).toBeUndefined();
+		expect(headerPressedState(table, 9, 1).row).toBeUndefined();
+		expect(headerPressedState(table, 1, 0).column).toBeUndefined();
+		expect(headerPressedState(table, 1, 99).column).toBe(false);
+		// Row 1 column 1 of an all-`td` table: addressable, and not a header.
+		expect(headerPressedState(table, 1, 1)).toEqual({ row: false, column: false });
+		// No table at all.
+		expect(headerPressedState(null as never, 1, 1)).toEqual({});
+	});
+
+	it('still resolves a logical column across a rowspan (fast path must not fire)', () => {
+		// A rowspan on row 1 pushes every later row's cells to the RIGHT, so a
+		// DOM index and a logical column diverge from row 2 onward:
+		//   row 1:  A(rowspan 2)  B  C        → logical 1, 2, 3
+		//   row 2:       D          E          → logical 2, 3
+		// The unmerged fast path would read `rows[r].cells[1]` on row 2 and get
+		// E instead of D, so logical column 2 — a header on both rows — would
+		// read as NOT a header. Only the `cellAtLogicalColumn` walk is right.
+		const table = document.createElement('table');
+		const first = table.insertRow();
+		const spanning = first.insertCell();
+		spanning.rowSpan = 2;
+		const b = first.insertCell();
+		first.insertCell();
+		const second = table.insertRow();
+		const d = second.insertCell();
+		second.insertCell();
+		// Column 2 is a header on both rows; column 3 is not.
+		// `replaceWith` returns the NEW node and detaches the old one, so the
+		// replacement is what the walk must find.
+		b.replaceWith(document.createElement('th'));
+		const dHeader = document.createElement('th');
+		d.replaceWith(dHeader);
+
+		expect(headerPressedState(table, 1, 2).column).toBe(true);
+		expect(headerPressedState(table, 1, 3).column).toBe(false);
+		// Sanity: the walk agrees with the direct lookup it now depends on.
+		expect(cellAtLogicalColumn(second, 2, 1)).toBe(dHeader);
+	});
+
+	it('survives a table detached mid-read', () => {
+		const table = makeTable(2, 2);
+		expect(() => headerPressedState(table, 1, 1)).not.toThrow();
+		table.remove();
+		expect(() => headerPressedState(table, 1, 1)).not.toThrow();
+	});
+
+	it('caretHeaderPressedState reads null outside a table', () => {
+		// The keyboard-table half of the bubble: null (render no attribute) when
+		// the caret's cell cannot be located, rather than a throw or a false.
+		const outsideTable = {
+			isDestroyed: false,
+			state: {
+				selection: {
+					$from: { depth: 0, node: () => ({ type: { name: 'doc' } }) }
+				}
+			}
+		};
+		expect(caretHeaderPressedState(outsideTable as never)).toBeNull();
+		// A destroyed editor is the other half of the same contract.
+		expect(
+			caretHeaderPressedState({ isDestroyed: true, state: { selection: {} } } as never)
+		).toBeNull();
 	});
 });

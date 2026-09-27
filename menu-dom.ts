@@ -125,17 +125,20 @@ export function elementFromPointFor(
 	if (typeof document === 'undefined') return null;
 	try {
 		const root = container?.getRootNode?.() as Document | ShadowRoot | null | undefined;
-		const fromPoint =
-			root &&
-			typeof (root as Document & { elementFromPoint?: typeof document.elementFromPoint })
-				.elementFromPoint === 'function'
-				? (
-						root as Document & { elementFromPoint: typeof document.elementFromPoint }
-					).elementFromPoint.bind(root)
-				: typeof document.elementFromPoint === 'function'
-					? document.elementFromPoint.bind(document)
-					: null;
-		return fromPoint?.(clientX, clientY) ?? null;
+		// Called as a METHOD, never `.bind(root)`. Both `elementFromPoint`
+		// implementations need their receiver (`document` throws
+		// "Illegal invocation" without it), and a method call supplies it — while
+		// `.bind` allocated two closures per hit test, on a per-`pointermove` path
+		// reached from `hover.ts` (3 sites) and `table-handles.ts` (1).
+		const host = root as
+			(Document & { elementFromPoint?: typeof document.elementFromPoint }) | null | undefined;
+		if (host && typeof host.elementFromPoint === 'function') {
+			return host.elementFromPoint(clientX, clientY) ?? null;
+		}
+		if (typeof document.elementFromPoint === 'function') {
+			return document.elementFromPoint(clientX, clientY) ?? null;
+		}
+		return null;
 	} catch {
 		return null;
 	}

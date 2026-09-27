@@ -155,8 +155,19 @@
 	toggle?: boolean
 )}
 	<!-- Disabled proxy lives in TipWrap (shared wrapper so keyboard users
-	     still reach the tip + label when the inner button leaves tab order). -->
-	<TipWrap tip={label} kbd={shortcutLabel(shortcut)} {disabled} {label}>
+	     still reach the tip + label when the inner button leaves tab order).
+	     `pressed` is forwarded so the proxy MIRRORS a toggle's on/off state:
+	     when the inner button disables, it leaves the tab order and the proxy
+	     becomes the focusable element, so without the mirror a disabled
+	     toggle's state would be announced by nothing. `FindPanel` and
+	     `ContextBubble` both pass it; this one computed it and dropped it. -->
+	<TipWrap
+		tip={label}
+		kbd={shortcutLabel(shortcut)}
+		{disabled}
+		{label}
+		pressed={toggle ? active : undefined}
+	>
 		<button
 			type="button"
 			class="ed-tbb"

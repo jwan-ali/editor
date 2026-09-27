@@ -11,6 +11,7 @@ import {
 	ensureExtraGrammars,
 	lowlight,
 	refreshCodeBlockDecorations,
+	resetGrammarMemo,
 	warmExtraGrammars
 } from './code-block-highlight';
 
@@ -573,5 +574,98 @@ describe('createCodeBlockNodeView', () => {
 			await expect(ensureExtraGrammars()).resolves.toBeUndefined();
 			expect(lowlight.listLanguages()).toContain('powershell');
 		});
+	});
+});
+
+describe('warmExtraGrammars step gate', () => {
+	// The per-keystroke path. Before the gate, `onTransaction` walked the whole
+	// document on every transaction and the walk's early exit only fired for a
+	// document that HAD a code block — so every document without one paid it
+	// forever, synchronously, on the transaction path. The gate asks the
+	// transaction's steps instead: O(steps), and exact.
+	//
+	// `resetGrammarMemo` is what makes these assertions possible at all: the
+	// grammar memo is a module singleton, so without it every case here would
+	// read `extrasRegistered === true` from an earlier test and short-circuit.
+	beforeEach(() => {
+		resetGrammarMemo();
+	});
+	afterEach(() => {
+		resetGrammarMemo();
+	});
+
+	/** A step whose slice carries a node of the given type (text, codeBlock, …). */
+	function sliceOf(nodeType: string) {
+		return {
+			content: {
+				childCount: 1,
+				forEach: (fn: (n: never) => void) =>
+					fn({ type: { name: nodeType }, content: { forEach: () => {}, childCount: 0 } } as never)
+			}
+		};
+	}
+
+	/** An editor whose document walk THROWS, so reaching it fails the test. */
+	function editorWithExplodingDoc() {
+		const dispatch = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			state: {
+				tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
+				doc: {
+					forEach: () => {
+						throw new Error('document walk must not run for this transaction');
+					}
+				}
+			},
+			view: { dispatch }
+		};
+		return { editor: editor as never, dispatch };
+	}
+
+	it('skips the document walk for a transaction that cannot add a code block', async () => {
+		const { editor } = editorWithExplodingDoc();
+		expect(() =>
+			warmExtraGrammars(editor, { docChanged: true, steps: [{ slice: sliceOf('text') }] } as never)
+		).not.toThrow();
+		await ensureExtraGrammars();
+	});
+
+	it('skips entirely for a transaction that changed nothing', () => {
+		const { editor } = editorWithExplodingDoc();
+		expect(() =>
+			warmExtraGrammars(editor, { docChanged: false, steps: [] } as never)
+		).not.toThrow();
+	});
+
+	it('skips a step carrying a nested block but not a code block', () => {
+		const { editor } = editorWithExplodingDoc();
+		expect(() =>
+			warmExtraGrammars(editor, {
+				docChanged: true,
+				steps: [{ slice: sliceOf('blockquote') }]
+			} as never)
+		).not.toThrow();
+	});
+
+	it('proceeds when a step does carry a code block', async () => {
+		const dispatch = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			state: {
+				tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
+				doc: Object.assign(fakeNode('doc', [fakeNode('codeBlock')]), {
+					nodeAt: () => ({ attrs: { language: 'powershell' } })
+				})
+			},
+			view: { dispatch }
+		} as never;
+		warmExtraGrammars(editor, {
+			docChanged: true,
+			steps: [{ slice: sliceOf('codeBlock') }]
+		} as never);
+		await ensureExtraGrammars();
+		await Promise.resolve();
+		expect(dispatch).toHaveBeenCalledTimes(1);
 	});
 });

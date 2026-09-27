@@ -394,6 +394,55 @@ describe('find state', () => {
 		s.destroy();
 	});
 
+	it('re-pushes the regex mode only when it actually changes', () => {
+		// The first commit ALWAYS pushes (`lastPushedRegex` starts `null`, not
+		// `false` — the extension's own initial value is not this module's to
+		// assume). After that, an unchanged mode is skipped.
+		//
+		// Why it matters: `setUseRegex` is a plugin-meta set, so it dispatches a
+		// transaction. It used to run on EVERY committed term, so one debounced
+		// find keystroke cost 3 transactions instead of 1 — and each transaction
+		// re-enters the whole per-transaction path (the code-block grammar probe,
+		// find's own sync, a coalesced toolbar + bubble refresh).
+		// `setUseRegex` writes through to the extension's storage, because
+		// `afterFindCommand` re-syncs the bar's mirror from it — a stub that only
+		// records the call would leave the mirror reading `false` and make the
+		// next toggle compute the wrong direction.
+		const storage = {
+			currentIndex: 0,
+			results: [1],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const setUseRegex = vi.fn((v: boolean) => {
+			storage.useRegex = v;
+		});
+		const ed = mockEditor(storage, { setUseRegex });
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
+		s.findTerm = 'a';
+		s.applyFindTerm();
+		expect(setUseRegex).toHaveBeenCalledTimes(1);
+
+		s.findTerm = 'ab';
+		s.applyFindTerm();
+		s.findTerm = 'abc';
+		s.applyFindTerm();
+		expect(setUseRegex).toHaveBeenCalledTimes(1);
+
+		// Toggling the mode DOES reach the extension, in both directions.
+		s.toggleFindOption('regex');
+		expect(setUseRegex).toHaveBeenLastCalledWith(true);
+		s.toggleFindOption('regex');
+		expect(setUseRegex).toHaveBeenLastCalledWith(false);
+		expect(setUseRegex).toHaveBeenCalledTimes(3);
+		s.destroy();
+	});
+
 	it('blocks navigation and replacement while the pattern is invalid', () => {
 		const goToNextResult = vi.fn();
 		const replaceAll = vi.fn();

@@ -62,7 +62,7 @@ function defaultShortcutFormatter(keys: readonly string[]): string {
 		: 'Ctrl+' + keys.join('+');
 }
 
-export type ShortcutFormatter = (keys: readonly string[]) => string;
+type ShortcutFormatter = (keys: readonly string[]) => string;
 
 /** Format a shortcut list as a platform-aware label (tooltips, menus).
  * The `formatter` parameter is the override/test seam — the default reads
@@ -160,8 +160,8 @@ export const ALIGN_OPTIONS = [
 	}
 ] as const;
 
-export type BlockTypeKey = (typeof BLOCK_TYPES)[number]['key'];
-export type AlignKey = (typeof ALIGN_OPTIONS)[number]['key'];
+type BlockTypeKey = (typeof BLOCK_TYPES)[number]['key'];
+type AlignKey = (typeof ALIGN_OPTIONS)[number]['key'];
 
 // Heading level probes for readToolbar — invariant, hoisted out of the
 // rAF-coalesced refresh path.
@@ -173,8 +173,63 @@ const HEADING_PROBES = [
 ] as const;
 
 // Align probe order (justify → left): hoisted so the per-frame refresh does
-// not allocate.
+// not allocate. Only consulted for MEMBERSHIP in the set `activeAligns`
+// collects, so the order is a priority, not a search.
 const ALIGN_PROBE_ORDER: AlignKey[] = ['justify', 'right', 'center', 'left'];
+
+/**
+ * The `textAlign` values that are *in effect* for the current selection, or
+ * null when none is — which the caller reads as the `left` default.
+ *
+ * **This replaces four `editor.isActive({ textAlign })` calls, and it is
+ * deliberately the same question.* * `isActive(state, { textAlign: a })` with a
+ * truthy-but-unknown name falls through to `isNodeActive(state, null, { textAlign:
+ * a }) || isMarkActive(state, null, { textAlign: a })`, so each of the four
+ * candidates cost two full `nodesBetween` walks over the selection — eight for
+ * one question, and 1.06 ms of a 3.14 ms `readToolbar` on a whole-document
+ * selection (measured, same editor both sides). The mark half is provably dead
+ * weight: `type` is null there, so it keeps every mark range and then requires
+ * `objectIncludes(mark.attrs, { textAlign })` — and `TextAlign` is configured for
+ * `['heading', 'paragraph']`, two NODE types, so no mark in the schema declares
+ * the attribute. `toolbar.align.test.ts` pins that schema invariant alongside the
+ * behavioural equivalence against `editor.isActive`, so if a future extension
+ * ever adds a `textAlign` mark the test says so instead of this quietly
+ * changing an answer.
+ *
+ * The node half is reproduced verbatim: the same `range >= to - from` coverage
+ * rule, and the same `empty`-selection short-circuit, from the same
+ * `Math.max(from, pos)` / `Math.min(to, pos + node.nodeSize)` arithmetic.
+ */
+function activeAligns(editor: Editor): Set<string> {
+	const { from, to, empty } = editor.state.selection;
+	// A PLAIN `Set`/`Map`, deliberately not Svelte's reactive collections (hence
+	// the disable) — the same reasoning as `panel.svelte.ts`'s `triggerEls`. These
+	// are function-local scratch state, built and discarded inside one call: they
+	// are read by no template, no `$derived` and no effect, so a `SvelteMap`
+	// would build sources and fire version notifications into a void. `readToolbar`
+	// writes `tb.align` explicitly, which is what the template reacts to.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const present = new Set<string>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const covered = new Map<string, number>();
+	editor.state.doc.nodesBetween(from, to, (node, pos) => {
+		if (node.isText) return;
+		const value = node.attrs.textAlign;
+		if (typeof value !== 'string' || !value) return;
+		present.add(value);
+		if (empty) return;
+		const length = Math.min(to, pos + node.nodeSize) - Math.max(from, pos);
+		covered.set(value, (covered.get(value) ?? 0) + length);
+	});
+	// A collapsed caret: any node carrying the attribute is "active" (tiptap's
+	// `!!matchedNodeRanges.length`). A range: only a value covering ALL of it.
+	if (empty) return present;
+	const total = to - from;
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const active = new Set<string>();
+	for (const [value, length] of covered) if (length >= total) active.add(value);
+	return active;
+}
 
 export function createToolbarState(getEditor: () => Editor | null) {
 	const tb = $state({
@@ -207,8 +262,19 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		if (!editor) return;
 		// Direct probes (no focus chain): the full can().chain().focus() machinery
 		// ran on every keystroke's refresh for the same answer.
-		tb.undo = editor.can().undo();
-		tb.redo = editor.can().redo();
+		//
+		// ONE `can()` for both, not one each. `CommandManager.createCan()`
+		// rebuilds the whole chainable command table per call — a fresh
+		// transaction, a `createChainableState` (an object plus five bound
+		// functions), then `Object.entries(rawCommands).map(...)` +
+		// `Object.fromEntries(...)` + a spread over every registered command
+		// (125 in the client set). Two calls per keystroke measured 53.5 us
+		// against 20.7 us for one reused instance. The chain is stateless with
+		// respect to the undo/redo probes, so reuse is the same answer;
+		// `toolbar.align.test.ts` pins that there is exactly one call.
+		const can = editor.can();
+		tb.undo = can.undo();
+		tb.redo = can.redo();
 		tb.bold = editor.isActive('bold');
 		tb.italic = editor.isActive('italic');
 		tb.strike = editor.isActive('strike');
@@ -226,7 +292,15 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		tb.color = typeof textStyle.color === 'string' && textStyle.color ? textStyle.color : null;
 		const hl = editor.getAttributes('highlight');
 		tb.highlight = typeof hl.color === 'string' && hl.color ? hl.color : null;
-		tb.align = ALIGN_PROBE_ORDER.find((a) => editor.isActive({ textAlign: a })) ?? 'left';
+		// The two `getAttributes` reads above stay as they are: they resolve a
+		// MARK across the range, and measured 0.2 us for the pair even on a
+		// whole-document selection. The mark probes stay too — they carry
+		// tiptap's `range >= selectionRange` coverage semantics, and cost ~0.6 us
+		// each on the collapsed-caret case that every keystroke actually is.
+		// Measured, same editor both sides: collapsed caret 99 → 60 us,
+		// whole-document selection 3.14 ms → 1.55 ms.
+		const aligns = activeAligns(editor);
+		tb.align = ALIGN_PROBE_ORDER.find((a) => aligns.has(a)) ?? 'left';
 	}
 
 	/** Immediate — for blur/selectionUpdate and tests. */

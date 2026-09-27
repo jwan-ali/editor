@@ -6,7 +6,12 @@ import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig } from '../editor-menus';
 import type { MenuId } from './panel.svelte';
-import { editorMenus, isCopyAction, lookupContextAction } from '../editor-menus';
+import {
+	editorMenus,
+	isCopyAction,
+	lookupContextAction,
+	contextActionFailedMessage
+} from '../editor-menus';
 import { isPromiseResult, runContextAction } from '../actions';
 import {
 	anchorVisibleInContainer,
@@ -53,10 +58,42 @@ export function sameContextTarget(
 	return a.type === b.type && a.el === b.el;
 }
 
+/**
+ * Whether a freshly-placed selection target is indistinguishable from the live
+ * one, so the `setMenu` write can be skipped.
+ *
+ * "Indistinguishable" is deliberately STRICTER than `sameContextTarget` (which
+ * compares only `type` + `el` for the setMenu/editLink/flash question) and
+ * stricter than `movedTo`'s epsilon (which exists to stop a bubble from
+ * re-rendering on a sub-pixel scroll frame). All three fields that the bubble
+ * derives from — the geometry, the anchor's `href`/`src`, and the selection's
+ * own range — must match, because all three reach the template:
+ * `clampedX`/`clampedY`/`below` for position, `href`/`src` for the Open/Copy
+ * safety gate and the preview card, and the range for the copy-flash key
+ * (`ContextBubble.anchorExtra`).
+ *
+ * The selection range is the field that makes this safe to skip at all: the
+ * bubble's mark toggles are re-probed on every render, which only happens when
+ * the identity changes, so a changed range must always go through `setMenu`.
+ */
+function sameContextMenu(current: ContextMenuTarget | null, next: ContextMenuTarget): boolean {
+	if (!current) return false;
+	return (
+		sameContextTarget(current, next) &&
+		current.x === next.x &&
+		current.y === next.y &&
+		current.below === next.below &&
+		current.href === next.href &&
+		current.src === next.src &&
+		current.selFrom === next.selFrom &&
+		current.selTo === next.selTo
+	);
+}
+
 export type ContextMenuTarget = {
 	/** The bubble only ever targets link/image (hover + readonly click) or
-	 * text (selection). The caret-triggered `'table'` bubble was replaced by
-	 * the Notion-style handles (TableHandles.svelte) — the widened
+	 * text (selection). The caret-triggered `'table'` bubble was replaced by the
+	 * Notion-style handles (TableHandles.svelte) — the widened
 	 * MenuTargetType survives only in the action registry's ctx shape. */
 	type: 'text' | 'link' | 'image';
 	x: number;
@@ -65,6 +102,19 @@ export type ContextMenuTarget = {
 	el: HTMLElement;
 	href?: string;
 	src?: string;
+	/**
+	 * The selection this target was placed for, as a `from`/`to` pair.
+	 *
+	 * Part of the bubble's OBSERVABLE identity, not bookkeeping: the copy
+	 * confirmation is keyed on the selection range (`ContextBubble.anchorExtra`)
+	 * so a stale timer cannot confirm a different range's copy, and the mark
+	 * toggles are re-probed on every render — which happens only when the
+	 * identity changes. `sameContextMenu` compares it, so a bubble whose
+	 * selection genuinely moved always re-renders. A hover/anchor bubble has no
+	 * selection and leaves both unset.
+	 */
+	selFrom?: number;
+	selTo?: number;
 };
 
 export function createContextMenuState(opts: {
@@ -332,7 +382,16 @@ export function createContextMenuState(opts: {
 			{ top: Math.min(from.top, to.top), bottom: Math.max(from.bottom, to.bottom) },
 			CONTEXT_MENU_FLIP_PX
 		);
-		return { ...base, x: (from.left + to.right) / 2, y, below };
+		// The selection range rides along as part of the target's identity —
+		// see `ContextMenuTarget.selFrom` and `sameContextMenu`.
+		return {
+			...base,
+			x: (from.left + to.right) / 2,
+			y,
+			below,
+			selFrom: selection.from,
+			selTo: selection.to
+		};
 	}
 
 	function openTableMenu(): boolean {
@@ -381,6 +440,29 @@ export function createContextMenuState(opts: {
 					el: containerEl
 				});
 				if (!menu) return;
+				// A replacement here costs two forced layouts above plus a fresh
+				// `$state.raw` identity, and every replacement invalidates the
+				// bubble's `actions` / `tableActions` deriveds (two arrays and
+				// two `Set`s, plus the registry lookup) and `contentKey`. So a
+				// target that is IDENTICAL in every observable field does not go
+				// through `setMenu` — which is a pure no-op with no behaviour
+				// change, and covers the double-fire of one keystroke (a
+				// `transaction` and a `selectionUpdate` both reach here through
+				// the shared coalescer) and any no-op transaction.
+				//
+				// **The epsilon guard `repositionContextMenu` uses (`movedTo`) is
+				// deliberately NOT applied here, and must not be.** That one is
+				// safe because the reposition path only moves a bubble whose
+				// *anchor* moved — its content-dependent state did not change.
+				// Here the content is the selection: `ContextBubble.bubblePressed`
+				// re-probes `editor.isActive(...)` on every render, so it re-runs
+				// *because* the identity changed. Suppressing a sub-epsilon
+				// identity change would leave the bubble's Bold / Italic / strike
+				// toggles showing the state before the keystroke while the
+				// toolbar's own (separately refreshed) buttons show the new one.
+				// Staleness in a toggle is worse than a redundant re-render, so
+				// this compares the full identity and nothing less.
+				if (sameContextMenu(contextMenu, menu)) return;
 				setMenu(menu);
 				return;
 			}
@@ -637,6 +719,11 @@ export function createContextMenuState(opts: {
 				return true;
 			}
 			// bubbleLink: fresh form for the selection under the bubble.
+			// Fire-and-forget, same contract as the `editLink` branch above: the
+			// form focuses after its own `tick`, and a rejection can only be a
+			// torn-down tick or a throw from the seeding reads — which
+			// `openLinkForm`'s internal guards already absorb. The form is open
+			// either way, so there is nothing for the user to be told.
 			void openLinkForm('', 'replace').catch(() => {});
 			return true;
 		}
@@ -664,7 +751,7 @@ export function createContextMenuState(opts: {
 				result = action.run?.({ editor, ...ctx });
 			}
 		} catch (error) {
-			console.error('Editor: context action failed.', error);
+			console.error(contextActionFailedMessage(action.id), error);
 			return false;
 		}
 		const finish = (ok: boolean) => {
@@ -673,10 +760,18 @@ export function createContextMenuState(opts: {
 			}
 			return ok;
 		};
+		// A REJECTION is a fault, not a decline, so it is logged — byte-for-byte
+		// the shape `actions.ts`'s `runContextAction` had, where a silent fold to
+		// `false` made a host-registered async action's failure indistinguishable
+		// from a declined one. Same shared string, so both dispatch surfaces and
+		// both timings report in one dialect.
 		if (isPromiseResult(result)) {
 			return Promise.resolve(result).then(
 				(value) => finish(value !== false),
-				() => false
+				(error: unknown) => {
+					console.error(contextActionFailedMessage(action.id), error);
+					return false;
+				}
 			);
 		}
 		return finish(result !== false);

@@ -1,7 +1,18 @@
 // Single source of truth for Tiptap extension sets — previously duplicated
 // across Editor.svelte, server/to-json.ts and server/word/export.ts.
 // Each factory dynamically imports only the extensions it needs so the
-// ~200 KB tiptap graph never loads at startup.
+// tiptap graph never loads at startup.
+//
+// **This module must never statically import a RUNTIME value from `@tiptap/*`.**
+// `import type` is free (erased at build), but a static value import drags the
+// whole package into whichever chunk pulls this module — and `index.ts`
+// re-exports these factories, so that chunk is the EAGER host barrel. It was
+// exactly one static hop for `Extension`/`getStyleProperty` here: the built
+// client had a 6 kB barrel chunk statically importing a 305 kB `@tiptap/core`
+// chunk, so every editor page paid the whole graph before the skeleton could
+// paint — the opposite of what `mount-editor.ts`'s deferred graph is for. Use
+// `loadCore()` (or one of the `import()` calls below) instead; `surface.test.ts`
+// is the fence that keeps it that way.
 //
 // All three sets are the SAME base (StarterKit with Link/CodeBlock disabled +
 // SafeLink + Image + a code block + the table node set + task list) plus per-surface
@@ -9,12 +20,26 @@
 // can no longer drift between the editor, the import parser and the exporter.
 
 import type { Extensions, MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
-import { Extension, getStyleProperty } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
 import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from './link-url';
 import { isSafeImageSource, isStorableImageSource, TABLE_ALIGNMENTS } from './safe-content';
 
 type AnyExtension = Extensions[number];
+
+/** The one `@tiptap/core` read for this module, for the same reason the header
+ * says: a static value import would put the package in the eager host barrel.
+ * Every factory below already awaits, so this is awaited inline with them. */
+function loadCore() {
+	return import('@tiptap/core');
+}
+
+/** `Extension.create` as an injected value, so the two keymap factories stay
+ * synchronous helpers instead of reading a module-level mutable binding. */
+type CoreExtension = Awaited<ReturnType<typeof loadCore>>['Extension'];
+
+/** `getStyleProperty` as an injected value — the one read in `stylingExtensions`,
+ * inside `parseHTML`, i.e. long after the factory resolved. */
+type CoreGetStyleProperty = Awaited<ReturnType<typeof loadCore>>['getStyleProperty'];
 
 function safeImage(image: AnyExtension): AnyExtension {
 	return image.extend({
@@ -180,12 +205,15 @@ function safeColor(value: unknown): string | null {
 }
 
 /** JSON-only text styling (color / highlight / align) as an ordered delta. */
-function stylingExtensions(parts: {
-	TextStyle: AnyExtension;
-	Color: AnyExtension;
-	Highlight: AnyExtension;
-	TextAlign: { configure: (opts: { types: string[] }) => AnyExtension };
-}): Extensions {
+function stylingExtensions(
+	parts: {
+		TextStyle: AnyExtension;
+		Color: AnyExtension;
+		Highlight: AnyExtension;
+		TextAlign: { configure: (opts: { types: string[] }) => AnyExtension };
+	},
+	readStyleProperty: CoreGetStyleProperty
+): Extensions {
 	const color = parts.Color.extend({
 		addGlobalAttributes() {
 			return [
@@ -224,7 +252,7 @@ function stylingExtensions(parts: {
 						safeColor(
 							element.getAttribute('data-ed-highlight') ||
 								element.getAttribute('data-color') ||
-								getStyleProperty(element, 'background-color')
+								readStyleProperty(element, 'background-color')
 						),
 					renderHTML: (attributes: { color?: string | null }) => {
 						const color = safeColor(attributes.color);
@@ -266,7 +294,7 @@ function stylingExtensions(parts: {
 
 /** Horizontal-rule shortcut (Mod+Alt+--), the toolbar's Divider binding.
  * Client-only (edit affordance): the import/export sets stay keymap-free. */
-function editorKeymap(): AnyExtension {
+function editorKeymap(Extension: CoreExtension): AnyExtension {
 	return Extension.create({
 		name: 'weblarsEditorKeymap',
 		addKeyboardShortcuts() {
@@ -280,7 +308,7 @@ function editorKeymap(): AnyExtension {
 /** Task-list toggle keymap (Mod+Shift+9, next to the bullet/ordered
  * Mod+Shift+8/7): tiptap ships no binding for `toggleTaskList`, so without
  * this the toolbar's shortcut label would promise a key that does nothing. */
-function taskListKeymap(): AnyExtension {
+function taskListKeymap(Extension: CoreExtension): AnyExtension {
 	return Extension.create({
 		name: 'weblarsTaskListKeymap',
 		addKeyboardShortcuts() {
@@ -311,6 +339,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 	const { withSlash = false } = opts;
 
 	const [
+		core,
 		shared,
 		{ Markdown },
 		{ Placeholder },
@@ -322,6 +351,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		{ CodeBlockHighlight },
 		slashMod
 	] = await Promise.all([
+		loadCore(),
 		loadSharedParts(),
 		import('@tiptap/markdown'),
 		import('@tiptap/extension-placeholder'),
@@ -348,8 +378,8 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		// markdown tab is a read-only source view, see frontend-conventions.
 		Markdown,
 		// Task-list toggle key (see taskListKeymap above).
-		taskListKeymap(),
-		editorKeymap(),
+		taskListKeymap(core.Extension),
+		editorKeymap(core.Extension),
 		// Slash hint only when the palette exists (edit mode): a readonly
 		// empty doc must not advertise a command that does nothing.
 		Placeholder.configure({
@@ -358,7 +388,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		}),
 		// JSON-only formatting — stored inline, dropped from markdown export.
 		// TextStyle must be registered or Color's setColor throws.
-		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }),
+		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }, core.getStyleProperty),
 		FindAndReplace.configure({ searchDebounceMs: 0, injectCSS: false })
 	];
 
@@ -380,8 +410,9 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 
 /** Base + styling delta shared by the import and export surfaces. */
 async function createServerExtensions(): Promise<Extensions> {
-	const [shared, { CodeBlock }, { TextAlign }, { TextStyle }, { Color }, { Highlight }] =
+	const [core, shared, { CodeBlock }, { TextAlign }, { TextStyle }, { Color }, { Highlight }] =
 		await Promise.all([
+			loadCore(),
 			loadSharedParts(),
 			import('@tiptap/extension-code-block'),
 			import('@tiptap/extension-text-align'),
@@ -395,7 +426,7 @@ async function createServerExtensions(): Promise<Extensions> {
 	// server set mirrors the client schema minus interactive-only nodes.
 	return [
 		...baseExtensions(shared, CodeBlock),
-		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign })
+		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }, core.getStyleProperty)
 	];
 }
 

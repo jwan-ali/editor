@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
 import * as publicSurface from './index';
 import * as internals from './internals';
 import * as pure from './pure';
@@ -40,7 +41,6 @@ const PUBLIC_SURFACE = [
 	'openInNewTab',
 	'isSafeHref',
 	'applyLink',
-	'SafeLink',
 	'SAFE_PROTOCOLS',
 	'FILE_PROTOCOL',
 	// --- Filename / markdown / clipboard ---
@@ -164,7 +164,18 @@ const REWIRING_SEAMS = [
 	'uploadLockRefusedMessage',
 	// Platform-aware shortcut formatting.
 	'kbShortcut',
-	'ariaShortcut'
+	'ariaShortcut',
+	// The slash-palette handler registry. `docs/editor.md` names
+	// `slash-handlers` its canonical home; it sat on NO barrel, so a host could
+	// only reach it by the deep import the same doc calls unsupported.
+	'setSlashErrorHandler',
+	'setSlashUploadHandler',
+	'getSlashErrorHandler',
+	'getSlashUploadHandler',
+	// The link mark, moved off the public barrel: it statically pulls
+	// `@tiptap/extension-link` → `@tiptap/core`, and a host that only wanted a
+	// URL helper or a message constant should not pay for that.
+	'SafeLink'
 ];
 
 describe('editor public surface', () => {
@@ -209,6 +220,25 @@ describe('internals rewiring seam', () => {
 		expect(internals).not.toHaveProperty('resetPlatformMemo');
 	});
 
+	it('exposes the grammar-memo reset on the seam but not the barrel', () => {
+		// Its sibling, with the same trade: the grammar memo is a module
+		// singleton, so a test suite needs a way to reset it — and a host has no
+		// production reason to un-register the module's grammars and re-issue
+		// three dynamic imports on the next code block.
+		expect(internals).toHaveProperty('resetGrammarMemo');
+		expect(publicSurface).not.toHaveProperty('resetGrammarMemo');
+	});
+
+	it('keeps the tiptap-backed link mark OFF the public barrel', () => {
+		// The inverse of the rewiring-seam pin, and the load-bearing one: the
+		// public barrel is imported by every host, so a value export that
+		// reaches `@tiptap/*` puts the package in the eager chunk for all of
+		// them. `SafeLink` is the one that was there. A host composing its own
+		// extension set gets it from `internals` (asserted above).
+		expect(publicSurface).not.toHaveProperty('SafeLink');
+		expect(internals).toHaveProperty('SafeLink');
+	});
+
 	it('does not re-export the runtime language catalog (barrel owns it)', () => {
 		// The comment above the block says the runtime catalog stays in
 		// `index.ts` and only the TYPES come through here. Pin that, so a host
@@ -247,3 +277,110 @@ describe('pure entry point', () => {
 		}
 	});
 });
+
+/**
+ * The eager-graph fence: no static VALUE import of `@tiptap/*` anywhere in the
+ * module's client tree.
+ *
+ * The module defers the whole tiptap graph behind dynamic `import()`s
+ * (`mount-editor.ts`'s loader, `extensions.ts`' factories) so the editor's chrome
+ * can paint before ~300 kB of JS arrives. That deferral is only as good as the
+ * absence of a static value import: `index.ts` re-exports the extension
+ * factories, so it sits in the EAGER host barrel, and one static
+ * `import { Extension } from '@tiptap/core'` in `extensions.ts` put the package
+ * one hop from it — the built client carried a 6 kB barrel chunk statically
+ * importing a 305 kB `@tiptap/core` chunk, and every editor page paid the graph
+ * up front. Nothing failed; the deferral was simply gone.
+ *
+ * `import type` is free (erased at build) and is the overwhelming majority of
+ * the module's `@tiptap/*` imports, so the assertion is specifically about
+ * *value* imports. Textual, by design: the failure it guards is a bundler-graph
+ * property, and a graph-level test would need the built output.
+ *
+ * The three files that MUST keep a static value import are named, with the
+ * documented reason each is allowed it — and, importantly, whether it reaches
+ * the EAGER host barrel (`index.ts`) or only the rewiring seam (`internals.ts`):
+ *
+ *   - `safe-link.ts` — `index.ts` documents the cost at its own import block:
+ *     the barrel pulls `@tiptap/extension-link` through `SafeLink`. This one
+ *     DOES reach the eager barrel; the doc tells a size-sensitive host to use
+ *     `pure` instead, and `pure` does not re-export it.
+ *   - `slash-command.svelte.ts` — a tiptap Extension BY DEFINITION. Reached only
+ *     through `extensions.ts`'s dynamic `import('./slash-command.svelte')`, so
+ *     it is never in the eager graph.
+ *   - `code-block-highlight.ts` — a configured Extension value. Same story:
+ *     `extensions.ts` imports it dynamically. It is however re-exported
+ *     statically by `internals.ts` (whose header documents that seam's eager
+ *     cost), which is why `internals` is not a light entry point and `pure` is.
+ */
+describe('eager tiptap graph', () => {
+	const ALLOWED_STATIC_VALUE_IMPORTS = new Set([
+		'safe-link.ts',
+		'slash-command.svelte.ts',
+		'code-block-highlight.ts'
+	]);
+
+	it('has no static value import of @tiptap/* outside the two documented files', () => {
+		// `import type … from 'x'` and `import { type A } from 'x'` are erased;
+		// a bare `import { A } from 'x'` is not. Matching the clause (rather
+		// than the whole statement) is what tells them apart.
+		const offenders: string[] = [];
+		for (const file of moduleFiles(__dirname)) {
+			const base = file.slice(file.lastIndexOf('/') + 1);
+			if (ALLOWED_STATIC_VALUE_IMPORTS.has(base)) continue;
+			for (const clause of valueImportClauses(file)) {
+				offenders.push(`${base}: ${clause}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+});
+
+/** Every `.ts` / `.svelte` file in the module tree, tests excluded. */
+function moduleFiles(dir: string): string[] {
+	const out: string[] = [];
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const path = `${dir}/${entry.name}`;
+		if (entry.isDirectory()) {
+			if (entry.name === 'server') continue;
+			out.push(...moduleFiles(path));
+		} else if (/\.(ts|svelte)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+			out.push(path);
+		}
+	}
+	return out;
+}
+
+/** The `from '…'` clauses of every import in a file that bind a VALUE from
+ * `@tiptap/*` — i.e. skip clauses whose every specifier is `type`-only. */
+function valueImportClauses(file: string): string[] {
+	const source = readFileSync(file, 'utf8');
+	const out: string[] = [];
+	// `import … from '…'` / `export … from '…'`, single- or multi-line.
+	const statements = source.matchAll(
+		/(?:^|\n)\s*(?:import|export)\s+([\s\S]*?)\s*from\s*['"]([^'"]+)['"]/g
+	);
+	for (const [, clause, specifier] of statements) {
+		if (!specifier.startsWith('@tiptap/')) continue;
+		// Brace part only: a default import or bare namespace is a value by
+		// definition; inside braces, every specifier must be `type`-prefixed for
+		// the clause to be erased.
+		// `import type { A } from 'x'` puts `type` BEFORE the brace;
+		// `import { type A } from 'x'` puts it inside. Both are erased, so
+		// handle each in its own place.
+		const clauseWithoutLeadingType = clause.replace(/^type\s+/, '');
+		if (clauseWithoutLeadingType !== clause) continue;
+		const braces = clause.match(/\{([\s\S]*)\}/);
+		if (!braces) {
+			out.push(clause.trim());
+			continue;
+		}
+		const specifiers = braces[1]
+			.split(',')
+			.map((s) => s.trim())
+			.filter(Boolean);
+		const allTypes = specifiers.every((s) => s === 'type' || s.startsWith('type '));
+		if (!allTypes) out.push(`${clause.trim()} from '${specifier}'`);
+	}
+	return out;
+}

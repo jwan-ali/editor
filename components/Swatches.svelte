@@ -80,6 +80,7 @@
 	<button
 		type="button"
 		class="ed-clear"
+		class:is-on={current === null}
 		role="radio"
 		aria-checked={current === null}
 		tabindex={current === null ? 0 : -1}

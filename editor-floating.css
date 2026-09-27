@@ -303,6 +303,15 @@ button.ed-clear:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
+/* "None" is a SELECTION, not an action, so it needs the same visible
+   on-state every other toggle in the module has. No stylesheet rule keyed
+   off `aria-checked` anywhere, so without this a "no colour set" user heard
+   "None, radio button, checked" and saw nothing — the same half-built state
+   the `aria-pressed` toggles had. Pairs with `class:is-on` in Swatches.svelte. */
+button.ed-clear.is-on {
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+}
 
 /* Panel/form internals. */
 .ed-form {

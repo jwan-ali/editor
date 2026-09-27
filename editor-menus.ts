@@ -35,7 +35,7 @@ import {
 // Widened (not `typeof editorMenus`): hosts pass custom `menus` objects and
 // the `as const` literal type would reject any differing action set at
 // svelte-check time.
-export type MenuSectionConfig = {
+type MenuSectionConfig = {
 	event: 'hover' | 'selection' | 'handle' | 'click';
 	edit: readonly string[];
 	readonly: readonly string[];
@@ -407,6 +407,38 @@ export function lookupContextAction(id: string): ContextMenuAction | undefined {
  */
 export function unknownContextActionWarning(id: string): string {
 	return `Editor: unknown context-menu action "${id}" — dropped.`;
+}
+
+/**
+ * The DEV warning for a dispatch that carried an anchor but no `type`. The
+ * dispatch still runs, with an anchor-derived fallback (`href` → link, `src` →
+ * image, else table) so a click never silently no-ops — this only says that a
+ * new call site has not named its target type yet.
+ *
+ * Its siblings, so both dispatch surfaces report the same mistake in one
+ * dialect: it used to be an inline template literal in `actions.ts`, which is
+ * the duplication `unknownContextActionWarning` above was extracted to kill
+ * (and which `actions.test.ts` briefly defended with a `stringContaining`
+ * assertion).
+ */
+export function missingContextTypeWarning(id: string): string {
+	return `Editor: context action "${id}" ran with an anchor but no type — supply ctx.type.`;
+}
+
+/**
+ * The log for a context action that threw, or whose returned promise rejected.
+ *
+ * One string for both dispatch surfaces (`actions.ts`'s `runContextAction` and
+ * `runMenuAction` here). The SYNCHRONOUS throw was already logged twice over,
+ * with two different phrasings; the ASYNCHRONOUS rejection was folded to
+ * `false` on both paths with no log at all — so a host-registered async action
+ * (an upload, a copy) that rejected vanished with no breadcrumb, while the
+ * documented return contract (`false` means the action declined) made it look
+ * deliberate. The distinction matters: a rejecting promise is a fault, not a
+ * decline, and only a fault should be logged.
+ */
+export function contextActionFailedMessage(id: string): string {
+	return `Editor: context action "${id}" failed.`;
 }
 
 /**

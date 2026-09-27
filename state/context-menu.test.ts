@@ -165,6 +165,138 @@ describe('context-menu state', () => {
 		expect(s.contextLinkOpen).toBe(true);
 	});
 
+	describe('refreshContextMenu identity churn', () => {
+		// `contextMenu` is one `$state.raw` signal and every replacement
+		// invalidates the bubble's `actions`/`tableActions` deriveds (two arrays
+		// + two `Set`s + the registry lookup) and `contentKey`, plus a re-render
+		// that re-probes `isActive` per mark toggle. So a refresh that produces
+		// an indistinguishable target must not write — and a refresh whose
+		// SELECTION moved must, or the toggles go stale.
+
+		/**
+		 * The rect `placeAtSelection` builds from the two `coordsAtPos` reads,
+		 * which is where the bubble's vertical placement comes from. Pinned
+		 * because it is a hand-written min/max over two rects and nothing else
+		 * covers it: `flipAboveBelow` has its own tests, but passing it the
+		 * wrong rect is invisible to them. A selection near the top of the
+		 * viewport must flip BELOW (anchoring to `bottom`), and one lower down
+		 * must sit ABOVE (anchoring to `top`) — so the two rects are handed back
+		 * with genuinely different `top`/`bottom` values.
+		 */
+		function bubbleYFor(fromRect: DOMRectLike, toRect: DOMRectLike): number | undefined {
+			const container = document.createElement('div');
+			const editor = {
+				isDestroyed: false,
+				state: { selection: { from: 0, to: 4, empty: false }, doc: { nodesBetween: () => {} } },
+				view: {
+					coordsAtPos: ((pos: number) => (pos === 0 ? fromRect : toRect)) as never
+				}
+			};
+			const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
+			s.refreshContextMenu();
+			return s.contextMenu?.y;
+		}
+		type DOMRectLike = { top: number; bottom: number; left: number; right: number };
+
+		it('anchors below the selection near the top of the viewport', () => {
+			// top 20 < the 140px flip threshold ⇒ below, anchored to `bottom`.
+			expect(
+				bubbleYFor(
+					{ top: 20, bottom: 60, left: 0, right: 40 },
+					{ top: 20, bottom: 60, left: 0, right: 90 }
+				)
+			).toBe(60);
+		});
+
+		it('anchors above the selection further down', () => {
+			// top 300 > threshold ⇒ above, anchored to `top`.
+			expect(
+				bubbleYFor(
+					{ top: 300, bottom: 340, left: 0, right: 40 },
+					{ top: 300, bottom: 340, left: 0, right: 90 }
+				)
+			).toBe(300);
+		});
+
+		it('unions the two rects, so a multi-line selection uses the outer edges', () => {
+			// A selection spanning two lines has different rects; the bubble must
+			// enclose both. Anchoring to the INNEGER top (20) instead of the outer
+			// top (20 here, but the max of the two tops) is the bug this pins.
+			expect(
+				bubbleYFor(
+					{ top: 200, bottom: 220, left: 0, right: 40 },
+					{ top: 220, bottom: 260, left: 0, right: 90 }
+				)
+			).toBe(200);
+			// And the bottom is the MAX of the two bottoms, not the min: near the
+			// top of the viewport the flip anchors to it.
+			expect(
+				bubbleYFor(
+					{ top: 40, bottom: 60, left: 0, right: 40 },
+					{ top: 60, bottom: 100, left: 0, right: 90 }
+				)
+			).toBe(100);
+		});
+
+		function selectionEditor(from: number, to: number) {
+			return {
+				isDestroyed: false,
+				state: {
+					selection: { from, to, empty: from === to },
+					doc: { nodesBetween: () => {} }
+				},
+				view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 40 }) },
+				isActive: () => false
+			} as never;
+		}
+
+		it('does not replace the target when nothing observable changed', () => {
+			const container = document.createElement('div');
+			const editor = selectionEditor(0, 4);
+			const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
+			s.refreshContextMenu();
+			const first = s.contextMenu;
+			expect(first?.type).toBe('text');
+
+			// A second refresh with the identical selection and identical
+			// geometry — the double-fire of one keystroke, or a no-op
+			// transaction. Same object out, so nothing downstream re-renders.
+			s.refreshContextMenu();
+			expect(s.contextMenu).toBe(first);
+		});
+
+		it('replaces the target when the selection range moves', () => {
+			const container = document.createElement('div');
+			let from = 0;
+			let to = 4;
+			const editor = {
+				isDestroyed: false,
+				get state() {
+					return {
+						selection: { from, to, empty: false },
+						doc: { nodesBetween: () => {} }
+					};
+				},
+				view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 40 }) },
+				isActive: () => false
+			} as never;
+			const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
+			s.refreshContextMenu();
+			const first = s.contextMenu;
+
+			// Typing inside the selection: same anchor element, same rects (the
+			// stub returns fixed coords), DIFFERENT range. The bubble's mark
+			// toggles are re-probed on render, so this MUST go through setMenu —
+			// this is the case an epsilon guard would have wrongly swallowed.
+			from = 1;
+			to = 5;
+			s.refreshContextMenu();
+			expect(s.contextMenu).not.toBe(first);
+			expect(s.contextMenu?.selFrom).toBe(1);
+			expect(s.contextMenu?.selTo).toBe(5);
+		});
+	});
+
 	it('runMenuAction closes the menu before running (anchor spread survives)', () => {
 		let seenType: string | undefined;
 		const s = makeState({

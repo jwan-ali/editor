@@ -31,14 +31,14 @@ import { createTooltipState } from './tooltip.svelte';
 import { createTableGridState } from './table-grid.svelte';
 
 /** Config for one swatch palette panel (toolbar slot and bubble slot share it). */
-export type PaletteConfig = {
+type PaletteConfig = {
 	label: string;
 	colors: readonly string[];
 	current: () => string | null;
 	pick: (hex: string | null) => void;
 };
 
-export type EditorShellOpts = {
+type EditorShellOpts = {
 	/** Read lazily: the instance only exists after the tiptap chunk loads. */
 	getEditor: () => Editor | null;
 	getReadonly: () => boolean;

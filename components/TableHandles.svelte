@@ -60,9 +60,14 @@
 	// object literals, which `$state` does deep-proxy, so `handles.find(…)` and
 	// `handle.x` were each paying a `get` trap on a 60–120 Hz path.
 	let handles = $state.raw<HandlePosition[]>([]);
-	// The single open handle is a small literal read only from the bubble's own
-	// template and the `headerPressed` derivation, so it is left as `$state`.
-	let openHandle = $state<HandlePosition | null>(null);
+	// `$state.raw`, not `$state`: this is only ever REPLACED wholesale (on
+	// handle click and on close — never a field write), and the documented rule
+	// for that is `raw` (docs/editor.md § `$state` vs `$state.raw`). The
+	// previous comment justified `$state` by read FREQUENCY, which is the
+	// invalidation-granularity argument inverted: a `raw` write invalidates
+	// exactly the readers a field-wise write would have spared, and there are no
+	// field writes here to spare.
+	let openHandle = $state.raw<HandlePosition | null>(null);
 	// True while a handle button holds DOM focus, so the hover/selection paths
 	// cannot unmount it. Tracked with the buttons' own focus/blur rather than an
 	// `activeElement` read: the editor can live inside a shadow root, where
@@ -146,7 +151,11 @@
 	// follow the hovered table, not just the caret's, so multi-table
 	// documents work: the pointer's own table wins, the caret's table is the
 	// fallback for moves whose target carries no table.
-	let handlesTableEl = $state<HTMLTableElement | null>(null);
+	//
+	// `$state.raw`: a DOM node that is only ever replaced wholesale (three
+	// writers, no field writes). Its sibling `openTableEl`, eleven lines below,
+	// states the rule verbatim and is `raw` for exactly this reason.
+	let handlesTableEl = $state.raw<HTMLTableElement | null>(null);
 	// The table the open bubble acts on — captured on handle click, when the
 	// click target is the overlay button (not the table) and the source can
 	// no longer be re-derived from the event.
@@ -287,15 +296,23 @@
 		}
 		const ed = activeEditor();
 		if (!ed || openHandle) return;
+		// The cheap container gate FIRST — this is a window-level listener, so
+		// without it every pointermove anywhere on the page paid a
+		// `composedPath()` allocation plus a `closest('.tbl-handle, .tbl-bubble')`
+		// walk before the existing `contains` check rejected it. The `hover`
+		// tracker's window listener had the same shape and the same fix.
+		const containerEl = getContainerEl?.();
+		if (containerEl && !containerEl.contains(e.target as Node)) {
+			// Still drop: a pointer that left the container must take the handles
+			// and preview with it, or they hover over whatever is underneath.
+			dropHandles();
+			return;
+		}
 		const target = composedElementFromEvent(e);
 		// Pointer over the overlay chrome is not a document hover: leave
 		// handles and preview untouched (this also keeps a handle-button hover
 		// preview from being reset by the move events the hover itself fires).
 		if (target?.closest?.('.tbl-handle, .tbl-bubble')) return;
-		// Window-level listener: skip the caret walk + rect reads when the
-		// pointer is nowhere near the document.
-		const containerEl = getContainerEl?.();
-		if (containerEl && target instanceof Node && !containerEl.contains(target)) return;
 		// The hovered table wins; the caret's table is the fallback for moves
 		// whose target carries no table (a synthetic window-target dispatch,
 		// or the pointer resting on non-table content).
@@ -395,9 +412,21 @@
 		// Same seam as the panels' (`PanelShell` wires theirs in an `$effect`).
 		setBubbleTrigger(e.currentTarget as HTMLElement);
 		if (e.detail === 0) {
-			requestAnimationFrame(() =>
-				bubbleEl?.querySelector<HTMLElement>(BUBBLE_ROVE_SELECTOR)?.focus()
-			);
+			// The bubble's first row does not exist yet — it renders on the
+			// state flush — so the focus move is a next-frame read. ONE frame,
+			// not a stream, so this deliberately does NOT go through
+			// `createRafCoalescer` (whose `pending` flag would make a second
+			// keyboard open in the same frame a no-op). `raf-coalesce.ts`
+			// enumerates its sites; this is the documented exception.
+			//
+			// Guarded: `requestAnimationFrame` is not universal in the older
+			// webviews this module targets, and the fallback focuses nothing
+			// rather than throwing out of a keydown handler.
+			if (typeof requestAnimationFrame === 'function') {
+				requestAnimationFrame(() =>
+					bubbleEl?.querySelector<HTMLElement>(BUBBLE_ROVE_SELECTOR)?.focus()
+				);
+			}
 		}
 		const tableEl = openTableEl;
 		if (tableEl) preview = targetBandRect(handle, tableEl, tableEl.getBoundingClientRect());
@@ -607,7 +636,14 @@
 <!-- One band-bubble button. The band loop and the delete-table button were the
      same six attributes written out twice (with the second also carrying a
      `Table2` icon fallback the first lacked); `pressed` is the only difference,
-     and it is absent on delete. -->
+     and it is absent on delete.
+
+     `class:is-on` is load-bearing, not decoration: nothing in any stylesheet
+     keys off `aria-pressed`, so without it a `pressed` toggle announces
+     "pressed" to a screen reader while rendering pixel-identical to its
+     neighbours. This snippet is the twin of `ContextBubble`'s (which has it) —
+     it did not, which left the handle bubble's two header toggles in exactly
+     the state docs/editor.md describes as fixed. -->
 {#snippet bubbleButton(
 	action: ContextMenuAction,
 	pressed: boolean | undefined,
@@ -616,6 +652,7 @@
 	<button
 		type="button"
 		class="ed-cmb"
+		class:is-on={pressed === true}
 		class:ed-danger={action.danger}
 		aria-label={action.label}
 		aria-pressed={pressed}

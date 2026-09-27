@@ -12,7 +12,9 @@ import type { Editor } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
 import { liveEditor } from './panel-focus';
 import {
+	contextActionFailedMessage,
 	lookupContextAction,
+	missingContextTypeWarning,
 	unknownContextActionWarning,
 	type MenuTargetType
 } from './editor-menus';
@@ -108,8 +110,7 @@ export function runContextAction(
 	// (handle bubbles, tests) that dispatch without a menu — never a silent
 	// no-op, never a guessed route in the state path.
 	if (!ctx.type && typeof ctx.el !== 'undefined') {
-		if (import.meta.env.DEV)
-			console.warn(`runContextAction("${id}"): missing type with anchor — supply ctx.type`);
+		if (import.meta.env.DEV) console.warn(missingContextTypeWarning(id));
 	}
 	// Strip a runtime `ctx.editor` (the type omits it, but JS callers can
 	// still pass one): the explicit `editor` arg always wins. `type` is spread
@@ -128,14 +129,23 @@ export function runContextAction(
 		// Propagate the action's outcome (unsafe-Open returns false; copy
 		// returns a Promise): void means dispatched. Matches context-menu
 		// state's `runMenuAction` contract so both dispatch paths agree.
+		//
+		// The REJECTION arm is a fault, not a decline, so it is logged — the
+		// synchronous throw on the line below is, and a host-registered async
+		// action (an upload, a copy) that rejects is exactly the case a silent
+		// `false` hides. Both arms share `contextActionFailedMessage` with
+		// `runMenuAction`, so one string covers both surfaces and both timings.
 		if (isPromiseResult(result))
 			return Promise.resolve(result).then(
 				(ok) => ok !== false,
-				() => false
+				(error: unknown) => {
+					console.error(contextActionFailedMessage(id), error);
+					return false;
+				}
 			);
 		return result !== false;
 	} catch (error) {
-		console.error(`runContextAction("${id}"): action failed.`, error);
+		console.error(contextActionFailedMessage(id), error);
 		return false;
 	}
 }

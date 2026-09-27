@@ -1,4 +1,9 @@
 import type { Editor } from '@tiptap/core';
+// `Fragment` and `Slice` are model types; `Transaction` is a STATE type, and
+// `@tiptap/pm/model` does not re-export it (same split `slash-command.svelte.ts`
+// already follows for `PluginKey`).
+import type { Fragment, Slice } from '@tiptap/pm/model';
+import type { Transaction } from '@tiptap/pm/state';
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import {
@@ -40,6 +45,30 @@ const warmingEditors = new WeakSet<Editor>();
  * re-deriving a `sort().join('|')` fingerprint of the whole language list on
  * every read. */
 let languageSetVersion = 0;
+
+/**
+ * Drop the grammar-load memo so the next `ensureExtraGrammars()` retries.
+ *
+ * **A TEST seam, on the rewiring surface only** — same treatment as
+ * `resetPlatformMemo`, and the reason this file has no testable failure path
+ * without it. `extrasRegistered` / `extrasPromise` / `languageSetVersion` are
+ * module-level singletons with exactly one mutation point, which is what makes
+ * `languageSetVersion` a reliable memo key in production and precisely what
+ * makes them untestable in isolation: once any test registers the grammars,
+ * every later assertion about loading, retrying, or a late registration reads
+ * `extrasRegistered === true` and short-circuits. A failure-path test would
+ * otherwise have to `vi.resetModules()` plus a rejecting mock of three static
+ * grammar specifiers, poisoning every other test in the file.
+ *
+ * Deliberately NOT re-exported from `index.ts`: a host calling it would
+ * un-register the module's grammars and re-issue three dynamic imports on the
+ * next code block, with no production reason to want that.
+ */
+export function resetGrammarMemo(): void {
+	extrasRegistered = false;
+	extrasPromise = null;
+	languageSetVersion++;
+}
 
 /**
  * Lazily load the three ops-y grammars missing from `common`.
@@ -149,8 +178,52 @@ function hasCodeBlock(editor: Editor): boolean {
 	return found;
 }
 
-export function warmExtraGrammars(editor: Editor): void {
-	if (extrasRegistered || warmingEditors.has(editor) || !hasCodeBlock(editor)) return;
+/** Whether the transaction carries a `codeBlock` in any step's slice, and so
+ * could have introduced one. O(steps × slice depth), bounded by the same
+ * `CODE_BLOCK_SEARCH_DEPTH` as the document probe, and using the same
+ * node-type test — so a step that inserts one and a document that already had
+ * one are the same question asked two ways.
+ *
+ * Sound in both directions on purpose. A step that DOES carry a code block but
+ * is a removal (undo) passes this gate and then fails `hasCodeBlock`, costing
+ * one walk — the cheap failure. A step that could NOT have introduced one skips
+ * the walk entirely, which is the case that matters. */
+function mayIntroduceCodeBlock(tr: Transaction): boolean {
+	if (!tr.docChanged) return false;
+	for (const step of tr.steps) {
+		// `ReplaceStep` / `ReplaceAroundStep` carry a `slice`; `AddNodeStep` and
+		// friends derive from it. A step with no slice changed nothing structural.
+		const slice = (step as { slice?: Slice }).slice;
+		if (!slice) continue;
+		if (fragmentHasCodeBlock(slice.content, 0)) return true;
+	}
+	return false;
+}
+
+function fragmentHasCodeBlock(content: Fragment, depth: number): boolean {
+	if (depth > CODE_BLOCK_SEARCH_DEPTH) return false;
+	let found = false;
+	content.forEach((node) => {
+		if (found) return;
+		if (node.type.name === 'codeBlock') {
+			found = true;
+			return;
+		}
+		if (fragmentHasCodeBlock(node.content, depth + 1)) found = true;
+	});
+	return found;
+}
+
+export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
+	if (extrasRegistered || warmingEditors.has(editor)) return;
+	// WHY THE STEP GATE. Without a `tr` this is the one-shot `onCreate` probe,
+	// and the full walk is right. From `onTransaction` it runs on EVERY
+	// keystroke, and the walk's early exit only fires for a document that HAS a
+	// code block — so every document without one (i.e. nearly all of them) paid
+	// a depth-3 `node.forEach` over the whole tree, forever, synchronously, on
+	// the transaction path. `appendTransaction` + a step inspection is O(steps)
+	// and exact: a `codeBlock` can only appear by a step that carries one.
+	if (tr ? !mayIntroduceCodeBlock(tr) : !hasCodeBlock(editor)) return;
 	warmingEditors.add(editor);
 	void ensureExtraGrammars()
 		.then(() => {
@@ -783,8 +856,10 @@ export const CodeBlockHighlight = CodeBlockLowlight.configure({
 	onCreate() {
 		warmExtraGrammars(this.editor);
 	},
-	onTransaction() {
-		warmExtraGrammars(this.editor);
+	onTransaction({ transaction }) {
+		// The step gate makes this O(steps) on the keystroke path rather than a
+		// walk of the whole document — see `mayIntroduceCodeBlock`.
+		warmExtraGrammars(this.editor, transaction);
 	},
 	// Node view wraps the block in a container so an edit-mode language
 	// selector can sit on top of it. The `pre > code` structure is rebuilt

@@ -6,6 +6,20 @@
 // own tests drive. They are stable within the module but not part of the
 // drop-in contract: breaking changes here do not count as public-surface
 // changes. Import from `$lib/editor/internals` explicitly.
+//
+// **This barrel is NOT light — `pure` is.** Two of the blocks below re-export
+// from modules that hold the module's heaviest static dependencies:
+// `code-block-highlight` (lowlight + every `common` grammar) and
+// `slash-command.svelte` (`@tiptap/core` + `@tiptap/suggestion` +
+// `SlashCommandList.svelte`). Both are re-exported as *values*, so a host
+// importing `$lib/editor/internals` synchronously pulls the tiptap suggestion
+// graph and the lowlight grammar set — measured in the built client as a
+// ~300 kB `@tiptap/core` chunk plus a ~170 kB lowlight chunk. That is
+// deliberate: a host reaching this seam is one composing its own extension set
+// and shell, which loads the whole graph anyway. A size-sensitive or
+// non-editor consumer wants `$lib/editor/pure`, which reaches none of it.
+// (`surface.test.ts` pins which files may hold a static `@tiptap/*` value
+// import, and why.)
 
 // --- State (for a host that wants to rewire) ---
 // `createFormIds` belongs here and did not: every form surface in the module
@@ -127,6 +141,12 @@ export {
 	createCodeBlockNodeView,
 	ensureExtraGrammars,
 	refreshCodeBlockDecorations,
+	// Test-only, like `resetPlatformMemo` above and for the same reason: the
+	// grammar memo is a module singleton, so a host has no way to make a
+	// late-registration or failure assertion without resetting it. Exposed on
+	// the SEAM (so a test suite importing `internals` can reach it) and
+	// deliberately absent from the public barrel.
+	resetGrammarMemo,
 	type LanguageMenu,
 	type LanguageMenuRow,
 	type CodeBlockViewProps,
@@ -167,11 +187,25 @@ export {
 
 // --- Slash palette (for a host that wants to rewire the command list) ---
 // `SlashCommand` is here because a host composing its own extension set cannot
-// add the palette without it, and `internals` is the supported seam. The
-// handler registry (`setSlashErrorHandler` / `setSlashUploadHandler`) is
-// deliberately NOT re-exported from `slash-command.svelte` — its canonical
-// home is `$lib/editor/slash-handlers`, which a host can import without
-// pulling the tiptap suggestion graph into an eager chunk.
+// add the palette without it, and `internals` is the supported seam.
+//
+// The handler registry is a dependencies-free module of its own
+// (`slash-handlers.ts`) but it is re-exported HERE too: `docs/editor.md` calls it
+// the "canonical home" for `setSlashErrorHandler` / `setSlashUploadHandler`, and
+// a canonical home a host may only reach by the deep import the same doc calls
+// unsupported is not a home. Nothing is lost by having it on two surfaces — it
+// pulls no tiptap value — and `surface.test.ts` pins that it is here, so the
+// two stay in step. Note the honest limit of the split: the block below already
+// statically pulls the whole suggestion graph, so routing the registry through
+// `slash-handlers` is a win in MODULE HYGIENE, not in bytes. A host that needs
+// the registry also needs the palette — see this file's header. The barrel
+// split that actually saves bytes is `pure`, not this.
+export {
+	setSlashErrorHandler,
+	setSlashUploadHandler,
+	getSlashErrorHandler,
+	getSlashUploadHandler
+} from './slash-handlers';
 export {
 	SlashCommand,
 	slashCommands,
@@ -181,6 +215,18 @@ export {
 	type SlashCommandItem,
 	type SlashCommandPopupState
 } from './slash-command.svelte';
+
+// --- Link mark (for a host composing its own extension set) ---
+// `SafeLink` used to sit on the PUBLIC barrel, which meant every host — and
+// every editor page, through that barrel — statically pulled
+// `@tiptap/extension-link` and with it `@tiptap/core`, defeating the deferred
+// graph `mount-editor.ts` exists to provide. It belongs here for the same
+// reason `SlashCommand` does: only a host building its OWN extension set needs
+// the mark, and that is rewiring, which is what this seam is for. A host that
+// wants just the protocol allowlist takes `SAFE_PROTOCOLS` / `FILE_PROTOCOL`
+// from the barrel — those are plain constants in the tiptap-free
+// `constants.ts`, and that is the pair new code should reach for.
+export { SafeLink } from './safe-link';
 
 // --- URL gates (for a host with a custom image/link path) ---
 // `uploadAndInsertImage` (public) takes a host `upload` callback and its

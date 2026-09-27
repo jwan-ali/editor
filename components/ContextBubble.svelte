@@ -278,7 +278,11 @@
 	// stable across scroll-repositions (which only move x/y), so a legit
 	// flash survives scrolling but never leaks onto a new anchor.
 	type CopiedFlash = { id: string; el: HTMLElement | null; extra: string };
-	let copied: CopiedFlash | null = $state(null);
+	// `$state.raw`: replaced wholesale on every flash (never a field write), and
+	// read three times PER ACTION PER RENDER by `copiedFor` — a plain `$state`
+	// would deep-proxy the literal and charge a `get` trap on each of those, on
+	// the bubble's hottest render path.
+	let copied = $state.raw<CopiedFlash | null>(null);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 	function anchorExtra(anchor = bubble.contextMenu): string {
 		if (!anchor) return '';
