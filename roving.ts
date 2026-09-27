@@ -2,6 +2,8 @@
 // the Escape-to-close contract, and the floating-panel keydown shape used
 // by panel state and the code-block language menu.
 
+import { composedActiveElement } from './menu-dom';
+
 /** Wrap-around index: ((i + delta) % len + len) % len, handles negatives.
  * Returns -1 when there is nothing to rove to (empty / non-finite length)
  * so callers cannot mistake it for a valid index. */
@@ -204,7 +206,14 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	const isUp = e.key === 'ArrowUp' || (both && e.key === 'ArrowLeft');
 	if (!isDown && !isUp) return false;
 	e.preventDefault();
-	roveFocus(opts.container, opts.itemSelector, document.activeElement, isDown ? 1 : -1);
+	// Composed, not `document.activeElement`: inside a shadow root the ambient
+	// read is the shadow HOST, which is not one of `items`, so `idx` is -1 and
+	// EVERY arrow press lands on the first (or last) rovable item instead of
+	// the next one. `e.target` is the focused row and is not retargeted for a
+	// listener inside the same tree, so it is both cheaper and correct; the
+	// composed read is the fallback for a host that binds at a shadow boundary.
+	const from = (e.target as Element | null) ?? composedActiveElement();
+	roveFocus(opts.container, opts.itemSelector, from, isDown ? 1 : -1);
 	return true;
 }
 

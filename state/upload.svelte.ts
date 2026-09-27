@@ -31,6 +31,7 @@ import {
 	imagesInsertedMessage
 } from '../constants';
 import { liveEditor } from '../panel-focus';
+import { composedActiveElement } from '../menu-dom';
 
 export function createUploadState(opts: {
 	/** Lazily read: the instance only exists after the tiptap chunk loads. */
@@ -74,7 +75,10 @@ export function createUploadState(opts: {
 	function isStatusFocused(): boolean {
 		try {
 			if (typeof document === 'undefined') return false;
-			const active = document.activeElement as HTMLElement | null;
+			// Composed, not `document.activeElement`: inside a shadow root the
+			// ambient read is the shadow HOST, so the `closest` never matched and
+			// a keyboard user sitting on Retry had the row cleared under them.
+			const active = composedActiveElement() as HTMLElement | null;
 			return Boolean(active?.closest?.('.ed-imgstatus'));
 		} catch {
 			return false;
@@ -181,6 +185,12 @@ export function createUploadState(opts: {
 	 * the native dialog is still open reports (not an abort): killing the
 	 * first dialog mid-browse would swallow the user's eventual selection. */
 	async function pickImage() {
+		// Every sibling async entry point opens with this guard
+		// (`uploadAndInsert`, `uploadAndInsertFiles`, `retryUpload`) and every
+		// immediate one self-guards. Without it a post-destroy call would
+		// `acquireUpload` on a torn-down editor and open a native dialog that
+		// `destroy()`'s abort had already missed.
+		if (destroyed) return;
 		if (pickAbort) {
 			showImageStatus(PICKER_OPEN_MESSAGE);
 			return;
@@ -217,7 +227,15 @@ export function createUploadState(opts: {
 		knownEditor?: Editor,
 		existingController?: AbortController
 	) {
-		if (destroyed) return;
+		if (destroyed) {
+			// Symmetric with the `!editor` branch below: an abandoned lease must
+			// not keep the per-editor upload lock held or the spinner lit. Safe
+			// after `destroy()` — that already aborted and cleared both
+			// collections, so this is a no-op in the shipped path and the
+			// release the branch would otherwise skip in a rewiring host.
+			if (existingController) releaseUpload(existingController, null);
+			return;
+		}
 		const editor = liveEditor(knownEditor ?? opts.getEditor());
 		// No second `destroyed` read here: there is no `await` between the
 		// guard above and this check, so nothing could have set it.

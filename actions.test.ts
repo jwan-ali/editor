@@ -58,6 +58,40 @@ describe('withEditor', () => {
 		expect(withEditor(editor, () => '')).toBe('');
 		expect(withEditor(editor, () => false)).toBe(false);
 	});
+
+	it('propagates a value type, not just the value (compile-time contract)', () => {
+		// `withEditor` used to be TWO overloads — `(fn) => void` → `boolean`
+		// first, generic `(fn) => T` → `T | boolean` second. TypeScript picks
+		// the first applicable signature, and a value-returning callback is
+		// assignable to a `void` parameter, so the value overload was DEAD:
+		// every call typed as `boolean` while returning the value at runtime. A
+		// rewiring host using this `internals` seam got a mistyped result.
+		//
+		// `IsExactlyBoolean` is the assertion: it resolves to `true` only when
+		// the type IS `boolean`, so the `= false` below is a compile error under
+		// the old overload pair. `pnpm check` is the runner for this case.
+		//
+		// Only the value case is asserted: a `() => {}` callback infers `T` as
+		// `void`, so the void form honestly types as `void | boolean` and
+		// cannot be distinguished from the broken one this way. Every in-repo
+		// caller uses the BOUND form, whose `WithEditor` type is unchanged.
+		type IsExactlyBoolean<T> = [T] extends [boolean]
+			? [boolean] extends [T]
+				? true
+				: false
+			: false;
+
+		const { editor } = stubEditor();
+		const fromValue = withEditor(editor, () => 'html');
+
+		const valueIsNotMistyped: IsExactlyBoolean<typeof fromValue> = false;
+		void valueIsNotMistyped;
+
+		expect(fromValue).toBe('html');
+		// A missing editor still reports `false` whatever the callback returns.
+		expect(withEditor(null, () => 'html')).toBe(false);
+		expect(withEditor(null, () => {})).toBe(false);
+	});
 });
 
 describe('runContextAction', () => {
@@ -216,5 +250,23 @@ describe('createEditorActions', () => {
 		actions.applyTextColor('#ef4444');
 		actions.applyHighlight(null);
 		actions.runContextAction('deleteTable', { type: 'table' });
+	});
+
+	it('gates both URL-consuming readonly actions on isSafeHref', () => {
+		// `open` and `copy` are the only two actions that act on an anchor
+		// destination, and `copy` shipped with no gate while `open` had one an
+		// inch above it. Both are `readonlySafe`, so they dispatch over legacy
+		// stored content that predates `hasSafeContentAttributes` — a
+		// `javascript:` href that renders as inert text in the bubble still
+		// reached the clipboard.
+		const { editor } = stubEditor();
+		for (const id of ['open', 'copy'] as const) {
+			for (const href of ['javascript:alert(1)', 'data:text/html,<script>', '']) {
+				const result = runContextAction(editor, id, { type: 'link', href });
+				expect(result, `${id} ${href}`).toBe(false);
+			}
+			// A safe href still dispatches.
+			expect(runContextAction(editor, id, { type: 'link', href: '/kb/page' }), id).not.toBe(false);
+		}
 	});
 });

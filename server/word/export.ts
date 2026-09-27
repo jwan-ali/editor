@@ -17,9 +17,21 @@ import { MAX_IMAGE_BYTES } from '../../constants';
 import { MAX_CONTENT_WALK_DEPTH, SAFE_DATA_IMAGE_RE, emptyDoc } from '../../safe-content';
 import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from './convert';
 
+/**
+ * The one path prefix whose images this exporter can read off disk. A
+ * WebLARS-relative literal repeated three times in this file, and hoisted here
+ * because a ported host rewires it in exactly one place.
+ *
+ * Deliberately NARROWER than `isSafeImageSource` (the render/audit gate): the
+ * exporter can only embed a file it can open, so a remote or absolute asset URL
+ * is stripped rather than fetched. The two are not interchangeable and this is
+ * not a drift hole — see `sanitizeExportImages` below.
+ */
+const LOCAL_UPLOAD_PREFIX = '/uploads/';
+
 function exportImageName(src: string): string | null {
-	if (!src.startsWith('/uploads/')) return null;
-	const raw = src.slice('/uploads/'.length).split(/[?#]/, 1)[0] ?? '';
+	if (!src.startsWith(LOCAL_UPLOAD_PREFIX)) return null;
+	const raw = src.slice(LOCAL_UPLOAD_PREFIX.length).split(/[?#]/, 1)[0] ?? '';
 	let name: string;
 	try {
 		name = decodeURIComponent(raw);
@@ -64,7 +76,7 @@ async function inlineLocalExportImages(
 	if (
 		source.type === 'image' &&
 		typeof attrs.src === 'string' &&
-		attrs.src.startsWith('/uploads/')
+		attrs.src.startsWith(LOCAL_UPLOAD_PREFIX)
 	) {
 		changed = true;
 		const name = exportImageName(attrs.src);
@@ -162,7 +174,10 @@ export function sanitizeExportImages(node: JSONContent, depth = 0): JSONContent 
 	if (source.type === 'image' && typeof attrs.src === 'string') {
 		const src = attrs.src.trim();
 		attrs.src = src;
-		if (!(src.startsWith('/uploads/') || SAFE_DATA_IMAGE_RE.test(src))) attrs.src = '';
+		// Local uploads (embedded below) or an inert `data:` image. Narrower
+		// than the render gate on purpose: a remote src is not fetched, it is
+		// dropped, because this exporter can only inline bytes it can read.
+		if (!(src.startsWith(LOCAL_UPLOAD_PREFIX) || SAFE_DATA_IMAGE_RE.test(src))) attrs.src = '';
 	}
 	if (depth > MAX_CONTENT_DEPTH) {
 		// Too deep to inspect further: drop the subtree rather than recurse.

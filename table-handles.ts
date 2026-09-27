@@ -54,14 +54,6 @@ function hasSpans(tableEl: HTMLTableElement): boolean {
 	return false;
 }
 
-/** Logical columns already claimed by `rowSpan` cells in rows BEFORE `row`.
- *
- * `rowIndex` is a parameter, not something to look up: both callers already
- * have it (the hot `pointerToCellByScan` loop, and `logicalColumnIndex`'s
- * caller `caretCellInfo`), and deriving it here meant the `[...table.rows]`
- * spread + `indexOf` on every call — the same allocation
- * `pointerToCellByScan`'s own comment says it was written to eliminate, left
- * behind in the one function both of them call. */
 /** Narrow an unknown node to a table cell. `HTMLTableCellElement` is
  * referenced through `typeof` so the check is a plain `false` outside a DOM
  * realm (a server import, a worker) rather than a `ReferenceError`; the
@@ -76,6 +68,14 @@ function asTableCell(dom: unknown): HTMLTableCellElement | null {
 	return name === 'TD' || name === 'TH' ? (dom as HTMLTableCellElement) : null;
 }
 
+/** Logical columns already claimed by `rowSpan` cells in rows BEFORE `row`.
+ *
+ * `rowIndex` is a parameter, not something to look up: both callers already
+ * have it (the hot `pointerToCellByScan` loop, and `logicalColumnIndex`'s
+ * caller `caretCellInfo`), and deriving it here meant the `[...table.rows]`
+ * spread + `indexOf` on every call — the same allocation
+ * `pointerToCellByScan`'s own comment says it was written to eliminate, left
+ * behind in the one function both of them call. */
 function occupiedColumnsBeforeRow(row: HTMLTableRowElement, rowIndex: number): Set<number> {
 	const table = row.closest('table');
 	const occupied = new Set<number>();
@@ -137,17 +137,39 @@ export function cellAtLogicalColumn(
 	return null;
 }
 
+/** The table's logical column count: the widest row once colspans are summed,
+ * so a merged cell does not make the grid read narrower than it renders.
+ *
+ * A full rows×cells walk, which is why `caretCellInfo` below exposes it as a
+ * LAZY getter — no hot-path caller reads it, and it used to run on every
+ * rAF-coalesced bubble refresh and on every `pointermove`. */
+function tableLogicalCols(tableEl: HTMLTableElement): number {
+	let cols = 0;
+	for (let r = 0; r < tableEl.rows.length; r++) {
+		const cells = tableEl.rows[r].cells;
+		let width = 0;
+		for (let c = 0; c < cells.length; c++) width += cells[c].colSpan || 1;
+		if (width > cols) cols = width;
+	}
+	return cols;
+}
+
 /** Find the table node + the cell the caret sits in. Returns null outside tables.
  * Note: geometry uses logical column spans for merged cells; a nonuniform
  * grid can still have ambiguous DOM geometry until the merge is split. */
 export function caretCellInfo(editor: Editor): {
 	tableEl: HTMLTableElement;
+	/** The cell the caret is in — the element every caller actually wanted.
+	 * Returned so they stop re-deriving it (`mergeOrSplitEnabled` walked the
+	 * row a second time for its `colSpan`; `TableHandles` walked it for a rect). */
+	cell: HTMLTableCellElement;
 	/** 1-based */
 	row: number;
 	/** 1-based */
 	col: number;
 	rows: number;
-	cols: number;
+	/** Lazy: a full table walk. No production caller reads it on a hot path. */
+	readonly cols: number;
 } | null {
 	const $from = editor.state.selection.$from;
 	if (!$from || typeof $from.node !== 'function') return null;
@@ -174,19 +196,15 @@ export function caretCellInfo(editor: Editor): {
 			const rowIndex = Array.prototype.indexOf.call(tableEl.rows, rowEl);
 			const colIndex = logicalColumnIndex(rowEl, cellEl, rowIndex);
 			if (rowIndex < 0 || colIndex < 0) return null;
-			let cols = 0;
-			for (let r = 0; r < tableEl.rows.length; r++) {
-				const cells = tableEl.rows[r].cells;
-				let width = 0;
-				for (let c = 0; c < cells.length; c++) width += cells[c].colSpan || 1;
-				if (width > cols) cols = width;
-			}
 			return {
 				tableEl,
+				cell: cellEl,
 				row: rowIndex + 1,
 				col: colIndex,
 				rows: tableEl.rows.length,
-				cols
+				get cols() {
+					return tableLogicalCols(tableEl);
+				}
 			};
 		}
 	}
@@ -230,8 +248,8 @@ export function computeHandles(
 /**
  * Row/column under the pointer — uses elementFromPoint so only the hit cell's
  * rect is read on every pointermove (the old loop touched every cell).
- * Falls back to the scan when elementFromPoint is unavailable or yields no
- * cell (jsdom tests stub per-cell rects rather than layout).
+ * Falls back to a rect scan ONLY when no hit test exists at all (jsdom, which
+ * has no `elementFromPoint`); a hit test that runs and misses reports no cell.
  *
  * `tableRect` is an optional pre-read rect: the caller usually just read it
  * (for the band preview) in the same event, and re-reading costs a forced
@@ -268,12 +286,23 @@ export function pointerToCell(
 				return { row: rowIdx + 1, col: colIdx, rect: cell.getBoundingClientRect() };
 		}
 	}
-	// jsdom / no-layout fallback: scan rows and cells by rect (the old path).
+	// Scan fallback — for jsdom, which has no `elementFromPoint` at all, and so
+	// is genuinely the "no hit test available" case. Gated on AVAILABILITY, not
+	// on the hit test having missed: a working hit test that misses means the
+	// pointer is on the table's own chrome (a `border-spacing` gap, a
+	// `<caption>`, the `.tableWrapper` tiptap wraps tables in) or inside a
+	// NESTED table (where `rowEl` is the inner row and `indexOf` is -1), and
+	// scanning every cell for that is a forced layout plus rows×cells rect
+	// reads on a per-`pointermove` path — to return "no cell", which is the
+	// honest answer anyway.
+	if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function')
+		return null;
 	return pointerToCellByScan(tableEl, clientX, clientY);
 }
 
-/** Legacy loop-based hit test — jsdom fallback for pointerToCell's
- * elementFromPoint fast path (internal; use pointerToCell).
+/** Legacy loop-based hit test — the `pointerToCell` fallback for an
+ * environment with no `elementFromPoint` (jsdom, where tests stub per-cell
+ * rects rather than layout; internal, use `pointerToCell`).
  *
  * The per-row `occupied` set is computed ONCE per row and threaded through
  * every cell in it. Calling `logicalColumnIndex` per cell instead made this
@@ -436,10 +465,10 @@ export function mergeOrSplitEnabled(editor: Editor): boolean {
 	// "not a splittable cell" — the old `from === to` here was a tautology
 	// (the guard above already returned when they differed).
 	if (!info) return false;
-	const cell = info.tableEl.rows[info.row - 1]
-		? cellAtLogicalColumn(info.tableEl.rows[info.row - 1], info.col)
-		: null;
-	return Boolean(cell && (cell.colSpan > 1 || cell.rowSpan > 1));
+	// `info.cell` is the element `caretCellInfo` already resolved and
+	// index-matched — no second walk of the row to find it again.
+	const { colSpan, rowSpan } = info.cell;
+	return colSpan > 1 || rowSpan > 1;
 }
 
 /** Merge if >1 cell selected, else split — the single smart action. */

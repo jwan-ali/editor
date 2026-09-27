@@ -14,6 +14,7 @@
 	} from '../editor-menus';
 	import { isSafeHref } from '../link-url';
 	import { handleBubbleKeys } from '../roving';
+	import { composedElementFromEvent } from '../menu-dom';
 	import { COPY_FLASH_MS } from '../clipboard';
 	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampLeft, getViewport } from '../placement';
 	import ImageForm from './ImageForm.svelte';
@@ -227,6 +228,18 @@
 			close: () => bubble.close(),
 			focusDocument: () => withEditor((ed) => ed.chain().focus().run())
 		});
+	}
+
+	function onBubbleFocusOut(e: FocusEvent) {
+		// Roving between the bubble's own buttons fires focusout for the button
+		// being left, so only clear once focus has genuinely left the container.
+		// Composed, not `e.target`: for a listener inside the bubble the target
+		// is the inner control, but a composed path is what stays correct if a
+		// host ever binds this across a shadow boundary (same seam as
+		// `TableHandles.onBubbleFocusOut`).
+		const next = composedElementFromEvent(e);
+		if (next && bubble.contextMenuEl?.contains(next)) return;
+		bubble.bubbleFocused = false;
 	}
 
 	// Mark toggles mirror the toolbar's aria-pressed (toolbar.tb.* equivalent
@@ -556,6 +569,8 @@
 			e.preventDefault();
 		}}
 		onkeydown={bubbleKeys}
+		onfocusin={() => (bubble.bubbleFocused = true)}
+		onfocusout={onBubbleFocusOut}
 	>
 		{#if showImageForm}
 			{@render imageForm()}

@@ -25,8 +25,8 @@ export type { EditorFns, HostProps } from './types';
 // lists live in `./constants`).
 export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
 export { SafeLink } from './safe-link';
-// Light path (tiptap-free): the canonical home is `./constants` —
-// `safe-link.ts` keeps a compat re-export, but import from here for new code.
+// Light path (tiptap-free): the canonical home is `./constants` — import the
+// protocol allowlist from here, not via `safe-link` (which pulls tiptap in).
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
 export { safeFilenameBase, MAX_FILENAME_BYTES } from './filename';
 export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './export-markdown';
@@ -56,6 +56,9 @@ export {
 	NON_IMAGE_MESSAGE,
 	SVG_NOT_SUPPORTED_MESSAGE,
 	UNSUPPORTED_IMAGE_MESSAGE,
+	UPLOADING_IMAGE_MESSAGE,
+	UPLOADING_IMAGE_ROW_LABEL,
+	IMAGE_COMMAND_TITLE,
 	isSafeCssColor,
 	IMAGE_STATUS_MS,
 	TEXT_COLORS,

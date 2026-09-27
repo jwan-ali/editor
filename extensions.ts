@@ -11,28 +11,10 @@
 import type { Extensions, MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
 import { Extension, getStyleProperty } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
-import {
-	isSafeHref,
-	markdownAlt,
-	markdownDestination,
-	markdownTitle,
-	safeHrefOrNull
-} from './link-url';
-import { SAFE_DATA_IMAGE_RE, TABLE_ALIGNMENTS } from './safe-content';
+import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from './link-url';
+import { isSafeImageSource, isStorableImageSource, TABLE_ALIGNMENTS } from './safe-content';
 
 type AnyExtension = Extensions[number];
-
-/**
- * Whether an image `src` may reach `renderHTML` as a live `<img>`. Looser than
- * the upload/insert gate on purpose: `data:` is inert (no network) so it is
- * safe to *render*, which is what the DOCX embedding path needs. It is still
- * rejected on the way in by the stored-content validator
- * (`hasSafeContentAttributes`) and by `parseMarkdown`, so in practice only a
- * host that bypasses those can produce one.
- */
-function isSafeRenderedImageSource(value: string): boolean {
-	return isSafeHref(value) || SAFE_DATA_IMAGE_RE.test(value);
-}
 
 function safeImage(image: AnyExtension): AnyExtension {
 	return image.extend({
@@ -40,8 +22,12 @@ function safeImage(image: AnyExtension): AnyExtension {
 			return [
 				{
 					tag: 'img[src]',
+					// The STORE gate, not the render gate: this is content
+					// ARRIVING (a paste or an import), and inline base64 is never
+					// persisted. The render gate is looser by exactly the inert
+					// `data:` case, which has no business arriving from outside.
 					getAttrs: (element: HTMLElement) =>
-						isSafeHref(element.getAttribute('src')) ? null : false
+						isStorableImageSource(element.getAttribute('src')) ? null : false
 				}
 			];
 		},
@@ -53,7 +39,7 @@ function safeImage(image: AnyExtension): AnyExtension {
 			HTMLAttributes: Record<string, unknown>;
 		}) {
 			const src = typeof node.attrs?.src === 'string' ? node.attrs.src : '';
-			if (isSafeRenderedImageSource(src)) return ['img', HTMLAttributes];
+			if (isSafeImageSource(src)) return ['img', HTMLAttributes];
 			// Drop `src` rather than blanking it: `<img src="">` is NOT inert —
 			// the browser resolves it against the document URL and re-requests
 			// the current page as an image.

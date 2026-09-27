@@ -192,19 +192,17 @@
 				clearHandles();
 				return;
 			}
-			const row = info.tableEl.rows[info.row - 1];
-			const cell = row ? cellAtLogicalColumn(row, info.col) : null;
-			if (!cell) {
-				clearHandles();
-				return;
-			}
+			// `info.cell` is already index-matched — no second row walk.
 			handlesTableEl = info.tableEl;
+			// One table-rect read, threaded into both consumers (this used to
+			// read it twice on a selection-update frame).
+			const tableRect = info.tableEl.getBoundingClientRect();
 			handles = computeHandles(
 				[],
-				{ row: info.row, col: info.col, rect: cell.getBoundingClientRect() },
-				info.tableEl.getBoundingClientRect()
+				{ row: info.row, col: info.col, rect: info.cell.getBoundingClientRect() },
+				tableRect
 			);
-			preview = targetBandRect(handles[0], info.tableEl, info.tableEl.getBoundingClientRect());
+			preview = targetBandRect(handles[0], info.tableEl, tableRect);
 		} catch {
 			clearHandles();
 		}

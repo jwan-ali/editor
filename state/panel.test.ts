@@ -2,7 +2,18 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createPanelState, isCtxPaletteMenu } from './panel.svelte';
+import { createPanelState, isCtxPaletteMenu, isPaletteMenu, PALETTE_IDS } from './panel.svelte';
+import type { MenuId } from './panel.svelte';
+
+// The complement of `PALETTE_IDS`, written out so the partition it forms with
+// `PALETTE_IDS` is type-checked rather than assumed.
+const NON_PALETTE_MENU_IDS = [
+	'blockType',
+	'align',
+	'link',
+	'find',
+	'table'
+] as const satisfies readonly MenuId[];
 
 function makePanel(opts?: { readonly?: boolean; headerHeight?: number }) {
 	return createPanelState({
@@ -249,6 +260,22 @@ describe('panel state', () => {
 		expect(isCtxPaletteMenu('link')).toBe(false);
 		expect(isCtxPaletteMenu(null)).toBe(false);
 		expect(isCtxPaletteMenu(undefined)).toBe(false);
+	});
+
+	it('isPaletteMenu agrees with PALETTE_IDS, and MenuId with both', () => {
+		// The invariant the derived union exists to hold. `isPaletteMenu` used
+		// to be a hand-written body spelling four ids while `PaletteId` was an
+		// `Extract` that SILENTLY excluded a new one — so a fifth palette
+		// compiled (once `PANEL_ALIGN` was fixed), never rendered, and failed no
+		// test. Asserting the predicate against the tuple is the cheap half;
+		// the compiler enforces the other half via the derived `MenuId`.
+		for (const id of PALETTE_IDS) expect(isPaletteMenu(id), id).toBe(true);
+		for (const id of NON_PALETTE_MENU_IDS) expect(isPaletteMenu(id), id).toBe(false);
+		expect(isPaletteMenu(null)).toBe(false);
+		// Every non-palette MenuId is a real MenuId (compile-time), so the two
+		// partitions cannot overlap or leave a gap.
+		const all: MenuId[] = [...PALETTE_IDS, ...NON_PALETTE_MENU_IDS];
+		expect(new Set(all).size).toBe(all.length);
 	});
 
 	describe('destroy', () => {

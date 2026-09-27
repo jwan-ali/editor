@@ -466,6 +466,20 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		}
 	}
 
+	/**
+	 * Whether the press landed in a text field. The three modifier-combo
+	 * branches below (Ctrl+K, Alt+Shift+T, Ctrl+F) all need this half of the
+	 * typing guard; it is one local rather than three copies of the same two
+	 * lines. It tests the composed target, not `e.target` — this listener is
+	 * bound to the wrapper in edit mode but to `document` in readonly, and for
+	 * the latter the target is retargeted to the shadow HOST inside a shadow
+	 * root, so `e.target.closest(...)` never matches.
+	 */
+	function inTextField(e: KeyboardEvent): boolean {
+		const target = composedElementFromEvent(e);
+		return Boolean(target?.closest?.(TEXT_FIELD_SELECTOR));
+	}
+
 	function editorKeydown(e: KeyboardEvent) {
 		const contextKey = e.key === 'ContextMenu' || e.key === 'F10';
 		if (contextKey) {
@@ -498,13 +512,20 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			!e.altKey &&
 			e.key.toLowerCase() === 'k'
 		) {
-			const target = composedElementFromEvent(e);
-			if (target?.closest?.(TEXT_FIELD_SELECTOR)) return;
+			if (inTextField(e)) return;
 			e.preventDefault();
 			panel.openMenuForced('link', panel.getTrigger('link'));
 			return;
 		}
 		if (!readonly && e.altKey && e.shiftKey && e.key.toLowerCase() === 't') {
+			// Same guard as Ctrl+K above. In edit mode this listener is bound to
+			// the wrapper, which CONTAINS the find bar and the link form, so
+			// without it `Alt+Shift+T` typed into the find input opened the table
+			// bubble mid-query. (The editor's own document is intentionally NOT
+			// exempt here — unlike Ctrl+F, this branch has no document-side
+			// handling to defer to, and typing in the document is not a reason to
+			// swallow a shortcut that a host page may also bind.)
+			if (inTextField(e)) return;
 			if (bubble.openTableMenu()) {
 				e.preventDefault();
 				void bubble.focusContextMenu().catch(() => {});
@@ -530,8 +551,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// own document is exempt — it is contenteditable too, and matching
 			// it here made Ctrl+F unreachable with the caret in the text
 			// (edit mode binds on the wrapper that contains the editor). That
-			// exemption is why these two lines cannot just call
-			// `isTypingTarget`; the selector lists themselves are shared with
+			// exemption is why the second check below exists rather than a call
+			// to `isTypingTarget`; the selector lists themselves are shared with
 			// it (see roving.ts) so the FLAVORS cannot drift.
 			const t = composedElementFromEvent(e);
 			if (t?.closest?.(TEXT_FIELD_SELECTOR)) return;

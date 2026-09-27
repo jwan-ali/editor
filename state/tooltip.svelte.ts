@@ -19,7 +19,11 @@ let tooltipUid = 0;
 export function createTooltipState(
 	opts: { getRootEl?: () => HTMLElement | null | undefined } = {}
 ) {
-	let tip = $state<{
+	// `$state.raw`, not `$state`: replaced wholesale (a fresh literal in
+	// `showTipFor`, a spread in the sub-pixel x nudge) and never mutated
+	// field-wise. `TooltipOverlay` reads it inside an `{#if}` and keys off the
+	// reference, which still changes on every replacement.
+	let tip = $state.raw<{
 		label: string;
 		kbd: string | null;
 		x: number;

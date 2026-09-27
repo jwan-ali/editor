@@ -16,7 +16,7 @@
 
 import type { JSONContent } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
-import { isSafeHref } from './link-url';
+import { isHttpOrRootRelativeUrl, isSafeHref } from './link-url';
 
 // --- Allowlists -------------------------------------------------------------
 
@@ -24,7 +24,7 @@ import { isSafeHref } from './link-url';
 export const TABLE_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', 'right']);
 
 /** `textAlign` values a heading/paragraph may carry (cells cannot justify). */
-export const TEXT_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', 'right', 'justify']);
+const TEXT_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', 'right', 'justify']);
 
 // The raster formats the WebLARS pipeline serves and embeds. Single spelling so
 // the `data:` URL gate and the MIME gate cannot accept different sets — they
@@ -42,6 +42,42 @@ export const SAFE_DATA_IMAGE_RE = new RegExp(`^data:image/(?:${RASTER_FORMATS});
 
 /** A plain `image/<format>` MIME type for one of the raster formats. */
 export const SAFE_IMAGE_MIME_RE = new RegExp(`^image/(?:${RASTER_FORMATS})$`, 'i');
+
+/**
+ * The RENDER gate: an image `src` that may reach `renderHTML` as a live
+ * `<img>`. `isHttpOrRootRelativeUrl` plus an inert `data:` image, which makes
+ * no network request and is what the DOCX embedding path needs.
+ */
+export function isSafeImageSource(value: string | null | undefined): boolean {
+	if (!value) return false;
+	return isHttpOrRootRelativeUrl(value) || SAFE_DATA_IMAGE_RE.test(value);
+}
+
+/**
+ * The STORE gate: the same shapes, MINUS `data:` — inline base64 is never
+ * persisted. This is the stricter of the two, and it is what the stored-content
+ * audit and the `parseHTML` side (content arriving from a paste or an import)
+ * both use.
+ *
+ * The two were one call reading `isSafeHref`, which quietly meant the audit
+ * rejected `data:` while the render side accepted it — a split nobody had
+ * written down, and the KB save validator's rejection of inline base64 images
+ * depends on it. Splitting them names the policy instead of leaving it to the
+ * accident of which predicate a given call site happened to reach for.
+ *
+ * Both build on `isHttpOrRootRelativeUrl`, NOT on `isSafeHref`. `isSafeHref`
+ * allows protocol-relative `//host/…` for LINKS, deliberately: a navigation the
+ * user can see and back out of. An `<img src>` is a silent subresource fetch,
+ * so a protocol-relative one hands the reader's IP and Referer to a third party
+ * with no visible destination. Reachable end to end — the WordPress importer's
+ * `safeRemoteUrl` does `new URL(src)` with no base, so a protocol-relative src
+ * throws, the re-host rewrite never fires, and the `//host/…` markdown image
+ * reaches a saved page untouched.
+ */
+export function isStorableImageSource(value: string | null | undefined): boolean {
+	if (!value) return false;
+	return isHttpOrRootRelativeUrl(value);
+}
 
 // --- The walk ---------------------------------------------------------------
 
@@ -71,7 +107,7 @@ export const MAX_CONTENT_WALK_DEPTH = 100;
 export function hasSafeContentAttributes(node: JSONContent, depth = 0): boolean {
 	if (depth > MAX_CONTENT_WALK_DEPTH) return true;
 	const attrs = node.attrs ?? {};
-	if (node.type === 'image' && !isSafeHref(String(attrs.src ?? ''))) return false;
+	if (node.type === 'image' && !isStorableImageSource(String(attrs.src ?? ''))) return false;
 	if (
 		(node.type === 'textStyle' || node.type === 'highlight') &&
 		attrs.color != null &&

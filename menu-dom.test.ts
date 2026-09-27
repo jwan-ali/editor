@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	deleteImageAtElement,
 	editorMount,
+	composedActiveElement,
 	elementFromPointFor,
 	isDetached,
 	mountFromElement,
@@ -176,6 +177,48 @@ describe('mountFromElement (shared transient-mount rule)', () => {
 		// No container → the ambient document.
 		expect(elementFromPointFor(null, 0, 0)).toBe(docProbe);
 		host.remove();
+	});
+});
+
+describe('composedActiveElement', () => {
+	it('descends into an open shadow root instead of stopping at the host', () => {
+		// `document.activeElement` is the shadow HOST once focus crosses the
+		// boundary, so every `contains(activeElement)` test in the module was
+		// false in this topology: `focusPanelOnOpen` never focused a
+		// keyboard-opened panel, `deferDocumentRefocus` always early-returned,
+		// and `roveFocus` treated every arrow press as "from nowhere".
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const root = host.attachShadow({ mode: 'open' });
+		const inner = document.createElement('button');
+		root.appendChild(inner);
+
+		// Light DOM: the plain read is already correct.
+		const light = document.createElement('button');
+		document.body.appendChild(light);
+		light.focus();
+		expect(composedActiveElement()).toBe(light);
+		expect(document.activeElement).toBe(light);
+
+		// Shadow DOM: the ambient read is the HOST, the composed one is the button.
+		inner.focus();
+		expect(document.activeElement).toBe(host);
+		expect(composedActiveElement()).toBe(inner);
+		// The caller's predicate — the one that was silently false.
+		expect(host.contains(document.activeElement)).toBe(true);
+		expect(root.contains(composedActiveElement())).toBe(true);
+
+		light.remove();
+		host.remove();
+	});
+
+	it('terminates on the first hop for a light-DOM element', () => {
+		// A focusable element with no `shadowRoot`: the loop must not spin.
+		const el = document.createElement('button');
+		document.body.appendChild(el);
+		el.focus();
+		expect(composedActiveElement()).toBe(el);
+		el.remove();
 	});
 });
 

@@ -92,60 +92,43 @@ export function ariaShortcut(keys: readonly string[]): string {
 // (HEADING_PROBES below) rather than growing a six-deep picker. The slash
 // palette mirrors this (H1–H4 + paragraph).
 //
-// `shortcut` is a getter (not a module-load string): the label formats on
-// read through the lazy platform sniff, so SSR never bakes the server's
-// platform into client HTML. `keys` is the machine-readable source for
-// `aria-keyshortcuts` (see `ariaShortcut`).
+// NO `keys` here, unlike the toolbar's own `SHORTCUTS` rows. These two lists
+// used to declare `['Alt','0'|'1'|'2'|'3'|'4']`, and `MenuPanel` renders a
+// row's `keys` as BOTH a visible `<kbd>` chip and `aria-keyshortcuts` — so all
+// five rows announced a binding the keymap never registered (and `Alt+1..9` is
+// the browser's own tab switch on Windows/Linux). Advertising is the whole
+// contract: a row may carry `keys` only once `mount-editor.ts` / `extensions.ts`
+// actually binds it. `ALIGN_OPTIONS` below has never had any, which is why it
+// never drifted.
 export const BLOCK_TYPES = [
 	{
 		key: 'paragraph' as const,
 		label: 'Paragraph',
 		icon: Type as Component,
-		keys: ['Alt', '0'] as const,
-		// kbShortcut's `formatter` param is the override/test seam.
-		get shortcut() {
-			return kbShortcut(this.keys);
-		},
 		action: (e: Editor) => e.chain().focus().setParagraph().run()
 	},
 	{
 		key: 'heading1' as const,
 		label: 'Heading 1',
 		icon: Heading1 as Component,
-		keys: ['Alt', '1'] as const,
-		get shortcut() {
-			return kbShortcut(this.keys);
-		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 1 }).run()
 	},
 	{
 		key: 'heading2' as const,
 		label: 'Heading 2',
 		icon: Heading2 as Component,
-		keys: ['Alt', '2'] as const,
-		get shortcut() {
-			return kbShortcut(this.keys);
-		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 2 }).run()
 	},
 	{
 		key: 'heading3' as const,
 		label: 'Heading 3',
 		icon: Heading3 as Component,
-		keys: ['Alt', '3'] as const,
-		get shortcut() {
-			return kbShortcut(this.keys);
-		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 3 }).run()
 	},
 	{
 		key: 'heading4' as const,
 		label: 'Heading 4',
 		icon: Heading4 as Component,
-		keys: ['Alt', '4'] as const,
-		get shortcut() {
-			return kbShortcut(this.keys);
-		},
 		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 4 }).run()
 	}
 ] as const;

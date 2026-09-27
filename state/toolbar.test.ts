@@ -43,12 +43,14 @@ describe('toolbar state', () => {
 		expect(ALIGN_OPTIONS.map((a) => a.key)).toEqual(['left', 'center', 'right', 'justify']);
 	});
 
-	it('BLOCK_TYPES shortcuts format lazily and carry aria keys', () => {
+	it('BLOCK_TYPES carries no shortcut keys', () => {
+		// No `keys` => `MenuPanel` renders neither a `<kbd>` chip nor an
+		// `aria-keyshortcuts`, which is correct: the keymap binds no Alt+0..4.
+		// These rows used to declare them and every one announced a binding
+		// that did nothing.
 		for (const b of BLOCK_TYPES) {
-			// Getter (not a module-load string): reads through the lazy sniff.
-			expect(typeof b.shortcut).toBe('string');
-			expect(b.shortcut.length).toBeGreaterThan(0);
-			expect(Array.isArray([...b.keys])).toBe(true);
+			expect('keys' in b).toBe(false);
+			expect('shortcut' in b).toBe(false);
 		}
 	});
 

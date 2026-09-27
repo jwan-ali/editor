@@ -37,7 +37,7 @@ import {
 } from '@lucide/svelte';
 import SlashCommandList from './SlashCommandList.svelte';
 import { pickImageFile, uploadAndInsertImage } from './upload';
-import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
+import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 import { editorMount, syncPortalTheme } from './menu-dom';
 import { liveEditor } from './panel-focus';
 import { wrapIndex } from './roving';
@@ -244,7 +244,7 @@ export const slashCommands: SlashCommandItem[] = [
 		}
 	},
 	{
-		title: 'Image',
+		title: IMAGE_COMMAND_TITLE,
 		description: 'Insert an image from your device',
 		keywords: ['picture', 'photo', 'upload', 'img'],
 		icon: ImageIcon,
@@ -385,7 +385,7 @@ export function isImageUploadingRow(
 	state: Pick<SlashCommandPopupState, 'items' | 'uploading'>,
 	index: number
 ): boolean {
-	return Boolean(state.uploading) && state.items[index]?.title === 'Image';
+	return Boolean(state.uploading) && state.items[index]?.title === IMAGE_COMMAND_TITLE;
 }
 
 /** Keep keyboard + live-region indices together — one setter so a future

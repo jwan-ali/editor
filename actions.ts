@@ -21,17 +21,19 @@ import type { ContextMenuActionCtx } from './editor-menus';
 export type WithEditor = <T>(fn: (editor: Editor) => T) => T | boolean;
 
 /** Run `fn` against the editor when one exists; silent no-op before mount.
- * Void callbacks report dispatch (`true`/`false`); value callbacks propagate
- * the value (`false` when no editor was ready). Reads can go through one
- * prop instead of threading `getEditor` alongside. */
-export function withEditor(
-	editor: Editor | null | undefined,
-	fn: (editor: Editor) => void
-): boolean;
-export function withEditor<T>(
-	editor: Editor | null | undefined,
-	fn: (editor: Editor) => T
-): T | boolean;
+ * Void callbacks report dispatch (`true`/`false`); value callbacks propagate the
+ * value (`false` when no editor was ready). Reads can go through one prop
+ * instead of threading `getEditor` alongside.
+ *
+ * ONE signature, deliberately. It used to be two overloads — a `(fn) => void`
+ * form returning `boolean` and a generic `(fn) => T` form returning `T | boolean`
+ * — but TypeScript picks the FIRST applicable signature and a value-returning
+ * callback is assignable to a `void`-returning parameter type, so the void
+ * overload swallowed every call and the value form was unreachable. The
+ * documented "value callbacks propagate the value" contract therefore only held
+ * for the BOUND 1-arg form (`WithEditor`, below), while a host rewiring through
+ * the exported 2-arg form — `withEditor(ed, e => e.getHTML())` — was handed a
+ * `boolean` that was actually a string. One signature types both correctly. */
 export function withEditor<T>(
 	editor: Editor | null | undefined,
 	fn: (editor: Editor) => T
@@ -39,7 +41,7 @@ export function withEditor<T>(
 	const live = liveEditor(editor);
 	if (!live) return false;
 	const result = fn(live);
-	return (result === undefined ? true : result) as T | boolean;
+	return result === undefined ? true : result;
 }
 
 export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> & {

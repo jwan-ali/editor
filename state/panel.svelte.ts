@@ -20,26 +20,34 @@ import {
 	READONLY_FIND_GAP_PX
 } from '../placement';
 
-// ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
-// as find/align; the bubble's Edit renders the same shared form anchored at
-// the link itself, via ContextBubble.)
-export type MenuId =
-	| 'blockType'
-	| 'align'
-	| 'color'
-	| 'highlight'
-	| 'link'
-	| 'find'
-	| 'table'
-	| 'ctxColor'
-	| 'ctxHighlight';
+/**
+ * The palette subset of the panel vocabulary, as the single SOURCE rather than
+ * a second list to keep in step: `MenuId` and `PaletteId` are both derived from
+ * it, so adding a palette is a one-line change that every record keyed by
+ * `MenuId` or `PaletteId` then fails to compile until it is handled.
+ *
+ * This used to be `Extract<MenuId, 'color' | …>` plus a hand-written
+ * `isPaletteMenu` body spelling the same four ids again. `Extract` silently
+ * excludes a newly added palette, and the predicate body still type-checked
+ * while returning `false` for it — so a fifth palette compiled (once
+ * `PANEL_ALIGN` was fixed) and then never rendered, with no test failure. That
+ * is exactly the drift the `isCtxPaletteMenu` docstring below warns about, in
+ * the one predicate that had not been fixed.
+ */
+export const PALETTE_IDS = ['color', 'highlight', 'ctxColor', 'ctxHighlight'] as const;
 
 /** Palette panels share text/highlight configs under two MenuId aliases each. */
-export type PaletteId = Extract<MenuId, 'color' | 'highlight' | 'ctxColor' | 'ctxHighlight'>;
+export type PaletteId = (typeof PALETTE_IDS)[number];
+
+// ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
+// as find/align; the bubble's Edit renders the same shared form anchored at
+// the link itself, via ContextBubble.) The palette members are spread from
+// `PALETTE_IDS` rather than listed, so the two cannot disagree.
+export type MenuId = 'blockType' | 'align' | 'link' | 'find' | 'table' | PaletteId;
 
 /** Narrow `openMenu` to the palette subset when used as a palette key. */
 export function isPaletteMenu(id: MenuId | null): id is PaletteId {
-	return id === 'color' || id === 'highlight' || id === 'ctxColor' || id === 'ctxHighlight';
+	return id != null && (PALETTE_IDS as readonly string[]).includes(id);
 }
 
 /**

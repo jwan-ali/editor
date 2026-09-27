@@ -55,6 +55,15 @@ export const UPLOADING_IMAGE_MESSAGE = 'Uploading image…';
  * the title with a phrase that has no visible counterpart. */
 export const UPLOADING_IMAGE_ROW_LABEL = 'Image (uploading…)';
 
+/** The slash palette's Image row title, and the SENTINEL `isImageUploadingRow`
+ * matches on to recognise "the row that opens a picker". A host that relabels
+ * or localises the catalog row used to make that predicate silently return
+ * false: the row stopped rendering as disabled mid-upload, a second press fell
+ * through to the single-flight guard, and the user got `PICKER_OPEN_MESSAGE`
+ * instead of a disabled row. One constant, so the visible title and the
+ * sentinel cannot drift. */
+export const IMAGE_COMMAND_TITLE = 'Image';
+
 export const IMAGE_INSERT_FAILED_MESSAGE = 'Image could not be inserted.';
 
 /** Oversized file. A function so the size and the cap cannot drift apart

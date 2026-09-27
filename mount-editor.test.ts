@@ -225,6 +225,45 @@ describe('wireEditorInstance', () => {
 		expect(bubble.focusContextMenu).toHaveBeenCalled();
 	});
 
+	it('Alt+Shift+T does not open the table bubble from a text field', async () => {
+		// In edit mode this listener is bound to the wrapper, which CONTAINS the
+		// find bar and the link form — so the shortcut fired while the user was
+		// typing a find query. Ctrl+K and Ctrl+F both guard this; this branch
+		// was the only modifier combo that did not.
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const bubble = deps.bubble as unknown as {
+			openTableMenu: ReturnType<typeof vi.fn>;
+			focusContextMenu: ReturnType<typeof vi.fn>;
+		};
+		bubble.openTableMenu.mockReturnValue(true);
+
+		const input = document.createElement('input');
+		deps.containerEl.appendChild(input);
+		const typed = new KeyboardEvent('keydown', {
+			key: 't',
+			altKey: true,
+			shiftKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		input.dispatchEvent(typed);
+		expect(bubble.openTableMenu).not.toHaveBeenCalled();
+		expect(typed.defaultPrevented).toBe(false);
+
+		// The same press from the document still opens it.
+		const onDoc = new KeyboardEvent('keydown', {
+			key: 't',
+			altKey: true,
+			shiftKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		deps.containerEl.dispatchEvent(onDoc);
+		expect(bubble.openTableMenu).toHaveBeenCalled();
+		expect(onDoc.defaultPrevented).toBe(true);
+	});
+
 	it('does not intercept the context-menu key when menus are disabled', async () => {
 		const deps = makeDeps({ getMenus: () => ({ enabled: false }) as never });
 		await trackedWireEditorInstance(deps);

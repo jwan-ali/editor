@@ -35,7 +35,11 @@ export function createTableGridState(
 	getOpenTriggerEl: () => HTMLElement | null
 ) {
 	let tableGridEl = $state<HTMLDivElement | null>(null);
-	let tableHover = $state<{ rows: number; cols: number } | null>(null);
+	// `$state.raw`, not `$state`: the preview is only ever replaced wholesale
+	// (a fresh `{ rows, cols }` from the grid component or a hover reset) and
+	// never mutated field-wise. The NaN guard on `row`/`col` below is another
+	// reason not to hand a proxy to a value the grid may reject.
+	let tableHover = $state.raw<{ rows: number; cols: number } | null>(null);
 
 	function insertTableFromGrid() {
 		const hover = tableHover;
@@ -139,7 +143,18 @@ export function createTableGridState(
 			tableHover = v;
 		},
 		insertTableFromGrid,
-		tableGridKeys
+		tableGridKeys,
+		/**
+		 * Release the preview and the bound element. The shell's `destroy()`
+		 * fanned out to toolbar/bubble/tooltip/find/panel but hand-wrote this
+		 * member's reset instead — so this was the one state in `state/` with
+		 * no disposer, and the moment it grew a timer the shell would have no
+		 * place to release it with no compile-time signal.
+		 */
+		destroy() {
+			tableHover = null;
+			tableGridEl = null;
+		}
 	};
 }
 

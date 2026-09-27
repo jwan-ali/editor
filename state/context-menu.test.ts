@@ -40,6 +40,75 @@ describe('context-menu state', () => {
 		expect(() => s.destroy()).not.toThrow();
 	});
 
+	it('destroy releases the bubble, its anchor and both form flags', () => {
+		// `destroy()` used to hand-write the flags and stop there, leaving
+		// `contextMenu` (and the DOM node `activeContextEl` holds) live. The
+		// returned handlers stay reachable — this is an `internals` seam — so a
+		// rewiring host could still drive a `$state` write after teardown.
+		const s = makeState();
+		const el = document.createElement('a');
+		el.setAttribute('href', 'https://example.com');
+		s.openContextMenu('link', el);
+		s.contextLinkOpen = true;
+		s.contextImageAltOpen = true;
+		s.destroy();
+		expect(s.contextMenu).toBeNull();
+		expect(s.contextMenuEl).toBeNull();
+		expect(s.contextLinkOpen).toBe(false);
+		expect(s.contextImageAltOpen).toBe(false);
+		expect(s.contextLinkHasLink).toBe(false);
+		// A late geometry refresh must be inert, not a live write.
+		expect(() => s.repositionContextMenu()).not.toThrow();
+		expect(s.contextMenu).toBeNull();
+	});
+
+	it('hands focus back to the document when a close strands it', async () => {
+		// The Escape path reclaims for itself (`handleBubbleKeys`); the wheel
+		// scroll, scrollbar drag, mobile-keyboard resize, Tab-off-the-last-button
+		// and outside-press paths all funnel through `setMenu(null)` and used to
+		// drop the caret on <body> with the bubble gone.
+		const focus = vi.fn();
+		const chain = vi.fn(() => ({ focus: () => ({ run: focus }) }));
+		const editor = { isDestroyed: false, chain } as never;
+		const s = makeState({ getEditor: () => editor });
+		s.openContextMenu('link', document.createElement('a'));
+		s.bubbleFocused = true;
+		s.close();
+		// `deferDocumentRefocus` defers one microtask.
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(focus).toHaveBeenCalled();
+	});
+
+	it('does not reclaim focus on a close that never held it', async () => {
+		const focus = vi.fn();
+		const chain = vi.fn(() => ({ focus: () => ({ run: focus }) }));
+		const editor = { isDestroyed: false, chain } as never;
+		const s = makeState({ getEditor: () => editor });
+		s.openContextMenu('link', document.createElement('a'));
+		// Mouse-driven: the user never tabbed into the bubble.
+		s.bubbleFocused = false;
+		s.close();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(focus).not.toHaveBeenCalled();
+	});
+
+	it('does not reclaim focus when a bubble re-opened in the microtask', async () => {
+		const focus = vi.fn();
+		const chain = vi.fn(() => ({ focus: () => ({ run: focus }) }));
+		const editor = { isDestroyed: false, chain } as never;
+		const s = makeState({ getEditor: () => editor });
+		s.openContextMenu('link', document.createElement('a'));
+		s.bubbleFocused = true;
+		s.close();
+		// Re-open on another link before the deferred refocus runs.
+		s.openContextMenu('link', document.createElement('a'));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(focus).not.toHaveBeenCalled();
+	});
+
 	it('repositionContextMenu is no-op when no menu', () => {
 		const s = makeState();
 		expect(() => s.repositionContextMenu()).not.toThrow();

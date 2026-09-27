@@ -76,10 +76,11 @@ export {
 	type HandleSide,
 	type CellGeometry
 } from './table-handles';
-// `isDetached` / `composedElementFromEvent` / `elementFromPointFor` are here
-// too: they were missing from an otherwise complete list, and they are the
-// three a host rewiring a portal or a pointer path needs most — its own
-// tooltip, its own hit test, its own shadow-safe mount.
+// `isDetached` / `composedElementFromEvent` / `elementFromPointFor` /
+// `composedActiveElement` are here too: they were missing from an otherwise
+// complete list, and they are the four a host rewiring a portal, a pointer
+// path or a focus path needs most — its own tooltip, its own hit test, its own
+// shadow-safe mount, and the focus read that is correct inside a shadow root.
 export {
 	editorMount,
 	mountFromElement,
@@ -89,6 +90,7 @@ export {
 	deleteImageAtElement,
 	isDetached,
 	composedElementFromEvent,
+	composedActiveElement,
 	elementFromPointFor,
 	closestEditorWrap
 } from './menu-dom';

@@ -12,13 +12,15 @@ import { describe, expect, it } from 'vitest';
 // Type-only: the module under test must stay importable with no tiptap runtime
 // (a server `load` and the client extension set both reach it).
 import type { JSONContent } from '@tiptap/core';
+import { isSafeHref } from './link-url';
 import {
 	hasSafeContentAttributes,
+	isSafeImageSource,
 	MAX_CONTENT_WALK_DEPTH,
 	SAFE_DATA_IMAGE_RE,
 	SAFE_IMAGE_MIME_RE,
-	TABLE_ALIGNMENTS,
-	TEXT_ALIGNMENTS
+	isStorableImageSource,
+	TABLE_ALIGNMENTS
 } from './safe-content';
 
 const doc = (content: unknown[]): JSONContent => ({ type: 'doc', content }) as JSONContent;
@@ -61,11 +63,54 @@ describe('hasSafeContentAttributes', () => {
 		expect(
 			hasSafeContentAttributes(doc([{ type: 'image', attrs: { src: '/uploads/a.png' } }]))
 		).toBe(true);
-		for (const src of ['javascript:alert(1)', 'data:text/html,<script>', '']) {
+		for (const src of [
+			'javascript:alert(1)',
+			'data:text/html,<script>',
+			'//evil.example/px.gif',
+			'file:///etc/passwd',
+			''
+		]) {
 			expect(hasSafeContentAttributes(doc([{ type: 'image', attrs: { src } }])), src).toBe(false);
 		}
 		// An image node with no src at all is as unusable as a bad one.
 		expect(hasSafeContentAttributes(doc([{ type: 'image', attrs: {} }]))).toBe(false);
+	});
+
+	it('rejects a protocol-relative image src that a LINK href may carry', () => {
+		// The regression this pins: the audit used `isSafeHref`, which allows
+		// `//host/…` for links (a navigation you can see and back out of). An
+		// `<img src>` is a silent subresource fetch, so the same shape leaks
+		// the reader's IP + Referer. Reachable end to end — the WordPress
+		// importer's `safeRemoteUrl` does `new URL(src)` with no base, so this
+		// shape throws, the re-host rewrite never fires, and the markdown image
+		// reaches a saved page untouched.
+		expect(isSafeHref('//evil.example/px.gif')).toBe(true);
+		expect(isSafeImageSource('//evil.example/px.gif')).toBe(false);
+		expect(isStorableImageSource('//evil.example/px.gif')).toBe(false);
+		expect(
+			hasSafeContentAttributes(doc([{ type: 'image', attrs: { src: '//evil.example/x.png' } }]))
+		).toBe(false);
+		expect(isSafeImageSource('https://cdn.example/a.png')).toBe(true);
+		expect(isSafeImageSource('/uploads/a.png')).toBe(true);
+	});
+
+	it('splits the render gate from the store gate on data: alone', () => {
+		// The two are one call reading `isSafeHref` today, which quietly meant
+		// the audit rejected `data:` while the render side accepted it. The KB
+		// save validator's rejection of inline base64 images depends on that
+		// split (content.test.ts pins it), so it is now two named predicates.
+		const dataUrl = 'data:image/png;base64,AAA';
+		// Render: allowed (inert, and the DOCX embedding path needs it).
+		expect(isSafeImageSource(dataUrl)).toBe(true);
+		// Store: never persisted.
+		expect(isStorableImageSource(dataUrl)).toBe(false);
+		expect(hasSafeContentAttributes(doc([{ type: 'image', attrs: { src: dataUrl } }]))).toBe(false);
+		// Everything http(s)/relative is accepted by both — the split is exactly
+		// the one shape, not a general tightening.
+		for (const src of ['/uploads/a.png', 'https://cdn.example/a.png', './a.png', '../a.png']) {
+			expect(isSafeImageSource(src), src).toBe(true);
+			expect(isStorableImageSource(src), src).toBe(true);
+		}
 	});
 
 	it('gates authored colours and table alignment against the shared allowlists', () => {
@@ -101,7 +146,6 @@ describe('hasSafeContentAttributes', () => {
 		expect(
 			hasSafeContentAttributes(doc([{ type: 'heading', attrs: { textAlign: 'justify' } }]))
 		).toBe(true);
-		expect(TEXT_ALIGNMENTS.has('justify')).toBe(true);
 		expect(TABLE_ALIGNMENTS.has('justify')).toBe(false);
 	});
 

@@ -84,6 +84,34 @@ export function composedElementFromEvent(event: Event): Element | null {
 	return typeof Node !== 'undefined' && target instanceof Node ? target.parentElement : null;
 }
 
+/**
+ * The deepest focused element, descending through open shadow roots.
+ *
+ * `document.activeElement` is only ever the shadow HOST once focus crosses into
+ * a shadow tree, so every `contains(activeElement)` test in that topology is
+ * false and every roving-origin lookup misses. That breaks three separate
+ * things this module owns: `focusPanelOnOpen` (a keyboard-opened panel never
+ * receives focus, so arrows/Home/End are dead), `deferDocumentRefocus` (it
+ * always early-returns, so the caret is never reclaimed), and `roveFocus`'s
+ * origin (every arrow lands first/last instead of the next item).
+ *
+ * The seam exists for the same reason `composedElementFromEvent` above does:
+ * the module's portability contract is shadow-root-aware throughout, and these
+ * six call sites were the ones that read the ambient document. The loops are
+ * bounded by nesting depth, and each hop has to be guarded — a closed root
+ * stops reporting.
+ */
+export function composedActiveElement(): Element | null {
+	if (typeof document === 'undefined') return null;
+	let el: Element | null = document.activeElement;
+	// `shadowRoot` is null for a closed root and for every light-DOM element,
+	// so this terminates on the first hop in the common case.
+	for (let hops = 0; el?.shadowRoot?.activeElement && hops < 32; hops++) {
+		el = el.shadowRoot.activeElement;
+	}
+	return el;
+}
+
 /** Shadow-root-safe `elementFromPoint`. `container` narrows the root the
  * lookup runs against (a link in a shadow root must be hit-tested through that
  * root, not the outer document); omit or pass null to use the ambient document.

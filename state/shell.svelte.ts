@@ -174,7 +174,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		// open panel or preview. `panel.destroy()` then drops the trigger map
 		// and both hook registries, so the fan-out below is the only teardown
 		// path and a registration that forgets its disposer fails loudly.
-		tableGrid.tableHover = null;
+		tableGrid.destroy();
 		toolbar.destroy();
 		bubble.destroy();
 		tooltip.destroy();

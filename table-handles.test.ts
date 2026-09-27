@@ -162,6 +162,33 @@ describe('pointerToCell', () => {
 		}
 	});
 
+	it('does not scan every cell when a working hit test misses', () => {
+		// The scan used to run whenever the hit test failed to produce a
+		// top-level cell, which is the NORMAL case for a `border-spacing` gap,
+		// a `<caption>`, tiptap's `.tableWrapper`, or a NESTED table (the hit
+		// is the inner `td`, so `indexOf(tableEl.rows, rowEl)` is -1). Each of
+		// those is a forced layout plus rows×cells `getBoundingClientRect`
+		// reads on a per-`pointermove` path — to return "no cell", which is what
+		// the hit test already said.
+		const table = makeTable(3, 3);
+		// Give every cell a rect that WOULD match, so a scan would find one and
+		// the assertion below can only pass if no scan happened.
+		const restore = withRects(
+			[...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+			[0, 1, 2].flatMap(() => [0, 1, 2].map(() => CELL_RECT(0, 0)))
+		);
+		const originalElementFromPoint = document.elementFromPoint;
+		// A hit test that exists and hits the table's own chrome, not a cell.
+		document.elementFromPoint = vi.fn(() => document.createElement('div'));
+		try {
+			expect(pointerToCell(table, 10, 10)).toBeNull();
+		} finally {
+			document.elementFromPoint = originalElementFromPoint;
+			restore();
+			table.remove();
+		}
+	});
+
 	it('returns null when the pointer is below all rows', () => {
 		const table = makeTable(2, 2);
 		const restore = withRects(

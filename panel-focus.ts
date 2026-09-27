@@ -8,6 +8,7 @@
 // (buttons today; the type stays wide so input-anchored panels can reuse it).
 
 import type { Editor } from '@tiptap/core';
+import { composedActiveElement } from './menu-dom';
 
 export function focusPanelOnOpen(
 	rootEl: HTMLElement | null,
@@ -35,12 +36,16 @@ export function focusPanelOnOpen(
 		}
 	}
 	if (!target.isConnected) return false;
-	if (rootEl.contains(document.activeElement)) {
+	// `composedActiveElement`, not `document.activeElement`: inside a shadow
+	// root the ambient read is the shadow HOST, so `contains` is false for
+	// both tests below and a keyboard-opened panel never receives focus.
+	const active = composedActiveElement();
+	if (active && rootEl.contains(active)) {
 		target.focus();
 		return true;
 	}
 	try {
-		if (triggerEl && triggerEl === document.activeElement && triggerEl.matches(':focus-visible')) {
+		if (triggerEl && triggerEl === active && triggerEl.matches(':focus-visible')) {
 			target.focus();
 			return true;
 		}
@@ -76,7 +81,12 @@ export function deferDocumentRefocus(opts: {
 		const current = opts.getEditor();
 		if (!isSameLiveEditor(opts.getEditor, current)) return;
 		if (typeof document !== 'undefined') {
-			const active = document.activeElement as HTMLElement | null;
+			// `composedActiveElement`, not `document.activeElement`: inside a
+			// shadow root the ambient read is the connected shadow HOST, so
+			// `isConnected` is true and this early-returned unconditionally —
+			// the document was never reclaimed, which is precisely the case the
+			// function exists for.
+			const active = composedActiveElement() as HTMLElement | null;
 			// A connected, non-body activeElement means focus is parked
 			// somewhere real. Whether that is a host control (an outside
 			// click's default focus, a Tab move) or the editor's own surface,

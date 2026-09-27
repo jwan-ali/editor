@@ -7,7 +7,12 @@ import {
 	GROUP_ORDER,
 	type GroupedLanguageRow
 } from './code-languages';
-import { composedElementFromEvent, mountFromElement, syncPortalTheme } from './menu-dom';
+import {
+	composedActiveElement,
+	composedElementFromEvent,
+	mountFromElement,
+	syncPortalTheme
+} from './menu-dom';
 import { liveEditor } from './panel-focus';
 import { handleMenuKeys } from './roving';
 import { createRafCoalescer } from './state/raf-coalesce';
@@ -97,8 +102,23 @@ function codeBlockPositions(editor: Editor): number[] {
 	return out;
 }
 
+/** Whether the document holds a `codeBlock` at all. A dedicated early-exit
+ * walk rather than `codeBlockPositions(editor).length > 0`: this runs on EVERY
+ * transaction, and the array version walked the whole (depth-capped) document
+ * and allocated a `number[]` just to discard it. */
 function hasCodeBlock(editor: Editor): boolean {
-	return codeBlockPositions(editor).length > 0;
+	if (!liveEditor(editor)) return false;
+	let found = false;
+	const visit = (node: DocNode, depth: number) => {
+		if (found || depth > MAX_CONTENT_WALK_DEPTH) return;
+		if (node.type.name === 'codeBlock') {
+			found = true;
+			return;
+		}
+		node.forEach((child: DocNode) => visit(child, depth + 1));
+	};
+	visit(editor.state.doc, 0);
+	return found;
 }
 
 export function warmExtraGrammars(editor: Editor): void {
@@ -119,7 +139,17 @@ export function warmExtraGrammars(editor: Editor): void {
 				refreshCodeBlockDecorations(editor);
 			}
 		})
-		.finally(() => warmingEditors.delete(editor));
+		// Release the per-editor guard only once the grammars actually
+		// REGISTERED. Dropping it unconditionally meant a failed chunk load
+		// (offline, stale deploy) put the editor straight back on the
+		// transaction path: every keystroke and every caret move re-walked the
+		// document AND re-issued three dynamic imports, forever. The retry the
+		// header promises still happens — the language menu's open path calls
+		// `ensureExtraGrammars()` directly, which is not behind this guard, and
+		// that resets `extrasPromise` on failure.
+		.finally(() => {
+			if (extrasRegistered) warmingEditors.delete(editor);
+		});
 }
 
 export function refreshCodeBlockDecorations(editor: Editor): void {
@@ -389,10 +419,17 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	// Edit-mode language picker. A custom dropdown instead of a native
 	// <select>: native popups are OS-drawn and ignore page CSS, so the
 	// options could not be styled. Reuses the editor's floating-panel
-	// idiom (.ed-panel chrome, ed-item-style rows, group labels) and is
-	// appended to document.body so the card's overflow clip cannot cut
-	// it off — which is also why .code-lang-menu is a token scope in
-	// tokens.css (like .sc-pop for the slash popup).
+	// idiom (.ed-panel chrome, ed-item-style rows, group labels).
+	//
+	// It mounts through `menuMountTarget` — the editor's `.tiptap-wrap` when
+	// one exists, else the shadow root, else `document.body`. It is FIXED
+	// positioned, so an `overflow: hidden` ancestor cannot clip it either
+	// way; the wrap is preferred over the body because a portalled node
+	// outside the wrap's subtree would not inherit its `data-ed-theme`, which
+	// is why `.code-lang-menu` is ALSO a token scope in tokens.css (like
+	// `.sc-pop` for the slash popup). `document.body` is the last resort, for
+	// a host that renders no wrap — which is also the only case where the
+	// portal Ctrl+F bridge in `mount-editor.ts` can actually fire.
 	let trigger: HTMLButtonElement | null = null;
 	let labelEl: HTMLSpanElement | null = null;
 	let menu: HTMLDivElement | null = null;
@@ -580,7 +617,11 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 					// The scroll container is the inner `.code-lang-list`, not the
 					// outer panel — preserving the outer's scrollTop was a no-op.
 					const scrollTop = menuListEl?.scrollTop ?? 0;
-					const focused = menu.contains(document.activeElement) ? document.activeElement : null;
+					// Composed, not `document.activeElement`: inside a shadow root
+					// the ambient read is the shadow HOST, so the rebuild could
+					// never find the focused row and lost it on every open.
+					const active = composedActiveElement();
+					const focused = active && menu.contains(active) ? active : null;
 					const focusedValue = rows.find((r) => r.row === focused)?.value;
 					menu.remove();
 					menu = buildMenu();

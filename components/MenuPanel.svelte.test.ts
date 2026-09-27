@@ -25,7 +25,17 @@ import type { WithEditor } from '../actions';
 //     highlight swap used an `$effect` — the same event, two mechanisms.
 //  3. `aria-controls` on the trigger, wired centrally by `panel.panelAction`.
 
-const ITEMS = [
+// `keys` is optional: a row only carries it once the keymap binds the combo,
+// and both shapes have to be renderable here (see the last case).
+interface MenuItem {
+	key: string;
+	label: string;
+	icon: typeof Bold;
+	keys?: readonly string[];
+	action: () => void;
+}
+
+const ITEMS: MenuItem[] = [
 	{ key: 'paragraph', label: 'Paragraph', icon: Bold, action: () => {} },
 	{ key: 'h1', label: 'Heading 1', icon: Bold, action: () => {} },
 	{ key: 'h2', label: 'Heading 2', icon: Bold, action: () => {} }
@@ -44,7 +54,7 @@ function mountMenu(activeKey = 'h1') {
 	document.body.appendChild(trigger);
 	panel.toggleMenu('blockType', trigger);
 	const props = $state({
-		items: ITEMS as typeof ITEMS,
+		items: ITEMS,
 		activeKey,
 		label: 'Block type'
 	});
@@ -120,6 +130,23 @@ describe('MenuPanel.svelte', () => {
 		await tick();
 		expect(m.root.getAttribute('role')).toBe('dialog');
 		expect(m.root.querySelector('.ed-item--empty')?.getAttribute('role')).toBe('status');
+		await unmount(m.instance);
+	});
+
+	it('advertises a row’s keys as both a kbd chip and aria-keyshortcuts', async () => {
+		// The two halves come from the same `keys` array, so a binding cannot
+		// be announced one way and displayed the other. `ITEMS` above carries
+		// no `keys` — that is why this path was untested while BLOCK_TYPES was
+		// shipping five rows that advertised a binding nothing implemented.
+		const m = mountMenu();
+		await tick();
+		m.props.items = [
+			{ key: 'heading1', label: 'Heading 1', icon: Bold, keys: ['Alt', '1'], action: () => {} }
+		];
+		await tick();
+		const row = rows()[0]!;
+		expect(row.getAttribute('aria-keyshortcuts')).toMatch(/^(Meta|Control)\+Alt\+1$/);
+		expect(row.querySelector('kbd.ed-kbd')?.textContent?.trim()).not.toBe('');
 		await unmount(m.instance);
 	});
 });

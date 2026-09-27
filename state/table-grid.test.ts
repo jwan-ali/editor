@@ -198,4 +198,21 @@ describe('table-grid state', () => {
 		expect(close).toHaveBeenCalledOnce();
 		expect(e.defaultPrevented).toBe(false);
 	});
+
+	it('destroy releases the preview and the bound element', () => {
+		// The shell's `destroy()` used to hand-write `tableGrid.tableHover = null`
+		// because this was the one state in `state/` with no disposer — so a
+		// future timer here would have had nowhere to be released, and nothing
+		// would have said so until it leaked at runtime.
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		s.tableHover = { rows: 3, cols: 4 };
+		s.tableGridEl = document.createElement('div');
+		s.destroy();
+		expect(s.tableHover).toBeNull();
+		expect(s.tableGridEl).toBeNull();
+	});
 });

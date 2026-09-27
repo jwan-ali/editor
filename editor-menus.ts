@@ -179,7 +179,16 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		label: 'Copy URL',
 		icon: Copy,
 		readonlySafe: true,
-		run: ({ editor, href, src }) => copyText(href ?? src, editorMount(editor))
+		run: ({ editor, href, src }) => {
+			const url = href ?? src;
+			// Same gate as `open` above. This one is `readonlySafe`, so it
+			// dispatches over legacy stored content that predates
+			// `hasSafeContentAttributes` — without this a `javascript:` or
+			// `data:text/html` href reaches the clipboard. Nothing executes
+			// in-app, but the user only has to paste it somewhere that does.
+			if (!isSafeHref(url)) return false;
+			return copyText(url, editorMount(editor));
+		}
 	},
 	copyText: {
 		id: 'copyText',

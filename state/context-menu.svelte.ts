@@ -43,7 +43,13 @@ export function createContextMenuState(opts: {
 	 */
 	closeOrphanPalettes?: () => void;
 }) {
-	let contextMenu = $state<ContextMenuTarget | null>(null);
+	// `$state.raw`, not `$state`: the target is only ever REPLACED wholesale by
+	// the `setMenu` funnel (never mutated field-wise), which is exactly what
+	// raw is for. A deep proxy here was pure waste — and a fresh one per
+	// replacement, since `repositionContextMenu` rewrites the same target on
+	// every capture-phase window scroll, so an open link bubble allocated a
+	// proxy per scroll event and every template read paid a `get` trap.
+	let contextMenu = $state.raw<ContextMenuTarget | null>(null);
 	let suppressSelectionMenu = $state(false);
 	// Read imperatively only (the in-container pointerdown latch), never by
 	// a derived or the template — a plain `let` keeps the write off the proxy
@@ -68,6 +74,12 @@ export function createContextMenuState(opts: {
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
 	let activeContextEl: HTMLElement | null = null;
 	let keepOpenForKeyboardFocus = false;
+	// Whether the bubble currently holds DOM focus. Driven by the component's
+	// `focusin`/`focusout` pair (focus EVENTS, never an `activeElement` read —
+	// inside a shadow root that is the shadow HOST, and every `contains` test
+	// fails). The close funnel reads it to decide whether a close that did not
+	// come from a keydown has to hand the caret back.
+	let bubbleFocused = false;
 	// Teardown latch, declared with the rest of the module state rather than
 	// next to the refresh coalescer below: `announce` reads it, and a reader
 	// hitting a TDZ-looking reference 200 lines above its declaration is a
@@ -165,6 +177,26 @@ export function createContextMenuState(opts: {
 			contextLinkHasLink = false;
 			activeContextEl = null;
 			opts.closeOrphanPalettes?.();
+			// A close that walks away from live focus drops the caret on
+			// `<body>` with the bubble gone. The Escape path reclaims for itself
+			// (`handleBubbleKeys`); this is the half it never sees — a wheel
+			// scroll, a scrollbar drag, a mobile-keyboard resize, a Tab that
+			// moved focus off the last button, an outside press that landed on
+			// nothing focusable. `deferDocumentRefocus` is the shared seam for
+			// exactly this and self-suppresses when the browser already parked
+			// focus somewhere real (the outside-press case). Mirrors
+			// `TableHandles.closeBubble`, which has had it since its own audit.
+			if (bubbleFocused) {
+				bubbleFocused = false;
+				deferDocumentRefocus({
+					getEditor: opts.getEditor,
+					// "Did a bubble re-open in the microtask?" — this module's own
+					// slot, NOT `opts.getOpenMenu` (that is the PANEL slot: a
+					// `find`/`link` panel opening there must not cancel a
+					// reclaim, and a bubble re-opening must).
+					getOpenMenu: () => (contextMenu ? 'ctx' : null)
+				});
+			}
 		}
 		// The shared link form lives inside the text/link bubble; the image-alt
 		// form lives inside the image bubble. Both die with the bubble, and
@@ -764,6 +796,15 @@ export function createContextMenuState(opts: {
 		set contextMenuEl(v: HTMLDivElement | null) {
 			contextMenuEl = v;
 		},
+		/**
+		 * Focus latch, written by the component's `focusin`/`focusout` pair and
+		 * read only by the close funnel. Not a bindable `$state` field: nothing
+		 * in a template renders from it, so it must stay off the proxy — only
+		 * the imperative read inside `setMenu` needs to see it.
+		 */
+		set bubbleFocused(v: boolean) {
+			bubbleFocused = v;
+		},
 		openContextMenu,
 		focusContextMenu,
 		close,
@@ -777,6 +818,7 @@ export function createContextMenuState(opts: {
 			contextLinkOpen = false;
 			contextImageAltOpen = false;
 			contextLinkHasLink = false;
+			bubbleFocused = false;
 			linkDraftTarget = null;
 			refreshCoalescer.destroy();
 			clearTimeout(liveTimer);
@@ -786,6 +828,16 @@ export function createContextMenuState(opts: {
 			// tracker is an `internals` seam, so the public entry point should
 			// be the exercised one).
 			hover.destroy();
+			// LAST, through the funnel: it is what clears `contextMenu`,
+			// `contextMenuEl`, `activeContextEl` (a retained DOM node) and the
+			// two form fields. `destroy()` used to hand-write the flags and stop
+			// there, so a rewiring host — `createContextMenuState` is an
+			// `internals` seam, and `repositionContextMenu`/`onDocPointerUp`/
+			// `refreshContextMenu` all stay reachable on the returned object —
+			// could still drive a live `$state` write and hold a detached
+			// anchor after teardown. Routing through `setMenu` means the
+			// subordinate resets cannot be bypassed here either.
+			setMenu(null);
 		},
 		repositionContextMenu,
 		onWindowPointerMove,

@@ -29,6 +29,7 @@
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import { ariaShortcut, isPlatformReady, kbShortcut } from '../state/toolbar.svelte';
 	import { ROVE_BUTTON_SELECTOR, focusEdge, roveFocus } from '../roving';
+	import { composedActiveElement } from '../menu-dom';
 	import { UPLOADING_IMAGE_MESSAGE } from '../constants';
 	import TipWrap from './TipWrap.svelte';
 
@@ -85,8 +86,9 @@
 	// getters, passed as two separate positional arguments at 14 call sites.
 	// Nothing linked the two, so renaming a key in one was silent and the
 	// button then showed the wrong `kbd` next to a wrong `aria-keyshortcuts`.
-	// Same shape as `BLOCK_TYPES[].keys` + `.shortcut`, which is what the old
-	// comment claimed to be mirroring.
+	// The paired shape the old comment claimed to mirror, `BLOCK_TYPES[].keys`,
+	// is itself gone: those rows advertised `Alt+0..4`, which nothing bound, so
+	// a row may carry `keys` only once the keymap actually registers it.
 	const SHORTCUTS = {
 		UNDO: ['Z'],
 		REDO: ['Shift', 'Z'],
@@ -140,7 +142,11 @@
 			return;
 		}
 		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
-		roveFocus(root, ROVE_BUTTON_SELECTOR, document.activeElement, dir as 1 | -1);
+		// Composed, not `document.activeElement` — see `handleMenuKeys` in
+		// roving.ts: inside a shadow root the ambient read is the shadow HOST,
+		// so every arrow press would land first/last instead of advancing.
+		const from = (e.target as Element | null) ?? composedActiveElement();
+		roveFocus(root, ROVE_BUTTON_SELECTOR, from, dir as 1 | -1);
 	}
 </script>
 
