@@ -2,7 +2,7 @@
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { WithEditor } from '../actions';
 	import type { PanelState } from '../state/panel.svelte';
-	import { applyLink, isSafeHref, normalizeUrl, openInNewTab } from '../link-url';
+	import { applyLink, isSafeHref, normalizeUrl, openInNewTab, safeHrefOrNull } from '../link-url';
 	import { mountFromElement } from '../menu-dom';
 	import { escapeToClose } from '../panel-focus';
 	import { createFormIds } from '../state/form-ids.svelte';
@@ -50,17 +50,34 @@
 	const urlId = $derived(formIds.id('url'));
 	const textId = $derived(formIds.id('text'));
 	const errId = $derived(formIds.id('err'));
-	const openHref = $derived(normalizeUrl(linkUrl));
-	const canOpen = $derived(Boolean(openHref) && isSafeHref(openHref));
+	// TWO derived values, deliberately, and not two spellings of one rule:
+	// `normalized` answers "did the user type anything at all" (the form needs
+	// to tell an empty field from a blocked scheme — they get different error
+	// copy and opposite behaviors), while `openHref` is the single two-step gate
+	// `safeHrefOrNull` owns: reject the scheme, THEN normalize. This component
+	// used to open-code that pair as `normalizeUrl` + `isSafeHref` on the
+	// normalized result, which is a THIRD spelling of the gate in the module
+	// (the others are `extensions.ts` and `safe-link.ts`) and the one that
+	// dropped the "and normalize to nothing" half — the check `extensions.ts`
+	// once forgot, which emitted `![](<>)`.
+	//
+	// `openHref` is a `$derived` and `normalizeUrl` runs on every keystroke of
+	// this field, so it is deliberately not memoized: it is a short bounded
+	// computation (see the ReDoS budget on `MAX_SHAPE_TEST_LENGTH`).
+	const normalized = $derived(normalizeUrl(linkUrl));
+	const openHref = $derived(safeHrefOrNull(linkUrl));
+	const canOpen = $derived(openHref !== null);
 
 	function apply() {
-		const url = normalizeUrl(linkUrl);
-		if (url && !isSafeHref(url)) {
+		// Blocked: the user typed something that normalizes, and the gate
+		// rejected it. Refuse with an inline error and keep the form open —
+		// closing as if applied would silently drop the selection's link.
+		if (normalized && !canOpen) {
 			linkError = 'That URL scheme is blocked — try http(s)://, mailto:, or a relative link.';
 			linkInput?.focus();
 			return;
 		}
-		if (!url) {
+		if (!normalized) {
 			// Empty URL clears an existing link; with no link to clear it is
 			// a missing input, not a remove — keep the form open.
 			if (!hasLink) {

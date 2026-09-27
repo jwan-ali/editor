@@ -10,6 +10,8 @@
 // keyboard and AT could land on the transient field), and the `execCommand`
 // result check.
 
+import { composedActiveElement } from './menu-dom';
+
 /** How long a "Copied" confirmation stays up. One home: this module. It sat
  * in `placement.ts`'s gap block, which is about geometry — this is a copy-UI
  * duration, and it was the one value there that no placement helper used. */
@@ -57,7 +59,15 @@ export async function copyText(
 		// site is a mid-edit action (the context bubble, the toolbar), so
 		// losing the caret means the next keystrokes go nowhere until the user
 		// clicks back in. Captured and restored in the `finally`.
-		const previous = document.activeElement as HTMLElement | null;
+		//
+		// Composed, NOT `document.activeElement`: inside a shadow root the
+		// ambient read is the shadow HOST, so this captured the host as
+		// "previous" and the `finally` restored focus to it — the caret the
+		// user was editing with was gone. This was the one focus read in the
+		// module outside the `composedActiveElement` seam every other site
+		// uses. `menu-dom`'s only import is `import type`, so taking the seam
+		// here keeps this module tiptap-free and DOM-free at import time.
+		const previous = composedActiveElement() as HTMLElement | null;
 		target.appendChild(ta);
 		try {
 			ta.select();

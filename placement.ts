@@ -209,6 +209,18 @@ export const TOOLTIP_EST_BASE_PX = 24;
 export const TOOLTIP_EST_PER_CHAR_PX = 7;
 export const TOOLTIP_EST_KBD_BASE_PX = 8;
 export const TOOLTIP_EST_KBD_PER_CHAR_PX = 6;
+/** Sub-pixel tolerance for "this surface did not actually move".
+ *
+ * The one rule for both floating targets that re-derive their position on
+ * every scroll/resize frame — the tooltip's re-clamp (`tooltip.svelte.ts`) and
+ * the context bubble's reposition (`context-menu.svelte.ts`). Both hold the
+ * surface in a single replace-whole signal, so a frame that recomputes the
+ * same coordinates would otherwise allocate a new object and invalidate
+ * everything derived from it for a sub-pixel difference nobody can see.
+ *
+ * Half a pixel is the natural threshold: it is the coarsest movement the
+ * compositor still rounds away. */
+export const REPOSITION_EPSILON_PX = 0.5;
 // `COPY_FLASH_MS` is NOT re-exported here. It is a copy-UI duration that lives
 // with the clipboard helper it belongs to, and this module is geometry — the
 // re-export gave one number four import paths (owner, here, `internals.ts`,

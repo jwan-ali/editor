@@ -171,7 +171,23 @@ export function caretCellInfo(editor: Editor): {
 	/** Lazy: a full table walk. No production caller reads it on a hot path. */
 	readonly cols: number;
 } | null {
-	const $from = editor.state.selection.$from;
+	// Every read of `editor.state.selection` is guarded: this is the shared
+	// entry for the caret-scoped probes, and each caller treats a null return
+	// as "no caret in a table" rather than an error. A host that hands this a
+	// partially-stubbed editor (or a `state` that has already been torn down
+	// mid-destroy) must get that same null, not a TypeError through a
+	// `$derived` — which Svelte reports as a swallowed console error and which
+	// would blank the whole bubble.
+	let $from: {
+		depth: number;
+		node: (d: number) => { type: { name: string } };
+		before: (d: number) => number;
+	};
+	try {
+		$from = editor.state?.selection?.$from as typeof $from;
+	} catch {
+		return null;
+	}
 	if (!$from || typeof $from.node !== 'function') return null;
 	// tiptap's schema: regular cells are `tableCell`, header cells are
 	// `tableHeader` (not `tableHeaderCell` — that name matches nothing).
@@ -184,6 +200,7 @@ export function caretCellInfo(editor: Editor): {
 			} catch {
 				return null;
 			}
+
 			const cellEl = asTableCell(cellDom);
 			const rowEl = cellEl?.closest('tr');
 			const tableEl = cellEl?.closest('table');
@@ -209,6 +226,68 @@ export function caretCellInfo(editor: Editor): {
 		}
 	}
 	return null;
+}
+/** Whether the given 1-based row / logical column are header rows/columns —
+ * i.e. the `aria-pressed` state of `toggleHeaderRow` / `toggleHeaderColumn`.
+ *
+ * SINGLE home for the rule. It had two implementations: `TableHandles` read
+ * the DOM directly for a band handle, and `ContextBubble` had none at all
+ * (its keyboard table section rendered both actions with no pressed state,
+ * so a screen-reader user could not tell whether the row WAS a header).
+ *
+ * `row` and `col` are 1-based; `col` is a LOGICAL column, so a merged cell
+ * resolves the same way `cellAtLogicalColumn` does everywhere else. A missing
+ * entry means "don't render the attribute" — the row/column is not addressable
+ * (empty table, detached DOM), which is deliberately distinct from `false`.
+ */
+export function headerPressedState(
+	tableEl: HTMLTableElement,
+	row: number,
+	col: number
+): { row?: boolean; column?: boolean } {
+	const none: { row?: boolean; column?: boolean } = {};
+	if (!tableEl) return none;
+	try {
+		const rowEl = row > 0 ? tableEl.rows[row - 1] : null;
+		if (rowEl && rowEl.cells.length > 0) {
+			let allHeader = true;
+			for (let i = 0; i < rowEl.cells.length; i++) {
+				if (rowEl.cells[i].tagName !== 'TH') {
+					allHeader = false;
+					break;
+				}
+			}
+			none.row = allHeader;
+		}
+		if (col > 0 && tableEl.rows.length > 0) {
+			let allHeader = true;
+			for (let i = 0; i < tableEl.rows.length; i++) {
+				if (cellAtLogicalColumn(tableEl.rows[i], col, i)?.tagName !== 'TH') {
+					allHeader = false;
+					break;
+				}
+			}
+			none.column = allHeader;
+		}
+	} catch {
+		// Table gone mid-read — leave the entries off.
+		return {};
+	}
+	return none;
+}
+
+/** The caret-scoped form of {@link headerPressedState}, for the selection
+ * bubble's keyboard table section (its actions act on the caret's row and
+ * column, since a bubble has no handle to scope them to). Null outside a
+ * table, or when the caret's cell cannot be located. */
+export function caretHeaderPressedState(
+	editor: Editor
+): { row?: boolean; column?: boolean } | null {
+	const info = caretCellInfo(editor);
+	if (!info) return null;
+	// `caretCellInfo` reports `row` AND `col` 1-based, matching
+	// `cellAtLogicalColumn`'s column argument — no re-basing here.
+	return headerPressedState(info.tableEl, info.row, info.col);
 }
 
 /**

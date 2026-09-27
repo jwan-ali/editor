@@ -2,7 +2,7 @@
 // the Escape-to-close contract, and the floating-panel keydown shape used
 // by panel state and the code-block language menu.
 
-import { composedActiveElement } from './menu-dom';
+import { composedActiveElement, composedElementFromEvent } from './menu-dom';
 
 /** Wrap-around index: ((i + delta) % len + len) % len, handles negatives.
  * Returns -1 when there is nothing to rove to (empty / non-finite length)
@@ -157,12 +157,44 @@ export const ROVE_BUTTON_SELECTOR = 'button, .ed-tbc[tabindex="0"]';
  * link-card actions, and the same TipWrap disabled proxies. */
 export const BUBBLE_ROVE_SELECTOR = '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex="0"]';
 
+/**
+ * Is this a navigation key that a floating surface should rove on?
+ *
+ * ONE predicate, shared by `handleMenuKeys` below, the toolbar's own keydown
+ * (`Toolbar.svelte`) and the table grid's (`tableGridKeys`, which needs its own
+ * clamped grid math and so cannot call `handleMenuKeys` but must still honour
+ * the same key set and the same modifier exemption). All three used to spell
+ * the pair by hand, in two different forms: this module and the toolbar
+ * enumerated the four arrow keys explicitly while the grid listed six keys
+ * including `Home`/`End`.
+ *
+ * Two rules in one predicate, because they are always wanted together: the key
+ * must be a roving key, AND it must carry no modifier. A modified navigation
+ * key belongs to the browser or the OS (Cmd+Arrow = scroll, Alt+Arrow =
+ * word-jump, Shift+Arrow = selection extension, Ctrl+Home = document start) and
+ * must pass through untouched. Note `ArrowUp`/`ArrowDown`/`ArrowLeft`/
+ * `ArrowRight` is the form to use, NOT `e.key.startsWith('Arrow')` for the
+ * modifier test alone — the prefix form is used below only to keep the key
+ * test in one expression.
+ */
+export function isRovingNavKey(e: KeyboardEvent): boolean {
+	if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+	return e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow');
+}
+
 /** The floating-panel keydown contract, shared by panel state and the
  * code-block language menu: Escape closes and refocuses the trigger, Tab
  * dismisses (the browser moves focus out), arrows rove among items,
- * Home/End jump to first/last. Not exported: nothing outside this module
- * names it — callers pass an object literal, and the two sites that could
- * have (`panel.svelte.ts`, `code-block-highlight.ts`) let inference carry the
+ * Home/End jump to first/last. Browser-only in the ROVING paths: the Escape
+ * and Tab branches above act without touching a document global, and the
+ * roving paths resolve their element through `composedActiveElement()`,
+ * which is itself SSR-guarded. The body no longer reads
+ * `document.activeElement` — it roves from `e.target` and falls back to the
+ * composed read, so a host bound at a shadow boundary still works.
+ *
+ * `MenuKeysOptions` is not exported: nothing outside this module names it —
+ * callers pass an object literal, and the two sites that could have
+ * (`panel.svelte.ts`, `code-block-highlight.ts`) let inference carry the
  * shape. `Parameters<typeof handleMenuKeys>[1]` if that ever changes. */
 type MenuKeysOptions = {
 	/** Element the arrow roving is scoped to (null = no-op). */
@@ -193,7 +225,7 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 		return true;
 	}
 	if (e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow')) {
-		if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+		if (!isRovingNavKey(e)) return false;
 	}
 	if (typeof document === 'undefined') return false;
 	if (e.key === 'Home' || e.key === 'End') {
@@ -245,4 +277,40 @@ export function handleBubbleKeys(
 	});
 	if (consumed && wasEscape) opts.focusDocument();
 	return consumed;
+}
+
+/**
+ * A `focusout` handler that clears a "focus is inside me" latch, and nothing
+ * else.
+ *
+ * The two floating bubbles each carried a byte-identical copy of this (with the
+ * same explanatory comment) — `ContextBubble.svelte` reading
+ * `bubble.contextMenuEl`, `TableHandles.svelte` reading its local `bubbleEl`.
+ * The keydown wrapper was extracted into `handleBubbleKeys` precisely so the
+ * ten lines could not land in one file and not the other, but the LATCH was
+ * left behind, and it is the higher-stakes half: both bubbles' `setMenu`
+ * funnel and both `closeBubble`s gate their `deferDocumentRefocus` reclaim on
+ * it, so a divergence means a closed bubble that either steals the caret back
+ * or strands it on `<body>`.
+ *
+ * `contains` is passed rather than an element because the two callers hold
+ * different things: the selection bubble binds its container through the store
+ * (a two-way `bind:`), the table handles hold a module-scope local.
+ *
+ * Usage: `onfocusout={bubbleFocusLatch(() => bubble.contextMenuEl, (v) => (bubble.bubbleFocused = v))}`
+ */
+export function bubbleFocusLatch(
+	getContainer: () => HTMLElement | null,
+	setFocused: (focused: boolean) => void
+): (e: FocusEvent) => void {
+	return (e: FocusEvent) => {
+		// Roving between the bubble's own buttons fires focusout for the button
+		// being left, so only clear once focus has genuinely left the container.
+		// Composed, not `e.target`: for a listener inside the bubble the target
+		// is the inner control, but a composed path stays correct if a host ever
+		// binds this across a shadow boundary.
+		const next = composedElementFromEvent(e);
+		if (next && getContainer()?.contains(next)) return;
+		setFocused(false);
+	};
 }

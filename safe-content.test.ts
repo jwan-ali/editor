@@ -149,6 +149,56 @@ describe('hasSafeContentAttributes', () => {
 		expect(TABLE_ALIGNMENTS.has('justify')).toBe(false);
 	});
 
+	// The node-level gates above the mark-level ones. The case before this only
+	// ever put `textStyle`/`highlight` on a TEXT NODE's marks and only ever
+	// asserted a `textAlign` that is IN the allowlist — so deleting either
+	// node-level branch entirely left the file green. This is the KB save
+	// validator's only colour and alignment gate, so both rejection directions
+	// need to be pinned.
+	it('rejects an unsafe authored colour on a textStyle/highlight NODE, not just its mark', () => {
+		expect(hasSafeContentAttributes(doc([{ type: 'highlight', attrs: { color: 'url(x)' } }]))).toBe(
+			false
+		);
+		expect(
+			hasSafeContentAttributes(
+				doc([{ type: 'textStyle', attrs: { color: 'red; position: fixed' } }])
+			)
+		).toBe(false);
+		// …and still accepts the authored values, so the gate is the allowlist
+		// rather than a blanket refusal of the node types.
+		expect(
+			hasSafeContentAttributes(doc([{ type: 'highlight', attrs: { color: '#fde68a' } }]))
+		).toBe(true);
+		expect(
+			hasSafeContentAttributes(doc([{ type: 'textStyle', attrs: { color: '#ef4444' } }]))
+		).toBe(true);
+		// A null/absent colour is not authored, so it is not this gate's business.
+		expect(hasSafeContentAttributes(doc([{ type: 'highlight', attrs: { color: null } }]))).toBe(
+			true
+		);
+	});
+
+	it('rejects an injected textAlign on a heading or paragraph', () => {
+		expect(
+			hasSafeContentAttributes(
+				doc([{ type: 'paragraph', attrs: { textAlign: 'center; position: fixed' } }])
+			)
+		).toBe(false);
+		expect(
+			hasSafeContentAttributes(doc([{ type: 'heading', attrs: { textAlign: 'middle' } }]))
+		).toBe(false);
+		// The allowlist membership direction, so the gate cannot be "reject
+		// everything" either.
+		for (const align of ['left', 'center', 'right', 'justify']) {
+			expect(
+				hasSafeContentAttributes(doc([{ type: 'paragraph', attrs: { textAlign: align } }])),
+				align
+			).toBe(true);
+		}
+		// A paragraph with no authored alignment is untouched.
+		expect(hasSafeContentAttributes(doc([{ type: 'paragraph' }]))).toBe(true);
+	});
+
 	it('stops descending past the depth cap instead of overflowing the stack', () => {
 		// Build a document deeper than the cap, with an unsafe href just past it.
 		// Past the cap the subtree is accepted uninspected (the callers
@@ -224,8 +274,12 @@ describe('MAX_CONTENT_WALK_DEPTH', () => {
 			'utf8'
 		);
 		expect(source).toMatch(/MAX_CONTENT_WALK_DEPTH/);
-		expect(source).toMatch(/const MAX_CONTENT_DEPTH = MAX_CONTENT_WALK_DEPTH;/);
+		// Matched loosely on purpose: a whole-statement regex fails on a pure
+		// rename of the local alias, which is a zero-behaviour-change edit and
+		// would train the next author to expect this fence to complain about
+		// cosmetics. What must hold is the ASSIGNMENT, not its punctuation.
+		expect(source).toMatch(/MAX_CONTENT_DEPTH\s*=\s*MAX_CONTENT_WALK_DEPTH/);
 		// No hard-coded second number to drift from.
-		expect(source).not.toMatch(/const MAX_CONTENT_DEPTH = \d+;/);
+		expect(source).not.toMatch(/MAX_CONTENT_DEPTH\s*=\s*\d+\s*;/);
 	});
 });

@@ -837,10 +837,21 @@ button.ed-linkcard-act:hover {
 
 /* ── Forced colors (Windows High Contrast) ──────────────── */
 /* Box-shadow rings and translucent washes flatten in forced-colors mode,
-   so selection and focus fall back to system-Highlight outlines. Scoped like
-   the coarse-pointer block above (see the scope contract at the top of this
-   file): the portalled code-language menu is the one surface that needs the
-   bare form. */
+   so selection and focus fall back to system-Highlight outlines.
+
+   Scope note (read the contract at the top of this file first): this block is
+   MIXED, not uniformly scoped. `button.ed-sw`, `button.ed-tcell` and
+   `button.ed-item` are `.tiptap-wrap` DESCENDANTS (swatches, grid cells and
+   menu rows are rendered inside the wrap, not portalled), and they keep the
+   bare form deliberately so they match the specificity of their own base
+   rules, which are also bare — see the retroactive-scoping note at the top of
+   this file. Only `.code-lang-opt` (the portalled code-language menu),
+   `.ed-panel`/`.ed-bubble` and `.ed-tip` are genuinely body-portalled and so
+   are the only ones that need the bare form. `.tiptap-wrap button:hover` in the
+   shared hover block above is scoped. Do not read the old version of this
+   comment, which claimed the whole block was scoped like the coarse-pointer
+   one and would have led the next rule added here straight out of the host's
+   cascade. */
 @media (forced-colors: active) {
 	/* Swatches. `background-color` is forced to Canvas for every swatch and
 	   the separation ring is a box-shadow, which forced-colors does not paint

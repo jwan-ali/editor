@@ -16,4 +16,31 @@ describe('Editor SSR', () => {
 		expect(body).not.toContain('Block type');
 		expect(body).toContain('tiptap-view');
 	});
+
+	it('never emits a literal `id="undefined"` on the server', () => {
+		// `createFormIds` allocates in `onMount`, which does not run during SSR,
+		// so `id(suffix)` must return `undefined` and the attribute must be
+		// omitted entirely. A `"${uid}-${suffix}"` template with a null `uid`
+		// would render `id="undefined-url"` here and pair nothing on the client.
+		// The forms themselves are behind a closed panel slot, so the same rule
+		// is asserted on the panel/find chrome that DOES render.
+		for (const readonly of [false, true]) {
+			const { body } = render(Editor, { props: { readonly } });
+			expect(body).not.toContain('id="undefined');
+			expect(body).not.toContain('id="null');
+			expect(body).not.toContain('aria-describedby="undefined');
+			expect(body).not.toContain('aria-controls="undefined');
+		}
+	});
+
+	it('emits no duplicate id attributes in the server HTML', () => {
+		// A duplicate id in SSR output means the counter was read at render time
+		// rather than in `onMount` — the exact drift that module documents, and
+		// one that only shows up with more than one editor per request.
+		const { body } = render(Editor, { props: { readonly: false } });
+		const ids = [...body.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+		const seen = new Set<string>();
+		const dupes = ids.filter((id) => (seen.has(id) ? true : (seen.add(id), false)));
+		expect(dupes).toEqual([]);
+	});
 });

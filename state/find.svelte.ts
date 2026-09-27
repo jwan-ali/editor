@@ -76,9 +76,21 @@ export function createFindState(opts: {
 	let findRegex = $state(false);
 	let findInput = $state<HTMLInputElement | null>(null);
 
-	/** The extension's commands, typed. Returns null when no editor yet. */
+	/** The extension's commands, typed. Returns null when no LIVE editor.
+	 *
+	 * The liveness half matters here specifically: this is the accessor for
+	 * EVERY command call in the module (`setReplaceTerm`, `toggleFindOption`,
+	 * `withFindCommand`), and none of those callers is in a try/catch — two are
+	 * Svelte event handlers, so a throw escapes through dispatch with no
+	 * status row and no log. `Editor.destroy()` nulls `commandManager`, so
+	 * `get commands()` throws `TypeError: Cannot read properties of null`
+	 * (it is the COMMAND getter that fails, not the view getter).
+	 *
+	 * Reachable: `panelHooks.onOpen` → `afterOpened()` runs `seedFromSelection`
+	 * + `applyFindTerm` synchronously before its first `await`, so a find
+	 * re-open after `instance.teardown()` walks straight into it. */
 	function findCommands(): FindCommands | null {
-		const editor = getEditor();
+		const editor = liveEditor(getEditor());
 		return editor ? (editor.commands as unknown as FindCommands) : null;
 	}
 
@@ -120,7 +132,7 @@ export function createFindState(opts: {
 	// and shows an inline hint until the pattern parses.
 	let findPatternError = $state(false);
 
-	function isInvalidRegex(term = findTerm, useRegex = findRegex): boolean {
+	function isInvalidRegex(term: string, useRegex: boolean): boolean {
 		if (!useRegex || !term) return false;
 		// The engine is the only gate. A hand-rolled syntax heuristic ran FIRST
 		// and could only ever add false positives: `\(\?<([=!])` flagged
@@ -298,11 +310,18 @@ export function createFindState(opts: {
 	// reopened and find-scrolling must survive that.
 	const scrollCoalescer = createRafCoalescer();
 
-	// Reduced-motion preference, read once per module load rather than per
+	// Reduced-motion preference, read ONCE PER STATE INSTANCE rather than per
 	// scroll frame: `matchMedia` allocates a fresh MediaQueryList on every
-	// call. Hoisted behind the same `typeof window` guard the per-call version
-	// had, so SSR still returns the default. Same rationale as the other
-	// per-frame allocations in this family (`HEADING_PROBES`, `GRID_STEP`).
+	// call. It was described as a "module load" read, which is not what this is
+	// — `const` inside `createFindState` scopes it to one editor mount. That is
+	// the right scope and is deliberately NOT hoisted to a module memo the way
+	// the toolbar's platform sniff is: reduced motion is a setting the user can
+	// change without a reload, so re-reading on a fresh mount is correct
+	// behavior, not a leak. (A module memo would also have broken the
+	// reduced-motion test, which mocks `matchMedia` before constructing.) Hoisted
+	// behind the same `typeof window` guard a per-call read would need, so SSR
+	// still returns the default. Same rationale as the other per-frame
+	// allocations in this family (`HEADING_PROBES`, `GRID_STEP`).
 	const prefersReducedMotion =
 		typeof window !== 'undefined' &&
 		typeof window.matchMedia === 'function' &&
@@ -390,11 +409,10 @@ export function createFindState(opts: {
 	function clearSearch() {
 		// Guarded: `afterClosed` reaches this from `shell.destroy()` AFTER
 		// `instance.teardown()` has destroyed the tiptap instance, and
-		// `editor.commands.*` on a destroyed editor throws (its `view` getter
-		// returns null). `safeCallHook` swallowed it as a console error on
-		// every unmount that had the find bar open. Every sibling teardown path
-		// here carries this check.
-		if (!liveEditor(getEditor())) return;
+		// `editor.commands.*` on a destroyed editor throws. `safeCallHook`
+		// swallowed it as a console error on every unmount that had the find
+		// bar open. The check now lives in `findCommands` itself — see its
+		// docstring — so every caller gets it rather than just this one.
 		findCommands()?.clearSearch();
 	}
 

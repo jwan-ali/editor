@@ -4,10 +4,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRafCoalescer } from './raf-coalesce';
 
-// Four surfaces share this helper (toolbar refresh, bubble refresh,
-// doc-listeners' scroll/resize bundle, the code-language menu). It replaced
-// four hand-rolled copies of the same `pending` flag + `raf` handle, which is
-// how the cancel-on-teardown half started drifting from the schedule half.
+// EIGHT surfaces share this helper (the toolbar and bubble state refreshes,
+// doc-listeners' scroll/resize bundle, the code-language menu's reposition,
+// ContextBubble's measure + viewport passes, find's match scroll, and
+// mount-editor's shared keystroke refresh). It replaced four hand-rolled
+// copies of the same `pending` flag + `raf` handle, which is how the
+// cancel-on-teardown half started drifting from the schedule half. This
+// comment said "four" because the helper started with four call sites; the
+// module header in `raf-coalesce.ts` enumerates the current set.
 
 /** Drive rAF deterministically: collect callbacks and flush on demand. */
 let queue: FrameRequestCallback[] = [];

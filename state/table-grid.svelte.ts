@@ -1,7 +1,7 @@
 // Table size picker state — 10×10 Word-style grid.
 
 import type { Editor } from '@tiptap/core';
-import { handleEscape } from '../roving';
+import { handleEscape, isRovingNavKey } from '../roving';
 import { liveEditor } from '../panel-focus';
 
 export const TABLE_GRID_SIZE = 10;
@@ -78,17 +78,20 @@ export function createTableGridState(
 			insertTableFromGrid();
 			return;
 		}
-		if (
-			(e.key === 'ArrowUp' ||
-				e.key === 'ArrowDown' ||
-				e.key === 'ArrowLeft' ||
-				e.key === 'ArrowRight' ||
-				e.key === 'Home' ||
-				e.key === 'End') &&
-			(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)
-		)
+		// `isRovingNavKey`, the shared key-set + modifier exemption. This grid
+		// needs its own CLAMPED math (a spatial grid that wraps reads as a bug,
+		// unlike menu roving) so it cannot call `handleMenuKeys` — but the
+		// question "is this a navigation key we own?" must still have one answer.
+		// It previously enumerated six keys by hand against roving's `prefix
+		// match`, so any future navigation key got the exemption in every
+		// panel and silently stole it here.
+		if ((e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow')) && !isRovingNavKey(e))
 			return;
 		const [dr, dc] = GRID_STEP[e.key] ?? NO_STEP;
+		// The focused cell, read once: `Home`/`End` and the arrow path below
+		// both want it, and the expression was spelled twice in this one
+		// function.
+		const cell = (e.target as HTMLElement | null)?.closest?.('button') as HTMLElement | null;
 		if (!dr && !dc) {
 			// Spreadsheet parity with the other floating surfaces (Home/End):
 			// jump to the first/last column of the current row. The row comes
@@ -99,7 +102,6 @@ export function createTableGridState(
 			// on no cell at all — nothing focused yet, so the preview is the
 			// only cursor that exists — does the hover row stand in.
 			if (e.key === 'Home' || e.key === 'End') {
-				const cell = (e.target as HTMLElement | null)?.closest?.('button') as HTMLElement | null;
 				const focusedRow = cell ? Number(cell.dataset.row) : Number.NaN;
 				const row = Number.isFinite(focusedRow)
 					? clampCell(focusedRow)
@@ -114,7 +116,6 @@ export function createTableGridState(
 			return;
 		}
 		e.preventDefault();
-		const cell = (e.target as HTMLElement | null)?.closest?.('button') as HTMLElement | null;
 		if (!cell) return;
 		// Cells are 1-based (data-row/data-col). Clamped (not wrapped like menu
 		// roving): a spatial grid that jumps from edge to edge on arrow keys

@@ -27,8 +27,6 @@ const h = vi.hoisted(() => ({
 	calls: [] as string[],
 	/** Deferred resolution handle for the mocked wireEditorInstance. */
 	resolveWire: null as ((inst: EditorInstance | null) => void) | null,
-	/** What the next deferred resolution hands back. */
-	wireOutcome: 'instance' as 'instance' | 'null',
 	/** The deps Editor.svelte passed into wireEditorInstance. */
 	capturedDeps: null as Record<string, unknown> | null
 }));
@@ -48,11 +46,6 @@ vi.mock('./mount-editor', () => ({
 			h.resolveWire = resolve;
 		});
 	})
-}));
-
-vi.mock('./slash-command.svelte', () => ({
-	setSlashUploadHandler: vi.fn(),
-	setSlashErrorHandler: vi.fn()
 }));
 
 /** The instance the mocked wire hands back; teardown is observable. */
@@ -108,7 +101,6 @@ beforeEach(() => {
 	h.calls.length = 0;
 	h.resolveWire = null;
 	h.capturedDeps = null;
-	h.wireOutcome = 'instance';
 });
 
 describe('Editor.svelte mount lifecycle', () => {

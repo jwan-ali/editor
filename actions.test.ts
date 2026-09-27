@@ -9,6 +9,7 @@ import {
 	runContextAction,
 	withEditor
 } from './actions';
+import { unknownContextActionWarning } from './editor-menus';
 
 function stubEditor(runResult: boolean | undefined = undefined) {
 	const calls: string[] = [];
@@ -205,9 +206,16 @@ describe('runContextAction', () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		try {
 			runContextAction(editor, 'does-not-exist');
-			expect(warn).toHaveBeenCalledWith(
-				expect.stringContaining('runContextAction("does-not-exist")')
-			);
+			// The shared `unknownContextActionWarning` string, asserted EQUAL to
+			// the builder rather than `stringContaining` a local phrase. The
+			// previous assertion pinned this file's own dialect
+			// (`runContextAction("…"): unknown action — dropped.`) and therefore
+			// DEFENDED the divergence from `editor-menus.ts` that
+			// docs/editor.md claims was single-sourced. Comparing against the
+			// builder means the two surfaces can never drift again — and it still
+			// fails if the id is dropped from the message.
+			expect(warn).toHaveBeenCalledWith(unknownContextActionWarning('does-not-exist'));
+			expect(warn.mock.calls[0][0]).toContain('does-not-exist');
 		} finally {
 			warn.mockRestore();
 		}

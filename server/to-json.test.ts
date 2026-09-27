@@ -61,4 +61,47 @@ describe('markdownToPageContent', () => {
 			/Import too large/
 		);
 	});
+
+	// The audit path. `hasSafeContentAttributes` is the last line of defence for
+	// a KB write, and the only case exercised above is the byte cap — which
+	// fires BEFORE `getManager()` is ever awaited, so neither the schema
+	// validation nor the unsafe-attribute throw had ever run in a test.
+	it('rejects markdown whose parsed content fails the stored-content audit', async () => {
+		// Inline base64 is the shape the audit refuses and the render path allows
+		// (`isSafeImageSource` vs `isStorableImageSource`): it is never persisted,
+		// so it must not survive an import. The image extension's OWN parse gate
+		// catches it first (it returns `false`, so no node is produced at all),
+		// which is why this surfaces as the schema-validation throw rather than
+		// the audit's — two independent gates, either is sufficient.
+		await expect(markdownToPageContent('![x](data:image/png;base64,AAAA)')).rejects.toThrow(
+			/invalid editor content/i
+		);
+		// A protocol-relative image src: a silent subresource fetch that would
+		// leak the reader's IP and Referer. The markdown parse gate re-checks
+		// `isStorableImageSource` after normalizing specifically so this cannot
+		// slip through the way it would through `isSafeHref` alone.
+		await expect(markdownToPageContent('![x](//evil.example/pixel.png)')).rejects.toThrow(
+			/invalid editor content/i
+		);
+		// A root-relative src is fine, so the rejections above are the shape gate
+		// and not "images are always refused".
+		const ok = JSON.parse(await markdownToPageContent('![x](/uploads/a.png)'));
+		expect(ok.content[0].attrs.src).toBe('/uploads/a.png');
+	});
+
+	it('a rejected import does not poison later ones', async () => {
+		// The promise-reset contract. `getManager`/`getImportExtensions` cache
+		// their resolved promise, and a transient failure (offline chunk, cold
+		// start) must not leave a REJECTED promise cached for the life of the
+		// process — the bug the `.catch(() => { … = null })` handlers exist to
+		// prevent, and which no test reached because the one failure case threw
+		// before the memo was ever read.
+		//
+		// This is the closest reachable proxy without injecting a factory: run a
+		// rejection, then a good import, in the same module instance. If the memo
+		// were poisoned the second call would reject too.
+		await expect(markdownToPageContent('![x](data:image/png;base64,AAAA)')).rejects.toThrow();
+		const good = await markdownToPageContent('# still works');
+		expect(good).toContain('"heading"');
+	});
 });

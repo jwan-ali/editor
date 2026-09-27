@@ -3,8 +3,12 @@
 // module owns the pointer choreography: arming the hover-open timer for the
 // link/image under the pointer, and the grace close once a hover menu is
 // open. Same injected-getter idiom as the runes states (testable without a
-// mounted editor); plain .ts semantics (no runes needed — two timer handles
-// and a target), the .svelte extension keeps the module in the state/ family.
+// mounted editor); plain `.ts` semantics — NO runes, so this file is
+// deliberately named `hover.ts` and not `hover.svelte.ts`. The `.svelte.ts`
+// extension in this directory signals "runes module", and two files carried it
+// with zero runes, which is exactly the kind of signal a contributor trusts.
+// (`shell.svelte.ts` DOES use runes and keeps the extension.) State here: two
+// timer handles, a last-pointer position, and the tracked target element.
 
 import type { EditorMenusConfig } from '../editor-menus';
 import { composedElementFromEvent, elementFromPointFor, isDetached } from '../menu-dom';

@@ -13,7 +13,7 @@
 import type { JSONContent } from '@tiptap/core';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { MAX_IMAGE_BYTES } from '../../constants';
+import { MAX_IMAGE_BYTES, oversizeMessage } from '../../constants';
 import { MAX_CONTENT_WALK_DEPTH, SAFE_DATA_IMAGE_RE, emptyDoc } from '../../safe-content';
 import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from './convert';
 
@@ -276,7 +276,12 @@ export async function pageContentToDocx(
 		throw new TypeError('html-to-docx did not return a Buffer.');
 	}
 	if (buf.byteLength > MAX_DOCX_EXPORT_BYTES) {
-		throw new Error('Exported Word document is too large.');
+		// Through the shared `oversizeMessage` builder like every other cap in
+		// the module — this one used to hand-write a bare "is too large." with
+		// no number in it, which is precisely what the builder exists to stop.
+		throw new Error(
+			oversizeMessage('Exported Word document', buf.byteLength, MAX_DOCX_EXPORT_BYTES)
+		);
 	}
 	return buf;
 }

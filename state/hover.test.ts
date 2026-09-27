@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createHoverTracker } from './hover.svelte';
+import { createHoverTracker } from './hover';
 import type { ContextMenuTarget } from './context-menu.svelte';
 import { editorMenus } from '../editor-menus';
 

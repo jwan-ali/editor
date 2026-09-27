@@ -142,8 +142,20 @@ export async function assertDocxArchiveSize(
  * Defaults to the WebLARS `/uploads` mount. */
 const DEFAULT_UPLOADS_BASE = '/uploads';
 
-function assertByteLimit(value: string, maxBytes: number, message: string): void {
-	if (Buffer.byteLength(value, 'utf8') > maxBytes) throw new Error(message);
+/** Enforce a UTF-8 byte cap, reporting through the SHARED `oversizeMessage`
+ * builder (`constants.ts`).
+ *
+ * The `label` + `maxBytes` pair is the whole signature, and passing both is the
+ * point: the three guards in `docxToPageContent` used to take a pre-built
+ * message string and each spelled its own bare "is too large." sentence — which
+ * quotes NO cap at all, so a user who trips the 10 MB content limit is told
+ * only that it is too large with no indication of the threshold, and there is
+ * nothing in the message to drift *from* the guard. Building it here from the
+ * same `maxBytes` the guard compares against makes that impossible by
+ * construction, which is the reason `oversizeMessage` exists. */
+function assertByteLimit(value: string, maxBytes: number, label: string): void {
+	const bytes = Buffer.byteLength(value, 'utf8');
+	if (bytes > maxBytes) throw new Error(oversizeMessage(label, bytes, maxBytes));
 }
 
 /** Host-injected dependencies — the WebLARS implementations live in `$lib/server`.
@@ -252,15 +264,11 @@ export async function docxToPageContent(
 
 	let content: string;
 	try {
-		assertByteLimit(
-			result.value,
-			MAX_DOCX_HTML_BYTES,
-			'Converted Word document HTML is too large.'
-		);
+		assertByteLimit(result.value, MAX_DOCX_HTML_BYTES, 'Converted Word document HTML');
 		const markdown = helpers.htmlToMarkdown(result.value);
-		assertByteLimit(markdown, MAX_DOCX_CONTENT_BYTES, 'Converted Word document is too large.');
+		assertByteLimit(markdown, MAX_DOCX_CONTENT_BYTES, 'Converted Word document');
 		content = await markdownToPageContent(markdown);
-		assertByteLimit(content, MAX_DOCX_CONTENT_BYTES, 'Converted Word document is too large.');
+		assertByteLimit(content, MAX_DOCX_CONTENT_BYTES, 'Converted Word document');
 	} catch (error) {
 		await cleanupWritten();
 		throw error;
@@ -284,9 +292,31 @@ export function truncateWordTitle(title: string, maxLength = WORD_TITLE_MAX): st
 	return Array.from(title).slice(0, maxLength).join('');
 }
 
+/** How much of the converted HTML the title search looks at.
+ *
+ * The heading regex below is `[\s\S]*?` between an opening and a closing
+ * heading tag, which restarts its forward scan at EVERY `<h[1-6]` occurrence
+ * and only terminates at a `</h[1-6]>`. On a crafted `.docx` whose body is
+ * `"<h1"` repeated with no closing tag that is O(n²/4) — about 10^11 character
+ * comparisons for a 1 MB payload, i.e. minutes of pinned CPU, from an
+ * authenticated user on a route whose whole design goal is rejecting
+ * pathological input early (see the `MAX_DOCX_*` cluster above).
+ *
+ * A document title lives in the FIRST heading, so bounding the window is not a
+ * heuristic that can miss a real title: 64 KB of HTML is far more than any
+ * heading plus its lead-in. The regex is unchanged, so the accept set is
+ * identical inside the window.
+ */
+const TITLE_SEARCH_BYTES = 64 * 1024;
+
 /** First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated, or null. */
 function extractTitle(html: string, decodeEntities: (s: string) => string): string | null {
-	const m = html.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i);
+	// `slice` on a JS string is by UTF-16 code unit, not bytes — the constant
+	// names the budget in bytes because that is how the sibling caps are
+	// expressed, and one code unit is at most 3 bytes of UTF-8, so the window
+	// is conservative either way.
+	const window = html.length > TITLE_SEARCH_BYTES ? html.slice(0, TITLE_SEARCH_BYTES) : html;
+	const m = window.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i);
 	if (!m) return null;
 	// Strip tags without breaking on `a > b`: only `<letter …>` looks like a tag.
 	const text = decodeEntities(m[1].replace(/<\/?[a-zA-Z][^>]*>/g, '')).trim();

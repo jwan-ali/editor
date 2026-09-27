@@ -572,7 +572,10 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// Modified Tab/Enter belong to the browser/host:
 							// Cmd+Tab (background tab / app switcher) and
 							// Shift+Enter (soft line break) must not be swallowed.
-							// Same rule the arrow/Home/End branches below apply.
+							// Same rule the arrow/Home/End branches below apply —
+							// `shiftKey` is EXCLUDED here on purpose (it selects the
+							// Tab branch's Shift+Tab dismissal and nothing else), so
+							// the Enter branch below tests it separately.
 							const modified = event.ctrlKey || event.metaKey || event.altKey;
 							// Plain Tab selects the active item (like Enter):
 							// without this the key falls through to the editor
@@ -618,7 +621,10 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								setSelectedIndex(state, lastSelectable(state));
 								return true;
 							}
-							if (event.key === 'Enter' && !modified) {
+							// Shift+Enter (soft line break) is NOT a selection:
+							// the slash menu must never run a command for it, so
+							// it falls through to the editor as a plain newline.
+							if (event.key === 'Enter' && !modified && !event.shiftKey) {
 								event.preventDefault();
 								if (!isImageUploadingRow(state, state.selectedIndex)) {
 									state.onSelect(state.selectedIndex);

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -10,7 +10,9 @@ import {
 	bubbleFlipFor,
 	clampLeft,
 	flipAboveBelow,
+	getViewport,
 	HOVER_CLOSE_GRACE_MS,
+	REPOSITION_EPSILON_PX,
 	SLASH_POPUP_Z_INDEX,
 	TABLE_BUBBLE_HEIGHT_PX,
 	TOOLTIP_DELAY_MS,
@@ -151,5 +153,66 @@ describe('magic numbers are pinned, not drifted', () => {
 		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8');
 		const match = /--ed-viewport-margin:\s*(\d+)px/.exec(css);
 		expect(match?.[1]).toBe(String(VIEWPORT_MARGIN_PX));
+	});
+});
+
+describe('getViewport', () => {
+	// This function is the single viewport read for FIVE production call sites
+	// (panel state, the context bubble, the table handles, the code-language
+	// menu, find) and it had no test at all. jsdom provides no
+	// `window.visualViewport`, so every suite that reached it transitively
+	// exercised only the `innerWidth` fallback — the branch the function exists
+	// for (a mobile on-screen keyboard, pinch-zoom) had never once run.
+	afterEach(() => {
+		Reflect.deleteProperty(window, 'visualViewport');
+	});
+
+	it('prefers the visual viewport, so surfaces stay anchored with the mobile keyboard open', () => {
+		Object.defineProperty(window, 'visualViewport', {
+			value: { width: 390.4, height: 100.6 },
+			configurable: true
+		});
+		// Rounded, and read from `visualViewport` rather than the layout viewport
+		// — a keyboard-open phone has a much smaller visual height, and a panel
+		// placed against `innerHeight` lands off-screen.
+		expect(getViewport()).toEqual({ width: 390, height: 101 });
+	});
+
+	it('falls back to the layout viewport when there is no visual viewport', () => {
+		expect(getViewport()).toEqual({
+			width: Math.round(window.innerWidth),
+			height: Math.round(window.innerHeight)
+		});
+	});
+
+	it('falls back when visualViewport reports non-finite dimensions', () => {
+		// Some webviews expose the object with 0/NaN before the first resize, so
+		// the finite check is load-bearing rather than defensive noise: taking
+		// `0` would clamp every floating surface to the viewport corner.
+		for (const bad of [
+			{ width: Number.NaN, height: 100 },
+			{ width: 390, height: Number.POSITIVE_INFINITY },
+			{}
+		]) {
+			Object.defineProperty(window, 'visualViewport', {
+				value: bad,
+				configurable: true
+			});
+			expect(getViewport(), JSON.stringify(bad)).toEqual({
+				width: Math.round(window.innerWidth),
+				height: Math.round(window.innerHeight)
+			});
+		}
+	});
+});
+
+describe('reposition epsilon', () => {
+	it('is the single shared sub-pixel tolerance', () => {
+		// Two floating targets re-derive their position on every scroll/resize
+		// frame (the tooltip's re-clamp, the bubble's reposition) and both hold
+		// the surface in one replace-whole signal. The tolerance is named and
+		// exported so the two cannot drift into different values — and so it is
+		// not an inline `0.5` in either file again.
+		expect(REPOSITION_EPSILON_PX).toBe(0.5);
 	});
 });

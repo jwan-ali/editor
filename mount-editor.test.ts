@@ -14,10 +14,15 @@ vi.mock('./extensions', () => ({
 	createClientExtensions: vi.fn(async () => [])
 }));
 
-// Partial mock: mount-editor imports setSlashErrorHandler → slash-command,
-// which needs the real Extension.create at module load; only the Editor
-// constructor is swapped for a stub that captures its options and returns
-// the per-test editorStub.
+// Partial mock: only the `Editor` CONSTRUCTOR is swapped, for a stub that
+// captures its options and returns the per-test `editorStub`. `importOriginal`
+// keeps the rest of `@tiptap/core` real (real `Extension.create`, real keymap
+// plugin) so the extension wiring under test is the production wiring.
+// The previous version of this comment justified the partial mock by saying
+// `mount-editor` imports `setSlashErrorHandler` → `slash-command`, "which needs
+// the real Extension.create at module load" — that stopped being true when the
+// handler registry moved to `./slash-handlers`, a plain tiptap-free module with
+// no `Extension.create` at load. The reason above is the real one.
 type ChainStub = Record<string, ReturnType<typeof vi.fn>> & { run: () => void };
 
 let editorStub: {

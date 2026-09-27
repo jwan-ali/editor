@@ -127,9 +127,20 @@ export function pickImageFile(
 		// programmatic click() on a non-rendered input; off-screen + transparent
 		// keeps it activatable (same pattern as the clipboard fallback textarea).
 		// One assignment (not six property writes): the input is transient and
-		// never restyled after this. Top-layer z-index so a host modal overlay
-		// cannot paint over the (1px, transparent) activatable box on
-		// hit-testing webviews.
+		// never restyled after this.
+		//
+		// `pointer-events:none` is the load-bearing part, and its reason is NOT
+		// stated by the z-index (an earlier version of this comment claimed the
+		// top-layer `z-index` was there "so a host modal overlay cannot paint
+		// over the activatable box on hit-testing webviews" — but with
+		// `pointer-events: none` the box is never hit-tested at all, so that
+		// z-index bought nothing for the stated reason). The real reason for
+		// `pointer-events: none` is that this box sits at (0,0) and would
+		// otherwise swallow the first click on the page. The `z-index` is kept
+		// anyway: it lifts the transient element above any host stacking
+		// context for the `click()` activation path and for forced-colors
+		// rendering, which is cheap insurance on a node that exists for a few
+		// hundred milliseconds.
 		input.style.cssText =
 			'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:2147483647;';
 		input.setAttribute('aria-hidden', 'true');

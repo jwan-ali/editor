@@ -14,12 +14,12 @@
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { deferDocumentRefocus, liveEditor } from '../panel-focus';
 	import { isPromiseResult } from '../actions';
-	import { BUBBLE_ROVE_SELECTOR, handleBubbleKeys } from '../roving';
+	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatch, handleBubbleKeys } from '../roving';
 	import { clampLeft, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
 		caretCellInfo,
-		cellAtLogicalColumn,
 		computeHandles,
+		headerPressedState as headerState,
 		pointerToCell,
 		tableBubbleFlipsBelow,
 		tableHandleCommands,
@@ -54,7 +54,14 @@
 	const activeEditor = (): Editor | null => editor ?? getEditor();
 
 	// Handles for the band the pointer is over; empty hides the whole overlay.
-	let handles = $state<HandlePosition[]>([]);
+	// `$state.raw` for the same reason as `openRect`/`preview` below: the array
+	// is replaced wholesale on every `pointermove` and never mutated in place,
+	// so there is no per-index source map to build — and its ELEMENTS are plain
+	// object literals, which `$state` does deep-proxy, so `handles.find(…)` and
+	// `handle.x` were each paying a `get` trap on a 60–120 Hz path.
+	let handles = $state.raw<HandlePosition[]>([]);
+	// The single open handle is a small literal read only from the bubble's own
+	// template and the `headerPressed` derivation, so it is left as `$state`.
 	let openHandle = $state<HandlePosition | null>(null);
 	// True while a handle button holds DOM focus, so the hover/selection paths
 	// cannot unmount it. Tracked with the buttons' own focus/blur rather than an
@@ -71,6 +78,28 @@
 	// The handle that currently owns the bubble, so the unwire is symmetric with
 	// the wire. Plain, not `$state`: read only from `closeBubble`.
 	let openTriggerEl: HTMLElement | null = null;
+	/** Point a handle button's `aria-controls` at the bubble id, and release
+	 * the PREVIOUS one.
+	 *
+	 * One function for both directions, because assigning `openTriggerEl`
+	 * directly is what stranded the token: `onDocPointerDown` deliberately
+	 * ignores a press on `.tbl-handle`, so clicking the row handle and then the
+	 * column handle never closed the bubble in between — the column handle got
+	 * the id while the row handle kept its copy, and since only the LATEST
+	 * trigger was ever unwired, that copy survived the close and pointed at an
+	 * id no longer in the DOM.
+	 *
+	 * Ownership-checked on release for the same reason `PanelShell`'s `$effect`
+	 * is: the check is what makes "remove the token" safe when the holder has
+	 * legitimately moved on. */
+	function setBubbleTrigger(el: HTMLElement | null) {
+		const prev = openTriggerEl;
+		if (prev && ids.uid && prev.getAttribute('aria-controls') === ids.uid) {
+			prev.removeAttribute('aria-controls');
+		}
+		openTriggerEl = el;
+		if (el && ids.uid) el.setAttribute('aria-controls', ids.uid);
+	}
 	// Whether the pointer is currently over a table, so releasing the focus
 	// guard can also drop the stale handles it kept alive. Plain, not `$state`:
 	// read only from the blur path, never in the template.
@@ -80,12 +109,28 @@
 	// bubble (composed events cross the shadow boundary; an `activeElement`
 	// read would not) rather than a `contains` probe.
 	let bubbleFocused = false;
-	// `$state.raw`, not `$state`: a DOMRect's top/left/width/height are
-	// PROTOTYPE accessors, so a deep proxy turns every read into a `get` trap
-	// — and these reads are on the hot path (bubbleLeft, the template,
-	// tableBubbleFlipsBelow). The rect is replaced wholesale on every open,
-	// never mutated, which is exactly what raw is for.
+	// `$state.raw`, not `$state`, for TWO reasons, and the first one matters
+	// more than the trap count:
+	//  1. `openRect` is replaced wholesale and never mutated field-wise, so
+	//     `$state` would build a per-field source map and deep-compare on write
+	//     for nothing. `raw` invalidates the whole signal in one shot, which is
+	//     the granularity the reads below want (bubbleLeft, the template,
+	//     tableBubbleFlipsBelow all want "the rect changed").
+	//  2. It also keeps the object out of a deep proxy on the hot open/close
+	//     path.
+	// It is NOT because these are prototype accessors — Svelte 5 does not proxy
+	// class instances at all (`proxy.js` returns non-plain prototypes as-is), so
+	// a DOMRect or a DOM node was never wrapped and there was no per-read `get`
+	// trap to avoid. `raw` is still the right call, for reason 1. (An earlier
+	// version of this comment claimed the trap reason, and docs/editor.md
+	// repeated it as the module-wide rationale — corrected in both.)
 	let openRect = $state.raw<DOMRect | null>(null);
+	// Same shape and same reasoning as `openRect` above: a plain object literal
+	// written on every `pointermove`, read four ways per frame by
+	// `computeHandles`, the preview compare and the template key. Replaced
+	// wholesale, never mutated — and being a plain literal it IS proxied by
+	// `$state`, so this one genuinely did pay a `get` trap per read.
+	let preview = $state.raw<{ x: number; y: number; w: number; h: number } | null>(null);
 	let bubbleWidth = $state(0);
 	let viewportWidth = $state(getViewport().width);
 	const bubbleLeft = $derived.by(() => {
@@ -96,7 +141,7 @@
 		);
 	});
 	// The hovered (or open) band, drawn as a translucent preview rectangle.
-	let preview = $state<{ x: number; y: number; w: number; h: number } | null>(null);
+	// Declared `$state.raw` up with `openRect` above (one rationale, one place).
 	// The table the handles (and their preview) currently belong to. Handles
 	// follow the hovered table, not just the caret's, so multi-table
 	// documents work: the pointer's own table wins, the caret's table is the
@@ -167,8 +212,18 @@
 		return { band, deleteTable };
 	});
 
-	/** Unconditional teardown — a real close, like `destroy()` on a coalescer. */
+	/** Unconditional teardown — a real close, like `destroy()` on a coalescer.
+	 *
+	 * INVARIANT: this may only run when the bubble is CLOSED. It empties
+	 * `handles`, and the bubble lives inside `{#if handles.length > 0}`, so
+	 * calling it with a bubble open would unmount the bubble without unwiring
+	 * it — stranding a dangling `aria-controls` on the trigger and dropping
+	 * focus to `<body>`. Every current caller pairs it with `closeBubble()`, or
+	 * runs on the teardown path; `closeBubble` is asserted first here so a
+	 * future caller that forgets gets the focus reclaim and the attribute
+	 * cleanup rather than a silently broken bubble. */
 	function dropHandles() {
+		if (openHandle) closeBubble();
 		handles = [];
 		preview = null;
 		handlesTableEl = null;
@@ -311,13 +366,14 @@
 		previewHandleBand(handle);
 	}
 
-	function onBubbleFocusOut(e: FocusEvent) {
-		// Roving between the bubble's own buttons fires focusout for the button
-		// being left, so only clear once focus has genuinely left the container.
-		const next = composedElementFromEvent(e);
-		if (next && bubbleEl?.contains(next)) return;
-		bubbleFocused = false;
-	}
+	// The focus latch is `bubbleFocusLatch`'s (see roving.ts) — shared with
+	// `ContextBubble`, which had a byte-identical copy of this handler
+	// (comment included). Both `closeBubble` paths gate their
+	// `deferDocumentRefocus` reclaim on the value this writes.
+	const onBubbleFocusOut = bubbleFocusLatch(
+		() => bubbleEl,
+		(v) => (bubbleFocused = v)
+	);
 
 	function onHandleBlur() {
 		handleFocused = false;
@@ -336,9 +392,8 @@
 		openTableEl = handlesTableEl;
 		openRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		// `aria-expanded` says the button owns a popup; `aria-controls` names it.
-		// Same seam as the panels' (`panelAction` wires theirs centrally).
-		openTriggerEl = e.currentTarget as HTMLElement;
-		if (ids.uid) openTriggerEl.setAttribute('aria-controls', ids.uid);
+		// Same seam as the panels' (`PanelShell` wires theirs in an `$effect`).
+		setBubbleTrigger(e.currentTarget as HTMLElement);
 		if (e.detail === 0) {
 			requestAnimationFrame(() =>
 				bubbleEl?.querySelector<HTMLElement>(BUBBLE_ROVE_SELECTOR)?.focus()
@@ -409,45 +464,27 @@
 	 * (a `[...tableEl.rows]` copy plus `cellAtLogicalColumn` per row) for every
 	 * action on every render of the bubble. `undefined` means "don't render the
 	 * attribute" — the table went away, or this handle side has no such action.
+	 *
+	 * The walk itself lives in `table-handles.ts#headerPressedState`, shared
+	 * with the selection bubble's keyboard table section; this scopes it to
+	 * the BAND handle's side, so a row handle never reports column state.
 	 */
-	const headerPressedState = $derived.by(() => {
+	const headerPressed = $derived.by(() => {
 		const tableEl = openTableEl;
 		const handle = openHandle;
-		const none: { row?: boolean; column?: boolean } = {};
-		if (!tableEl || !handle) return none;
-		try {
-			if (handle.side === 'row') {
-				const rowEl = tableEl.rows[handle.index - 1];
-				if (!rowEl || rowEl.cells.length === 0) return none;
-				let allHeader = true;
-				for (let i = 0; i < rowEl.cells.length; i++) {
-					if (rowEl.cells[i].tagName !== 'TH') {
-						allHeader = false;
-						break;
-					}
-				}
-				return { row: allHeader };
-			}
-			if (handle.side === 'column') {
-				if (tableEl.rows.length === 0) return none;
-				let allHeader = true;
-				for (let i = 0; i < tableEl.rows.length; i++) {
-					if (cellAtLogicalColumn(tableEl.rows[i], handle.index)?.tagName !== 'TH') {
-						allHeader = false;
-						break;
-					}
-				}
-				return { column: allHeader };
-			}
-		} catch {
-			// Table gone mid-read — leave the entries off.
-		}
-		return none;
+		if (!tableEl || !handle) return {};
+		// Only the side this handle owns: 0 for the other, which the helper
+		// treats as "not addressable" and leaves off the result.
+		return headerState(
+			tableEl,
+			handle.side === 'row' ? handle.index : 0,
+			handle.side === 'column' ? handle.index : 0
+		);
 	});
 
-	function headerPressed(id: string): boolean | undefined {
-		if (id === 'toggleHeaderRow') return headerPressedState.row;
-		if (id === 'toggleHeaderColumn') return headerPressedState.column;
+	function headerPressedFor(id: string): boolean | undefined {
+		if (id === 'toggleHeaderRow') return headerPressed.row;
+		if (id === 'toggleHeaderColumn') return headerPressed.column;
 		return undefined;
 	}
 
@@ -500,10 +537,7 @@
 		bubbleWidth = 0;
 		preview = null;
 		measuredBelow = null;
-		if (openTriggerEl) {
-			openTriggerEl.removeAttribute('aria-controls');
-			openTriggerEl = null;
-		}
+		setBubbleTrigger(null);
 		if (refocus) {
 			deferDocumentRefocus({
 				getEditor: activeEditor,
@@ -666,7 +700,7 @@
 			onfocusout={onBubbleFocusOut}
 		>
 			{#each bubbleButtons.band as a (a.id)}
-				{@render bubbleButton(a, headerPressed(a.id))}
+				{@render bubbleButton(a, headerPressedFor(a.id))}
 			{/each}
 			{#if bubbleButtons.deleteTable}
 				{@const del = bubbleButtons.deleteTable}

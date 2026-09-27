@@ -1,19 +1,57 @@
 // Context menu state — floating bubbles for link/image hover, table caret,
 // and text selection. Single slot `contextMenu`; the hover timers + grace
-// choreography live in hover.svelte.ts.
+// choreography live in hover.ts.
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig } from '../editor-menus';
 import type { MenuId } from './panel.svelte';
-import { editorMenus, lookupContextAction } from '../editor-menus';
+import { editorMenus, isCopyAction, lookupContextAction } from '../editor-menus';
 import { isPromiseResult, runContextAction } from '../actions';
-import { anchorVisibleInContainer, CONTEXT_MENU_FLIP_PX, flipAboveBelow } from '../placement';
+import {
+	anchorVisibleInContainer,
+	CONTEXT_MENU_FLIP_PX,
+	flipAboveBelow,
+	REPOSITION_EPSILON_PX
+} from '../placement';
 import { composedElementFromEvent, isDetached, selectImageElement } from '../menu-dom';
 import { BUBBLE_ROVE_SELECTOR, roveFocus } from '../roving';
 import { deferDocumentRefocus, isSameLiveEditor, liveEditor } from '../panel-focus';
-import { createHoverTracker } from './hover.svelte';
+import { createHoverTracker } from './hover';
 import { createRafCoalescer } from './raf-coalesce';
+
+/** The identity half of a {@link ContextMenuTarget} — the fields that decide
+ * whether two targets are the SAME bubble. Exported because the selection
+ * bubble's flash predicate asks the same question from the component side. */
+export type ContextMenuIdentity = Pick<ContextMenuTarget, 'type' | 'el'>;
+
+/**
+ * Is `a` the SAME bubble target as `b` — same type AND same element?
+ *
+ * FOUR sites used to spell this between two files: `setMenu`'s `replacesTarget`
+ * (inverted), `runMenuAction`'s `finish` (the same predicate), the editLink
+ * reseed, and `ContextBubble.runBubbleAction`'s flash guard — three of which
+ * dropped the `type` half. That is safe today only because a DOM element is
+ * either an `<a>` or an `<img>`, never both, so the looser form happened to
+ * agree; the two full forms are ONE rule with opposite polarity, gating two
+ * halves of a single invariant (reset the subordinate forms / keep the bubble
+ * open). A divergence there is silent: the bubble closes, or the flash does
+ * not fire, with no log line either way.
+ *
+ * Parameterized on the identity fields rather than the whole target, so a
+ * caller holding only an anchor element — the editLink reseed, asking "is the
+ * bubble still on THIS anchor?" — asks the same question as one holding a full
+ * target. Geometry is deliberately NOT part of it: the bubble is repositioned
+ * in place by `repositionContextMenu`, so including `x`/`y` would make "same
+ * target" depend on scroll position.
+ */
+export function sameContextTarget(
+	a: ContextMenuIdentity | null | undefined,
+	b: ContextMenuIdentity | null | undefined
+): boolean {
+	if (!a || !b) return false;
+	return a.type === b.type && a.el === b.el;
+}
 
 export type ContextMenuTarget = {
 	/** The bubble only ever targets link/image (hover + readonly click) or
@@ -156,13 +194,11 @@ export function createContextMenuState(opts: {
 		if (menu === null) hover.clearTimers();
 		if (menu === null && contextMenu === null && !contextLinkOpen && !contextImageAltOpen) return;
 		// Both predicates are read BEFORE the write below, or they are
-		// unreachable: `contextMenu = menu` on the next-but-one line makes
+		// unreachable: `contextMenu = menu` a few lines on makes
 		// `contextMenu === null` false for every non-null `menu`.
 		const noPriorBubble = contextMenu === null;
 		const replacesTarget =
-			menu !== null &&
-			contextMenu !== null &&
-			(menu.type !== contextMenu.type || menu.el !== contextMenu.el);
+			menu !== null && contextMenu !== null && !sameContextTarget(menu, contextMenu);
 		if (replacesTarget) {
 			hover.clearTimers();
 			keepOpenForKeyboardFocus = false;
@@ -405,6 +441,23 @@ export function createContextMenuState(opts: {
 		return true;
 	}
 
+	/** Did the geometry change enough to be worth a new `contextMenu` identity?
+	 *
+	 * `contextMenu` is one `$state.raw` signal, and every replacement
+	 * invalidates the bubble's `actions` / `tableActions` deriveds (which
+	 * allocate two arrays plus two `Set`s and re-run the registry lookup) and
+	 * `contentKey` (four `map`/`join` results). Sub-pixel scroll and resize
+	 * frames produce an identical shape, so they paid all of that for nothing.
+	 * The rendered position is unaffected: below the epsilon the old value was
+	 * already within a half-pixel of the new one. */
+	function movedTo(next: { x: number; y: number; below: boolean }): boolean {
+		return (
+			Math.abs(next.x - contextMenu!.x) > REPOSITION_EPSILON_PX ||
+			Math.abs(next.y - contextMenu!.y) > REPOSITION_EPSILON_PX ||
+			next.below !== contextMenu!.below
+		);
+	}
+
 	function repositionContextMenu() {
 		if (!contextMenu) return;
 		if (!anchorIsVisible()) {
@@ -421,6 +474,13 @@ export function createContextMenuState(opts: {
 			// Shared bubble rule (placement.ts): sit above, flip below near the top.
 			// A null placement (destroyed view) drops the bubble.
 			const next = placeAtSelection(editor, contextMenu);
+			if (!next) {
+				setMenu(null);
+				return;
+			}
+			// Capture the OLD identity before the funnel write, same ordering
+			// rule `setMenu` documents for its own predicates.
+			if (!movedTo(next)) return;
 			setMenu(next);
 			return;
 		}
@@ -434,7 +494,9 @@ export function createContextMenuState(opts: {
 			const rect = activeContextEl.getBoundingClientRect();
 			const href = activeContextEl.getAttribute('href') ?? contextMenu.href;
 			if (href !== undefined) linkHref = href;
-			setMenu({ ...placeAtAnchor(rect, contextMenu), href });
+			const next = { ...placeAtAnchor(rect, contextMenu), href };
+			if (!movedTo(next)) return;
+			setMenu(next);
 		}
 	}
 
@@ -545,7 +607,10 @@ export function createContextMenuState(opts: {
 						// `isSameLiveEditor`) are both true for that surface —
 						// so a closed bubble's anchor text would be written
 						// into the live toolbar form.
-						if (!contextMenu || contextMenu.el !== anchorEl) return;
+						// `sameContextTarget`, so the "still the one this form
+						// belongs to" test cannot drift from `setMenu`'s
+						// `replacesTarget` (the same rule, opposite polarity).
+						if (!sameContextTarget(contextMenu, { type: 'link', el: anchorEl })) return;
 						// …and when the editor behind this form was replaced
 						// (the load-failure Retry builds a new instance). Reading
 						// `getAttributes` off the old one would write the detached
@@ -575,7 +640,11 @@ export function createContextMenuState(opts: {
 			void openLinkForm('', 'replace').catch(() => {});
 			return true;
 		}
-		const keepOpen = action.id === 'copy' || action.id === 'copyText';
+		// `isCopyAction`, not a local `=== 'copy' || === 'copyText'`: this
+		// `keepOpen` and `ContextBubble`'s flash predicate are two halves of ONE
+		// rule, and when they disagree the bubble closes with no Check icon
+		// while `announce('Copied')` still fires. See `COPY_ACTION_IDS`.
+		const keepOpen = isCopyAction(action.id);
 		const liveHref =
 			targetType === 'link' ? (menu.el.getAttribute('href') ?? menu.href ?? linkHref) : menu.href;
 		if (targetType === 'link' && typeof liveHref === 'string') linkHref = liveHref;
@@ -599,7 +668,7 @@ export function createContextMenuState(opts: {
 			return false;
 		}
 		const finish = (ok: boolean) => {
-			if (ok && !keepOpen && contextMenu?.el === menu.el && contextMenu.type === menu.type) {
+			if (ok && !keepOpen && sameContextTarget(contextMenu, menu)) {
 				setMenu(null);
 			}
 			return ok;
@@ -828,15 +897,31 @@ export function createContextMenuState(opts: {
 			// tracker is an `internals` seam, so the public entry point should
 			// be the exercised one).
 			hover.destroy();
-			// LAST, through the funnel: it is what clears `contextMenu`,
-			// `contextMenuEl`, `activeContextEl` (a retained DOM node) and the
-			// two form fields. `destroy()` used to hand-write the flags and stop
-			// there, so a rewiring host — `createContextMenuState` is an
-			// `internals` seam, and `repositionContextMenu`/`onDocPointerUp`/
-			// `refreshContextMenu` all stay reachable on the returned object —
-			// could still drive a live `$state` write and hold a detached
-			// anchor after teardown. Routing through `setMenu` means the
-			// subordinate resets cannot be bypassed here either.
+			// LAST, through the funnel: `setMenu(null)` is what clears
+			// `contextMenu`, `activeContextEl` (a retained DOM node), the
+			// context-form FLAGS and `keepOpenForKeyboardFocus`. `destroy()` used
+			// to hand-write the flags and stop there, so a rewiring host —
+			// `createContextMenuState` is an `internals` seam, and
+			// `repositionContextMenu`/`onDocPointerUp`/`refreshContextMenu` all
+			// stay reachable on the returned object — could still drive a live
+			// `$state` write and hold a detached anchor after teardown. Routing
+			// through `setMenu` means the subordinate resets cannot be bypassed
+			// here either.
+			//
+			// It does NOT clear `contextMenuEl` — the funnel has no business
+			// knowing about the component's own DOM. That field is written
+			// only by the template's `bind:this`, and Svelte's unmount nulls it,
+			// so nothing is retained in the shipped path. It is nulled here
+			// explicitly anyway, so a rewiring host that drives this store
+			// without a component (and so never runs the `bind:this` teardown)
+			// cannot strand a detached node on a store whose handlers stay
+			// reachable. The previous version of this comment claimed the funnel
+			// cleared it, and `context-menu.test.ts` "pinned" that by asserting
+			// the field was null — in a test that never bound one, so the
+			// assertion was vacuous either way.
+			contextMenuEl = null;
+			contextLinkInput = null;
+			contextImageAltInput = null;
 			setMenu(null);
 		},
 		repositionContextMenu,

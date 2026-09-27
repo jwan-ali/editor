@@ -33,6 +33,13 @@ export const lowlight = createLowlight(common);
 let extrasRegistered = false;
 let extrasPromise: Promise<void> | null = null;
 const warmingEditors = new WeakSet<Editor>();
+/** Bumped ONLY when the registered-grammar set actually changes — i.e. in
+ * `ensureExtraGrammars`'s `register()` success. This is the memo key for
+ * `getGroupedLanguageRows`: the set has exactly one mutation point in the whole
+ * module, so a counter is a cheaper and far more reliable change key than
+ * re-deriving a `sort().join('|')` fingerprint of the whole language list on
+ * every read. */
+let languageSetVersion = 0;
 
 /**
  * Lazily load the three ops-y grammars missing from `common`.
@@ -57,6 +64,7 @@ export function ensureExtraGrammars(): Promise<void> {
 			.then(([powershell, dockerfile, nginx]) => {
 				lowlight.register({ powershell, dockerfile, nginx });
 				extrasRegistered = true;
+				languageSetVersion++;
 			})
 			.catch(() => {
 				// Offline/stale chunk: drop the cached promise so the next
@@ -102,15 +110,35 @@ function codeBlockPositions(editor: Editor): number[] {
 	return out;
 }
 
+/** How deep `hasCodeBlock` below has to look, and why that is not
+ * `MAX_CONTENT_WALK_DEPTH`.
+ *
+ * The predicate is "does this document contain a `codeBlock` node", and
+ * `codeBlock` is a BLOCK node: it can only ever be a direct child of `doc`,
+ * `blockquote`, `listItem`, `taskItem` or `tableCell` (depth 0 → 1 → 2). The
+ * generic depth cap is a stack-overflow guard for arbitrary attacker-shaped
+ * JSON, which is a different question from this one, and using it here left
+ * the common case unbounded: `warmExtraGrammars` runs on EVERY transaction, and
+ * the early exit only fires for a document that HAS a code block — so every
+ * document without one re-walked its whole tree on every keystroke, forever.
+ *
+ * One level of headroom over the schema's own 2, so a future container node
+ * (a `details` block, say) does not silently break the grammar warm-up. */
+const CODE_BLOCK_SEARCH_DEPTH = 3;
+
 /** Whether the document holds a `codeBlock` at all. A dedicated early-exit
  * walk rather than `codeBlockPositions(editor).length > 0`: this runs on EVERY
  * transaction, and the array version walked the whole (depth-capped) document
- * and allocated a `number[]` just to discard it. */
+ * and allocated a `number[]` just to discard it. Bounded by
+ * `CODE_BLOCK_SEARCH_DEPTH` rather than the generic content cap, because the
+ * negative case — no code block, which is most documents — is exactly the one
+ * that cannot exit early and would otherwise pay a full-document walk per
+ * keystroke. */
 function hasCodeBlock(editor: Editor): boolean {
 	if (!liveEditor(editor)) return false;
 	let found = false;
 	const visit = (node: DocNode, depth: number) => {
-		if (found || depth > MAX_CONTENT_WALK_DEPTH) return;
+		if (found || depth > CODE_BLOCK_SEARCH_DEPTH) return;
 		if (node.type.name === 'codeBlock') {
 			found = true;
 			return;
@@ -170,7 +198,11 @@ export function refreshCodeBlockDecorations(editor: Editor): void {
 		}
 		editor.view.dispatch(tr);
 	} catch {
-		return;
+		// A detached/destroyed view mid-rebuild. Nothing to do — `return` for
+		// readability (an empty block would read as an oversight). Note this is
+		// NOT a swallow of a real failure: a partially applied `tr` is never
+		// dispatched, so the document is untouched and the next transaction
+		// retries naturally.
 	}
 }
 
@@ -231,16 +263,23 @@ function markSelectedRow(rows: LanguageMenuRow[], language: string): void {
 }
 
 // ── Grouped language rows (memoized) ────────────────────────────────
-// Build + alphabetize happens once per grammar-set shape, not once per
-// menu open. Extra grammars invalidate the memo when lowlight grows.
-let groupedRowsMemo: { key: string; rows: GroupedLanguageRow[] } | null = null;
+// Build + alphabetize happens once per grammar-set SHAPE, not once per read
+// and not once per menu open. Keyed on `languageSetVersion`, which moves only
+// when `ensureExtraGrammars` registers — the single mutation point for the
+// grammar set. The previous key was a freshly derived
+// `listLanguages().slice().sort().join('|')` fingerprint, and deriving it was
+// the actual cost: this is reached from `labelForId` → `labelFor` → the node
+// view's `update`, i.e. on EVERY code-block re-render, so before the menu had
+// ever been opened each one paid an array allocation, a second from `slice()`,
+// an O(n log n) sort and a ~400-char join — all to conclude the key was
+// unchanged. Extra grammars still invalidate exactly once.
+let groupedRowsMemo: { version: number; rows: GroupedLanguageRow[] } | null = null;
 
 function getGroupedLanguageRows(): GroupedLanguageRow[] {
-	const languages = lowlight.listLanguages();
-	// Change key: same set → same rows (extras arrive later → recompute once).
-	const key = languages.length === 0 ? '' : languages.slice().sort().join('|');
-	if (groupedRowsMemo && groupedRowsMemo.key === key) return groupedRowsMemo.rows;
-	const options = buildLanguageOptions(languages);
+	if (groupedRowsMemo && groupedRowsMemo.version === languageSetVersion) {
+		return groupedRowsMemo.rows;
+	}
+	const options = buildLanguageOptions(lowlight.listLanguages());
 	const byGroup = new Map<string, typeof options>();
 	for (const opt of options) {
 		const g = opt.group;
@@ -256,7 +295,7 @@ function getGroupedLanguageRows(): GroupedLanguageRow[] {
 		rows.push({ kind: 'header', group });
 		for (const { value, label } of bucket) rows.push({ kind: 'item', value, label, group });
 	}
-	groupedRowsMemo = { key, rows };
+	groupedRowsMemo = { version: languageSetVersion, rows };
 	return rows;
 }
 

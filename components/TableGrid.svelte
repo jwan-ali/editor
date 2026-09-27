@@ -39,7 +39,16 @@
 	// initial value only: driving the tab stop from hover moved it out from
 	// under the focused cell (Shift+Tab then exited the grid) and fed the
 	// Home/End row in `tableGridKeys`.
-	let roving: { rows: number; cols: number } | null = $state(null);
+	//
+	// `$state.raw`, not `$state`: a plain object literal that is REPLACED
+	// wholesale and never mutated, and this panel renders 100 cells whose
+	// per-cell expression reads it up to four times
+	// (`(roving ?? grid.tableHover)?.rows === rows && …?.cols === cols`) —
+	// roughly 400 proxy `get` traps per `mouseenter`, on a panel the module
+	// block above says re-renders all 100 cells per pointer move. The state
+	// module's own `tableHover` is already `raw` for the same reason; this was
+	// the same value as a component-local mirror and had drifted.
+	let roving: { rows: number; cols: number } | null = $state.raw(null);
 
 	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow
 	// immediately (roving tabindex takes it from there) — the shared
@@ -64,6 +73,19 @@
 		style:--ed-tgrid-size={TABLE_GRID_SIZE}
 		role="group"
 		aria-label="Table size"
+		onblurcapture={(e) => {
+			// `roving` is focus-ONLY (the module block's two-cursor rule), so it
+			// needs an `onblur` counterpart or it outlives focus. Without this,
+			// arrowing to 3×3 and then clicking the label strip left the visible
+			// highlight and the "Insert N × M" label on 7×1 while the roving
+			// `tabindex="0"` stayed on 3×3 — so Shift+Tab re-entered the grid on a
+			// cell nothing pointed at, and the panel has no live region to correct
+			// it. Capture phase so intra-grid moves (which also fire `blur` on the
+			// cell being left) do not clear it.
+			const next = e.relatedTarget as Node | null;
+			if (next && e.currentTarget.contains(next)) return;
+			roving = null;
+		}}
 	>
 		{#each TABLE_GRID_CELLS as r (r)}
 			<!-- Plain layout row (not role="row"): the cells are buttons, not

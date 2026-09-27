@@ -51,9 +51,21 @@ describe('context-menu state', () => {
 		s.openContextMenu('link', el);
 		s.contextLinkOpen = true;
 		s.contextImageAltOpen = true;
+		// Bind the nodes the template's `bind:this` would normally own. Without
+		// this the `contextMenuEl` assertion below was VACUOUS: nothing had ever
+		// set the field, so it was trivially null after destroy, which is how
+		// the `destroy()` comment's claim that `setMenu(null)` cleared it went
+		// unchallenged for so long. A rewiring host driving this store without a
+		// component never runs Svelte's unmount teardown, so `destroy()` has to
+		// release them itself.
+		s.contextMenuEl = document.createElement('div');
+		s.contextLinkInput = document.createElement('input');
+		s.contextImageAltInput = document.createElement('input');
 		s.destroy();
 		expect(s.contextMenu).toBeNull();
 		expect(s.contextMenuEl).toBeNull();
+		expect(s.contextLinkInput).toBeNull();
+		expect(s.contextImageAltInput).toBeNull();
 		expect(s.contextLinkOpen).toBe(false);
 		expect(s.contextImageAltOpen).toBe(false);
 		expect(s.contextLinkHasLink).toBe(false);

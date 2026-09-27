@@ -30,6 +30,15 @@ export { SafeLink } from './safe-link';
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
 export { safeFilenameBase, MAX_FILENAME_BYTES } from './filename';
 export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './export-markdown';
+// `copyText` / `COPY_FLASH_MS` are re-exported here AND on `./pure`. They are
+// on `pure` so a size-sensitive or non-editor consumer can reach them without
+// pulling this barrel, but they are DOM-free at import time (no tiptap, no
+// Svelte — `clipboard.ts` imports nothing but the `composedActiveElement`
+// helper), so there is no cost to ALSO having them on the host-facing barrel,
+// and docs/editor.md's public-surface list names them here. A host should not
+// have to know which of the two entry points owns a helper it is told it can
+// import.
+export { copyText, COPY_FLASH_MS } from './clipboard';
 export { pickImageFile, uploadImageFile, uploadAndInsertImage } from './upload';
 export type { UploadResult } from './upload';
 
@@ -80,12 +89,20 @@ export {
 	editorMenus,
 	resolveMenuActions,
 	registerContextAction,
-	unregisterContextAction
+	unregisterContextAction,
+	// The copy-confirmation contract. A host that registers its own copy-ish
+	// action must add its id here or the bubble will close with no visual
+	// confirmation while still announcing "Copied" — see the docstring.
+	COPY_ACTION_IDS,
+	isCopyAction
 } from './editor-menus';
 export type { EditorMenusConfig, ContextMenuAction, MenuTargetType } from './editor-menus';
 
-// --- Language catalog (canonical home — `internals.ts` re-exports it as a
-// rewiring alias; import from here for new code) ---
+// --- Language catalog (canonical home) ---
+// `internals.ts` re-exports the catalog's TYPES for rewiring hosts, not its
+// runtime symbols — a host following a "re-exported here too" comment would go
+// looking for `buildLanguageOptions` in `internals` and not find it. The runtime
+// catalog is here only.
 export { buildLanguageOptions, compareLanguageLabels, GROUP_ORDER } from './code-languages';
 export type { LanguageOption, GroupedLanguageRow } from './code-languages';
 

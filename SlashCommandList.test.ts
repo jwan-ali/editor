@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import SlashCommandList from './SlashCommandList.svelte';
 import type { SlashCommandPopupState } from './slash-command.svelte';
@@ -24,11 +24,13 @@ const ITEMS = [
 ];
 
 describe('SlashCommandList', () => {
-	// jsdom has no scrollIntoView (the component keeps the active row in
-	// view on every selection change).
-	beforeEach(() => {
-		Element.prototype.scrollIntoView ??= vi.fn();
-	});
+	// No `scrollIntoView` stub: the component deliberately does NOT use it (see
+	// its `$effect` — container scroll math, because `scrollIntoView` can scroll
+	// the page, which the editor never does for floating surfaces). A stub for
+	// it here was left over from the implementation that was replaced, and it
+	// was quietly asserting nothing. jsdom reports every offset as 0, which is
+	// why these cases assert selection + live-region behaviour rather than
+	// scroll geometry.
 	it('exposes menu semantics with the active option highlighted, live region outside the menu', async () => {
 		const { instance, state } = mountList(ITEMS);
 		try {

@@ -129,4 +129,60 @@ describe('PalettePanel roving focus', () => {
 		expect(picked).toEqual([TEXT_COLORS[2]]);
 		await unmount(instance);
 	});
+
+	it('a RETIRED current colour still leaves exactly one tab stop in the group', async () => {
+		// The component-owned fallback (`isFallback`). Every other case in this
+		// file passes a hex that IS in the palette, so deleting `|| isFallback`
+		// left all of them green — while a document whose stored colour was
+		// retired from `TEXT_COLORS` produced a `role="radiogroup"` with NO
+		// focusable child: a keyboard trap with no way in.
+		const retired = '#ff00ff';
+		expect(TEXT_COLORS.map((c) => c.toLowerCase())).not.toContain(retired);
+		const { instance, root } = await mountPalette(retired);
+		const stops = [...root.querySelectorAll<HTMLElement>('.ed-sw')].filter(
+			(b) => b.getAttribute('tabindex') === '0'
+		);
+		expect(stops).toHaveLength(1);
+		expect(stops[0]).toBe(root.querySelector('.ed-sw'));
+		// The clear button is a sibling tab stop, and must NOT also be 0 —
+		// exactly one tab stop per radiogroup, or Tab walks the swatches one at
+		// a time.
+		expect(root.querySelector('.ed-clear')?.getAttribute('tabindex')).not.toBe('0');
+		await unmount(instance);
+	});
+
+	it('no current colour falls back to the clear button, not a swatch', async () => {
+		// The mirror case: with nothing selected there is no authored colour, so
+		// the fallback must not claim the group — the Clear control owns it.
+		const { instance, root } = await mountPalette(null);
+		expect(root.querySelector('.ed-clear')?.getAttribute('tabindex')).toBe('0');
+		const swatchStops = [...root.querySelectorAll<HTMLElement>('.ed-sw')].filter(
+			(b) => b.getAttribute('tabindex') === '0'
+		);
+		expect(swatchStops).toHaveLength(0);
+		await unmount(instance);
+	});
+
+	it('the radiogroup container itself is not a tab stop', async () => {
+		// It carried `tabindex="-1"`, which nothing could ever reach: `focusPanelOnOpen`
+		// targets a child swatch and `panelKeys` roves `.ed-sw`/`.ed-clear`. Per
+		// ARIA a radiogroup's tab stop belongs to the checked radio, which the
+		// swatches already provide.
+		const { instance, root } = await mountPalette(TEXT_COLORS[0]);
+		const group = root.querySelector('.ed-pal');
+		expect(group?.hasAttribute('tabindex')).toBe(false);
+		await unmount(instance);
+	});
+
+	it('the selected swatch is the single tab stop when the colour is in the palette', async () => {
+		// The baseline the retired-hex case is measured against, so a change that
+		// made the fallback fire unconditionally would be caught here too.
+		const { instance, root } = await mountPalette(TEXT_COLORS[3]);
+		const stops = [...root.querySelectorAll<HTMLElement>('.ed-sw')].filter(
+			(b) => b.getAttribute('tabindex') === '0'
+		);
+		expect(stops).toHaveLength(1);
+		expect(stops[0].getAttribute('aria-checked')).toBe('true');
+		await unmount(instance);
+	});
 });

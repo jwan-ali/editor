@@ -48,9 +48,18 @@
 	event would still bubble, so every arrow press would move focus twice.
 	Enter/Space activate natively.
 -->
-<div class="ed-pal" role="radiogroup" aria-label={groupLabel} tabindex="-1">
+<!-- No `tabindex` on the radiogroup: nothing ever focuses the container
+     (`focusPanelOnOpen` targets a child swatch, `panelKeys` roves `.ed-sw`/`.ed-clear`),
+     and per ARIA a radiogroup's tab stop belongs to the checked radio, which
+     each swatch already provides. The old `tabindex="-1"` was unreachable. -->
+<div class="ed-pal" role="radiogroup" aria-label={groupLabel}>
 	<div class="ed-pal-grid">
 		{#each colors as c, idx (c)}
+			<!-- `colorName` was evaluated twice per swatch per render (once for
+			     `aria-label`, once for `data-tip`), so 14 swatches allocated 28
+			     lowercased strings on every render of a panel that sits open behind
+			     live caret movement. Computed once. -->
+			{@const name = colorName(c)}
 			{@const isChecked = cur === c.toLowerCase()}
 			{@const isFallback = cur !== null && !curInList && idx === 0}
 			<button
@@ -61,8 +70,8 @@
 				role="radio"
 				aria-checked={isChecked}
 				tabindex={isChecked || isFallback ? 0 : -1}
-				aria-label={colorName(c)}
-				data-tip={colorName(c)}
+				aria-label={name}
+				data-tip={name}
 				onclick={() => pick(c)}
 			></button>
 		{/each}

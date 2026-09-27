@@ -11,7 +11,11 @@
 import type { Editor } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
 import { liveEditor } from './panel-focus';
-import { lookupContextAction, type MenuTargetType } from './editor-menus';
+import {
+	lookupContextAction,
+	unknownContextActionWarning,
+	type MenuTargetType
+} from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
 
 /** Dispatch + read seam as a bound prop: void callbacks report `true`/`false`,
@@ -44,9 +48,11 @@ export function withEditor<T>(
 	return result === undefined ? true : result;
 }
 
+/** Anchor + flags for {@link runContextAction}. `el`/`href`/`src` come from
+ * `Partial<Omit<ContextMenuActionCtx,'editor'>>`; `type` is re-declared here
+ * because a programmatic caller can dispatch with a `type` and no anchor. */
 export type RunContextActionCtx = Partial<Omit<ContextMenuActionCtx, 'editor'>> & {
 	type?: MenuTargetType;
-	/** Anchor element — requires `type` (compile-time hint; runtime warns in DEV). */
 };
 
 /** Narrow an action's return value to a promise (async copy actions). */
@@ -79,7 +85,14 @@ export function runContextAction(
 	if (!action) {
 		// A registry typo must not silently render a dead button: dev-warn so
 		// the missing action is found, while production keeps rendering.
-		if (import.meta.env.DEV) console.warn(`runContextAction("${id}"): unknown action — dropped.`);
+		//
+		// `unknownContextActionWarning`, the SHARED string — this used to spell
+		// its own `runContextAction("…"): unknown action — dropped.`, so the
+		// dispatch surface and the menu resolver reported the same mistake in
+		// two dialects. Worse, `actions.test.ts` pinned the DIVERGENCE with a
+		// `stringContaining('runContextAction("does-not-exist")')` assertion, so
+		// the duplication was defended by a test. The test now pins the id.
+		if (import.meta.env.DEV) console.warn(unknownContextActionWarning(id));
 		return false;
 	}
 	if (!action.run) return false;

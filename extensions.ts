@@ -50,7 +50,19 @@ function safeImage(image: AnyExtension): AnyExtension {
 			// Reject unsafe schemes, then normalize — one gate so the image and
 			// link parse paths cannot drift. `safeHrefOrNull` folds both steps.
 			const src = safeHrefOrNull(token.href);
-			if (!src) {
+			// …and then the SHAPE gate the `parseHTML` half above already
+			// applies. `safeHrefOrNull` resolves through `isSafeHref`, which
+			// deliberately ALLOWS a protocol-relative link (`//host/x`) — a
+			// navigation a user can see and back out of. An `<img src>` is a
+			// silent subresource fetch that would leak the reader's IP and
+			// Referer, so this is `isStorableImageSource`, the stricter
+			// sibling, exactly as the HTML parse path uses. Without this the
+			// two halves of ONE extension disagreed about the same node's
+			// attribute, and a `//host/x` src from an imported markdown
+			// document reached the store (the WordPress importer's
+			// `safeRemoteUrl` does `new URL(src)` with no base, so it throws
+			// and the re-host rewrite never fires).
+			if (!src || !isStorableImageSource(src)) {
 				const text = String(token.text ?? '');
 				return text ? helpers.createTextNode(text) : [];
 			}
@@ -219,7 +231,24 @@ function stylingExtensions(parts: {
 						return color
 							? {
 									'data-ed-highlight': color,
-									style: `background-color: ${color}; color: #171717`
+									// `var(--ed-on-tint)`, NOT a literal: the ink over an
+									// authored highlight is a token (tokens.css), and the
+									// stylesheet's own `[data-ed-highlight]` rule is DEAD
+									// for these nodes — an inline `color` beats any
+									// stylesheet rule, so a bare `#171717` here silently
+									// overrode the token AND the host's re-skin of it, and
+									// forced `@media print` to reach for `!important`.
+									//
+									// The FALLBACK is load-bearing: `--ed-on-tint` is
+									// declared only on `.tiptap-wrap`/`.sc-*`/the code-lang
+									// menu, and this inline style also travels to
+									// `generateHTML()` output, which reaches the server DOCX
+									// export and any host rendering a bare fragment with no
+									// stylesheet. There the var() is invalid-at-computed-
+									// value-time and `color` would resolve to `inherit`
+									// (light-on-pastel, unreadable) instead of the value it
+									// quotes.
+									style: `background-color: ${color}; color: var(--ed-on-tint, #171717)`
 								}
 							: {};
 					}

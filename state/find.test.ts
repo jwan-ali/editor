@@ -1,9 +1,50 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFindState } from './find.svelte';
 import { createPanelState } from './panel.svelte';
+
+/**
+ * Deterministic rAF harness.
+ *
+ * `scrollToCurrentMatch` coalesces through `createRafCoalescer`, so these cases
+ * need a frame to run before they can assert anything. They were doing that with
+ * a real 50 ms `setTimeout` racing jsdom's REAL `requestAnimationFrame` — three
+ * variables (wall clock, frame cadence, load) to fail on a busy CI runner, and
+ * the whole file had no `vi.useFakeTimers()`. Stubbing rAF into an array and
+ * flushing it synchronously removes all three.
+ */
+let frames: FrameRequestCallback[] = [];
+let cancelled: number[] = [];
+let nextFrameId = 1;
+
+beforeEach(() => {
+	frames = [];
+	cancelled = [];
+	nextFrameId = 1;
+	vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+		frames.push(cb);
+		return nextFrameId++;
+	});
+	vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+		cancelled.push(id);
+	});
+});
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+/** Run every queued frame, including frames a frame schedules. */
+function flushFrames() {
+	let guard = 0;
+	while (frames.length > 0 && guard++ < 10) {
+		const batch = frames;
+		frames = [];
+		for (const cb of batch) cb(performance.now());
+	}
+}
 
 function mockEditor(storage?: Record<string, unknown>, cmds: Record<string, unknown> = {}) {
 	return {
@@ -181,7 +222,7 @@ describe('find state', () => {
 			getReadonly: () => false
 		});
 		s.scrollToCurrentMatch();
-		await new Promise((r) => setTimeout(r, 50)); // let the rAF frame fire
+		flushFrames();
 		// Clamped into range — never the stale 9999, and the scroll ran.
 		expect(coordsAtPos).toHaveBeenCalledWith(10);
 		expect(scrollTo).toHaveBeenCalledTimes(1);
@@ -218,7 +259,7 @@ describe('find state', () => {
 				getReadonly: () => false
 			});
 			s.scrollToCurrentMatch();
-			await new Promise((r) => setTimeout(r, 50));
+			flushFrames();
 			expect(scrollTo).toHaveBeenCalledTimes(1);
 			expect(scrollTo.mock.calls[0][0]).toMatchObject({ behavior: 'auto' });
 			s.destroy();
@@ -250,7 +291,7 @@ describe('find state', () => {
 			getReadonly: () => false
 		});
 		s.scrollToCurrentMatch();
-		await new Promise((r) => setTimeout(r, 50));
+		flushFrames();
 		expect(coordsAtPos).not.toHaveBeenCalled();
 		s.destroy();
 	});

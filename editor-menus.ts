@@ -104,8 +104,13 @@ export const editorMenus = {
 	}
 } as const satisfies EditorMenusConfig;
 
-// Prevent host mutation (`editorMenus.enabled = false`) leaking across instances.
-// Deep-frozen recursively so a new section/array can't slip in unfrozen.
+// Prevent host mutation (`editorMenus.enabled = false`) leaking across
+// instances. Note the failure mode is a THROW, not a silent no-op: the module
+// is ESM (strict mode), so assigning to a frozen property raises
+// `TypeError: Cannot assign to read only property`. That is the desired
+// outcome — a host that tries it learns immediately — but it means "my config
+// did not take" debugs should start here, not in the consumer. Deep-frozen
+// recursively so a new section/array can't slip in unfrozen.
 function deepFreeze<T>(value: T): T {
 	if (value && typeof value === 'object' && !Object.isFrozen(value)) {
 		for (const key of Object.keys(value)) {
@@ -402,6 +407,26 @@ export function lookupContextAction(id: string): ContextMenuAction | undefined {
  */
 export function unknownContextActionWarning(id: string): string {
 	return `Editor: unknown context-menu action "${id}" — dropped.`;
+}
+
+/**
+ * The action ids that copy to the clipboard and flash a confirmation.
+ *
+ * SINGLE home, and it has to be: the bubble STAYS OPEN for exactly these ids
+ * (`context-menu.svelte.ts#runMenuAction`), and `ContextBubble` flashes its
+ * Check icon only for them. The rule used to be spelled twice —
+ * `action.id === 'copy' || action.id === 'copyText'` in both — and the failure
+ * mode is silent, not loud: add or rename a copy id in one file only and the
+ * bubble closes, the flash never appears, and `announce('Copied')` still fires,
+ * so the user hears a confirmation for an action with no feedback and no log
+ * line.
+ *
+ * A host that registers its own copy-ish action adds its id here.
+ */
+export const COPY_ACTION_IDS: readonly string[] = ['copy', 'copyText'];
+
+export function isCopyAction(id: string): boolean {
+	return COPY_ACTION_IDS.includes(id);
 }
 
 /**

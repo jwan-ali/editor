@@ -8,6 +8,14 @@
 // changes. Import from `$lib/editor/internals` explicitly.
 
 // --- State (for a host that wants to rewire) ---
+// `createFormIds` belongs here and did not: every form surface in the module
+// (LinkForm, ImageForm, PanelShell, TableHandles) allocates its DOM ids through
+// it, so a host rewiring ANY of them needed it and had to deep-import
+// `state/form-ids.svelte` instead. It is the module's hydration-safe id
+// allocator (null until `onMount`, so the attribute is omitted on the server
+// rather than rendered as `id="undefined"`), so a hand-rolled replacement is
+// exactly the kind of thing that silently breaks a second co-mounted editor.
+export { createFormIds } from './state/form-ids.svelte';
 // The whole-graph factory, for a host replacing `Editor.svelte` with its own
 // shell. Its return type rides along so the seam is nameable without
 // instantiating it — the same `XState = ReturnType<typeof createXState>`
@@ -22,12 +30,19 @@ export {
 export { createToolbarState, type ToolbarState } from './state/toolbar.svelte';
 // `kbShortcut` (display labels) + `ariaShortcut` (aria-keyshortcuts values)
 // share the lazy platform sniff — import both from here when rewiring.
+//
+// `resetPlatformMemo` is deliberately NOT re-exported, though it used to be:
+// it is a TEST seam (drop the memo so a test can re-sniff after mocking
+// `navigator`), and on the rewiring surface it is a footgun — a host calling it
+// flips every toolbar on the page back to neutral `Ctrl`/`Control` labels with
+// no way to recover, and there is no production reason to want that (the
+// platform cannot change without a page reload). Tests import it from
+// `./state/toolbar.svelte` directly, which is where it belongs.
 export {
 	kbShortcut,
 	ariaShortcut,
 	isPlatformReady,
-	markPlatformReady,
-	resetPlatformMemo
+	markPlatformReady
 } from './state/toolbar.svelte';
 export {
 	createFindState,
@@ -40,13 +55,15 @@ export {
 // store left this seam unusable without a deep import of the state module.
 export {
 	createContextMenuState,
+	sameContextTarget,
 	type ContextMenuState,
-	type ContextMenuTarget
+	type ContextMenuTarget,
+	type ContextMenuIdentity
 } from './state/context-menu.svelte';
 export { createTooltipState, type TooltipState } from './state/tooltip.svelte';
 export { createTableGridState, TABLE_GRID_SIZE, TABLE_GRID_CELLS } from './state/table-grid.svelte';
 export { createUploadState, type UploadState } from './state/upload.svelte';
-export { createHoverTracker, type HoverTracker } from './state/hover.svelte';
+export { createHoverTracker, type HoverTracker } from './state/hover';
 export {
 	createEditorActions,
 	withEditor,
@@ -70,6 +87,11 @@ export {
 	cellAtLogicalColumn,
 	mergeOrSplit,
 	mergeOrSplitEnabled,
+	// The header-toggle `aria-pressed` walk, shared by the two bubbles (the
+	// band-scoped and caret-scoped forms). A host rendering its own table
+	// actions needs it to give those toggles a state at all.
+	headerPressedState,
+	caretHeaderPressedState,
 	tableHandleCommands,
 	tableBubbleFlipsBelow,
 	type HandlePosition,
@@ -123,6 +145,12 @@ export {
 	isUploadInFlight,
 	getUploadLockPhase,
 	abortUploadLock,
+	// The refused-acquisition message builder. Its own docstring records that
+	// it used to live at the two call sites, which each derived the same
+	// pick-vs-upload ternary independently with their own import of the two
+	// message constants — so this belongs on the seam a host rewiring the
+	// picker can reach.
+	uploadLockRefusedMessage,
 	type UploadLockPhase
 } from './upload-lock';
 
@@ -170,6 +198,22 @@ export {
 	markdownTitle,
 	markdownAlt
 } from './link-url';
+// The IMAGE half of the same seam, and it was missing. This block is titled "for
+// a host with a custom image/link path", but the two image-source gates and the
+// stored-content audit all live in `safe-content.ts` and were on no re-export
+// surface — so a host writing a custom image path had the LINK validator and
+// nothing for images, and the natural next step was a deep import of a module
+// `index.ts` calls unsupported. `isSafeImageSource` (render: shape + inert
+// `data:`) and `isStorableImageSource` (audit/parse: shape only, because inline
+// base64 is never persisted) are the pair `extensions.ts` uses, and the split
+// between them is the whole point — read the docstrings before picking one.
+export {
+	isSafeImageSource,
+	isStorableImageSource,
+	hasSafeContentAttributes,
+	MAX_CONTENT_WALK_DEPTH,
+	emptyDoc
+} from './safe-content';
 
 // --- Panel chrome (for a host that re-skins floating panels) ---
 // All FIVE exports, not two: `escapeToClose` is the Escape handler every
@@ -195,6 +239,15 @@ export {
 	roveFocus,
 	focusEdge,
 	handleMenuKeys,
+	// The bubble variant, and the two helpers the two bubbles need to honour
+	// the rest of the shared bubble contract. All three were MISSING here even
+	// though `handleMenuKeys` was re-exported directly above — so a host
+	// rewiring either bubble component, which is the exact scenario this seam
+	// exists to serve, was pushed into the unsupported `../roving` deep import
+	// for three symbols the module already owns.
+	handleBubbleKeys,
+	isRovingNavKey,
+	bubbleFocusLatch,
 	handleEscape,
 	isTypingTarget
 } from './roving';
@@ -228,7 +281,8 @@ export {
 	TOOLTIP_EST_PER_CHAR_PX,
 	TOOLTIP_EST_KBD_BASE_PX,
 	TOOLTIP_EST_KBD_PER_CHAR_PX,
-	CODE_LANG_MENU_GAP_PX
+	CODE_LANG_MENU_GAP_PX,
+	REPOSITION_EPSILON_PX
 } from './placement';
 // `COPY_FLASH_MS` is NOT in the `placement` block above: it is a copy-UI
 // duration, and that block is geometry. Its single home is `./clipboard`,

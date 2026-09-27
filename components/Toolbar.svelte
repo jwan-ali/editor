@@ -28,7 +28,7 @@
 	import type { MenuId, PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import { ariaShortcut, isPlatformReady, kbShortcut } from '../state/toolbar.svelte';
-	import { ROVE_BUTTON_SELECTOR, focusEdge, roveFocus } from '../roving';
+	import { ROVE_BUTTON_SELECTOR, focusEdge, isRovingNavKey, roveFocus } from '../roving';
 	import { composedActiveElement } from '../menu-dom';
 	import { UPLOADING_IMAGE_MESSAGE } from '../constants';
 	import TipWrap from './TipWrap.svelte';
@@ -121,17 +121,12 @@
 	// Home/End jump to first/last; other keys (Enter /
 	// Space activate natively) pass through.
 	function toolbarKeys(e: KeyboardEvent) {
-		if (
-			e.key !== 'ArrowRight' &&
-			e.key !== 'ArrowLeft' &&
-			e.key !== 'ArrowDown' &&
-			e.key !== 'ArrowUp' &&
-			e.key !== 'Home' &&
-			e.key !== 'End'
-		) {
-			return;
-		}
-		if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+		// `isRovingNavKey`, the shared key-set + modifier exemption from
+		// `roving.ts` — this file already delegates the roving math itself
+		// (`focusEdge` + `roveFocus`), and hand-rolling the key list next to
+		// that is how the two drift. The old enumeration named the four arrows
+		// and both Home/End explicitly.
+		if (!isRovingNavKey(e)) return;
 		const root = e.currentTarget as HTMLElement | null;
 		if (!root) return;
 		e.preventDefault();

@@ -4,23 +4,24 @@
 	import { Check, Highlighter, Palette } from '@lucide/svelte';
 	import { onDestroy, type Component, type Snippet } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
+	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		editorMenus,
+		isCopyAction,
 		resolveMenuActions,
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import { isSafeHref } from '../link-url';
-	import { handleBubbleKeys } from '../roving';
-	import { composedElementFromEvent } from '../menu-dom';
+	import { bubbleFocusLatch, handleBubbleKeys } from '../roving';
 	import { COPY_FLASH_MS } from '../clipboard';
 	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampLeft, getViewport } from '../placement';
 	import ImageForm from './ImageForm.svelte';
 	import LinkForm from './LinkForm.svelte';
 	import TipWrap from './TipWrap.svelte';
-	import { mergeOrSplitEnabled } from '../table-handles';
+	import { mergeOrSplitEnabled, caretHeaderPressedState } from '../table-handles';
 	import { isPromiseResult } from '../actions';
 
 	let {
@@ -230,22 +231,35 @@
 		});
 	}
 
-	function onBubbleFocusOut(e: FocusEvent) {
-		// Roving between the bubble's own buttons fires focusout for the button
-		// being left, so only clear once focus has genuinely left the container.
-		// Composed, not `e.target`: for a listener inside the bubble the target
-		// is the inner control, but a composed path is what stays correct if a
-		// host ever binds this across a shadow boundary (same seam as
-		// `TableHandles.onBubbleFocusOut`).
-		const next = composedElementFromEvent(e);
-		if (next && bubble.contextMenuEl?.contains(next)) return;
-		bubble.bubbleFocused = false;
-	}
+	// The focus latch is `bubbleFocusLatch`'s (see roving.ts) — the two bubbles
+	// each had a byte-identical copy of this handler, and both `setMenu` and
+	// `closeBubble` gate their `deferDocumentRefocus` reclaim on the value it
+	// writes, so a divergence strands the caret on <body> or steals it back.
+	const onBubbleFocusOut = bubbleFocusLatch(
+		() => bubble.contextMenuEl,
+		(v) => (bubble.bubbleFocused = v)
+	);
 
 	// Mark toggles mirror the toolbar's aria-pressed (toolbar.tb.* equivalent
 	// via isActive — the bubble has no tb snapshot, so probe directly; a dead
 	// editor reads as unpressed).
+	//
+	// The two header toggles are included: this bubble renders the table
+	// actions for KEYBOARD users (the handle bubbles are pointer-only), and it
+	// used to render them with no state at all, so "Toggle header row" was
+	// indistinguishable from a header row that was already on. Caret-scoped,
+	// not band-scoped: a bubble has no handle, and the dispatch below acts on
+	// the caret's row/column, so the walk is `table-handles.ts`'s
+	// `caretHeaderPressedState`.
+	const headerState = $derived.by(() => {
+		if (!tableActions.length) return null;
+		const editor = getEditor();
+		return editor ? caretHeaderPressedState(editor) : null;
+	});
+
 	function bubblePressed(id: string): boolean | undefined {
+		if (id === 'toggleHeaderRow') return headerState?.row;
+		if (id === 'toggleHeaderColumn') return headerState?.column;
 		if (id !== 'bold' && id !== 'italic' && id !== 'strike' && id !== 'code') return undefined;
 		try {
 			return getEditor()?.isActive(id) ?? false;
@@ -302,9 +316,10 @@
 		return copied.extra === anchorExtra();
 	}
 	// Always-mounted live region reads this (not the per-button label swap).
-	function isCopyAction(id: string): boolean {
-		return id === 'copy' || id === 'copyText';
-	}
+	// `isCopyAction` is the SHARED rule (see `COPY_ACTION_IDS` in
+	// `editor-menus.ts`): the state store's `keepOpen` in `runMenuAction` is
+	// the other half of it, and a local copy here is how the two drifted — with
+	// a silent failure (no flash, but a spoken "Copied").
 	// The smart merge/split action no-ops over a text selection inside one
 	// cell — disable it there instead of swallowing the click. Live: the
 	// bubble re-renders per selection refresh, so the button tracks the caret.
@@ -333,9 +348,12 @@
 			bubble.announce(isCopyAction(action.id) ? 'Could not copy' : 'Action could not be completed');
 			return;
 		}
+		// `sameContextTarget`, the store's own predicate (and the counterpart of
+		// the `keepOpen` it just applied) — a local `?.el === ?.el` would drop
+		// the type half and, worse, would be a third copy of the rule.
 		if (
 			isCopyAction(action.id) &&
-			bubble.contextMenu?.el === target?.el &&
+			sameContextTarget(bubble.contextMenu, target) &&
 			anchorExtra(target) === targetExtra
 		) {
 			flashCopied(action.id, target, targetExtra);
@@ -471,6 +489,7 @@
 		<button
 			type="button"
 			class="ed-cmb"
+			class:is-on={pressed === true}
 			class:ed-danger={action.danger}
 			aria-label={tip}
 			aria-pressed={pressed}

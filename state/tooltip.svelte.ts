@@ -3,6 +3,7 @@ import { composedElementFromEvent } from '../menu-dom';
 import {
 	clampLeft,
 	getViewport,
+	REPOSITION_EPSILON_PX,
 	TOOLTIP_DELAY_MS,
 	TOOLTIP_EST_BASE_PX,
 	TOOLTIP_EST_KBD_BASE_PX,
@@ -142,7 +143,10 @@ export function createTooltipState(
 		const width = Math.min(measuredWidth, TOOLTIP_MAX_WIDTH_PX);
 		const x =
 			clampLeft(rect.left + rect.width / 2 - width / 2, width, getViewport().width) + width / 2;
-		if (Math.abs(x - current.x) > 0.5) tip = { ...current, x };
+		// `REPOSITION_EPSILON_PX` (placement.ts): a re-clamp that lands within
+		// half a pixel of the current value must not replace the object, or
+		// every resize/scroll frame re-renders the pill for nothing.
+		if (Math.abs(x - current.x) > REPOSITION_EPSILON_PX) tip = { ...current, x };
 	}
 
 	function showTipFor(el: HTMLElement, delay: number = TOOLTIP_DELAY_MS) {

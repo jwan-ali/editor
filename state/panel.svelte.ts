@@ -4,7 +4,6 @@
 // the toolbar scroller and editor card clip; `positionPanel` anchors them to
 // their trigger. See Editor.svelte for lifecycle wiring.
 
-import { SvelteMap } from 'svelte/reactivity';
 import type { Action } from 'svelte/action';
 import { isDetached } from '../menu-dom';
 import { handleMenuKeys, isTypingTarget } from '../roving';
@@ -174,7 +173,19 @@ export function createPanelState(opts: {
 	}
 
 	// use:trigger — remember trigger buttons for keyboard-opened panels.
-	const triggerEls = new SvelteMap<MenuId, HTMLElement>();
+	//
+	// A PLAIN `Map`, deliberately not a `SvelteMap` (hence the disable): the
+	// reactive-collection rule is right by default and wrong here. `getTrigger`
+	// is read from exactly two places, both imperative keydown handlers in
+	// `mount-editor.ts`; nothing reads this in a template, a `$derived` or an
+	// effect. A `SvelteMap` would build a source per key and fire version
+	// notifications into a void — and its `set` runs from a Svelte action body,
+	// which is outside any tracking context, so those notifications are pure
+	// overhead with nothing to invalidate. `get`/`set`/`delete`/`clear` are
+	// otherwise API-identical. (Contrast `state/upload.svelte.ts`, whose lease
+	// map IS read by a `$derived` and is correctly a `SvelteMap`.)
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const triggerEls = new Map<MenuId, HTMLElement>();
 
 	const triggerAction: Action<HTMLElement, MenuId> = (el, id) => {
 		let currentId = id;
@@ -243,11 +254,20 @@ export function createPanelState(opts: {
 			el.style.top = `${headerH() + PANEL_UNANCHORED_TOP_OFFSET_PX}px`;
 			return;
 		}
+		// ONE layout read per pass, in ONE clean batch, and always BEFORE any
+		// style write. Reading `offsetWidth`/`offsetHeight` after assigning
+		// `style.left` is a write→read inversion: the browser must flush style
+		// and layout synchronously to answer the read, so every scroll frame
+		// and every ResizeObserver tick paid a forced layout of the panel —
+		// immediately after the coalescer was added specifically to stop
+		// redundant reposition work. `position: fixed` makes the box
+		// position-independent, so a single clean read gives the same numbers.
 		const rect = anchor.getBoundingClientRect();
 		const width = el.offsetWidth;
+		const height = el.offsetHeight;
 		if (opts.getReadonly() && id === 'find') {
 			const gap = READONLY_FIND_GAP_PX;
-			const top = Math.max(headerH() + gap, rect.top - el.offsetHeight - gap);
+			const top = Math.max(headerH() + gap, rect.top - height - gap);
 			let left: number;
 			if (viewport.width - rect.right >= width + gap * 2) {
 				left = Math.max(gap, rect.right + gap);
@@ -266,7 +286,7 @@ export function createPanelState(opts: {
 		el.style.left = `${left}px`;
 		// Flip above when the panel would spill past the viewport bottom
 		// (same shared math as the code-language menu); otherwise attach below.
-		el.style.top = `${attachBelowOrFlipAbove(rect, el.offsetHeight, viewport.height, PANEL_GAP_PX)}px`;
+		el.style.top = `${attachBelowOrFlipAbove(rect, height, viewport.height, PANEL_GAP_PX)}px`;
 	}
 
 	function repositionPanels() {

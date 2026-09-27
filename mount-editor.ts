@@ -94,11 +94,35 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 		if (!html || !html.trim()) return false;
 		if (typeof DOMParser !== 'undefined') {
 			const body = new DOMParser().parseFromString(html, 'text/html').body;
-			const hasContent = (element: Element): boolean => {
-				if (element.textContent?.trim()) return true;
-				return [...element.children].some((child) => child.tagName !== 'IMG' && hasContent(child));
-			};
-			return hasContent(body);
+			// ITERATIVE, and depth-bounded.
+			//
+			// This runs on EVERY image paste and image drop, over a tree built
+			// from a fully attacker-controlled `text/html` clipboard payload. Two
+			// costs: `[...element.children]` allocated an array at every node (a
+			// full-document walk plus one allocation per element, per paste), and
+			// the recursion had no depth bound, so a payload of tens of thousands
+			// of nested `<div>`s recursed to the stack limit. That throw was
+			// caught and degraded to `false` — which means "swallow the user's
+			// pasted text and upload only the image", not a crash, but still a
+			// wrong answer to a legitimate paste.
+			//
+			// The cap matches the module's own `MAX_CONTENT_WALK_DEPTH` precedent
+			// (same question, same comparison). Real clipboard HTML is nowhere
+			// near this deep; the DOMParser itself caps nesting far lower, so this
+			// is belt-and-braces.
+			const stack: { el: Element; depth: number }[] = [{ el: body, depth: 0 }];
+			while (stack.length > 0) {
+				const { el, depth } = stack.pop() as { el: Element; depth: number };
+				if (el.textContent?.trim()) return true;
+				if (depth >= 64) continue;
+				// `for…of` over the live HTMLCollection, not a spread copy: no
+				// per-node array allocation.
+				for (const child of el.children) {
+					if (child.tagName === 'IMG') continue;
+					stack.push({ el: child, depth: depth + 1 });
+				}
+			}
+			return false;
 		}
 		return /\S/.test(html.replace(/<img\b[^>]*>/gi, '').replace(/<[^>]+>/g, ''));
 	} catch {
