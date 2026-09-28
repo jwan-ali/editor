@@ -37,6 +37,17 @@ export { createFormIds } from './state/form-ids.svelte';
 export { createEditorShellState, type EditorShellState } from './state/shell.svelte';
 export {
 	createPanelState,
+	// The palette VOCABULARY, not just the factory. `PALETTE_IDS` is the single
+	// source both `PaletteId` and `MenuId` are derived from — the reason a fifth
+	// palette fails to compile rather than silently never rendering — and the two
+	// predicates are the only way to ask "is this menu a palette" and "is it one
+	// of the bubble's subordinate ones". All three were reachable only by deep
+	// import, INCLUDING from the module's own files (`mount-editor.ts` and
+	// `Editor.svelte` both deep-import `isPaletteMenu`), so a host replacing
+	// either — the exact scenario this seam exists for — had to do the same.
+	PALETTE_IDS,
+	isPaletteMenu,
+	isCtxPaletteMenu,
 	type PanelState,
 	type MenuId,
 	type PaletteId
@@ -109,6 +120,11 @@ export {
 	pointerToCell,
 	targetBandRect,
 	caretCellInfo,
+	// The cheap liveness half of `caretCellInfo` — which table the caret is in,
+	// without the rows×cells `hasSpans` scan. A per-`pointermove` path wants
+	// exactly this, and reaching for `caretCellInfo` there is how a whole-table
+	// walk per pointer event got in.
+	caretTableEl,
 	cellAtLogicalColumn,
 	mergeOrSplit,
 	mergeOrSplitEnabled,

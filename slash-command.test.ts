@@ -75,6 +75,42 @@ describe('filterCommands', () => {
 		expect(filterCommands(items, 'zzz')).toEqual([]);
 	});
 
+	it('normalises each catalog entry once, not once per keystroke', () => {
+		// The cache is keyed on the ARRAY (the catalog is host-overridable, so a
+		// module-level constant would be wrong), and the point of it is that the
+		// normalisation is not redone for every query. Counted by spying on
+		// `String.prototype.normalize`, which is the expensive half and the only
+		// one reachable from outside the module.
+		const spy = vi.spyOn(String.prototype, 'normalize');
+		try {
+			spy.mockClear();
+			filterCommands(items, 'head');
+			const afterFirst = spy.mock.calls.length;
+			expect(afterFirst).toBeGreaterThan(0);
+			// A second query over the SAME array does no per-item work at all —
+			// only the query itself is normalised.
+			spy.mockClear();
+			filterCommands(items, 'hor');
+			expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+			// A different array is a different catalog and gets its own index.
+			spy.mockClear();
+			filterCommands([...items], 'head');
+			expect(spy.mock.calls.length).toBeGreaterThan(1);
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	it('gives a swapped catalog its own index rather than the cached one', () => {
+		// The failure a module-level constant would have: the second call sees the
+		// FIRST call's normalised fields.
+		const first: SlashCommandItem[] = [{ title: 'Alpha', description: 'a', command: () => {} }];
+		const second: SlashCommandItem[] = [{ title: 'Beta', description: 'b', command: () => {} }];
+		expect(filterCommands(first, 'alpha').map((i) => i.title)).toEqual(['Alpha']);
+		expect(filterCommands(second, 'alpha')).toEqual([]);
+		expect(filterCommands(second, 'beta').map((i) => i.title)).toEqual(['Beta']);
+	});
+
 	it('ranks title-prefix above title-substring above description/keyword', () => {
 		const ranked: SlashCommandItem[] = [
 			{ title: 'Alpha', description: 'mentions zebra here', command: () => {} },

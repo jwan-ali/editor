@@ -370,12 +370,26 @@ function markSelectedRow(rows: LanguageMenuRow[], language: string): void {
 // ever been opened each one paid an array allocation, a second from `slice()`,
 // an O(n log n) sort and a ~400-char join — all to conclude the key was
 // unchanged. Extra grammars still invalidate exactly once.
-let groupedRowsMemo: { version: number; rows: GroupedLanguageRow[] } | null = null;
+let groupedRowsMemo: {
+	version: number;
+	rows: GroupedLanguageRow[];
+	/** value -> label, the same walk the rows are built from. A `Map` lookup
+	 * rather than a scan: `labelForId` runs on the node view's `update`, i.e. on
+	 * every code-block re-render (every keystroke while the caret is inside a
+	 * block), and the row walk is ~40 items plus up to 5 headers. The map is
+	 * built in the same pass that builds the rows, so it cannot fall out of step
+	 * with them. */
+	labels: Map<string, string>;
+} | null = null;
 
 function getGroupedLanguageRows(): GroupedLanguageRow[] {
-	if (groupedRowsMemo && groupedRowsMemo.version === languageSetVersion) {
-		return groupedRowsMemo.rows;
-	}
+	return groupedLanguageCatalog().rows;
+}
+
+/** The grouped rows plus the value→label map, memoized against the grammar
+ * set. One function so the two can never disagree about what the catalog is. */
+function groupedLanguageCatalog(): NonNullable<typeof groupedRowsMemo> {
+	if (groupedRowsMemo && groupedRowsMemo.version === languageSetVersion) return groupedRowsMemo;
 	const options = buildLanguageOptions(lowlight.listLanguages());
 	const byGroup = new Map<string, typeof options>();
 	for (const opt of options) {
@@ -386,14 +400,20 @@ function getGroupedLanguageRows(): GroupedLanguageRow[] {
 	}
 	for (const arr of byGroup.values()) arr.sort((a, b) => compareLanguageLabels(a.label, b.label));
 	const rows: GroupedLanguageRow[] = [];
+	const labels = new Map<string, string>();
 	for (const group of GROUP_ORDER) {
 		const bucket = byGroup.get(group);
 		if (!bucket?.length) continue;
 		rows.push({ kind: 'header', group });
-		for (const { value, label } of bucket) rows.push({ kind: 'item', value, label, group });
+		for (const { value, label } of bucket) {
+			rows.push({ kind: 'item', value, label, group });
+			// First writer wins, so the ORDER the grouped rows present cannot
+			// change which label a duplicated value resolves to.
+			if (!labels.has(value)) labels.set(value, label);
+		}
 	}
-	groupedRowsMemo = { version: languageSetVersion, rows };
-	return rows;
+	groupedRowsMemo = { version: languageSetVersion, rows, labels };
+	return groupedRowsMemo;
 }
 
 // Per-menu id counter for the listbox/trigger wiring below. Module scope:
@@ -615,10 +635,12 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// produce, so there is nothing to rebuild from `listLanguages()` here:
 		// a fresh build could only ever resolve to the same labels, or to the
 		// `undefined` that leaves the raw id as the label.
-		for (const row of getGroupedLanguageRows()) {
-			if (row.kind === 'item' && row.value === language) return row.label;
-		}
-		return undefined;
+		//
+		// A `Map` lookup, built in the same pass as the rows (so it cannot drift
+		// from them) rather than a scan of them. This is on the node view's
+		// `update`, i.e. every code-block re-render — every keystroke with the
+		// caret in a block — and the row walk is ~40 items plus up to 5 headers.
+		return groupedLanguageCatalog().labels.get(language);
 	}
 
 	function setLanguage(language: string | null) {

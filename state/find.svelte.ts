@@ -584,6 +584,16 @@ export function createFindState(opts: {
 			findInput = v;
 		},
 		syncFindState,
+		/**
+		 * The IMMEDIATE term application, alongside the debounced one the panel
+		 * types through. Nothing in this repo calls it by name — every keystroke
+		 * goes through `applyFindTermDebounced` — but a host wiring its own find
+		 * input (a command palette, a shortcut-driven search) wants the
+		 * un-debounced form, and reaching for the debounced one would put a
+		 * `FIND_DEBOUNCE_MS` stall in front of a programmatic search. Same
+		 * grounds as the `*Deferred` pair, and the reason the pair is not a
+		 * contradiction: all three are "a host that replaces the shell".
+		 */
 		applyFindTerm,
 		applyFindTermDebounced,
 		// `flushFindTerm` is deliberately NOT exposed: it exists for the two
@@ -599,6 +609,18 @@ export function createFindState(opts: {
 		replaceCurrent,
 		replaceAll,
 		clearSearch,
+		/**
+		 * The rewire seam for a host with its OWN find result list. In this module
+		 * both are driven from `panelHooks` (the close resets the search, and
+		 * scrolling to the current match follows the selection sync), so nothing
+		 * in the repo calls them by name. A host rendering its own matches needs
+		 * the reset (or it keeps highlighting a closed search) and the scroll (or
+		 * its list does not follow the caret). A hand-rolled equivalent of
+		 * `scrollToCurrentMatch` in particular has to re-derive the
+		 * `prefers-reduced-motion` read and the `storage/coords` path, which is
+		 * exactly the coupling the doc records as the reason it does not query the
+		 * extension's decoration classes.
+		 */
 		scrollToCurrentMatch,
 		destroy,
 		open,

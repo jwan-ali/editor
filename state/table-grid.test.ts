@@ -133,6 +133,65 @@ describe('table-grid state', () => {
 		expect(s.tableHover).toBeNull();
 	});
 
+	it('an arrow key with no cell under it is NOT consumed', () => {
+		// A handler that consumes a key it did not act on takes it from the
+		// browser and from every other listener for nothing. `preventDefault()`
+		// used to sit ABOVE the `if (!cell)` guard, so a keydown landing between
+		// cells (a displaced panel's unmount, a press on the panel's own chrome)
+		// was swallowed having moved nothing — the defect `handleMenuKeys` was
+		// fixed for one file over.
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight']) {
+			const e = new KeyboardEvent('keydown', { key, cancelable: true });
+			Object.defineProperty(e, 'target', { value: document.createElement('div') });
+			s.tableGridKeys(e);
+			expect(e.defaultPrevented, key).toBe(false);
+		}
+		expect(s.tableHover).toBeNull();
+	});
+
+	it('an arrow key that DOES move a cell is consumed', () => {
+		// The other direction, so the assertion above is not satisfied by a
+		// handler that simply never prevents anything.
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		const container = document.createElement('div');
+		const b = document.createElement('button');
+		b.dataset.row = '2';
+		b.dataset.col = '2';
+		container.appendChild(b);
+		s.tableGridEl = container;
+		const e = new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true });
+		Object.defineProperty(e, 'target', { value: b });
+		s.tableGridKeys(e);
+		expect(e.defaultPrevented).toBe(true);
+		expect(s.tableHover).toEqual({ rows: 3, cols: 2 });
+	});
+
+	it('a non-finite preview row does not become a [data-row="NaN"] query', () => {
+		// `clampCell(NaN)` was `NaN` — `Math.min(10, NaN)` is `NaN` and the
+		// `Math.max` does not rescue it — so `Home`/`End` built a selector no
+		// cell matches and moved focus nowhere. Reachable through the public
+		// `tableHover` setter, which is the one path that can hand `clampCell` a
+		// non-number. Same rule as roving's `wrapIndex`: non-finite clamps, it
+		// never passes through.
+		const s = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		s.tableHover = { rows: Number.NaN, cols: Number.NaN };
+		s.tableGridKeys(new KeyboardEvent('keydown', { key: 'End' }));
+		expect(s.tableHover).toEqual({ rows: 1, cols: TABLE_GRID_SIZE });
+	});
+
 	it('Home/End follow KEYBOARD focus, not a mouse hover on another row', () => {
 		// `tableHover` is a preview written by `onmouseenter` with no focus
 		// involved. Reading it here meant a pointer resting on row 7 while the

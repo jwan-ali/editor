@@ -304,14 +304,34 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 	/** Set by an inline `style:` on a component; the module's fallback is 0. */
 	const INLINE_SET = new Set(['--ed-editor-min-height', '--ed-tgrid-size', '--ed-authored-color']);
 
+	/**
+	 * Every file that can EMIT a `var(--ed-*, …)` with a fallback literal —
+	 * `.ts` included, not just stylesheets.
+	 *
+	 * It was `.css`/`.svelte` only, which is a fence that reads the majority of
+	 * the sources and calls itself covered. The module emits CSS from a `.ts`
+	 * file in two places, and the first is the highest-consequence literal in it:
+	 * the image node's inline `style:` in `extensions.ts`, whose `var()` is the
+	 * only thing keeping the authored colour from rendering as `inherit` in the
+	 * server DOCX export and in a host rendering a bare fragment with no
+	 * stylesheet at all. `placement.ts`'s `SLASH_POPUP_Z_INDEX` is the other.
+	 *
+	 * `server/` is excluded, like every other fence here: it is not in the client
+	 * tree and its exported styling is a fixed theme, not a token read.
+	 */
 	function moduleStylesheets(): string[] {
 		const dir = resolve(process.cwd(), 'src/lib/editor');
 		const files: string[] = [];
 		const walk = (d: string) => {
 			for (const entry of readdirSync(d, { withFileTypes: true })) {
 				const path = `${d}/${entry.name}`;
-				if (entry.isDirectory()) walk(path);
-				else if (/\.(?:css|svelte)$/.test(entry.name)) files.push(path);
+				if (entry.isDirectory()) {
+					// The server tree never reaches a client cascade.
+					if (entry.name === 'server') continue;
+					walk(path);
+				} else if (/\.(?:css|svelte|ts)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+					files.push(path);
+				}
 			}
 		};
 		walk(dir);
@@ -386,6 +406,15 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 		const declared = declaredValues();
 		const offenders: string[] = [];
 		let checked = 0;
+		// Which file TYPES the fence reads. It was stylesheets only, which is a
+		// fence that covers the majority of the sources and calls itself covered;
+		// `.ts` is where the module emits the two literals with the most
+		// consequence (`extensions.ts`'s inline node style, `placement.ts`'s
+		// stacking token). Asserted so the glob cannot quietly narrow back.
+		const extensions = new Set(moduleStylesheets().map((f) => f.slice(f.lastIndexOf('.') + 1)));
+		for (const ext of ['css', 'svelte', 'ts']) {
+			expect([...extensions].includes(ext), `the fence does not read .${ext}`).toBe(true);
+		}
 		for (const file of moduleStylesheets()) {
 			const rel = file.slice(resolve(process.cwd(), 'src/lib/editor').length + 1);
 			for (const { token, fallback } of varFallbacks(readFileSync(file, 'utf8'))) {

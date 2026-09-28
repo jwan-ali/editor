@@ -294,6 +294,127 @@ describe('context-menu state', () => {
 			} as never;
 		}
 
+		it('leaves an open link bubble anchored when the selection placement fails', () => {
+			// The ordering this pins: both `text` openers used to null
+			// `activeContextEl` BEFORE the fallible `placeAtSelection`, so a
+			// `coordsAtPos` throw left an OPEN link/image bubble with no anchor.
+			// Two guards key on that field and both invert when it is null —
+			// `anchorIsVisible` skips its container-clipping check, and
+			// `repositionContextMenu` runs neither branch, so the bubble freezes
+			// where it was and never closes on a detached anchor.
+			const container = document.createElement('div');
+			const editor = {
+				isDestroyed: false,
+				state: {
+					selection: { from: 0, to: 4, empty: false },
+					doc: { nodesBetween: () => {} }
+				},
+				view: {
+					coordsAtPos: () => {
+						throw new Error('detached view');
+					}
+				},
+				isActive: () => false
+			} as never;
+			// Real rects: jsdom's all-zero `getBoundingClientRect` makes every box
+			// zero-sized, which `anchorVisibleInContainer` reads as "clipped away"
+			// — the visibility check would close the bubble for a reason that has
+			// nothing to do with the anchor.
+			container.getBoundingClientRect = () =>
+				({ top: 0, left: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
+			const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
+			const link = document.createElement('a');
+			link.setAttribute('href', 'https://example.com');
+			link.getBoundingClientRect = () =>
+				({ top: 20, left: 10, right: 90, bottom: 36, width: 80, height: 16 }) as DOMRect;
+			document.body.append(link);
+			s.openContextMenu('link', link);
+			const open = s.contextMenu;
+			expect(open?.type).toBe('link');
+
+			// The selection menu cannot be placed, so it does not open — and the
+			// link bubble behind it is untouched rather than orphaned.
+			s.refreshContextMenu();
+			expect(s.contextMenu).toBe(open);
+
+			// The observable consequence: repositioning still knows its anchor, so
+			// a scroll moves the bubble and a detached anchor still closes it.
+			s.repositionContextMenu();
+			expect(s.contextMenu).toBe(open);
+			link.remove();
+			s.repositionContextMenu();
+			expect(s.contextMenu).toBeNull();
+		});
+
+		it('repositioning a text bubble reads the selection coords ONCE per frame', () => {
+			// `repositionContextMenu` runs from the capture-phase window
+			// scroll/resize bundle, so it is once per frame for as long as a text
+			// bubble is open, on every scroller on the page — and `coordsAtPos` is
+			// the layout-forcing read. Two decisions wanted the same box (is the
+			// anchor still visible, where does the bubble go) and each read it
+			// separately: four reads a frame.
+			//
+			// Counted, not estimated, and counted per POSITION, because a
+			// `min`/`max` over the pair is only correct if both halves are read.
+			const container = document.createElement('div');
+			container.getBoundingClientRect = () =>
+				({ top: 0, left: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
+			const reads = new Map<number, number>();
+			const editor = {
+				isDestroyed: false,
+				state: { selection: { from: 7, to: 19, empty: false }, doc: { nodesBetween: () => {} } },
+				view: {
+					coordsAtPos: ((pos: number) => {
+						reads.set(pos, (reads.get(pos) ?? 0) + 1);
+						return { top: 100, bottom: 116, left: 10, right: 90 };
+					}) as never
+				},
+				isActive: () => false
+			} as never;
+			const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
+			s.refreshContextMenu();
+			reads.clear();
+
+			s.repositionContextMenu();
+			expect(reads.size).toBe(2);
+			expect(reads.get(7)).toBe(1);
+			expect(reads.get(19)).toBe(1);
+		});
+
+		it('a link bubble repositions without reading the selection at all', () => {
+			// The other direction: the shared read must not become a cost the
+			// link/image path never had. Its anchor is an element, so zero
+			// `coordsAtPos` calls is the correct answer, not merely a cheaper one.
+			const container = document.createElement('div');
+			container.getBoundingClientRect = () =>
+				({ top: 0, left: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
+			let reads = 0;
+			const editor = {
+				isDestroyed: false,
+				state: { selection: { from: 0, to: 0, empty: true }, doc: { nodesBetween: () => {} } },
+				view: {
+					coordsAtPos: () => {
+						reads++;
+						return { top: 0, bottom: 0, left: 0, right: 0 };
+					}
+				},
+				isActive: () => false
+			} as never;
+			const s = makeState({ getEditor: () => editor, getContainerEl: () => container });
+			const link = document.createElement('a');
+			link.setAttribute('href', 'https://example.com');
+			link.getBoundingClientRect = () =>
+				({ top: 20, left: 10, right: 90, bottom: 36, width: 80, height: 16 }) as DOMRect;
+			document.body.append(link);
+			s.openContextMenu('link', link);
+			reads = 0;
+
+			s.repositionContextMenu();
+			expect(reads).toBe(0);
+			expect(s.contextMenu?.type).toBe('link');
+			link.remove();
+		});
+
 		it('does not replace the target when nothing observable changed', () => {
 			const container = document.createElement('div');
 			const editor = selectionEditor(0, 4);

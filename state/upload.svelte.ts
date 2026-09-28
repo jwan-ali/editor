@@ -226,10 +226,29 @@ export function createUploadState(opts: {
 		// whose `destroy()` had already aborted and cleared the map, so the
 		// release at the bottom of this function found nothing to release and the
 		// lock stayed held for the editor's next lifetime.
+		//
+		// No live editor means there is nowhere to insert, so the whole pick is
+		// a no-op — and it has to bail BEFORE the dialog, not after it. It used
+		// to fall through with a bare `AbortController` and open the OS file
+		// browser anyway, then drop the chosen file on the floor at the
+		// `if (file && editor)` below: the user picked an image and got no
+		// status row, no upload, and no explanation. `UPLOAD_NOT_CONFIGURED_MESSAGE`
+		// would be the wrong report — that one tells the host to pass an
+		// `uploadUrl`, and the host plainly has one; what is missing is the
+		// editor. The shipped toolbar cannot reach this (it is `inert` before
+		// mount), so a DEV warning names the wiring fault rather than inventing
+		// a user-facing string for a path no user can take.
 		const editor = liveEditor(opts.getEditor());
-		const lock = editor ? acquireUpload(editor, 'pick') : null;
-		if (editor && !lock) return;
-		const controller = lock ?? new AbortController();
+		if (!editor) {
+			if (import.meta.env.DEV)
+				console.warn(
+					'Editor: image picker pressed with no live editor — the file could not be inserted.'
+				);
+			return;
+		}
+		const lock = acquireUpload(editor, 'pick');
+		if (!lock) return;
+		const controller = lock;
 		pickAbort = controller;
 		// Reactive half of the lease phase (see `picking`): armed for the whole
 		// native dialog, so the toolbar neither spins nor disables itself while
@@ -241,20 +260,24 @@ export function createUploadState(opts: {
 		try {
 			file = await pickImageFile('image/*', opts.getWrapEl() ?? undefined, controller.signal);
 		} catch {
-			if (lock && editor) releaseUpload(controller, editor);
+			// Dialog torn down without a selection (abort, ceiling). The lease
+			// still has to go, or the next press reports "already uploading".
+			releaseUpload(controller, editor);
 			return;
 		} finally {
 			if (pickAbort === controller) pickAbort = null;
 			picking = false;
 		}
 		if (destroyed) {
-			if (lock && editor) releaseUpload(controller, editor);
+			releaseUpload(controller, editor);
 			return;
 		}
-		if (file && editor) {
+		if (file) {
 			setUploadLockPhase(editor, controller, 'upload');
 			await uploadAndInsert(file, editor, controller);
-		} else if (lock && editor) releaseUpload(controller, editor);
+		} else {
+			releaseUpload(controller, editor);
+		}
 	}
 
 	/** Paste/drop/toolbar shared insert path (spinner + status routing).
@@ -429,6 +452,16 @@ export function createUploadState(opts: {
 			return failedFiles.length > 0 && !imageUploading;
 		},
 		pickImage,
+		/**
+		 * The single-file insert path, for a host wiring its own upload trigger
+		 * (a drag handle, a paste interception of its own). Both internal callers
+		 * — `pickImage` and the `uploadAndInsertFiles` single-file short-circuit
+		 * — go through it, so nothing in the repo calls it by name; what a
+		 * replacement would otherwise re-derive is the whole single-upload policy
+		 * (`UPLOAD_IN_FLIGHT_MESSAGE`), the status routing and the
+		 * `knownEditor` / `existingController` threading that keeps the lease
+		 * bookkeeping in one place.
+		 */
 		uploadAndInsert,
 		uploadAndInsertFiles,
 		showImageStatus,

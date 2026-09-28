@@ -337,6 +337,53 @@ describe('createCodeBlockNodeView', () => {
 		expect(view.dom.querySelector('.code-lang-btn')).not.toBeNull();
 	});
 
+	it('the trigger label is resolved from the same catalog the menu lists', () => {
+		// `labelForId` reads a `Map` built in the same pass as the grouped rows
+		// rather than scanning them — it runs on the node view's `update`, i.e. on
+		// every code-block re-render (every keystroke with the caret in a block),
+		// and the row walk is ~40 items plus headers. The risk a `Map` introduces
+		// over a scan is that it can answer a DIFFERENTLY, so this pins the two
+		// against each other rather than against a hard-coded label: whatever the
+		// menu lists for a value is what the trigger shows, and a value the
+		// catalog does not know keeps its raw id on both sides.
+		const { editor, getPos } = makeEditor();
+		const view = createCodeBlockNodeView({
+			node: { type: { name: 'codeBlock' }, attrs: { language: 'javascript' } },
+			editor: editor as never,
+			getPos
+		});
+		const labelEl = view.dom.querySelector<HTMLElement>('.code-lang-lbl');
+		expect(labelEl).not.toBeNull();
+		const { el } = buildLanguageMenu({
+			currentLanguage: 'javascript',
+			trigger: null,
+			onPick: vi.fn(),
+			onClose: vi.fn()
+		});
+		// The menu's own label span for the same value, matched by VALUE rather
+		// than by a hard-coded string, so a re-skinned label cannot make this fail
+		// spuriously while a genuine disagreement still does.
+		const menuLabel = [...el.querySelectorAll<HTMLElement>('.code-lang-opt-lbl')]
+			.map((l) => l.textContent)
+			.find((t) => t === labelEl?.textContent);
+		expect(menuLabel).toBe(labelEl?.textContent);
+		// …and the value really is in the menu, so the match above is not
+		// vacuous (a trigger label of `undefined` would match nothing and this
+		// would throw on `.find` returning undefined being compared to
+		// `undefined`).
+		expect(
+			[...el.querySelectorAll<HTMLElement>('.code-lang-opt-lbl')].map((l) => l.textContent)
+		).toContain(labelEl?.textContent);
+
+		// An id lowlight does not know keeps the raw value, and does not throw.
+		const unknown = createCodeBlockNodeView({
+			node: { type: { name: 'codeBlock' }, attrs: { language: 'not-a-grammar' } },
+			editor: editor as never,
+			getPos
+		});
+		expect(unknown.dom.querySelector('.code-lang-lbl')?.textContent).toBe('not-a-grammar');
+	});
+
 	it('mounts the language menu inside the editor wrap within a shadow root', () => {
 		const { editor, getPos } = makeEditor();
 		const view = createCodeBlockNodeView({

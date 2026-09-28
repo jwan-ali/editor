@@ -120,6 +120,38 @@ export function composedElementFromEvent(event: Event): Element | null {
 	return typeof Node !== 'undefined' && target instanceof Node ? target.parentElement : null;
 }
 
+/**
+ * Is this event's target inside `container`? The cheap gate for a pointer
+ * listener bound to `window` (or `<svelte:window>`), which sees every move on
+ * the page and must not pay `composedPath()` plus a `closest` walk to reject one.
+ *
+ * **`e.target` alone is not enough, and that is the whole reason this exists.**
+ * A composed `pointermove` from inside a shadow root is RETARGETED to the shadow
+ * HOST by the time a `window` listener sees it — `target` resolves against the
+ * tree the listener is attached to — so `container.contains(e.target)` is false
+ * for every in-editor move when the editor itself lives in that root, which is a
+ * topology this module supports. It cannot be wrong in the other direction: a
+ * node in a different tree is genuinely not inside `container`.
+ *
+ * The argument is not the same at a listener INSIDE the tree, so this is not
+ * "always use the composed path": there `e.target` is the real node and
+ * `contains` answers correctly. It is "on a window-bound listener, accept
+ * `e.target` and fall back" — one `contains` for the common same-document move,
+ * and an allocation only when the cheap test says no.
+ */
+export function eventInsideContainer(container: Element, event: Event): boolean {
+	// `instanceof Node` rather than a cast: the guard is what tells the checker the
+	// target is a node, and it is also true — a DOM event's target is always a Node
+	// or null. The `typeof Node` form keeps it safe in a non-DOM host that somehow
+	// reaches the branch.
+	const raw = event.target;
+	if (typeof Node !== 'undefined' && raw instanceof Node && container.contains(raw)) return true;
+	// Cannot be wrong in the other direction either: a false accept needs
+	// `composedElementFromEvent` to resolve to something the container holds, which
+	// means the event did originate inside it.
+	return container.contains(composedElementFromEvent(event));
+}
+
 /** A resolved link/image press target, with the section that owns it. The
  * shape `ContextMenuState#openContextMenu` takes, so no call site rebuilds it. */
 export type BubbleTarget = { type: 'link' | 'image'; el: HTMLElement };

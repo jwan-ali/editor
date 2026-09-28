@@ -41,24 +41,36 @@ function moduleFiles<T extends string>(dir: string, ext: string): T[] {
 	return out as T[];
 }
 
-const CSS_FILES = [
-	'src/lib/editor/editor-chrome.css',
-	'src/lib/editor/editor-prose.css',
-	'src/lib/editor/editor-floating.css'
-].map((p) => stripCssComments(readFileSync(resolve(process.cwd(), p), 'utf8')));
+/** Every `.css` the module ships, comment-stripped. DERIVED from the directory,
+ * not listed: the list was hard-coded to the three behind the `editor.css`
+ * barrel, so `tokens.css` was in the class-existence set but not in the
+ * `.is-on` and no-ARIA-keying sets, and a fourth `editor-*.css` would have been
+ * outside both. Every other fence in the module walks the directory; this one
+ * sat next to a walker and did not use it. */
+const CSS_FILES = moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.css').map((p) =>
+	stripCssComments(readFileSync(p, 'utf8'))
+);
 
 /** Comments carry prose that legitimately names the attributes; a rule cannot. */
 function stripCssComments(css: string): string {
 	return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-/** Every stylesheet the module can style its own markup with. `tokens.css`
- *  counts: it owns `.ed-spin` and `.ed-sr-only`, and the body-portalled
- *  families import it directly. */
-const ALL_STYLESHEETS = [
-	...CSS_FILES,
-	stripCssComments(readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8'))
-].join('\n');
+/** Every stylesheet the module can style its own markup with — the same set,
+ * joined, for the fence that only needs "does any rule mention this class". */
+const ALL_STYLESHEETS = CSS_FILES.join('\n');
+
+/**
+ * Does any rule in these stylesheets SELECT this class?
+ *
+ * A substring test (`css.includes('.ed-sw')`) also answers yes for `.ed-swatch`,
+ * so a rename that leaves the old rule behind reads as "still styled" — which is
+ * the exact failure this fence exists to catch. The trailing boundary is what
+ * makes it a class test rather than a text search.
+ */
+function definesClass(token: string): boolean {
+	return new RegExp(`\\.${token}(?![a-zA-Z0-9_-])`).test(ALL_STYLESHEETS);
+}
 
 /**
  * The class names a component can actually put on the DOM.
@@ -70,6 +82,15 @@ const ALL_STYLESHEETS = [
  *     literal INSIDE them, since either can end up on the node.
  *   - `class:foo={expr}` — a toggle, so the emitted class is `foo` and the
  *     expression is not a name at all.
+ *
+ * The `m[1] ?? m[2]` in the unwrap used to be `[, lit] … lit[1] ?? lit[2]`,
+ * which reads as "the match array's group 1" and is not: `[, lit]` destructures
+ * the MatchArray, so `lit` IS group 1 — a string — and `lit[1]` was its second
+ * CHARACTER. Every interpolated class in the module was therefore extracted as
+ * its own second letter (`'tiptap-view'` → `i`), and the fence has been checking
+ * `.i` ever since. It passed only because the check was a substring test, and
+ * `.i` is a prefix of `.is-loading`; tightening the check to a class boundary
+ * (`definesClass`) is what finally surfaced it.
  */
 function emittedClasses(source: string): Set<string> {
 	const out = new Set<string>();
@@ -80,7 +101,7 @@ function emittedClasses(source: string): Set<string> {
 		// pair behind, which then reads as two more class names.
 		for (let inner = /\{([^{}]*)\}/; inner.test(outside);) {
 			outside = outside.replace(inner, (_all, expr: string) => {
-				for (const [, lit] of expr.matchAll(/'([^']+)'|"([^"]+)"/g)) out.add(lit[1] ?? lit[2]);
+				for (const m of expr.matchAll(/'([^']+)'|"([^"]+)"/g)) out.add(m[1] ?? m[2]);
 				return ' ';
 			});
 		}
@@ -88,6 +109,62 @@ function emittedClasses(source: string): Set<string> {
 	}
 	for (const [, name] of source.matchAll(/\bclass:([a-z][a-z0-9-]*)=/g)) out.add(name);
 	return out;
+}
+
+/**
+ * Class names a source file can put on the DOM, by either mechanism.
+ *
+ * `.svelte` goes through `emittedClasses` (attributes and `class:` toggles).
+ * `.ts` has no attributes at all — the module builds the code-block language
+ * menu and the slash portal wrapper by ASSIGNMENT (`el.className = '…'`,
+ * `classList.add(…)`), and those names are as real as any in a template.
+ * Reading only the `.svelte` half left eleven of them unwatched, which is the
+ * same blind spot as a fence that reads one of two spellings.
+ *
+ * Only the two assignment forms, with no attribute fallback: the module writes
+ * no `class="…"` in a `.ts` file, so a third pattern would only match prose.
+ */
+function assignedClasses(source: string, ext: '.svelte' | '.ts'): Set<string> {
+	const out = new Set<string>();
+	if (ext === '.svelte') return emittedClasses(source);
+	// A value carrying a template hole (`className = lang ? \`language-${lang}\` :
+	// ''`) is composed at runtime and is not a checkable class name, so it is
+	// skipped rather than reported as an unstyled `.language-${lang}`. The
+	// branches of such a ternary are separate matches and ARE checked.
+	for (const [, , value] of source.matchAll(/\bclassName\s*=\s*(['"`])([^'"`]*)\1/g)) {
+		if (value.includes('${')) continue;
+		for (const token of value.split(/\s+/)) if (token) out.add(token);
+	}
+	for (const [, , value] of source.matchAll(
+		/\bclassList\.(?:add|toggle)\(\s*(['"`])([^'"`]*)\1/g
+	)) {
+		for (const token of value.split(/\s+/)) if (token) out.add(token);
+	}
+	return out;
+}
+
+/**
+ * An attribute's value from a start tag, in BOTH Svelte forms.
+ *
+ * `name="literal"` and `name={expr}` are the same attribute and the fences must
+ * not care which one a component used. A fence that only reads the quoted form
+ * is not a weaker version of one that reads both — it is a fence that silently
+ * stops covering the module the moment a value stops being constant, which is
+ * exactly the direction these attributes travel (a literal becomes a `{@const}`
+ * when a second consumer appears).
+ *
+ * The form is returned alongside the value because the name/tip fence needs it:
+ * two expressions must MATCH, while two literals must merely DIFFER (see
+ * `DELIBERATE_SPLITS`).
+ */
+function attributeValue(
+	tag: string,
+	name: string
+): { form: 'expr' | 'literal'; value: string } | undefined {
+	const braced = new RegExp(`\\b${name}=\\{([^}]*)\\}`).exec(tag);
+	if (braced) return { form: 'expr', value: braced[1].trim() };
+	const quoted = new RegExp(`\\b${name}="([^"]*)"`).exec(tag);
+	return quoted ? { form: 'literal', value: quoted[1] } : undefined;
 }
 
 describe('visible toggle state', () => {
@@ -112,15 +189,59 @@ describe('visible toggle state', () => {
 	it('every toggle class the module uses has a matching .is-on rule', () => {
 		// The other half of the same invariant, and the one that let `.ed-clear`
 		// ship broken: it reported `aria-checked` while no `.ed-clear.is-on`
-		// rule existed, so the class would have been a no-op even once set. The
-		// list is the module's toggle classes, not every `is-on` in the CSS —
-		// the rest (`is-editor-empty`, `selectedCell`, the find decorations) are
-		// prose decorations emitted by tiptap.
-		const TOGGLE_CLASSES = ['ed-clear', 'ed-cmb', 'ed-sw', 'ed-btn--ghost', 'ed-tbb', 'ed-item'];
-		for (const c of TOGGLE_CLASSES) {
-			const hasRule = CSS_FILES.some((css) => css.includes(`.${c}.is-on`));
-			expect(hasRule, `${c} has no .${c}.is-on rule`).toBe(true);
+		// rule existed, so the class would have been a no-op even once set.
+		//
+		// DERIVED from the markup, not curated. It was a hand-typed list of six,
+		// and the module actually renders eight: `ed-ftgl` (the find bar's
+		// replace-fold chevron — the very control this fence's own comment names
+		// as the live violation), `ed-tcell` and `ed-trig` were missing, so
+		// deleting any of their three `.is-on` rules left the suite green. A
+		// curated list is a fence that only covers what someone remembered to
+		// list, which is the failure mode a fence exists to remove.
+		//
+		// A class qualifies if it appears in the STATIC `class` of a `<button>`
+		// that also toggles `class:is-on` — the shape the invariant is about. The
+		// remaining `.is-on` rules in the CSS (`is-editor-empty`, `selectedCell`,
+		// the find decorations) are tiptap-emitted prose decorations, not
+		// classes a component puts a toggle next to.
+		const offenders: string[] = [];
+		const found: string[] = [];
+		// A rule must have a BODY, and not merely a selector: `includes('.ed-clear.is-on')`
+		// is satisfied by an empty rule, which styles exactly as much as no rule —
+		// and an emptied rule is what a bad merge leaves behind. So the match is
+		// a selector followed by a brace and at least one declaration.
+		const hasRule = (token: string) =>
+			CSS_FILES.some((css) =>
+				new RegExp(`\\.${token}\\.is-on[^{}]*\\{[^{}]*[a-zA-Z][^{}]*\\}`).test(css)
+			);
+		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+			const source = readFileSync(path, 'utf8');
+			const base = path.slice(path.lastIndexOf('/') + 1);
+			for (const [tag] of source.matchAll(/<button\b[\s\S]*?>/g)) {
+				if (!/class:is-on=/.test(tag)) continue;
+				const statics = /class="([^"]*)"/.exec(tag)?.[1] ?? '';
+				for (const token of statics.split(/\s+/)) {
+					// `class={GHOST_BTN}` carries no literal, so its classes are not
+					// discoverable this way; `is-on` is the toggle, not a subject.
+					if (!token || token === 'is-on' || !/^ed-/.test(token)) continue;
+					found.push(token);
+					if (!hasRule(token)) offenders.push(`${base}: .${token} has no .${token}.is-on rule`);
+				}
+			}
 		}
+		expect(offenders).toEqual([]);
+		// Non-vacuity, and the guard against a derivation that quietly stops
+		// matching: eight toggle classes today, across four components.
+		expect([...new Set(found)].sort()).toEqual([
+			'ed-clear',
+			'ed-cmb',
+			'ed-ftgl',
+			'ed-item',
+			'ed-sw',
+			'ed-tbb',
+			'ed-tcell',
+			'ed-trig'
+		]);
 	});
 
 	it('no stylesheet rule keys off aria-pressed/aria-checked', () => {
@@ -152,20 +273,79 @@ describe('an accessible name and the tip that describes it are one value', () =>
 	// `FindPanel`'s close button is named "Close find and replace" with the
 	// deliberately shorter "Close" as its tip. Only identical literals are the
 	// duplication, because only those can drift apart silently.
-	it('no tag writes the same literal into aria-label and data-tip', () => {
+	/**
+	 * Name/tip pairs the fence must ACCEPT, each with its reason, keyed
+	 * `file: name-value / tip-value`. The fence cannot tell a deliberate split
+	 * from a drift, so the deliberate ones are stated here rather than being
+	 * invisible by omission.
+	 */
+	const DELIBERATE_SPLITS = new Set<string>([
+		// WCAG 2.5.3, the documented counter-example: a full name with a
+		// deliberately shorter tip, because the close button's label has to name
+		// the surface it closes.
+		'FindPanel.svelte: Close find and replace / Close',
+		// The TipWrap'd disabled control: the inner button takes the plain label,
+		// the focusable proxy (which is what a disabled control actually exposes
+		// to AT) takes the richer `accessibleLabel`. Same control, two surfaces,
+		// two names by design.
+		'Toolbar.svelte: accessibleLabel ?? label / label'
+	]);
+
+	it('no tag writes one string into aria-label and data-tip twice', () => {
+		// TWO rules, because there are two spellings and the first version of this
+		// fence only read one of them.
+		//
+		// Rule 1 (the original): a quoted LITERAL on both, identical, is the drift
+		// this fence was written for — `"Row N actions"` written twice with nothing
+		// linking them, so renaming one leaves the other describing a control that
+		// no longer exists. Two DIFFERENT literals are fine, which is why the
+		// counter-example above needs listing rather than the rule banning it.
+		//
+		// Rule 2 (the half that was missing, and the reason the fence was
+		// vacuous): the first version matched `aria-label="([^"]+)"`, which
+		// requires a quoted value, and 19 of the module's 23 labels are `{expr}`.
+		// So it compared exactly ONE pair — the counter-example, which passed —
+		// and every one of the six sites it was written for was invisible.
+		// Splitting any of their `{@const}`s back into two derivations, which is
+		// the original bug, left the suite green. Rule 2 is the inverse
+		// statement: two EXPRESSIONS must be the same expression. That is the
+		// convention itself — "one value, never two writes of one string" — and
+		// unlike the literal rule it is decidable. A mixed pair is undecidable
+		// textually, so it is treated as a split and must be listed above.
 		const offenders: string[] = [];
+		let compared = 0;
 		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
 			const source = readFileSync(path, 'utf8');
 			const base = path.slice(path.lastIndexOf('/') + 1);
 			for (const [tag] of source.matchAll(/<(?:button|a)\b[\s\S]*?>/g)) {
-				const label = /aria-label="([^"]+)"/.exec(tag)?.[1];
-				const tip = /data-tip="([^"]+)"/.exec(tag)?.[1];
-				if (label !== undefined && label === tip) {
-					offenders.push(`${base}: "${label}" on both aria-label and data-tip`);
+				const label = attributeValue(tag, 'aria-label');
+				const tip = attributeValue(tag, 'data-tip');
+				if (label === undefined || tip === undefined) continue;
+				compared++;
+				const described = `${base}: ${label.value} / ${tip.value}`;
+				if (label.form === 'expr' && tip.form === 'expr') {
+					// The convention: ONE expression on both. Same expression is
+					// the good case, and it is what the `{@const}` sites all do.
+					if (label.value !== tip.value && !DELIBERATE_SPLITS.has(described))
+						offenders.push(described);
+					continue;
 				}
+				// Two different LITERALS is the allowed case (WCAG 2.5.3), not a
+				// finding. Identical ones are the drift this fence was written for.
+				if (label.form === 'literal' && tip.form === 'literal') {
+					if (label.value === tip.value) offenders.push(described);
+					continue;
+				}
+				// Mixed: undecidable textually, so treated as a split and stated.
+				if (!DELIBERATE_SPLITS.has(described)) offenders.push(described);
 			}
 		}
 		expect(offenders).toEqual([]);
+		// Non-vacuity. A fence that compares nothing passes, and this one did for
+		// its whole life. Ten today: eight same-expression pairs, the two
+		// deliberate splits above. It can only go UP, since sharing a name is the
+		// convention rather than a deviation from it.
+		expect(compared).toBeGreaterThanOrEqual(10);
 	});
 });
 
@@ -186,21 +366,38 @@ describe('every emitted class is styled by the module', () => {
 		// editor was transparent-but-present before mount, and the ~400px
 		// `min-height` it is meant to hide rendered as a dead gap above the
 		// skeleton — the precise failure the toggle exists to prevent.
+		//
+		// `.svelte` AND `.ts`, because the module does not only write markup:
+		// `code-block-highlight.ts` builds a whole floating surface by
+		// assignment (`className = 'code-lang-menu'`, `'code-lang-opt'`, …) and
+		// `slash-command.svelte.ts` names `sc-portal` the same way. Those
+		// eleven names were invisible here — running this extractor over every
+		// `.ts` in the module used to return an empty set — so a rename on
+		// either side of one of those assignments broke the styling with the
+		// suite green.
 		const offenders: string[] = [];
-		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
-			const source = readFileSync(path, 'utf8');
-			const base = path.slice(path.lastIndexOf('/') + 1);
-			// Scoped Svelte styles compile to `.token.svelte-hash`, so a class
-			// styled in a component's own <style> never appears in the module
-			// stylesheets. Those are self-contained by construction — the
-			// component ships its rule with it — and the slash popup is the
-			// only component with one.
-			if (base === 'SlashCommandList.svelte') continue;
-			for (const token of emittedClasses(source)) {
-				if (!ALL_STYLESHEETS.includes(`.${token}`)) offenders.push(`${base}: .${token}`);
+		let found = 0;
+		for (const ext of ['.svelte', '.ts'] as const) {
+			for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), ext)) {
+				const source = readFileSync(path, 'utf8');
+				const base = path.slice(path.lastIndexOf('/') + 1);
+				// Scoped Svelte styles compile to `.token.svelte-hash`, so a class
+				// styled in a component's own <style> never appears in the module
+				// stylesheets. Those are self-contained by construction — the
+				// component ships its rule with it — and the slash popup is the
+				// only component with one.
+				if (base === 'SlashCommandList.svelte') continue;
+				for (const token of assignedClasses(source, ext)) {
+					if (!definesClass(token)) offenders.push(`${base}: .${token}`);
+					found++;
+					if (!ALL_STYLESHEETS.includes(`.${token}`)) offenders.push(`${base}: .${token}`);
+				}
 			}
 		}
 		expect(offenders).toEqual([]);
+		// Non-vacuity across BOTH halves: a `class` attribute in markup and a
+		// `className`/`classList` assignment in a `.ts` file.
+		expect(found).toBeGreaterThan(100);
 	});
 });
 

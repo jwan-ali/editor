@@ -201,6 +201,81 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
+	it('renders handles for a move whose target is RETARGETED to the shadow host', async () => {
+		// The container gate is a `window`-bound listener, so inside a shadow
+		// root `e.target` arrives as the shadow HOST. The container is inside
+		// that root, so the gate's bare `contains(e.target)` was false for every
+		// in-editor move and `dropHandles()` ran on all of them — the handles
+		// simply never appeared in this topology, silently.
+		//
+		// The real dispatch (rather than `pointerMoveAt`, which defines `target`
+		// by hand) is the point: retargeting is the browser's doing, and a
+		// stubbed target is a value a window listener never sees.
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const root = host.attachShadow({ mode: 'open' });
+		const container = document.createElement('div');
+		root.appendChild(container);
+		const table = makeTable(2, 3);
+		container.appendChild(table);
+		const restore = withRects(
+			[table, ...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+			[
+				TABLE_RECT,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				CELL_RECT(0, 0),
+				CELL_RECT(50, 0),
+				CELL_RECT(100, 0),
+				CELL_RECT(0, 20),
+				CELL_RECT(50, 20),
+				CELL_RECT(100, 20)
+			]
+		);
+		const cellRef: Mount['cellRef'] = { el: table };
+		const { editor } = makeEditor(cellRef);
+		const instance = mount(TableHandles, {
+			target: document.body,
+			props: {
+				editor: null,
+				getEditor: () => editor,
+				runAction: vi.fn(),
+				getContainerEl: () => container
+			}
+		});
+		try {
+			// `<svelte:window>` registers its listeners in an effect, so the
+			// window in which the handler is live is the one after a flush — the
+			// same reason `mountHandles` is `async` and every caller awaits it.
+			await Promise.resolve();
+			// Premise: the composed event's target at the window is the host.
+			const seen: { target: EventTarget | null } = { target: null };
+			const probe = (e: Event) => {
+				seen.target = e.target;
+			};
+			window.addEventListener('pointermove', probe);
+			table.rows[1].cells[1].dispatchEvent(
+				Object.assign(new Event('pointermove', { bubbles: true, composed: true }), {
+					clientX: 60,
+					clientY: 30
+				})
+			);
+			window.removeEventListener('pointermove', probe);
+			expect(seen.target).toBe(host);
+			expect(container.contains(seen.target as Node)).toBe(false);
+
+			await Promise.resolve();
+			// The handles are the component's own overlay, which mounts wherever
+			// the component was mounted (here the body) — what matters is that
+			// the gate let the move through at all.
+			expect(handleButtons()).toHaveLength(2);
+		} finally {
+			await unmount(instance);
+			restore();
+			host.remove();
+		}
+	});
+
 	it('retargets and clears handles from editor selection updates', async () => {
 		const m = await mountHandles();
 		pointerMove(60, 30);

@@ -52,6 +52,31 @@ function pointerMove(target: Element, x = 0, y = 0, buttons = 0): PointerEvent {
 	return e;
 }
 
+/**
+ * Runs `handle` on a pointermove exactly the way production does: dispatched on
+ * a node inside a shadow root, observed by a WINDOW listener, and handled DURING
+ * dispatch.
+ *
+ * `pointerMove` above hand-defines `target` to whatever the test names, which is
+ * how every case in this file has been written — and it is a value the browser
+ * only ever delivers in a light DOM. Inside a shadow root the event is
+ * RETARGETED: a `window` listener sees the shadow HOST, because `target` is
+ * resolved against the tree the listener is attached to. And `composedPath()` is
+ * only populated while the event is being dispatched, so handling it after the
+ * fact would fail a second way and hide the first. Both are the reason the gate
+ * went unnoticed.
+ */
+function dispatchPointerMove(node: Node, handle: (e: PointerEvent) => void, x = 0, y = 0) {
+	const capture = (e: Event) => handle(e as PointerEvent);
+	window.addEventListener('pointermove', capture, { once: true });
+	const e = new Event('pointermove', { bubbles: true, composed: true }) as PointerEvent;
+	Object.defineProperty(e, 'clientX', { value: x });
+	Object.defineProperty(e, 'clientY', { value: y });
+	Object.defineProperty(e, 'buttons', { value: 0 });
+	node.dispatchEvent(e);
+	window.removeEventListener('pointermove', capture);
+}
+
 afterEach(() => {
 	document.body.innerHTML = '';
 });
@@ -147,6 +172,44 @@ describe('hover tracker', () => {
 		} finally {
 			Reflect.deleteProperty(document, 'elementFromPoint');
 		}
+		vi.useRealTimers();
+	});
+
+	it('accepts an in-editor move whose target arrives RETARGETED to the shadow host', () => {
+		// The gate this covers was `containerEl.contains(e.target)`, and `e.target`
+		// is retargeted for a `window` listener: a composed pointermove from
+		// inside a shadow root reaches `window` with the shadow HOST as its
+		// target. The container is inside that root, so the cheap test failed for
+		// every in-editor move — hover-open never armed, with nothing thrown
+		// anywhere. The hit-test seam above was already shadow-aware; the gate in
+		// front of it was not, and it won.
+		//
+		// The stubbed `pointerMove` helper could never see this: it defines
+		// `target` to the in-shadow link, which is a value the browser only
+		// delivers to a listener bound INSIDE the tree.
+		vi.useFakeTimers();
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const root = host.attachShadow({ mode: 'open' });
+		const container = document.createElement('div');
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		container.appendChild(link);
+		root.appendChild(container);
+
+		const { t, opened } = makeTracker({ getContainerEl: () => container });
+		const seen: { target: EventTarget | null } = { target: null };
+		dispatchPointerMove(link, (e) => {
+			seen.target = e.target;
+			t.onWindowPointerMove(e);
+		});
+		// The premise, asserted rather than assumed: jsdom retargets like a
+		// browser does, so this test is really about the tracker and not about a
+		// jsdom quirk.
+		expect(seen.target).toBe(host);
+		expect(container.contains(seen.target as Node)).toBe(false);
+		vi.advanceTimersByTime(editorMenus.showDelay);
+		expect(opened).toEqual([{ type: 'link', el: link }]);
 		vi.useRealTimers();
 	});
 

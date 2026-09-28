@@ -21,7 +21,16 @@ const NO_STEP: [number, number] = [0, 0];
 
 // 1-based cell index → 1-based cell index. Clamped, never wrapped (see the
 // arrow branch): a spatial grid that jumps edge to edge reads as a bug.
+//
+// The non-finite guard is the same rule `roving.ts`'s `wrapIndex` states
+// ("`-1` on empty/non-finite, never a bogus `0`"), and without it `clampCell(NaN)`
+// is `NaN` — `Math.min(10, NaN)` is `NaN` and the `Math.max` does not save it —
+// so the two `querySelector` calls below become `[data-row="NaN"]` and match
+// nothing. `Home`/`End` feed it `tableHover?.rows` through the public setter,
+// which is the one path that can hand this a non-number; the focused-cell path
+// is already guarded by its own `Number.isFinite` test.
 function clampCell(v: number): number {
+	if (!Number.isFinite(v)) return 1;
 	return Math.max(1, Math.min(TABLE_GRID_SIZE, v));
 }
 
@@ -114,7 +123,14 @@ export function createTableGridState(
 			}
 			return;
 		}
-		e.preventDefault();
+		// Nothing to move: do NOT consume the key. `preventDefault()` belongs
+		// BELOW the guard, because a keydown handler that swallows a key it did
+		// not act on takes it away from the browser (and to any other listener)
+		// for nothing — the same defect `handleMenuKeys` had, where a null
+		// container meant the arrows reported "handled" having moved no focus.
+		// The `Home`/`End` branch above is the right model: it has a defined
+		// answer for the no-cell case, so it can consume unconditionally, and
+		// this one does not, so it must not.
 		if (!cell) return;
 		// Cells are 1-based (data-row/data-col). Clamped (not wrapped like menu
 		// roving): a spatial grid that jumps from edge to edge on arrow keys
@@ -123,6 +139,7 @@ export function createTableGridState(
 		const curR = Number(cell.dataset.row);
 		const curC = Number(cell.dataset.col);
 		if (!Number.isFinite(curR) || !Number.isFinite(curC)) return;
+		e.preventDefault();
 		const rr = dr !== 0 ? clampCell(curR + dr) : curR;
 		const cc = dc !== 0 ? clampCell(curC + dc) : curC;
 		tableHover = { rows: rr, cols: cc };

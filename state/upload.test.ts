@@ -134,13 +134,33 @@ describe('upload state', () => {
 	});
 
 	it('destroy aborts a pending pick (unmount with the dialog open releases the input)', async () => {
-		const { state, upload } = makeState();
+		// A LIVE editor, not the suite default `() => null`: the subject here is
+		// the abort releasing the transient input. It used to run editorless and
+		// pass only because the editorless path was a bug — `pickImage` opened the
+		// native dialog anyway with a bare `AbortController` and then dropped the
+		// file, so "no upload" was true for the wrong reason. With that fixed the
+		// editorless case bails before the dialog, which is the next test.
+		const editor = { isDestroyed: false };
+		const { state, upload } = makeState({ getEditor: () => editor });
 		const pending = state.pickImage();
 		expect(document.body.querySelector('input[type="file"]')).not.toBeNull();
 		state.destroy();
 		await pending;
 		expect(document.body.querySelector('input[type="file"]')).toBeNull();
 		expect(upload).not.toHaveBeenCalled();
+	});
+
+	it('pickImage with no live editor never opens the native dialog', async () => {
+		// The half the case above could not reach. Opening the OS file browser
+		// against a missing editor means the user picks a file and gets no status
+		// row, no upload and no explanation — a dialog that cannot do anything is
+		// worse than a refusal, because it looks like it worked.
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const { state, upload } = makeState();
+		await state.pickImage();
+		expect(document.body.querySelector('input[type="file"]')).toBeNull();
+		expect(upload).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalled();
 	});
 
 	it('failed upload arms Retry; retry re-attempts the same file', async () => {

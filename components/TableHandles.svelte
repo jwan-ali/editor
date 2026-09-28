@@ -11,7 +11,7 @@
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
-	import { composedElementFromEvent, setAriaControls } from '../menu-dom';
+	import { composedElementFromEvent, eventInsideContainer, setAriaControls } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { deferDocumentRefocus, focusEditor } from '../panel-focus';
 	import { isPromiseResult } from '../actions';
@@ -19,6 +19,7 @@
 	import { clampCenter, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
 		caretCellInfo,
+		caretTableEl,
 		computeHandles,
 		headerPressedState as headerState,
 		pointerToCell,
@@ -253,16 +254,40 @@
 				return;
 			}
 			// `info.cell` is already index-matched — no second row walk.
-			handlesTableEl = info.tableEl;
 			// One table-rect read, threaded into both consumers (this used to
 			// read it twice on a selection-update frame).
 			const tableRect = info.tableEl.getBoundingClientRect();
+			// Same two disciplines as the pointer path below, which is what
+			// `onPointerMove` was already doing and this was not:
+			//  - `prev` is the EXISTING set, not `[]`. Passing `[]` makes
+			//    `computeHandles` take its no-previous branch and allocate a
+			//    fresh pair on every call, so a keystroke inside one cell
+			//    re-rendered both handle buttons for geometry that did not move.
+			//    `[]` is still right when the table CHANGED — the hysteresis is
+			//    per table, and a stale set must not survive the jump.
+			//  - `preview` is value-compared. `targetBandRect` builds a fresh
+			//    object per call, and a blind assignment invalidates the overlay
+			//    div on every frame.
+			// Both are `$state.raw` fields, so "did not change" is worth
+			// spelling rather than leaving to a fresh-object identity.
+			const freshTable = handlesTableEl !== info.tableEl;
+			handlesTableEl = info.tableEl;
 			handles = computeHandles(
-				[],
+				freshTable ? [] : handles,
 				{ row: info.row, col: info.col, rect: info.cell.getBoundingClientRect() },
 				tableRect
 			);
-			preview = targetBandRect(handles[0], info.tableEl, tableRect);
+			const band = targetBandRect(handles[0], info.tableEl, tableRect);
+			if (
+				!band ||
+				!preview ||
+				preview.x !== band.x ||
+				preview.y !== band.y ||
+				preview.w !== band.w ||
+				preview.h !== band.h
+			) {
+				preview = band;
+			}
 		} catch {
 			clearHandles();
 		}
@@ -296,9 +321,11 @@
 		// without it every pointermove anywhere on the page paid a
 		// `composedPath()` allocation plus a `closest('.tbl-handle, .tbl-bubble')`
 		// walk before the existing `contains` check rejected it. The `hover`
-		// tracker's window listener had the same shape and the same fix.
+		// tracker's window listener had the same shape, so the seam is the same
+		// one: `eventInsideContainer`, because a window listener sees a
+		// retargeted target inside a shadow root (see its docstring).
 		const containerEl = getContainerEl?.();
-		if (containerEl && !containerEl.contains(e.target as Node)) {
+		if (containerEl && !eventInsideContainer(containerEl, e)) {
 			// Still drop: a pointer that left the container must take the handles
 			// and preview with it, or they hover over whatever is underneath.
 			dropHandles();
@@ -314,7 +341,26 @@
 		// or the pointer resting on non-table content).
 		const hovered =
 			target instanceof Element ? (target.closest('table') as HTMLTableElement | null) : null;
-		const tableEl = hovered ?? caretCellInfo(ed)?.tableEl ?? null;
+		// LIVENESS, asked on every move that has no hovered table — and asked
+		// before the cached element, not after. "The caret left the table" is the
+		// one signal that owns the handle reset, so it cannot be answered from a
+		// cache: reading `handlesTableEl` first would keep the handles mounted
+		// after the caret walked out. What made that affordable is that the
+		// question is cheap on its own: `caretTableEl` is the `$from`/`nodeDOM`
+		// half of `caretCellInfo` at O(selection depth), where `caretCellInfo`
+		// adds a full `hasSpans` scan of every cell on top. A pointer resting over
+		// ordinary text is the common case here, and that scan ran per
+		// `pointermove` at 60–120 Hz, usually discarded a few lines below because
+		// the hit test missed.
+		const caretTable = hovered ? null : caretTableEl(ed);
+		if (!hovered && !caretTable) {
+			pointerOverTable = false;
+			clearHandles();
+			return;
+		}
+		// The element itself can come from the last move that had one: it is the
+		// same table, and the liveness check above is what makes the cache safe.
+		const tableEl = hovered ?? handlesTableEl ?? caretTable;
 		if (!tableEl) {
 			pointerOverTable = false;
 			clearHandles();
@@ -363,7 +409,20 @@
 		const tableEl = handlesTableEl;
 		if (!tableEl) return;
 		const band = targetBandRect(handle, tableEl, tableEl.getBoundingClientRect());
-		if (band) preview = band;
+		// Value-compare, like the two other preview writers (`onPointerMove` and
+		// `syncHandlesFromCaret`). `targetBandRect` builds a fresh object per
+		// call, so a blind assignment invalidates the overlay on every
+		// hover/focus event even when the band has not moved — and `preview` is
+		// `$state.raw`, so that write is the whole cost.
+		if (
+			band &&
+			(!preview ||
+				preview.x !== band.x ||
+				preview.y !== band.y ||
+				preview.w !== band.w ||
+				preview.h !== band.h)
+		)
+			preview = band;
 	}
 
 	function resetHandlePreview() {

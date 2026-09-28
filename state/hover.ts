@@ -20,6 +20,7 @@ import { sectionOpensOnHover } from '../editor-menus';
 import {
 	composedElementFromEvent,
 	elementFromPointFor,
+	eventInsideContainer,
 	isDetached,
 	resolveBubbleTarget
 } from '../menu-dom';
@@ -198,27 +199,26 @@ export function createHoverTracker(opts: {
 		// This listener is on `window`, so it sees every pointermove on the page.
 		// `composedElementFromEvent` allocates a `composedPath()` array and then
 		// walks it with `closest` selectors, and `trackHoverTarget` rejects the
-		// result with `containerEl.contains(t)` a few lines below — so before this
-		// gate, moving the mouse anywhere outside the editor paid a path
-		// allocation plus two `closest` walks per event, twice over (this tracker
-		// and `TableHandles`' own window listener). `contains` on the event target
-		// is a pointer-identity check and costs a fraction of that.
+		// result with `containerEl.contains(t)` a few lines below — so without this
+		// gate, moving the mouse anywhere outside the editor paid a path allocation
+		// plus two `closest` walks per event, twice over (this tracker and
+		// `TableHandles`' own window listener).
 		//
-		// Soundness — for the OPEN path only. `composedElementFromEvent`
-		// retargets into a shadow root, but a node inside a shadow tree still
-		// satisfies `containerEl.contains(node)` when the container is in that
-		// same tree, and a node in a DIFFERENT tree is correctly rejected —
-		// which is exactly what the guard below would have decided anyway.
-		// Nothing that `trackHoverTarget` would have acted on is lost.
+		// `eventInsideContainer`, not a bare `contains(e.target)`: a window-bound
+		// listener sees a RETARGETED target inside a shadow root, and the container
+		// is in that root. See its docstring.
 		//
-		// The CLOSE half is a different question and the gate must NOT answer
-		// it, which is why this falls through to `graceCloseHoverMenu` instead
-		// of returning: a hover-opened bubble is open precisely because the
-		// pointer IS on the card, so a move off the card is the clearest
-		// possible "not on it" signal. Skipping it left the bubble stuck open
-		// until a click, Escape or scroll.
+		// Soundness — for the OPEN path only. Retargeting moves the target across a
+		// shadow boundary and the composed read resolves it back, so nothing that
+		// `trackHoverTarget` would have acted on is lost.
+		//
+		// The CLOSE half is a different question and the gate must NOT answer it,
+		// which is why this falls through to `graceCloseHoverMenu` instead of
+		// returning: a hover-opened bubble is open precisely because the pointer IS
+		// on the card, so a move off the card is the clearest possible "not on it"
+		// signal. Skipping it strands the bubble until a click, Escape or scroll.
 		const containerEl = opts.getContainerEl();
-		if (containerEl && !containerEl.contains(e.target as Node)) {
+		if (containerEl && !eventInsideContainer(containerEl, e)) {
 			// A pointer that LEFT the container must drop its armed open timer,
 			// or a bubble opens for a target the pointer abandoned.
 			clearHover();

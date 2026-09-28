@@ -52,8 +52,25 @@ describe('the editable-selector lists are the only spelling of them', () => {
 	// optional-chained (`target?.closest?.(…)`), so a version without it matches
 	// nothing at all — which is exactly how the first attempt at this fence
 	// passed against a live violation.
+	//
+	// THREE things this version had to get right, and all three made it blind
+	// to the drift it was written for:
+	//  - The quote class must include the BACKTICK. Svelte templates hold their
+	//    interpolated selectors in a template literal, so `['"]` alone captured
+	//    none of them — including the very `ContextBubble` guard this fence's
+	//    own comment cites as the violation it was written for.
+	//  - The selector body may not be `[^'"`]*`. Any selector containing a
+	//    QUOTED attribute value is then uncapturable — and
+	//    `[contenteditable="false"]` is precisely the form the comment below
+	//    names as the thing to catch ("the bare attribute is a SUPERSET of the
+	//    flavor list, so it throws nothing, fails no type check, and quietly
+	//    matches `[contenteditable="false"]` too"). The body is now anything up
+	//    to the closing quote.
+	//  - The call is not on one line. Prettier wraps at 100 columns, and a
+	//    wrapped `closest(` puts the selector on the next line with no call on
+	//    it — so the fence has to read a joined statement, not a line.
 	const SELECTOR_CALL =
-		/\b(?:closest|querySelector|querySelectorAll|matches)\s*(?:<[^>]*>)?\??\.??\s*\(\s*(['"`])([^'"`]*)\1/g;
+		/\b(?:closest|querySelector|querySelectorAll|matches)\s*(?:<[^>]*>)?\??\.??\s*\(\s*(['"`])((?:(?!\1)[^])*)\1/g;
 	const INTERPOLATED_PART = /^\$\{(?:CONTENTEDITABLE|TEXT_FIELD)_SELECTOR\}$/;
 	const INTERPOLATES = new RegExp(INTERPOLATED_PART.source.slice(1, -1));
 	/** The editable family, by element or attribute name. */
@@ -74,7 +91,25 @@ describe('the editable-selector lists are the only spelling of them', () => {
 	 * the editable tokens cannot be in the allowance at all. */
 	const ALLOWED_EXTRA = new Set(['a']);
 
+	/**
+	 * Selectors that name an editable element for a STRUCTURAL reason — to find
+	 * that element, not to ask "is this a typing target?".
+	 *
+	 * An exact-string allowance rather than a token class, on the lesson the
+	 * `ALLOWED_EXTRA` history records: an allowance derived from a set that
+	 * OVERLAPS the violation is blind to it. A whole-selector entry cannot
+	 * blanket-allow a hand-written list, because the entry stops matching the
+	 * moment the list is edited — which is the drift this fence exists to catch.
+	 */
+	const STRUCTURAL = new Map<string, string>([
+		[
+			'ul[data-type="taskList"] input[type="checkbox"]',
+			'mount-editor.ts disables task-list checkboxes in readonly so they are not tab stops; it is looking for a specific element, not testing a press'
+		]
+	]);
+
 	function selectorOffense(selector: string): boolean {
+		if (STRUCTURAL.has(selector)) return false;
 		const parts = selector
 			.split(',')
 			.map((part) => part.trim())
@@ -89,21 +124,78 @@ describe('the editable-selector lists are the only spelling of them', () => {
 		return FAMILY.test(selector);
 	}
 
+	/**
+	 * Strip comments and template-literal prose, then hand the fence one
+	 * STATEMENT at a time rather than one line.
+	 *
+	 * Lines were the wrong unit twice over: prettier wraps a selector onto the
+	 * line after `closest(`, so the call and its argument were in different
+	 * lines and neither matched. Comments are excluded by content (a `//` line,
+	 * a `*` line, an HTML comment) because several files legitimately NAME these
+	 * attributes in prose.
+	 */
+	function statements(source: string): string[] {
+		const out: string[] = [];
+		let pending = '';
+		const flush = () => {
+			if (pending) out.push(pending);
+			pending = '';
+		};
+		for (const raw of source.split('\n')) {
+			const line = raw.trim();
+			if (!line) {
+				flush();
+				continue;
+			}
+			if (line.startsWith('//') || line.startsWith('*') || line.startsWith('<!--')) continue;
+			pending = pending ? `${pending} ${line}` : line;
+			// Complete only when the statement is CLOSED. A line ending in `(` is
+			// the wrapped-call case, and flushing there would put the call and its
+			// argument in different statements — which is the blindness being fixed.
+			if (/[;)}]\s*$/.test(pending)) flush();
+		}
+		flush();
+		return out;
+	}
+
 	it('no file outside roving.ts spells an editable selector inline', () => {
 		const offenders: string[] = [];
+		let compared = 0;
 		for (const { base, source } of [...moduleSources('.ts'), ...moduleSources('.svelte')]) {
 			if (base === 'roving.ts') continue;
-			for (const raw of source.split('\n')) {
-				const line = raw.trim();
-				// Comment lines legitimately NAME these attributes in prose —
-				// several do, to explain what a list covers.
-				if (line.startsWith('//') || line.startsWith('*') || line.startsWith('<!--')) continue;
-				for (const [, , selector] of line.matchAll(SELECTOR_CALL)) {
+			for (const statement of statements(source)) {
+				for (const [, , selector] of statement.matchAll(SELECTOR_CALL)) {
+					compared++;
 					if (selectorOffense(selector)) offenders.push(`${base}: '${selector}'`);
 				}
 			}
 		}
 		expect(offenders).toEqual([]);
+		// Non-vacuity: the fence has to be SEEING selectors, or every rule above
+		// is decoration. It is also the assertion that would fail if the
+		// extraction stopped matching Svelte's real syntax.
+		expect(compared).toBeGreaterThan(20);
+	});
+
+	it('sees a quoted-attribute selector and a wrapped call', () => {
+		// The two shapes the pattern above is built for, asserted directly so a
+		// future edit to the regex cannot quietly narrow it back.
+		const probe = [
+			`const a = el.matches('[contenteditable="false"]');`,
+			`const b = el.closest(`,
+			`	'input, textarea'`,
+			`);`,
+			`const c = document.querySelectorAll('ul[data-type="taskList"] input');`
+		].join('\n');
+		const seen = statements(probe).flatMap((s) => [...s.matchAll(SELECTOR_CALL)].map((m) => m[2]));
+		expect(seen).toEqual([
+			'[contenteditable="false"]',
+			'input, textarea',
+			'ul[data-type="taskList"] input'
+		]);
+		// …and each of them is a violation this fence exists to catch, so the
+		// assertion above is not just seeing them.
+		expect(seen.map(selectorOffense)).toEqual([true, true, true]);
 	});
 
 	it('the exported lists still cover every flavor the guard claims', () => {

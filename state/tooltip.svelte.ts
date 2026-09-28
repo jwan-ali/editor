@@ -234,6 +234,15 @@ export function createTooltipState(
 		get tipId() {
 			return TIP_ID;
 		},
+		/**
+		 * The rewire seam for a host whose own controls carry `data-tip`. In this
+		 * module the two internal call sites (the document `pointerover` handler
+		 * and the focus path) are the only callers, so nothing in the repo reaches
+		 * it by name — but `TooltipOverlay` is a component a host can replace, and
+		 * a replacement that wants the module's ownership scoping, the
+		 * `data-ed-theme` clone and the 500 ms touch-quiet window would have to
+		 * re-derive all three.
+		 */
 		showTipFor,
 		hideTip,
 		reclampTip,

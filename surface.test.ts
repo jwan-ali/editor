@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
+import { relative } from 'node:path';
 import * as publicSurface from './index';
 import * as internals from './internals';
 import * as pure from './pure';
@@ -109,6 +110,16 @@ const REWIRING_SEAMS = [
 	// State factories — the whole graph.
 	'createEditorShellState',
 	'createPanelState',
+	// The palette vocabulary travels with the factory. `PALETTE_IDS` is the
+	// source `PaletteId`/`MenuId` are derived from — the thing that makes a fifth
+	// palette a COMPILE error — and the two predicates are how a caller asks
+	// "is this a palette" / "is it the bubble's subordinate one". They were
+	// reachable only by deep import, including from the module's own
+	// `mount-editor.ts` and `Editor.svelte`, so a host replacing either had to
+	// deep-import a path this file calls unsupported.
+	'PALETTE_IDS',
+	'isPaletteMenu',
+	'isCtxPaletteMenu',
 	'createFindState',
 	'createContextMenuState',
 	'createTooltipState',
@@ -158,6 +169,7 @@ const REWIRING_SEAMS = [
 	'mountFromElement',
 	// Table geometry + the header-toggle state walk.
 	'caretCellInfo',
+	'caretTableEl',
 	'cellAtLogicalColumn',
 	'mergeOrSplit',
 	'mergeOrSplitEnabled',
@@ -356,6 +368,10 @@ describe('pure entry point', () => {
  *     cost), which is why `internals` is not a light entry point and `pure` is.
  */
 describe('eager tiptap graph', () => {
+	// MODULE-RELATIVE, not a bare basename. A basename allow-list exempts any
+	// file with that name anywhere under the tree, so a new
+	// `state/code-block-highlight.ts` would inherit the exemption the root file
+	// earns by being the documented rewire.
 	const ALLOWED_STATIC_VALUE_IMPORTS = new Set([
 		'safe-link.ts',
 		'slash-command.svelte.ts',
@@ -368,13 +384,45 @@ describe('eager tiptap graph', () => {
 		// than the whole statement) is what tells them apart.
 		const offenders: string[] = [];
 		for (const file of moduleFiles(__dirname)) {
-			const base = file.slice(file.lastIndexOf('/') + 1);
-			if (ALLOWED_STATIC_VALUE_IMPORTS.has(base)) continue;
+			const rel = relative(__dirname, file);
+			if (ALLOWED_STATIC_VALUE_IMPORTS.has(rel)) continue;
 			for (const clause of valueImportClauses(file)) {
-				offenders.push(`${base}: ${clause}`);
+				offenders.push(`${rel}: ${clause}`);
 			}
 		}
 		expect(offenders).toEqual([]);
+	});
+
+	it('sees every import form the rule is about, including a bare side-effect one', () => {
+		// The fence's own coverage. It could not fail on a side-effect import at
+		// all: the clause pattern needs a `from`, so `import '@tiptap/pm/view';`
+		// was not enumerated — the most value-heavy form, and the one someone is
+		// most likely to add because it reads as inert. Asserted against
+		// synthetic sources so the answer does not depend on the module happening
+		// to contain one.
+		expect(
+			tiptapValueClauses(
+				[
+					`import '@tiptap/pm/view';`,
+					`import type { Editor } from '@tiptap/core';`,
+					`import { type A, B } from '@tiptap/pm/model';`,
+					`export * from '@tiptap/pm/state';`,
+					`export { default } from '@tiptap/pm/table';`,
+					`import { Node } from '@tiptap/pm/model';`,
+					`import { waitFor } from './roving';`,
+					`const p = import('@tiptap/pm/view');`
+				].join('\n')
+			)
+		).toEqual([
+			"side-effect import of '@tiptap/pm/view'",
+			"{ type A, B } from '@tiptap/pm/model'",
+			// `export *` and `export { default }` re-export the binding, so they are
+			// values too — reported by the `from` clause rather than the side-effect
+			// branch, which is why they read differently.
+			'*',
+			"{ default } from '@tiptap/pm/table'",
+			"{ Node } from '@tiptap/pm/model'"
+		]);
 	});
 });
 
@@ -396,14 +444,29 @@ function moduleFiles(dir: string): string[] {
 /** The `from '…'` clauses of every import in a file that bind a VALUE from
  * `@tiptap/*` — i.e. skip clauses whose every specifier is `type`-only. */
 function valueImportClauses(file: string): string[] {
-	const source = readFileSync(file, 'utf8');
+	return tiptapValueClauses(readFileSync(file, 'utf8'));
+}
+
+function tiptapValueClauses(source: string): string[] {
 	const out: string[] = [];
+	// A bare side-effect import (`import '@tiptap/pm/view';`) first. The clause
+	// pattern below requires a `from`, so a statement without one was not even
+	// ENUMERATED — and that form is the most value-heavy of all, since it exists
+	// to pull a whole module for its side effects. `import '@tiptap/pm/view'` is
+	// also the canonical line someone adds next, precisely because it looks inert.
+	for (const [, , specifier] of source.matchAll(/(?:^|\n)\s*import\s+(['"])([^'"]+)\1\s*;?/g)) {
+		if (specifier.startsWith('@tiptap/')) out.push(`side-effect import of '${specifier}'`);
+	}
 	// `import … from '…'` / `export … from '…'`, single- or multi-line.
 	const statements = source.matchAll(
 		/(?:^|\n)\s*(?:import|export)\s+([\s\S]*?)\s*from\s*['"]([^'"]+)['"]/g
 	);
 	for (const [, clause, specifier] of statements) {
 		if (!specifier.startsWith('@tiptap/')) continue;
+		// A clause that STARTS with a quote is the side-effect form above, and its
+		// `from` is the next statement's — letting it through here merged two
+		// statements into one clause and reported a name that exists nowhere.
+		if (/^['"`]/.test(clause.trim())) continue;
 		// Brace part only: a default import or bare namespace is a value by
 		// definition; inside braces, every specifier must be `type`-prefixed for
 		// the clause to be erased.

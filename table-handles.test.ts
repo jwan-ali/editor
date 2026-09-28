@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	caretCellInfo,
 	caretHeaderPressedState,
+	caretTableEl,
 	cellAtLogicalColumn,
 	computeHandles,
 	headerPressedState,
@@ -277,6 +278,60 @@ describe('targetBandRect', () => {
 				CELL_RECT(0, 0)
 			)
 		).toBeNull();
+	});
+});
+
+describe('caretTableEl', () => {
+	// The cheap liveness half, split out because `TableHandles`' pointer path
+	// needs it on EVERY `pointermove` and must not pay `caretCellInfo`'s
+	// rows×cells `hasSpans` scan for an answer it throws away.
+	function mockFrom(depth: number, names: Record<number, string>) {
+		return {
+			depth,
+			node: (d: number) => ({ type: { name: names[d] ?? 'paragraph' } }),
+			before: (d: number) => d
+		};
+	}
+
+	it('answers the same liveness question as caretCellInfo, without the table walk', () => {
+		const table = makeTable(5, 5);
+		document.body.append(table);
+		const cell = table.rows[0].cells[0];
+		let cellReads = 0;
+		for (const row of table.rows) {
+			const cells = row.cells;
+			Object.defineProperty(row, 'cells', {
+				configurable: true,
+				get() {
+					cellReads++;
+					return cells;
+				}
+			});
+		}
+		const inside: unknown = {
+			state: { selection: { $from: mockFrom(1, { 1: 'tableCell' }) } },
+			view: { nodeDOM: () => cell }
+		};
+		expect(caretTableEl(inside as never)).toBe(table);
+		// Zero: it resolves the element and stops. `caretCellInfo` on the same
+		// editor reads every row's cells to decide its fast path.
+		expect(cellReads).toBe(0);
+		expect(caretCellInfo(inside as never)?.tableEl).toBe(table);
+		expect(cellReads).toBeGreaterThan(0);
+
+		// The two agree on "not in a table", which is the whole contract the
+		// pointer path depends on for its handle reset.
+		const outside: unknown = {
+			state: { selection: { $from: mockFrom(1, { 1: 'paragraph' }) } },
+			view: { nodeDOM: () => null }
+		};
+		expect(caretTableEl(outside as never)).toBeNull();
+		expect(caretCellInfo(outside as never)).toBeNull();
+		// And on a torn-down / stub-thin editor, which must be a null rather than
+		// a throw through a `$derived`.
+		expect(caretTableEl({ isDestroyed: true, state: { selection: {} } } as never)).toBeNull();
+		expect(caretTableEl({} as never)).toBeNull();
+		table.remove();
 	});
 });
 
@@ -759,6 +814,55 @@ describe('headerPressedState', () => {
 		expect(headerPressedState(table, 1, 1)).toEqual({ row: false, column: false });
 		// No table at all.
 		expect(headerPressedState(null as never, 1, 1)).toEqual({});
+	});
+
+	it('caretHeaderPressedState walks the table ONCE, not once per question', () => {
+		// The intra-chain duplicate, and it is NOT the cross-caller `caretCellInfo`
+		// duplication the doc declines (three independent callers, each needing
+		// its own memo keyed on document identity). This is one call chain, one
+		// table, one question, with the answer already in hand: `caretCellInfo`
+		// walks every cell to resolve the logical column, and `headerPressedState`
+		// then walked every cell AGAIN to decide the fast path. It runs per
+		// keystroke — the bubble's `headerState` derived depends on `contextMenu`,
+		// which the selection refresh replaces every time.
+		//
+		// Counted, not estimated: instrumenting `row.cells` is the only way to
+		// see a module-private `hasSpans`, and 4x4 gives a small enough number to
+		// pin exactly. The reads are: 4 from `hasSpans` (one `cells` per row), 1
+		// from `cellIndices`' unmerged path, 2 from the row half's
+		// `cells.length` + `cells[i]`, and 2 from the column half before it
+		// breaks on the first non-header row. The old shape added a SECOND
+		// `hasSpans` — 13, not 9 — which is the whole finding: the cost scales
+		// with rows x cells on a per-keystroke path.
+		const table = makeTable(4, 4);
+		document.body.appendChild(table);
+		const cell = table.rows[0].cells[0];
+		let cellReads = 0;
+		for (const row of table.rows) {
+			const cells = row.cells;
+			Object.defineProperty(row, 'cells', {
+				configurable: true,
+				get() {
+					cellReads++;
+					return cells;
+				}
+			});
+		}
+		const editor = {
+			isDestroyed: false,
+			state: {
+				selection: {
+					$from: {
+						depth: 1,
+						node: () => ({ type: { name: 'tableCell' } }),
+						before: () => 1
+					}
+				}
+			},
+			view: { nodeDOM: () => cell }
+		} as never;
+		expect(caretHeaderPressedState(editor)).toEqual({ row: false, column: false });
+		expect(cellReads).toBe(9);
 	});
 
 	it('still resolves a logical column across a rowspan (fast path must not fire)', () => {

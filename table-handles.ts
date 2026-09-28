@@ -189,30 +189,22 @@ function tableLogicalCols(tableEl: HTMLTableElement): number {
 	return cols;
 }
 
-/** Find the table node + the cell the caret sits in. Returns null outside tables.
- * Note: geometry uses logical column spans for merged cells; a nonuniform
- * grid can still have ambiguous DOM geometry until the merge is split. */
-export function caretCellInfo(editor: Editor): {
+/** The caret's cell / row / table, resolved from the selection — the part
+ * `caretCellInfo` and `caretTableEl` share. One `$from` walk, one `nodeDOM`
+ * read, two `closest` calls; no index work and no `hasSpans`.
+ *
+ * Every read of `editor.state.selection` is guarded: this is the shared entry
+ * for the caret-scoped probes, and each caller treats a null return as "no
+ * caret in a table" rather than an error. A host that hands this a
+ * partially-stubbed editor (or a `state` that has already been torn down
+ * mid-destroy) must get that same null, not a TypeError through a
+ * `$derived` — which Svelte reports as a swallowed console error and which
+ * would blank the whole bubble. */
+function caretContext(editor: Editor): {
+	cellEl: HTMLTableCellElement;
+	rowEl: HTMLTableRowElement;
 	tableEl: HTMLTableElement;
-	/** The cell the caret is in — the element every caller actually wanted.
-	 * Returned so they stop re-deriving it (`mergeOrSplitEnabled` walked the
-	 * row a second time for its `colSpan`; `TableHandles` walked it for a rect). */
-	cell: HTMLTableCellElement;
-	/** 1-based */
-	row: number;
-	/** 1-based */
-	col: number;
-	rows: number;
-	/** Lazy: a full table walk. No production caller reads it on a hot path. */
-	readonly cols: number;
 } | null {
-	// Every read of `editor.state.selection` is guarded: this is the shared
-	// entry for the caret-scoped probes, and each caller treats a null return
-	// as "no caret in a table" rather than an error. A host that hands this a
-	// partially-stubbed editor (or a `state` that has already been torn down
-	// mid-destroy) must get that same null, not a TypeError through a
-	// `$derived` — which Svelte reports as a swallowed console error and which
-	// would blank the whole bubble.
 	let $from: {
 		depth: number;
 		node: (d: number) => { type: { name: string } };
@@ -235,34 +227,85 @@ export function caretCellInfo(editor: Editor): {
 			} catch {
 				return null;
 			}
-
 			const cellEl = asTableCell(cellDom);
 			const rowEl = cellEl?.closest('tr');
 			const tableEl = cellEl?.closest('table');
 			if (!cellEl || !rowEl || !tableEl) return null;
-			// Index loops over the LIVE collections. This runs on every
-			// rAF-coalesced bubble refresh (via mergeOrSplitEnabled) and from
-			// the handle hover path, so the previous version's three
-			// `[...rows]` / `[...cells]` spreads per call were pure garbage —
-			// the only allocations in the function.
-			const rowIndex = Array.prototype.indexOf.call(tableEl.rows, rowEl);
-			// One `hasSpans` walk for the whole table, so the common
-			// unmerged case skips the per-row `Set` walk entirely.
-			const indices = cellIndices(tableEl, rowEl, cellEl, rowIndex, hasSpans(tableEl));
-			if (!indices) return null;
-			return {
-				tableEl,
-				cell: cellEl,
-				row: indices.rowIndex + 1,
-				col: indices.colIndex,
-				rows: tableEl.rows.length,
-				get cols() {
-					return tableLogicalCols(tableEl);
-				}
-			};
+			return { cellEl, rowEl, tableEl };
 		}
 	}
 	return null;
+}
+
+/**
+ * The table element the caret is in, or `null` — the CHEAP half of
+ * {@link caretCellInfo}.
+ *
+ * Split out because `TableHandles`' pointer path needs exactly this, on every
+ * `pointermove`, and `caretCellInfo` puts a full `hasSpans` scan (every row ×
+ * every cell) on top of it. The move path is not allowed to use
+ * `caretCellInfo`'s answer as a cache — it has to keep re-deriving, because
+ * "the caret left the table" is the one signal that owns the handle reset, and
+ * a cached element would make the handles survive the caret. So the answer had
+ * to get cheaper rather than cached: this is the liveness read, and it is
+ * O(depth), not O(rows × cells).
+ */
+export function caretTableEl(editor: Editor): HTMLTableElement | null {
+	return caretContext(editor)?.tableEl ?? null;
+}
+
+/** Find the table node + the cell the caret sits in. Returns null outside tables.
+ * Note: geometry uses logical column spans for merged cells; a nonuniform
+ * grid can still have ambiguous DOM geometry until the merge is split. */
+export function caretCellInfo(editor: Editor): {
+	tableEl: HTMLTableElement;
+	/** The cell the caret is in — the element every caller actually wanted.
+	 * Returned so they stop re-deriving it (`mergeOrSplitEnabled` walked the
+	 * row a second time for its `colSpan`; `TableHandles` walked it for a rect). */
+	cell: HTMLTableCellElement;
+	/** 1-based */
+	row: number;
+	/** 1-based */
+	col: number;
+	rows: number;
+	/** Did the table have any `rowSpan`/`colSpan` above 1? The walk
+	 * `caretCellInfo` already performs to resolve the logical column, carried
+	 * out so a caller that needs it a second time on the SAME table does not
+	 * pay for it again — `headerPressedState` is the one that does, and it is
+	 * on a per-keystroke path (the bubble's `headerState` derived depends on
+	 * `contextMenu`, which the selection refresh replaces every keystroke).
+	 * Still not a cache: it is a value for THIS call, not a fact about the
+	 * element, so a merge cannot make it stale. */
+	readonly spanned: boolean;
+	/** Lazy: a full table walk. No production caller reads it on a hot path. */
+	readonly cols: number;
+} | null {
+	const context = caretContext(editor);
+	if (!context) return null;
+	const { cellEl, rowEl, tableEl } = context;
+	// Index loops over the LIVE collections. This runs on every rAF-coalesced
+	// bubble refresh (via mergeOrSplitEnabled) and from the handle hover path,
+	// so the previous version's three `[...rows]` / `[...cells]` spreads per
+	// call were pure garbage — the only allocations in the function.
+	const rowIndex = Array.prototype.indexOf.call(tableEl.rows, rowEl);
+	// One `hasSpans` walk for the whole table, so the common unmerged case
+	// skips the per-row `Set` walk entirely. Read once and carried on the
+	// result, because the callers that go on to ask a second question about the
+	// same table (`headerPressedState`) would otherwise walk every cell again.
+	const spanned = hasSpans(tableEl);
+	const indices = cellIndices(tableEl, rowEl, cellEl, rowIndex, spanned);
+	if (!indices) return null;
+	return {
+		tableEl,
+		cell: cellEl,
+		row: indices.rowIndex + 1,
+		col: indices.colIndex,
+		rows: tableEl.rows.length,
+		spanned,
+		get cols() {
+			return tableLogicalCols(tableEl);
+		}
+	};
 }
 /** Whether the given 1-based row / logical column are header rows/columns —
  * i.e. the `aria-pressed` state of `toggleHeaderRow` / `toggleHeaderColumn`.
@@ -280,10 +323,21 @@ export function caretCellInfo(editor: Editor): {
 export function headerPressedState(
 	tableEl: HTMLTableElement,
 	row: number,
-	col: number
+	col: number,
+	/** The caller's `hasSpans` answer, when it already has one. `caretCellInfo`
+	 * walks the table to resolve the logical column and carries the result, and
+	 * this function needs the same answer — passing it through turns two full
+	 * rows×cells walks per call into one. Omit it and it is derived here, so a
+	 * caller with no prior walk (the band handle) pays nothing extra.
+	 *
+	 * A parameter with a DEFAULT would be evaluated before the `!tableEl` guard
+	 * below, and a null table is a documented input (empty table, detached DOM)
+	 * — `hasSpans(null)` throws. Resolved in the body instead. */
+	spannedAnswer?: boolean
 ): { row?: boolean; column?: boolean } {
 	const none: { row?: boolean; column?: boolean } = {};
 	if (!tableEl) return none;
+	const spanned = spannedAnswer ?? hasSpans(tableEl);
 	try {
 		const rowEl = row > 0 ? tableEl.rows[row - 1] : null;
 		if (rowEl && rowEl.cells.length > 0) {
@@ -297,7 +351,8 @@ export function headerPressedState(
 			none.row = allHeader;
 		}
 		if (col > 0 && tableEl.rows.length > 0) {
-			// ONE `hasSpans` walk decides the whole column. The per-row
+			// ONE `hasSpans` walk decides the whole column — supplied by the
+			// caller, which has already walked the table. The per-row
 			// `cellAtLogicalColumn` call below is O(rows × cells) on its own —
 			// it builds a fresh `occupied` `Set` per row — so the loop was
 			// O(rows² × cells): 7,200 cell visits on a 30×8 table and 20,000 on
@@ -308,7 +363,6 @@ export function headerPressedState(
 			//
 			// Without spans, logical column `col` IS `cells[col - 1]`, so the
 			// question is one `tagName` read per row: O(rows), no allocation.
-			const spanned = hasSpans(tableEl);
 			let allHeader = true;
 			// "Unaddressable" is a third answer, not `false` — see the docstring.
 			// A `col` past the grid width resolves no cell on the first row, and
@@ -349,8 +403,11 @@ export function caretHeaderPressedState(
 	const info = caretCellInfo(editor);
 	if (!info) return null;
 	// `caretCellInfo` reports `row` AND `col` 1-based, matching
-	// `cellAtLogicalColumn`'s column argument — no re-basing here.
-	return headerPressedState(info.tableEl, info.row, info.col);
+	// `cellAtLogicalColumn`'s column argument — no re-basing here. `info.spanned`
+	// is the same table's answer to the question `headerPressedState` would
+	// otherwise walk every cell to answer again, and this runs per keystroke
+	// (the bubble's `headerState` derived depends on `contextMenu`).
+	return headerPressedState(info.tableEl, info.row, info.col, info.spanned);
 }
 
 /**

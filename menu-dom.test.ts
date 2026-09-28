@@ -7,6 +7,7 @@ import {
 	editorMount,
 	composedActiveElement,
 	elementFromPointFor,
+	eventInsideContainer,
 	canHitTestFromPoint,
 	clickTransientAnchor,
 	isDetached,
@@ -256,6 +257,105 @@ describe('composedActiveElement', () => {
 		el.focus();
 		expect(composedActiveElement()).toBe(el);
 		el.remove();
+	});
+});
+
+describe('eventInsideContainer', () => {
+	/** Build `<host><#shadow-root><container><link>>` and return the parts. */
+	function shadowEditor() {
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const root = host.attachShadow({ mode: 'open' });
+		const container = document.createElement('div');
+		const link = document.createElement('a');
+		container.appendChild(link);
+		root.appendChild(container);
+		return { host, root, container, link };
+	}
+
+	/**
+	 * Dispatch a composed pointermove on `node` and report what a WINDOW
+	 * listener sees, deciding DURING dispatch.
+	 *
+	 * Both halves matter. `target` is retargeted across the shadow boundary, and
+	 * `composedPath()` is only populated while the event is in flight — so a
+	 * helper that captured the event and read it afterwards would fail for a
+	 * second, unrelated reason and hide the one under test.
+	 */
+	function atWindow(node: Node, container: Element): { target: Node | null; inside: boolean } {
+		const seen: { target: Node | null; inside: boolean } = { target: null, inside: false };
+		const capture = (e: Event) => {
+			seen.target = e.target instanceof Node ? e.target : null;
+			seen.inside = eventInsideContainer(container, e);
+		};
+		window.addEventListener('pointermove', capture, { once: true });
+		node.dispatchEvent(new Event('pointermove', { bubbles: true, composed: true }));
+		window.removeEventListener('pointermove', capture);
+		return seen;
+	}
+
+	it('accepts an in-container light-DOM target without a composed read', () => {
+		// The cheap half, and the reason the gate is worth having at all: this
+		// must not allocate a `composedPath()` for every pointermove on the page.
+		const container = document.createElement('div');
+		const inner = document.createElement('span');
+		container.appendChild(inner);
+		document.body.appendChild(container);
+		const e = new Event('pointermove', { bubbles: true });
+		Object.defineProperty(e, 'target', { value: inner });
+		// Proves the fast path is the one that ran, not just that it agreed.
+		Object.defineProperty(e, 'composedPath', {
+			value: () => {
+				throw new Error('composed read on the fast path');
+			}
+		});
+		expect(eventInsideContainer(container, e)).toBe(true);
+		container.remove();
+	});
+
+	it('rejects a target outside the container', () => {
+		const container = document.createElement('div');
+		const outside = document.createElement('div');
+		document.body.append(container, outside);
+		const e = new Event('pointermove', { bubbles: true });
+		Object.defineProperty(e, 'target', { value: outside });
+		expect(eventInsideContainer(container, e)).toBe(false);
+		container.remove();
+		outside.remove();
+	});
+
+	it('accepts a retargeted shadow-DOM move, which the bare contains() rejects', () => {
+		// The reason this seam exists. `e.target` at a window listener is the
+		// shadow HOST; the container is inside that root; so `contains(e.target)`
+		// is false for every in-editor move, and the two window-bound pointer
+		// gates silently stopped tracking anything in this topology.
+		const { host, container, link } = shadowEditor();
+		const seen = atWindow(link, container);
+		expect(seen.target).toBe(host);
+		expect(container.contains(seen.target!)).toBe(false);
+		expect(seen.inside).toBe(true);
+		host.remove();
+	});
+
+	it('still rejects a move that genuinely left the container', () => {
+		// The fix must not turn the gate into "always accept": the composed read
+		// only resolves to something the container holds when the event really
+		// originated inside it. `siblingOf` is in the same shadow root, so this
+		// is the case a "just unwrap the retargeting" fix would get wrong.
+		const { host, root, container } = shadowEditor();
+		const outside = document.createElement('div');
+		root.appendChild(outside);
+		expect(atWindow(outside, container).inside).toBe(false);
+		host.remove();
+	});
+
+	it('rejects a null target rather than throwing', () => {
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const e = new Event('pointermove', { bubbles: true });
+		Object.defineProperty(e, 'target', { value: null });
+		expect(eventInsideContainer(container, e)).toBe(false);
+		container.remove();
 	});
 });
 

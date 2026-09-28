@@ -31,6 +31,17 @@ import { createTimeout } from './defer';
  * bubble's flash predicate asks the same question from the component side. */
 export type ContextMenuIdentity = Pick<ContextMenuTarget, 'type' | 'el'>;
 
+/** One read of where the selection is, in both the shapes the two consumers
+ * need: the box (for the visibility check and the vertical flip) and the range
+ * (for the target's identity). Produced only by `readSelectionGeometry`, and
+ * threaded by `repositionContextMenu` so a frame costs one `coordsAtPos` pair
+ * rather than two. */
+type SelectionGeometry = {
+	box: { top: number; bottom: number; left: number; right: number };
+	from: number;
+	to: number;
+};
+
 /**
  * Is `a` the SAME bubble target as `b` — same type AND same element?
  *
@@ -196,13 +207,18 @@ export function createContextMenuState(opts: {
 	function currentLinkDraftTarget(): LinkDraftTarget {
 		if (contextMenu?.type === 'link') return { anchor: contextMenu.el, from: null, to: null };
 		try {
-			const selection = opts.getEditor()?.state.selection;
+			// `liveEditor`, like every decision point in this file: a destroyed
+			// editor's `state` is a teardown artefact, and the alternative is a
+			// draft target built from positions that no longer exist.
+			const selection = liveEditor(opts.getEditor())?.state.selection;
 			return {
 				anchor: null,
 				from: typeof selection?.from === 'number' ? selection.from : null,
 				to: typeof selection?.to === 'number' ? selection.to : null
 			};
 		} catch {
+			// Torn-down editor: there is no draft to keep, so the form opens empty
+			// rather than pre-seeded from a stale range.
 			return { anchor: null, from: null, to: null };
 		}
 	}
@@ -311,7 +327,11 @@ export function createContextMenuState(opts: {
 		// above; the one case it cannot cover is a bubble opening with no
 		// prior bubble, which is the panel-slot toolbar link form sitting
 		// open behind it. Reads the pre-write `noPriorBubble` for the same
-		// reason `replacesTarget` does — after line 159 this is always false.
+		// reason `replacesTarget` does — after the `contextMenu = menu` below this
+		// is always false. (The old cross-reference here was a bare line number,
+		// and it had drifted by more than a hundred lines: a line number is not a
+		// reference that survives an edit, and this is the one a reader is most
+		// likely to trust, since it documents an ordering invariant.)
 		const imageTakesOver = menu !== null && noPriorBubble && menu.type === 'image';
 		if (!menu || replacesTarget || imageTakesOver) {
 			contextLinkOpen = false;
@@ -377,37 +397,66 @@ export function createContextMenuState(opts: {
 		else if (type === 'image') linkHref = '';
 	}
 
-	/** Selection geometry → bubble position: shared by the open path
-	 * (refreshContextMenu) and the reposition path (repositionContextMenu) —
-	 * coords read, midpoint x, and the flipAboveBelow rule live here once. */
-	function placeAtSelection(
-		editor: Editor,
-		base: { type: 'text' | 'link' | 'image'; el: HTMLElement; href?: string; src?: string }
-	): ContextMenuTarget | null {
-		const { selection } = editor.state;
-		let from;
-		let to;
+	/** The selection's on-screen box plus the range it came from, or `null`
+	 * when the view cannot produce one (destroyed/detached).
+	 *
+	 * Its own function because TWO decisions need it and `coordsAtPos` is the
+	 * layout-forcing read: "is the anchor still visible" and "where does the
+	 * bubble go". `repositionContextMenu` runs from the capture-phase window
+	 * scroll/resize bundle — once per frame for as long as a text bubble is open,
+	 * on every scroller on the page — so the two callers share one read rather
+	 * than taking two. The range rides along because it is part of the target's
+	 * identity (`selFrom`/`selTo`, `sameContextMenu`). */
+	function readSelectionGeometry(editor: Editor): SelectionGeometry | null {
 		try {
-			from = editor.view.coordsAtPos(selection.from);
-			to = editor.view.coordsAtPos(selection.to);
+			const { from, to } = editor.state.selection;
+			const start = editor.view.coordsAtPos(from);
+			const end = editor.view.coordsAtPos(to);
+			return {
+				box: {
+					top: Math.min(start.top, end.top),
+					bottom: Math.max(start.bottom, end.bottom),
+					left: Math.min(start.left, end.left),
+					right: Math.max(start.right, end.right)
+				},
+				from,
+				to
+			};
 		} catch {
 			// Destroyed/detached view — the caller drops the bubble.
 			return null;
 		}
-		const { y, below } = flipAboveBelow(
-			{ top: Math.min(from.top, to.top), bottom: Math.max(from.bottom, to.bottom) },
-			CONTEXT_MENU_FLIP_PX
-		);
-		// The selection range rides along as part of the target's identity —
-		// see `ContextMenuTarget.selFrom` and `sameContextMenu`.
+	}
+
+	/** Geometry → bubble position, from a geometry the caller already holds. */
+	function placeAtSelectionGeometry(
+		geometry: SelectionGeometry,
+		base: { type: 'text' | 'link' | 'image'; el: HTMLElement; href?: string; src?: string }
+	): ContextMenuTarget {
+		const { box, from, to } = geometry;
+		const { y, below } = flipAboveBelow(box, CONTEXT_MENU_FLIP_PX);
 		return {
 			...base,
-			x: (from.left + to.right) / 2,
+			x: (box.left + box.right) / 2,
 			y,
 			below,
-			selFrom: selection.from,
-			selTo: selection.to
+			selFrom: from,
+			selTo: to
 		};
+	}
+
+	/** Selection geometry → bubble position: shared by the open path
+	 * (refreshContextMenu, openTableMenu) and the reposition path
+	 * (repositionContextMenu) — coords read, midpoint x, and the flipAboveBelow
+	 * rule live here once. The reposition path does NOT come through here: it
+	 * reads the geometry itself so `anchorIsVisible` can share the same one. */
+	function placeAtSelection(
+		editor: Editor,
+		base: { type: 'text' | 'link' | 'image'; el: HTMLElement; href?: string; src?: string }
+	): ContextMenuTarget | null {
+		const geometry = readSelectionGeometry(editor);
+		if (!geometry) return null;
+		return placeAtSelectionGeometry(geometry, base);
 	}
 
 	function openTableMenu(): boolean {
@@ -426,9 +475,12 @@ export function createContextMenuState(opts: {
 		if (!editor || !editor.isActive('table')) return false;
 		const containerEl = opts.getContainerEl();
 		if (!containerEl) return false;
-		activeContextEl = null;
+		// After the fallible placement, for the reason the same ordering note
+		// gives in `refreshContextMenu`: clearing the anchor first stranded an
+		// open link/image bubble on a null one whenever `coordsAtPos` threw.
 		const menu = placeAtSelection(editor, { type: 'text', el: containerEl });
 		if (!menu) return false;
+		activeContextEl = null;
 		setMenu(menu);
 		return true;
 	}
@@ -452,13 +504,21 @@ export function createContextMenuState(opts: {
 			if (!editor.state.selection.empty) {
 				const containerEl = opts.getContainerEl();
 				if (!containerEl) return;
-				activeContextEl = null;
 				// Destroyed view: coordsAtPos fails inside rAF — drop the bubble.
+				//
+				// The anchor is cleared AFTER the placement. `placeAtSelection` can
+				// return null, and clearing first left an OPEN link/image bubble with a
+				// nulled `activeContextEl` — which inverts both guards that key on that
+				// field: `anchorIsVisible` skips its container-clipping check, and
+				// `repositionContextMenu` runs neither branch, so the bubble freezes and
+				// never closes on a detached anchor. A write that has to be paired with
+				// a fallible call belongs after it.
 				const menu = placeAtSelection(editor, {
 					type: 'text',
 					el: containerEl
 				});
 				if (!menu) return;
+				activeContextEl = null;
 				// A replacement here costs two forced layouts above plus a fresh
 				// `$state.raw` identity, and every replacement invalidates the
 				// bubble's `actions` / `tableActions` deriveds (two arrays and
@@ -516,32 +576,25 @@ export function createContextMenuState(opts: {
 	 * scrolled out of the card can still sit in the viewport — there it must
 	 * close, not float over the toolbar/chrome. (The check itself lives in
 	 * placement.ts.) Two rect reads per call, both inside the
-	 * `repositionContextMenu` caller's coalesced frame. */
-	function anchorIsVisible(): boolean {
+	 * `repositionContextMenu` caller's coalesced frame.
+	 *
+	 * `textGeometry` is the caller's single `coordsAtPos` read, passed in rather
+	 * than re-read here: the same box decides where the bubble goes two lines
+	 * later, and reading it in both places was four layout-forcing calls a
+	 * frame. `null` — the view could not produce one — is a close for a text
+	 * bubble (it is the same answer the old `catch { return false }` gave, now
+	 * named at the read that failed) and irrelevant for the other two, whose
+	 * anchor is an element. */
+	function anchorIsVisible(textGeometry: SelectionGeometry | null): boolean {
 		const containerEl = opts.getContainerEl();
 		const containerRect = containerEl?.getBoundingClientRect();
 		if (!containerRect) return false;
 		if (activeContextEl && activeContextEl !== containerEl) {
 			return anchorVisibleInContainer(activeContextEl.getBoundingClientRect(), containerRect);
 		}
-		const editor = opts.getEditor();
-		if (contextMenu?.type === 'text' && editor) {
-			try {
-				const { from, to } = editor.state.selection;
-				const start = editor.view.coordsAtPos(from);
-				const end = editor.view.coordsAtPos(to);
-				return anchorVisibleInContainer(
-					{
-						top: Math.min(start.top, end.top),
-						bottom: Math.max(start.bottom, end.bottom),
-						left: Math.min(start.left, end.left),
-						right: Math.max(start.right, end.right)
-					},
-					containerRect
-				);
-			} catch {
-				return false;
-			}
+		if (contextMenu?.type === 'text') {
+			if (!textGeometry) return false;
+			return anchorVisibleInContainer(textGeometry.box, containerRect);
 		}
 		return true;
 	}
@@ -565,28 +618,12 @@ export function createContextMenuState(opts: {
 
 	function repositionContextMenu() {
 		if (!contextMenu) return;
-		if (!anchorIsVisible()) {
-			setMenu(null);
+		if (contextMenu.type === 'text') {
+			repositionTextBubble();
 			return;
 		}
-		if (contextMenu.type === 'text') {
-			const editor = liveEditor(opts.getEditor());
-			if (!editor) return;
-			if (editor.state.selection.empty) {
-				setMenu(null);
-				return;
-			}
-			// Shared bubble rule (placement.ts): sit above, flip below near the top.
-			// A null placement (destroyed view) drops the bubble.
-			const next = placeAtSelection(editor, contextMenu);
-			if (!next) {
-				setMenu(null);
-				return;
-			}
-			// Capture the OLD identity before the funnel write, same ordering
-			// rule `setMenu` documents for its own predicates.
-			if (!movedTo(next)) return;
-			setMenu(next);
+		if (!anchorIsVisible(null)) {
+			setMenu(null);
 			return;
 		}
 		if (activeContextEl) {
@@ -603,6 +640,36 @@ export function createContextMenuState(opts: {
 			if (!movedTo(next)) return;
 			setMenu(next);
 		}
+	}
+
+	/**
+	 * The text-selection bubble's reposition — its own function so the ONE
+	 * selection read can be threaded through both decisions, and so it is only
+	 * read for a target that needs it: a link/image bubble is anchored to an
+	 * element and takes none of this.
+	 */
+	function repositionTextBubble() {
+		// A destroyed or missing editor means no geometry, and a missing geometry
+		// is a close — named at the read that failed rather than at each consumer.
+		const editor = liveEditor(opts.getEditor());
+		const geometry = editor ? readSelectionGeometry(editor) : null;
+		if (!anchorIsVisible(geometry)) {
+			setMenu(null);
+			return;
+		}
+		// `anchorIsVisible` returns false for a text bubble without a geometry,
+		// so the two are in lockstep past this point.
+		if (!editor || !geometry) return;
+		if (editor.state.selection.empty) {
+			setMenu(null);
+			return;
+		}
+		// Shared bubble rule (placement.ts): sit above, flip below near the top.
+		const next = placeAtSelectionGeometry(geometry, contextMenu!);
+		// Capture the OLD identity before the funnel write, same ordering
+		// rule `setMenu` documents for its own predicates.
+		if (!movedTo(next)) return;
+		setMenu(next);
 	}
 
 	function onDocPointerDown(
@@ -652,6 +719,9 @@ export function createContextMenuState(opts: {
 				const attrs = editor.getAttributes('image');
 				alt = typeof attrs.alt === 'string' ? attrs.alt : '';
 			} catch {
+				// Editor torn down between the liveness check and the read: there
+				// is no image to retitle, so the action declines rather than
+				// opening an alt form seeded from nothing.
 				return false;
 			}
 			contextImageAlt = alt;
@@ -681,6 +751,10 @@ export function createContextMenuState(opts: {
 					)
 						return false;
 				} catch {
+					// `posAtDOM` throws on a detached DOM, and the chain throws on a
+					// destroyed editor — both mean the caret could not be parked on
+					// the anchor, so the link form must not open (it would seed from
+					// a selection that is not where the link is).
 					return false;
 				}
 				hover.clearTimers();
@@ -820,7 +894,11 @@ export function createContextMenuState(opts: {
 		if (destroyed) return;
 		if (opts.getReadonly()) return;
 		const epoch = ++linkFormEpoch;
-		const editor = opts.getEditor();
+		// `liveEditor`, like every other read of the instance in this file. The
+		// teardown latch above is the coarse guard; this is the one that catches a
+		// destroy that lands between the latch and here, where the form would
+		// otherwise seed itself from a destroyed editor's attributes.
+		const editor = liveEditor(opts.getEditor());
 		const target = currentLinkDraftTarget();
 		const keepDraft = mode === 'accumulate' && sameLinkDraftTarget(linkDraftTarget, target);
 		let editorHref = '';
@@ -1061,6 +1139,17 @@ export function createContextMenuState(opts: {
 		onDocPointerDown,
 		onDocPointerUp,
 		runMenuAction,
+		/**
+		 * The rewire seam for the shared link form: the toolbar trigger, the
+		 * preview card's Edit and the two registry actions all reach it INDIRECTLY
+		 * (through `runMenuAction`'s `editLink` / `link` branches), so nothing in
+		 * this repo calls it by name — but a host replacing `Editor.svelte` and
+		 * wiring its own trigger needs exactly this entry point, and a
+		 * hand-rolled equivalent would have to re-derive the epoch guard, the
+		 * `accumulate` vs `replace` seeding rule and the focus target. It is on
+		 * the same grounds as the two `*Deferred` members below and unlike
+		 * `flushFindTerm`, which had no host that wanted it either.
+		 */
 		openLinkForm,
 		panelHooks
 	};

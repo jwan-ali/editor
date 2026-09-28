@@ -20,6 +20,7 @@ import { Extension, type Editor, type Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
 import Suggestion, { exitSuggestion, type SuggestionProps } from '@tiptap/suggestion';
 import { mount, unmount, type Component } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import {
 	Heading1,
 	Heading2,
@@ -335,9 +336,10 @@ export const slashCommands: SlashCommandItem[] = [
 export function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
 	const q = normalizeFilterQuery(query);
 	if (!q) return items;
+	const index = catalogIndex(items);
 	const scored: { item: SlashCommandItem; score: number }[] = [];
 	for (const item of items) {
-		const title = normalizeFilterQuery(item.title);
+		const title = index.get(item)?.title ?? normalizeFilterQuery(item.title);
 		if (title.startsWith(q)) {
 			scored.push({ item, score: 3 });
 			continue;
@@ -346,15 +348,57 @@ export function filterCommands(items: SlashCommandItem[], query: string): SlashC
 			scored.push({ item, score: 2 });
 			continue;
 		}
-		if (
-			normalizeFilterQuery(item.description).includes(q) ||
-			item.keywords?.some((k) => normalizeFilterQuery(k).includes(q))
-		) {
+		const keywords = index.get(item)?.keywords;
+		if (index.get(item)?.description.includes(q) || keywords?.some((k) => k.includes(q))) {
 			scored.push({ item, score: 1 });
 		}
 	}
 	// Stable: equal scores keep catalog order (spec-guaranteed since ES2019).
 	return scored.sort((a, b) => b.score - a.score).map((s) => s.item);
+}
+
+/** One item's normalised fields, so the filter does not re-normalise the whole
+ * catalog per keystroke. */
+type NormalizedItem = {
+	title: string;
+	description: string;
+	keywords?: string[];
+};
+
+/** Normalised fields for a catalog, keyed by ITEM IDENTITY and cached against
+ * the ARRAY identity.
+ *
+ * `filterCommands` runs on every keystroke of the slash query, and
+ * `normalizeFilterQuery` is two regex executions plus a `String.normalize` plus
+ * ~5 intermediate strings per field. At the built-in catalog's 13 rows × 3
+ * fields that is ~130 regex runs and ~325 allocations per keystroke, over
+ * values that are module constants and never change.
+ *
+ * Keyed on the array, not the module: `items` is host-overridable through
+ * `addOptions`, so a host that swaps the catalog gets its own index, and two
+ * editors on a page with different catalogs cannot read each other's. A `WeakMap`
+ * so a discarded catalog is collectable. The fallback (`?? normalize…`) is what
+ * a caller pays when it passes items the cache has not seen — the exported
+ * function stays correct for an array literal, at the old cost.
+ */
+const catalogCache = new WeakMap<SlashCommandItem[], SvelteMap<SlashCommandItem, NormalizedItem>>();
+
+function catalogIndex(items: SlashCommandItem[]): Map<SlashCommandItem, NormalizedItem> {
+	const cached = catalogCache.get(items);
+	if (cached) return cached;
+	// `SvelteMap` because the project lint requires one for a mutable built-in. Nothing
+	// reads this reactively — it is a plain cache — but the rule is about the type,
+	// not the intent.
+	const built = new SvelteMap<SlashCommandItem, NormalizedItem>();
+	for (const item of items) {
+		built.set(item, {
+			title: normalizeFilterQuery(item.title),
+			description: normalizeFilterQuery(item.description),
+			keywords: item.keywords?.map(normalizeFilterQuery)
+		});
+	}
+	catalogCache.set(items, built);
+	return built;
 }
 
 /** Lowercase + strip diacritics + collapse whitespace runs. `normalize('NFD')`
