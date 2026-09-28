@@ -170,12 +170,17 @@ describe('pageContentToDocx', () => {
 		// RangeError: Maximum call stack size exceeded inside the walkers,
 		// which escaped as a 500 rather than the documented empty-document
 		// fallback. The depth cap degrades it to a truncated (still valid) export.
-		let node: Record<string, unknown> = {
-			type: 'paragraph',
-			content: [{ type: 'text', text: 'x' }]
-		};
-		for (let i = 0; i < 3_000; i++) node = { type: 'blockquote', content: [node] };
-		const buf = await pageContentToDocx(JSON.stringify({ type: 'doc', content: [node] }), 'Deep');
+		//
+		// The payload is assembled as the STRING the route actually hands over,
+		// because `JSON.stringify` is itself recursive in V8 and threw
+		// `RangeError` on a 3k-deep object: the test failed in its own fixture,
+		// one expression short of ever calling `pageContentToDocx`. `JSON.parse`
+		// — the parse the exporter actually does — is iterative and takes 3k
+		// without complaint.
+		const leaf = JSON.stringify({ type: 'paragraph', content: [{ type: 'text', text: 'x' }] });
+		const open = '{"type":"blockquote","content":[';
+		const nested = `${open.repeat(3_000)}${leaf}${']}'.repeat(3_000)}`;
+		const buf = await pageContentToDocx(`{"type":"doc","content":[${nested}]}`, 'Deep');
 		expect(buf.subarray(0, 2).toString()).toBe('PK');
 	});
 

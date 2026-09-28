@@ -941,8 +941,22 @@ describe('handlePaste / handleDrop', () => {
 		// recursive version recursed to the stack limit on a payload of tens of
 		// thousands of nested `<div>`s — and that throw was caught and degraded to
 		// `false`, i.e. "swallow the user's text and upload only the image".
+		//
+		// Depth 2000, down from 5000, and the number is a cost decision rather than
+		// a threshold: jsdom's parse is superlinear in NESTING depth (same node
+		// count, measured here: 500 deep → 190ms, 2000 → 1.2s, 5000 → 6.3s, while
+		// 5000 SIBLING divs parse in 155ms — it is the ancestor chain that costs),
+		// so 5000 spent 6.5s of a 5s budget inside `DOMParser.parseFromString` and
+		// timed out. 2000 is still 20× the walk cap.
+		//
+		// It does not have to be the depth that overflows a recursive walk, because
+		// no affordable depth is: in Node that threshold sits near 6000 (a
+		// hand-rolled recursive walk survives 5000 and throws at 6000), so this
+		// test was never a stack-overflow probe. What pins the bound the cap
+		// provides is the visit-count test below; this one is about the ANSWER on a
+		// large payload — text found ⇒ mixed payload ⇒ the default paste still runs.
 		const { onImageFiles, props } = await wire();
-		const deep = `${'<div>'.repeat(5000)}text${'</div>'.repeat(5000)}`;
+		const deep = `${'<div>'.repeat(2000)}text${'</div>'.repeat(2000)}`;
 		const handled = props.handlePaste({}, { clipboardData: payload([image('a.png')], deep) });
 		// Text found ⇒ mixed payload ⇒ default paste still runs. (`body`'s own
 		// `textContent` sees the whole subtree, so this returns on the first
@@ -990,6 +1004,10 @@ describe('handlePaste / handleDrop', () => {
 		// own overhead here, but the property that matters is that a 10x deeper
 		// payload costs the same. With the cap lifted the second number is
 		// ~10x the first, which is exactly what this catches.
+		//
+		// 140 and 1400 rather than 500 and 5000, for the jsdom parse cost the
+		// previous depths cost at the top of this `describe` — the 10x RATIO is
+		// what carries the assertion, and it is preserved exactly.
 		const original = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
 		let reads = 0;
 		Object.defineProperty(Node.prototype, 'textContent', {
@@ -1010,8 +1028,8 @@ describe('handlePaste / handleDrop', () => {
 				expect(onImageFiles).toHaveBeenCalledTimes(1);
 				return reads;
 			}
-			const shallow = await walkDepth(MAX_CONTENT_WALK_DEPTH + 400);
-			const deep = await walkDepth((MAX_CONTENT_WALK_DEPTH + 400) * 10);
+			const shallow = await walkDepth(MAX_CONTENT_WALK_DEPTH + 40);
+			const deep = await walkDepth((MAX_CONTENT_WALK_DEPTH + 40) * 10);
 			// Both are capped, and the cost is the SAME — not merely bounded.
 			expect(shallow).toBe(deep);
 			// Sanity that the counter is really counting the walk, and that the
