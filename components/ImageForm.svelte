@@ -3,6 +3,7 @@
 	import type { WithEditor } from '../actions';
 	import { escapeToClose } from '../panel-focus';
 	import { createFormIds } from '../state/form-ids.svelte';
+	import { PROSE_INPUT_ATTRS } from '../constants';
 
 	let {
 		alt = $bindable(''),
@@ -62,9 +63,7 @@
 		aria-label={inputId ? undefined : 'Image alt text'}
 		class="ed-in"
 		placeholder="Describe the image"
-		autocomplete="off"
-		autocapitalize="off"
-		spellcheck="true"
+		{...PROSE_INPUT_ATTRS}
 		aria-invalid={error ? true : undefined}
 		aria-describedby={error ? errorId : undefined}
 		oninput={() => (error = false)}

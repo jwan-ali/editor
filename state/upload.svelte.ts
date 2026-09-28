@@ -152,14 +152,33 @@ export function createUploadState(opts: {
 		armStatusTimer();
 	}
 
+	/** Put the status row into the RETRYABLE state: the fade is disarmed for
+	 * good, and the focus re-arm budget is back to zero.
+	 *
+	 * The two statements are a unit, not a pair that happens to sit together.
+	 * `armStatusTimer`'s focus guard re-arms the fade up to `MAX_STATUS_REARMS`
+	 * times while a keyboard user sits on the row, which is what stops a
+	 * focused row from churning a timer forever; disarming the fade while
+	 * LEAVING that budget spent would let the next `resumeStatusExpiry` (on
+	 * blur) clear a row the user is still working on. Resetting the budget
+	 * without disarming would be the same bug in the other order — a retryable
+	 * row has to survive its own focus cycle.
+	 *
+	 * It was written out verbatim at two failure sites and as a third variant
+	 * in `clearStaleStatus`, so a fourth retryable branch added one of the two
+	 * statements and nothing said so. */
+	function markStatusRetryable() {
+		pauseStatusExpiry();
+		statusRearms = 0;
+	}
+
 	/** Clear a stale status when a new upload starts, without touching the
 	 * failure slot separately — the caller resets `failedFiles` explicitly. */
 	function clearStaleStatus() {
-		pauseStatusExpiry();
 		// A new upload starts a fresh re-arm budget; the old row's backstop
 		// count must not carry over (it exists to stop a focused row from
 		// churning its timer forever).
-		statusRearms = 0;
+		markStatusRetryable();
 		imageStatus = null;
 		imageStatusKind = 'error';
 	}
@@ -320,10 +339,9 @@ export function createUploadState(opts: {
 			// nowhere to show it.
 			if (!ok && !destroyed && !signal.aborted && liveEditor(editor)) {
 				failedFiles = [file];
-				// Retryable row: disarm the fade (it never fades while a failed
-				// set is pending) and reset the re-arm budget.
-				pauseStatusExpiry();
-				statusRearms = 0;
+				// Retryable row: the fade never runs while a failed set is
+				// pending, and the budget it would have spent starts over.
+				markStatusRetryable();
 			} else if (ok) {
 				failedFiles = [];
 				if (!destroyed) showImageStatus(IMAGE_INSERTED_MESSAGE, 'success');
@@ -373,9 +391,8 @@ export function createUploadState(opts: {
 				showImageStatus(
 					inserted > 0 ? `${inserted} of ${files.length} images inserted — ${error}` : error
 				);
-				// Retryable: disarm the fade like the single-file path.
-				pauseStatusExpiry();
-				statusRearms = 0;
+				// Retryable, like the single-file path above.
+				markStatusRetryable();
 			} else if (inserted > 0) {
 				// No separate `inserted === files.length` branch:
 				// `imagesInsertedMessage` interpolates the count, so both
@@ -428,11 +445,12 @@ export function createUploadState(opts: {
 			controller.abort();
 		}
 		leases.clear();
-		pauseStatusExpiry();
 		// `destroy`, not `clear`: a callback that re-arms itself (the focus
 		// guard) would otherwise re-arm after teardown and pin the status row
-		// open forever.
+		// open forever. `destroy` also clears, so this is the whole teardown —
+		// a `pauseStatusExpiry()` above it was a redundant second clear.
 		statusTimer.destroy();
+		statusRearms = 0;
 		imageStatus = null;
 		imageStatusKind = 'error';
 		failedFiles = [];

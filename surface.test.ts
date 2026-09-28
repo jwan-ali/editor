@@ -82,6 +82,13 @@ const PUBLIC_SURFACE = [
 	'TEXT_COLORS',
 	'HIGHLIGHT_COLORS',
 	'COLOR_NAMES',
+	// --- Form-field attribute blocks ---
+	// A host composing its own form surface needs the same no-autocorrect
+	// contract the module's own inputs use, and hand-copying the four
+	// attributes is exactly the drift `constants.ts` now prevents. On the
+	// barrel because `constants.ts` is tiptap-free and these are too.
+	'PLAIN_TEXT_INPUT_ATTRS',
+	'PROSE_INPUT_ATTRS',
 	// --- Extension sets ---
 	'createClientExtensions',
 	'createExportExtensions',

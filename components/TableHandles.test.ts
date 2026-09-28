@@ -545,6 +545,34 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
+	it('clears the preview when the focused handle’s band no longer exists', async () => {
+		// The polarity contract. `targetBandRect` returns null for a handle
+		// whose row is gone (deleted, or an index past the grid), and every
+		// writer must treat that as "clear the preview". The handle-focus
+		// writer used to SKIP a null band and keep painting the previous row's
+		// rect, so a keyboard user who tabbed onto a handle and then deleted
+		// that row was left with a translucent band over nothing.
+		const m = await mountHandles();
+		pointerMove(60, 30); // row 2, col 2
+		await Promise.resolve();
+		expect(document.body.querySelector('.tbl-preview')).not.toBeNull();
+
+		const rowHandle = handleButtons()[0]!;
+		expect(rowHandle.getAttribute('aria-label')).toBe('Row 2 actions');
+		rowHandle.dispatchEvent(new Event('focus', { bubbles: false }));
+		await Promise.resolve();
+		expect(document.body.querySelector('.tbl-preview')).not.toBeNull();
+
+		// Delete row 2 underneath the still-rendered handle. The handle set is
+		// not recomputed here, so the handle still claims index 2 while
+		// `targetBandRect` can no longer resolve it.
+		document.querySelector('table')!.deleteRow(1);
+		rowHandle.dispatchEvent(new Event('mouseenter', { bubbles: false }));
+		await Promise.resolve();
+		expect(document.body.querySelector('.tbl-preview')).toBeNull();
+		await m.unmount();
+	});
+
 	it('window scroll/resize closes the bubble and hides everything', async () => {
 		const m = await mountHandles();
 		pointerMove(60, 30);

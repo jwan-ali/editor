@@ -141,6 +141,32 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 		return false;
 	}
 }
+
+/** Hand a paste/drop payload's images to the host, once, and answer tiptap's
+ * "did I handle this" question.
+ *
+ * The clipboard contract for BOTH `handlePaste` and `handleDrop`, which are
+ * otherwise ten-line twins differing only in which `DataTransfer` property
+ * they read and whether a within-document move short-circuits. They were two
+ * hand-copies of the mixed-payload rule — queue the upload, but return `false`
+ * so the text still inserts — and a fix to one side would have been silent data
+ * loss in one direction only: a screenshot pasted with text would swallow the
+ * text while a drag of the same payload would not, with no error, no log, and
+ * a shared assertion that passes either way.
+ *
+ * Returns true when this call consumed the event (images only), false when the
+ * default paste/drop should run — no images, or a mixed payload. */
+function takeImagePayload(
+	data: DataTransfer | null | undefined,
+	deps: EditorInstanceDeps
+): boolean {
+	const images = imageFiles(data?.files);
+	if (!images[0]) return false;
+	// The WHOLE batch, at once: one upload lock for the batch is the point.
+	deps.onImageFiles(images);
+	return !hasTextPayload(data);
+}
+
 /** Surface a corrupt-content message to the host callback, else a breadcrumb. */
 function reportContentError(message: string, onError?: (message: string) => void): void {
 	try {
@@ -149,6 +175,25 @@ function reportContentError(message: string, onError?: (message: string) => void
 	} catch (error) {
 		console.error('Editor: content-error handler failed.', error);
 	}
+}
+
+/** The ONE host-facing sentence for "the stored document is not a ProseMirror
+ * doc" — hosts render it VERBATIM (see `HostProps.onContentError`), so it is a
+ * user-facing string and not a diagnostic, which makes it the module's most
+ * drift-prone literal: two hand-copies of it sat ~200 lines apart here (one on
+ * the `setContent` path, one on the `new Editor()` path), and a host keying a
+ * "this page is broken" UI off the text would have split into two branches on
+ * nothing but which of the two tiptap code paths happened to reject the
+ * content. One builder, so the two call sites cannot word it differently.
+ *
+ * The SUBJECT is the stored document on both paths, deliberately, and the
+ * function takes no argument: the content being rejected at `new Editor()` time
+ * is exactly the same stored content the `setContent` path validates, so naming
+ * the phase in the string would hand hosts two texts for one fault. The phase
+ * reaches the CONSOLE instead, where "applying stored content" and
+ * "constructing the editor" are worth telling apart. */
+function schemaValidationMessage(): string {
+	return 'Stored content failed schema validation — rendering an empty document.';
 }
 
 function currentUpdateHandler(deps: EditorInstanceDeps): ((markdown: string) => void) | undefined {
@@ -213,10 +258,7 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 		// Invalid JSON content") is an internal detail that belongs in the
 		// console, not in an admin's DOM.
 		console.error('Editor: stored content failed schema validation.', err);
-		reportContentError(
-			'Stored content failed schema validation — rendering an empty document.',
-			onError
-		);
+		reportContentError(schemaValidationMessage(), onError);
 		try {
 			editor.commands.setContent(emptyDoc(), { emitUpdate: false, errorOnInvalidContent: true });
 		} catch (fallbackError) {
@@ -335,25 +377,13 @@ function buildEditorOptions(
 			},
 			handlePaste: (_view: unknown, event: ClipboardEvent) => {
 				if (readonly) return false;
-				const images = imageFiles(event.clipboardData?.files);
-				if (images[0]) {
-					deps.onImageFiles(images);
-					// Mixed payload (screenshots + copied text): let the text
-					// insert normally instead of swallowing it.
-					if (hasTextPayload(event.clipboardData)) return false;
-					return true;
-				}
-				return false;
+				return takeImagePayload(event.clipboardData, deps);
 			},
 			handleDrop: (_view: unknown, event: DragEvent, _slice: unknown, moved: boolean) => {
+				// `moved`: tiptap reports a drag WITHIN the document as a drop
+				// too, and re-uploading the moved slice's files would be wrong.
 				if (readonly || moved) return false;
-				const images = imageFiles(event.dataTransfer?.files);
-				if (images[0]) {
-					deps.onImageFiles(images);
-					if (hasTextPayload(event.dataTransfer)) return false;
-					return true;
-				}
-				return false;
+				return takeImagePayload(event.dataTransfer, deps);
 			},
 			handleClick: (_view: unknown, _pos: unknown, event: MouseEvent) => {
 				// The click that follows a touch tap which already opened the
@@ -422,10 +452,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		// the diagnostic goes to the console, the host gets the stable
 		// user-facing sentence.
 		console.error('Editor: initial content failed schema validation.', error);
-		reportContentError(
-			'Stored content failed schema validation — rendering an empty document.',
-			currentContentErrorHandler(deps)
-		);
+		reportContentError(schemaValidationMessage(), currentContentErrorHandler(deps));
 		editor = new Editor({ ...editorOptions, content: emptyDoc() });
 	}
 	const editorOwnerId = `ed-editor-${++editorOwnerUid}`;
@@ -546,9 +573,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	 * the latter the target is retargeted to the shadow HOST inside a shadow
 	 * root, so `e.target.closest(...)` never matches.
 	 *
-	 * ONE local, called at all five sites. A seam that three of its own call
-	 * sites re-derive inline is not a seam, whatever the comment above it
-	 * claims.
+	 * ONE local, and all five sites below call it rather than re-deriving the
+	 * two lines. A seam its own callers duplicate is not a seam.
 	 */
 	function inTextField(e: KeyboardEvent): boolean {
 		const target = composedElementFromEvent(e);

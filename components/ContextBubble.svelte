@@ -23,10 +23,11 @@
 		TEXT_FIELD_SELECTOR
 	} from '../roving';
 	import { focusEditor } from '../panel-focus';
+	import { captureVisualViewport } from '../menu-dom';
 	import { COPY_FLASH_MS } from '../clipboard';
 	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampCenter, getViewport } from '../placement';
 	import ImageForm from './ImageForm.svelte';
-	import LinkForm from './LinkForm.svelte';
+	import BubbleLinkForm from './BubbleLinkForm.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import { mergeOrSplitEnabled, caretHeaderPressedState } from '../table-handles';
 	import { isPromiseResult } from '../actions';
@@ -164,7 +165,10 @@
 	// the two paths could disagree about the final position.
 	$effect(() => {
 		if (typeof window === 'undefined') return;
-		const vv = window.visualViewport;
+		// Captured once, and the teardown below removes from this same binding
+		// — `captureVisualViewport`'s docstring has the mobile-replacement
+		// rationale for why the second read would leak both listeners.
+		const vv = captureVisualViewport();
 		// Declared inside the effect (not at module scope) so teardown can
 		// destroy exactly the instance this effect created.
 		const viewportCoalescer = createRafCoalescer();
@@ -421,18 +425,10 @@
 {/snippet}
 
 {#snippet editFormInner()}
-	<LinkForm
-		{panel}
-		bind:linkUrl={bubble.contextLinkUrl}
-		bind:linkInput={bubble.contextLinkInput}
-		bind:linkText={bubble.contextLinkText}
-		bind:linkTextInput={bubble.contextLinkTextInput}
-		hasLink={bubble.contextLinkHasLink}
-		href={liveHref}
-		compact
-		{withEditor}
-		onclose={closeEditForm}
-	/>
+	<!-- The bind list lives in `BubbleLinkForm`, shared with the toolbar's link
+	     panel — see that component's header. `liveHref` rather than
+	     `bubble.linkHref` is the one thing that differs here. -->
+	<BubbleLinkForm {panel} {bubble} {withEditor} href={liveHref} compact onclose={closeEditForm} />
 {/snippet}
 
 {#snippet linkPreviewCard()}

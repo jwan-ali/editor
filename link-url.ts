@@ -48,9 +48,11 @@ const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/
 // The FIRST host label, `[^\s@/]+` after the `@`, deliberately still admits
 // dots, and the branch is therefore QUADRATIC in the dot count, not linear:
 // with the first label greedy, `a@a.a.a.a` splits several ways. That is
-// bounded and cheap in practice — measured on this pattern: 0.05ms at 500
-// dots, 0.10ms at 64,000 — so the security conclusion holds, and
-// `link-url.test.ts` pins a 250ms budget with orders of magnitude to spare.
+// bounded and cheap in practice — three orders of magnitude under the budget
+// even at a 64,000-dot run, so the security conclusion holds. The DURABLE claim
+// is `link-url.test.ts`'s 250ms budget, not any figure quoted here: these are
+// single-machine samples and they drift with the engine, so a number in a
+// comment is context for the pin, not a substitute for it.
 // Excluding `.` from the first label too would make it linear AND change the
 // accept set (it would reject a bare `host`), so it is left alone
 // deliberately. The DIFFERENCE from the bare-domain branch below is why that

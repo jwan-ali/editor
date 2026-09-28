@@ -29,6 +29,7 @@ import { markdownToPageContent } from '../to-json';
 
 import { MAX_IMAGE_BYTES, MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from '../../constants';
 import { SAFE_IMAGE_MIME_RE } from '../../safe-content';
+import { DEFAULT_UPLOADS_BASE, DEFAULT_UPLOADS_DIR } from './uploads';
 
 /** Cap for the input buffer: a whole .docx is re-encoded via Buffer and can
  * otherwise consume an unreasonable amount of memory, so reject oversized
@@ -52,8 +53,6 @@ export const MAX_DOCX_HTML_BYTES = 20 * 1024 * 1024;
  * magic numbers into the test. */
 export const MAX_DOCX_ENTRIES = 10_000;
 export const MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
-
-const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
 
 /** Exported for the same reason as the caps above: the malformed-metadata
  * branch is unit-tested directly, and it is the branch a route can least
@@ -153,11 +152,6 @@ export async function assertDocxArchiveSize(
 	}
 	return actualBytes;
 }
-
-/** Injectable public base path for written images (tests point `uploadsDir`
- * at a temp dir whose URL is unresolvable — pass the matching base there).
- * Defaults to the WebLARS `/uploads` mount. */
-const DEFAULT_UPLOADS_BASE = '/uploads';
 
 /** Enforce a UTF-8 byte cap, reporting through the SHARED `oversizeMessage`
  * builder (`constants.ts`).

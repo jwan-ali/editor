@@ -2,6 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import {
 	deleteImageAtElement,
 	editorMount,
@@ -10,6 +12,7 @@ import {
 	eventInsideContainer,
 	canHitTestFromPoint,
 	clickTransientAnchor,
+	captureVisualViewport,
 	isDetached,
 	mountFromElement,
 	resolveBubbleTarget,
@@ -560,5 +563,60 @@ describe('clickTransientAnchor', () => {
 		} finally {
 			Object.defineProperty(document, 'body', { value: body, configurable: true });
 		}
+	});
+});
+
+describe('captureVisualViewport', () => {
+	it('returns the live object, and null when the engine has none', () => {
+		const descriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+		const vv = new EventTarget() as unknown as VisualViewport;
+		try {
+			Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+			expect(captureVisualViewport()).toBe(vv);
+			// jsdom ships none by default; a host engine may not either, and
+			// "no visual viewport" is a real answer rather than a failure.
+			Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true });
+			expect(captureVisualViewport()).toBeNull();
+		} finally {
+			if (descriptor) Object.defineProperty(window, 'visualViewport', descriptor);
+			else Reflect.deleteProperty(window, 'visualViewport');
+		}
+	});
+
+	it('is the only place a listener pair may read window.visualViewport', () => {
+		// Four sites attached a `visualViewport` listener pair — doc-listeners,
+		// the code-language menu, ContextBubble, TableHandles — and the
+		// discipline that makes the pair safe (capture once, remove from the
+		// SAME object) was prose in two of them and absent from the other two.
+		// A re-read at teardown leaks every handler, because mobile engines
+		// REPLACE the object when the keyboard opens or the URL bar collapses.
+		//
+		// `placement.ts` is the one allowed reader: `getViewport()` takes a
+		// FRESH reading on every call by design (a stale width would clamp a
+		// surface against a viewport that no longer exists), and it attaches
+		// no listener.
+		const root = __dirname;
+		const offenders: string[] = [];
+		const walk = (dir: string): void => {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const full = join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full);
+					continue;
+				}
+				const rel = full.slice(root.length + 1);
+				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
+				if (rel === 'menu-dom.ts' || rel === 'placement.ts') continue;
+				// Strip block comments wholesale and line comments, so a comment that
+				// NAMES the property (several do, explaining the capture) is not an
+				// offence while a real read still is.
+				const src = readFileSync(full, 'utf8')
+					.replace(/\/\*[\s\S]*?\*\//g, '')
+					.replace(/^[^\S\n]*\/\/.*$/gm, '');
+				if (/window\.visualViewport/.test(src)) offenders.push(rel);
+			}
+		};
+		walk(root);
+		expect(offenders).toEqual([]);
 	});
 });

@@ -1147,7 +1147,7 @@ export function createContextMenuState(opts: {
 		 * wiring its own trigger needs exactly this entry point, and a
 		 * hand-rolled equivalent would have to re-derive the epoch guard, the
 		 * `accumulate` vs `replace` seeding rule and the focus target. It is on
-		 * the same grounds as the two `*Deferred` members below and unlike
+		 * the same grounds as the two `*Deferred` members above and unlike
 		 * `flushFindTerm`, which had no host that wanted it either.
 		 */
 		openLinkForm,

@@ -78,7 +78,12 @@ export {
 	IMAGE_STATUS_MS,
 	TEXT_COLORS,
 	HIGHLIGHT_COLORS,
-	COLOR_NAMES
+	COLOR_NAMES,
+	// Form-field attribute blocks. A host building its own image/link/find
+	// surface needs the same no-autocorrect contract the module's own inputs
+	// use; `PROSE_INPUT_ATTRS` is the alt-text variant (spellcheck on).
+	PLAIN_TEXT_INPUT_ATTRS,
+	PROSE_INPUT_ATTRS
 } from './constants';
 export type { SwatchHex } from './constants';
 

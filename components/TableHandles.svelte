@@ -11,7 +11,12 @@
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
-	import { composedElementFromEvent, eventInsideContainer, setAriaControls } from '../menu-dom';
+	import {
+		captureVisualViewport,
+		composedElementFromEvent,
+		eventInsideContainer,
+		setAriaControls
+	} from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { deferDocumentRefocus, focusEditor } from '../panel-focus';
 	import { isPromiseResult } from '../actions';
@@ -26,6 +31,7 @@
 		tableBubbleFlipsBelow,
 		tableHandleCommands,
 		targetBandRect,
+		type BandRect,
 		type HandlePosition
 	} from '../table-handles';
 
@@ -135,7 +141,14 @@
 	// `computeHandles`, the preview compare and the template key. Replaced
 	// wholesale, never mutated — and being a plain literal it IS proxied by
 	// `$state`, so this one genuinely did pay a `get` trap per read.
-	let preview = $state.raw<{ x: number; y: number; w: number; h: number } | null>(null);
+	//
+	// ONE writer — `setPreview` below. The four call sites (caret sync, pointer
+	// move, handle focus/hover, handle click) each used to carry their own
+	// four-field compare, and the two were not the same compare: the focus path
+	// skipped a `null` band and so kept painting the PREVIOUS row's rect after
+	// that row was deleted, while the other two cleared it. The click path had
+	// no compare at all.
+	let preview = $state.raw<BandRect | null>(null);
 	let bubbleWidth = $state(0);
 	let viewportWidth = $state(getViewport().width);
 	const bubbleLeft = $derived.by(() => {
@@ -231,8 +244,37 @@
 	function dropHandles() {
 		if (openHandle) closeBubble();
 		handles = [];
-		preview = null;
+		setPreview(null);
 		handlesTableEl = null;
+	}
+
+	/** The ONE writer of `preview`, for all four producers.
+	 *
+	 * Two things it owns. First the value compare: `targetBandRect` builds a
+	 * fresh object per call, and `preview` is `$state.raw`, so a blind
+	 * assignment is a full invalidation of the overlay subtree — on the
+	 * `pointermove` path that is every frame. Second the `null` POLARITY: a
+	 * `null` band means "this band does not exist" (a deleted row, a column
+	 * past the grid) and the honest response is to CLEAR, not to keep the
+	 * previous rect. One of the three hand-written compares had the opposite
+	 * polarity, so a keyboard user who tabbed onto a handle and then deleted
+	 * its row kept a translucent band painted over nothing.
+	 *
+	 * Clearing an already-clear preview is a no-op: the identity check covers
+	 * `null → null` explicitly rather than leaning on `$state.raw` internals
+	 * to skip the write. */
+	function setPreview(band: BandRect | null) {
+		if (preview === band) return;
+		if (
+			preview &&
+			band &&
+			preview.x === band.x &&
+			preview.y === band.y &&
+			preview.w === band.w &&
+			preview.h === band.h
+		)
+			return;
+		preview = band;
 	}
 
 	/** Transient clear — the hover/selection paths, which a keyboard user must
@@ -265,11 +307,9 @@
 			//    re-rendered both handle buttons for geometry that did not move.
 			//    `[]` is still right when the table CHANGED — the hysteresis is
 			//    per table, and a stale set must not survive the jump.
-			//  - `preview` is value-compared. `targetBandRect` builds a fresh
-			//    object per call, and a blind assignment invalidates the overlay
-			//    div on every frame.
-			// Both are `$state.raw` fields, so "did not change" is worth
-			// spelling rather than leaving to a fresh-object identity.
+			//  - `preview` goes through `setPreview`, which owns the value
+			//    compare (it is `$state.raw`, so "did not change" is worth
+			//    spelling rather than leaving to a fresh-object identity).
 			const freshTable = handlesTableEl !== info.tableEl;
 			handlesTableEl = info.tableEl;
 			handles = computeHandles(
@@ -277,17 +317,7 @@
 				{ row: info.row, col: info.col, rect: info.cell.getBoundingClientRect() },
 				tableRect
 			);
-			const band = targetBandRect(handles[0], info.tableEl, tableRect);
-			if (
-				!band ||
-				!preview ||
-				preview.x !== band.x ||
-				preview.y !== band.y ||
-				preview.w !== band.w ||
-				preview.h !== band.h
-			) {
-				preview = band;
-			}
+			setPreview(targetBandRect(handles[0], info.tableEl, tableRect));
 		} catch {
 			clearHandles();
 		}
@@ -379,22 +409,13 @@
 		const freshTable = handlesTableEl !== tableEl;
 		handlesTableEl = tableEl;
 		handles = computeHandles(freshTable ? [] : handles, info, rect);
-		// Value-compare: targetBandRect builds a fresh object per move, and a
-		// blind assignment would re-render the overlay on every pointermove
-		// within the same band. Deliberately not rAF-coalesced (like the hover
-		// tracker in doc-listeners.ts, this path is event-sequence-sensitive
-		// and the browser already coalesces pointermove per frame).
-		const band = targetBandRect(handles[0], tableEl, rect);
-		if (
-			!band ||
-			!preview ||
-			preview.x !== band.x ||
-			preview.y !== band.y ||
-			preview.w !== band.w ||
-			preview.h !== band.h
-		) {
-			preview = band;
-		}
+		// `setPreview` owns the value compare: `targetBandRect` builds a fresh
+		// object per move, and a blind assignment would re-render the overlay
+		// on every pointermove within the same band. Deliberately not
+		// rAF-coalesced (like the hover tracker in doc-listeners.ts, this path
+		// is event-sequence-sensitive and the browser already coalesces
+		// pointermove per frame).
+		setPreview(targetBandRect(handles[0], tableEl, rect));
 	}
 
 	// (No pointerleave reset: handles persist while the caret is still inside
@@ -407,22 +428,15 @@
 	// over the cells recomputes it anyway.
 	function previewHandleBand(handle: HandlePosition) {
 		const tableEl = handlesTableEl;
+		// No table means no band to preview, and the handles are on their way out
+		// (`dropHandles` clears `preview` on that path) — so this early return
+		// leaves the preview alone rather than clearing it, which is the one
+		// case where "I have nothing to say" is the right answer.
 		if (!tableEl) return;
-		const band = targetBandRect(handle, tableEl, tableEl.getBoundingClientRect());
-		// Value-compare, like the two other preview writers (`onPointerMove` and
-		// `syncHandlesFromCaret`). `targetBandRect` builds a fresh object per
-		// call, so a blind assignment invalidates the overlay on every
-		// hover/focus event even when the band has not moved — and `preview` is
-		// `$state.raw`, so that write is the whole cost.
-		if (
-			band &&
-			(!preview ||
-				preview.x !== band.x ||
-				preview.y !== band.y ||
-				preview.w !== band.w ||
-				preview.h !== band.h)
-		)
-			preview = band;
+		// The `null` band goes straight through. This path used to SKIP it,
+		// which is how a keyboard user who tabbed onto a handle and then deleted
+		// that row kept a translucent band painted over nothing.
+		setPreview(targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()));
 	}
 
 	function resetHandlePreview() {
@@ -483,8 +497,13 @@
 				);
 			}
 		}
+		// The band stays visible under the open bubble. This was the one writer
+		// with NO value compare, so it re-rendered the overlay for geometry that
+		// had not moved — cheap here (a click, not a `pointermove`) but the same
+		// discipline the other three keep. `openTableEl`, not `handlesTableEl`:
+		// the bubble acts on the table captured at click time.
 		const tableEl = openTableEl;
-		if (tableEl) preview = targetBandRect(handle, tableEl, tableEl.getBoundingClientRect());
+		setPreview(tableEl ? targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()) : null);
 	}
 
 	// Band-aware command dispatch: insert/delete/header-toggles target the
@@ -620,7 +639,7 @@
 		openTableEl = null;
 		openRect = null;
 		bubbleWidth = 0;
-		preview = null;
+		setPreview(null);
 		measuredBelow = null;
 		setBubbleTrigger(null);
 		if (refocus) {
@@ -678,7 +697,10 @@
 	// Idempotent — the handler re-reads and clears — so the overlap is cheap,
 	// and dropping either path loses a real case.
 	$effect(() => {
-		const viewport = typeof window !== 'undefined' ? window.visualViewport : null;
+		// Captured once; the teardown below removes from this same binding.
+		// `captureVisualViewport`'s docstring has the mobile-replacement
+		// rationale for why that matters.
+		const viewport = captureVisualViewport();
 		if (!viewport) return;
 		viewport.addEventListener('resize', onWindowScrollOrResize);
 		viewport.addEventListener('scroll', onWindowScrollOrResize);

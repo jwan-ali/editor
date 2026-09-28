@@ -258,3 +258,35 @@ export const COLOR_NAMES: Record<SwatchHex, string> = Object.freeze({
 	'#fecdd3': 'Light rose',
 	'#e5e7eb': 'Light gray'
 });
+
+/** The no-autocorrect attribute block for a field whose value is a URL, a
+ * regex, or a search term — spread onto the `<input>` rather than written out.
+ *
+ * Four byte-identical copies across `LinkForm` (×2), `FindPanel` (×2) and once
+ * more in `ImageForm` minus one attribute, and a fifth near-copy nobody had
+ * written a reason for. The violation is invisible in the way this module's
+ * other fences exist to catch: a wider or narrower set still compiles, still
+ * renders, and passes every behavioural test. The one that mattered in
+ * practice was `autocapitalize` — a phone keyboard capitalising the first
+ * character of a URL, so the link form silently produced `Https://…`.
+ *
+ * `Object.freeze` because these are spread into markup and a caller mutating
+ * one would otherwise leak across every form in the module. */
+export const PLAIN_TEXT_INPUT_ATTRS = Object.freeze({
+	autocomplete: 'off',
+	autocapitalize: 'off',
+	autocorrect: 'off',
+	spellcheck: 'false'
+});
+
+/** The same block with spellcheck ON, for a field the user types PROSE into.
+ *
+ * `ImageForm`'s alt text is the only one: it is a sentence about a picture, not
+ * a token, and a red squiggle under it is noise rather than a warning. The
+ * autocorrect half still applies — an alt-text autocorrection is still wrong —
+ * so this is the plain block with `spellcheck` re-declared, not a fourth
+ * spelling of the whole thing. */
+export const PROSE_INPUT_ATTRS = Object.freeze({
+	...PLAIN_TEXT_INPUT_ATTRS,
+	spellcheck: 'true'
+});

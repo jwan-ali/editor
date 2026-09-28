@@ -15,6 +15,7 @@
 	import type { FindState } from '../state/find.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
+	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import PanelShell from './PanelShell.svelte';
 	import TipWrap from './TipWrap.svelte';
 
@@ -123,10 +124,7 @@
 				aria-label="Find"
 				aria-invalid={find.findPatternError ? true : undefined}
 				aria-describedby={find.findPatternError ? errorId : undefined}
-				autocomplete="off"
-				autocapitalize="off"
-				autocorrect="off"
-				spellcheck="false"
+				{...PLAIN_TEXT_INPUT_ATTRS}
 				class="ed-in"
 				oninput={(e) => {
 					// Two writers, two directions — both required:
@@ -235,10 +233,7 @@
 				bind:value={find.findReplaceTerm}
 				placeholder="Replace…"
 				aria-label="Replace with"
-				autocomplete="off"
-				autocapitalize="off"
-				autocorrect="off"
-				spellcheck="false"
+				{...PLAIN_TEXT_INPUT_ATTRS}
 				class="ed-in ed-grow"
 				oninput={(e) => {
 					// Same two-writer split as the find input above:

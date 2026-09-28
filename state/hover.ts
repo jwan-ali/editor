@@ -43,10 +43,12 @@ export function createHoverTracker(opts: {
 	/** Re-evaluate the bubble after a grace close (a selection may still own it). */
 	refresh: () => void;
 }) {
-	// `createTimeout`, not a bare id: the open and grace timers are cleared from
-	// three different places each, and the two `clearX` helpers below were
-	// byte-identical two-liners (an `if (t !== undefined) clearTimeout(t)` then
-	// the `undefined` write that stops a dead id reading as armed).
+	// `createTimeout`, not a bare id, for the reason its module states: the
+	// handle owns the teardown verb (`clear` vs `destroy`), so a raw
+	// "clearTimeout(id); id = undefined" pair at a call site is the second
+	// spelling of the clearing discipline. Each of the two below is cleared
+	// from exactly one place — `clearHover` and `clearGrace` — and those two
+	// are the only callers of `.clear()` in the file.
 	const hoverTimer = createTimeout();
 	const closeGraceTimer = createTimeout();
 	/** The element the open timer is armed against. OUTLIVES the timer on

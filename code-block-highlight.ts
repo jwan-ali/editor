@@ -13,6 +13,7 @@ import {
 	type GroupedLanguageRow
 } from './code-languages';
 import {
+	captureVisualViewport,
 	composedActiveElement,
 	composedElementFromEvent,
 	mountFromElement,
@@ -800,10 +801,10 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		document.addEventListener('pointerdown', onDocPointerDown, true);
 		window.addEventListener('scroll', onWindowChange, true);
 		window.addEventListener('resize', onWindowChange);
-		// Captured once: mobile browsers REPLACE the VisualViewport object when
-		// the keyboard opens or the URL bar collapses, so a re-read at teardown
-		// would target a different object and leak both listeners.
-		openViewport = window.visualViewport;
+		// Captured once, and `close()` removes from this same binding:
+		// `captureVisualViewport`'s docstring has the mobile-replacement
+		// rationale and the leak it prevents.
+		openViewport = captureVisualViewport();
 		openViewport?.addEventListener('scroll', onWindowChange);
 		openViewport?.addEventListener('resize', onWindowChange);
 		// Focus the current row so arrowing starts from the active language.

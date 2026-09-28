@@ -307,10 +307,11 @@ export const TOOLTIP_EST_KBD_PER_CHAR_PX = 6;
  * compositor still rounds away. */
 export const REPOSITION_EPSILON_PX = 0.5;
 // `COPY_FLASH_MS` is NOT re-exported here. It is a copy-UI duration that lives
-// with the clipboard helper it belongs to, and this module is geometry — the
-// re-export gave one number four import paths (owner, here, `internals.ts`,
-// `pure.ts`), so a host could pick a different one after an edit to any of
-// them. It is exported from `./clipboard` and from `pure.ts`; those two are
-// the contract. `internals.ts` re-exports it too, so a host rewiring the
-// floating surfaces has one place to look even though it is a third path —
-// documented here rather than left to look like an accident.
+// with the clipboard helper it belongs to, and this module is geometry — a
+// re-export here would add a fifth import path, so a host could pick a
+// different one after an edit to any of them. The four are the owner
+// (`./clipboard`), `pure.ts`, `internals.ts` and the public barrel
+// (`index.ts`); all four are deliberate, and `surface.test.ts` pins the barrel
+// and `pure` copies. `internals.ts` is there so a host rewiring the floating
+// surfaces has one place to look; `index.ts` is there because the module's
+// public-surface list names it there.

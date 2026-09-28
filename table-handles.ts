@@ -36,6 +36,14 @@ export type CellGeometry = {
 	rect: DOMRect;
 };
 
+/** Viewport rect of a row/column band, as `targetBandRect` returns it.
+ *
+ * Named so the component's single preview writer (`TableHandles.svelte`'s
+ * `setPreview`) does not restate the shape at its own declaration — a second
+ * spelling of a four-field object literal is the thing that lets the writer
+ * and the producer drift apart. */
+export type BandRect = { x: number; y: number; w: number; h: number };
+
 /** Shared empty set for tables with no merged cells — `hasSpans` lets the
  * hot scan path skip the span walk entirely in the common case. */
 const EMPTY_OCCUPIED: ReadonlySet<number> = new Set<number>();
@@ -548,12 +556,16 @@ function pointerToCellByScan(
 	return null;
 }
 
-/** Rect of the whole row/column band the handle targets (for hover preview). */
+/** Rect of the whole row/column band the handle targets (for hover preview).
+ *
+ * `null` is a real answer, not a failure: a handle whose row was deleted, or a
+ * column index past the grid, has no rect. Every caller must treat it as
+ * "clear the preview" — see `TableHandles.svelte`'s `setPreview`. */
 export function targetBandRect(
 	handle: HandlePosition,
 	tableEl: HTMLTableElement,
 	tableRect: DOMRect
-): { x: number; y: number; w: number; h: number } | null {
+): BandRect | null {
 	if (handle.side === 'row') {
 		const rowEl = tableEl.rows[handle.index - 1];
 		if (!rowEl) return null;

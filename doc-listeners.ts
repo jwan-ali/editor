@@ -8,6 +8,7 @@
 import type { ContextMenuState } from './state/context-menu.svelte';
 import type { PanelState } from './state/panel.svelte';
 import type { TooltipState } from './state/tooltip.svelte';
+import { captureVisualViewport } from './menu-dom';
 import { createRafCoalescer } from './state/raf-coalesce';
 
 /** Everything the listener bundle needs from Editor.svelte's wiring. Not
@@ -54,13 +55,13 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	const coalescer = createRafCoalescer();
 	const onScrollOrResizeCoalesced = () => coalescer.schedule(onScrollOrResize);
 
-	// Capture the VisualViewport ONCE. Re-reading `window.visualViewport` at
-	// teardown (minutes or navigations later) can target a different object:
-	// mobile browsers replace it when the on-screen keyboard opens or the URL
-	// bar collapses, and the removals would then silently miss, leaking both
-	// listeners for the life of the page — a retired editor would keep
-	// repositioning panels on every scroll.
-	const visualViewport = window.visualViewport;
+	// Captured ONCE, and the removals below use this same binding. Re-reading
+	// `window.visualViewport` at teardown (minutes or navigations later) can
+	// target a different object, and the removals would then silently miss —
+	// leaking both listeners for the life of the page, so a retired editor kept
+	// repositioning panels on every scroll. `captureVisualViewport` is the
+	// shared seam; see its docstring for why this is a capture and not a read.
+	const visualViewport = captureVisualViewport();
 
 	window.addEventListener('scroll', onScrollOrResizeCoalesced, true);
 	window.addEventListener('resize', onScrollOrResizeCoalesced);

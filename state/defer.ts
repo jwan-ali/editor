@@ -13,7 +13,10 @@
 // collapse a burst — it replaces — so there is nothing to coalesce, and the
 // only invariant worth having is that a `clear()` on an already-fired or
 // never-armed timer is a no-op rather than a throw, and that `destroy()` is
-// idempotent. That is why this is ~40 lines and `raf-coalesce.ts` is 70.
+// idempotent. That is also the structural difference from `raf-coalesce.ts`:
+// that one carries a pending flag and a `destroyed` latch, because "at most
+// once per frame" is a claim that has to be enforced, and this one has neither
+// to enforce.
 //
 // A single shared handle would be wrong here: the sites are unrelated timers
 // with unrelated lifetimes, so they each own one. What they share is the

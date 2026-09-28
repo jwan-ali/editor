@@ -23,7 +23,7 @@
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
-	import LinkForm from './components/LinkForm.svelte';
+	import BubbleLinkForm from './components/BubbleLinkForm.svelte';
 	import TableHandles from './components/TableHandles.svelte';
 	import ContextBubble from './components/ContextBubble.svelte';
 	import FindPanel from './components/FindPanel.svelte';
@@ -462,16 +462,9 @@
 		     but rendering the SAME shared LinkForm (state lives in the bubble).
 		     Shared chrome via PanelShell (same as MenuPanel/PalettePanel). -->
 		<PanelShell {panel} role="dialog" label="Add or edit link" extraClass="ed-panel--link">
-			<LinkForm
-				{panel}
-				bind:linkUrl={bubble.contextLinkUrl}
-				bind:linkInput={bubble.contextLinkInput}
-				bind:linkText={bubble.contextLinkText}
-				bind:linkTextInput={bubble.contextLinkTextInput}
-				hasLink={bubble.contextLinkHasLink}
-				href={bubble.linkHref}
-				{withEditor}
-			/>
+			<!-- The bind list lives in `BubbleLinkForm`, shared with the
+			     bubble's own Edit form — see that component's header. -->
+			<BubbleLinkForm {panel} {bubble} {withEditor} />
 		</PanelShell>
 	{/if}
 	{#if panel.openMenu === 'find'}

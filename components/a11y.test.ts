@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { mount } from 'svelte';
 import { createFormIds } from '../state/form-ids.svelte';
+import { PLAIN_TEXT_INPUT_ATTRS, PROSE_INPUT_ATTRS } from '../constants';
 import type { Component } from 'svelte';
 
 /**
@@ -456,5 +457,58 @@ describe('createFormIds', () => {
 		await Promise.resolve();
 		expect(one.uid).not.toBe(two.uid);
 		expect(one.id('panel')).not.toBe(two.id('panel'));
+	});
+});
+
+describe('no form field re-spells the no-autocorrect block', () => {
+	// `PLAIN_TEXT_INPUT_ATTRS` / `PROSE_INPUT_ATTRS` (constants.ts) replaced
+	// four byte-identical four-attribute copies plus a near-copy nobody had
+	// written a reason for. The drift is invisible in the way this file's other
+	// fences exist to catch: a narrower or wider set still compiles, still
+	// renders, and passes every behavioural test. The one that mattered in
+	// practice was `autocapitalize` — a phone keyboard capitalising the first
+	// character of a URL, so the link form silently produced `Https://…`.
+	it('finds an <input> that hand-writes any of the four attributes', () => {
+		const offenders: string[] = [];
+		let spread = 0;
+		// `moduleFiles` + `process.cwd()`, the same walker the other three
+		// fences in this file use — NOT `__dirname`, which is not defined the
+		// way this file's other fences assume under vitest's transform.
+		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+			const name = path.slice(path.lastIndexOf('/') + 1);
+			const src = readFileSync(path, 'utf8')
+				.replace(/<!--[\s\S]*?-->/g, '')
+				.replace(/\/\*[\s\S]*?\*\//g, '')
+				.replace(/^[^\S\n]*\/\/.*$/gm, '');
+			for (const m of src.matchAll(/<input\b[\s\S]*?\/>/g)) {
+				const tag = m[0];
+				// Count the spread form for the non-vacuity assert BELOW, but do
+				// NOT skip the attribute check: a tag that spreads the block AND
+				// hand-writes one attribute is the exact drift this fence is
+				// for, and an early `continue` here made it pass silently.
+				if (/\{\.\.\.(?:PLAIN_TEXT|PROSE)_INPUT_ATTRS\}/.test(tag)) spread++;
+				for (const attr of ['autocomplete', 'autocapitalize', 'autocorrect', 'spellcheck']) {
+					if (new RegExp(`\\b${attr}=`).test(tag)) {
+						offenders.push(`${name}: a hand-written ${attr}=`);
+					}
+				}
+			}
+		}
+		expect(offenders).toEqual([]);
+		// Non-vacuity: the fence has to be seeing the spread form, or a
+		// narrowing of the `<input` match would pass silently.
+		expect(spread).toBeGreaterThanOrEqual(5);
+	});
+
+	it('the two blocks differ only in spellcheck, and the prose one keeps autocorrect', () => {
+		// `ImageForm`'s alt text is the only prose field: a red squiggle under a
+		// sentence is noise, but an alt-text AUTOCORRECTION is still wrong — so
+		// the variant re-declares `spellcheck` over the plain block rather than
+		// being a second full spelling that can drift on any of the other three.
+		expect(PROSE_INPUT_ATTRS.spellcheck).toBe('true');
+		expect(PLAIN_TEXT_INPUT_ATTRS.spellcheck).toBe('false');
+		for (const key of ['autocomplete', 'autocapitalize', 'autocorrect'] as const) {
+			expect(PROSE_INPUT_ATTRS[key]).toBe(PLAIN_TEXT_INPUT_ATTRS[key]);
+		}
 	});
 });

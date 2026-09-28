@@ -4,6 +4,8 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import type { ComponentProps } from 'svelte';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import LinkForm from './LinkForm.svelte';
 import { createPanelState } from '../state/panel.svelte';
 import type { WithEditor } from '../actions';
@@ -208,4 +210,52 @@ describe('LinkForm', () => {
 		);
 		await tick();
 	}
+});
+
+// The `bind:` list is the fence's subject, and it has to be read from the
+// SOURCE of both components: Svelte's `bind:` is resolved at runtime, so a
+// wrapper that omits a target compiles, mounts, and leaves that field's state
+// permanently at its default with no error anywhere.
+describe('LinkForm is rendered from exactly one place', () => {
+	// Repo-relative, because the two components live at DIFFERENT depths
+	// (`Editor.svelte` is a module root, the rest are in `components/`).
+	const src = (name: string): string =>
+		readFileSync(resolve(process.cwd(), 'src/lib/editor', name), 'utf8')
+			.replace(/<!--[\s\S]*?-->/g, '')
+			.replace(/\/\*[\s\S]*?\*\//g, '')
+			.replace(/^[^\S\n]*\/\/.*$/gm, '');
+
+	it('the wrapper binds every $bindable prop LinkForm declares', () => {
+		// `contextLinkTextInput` was the live instance: it is bound in BOTH
+		// callers, and `createContextMenuState`'s teardown list missed it
+		// because that list was written from the components rather than from
+		// the `bind:` sites. Add a fifth bindable here and forget the wrapper
+		// and the second surface's draft is stale forever.
+		const form = src('components/LinkForm.svelte');
+		const bindables = new Set(
+			[...form.matchAll(/(\w+)\s*=\s*\$bindable/g)].map((m) => m[1] as string)
+		);
+		expect(bindables.size).toBeGreaterThanOrEqual(4);
+		const wrapper = src('components/BubbleLinkForm.svelte');
+		for (const name of bindables) {
+			expect(wrapper, `BubbleLinkForm must bind ${name}`).toContain(`bind:${name}=`);
+		}
+	});
+
+	it('no second component renders LinkForm directly', () => {
+		// A new caller rendering `<LinkForm>` has to re-inline the four
+		// two-way binds by hand, which is the duplication this wrapper exists
+		// to remove — so it is an error, not a style note.
+		const offenders: string[] = [];
+		for (const name of [
+			'components/ContextBubble.svelte',
+			'Editor.svelte',
+			'components/FindPanel.svelte',
+			'components/ImageForm.svelte'
+		]) {
+			const body = src(name);
+			if (/<LinkForm[\s>]/.test(body)) offenders.push(name);
+		}
+		expect(offenders).toEqual([]);
+	});
 });

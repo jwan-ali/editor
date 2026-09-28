@@ -6,6 +6,7 @@
 	import { mountFromElement } from '../menu-dom';
 	import { escapeToClose } from '../panel-focus';
 	import { createFormIds } from '../state/form-ids.svelte';
+	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import TipWrap from './TipWrap.svelte';
 
 	let {
@@ -132,10 +133,7 @@
 		id={textId}
 		aria-label={textId ? undefined : 'Display text'}
 		placeholder="Display text"
-		autocomplete="off"
-		autocapitalize="off"
-		autocorrect="off"
-		spellcheck="false"
+		{...PLAIN_TEXT_INPUT_ATTRS}
 		class="ed-in"
 		oninput={() => (linkError = null)}
 		onkeydown={closeOnEscape}
@@ -151,10 +149,7 @@
 		placeholder="Link URL (https://…)"
 		aria-invalid={linkError ? true : undefined}
 		aria-describedby={linkError ? errId : undefined}
-		autocomplete="off"
-		autocapitalize="off"
-		autocorrect="off"
-		spellcheck="false"
+		{...PLAIN_TEXT_INPUT_ATTRS}
 		class="ed-in"
 		oninput={() => (linkError = null)}
 		onkeydown={closeOnEscape}

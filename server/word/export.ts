@@ -16,18 +16,7 @@ import { basename, resolve } from 'node:path';
 import { MAX_IMAGE_BYTES, oversizeMessage } from '../../constants';
 import { MAX_CONTENT_WALK_DEPTH, SAFE_DATA_IMAGE_RE, emptyDoc } from '../../safe-content';
 import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from './convert';
-
-/**
- * The one path prefix whose images this exporter can read off disk. A
- * WebLARS-relative literal repeated three times in this file, and hoisted here
- * because a ported host rewires it in exactly one place.
- *
- * Deliberately NARROWER than `isSafeImageSource` (the render/audit gate): the
- * exporter can only embed a file it can open, so a remote or absolute asset URL
- * is stripped rather than fetched. The two are not interchangeable and this is
- * not a drift hole — see `sanitizeExportImages` below.
- */
-const LOCAL_UPLOAD_PREFIX = '/uploads/';
+import { DEFAULT_UPLOADS_DIR, LOCAL_UPLOAD_PREFIX } from './uploads';
 
 function exportImageName(src: string): string | null {
 	if (!src.startsWith(LOCAL_UPLOAD_PREFIX)) return null;
@@ -248,7 +237,7 @@ type ExportImageBudget = {
 export async function pageContentToDocx(
 	content: string,
 	title: string,
-	uploadsDir = resolve('static/uploads')
+	uploadsDir = DEFAULT_UPLOADS_DIR
 ): Promise<Buffer> {
 	const doc = await inlineLocalExportImages(
 		sanitizeExportImages(safeParseContent(content)),

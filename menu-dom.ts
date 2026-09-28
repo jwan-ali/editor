@@ -89,9 +89,11 @@ export function editorMount(editor: Editor): HTMLElement | DocumentFragment | nu
  * throwable (`runContextAction` catches and logs them), so this is reachable
  * rather than theoretical.
  *
- * `container` null/undefined means "no mount target": the anchor is neither
- * mounted nor clicked and the call reports `false`. Head-phase SSR hands out a
- * null body, and the callers below already treat that as a no-op.
+ * A null/undefined `container` DEFAULTS TO `document.body`, which is what both
+ * callers' own docstrings say; pass the container explicitly from inside a
+ * shadow root, or the anchor lands in the light document instead of the root
+ * that asked for it. `false` is returned only when there is no body at all —
+ * the head-phase SSR case, where there is nowhere to mount to.
  *
  * Returns whether the click was dispatched.
  */
@@ -284,7 +286,8 @@ function hitTestRoot(
 	// `elementFromPoint` implementations need their receiver (`document` throws
 	// "Illegal invocation" without it), and a method call supplies it — while
 	// `.bind` allocated two closures per hit test, on a per-`pointermove` path
-	// reached from `hover.ts` (3 sites) and `table-handles.ts` (1).
+	// reached from `hover.ts` (`hitTest`, called from its two `hitTest` call
+	// sites) and `table-handles.ts` (1).
 	const root = container?.getRootNode?.() as Document | ShadowRoot | null | undefined;
 	const host = root as
 		(Document & { elementFromPoint?: typeof document.elementFromPoint }) | null | undefined;
@@ -300,6 +303,28 @@ function hitTestRoot(
  * every caller uses this to *skip* work. */
 export function isDetached(el: { isConnected?: boolean } | null | undefined): boolean {
 	return typeof el?.isConnected === 'boolean' && !el.isConnected;
+}
+
+/** `window.visualViewport`, read ONCE, for a listener pair that must add and
+ * remove on the SAME object.
+ *
+ * Mobile browsers REPLACE the `VisualViewport` object when the keyboard opens
+ * or the URL bar collapses, so re-reading `window.visualViewport` at teardown
+ * targets a different object than the one the listener went on and leaks it —
+ * along with every handler it still holds. `doc-listeners.ts` and
+ * `code-block-highlight.ts` each carried that reasoning as a local comment over
+ * their own `const`, and two components implemented the same discipline with no
+ * comment at all, so there was no one place to see the contract. The event
+ * `set` stays per-surface (one site wants `resize` alone, one wants `resize` +
+ * `scroll`, one wants a `window.resize` bridge too) — what is shared is the
+ * CAPTURE, and that is the half that leaks.
+ *
+ * `null` is a real answer, not a failure: no `window` (SSR), or no
+ * `visualViewport` (every engine outside the mobile set). Callers add
+ * conditionally and remove from the same captured value. */
+export function captureVisualViewport(): VisualViewport | null {
+	if (typeof window === 'undefined') return null;
+	return window.visualViewport ?? null;
 }
 
 /**

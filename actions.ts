@@ -116,8 +116,11 @@ export function runContextAction(
 	const { editor: _ignored, type, ...rest } = ctx as RunContextActionCtx & { editor?: unknown };
 	// The `isPromiseResult` read is INSIDE the try: it dereferences `value.then`
 	// on whatever `action.run` returned, and a thenable with a throwing `then`
-	// getter would otherwise escape this function — which is documented as
-	// never throwing, and whose every other entry point is guarded.
+	// getter would otherwise escape — as would the action's own throw, which
+	// the two `catch` arms below already handle. Every other path in here is a
+	// guard, so this one read is the only place a third party's value is
+	// inspected. (Actions ARE throwable by design: both arms log via
+	// `contextActionFailedMessage` and fold to `false`.)
 	try {
 		const result = action.run({
 			editor: live,
