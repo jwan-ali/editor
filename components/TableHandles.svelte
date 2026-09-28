@@ -202,12 +202,12 @@
 		return actions;
 	}
 
-	// Resolved once per config/handle change, not once per render: the
-	// template used to call `bubbleActions(openHandle)` inline, re-walking
-	// `menus.table.edit` and re-doing the `Object.hasOwn` lookups on every
-	// render. `deleteTable` comes from the same registry resolution as the band
-	// actions, so a host overriding its label/icon is honored here too (it
-	// used to be hardcoded, which silently ignored that override).
+	// Resolved once per config/handle change, not once per render: calling
+	// `bubbleActions(openHandle)` inline re-walks `menus.table.edit` and re-does
+	// the `Object.hasOwn` lookups on every render. `deleteTable` comes from the
+	// same registry resolution as the band actions, so a host overriding its
+	// label/icon is honored here too — hardcoding it would silently ignore that
+	// override.
 	const bubbleButtons = $derived.by(() => {
 		const handle = openHandle;
 		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) return null;

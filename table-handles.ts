@@ -175,8 +175,9 @@ export function cellAtLogicalColumn(
  * so a merged cell does not make the grid read narrower than it renders.
  *
  * A full rows×cells walk, which is why `caretCellInfo` below exposes it as a
- * LAZY getter — no hot-path caller reads it, and it used to run on every
- * rAF-coalesced bubble refresh and on every `pointermove`. */
+ * LAZY getter: no hot-path caller reads it, and running it on every
+ * rAF-coalesced bubble refresh and every `pointermove` is the cost that made it
+ * lazy in the first place. */
 function tableLogicalCols(tableEl: HTMLTableElement): number {
 	let cols = 0;
 	for (let r = 0; r < tableEl.rows.length; r++) {
@@ -309,16 +310,27 @@ export function headerPressedState(
 			// question is one `tagName` read per row: O(rows), no allocation.
 			const spanned = hasSpans(tableEl);
 			let allHeader = true;
+			// "Unaddressable" is a third answer, not `false` — see the docstring.
+			// A `col` past the grid width resolves no cell on the first row, and
+			// treating that as "this column is not a header" rendered
+			// `aria-pressed="false"` on a column that does not exist, announcing
+			// the opposite of the truth to a screen reader. The row half above
+			// has always got this right; this is where it was missing.
+			let addressable = true;
 			for (let i = 0; i < tableEl.rows.length; i++) {
 				const cell = spanned
 					? cellAtLogicalColumn(tableEl.rows[i], col, i)
 					: (tableEl.rows[i].cells[col - 1] ?? null);
-				if (cell?.tagName !== 'TH') {
+				if (!cell) {
+					addressable = false;
+					break;
+				}
+				if (cell.tagName !== 'TH') {
 					allHeader = false;
 					break;
 				}
 			}
-			none.column = allHeader;
+			if (addressable) none.column = allHeader;
 		}
 	} catch {
 		// Table gone mid-read — leave the entries off.
@@ -400,9 +412,9 @@ export function pointerToCell(
 		return null;
 	// Shadow-DOM-safe hit test via the shared seam — `document.elementFromPoint`
 	// retargets to the host for shadow content, so the table's own root is
-	// preferred. This used to be an inline copy of `menu-dom.ts`'s
-	// `elementFromPointFor`, minus its SSR guard, so the two could drift; the
-	// shared one is the single home and is what `menu-dom.test.ts` stubs.
+	// preferred. The shared one is the single home and is what
+	// `menu-dom.test.ts` stubs; an inline copy here minus its SSR guard is how
+	// the two would drift.
 	const el = elementFromPointFor(tableEl, clientX, clientY);
 	const cell = asTableCell(el?.closest('td,th'));
 	if (cell && tableEl.contains(cell)) {

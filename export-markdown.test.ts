@@ -65,4 +65,26 @@ describe('downloadMarkdownFile', () => {
 			click.mockRestore();
 		}
 	});
+
+	it('still releases the anchor and revokes the url when the click throws', async () => {
+		// The composition: `clickTransientAnchor` owns the anchor release and
+		// rethrows, and this function's own `finally` owns the object URL. Both
+		// must fire, and the throw must reach the caller — a CSP-blocked click is
+		// a fault to report, not a download that quietly did not happen.
+		vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:y');
+		const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
+			throw new Error('CSP blocked the download');
+		});
+		document.body.replaceChildren();
+		try {
+			expect(() => downloadMarkdownFile('page.md', '# hi')).toThrow('CSP blocked');
+			// The `finally` is the reason the URL is not leaked on that path.
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(revoke).toHaveBeenCalledWith('blob:y');
+			expect(document.body.querySelector('a')).toBe(null);
+		} finally {
+			click.mockRestore();
+		}
+	});
 });

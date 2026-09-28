@@ -1,18 +1,18 @@
-// Single source of truth for Tiptap extension sets — previously duplicated
-// across Editor.svelte, server/to-json.ts and server/word/export.ts.
+// Single source of truth for Tiptap extension sets, shared by Editor.svelte,
+// server/to-json.ts and server/word/export.ts.
 // Each factory dynamically imports only the extensions it needs so the
 // tiptap graph never loads at startup.
 //
 // **This module must never statically import a RUNTIME value from `@tiptap/*`.**
 // `import type` is free (erased at build), but a static value import drags the
 // whole package into whichever chunk pulls this module — and `index.ts`
-// re-exports these factories, so that chunk is the EAGER host barrel. It was
-// exactly one static hop for `Extension`/`getStyleProperty` here: the built
-// client had a 6 kB barrel chunk statically importing a 305 kB `@tiptap/core`
-// chunk, so every editor page paid the whole graph before the skeleton could
-// paint — the opposite of what `mount-editor.ts`'s deferred graph is for. Use
-// `loadCore()` (or one of the `import()` calls below) instead; `surface.test.ts`
-// is the fence that keeps it that way.
+// re-exports these factories, so that chunk is the EAGER host barrel: one static
+// hop for `Extension`/`getStyleProperty` here was enough for a 6 kB barrel chunk
+// to statically import a 305 kB `@tiptap/core` chunk, so every editor page paid
+// the whole graph before the skeleton could paint — the opposite of what
+// `mount-editor.ts`'s deferred graph is for. Use `loadCore()` (or one of the
+// `import()` calls below) instead; `surface.test.ts` is the fence that keeps it
+// that way.
 //
 // All three sets are the SAME base (StarterKit with Link/CodeBlock disabled +
 // SafeLink + Image + a code block + the table node set + task list) plus per-surface

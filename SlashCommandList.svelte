@@ -49,10 +49,10 @@
 	     visually without spamming announcements. Falls back to selectedIndex
 	     for test-constructed states without the field. -->
 	<!-- One always-mounted live region carries EVERY dynamic message, including
-	     the empty state. The empty state used to be its own `role="status"`
-	     inside an `{#if}`, so it mounted and unmounted once per keystroke of
-	     the slash query — and a region that re-mounts is announced
-	     unreliably, which is the opposite of what the empty state is for. -->
+	     the empty state. The empty state must NOT be its own `role="status"`
+	     inside an `{#if}`: that mounts and unmounts once per keystroke of the
+	     slash query, and a region that re-mounts is announced unreliably — the
+	     opposite of what the empty state is for. -->
 	<span class="sc-live" aria-live="polite" aria-atomic="true">
 		{#if state.uploading}{UPLOADING_IMAGE_MESSAGE}{/if}
 		{#if state.items.length === 0}No matching commands — press Esc to dismiss{/if}
@@ -171,7 +171,7 @@
 	/* The uploading row sets `aria-disabled`, not `disabled` — a menu row that
 	   can still be dismissed must stay focusable, and `:disabled` would also
 	   drop it out of the roving order. So the selector is the attribute, and
-	   only that. (The `:disabled` half that used to be here never matched.) */
+	   only that — a `:disabled` half would never match. */
 	.sc-item[aria-disabled='true'] {
 		opacity: var(--ed-disabled-opacity, 0.4);
 		cursor: progress;

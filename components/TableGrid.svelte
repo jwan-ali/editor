@@ -13,10 +13,10 @@
 	 * changes.
 	 *
 	 * The verb is IN the label, and there is deliberately no live region
-	 * alongside it. The cell used to be named "3 by 4 table" while a polite
-	 * region announced "Insert 3 by 4 table" on the same focus, so every arrow
-	 * press spoke twice. One focus move announces one name; hover still says
-	 * nothing, because a button's label is only spoken when focus lands on it.
+	 * alongside it. A cell named "3 by 4 table" with a polite region also
+	 * announcing "Insert 3 by 4 table" makes every arrow press speak twice. One
+	 * focus move announces one name; hover still says nothing, because a
+	 * button's label is only spoken when focus lands on it.
 	 */
 	const TABLE_GRID_LABELS: string[][] = TABLE_GRID_CELLS.map((r) =>
 		TABLE_GRID_CELLS.map((c) => `Insert ${r + 1} by ${c + 1} table`)

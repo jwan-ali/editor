@@ -121,8 +121,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
 
 	// A `ctx*` palette is opened from the selection bubble, and the bubble is
 	// never opened while menus are disabled — so with the config off, a
-	// displaced ctx palette has no owner left. Close it on the way in. This
-	// used to be an `$effect` in Editor.svelte watching `panel.openMenu` and
+	// displaced ctx palette has no owner left. Close it on the way in. It is a
+	// HOOK, not an `$effect` in Editor.svelte watching `panel.openMenu` and
 	// writing it, which docs/editor.md explicitly forbids (the slot is the
 	// single source of truth; a hook cannot be bypassed).
 	const unsubCtxGuard = panel.setPanelHooks({

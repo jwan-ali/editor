@@ -1,7 +1,7 @@
-// Image upload UI state — the status line + spinner glue that used to live
-// inline in Editor.svelte (pickImage/uploadAndInsert/showImageStatus). Same
-// injected-getter idiom as the other state modules: testable without a
-// mounted editor, while the shared upload core stays in ../upload.
+// Image upload UI state — the status line + spinner glue behind
+// pickImage/uploadAndInsert/showImageStatus. Same injected-getter idiom as the
+// other state modules: testable without a mounted editor, while the shared
+// upload core stays in ../upload.
 //
 // Owning the status timer here (not in the component) makes the teardown
 // contract explicit: `destroy()` is the one place that clears it, so a status

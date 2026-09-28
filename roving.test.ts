@@ -278,6 +278,30 @@ describe('roveFocus', () => {
 		expect(document.activeElement).toBe(items[2]);
 		container.remove();
 	});
+
+	it('skips an item whose inert probe THROWS — the filter must fail closed', () => {
+		// The sibling probes in this file resolve the same question in the
+		// opposite direction, and for `isInert` the fail-open answer is the
+		// dangerous one: it makes the filter do exactly what it exists to
+		// prevent. `focus()` on an inert element is a silent no-op, so returning
+		// `false` from the catch admits the item, the arrow "moves" focus, and
+		// focus stays exactly where it was — stuck focus, the symptom this filter
+		// was written for. `isTipProxy` returns `false` with the safe meaning
+		// (it is "may I rove onto this proxy?", so no means skip); `isInert` is
+		// "is this unfocusable?", so no must mean skip too.
+		const container = row(3);
+		const items = [...container.querySelectorAll('button')];
+		items[1].closest = () => {
+			throw new Error('probe unavailable');
+		};
+		roveFocus(container, 'button', items[0], 1);
+		expect(document.activeElement).toBe(items[2]);
+		// And the surviving item still answers on the way back, so the flip did
+		// not simply exclude everything.
+		roveFocus(container, 'button', items[2], -1);
+		expect(document.activeElement).toBe(items[0]);
+		container.remove();
+	});
 });
 
 describe('focusEdge (Home/End)', () => {
@@ -496,6 +520,50 @@ describe('handleMenuKeys (shared floating-menu contract)', () => {
 			handleMenuKeys(e, { container: null, itemSelector: 'button', close, trigger: null })
 		).toBe(false);
 		expect(close).not.toHaveBeenCalled();
+	});
+
+	it('consumes NOTHING for a null container — no preventDefault, no focus move', () => {
+		// Escape and Tab still close (above, in the tests that use a null
+		// container for them), but a roving key has nothing to rove: both
+		// `focusEdge` and `roveFocus` early-return on a null container, so the
+		// arrow/Home/End branches used to `preventDefault()` and report `true`
+		// having moved no focus at all. That swallows a keystroke the browser
+		// still needed — the panel slot can name a menu whose `openPanelEl` is not
+		// bound (or has just been released by a displaced panel's unmount) while
+		// its keydown is still being dispatched. Reporting the truth (`false`,
+		// untouched) lets the caller fall through.
+		for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+			const close = vi.fn();
+			const e = new KeyboardEvent('keydown', { key, cancelable: true });
+			expect(
+				handleMenuKeys(e, { container: null, itemSelector: 'button', close, trigger: null }),
+				key
+			).toBe(false);
+			expect(e.defaultPrevented, key).toBe(false);
+			expect(close, key).not.toHaveBeenCalled();
+		}
+	});
+
+	it('still consumes Home/End for a live container with no matches', () => {
+		// The guard is about the CONTAINER, not about the item list: a mounted
+		// panel whose rows have not rendered is a real roving surface that owns
+		// the key, and swallowing Home there would break the browser's own
+		// document-end jump.
+		const container = row(0);
+		for (const key of ['Home', 'End']) {
+			const e = new KeyboardEvent('keydown', { key, cancelable: true });
+			expect(
+				handleMenuKeys(e, {
+					container,
+					itemSelector: 'button',
+					close: vi.fn(),
+					trigger: null
+				}),
+				key
+			).toBe(true);
+			expect(e.defaultPrevented, key).toBe(true);
+		}
+		container.remove();
 	});
 });
 

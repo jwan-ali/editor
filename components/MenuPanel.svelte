@@ -50,21 +50,16 @@
 	// focusPanelOnOpen (same as PalettePanel/TableGrid), and the same `$effect`
 	// keyed on `label`.
 	//
-	// The premise used to be stated as "the panel element PERSISTS while the
-	// slot swaps blockType ↔ align, so an `onMount` here would leave the swap
-	// without a refocus". That is NOT what `Editor.svelte` does — it renders the
-	// two menus in two separate `{#if}` blocks, so a blockType↔align swap
-	// destroys one component and creates the other, and the element never
-	// persists. The `void label` dependency is therefore copied insurance
-	// rather than load-bearing here.
-	//
-	// It is kept deliberately. `PalettePanel` IS one block whose `palette` prop
-	// genuinely changes in place, so its version of this effect does real work,
-	// and a direct consumer of `MenuPanel` that keeps one instance mounted
-	// across a slot swap should get the refocus too. The comment was corrected
-	// rather than the code removed because the two components are meant to
-	// behave alike, and the reason the effect exists at all is the
-	// "same event, two mechanisms was the drift" note below.
+	// The `void label` dependency is insurance, not load-bearing HERE: both
+	// call sites render the two menus in separate `{#if}` blocks, so a
+	// blockType↔align swap destroys this component and creates another and the
+	// element never persists. It is kept because `PalettePanel` IS one block
+	// whose `palette` prop changes in place, so its version of this effect does
+	// real work — and because a direct consumer of `MenuPanel` that keeps one
+	// instance mounted across a slot swap should get the refocus too. The two
+	// components are meant to behave alike. (The comment here previously argued
+	// the opposite — that the element persisted — and was wrong; see
+	// docs/details/editor-audit-history.md.)
 	//
 	// The tab stops are roving (`-1` on every row, `0` on the active one), the
 	// same shape `code-block-highlight.ts` and `SlashCommandList.svelte` use:

@@ -82,14 +82,14 @@ export function createTableGridState(
 		// needs its own CLAMPED math (a spatial grid that wraps reads as a bug,
 		// unlike menu roving) so it cannot call `handleMenuKeys` — but the
 		// question "is this a navigation key we own?" must still have one answer.
-		// It previously enumerated six keys by hand against roving's `prefix
-		// match`, so any future navigation key got the exemption in every
-		// panel and silently stole it here.
+		// Enumerating the six keys by hand here, against roving's prefix match,
+		// is how a future navigation key would get the exemption in every panel
+		// and be silently stolen here.
 		if (isNavKey(e) && !isRovingNavKey(e)) return;
 		const [dr, dc] = GRID_STEP[e.key] ?? NO_STEP;
 		// The focused cell, read once: `Home`/`End` and the arrow path below
-		// both want it, and the expression was spelled twice in this one
-		// function.
+		// both want it, and spelling this expression twice in one function is
+		// how they would drift.
 		const cell = (e.target as HTMLElement | null)?.closest?.('button') as HTMLElement | null;
 		if (!dr && !dc) {
 			// Spreadsheet parity with the other floating surfaces (Home/End):

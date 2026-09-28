@@ -8,6 +8,7 @@ import {
 	composedActiveElement,
 	elementFromPointFor,
 	canHitTestFromPoint,
+	clickTransientAnchor,
 	isDetached,
 	mountFromElement,
 	resolveBubbleTarget,
@@ -385,5 +386,79 @@ describe('setAriaControls', () => {
 		// contract that matters: the release is callable and the DOM is untouched.
 		t.remove();
 		expect(() => release()).not.toThrow();
+	});
+});
+
+describe('clickTransientAnchor', () => {
+	function anchor(): HTMLAnchorElement {
+		return document.createElement('a');
+	}
+
+	it('attaches, clicks, and removes — in that order', () => {
+		const a = anchor();
+		let connectedAtClick = false;
+		a.click = () => {
+			connectedAtClick = a.isConnected;
+		};
+		const container = document.createElement('div');
+		document.body.append(container);
+		expect(clickTransientAnchor(a, container)).toBe(true);
+		// Attached for the click (older WebKit ignores clicks on detached nodes)…
+		expect(connectedAtClick).toBe(true);
+		// …and gone afterwards.
+		expect(container.querySelector('a')).toBe(null);
+		container.remove();
+	});
+
+	it('REMOVES the anchor even when the click throws, and rethrows', () => {
+		// The reason this seam exists. Both call sites had written the triple out
+		// by hand and only one of them released in a `finally`, so a throwing
+		// click stranded a live `target="_blank"` / `download` anchor in the
+		// caller's container with nothing left to clean it up. The throw must
+		// still propagate — the caller owns the error policy.
+		const a = anchor();
+		a.click = () => {
+			throw new Error('CSP blocked the navigation');
+		};
+		const container = document.createElement('div');
+		document.body.append(container);
+		expect(() => clickTransientAnchor(a, container)).toThrow('CSP blocked');
+		expect(container.querySelector('a')).toBe(null);
+		container.remove();
+	});
+
+	it('falls back to the body for a null/undefined container', () => {
+		// The documented default: both call sites pass the host's container only
+		// when the page runs in a shadow root, so null must mean "use the body",
+		// not "do nothing".
+		document.body.replaceChildren();
+		const a = anchor();
+		let connectedAtClick = false;
+		a.click = () => {
+			connectedAtClick = a.isConnected;
+		};
+		expect(clickTransientAnchor(a, null)).toBe(true);
+		expect(connectedAtClick).toBe(true);
+		// Removed again — the fallback must not leave one behind either.
+		expect(document.body.querySelector('a')).toBe(null);
+	});
+
+	it('reports false and neither mounts nor clicks when there is no body at all', () => {
+		// Head-phase SSR/hydration can hand out a null body. There is then
+		// nothing to mount to, and the callers treat that as a no-op.
+		const a = anchor();
+		let clicked = false;
+		a.click = () => {
+			clicked = true;
+		};
+		const body = document.body;
+		Object.defineProperty(document, 'body', { value: null, configurable: true });
+		try {
+			expect(clickTransientAnchor(a, undefined)).toBe(false);
+			expect(clicked).toBe(false);
+			expect(a.isConnected).toBe(false);
+		} finally {
+			Object.defineProperty(document, 'body', { value: body, configurable: true });
+		}
 	});
 });

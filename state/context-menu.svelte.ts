@@ -34,15 +34,14 @@ export type ContextMenuIdentity = Pick<ContextMenuTarget, 'type' | 'el'>;
 /**
  * Is `a` the SAME bubble target as `b` — same type AND same element?
  *
- * FOUR sites used to spell this between two files: `setMenu`'s `replacesTarget`
- * (inverted), `runMenuAction`'s `finish` (the same predicate), the editLink
- * reseed, and `ContextBubble.runBubbleAction`'s flash guard — three of which
- * dropped the `type` half. That is safe today only because a DOM element is
- * either an `<a>` or an `<img>`, never both, so the looser form happened to
- * agree; the two full forms are ONE rule with opposite polarity, gating two
- * halves of a single invariant (reset the subordinate forms / keep the bubble
- * open). A divergence there is silent: the bubble closes, or the flash does
- * not fire, with no log line either way.
+ * FOUR call sites depend on this being ONE rule with opposite polarity —
+ * `setMenu`'s `replacesTarget` (inverted), `runMenuAction`'s `finish`, the
+ * editLink reseed, and `ContextBubble.runBubbleAction`'s flash guard — gating
+ * two halves of a single invariant (reset the subordinate forms / keep the bubble
+ * open). Three of the four once dropped the `type` half. That is safe today only
+ * because a DOM element is either an `<a>` or an `<img>`, never both, so the
+ * looser form happens to agree; a divergence is silent, with the bubble closing
+ * or the flash not firing and no log line either way.
  *
  * Parameterized on the identity fields rather than the whole target, so a
  * caller holding only an anchor element — the editLink reseed, asking "is the
@@ -1028,19 +1027,26 @@ export function createContextMenuState(opts: {
 			// through `setMenu` means the subordinate resets cannot be bypassed
 			// here either.
 			//
-			// It does NOT clear `contextMenuEl` — the funnel has no business
-			// knowing about the component's own DOM. That field is written
-			// only by the template's `bind:this`, and Svelte's unmount nulls it,
-			// so nothing is retained in the shipped path. It is nulled here
-			// explicitly anyway, so a rewiring host that drives this store
-			// without a component (and so never runs the `bind:this` teardown)
-			// cannot strand a detached node on a store whose handlers stay
-			// reachable. The previous version of this comment claimed the funnel
-			// cleared it, and `context-menu.test.ts` "pinned" that by asserting
-			// the field was null — in a test that never bound one, so the
-			// assertion was vacuous either way.
+			// It does NOT clear the component's own DOM — the funnel has no business
+			// knowing about it. Those fields are written only by the template's
+			// `bind:this`, and Svelte's unmount nulls them, so nothing is retained in
+			// the shipped path. They are nulled here explicitly anyway, so a
+			// rewiring host that drives this store without a component (and so never
+			// runs the `bind:this` teardown) cannot strand a detached node on a store
+			// whose handlers stay reachable. A previous version of this comment
+			// claimed the funnel cleared them, and `context-menu.test.ts` "pinned"
+			// that by asserting the fields were null — in a test that never bound
+			// one, so every assertion was vacuous.
+			//
+			// All FOUR, not three: `contextLinkTextInput` is bound too, in two
+			// places (`ContextBubble.svelte` and `Editor.svelte`, for the two
+			// surfaces that host the link form), and a fifth field added later would
+			// fail the same way — silently, since the test binds the same four. It
+			// was missed because the list was written from the components rather than
+			// from the `bind:` sites.
 			contextMenuEl = null;
 			contextLinkInput = null;
+			contextLinkTextInput = null;
 			contextImageAltInput = null;
 			setMenu(null);
 			// The teardown latch goes LAST, after the funnel's own final write:

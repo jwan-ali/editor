@@ -45,13 +45,13 @@ export { createToolbarState, type ToolbarState } from './state/toolbar.svelte';
 // `kbShortcut` (display labels) + `ariaShortcut` (aria-keyshortcuts values)
 // share the lazy platform sniff — import both from here when rewiring.
 //
-// `resetPlatformMemo` is deliberately NOT re-exported, though it used to be:
-// it is a TEST seam (drop the memo so a test can re-sniff after mocking
-// `navigator`), and on the rewiring surface it is a footgun — a host calling it
-// flips every toolbar on the page back to neutral `Ctrl`/`Control` labels with
-// no way to recover, and there is no production reason to want that (the
-// platform cannot change without a page reload). Tests import it from
-// `./state/toolbar.svelte` directly, which is where it belongs.
+// `resetPlatformMemo` is deliberately NOT re-exported: it is a TEST seam (drop
+// the memo so a test can re-sniff after mocking `navigator`), and on the
+// rewiring surface it is a footgun — a host calling it flips every toolbar on
+// the page back to neutral `Ctrl`/`Control` labels with no way to recover, and
+// there is no production reason to want that (the platform cannot change without
+// a page reload). Tests import it from `./state/toolbar.svelte` directly, which
+// is where it belongs.
 export {
 	kbShortcut,
 	ariaShortcut,
@@ -178,11 +178,10 @@ export {
 	isUploadInFlight,
 	getUploadLockPhase,
 	abortUploadLock,
-	// The refused-acquisition message builder. Its own docstring records that
-	// it used to live at the two call sites, which each derived the same
-	// pick-vs-upload ternary independently with their own import of the two
-	// message constants — so this belongs on the seam a host rewiring the
-	// picker can reach.
+	// The refused-acquisition message builder. Two call sites each deriving the
+	// same pick-vs-upload ternary independently, with their own import of the
+	// two message constants, is the duplication this removes — so it belongs on
+	// the seam a host rewiring the picker can reach.
 	uploadLockRefusedMessage,
 	type UploadLockPhase
 } from './upload-lock';

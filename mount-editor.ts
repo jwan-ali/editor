@@ -483,8 +483,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// One shared rAF for bubble + toolbar refreshes: selectionUpdate always
 	// arrives on a transaction in tiptap, so separate deferreds would schedule
 	// two frames (two coordsAtPos + mark-probe passes) per keystroke. Uses the
-	// module's `createRafCoalescer` like every other per-frame site — this one
-	// used to hand-roll the same pending-flag + cancel pair. The states' own
+	// module's `createRafCoalescer` like every other per-frame site; hand-rolling
+	// the same pending-flag + cancel pair here is what it exists to prevent. The
+	// states' own
 	// `*Deferred` helpers stay for rewiring (see internals); the mount path
 	// coalesces here so both reads land in the same frame.
 	const refreshCoalescer = createRafCoalescer();
@@ -545,10 +546,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	 * the latter the target is retargeted to the shadow HOST inside a shadow
 	 * root, so `e.target.closest(...)` never matches.
 	 *
-	 * ONE local, called at all five sites. It used to be one local for two of
-	 * them with the other three re-deriving the same two lines inline, under a
-	 * comment here claiming there were no copies — the seam existed, it just
-	 * wasn't used.
+	 * ONE local, called at all five sites. A seam that three of its own call
+	 * sites re-derive inline is not a seam, whatever the comment above it
+	 * claims.
 	 */
 	function inTextField(e: KeyboardEvent): boolean {
 		const target = composedElementFromEvent(e);

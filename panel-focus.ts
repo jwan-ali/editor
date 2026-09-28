@@ -19,7 +19,17 @@ export function focusPanelOnOpen(
 	let target: HTMLElement | null;
 	try {
 		target = rootEl.querySelector<HTMLElement>(selector);
-	} catch {
+	} catch (error) {
+		// The ONE catch in this file with no benign cause. `matches()` below can
+		// throw in jsdom, but `querySelector` with a syntactically invalid
+		// selector throws in EVERY engine — so this means a typo, or a class
+		// renamed in a component without the state module following. Either way
+		// the symptom is a panel that never receives focus and never says so: a
+		// silent no-op for the rest of the process's life. `selector` is
+		// caller-supplied on an `internals` seam, so log it in DEV.
+		if (import.meta.env.DEV) {
+			console.warn('Editor: panel focus selector is invalid — no focus moved.', selector, error);
+		}
 		return false;
 	}
 	if (!target) return false;
@@ -67,12 +77,11 @@ export function focusPanelOnOpen(
  * prevent. So the timing has to be synchronous.
  *
  * `scrollIntoView: false` is the other half and it is a POLICY, not a
- * default: tiptap's `focus` command defaults to `true`, so the bare
- * `chain().focus()` the bubbles used to spell inline scrolled the caret back
- * into view on every Escape and every dispatched table action. Returning the
- * caret is not the same request as showing the user where it is, and the rest
- * of the module (every panel and find-bar close) already refocused without
- * scrolling.
+ * default: tiptap's `focus` command defaults to `true`, so a bare
+ * `chain().focus()` scrolls the caret back into view on every Escape and every
+ * dispatched table action. Returning the caret is not the same request as
+ * showing the user where it is, and the rest of the module (every panel and
+ * find-bar close) refocuses without scrolling.
  *
  * Returns whether focus was actually reclaimed.
  */

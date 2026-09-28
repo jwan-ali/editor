@@ -20,12 +20,12 @@ import { MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from '../constants';
 
 let managerPromise: Promise<MarkdownManager> | null = null;
 let schemaPromise: Promise<Schema> | null = null;
-// The extension SET, memoized once and shared. The manager and the validation
-// schema used to be built from two separate `createImportExtensions()` calls,
-// so `errorOnInvalidContent` validated against a DIFFERENT schema instance
-// than the one that produced the document — the drift is invisible until
-// `createServerExtensions` stops being deterministic. The dynamic import is
-// cached by the bundler; the set construction is not, and now happens once.
+// The extension SET, memoized once and shared. Building the manager and the
+// validation schema from two separate `createImportExtensions()` calls makes
+// `errorOnInvalidContent` validate against a DIFFERENT schema instance than the
+// one that produced the document — invisible drift until `createServerExtensions`
+// stops being deterministic. The dynamic import is cached by the bundler; the set
+// construction is not, and now happens once.
 let extensionsPromise: Promise<Extensions> | null = null;
 
 function getImportExtensions(): Promise<Extensions> {

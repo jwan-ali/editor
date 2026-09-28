@@ -1,6 +1,5 @@
-// Shared image upload for the editor — single code path for toolbar, paste,
-// drop and the slash palette (previously duplicated in Editor.svelte and
-// slash-command.svelte.ts).
+// Shared image upload for the editor — the single code path for toolbar,
+// paste, drop and the slash palette.
 
 import type { Editor } from '@tiptap/core';
 import { isHttpOrRootRelativeUrl } from './link-url';
@@ -27,6 +26,21 @@ import { createTimeout } from './state/defer';
  * show UI for it (see `uploadAndInsertImage`).
  */
 export type UploadResult = { url: string } | { error: string };
+
+/**
+ * The log for an upload that failed for a reason the user is only told about
+ * indirectly.
+ *
+ * ONE string for both paths that can produce it, and the `source` is what makes
+ * it worth being a function: a network failure inside the built-in uploader and
+ * a host `uploadImage` that THREW are different bugs with different fixes, but
+ * both were logged as the same literal in two places in this file, so the
+ * console could not tell them apart. Mirrors `contextActionFailedMessage` in
+ * `editor-menus.ts`, for the same reason.
+ */
+export function uploadFailedMessage(source: 'fetch' | 'host-callback'): string {
+	return `Editor: image upload failed (${source}).`;
+}
 
 // A returned `url` is inserted as an `<img src>`, i.e. a silent subresource
 // fetch, so it must be an http(s) URL or a root-relative path — never
@@ -301,7 +315,7 @@ export async function uploadImageFile(
 		// alone as the guard reported that case.
 		if (signal?.aborted) return { error: '' };
 		if (timedOut || isAbortError) return { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
-		console.error('Editor: image upload failed.', err);
+		console.error(uploadFailedMessage('fetch'), err);
 		return { error: IMAGE_UPLOAD_FAILED_MESSAGE };
 	} finally {
 		uploadTimeout.clear();
@@ -360,14 +374,33 @@ export async function uploadAndInsertImage(
 	};
 	try {
 		editor.on('transaction', onTransaction);
-	} catch {
-		// Minimal editor doubles may not expose event APIs.
+	} catch (error) {
+		// Minimal editor doubles may not expose event APIs — that is the benign
+		// case this guard exists for, and it is the ONLY case. A registration
+		// failure on a real editor means `insertAt` is captured once and never
+		// remapped, so an upload the user keeps typing through lands at a stale
+		// offset: the wrong paragraph, or past the end, where `insertContentAt`
+		// throws and gets reported as a misleading IMAGE_INSERT_FAILED. Silent in
+		// production is the wrong answer for a degradation that misplaces content,
+		// so this logs in DEV — the test-double path stays quiet for the same
+		// reason every other DEV-warn in the module does.
+		if (import.meta.env.DEV) {
+			console.warn(
+				'Editor: position remapping unavailable; inserting at the captured caret.',
+				error
+			);
+		}
 	}
 	const detach = () => {
 		try {
 			editor.off('transaction', onTransaction);
-		} catch {
-			// The editor may already be torn down.
+		} catch (error) {
+			// The editor may already be torn down. A registration/deregistration
+			// asymmetry is invisible otherwise, so it gets the same DEV breadcrumb
+			// as the register half.
+			if (import.meta.env.DEV) {
+				console.warn('Editor: could not release the transaction listener.', error);
+			}
 		}
 	};
 	let result: UploadResult;
@@ -388,7 +421,12 @@ export async function uploadAndInsertImage(
 			ceiling.clear();
 		}
 	} catch (err) {
-		console.error('Editor: image upload failed.', err);
+		// A host `uploadImage` that throws — the built-in uploader catches its own
+		// network errors, so reaching here means the callback itself faulted.
+		// Logged, not folded into a silent status row: this is a bug in the host's
+		// callback, and the user-facing message below cannot distinguish it from
+		// a plain failure.
+		console.error(uploadFailedMessage('host-callback'), err);
 		result = { error: IMAGE_UPLOAD_FAILED_MESSAGE };
 	} finally {
 		// Every exit path releases the transaction listener, including one

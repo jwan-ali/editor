@@ -442,9 +442,6 @@ describe('getViewport', () => {
 	});
 
 	it('falls back when visualViewport reports non-finite dimensions', () => {
-		// Some webviews expose the object with 0/NaN before the first resize, so
-		// the finite check is load-bearing rather than defensive noise: taking
-		// `0` would clamp every floating surface to the viewport corner.
 		for (const bad of [
 			{ width: Number.NaN, height: 100 },
 			{ width: 390, height: Number.POSITIVE_INFINITY },
@@ -459,6 +456,47 @@ describe('getViewport', () => {
 				height: Math.round(window.innerHeight)
 			});
 		}
+	});
+
+	it('falls back when visualViewport is not POSITIVE — a 0 viewport fits nothing', () => {
+		// The `0` half of the hazard the finite check only half-closed. A webview
+		// that has not laid out reports `{0, 0}`, and `Number.isFinite(0)` is
+		// `true`, so the finite test TOOK it: `clampLeft` pins every panel to the
+		// 8px margin, `clampCenter` pins every bubble to `margin + width / 2`,
+		// `attachBelowOrFlipAbove` puts the panel at the top of the screen, and
+		// `bubbleFlipFor` stops flipping — five surfaces, one bad read. Every
+		// clamp reads a small viewport as "the surface does not fit", so for a
+		// 0-sized one that means "it fits nowhere". The layout viewport is the
+		// honest answer until the visual one exists.
+		for (const bad of [
+			{ width: 0, height: 0 },
+			{ width: 0, height: 101 },
+			{ width: 390, height: 0 },
+			// A collapsed visual viewport is the min/max the pinch-zoom gesture
+			// drives to, so a negative is reachable for the same reason 0 is.
+			{ width: -1, height: 101 },
+			{ width: Number.NEGATIVE_INFINITY, height: 101 }
+		]) {
+			Object.defineProperty(window, 'visualViewport', {
+				value: bad,
+				configurable: true
+			});
+			expect(getViewport(), JSON.stringify(bad)).toEqual({
+				width: Math.round(window.innerWidth),
+				height: Math.round(window.innerHeight)
+			});
+		}
+	});
+
+	it('still takes a fractional-but-positive visual viewport, rounded', () => {
+		// The positive guard must not swallow the branch the function exists
+		// for: a keyboard-open phone reports 0.6px of height, and that is the
+		// read that keeps a panel on screen.
+		Object.defineProperty(window, 'visualViewport', {
+			value: { width: 390.4, height: 100.6 },
+			configurable: true
+		});
+		expect(getViewport()).toEqual({ width: 390, height: 101 });
 	});
 });
 

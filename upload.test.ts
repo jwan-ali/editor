@@ -6,6 +6,7 @@ import {
 	pickImageFile,
 	UPLOAD_FETCH_TIMEOUT_MS,
 	uploadAndInsertImage,
+	uploadFailedMessage,
 	uploadImageFile
 } from './upload';
 import {
@@ -479,5 +480,70 @@ describe('pickImageFile', () => {
 			uploadAndInsertImage(editor, file, () => Promise.resolve({ url: '/uploads/x.png' }), onError)
 		).resolves.toBe(false);
 		expect(onError).toHaveBeenCalledWith(expect.stringContaining('could not be inserted'));
+	});
+});
+
+describe('upload failure logging', () => {
+	// A network failure inside the built-in uploader and a host `uploadImage`
+	// that THREW were both logged as the same byte-identical literal, twice in
+	// one file. The console therefore could not tell a server problem from a bug
+	// in the host's callback — two different fixes behind one message. The
+	// `source` is the whole point, so it is a function rather than a constant.
+	it('names the source, and the two sources differ', () => {
+		expect(uploadFailedMessage('fetch')).toContain('fetch');
+		expect(uploadFailedMessage('host-callback')).toContain('host-callback');
+		expect(uploadFailedMessage('fetch')).not.toBe(uploadFailedMessage('host-callback'));
+	});
+
+	it('logs a THROWN host callback distinctly from a network failure', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const onError = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			isFocused: false,
+			state: { selection: { from: 0 }, doc: { content: { size: 4 } } },
+			on: vi.fn(),
+			off: vi.fn(),
+			chain: () => ({ focus: () => ({ insertContentAt: () => ({ run: () => true }) }) })
+		} as never;
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
+		await expect(
+			uploadAndInsertImage(editor, file, () => Promise.reject(new Error('host boom')), onError)
+		).resolves.toBe(false);
+		expect(onError).toHaveBeenCalledOnce();
+		// The fault is reported, and the report says which path faulted.
+		expect(error).toHaveBeenCalledWith(uploadFailedMessage('host-callback'), expect.any(Error));
+	});
+
+	it('stays quiet about the transaction listener when the editor cannot register', async () => {
+		// The benign case the guard exists for: a minimal editor double with no
+		// event API. A DEV breadcrumb is right for a REAL registration failure
+		// (which misplaces the image) but must not fire on every test double.
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const onError = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			isFocused: false,
+			state: { selection: { from: 0 }, doc: { content: { size: 4 } } },
+			on: () => {
+				throw new Error('no event API');
+			},
+			off: () => {
+				throw new Error('no event API');
+			},
+			// Both entry points, because the real path takes `chain` directly when
+			// `isFocused` is false and `chain.focus()` when it is not.
+			chain: () => {
+				const done = { run: () => true };
+				return { focus: () => ({ insertContentAt: () => done }), insertContentAt: () => done };
+			}
+		} as never;
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
+		await expect(
+			uploadAndInsertImage(editor, file, () => Promise.resolve({ url: '/uploads/x.png' }), onError)
+		).resolves.toBe(true);
+		// Never throws, and never logs in a production build.
+		expect(onError).not.toHaveBeenCalled();
+		if (!import.meta.env.DEV) expect(warn).not.toHaveBeenCalled();
 	});
 });

@@ -156,8 +156,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * walkers truncate so a pathological document renders instead of vanishing,
  * `hasSafeContentAttributes` accepts the subtree uninspected because every
  * caller schema-validates first — but all of them now answer "is this deeper
- * than the cap?" with the same comparison. They use the one imported name
- * directly: it used to be re-aliased to `MAX_CONTENT_DEPTH` here, and a second
+ * than the cap?" with the same comparison, under the one imported name. A second
  * name for a value the whole module shares is the exact shape of thing that
  * later drifts, even when it does not today.
  */
@@ -283,8 +282,8 @@ export async function pageContentToDocx(
 	}
 	if (buf.byteLength > MAX_DOCX_EXPORT_BYTES) {
 		// Through the shared `oversizeMessage` builder like every other cap in
-		// the module — this one used to hand-write a bare "is too large." with
-		// no number in it, which is precisely what the builder exists to stop.
+		// the module — a hand-written bare "is too large." with no number in it
+		// is precisely what the builder exists to stop.
 		throw new Error(
 			oversizeMessage('Exported Word document', buf.byteLength, MAX_DOCX_EXPORT_BYTES)
 		);

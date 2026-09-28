@@ -108,7 +108,13 @@ function isInert(el: HTMLElement): boolean {
 		if ((el as HTMLElement & { inert?: boolean }).inert) return true;
 		return el.closest?.('[inert]') != null;
 	} catch {
-		return false;
+		// FAIL CLOSED, unlike {@link isTypingTarget} below and unlike
+		// `isTypingTarget`'s other sibling: returning `false` here makes the
+		// filter do precisely the thing it exists to prevent — `focus()` on an
+		// inert element is a silent no-op, so the arrow "moves" focus and focus
+		// stays put, which is the stuck-focus symptom the whole filter was
+		// written for. Skipping the item is the safe degradation.
+		return true;
 	}
 }
 
@@ -163,10 +169,10 @@ export const BUBBLE_ROVE_SELECTOR = '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex
  * ONE predicate, shared by `handleMenuKeys` below, the toolbar's own keydown
  * (`Toolbar.svelte`) and the table grid's (`tableGridKeys`, which needs its own
  * clamped grid math and so cannot call `handleMenuKeys` but must still honour
- * the same key set and the same modifier exemption). All three used to spell
- * the pair by hand, in two different forms: this module and the toolbar
- * enumerated the four arrow keys explicitly while the grid listed six keys
- * including `Home`/`End`.
+ * the same key set and the same modifier exemption). All three spelling the pair
+ * by hand is the failure this prevents, and they did not agree: this module and
+ * the toolbar enumerated the four arrow keys explicitly while the grid listed six
+ * keys including `Home`/`End`.
  *
  * Two rules in one predicate, because they are always wanted together: the key
  * must be a roving key, AND it must carry no modifier. A modified navigation
@@ -186,11 +192,11 @@ export function isRovingNavKey(e: KeyboardEvent): boolean {
  * The KEY half of {@link isRovingNavKey}, with no modifier test.
  *
  * A caller that wants the same key set but its own modifier handling needs
- * this one, and two of the three `isRovingNavKey` consumers had exactly that —
- * they pre-guarded with the key test and then called the predicate, so the key
- * set was spelled out three times against one definition. A new navigation key
- * added to `isRovingNavKey` alone therefore reached the toolbar (which has no
- * pre-guard) and was silently dropped by the other two.
+ * this one, and two of the three `isRovingNavKey` consumers do exactly that —
+ * they pre-guard with the key test and then call the predicate. That is only
+ * safe while the key set lives in one definition: a new navigation key added to
+ * `isRovingNavKey` alone would reach the toolbar (which has no pre-guard) and be
+ * silently dropped by the other two.
  */
 export function isNavKey(e: KeyboardEvent): boolean {
 	return e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow');
@@ -200,11 +206,12 @@ export function isNavKey(e: KeyboardEvent): boolean {
  * code-block language menu: Escape closes and refocuses the trigger, Tab
  * dismisses (the browser moves focus out), arrows rove among items,
  * Home/End jump to first/last. Browser-only in the ROVING paths: the Escape
- * and Tab branches above act without touching a document global, and the
- * roving paths resolve their element through `composedActiveElement()`,
- * which is itself SSR-guarded. The body no longer reads
- * `document.activeElement` — it roves from `e.target` and falls back to the
- * composed read, so a host bound at a shadow boundary still works.
+ * and Tab branches act without touching a document global, and the roving paths
+ * resolve their element through `composedActiveElement()`, which is itself
+ * SSR-guarded. The body does not read `document.activeElement` — it roves from
+ * `e.target` and falls back to the composed read, so a host bound at a shadow
+ * boundary still works. A null `container` means the ROVING keys are not
+ * consumed (see the guard in the body); Escape and Tab still are.
  *
  * `MenuKeysOptions` is not exported: nothing outside this module names it —
  * callers pass an object literal, and the two sites that could have
@@ -245,6 +252,18 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	}
 	if (isNavKey(e) && !isRovingNavKey(e)) return false;
 	if (typeof document === 'undefined') return false;
+	// Null container, null CONSUMPTION. `focusEdge`/`roveFocus` both early-return
+	// on null, so without this the Home/End and arrow branches below would
+	// `preventDefault()` and report `true` having moved no focus — swallowing a
+	// keystroke the browser or the host still needed, which is worse than not
+	// handling it. Reachable: the panel slot can name a menu whose `openPanelEl`
+	// has not been bound yet, or has just been released by a displaced panel's
+	// unmount while the keydown that closed it is still being dispatched.
+	//
+	// Escape and Tab are deliberately ABOVE this guard: both close the surface,
+	// and both still work with a null container, so they must not be refused.
+	// `handleBubbleKeys` has always carried the same guard for the same reason.
+	if (!opts.container) return false;
 	if (e.key === 'Home' || e.key === 'End') {
 		e.preventDefault();
 		focusEdge(opts.container, opts.itemSelector, e.key === 'Home' ? 'first' : 'last');

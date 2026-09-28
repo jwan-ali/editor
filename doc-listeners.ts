@@ -1,7 +1,7 @@
-// Window/document listener bundle for Editor.svelte — extracted from onMount/
-// onDestroy so the symmetric add/remove pairs live in one place (previously
-// two mirrored blocks that had to be kept in sync by hand). Every handler
-// delegates to the state stores; the factory takes the stores directly, same
+// Window/document listener bundle for Editor.svelte — separate from onMount/
+// onDestroy so the symmetric add/remove pairs live in one place instead of two
+// mirrored blocks that have to be kept in sync by hand. Every handler delegates
+// to the state stores; the factory takes the stores directly, same
 // injected-getter idiom as the state modules, so tests can drive it without a
 // mounted editor.
 

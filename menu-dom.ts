@@ -28,8 +28,8 @@ function posOfElement(editor: Editor, el: HTMLElement): number | null {
  * whereas this one answers "which editor instance does this press belong to"
  * and must report null for a body/chrome press so the owning instance can
  * claim it. One home so the readonly Ctrl+F owner check and the
- * pointerdown/focusin owner latch cannot drift — they used to spell
- * `closest('.tiptap-wrap')` out in three places. */
+ * pointerdown/focusin owner latch cannot drift — each spelling
+ * `closest('.tiptap-wrap')` out is how they did drift. */
 export function closestEditorWrap(el: Element | null | undefined): HTMLElement | null {
 	try {
 		return el?.closest<HTMLElement>('.tiptap-wrap') ?? null;
@@ -71,6 +71,42 @@ export function editorMount(editor: Editor): HTMLElement | DocumentFragment | nu
 	} catch {
 		// Detached view — fall through to body.
 		return document.body;
+	}
+}
+
+/**
+ * Mount `anchor` in `container`, click it, and ALWAYS take it back out.
+ *
+ * ONE home for the "transient anchor" pattern, which two helpers had each
+ * written out: the context menu's Open action and the markdown download. The
+ * anchor is attached rather than detached because older Safari/WebKit ignores
+ * clicks on nodes outside the document, so the two halves cannot be separated.
+ *
+ * The removal goes in `finally` in BOTH, and that is the point of the seam. One
+ * of the two had it and one did not, so a `click()` that threw left a live
+ * `<a target="_blank">` — or a live `download` anchor — mounted in the caller's
+ * container forever, with nothing to clean it up. Actions are documented as
+ * throwable (`runContextAction` catches and logs them), so this is reachable
+ * rather than theoretical.
+ *
+ * `container` null/undefined means "no mount target": the anchor is neither
+ * mounted nor clicked and the call reports `false`. Head-phase SSR hands out a
+ * null body, and the callers below already treat that as a no-op.
+ *
+ * Returns whether the click was dispatched.
+ */
+export function clickTransientAnchor(
+	anchor: HTMLAnchorElement,
+	container: HTMLElement | DocumentFragment | null | undefined
+): boolean {
+	const target = container ?? (typeof document === 'undefined' ? null : document.body);
+	if (!target) return false;
+	target.appendChild(anchor);
+	try {
+		anchor.click();
+		return true;
+	} finally {
+		anchor.remove();
 	}
 }
 
@@ -133,11 +169,10 @@ export function resolveBubbleTarget(
  * false. That breaks two things this module owns: `focusPanelOnOpen` (a
  * keyboard-opened panel never receives focus, so arrows/Home/End are dead) and
  * `deferDocumentRefocus` (it always early-returns, so the caret is never
- * reclaimed). It also broke roving generally: `handleMenuKeys` reads
+ * reclaimed). Roving is NOT a third casualty — `handleMenuKeys` reads
  * `e.target` first and only falls back here, and `roveFocus` takes its origin
- * as a PARAMETER, so neither ever needed a document read of its own — this
- * comment used to name `roveFocus`'s origin as a third casualty, which it was
- * not.
+ * as a PARAMETER, so neither needs a document read of its own. (An earlier
+ * version of this comment named it as one; it was wrong.)
  *
  * The seam exists for the same reason `composedElementFromEvent` above does:
  * the module's portability contract is shadow-root-aware throughout, and these
@@ -187,11 +222,12 @@ export function elementFromPointFor(
  *
  * A caller needs this to tell "no hit test exists" (jsdom, SSR — fall back to a
  * rect scan) apart from "the hit test ran and missed" (the honest answer is
- * "no cell"). `table-handles.pointerToCell` is the caller, and it used to answer
- * the question with a bare `typeof document.elementFromPoint === 'function'`,
- * which is the one case the seam does NOT prefer: a host that polyfills
+ * "no cell"). `table-handles.pointerToCell` is the caller, and answering the
+ * question any other way is the trap this exists to close: a bare
+ * `typeof document.elementFromPoint === 'function'` is the one root
+ * `elementFromPointFor` does NOT prefer, so a host that polyfills
  * `ShadowRoot.prototype.elementFromPoint` alone gets a working hit test from
- * `elementFromPointFor` and still paid a forced layout plus rows×cells rect
+ * `elementFromPointFor` and still pays a forced layout plus rows×cells rect
  * reads, per `pointermove`, to return the same answer.
  *
  * Kept as a separate export rather than a sentinel from `elementFromPointFor`,
@@ -295,10 +331,10 @@ export function syncPortalTheme(
 
 /** The document's end position, or `undefined` when it cannot be read — the
  * upper bound a resolved `pos` is checked against before it is handed to
- * `setTextSelection`/`setNodeSelection`. One home: the read (and its
- * `as { content?: { size?: number } }` hole, since a minimal editor double in
- * a test has no `doc.content`) was spelled out in two of the three select
- * helpers below. */
+ * `setTextSelection`/`setNodeSelection`. One home for the read AND for its
+ * `as { content?: { size?: number } }` hole, since a minimal editor double in a
+ * test has no `doc.content`; two of the three select helpers below carried their
+ * own copy of the read before this did. */
 function docSize(editor: Editor): number | undefined {
 	try {
 		const size = (editor.state.doc as { content?: { size?: number } }).content?.size;

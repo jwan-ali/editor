@@ -749,7 +749,12 @@ describe('headerPressedState', () => {
 		expect(headerPressedState(table, 0, 1).row).toBeUndefined();
 		expect(headerPressedState(table, 9, 1).row).toBeUndefined();
 		expect(headerPressedState(table, 1, 0).column).toBeUndefined();
-		expect(headerPressedState(table, 1, 99).column).toBe(false);
+		// A column PAST the grid is the case the column half used to get wrong:
+		// it resolved no cell, and the missing cell fell through the
+		// `cell?.tagName !== 'TH'` test as "not a header", so a non-existent
+		// column announced `aria-pressed="false"`. The row half has always
+		// answered `undefined` here; both halves agree now.
+		expect(headerPressedState(table, 1, 99).column).toBeUndefined();
 		// Row 1 column 1 of an all-`td` table: addressable, and not a header.
 		expect(headerPressedState(table, 1, 1)).toEqual({ row: false, column: false });
 		// No table at all.
@@ -784,6 +789,30 @@ describe('headerPressedState', () => {
 		expect(headerPressedState(table, 1, 3).column).toBe(false);
 		// Sanity: the walk agrees with the direct lookup it now depends on.
 		expect(cellAtLogicalColumn(second, 2, 1)).toBe(dHeader);
+	});
+
+	it('omits the attribute for an unaddressable column on a SPANNED table too', () => {
+		// The fast path and the `cellAtLogicalColumn` walk resolve a missing cell
+		// by two different expressions, so "unaddressable" has to hold on both —
+		// otherwise the fix only ever covers unmerged tables, which is the easier
+		// one to be wrong about. `cellAtLogicalColumn` returns null for a logical
+		// column past the grid exactly as `cells[col - 1]` does.
+		const table = document.createElement('table');
+		const first = table.insertRow();
+		first.insertCell().rowSpan = 2;
+		first.insertCell();
+		first.insertCell();
+		table.insertRow().insertCell();
+		table.insertRow().insertCell();
+		// `hasSpans` is module-private, so the spanned branch is engaged by
+		// asserting the answer only the walk can give: a DOM index and a logical
+		// column diverge from row 2 onward here, so a `false` here means the walk
+		// ran (the fast path would have read row 1's cell either way).
+		expect(headerPressedState(table, 1, 99).column).toBeUndefined();
+		// …and an addressable one still answers, so the guard is not simply
+		// suppressing the whole axis.
+		expect(headerPressedState(table, 1, 2).column).toBe(false);
+		expect(cellAtLogicalColumn(table.rows[1], 2, 1)).toBe(table.rows[1].cells[0]);
 	});
 
 	it('survives a table detached mid-read', () => {

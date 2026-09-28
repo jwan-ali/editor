@@ -11,9 +11,9 @@
 // so a file that USES runes must carry it. It is not a declaration that runes
 // are present — `shell.svelte.ts` is also a plain module today and keeps the
 // extension. The useful reading is the one-way version: no runes is fine either
-// way, runes are fine only with it. This comment used to cite `shell.svelte.ts`
-// as the counter-example proving the extension tracks rune use, which was false
-// in both directions.
+// way, runes are fine only with it. (An earlier version of this comment cited
+// `shell.svelte.ts` as a counter-example proving the extension tracks rune use;
+// it is false in both directions.)
 
 import type { EditorMenusConfig } from '../editor-menus';
 import { sectionOpensOnHover } from '../editor-menus';

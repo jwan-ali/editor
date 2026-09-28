@@ -461,10 +461,9 @@ export function unknownContextActionWarning(id: string): string {
  * new call site has not named its target type yet.
  *
  * Its siblings, so both dispatch surfaces report the same mistake in one
- * dialect: it used to be an inline template literal in `actions.ts`, which is
- * the duplication `unknownContextActionWarning` above was extracted to kill
- * (and which `actions.test.ts` briefly defended with a `stringContaining`
- * assertion).
+ * dialect — an inline literal in `actions.ts` is the duplication
+ * `unknownContextActionWarning` above exists to kill, and a `stringContaining`
+ * assertion in `actions.test.ts` would defend it.
  */
 export function missingContextTypeWarning(id: string): string {
 	return `Editor: context action "${id}" ran with an anchor but no type — supply ctx.type.`;
@@ -491,12 +490,10 @@ export function contextActionFailedMessage(id: string): string {
  *
  * SINGLE home, and it has to be: the bubble STAYS OPEN for exactly these ids
  * (`context-menu.svelte.ts#runMenuAction`), and `ContextBubble` flashes its
- * Check icon only for them. The rule used to be spelled twice —
- * `action.id === 'copy' || action.id === 'copyText'` in both — and the failure
- * mode is silent, not loud: add or rename a copy id in one file only and the
- * bubble closes, the flash never appears, and `announce('Copied')` still fires,
- * so the user hears a confirmation for an action with no feedback and no log
- * line.
+ * Check icon only for them. Spelling the rule in both places fails SILENTLY, not
+ * loudly: add or rename a copy id in one file only and the bubble closes, the
+ * flash never appears, and `announce('Copied')` still fires — the user hears a
+ * confirmation for an action with no feedback and there is no log line.
  *
  * A host that registers its own copy-ish action adds its id here.
  */

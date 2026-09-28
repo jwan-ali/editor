@@ -81,6 +81,27 @@ function makeContainer(): HTMLElement {
 }
 
 describe('find state', () => {
+	it('destroy releases the bound input, so a rewiring host retains no DOM node', () => {
+		// `createFindState` is an `internals` seam, so a host can drive this store
+		// with no `FindPanel` and therefore no `bind:this` teardown. The assertion
+		// binds the node FIRST — binding nothing would make it trivially null and
+		// the check vacuous, which is how the gap survived the sibling stores'
+		// equivalent assertions.
+		const ed = mockEditor({ results: [], currentIndex: -1 });
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.findInput = document.createElement('input');
+		expect(s.findInput).not.toBeNull();
+		s.destroy();
+		expect(s.findInput).toBeNull();
+		// Teardown stays idempotent: the shell can fan destroy out more than once
+		// (a remount racing an unmount), and the second pass must not throw.
+		expect(() => s.destroy()).not.toThrow();
+	});
+
 	it('syncFindState reads extension storage', () => {
 		const ed = mockEditor({
 			currentIndex: 2,

@@ -1,6 +1,5 @@
-// Shared constants for the editor — single source of truth for values that
-// were previously duplicated across Editor.svelte, slash-command.svelte.ts
-// and the upload endpoint.
+// Shared constants for the editor — single source of truth for the values
+// that Editor.svelte, slash-command.svelte.ts and the upload endpoint all need.
 
 /** Maximum image upload size — also enforced by /api/kb/images, which imports this. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;

@@ -74,8 +74,8 @@
 	// `editLink` now comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
 	// that relabels it via `menus.link.edit` or overrides it through
-	// `registerContextAction` is honored. It used to be a hand-built literal
-	// outside the loop, which silently ignored both.
+	// `registerContextAction` is honored. A hand-built literal outside the loop
+	// would silently ignore both.
 
 	// Viewport clamping for the centered bubble: the template anchors it at
 	// the midpoint and centers via translate(-50%), so an edge anchor would

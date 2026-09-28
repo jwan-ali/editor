@@ -3,6 +3,7 @@
 // so exporting is a pure download — nothing round-trips back through markdown.
 
 import { safeFilenameBase } from './filename';
+import { clickTransientAnchor } from './menu-dom';
 
 /** How long the blob URL lives before revocation (Firefox/mobile need a tick). */
 export const REVOKE_OBJECT_URL_MS = 1000;
@@ -30,20 +31,18 @@ export function downloadMarkdownFile(
 	container?: HTMLElement | DocumentFragment
 ): void {
 	if (typeof document === 'undefined' || typeof URL === 'undefined') return;
-	const target = container ?? document.body;
-	// Head-phase SSR/hydration can hand us a null body — nothing to mount to.
-	if (!target) return;
+	const a = document.createElement('a');
 	const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
 	const url = URL.createObjectURL(blob);
 	try {
-		const a = document.createElement('a');
 		a.href = url;
 		// Sanitize: the download attribute flows into the filesystem.
 		// (`markdownFilename` strips a trailing `.md` itself — pass the raw name.)
 		a.download = markdownFilename(filename);
-		target.appendChild(a);
-		a.click();
-		a.remove();
+		// The shared transient-anchor seam, same as `openInNewTab`: attached for
+		// the click (older WebKit ignores clicks on detached nodes) and removed
+		// in a `finally`, so a throwing click cannot strand it in the DOM.
+		clickTransientAnchor(a, container);
 	} finally {
 		// Deferred: revoking synchronously can pull the URL before the browser
 		// has taken its own reference for the download (notably Firefox/mobile).

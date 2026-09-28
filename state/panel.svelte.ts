@@ -25,13 +25,12 @@ import {
  * it, so adding a palette is a one-line change that every record keyed by
  * `MenuId` or `PaletteId` then fails to compile until it is handled.
  *
- * This used to be `Extract<MenuId, 'color' | …>` plus a hand-written
- * `isPaletteMenu` body spelling the same four ids again. `Extract` silently
- * excludes a newly added palette, and the predicate body still type-checked
- * while returning `false` for it — so a fifth palette compiled (once
- * `PANEL_ALIGN` was fixed) and then never rendered, with no test failure. That
- * is exactly the drift the `isCtxPaletteMenu` docstring below warns about, in
- * the one predicate that had not been fixed.
+ * This has to be the source rather than `Extract<MenuId, 'color' | …>` plus a
+ * hand-written `isPaletteMenu` body: `Extract` silently excludes a newly added
+ * palette and the predicate body still type-checks while returning `false` for
+ * it, so a fifth palette would compile and then never render, with no test
+ * failure. That is exactly the drift the `isCtxPaletteMenu` docstring below
+ * warns about, in the one predicate that had not been fixed.
  */
 export const PALETTE_IDS = ['color', 'highlight', 'ctxColor', 'ctxHighlight'] as const;
 

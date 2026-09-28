@@ -105,6 +105,15 @@ export function flipAboveBelow(
  * reader does not have to wonder whether the pair is load-bearing. */
 const SSR_VIEWPORT_FALLBACK = { width: 1024, height: 768 } as const;
 
+/** A dimension a viewport can be positioned against. `0` and negatives are
+ * rejected alongside `NaN`/`Infinity`: all four describe a viewport that is not
+ * measurable yet, and every clamp in this module treats a smaller viewport as
+ * "the surface does not fit", which for a 0-sized one means "it fits nowhere" —
+ * see the `getViewport` note. */
+function isUsableViewportSize(size: number): boolean {
+	return Number.isFinite(size) && size > 0;
+}
+
 /** Viewport snapshot — single read site for placement math (injection seam for tests). */
 export function getViewport(): { width: number; height: number } {
 	if (typeof window === 'undefined') return { ...SSR_VIEWPORT_FALLBACK };
@@ -112,8 +121,16 @@ export function getViewport(): { width: number; height: number } {
 	// mobile; fall back to the layout viewport where unavailable (SSR, older
 	// webviews). Values are rounded — fractional viewports would produce
 	// sub-pixel fixed coordinates that shimmer on scroll.
+	//
+	// POSITIVE, not merely finite: a webview that has not laid out yet reports
+	// `{0, 0}`, and `Number.isFinite(0)` is `true`, so the finite check alone
+	// takes it. A 0-wide viewport makes every clamp collapse to the margin
+	// (`clampLeft` → 8, `clampCenter` → margin + width/2, `attachBelowOrFlipAbove`
+	// → the top of the screen) and stops `bubbleFlipFor` flipping at all, so
+	// every floating surface in the module jumps into the corner. The layout
+	// viewport is the right fallback for a viewport that does not exist yet.
 	const vv = window.visualViewport;
-	if (vv && Number.isFinite(vv.width) && Number.isFinite(vv.height)) {
+	if (vv && isUsableViewportSize(vv.width) && isUsableViewportSize(vv.height)) {
 		return { width: Math.round(vv.width), height: Math.round(vv.height) };
 	}
 	// Rounded like the visualViewport path above — fractional layout

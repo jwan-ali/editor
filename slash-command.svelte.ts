@@ -445,9 +445,7 @@ function lastSelectable(state: SlashCommandPopupState): number {
 // because the upload outlives the popup: pick → select → popup closes → upload
 // lands. `state.uploading` is only this popup's while-open mirror, seeded from
 // the lock in onStart so a reopen mid-upload shows the spinner rather than a
-// live Image row that would hit the single-flight guard. (This comment used to
-// name a module-level `slashUploading` WeakSet "above" — no such symbol exists,
-// and `popupStates` is the map, not the set.)
+// live Image row that would hit the single-flight guard.
 const popupStates = new WeakMap<Editor, SlashCommandPopupState>();
 
 function setPopupUploading(
@@ -615,9 +613,9 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// local and deliberately EXCLUDES shift, because shift is
 							// load-bearing for the Tab branch just above (Shift+Tab
 							// dismisses the suggestion without selecting) — so this is
-							// not a plain `isRovingNavKey` call. The set was spelled out
-							// here as a four-way enumeration, which is how a future
-							// navigation key would reach every panel and be dropped here.
+							// not a plain `isRovingNavKey` call. Spelling the set out here as
+							// a four-way enumeration is how a future navigation key
+							// would reach every panel and be dropped here.
 							if (isNavKey(event) && (event.ctrlKey || event.metaKey || event.altKey)) return false;
 							if (event.key === 'ArrowDown') {
 								event.preventDefault();

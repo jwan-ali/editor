@@ -88,6 +88,30 @@ describe('focusPanelOnOpen', () => {
 		expect(focusPanelOnOpen(root, null, 'button')).toBe(false);
 	});
 
+	it('reports an invalid selector instead of swallowing it forever', () => {
+		// A malformed selector throws in EVERY engine (unlike `matches()`, whose
+		// catch here is jsdom-specific), so this catch has no benign cause: a typo
+		// or a class renamed in a component without the state module following it
+		// turns keyboard focus-on-open into a silent no-op for the rest of the
+		// process's life. `selector` is caller-supplied on an `internals` seam, so
+		// the DEV log names it — otherwise the panel just "never focuses" and
+		// nobody knows why.
+		const { root } = makePanel();
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			expect(focusPanelOnOpen(root, null, 'button[')).toBe(false);
+			if (import.meta.env.DEV) {
+				expect(warn).toHaveBeenCalledWith(
+					expect.stringContaining('panel focus selector is invalid'),
+					'button[',
+					expect.anything()
+				);
+			}
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it('focuses on a keyboard-opened panel (the trigger matches :focus-visible)', () => {
 		const { root, rows } = makePanel();
 		const trigger = document.createElement('button');

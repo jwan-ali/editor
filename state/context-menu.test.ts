@@ -58,13 +58,21 @@ describe('context-menu state', () => {
 		// unchallenged for so long. A rewiring host driving this store without a
 		// component never runs Svelte's unmount teardown, so `destroy()` has to
 		// release them itself.
+		//
+		// All four, deliberately: `contextLinkTextInput` is the one that was
+		// being missed, because `destroy()` nulled the other three from memory
+		// rather than from the `bind:` sites, and the test bound the same three.
+		// One list, written down in both places, is what a new field would have
+		// to be added to twice.
 		s.contextMenuEl = document.createElement('div');
 		s.contextLinkInput = document.createElement('input');
+		s.contextLinkTextInput = document.createElement('input');
 		s.contextImageAltInput = document.createElement('input');
 		s.destroy();
 		expect(s.contextMenu).toBeNull();
 		expect(s.contextMenuEl).toBeNull();
 		expect(s.contextLinkInput).toBeNull();
+		expect(s.contextLinkTextInput).toBeNull();
 		expect(s.contextImageAltInput).toBeNull();
 		expect(s.contextLinkOpen).toBe(false);
 		expect(s.contextImageAltOpen).toBe(false);

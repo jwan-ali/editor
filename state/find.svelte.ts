@@ -395,10 +395,9 @@ export function createFindState(opts: {
 			// container actually scrolls. Only the fallback below (a readonly
 			// editor inside a non-scrolling container) has to move the window.
 			if (!getReadonly() || containerEl.scrollHeight > containerEl.clientHeight + 1) {
-				// One rect read, one midpoint formula: this block used to be
-				// written twice (once inside the readonly branch, once after
-				// it), so a fix to the centring math could land in one mode
-				// only.
+				// One rect read, one midpoint formula. Writing this block
+				// twice — once inside the readonly branch, once after it — is
+				// how a fix to the centring math lands in one mode only.
 				scrollContainerTo(containerEl, mid, behavior);
 				return;
 			}
@@ -442,6 +441,15 @@ export function createFindState(opts: {
 		// teardown is only real for the component — and a pending debounce that
 		// fired afterwards would search into a dead editor.
 		findDebounceTimer.destroy();
+		// Release the bar's only retained DOM node. Written only by the panel's
+		// `bind:this` (`FindPanel.svelte`), and Svelte's unmount nulls it, so the
+		// shipped path retains nothing — but `createFindState` is an `internals`
+		// seam, so a rewiring host that drives this store without a component
+		// never runs that teardown, and `findInput` would outlive the editor on a
+		// store whose handlers stay reachable. Both sibling stores that hold a
+		// `bind:this` node already do this (`tableGridEl`, `contextMenuEl`); find
+		// was the last one holding out.
+		findInput = null;
 	}
 
 	// -------------------------------------------------------------------------

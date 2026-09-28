@@ -31,15 +31,15 @@ export type WithEditor = <T>(fn: (editor: Editor) => T) => T | boolean;
  * value (`false` when no editor was ready). Reads can go through one prop
  * instead of threading `getEditor` alongside.
  *
- * ONE signature, deliberately. It used to be two overloads — a `(fn) => void`
- * form returning `boolean` and a generic `(fn) => T` form returning `T | boolean`
- * — but TypeScript picks the FIRST applicable signature and a value-returning
- * callback is assignable to a `void`-returning parameter type, so the void
- * overload swallowed every call and the value form was unreachable. The
- * documented "value callbacks propagate the value" contract therefore only held
- * for the BOUND 1-arg form (`WithEditor`, below), while a host rewiring through
- * the exported 2-arg form — `withEditor(ed, e => e.getHTML())` — was handed a
- * `boolean` that was actually a string. One signature types both correctly. */
+ * ONE signature, deliberately — two overloads do not work here. A `(fn) => void`
+ * form returning `boolean` and a generic `(fn) => T` form returning
+ * `T | boolean` cannot coexist, because TypeScript picks the FIRST applicable
+ * signature and a value-returning callback is assignable to a `void`-returning
+ * parameter type: the void overload swallows every call and the value form is
+ * unreachable. The "value callbacks propagate the value" contract would then
+ * hold only for the BOUND 1-arg form (`WithEditor`, below), while a host
+ * rewiring through the exported 2-arg form — `withEditor(ed, e => e.getHTML())`
+ * — is handed a `boolean` that was actually a string. */
 export function withEditor<T>(
 	editor: Editor | null | undefined,
 	fn: (editor: Editor) => T
@@ -88,12 +88,10 @@ export function runContextAction(
 		// A registry typo must not silently render a dead button: dev-warn so
 		// the missing action is found, while production keeps rendering.
 		//
-		// `unknownContextActionWarning`, the SHARED string — this used to spell
-		// its own `runContextAction("…"): unknown action — dropped.`, so the
-		// dispatch surface and the menu resolver reported the same mistake in
-		// two dialects. Worse, `actions.test.ts` pinned the DIVERGENCE with a
-		// `stringContaining('runContextAction("does-not-exist")')` assertion, so
-		// the duplication was defended by a test. The test now pins the id.
+		// `unknownContextActionWarning`, the SHARED string. A literal spelled
+		// here would have the dispatch surface and the menu resolver report the
+		// same mistake in two dialects — and a `stringContaining` assertion in
+		// `actions.test.ts` would defend the divergence. The test pins the id.
 		if (import.meta.env.DEV) console.warn(unknownContextActionWarning(id));
 		return false;
 	}

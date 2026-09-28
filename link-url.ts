@@ -3,6 +3,7 @@
 // making bare domains usable.
 
 import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './constants';
+import { clickTransientAnchor } from './menu-dom';
 import type { Editor, JSONContent } from '@tiptap/core';
 
 function escapeRegExp(s: string): string {
@@ -45,18 +46,16 @@ const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/
 // the same values with no exponential blowup.
 //
 // The FIRST host label, `[^\s@/]+` after the `@`, deliberately still admits
-// dots, and this comment used to claim the whole match was linear on the
-// strength of the repeated group alone. It is not: with the first label
-// greedy, `a@a.a.a.a` splits several ways, so the branch backtracks
-// quadratically in the dot count rather than exponentially. That is bounded and
-// cheap in practice — measured on this pattern: 0.05ms at 500 dots, 0.10ms at
-// 64,000 — so the security conclusion holds, and `link-url.test.ts` pins a
-// 250ms budget with orders of magnitude to spare. Excluding `.` from the
-// first label too would make it linear AND change the accept set (it would
-// reject a bare `host`), so it is left alone deliberately. The DIFFERENCE from
-// the bare-domain branch below is why that one is length-gated and this one is
-// not: its worst case is quadratic on an input bounded by the field, not
-// double-exponential.
+// dots, and the branch is therefore QUADRATIC in the dot count, not linear:
+// with the first label greedy, `a@a.a.a.a` splits several ways. That is
+// bounded and cheap in practice — measured on this pattern: 0.05ms at 500
+// dots, 0.10ms at 64,000 — so the security conclusion holds, and
+// `link-url.test.ts` pins a 250ms budget with orders of magnitude to spare.
+// Excluding `.` from the first label too would make it linear AND change the
+// accept set (it would reject a bare `host`), so it is left alone
+// deliberately. The DIFFERENCE from the bare-domain branch below is why that
+// one is length-gated and this one is not: its worst case is quadratic on an
+// input bounded by the field, not double-exponential.
 const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/;
 
 // Ceiling for the bare-domain shape test only (see the call site). That regex
@@ -375,9 +374,13 @@ export function markdownAlt(value: string): string {
  * context-menu Open action and the link form's "open draft" button. `container`
  * is where the transient anchor mounts — pass the host's container when the
  * page runs inside a shadow root (defaults to body, same seam as
- * `pickImageFile`/`downloadMarkdownFile`). The
- * anchor is attached (not detached): older Safari/WebKit ignores clicks on
- * nodes outside the document. */
+ * `pickImageFile`/`downloadMarkdownFile`).
+ *
+ * The mount/click/remove triple is `clickTransientAnchor`'s, shared with
+ * `downloadMarkdownFile`: the anchor has to be ATTACHED (older Safari/WebKit
+ * ignores clicks on nodes outside the document) and it has to be REMOVED even
+ * when the click throws, which is what a trailing `a.remove()` after the
+ * throwing statement did not do. */
 export function openInNewTab(
 	url: string | null | undefined,
 	container?: HTMLElement | DocumentFragment | null
@@ -388,12 +391,7 @@ export function openInNewTab(
 	a.href = url;
 	a.target = '_blank';
 	a.rel = 'noopener noreferrer';
-	const target = container ?? document.body;
-	// Head-phase SSR/hydration can hand us a null body — nothing to mount to.
-	if (!target) return;
-	target.appendChild(a);
-	a.click();
-	a.remove();
+	clickTransientAnchor(a, container);
 }
 
 /**
@@ -437,16 +435,14 @@ export function applyLink(
 			? 'failed'
 			: 'removed';
 	// `safeHrefOrNull`, not a hand-rolled pair: this is the path that WRITES an
-	// `href` into the document, and it used to normalize first and gate second
-	// — the reverse of the canonical order, one file below. Both orders reject
-	// the same values here (`normalizeUrl` returns the input verbatim for an
-	// unschemed `host:port`, so the gate still sees it), but the module's
-	// stated contract is reject-then-normalize, and a second spelling of it in
-	// the write path is the one place a future change to either half would
-	// silently skip. The comment that used to sit here — `insertContent` with
-	// link marks bypasses tiptap's `setLink` protocol filter, so an executable
-	// scheme must never be inserted verbatim — still holds; the gate is simply
-	// now the shared one rather than a second implementation of it.
+	// `href` into the document, and the ORDER matters as much as the check —
+	// the module's stated contract is reject-then-normalize, and normalizing
+	// first inverts it. (`normalizeUrl` returns the input verbatim for an
+	// unschemed `host:port`, so both orders happen to reject the same values
+	// today; a second spelling in the write path is the one place a future
+	// change to either half would silently skip.) The reason the gate exists at
+	// all: `insertContent` with link marks bypasses tiptap's `setLink` protocol
+	// filter, so an executable scheme must never be inserted verbatim.
 	const url = safeHrefOrNull(rawUrl);
 	if (!url) return removeLink();
 	const text = rawText?.trim() ?? '';
