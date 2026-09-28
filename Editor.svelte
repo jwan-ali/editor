@@ -98,9 +98,14 @@
 	let retryMount: () => void = () => {};
 	// Internal state, not a host prop — surfaces a failed tiptap chunk load
 	// instead of spinning the skeleton forever.
-	// The instance binding is state so the slash-upload $effect re-runs after
-	// the async Editor mounts; the editor itself is $state.raw — a deep proxy
-	// would recurse into ProseMirror's circular document/view graph.
+	// The instance binding is state because `ready` below is `$derived` from it
+	// and the template reads both; it is `$state.raw` because a deep proxy would
+	// recurse into ProseMirror's circular document/view graph. (It was once
+	// reactive for the slash-upload `$effect`, which re-ran on every prop change
+	// with an equivalent closure and whose dep list was wrong in both
+	// directions — `void uploadUrl` over-broad, `untrack(doUpload)` dropping a
+	// real dependency. That effect is gone; see the note by its replacement
+	// below.)
 	let instance: EditorInstance | null = $state.raw(null);
 	let toolbarEl: HTMLDivElement | null = $state(null);
 	let toolbarHeight = $state(0);
@@ -186,14 +191,24 @@
 		(surface ?? wrapEl)?.focus();
 	}
 
+	// Fire-and-forget focus reclaim. The trailing `.catch` is not redundant with
+	// the `void`: `focusEditorSurface` awaits `tick()`, which rejects when any
+	// `$effect` throws, and an unhandled rejection is a console error on a
+	// button press that otherwise has nothing to report — there is no status row
+	// for a failed focus reclaim. Same contract as the sibling
+	// `uploadAndInsertFiles(files).catch(() => {})` below.
+	function reclaimFocus() {
+		void focusEditorSurface().catch(() => {});
+	}
+
 	function retryImageUpload() {
 		uploadState.retryUpload();
-		void focusEditorSurface();
+		reclaimFocus();
 	}
 
 	function dismissImageStatus() {
 		uploadState.clearImageStatus();
-		void focusEditorSurface();
+		reclaimFocus();
 	}
 
 	async function retryEditorLoad() {
@@ -466,9 +481,13 @@
 		<TableGrid {panel} grid={tableGrid} />
 	{/if}
 
-	<!-- Hidden (not just transparent) while the editor JS loads: the host is the
-	     `.tiptap-editor` scroll container with `min-height: 400px`, so a
+	<!-- Hidden (not just transparent) while the editor JS loads: the editor is
+	     the `.tiptap-editor` scroll container with a `min-height`, so a
 	     transparent-but-present host left a ~400px dead gap above the skeleton.
+	     `class:is-loading` (not `class:hidden` — Svelte's `class:` toggles a
+	     class, not the `hidden` attribute, so the UA rule never applied and it
+	     resolved only through the host's Tailwind build); the rule lives in
+	     editor-chrome.css beside the `min-height` it is protecting.
 	     Hidden nodes are still bound via `bind:this`, so `containerEl` is ready
 	     when the async imports resolve in `onMount`. -->
 	<!-- contentMaxHeight: undefined keeps the CSS viewport clamp; null
@@ -479,7 +498,7 @@
 	<div
 		bind:this={containerEl}
 		class="tiptap-editor"
-		class:hidden={!ready && !mountReadonly}
+		class:is-loading={!ready && !mountReadonly}
 		style:--ed-editor-min-height={contentMaxHeight && contentMaxHeight !== 'none'
 			? `min(var(--ed-doc-min-h, 400px), ${contentMaxHeight})`
 			: undefined}

@@ -74,6 +74,42 @@ describe('context-menu state', () => {
 		expect(s.contextMenu).toBeNull();
 	});
 
+	it('refuses to open after destroy — the funnel and the openers latch', () => {
+		// `destroy()` ends with `setMenu(null)` precisely so teardown cannot
+		// leave the bubble, its anchor DOM node, or the form flags live on a
+		// store whose handlers stay reachable. But `setMenu` itself had no
+		// teardown latch, so one call after teardown undid all of it:
+		//
+		//   s.destroy();
+		//   s.openContextMenu('link', el);   // -> contextMenu = <target>
+		//
+		// resurrecting the store with a live `$state.raw` write and a retained
+		// anchor. `announce` and `focusContextMenu` already carried a latch;
+		// the funnel did not, because it was only reached from paths that
+		// happened to no-op once the state was empty — an accident of ordering,
+		// not a guard. Each opener needs its own too, since `openContextMenu`
+		// and `openLinkForm` write `activeContextEl` / the form flags BEFORE
+		// reaching the funnel.
+		const s = makeState();
+		const el = document.createElement('a');
+		el.setAttribute('href', 'https://example.com');
+		s.destroy();
+
+		s.openContextMenu('link', el);
+		expect(s.contextMenu).toBeNull();
+
+		s.openTableMenu();
+		expect(s.contextMenu).toBeNull();
+
+		expect(s.openTableMenu()).toBe(false);
+
+		// The form flags are written directly, not through the funnel.
+		s.openLinkForm('https://example.com');
+		expect(s.contextLinkOpen).toBe(false);
+		expect(s.contextLinkHasLink).toBe(false);
+		expect(s.contextLinkUrl).toBe('');
+	});
+
 	it('hands focus back to the document when a close strands it', async () => {
 		// The Escape path reclaims for itself (`handleBubbleKeys`); the wheel
 		// scroll, scrollbar drag, mobile-keyboard resize, Tab-off-the-last-button

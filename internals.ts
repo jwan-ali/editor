@@ -351,9 +351,11 @@ export {
 } from './placement';
 // `COPY_FLASH_MS` is NOT in the `placement` block above: it is a copy-UI
 // duration, and that block is geometry. Its single home is `./clipboard`,
-// which `pure.ts` also re-exports — two paths, not the four it had (owner, a
-// `placement` re-export, this file, `pure.ts`), any of which a host could
-// have picked and then had invalidated by an edit to another. This file
-// re-exports it anyway so a host rewiring the floating surfaces has ONE place
-// to look; the placement block's comment says the same thing.
+// which `pure.ts` also re-exports — that is the pair the public contract is
+// written in, down from the four paths it had (owner, a `placement`
+// re-export, this file, `pure.ts`), any of which a host could have picked and
+// then had invalidated by an edit to another. This file is the third path and
+// re-exports it so a host rewiring the floating surfaces has ONE place to look;
+// the placement block's comment says the same thing. (Both comments used to
+// count the current state as two while describing the step that makes it three.)
 export { COPY_FLASH_MS } from './clipboard';

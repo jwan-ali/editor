@@ -8,10 +8,13 @@ import ContextBubble from './ContextBubble.svelte';
 import { createContextMenuState } from '../state/context-menu.svelte';
 import { createPanelState } from '../state/panel.svelte';
 
-// The keyboard table section: handle bubbles are pointer-only, so a text
-// selection inside a table also lists the configured table actions (they are
-// caret-scoped, needing no handle anchor). These tests pin that wiring with
-// a stub editor — same mount idiom as TableHandles.test.ts.
+// The keyboard table section: a text selection inside a table also lists the
+// configured table actions (they are caret-scoped, needing no handle anchor).
+// This is the pointer-free route into the table UI — the handle bubbles are
+// ordinary tab stops and have their own keyboard path, but a handle only exists
+// while the pointer rests on a band, so with no pointer involved this is the
+// only one. These tests pin that wiring with a stub editor — same mount idiom as
+// TableHandles.test.ts.
 
 function makeEditor(inTable: boolean, chain: Record<string, ReturnType<typeof vi.fn>>) {
 	const editor = {

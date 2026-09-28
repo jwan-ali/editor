@@ -1,7 +1,16 @@
 /* Shared design tokens for the editor — imported by `editor.css` (which every
    consumer reaches through the barrel) as well as directly by
-   SlashCommandList.svelte, which must not pull in the editor chrome. The
-   palette stays in sync because there is exactly one file. */
+   SlashCommandList.svelte, which must not pull in the editor chrome.
+
+   The palette has exactly one home: this file. The `var(--ed-*, <fallback>)`
+   second argument at a use site is a DUPLICATE of the value below, not an
+   alternative, and three of the popup's had already drifted from it — a
+   popover ink that was not the popover ink, a focus ring at 2.5:1 against
+   white where the token is 7.8:1, and a muted that was Tailwind's
+   neutral-500. So the duplication is now FENCED: `placement.test.ts` reads
+   this file and asserts every fallback in the module quotes a value declared
+   here. Keep a use site to `var(--ed-*)` where the token is in scope, and
+   where a fallback is unavoidable, copy it from here verbatim. */
 
 /* `.sc-portal` is the wrapper `slash-command.svelte.ts` creates on
    document.body and mounts the popup into; it carries the popup's inline
@@ -58,11 +67,13 @@
 	   itself, duplicated across its vh/dvh twin. */
 	--ed-editor-daylight: 0.25rem;
 	/* Shape + motion primitives — single home so hover/focus/disabled states
-	   cannot drift between surfaces. Consumed in editor.css (radius on
-	   panels/buttons/inputs, ring-outline on every :focus-visible, the
-	   quick transition on icon buttons, disabled-opacity on every
-	   :disabled, viewport-margin on the .ed-panel/.ed-bubble clamp —
-	   keep them wired, don't re-hardcode). */
+	   cannot drift between surfaces. Consumed in editor-chrome.css (radius on
+	   buttons/inputs, the toolbar's quick transition on icon buttons) and
+	   editor-floating.css (radius on panels/bubbles/swatches, ring-outline on
+	   every :focus-visible, disabled-opacity on every :disabled,
+	   viewport-margin on the .ed-panel/.ed-bubble clamp) — `editor.css` itself
+	   is only the @import barrel, so it reads none of them. Keep them wired,
+	   don't re-hardcode. */
 	--ed-radius-xs: 0.125rem;
 	--ed-radius-sm: 0.25rem;
 	--ed-radius-md: 0.375rem;

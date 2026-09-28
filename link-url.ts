@@ -34,15 +34,29 @@ function isRelativeRef(view: string): boolean {
 const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i;
 
 // `user@host`, tested on the parser view. The local part may not contain `@` or
-// `/`; each host label may not contain `.`, which is what makes the `(?:\.…)*`
-// repetition UNAMBIGUOUS and the whole match linear. The obvious spelling
-// `(\.[^\s/@/]+)*` lets the label class swallow the `.` that the group's
-// leading literal also matches, so a run of k dots has ~2^k decompositions:
-// `a@a.a.a…/x` was measured at 4.5s for 61 characters and 74s for 69, and
-// `normalizeUrl` runs on every keystroke of the link form's URL field
-// (`LinkForm.svelte`) and once per link token of an imported markdown
-// document. Excluding `.` from the label class accepts exactly the same
-// values in linear time.
+// `/`, and the REPEATED host label may not contain `.` — that exclusion is
+// what keeps the group from having two ways to consume the same dot run, which
+// is the exponential shape this branch exists to avoid. The obvious spelling
+// `(\.[^\s/@/]+)*` lets the label class swallow the `.` its own leading
+// literal matches, so a run of k dots has ~2^k decompositions: `a@a.a.a…/x` was
+// measured at 4.5s for 61 characters and 74s for 69, and `normalizeUrl` runs on
+// every keystroke of the link form's URL field (`LinkForm.svelte`) and once per
+// link token of an imported markdown document. Excluding `.` accepts exactly
+// the same values with no exponential blowup.
+//
+// The FIRST host label, `[^\s@/]+` after the `@`, deliberately still admits
+// dots, and this comment used to claim the whole match was linear on the
+// strength of the repeated group alone. It is not: with the first label
+// greedy, `a@a.a.a.a` splits several ways, so the branch backtracks
+// quadratically in the dot count rather than exponentially. That is bounded and
+// cheap in practice — measured on this pattern: 0.05ms at 500 dots, 0.10ms at
+// 64,000 — so the security conclusion holds, and `link-url.test.ts` pins a
+// 250ms budget with orders of magnitude to spare. Excluding `.` from the
+// first label too would make it linear AND change the accept set (it would
+// reject a bare `host`), so it is left alone deliberately. The DIFFERENCE from
+// the bare-domain branch below is why that one is length-gated and this one is
+// not: its worst case is quadratic on an input bounded by the field, not
+// double-exponential.
 const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/;
 
 // Ceiling for the bare-domain shape test only (see the call site). That regex

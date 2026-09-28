@@ -7,6 +7,7 @@ import {
 	editorMount,
 	composedActiveElement,
 	elementFromPointFor,
+	canHitTestFromPoint,
 	isDetached,
 	mountFromElement,
 	resolveBubbleTarget,
@@ -178,6 +179,39 @@ describe('mountFromElement (shared transient-mount rule)', () => {
 		expect(elementFromPointFor(inner, 0, 0)).toBe(rootProbe);
 		// No container → the ambient document.
 		expect(elementFromPointFor(null, 0, 0)).toBe(docProbe);
+		host.remove();
+	});
+
+	it('canHitTestFromPoint agrees with the root elementFromPointFor would use', () => {
+		// The availability question and the lookup itself must resolve the same
+		// root, or a caller falls back to a rect scan for a hit test that works.
+		// The live case: a host polyfilling `ShadowRoot.prototype.elementFromPoint`
+		// alone. `table-handles.pointerToCell` used to read
+		// `document.elementFromPoint` directly and so missed it.
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const root = host.attachShadow({ mode: 'open' });
+		const inner = document.createElement('div');
+		root.appendChild(inner);
+
+		// Neither root has the method (jsdom's shape): no hit test available.
+		Reflect.deleteProperty(document, 'elementFromPoint');
+		expect(canHitTestFromPoint(inner)).toBe(false);
+		expect(canHitTestFromPoint(null)).toBe(false);
+
+		// The shadow root has it, the document does not → available, and the
+		// bare-document read would have said no.
+		(root as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () => null;
+		expect(canHitTestFromPoint(inner)).toBe(true);
+		expect(elementFromPointFor(inner, 0, 0)).toBe(null);
+
+		// Only the document has it → still available (the seam's fallback root).
+		Reflect.deleteProperty(root, 'elementFromPoint');
+		(document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () =>
+			null;
+		expect(canHitTestFromPoint(inner)).toBe(true);
+		expect(canHitTestFromPoint(null)).toBe(true);
+		Reflect.deleteProperty(document, 'elementFromPoint');
 		host.remove();
 	});
 });

@@ -438,10 +438,16 @@ function lastSelectable(state: SlashCommandPopupState): number {
 // Latest live popup per editor so the module-level Image command can flip
 // the list's uploading flag without threading popup state through the
 // suggestion plugin's command args. Set in onStart, cleared in onExit;
-// WeakMap so a leaked popup never pins a dead editor. Lifetimes differ from
-// `slashUploading` above on purpose: the upload outlives the popup (pick →
-// select → popup closes → upload lands), so the WeakSet is the truth and
-// this flag is only its while-open mirror (synced in onStart).
+// WeakMap so a leaked popup never pins a dead editor.
+//
+// Two structures coexist on purpose, and their lifetimes differ. `upload-lock`
+// (`isUploadInFlight`) is the source of truth and spans popup open/close,
+// because the upload outlives the popup: pick → select → popup closes → upload
+// lands. `state.uploading` is only this popup's while-open mirror, seeded from
+// the lock in onStart so a reopen mid-upload shows the spinner rather than a
+// live Image row that would hit the single-flight guard. (This comment used to
+// name a module-level `slashUploading` WeakSet "above" — no such symbol exists,
+// and `popupStates` is the map, not the set.)
 const popupStates = new WeakMap<Editor, SlashCommandPopupState>();
 
 function setPopupUploading(
@@ -505,9 +511,9 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// Sync (not reset): a pick+upload outlives the popup —
 							// reopening mid-upload must show the spinner instead
 							// of a live Image row that hits the single-flight
-							// guard. The WeakSet stays the source of truth (it
-							// spans popup open/close); this flag is only its UI
-							// mirror, which is why the two structures coexist.
+							// guard. The lock (`isUploadInFlight`) stays the
+							// source of truth; this flag is only its UI mirror,
+							// which is why the two structures coexist.
 							popupStates.set(suggestionProps.editor, state);
 							lastQuery = suggestionProps.query;
 							// The plugin appends `popup` to document.body and floats

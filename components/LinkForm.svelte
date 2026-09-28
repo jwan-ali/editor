@@ -179,15 +179,16 @@
 			     is unavailable rides in the tip as the description. Naming the
 			     button "Open link (unavailable…)" instead would announce a label
 			     with no visible counterpart. -->
+			{@const openLinkLabel = 'Open link'}
 			<TipWrap
-				tip={canOpen ? 'Open link' : 'Open link — unavailable until the URL is valid'}
+				tip={canOpen ? openLinkLabel : 'Open link — unavailable until the URL is valid'}
 				disabled={!canOpen}
-				label="Open link"
+				label={openLinkLabel}
 			>
 				<button
 					type="button"
 					class="ed-btn ed-btn--icon"
-					aria-label="Open link"
+					aria-label={openLinkLabel}
 					disabled={!canOpen}
 					onclick={() => openInNewTab(openHref, formMount())}
 				>
@@ -195,23 +196,25 @@
 				</button>
 			</TipWrap>
 		{:else if href && isSafeHref(href)}
+			{@const openLabel = 'Open current link'}
 			<a
 				class="ed-form-open"
 				{href}
 				target="_blank"
 				rel="noopener noreferrer"
-				aria-label="Open current link"
-				data-tip="Open current link"
+				aria-label={openLabel}
+				data-tip={openLabel}
 			>
 				<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>
 			</a>
 		{/if}
 		{#if hasLink}
+			{@const removeLabel = 'Remove link'}
 			<button
 				type="button"
 				class="ed-btn ed-btn--icon ed-danger"
-				aria-label="Remove link"
-				data-tip="Remove link"
+				aria-label={removeLabel}
+				data-tip={removeLabel}
 				onkeydown={closeOnEscape}
 				onclick={() => {
 					const result = withEditor((e) =>

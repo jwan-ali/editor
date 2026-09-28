@@ -188,14 +188,15 @@
 	     results with Enter too); only the replace fold is edit-only. -->
 	<div class="ed-row ed-gap">
 		{#if !readonly}
+			{@const replaceLabel = 'Toggle replace'}
 			<span class="ed-lead">
 				<button
 					type="button"
 					class={GHOST_BTN}
 					class:is-on={find.findReplaceOpen}
-					aria-label="Toggle replace"
+					aria-label={replaceLabel}
 					aria-pressed={find.findReplaceOpen}
-					data-tip="Toggle replace"
+					data-tip={replaceLabel}
 					onclick={() => (find.findReplaceOpen = !find.findReplaceOpen)}
 				>
 					{#if find.findReplaceOpen}

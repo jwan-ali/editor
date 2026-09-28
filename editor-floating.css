@@ -2,8 +2,8 @@
    context bubble, table handles, skeleton/load-failure, tooltip, plus the
    coarse-pointer, narrow-viewport, forced-colors and print overrides.
    Module 3 of 3, imported via ./editor.css (order: chrome → prose → floating).
-   Not scoped, and the bare-class form is deliberate — see the note below the
-   palette heading. */
+   Mostly UNSCOPED, and the bare-class form is deliberate — see the SCOPE
+   CONTRACT below. */
 
 /* SCOPE CONTRACT (read before adding a rule here).
 
@@ -831,14 +831,16 @@ button.ed-linkcard-act:hover {
 }
 
 /* Narrow viewports (320px): the find field's toggle clearance (5rem) eats
-   ~30% of the input — keep the bar usable by letting the panel go full-width
-   and stacking its rows instead of squeezing one line. The link row already
-   wraps via flex-wrap; the find bar stacks here. */
+   ~30% of the input — stack the bar's rows instead of squeezing one line. The
+   link row already wraps via flex-wrap; the find bar stacks here.
+
+   There is deliberately NO `max-width` override. This block used to carry one
+   (`calc(100dvw - margin * 2)`) with a comment saying it let the panel go
+   full-width, and it could never bind: `.ed-panel--find`'s own width is
+   `min(27rem, 100dvw - 32px)`, which is already <= `100dvw - 16px`, and the
+   override was byte-identical to the `.ed-panel` value it would have beaten.
+   The width is the base rule's; only the stacking is this block's. */
 @media (max-width: 380px) {
-	.ed-panel--find {
-		max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
-		max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
-	}
 	.ed-panel--find .ed-row {
 		flex-wrap: wrap;
 	}
@@ -956,7 +958,24 @@ button.ed-linkcard-act:hover {
    tooltips, find bar): none of it belongs on paper. The document itself
    (.tiptap) prints normally. Body-portalled surfaces (.code-lang-menu,
    .sc-pop) are covered too — they live outside .tiptap-wrap. The chunk-load
-   failure is transient UI as well (a reload prompt, not content). */
+   failure is transient UI as well (a reload prompt, not content).
+
+   Scope note (read the contract at the top of this file first): the selector
+   list is MIXED, not uniformly scoped, and deliberately so. `.sc-*` and
+   `.code-lang-menu` are the two portalled families and have to stay bare. The
+   rest — `.ed-tb`, `.tbl-handle`, `.ed-bubble`, `.ed-panel`, `.ed-tip` and
+   friends — are `.tiptap-wrap` DESCENDANTS whose BASE rules in this file are
+   also bare (`.ed-panel`, `.ed-bubble`, `.ed-tip`, `.ed-skel`, `.ed-loadfail`
+   have no `.tiptap-wrap` prefix at all; only `.tbl-handle` and `.tbl-preview`
+   gained one, retroactively). Hiding a node is the one declaration where
+   being unscoped cannot leak: `display: none !important` on a name the host
+   also uses is the only way this list can over-match, and the names are
+   module-owned. Scoping it would also raise the whole block above the bare
+   base rules it overrides, which the order-based ladder above depends on.
+
+   Do not read this as licence to leave NEW floating rules unscoped — that is
+   the contract at the top of the file, and it is why the forced-colors block
+   immediately above has to argue its mixed selectors case by case. */
 @media print {
 	.ed-tb,
 	.tbl-handle,
@@ -1029,8 +1048,10 @@ button.ed-linkcard-act:hover {
 		background: transparent !important;
 		box-shadow: none !important;
 	}
-	/* Ink-safe: dark surfaces print as-is without a force-light pass;
-	   keep text dark-on-light so code stays legible on paper. */
+	/* Force-light pass: the document root IS overridden to the paper tokens,
+	   so a dark-mode `pre`/`th` fill cannot survive as a solid ink block. The
+	   `pre code` and authored-colour rules below handle the surfaces this one
+	   cannot reach, because they lose to the `:is(.dark, …)` branches. */
 	.tiptap-wrap .tiptap {
 		color: var(--ed-print-ink);
 		background: var(--ed-print-surface);

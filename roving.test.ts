@@ -58,15 +58,21 @@ describe('the editable-selector lists are the only spelling of them', () => {
 	const INTERPOLATES = new RegExp(INTERPOLATED_PART.source.slice(1, -1));
 	/** The editable family, by element or attribute name. */
 	const FAMILY = /\b(?:contenteditable|input|textarea|select)\b/;
-	/** What a selector built FROM the exported lists may still add: `a` (the
-	 * bubble's pointerdown keeps native behavior for a press on a link) plus any
-	 * token the lists themselves already contain. Derived from the lists rather
-	 * than restated, so this fence cannot drift from what it fences. */
-	const ALLOWED_EXTRA = new Set(
-		['a', ...TEXT_FIELD_SELECTOR.split(','), ...CONTENTEDITABLE_SELECTOR.split(',')].map((token) =>
-			token.trim()
-		)
-	);
+	/** What a selector built FROM the exported lists may still add. ONLY `a` —
+	 * the bubble's pointerdown keeps native behavior for a press on a link.
+	 *
+	 * It used to be `['a', ...TEXT_FIELD_SELECTOR.split(','), ...CONTENTEDITABLE_SELECTOR.split(',')]`
+	 * — "plus any token the lists themselves already contain" — and that
+	 * allowance is what made this fence blind to a real violation:
+	 * `ContextBubble`'s `a, input, textarea, ${CONTENTEDITABLE_SELECTOR}`
+	 * interpolates the contenteditable list, so it took the interpolating
+	 * branch, and its hand-written `input, textarea` were then "allowed extra"
+	 * because the lists happen to contain those same tokens. The drift the
+	 * fence was written for — a hand-written list that stops tracking the
+	 * exported one — passed by construction. If a list GAINS a flavor, a site
+	 * that spells the old set inline is exactly the thing that must fail, so
+	 * the editable tokens cannot be in the allowance at all. */
+	const ALLOWED_EXTRA = new Set(['a']);
 
 	function selectorOffense(selector: string): boolean {
 		const parts = selector

@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { clearTimer, createTimeout } from './defer';
+import { createTimeout } from './defer';
 
 const EDITOR_DIR = resolve(process.cwd(), 'src/lib/editor');
 function moduleSources(ext: string): { base: string; rel: string; source: string }[] {
@@ -108,20 +108,6 @@ describe('createTimeout', () => {
 	});
 });
 
-describe('clearTimer', () => {
-	it('is a no-op for an absent or already-fired handle', () => {
-		expect(() => clearTimer(undefined)).not.toThrow();
-		const fn = vi.fn();
-		// `setTimeout` here is the DOM one, whose handle is a `number`; the
-		// `clearTimer` parameter type is the Node-flavored `Timeout`, so the
-		// value is passed through a widened local rather than a cast.
-		const handle: unknown = setTimeout(fn, 10);
-		clearTimer(handle as ReturnType<typeof setTimeout>);
-		vi.advanceTimersByTime(50);
-		expect(fn).not.toHaveBeenCalled();
-	});
-});
-
 describe('the timeout idiom is not re-derived at a call site', () => {
 	// `raf-coalesce.ts` owns frames; before this module nothing owned timeouts,
 	// so roughly eight sites hand-rolled "clear the id, then reassign" — and
@@ -158,6 +144,35 @@ describe('the timeout idiom is not re-derived at a call site', () => {
 				if (line.startsWith('//') || line.startsWith('*') || line.startsWith('<!--')) continue;
 				if (ALLOWED_SETTIMEOUT.has(rel)) continue;
 				if (/\b(?:window\.)?setTimeout\s*\(/.test(line)) offenders.push(`${rel}:${i + 1}: ${line}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	it('every fire-and-forget promise carries a rejection handler', () => {
+		// A `void promise` with no handler is an unhandled rejection the moment
+		// the chain rejects, and `void` reads as "I don't care" rather than "I
+		// checked". Three sites had it: the two `ensureExtraGrammars()` chains
+		// in `code-block-highlight.ts` (whose `.then` bodies build and mount a
+		// menu, and whose `finally` passes a rejection straight through) and
+		// `panel-focus.ts`'s deferred refocus (whose body calls host-injected
+		// getters). The module's own convention everywhere else is
+		// `void p().catch(() => {})` — six sites already did it.
+		//
+		// The check is per-statement, so it has to read the whole chain rather
+		// than the line the `void` is on: the `void x()` opens a chain whose
+		// handler is several lines down. So: a file may contain a `void <call>(`
+		// only if it also contains a `.catch(` — crude, but it fails the exact
+		// shape (a lone fire-and-forget in a file that has no other promise) and
+		// never has to parse a chain it cannot see the end of.
+		const offenders: string[] = [];
+		for (const { rel, source } of [...moduleSources('.ts'), ...moduleSources('.svelte')]) {
+			const code = source
+				.split('\n')
+				.filter((l) => !/^\s*(\/\/|\*|<!--)/.test(l))
+				.join('\n');
+			if (/\bvoid\s+[A-Za-z_$][\w$]*[.(]/.test(code) && !/\.catch\s*\(/.test(code)) {
+				offenders.push(rel);
 			}
 		}
 		expect(offenders).toEqual([]);

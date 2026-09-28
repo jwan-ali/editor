@@ -4,11 +4,16 @@
 // link/image under the pointer, and the grace close once a hover menu is
 // open. Same injected-getter idiom as the runes states (testable without a
 // mounted editor); plain `.ts` semantics — NO runes, so this file is
-// deliberately named `hover.ts` and not `hover.svelte.ts`. The `.svelte.ts`
-// extension in this directory signals "runes module", and two files carried it
-// with zero runes, which is exactly the kind of signal a contributor trusts.
-// (`shell.svelte.ts` DOES use runes and keeps the extension.) State here: two
+// deliberately named `hover.ts` and not `hover.svelte.ts`. State here: two
 // timer handles, a last-pointer position, and the tracked target element.
+//
+// On the extension itself: `.svelte.ts` is what the Svelte compiler processes,
+// so a file that USES runes must carry it. It is not a declaration that runes
+// are present — `shell.svelte.ts` is also a plain module today and keeps the
+// extension. The useful reading is the one-way version: no runes is fine either
+// way, runes are fine only with it. This comment used to cite `shell.svelte.ts`
+// as the counter-example proving the extension tracks rune use, which was false
+// in both directions.
 
 import type { EditorMenusConfig } from '../editor-menus';
 import { sectionOpensOnHover } from '../editor-menus';
@@ -199,17 +204,25 @@ export function createHoverTracker(opts: {
 		// and `TableHandles`' own window listener). `contains` on the event target
 		// is a pointer-identity check and costs a fraction of that.
 		//
-		// Soundness: `composedElementFromEvent` retargets into a shadow root, but
-		// a node inside a shadow tree still satisfies `containerEl.contains(node)`
-		// when the container is in that same tree, and a node in a DIFFERENT tree
-		// is correctly rejected — which is exactly what the guard below would
-		// have decided anyway. Nothing that `trackHoverTarget` would have acted on
-		// is lost.
+		// Soundness — for the OPEN path only. `composedElementFromEvent`
+		// retargets into a shadow root, but a node inside a shadow tree still
+		// satisfies `containerEl.contains(node)` when the container is in that
+		// same tree, and a node in a DIFFERENT tree is correctly rejected —
+		// which is exactly what the guard below would have decided anyway.
+		// Nothing that `trackHoverTarget` would have acted on is lost.
+		//
+		// The CLOSE half is a different question and the gate must NOT answer
+		// it, which is why this falls through to `graceCloseHoverMenu` instead
+		// of returning: a hover-opened bubble is open precisely because the
+		// pointer IS on the card, so a move off the card is the clearest
+		// possible "not on it" signal. Skipping it left the bubble stuck open
+		// until a click, Escape or scroll.
 		const containerEl = opts.getContainerEl();
 		if (containerEl && !containerEl.contains(e.target as Node)) {
-			// Still clear: a pointer that LEFT the container must drop its armed
-			// timer, or a bubble opens for a target the pointer abandoned.
+			// A pointer that LEFT the container must drop its armed open timer,
+			// or a bubble opens for a target the pointer abandoned.
 			clearHover();
+			graceCloseHoverMenu(e, openPanelEl ?? null);
 			return;
 		}
 		trackHoverTarget(composedElementFromEvent(e), containerEl, e);

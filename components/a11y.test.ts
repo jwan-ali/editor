@@ -52,6 +52,44 @@ function stripCssComments(css: string): string {
 	return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
+/** Every stylesheet the module can style its own markup with. `tokens.css`
+ *  counts: it owns `.ed-spin` and `.ed-sr-only`, and the body-portalled
+ *  families import it directly. */
+const ALL_STYLESHEETS = [
+	...CSS_FILES,
+	stripCssComments(readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8'))
+].join('\n');
+
+/**
+ * The class names a component can actually put on the DOM.
+ *
+ * Two Svelte forms have to be unwrapped, or the fence reads Svelte syntax as
+ * class names (`class="tiptap-wrap {a ? 'tiptap-view' : 'tiptap-edit'}"` would
+ * yield `.?`, `.:` and `.'tiptap-view'`):
+ *   - `class="a {expr}"` — bare tokens OUTSIDE the braces, plus every quoted
+ *     literal INSIDE them, since either can end up on the node.
+ *   - `class:foo={expr}` — a toggle, so the emitted class is `foo` and the
+ *     expression is not a name at all.
+ */
+function emittedClasses(source: string): Set<string> {
+	const out = new Set<string>();
+	for (const [, value] of source.matchAll(/\bclass(?::[a-z-]+)?="([^"]*)"/g)) {
+		let outside = value;
+		// Innermost-first, repeatedly: a class attribute can nest braces
+		// (`class="a {fn({ x: 'b' })}"`), and a single pass leaves the outer
+		// pair behind, which then reads as two more class names.
+		for (let inner = /\{([^{}]*)\}/; inner.test(outside);) {
+			outside = outside.replace(inner, (_all, expr: string) => {
+				for (const [, lit] of expr.matchAll(/'([^']+)'|"([^"]+)"/g)) out.add(lit[1] ?? lit[2]);
+				return ' ';
+			});
+		}
+		for (const token of outside.split(/\s+/)) if (token) out.add(token);
+	}
+	for (const [, name] of source.matchAll(/\bclass:([a-z][a-z0-9-]*)=/g)) out.add(name);
+	return out;
+}
+
 describe('visible toggle state', () => {
 	// A control that reports a pressed/checked state to AT.
 	const STATE_ATTR = /aria-(?:pressed|checked)=\{/;
@@ -92,6 +130,77 @@ describe('visible toggle state', () => {
 		for (const css of CSS_FILES) {
 			expect(css).not.toMatch(/aria-(?:pressed|checked)/);
 		}
+	});
+});
+
+describe('an accessible name and the tip that describes it are one value', () => {
+	// `docs/editor.md` states the rule: never write one string twice in a tag.
+	// The counter-example it records was the table handle buttons, where
+	// `aria-label` and `data-tip` were the same `"Row N actions"` template
+	// written twice with nothing linking them, so renaming one left the other
+	// describing a control that no longer existed.
+	//
+	// Four tags had drifted back into that shape with the SAME value on both
+	// attributes — `FindPanel`'s replace-fold chevron, `LinkForm`'s open-current
+	// link anchor, its remove-link button, and the TipWrap'd open button (which
+	// also restated the name as the wrapper's `label`). They now share one
+	// `{@const}`, the pattern `TableHandles` and `Swatches` already use.
+	//
+	// A DIFFERENT pair of strings is fine and is not what this bans: the
+	// unsafe-Open button is named "Open link" and described as "Open link —
+	// unavailable until the URL is valid" on purpose (WCAG 2.5.3), and
+	// `FindPanel`'s close button is named "Close find and replace" with the
+	// deliberately shorter "Close" as its tip. Only identical literals are the
+	// duplication, because only those can drift apart silently.
+	it('no tag writes the same literal into aria-label and data-tip', () => {
+		const offenders: string[] = [];
+		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+			const source = readFileSync(path, 'utf8');
+			const base = path.slice(path.lastIndexOf('/') + 1);
+			for (const [tag] of source.matchAll(/<(?:button|a)\b[\s\S]*?>/g)) {
+				const label = /aria-label="([^"]+)"/.exec(tag)?.[1];
+				const tip = /data-tip="([^"]+)"/.exec(tag)?.[1];
+				if (label !== undefined && label === tip) {
+					offenders.push(`${base}: "${label}" on both aria-label and data-tip`);
+				}
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+});
+
+describe('every emitted class is styled by the module', () => {
+	it('finds a class in the markup with no rule in any module stylesheet', () => {
+		// A class with no rule is invisible when broken: the code still
+		// type-checks, still renders, and every behavioural test passes —
+		// the element just does whatever the cascade says, which for an
+		// unstyled name is nothing.
+		//
+		// `class:hidden` in Editor.svelte was the live instance. Svelte's
+		// `class:` directive toggles a CLASS, not the `hidden` attribute, so
+		// the UA `[hidden]{display:none}` rule never applied and the class
+		// resolved ONLY through the host's Tailwind build. The module's
+		// portability contract is "tiptap + svelte, no host CSS", and every
+		// other utility-shaped class in the module is hand-rolled for exactly
+		// that reason (`ed-w-40/60/66/80`, `ed-gap`, `ed-sr-only`). So the
+		// editor was transparent-but-present before mount, and the ~400px
+		// `min-height` it is meant to hide rendered as a dead gap above the
+		// skeleton — the precise failure the toggle exists to prevent.
+		const offenders: string[] = [];
+		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+			const source = readFileSync(path, 'utf8');
+			const base = path.slice(path.lastIndexOf('/') + 1);
+			// Scoped Svelte styles compile to `.token.svelte-hash`, so a class
+			// styled in a component's own <style> never appears in the module
+			// stylesheets. Those are self-contained by construction — the
+			// component ships its rule with it — and the slash popup is the
+			// only component with one.
+			if (base === 'SlashCommandList.svelte') continue;
+			for (const token of emittedClasses(source)) {
+				if (!ALL_STYLESHEETS.includes(`.${token}`)) offenders.push(`${base}: .${token}`);
+			}
+		}
+		expect(offenders).toEqual([]);
 	});
 });
 

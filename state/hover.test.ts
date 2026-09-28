@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHoverTracker } from './hover';
 import type { ContextMenuTarget } from './context-menu.svelte';
 import { editorMenus } from '../editor-menus';
+import { HOVER_CLOSE_GRACE_MS } from '../placement';
 
 // Hover choreography extracted from context-menu.svelte.ts: arm-on-hover
 // (config showDelay), drag/link-form suppression, and the grace close for an
@@ -146,6 +147,61 @@ describe('hover tracker', () => {
 		} finally {
 			Reflect.deleteProperty(document, 'elementFromPoint');
 		}
+		vi.useRealTimers();
+	});
+
+	it('the cheap container gate still arms the grace close', () => {
+		// The gate short-circuits `composedElementFromEvent` +
+		// `trackHoverTarget` when the pointer is outside the editor container —
+		// and it must NOT short-circuit the CLOSE path. A hover-opened bubble is
+		// open precisely because the pointer is on the card, so a move off the
+		// card is the clearest possible "not on it" signal; returning before
+		// `graceCloseHoverMenu` left the bubble stuck open until a click,
+		// Escape or scroll.
+		//
+		// Every other case in this file passes `getContainerEl: () =>
+		// document.body` and appends its "far away" node to the body, so
+		// `containerEl.contains(target)` is always true and the gate never
+		// fires. This is the only case that gives the tracker a real container
+		// it can actually reject, which is why it is written this way.
+		vi.useFakeTimers();
+		const container = document.createElement('div');
+		const outside = document.createElement('div');
+		document.body.append(container, outside);
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		container.appendChild(link);
+
+		const { t, closeMenu } = makeTracker({ getContainerEl: () => container });
+		t.onWindowPointerMove(pointerMove(link));
+		vi.advanceTimersByTime(editorMenus.showDelay);
+		expect(closeMenu).not.toHaveBeenCalled();
+
+		// Pointer leaves the container: the gate fires…
+		t.onWindowPointerMove(pointerMove(outside, 500, 500));
+		vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS - 1);
+		expect(closeMenu).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(closeMenu).toHaveBeenCalledTimes(1);
+		vi.useRealTimers();
+	});
+
+	it('the container gate still drops the armed open timer for an abandoned target', () => {
+		// The other half of the same gate: a pointer that left the container
+		// must not let a pending open timer fire for a target it abandoned.
+		vi.useFakeTimers();
+		const container = document.createElement('div');
+		const outside = document.createElement('div');
+		document.body.append(container, outside);
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		container.appendChild(link);
+
+		const { t, opened } = makeTracker({ getContainerEl: () => container });
+		t.onWindowPointerMove(pointerMove(link));
+		t.onWindowPointerMove(pointerMove(outside, 500, 500));
+		vi.advanceTimersByTime(editorMenus.showDelay + 100);
+		expect(opened).toHaveLength(0);
 		vi.useRealTimers();
 	});
 

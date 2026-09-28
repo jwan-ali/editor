@@ -127,10 +127,16 @@ type DocNode = Editor['state']['doc'];
  * no depth, so it cannot enforce a cap — and neither `Node.fromJSON` nor the
  * content validator does: a stored document nested past
  * `MAX_CONTENT_WALK_DEPTH` is accepted and loaded, then overflowed the stack
- * here. This was the module's only uncapped tree walker; the other four
+ * here. This was the module's only uncapped tree walker; the other seven
  * (`hasSafeContentAttributes`, `isContentNode`, `sanitizeExportImages`,
- * `inlineLocalExportImages`) all cap. Past the cap the subtree is skipped, so
- * a code block nested too deep is simply left unhighlighted.
+ * `inlineLocalExportImages`, `fragmentHasCodeBlock`, `hasCodeBlock` and
+ * `mount-editor.ts`'s clipboard `text/html` walk) all cap. Past the cap the
+ * subtree is skipped, so a code block nested too deep is simply left
+ * unhighlighted.
+ *
+ * `fragmentHasCodeBlock` and `hasCodeBlock` cap at `CODE_BLOCK_SEARCH_DEPTH`
+ * rather than the module depth, on purpose — see their own comments; they are
+ * on the keystroke path and ask a different question.
  *
  * Child positions use ProseMirror's own arithmetic (see `Fragment#nodesBetween`:
  * a child at offset `o` within a node at `p` sits at `p + 1 + o`). */
@@ -255,9 +261,20 @@ export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
 		// header promises still happens — the language menu's open path calls
 		// `ensureExtraGrammars()` directly, which is not behind this guard, and
 		// that resets `extrasPromise` on failure.
+		//
+		// The trailing `.catch` is load-bearing and NOT redundant with the
+		// `void`: `ensureExtraGrammars` itself never rejects, but the `.then`
+		// body above does real work that can (a torn-down node view, a missing
+		// mount target), and `ensureExtraGrammars` deliberately re-throws
+		// through `extrasPromise` for the language menu's own retry path — so a
+		// rejection of the CHAIN is reachable. `finally` does not absorb one, and
+		// an unhandled rejection is a console error on every failed chunk load.
+		// `ensureExtraGrammars` has already logged the underlying cause, so this
+		// arm only keeps the chain quiet.
 		.finally(() => {
 			if (extrasRegistered) warmingEditors.delete(editor);
-		});
+		})
+		.catch(() => {});
 }
 
 export function refreshCodeBlockDecorations(editor: Editor): void {
@@ -743,7 +760,14 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 				})
 				.finally(() => {
 					rebuildPending = false;
-				});
+				})
+				// Same reason as the transaction-path site above: the `.then`
+				// body tears down and rebuilds a menu, mounts it and restores
+				// focus, all of which can throw against a node view that went
+				// away while the chunks were loading. `finally` passes a
+				// rejection through, and `ensureExtraGrammars` has already
+				// logged the cause.
+				.catch(() => {});
 		}
 		menu = buildMenu();
 		syncSelection();

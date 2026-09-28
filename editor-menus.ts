@@ -35,7 +35,7 @@ import {
 // Widened (not `typeof editorMenus`): hosts pass custom `menus` objects and
 // the `as const` literal type would reject any differing action set at
 // svelte-check time.
-export type MenuSectionConfig = {
+type MenuSectionConfig = {
 	event: 'hover' | 'selection' | 'handle' | 'click';
 	edit: readonly string[];
 	readonly: readonly string[];

@@ -64,18 +64,3 @@ export function createTimeout(): TimeoutHandle {
 		}
 	};
 }
-
-/**
- * `clearTimeout` that also forgets the handle, in one expression.
- *
- * The shape half the sites above already used inline
- * (`if (t !== undefined) clearTimeout(t); t = undefined;`) — the `undefined`
- * write is what stops a stale id from being cleared again, and a site that
- * omits it keeps a dead id in a variable that reads as armed. Use this where
- * there is no other reason to want a handle object (a one-shot timer inside a
- * larger function); use {@link createTimeout} where the timer has a lifetime of
- * its own that `destroy()` should latch.
- */
-export function clearTimer(handle: ReturnType<typeof setTimeout> | undefined): void {
-	if (handle !== undefined) clearTimeout(handle);
-}

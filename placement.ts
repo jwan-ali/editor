@@ -103,7 +103,7 @@ export function flipAboveBelow(
  * math finite — which is the property callers actually depend on, and which
  * the non-finite branches above and below are there to guarantee. Named so a
  * reader does not have to wonder whether the pair is load-bearing. */
-export const SSR_VIEWPORT_FALLBACK = { width: 1024, height: 768 } as const;
+const SSR_VIEWPORT_FALLBACK = { width: 1024, height: 768 } as const;
 
 /** Viewport snapshot — single read site for placement math (injection seam for tests). */
 export function getViewport(): { width: number; height: number } {

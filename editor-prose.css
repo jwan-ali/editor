@@ -426,9 +426,13 @@
 	opacity: 0.15;
 }
 /* Dark: near-invisible at 0.15 on dark surfaces — mirror the find-highlight
-   pattern with a stronger wash. */
-:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .selectedCell::after,
-.tiptap-wrap[data-ed-theme='dark'] .selectedCell::after {
+   pattern with a stronger wash. Keeps `.tiptap` on BOTH branches, like every
+   other dark block in this file: dropping it tied the rule with the base rule
+   at (0,3,0), so the wash applied only because this block happens to sit
+   later in the file. Re-ordering the dark and print blocks would have
+   silently reverted it. */
+:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tiptap .selectedCell::after,
+.tiptap-wrap[data-ed-theme='dark'] .tiptap .selectedCell::after {
 	opacity: 0.32;
 }
 

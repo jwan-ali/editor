@@ -282,6 +282,136 @@ describe('magic numbers are pinned, not drifted', () => {
 	});
 });
 
+describe('every var() fallback quotes a value tokens.css declares', () => {
+	// A `var(--ed-*, <fallback>)` second argument is a DUPLICATE of the token
+	// value, not an alternative — and nothing checked it, so the copies rotted
+	// silently. The slash popup's scoped stylesheet had drifted three ways: a
+	// popover ink that was not the popover ink (`#171717` against a `#0a0a0a`
+	// token), a focus ring at 2.5:1 against white where the token is 7.8:1
+	// (below the 3:1 non-text floor, and the token had been lifted from the
+	// DARK branch's muted), and a muted that was Tailwind `neutral-500`.
+	//
+	// All three were unreachable in the shipped build — `.sc-pop` is one of the
+	// four scopes the tokens are declared on — which is exactly why they were
+	// invisible, and also why they had to be fixed rather than deleted: a ported
+	// host that loads the popup without `tokens.css` gets the fallbacks.
+	//
+	// The rule this enforces: the token NAME cannot rot, so it is not checked;
+	// the fallback LITERAL is the copy that can, so it is.
+
+	/** Host-set chrome metrics: read from a host custom property, never ours. */
+	const HOST_OWNED = new Set(['--ed-header-h', '--ed-toolbar-h', '--ed-below-h']);
+	/** Set by an inline `style:` on a component; the module's fallback is 0. */
+	const INLINE_SET = new Set(['--ed-editor-min-height', '--ed-tgrid-size', '--ed-authored-color']);
+
+	function moduleStylesheets(): string[] {
+		const dir = resolve(process.cwd(), 'src/lib/editor');
+		const files: string[] = [];
+		const walk = (d: string) => {
+			for (const entry of readdirSync(d, { withFileTypes: true })) {
+				const path = `${d}/${entry.name}`;
+				if (entry.isDirectory()) walk(path);
+				else if (/\.(?:css|svelte)$/.test(entry.name)) files.push(path);
+			}
+		};
+		walk(dir);
+		return files;
+	}
+
+	/** Whitespace-insensitive, 3-digit hex expanded, case-folded. */
+	function normalize(value: string): string {
+		return value
+			.replace(/\s+/g, ' ')
+			.trim()
+			.replace(
+				/#([0-9a-f])\1([0-9a-f])\2([0-9a-f])\3/gi,
+				(_m, ...c) => `#${c.slice(0, 3).join('')}`
+			)
+			.toLowerCase();
+	}
+
+	/** `var(--ed-x, <value>)` with the value read across nested parentheses. */
+	function* varFallbacks(source: string): Generator<{ token: string; fallback: string }> {
+		const re = /var\(\s*(--ed-[a-z0-9-]+)\s*,/g;
+		for (const m of source.matchAll(re)) {
+			let depth = 1;
+			let i = m.index + m[0].length;
+			while (i < source.length && depth > 0) {
+				if (source[i] === '(') depth += 1;
+				else if (source[i] === ')') depth -= 1;
+				i += 1;
+			}
+			yield { token: m[1], fallback: source.slice(m.index + m[0].length, i - 1) };
+		}
+	}
+
+	/** Every value declared for a token, across BOTH theme branches. */
+	function declaredValues(): Map<string, Set<string>> {
+		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8').replace(
+			/\/\*[\s\S]*?\*\//g,
+			''
+		);
+		const out = new Map<string, Set<string>>();
+		for (const m of css.matchAll(/(--ed-[a-z0-9-]+):\s*([^;]+);/g)) {
+			if (!out.has(m[1])) out.set(m[1], new Set());
+			out.get(m[1])!.add(normalize(m[2]));
+		}
+		return out;
+	}
+
+	/**
+	 * Resolve nested `var(--ed-x, …)` inside a value to `--ed-x`'s own declared
+	 * value, so a fallback and the token it copies are compared on the same
+	 * footing. Needed because `--ed-ring-outline` is itself declared as
+	 * `2px solid var(--ed-ring)`: a use site's `2px solid var(--ed-ring, #525252)`
+	 * is that value plus a defensive fallback for the inner token, and string
+	 * equality alone would call the two different.
+	 */
+	function resolveNested(value: string, declared: Map<string, Set<string>>): string {
+		let out = value;
+		for (let guard = 0; guard < 8; guard += 1) {
+			const next = out.replace(/var\(\s*(--ed-[a-z0-9-]+)\s*[^)]*\)/g, (whole, token: string) => {
+				const own = declared.get(token);
+				// First declaration is the light branch, which is what a
+				// fallback is written against.
+				return own ? [...own][0] : whole;
+			});
+			if (next === out) break;
+			out = next;
+		}
+		return out;
+	}
+
+	it('has no drifted fallback anywhere in the module', () => {
+		const declared = declaredValues();
+		const offenders: string[] = [];
+		let checked = 0;
+		for (const file of moduleStylesheets()) {
+			const rel = file.slice(resolve(process.cwd(), 'src/lib/editor').length + 1);
+			for (const { token, fallback } of varFallbacks(readFileSync(file, 'utf8'))) {
+				if (HOST_OWNED.has(token) || INLINE_SET.has(token)) continue;
+				const values = declared.get(token);
+				if (!values) {
+					offenders.push(`${rel}: ${token} is read but never declared in tokens.css`);
+					continue;
+				}
+				checked += 1;
+				// Accept ANY branch, not just light: a fallback only has to be
+				// a value this token actually takes.
+				const resolved = normalize(resolveNested(fallback, declared));
+				if (![...values].some((v) => normalize(resolveNested(v, declared)) === resolved)) {
+					offenders.push(
+						`${rel}: var(${token}, ${fallback}) — declared: ${[...values].join(' | ')}`
+					);
+				}
+			}
+		}
+		expect(offenders).toEqual([]);
+		// The fence must not pass by finding nothing to check.
+		expect(checked).toBeGreaterThan(10);
+	});
+});
+
 describe('getViewport', () => {
 	// This function is the single viewport read for FIVE production call sites
 	// (panel state, the context bubble, the table handles, the code-language

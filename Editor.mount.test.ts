@@ -109,13 +109,21 @@ describe('Editor.svelte mount lifecycle', () => {
 		// While the "chunk" loads: skeleton visible, host hidden but bound.
 		expect(skeleton()).not.toBeNull();
 		expect(editorHost()).not.toBeNull();
-		expect(editorHost()!.classList.contains('hidden')).toBe(true);
+		expect(editorHost()!.classList.contains('is-loading')).toBe(true);
+		// The class must be one the MODULE styles. This was `class:hidden`,
+		// which Svelte applies as a class rather than the `hidden` attribute —
+		// so the UA `[hidden]{display:none}` rule never applied and the only
+		// thing that styled it was the host's Tailwind build, i.e. the sole
+		// host-CSS dependency in a module whose contract is "tiptap + svelte".
+		// `components/a11y.test.ts` fails on any emitted class no module
+		// stylesheet defines; this pins the specific one from the render side.
+		expect(editorHost()!.hasAttribute('hidden')).toBe(false);
 		// Listeners attached synchronously, before the wire even started.
 		expect(h.calls).toEqual(['attach', 'wire']);
 
 		resolveWire(makeInstance());
 		await vi.waitFor(() => expect(skeleton()).toBeNull());
-		expect(editorHost()!.classList.contains('hidden')).toBe(false);
+		expect(editorHost()!.classList.contains('is-loading')).toBe(false);
 		await m.unmount();
 	});
 
@@ -162,7 +170,7 @@ describe('Editor.svelte mount lifecycle', () => {
 		await vi.waitFor(() => expect(document.querySelector('.ed-loadfail')).not.toBeNull());
 		// ready stays false: host stays hidden, skeleton swaps for the failure.
 		expect(skeleton()).toBeNull();
-		expect(editorHost()!.classList.contains('hidden')).toBe(true);
+		expect(editorHost()!.classList.contains('is-loading')).toBe(true);
 		// Retry re-wires in place instead of reloading the page.
 		const wireCalls = h.calls.filter((c) => c === 'wire').length;
 		(document.querySelector('.ed-loadfail button') as HTMLButtonElement).click();

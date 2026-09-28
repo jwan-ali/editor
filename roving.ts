@@ -225,8 +225,13 @@ type MenuKeysOptions = {
 };
 
 /** Shared keydown handler for floating menus. Returns true when the event
- * was consumed (Escape, Tab, or arrow), so callers can early-out. Browser-only:
- * reads `document.activeElement` — returns false on the server (nothing roved).
+ * was consumed (Escape, Tab, or arrow), so callers can early-out. Browser-only
+ * in the ROVING paths: the Escape and Tab branches above act without touching a
+ * document global, and the roving paths read their origin through
+ * `composedActiveElement()`, which is itself SSR-guarded. This docstring used to
+ * say the body "reads `document.activeElement`" while the docstring directly
+ * above it recorded the opposite change — the body roves from `e.target` and
+ * only falls back to the composed read.
  *
  * Tab (including Shift+Tab) dismisses WITHOUT preventDefault: the browser moves
  * focus out naturally (trapping Tab would break keyboard flow). The slot is already

@@ -131,9 +131,13 @@
 		overscroll-behavior: contain;
 		border-radius: var(--ed-radius-lg, 0.5rem);
 		border: 1px solid var(--ed-border, #e5e5e5);
-		background: var(--ed-popover-bg, #fff);
-		color: var(--ed-popover-fg, #171717);
-		box-shadow: var(--ed-shadow-pop, 0 10px 15px -3px rgb(0 0 0 / 0.1));
+		background: var(--ed-popover-bg, #ffffff);
+		color: var(--ed-popover-fg, #0a0a0a);
+		box-shadow: var(
+			--ed-shadow-pop,
+			0 10px 15px -3px rgb(0 0 0 / 0.1),
+			0 4px 6px -4px rgb(0 0 0 / 0.1)
+		);
 		padding: 0.25rem;
 		/* Shared entrance with panels/bubbles (@keyframes ed-pop-in lives in
 		   tokens.css — this popup imports only tokens.css, not editor.css). */
@@ -164,13 +168,16 @@
 		background: var(--ed-accent-bg, #f5f5f5);
 		color: var(--ed-accent-fg, #171717);
 	}
-	.sc-item:disabled,
+	/* The uploading row sets `aria-disabled`, not `disabled` — a menu row that
+	   can still be dismissed must stay focusable, and `:disabled` would also
+	   drop it out of the roving order. So the selector is the attribute, and
+	   only that. (The `:disabled` half that used to be here never matched.) */
 	.sc-item[aria-disabled='true'] {
-		opacity: 0.6;
+		opacity: var(--ed-disabled-opacity, 0.4);
 		cursor: progress;
 	}
 	.sc-item:focus-visible {
-		outline: var(--ed-ring-outline, 2px solid var(--ed-ring, #a3a3a3));
+		outline: var(--ed-ring-outline, 2px solid var(--ed-ring, #525252));
 		outline-offset: -2px;
 	}
 	/* Spinner lives in tokens.css (.ed-spin, shared with the toolbar) — no
@@ -186,7 +193,7 @@
 	.sc-empty {
 		padding: 0.375rem 0.5rem;
 		font-size: 0.875rem;
-		color: var(--ed-muted-fg, #737373);
+		color: var(--ed-muted-fg, #666666);
 	}
 	/* (Visually-hidden live region shares tokens.css with .ed-sr-only.) */
 	.sc-txt {
@@ -206,6 +213,6 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: 0.75rem;
-		color: var(--ed-muted-fg, #737373);
+		color: var(--ed-muted-fg, #666666);
 	}
 </style>

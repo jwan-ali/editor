@@ -342,10 +342,11 @@ describe('pure entry point', () => {
  * documented reason each is allowed it — and, importantly, whether it reaches
  * the EAGER host barrel (`index.ts`) or only the rewiring seam (`internals.ts`):
  *
- *   - `safe-link.ts` — `index.ts` documents the cost at its own import block:
- *     the barrel pulls `@tiptap/extension-link` through `SafeLink`. This one
- *     DOES reach the eager barrel; the doc tells a size-sensitive host to use
- *     `pure` instead, and `pure` does not re-export it.
+ *   - `safe-link.ts` — a tiptap Mark. `SafeLink` used to be re-exported by
+ *     `index.ts`, which made the barrel pull `@tiptap/extension-link` eagerly
+ *     (a 305 kB `@tiptap/core` chunk, one hop from a 6 kB barrel). It moved to
+ *     `internals.ts`, so it reaches only the rewiring seam, which documents
+ *     that seam's eager cost; `pure` and the barrel are both clear of it.
  *   - `slash-command.svelte.ts` — a tiptap Extension BY DEFINITION. Reached only
  *     through `extensions.ts`'s dynamic `import('./slash-command.svelte')`, so
  *     it is never in the eager graph.
@@ -361,7 +362,7 @@ describe('eager tiptap graph', () => {
 		'code-block-highlight.ts'
 	]);
 
-	it('has no static value import of @tiptap/* outside the two documented files', () => {
+	it('has no static value import of @tiptap/* outside the three documented files', () => {
 		// `import type … from 'x'` and `import { type A } from 'x'` are erased;
 		// a bare `import { A } from 'x'` is not. Matching the clause (rather
 		// than the whole statement) is what tells them apart.

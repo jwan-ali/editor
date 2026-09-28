@@ -16,7 +16,12 @@
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import { isSafeHref } from '../link-url';
-	import { bubbleFocusLatch, handleBubbleKeys, CONTENTEDITABLE_SELECTOR } from '../roving';
+	import {
+		bubbleFocusLatch,
+		handleBubbleKeys,
+		CONTENTEDITABLE_SELECTOR,
+		TEXT_FIELD_SELECTOR
+	} from '../roving';
 	import { focusEditor } from '../panel-focus';
 	import { COPY_FLASH_MS } from '../clipboard';
 	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampCenter, getViewport } from '../placement';
@@ -261,12 +266,14 @@
 	// editor reads as unpressed).
 	//
 	// The two header toggles are included: this bubble renders the table
-	// actions for KEYBOARD users (the handle bubbles are pointer-only), and it
-	// used to render them with no state at all, so "Toggle header row" was
-	// indistinguishable from a header row that was already on. Caret-scoped,
-	// not band-scoped: a bubble has no handle, and the dispatch below acts on
-	// the caret's row/column, so the walk is `table-handles.ts`'s
-	// `caretHeaderPressedState`.
+	// actions for KEYBOARD users — the selection-driven route into the table
+	// UI, alongside the handle bubbles, which are ordinary tab stops and DO have
+	// a keyboard path of their own (a `detail === 0` activation focuses the
+	// bubble's first row). Both routes existed; this one used to render the
+	// toggles with no state at all, so "Toggle header row" was indistinguishable
+	// from a header row that was already on. Caret-scoped, not band-scoped: a
+	// bubble has no handle, and the dispatch below acts on the caret's
+	// row/column, so the walk is `table-handles.ts`'s `caretHeaderPressedState`.
 	const headerState = $derived.by(() => {
 		if (!tableActions.length) return null;
 		const editor = getEditor();
@@ -531,7 +538,11 @@
 {/snippet}
 
 {#snippet actionRow()}
-	<!-- Keyboard table section: the handle bubbles are pointer-only, so when
+	<!-- Keyboard table section: the selection-driven route into the table UI.
+	     A keyboard user has two — this one, and the handle bubbles, which are
+	     ordinary tab stops whose `detail === 0` activation focuses their first
+	     row. Neither is redundant: a handle only exists while the pointer rests
+	     on a table band, so with no pointer involved this is the only route. When
 	     the selection sits inside a table the configured table actions render
 	     here too. They are caret-scoped (act on the caret's row/column), so the
 	     registry dispatch needs no handle anchor. Edit mode only. -->
@@ -616,9 +627,12 @@
 			// not know about. This guard is not a typing guard — being too WIDE
 			// only means one more press keeps its native behavior, so there is
 			// no failure either way, but the list is already single-sourced and
-			// hand-restating it here is how the flavor list drifts.
+			// hand-restating it here is how the flavor list drifts. BOTH lists,
+			// interpolated: the previous `a, input, textarea, ${CONTENTEDITABLE_SELECTOR}`
+			// spelled the field half inline, and `roving.test.ts` could not see
+			// it because it derives its allowance from these very lists.
 			const t = e.target as HTMLElement | null;
-			if (t?.closest?.(`a, input, textarea, ${CONTENTEDITABLE_SELECTOR}`)) return;
+			if (t?.closest?.(`a, ${TEXT_FIELD_SELECTOR}, ${CONTENTEDITABLE_SELECTOR}`)) return;
 			e.preventDefault();
 		}}
 		onkeydown={bubbleKeys}

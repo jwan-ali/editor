@@ -244,6 +244,16 @@ export function createContextMenuState(opts: {
 	// refreshContextMenu forever.
 	//
 	function setMenu(menu: ContextMenuTarget | null) {
+		// Teardown latch, and it belongs on the FUNNEL rather than on each
+		// opener: `announce` and `focusContextMenu` already carry one, but every
+		// write to `contextMenu` and to the form flags goes through here, so this
+		// is the single place that has to refuse. Without it a post-teardown
+		// `openContextMenu`/`openTableMenu`/`openLinkForm` resurrected the store —
+		// a live `$state.raw` write plus a retained anchor DOM node — which is
+		// exactly the outcome `destroy()` ends with `setMenu(null)` to prevent.
+		// `destroyed` means "not reachable from a live editor", so the
+		// `menu === null` writes below are equally unwanted here.
+		if (destroyed) return;
 		if (menu === null) hover.clearTimers();
 		if (menu === null && contextMenu === null && !contextLinkOpen && !contextImageAltOpen) return;
 		// Both predicates are read BEFORE the write below, or they are
@@ -344,6 +354,10 @@ export function createContextMenuState(opts: {
 	}
 
 	function openContextMenu(type: 'link' | 'image' | 'text', el: HTMLElement) {
+		// `setMenu` latches too, but this opener writes `activeContextEl` and
+		// `linkHref` BEFORE reaching the funnel — and `activeContextEl` is the
+		// retained DOM node, which is the half teardown must not leave behind.
+		if (destroyed) return;
 		const rect = el.getBoundingClientRect();
 		activeContextEl = el;
 		const href = type === 'link' ? (el.getAttribute('href') ?? undefined) : undefined;
@@ -398,6 +412,9 @@ export function createContextMenuState(opts: {
 	}
 
 	function openTableMenu(): boolean {
+		// Same teardown latch as `openContextMenu`; the boolean is the contract
+		// callers dispatch on, so a destroyed store reports "did not open".
+		if (destroyed) return false;
 		const menus = opts.getMenus?.() ?? editorMenus;
 		if (
 			opts.getReadonly() ||
@@ -799,6 +816,9 @@ export function createContextMenuState(opts: {
 	 * $effect this replaces).
 	 */
 	async function openLinkForm(seedHref: string, mode: 'replace' | 'accumulate' = 'replace') {
+		// The form flags are written directly below rather than through
+		// `setMenu`, so this opener needs its own teardown latch.
+		if (destroyed) return;
 		if (opts.getReadonly()) return;
 		const epoch = ++linkFormEpoch;
 		const editor = opts.getEditor();
@@ -983,7 +1003,6 @@ export function createContextMenuState(opts: {
 		refreshContextMenu,
 		refreshContextMenuDeferred,
 		destroy() {
-			destroyed = true;
 			keepOpenForKeyboardFocus = false;
 			selectionPointerActive = false;
 			contextLinkOpen = false;
@@ -1024,6 +1043,12 @@ export function createContextMenuState(opts: {
 			contextLinkInput = null;
 			contextImageAltInput = null;
 			setMenu(null);
+			// The teardown latch goes LAST, after the funnel's own final write:
+			// it is what makes the funnel refuse, so setting it any earlier
+			// strands `contextMenu` and the anchor node this call exists to
+			// release. Every step above is synchronous and nothing observes
+			// `destroyed` in between, so the window is a statement, not a race.
+			destroyed = true;
 		},
 		repositionContextMenu,
 		onWindowPointerMove,

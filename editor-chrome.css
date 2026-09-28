@@ -11,12 +11,21 @@
    tweaks another's rule.
 
    This is the OPPOSITE policy to the scope contract at the top of
-   editor-floating.css (prefix with `.tiptap-wrap`, i.e. (0,2,0)), and the
-   difference is load-bearing rather than an oversight: chrome is in-flow
-   inside the host's own card, so bare classes are safe here and are what
-   keeps host overrides winning; floating surfaces are portalled or sit above
-   host chrome, so they are scoped to stay out of the host's cascade. Pick the
-   contract from the file you are editing — do not mix them in one selector. */
+   editor-floating.css, and the difference is load-bearing rather than an
+   oversight: chrome is in-flow inside the host's own card, so bare classes
+   are safe here and are what keeps host overrides winning; floating surfaces
+   sit above host chrome, so they want a `.tiptap-wrap` prefix to stay out of
+   the host's cascade. Pick the contract from the file you are editing — do
+   not mix them in one selector.
+
+   Read that as floating's INTENT, not as its current state: floating is still
+   mid-migration and most of its rules are bare, because prefixing them
+   retroactively would raise them from (0,1,0) to (0,2,0) and re-break the
+   bare-class-wins-by-order ladder that this file, `.code-lang-menu` and
+   `button.ed-danger` all document. Floating's own header says so, argues
+   which of its selectors are the two genuinely-portalled families, and names
+   the block rules that are mixed on purpose. Take the rule from the header of
+   the file you are editing, not from this sentence. */
 
 /* Progressive enhancement: `color-mix()` overrides follow plain-color
    fallbacks throughout (older webviews use the first declaration, modern
@@ -108,10 +117,15 @@
 }
 /* TipWrap proxy wrapper: an inline-flex box so a disabled action's focusable
    `<span>` still participates in the toolbar's single-row layout. Scoped:
-   every TipWrap call site (Toolbar, ContextBubble, TableHandles, FindPanel,
-   LinkForm) is a `.tiptap-wrap` descendant. The two properties were split
-   across one scoped and one unscoped rule five lines apart — the comment
-   promised scoping the next rule did not keep. */
+   every TipWrap call site (Toolbar, ContextBubble, FindPanel, LinkForm) is a
+   `.tiptap-wrap` descendant. The two properties were split across one scoped
+   and one unscoped rule five lines apart — the comment promised scoping the
+   next rule did not keep.
+
+   `TableHandles` is deliberately NOT in that list: its `bubbleButton` puts
+   `data-tip` straight on the button and never disables, so it needs no proxy.
+   If the handle bubble ever gains a `disabled` state, it has to adopt
+   `TipWrap` or this list is out of date. */
 .tiptap-wrap .ed-tbc {
 	display: inline-flex;
 	flex: 0 0 auto;
@@ -336,6 +350,21 @@ button.ed-linkcard-act.ed-danger {
 }
 .tiptap-editor {
 	outline: none;
+}
+/* Hidden (not just transparent) while the editor JS loads — see the
+   `class:is-loading` in Editor.svelte. This was `class:hidden`, the only
+   Tailwind utility the module depended on: Svelte's `class:` directive
+   toggles a CLASS, not the `hidden` attribute, so the UA `[hidden]` rule
+   never applied and the rule resolved only through the host's Tailwind
+   build. A ported host without Tailwind got a transparent-but-present
+   editor, and the ~400px `min-height` above then rendered as a dead gap
+   above the skeleton — the exact failure the toggle exists to prevent.
+   Tied to the module-owned `.tiptap-editor` rather than a bare `.is-loading`
+   on purpose: a bare utility-class name is what once shadowed Tailwind's
+   responsive `hidden lg:block` and made the KB layout vanish (see the
+   scope contract at the top of editor-floating.css). */
+.tiptap-editor.is-loading {
+	display: none;
 }
 .tiptap-edit .tiptap-editor {
 	min-height: var(--ed-editor-min-height, var(--ed-doc-min-h, 400px));

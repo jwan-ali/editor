@@ -4,7 +4,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { bubbleFlipFor, TABLE_BUBBLE_HEIGHT_PX } from './placement';
-import { elementFromPointFor, selectElement } from './menu-dom';
+import { canHitTestFromPoint, elementFromPointFor, selectElement } from './menu-dom';
 
 // Re-exported for TableHandles.svelte: the bubble's flip decision lives with
 // the other placement math, and the component shouldn't import placement.ts
@@ -434,8 +434,13 @@ export function pointerToCell(
 	// scanning every cell for that is a forced layout plus rows×cells rect
 	// reads on a per-`pointermove` path — to return "no cell", which is the
 	// honest answer anyway.
-	if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function')
-		return null;
+	//
+	// Availability comes from the SEAM, resolved the same way the hit test
+	// above resolves one. This used to read `document.elementFromPoint`
+	// directly, which is the one root the seam does not prefer: a host
+	// polyfilling `ShadowRoot.prototype.elementFromPoint` alone has a working
+	// hit test two lines up and still paid the whole rect scan per move.
+	if (canHitTestFromPoint(tableEl)) return null;
 	return pointerToCellByScan(tableEl, clientX, clientY);
 }
 

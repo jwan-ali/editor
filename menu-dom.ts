@@ -130,11 +130,14 @@ export function resolveBubbleTarget(
  *
  * `document.activeElement` is only ever the shadow HOST once focus crosses into
  * a shadow tree, so every `contains(activeElement)` test in that topology is
- * false and every roving-origin lookup misses. That breaks three separate
- * things this module owns: `focusPanelOnOpen` (a keyboard-opened panel never
- * receives focus, so arrows/Home/End are dead), `deferDocumentRefocus` (it
- * always early-returns, so the caret is never reclaimed), and `roveFocus`'s
- * origin (every arrow lands first/last instead of the next item).
+ * false. That breaks two things this module owns: `focusPanelOnOpen` (a
+ * keyboard-opened panel never receives focus, so arrows/Home/End are dead) and
+ * `deferDocumentRefocus` (it always early-returns, so the caret is never
+ * reclaimed). It also broke roving generally: `handleMenuKeys` reads
+ * `e.target` first and only falls back here, and `roveFocus` takes its origin
+ * as a PARAMETER, so neither ever needed a document read of its own — this
+ * comment used to name `roveFocus`'s origin as a third casualty, which it was
+ * not.
  *
  * The seam exists for the same reason `composedElementFromEvent` above does:
  * the module's portability contract is shadow-root-aware throughout, and these
@@ -172,24 +175,54 @@ export function elementFromPointFor(
 ): Element | null {
 	if (typeof document === 'undefined') return null;
 	try {
-		const root = container?.getRootNode?.() as Document | ShadowRoot | null | undefined;
-		// Called as a METHOD, never `.bind(root)`. Both `elementFromPoint`
-		// implementations need their receiver (`document` throws
-		// "Illegal invocation" without it), and a method call supplies it — while
-		// `.bind` allocated two closures per hit test, on a per-`pointermove` path
-		// reached from `hover.ts` (3 sites) and `table-handles.ts` (1).
-		const host = root as
-			(Document & { elementFromPoint?: typeof document.elementFromPoint }) | null | undefined;
-		if (host && typeof host.elementFromPoint === 'function') {
-			return host.elementFromPoint(clientX, clientY) ?? null;
-		}
-		if (typeof document.elementFromPoint === 'function') {
-			return document.elementFromPoint(clientX, clientY) ?? null;
-		}
-		return null;
+		return hitTestRoot(container)?.elementFromPoint(clientX, clientY) ?? null;
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * Whether a hit test is AVAILABLE at all, resolved exactly the way
+ * `elementFromPointFor` resolves one.
+ *
+ * A caller needs this to tell "no hit test exists" (jsdom, SSR — fall back to a
+ * rect scan) apart from "the hit test ran and missed" (the honest answer is
+ * "no cell"). `table-handles.pointerToCell` is the caller, and it used to answer
+ * the question with a bare `typeof document.elementFromPoint === 'function'`,
+ * which is the one case the seam does NOT prefer: a host that polyfills
+ * `ShadowRoot.prototype.elementFromPoint` alone gets a working hit test from
+ * `elementFromPointFor` and still paid a forced layout plus rows×cells rect
+ * reads, per `pointermove`, to return the same answer.
+ *
+ * Kept as a separate export rather than a sentinel from `elementFromPointFor`,
+ * because "null because nothing was there" and "null because nothing could look"
+ * are different answers and the caller acts on them differently.
+ */
+export function canHitTestFromPoint(container: Element | null | undefined): boolean {
+	if (typeof document === 'undefined') return false;
+	try {
+		return hitTestRoot(container) !== null;
+	} catch {
+		return false;
+	}
+}
+
+/** The root `elementFromPointFor` would query: the container's own tree when it
+ * has the method, else the ambient document. `null` when neither does. */
+function hitTestRoot(
+	container: Element | null | undefined
+): (Document & { elementFromPoint?: typeof document.elementFromPoint }) | null {
+	// Called as a METHOD by the caller, never `.bind(root)`. Both
+	// `elementFromPoint` implementations need their receiver (`document` throws
+	// "Illegal invocation" without it), and a method call supplies it — while
+	// `.bind` allocated two closures per hit test, on a per-`pointermove` path
+	// reached from `hover.ts` (3 sites) and `table-handles.ts` (1).
+	const root = container?.getRootNode?.() as Document | ShadowRoot | null | undefined;
+	const host = root as
+		(Document & { elementFromPoint?: typeof document.elementFromPoint }) | null | undefined;
+	if (host && typeof host.elementFromPoint === 'function') return host;
+	if (typeof document.elementFromPoint === 'function') return document;
+	return null;
 }
 
 /** Whether `el` is no longer in the document. One home for the check: two

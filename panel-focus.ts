@@ -116,33 +116,44 @@ export function deferDocumentRefocus(opts: {
 }): void {
 	const target = opts.getEditor();
 	if (!target) return;
-	void Promise.resolve().then(() => {
-		// Reopened meanwhile, or torn down / swapped: never focus a stale target.
-		if (opts.getOpenMenu?.()) return;
-		const current = opts.getEditor();
-		if (!isSameLiveEditor(opts.getEditor, current)) return;
-		if (typeof document !== 'undefined') {
-			// `composedActiveElement`, not `document.activeElement`: inside a
-			// shadow root the ambient read is the connected shadow HOST, so
-			// `isConnected` is true and this early-returned unconditionally —
-			// the document was never reclaimed, which is precisely the case the
-			// function exists for.
-			const active = composedActiveElement() as HTMLElement | null;
-			// A connected, non-body activeElement means focus is parked
-			// somewhere real. Whether that is a host control (an outside
-			// click's default focus, a Tab move) or the editor's own surface,
-			// the answer is the same: the user moved focus deliberately, so
-			// leave it. Reclaiming would either steal from a host control or
-			// re-focus a surface that already has focus.
-			//
-			// The case this function EXISTS for is the one below: a detached
-			// activeElement (the panel that had focus just unmounted) or plain
-			// body (keyboard/✕ close) — focus is about to be lost to nowhere,
-			// so the document is reclaimed.
-			if (active && active !== document.body && active.isConnected) return;
-		}
-		focusEditor(current);
-	});
+	// The trailing `.catch` is not redundant with the `void`. The body is
+	// host-injected getters plus `focusEditor` (itself try/caught), so the
+	// realistic throw is a `getEditor`/`getOpenMenu` a rewiring host supplies —
+	// and this is an `internals` seam, so that host is exactly the audience. An
+	// unhandled rejection here would surface as a console error on a close path
+	// that otherwise has nowhere to report: there is no status row for a
+	// failed focus reclaim. Matches the module's own `void p().catch(() => {})`
+	// convention (`mount-editor.ts`'s two bubble focus calls, `Editor.svelte`'s
+	// upload).
+	void Promise.resolve()
+		.then(() => {
+			// Reopened meanwhile, or torn down / swapped: never focus a stale target.
+			if (opts.getOpenMenu?.()) return;
+			const current = opts.getEditor();
+			if (!isSameLiveEditor(opts.getEditor, current)) return;
+			if (typeof document !== 'undefined') {
+				// `composedActiveElement`, not `document.activeElement`: inside a
+				// shadow root the ambient read is the connected shadow HOST, so
+				// `isConnected` is true and this early-returned unconditionally —
+				// the document was never reclaimed, which is precisely the case the
+				// function exists for.
+				const active = composedActiveElement() as HTMLElement | null;
+				// A connected, non-body activeElement means focus is parked
+				// somewhere real. Whether that is a host control (an outside
+				// click's default focus, a Tab move) or the editor's own surface,
+				// the answer is the same: the user moved focus deliberately, so
+				// leave it. Reclaiming would either steal from a host control or
+				// re-focus a surface that already has focus.
+				//
+				// The case this function EXISTS for is the one below: a detached
+				// activeElement (the panel that had focus just unmounted) or plain
+				// body (keyboard/✕ close) — focus is about to be lost to nowhere,
+				// so the document is reclaimed.
+				if (active && active !== document.body && active.isConnected) return;
+			}
+			focusEditor(current);
+		})
+		.catch(() => {});
 }
 
 /**

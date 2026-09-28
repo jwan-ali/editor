@@ -38,6 +38,14 @@
 	// radio tabindex=-1 with no tab stop — fall back to the first swatch so
 	// keyboard users can still enter the radiogroup.
 	const curInList = $derived(cur !== null && colors.some((c) => c.toLowerCase() === cur));
+
+	// One value for the clear button's name and its tip. A `{@const}` cannot
+	// reach here (it must be an immediate child of a block, and the root is a
+	// plain element), and the two attributes are identical: the same string
+	// written twice is the shape that lets a rename leave one describing a
+	// control that no longer exists. The swatch row above has the same pairing
+	// and does it with `{@const}` inside its `{#each}`.
+	const CLEAR_LABEL = 'None';
 </script>
 
 <!--
@@ -84,8 +92,8 @@
 		role="radio"
 		aria-checked={current === null}
 		tabindex={current === null ? 0 : -1}
-		aria-label="None"
-		data-tip="None"
+		aria-label={CLEAR_LABEL}
+		data-tip={CLEAR_LABEL}
 		onclick={() => pick(null)}
 	>
 		<Ban class="ed-ic" aria-hidden="true"></Ban>

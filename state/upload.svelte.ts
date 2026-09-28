@@ -218,7 +218,15 @@ export function createUploadState(opts: {
 			showImageStatus(PICKER_OPEN_MESSAGE);
 			return;
 		}
-		const editor = opts.getEditor();
+		// `liveEditor`, not a raw `opts.getEditor()`: the other three entry
+		// points in this file resolve through it, and liveness is load-bearing
+		// HERE in a way it is not there. `acquireUpload` is a WeakMap set, so a
+		// destroyed editor still accepts a lease — the pick then opened a native
+		// dialog and held that lease until the dialog settled, against an editor
+		// whose `destroy()` had already aborted and cleared the map, so the
+		// release at the bottom of this function found nothing to release and the
+		// lock stayed held for the editor's next lifetime.
+		const editor = liveEditor(opts.getEditor());
 		const lock = editor ? acquireUpload(editor, 'pick') : null;
 		if (editor && !lock) return;
 		const controller = lock ?? new AbortController();
