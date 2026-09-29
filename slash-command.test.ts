@@ -7,24 +7,61 @@ import { filterCommands, slashCommands, type SlashCommandItem } from './slash-co
 // Canonical home for the handler registry — deliberately NOT re-exported from
 // `./slash-command.svelte`, which would drag @tiptap/core into an eager graph.
 import { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
+import { BLOCK_TYPES } from './state/toolbar.svelte';
 
 // Icons are the heavy leaves of the module (~12 svelte-compiled components);
 // this suite only exercises filtering, so stub them like extensions.test.ts.
-vi.mock('@lucide/svelte', () => ({
-	Heading1: {},
-	Heading2: {},
-	Heading3: {},
-	Heading4: {},
-	Image: {},
-	List: {},
-	ListChecks: {},
-	ListOrdered: {},
-	Minus: {},
-	Quote: {},
-	SquareCode: {},
-	Table2: {},
-	Text: {}
-}));
+//
+// Each name maps to its own STABLE object, and the block-vocabulary suite below
+// asserts a heading level is bound to the right icon by IDENTITY — so the
+// stubs cannot all be the same `{}`. Sharing one would make that assertion
+// vacuous: every icon would equal every other icon, so wiring Heading 3 to
+// `Heading2` would pass. The names are listed (vitest validates a mock's named
+// exports) but the object is a Proxy, so adding an icon to either file does not
+// break this suite. The list is the union of the palette's set and the
+// toolbar's `BLOCK_TYPES`/`ALIGN_OPTIONS`, which this file also imports — and it
+// is INSIDE the factory, because `vi.mock` is hoisted above every top-level
+// binding.
+vi.mock('@lucide/svelte', () => {
+	const stubs = new Map<string, { __icon: string }>();
+	const stub = (name: string) => {
+		let value = stubs.get(name);
+		if (!value) {
+			value = { __icon: name };
+			stubs.set(name, value);
+		}
+		return value;
+	};
+	for (const name of [
+		'Heading1',
+		'Heading2',
+		'Heading3',
+		'Heading4',
+		'Image',
+		'List',
+		'ListChecks',
+		'ListOrdered',
+		'Minus',
+		'Quote',
+		'SquareCode',
+		'Table2',
+		'Text',
+		'Type',
+		'AlignCenter',
+		'AlignJustify',
+		'AlignLeft',
+		'AlignRight'
+	]) {
+		stub(name);
+	}
+	return new Proxy(
+		{},
+		{
+			get: (_target, prop) => (typeof prop === 'string' ? stub(prop) : undefined),
+			has: () => true
+		}
+	);
+});
 vi.mock('./SlashCommandList.svelte', () => ({ default: {} }));
 // The Image command's picker/upload core is stubbed: this suite pins the
 // single-upload guard, not the picker lifecycle (covered by upload.test.ts).
@@ -181,6 +218,59 @@ describe('slash image single-upload guard', () => {
 			setSlashErrorHandler(editor, null);
 			setSlashUploadHandler(editor, null);
 			vi.mocked(pickImageFile).mockReset();
+		}
+	});
+});
+
+describe('the block-type vocabulary agrees with the toolbar', () => {
+	// The one vocabulary in the module that lives in TWO files, and the only
+	// one with nothing stopping it from drifting: the toolbar's `BLOCK_TYPES`
+	// (`state/toolbar.svelte.ts`) and the slash palette's block commands both
+	// spell Paragraph + H1–H4, and each re-imports the same four heading icons.
+	//
+	// They are NOT the same list and must not be merged. The commands differ
+	// (`toggleHeading` against a selection vs `ensureHeading` replacing a fresh
+	// empty block), and the Paragraph icon differs deliberately (`Type` in the
+	// toolbar's icon set vs `Text` in the palette's). What HAS to agree is the
+	// vocabulary: the same five block types, the same user-facing titles, and
+	// the same icon per heading level. A heading added to one surface and not
+	// the other is the failure — the palette would offer a level the toolbar
+	// cannot set active, or the toolbar would show a toggle the palette cannot
+	// produce.
+	const slashBlockTitles = ['Paragraph', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4'];
+
+	it('spells the same five block types', () => {
+		const toolbarTitles = BLOCK_TYPES.map((b) => b.label);
+		expect(toolbarTitles).toEqual(slashBlockTitles);
+		const paletteTitles = slashCommands
+			.filter((c) => slashBlockTitles.includes(c.title))
+			.map((c) => c.title);
+		// Both directions: a block type only on the toolbar, and one only on
+		// the palette, are the same defect seen from either side.
+		expect(paletteTitles).toEqual(slashBlockTitles);
+	});
+
+	it('binds the same icon to each heading level', () => {
+		// `@lucide/svelte` is stubbed to `{}` above, so identity is the only
+		// check available — and it is the right one: it catches a level being
+		// wired to its neighbour's icon (Heading 3 carrying `Heading2`), which is
+		// the mistake a reader cannot see in either file.
+		for (const [index, level] of [1, 2, 3, 4].entries()) {
+			const title = `Heading ${level}`;
+			const toolbar = BLOCK_TYPES.find((b) => b.label === title)!;
+			const palette = slashCommands.find((c) => c.title === title)!;
+			expect(palette.icon).toBe(toolbar.icon);
+			expect(index).toBe(level - 1);
+		}
+	});
+
+	it('keeps the slash palette reachable by the same heading shorthand', () => {
+		// `h1`..`h4` are what a user actually types after `/`. A level whose
+		// shorthand is missing is unreachable by the gesture the palette exists
+		// for, and the toolbar cannot catch it — it has no query.
+		for (const level of [1, 2, 3, 4]) {
+			const palette = slashCommands.find((c) => c.title === `Heading ${level}`)!;
+			expect(palette.keywords).toContain(`h${level}`);
 		}
 	});
 });

@@ -9,6 +9,8 @@
  * silently. Every branch below is one that a plausible edit could break.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import {
 	deferDocumentRefocus,
 	escapeToClose,
@@ -348,5 +350,69 @@ describe('escapeToClose', () => {
 		current = next;
 		handler(new KeyboardEvent('keydown', { key: 'Escape' }));
 		expect(current).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the liveness seam is the only way to read the instance', () => {
+	// `liveEditor` exists because ten sites hand-wrote
+	// `if (!editor || editor.isDestroyed) return`, in two operand orders, and one
+	// of them read the wrong accessor entirely. The store modules all adopted it
+	// — and then three surfaces did not, with nothing to say so: `ContextBubble`
+	// read `getEditor()` raw in five places (including two `$derived` on a
+	// per-keystroke path), `TableHandles`' `activeEditor` skipped it, and
+	// `find.svelte.ts`'s `findStorage` sat directly beside the `findCommands` that
+	// uses it. Every one degrades quietly: a destroyed instance is NON-NULL, so
+	// `?.` reads fine and `try` never fires, and the cost is a snapshot of a torn
+	// down document rather than a visible error.
+	//
+	// The helpers below take a raw instance BY DESIGN and apply the check
+	// themselves, so handing them one is correct, not an offence:
+	// `focusEditor` (panel-focus.ts:89), `isSameLiveEditor` (`:203`), and the
+	// `withEditor` / `runContextAction` / `applyTextColor` / `applyHighlight`
+	// dispatch surface (`actions.ts`, which all route through `liveEditor`).
+	// `TableHandles`' `activeEditor` is a fourth: it is ITSELF the
+	// liveness-wrapped accessor, so its definition is the single place in the
+	// module permitted to read the instance bare, and its N call sites are all
+	// compliant by construction.
+	const SEAMS_THAT_CHECK_THEMSELVES =
+		/\b(focusEditor|isSameLiveEditor|withEditor|runContextAction|applyTextColor|applyHighlight|activeEditor)\s*\(/;
+	/** Reads that yield the instance, in the shapes the module actually uses. */
+	const RAW_READ = /(?<![.\w])(?:opts\.)?getEditor\(\)|(?<![.\w])activeEditor\(\)/;
+
+	it('fences every module that reads the editor without a liveness check', () => {
+		const root = resolve(process.cwd(), 'src/lib/editor');
+		const offenders: string[] = [];
+		const walk = (dir: string): void => {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const full = join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full);
+					continue;
+				}
+				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
+				const rel = full.slice(root.length + 1);
+				// The owner, and the module whose every entry point applies the
+				// check internally (see the seam list above).
+				if (rel === 'panel-focus.ts' || rel === 'actions.ts') continue;
+				// Blank comments IN PLACE — every non-newline character becomes a
+				// space, so a JSDoc paragraph (whose continuation lines each start
+				// with `*`) cannot report an offence, line numbers stay true, and
+				// a real read inside a template literal or string still is one.
+				const lines = readFileSync(full, 'utf8')
+					.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
+					.split('\n');
+				lines.forEach((code, i) => {
+					const line = code.replace(/^\s*\/\/.*$/, '');
+					if (!line.trim() || !RAW_READ.test(line)) return;
+					// Already inside a liveness check, or handed to a seam that
+					// applies one: the call itself IS the guard.
+					if (/\bliveEditor\s*\(/.test(line)) return;
+					if (SEAMS_THAT_CHECK_THEMSELVES.test(line)) return;
+					offenders.push(`${rel}:${i + 1}  ${line.trim()}`);
+				});
+			}
+		};
+		walk(root);
+		expect(offenders).toEqual([]);
 	});
 });

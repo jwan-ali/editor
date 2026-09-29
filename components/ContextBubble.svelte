@@ -22,13 +22,14 @@
 		CONTENTEDITABLE_SELECTOR,
 		TEXT_FIELD_SELECTOR
 	} from '../roving';
-	import { focusEditor } from '../panel-focus';
-	import { captureVisualViewport } from '../menu-dom';
+	import { focusEditor, liveEditor } from '../panel-focus';
+	import { listenOnVisualViewport } from '../menu-dom';
 	import { COPY_FLASH_MS } from '../clipboard';
 	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampCenter, getViewport } from '../placement';
 	import ImageForm from './ImageForm.svelte';
 	import BubbleLinkForm from './BubbleLinkForm.svelte';
 	import TipWrap from './TipWrap.svelte';
+	import BubbleButton from './BubbleButton.svelte';
 	import { mergeOrSplitEnabled, caretHeaderPressedState } from '../table-handles';
 	import { isPromiseResult } from '../actions';
 
@@ -55,8 +56,15 @@
 	const actions = $derived(
 		bubble.contextMenu ? resolveMenuActions(bubble.contextMenu.type, readonly, menus) : []
 	);
+	// `liveEditor` on every read of the instance in this file, per the module's
+	// liveness vocabulary: a transaction or rAF can land after editor teardown
+	// but before shell teardown, and a destroyed instance must read as "no
+	// editor" rather than as a state snapshot. `?.` alone does not cover it —
+	// the instance is non-null then, just dead.
 	const tableActions = $derived(
-		!readonly && bubble.contextMenu?.type === 'text' && (getEditor()?.isActive('table') ?? false)
+		!readonly &&
+			bubble.contextMenu?.type === 'text' &&
+			(liveEditor(getEditor())?.isActive('table') ?? false)
 			? resolveMenuActions('table', false, menus)
 			: []
 	);
@@ -165,10 +173,6 @@
 	// the two paths could disagree about the final position.
 	$effect(() => {
 		if (typeof window === 'undefined') return;
-		// Captured once, and the teardown below removes from this same binding
-		// — `captureVisualViewport`'s docstring has the mobile-replacement
-		// rationale for why the second read would leak both listeners.
-		const vv = captureVisualViewport();
 		// Declared inside the effect (not at module scope) so teardown can
 		// destroy exactly the instance this effect created.
 		const viewportCoalescer = createRafCoalescer();
@@ -180,12 +184,15 @@
 				viewportH = vp.height;
 			});
 		};
+		// The `window.resize` bridge is this surface's own listener and stays
+		// one — only the VIEWPORT is replaced on mobile, so only the viewport
+		// half needs the paired helper, and that is the half that leaks.
+		const releaseViewport = listenOnVisualViewport(sync, ['resize']);
 		window.addEventListener('resize', sync);
-		vv?.addEventListener('resize', sync);
 		return () => {
 			viewportCoalescer.destroy();
 			window.removeEventListener('resize', sync);
-			vv?.removeEventListener('resize', sync);
+			releaseViewport();
 		};
 	});
 	const clampedX = $derived.by(() => {
@@ -218,7 +225,7 @@
 	// which does not apply to the bubble.
 	function closeEditForm() {
 		try {
-			const editor = getEditor();
+			const editor = liveEditor(getEditor());
 			const href = editor?.getAttributes('link')?.href;
 			const active = editor?.isActive?.('link') ?? false;
 			bubble.linkHref = typeof href === 'string' ? href : '';
@@ -280,7 +287,7 @@
 	// row/column, so the walk is `table-handles.ts`'s `caretHeaderPressedState`.
 	const headerState = $derived.by(() => {
 		if (!tableActions.length) return null;
-		const editor = getEditor();
+		const editor = liveEditor(getEditor());
 		return editor ? caretHeaderPressedState(editor) : null;
 	});
 
@@ -289,7 +296,7 @@
 		if (id === 'toggleHeaderColumn') return headerState?.column;
 		if (id !== 'bold' && id !== 'italic' && id !== 'strike' && id !== 'code') return undefined;
 		try {
-			return getEditor()?.isActive(id) ?? false;
+			return liveEditor(getEditor())?.isActive(id) ?? false;
 		} catch {
 			return false;
 		}
@@ -319,7 +326,7 @@
 		if (anchor.type === 'link') return bubble.linkHref || anchor.href || '';
 		if (anchor.src) return anchor.src;
 		try {
-			const sel = getEditor()?.state.selection;
+			const sel = liveEditor(getEditor())?.state.selection;
 			return sel ? `${sel.from}:${sel.to}` : anchor.type;
 		} catch {
 			return anchor.type;
@@ -360,7 +367,7 @@
 	function isActionDisabled(id: string): boolean {
 		if (id !== 'mergeOrSplit') return false;
 		try {
-			const ed = getEditor();
+			const ed = liveEditor(getEditor());
 			return !ed || !mergeOrSplitEnabled(ed);
 		} catch {
 			return true;
@@ -511,25 +518,20 @@
 )}
 	<!-- Shared wrapper (see TipWrap) so disabled actions stay keyboard-reachable.
 	     `pressed` is mirrored so a disabled toggle's state survives the inner
-	     button leaving the tab order. -->
+	     button leaving the tab order. The wrapper is this surface's, not shared:
+	     `TableHandles` deliberately omits it (it never disables), so only the
+	     button chrome is the common part — see `BubbleButton`. -->
 	{@const disabled = isActionDisabled(action.id)}
 	<TipWrap {tip} {disabled} label={tip} {pressed}>
-		<button
-			type="button"
-			class="ed-cmb"
-			class:is-on={pressed === true}
-			class:ed-danger={action.danger}
-			aria-label={tip}
-			aria-pressed={pressed}
+		<BubbleButton
+			{action}
+			label={tip}
+			{pressed}
 			{disabled}
+			icon={copied ? Check : undefined}
+			iconClass={copied ? 'ed-copy-check' : ''}
 			onclick={() => runBubbleAction(action, actionType)}
-		>
-			{#if copied}
-				<Check class="ed-ic ed-copy-check" aria-hidden="true" />
-			{:else if action.icon}
-				<action.icon class="ed-ic" aria-hidden="true"></action.icon>
-			{/if}
-		</button>
+		/>
 	</TipWrap>
 {/snippet}
 

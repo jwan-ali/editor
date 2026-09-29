@@ -36,6 +36,16 @@ type TimeoutHandle = {
 export function createTimeout(): TimeoutHandle {
 	let handle: ReturnType<typeof setTimeout> | undefined;
 	let destroyed = false;
+	// The clearing discipline, ONCE. `clear` and `destroy` are the same two
+	// statements plus a latch, and the file's own header calls a byte-identical
+	// pair inside one scope "the part worth removing" — which it then
+	// reproduced here, one level down. A teardown that gained an extra line
+	// (a second handle, a condition) would have to be written twice, and the
+	// copy is the one that rots.
+	const clear = () => {
+		if (handle !== undefined) clearTimeout(handle);
+		handle = undefined;
+	};
 	return {
 		set(fn, ms) {
 			if (destroyed) return;
@@ -43,7 +53,7 @@ export function createTimeout(): TimeoutHandle {
 			// would end up running its callback N times, and for the hover
 			// tracker that means a forced layout plus a fresh bubble identity
 			// per `showDelay` for as long as the pointer rested there.
-			if (handle !== undefined) clearTimeout(handle);
+			clear();
 			handle = setTimeout(() => {
 				// Cleared here, not only by `clear()`: a fired timer is no
 				// longer pending, and leaving the handle set would make the next
@@ -53,14 +63,10 @@ export function createTimeout(): TimeoutHandle {
 				fn();
 			}, ms);
 		},
-		clear() {
-			if (handle !== undefined) clearTimeout(handle);
-			handle = undefined;
-		},
+		clear,
 		destroy() {
 			destroyed = true;
-			if (handle !== undefined) clearTimeout(handle);
-			handle = undefined;
+			clear();
 		},
 		get pending() {
 			return handle !== undefined;

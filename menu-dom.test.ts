@@ -14,6 +14,7 @@ import {
 	clickTransientAnchor,
 	captureVisualViewport,
 	isDetached,
+	listenOnVisualViewport,
 	mountFromElement,
 	resolveBubbleTarget,
 	selectElement,
@@ -591,6 +592,12 @@ describe('captureVisualViewport', () => {
 		// A re-read at teardown leaks every handler, because mobile engines
 		// REPLACE the object when the keyboard opens or the URL bar collapses.
 		//
+		// The capture alone was not enough to prevent it: all four sites kept
+		// hand-writing the add and the remove as separate statements, which is
+		// the half that actually leaks. `listenOnVisualViewport` now owns both,
+		// so the fence below is the CAPTURE (which stays exported, and is
+		// asserted above) plus the only-callers rule.
+		//
 		// `placement.ts` is the one allowed reader: `getViewport()` takes a
 		// FRESH reading on every call by design (a stale width would clamp a
 		// surface against a viewport that no longer exists), and it attaches
@@ -614,9 +621,129 @@ describe('captureVisualViewport', () => {
 					.replace(/\/\*[\s\S]*?\*\//g, '')
 					.replace(/^[^\S\n]*\/\/.*$/gm, '');
 				if (/window\.visualViewport/.test(src)) offenders.push(rel);
+				// The pairing has to come from the helper too. A site that
+				// re-introduces a bare `captureVisualViewport()` and then writes
+				// its own add/remove has reintroduced the leak while reading the
+				// capture seam — so both spellings are fenced, not one.
+				if (/\bcaptureVisualViewport\s*\(/.test(src)) offenders.push(rel);
 			}
 		};
 		walk(root);
 		expect(offenders).toEqual([]);
+	});
+});
+
+describe('listenOnVisualViewport', () => {
+	function setViewport(vv: unknown) {
+		Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+	}
+	const restoreViewport = () => {
+		const descriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+		if (descriptor) Object.defineProperty(window, 'visualViewport', descriptor);
+		else Reflect.deleteProperty(window, 'visualViewport');
+	};
+	/** A viewport plus a counting handler. Counting lives in the HANDLER, not
+	 * in a probe listener of the viewport's own: a probe is never removed, so it
+	 * would be counted too and the release assertion would be meaningless. */
+	function countingViewport() {
+		let calls = 0;
+		const vv = new EventTarget();
+		return {
+			vv,
+			handler: () => {
+				calls++;
+			},
+			/** Dispatch and hand back the running count. */
+			fire: (type: string) => {
+				vv.dispatchEvent(new Event(type));
+				return calls;
+			}
+		};
+	}
+
+	it('attaches the requested events and releases them from the captured object', () => {
+		const v = countingViewport();
+		setViewport(v.vv);
+		try {
+			const release = listenOnVisualViewport(v.handler, ['resize', 'scroll']);
+			v.fire('resize');
+			v.fire('scroll');
+			expect(v.fire('resize')).toBe(3);
+			release();
+			// Nothing lands after the release.
+			expect(v.fire('resize')).toBe(3);
+			expect(v.fire('scroll')).toBe(3);
+		} finally {
+			restoreViewport();
+		}
+	});
+
+	it('honours a per-surface event set', () => {
+		// The event set is a real UX decision and stays the caller's; the
+		// default is the two the module's surfaces want.
+		const v = countingViewport();
+		setViewport(v.vv);
+		try {
+			const release = listenOnVisualViewport(v.handler, ['resize']);
+			expect(v.fire('scroll')).toBe(0);
+			expect(v.fire('resize')).toBe(1);
+			release();
+			expect(v.fire('resize')).toBe(1);
+		} finally {
+			restoreViewport();
+		}
+	});
+
+	it('releases from the CAPTURED object, not whatever window holds later', () => {
+		// The whole reason the helper exists. Swap the object mid-life the way a
+		// mobile engine does when the keyboard opens; the release must still
+		// hit the one the listener went on, so neither object is left holding a
+		// handler after teardown.
+		const first = countingViewport();
+		const second = countingViewport();
+		setViewport(first.vv);
+		try {
+			const release = listenOnVisualViewport(first.handler, ['resize']);
+			setViewport(second.vv);
+			release();
+			// The OLD object is quiet (released) and the new one was never
+			// touched — no listener stranded on either.
+			expect(first.fire('resize')).toBe(0);
+			expect(second.fire('resize')).toBe(0);
+		} finally {
+			restoreViewport();
+		}
+	});
+
+	it('is a no-op release when there is no visual viewport, and idempotent', () => {
+		setViewport(undefined);
+		try {
+			const release = listenOnVisualViewport(() => {});
+			expect(() => {
+				release();
+				release();
+			}).not.toThrow();
+		} finally {
+			restoreViewport();
+		}
+	});
+
+	it('releases exactly once even when the teardown path runs twice', () => {
+		// The shapes that can double-tear-down: a component effect re-running,
+		// and a menu closed by both its factory's onClose and its own teardown.
+		// The assertion is that neither path throws and the handler is gone.
+		const v = countingViewport();
+		setViewport(v.vv);
+		try {
+			const release = listenOnVisualViewport(v.handler, ['resize', 'scroll']);
+			expect(() => {
+				release();
+				release();
+			}).not.toThrow();
+			expect(v.fire('resize')).toBe(0);
+			expect(v.fire('scroll')).toBe(0);
+		} finally {
+			restoreViewport();
+		}
 	});
 });

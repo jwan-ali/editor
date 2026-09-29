@@ -1,14 +1,3 @@
-<script module lang="ts">
-	import type * as EditorTypes from './types';
-
-	// Named exports must live in the module script — instance-script exports
-	// are not importable (hosts do `import Editor, { type EditorFns } from …`).
-	// (Type-aliased rather than re-exported: the svelte eslint parser
-	// false-positives no-import-assign on a bare `export type { … } from`.)
-	export type EditorFns = EditorTypes.EditorFns;
-	export type HostProps = EditorTypes.HostProps;
-</script>
-
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { CircleAlert, CircleCheck } from '@lucide/svelte';
@@ -37,10 +26,20 @@
 	// `SlashCommandList.svelte` imports it directly because the body-portalled
 	// popup must not pull in the chrome — this component is not that case.
 	import './editor.css';
+	import type { HostProps } from './types';
 
 	// Props kept structurally in sync with HostProps in types.ts (the type is
 	// split out so hosts can import it without touching the component file).
-	// (Scoped through EditorTypes — the module script's alias.)
+	//
+	// There is deliberately NO `<script module>` here re-exporting those two
+	// types. It existed to make `import Editor, { type EditorFns } from
+	// './Editor.svelte'` work, and nothing used it: every consumer reads them
+	// from the barrel (`index.ts` re-exports them from `./types`), which is the
+	// access route the module's own policy tells hosts to use anyway. Two
+	// spellings of one type on a file the barrel already re-exports is the
+	// ambiguity this module spends its fences removing — and the comment on the
+	// old block was already wrong about its own purpose, claiming an alias the
+	// instance script did not use.
 	let {
 		initialValue = '',
 		readonly = false,
@@ -55,9 +54,9 @@
 		menus = editorMenus,
 		headerHeight,
 		contentMaxHeight
-	}: EditorTypes.HostProps = $props();
+	}: HostProps = $props();
 
-	// HostProps sync is structural: the destructure's `: EditorTypes.HostProps`
+	// HostProps sync is structural: the destructure's `: HostProps`
 	// annotation surfaces drift at svelte-check time. See docs/editor.md.
 	const mountReadonly = untrack(() => readonly);
 	const mountInitialValue = untrack(() => initialValue);

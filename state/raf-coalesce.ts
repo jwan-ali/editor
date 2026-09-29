@@ -43,6 +43,18 @@ export function createRafCoalescer(): RafCoalescer {
 	// creation. The `typeof` check is per call, which is what "guarded" has to
 	// mean for a global that can appear or disappear.
 	const rafAvailable = () => typeof requestAnimationFrame === 'function';
+	// The clearing discipline, ONCE. `cancel` and `destroy` are the same three
+	// statements plus a latch, and a pair written out twice in one scope is
+	// exactly what this module's helpers exist to prevent — the timer
+	// counterpart (`state/defer.ts`) hoists its own the same way. `set` also
+	// goes through it, so "replace, never stack" and "drop the pending frame"
+	// cannot drift apart either.
+	const cancel = () => {
+		if (handle !== undefined && typeof cancelAnimationFrame === 'function') {
+			cancelAnimationFrame(handle);
+		}
+		handle = undefined;
+	};
 	return {
 		schedule(fn) {
 			if (destroyed || handle !== undefined) return;
@@ -59,18 +71,10 @@ export function createRafCoalescer(): RafCoalescer {
 				fn();
 			});
 		},
-		cancel() {
-			if (handle !== undefined && typeof cancelAnimationFrame === 'function') {
-				cancelAnimationFrame(handle);
-			}
-			handle = undefined;
-		},
+		cancel,
 		destroy() {
 			destroyed = true;
-			if (handle !== undefined && typeof cancelAnimationFrame === 'function') {
-				cancelAnimationFrame(handle);
-			}
-			handle = undefined;
+			cancel();
 		},
 		get pending() {
 			return handle !== undefined;

@@ -100,9 +100,17 @@ export function createFindState(opts: {
 		return editor ? (editor.commands as unknown as FindCommands) : null;
 	}
 
-	/** The extension's storage, typed. Returns null when no editor yet. */
+	/** The extension's storage, typed. Returns null when no editor yet — or
+	 * when the one we have is gone. `liveEditor` for the same reason
+	 * `findCommands` above uses it and not just the presence half: the only
+	 * caller is `syncFindState`, which is wired to `editor.on('transaction')`,
+	 * so a trailing transaction can land after editor teardown but before shell
+	 * teardown. Reading a destroyed instance's storage cannot throw (it is a
+	 * plain field), which is exactly what makes the unguarded form safe-looking
+	 * and wrong: it republishes the dead instance's match count into the bar
+	 * instead of reporting nothing to sync. */
 	function findStorage(): FindStorage | null {
-		const editor = getEditor();
+		const editor = liveEditor(getEditor());
 		if (!editor) return null;
 		return (
 			((editor.storage as unknown as Record<string, unknown>).findAndReplace as
@@ -348,7 +356,12 @@ export function createFindState(opts: {
 
 	function scrollToCurrentMatch() {
 		const containerEl = getContainerEl();
-		const editor = getEditor();
+		// `liveEditor` even though this instance is only ever used after an
+		// `isSameLiveEditor` check below: the identity check needs a CAPTURE to
+		// compare against, and capturing a destroyed one is how that comparison
+		// gets skipped rather than failed. `??` here is the early-out for a
+		// scheduled frame that outlived the editor.
+		const editor = liveEditor(getEditor());
 		if (!containerEl || !editor) return;
 		const s = findStorage();
 		if (!s || s.currentIndex == null || s.results.length === 0) return;
@@ -463,7 +476,12 @@ export function createFindState(opts: {
 	/** Copy the current selection into the find input (whitespace-trimmed,
 	 * capped at FIND_SEED_MAX_CHARS). */
 	function seedFromSelection() {
-		const editor = getEditor();
+		// `liveEditor`, and this is the SAME reachability `findCommands` documents
+		// above: `afterOpened` calls this synchronously before its first `await`,
+		// so a find re-open after `instance.teardown()` walks straight in, and
+		// `editor.state.doc.textBetween` on a torn-down view is a throw out of a
+		// Svelte event handler — with no status row and no log to show for it.
+		const editor = liveEditor(getEditor());
 		if (!editor) return;
 		const { from, to, empty } = editor.state.selection;
 		if (empty) return;

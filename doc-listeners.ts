@@ -8,7 +8,7 @@
 import type { ContextMenuState } from './state/context-menu.svelte';
 import type { PanelState } from './state/panel.svelte';
 import type { TooltipState } from './state/tooltip.svelte';
-import { captureVisualViewport } from './menu-dom';
+import { listenOnVisualViewport } from './menu-dom';
 import { createRafCoalescer } from './state/raf-coalesce';
 
 /** Everything the listener bundle needs from Editor.svelte's wiring. Not
@@ -55,18 +55,17 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	const coalescer = createRafCoalescer();
 	const onScrollOrResizeCoalesced = () => coalescer.schedule(onScrollOrResize);
 
-	// Captured ONCE, and the removals below use this same binding. Re-reading
+	// The visual-viewport half is `listenOnVisualViewport`, which owns the
+	// capture AND the release from the same object. Re-reading
 	// `window.visualViewport` at teardown (minutes or navigations later) can
 	// target a different object, and the removals would then silently miss —
 	// leaking both listeners for the life of the page, so a retired editor kept
-	// repositioning panels on every scroll. `captureVisualViewport` is the
-	// shared seam; see its docstring for why this is a capture and not a read.
-	const visualViewport = captureVisualViewport();
+	// repositioning panels on every scroll. `releaseViewport` closes over the
+	// captured object, so the two halves cannot drift.
+	const releaseViewport = listenOnVisualViewport(onScrollOrResizeCoalesced);
 
 	window.addEventListener('scroll', onScrollOrResizeCoalesced, true);
 	window.addEventListener('resize', onScrollOrResizeCoalesced);
-	visualViewport?.addEventListener('resize', onScrollOrResizeCoalesced);
-	visualViewport?.addEventListener('scroll', onScrollOrResizeCoalesced);
 	window.addEventListener('pointermove', onPointerMove, { passive: true });
 	// Never `preventDefault`s — passive so it never blocks the scroll pipeline.
 	document.addEventListener('pointerdown', onPointerDown, { passive: true });
@@ -78,10 +77,9 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 
 	return () => {
 		coalescer.destroy();
+		releaseViewport();
 		window.removeEventListener('scroll', onScrollOrResizeCoalesced, true);
 		window.removeEventListener('resize', onScrollOrResizeCoalesced);
-		visualViewport?.removeEventListener('resize', onScrollOrResizeCoalesced);
-		visualViewport?.removeEventListener('scroll', onScrollOrResizeCoalesced);
 		window.removeEventListener('pointermove', onPointerMove);
 		document.removeEventListener('pointerdown', onPointerDown);
 		document.removeEventListener('pointerup', onPointerUp, { capture: true });

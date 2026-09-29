@@ -1,11 +1,46 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import * as publicSurface from './index';
 import * as internals from './internals';
+// The type-only re-exports, imported so this file COMPILES against them. The
+// import is the pin: a name dropped or renamed in `internals.ts` fails
+// `pnpm check` here, which the runtime key-set test below cannot do because
+// `export type` produces no runtime key. `PinnedTypes` then keeps the list
+// honest from the other end.
+import type {
+	CellGeometry,
+	CodeBlockNodeView,
+	CodeBlockViewProps,
+	ContextMenuIdentity,
+	ContextMenuState,
+	ContextMenuTarget,
+	EditorActions,
+	EditorShellState,
+	FindState,
+	GroupedLanguageRow,
+	HandlePosition,
+	HandleSide,
+	HoverTracker,
+	LanguageMenu,
+	LanguageMenuRow,
+	LanguageOption,
+	MenuId,
+	PaletteId,
+	PanelState,
+	RunContextActionCtx,
+	SlashCommandItem,
+	SlashCommandPopupState,
+	TableGridState,
+	ToolbarState,
+	TooltipState,
+	UploadLockPhase,
+	UploadState,
+	WithEditor
+} from './internals';
 import * as pure from './pure';
 
 /**
@@ -206,6 +241,168 @@ const REWIRING_SEAMS = [
 	'SafeLink'
 ];
 
+/**
+ * The rest of the rewiring surface, and why this file has two lists.
+ *
+ * `REWIRING_SEAMS` above is the hand-curated one: each name carries a comment
+ * saying WHY a host needs it, and it grew one entry per real gap (a helper that
+ * was reachable only by a deep import the same docs call unsupported). It is
+ * also, historically, NOT exhaustive — and an unlisted re-export in this barrel
+ * is invisible to every check in the repo, because the barrel's only importer
+ * is the namespace import at the top of this file.
+ *
+ * Exhaustiveness is asserted separately (the key-set test below), and the two
+ * lists below are what satisfy it: one for the VALUE re-exports, one for the
+ * TYPE-only ones. A name added to `internals.ts` has to be added to one of
+ * them, which is the moment someone decides whether it belongs on a host-facing
+ * surface at all. A name REMOVED has to be deleted from the list too, which is
+ * the point: the removal then fails a test instead of passing silently.
+ */
+const ALSO_PINNED = [
+	// Table-handle and slash-palette mechanics, for a host building its own surface
+	// against the same registry and suggestion graph.
+	'computeHandles',
+	'pointerToCell',
+	'targetBandRect',
+	'tableHandleCommands',
+	'tableBubbleFlipsBelow',
+	'buildLanguageMenu',
+	'createCodeBlockNodeView',
+	'ensureExtraGrammars',
+	'refreshCodeBlockDecorations',
+	'slashCommands',
+	'filterCommands',
+	'setSelectedIndex',
+	// Menu DOM helpers, ALL of them: a host implementing its own floating surface
+	// needs the same seams these two bubbles are built on.
+	'selectElement',
+	'selectImageElement',
+	'deleteImageAtElement',
+	'isDetached',
+	'closestEditorWrap',
+	'syncPortalTheme',
+	'anchorVisibleInContainer',
+	'attachBelowOrFlipAbove',
+	'bubbleFlipFor',
+	'emptyDoc',
+	// Roving/keyboard vocabulary beyond `handleMenuKeys` and the `liveEditor` family
+	// (both pinned above) — the selectors the roving functions match on, so a
+	// host's markup roves the same way.
+	'focusEdge',
+	'handleEscape',
+	'isTypingTarget',
+	'ROVE_BUTTON_SELECTOR',
+	'BUBBLE_ROVE_SELECTOR',
+	'TEXT_FIELD_SELECTOR',
+	'CONTENTEDITABLE_SELECTOR',
+	// Placement arithmetic plus the thresholds it compares against, so a host
+	// positioning its own surface matches the module's own geometry.
+	'VIEWPORT_MARGIN_PX',
+	'PANEL_GAP_PX',
+	'BUBBLE_GAP_PX',
+	'TABLE_BUBBLE_HEIGHT_PX',
+	'TABLE_BUBBLE_OFFSET_PX',
+	'CONTEXT_MENU_FLIP_PX',
+	'TOOLTIP_FLIP_PX',
+	'TOOLTIP_GAP_PX',
+	'TOOLTIP_MAX_WIDTH_PX',
+	'READONLY_FIND_GAP_PX',
+	'CODE_LANG_MENU_GAP_PX',
+	'PANEL_UNANCHORED_TOP_OFFSET_PX',
+	'PANEL_UNANCHORED_BREAKPOINT_PX',
+	'PANEL_UNANCHORED_MARGIN_WIDE_PX',
+	'PANEL_UNANCHORED_MARGIN_NARROW_PX',
+	'SLASH_POPUP_Z_INDEX',
+	'MOUNT_WAIT_FRAMES',
+	'TOOLTIP_EST_BASE_PX',
+	'TOOLTIP_EST_PER_CHAR_PX',
+	'TOOLTIP_EST_KBD_BASE_PX',
+	'TOOLTIP_EST_KBD_PER_CHAR_PX',
+	// Timing and limit constants, so a host reimplementing a surface inherits the
+	// module's timings rather than inventing near-misses.
+	'HOVER_CLOSE_GRACE_MS',
+	'TOOLTIP_DELAY_MS',
+	'TOUCH_FOCUS_QUIET_MS',
+	'COPY_FLASH_MS',
+	'FIND_DEBOUNCE_MS',
+	'FIND_SEED_MAX_CHARS',
+	'FALLBACK_CANCEL_MS',
+	'FOCUS_GRACE_MS',
+	'PICKER_CEILING_MS',
+	'UPLOAD_FETCH_TIMEOUT_MS',
+	'MAX_ALT_LENGTH',
+	'MAX_STATUS_REARMS',
+	'MAX_CONTENT_WALK_DEPTH',
+	'TABLE_GRID_SIZE',
+	'TABLE_GRID_CELLS',
+	// Upload-lock, content-audit and URL helpers. The lock is pinned as a group
+	// deliberately: a host reaching for one of these is reimplementing the
+	// single-flight guard, and half a lease is worse than none.
+	'setUploadLockPhase',
+	'isUploadInFlight',
+	'getUploadLockPhase',
+	'abortUploadLock',
+	'isImageUploadingRow',
+	'sanitizeImageAlt',
+	'isHttpOrRootRelativeUrl',
+	'markdownDestination',
+	'markdownTitle',
+	'markdownAlt',
+	'hasSafeContentAttributes',
+	'isSafeHref',
+	'normalizeUrl',
+	'openInNewTab',
+	'isPlatformReady',
+	'markPlatformReady',
+	'isPromiseResult',
+	'sameContextTarget',
+	'resetGrammarMemo',
+	// The remainder of the barrel, pinned for exhaustiveness only.
+	'SlashCommand'
+];
+/**
+ * The type-only half. A `export type { … } from` produces NO runtime key, so
+ * the key-set test above cannot see these — `Object.keys` on the namespace
+ * omits every one of them, and a rename would slip through a suite that is
+ * otherwise exhaustive.
+ *
+ * So they are pinned at COMPILE time instead: this tuple names each one, and
+ * `expectTypeOf` below uses it, which means `pnpm check` fails if the barrel
+ * drops or renames any of them. Same guarantee, different tool — the one that
+ * actually governs types.
+ */
+
+type PinnedTypes = [
+	CellGeometry,
+	CodeBlockNodeView,
+	CodeBlockViewProps,
+	ContextMenuIdentity,
+	ContextMenuState,
+	ContextMenuTarget,
+	EditorActions,
+	EditorShellState,
+	FindState,
+	GroupedLanguageRow,
+	HandlePosition,
+	HandleSide,
+	HoverTracker,
+	LanguageMenu,
+	LanguageMenuRow,
+	LanguageOption,
+	MenuId,
+	PaletteId,
+	PanelState,
+	RunContextActionCtx,
+	SlashCommandItem,
+	SlashCommandPopupState,
+	TableGridState,
+	ToolbarState,
+	TooltipState,
+	UploadLockPhase,
+	UploadState,
+	WithEditor
+];
+
 describe('editor public surface', () => {
 	it('exports exactly the documented set — no additions, no removals', () => {
 		expect(Object.keys(publicSurface).sort()).toEqual([...PUBLIC_SURFACE].sort());
@@ -236,6 +433,47 @@ describe('internals rewiring seam', () => {
 	it('resolves every documented rewire seam', () => {
 		for (const name of REWIRING_SEAMS) {
 			expect(internals, name).toHaveProperty(name);
+		}
+	});
+
+	it('pins the WHOLE value surface — every re-export is a deliberate, guarded name', () => {
+		// The key-set assertion `PUBLIC_SURFACE` gets above, applied here.
+		//
+		// This barrel is the module's largest surface (the most re-exports of
+		// any file in it) and its only in-repo importer is THIS test file, which
+		// uses a namespace. So nothing in the repo can regress it: not a type
+		// check, not a bundler-graph property, and not `REWIRING_SEAMS`, which
+		// its own header called "NOT an exhaustive key pin". An unpinned
+		// re-export could be renamed or deleted and every check here would still
+		// pass.
+		//
+		// Why the pin matters even though nothing in-repo uses the seam: the
+		// barrel exists so a HOST can rewire the editor, and the pin is the only
+		// record of what that surface currently is.
+		//
+		// The two lists together are the contract, so a removal is caught in
+		// either direction: a pinned name that is gone fails the loop above, and
+		// a name re-exported but unpinned fails here. Type-only re-exports have
+		// no runtime key and are pinned by `PinnedTypes` below instead.
+		expect(Object.keys(internals).sort()).toEqual(
+			[...new Set([...REWIRING_SEAMS, ...ALSO_PINNED])].sort()
+		);
+	});
+
+	it('pins the type-only surface, which has no runtime key to compare', () => {
+		// `Object.keys` on the namespace omits every `export type`, so the
+		// key-set above is blind to a third of the barrel. This is the other
+		// tool: the tuple names each one and this uses it, so `pnpm check` fails
+		// if the barrel drops or renames any of them. The length assertion is
+		// the runtime half — it catches a name being deleted from the tuple
+		// itself, which is the only edit that would otherwise make this vacuous.
+		expectTypeOf<PinnedTypes['length']>().toEqualTypeOf<28>();
+	});
+
+	it('keeps every seam defined (a rename cannot leave a hole behind)', () => {
+		const surface = internals as unknown as Record<string, unknown>;
+		for (const name of [...REWIRING_SEAMS, ...ALSO_PINNED]) {
+			expect(surface[name], name).toBeDefined();
 		}
 	});
 

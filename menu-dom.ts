@@ -328,6 +328,45 @@ export function captureVisualViewport(): VisualViewport | null {
 }
 
 /**
+ * Attach `handler` to the visual viewport and hand back the release.
+ *
+ * {@link captureVisualViewport}'s capture, paired with its own removal. The
+ * capture was extracted first and the PAIRING left behind, written out at all
+ * four call sites — which is the half that actually leaks, because the object
+ * it must remove from is the one it captured, and nothing about writing the two
+ * halves far apart in the file forces them to agree. This makes the leak
+ * inexpressible rather than merely documented: there is no way to add here and
+ * remove from a later `window.visualViewport`.
+ *
+ * `events` stays per-surface because that part is a real UX decision — one site
+ * wants `resize` alone, the others want `resize` + `scroll`, and one also wants a
+ * `window.resize` bridge (which stays that surface's own listener; this only
+ * owns the viewport half, because the window is not replaced on mobile).
+ *
+ * Typed `EventListener` rather than `() => void` because two of the four sites
+ * share ONE handler between this and a plain `window` listener, and that handler
+ * reads the event. A `() => void` parameter would reject them; TypeScript
+ * accepts the parameterless handlers the other two pass in the other direction.
+ *
+ * The returned release is idempotent and safe when there was no viewport, so a
+ * teardown path needs no guard of its own.
+ */
+export function listenOnVisualViewport(
+	handler: EventListener,
+	events: readonly ('resize' | 'scroll')[] = ['resize', 'scroll']
+): () => void {
+	const viewport = captureVisualViewport();
+	if (!viewport) return () => {};
+	for (const type of events) viewport.addEventListener(type, handler);
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		for (const type of events) viewport.removeEventListener(type, handler);
+	};
+}
+
+/**
  * Point `trigger`'s `aria-controls` at `id`, and hand back the release.
  *
  * The pair every popup trigger in the module needs, in one home, because four

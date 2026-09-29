@@ -289,7 +289,19 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// the focusable proxy (which is what a disabled control actually exposes
 		// to AT) takes the richer `accessibleLabel`. Same control, two surfaces,
 		// two names by design.
-		'Toolbar.svelte: accessibleLabel ?? label / label'
+		'Toolbar.svelte: accessibleLabel ?? label / label',
+		// `BubbleButton`, the chrome both floating surfaces share. `aria-label`
+		// and `data-tip` are two PROPS rather than the same expression, so the
+		// text-level rule cannot see that they are one value — and they are: the
+		// only caller that sets a tip (`TableHandles`) passes `action.label` to
+		// both, and the other (`ContextBubble`) sets none, because its `TipWrap`
+		// wrapper owns the tip and a second one would render it twice. So this is
+		// the convention SATISFIED (one value, written once, in the one component
+		// that pairs them) rather than drifted from — the fence simply cannot see
+		// through a prop boundary. Refusing to list it would mean re-inlining the
+		// two attributes in each caller, which is the duplication this component
+		// exists to remove.
+		'BubbleButton.svelte: label / dataTip'
 	]);
 
 	it('no tag writes one string into aria-label and data-tip twice', () => {

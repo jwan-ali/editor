@@ -12,13 +12,13 @@
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import {
-		captureVisualViewport,
 		composedElementFromEvent,
 		eventInsideContainer,
+		listenOnVisualViewport,
 		setAriaControls
 	} from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { deferDocumentRefocus, focusEditor } from '../panel-focus';
+	import { deferDocumentRefocus, focusEditor, liveEditor } from '../panel-focus';
 	import { isPromiseResult } from '../actions';
 	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatch, handleBubbleKeys } from '../roving';
 	import { clampCenter, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
@@ -34,6 +34,7 @@
 		type BandRect,
 		type HandlePosition
 	} from '../table-handles';
+	import BubbleButton from './BubbleButton.svelte';
 
 	let {
 		getEditor,
@@ -59,7 +60,14 @@
 	// effect below would not re-run when the async tiptap instance resolves,
 	// so the value form is the reactive edge. The getter is the fallback for
 	// hosts that pass neither.
-	const activeEditor = (): Editor | null => editor ?? getEditor();
+	//
+	// `liveEditor`, not the bare pair: a `selectionUpdate` handler, a
+	// `pointermove` and a dispatched action can all arrive after editor teardown
+	// but before shell teardown, and the instance is non-null then — just dead.
+	// Folding the check into the accessor fixes every consumer at once, and
+	// `focusEditor`/`deferDocumentRefocus` (the two reclaim paths below) apply
+	// the same check again, which is idempotent.
+	const activeEditor = (): Editor | null => liveEditor(editor ?? getEditor());
 
 	// Handles for the band the pointer is over; empty hides the whole overlay.
 	// `$state.raw` for the same reason as `openRect`/`preview` below: the array
@@ -199,6 +207,22 @@
 	// built-in. Nothing reactive reads this — it is a warn-once ledger, and
 	// `bubbleButtons` below is what re-runs on a config change.
 	const warnedTableActionIds = new SvelteSet<string>();
+	// One resolution, one warning. `resolveBandActions` and `bubbleButtons` both
+	// asked the registry for ids, and only the first reported an unknown one —
+	// which is the worse half to miss, because `deleteTable` is in NO band, so
+	// `resolveBandActions` never inspects it and a host that renames or removes
+	// it rendered a handle bubble with no delete button and no breadcrumb at
+	// all. Both callers go through here so the ledger and the lookup cannot
+	// drift apart.
+	function resolveTableAction(id: string) {
+		const action = lookupContextAction(id);
+		if (action) return action;
+		if (import.meta.env.DEV && !warnedTableActionIds.has(id)) {
+			warnedTableActionIds.add(id);
+			console.warn(unknownContextActionWarning(id));
+		}
+		return null;
+	}
 	function resolveBandActions(handle: HandlePosition | null) {
 		if (!handle) return [];
 		const band = handle.side === 'row' ? ROW_BAND_IDS : COLUMN_BAND_IDS;
@@ -206,12 +230,8 @@
 		const actions = [];
 		for (const id of menus.table.edit) {
 			if (!band.includes(id)) continue;
-			const action = lookupContextAction(id);
+			const action = resolveTableAction(id);
 			if (action) actions.push(action);
-			else if (import.meta.env.DEV && !warnedTableActionIds.has(id)) {
-				warnedTableActionIds.add(id);
-				console.warn(unknownContextActionWarning(id));
-			}
 		}
 		return actions;
 	}
@@ -227,7 +247,7 @@
 		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) return null;
 		const band = resolveBandActions(handle);
 		const wantsDelete = menus.table.edit.includes('deleteTable');
-		const deleteTable = wantsDelete ? (lookupContextAction('deleteTable') ?? null) : null;
+		const deleteTable = wantsDelete ? resolveTableAction('deleteTable') : null;
 		return { band, deleteTable };
 	});
 
@@ -697,17 +717,11 @@
 	// Idempotent — the handler re-reads and clears — so the overlap is cheap,
 	// and dropping either path loses a real case.
 	$effect(() => {
-		// Captured once; the teardown below removes from this same binding.
-		// `captureVisualViewport`'s docstring has the mobile-replacement
-		// rationale for why that matters.
-		const viewport = captureVisualViewport();
-		if (!viewport) return;
-		viewport.addEventListener('resize', onWindowScrollOrResize);
-		viewport.addEventListener('scroll', onWindowScrollOrResize);
-		return () => {
-			viewport.removeEventListener('resize', onWindowScrollOrResize);
-			viewport.removeEventListener('scroll', onWindowScrollOrResize);
-		};
+		// `listenOnVisualViewport` owns the capture AND the release from the
+		// same object, so the mobile-replacement rationale lives in one place
+		// rather than being restated here as a comment on a local `const`.
+		const release = listenOnVisualViewport(onWindowScrollOrResize);
+		return release;
 	});
 </script>
 
@@ -716,33 +730,27 @@
      `Table2` icon fallback the first lacked); `pressed` is the only difference,
      and it is absent on delete.
 
-     `class:is-on` is load-bearing, not decoration: nothing in any stylesheet
-     keys off `aria-pressed`, so without it a `pressed` toggle announces
-     "pressed" to a screen reader while rendering pixel-identical to its
-     neighbours. This snippet is the twin of `ContextBubble`'s (which has it) —
-     it did not, which left the handle bubble's two header toggles in exactly
-     the state docs/editor.md describes as fixed. -->
+     The chrome itself is `BubbleButton`, shared with `ContextBubble`'s bubble —
+     it used to be a second hand-written copy of the same attributes, and the two
+     HAD already drifted: this one shipped `aria-pressed` with no `class:is-on`
+     while the twin had it, which is what `a11y.test.ts` now fences. What stays
+     here is the part the two genuinely disagree on: this surface puts
+     `data-tip` straight on the button and does NOT wrap in `TipWrap`, because it
+     never renders a disabled action (see the `.ed-tbc` rule in
+     `editor-chrome.css`). -->
 {#snippet bubbleButton(
 	action: ContextMenuAction,
 	pressed: boolean | undefined,
 	fallbackIcon?: Component
 )}
-	<button
-		type="button"
-		class="ed-cmb"
-		class:is-on={pressed === true}
-		class:ed-danger={action.danger}
-		aria-label={action.label}
-		aria-pressed={pressed}
-		data-tip={action.label}
+	<BubbleButton
+		{action}
+		label={action.label}
+		{pressed}
+		{fallbackIcon}
+		dataTip={action.label}
 		onclick={() => act(action.id)}
-	>
-		{#if action.icon}
-			<action.icon class="ed-ic" aria-hidden="true"></action.icon>
-		{:else if fallbackIcon}
-			<fallbackIcon class="ed-ic" aria-hidden="true"></fallbackIcon>
-		{/if}
-	</button>
+	/>
 {/snippet}
 
 <!-- Declarative globals: capture-phase pointerdown (outside press closes the

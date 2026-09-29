@@ -13,9 +13,9 @@ import {
 	type GroupedLanguageRow
 } from './code-languages';
 import {
-	captureVisualViewport,
 	composedActiveElement,
 	composedElementFromEvent,
+	listenOnVisualViewport,
 	mountFromElement,
 	setAriaControls,
 	syncPortalTheme
@@ -723,9 +723,12 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	// event. Uses the shared `createRafCoalescer`, like every other floating
 	// surface in the module.
 	const positionCoalescer = createRafCoalescer();
-	// The VisualViewport this menu's listeners were attached to, so teardown
-	// removes from the same object even if the browser swapped it meanwhile.
-	let openViewport: VisualViewport | null = null;
+	// The release for this menu's visual-viewport listeners, so teardown removes
+	// from the same object even if the browser swapped it meanwhile. A handle
+	// rather than the object, because that is what `listenOnVisualViewport`
+	// closes over: the object is not reachable from here, so it cannot be the
+	// thing that is re-read.
+	let releaseViewport: (() => void) | null = null;
 	function schedulePosition() {
 		positionCoalescer.schedule(positionMenu);
 	}
@@ -801,12 +804,10 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		document.addEventListener('pointerdown', onDocPointerDown, true);
 		window.addEventListener('scroll', onWindowChange, true);
 		window.addEventListener('resize', onWindowChange);
-		// Captured once, and `close()` removes from this same binding:
-		// `captureVisualViewport`'s docstring has the mobile-replacement
-		// rationale and the leak it prevents.
-		openViewport = captureVisualViewport();
-		openViewport?.addEventListener('scroll', onWindowChange);
-		openViewport?.addEventListener('resize', onWindowChange);
+		// Captured once, and `close()` releases that same capture: the helper
+		// owns both halves, so a mobile engine replacing the object mid-open
+		// cannot leave two live listeners per open→close cycle.
+		releaseViewport = listenOnVisualViewport(onWindowChange);
 		// Focus the current row so arrowing starts from the active language.
 		const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
 		current?.row.focus({ preventScroll: true });
@@ -841,9 +842,8 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		document.removeEventListener('pointerdown', onDocPointerDown, true);
 		window.removeEventListener('scroll', onWindowChange, true);
 		window.removeEventListener('resize', onWindowChange);
-		openViewport?.removeEventListener('scroll', onWindowChange);
-		openViewport?.removeEventListener('resize', onWindowChange);
-		openViewport = null;
+		releaseViewport?.();
+		releaseViewport = null;
 		trigger?.classList.remove('is-open');
 		trigger?.setAttribute('aria-expanded', 'false');
 		if (refocusTrigger) trigger?.focus();
