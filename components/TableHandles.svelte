@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
-	import { SvelteSet } from 'svelte/reactivity';
 	import type { Component } from 'svelte';
 	import {
 		editorMenus,
@@ -203,10 +202,22 @@
 	// runs per render); ids outside the row/column band are intentionally
 	// excluded, not unknown. Everything else in menus.table.edit (mergeOrSplit,
 	// etc.) stays reachable through the selection-bubble path.
-	// A `SvelteSet` because the project lint requires one for a mutable
-	// built-in. Nothing reactive reads this — it is a warn-once ledger, and
-	// `bubbleButtons` below is what re-runs on a config change.
-	const warnedTableActionIds = new SvelteSet<string>();
+	// A PLAIN `Set` (hence the disable), deliberately not a `SvelteSet` — the
+	// lint rule that wants reactive built-ins is right by default and wrong
+	// here, and here it is not merely wasteful but illegal. `resolveTableAction`
+	// is reached from `bubbleButtons`, a `$derived.by`, and a `SvelteSet.add`
+	// routes its size through Svelte's rune-aware `set()`, which THROWS
+	// `state_unsafe_mutation` when the active reaction is a derived. So an
+	// unknown id in `menus.table.edit` made the bubble's derived throw instead of
+	// degrading, and the `{#if … bubbleButtons}` that gates the whole bubble
+	// evaluated false — the "no delete button and no breadcrumb" case this ledger
+	// exists to make findable, reproduced by the ledger meant to expose it. The
+	// `has` read has the mirror problem: it reads the same source the write moves,
+	// so registering the read as a dependency would make the derived
+	// self-invalidating. A plain set has neither issue. (Contrast
+	// `state/upload.svelte.ts`, whose lease map IS read by a `$derived`.)
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const warnedTableActionIds = new Set<string>();
 	// One resolution, one warning. `resolveBandActions` and `bubbleButtons` both
 	// asked the registry for ids, and only the first reported an unknown one —
 	// which is the worse half to miss, because `deleteTable` is in NO band, so
@@ -360,6 +371,30 @@
 		};
 	});
 
+	/** This component's own floating chrome — the handle buttons and the band
+	 * bubble. One selector, because the gate above and the early return below
+	 * have to agree about what counts as chrome, and two hand-spelled copies of
+	 * the pair is how the one that was skipped came to be skipped. */
+	const OVERLAY_CHROME_SELECTOR = '.tbl-handle, .tbl-bubble';
+
+	/**
+	 * Is this event inside the overlay chrome? The same cheap-then-composed shape
+	 * as `eventInsideContainer` (`menu-dom.ts`), and for the same reason: a
+	 * window-bound listener sees a retargeted `e.target` inside a shadow root, so
+	 * the cheap read misses and the composed one answers. It is a local because
+	 * the selector is this surface's own — the seam that would generalise it is
+	 * `eventInsideContainer`, and a second `closest` walk on the page-wide path is
+	 * the cost the gate exists to avoid.
+	 */
+	function overOverlayChrome(e: Event): boolean {
+		const raw = e.target;
+		if (typeof Element !== 'undefined' && raw instanceof Element) {
+			if (raw.closest(OVERLAY_CHROME_SELECTOR)) return true;
+		}
+		const composed = composedElementFromEvent(e);
+		return Boolean(composed && (composed as Element).closest?.(OVERLAY_CHROME_SELECTOR));
+	}
+
 	function onPointerMove(e: PointerEvent) {
 		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) {
 			dropHandles();
@@ -374,10 +409,24 @@
 		// tracker's window listener had the same shape, so the seam is the same
 		// one: `eventInsideContainer`, because a window listener sees a
 		// retargeted target inside a shadow root (see its docstring).
+		//
+		// The gate cannot stand alone, and that is a topology fact rather than a
+		// judgement call: the overlay chrome is a SIBLING of the container, not a
+		// descendant. `Editor.svelte` renders `TableHandles` next to the
+		// `.tiptap-editor` div it binds as `getContainerEl`, so every handle
+		// button and the bubble itself report `container.contains(...) === false`
+		// and this branch fired for all of them — `dropHandles()` unmounted the
+		// button the pointer was travelling onto, so a click never landed and the
+		// row/column bubble was unopenable by mouse (and by tap, since
+		// `onpointerdown` shares this handler). The unconditional
+		// `eventInsideContainer` test made the `.tbl-bubble` early return below
+		// unreachable, so the "outside the container" test has to exclude the
+		// overlay the same way it excludes a pointer on a different table.
 		const containerEl = getContainerEl?.();
-		if (containerEl && !eventInsideContainer(containerEl, e)) {
-			// Still drop: a pointer that left the container must take the handles
-			// and preview with it, or they hover over whatever is underneath.
+		if (containerEl && !eventInsideContainer(containerEl, e) && !overOverlayChrome(e)) {
+			// Still drop: a pointer that left both the container and the overlay
+			// must take the handles and preview with it, or they hover over
+			// whatever is underneath.
 			dropHandles();
 			return;
 		}
@@ -385,7 +434,7 @@
 		// Pointer over the overlay chrome is not a document hover: leave
 		// handles and preview untouched (this also keeps a handle-button hover
 		// preview from being reset by the move events the hover itself fires).
-		if (target?.closest?.('.tbl-handle, .tbl-bubble')) return;
+		if (target?.closest?.(OVERLAY_CHROME_SELECTOR)) return;
 		// The hovered table wins; the caret's table is the fallback for moves
 		// whose target carries no table (a synthetic window-target dispatch,
 		// or the pointer resting on non-table content).

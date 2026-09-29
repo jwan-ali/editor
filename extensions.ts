@@ -22,7 +22,12 @@
 import type { Extensions, MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
 import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from './link-url';
-import { isSafeImageSource, isStorableImageSource, TABLE_ALIGNMENTS } from './safe-content';
+import {
+	isSafeImageSource,
+	isStorableImageSource,
+	TABLE_ALIGNMENTS,
+	TEXT_ALIGNMENTS
+} from './safe-content';
 
 type AnyExtension = Extensions[number];
 
@@ -122,6 +127,69 @@ function safeTableCell(cell: AnyExtension, tag: 'td' | 'th'): AnyExtension {
 			delete attrs.style;
 			if (TABLE_ALIGNMENTS.has(align)) attrs.style = `text-align: ${align}`;
 			return [tag, attrs, 0];
+		}
+	});
+}
+
+/**
+ * The render-time backstop for `textAlign`, and the reason it exists as well as
+ * the audit in `safe-content.ts`.
+ *
+ * `@tiptap/extension-text-align` declares `textAlign` as a GLOBAL attribute
+ * whose `renderHTML` returns `{ style: \`text-align: ${attributes.textAlign}\` }`
+ * — the stored value interpolated into a live `style` attribute. Note what the
+ * base does and does not check: its `parseHTML` validates against the
+ * `alignments` option, its `renderHTML` consults nothing. So an attribute that
+ * reached the schema by any route other than parsing (a stored document, an
+ * import) was written through unvalidated.
+ *
+ * Every OTHER audited attribute has a second gate on the way out
+ * (`isSafeImageSource` for an image `src`, `safeColor` for a colour, a
+ * re-derivation from `TABLE_ALIGNMENTS` for a cell `align`, tiptap's own
+ * `isAllowedUri` for a link `href`); this was the one that did not, which made
+ * `hasSafeContentAttributes` the sole enforcement — and the walk is depth-capped,
+ * so a document nested past `MAX_CONTENT_WALK_DEPTH` was never checked at all.
+ * Measured, at depth 0 vs depth 101 of the same payload: `isValidPageContent`
+ * returned false and true respectively, and both rendered
+ * `text-align: center; background: url("https://evil.example/beacon");` verbatim.
+ *
+ * This therefore REIMPLEMENTS the base's `addGlobalAttributes` rather than
+ * patching it — the only public way to reach the base's field is through
+ * `this.parent`, which is tiptap internals. `types`, `default` and `parseHTML`
+ * are the base's own behaviour reproduced line for line; only `renderHTML`
+ * differs, and it fails to "no alignment" rather than to "wrong alignment".
+ * `extensions.test.ts` pins all three halves, so a tiptap change to this
+ * option shape fails here rather than silently reverting the gate.
+ */
+function safeTextAlign(align: AnyExtension): AnyExtension {
+	return align.extend({
+		addGlobalAttributes() {
+			const options = this.options as {
+				types: string[];
+				alignments: string[];
+				defaultAlignment: string | null;
+			};
+			return [
+				{
+					types: options.types,
+					attributes: {
+						textAlign: {
+							default: options.defaultAlignment,
+							parseHTML: (element: { style?: { textAlign?: string } }) => {
+								const alignment = element.style?.textAlign;
+								return alignment && options.alignments.includes(alignment)
+									? alignment
+									: options.defaultAlignment;
+							},
+							renderHTML: (attrs: Record<string, unknown>) => {
+								const value = attrs.textAlign;
+								if (typeof value !== 'string' || !TEXT_ALIGNMENTS.has(value)) return {};
+								return { style: `text-align: ${value}` };
+							}
+						}
+					}
+				}
+			];
 		}
 	});
 }
@@ -288,7 +356,7 @@ function stylingExtensions(
 		parts.TextStyle,
 		color,
 		highlight,
-		parts.TextAlign.configure({ types: ['heading', 'paragraph'] })
+		safeTextAlign(parts.TextAlign.configure({ types: ['heading', 'paragraph'] }))
 	];
 }
 

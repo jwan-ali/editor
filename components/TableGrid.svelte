@@ -118,7 +118,7 @@
 							roving = { rows, cols };
 							grid.tableHover = { rows, cols };
 						}}
-						onclick={() => grid.insertTableFromGrid()}
+						onclick={() => grid.insertTableFromGrid({ rows, cols })}
 					></button>
 				{/each}
 			</div>

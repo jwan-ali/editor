@@ -59,12 +59,35 @@ export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
 	return Boolean(id?.startsWith('ctx'));
 }
 
-/** Rove selector for panel keydown: command rows plus palette swatches
- * (PalettePanel/Swatches render `.ed-sw` + `.ed-clear` radios, not `.ed-item`).
+/** Rove selector for panel keydown: every focusable control a panel can host.
  * This is the ONLY arrow/Home/End handler a panel's contents need — a nested
  * component adding its own would double-step, because the event still bubbles
- * to here after the inner handler has already moved focus once. */
-const PANEL_ROVE_SELECTOR = '.ed-item, .ed-sw, .ed-clear';
+ * to here after the inner handler has already moved focus once.
+ *
+ * Three groups, one per kind of panel the slot names:
+ *
+ * - `.ed-item` (MenuPanel's command rows) and `.ed-sw` / `.ed-clear`
+ *   (PalettePanel / Swatches' radios, which are not `.ed-item`).
+ * - `button` and `.ed-tbc[tabindex="0"]` — the two form panels, `link` and
+ *   `find`, whose controls are `.ed-btn` / `.ed-in` / `.ed-ftgl` and the
+ *   `TipWrap` proxy span a disabled control leaves behind. They matched NOTHING
+ *   in the original list, so an Arrow key inside the link form was
+ *   preventDefault'ed, reported as handled, and moved no focus at all.
+ *   `.ed-tbc[tabindex="0"]` is the same token `ROVE_BUTTON_SELECTOR` and
+ *   `BUBBLE_ROVE_SELECTOR` already carry for the toolbar and the bubbles; the
+ *   list is a comma union, so an element matching two selectors is still
+ *   collected once.
+ *
+ * The alternative to widening this list is the empty-set guard in
+ * `handleMenuKeys`, and that guard is deliberately NOT taken: an earlier pass
+ * decided a MOUNTED panel with no rows yet still owns the key (swallowing Home
+ * there would break the browser's document-end jump), and that decision is
+ * sound for the transient case. The bug was never the guard — it was that the
+ * `link` and `find` panels are empty PERMANENTLY under the old list, so every
+ * arrow key in them was consumed having moved nothing. `button` closes that
+ * without touching the transient contract, and it is the same token
+ * `ROVE_BUTTON_SELECTOR` already uses for the toolbar. */
+const PANEL_ROVE_SELECTOR = '.ed-item, .ed-sw, .ed-clear, button, .ed-tbc[tabindex="0"]';
 
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {

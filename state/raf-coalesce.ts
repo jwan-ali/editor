@@ -42,7 +42,20 @@ export function createRafCoalescer(): RafCoalescer {
 	// itself, silently freezing the coalescer onto whatever was there at
 	// creation. The `typeof` check is per call, which is what "guarded" has to
 	// mean for a global that can appear or disappear.
-	const rafAvailable = () => typeof requestAnimationFrame === 'function';
+	//
+	// BOTH halves are probed, and they have to agree: `schedule` gates on this,
+	// and `cancel` below used to gate on `cancelAnimationFrame` alone. A host
+	// with `requestAnimationFrame` but no `cancelAnimationFrame` — exactly the
+	// partial-polyfill case these guards exist for — therefore queued a frame
+	// `cancel()` could not remove, then nulled `handle` anyway: `pending` reported
+	// false while a frame was live, the next `schedule()` passed the
+	// "already queued" guard and queued a SECOND one, and the module's headline
+	// invariant (collapse a burst into a single trailing call) was broken. A bare
+	// `cancel()` — `find`'s on bar close, where the bar can be reopened — also
+	// still let the stale callback reach `fn`, which is a document scroll a frame
+	// after the user closed the find bar.
+	const rafAvailable = () =>
+		typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
 	// The clearing discipline, ONCE. `cancel` and `destroy` are the same three
 	// statements plus a latch, and a pair written out twice in one scope is
 	// exactly what this module's helpers exist to prevent — the timer
@@ -61,7 +74,9 @@ export function createRafCoalescer(): RafCoalescer {
 			if (!rafAvailable()) {
 				// No frame scheduler: run inline. A coalescer that silently
 				// dropped its work would leave a toolbar stale forever; one
-				// extra synchronous pass is the correct degradation.
+				// extra synchronous pass is the correct degradation. (A half-
+				// present pair lands here too, which is why the probe checks
+				// both — see `rafAvailable`.)
 				fn();
 				return;
 			}

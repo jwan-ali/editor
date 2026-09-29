@@ -23,8 +23,22 @@ import { isHttpOrRootRelativeUrl, isSafeHref } from './link-url';
 /** Cell `align` values a table cell may carry. */
 export const TABLE_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', 'right']);
 
-/** `textAlign` values a heading/paragraph may carry (cells cannot justify). */
-const TEXT_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', 'right', 'justify']);
+/**
+ * `textAlign` values a heading/paragraph may carry (cells cannot justify).
+ *
+ * Exported because the RENDER path needs it as much as the audit does. It was
+ * module-private on the reasoning that the audit was its only consumer and that
+ * exporting it beside the genuinely-shared `TABLE_ALIGNMENTS` implied a symmetry
+ * that did not exist — which was correct then and is not now. The attribute is
+ * configured bare on `TextAlign` (`extensions.ts`), so
+ * `@tiptap/extension-text-align` interpolated whatever the node carried straight
+ * into a `style` attribute, and the depth-capped walk in this file was the only
+ * check between a stored document and that attribute. `extensions.ts` now
+ * re-derives from this set the same way `safeTableCell` re-derives
+ * `TABLE_ALIGNMENTS`, which is what makes the cap's "the render re-gates
+ * everything" claim true rather than aspirational.
+ */
+export const TEXT_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', 'right', 'justify']);
 
 // The raster formats the WebLARS pipeline serves and embeds. Single spelling so
 // the `data:` URL gate and the MIME gate cannot accept different sets — they
@@ -85,9 +99,23 @@ export function isStorableImageSource(value: string | null | undefined): boolean
  * Hard cap on tree depth for {@link hasSafeContentAttributes}. A real document
  * is a few levels deep; a pathologically nested one (tens of thousands of
  * stacked blockquotes, still inside the 10 MB content budget) would overflow
- * the call stack. Past the cap the subtree is accepted without inspection —
- * every caller schema-validates the document first, so this only weakens the
- * URL/colour audit, never the shape check.
+ * the call stack. Past the cap the subtree is accepted without inspection.
+ *
+ * **What "uninspected" costs, stated exactly, because this docstring used to
+ * get it wrong in the reassuring direction.** It weakens the whole ATTRIBUTE
+ * audit — every URL, colour and alignment below the cap, not the URL/colour
+ * subset. It does not weaken the SHAPE check, which is true, but that is not
+ * what carries the safety: `isValidPageContent` schema-validates the document
+ * first, and the shape is what makes it a document at all. The claim that
+ * mattered was the unstated one — that an attribute which escapes the walk
+ * cannot then escape the RENDER, and four of the five do not need it to. An
+ * image `src` is re-gated by `isSafeImageSource` in `extensions.ts`, a colour
+ * by `safeColor`, a cell `align` is re-derived from `TABLE_ALIGNMENTS`, and a
+ * link `href` by tiptap's own `isAllowedUri` (which is also what turned a
+ * non-string href into a crash — see `isSafeStringAttr`). `textAlign` had no
+ * second gate, so for that one attribute the cap really was the whole
+ * boundary; `extensions.ts` now re-derives it from the same allowlist, which is
+ * what makes the weaker claim true.
  *
  * The DOCX exporter (`server/word/export.ts`) imports this same number for a
  * deliberately *different* past-cap policy — it truncates the subtree so the
@@ -96,6 +124,32 @@ export function isStorableImageSource(value: string | null | undefined): boolean
  * one thing across every walker in the module.
  */
 export const MAX_CONTENT_WALK_DEPTH = 100;
+
+/**
+ * Gate an attribute that is written into the rendered output, TYPE FIRST.
+ *
+ * The type is part of the contract rather than a detail of the check, and the
+ * difference is that every one of these values has a consumer that assumes a
+ * string. `String(value)` before the gate audits a DIFFERENT value than the
+ * renderer receives: a number, a boolean, an array or an object all coerce to
+ * something `isSafeHref` is happy with, so the audit passed, the KB save
+ * validator passed (`createNodeFromContent` does not type-check mark attrs), the
+ * row stored — and then tiptap's `Link.renderHTML` → `isAllowedUri` did
+ * `uri.replace(...)` on the raw value and threw a `TypeError`. That throw is not
+ * the `[tiptap error]: Invalid content` the mount path recognises, so it
+ * surfaced as the permanent "The editor failed to load." panel with a Retry that
+ * re-ran the same failing mount; the DOCX export swallowed the same `TypeError`
+ * and returned an empty document with a 200. Measured: `href: 12345`, `true`,
+ * `{"a":1}` and `["//evil.com"]` all passed both gates and all four threw.
+ *
+ * Coercing was load-bearing for exactly one case — a link mark with no `href`
+ * at all, which `String(undefined ?? '')` turns into `''` and `isSafeHref('')`
+ * rejects anyway — so tightening the type rejects nothing that was passing for
+ * a legitimate reason.
+ */
+function isSafeStringAttr(value: unknown, isSafe: (candidate: string) => boolean): boolean {
+	return typeof value === 'string' && isSafe(value);
+}
 
 /**
  * Whether every link destination, image source, authored colour and table
@@ -107,27 +161,48 @@ export const MAX_CONTENT_WALK_DEPTH = 100;
 export function hasSafeContentAttributes(node: JSONContent, depth = 0): boolean {
 	if (depth > MAX_CONTENT_WALK_DEPTH) return true;
 	const attrs = node.attrs ?? {};
-	if (node.type === 'image' && !isStorableImageSource(String(attrs.src ?? ''))) return false;
+	// `isSafeStringAttr`, not `String(...)` and the predicate — see its docstring
+	// for what a coercion buys and what it costs. The image src is the one that
+	// is merely WRONG rather than crashing today (a number cannot form a
+	// storable URL, so it is rejected either way), and it goes through the same
+	// helper so the next audited attribute cannot pick the coercing form up by
+	// copying its neighbour.
+	if (node.type === 'image' && !isSafeStringAttr(attrs.src, isStorableImageSource)) return false;
+	// `isSafeCssColor` already type-guards internally (`value: unknown` → a type
+	// predicate), so the colour arms need no wrapper.
 	if (
 		(node.type === 'textStyle' || node.type === 'highlight') &&
 		attrs.color != null &&
 		!isSafeCssColor(attrs.color)
 	)
 		return false;
+	// `String(attrs.align)` was a no-op in both directions — a non-string align
+	// has no allowlist entry to coerce into one, and the image extension re-derives
+	// the rendered value from the allowlist anyway — but the audit should say what
+	// it means rather than rely on that.
 	if (
 		(node.type === 'tableCell' || node.type === 'tableHeader') &&
 		attrs.align != null &&
-		!TABLE_ALIGNMENTS.has(String(attrs.align))
+		!(typeof attrs.align === 'string' && TABLE_ALIGNMENTS.has(attrs.align))
 	)
 		return false;
+	// The one audited attribute with NO render-time backstop, and the reason this
+	// walk is a security boundary rather than a convenience: `@tiptap/
+	// extension-text-align` is configured bare and interpolates
+	// `text-align: ${attributes.textAlign}` into a `style` attribute verbatim,
+	// so this check is the only enforcement. The image src, the colours and the
+	// cell align are each re-gated on the way out (`isSafeImageSource`,
+	// `safeColor`, and a re-derivation from `TABLE_ALIGNMENTS`); alignment has
+	// no such second gate, and the depth cap below skips this line for a subtree
+	// past it. Both halves were load-bearing.
 	if (
 		(node.type === 'heading' || node.type === 'paragraph') &&
 		attrs.textAlign != null &&
-		!TEXT_ALIGNMENTS.has(String(attrs.textAlign))
+		!(typeof attrs.textAlign === 'string' && TEXT_ALIGNMENTS.has(attrs.textAlign))
 	)
 		return false;
 	for (const mark of node.marks ?? []) {
-		if (mark.type === 'link' && !isSafeHref(String(mark.attrs?.href ?? ''))) return false;
+		if (mark.type === 'link' && !isSafeStringAttr(mark.attrs?.href, isSafeHref)) return false;
 		if (
 			(mark.type === 'textStyle' || mark.type === 'highlight') &&
 			mark.attrs?.color != null &&

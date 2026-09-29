@@ -154,16 +154,19 @@ describe('no frame scheduler', () => {
 		});
 	});
 
-	it('resolves the global at CALL time, so a late stub is honoured', () => {
-		// A captured reference at construction would bind before the stub below
+	it('resolves the globals at CALL time, so a late stub is honoured', () => {
+		// A captured reference at construction would bind before the stubs below
 		// existed and silently freeze the coalescer — which is what a captured
-		// const did here before this test.
+		// const did here before this test. BOTH are stubbed, because "a late
+		// polyfill" means the pair: the next test is the half-present case.
 		const frames: FrameRequestCallback[] = [];
-		const real = globalThis.requestAnimationFrame;
+		const realRaf = globalThis.requestAnimationFrame;
+		const realCaf = globalThis.cancelAnimationFrame;
 		globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
 			frames.push(cb);
 			return frames.length;
 		}) as typeof requestAnimationFrame;
+		globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame;
 		try {
 			const c = createRafCoalescer();
 			const run = vi.fn();
@@ -175,7 +178,45 @@ describe('no frame scheduler', () => {
 			expect(run).toHaveBeenCalledTimes(1);
 			c.destroy();
 		} finally {
-			globalThis.requestAnimationFrame = real;
+			globalThis.requestAnimationFrame = realRaf;
+			globalThis.cancelAnimationFrame = realCaf;
+		}
+	});
+
+	it('degrades to an inline run when only requestAnimationFrame is present', () => {
+		// The half-present environment, and the reason `rafAvailable` probes BOTH.
+		// `schedule` used to gate on `requestAnimationFrame` alone while `cancel`
+		// gated on `cancelAnimationFrame` alone, so here `cancel()` nulled the
+		// handle of a frame it could not remove: `pending` reported false with a
+		// frame live, the next `schedule()` queued a second one, and a bare
+		// `cancel()` still let the stale callback run — a document scroll one
+		// frame after the find bar closed.
+		const frames: FrameRequestCallback[] = [];
+		const realRaf = globalThis.requestAnimationFrame;
+		const realCaf = globalThis.cancelAnimationFrame;
+		globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+			frames.push(cb);
+			return frames.length;
+		}) as typeof requestAnimationFrame;
+		globalThis.cancelAnimationFrame = undefined as unknown as typeof cancelAnimationFrame;
+		try {
+			const c = createRafCoalescer();
+			const run = vi.fn();
+			c.schedule(run);
+			// Inline, because a queue it could not later clear is not a queue.
+			expect(run).toHaveBeenCalledTimes(1);
+			expect(frames).toHaveLength(0);
+			expect(c.pending).toBe(false);
+			// A second schedule is not coalesced away into a stale frame, and a
+			// cancel cannot leave one behind.
+			c.schedule(run);
+			expect(run).toHaveBeenCalledTimes(2);
+			c.cancel();
+			expect(frames).toHaveLength(0);
+			c.destroy();
+		} finally {
+			globalThis.requestAnimationFrame = realRaf;
+			globalThis.cancelAnimationFrame = realCaf;
 		}
 	});
 });

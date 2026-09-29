@@ -124,6 +124,58 @@ describe('hover tracker', () => {
 		vi.useRealTimers();
 	});
 
+	it('an ABORTED fire re-arms, so the same link can still be hovered later', () => {
+		// The `hoverTargetEl` rule above is deliberately narrow: a SUCCESSFUL
+		// fire keeps the target so a resting pointer does not re-open the bubble
+		// every showDelay. Every ARMED-BUT-REFUSED fire has to give it back, and
+		// it did not — the timer is gone once it fires, so a `return` left
+		// `hoverTargetEl` naming an element nothing would ever act on again, the
+		// next move over the SAME link failed the `hoverTargetEl !== el` test,
+		// and hover-open was dead until the pointer left the link entirely.
+		//
+		// The `isFormOpen` arm is the reachable one: press a link, close its
+		// form, hover the same link again.
+		vi.useFakeTimers();
+		let formOpen = false;
+		const { t, opened } = makeTracker({ isFormOpen: () => formOpen });
+		const link = anchorEl('link');
+		// Armed with the form CLOSED — the gate at the top of the tracker runs
+		// `isFormOpen()` before arming, so a form already open at this point
+		// would `clearHover()` and never arm a timer at all. The form has to
+		// open DURING the delay, which is what leaves an armed-then-refused
+		// target behind.
+		t.onWindowPointerMove(pointerMove(link));
+		formOpen = true;
+		vi.advanceTimersByTime(editorMenus.showDelay + 100);
+		expect(opened).toHaveLength(0);
+		// The form closes (Escape). The pointer never left the link.
+		formOpen = false;
+		t.onWindowPointerMove(pointerMove(link, 1, 1));
+		vi.advanceTimersByTime(editorMenus.showDelay + 100);
+		expect(opened).toHaveLength(1);
+		vi.useRealTimers();
+	});
+
+	it('a detached anchor at fire time re-arms too', () => {
+		// The other two refusal arms — a detached anchor, and a pointer the
+		// fire-time hit test resolves elsewhere — release the target the same
+		// way, so a link that was transiently unserviceable is not permanently
+		// un-hoverable.
+		vi.useFakeTimers();
+		const { t, opened } = makeTracker();
+		const link = anchorEl('link');
+		t.onWindowPointerMove(pointerMove(link));
+		link.remove(); // detached before the delay elapses
+		vi.advanceTimersByTime(editorMenus.showDelay + 100);
+		expect(opened).toHaveLength(0);
+		// Re-attach and move over it again: the tracker must still be armed.
+		document.body.appendChild(link);
+		t.onWindowPointerMove(pointerMove(link, 2, 2));
+		vi.advanceTimersByTime(editorMenus.showDelay + 100);
+		expect(opened).toHaveLength(1);
+		vi.useRealTimers();
+	});
+
 	it('leaving the link and coming back re-arms the timer', () => {
 		// The guard above must not pin the handle forever: a pointer that
 		// leaves releases it via clearHover, so returning re-opens.

@@ -287,3 +287,72 @@ describe('MAX_CONTENT_WALK_DEPTH', () => {
 		expect(source).not.toMatch(/depth > \d+/);
 	});
 });
+
+describe('attribute TYPE is part of the gate', () => {
+	// `String(value)` before the check audited a DIFFERENT value than the
+	// renderer receives. A number, a boolean, an array and an object all
+	// coerce to something `isSafeHref` accepts, so every one of these passed the
+	// audit AND `isValidPageContent` (which schema-validates without
+	// type-checking mark attrs), and every one then threw
+	// `TypeError: uri.replace is not a function` out of tiptap's `isAllowedUri`
+	// — which is not the `[tiptap error]: Invalid content` the mount path
+	// recognises, so it surfaced as the permanent "editor failed to load"
+	// panel, and the DOCX export returned an empty document with a 200.
+	const linkDoc = (href: unknown) =>
+		doc([
+			{
+				type: 'paragraph',
+				content: [{ type: 'text', marks: [{ type: 'link', attrs: { href } }], text: 'x' }]
+			}
+		]);
+
+	it('rejects a non-string link href rather than auditing its coercion', () => {
+		for (const href of [12345, true, false, { a: 1 }, ['//evil.com'], [1, 2]]) {
+			expect(String(href ?? '')).not.toBe('');
+			expect(hasSafeContentAttributes(linkDoc(href))).toBe(false);
+		}
+	});
+
+	it('still accepts the string hrefs that were always accepted', () => {
+		for (const href of ['https://example.com', '/kb/page', '#anchor', './x', 'mailto:a@b.co']) {
+			expect(hasSafeContentAttributes(linkDoc(href))).toBe(true);
+		}
+		// A link with no href at all: `String(undefined ?? '')` made this
+		// `''`, which `isSafeHref` rejects — so tightening the type changes
+		// nothing here, which is why it was safe to tighten.
+		expect(hasSafeContentAttributes(linkDoc(undefined))).toBe(false);
+	});
+
+	it('rejects non-string image src / align / textAlign', () => {
+		expect(hasSafeContentAttributes(doc([{ type: 'image', attrs: { src: 12345 } }]))).toBe(false);
+		expect(hasSafeContentAttributes(doc([{ type: 'tableCell', attrs: { align: 5 } }]))).toBe(false);
+		expect(hasSafeContentAttributes(doc([{ type: 'paragraph', attrs: { textAlign: true } }]))).toBe(
+			false
+		);
+	});
+});
+
+describe('the depth cap skips the whole attribute audit, not just URLs and colours', () => {
+	// The cap's docstring used to say it "only weakens the URL/colour audit".
+	// Alignment is audited too, and `textAlign` was the one audited attribute
+	// with no render-time backstop, so past the cap the walk really was the
+	// whole boundary. Both halves of that are now true, and each needs a test
+	// that would fail if it stopped being.
+	const nest = (depth: number, inner: unknown) => {
+		let n = inner;
+		for (let i = 0; i < depth; i++) n = { type: 'blockquote', content: [n] };
+		return doc([n as JSONContent]);
+	};
+	const evil = 'center;background:url("https://evil.example/beacon")';
+
+	it('rejects the payload at depth 0 and accepts it past the cap — the documented gap', () => {
+		const shallow = doc([{ type: 'paragraph', attrs: { textAlign: evil } }]);
+		const deep = nest(MAX_CONTENT_WALK_DEPTH + 1, {
+			type: 'paragraph',
+			attrs: { textAlign: evil }
+		});
+		expect(hasSafeContentAttributes(shallow)).toBe(false);
+		// Premise for the next test: past the cap the walk really does stop.
+		expect(hasSafeContentAttributes(deep)).toBe(true);
+	});
+});

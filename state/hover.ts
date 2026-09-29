@@ -130,23 +130,40 @@ export function createHoverTracker(opts: {
 				const showDelay = menus.showDelay;
 				hoverTimer.set(() => {
 					// The TIMER drops itself on fire; `hoverTargetEl` is
-					// deliberately NOT cleared here (as `clearHover` does), or the
-					// very next pointermove over this same link re-arms, so a
-					// pointer resting on a link re-fired `openMenu` — a forced
+					// deliberately NOT cleared on a SUCCESSFUL fire (as `clearHover`
+					// does), or the very next pointermove over this same link re-arms,
+					// so a pointer resting on a link re-fired `openMenu` — a forced
 					// layout plus a fresh `setMenu` object identity, re-rendering
 					// the whole bubble — every `showDelay` for as long as it stayed
 					// there. The target is released by `clearHover` anyway when the
 					// pointer leaves, the bubble closes (`clearTimers`), or the
-					// target is replaced, which is where it must be.
-					if (isFormOpen()) return;
+					// target is replaced, which are where it must be.
+					//
+					// **Every ABORTED fire has to release it too, and that is the half
+					// the rule above is easy to over-read as covering.** The timer is
+					// gone once it fires, so a return below leaves `hoverTargetEl`
+					// pointing at an element nothing will ever act on again: the next
+					// pointermove over the SAME link fails the `hoverTargetEl !== el`
+					// test, never re-arms, and the hover-open is dead until the
+					// pointer leaves the link entirely (which is the only remaining
+					// route to `clearHover`). The `isFormOpen()` arm is the easiest to
+					// hit — click a link, close its form with Escape, and the link is
+					// un-hoverable from then on. One `disarm()` on the way out keeps
+					// every arm reading the same question.
+					const abort = () => {
+						clearHover();
+						return;
+					};
+					if (isFormOpen()) return abort();
 					const currentMenus = opts.getMenus();
-					if (!currentMenus.enabled || !sectionOpensOnHover(currentMenus[target.type])) return;
-					if (typeof document !== 'undefined' && isDetached(el)) return;
+					if (!currentMenus.enabled || !sectionOpensOnHover(currentMenus[target.type]))
+						return abort();
+					if (typeof document !== 'undefined' && isDetached(el)) return abort();
 					// Pointer demonstrably elsewhere — suppress the flash.
 					// (Containment counts as "on it". jsdom has no
 					// layout — fall through to open on throw/null.)
 					const under = hitTest(lastPointer.x, lastPointer.y);
-					if (under && under !== el && !el.contains(under)) return;
+					if (under && under !== el && !el.contains(under)) return abort();
 					opts.openMenu(target.type, el);
 				}, showDelay);
 			}

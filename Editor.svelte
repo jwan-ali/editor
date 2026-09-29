@@ -373,40 +373,51 @@
 			bind:element={toolbarEl}
 		/>
 
+		<!-- The KIND is part of the `{#if}`, not just read inside it. `role` is a
+		     live-region SELECTOR, and this node persists while a message is on
+		     screen: a success following a failure mutated `role` in place from
+		     `alert` to `status`, which detaches and re-attaches the live-region
+		     identity mid-announcement — the same "announced unreliably" hazard the
+		     module's other live regions avoid by keying the block on the
+		     announcement's own value (the slash palette's empty state, the find
+		     bar's count). Keying here forces the re-mount `role="alert"` semantics
+		     assume. -->
 		{#if uploadState.imageStatus}
 			{@const isSuccess = uploadState.imageStatusKind === 'success'}
-			<div
-				class="ed-imgstatus"
-				class:ed-imgok={isSuccess}
-				role={isSuccess ? 'status' : 'alert'}
-				aria-atomic="true"
-				onfocusin={() => uploadState.pauseStatusExpiry()}
-				onfocusout={() => uploadState.resumeStatusExpiry()}
-			>
-				{#if isSuccess}
-					<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
-				{:else}
-					<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
-				{/if}
-				<span class="ed-grow">{uploadState.imageStatus}</span>
-				{#if uploadState.canRetryUpload}
+			{#key isSuccess}
+				<div
+					class="ed-imgstatus"
+					class:ed-imgok={isSuccess}
+					role={isSuccess ? 'status' : 'alert'}
+					aria-atomic="true"
+					onfocusin={() => uploadState.pauseStatusExpiry()}
+					onfocusout={() => uploadState.resumeStatusExpiry()}
+				>
+					{#if isSuccess}
+						<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
+					{:else}
+						<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
+					{/if}
+					<span class="ed-grow">{uploadState.imageStatus}</span>
+					{#if uploadState.canRetryUpload}
+						<button
+							type="button"
+							class="ed-btn ed-btn--xs ed-btn--outline"
+							onclick={retryImageUpload}
+						>
+							Retry
+						</button>
+					{/if}
 					<button
 						type="button"
 						class="ed-btn ed-btn--xs ed-btn--outline"
-						onclick={retryImageUpload}
+						aria-label={isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'}
+						onclick={dismissImageStatus}
 					>
-						Retry
+						Dismiss
 					</button>
-				{/if}
-				<button
-					type="button"
-					class="ed-btn ed-btn--xs ed-btn--outline"
-					aria-label={isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'}
-					onclick={dismissImageStatus}
-				>
-					Dismiss
-				</button>
-			</div>
+				</div>
+			{/key}
 		{/if}
 	{/if}
 

@@ -18,6 +18,8 @@ import {
 	truncateWordTitle,
 	type DocxConversionHelpers
 } from './convert';
+import { pageContentToDocx } from './export';
+import { MAX_CONTENT_WALK_DEPTH } from '../../safe-content';
 import { MAX_DOCX_EXPORT_BYTES } from './export';
 import { sniffImage } from '$lib/server/image-type';
 import { htmlToMarkdown } from '$lib/server/html-to-markdown';
@@ -287,5 +289,53 @@ describe('docxToPageContent', () => {
 			expect(MAX_DOCX_UNCOMPRESSED_BYTES).toBe(200 * 1024 * 1024);
 			expect(MAX_DOCX_UNCOMPRESSED_BYTES).toBeGreaterThan(MAX_DOCX_BYTES);
 		});
+	});
+});
+
+describe('DOCX export past-cap degradation', () => {
+	// `isContentNode` is a SHAPE check and used to answer `false` past the cap,
+	// which `safeParseContent` turned into `emptyDoc()` — so the truncation arms
+	// in `sanitizeExportImages` / `inlineLocalExportImages` could never run for
+	// the one case they exist for, and a document nested past the cap exported as
+	// a valid, 200-OK, completely EMPTY `.docx` while three docstrings promised
+	// the opposite. Measured at the cliff: 19899 bytes with the body token at
+	// depth 98, 19782 bytes with nothing at all at depth 99.
+	const nest = (depth: number, inner: unknown) => {
+		let n = inner;
+		for (let i = 0; i < depth; i++) n = { type: 'blockquote', content: [n] };
+		return { type: 'doc', content: [n] };
+	};
+	const TOKEN = 'DEEP-BODY-TOKEN';
+
+	it('truncates rather than vanishing — the policy both docstrings describe', async () => {
+		const content = JSON.stringify(
+			nest(MAX_CONTENT_WALK_DEPTH + 20, {
+				type: 'paragraph',
+				content: [{ type: 'text', text: TOKEN }]
+			})
+		);
+		const buf = await pageContentToDocx(content, 'T');
+		// Not empty: the outer skeleton survived, so this is a degraded render
+		// rather than a wholesale replacement.
+		expect(buf.length).toBeGreaterThan(19782);
+		// …and the body past the cap is gone, which is the truncation.
+		expect(buf.toString('latin1')).not.toContain(TOKEN);
+	});
+
+	it('still exports a shallow document in full', async () => {
+		const content = JSON.stringify({
+			type: 'doc',
+			content: [{ type: 'paragraph', content: [{ type: 'text', text: TOKEN }] }]
+		});
+		expect((await pageContentToDocx(content, 'T')).toString('latin1')).toContain(TOKEN);
+	});
+
+	it('still rejects a tree that is not a document at all', async () => {
+		// The shape check has to keep doing its job — the cap is the only place
+		// it was relaxed, and only for DEPTH, never for shape.
+		for (const bad of [{}, { type: 'doc', content: 'nope' }, { type: 'doc', attrs: 5 }]) {
+			const buf = await pageContentToDocx(JSON.stringify(bad), 'T');
+			expect(buf.length).toBe(19782);
+		}
 	});
 });

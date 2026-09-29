@@ -2,7 +2,7 @@
 // the Escape-to-close contract, and the floating-panel keydown shape used
 // by panel state and the code-block language menu.
 
-import { composedActiveElement, composedElementFromEvent } from './menu-dom';
+import { composedActiveElement } from './menu-dom';
 
 /** Wrap-around index: ((i + delta) % len + len) % len, handles negatives.
  * Returns -1 when there is nothing to rove to (empty / non-finite length)
@@ -333,6 +333,21 @@ export function handleBubbleKeys(
  * different things: the selection bubble binds its container through the store
  * (a two-way `bind:`), the table handles hold a module-scope local.
  *
+ * **The test is `relatedTarget`, and the event's own target cannot answer it.**
+ * Roving between the bubble's own buttons fires `focusout` for the button being
+ * LEFT, and this handler is bound ON the container — so the event only reaches
+ * it by bubbling from a descendant, which makes the target a descendant by
+ * construction. Any test on it is `true` for every event that can arrive here,
+ * the early return always fired, and `setFocused(false)` was unreachable: a
+ * latch that could be set but never cleared. `relatedTarget` is the element
+ * focus moved TO, which is the one thing that distinguishes "roving to the next
+ * button" from "focus genuinely left the bubble"; a `null` one (focus lost to
+ * `<body>`, or the target was removed) is a real departure and clears, which is
+ * why it is tested for containment rather than used as the value. Composed, not
+ * `document.activeElement`, for the reason every other focus read in the module
+ * is: inside a shadow root the ambient read is the shadow HOST, which the
+ * container never contains — the same defect pointing the other way.
+ *
  * Usage: `onfocusout={bubbleFocusLatch(() => bubble.contextMenuEl, (v) => (bubble.bubbleFocused = v))}`
  */
 export function bubbleFocusLatch(
@@ -340,13 +355,17 @@ export function bubbleFocusLatch(
 	setFocused: (focused: boolean) => void
 ): (e: FocusEvent) => void {
 	return (e: FocusEvent) => {
-		// Roving between the bubble's own buttons fires focusout for the button
-		// being left, so only clear once focus has genuinely left the container.
-		// Composed, not `e.target`: for a listener inside the bubble the target
-		// is the inner control, but a composed path stays correct if a host ever
-		// binds this across a shadow boundary.
-		const next = composedElementFromEvent(e);
-		if (next && getContainer()?.contains(next)) return;
+		// `relatedTarget`, NOT the event's own target — see the note above the
+		// signature. The handler is bound ON the container, so `focusout` only
+		// reaches it bubbling from a descendant, which makes the target a
+		// descendant by construction: any test on it is true for every event
+		// that can arrive here.
+		const next = e.relatedTarget;
+		// `instanceof Node` rather than a cast, for the reason
+		// `eventInsideContainer` gives: it is the guard that tells the checker
+		// `relatedTarget` is a node, and a focus destination that is not one
+		// cannot be inside the bubble either, so it falls through to the clear.
+		if (next instanceof Node && getContainer()?.contains(next)) return;
 		setFocused(false);
 	};
 }

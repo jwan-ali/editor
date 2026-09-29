@@ -50,8 +50,31 @@ export function createTableGridState(
 	// reason not to hand a proxy to a value the grid may reject.
 	let tableHover = $state.raw<{ rows: number; cols: number } | null>(null);
 
-	function insertTableFromGrid() {
-		const hover = tableHover;
+	/**
+	 * Insert the table for `cursor`, or for the pointer preview when the caller
+	 * names no cell.
+	 *
+	 * The parameter is the fix for a question the two-cursor rule already
+	 * answers everywhere ELSE. `TableGrid.svelte`'s `onclick` sits inside the
+	 * cell's own loop, so it knows exactly which cell the user activated — and
+	 * for a keyboard user that is the FOCUSED cell, because Enter/Space is
+	 * delegated to native button activation and the click therefore lands on the
+	 * focused button rather than on whatever the resting pointer happens to be
+	 * over. Reading the shared `tableHover` instead meant a keyboard user on
+	 * cell (1,1) with the pointer wandering over (7,1) inserted a 7×1 table:
+	 * the tab stop and the focus ring were on (1,1) and the insertion ignored
+	 * them, which is the exact failure `tableGridKeys`' Home/End is written NOT
+	 * to have (and the one its own comment names). Preferring the component's
+	 * `roving` instead would break the mirror case — a mouse click after the
+	 * pointer roamed — so the cell the event actually came from is the only
+	 * input that is right in both.
+	 *
+	 * The keydown arm in `tableGridKeys` below passes nothing, and correctly so:
+	 * it only runs when focus is on no button at all, so there is no focused cell
+	 * and the preview IS the cursor.
+	 */
+	function insertTableFromGrid(cursor: { rows: number; cols: number } | null = null) {
+		const hover = cursor ?? tableHover;
 		// Always clear the preview — even when there is no editor — so a
 		// failed/early attempt never leaves a stale highlight.
 		tableHover = null;

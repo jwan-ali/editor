@@ -33,17 +33,34 @@ export function clampLeft(left: number, width: number, viewportWidth: number): n
  *
  * A `clampLeft` round-trip in one expression, and it was written out at four
  * call sites across three files. `clampLeft` is a LEFT-edge clamp, so a centred
- * surface has to convert, clamp, and convert back — and `clampLeft` deliberately
- * pins to the margin when the surface is wider than the viewport, which through
- * a naive round-trip lands the centre at `margin + width / 2` and pushes half
- * the surface off the right edge. Doing the conversion here means that
- * edge case is decided once. The non-finite contract is `clampLeft`'s, and it
- * is what the callers were relying on when they hand-wrote the round-trip:
- * `NaNpx` would silently hide the surface.
+ * surface has to convert, clamp, and convert back, and doing the conversion here
+ * means every surface gets the same answer for the same inputs.
+ *
+ * **The too-wide case PINS rather than centres, and this docstring used to claim
+ * the opposite.** A surface wider than the viewport cannot fit with a margin at
+ * both edges, so something has to give. `clampLeft` puts the left edge on the
+ * margin, the round-trip turns that into a centre of `margin + width / 2`, and
+ * the rendered left edge is back on the margin — the surface hangs off the
+ * right, which is a decision, not an accident, and the same one every
+ * `.ed-panel` / `.ed-bubble` surface makes for the same input. (The alternative
+ * — centring on the viewport — overflows BOTH edges equally, which keeps the same
+ * amount of surface visible at each edge but loses the aligned left margin. The
+ * text said the pinned form "pushes half the surface off the right edge" as
+ * though centring avoided that; it moves the overflow rather than removing it.)
+ * The branch is unreachable in practice — the CSS `max-width` guards mean no
+ * surface reaches this width — and `placement.test.ts` pins the pinned value so
+ * it stays a decision rather than drifting back into an accident.
+ *
+ * The non-finite contract is `clampLeft`'s, because `NaNpx` would silently hide
+ * the surface, and it is what the callers were relying on when they hand-wrote
+ * the round-trip. It answers with the SAME pin rather than with a bare margin: a
+ * bare margin read as a centre puts the left edge at `margin - width / 2`, which
+ * is off-screen — a different answer to "I cannot measure this" than the branch
+ * below gives for the same question, on the same surface.
  */
 export function clampCenter(centerX: number, width: number, viewportWidth: number): number {
 	if (!Number.isFinite(centerX) || !Number.isFinite(width) || !Number.isFinite(viewportWidth)) {
-		return VIEWPORT_MARGIN_PX;
+		return Number.isFinite(width) ? VIEWPORT_MARGIN_PX + width / 2 : VIEWPORT_MARGIN_PX;
 	}
 	return clampLeft(centerX - width / 2, width, viewportWidth) + width / 2;
 }

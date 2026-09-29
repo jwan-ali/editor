@@ -41,7 +41,7 @@ import { pickImageFile, uploadAndInsertImage } from './upload';
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 import { editorMount, syncPortalTheme } from './menu-dom';
 import { liveEditor } from './panel-focus';
-import { isNavKey, wrapIndex } from './roving';
+import { isRovingNavKey, wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
 import { getSlashErrorHandler, getSlashUploadHandler } from './slash-handlers';
 import {
@@ -653,14 +653,26 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								exitSuggestion(view, slashCommandKey);
 								return true;
 							}
-							// `isNavKey` is the shared key SET; the modifier half is
-							// local and deliberately EXCLUDES shift, because shift is
-							// load-bearing for the Tab branch just above (Shift+Tab
-							// dismisses the suggestion without selecting) — so this is
-							// not a plain `isRovingNavKey` call. Spelling the set out here as
-							// a four-way enumeration is how a future navigation key
-							// would reach every panel and be dropped here.
-							if (isNavKey(event) && (event.ctrlKey || event.metaKey || event.altKey)) return false;
+							// `isRovingNavKey`, the SHARED modifier exemption, not a local
+							// three-way test. The module-wide rule is that a modified
+							// navigation key belongs to the browser or the OS —
+							// Shift+Arrow extends a text selection, Ctrl+Arrow moves by
+							// word, Alt+Arrow by line — and this is the one site that
+							// did not honour it, so Shift+Arrow / Shift+Home /
+							// Shift+End moved the highlighted row instead of extending
+							// the selection in the editor behind the palette.
+							//
+							// It used to be spelled locally and EXCLUDE shift, with a
+							// comment saying shift is load-bearing for the Tab branch.
+							// It is not: both `Tab` branches above already returned by
+							// the time this line runs, so the key reaching here is
+							// necessarily an arrow / Home / End. The exclusion bought
+							// the Tab branch nothing and cost every other navigation key
+							// its exemption. Both halves are shared now — key set AND
+							// modifier — so the module's one answer to "is this a
+							// navigation key we own?" cannot drift from the toolbar's,
+							// the table grid's, or a future panel's.
+							if (!isRovingNavKey(event)) return false;
 							if (event.key === 'ArrowDown') {
 								event.preventDefault();
 								stepSelectable(state, 1);

@@ -255,9 +255,10 @@ export function createFindState(opts: {
 	}
 
 	function toggleFindOption(option: 'case' | 'word' | 'regex') {
-		const cmds = findCommands();
-		if (!cmds) return;
 		if (option === 'regex') {
+			// No snapshot is taken on this path: `commitFindTerm` reads
+			// `findCommands()` itself, after the cancel.
+			if (!findCommands()) return;
 			cancelFindDebounce();
 			const next = !findRegex;
 			// The rollback restores the previous mode if the extension refuses
@@ -269,6 +270,13 @@ export function createFindState(opts: {
 		const hadPatternError = findPatternError;
 		flushFindTerm();
 		if (!hadPatternError && findPatternError) return;
+		// AFTER the flush, for the same reason `withFindCommand` reads its
+		// snapshot there: `editor.commands` freezes the plugin state it is built
+		// over, so a snapshot taken before the flush dispatches its
+		// `setPluginMeta` onto a transaction rooted in the pre-flush state — one
+		// transaction behind, and a throw if the document moved under it.
+		const cmds = findCommands();
+		if (!cmds) return;
 		if (option === 'case') {
 			findCaseSensitive = !findCaseSensitive;
 			cmds.setCaseSensitive(findCaseSensitive);
@@ -293,16 +301,35 @@ export function createFindState(opts: {
 	 * gated on it. The mirror `findTotal` is 0 for the frame between a
 	 * keystroke and the extension's storage read, and gating there would make
 	 * Enter/Shift+Enter a dead key for that frame.
+	 *
+	 * **The snapshot is taken AFTER the flush, and that ordering is the whole
+	 * contract.** `editor.commands` is a getter, not a stable handle: it builds
+	 * a fresh object closing over `state.tr` and `createChainableState({ state,
+	 * transaction: tr })`, and that `state` is a by-value copy — the plugin's
+	 * result set is frozen at ACCESS time. Reading it before `flushFindTerm()`
+	 * therefore hands the command a snapshot whose results belong to the
+	 * PREVIOUS term, and the four commands under this prologue act on exactly
+	 * that set (`goToNextResult` / `goToPreviousResult` / `replace` /
+	 * `replaceAll` each resolve their result list from the state they are
+	 * passed). Measured against the real client extension set
+	 * (`searchDebounceMs: 0`, so `setSearchTerm` applies immediately and the
+	 * extension's own `pendingTerm` safety net is null): searching "alpha",
+	 * typing "gamma" and pressing Enter selected 25–30 — an "alpha" — where
+	 * 19–24 is the "gamma" the counter had already published. On the first
+	 * search after opening the bar the stale result set is empty, so the
+	 * command returns `false` and Enter does nothing at all while the counter
+	 * reads "1/12". The gate and the action have to read the same frame, so
+	 * `requireMatch` below is likewise deliberately after the flush.
 	 */
 	function withFindCommand(
 		run: (cmds: NonNullable<ReturnType<typeof findCommands>>) => void,
 		{ requireMatch = false }: { requireMatch?: boolean } = {}
 	) {
 		if (findPatternError) return;
-		const cmds = findCommands();
-		if (!cmds) return;
 		flushFindTerm();
 		if (findPatternError) return;
+		const cmds = findCommands();
+		if (!cmds) return;
 		if (requireMatch && findTotal === 0) return;
 		run(cmds);
 		afterFindCommand();

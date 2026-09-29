@@ -148,10 +148,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * than the cap?" with the same comparison, under the one imported name. A second
  * name for a value the whole module shares is the exact shape of thing that
  * later drifts, even when it does not today.
+ *
+ * **Past the cap this returns TRUE, and that used to be the whole bug.** It is a
+ * SHAPE check — "is this a document node tree at all" — and it is not where the
+ * past-cap policy belongs, because a `false` here takes the WHOLE document down
+ * with it: `safeParseContent` turns that into `emptyDoc()`, so the truncation
+ * arms in `sanitizeExportImages` and `inlineLocalExportImages` below could never
+ * run for the one case they exist for, and a document nested 99 blockquotes deep
+ * exported as a valid, 200-OK, completely empty `.docx` while its own two
+ * docstrings promised the opposite ("it truncates the subtree so the export
+ * degrades instead of vanishing"). Accepting the unchecked remainder hands the
+ * past-cap decision back to the one place that has a real policy for it, which
+ * is what the two walkers below are.
  */
-
 function isContentNode(value: unknown, depth = 0): value is JSONContent {
-	if (depth > MAX_CONTENT_WALK_DEPTH) return false;
+	if (depth > MAX_CONTENT_WALK_DEPTH) return true;
 	if (!isRecord(value) || typeof value.type !== 'string') return false;
 	if (value.content !== undefined && !Array.isArray(value.content)) return false;
 	if (value.attrs !== undefined && !isRecord(value.attrs)) return false;
@@ -195,9 +206,11 @@ function safeParseContent(content: string): JSONContent {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(content);
-		// `isContentNode` walks the whole tree. It is depth-capped, but keep it
-		// inside the same try so any other surprise in an attacker-shaped
-		// document still degrades to an empty doc instead of a 500.
+		// `isContentNode` walks the whole tree, depth-capped — but past the cap it
+		// ACCEPTS the remainder, so a too-deep document still reaches the walkers
+		// below and is truncated there rather than replaced wholesale. Keep the
+		// call inside this try so any other surprise in an attacker-shaped document
+		// still degrades to an empty doc instead of a 500.
 		if (!isContentNode(parsed) || parsed.type !== 'doc') {
 			console.warn('Editor: stored content is not a valid document — exporting an empty document.');
 			return emptyDoc();

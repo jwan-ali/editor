@@ -361,6 +361,128 @@ describe('find state', () => {
 		s.destroy();
 	});
 
+	it('runs the result commands against the term the flush just pushed', () => {
+		// `editor.commands` is a GETTER, not a stable handle: tiptap builds a
+		// fresh object per access, closing over `state.tr` and a by-value copy
+		// of the editor state, so the extension's result set is frozen at the
+		// moment the property is read. `mockEditor`'s static `commands` object
+		// cannot model that, which is why this case drives its own: `generation`
+		// stands in for the plugin state, `setSearchTerm` is the flush's one
+		// transaction, and every result command records the generation it was
+		// built over.
+		//
+		// The order under test is the one in `withFindCommand`: flush FIRST, then
+		// read `editor.commands`. Read before the flush and the command acts on
+		// the PREVIOUS term's results — the caret steps to a match the counter
+		// no longer shows, and on the first search after opening the bar the
+		// stale result set is empty, so Enter does nothing at all.
+		let generation = 0;
+		const ranAt: Record<string, number[]> = {
+			goToNextResult: [],
+			goToPreviousResult: [],
+			replace: [],
+			replaceAll: []
+		};
+		const storage = {
+			currentIndex: -1,
+			results: [{ from: 1, to: 6 }],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const ed = {
+			storage: { findAndReplace: storage },
+			get commands() {
+				const at = generation;
+				return {
+					setSearchTerm: () => {
+						generation++;
+					},
+					setReplaceTerm: vi.fn(),
+					setCaseSensitive: vi.fn(),
+					setWholeWord: vi.fn(),
+					setUseRegex: vi.fn(),
+					clearSearch: vi.fn(),
+					goToNextResult: () => ranAt.goToNextResult.push(at),
+					goToPreviousResult: () => ranAt.goToPreviousResult.push(at),
+					replace: () => ranAt.replace.push(at),
+					replaceAll: () => ranAt.replaceAll.push(at)
+				};
+			},
+			state: { doc: { content: { size: 50 } } },
+			view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) }
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
+		// A pending debounced term is what makes the flush do work; with nothing
+		// armed the whole question is vacuous.
+		s.findTerm = 'gamma';
+		s.applyFindTermDebounced();
+		expect(generation).toBe(0);
+		s.stepFind(1);
+		s.replaceCurrent();
+		s.replaceAll();
+		// Every one of them ran against generation 1 — the term the flush pushed
+		// — not the 0 it would have inherited from a pre-flush read.
+		expect(ranAt.goToNextResult).toEqual([1]);
+		expect(ranAt.replace).toEqual([1]);
+		expect(ranAt.replaceAll).toEqual([1]);
+		s.destroy();
+	});
+
+	it('dispatches the option toggles onto the post-flush command snapshot', () => {
+		// Same ordering rule as `withFindCommand`, and the same reason a static
+		// mock cannot see it: a snapshot taken before `flushFindTerm()` dispatches
+		// its `setPluginMeta` onto a transaction rooted in the pre-flush state.
+		let generation = 0;
+		const ranAt: Record<string, number> = {};
+		const ed = {
+			storage: {
+				findAndReplace: {
+					currentIndex: -1,
+					results: [{ from: 1, to: 6 }],
+					caseSensitive: false,
+					wholeWord: false,
+					useRegex: false
+				}
+			},
+			get commands() {
+				const at = generation;
+				return {
+					setSearchTerm: () => {
+						generation++;
+					},
+					setReplaceTerm: vi.fn(),
+					setCaseSensitive: () => (ranAt.case = at),
+					setWholeWord: () => (ranAt.word = at),
+					setUseRegex: vi.fn(),
+					clearSearch: vi.fn(),
+					goToNextResult: vi.fn(),
+					goToPreviousResult: vi.fn(),
+					replace: vi.fn(),
+					replaceAll: vi.fn()
+				};
+			},
+			state: { doc: { content: { size: 50 } } },
+			view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) }
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
+		s.findTerm = 'gamma';
+		s.applyFindTermDebounced();
+		s.toggleFindOption('case');
+		expect(ranAt.case).toBe(1);
+		s.toggleFindOption('word');
+		expect(ranAt.word).toBe(1);
+		s.destroy();
+	});
+
 	it('stepFind is not gated on the match count, replace is', () => {
 		// The mirror `findTotal` is 0 until the pending term is flushed and the
 		// extension's storage is read. Enter/Shift+Enter must still reach the

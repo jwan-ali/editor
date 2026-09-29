@@ -276,6 +276,93 @@ describe('TableHandles.svelte', () => {
 		}
 	});
 
+	it('keeps the handles mounted when the pointer travels ONTO one of them', async () => {
+		// The shipped wiring, and the reason the gate needed the overlay half:
+		// `Editor.svelte` renders `TableHandles` as a SIBLING of the
+		// `.tiptap-editor` div it binds as `getContainerEl`, so `container
+		// .contains(handleButton)` is false for every handle. A gate that only
+		// asked "is the pointer inside the container" therefore answered NO for
+		// the handles themselves, ran `dropHandles()`, and unmounted the button
+		// the pointer was reaching — a click never landed, so the row/column
+		// bubble was unopenable by mouse (and by tap, which shares this
+		// handler on `onpointerdown`). The unconditional gate also made the
+		// `.tbl-handle, .tbl-bubble` early return below it unreachable, which is
+		// what a second assertion here pins.
+		//
+		// The container is a real element holding only the table, and the
+		// component is mounted on the body, exactly as the two are arranged in
+		// `Editor.svelte`.
+		const container = document.createElement('div');
+		const table = makeTable(2, 3);
+		container.appendChild(table);
+		document.body.appendChild(container);
+		const restore = withRects(
+			[table, ...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+			[
+				TABLE_RECT,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				CELL_RECT(0, 0),
+				CELL_RECT(50, 0),
+				CELL_RECT(100, 0),
+				CELL_RECT(0, 20),
+				CELL_RECT(50, 20),
+				CELL_RECT(100, 20)
+			]
+		);
+		const cellRef: Mount['cellRef'] = { el: table };
+		const { editor } = makeEditor(cellRef);
+		const instance = mount(TableHandles, {
+			target: document.body,
+			props: {
+				editor: null,
+				getEditor: () => editor,
+				runAction: vi.fn(),
+				getContainerEl: () => container
+			}
+		});
+		try {
+			await Promise.resolve();
+			// Premise, or the case below is vacuous: the handle really is
+			// outside the container, which is the topology under test.
+			expect(container.contains(handleButtons()[0]!)).toBe(false);
+
+			pointerMoveAt(60, 30, table.rows[1].cells[1]!);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(2);
+
+			// A REAL composed dispatch from the handle button — the browser
+			// targets the element under the pointer, and that is the value the
+			// window listener reads.
+			handleButtons()[0]!.dispatchEvent(
+				Object.assign(new Event('pointermove', { bubbles: true, composed: true }), {
+					clientX: -5,
+					clientY: 30,
+					buttons: 0
+				})
+			);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(2);
+			expect(document.body.querySelector('.tbl-preview')).not.toBeNull();
+
+			// The other half of the gate still has to work: a pointer on page
+			// chrome outside BOTH the container and the overlay still drops.
+			document.body.dispatchEvent(
+				Object.assign(new Event('pointermove', { bubbles: true, composed: true }), {
+					clientX: 900,
+					clientY: 900,
+					buttons: 0
+				})
+			);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(0);
+		} finally {
+			await unmount(instance);
+			restore();
+			container.remove();
+		}
+	});
+
 	it('retargets and clears handles from editor selection updates', async () => {
 		const m = await mountHandles();
 		pointerMove(60, 30);

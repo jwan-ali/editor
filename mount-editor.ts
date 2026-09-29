@@ -331,7 +331,14 @@ function buildEditorOptions(
 	const { initialValue, readonly, containerEl } = deps;
 	const editorAttributes: Record<string, string> = {
 		'aria-multiline': 'true',
-		'aria-label': deps.ariaLabelledby ? 'Rich text editor' : (deps.ariaLabel ?? 'Rich text editor')
+		// `||` for the label, not `??`. Per the accessible-name computation an
+		// EMPTY `aria-label` contributes nothing AND suppresses the name the
+		// content would otherwise supply, so a host that passes `ariaLabel=""`
+		// (legal per `types.ts` — it is an optional string) got a surface with no
+		// accessible name at all. The `ariaLabelledby` arm already collapsed
+		// "absent" to the literal; the two halves now agree, so the empty string
+		// takes the same route.
+		'aria-label': deps.ariaLabelledby || !deps.ariaLabel ? 'Rich text editor' : deps.ariaLabel
 	};
 	if (deps.ariaLabelledby) editorAttributes['aria-labelledby'] = deps.ariaLabelledby;
 	if (readonly) editorAttributes['aria-readonly'] = 'true';
@@ -587,6 +594,19 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			if (!deps.getMenus().enabled) return;
 			if (inTextField(e)) return;
 			const target = composedElementFromEvent(e);
+			// **In readonly this listener is on `document`, so the key can come
+			// from anywhere on the page**, and the two guards above only cover
+			// text fields and a FOREIGN contenteditable. A press on a plain
+			// button, a header link or any page chrome passed both, and then
+			// `pressBubbleTarget`'s container scoping correctly returned null —
+			// so the `?? contextTargetAtSelection(editor)` fallback read the
+			// editor's ABANDONED caret and opened its bubble in the middle of
+			// the document, while `preventDefault()` below ate the native
+			// context menu page-wide for a press that had nothing to do with
+			// this editor. Chrome is only chrome when it is not ours; in edit
+			// mode the listener is the wrapper, so everything that reaches here
+			// IS ours and this is the inert no-op it looks like.
+			if (readonly && target && !containerEl?.contains(target)) return;
 			const editable = target?.closest?.(CONTENTEDITABLE_SELECTOR);
 			if (editable && !containerEl?.contains(editable)) return;
 			// No press-section gate here — see `pressBubbleTarget`: the keyboard

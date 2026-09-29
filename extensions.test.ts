@@ -340,3 +340,82 @@ describe('extensions factories', () => {
 		expect(rendered).toContain('![a\\]b](</uploads/a%28b%29.png> "a \\"b\\"")');
 	});
 });
+
+describe('textAlign is re-gated on the render path', () => {
+	// `TextAlign` declares its attribute through `addAttributes`, and that
+	// attribute's `renderHTML` interpolates whatever the node carries straight
+	// into a `style` attribute. Every other audited attribute has a second gate
+	// on the way out; this one did not, which made the depth-capped store-time
+	// walk the only enforcement — and a document nested past
+	// `MAX_CONTENT_WALK_DEPTH` was never checked at all.
+	async function renderStyle(align: unknown, atDepth = 0): Promise<string | null> {
+		const editor = new Editor({
+			extensions: await createClientExtensions(),
+			content: nest(atDepth, {
+				type: 'paragraph',
+				attrs: { textAlign: align },
+				content: [{ type: 'text', text: 'a' }]
+			}) as JSONContent
+		});
+		try {
+			return editor.view.dom.querySelector('p')?.getAttribute('style') ?? null;
+		} finally {
+			editor.destroy();
+		}
+	}
+	function nest(depth: number, inner: unknown) {
+		let n = inner;
+		for (let i = 0; i < depth; i++) n = { type: 'blockquote', content: [n] };
+		return { type: 'doc', content: [n] };
+	}
+
+	it('keeps every allowlisted value', async () => {
+		for (const align of ['left', 'center', 'right', 'justify']) {
+			// jsdom normalises the declaration, hence the trailing `;`.
+			expect(await renderStyle(align)).toBe(`text-align: ${align};`);
+		}
+	});
+
+	it('emits no style at all for a value outside the allowlist', async () => {
+		// The override mirrors the shape it replaces, so the failure mode is "no
+		// alignment" rather than "wrong alignment".
+		expect(await renderStyle('center;background:url("https://evil.example/beacon")')).toBe(null);
+		expect(await renderStyle('url(x)')).toBe(null);
+		expect(await renderStyle(123)).toBe(null);
+		expect(await renderStyle('')).toBe(null);
+	});
+
+	it('gates the deep payload the store-time walk cannot reach', async () => {
+		// The whole point: past `MAX_CONTENT_WALK_DEPTH` `hasSafeContentAttributes`
+		// accepts the subtree uninspected, so this is the only gate standing
+		// between that document and a live style attribute.
+		expect(await renderStyle('center;background:url("https://evil.example/beacon")', 101)).toBe(
+			null
+		);
+		expect(await renderStyle('center', 101)).toBe('text-align: center;');
+	});
+
+	it('keeps the base extension’s own parseHTML behaviour', async () => {
+		// `safeTextAlign` reimplements the base's `addGlobalAttributes` rather
+		// than patching it (the only public route to the base's field is
+		// `this.parent`, which is tiptap internals). `types`, `default` and
+		// `parseHTML` are reproduced line for line, so this pins the half of the
+		// copy that has to keep matching upstream — a tiptap change to the
+		// `alignments` / `defaultAlignment` option shape fails HERE rather than
+		// silently reverting the gate the copy exists to install.
+		const editor = new Editor({
+			extensions: await createClientExtensions(),
+			content: '<p style="text-align: center">a</p><p style="text-align: sideways">b</p><p>c</p>'
+		});
+		try {
+			const ps = [...editor.view.dom.querySelectorAll('p')];
+			expect(ps[0]!.getAttribute('style')).toBe('text-align: center;');
+			// Not in `alignments` → the base falls back to `defaultAlignment`
+			// (null here), so the node carries no alignment at all.
+			expect(ps[1]!.getAttribute('style')).toBe(null);
+			expect(ps[2]!.getAttribute('style')).toBe(null);
+		} finally {
+			editor.destroy();
+		}
+	});
+});

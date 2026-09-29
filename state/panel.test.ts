@@ -119,7 +119,47 @@ describe('panel state', () => {
 		}
 	});
 
-	it('panelKeys: ignores INPUT targets for arrows, but Escape still closes', () => {
+	it('panelKeys: roves among the LINK panel’s own controls', () => {
+		// The `link` and `find` panels carry no `.ed-item` / `.ed-sw` / `.ed-clear`
+		// at all — their controls are `.ed-btn` / `.ed-in` / `.ed-ftgl`. The
+		// roving selector listed only the first two families, so `roveFocus`
+		// matched zero items while `handleMenuKeys` still preventDefault'ed and
+		// reported the key handled: ArrowDown on the link form's Apply button
+		// moved nothing and ate the keystroke. Every arrow key in two of the six
+		// panels was a dead key.
+		const p = makePanel();
+		const trg = document.createElement('button');
+		p.toggleMenu('link', trg);
+		const panel = document.createElement('div');
+		const apply = document.createElement('button');
+		apply.className = 'ed-btn ed-btn--sm';
+		const clear = document.createElement('button');
+		clear.className = 'ed-btn ed-btn--icon';
+		panel.append(apply, clear);
+		document.body.append(panel);
+		// `use:panel` is the only writer of `openPanelEl`, so bind through the
+		// action a mounted panel runs.
+		p.panelAction(panel as unknown as HTMLDivElement);
+
+		// The keydown originates on the focused control and bubbles, which is
+		// how a mounted panel's wrapper handler sees it.
+		const press = (key: string, from: HTMLElement) => {
+			const e = new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true });
+			from.dispatchEvent(e);
+			p.panelKeys(e);
+			return e;
+		};
+
+		apply.focus();
+		expect(press('ArrowDown', apply).defaultPrevented).toBe(true);
+		expect(document.activeElement).toBe(clear);
+		// Home jumps to the first rovable control from anywhere in the panel.
+		press('Home', clear);
+		expect(document.activeElement).toBe(apply);
+		panel.remove();
+	});
+
+	it('panelKeys: still ignores INPUT targets for arrows, but Escape still closes', () => {
 		const p = makePanel();
 		const trg = document.createElement('button');
 		p.toggleMenu('color', trg);

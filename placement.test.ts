@@ -78,15 +78,33 @@ describe('clampCenter', () => {
 
 	it('pins the wider-than-viewport case once, instead of at each call site', () => {
 		// `clampLeft` pins the LEFT edge to the margin when the surface cannot
-		// fit, so a naive round-trip puts the centre at `margin + width / 2` and
-		// hangs half the surface off the right edge. Here that is the contract.
+		// fit, so the round-trip puts the centre at `margin + width / 2` and the
+		// rendered left edge is back on the margin. PINNING, not centring, is the
+		// contract — and the docstring used to claim the opposite, describing the
+		// naive round-trip as the bug it was in fact already the answer to. The
+		// alternative overflows both edges equally; this pins one. The branch is
+		// unreachable in practice (the CSS `max-width` guards), so what matters
+		// here is that it stays a decision rather than drifting back by accident.
 		expect(clampCenter(500, 5000, 1000)).toBe(VIEWPORT_MARGIN_PX + 5000 / 2);
 	});
 
-	it('falls back to the margin on non-finite inputs (never NaNpx)', () => {
-		expect(clampCenter(NaN, 200, 1024)).toBe(VIEWPORT_MARGIN_PX);
+	it('answers the non-finite case with the SAME pin, not a bare margin', () => {
+		// A bare margin read as a CENTRE puts the left edge at
+		// `margin - width / 2` — off-screen — so the two "I cannot measure this"
+		// answers disagreed about where the box lands. One question, one answer.
+		expect(clampCenter(NaN, 200, 1024)).toBe(VIEWPORT_MARGIN_PX + 100);
+		expect(clampCenter(512, 200, NaN)).toBe(VIEWPORT_MARGIN_PX + 100);
+		// Width itself unmeasurable: there is no pin to express, so the bare
+		// margin is the only finite answer available.
 		expect(clampCenter(512, NaN, 1024)).toBe(VIEWPORT_MARGIN_PX);
-		expect(clampCenter(512, 200, NaN)).toBe(VIEWPORT_MARGIN_PX);
+		// Never NaN, whichever input is bad.
+		for (const bad of [
+			[NaN, NaN, 1024],
+			[512, 200, Infinity],
+			[NaN, 200, 1024]
+		]) {
+			expect(Number.isFinite(clampCenter(bad[0]!, bad[1]!, bad[2]!))).toBe(true);
+		}
 	});
 });
 

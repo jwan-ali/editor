@@ -16,7 +16,8 @@ import {
 	handleMenuKeys,
 	isNavKey,
 	isRovingNavKey,
-	isTypingTarget
+	isTypingTarget,
+	bubbleFocusLatch
 } from './roving';
 
 function moduleSources(ext: string): { base: string; source: string }[] {
@@ -245,6 +246,49 @@ describe('the navigation key set is spelled once', () => {
 			}
 		}
 		expect(offenders).toEqual([]);
+	});
+
+	it('derives the MODIFIER exemption only in roving.ts', () => {
+		// The other half of the same single-answer claim, and the one with a live
+		// instance: the slash palette spelled `isNavKey(event) && (ctrlKey ||
+		// metaKey || altKey)` locally, excluding shift, with a comment saying
+		// shift is load-bearing for its Tab branch. Both Tab branches above that
+		// line already returned, so the key reaching it is necessarily an arrow /
+		// Home / End — and Shift+Arrow moved the highlighted row instead of
+		// extending the selection in the editor behind the palette. A local
+		// modifier test on a NAVIGATION key is the drift this fence exists for,
+		// and unlike the arrow prefix above it has no legitimate re-spelling: a
+		// caller that wants the key set with different modifier handling calls
+		// `isNavKey` directly.
+		//
+		// **The offence is the PAIR, and the fence requires both halves.** A bare
+		// `ctrlKey || metaKey` scan is not this rule: `mount-editor.ts`'s three
+		// modifier COMBO branches (Ctrl+F, Ctrl+K, the portal bridge) and the
+		// palette's own `modified` binding for Tab/Enter all read the same way
+		// and all answer a genuinely different question — "is this a modified
+		// shortcut?", not "is this a modified navigation key?". Deriving the
+		// allowance from a set that OVERLAPS the violation is how the editable-
+		// selector fence once went blind, so the two halves are required here and
+		// the non-vacuity assertion below proves the extractor still sees both.
+		const NAV_SIGNAL =
+			/isNavKey|isRovingNavKey|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|['"]Home['"]|['"]End['"]/;
+		const MODIFIER_TEST = /(ctrlKey|metaKey|altKey)\s*\|\|/;
+		const offenders: string[] = [];
+		let modifierTestsSeen = 0;
+		for (const { base, source } of [...moduleSources('.ts'), ...moduleSources('.svelte')]) {
+			if (base === 'roving.ts') continue;
+			for (const [i, raw] of source.split('\n').entries()) {
+				const line = raw.trim();
+				if (line.startsWith('//') || line.startsWith('*') || line.startsWith('<!--')) continue;
+				if (!MODIFIER_TEST.test(line)) continue;
+				modifierTestsSeen++;
+				if (NAV_SIGNAL.test(line)) offenders.push(`${base}:${i + 1}: ${line}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+		// Non-vacuity: the pattern must still match somewhere in the module, or a
+		// rename would leave this fence permanently green and matching nothing.
+		expect(modifierTestsSeen).toBeGreaterThan(0);
 	});
 
 	it('the two halves agree on every key, and the modifier exemption is the only difference', () => {
@@ -683,5 +727,66 @@ describe('isTypingTarget (shared skip-while-typing guard)', () => {
 		expect(isTypingTarget(plain)).toBe(false);
 		expect(isTypingTarget(null)).toBe(false);
 		plain.parentElement!.remove();
+	});
+});
+
+describe('bubbleFocusLatch', () => {
+	/** The two states the latch must be able to reach. The handler is bound ON
+	 * the container (as both bubbles do), so every `focusout` that reaches it
+	 * bubbles from a DESCENDANT — which is why the event's own target cannot
+	 * answer the question, and why a version of this test written against
+	 * `e.target` passes while the clear branch is unreachable. */
+	function make(html: string): HTMLElement {
+		const tpl = document.createElement('template');
+		tpl.innerHTML = html;
+		return tpl.content.firstElementChild as HTMLElement;
+	}
+	function setup() {
+		const bubble = make('<div><button id="b1"></button><button id="b2"></button></div>');
+		const outside = make('<input>');
+		document.body.append(bubble, outside);
+		let focused = false;
+		const onFocusOut = bubbleFocusLatch(
+			() => bubble,
+			(v) => (focused = v)
+		);
+		bubble.addEventListener('focusin', () => (focused = true));
+		bubble.addEventListener('focusout', onFocusOut as EventListener);
+		const rove = (from: Element, to: Element | null) =>
+			from.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: to }));
+		return {
+			bubble,
+			b1: bubble.querySelector('#b1')!,
+			b2: bubble.querySelector('#b2')!,
+			outside,
+			rove,
+			get focused() {
+				return focused;
+			}
+		};
+	}
+
+	it('keeps the latch set while roving between the bubble’s own buttons', () => {
+		const t = setup();
+		t.b1.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+		expect(t.focused).toBe(true);
+		t.rove(t.b1, t.b2);
+		expect(t.focused).toBe(true);
+		t.rove(t.b2, t.b1);
+		expect(t.focused).toBe(true);
+	});
+
+	it('clears once focus genuinely leaves the bubble', () => {
+		const t = setup();
+		t.b1.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+		t.rove(t.b1, t.outside);
+		expect(t.focused).toBe(false);
+	});
+
+	it('clears on a null relatedTarget — focus lost to <body> or a removed node', () => {
+		const t = setup();
+		t.b1.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+		t.rove(t.b1, null);
+		expect(t.focused).toBe(false);
 	});
 });

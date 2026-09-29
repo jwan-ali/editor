@@ -107,7 +107,20 @@ export function runContextAction(
 	// strips geometry itself; this fallback exists for programmatic callers
 	// (handle bubbles, tests) that dispatch without a menu — never a silent
 	// no-op, never a guessed route in the state path.
-	if (!ctx.type && typeof ctx.el !== 'undefined') {
+	//
+	// The test is the SAME set the fallback reads, not a near neighbour of it.
+	// It asked `typeof ctx.el !== 'undefined'` while the fallback two lines below
+	// is keyed on `href` / `src` — so a link- or image-bearing dispatch that
+	// passed neither warned nothing and silently resolved to `'link'` / `'image'`
+	// anyway, which is exactly the "new anchor hiding behind the fallback" the
+	// warning exists to prevent. `RunContextActionCtx.type` is declared optional
+	// precisely so JS/programmatic callers can omit it, so the unguarded shape is
+	// the one this seam invites.
+	const carriesAnchor =
+		typeof ctx.el !== 'undefined' ||
+		typeof ctx.href !== 'undefined' ||
+		typeof ctx.src !== 'undefined';
+	if (!ctx.type && carriesAnchor) {
 		if (import.meta.env.DEV) console.warn(missingContextTypeWarning(id));
 	}
 	// Strip a runtime `ctx.editor` (the type omits it, but JS callers can

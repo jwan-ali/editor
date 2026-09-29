@@ -679,6 +679,14 @@ describe('wireEditorInstance', () => {
 		// containment-checked; and it deliberately carries NO press-section
 		// gate, because a bubble a host restricted to hover/click would
 		// otherwise be unreachable without a pointer.
+		//
+		// The chrome case needs a REAL `view.domAtPos` answer, because the bug
+		// it guards lived in the `?? contextTargetAtSelection(editor)` fallback
+		// rather than in `pressBubbleTarget`: the fallback reads the editor's
+		// selection, so it is only reachable if resolving a position actually
+		// works. The shared stub's `view` is `{}`, so that call throws into its
+		// own `catch { return null }` and this case passed for the wrong reason
+		// — with a working view it returns the abandoned caret's link.
 		const deps = makeDeps({
 			readonly: true,
 			getMenus: () =>
@@ -688,15 +696,35 @@ describe('wireEditorInstance', () => {
 					image: { event: 'handle', edit: [], readonly: [] }
 				}) as never
 		});
+		// A link the editor's caret "rests on" — a real `domAtPos` answer, so
+		// the fallback is reachable and the scoping is what has to stop it.
+		const stale = document.createElement('a');
+		stale.setAttribute('href', 'https://stale.example');
+		stale.textContent = 'stale';
+		deps.containerEl?.appendChild(stale);
+		const inner = document.createElement('div');
+		inner.appendChild(stale);
+		(editorStub as unknown as { view: { domAtPos: () => { node: unknown } } }).view = {
+			domAtPos: () => ({ node: inner })
+		};
 		await trackedWireEditorInstance(deps);
-		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		const ctx = deps.bubble as unknown as {
+			openContextMenu: ReturnType<typeof vi.fn>;
+			refreshContextMenu: ReturnType<typeof vi.fn>;
+		};
 		const chrome = document.createElement('a');
 		chrome.setAttribute('href', 'https://chrome.example');
 		document.body.appendChild(chrome);
-		chrome.dispatchEvent(
-			new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true })
-		);
+		const chromeKey = new KeyboardEvent('keydown', {
+			key: 'ContextMenu',
+			bubbles: true,
+			cancelable: true
+		});
+		chrome.dispatchEvent(chromeKey);
 		expect(ctx.openContextMenu).not.toHaveBeenCalled();
+		// The native menu is not eaten either: a press that had nothing to do
+		// with this editor must reach the browser.
+		expect(chromeKey.defaultPrevented).toBe(false);
 		chrome.remove();
 
 		// Inside the container, with a section that no press may open: the

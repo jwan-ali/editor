@@ -229,14 +229,54 @@ describe('TableGrid', () => {
 
 	it('clicking a cell inserts that size and closes the panel', async () => {
 		const { insertTable, close } = await mountGrid();
-		// Hover first: `insertTableFromGrid` reads the hover preview, which is
-		// what a real click is preceded by.
+		// Hover first, the way a real click is preceded — and note the assertion
+		// below is about the CLICKED cell, not this one.
 		cell(3, 5).dispatchEvent(new MouseEvent('mouseenter'));
 		await tick();
 		cell(3, 5).click();
 		await tick();
 		expect(insertTable).toHaveBeenCalledWith({ rows: 3, cols: 5, withHeaderRow: true });
 		expect(close).toHaveBeenCalled();
+	});
+
+	it('inserts the cell the click came from, not the one the pointer is resting on', async () => {
+		// The two-cursor rule the module states — and the one `tableGridKeys`'s
+		// Home/End already honours by reading the FOCUSED row. The insert read
+		// the shared `tableHover` instead, which is the pointer's value: a
+		// keyboard user focused on (1,1) with the pointer wandering over (7,1)
+		// inserted a 7×1 table while the tab stop and focus ring were still on
+		// (1,1).
+		//
+		// `tableGridKeys` delegates Enter/Space to NATIVE button activation, so in
+		// a browser the click lands on the focused button. jsdom does not
+		// synthesise a click from a keypress on a `<button>`, so the click is
+		// dispatched on the focused cell here — which is the state that
+		// delegation produces, and the state under test.
+		const { insertTable, grid } = await mountGrid();
+		cell(1, 1).focus();
+		await tick();
+		// Pointer wanders off the focused cell.
+		cell(7, 1).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		expect(grid.tableHover).toEqual({ rows: 7, cols: 1 });
+		// The activation a native Enter produces: a click on the FOCUSED cell.
+		cell(1, 1).click();
+		await tick();
+		expect(insertTable).toHaveBeenCalledWith({ rows: 1, cols: 1, withHeaderRow: true });
+	});
+
+	it('a mouse click after the pointer roamed still inserts the clicked cell', async () => {
+		// The mirror case, and the reason the fix reads the event's cell rather
+		// than preferring the component's `roving` cursor: a pointer user who
+		// focuses one cell and then moves to another must get the one they click.
+		const { insertTable } = await mountGrid();
+		cell(2, 2).focus();
+		await tick();
+		cell(4, 6).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		cell(4, 6).click();
+		await tick();
+		expect(insertTable).toHaveBeenCalledWith({ rows: 4, cols: 6, withHeaderRow: true });
 	});
 
 	it('names the panel for assistive tech', async () => {
