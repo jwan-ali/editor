@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildLanguageOptions, compareLanguageLabels, GROUP_ORDER } from './code-languages';
+import {
+	buildLanguageOptions,
+	compareLanguageLabels,
+	GROUP_OF,
+	GROUP_ORDER,
+	type LangGroup
+} from './code-languages';
 
 // The `common` bundle ids (superset of what the editor actually loads)
 // plus the three ops-y grammars registered individually in
@@ -110,6 +116,27 @@ describe('buildLanguageOptions', () => {
 			// have no header at all.
 			expect(GROUP_ORDER[GROUP_ORDER.length - 1]).toBe('Other');
 			expect(new Set(GROUP_ORDER).size).toBe(GROUP_ORDER.length);
+		});
+
+		it('lists EVERY group the catalog actually uses', () => {
+			// The missing half of the two-way `LABELS ↔ GROUP_OF` fence above.
+			// `buildLanguageOptions` iterates `GROUP_ORDER`, so a group added to
+			// `GROUP_OF` and forgotten here is not a compile error and not a
+			// missing row: its ids fall into the trailing "Other" bucket. That is
+			// exactly the silent relocation the constant's own comment claimed to
+			// prevent, and it shipped because the comment was the only thing
+			// standing in for the check.
+			//
+			// Asserted here as well as warned in DEV, because a DEV warning is
+			// invisible in a test run that does not assert on `console.warn`.
+			const used = new Set(Object.values(GROUP_OF));
+			expect(GROUP_ORDER).toEqual(expect.arrayContaining([...used]));
+			// And the converse: a listed group nobody uses renders as an empty
+			// header in the menu.
+			for (const group of GROUP_ORDER) {
+				if (group === 'Other') continue;
+				expect(used.has(group as LangGroup), `${group} is in GROUP_ORDER but unused`).toBe(true);
+			}
 		});
 	});
 });

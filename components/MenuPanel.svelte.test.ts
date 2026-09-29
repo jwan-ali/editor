@@ -123,13 +123,35 @@ describe('MenuPanel.svelte', () => {
 		await unmount(m.instance);
 	});
 
-	it('renders the empty state as a dialog, not an empty menu', async () => {
+	it('renders the empty state as a dialog, and announces it from an ALWAYS-MOUNTED region', async () => {
+		// The empty state used to BE the `role="status"` element, inside the
+		// `{#if}` that renders it — so the live region and its text mounted in
+		// the same frame, and a region that is not already in the accessibility
+		// tree when the text arrives announces nothing. A block-type or align
+		// menu configured with zero items opened as a silently-labelled dialog.
+		//
+		// The region now lives OUTSIDE the branch and only its body is
+		// conditional, which is the same pattern as `FindPanel`'s `.ed-count`,
+		// the slash popup's `.sc-live` and the editor's load status — the module
+		// states the rule three times after getting it wrong three times.
 		const m = mountMenu();
 		await tick();
+		// Premise: the region exists while the menu is POPULATED. If it were
+		// inside the `{#if}` it would not be here yet, and the empty state would
+		// have nothing to announce into.
+		const live = m.root.querySelector('[aria-live="polite"]');
+		expect(live, 'live region must exist before the empty state does').not.toBeNull();
+		expect(live?.textContent?.trim()).toBe('');
+
 		m.props.items = [];
 		await tick();
 		expect(m.root.getAttribute('role')).toBe('dialog');
-		expect(m.root.querySelector('.ed-item--empty')?.getAttribute('role')).toBe('status');
+		// The visible empty state is present and NOT itself a live region.
+		const empty = m.root.querySelector('.ed-item--empty');
+		expect(empty?.textContent?.trim()).toBe('No options');
+		expect(empty?.getAttribute('role')).toBeNull();
+		// The already-mounted region is what carries the announcement.
+		expect(live?.textContent?.trim()).toBe('No options');
 		await unmount(m.instance);
 	});
 

@@ -529,8 +529,23 @@
 			<div class="ed-skel-bar ed-w-60"></div>
 			<div class="ed-skel-bar ed-w-66"></div>
 		</div>
-		<span class="ed-sr-only" role="status">Loading editor…</span>
 	{/if}
+
+	<!-- Load status lives OUTSIDE the `{:else if !ready}` branch, and the BRANCH
+	     is what is conditional. A live region and its text mounting in the same
+	     frame announce nothing: the region has to already exist when the text
+	     arrives. So the always-mounted span carries a conditional body — the
+	     same pattern as `FindPanel`'s `.ed-count` and the slash popup's
+	     `.sc-live`, and the module states the rule three separate times after
+	     getting it wrong three times. While this was inside the branch, a
+	     screen-reader user got no "Loading editor…" at all on a cold tiptap
+	     chunk load; the only signal was `aria-busy` on `.tiptap-wrap`, which
+	     most AT treats as a wait hint rather than an announcement. Empty (not
+	     `&nbsp;`) when ready — the span is `ed-sr-only`, so there is no layout
+	     to hold. -->
+	<span class="ed-sr-only" role="status" aria-atomic="true"
+		>{#if !ready && !loadFailed}Loading editor…{/if}</span
+	>
 
 	<TooltipOverlay {tooltip} />
 	<span class="ed-sr-only" aria-live="polite" aria-atomic="true">{bubble.liveMessage}</span>

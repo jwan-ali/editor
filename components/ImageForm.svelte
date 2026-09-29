@@ -43,13 +43,16 @@
 	const closeOnEscape = escapeToClose(() => onclose());
 </script>
 
-<!-- `ed-form--link` is the two-field dialog's layout modifier, but the compact
-     row rules are written as `.ed-form--link.ed-form--compact`, so a single-field
-     form has to carry both to get them. Renaming the pair is a CSS change; this
-     note records the coupling until then. -->
+<!-- `ed-form--compact` alone. This form is a SINGLE field: it has no link, no
+     second input and no `.ed-form-open` anchor, so it carries no `ed-form--link`
+     — that class is the two-field link dialog's layout modifier (column
+     direction, and the action-row normalization in `editor-floating.css`).
+     The compact width rules used to be written `.ed-form--link.ed-form--compact`,
+     which forced this form to wear the link modifier for no reason; they are
+     now keyed on `--compact`, the axis the width actually depends on. -->
 <form
 	novalidate
-	class="ed-form ed-form--link ed-form--compact"
+	class="ed-form ed-form--compact"
 	onsubmit={(event) => {
 		event.preventDefault();
 		apply();

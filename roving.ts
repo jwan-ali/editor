@@ -13,28 +13,47 @@ export function wrapIndex(index: number, length: number, delta: number): number 
 	return (((index + delta) % length) + length) % length;
 }
 
-/** Rove focus among buttons matching `selector` inside `container`.
- * Disabled / hidden items are skipped — landing on them looks like stuck focus.
- * Exception: TipWrap's disabled-action proxy (`span.ed-tbc[tabindex="0"]`,
- * a plain focusable span exposing the tip + label — see TipWrap.svelte)
- * stays rovable. It is the keyboard path to the tip + label of an action
- * whose inner button left tab order; every other aria-disabled item still
- * skips. */
-export function roveFocus(
-	container: HTMLElement | null,
-	selector: string,
-	current: Element | null,
-	dir: 1 | -1
-): void {
-	if (!container) return;
-	const items = [...container.querySelectorAll<HTMLElement>(selector)].filter((el) => {
+/** The rovable items of `container`, in DOM order, with everything the user
+ * cannot land on filtered out. Extracted so {@link handleMenuKeys} can ask the
+ * emptiness question BEFORE deciding to consume a keystroke, and so the answer
+ * is computed once per keypress instead of once to decide and again to act. */
+function rovingItems(container: HTMLElement | null, selector: string): HTMLElement[] {
+	if (!container) return [];
+	// `hidden`, `inert` and `aria-disabled` are the three ways an item is
+	// present-but-unlandable. The TipWrap proxy is the one `aria-disabled` item
+	// that STAYS rovable — it is the keyboard path to the tip + label of an
+	// action whose inner button left the tab order (see `isTipProxy`).
+	return [...container.querySelectorAll<HTMLElement>(selector)].filter((el) => {
 		if (el.hasAttribute('disabled')) return false;
 		if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false;
 		if (isInert(el)) return false;
 		if (el.getAttribute('aria-disabled') === 'true' && !isTipProxy(el)) return false;
 		return true;
 	});
-	if (!items.length) return;
+}
+
+/** Rove focus among buttons matching `selector` inside `container`.
+ * Disabled / hidden items are skipped — landing on them looks like stuck focus.
+ * Exception: TipWrap's disabled-action proxy (`span.ed-tbc[tabindex="0"]`,
+ * a plain focusable span exposing the tip + label — see TipWrap.svelte)
+ * stays rovable. It is the keyboard path to the tip + label of an action
+ * whose inner button left tab order; every other aria-disabled item still
+ * skips.
+ *
+ * Returns whether focus actually MOVED. "There was nothing to rove to" is a
+ * distinct answer from "moved", and the caller has to be able to tell them
+ * apart: `handleMenuKeys` reports a keystroke as consumed, so returning `true`
+ * for a no-op swallows the key from both the page and the editor. Both falsy
+ * states reach here — a null container, and a live one whose filter matched
+ * nothing (every row momentarily disabled). */
+export function roveFocus(
+	container: HTMLElement | null,
+	selector: string,
+	current: Element | null,
+	dir: 1 | -1
+): boolean {
+	const items = rovingItems(container, selector);
+	if (!items.length) return false;
 	// Resolve inner targets (lucide <svg>/paths inside a button): focus may
 	// sit on a descendant, so rove from the closest matching ancestor instead
 	// of restarting at first/last. `try` because `closest` is a DOM API a host
@@ -54,11 +73,12 @@ export function roveFocus(
 	// Roving-tabindex convention: from nowhere, Down lands first, Up lands last.
 	if (idx === -1) {
 		items[dir === 1 ? 0 : items.length - 1]?.focus();
-		return;
+		return true;
 	}
 	const next = wrapIndex(idx, items.length, dir);
-	if (next < 0) return;
+	if (next < 0) return false;
 	items[next]?.focus();
+	return true;
 }
 
 /** Handle Escape inside a floating panel: close and refocus trigger. */
@@ -75,15 +95,15 @@ export function handleEscape(
 }
 
 /** Focus the first/last rovable item (Home/End). Shared so every floating
- * surface jumps identically; skips disabled/hidden via `roveFocus`. */
+ * surface jumps identically; skips disabled/hidden via `roveFocus`.
+ * Returns whether focus moved — see `roveFocus`. */
 export function focusEdge(
 	container: HTMLElement | null,
 	selector: string,
 	edge: 'first' | 'last'
-): void {
-	if (!container) return;
+): boolean {
 	// From nowhere, dir 1 lands first and dir -1 lands last — reuse it.
-	roveFocus(container, selector, null, edge === 'first' ? 1 : -1);
+	return roveFocus(container, selector, null, edge === 'first' ? 1 : -1);
 }
 
 /** TipWrap's disabled-action proxy (see TipWrap.svelte): a focusable span
@@ -162,6 +182,25 @@ export const ROVE_BUTTON_SELECTOR = 'button, .ed-tbc[tabindex="0"]';
 /** Rove selector for the selection-bubble action row: bubble buttons, the
  * link-card actions, and the same TipWrap disabled proxies. */
 export const BUBBLE_ROVE_SELECTOR = '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex="0"]';
+
+/** Rove selector for the bubble's link PREVIEW CARD, which is a different
+ * surface from the action row: its first child is the link itself.
+ *
+ * `BUBBLE_ROVE_SELECTOR` covered `.ed-linkcard-act` but not the `a`, so arrows
+ * walked the action buttons and skipped the URL entirely — the one thing the
+ * card exists to show, and the "test before applying" affordance. It was
+ * reachable by Tab-in alone, and `handleMenuKeys` closes the surface on Tab, so
+ * in practice it was not reliably reachable at all.
+ *
+ * This is a per-surface selector rather than an addition to
+ * `BUBBLE_ROVE_SELECTOR` because that one is shared with the two action
+ * toolbars, where there is no link and must be none. It stays a SELECTOR
+ * (roving the card's children) rather than dropping the card out of roving
+ * entirely: the card is `role="dialog"` because a toolbar's
+ * `aria-orientation`/child-management model is the wrong one for a surface that
+ * leads with a link, not because arrow keys should be dead inside it. */
+export const BUBBLE_CARD_ROVE_SELECTOR =
+	'.ed-linkcard a[href], .ed-linkcard-act, .ed-tbc[tabindex="0"]';
 
 /**
  * Is this a navigation key that a floating surface should rove on?
@@ -252,18 +291,30 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	}
 	if (isNavKey(e) && !isRovingNavKey(e)) return false;
 	if (typeof document === 'undefined') return false;
-	// Null container, null CONSUMPTION. `focusEdge`/`roveFocus` both early-return
-	// on null, so without this the Home/End and arrow branches below would
-	// `preventDefault()` and report `true` having moved no focus — swallowing a
-	// keystroke the browser or the host still needed, which is worse than not
-	// handling it. Reachable: the panel slot can name a menu whose `openPanelEl`
-	// has not been bound yet, or has just been released by a displaced panel's
-	// unmount while the keydown that closed it is still being dispatched.
+	// NOTHING TO ROVE TO, NOTHING CONSUMED.
+	//
+	// The contract is that a keydown handler which consumes a key has actually
+	// consumed it, and a roving key is only consumed when there is something to
+	// rove to. Both falsy states are checked here, and they are different: a
+	// null container (the panel slot can name a menu whose `openPanelEl` has not
+	// been bound yet, or has just been released by a displaced panel's unmount
+	// while the keydown that closed it is still dispatching) and a LIVE
+	// container whose filter matched nothing.
+	//
+	// The second is the one that kept arriving after the null guard was added:
+	// a menu whose rows are all momentarily disabled — a find-family panel
+	// mid-upload, the `Whole word` state that disables its neighbours, a host
+	// whose `menus` config resolves to no actions. `preventDefault()` plus
+	// `return true` there swallowed the keystroke from the page AND the editor:
+	// nothing scrolled, nothing focused, and the key never reached the document.
+	//
+	// Checking up front also means the items are collected ONCE per keypress
+	// rather than once to decide and again inside `focusEdge`/`roveFocus`.
 	//
 	// Escape and Tab are deliberately ABOVE this guard: both close the surface,
 	// and both still work with a null container, so they must not be refused.
 	// `handleBubbleKeys` has always carried the same guard for the same reason.
-	if (!opts.container) return false;
+	if (!rovingItems(opts.container ?? null, opts.itemSelector).length) return false;
 	if (e.key === 'Home' || e.key === 'End') {
 		e.preventDefault();
 		focusEdge(opts.container, opts.itemSelector, e.key === 'Home' ? 'first' : 'last');
@@ -299,14 +350,24 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
  */
 export function handleBubbleKeys(
 	e: KeyboardEvent,
-	opts: { container: HTMLElement | null; close: () => void; focusDocument: () => void }
+	opts: {
+		container: HTMLElement | null;
+		close: () => void;
+		focusDocument: () => void;
+		/**
+		 * Rove selector override, for a bubble surface that is not the plain
+		 * action row. The link preview card passes {@link BUBBLE_CARD_ROVE_SELECTOR}
+		 * so arrows reach the URL it leads with; the action row takes the default.
+		 */
+		itemSelector?: string;
+	}
 ): boolean {
 	if (isTypingTarget(e.target)) return false;
 	if (!opts.container) return false;
 	const wasEscape = e.key === 'Escape';
 	const consumed = handleMenuKeys(e, {
 		container: opts.container,
-		itemSelector: BUBBLE_ROVE_SELECTOR,
+		itemSelector: opts.itemSelector ?? BUBBLE_ROVE_SELECTOR,
 		close: opts.close,
 		trigger: null,
 		arrows: 'both'

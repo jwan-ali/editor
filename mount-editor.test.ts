@@ -51,7 +51,6 @@ vi.mock('@tiptap/core', async (importOriginal) => {
 });
 
 const { wireEditorInstance } = await import('./mount-editor');
-const { MAX_CONTENT_WALK_DEPTH } = await import('./safe-content');
 const activeInstances: { teardown: () => void }[] = [];
 async function trackedWireEditorInstance(
 	deps: Parameters<typeof wireEditorInstance>[0]
@@ -993,49 +992,39 @@ describe('handlePaste / handleDrop', () => {
 		expect(onImageFiles).toHaveBeenCalledTimes(1);
 	});
 
-	it('stops descending at MAX_CONTENT_WALK_DEPTH, and still finds the text', async () => {
-		// What the cap actually bounds, stated precisely because it is easy to
-		// assume the opposite: it bounds how far the walk DESCENDS, not whether
-		// text can be found. `textContent` is transitive, so the node at the cap
-		// already reports everything below it — which is why the answer here is
-		// still "there is text", and why that is the CORRECT answer for "does
-		// this payload also carry text?" (a payload is mixed iff any text exists
-		// in it, at any depth).
+	it('finds text anywhere in the payload, however deep', async () => {
+		// What the answer has to be, stated precisely because it is easy to
+		// assume the opposite: "does this payload also carry text?" is a question
+		// about the WHOLE payload, not about the top of it. `textContent` is
+		// transitive, so a single read on the parsed root answers it at any
+		// depth — a payload is mixed iff any text exists in it.
 		//
-		// The cap exists to bound the walk, and the walk used to recurse to the
-		// stack limit. It is now the module's single `MAX_CONTENT_WALK_DEPTH`
-		// asked the same way as every other tree walker (`depth > cap`); it used
-		// to be a bare literal `64` with `depth >= 64` and a comment claiming it
-		// matched that precedent, which it did not.
-		const { onImageFiles, props } = await wire();
-		const depth = MAX_CONTENT_WALK_DEPTH + 40;
-		const beyondCap = `${'<div>'.repeat(depth)}deep text${'</div>'.repeat(depth)}`;
 		// Text present ⇒ mixed payload ⇒ the default paste still runs, so the
 		// user's text is inserted rather than swallowed.
-		expect(props.handlePaste({}, { clipboardData: payload([image('a.png')], beyondCap) })).toBe(
-			false
-		);
+		const { onImageFiles, props } = await wire();
+		const depth = 4000;
+		const beyondAnyReasonableCap = `${'<div>'.repeat(depth)}deep text${'</div>'.repeat(depth)}`;
+		expect(
+			props.handlePaste({}, { clipboardData: payload([image('a.png')], beyondAnyReasonableCap) })
+		).toBe(false);
 		expect(onImageFiles).toHaveBeenCalledTimes(1);
 	});
 
-	it('caps the number of nodes it visits rather than the answer it reaches', async () => {
-		// The property that makes the cap a bound at all, and the ONLY payload
-		// shape that can reach it: because `textContent` is transitive, any node
-		// with text below it reports that text, so the walk returns on the first
-		// node whenever there is any text at all. It only descends — and so only
-		// ever hits the cap — for a payload with NO text anywhere, which is
-		// exactly the attacker-shaped one the cap is for.
+	it('costs ONE textContent read whatever the payload, in DEPTH and in BREADTH', async () => {
+		// This replaced an iterative, depth-capped walk that read `textContent`
+		// at every node it visited — a walk that provably could not change its
+		// own answer. Its first node was the parsed root, and `textContent` is
+		// transitive, so any text anywhere returned on the first read and a
+		// payload with no text anywhere made every descendant's read empty too,
+		// which made `return true` unreachable. The descent was defending an
+		// invariant, and the depth cap it imported was guarding the wrong axis:
+		// the cheap way to make a fully attacker-controlled payload expensive is
+		// BREADTH (N shallow `<div><img></div>` reps), and that never approached
+		// any depth cap while costing N reads per image paste.
 		//
-		// `textContent` is read once per visited node, so counting reads counts
-		// the walk. The assertion is that the count is INDEPENDENT of the payload
-		// depth rather than a specific integer: a visitor can count the walk's
-		// own overhead here, but the property that matters is that a 10x deeper
-		// payload costs the same. With the cap lifted the second number is
-		// ~10x the first, which is exactly what this catches.
-		//
-		// 140 and 1400 rather than 500 and 5000, for the jsdom parse cost the
-		// previous depths cost at the top of this `describe` — the 10x RATIO is
-		// what carries the assertion, and it is preserved exactly.
+		// So the property to pin is stronger than the old one: the read count is
+		// 1 — not merely depth-independent — and stays 1 for a payload that is
+		// both deep AND wide. A per-node walk fails this at both.
 		const original = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
 		let reads = 0;
 		Object.defineProperty(Node.prototype, 'textContent', {
@@ -1046,23 +1035,24 @@ describe('handlePaste / handleDrop', () => {
 			}
 		});
 		try {
-			async function walkDepth(depth: number) {
+			async function countReads(html: string) {
 				reads = 0;
 				const { props, onImageFiles } = await wire();
-				// Empty nesting: no text at any level, so the walk must descend.
-				expect(
-					props.handlePaste({}, { clipboardData: payload([image('a.png')], '<div>'.repeat(depth)) })
-				).toBe(true);
+				// No text anywhere, so the walk — had there still been one — would
+				// have had to descend the whole tree instead of short-circuiting.
+				expect(props.handlePaste({}, { clipboardData: payload([image('a.png')], html) })).toBe(
+					true
+				);
 				expect(onImageFiles).toHaveBeenCalledTimes(1);
 				return reads;
 			}
-			const shallow = await walkDepth(MAX_CONTENT_WALK_DEPTH + 40);
-			const deep = await walkDepth((MAX_CONTENT_WALK_DEPTH + 40) * 10);
-			// Both are capped, and the cost is the SAME — not merely bounded.
-			expect(shallow).toBe(deep);
-			// Sanity that the counter is really counting the walk, and that the
-			// walk is not trivially short-circuiting on the first node.
-			expect(shallow).toBeGreaterThan(1);
+			const depth = 140;
+			const wide = '<div><img src="x"></div>'.repeat(400);
+			// Independent of depth, independent of breadth, and the same number
+			// for both. `wire()` and the paste path touch `textContent` nowhere
+			// else, so this counts exactly the payload inspection.
+			expect(await countReads('<div>'.repeat(depth) + wide + '</div>'.repeat(depth))).toBe(1);
+			expect(await countReads(wide)).toBe(1);
 		} finally {
 			if (original) Object.defineProperty(Node.prototype, 'textContent', original);
 		}

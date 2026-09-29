@@ -4,10 +4,17 @@
 // `raf-coalesce.ts` owns frames; nothing owned timeouts, so roughly eight sites
 // hand-rolled the same two lines — `if (timer !== undefined) clearTimeout(timer)`
 // then reassign — and a few of them came in byte-identical PAIRS inside one
-// file (the bubble's measure and viewport passes, the hover tracker's open and
-// grace timers, the upload state's status and re-arm timers). The pairs are the
-// part worth removing: they are the same code written twice in the same scope,
-// so a fix to one is a silent miss on the other.
+// file (the hover tracker's open and grace timers, the tooltip's delay, the
+// find bar's debounce, the image picker's fallback/ceiling/focus-grace trio,
+// `upload.ts`'s two fetch/ceiling timeouts). The pairs are the part worth
+// removing: they are the same code written twice in the same scope, so a fix to
+// one is a silent miss on the other.
+//
+// (`ContextBubble`'s measure and viewport passes are NOT in that list — they are
+// FRAMES, and `raf-coalesce.ts` enumerates them as its own. The upload state's
+// status fade is ONE timer that re-arms itself from its own callback, not a
+// pair. Both were wrong here, and an audit following the pointer would have
+// gone looking for timeouts that do not exist.)
 //
 // This is deliberately a HANDLE, not a coalescer. A timeout site does not
 // collapse a burst — it replaces — so there is nothing to coalesce, and the

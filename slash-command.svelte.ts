@@ -433,6 +433,27 @@ export type SlashCommandPopupState = {
 	announcedIndex?: number;
 };
 
+/** The ONE catalog item whose command opens a picker.
+ *
+ * Identity, not the title. `isImageUploadingRow` used to match on
+ * `title === IMAGE_COMMAND_TITLE`, which the constant above was introduced to
+ * keep in sync with the visible label — and that fixed drift between the label
+ * and the sentinel while leaving the real hole open: the catalog is a
+ * documented host extension point (`addOptions`, and `internals` re-exports
+ * `slashCommands` for exactly that), so a host adding its own command titled
+ * `Image` matched too. During any pick + upload, BOTH rows rendered disabled,
+ * BOTH were skipped by the arrow/Home/End navigation, and BOTH refused to run —
+ * a command the user could plainly see became unrunnable for the whole duration
+ * of an unrelated upload, with the only explanation a spinner on the other row.
+ *
+ * A module-level reference to the shipped Image entry is stable across the
+ * filtering `filterCommands` does (it sorts and maps, never clones), so identity
+ * is exact and needs no host cooperation.
+ */
+const IMAGE_COMMAND_ITEM: SlashCommandItem = slashCommands.find(
+	(item) => item.title === IMAGE_COMMAND_TITLE
+) as SlashCommandItem;
+
 /** True when the row is the Image command mid-upload — keyboard and
  * pointer selection must skip it (a second pick would hit the
  * single-flight guard). Self-contained so the list component and the
@@ -441,7 +462,7 @@ export function isImageUploadingRow(
 	state: Pick<SlashCommandPopupState, 'items' | 'uploading'>,
 	index: number
 ): boolean {
-	return Boolean(state.uploading) && state.items[index]?.title === IMAGE_COMMAND_TITLE;
+	return Boolean(state.uploading) && state.items[index] === IMAGE_COMMAND_ITEM;
 }
 
 /** Keep keyboard + live-region indices together — one setter so a future

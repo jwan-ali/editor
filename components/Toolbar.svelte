@@ -423,13 +423,12 @@
 	)}
 	<!-- Shared wrapper (see TipWrap) so the uploading state stays
 	     keyboard-reachable with its tip while the inner button is disabled. -->
-	<TipWrap tip={imageLabel} disabled={imageUploading} label={imageLabel}>
+	<TipWrap tip={imageLabel} disabled={imageUploading} label={imageLabel} busy={imageUploading}>
 		<button
 			type="button"
 			class="ed-tbb"
 			disabled={imageUploading}
 			aria-label={imageLabel}
-			aria-busy={imageUploading}
 			onclick={pickImage}
 		>
 			{#if imageUploading}

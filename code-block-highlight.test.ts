@@ -715,4 +715,50 @@ describe('warmExtraGrammars step gate', () => {
 		await Promise.resolve();
 		expect(dispatch).toHaveBeenCalledTimes(1);
 	});
+
+	it('finds a code block in EVERY legal parent, table cells included', async () => {
+		// The depth cap was off by one in the direction that mattered. `codeBlock`
+		// is a BLOCK node, so its parent is always `doc`, `blockquote`,
+		// `listItem`, `taskItem` or `tableCell` — and a cell is
+		// `doc > table > tableRow > tableCell`, TWO container hops, not one. The
+		// cap's own docstring counted `tableCell` as depth 1, so with the cap at
+		// 3 a code block inside a table cell was invisible: a saved or pasted
+		// PowerShell/nginx block in a cell never warmed its grammar and rendered
+		// through `highlightAuto` forever.
+		//
+		// Every one of these is asserted rather than the depth constant, because
+		// a test that reads the constant cannot fail when the constant is wrong.
+		const parents: [label: string, path: string[]][] = [
+			['doc', ['doc', 'codeBlock']],
+			['blockquote', ['doc', 'blockquote', 'codeBlock']],
+			['bulletList > listItem', ['doc', 'bulletList', 'listItem', 'codeBlock']],
+			['taskList > taskItem', ['doc', 'taskList', 'taskItem', 'codeBlock']],
+			['table > tableRow > tableCell', ['doc', 'table', 'tableRow', 'tableCell', 'codeBlock']]
+		];
+		for (const [label, path] of parents) {
+			resetGrammarMemo();
+			const dispatch = vi.fn();
+			// Build the path outside-in as a real nested node tree, so the depth
+			// the walker sees is the depth the schema imposes.
+			let node = fakeNode('codeBlock');
+			for (let i = path.length - 2; i >= 0; i--) node = fakeNode(path[i], [node]);
+			const editor = {
+				isDestroyed: false,
+				state: {
+					tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
+					doc: Object.assign(node, {
+						nodeAt: () => ({ attrs: { language: 'powershell' } })
+					})
+				},
+				view: { dispatch }
+			} as never;
+			// No transaction: the one-shot `onCreate` probe, which is the full
+			// document walk. A step that carried the code block would be gated on
+			// the slice instead, and the slice walk has the same cap.
+			warmExtraGrammars(editor);
+			await ensureExtraGrammars();
+			await Promise.resolve();
+			expect(dispatch, label).toHaveBeenCalledTimes(1);
+		}
+	});
 });

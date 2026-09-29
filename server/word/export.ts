@@ -160,6 +160,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * degrades instead of vanishing"). Accepting the unchecked remainder hands the
  * past-cap decision back to the one place that has a real policy for it, which
  * is what the two walkers below are.
+ *
+ * The three structural lines are the SHARED shape check, and they are shared
+ * rather than restated: `hasSafeContentAttributes` in `safe-content.ts` walks the
+ * same trees with the same rules, and it used to carry NO shape guard at all —
+ * so `{"type":"doc","content":"x"}` threw an uncaught `TypeError` out of one
+ * walker and returned `false` out of the other. Two walkers over one JSON must
+ * not disagree about malformed input; that is the whole reason this module has a
+ * `safe-content` sibling. (It adds a `marks` array check, since the audit
+ * iterates `marks` and the export does not.)
  */
 function isContentNode(value: unknown, depth = 0): value is JSONContent {
 	if (depth > MAX_CONTENT_WALK_DEPTH) return true;

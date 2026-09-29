@@ -197,8 +197,9 @@ const ALIGN_PROBE_ORDER: AlignKey[] = ['justify', 'right', 'center', 'left'];
  * changing an answer.
  *
  * The node half is reproduced verbatim: the same `range >= to - from` coverage
- * rule, and the same `empty`-selection short-circuit, from the same
- * `Math.max(from, pos)` / `Math.min(to, pos + node.nodeSize)` arithmetic.
+ * rule, the same `empty`-selection short-circuit, the same
+ * `Math.max(from, pos)` / `Math.min(to, pos + node.nodeSize)` arithmetic, and
+ * tiptap's own non-block guard (see the body).
  */
 function activeAligns(editor: Editor): Set<string> {
 	const { from, to, empty } = editor.state.selection;
@@ -213,7 +214,20 @@ function activeAligns(editor: Editor): Set<string> {
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const covered = new Map<string, number>();
 	editor.state.doc.nodesBetween(from, to, (node, pos) => {
-		if (node.isText) return;
+		// `!node.isText` AND `node.isBlock`. The node half of the equivalence is
+		// "reproduced verbatim" above, and verbatim includes tiptap's own
+		// `if (!type && !node.isBlock) return` — the mark branch is keyed on a
+		// null type, so it never took that guard, but the NODE branch reads
+		// straight off `node.attrs` for any non-text node. Skipping only text
+		// nodes therefore admits a non-BLOCK node carrying `textAlign`, which
+		// `isNodeActive` would not, and the two would disagree.
+		//
+		// The second clause is currently unreachable: `TextAlign` is configured
+		// for `['heading', 'paragraph']` and both are blocks, and
+		// `toolbar.align.test.ts` pins the mark half of that premise. It is
+		// cheap, and it makes the reproduction claim true rather than
+		// approximately true.
+		if (node.isText || !node.isBlock) return;
 		const value = node.attrs.textAlign;
 		if (typeof value !== 'string' || !value) return;
 		present.add(value);

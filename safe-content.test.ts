@@ -31,6 +31,52 @@ describe('hasSafeContentAttributes', () => {
 		expect(hasSafeContentAttributes({ type: 'doc' })).toBe(true);
 	});
 
+	it('returns FALSE for a malformed tree instead of throwing', () => {
+		// `internals.ts` exports this as the supported seam for a host with a
+		// custom image path, which is exactly where it gets pointed at
+		// `JSON.parse(hostJson)` — so a malformed document has to come back as
+		// `false`. It used to throw: no shape guard, so `(node.content ?? [])
+		// .every(...)` blew up on a non-array `content` and on a null child.
+		//
+		// The sibling walker in the DOCX exporter (`isContentNode`) already
+		// answered these with `false`, and two walkers over the same trees must
+		// not disagree about the same input.
+		const malformed: unknown[] = [
+			{ type: 'doc', content: 'x' },
+			{ type: 'doc', content: [null] },
+			{ type: 'doc', content: [{ type: 'paragraph', content: 'x' }] },
+			{ type: 'doc', content: [{ type: 'paragraph', attrs: 'nope' }] },
+			{ type: 'doc', content: [{ type: 'text', text: 'x', marks: 'nope' }] },
+			{ type: 'doc', content: [{ type: 'text', text: 'x', marks: [null] }] },
+			{ type: 'doc', content: [{ type: 'text', text: 'x', marks: [{ type: 'link' }] }] },
+			null,
+			undefined,
+			'not a document',
+			42,
+			[]
+		];
+		for (const value of malformed) {
+			let threw: unknown = null;
+			let answer: unknown = null;
+			try {
+				answer = hasSafeContentAttributes(value as never);
+			} catch (error) {
+				threw = error;
+			}
+			expect(threw, JSON.stringify(value) ?? String(value)).toBeNull();
+			expect(answer, JSON.stringify(value) ?? String(value)).toBe(false);
+		}
+		// The benign shapes still pass, so the guard is not simply refusing
+		// everything.
+		expect(hasSafeContentAttributes({ type: 'doc' } as never)).toBe(true);
+		expect(
+			hasSafeContentAttributes({
+				type: 'doc',
+				content: [{ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: '/a' } }] }]
+			} as never)
+		).toBe(true);
+	});
+
 	it('rejects an unsafe link destination at any depth', () => {
 		const link = (href: string) => ({
 			type: 'text',

@@ -148,7 +148,7 @@ export function createHoverTracker(opts: {
 					// pointer leaves the link entirely (which is the only remaining
 					// route to `clearHover`). The `isFormOpen()` arm is the easiest to
 					// hit — click a link, close its form with Escape, and the link is
-					// un-hoverable from then on. One `disarm()` on the way out keeps
+					// un-hoverable from then on. One `abort()` on the way out keeps
 					// every arm reading the same question.
 					const abort = () => {
 						clearHover();

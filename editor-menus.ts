@@ -113,7 +113,13 @@ export const editorMenus = {
 		// `handle`: the Notion-style row/column handles (TableHandles.svelte)
 		// own the table UX — no caret-triggered bubble. When a handle selects
 		// a band, the bubble shows that band's actions from `edit` below,
-		// filtered by row/column (see ContextBubble).
+		// filtered against the ROW_BAND_IDS / COLUMN_BAND_IDS lists in
+		// `TableHandles.svelte` (`resolveBandActions`).
+		//
+		// It said "see ContextBubble" and there is no band filter in that
+		// component at all — it renders a flat action list. The band filter, and
+		// therefore the reason `mergeOrSplit` appears in this `edit` list but
+		// never in a row/column band, lives entirely in the handles file.
 		event: 'handle',
 		edit: [
 			'addRowBefore',
@@ -510,6 +516,10 @@ export function isCopyAction(id: string): boolean {
  * can be overridden the same way — prefer a new id unless replacing
  * deliberately. Throws when `action.id` is missing or the action has no
  * implementation.
+ *
+ * The returned disposer is safe to call in ANY order, any number of times, and
+ * a disposer that has already been superseded still does its job — see
+ * {@link registrationStack}.
  */
 export function registerContextAction(action: ContextMenuAction): () => void {
 	if (!action || typeof action.id !== 'string' || !action.id) {
@@ -542,18 +552,75 @@ export function registerContextAction(action: ContextMenuAction): () => void {
 	) {
 		throw new Error('Editor: registerContextAction has an unknown palette.');
 	}
-	const previous = contextMenuRegistry[action.id];
+	// ONE stack per id, and the registry entry is always its TOP.
+	//
+	// The single captured `previous` this replaced could be abandoned. Two
+	// registrations of one id, disposed in registration order — the normal
+	// teardown order for two hosts, or one host effect re-running:
+	//   A registers `open` → previous = builtIn, installs A1, disposer dA
+	//   B registers `open` → previous = A1,   installs B1, disposer dB
+	//   dA() → the entry is B1, not A1 → gave up SILENTLY, taking `builtIn` with it
+	//   dB() → restores its own `previous`, i.e. A1
+	// After both hosts are gone the Open action is a dead callback, permanently
+	// overriding the built-in, with no error and no log. The guard that stopped
+	// A clobbering B is exactly what lost the built-in.
+	//
+	// A stack fixes it in the same shape: removing a superseded registration
+	// leaves the top (still B) in place, and emptying the stack falls back to
+	// `builtInActions`. Disposal order stops mattering — LIFO, FIFO and
+	// interleaved all converge, and a double-dispose is a no-op because the
+	// entry is no longer on the stack.
+	const stack = registrationStack(action.id);
 	const installed = Object.freeze({ ...action });
+	stack.push(installed);
 	contextMenuRegistry[action.id] = installed;
 	return () => {
-		if (contextMenuRegistry[action.id] !== installed) return;
-		if (previous) contextMenuRegistry[action.id] = previous;
+		// Re-read the stack from the map rather than closing over the array. A
+		// captured reference survives `unregisterContextAction` deleting the
+		// entry, and a disposer would then splice a stack nothing owns any more
+		// and restore a top that the explicit call was asked to remove.
+		const live = registrationStacks.get(action.id);
+		if (!live) return;
+		const at = live.indexOf(installed);
+		if (at < 0) return;
+		live.splice(at, 1);
+		// The registry follows the new top, whoever that is. This is what keeps a
+		// MIDDLE removal from disturbing a newer registration, and what lets the
+		// last removal see an empty stack and reach the built-in.
+		const top = live[live.length - 1];
+		if (top) {
+			contextMenuRegistry[action.id] = top;
+			return;
+		}
+		registrationStacks.delete(action.id);
+		const builtIn = builtInActions.get(action.id);
+		if (builtIn) contextMenuRegistry[action.id] = builtIn;
 		else delete contextMenuRegistry[action.id];
 	};
 }
 
-/** Remove a previously registered action. Built-in entries are restored. */
+/** Live registrations per id, oldest first. Module-private bookkeeping for
+ * `registerContextAction`'s disposer chain; the id's stack is created on demand
+ * and deleted again when it empties, so it holds nothing for a module that never
+ * registers anything. */
+const registrationStacks = new Map<string, ContextMenuAction[]>();
+
+function registrationStack(id: string): ContextMenuAction[] {
+	let stack = registrationStacks.get(id);
+	if (!stack) {
+		stack = [];
+		registrationStacks.set(id, stack);
+	}
+	return stack;
+}
+
+/** Remove a previously registered action. Built-in entries are restored.
+ *
+ * Resets the id's registration STACK as well as the entry: a pending disposer
+ * for a superseded registration would otherwise find itself still on the stack
+ * and restore a top that this call was asked to remove. */
 export function unregisterContextAction(id: string): void {
+	registrationStacks.delete(id);
 	const builtIn = builtInActions.get(id);
 	if (builtIn) contextMenuRegistry[id] = builtIn;
 	else delete contextMenuRegistry[id];

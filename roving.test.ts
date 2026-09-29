@@ -680,13 +680,68 @@ describe('handleMenuKeys (shared floating-menu contract)', () => {
 		}
 	});
 
-	it('still consumes Home/End for a live container with no matches', () => {
-		// The guard is about the CONTAINER, not about the item list: a mounted
-		// panel whose rows have not rendered is a real roving surface that owns
-		// the key, and swallowing Home there would break the browser's own
-		// document-end jump.
-		const container = row(0);
-		for (const key of ['Home', 'End']) {
+	it('consumes NOTHING for a live container with nothing rovable in it', () => {
+		// The guard is about whether there is anything to ROVE TO, not about
+		// whether a container object exists. A null container was the obvious
+		// case and got a guard; a live container whose rows all filter out is
+		// the same defect one render away, and it was still consuming.
+		//
+		// Two shapes, both real: a mounted panel whose rows have not rendered
+		// yet, and — the one that bites — a menu whose rows are all MOMENTARILY
+		// disabled (a find-family panel mid-upload, the `Whole word` state that
+		// disables its neighbours, a host whose `menus` config resolves to no
+		// actions). `preventDefault()` plus a `true` there swallowed the
+		// keystroke from the page AND the editor: focus did not move, and the
+		// browser's own document jump on Home/End never ran either. A dead key
+		// is strictly worse than an unhandled one, which still lets the host or
+		// the browser act on it.
+		for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
+			// (a) a container with nothing matching the selector at all
+			const empty = row(0);
+			{
+				const e = new KeyboardEvent('keydown', { key, cancelable: true });
+				expect(
+					handleMenuKeys(e, {
+						container: empty,
+						itemSelector: 'button',
+						close: vi.fn(),
+						trigger: null
+					}),
+					`empty / ${key}`
+				).toBe(false);
+				expect(e.defaultPrevented, `empty / ${key}`).toBe(false);
+			}
+			empty.remove();
+
+			// (b) rows present, every one of them unlandable
+			const disabled = row(0);
+			for (const b of Array.from(disabled.querySelectorAll('button'))) {
+				b.setAttribute('aria-disabled', 'true');
+			}
+			{
+				const e = new KeyboardEvent('keydown', { key, cancelable: true });
+				expect(
+					handleMenuKeys(e, {
+						container: disabled,
+						itemSelector: 'button',
+						close: vi.fn(),
+						trigger: null
+					}),
+					`disabled / ${key}`
+				).toBe(false);
+				expect(e.defaultPrevented, `disabled / ${key}`).toBe(false);
+			}
+			disabled.remove();
+		}
+	});
+
+	it('still consumes the roving keys when there IS something to rove to', () => {
+		// The other side of the guard above, so the fix cannot pass by simply
+		// never consuming: a populated menu owns Home/End/arrows, and reporting
+		// `false` there would let the browser scroll the page out from under an
+		// open menu.
+		const container = row(3);
+		for (const key of ['Home', 'End', 'ArrowDown', 'ArrowUp']) {
 			const e = new KeyboardEvent('keydown', { key, cancelable: true });
 			expect(
 				handleMenuKeys(e, {

@@ -19,6 +19,7 @@
 	import {
 		bubbleFocusLatch,
 		handleBubbleKeys,
+		BUBBLE_CARD_ROVE_SELECTOR,
 		CONTENTEDITABLE_SELECTOR,
 		TEXT_FIELD_SELECTOR
 	} from '../roving';
@@ -70,6 +71,12 @@
 	);
 	const isLink = $derived(bubble.contextMenu?.type === 'link');
 	const isImage = $derived(bubble.contextMenu?.type === 'image');
+	// The link PREVIEW card: a link target whose edit form is not open. It was a
+	// template `{@const}` only, which meant `bubbleKeys` (script scope) could
+	// not ask which surface it was on — and the card needs a different roving
+	// selector from the action row. Hoisted so both the template and the key
+	// handler read one definition.
+	const showCard = $derived(isLink && !bubble.contextLinkOpen);
 	const liveHref = $derived(bubble.linkHref || bubble.contextMenu?.href || '');
 	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
 	// ONE definition of "may this target be opened", because the answer is
@@ -127,6 +134,16 @@
 	// missed any `menus` change that kept the action count identical, and every
 	// content swap tore down + rebuilt the ResizeObserver and cancelled the
 	// pending measure frame.
+	//
+	// What it does and does not cover, stated exactly: it joins action IDS, so
+	// it catches a `menus` change that adds or removes an action, and it does
+	// NOT catch one that keeps the same ids and swaps a label or an icon. That
+	// case self-heals through the ResizeObserver below (a wider label changes
+	// the measured width) in any environment that has one; where
+	// `ResizeObserver` is undefined the effect returns early and a label-only
+	// swap would leave the cached `bubbleW` stale. Widening the key to the
+	// labels and icons is the fix if that ever matters; quoting it as "catches
+	// any `menus` change" is not true, and this comment used to.
 	const contentKey = $derived(
 		[
 			isLink,
@@ -259,7 +276,11 @@
 		handleBubbleKeys(e, {
 			container: bubble.contextMenuEl,
 			close: () => bubble.close(),
-			focusDocument: () => focusEditor(getEditor())
+			focusDocument: () => focusEditor(getEditor()),
+			// The card is not the action row: it leads with the link, and the
+			// default selector has no `a` in it, so arrows walked the action
+			// buttons and skipped the URL the card exists to show.
+			itemSelector: showCard ? BUBBLE_CARD_ROVE_SELECTOR : undefined
 		});
 	}
 
@@ -312,10 +333,16 @@
 	// stable across scroll-repositions (which only move x/y), so a legit
 	// flash survives scrolling but never leaks onto a new anchor.
 	type CopiedFlash = { id: string; el: HTMLElement | null; extra: string };
-	// `$state.raw`: replaced wholesale on every flash (never a field write), and
-	// read three times PER ACTION PER RENDER by `copiedFor` — a plain `$state`
-	// would deep-proxy the literal and charge a `get` trap on each of those, on
-	// the bubble's hottest render path.
+	// `$state.raw`: replaced wholesale on every flash and never field-written.
+	// A plain `$state` would deep-proxy the literal, so the read in `copiedFor`
+	// would cost a `get` trap on the bubble's hottest render path.
+	//
+	// The count used to be quoted as "three times PER ACTION PER RENDER", which
+	// is what a reader would size a performance decision on. `copiedFor`
+	// short-circuits on `copied?.id !== actionId` before its only remaining
+	// read, so it costs AT MOST one read per call. The `raw` choice is right for
+	// the reason above either way; the stated measurement was not, and a wrong
+	// number in a comment about a hot path is worse than none.
 	let copied = $state.raw<CopiedFlash | null>(null);
 	// `createTimeout` — see `state/defer.ts`. `flashCopied` REPLACES the flash
 	// window on every copy (a second copy of a different action restarts the
@@ -589,7 +616,6 @@
 {/snippet}
 
 {#if bubble.contextMenu && (actions.length > 0 || tableActions.length > 0)}
-	{@const showCard = isLink && !bubble.contextLinkOpen}
 	{@const showForm =
 		(bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') &&
 		bubble.contextLinkOpen}

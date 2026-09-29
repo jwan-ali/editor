@@ -9,7 +9,7 @@
  * falls into a trailing "Other" group so nothing ever disappears.
  */
 
-type LangGroup = 'General' | 'Web' | 'Data' | 'Ops';
+export type LangGroup = 'General' | 'Web' | 'Data' | 'Ops';
 
 /** Grammar id → display label. Ids not listed here keep their raw id. */
 const LABELS: Record<string, string> = {
@@ -78,8 +78,13 @@ const LABELS: Record<string, string> = {
 
 /** Canonical group per grammar — each id lives in exactly one group (ids
  * absent here land in "Other"). Only ids that actually exist in the loaded
- * grammars produce options — the selector filters by `lowlight.listLanguages()`. */
-const GROUP_OF: Record<string, LangGroup> = {
+ * grammars produce options — the selector filters by `lowlight.listLanguages()`.
+ *
+ * Exported (like `GROUP_ORDER` beside it) so the completeness fence below and
+ * `code-languages.test.ts` can assert the two agree. It is a data table, not
+ * behaviour, so there is no encapsulation to protect — and while it was private
+ * the ONLY thing connecting a new group to the render order was a comment. */
+export const GROUP_OF: Record<string, LangGroup> = {
 	plaintext: 'General',
 	diff: 'General',
 	markdown: 'General',
@@ -188,7 +193,16 @@ export interface LanguageOption {
 
 /** Render order for the language menu's group headers. Single source of
  * truth — the menu (`code-block-highlight.ts`) reads this instead of its
- * own copy, so a regrouping can't drift between the catalog and the menu. */
+ * own copy, so a regrouping can't drift between the catalog and the menu.
+ *
+ * "Canonical" is only true because of the DEV fence below it, which was the
+ * missing half. `buildLanguageOptions` iterates THIS array, so any group added
+ * to the `LangGroup` union and used in `GROUP_OF` but forgotten here is not an
+ * error and not a missing row: its ids fall through to the `[...available]
+ * .filter(id => !seen.has(id))` "Other" bucket at the end. That is precisely
+ * the silent relocation the comment here used to claim was prevented, and the
+ * existing two-way `LABELS ↔ GROUP_OF` fence could not see it — it checks
+ * membership in the two maps, not in the render order. */
 export const GROUP_ORDER: readonly (LangGroup | 'Other')[] = [
 	'General',
 	'Web',
@@ -196,6 +210,29 @@ export const GROUP_ORDER: readonly (LangGroup | 'Other')[] = [
 	'Ops',
 	'Other'
 ] as const;
+
+// The order fence. Without it `GROUP_ORDER` was called canonical and was not:
+// a group present in `GROUP_OF` but absent here compiled, shipped, and quietly
+// moved every one of its languages under "Other".
+if (import.meta.env.DEV) {
+	for (const group of new Set(Object.values(GROUP_OF))) {
+		if (!(GROUP_ORDER as readonly string[]).includes(group)) {
+			console.warn(
+				`Editor: code-languages group "${group}" is used by GROUP_OF but missing from GROUP_ORDER — its languages render under "Other".`
+			);
+		}
+	}
+	// The converse reads as a question a reader will ask anyway: a group in the
+	// render order that nothing uses is a stale heading in the menu.
+	for (const group of GROUP_ORDER) {
+		if (group === 'Other') continue;
+		if (!Object.values(GROUP_OF).includes(group)) {
+			console.warn(
+				`Editor: code-languages GROUP_ORDER lists "${group}" but no language uses it — it renders as an empty group header.`
+			);
+		}
+	}
+}
 
 /** One row in the grouped language menu: a non-focusable group header or a
  * selectable language item. Headers carry only the group; items carry the
@@ -216,15 +253,9 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 	const options: LanguageOption[] = [];
 	const seen = new Set<string>();
 
-	const pushOther = (value: string) => {
-		if (seen.has(value) || !available.has(value)) return;
-		seen.add(value);
-		options.push({ value, label: LABELS[value] ?? value, group: 'Other' });
-	};
-
-	// GROUP_ORDER is canonical (not Object.keys(GROUPS)): a later group
-	// addition must not silently drift menu order. `isGroup` narrows so the
-	// lookup needs no `as LangGroup`.
+	// GROUP_ORDER is the render order (not `Object.keys(GROUPS)`), and the DEV
+	// fence above is what makes it canonical — see its comment for what happens
+	// without it. `isGroup` narrows so the lookup needs no `as LangGroup`.
 	const isGroup = (g: LangGroup | 'Other'): g is LangGroup => g !== 'Other';
 	for (const group of GROUP_ORDER) {
 		if (!isGroup(group)) continue;
@@ -240,9 +271,16 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 	}
 
 	// Loaded grammars not mentioned in the catalog (or future additions)
-	// stay visible under "Other" instead of silently vanishing.
-	const rest = [...available].filter((id) => !seen.has(id)).sort(compareLanguageLabels);
-	for (const id of rest) pushOther(id);
+	// stay visible under "Other" instead of silently vanishing. The `filter` is
+	// what keeps this from re-adding every catalogued id a second time, and it
+	// is also what makes the `pushOther` helper's two guards redundant — the
+	// helper re-checked `!seen.has(value)` and `available.has(value)`, which
+	// this filter and its own source already guarantee, so it had no branch any
+	// caller could reach.
+	for (const id of [...available].filter((id) => !seen.has(id)).sort(compareLanguageLabels)) {
+		seen.add(id);
+		options.push({ value: id, label: LABELS[id] ?? id, group: 'Other' });
+	}
 
 	return options;
 }

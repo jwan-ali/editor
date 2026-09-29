@@ -1,3 +1,9 @@
+<script lang="ts" module>
+	// Row-description id counter, module scope: two editors on one page can each
+	// mount this popup, so the ids must be unique per INSTANCE.
+	let listUid = 0;
+</script>
+
 <script lang="ts">
 	import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from './constants';
 	import { isImageUploadingRow } from './slash-command.svelte.ts';
@@ -9,14 +15,30 @@
 
 	let { state }: { state: SlashCommandPopupState } = $props();
 
+	// Per-instance id prefix for the row descriptions. Needed because the
+	// uploading row's message now lives on the row itself (see the live region's
+	// comment) and is only announced if it is programmatically associated — a
+	// visually-present `<span>` inside a button is not part of that button's
+	// accessible description. Two editors on one page can both mount this popup,
+	// so the ids cannot be bare indices. Module scope, incremented per instance,
+	// for the same reason as the code-block language menu's counter.
+	//
+	// The increment is its own statement rather than inline in the template: the
+	// combined form reads as a useless assignment to the linter, since the
+	// counter's value is never read again in this scope.
+	listUid += 1;
+	const rowIdBase = `sc-desc-${listUid}`;
+
 	// The popup is a fixed-height list (max-height + overflow-y-auto); without
 	// this, arrow keys can move the active item out of view on short viewports.
-	// Container scroll math (not scrollIntoView): the latter can scroll the
+	// Container scroll math (not `scrollIntoView`): the latter can scroll the
 	// page, which the editor never does for floating surfaces.
-	// Plain let (not $state): this component already owns a `state` prop, and
+	// Plain `let` (not `$state`): this component already owns a `state` prop, and
 	// `$state` compiles to the `$`+`state` store subscription instead of the
-	// rune when a `state` binding is in scope. The effect below tracks the
-	// selection index, not the binding — the menu mounts before it first runs.
+	// rune when a `state` binding is in scope — hence the `svelte-ignore` below,
+	// which this rewrite moved onto the exact line that needs it rather than
+	// leaving it to cover the whole block. The effect tracks the selection index,
+	// not the binding; the menu mounts before it first runs.
 	// svelte-ignore non_reactive_update
 	let listEl: HTMLDivElement | undefined;
 	$effect(() => {
@@ -40,21 +62,32 @@
 <!-- Live region and empty state sit OUTSIDE role="menu" (a menu may only
      contain menuitems) but inside the same wrapper so the popup chrome and
      the visually-hidden utility (.sc-pop-wrap .sc-live, see tokens.css)
-     still apply. Rows key by title (stable across keystrokes) instead of
-     object identity so filtering reuses rows instead of recreating them. -->
+     still apply. Rows key by OBJECT IDENTITY, not title: filtering returns the
+     same catalog objects every keystroke (`filterCommands` sorts and maps, it
+     does not clone), so identity reuses rows exactly as well — and it cannot
+     throw. Keying by title made the popup a hard Svelte `each_key_duplicate`
+     crash for a host whose catalog carries two rows with one label, which
+     `addOptions` and `internals`' exported `slashCommands` both invite. -->
 <div class="sc-pop-wrap">
-	<!-- Always-mounted live region (find-bar pattern): DOM focus stays in the
-	     editor while arrowing, so the keyboard selection is announced politely.
-	     Reads announcedIndex (not selectedIndex): hover highlights rows
-	     visually without spamming announcements. Falls back to selectedIndex
-	     for test-constructed states without the field. -->
-	<!-- One always-mounted live region carries EVERY dynamic message, including
-	     the empty state. The empty state must NOT be its own `role="status"`
+	<!-- One always-mounted live region carries the keyboard selection and the
+	     empty state. The empty state must NOT be its own `role="status"`
 	     inside an `{#if}`: that mounts and unmounts once per keystroke of the
 	     slash query, and a region that re-mounts is announced unreliably — the
-	     opposite of what the empty state is for. -->
+	     opposite of what the empty state is for. Same pattern as the find bar's
+	     `.ed-count` and the editor's load status.
+	     It reads `announcedIndex` (not `selectedIndex`): hover highlights rows
+	     visually without spamming announcements, and falls back to
+	     `selectedIndex` for test-constructed states without the field.
+
+	     `state.uploading` is deliberately NOT in here. The region is
+	     `aria-atomic`, so the whole string is re-announced on every arrow press
+	     AND on every keystroke of the query — and the upload is global to the
+	     popup while the selection is not. Every arrow press deliberately SKIPS
+	     the uploading row, so the pair read as "Uploading image… Divider, 1 of
+	     13": the region told a screen-reader user the Divider row was uploading.
+	     The upload state is already carried by the row that owns it — its
+	     `aria-label` and `aria-describedby` below — so nothing is lost here. -->
 	<span class="sc-live" aria-live="polite" aria-atomic="true">
-		{#if state.uploading}{UPLOADING_IMAGE_MESSAGE}{/if}
 		{#if state.items.length === 0}No matching commands — press Esc to dismiss{/if}
 		{#if state.items.length > 0}{@const ai = state.announcedIndex ?? state.selectedIndex}{state
 				.items[ai]?.title ?? ''},
@@ -66,7 +99,7 @@
 		</div>
 	{:else}
 		<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
-			{#each state.items as item, i (item.title)}
+			{#each state.items as item, i (item)}
 				<!-- `isImageUploadingRow` is the single guard, already used by every
 				     keyboard path in `slash-command.svelte.ts`. Re-deriving it here
 				     matched the human-facing catalog LABEL, so relabelling that
@@ -86,6 +119,7 @@
 					class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : undefined}
+					aria-describedby={`${rowIdBase}-${i}`}
 					onmouseenter={() => {
 						if (!uploadingRow) state.selectedIndex = i;
 					}}
@@ -100,7 +134,14 @@
 					{/if}
 					<span class="sc-txt">
 						<span class="sc-title">{item.title}</span>
-						<span class="sc-desc">{uploadingRow ? UPLOADING_IMAGE_MESSAGE : item.description}</span>
+						<!-- The `id` is what `aria-describedby` on the button
+						     resolves. The uploading message is here rather than in
+						     the popup's live region precisely because the region is
+						     atomic and popup-global: announcing it there told AT
+						     that whichever row the arrows were on was uploading. -->
+						<span id={`${rowIdBase}-${i}`} class="sc-desc"
+							>{uploadingRow ? UPLOADING_IMAGE_MESSAGE : item.description}</span
+						>
 					</span>
 				</button>
 			{/each}

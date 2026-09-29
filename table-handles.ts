@@ -83,9 +83,21 @@ function asTableCell(dom: unknown): HTMLTableCellElement | null {
  * caller `caretCellInfo`), and deriving it here meant the `[...table.rows]`
  * spread + `indexOf` on every call — the same allocation
  * `pointerToCellByScan`'s own comment says it was written to eliminate, left
- * behind in the one function both of them call. */
-function occupiedColumnsBeforeRow(row: HTMLTableRowElement, rowIndex: number): Set<number> {
-	const table = row.closest('table');
+ * behind in the one function both of them call.
+ *
+ * `table` is the CALLER's table, not `row.closest('table')`. That re-derivation
+ * was a second, independent answer to "which table are we resolving columns
+ * against", and nothing forced the two to agree: `cellIndices` already took the
+ * table as a parameter and then ignored it, so a caller holding table A's
+ * element could have the span walk silently walk table B. Every caller here
+ * already has the element in hand, so the parameter is free and the disagreement
+ * becomes inexpressible. `null` (no table) degrades to "no occupied columns",
+ * which is what a failed lookup produced before. */
+function occupiedColumnsBeforeRow(
+	table: HTMLTableElement | null,
+	row: HTMLTableRowElement,
+	rowIndex: number
+): Set<number> {
 	const occupied = new Set<number>();
 	if (rowIndex < 0) return occupied;
 	const rows = table?.rows;
@@ -121,11 +133,12 @@ function logicalColumnIndexWith(
 }
 
 function logicalColumnIndex(
+	table: HTMLTableElement | null,
 	row: HTMLTableRowElement,
 	cell: HTMLTableCellElement,
 	rowIndex: number
 ): number {
-	return logicalColumnIndexWith(occupiedColumnsBeforeRow(row, rowIndex), row, cell);
+	return logicalColumnIndexWith(occupiedColumnsBeforeRow(table, row, rowIndex), row, cell);
 }
 
 /**
@@ -158,7 +171,7 @@ function cellIndices(
 		const col = Array.prototype.indexOf.call(row.cells, cell);
 		return col < 0 ? null : { rowIndex, colIndex: col + 1 };
 	}
-	const colIndex = logicalColumnIndex(row, cell, rowIndex);
+	const colIndex = logicalColumnIndex(tableEl, row, cell, rowIndex);
 	return colIndex < 0 ? null : { rowIndex, colIndex };
 }
 
@@ -168,7 +181,7 @@ export function cellAtLogicalColumn(
 	rowIndex?: number
 ): HTMLTableCellElement | null {
 	const index = rowIndex ?? Array.prototype.indexOf.call(row.closest('table')?.rows ?? [], row);
-	const occupied = occupiedColumnsBeforeRow(row, index);
+	const occupied = occupiedColumnsBeforeRow(row.closest('table'), row, index);
 	let currentColumn = 0;
 	for (const cell of row.cells) {
 		while (occupied.has(currentColumn)) currentColumn++;
@@ -545,7 +558,7 @@ function pointerToCellByScan(
 		const r = tr.getBoundingClientRect();
 		if (clientY < r.top || clientY > r.bottom) continue;
 		// Also out of the cell loop — the expensive part of the span math.
-		const occupied = spanned ? occupiedColumnsBeforeRow(tr, rowIdx) : EMPTY_OCCUPIED;
+		const occupied = spanned ? occupiedColumnsBeforeRow(tableEl, tr, rowIdx) : EMPTY_OCCUPIED;
 		for (const cell of tr.cells) {
 			const c = cell.getBoundingClientRect();
 			if (clientX >= c.left && clientX <= c.right) {

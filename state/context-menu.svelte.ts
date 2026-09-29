@@ -955,9 +955,29 @@ export function createContextMenuState(opts: {
 		onClose: (id: MenuId) => void;
 	} = {
 		onOpen: (id) => {
+			if (id !== 'link') return;
+			// The bubble MUST close before the form opens. There is one shared
+			// `LinkForm` and two independent render gates for it — this
+			// panel-slot one (`Editor.svelte`) and the bubble's own
+			// (`ContextBubble.svelte`, on `contextLinkOpen`) — and neither was
+			// aware of the other, so both could be true at once: two visible
+			// "Edit link" dialogs editing one URL, with the four
+			// `bind:`/`bind:this` targets in `BubbleLinkForm` bound twice.
+			// Whichever unmounted first then wrote `null` over the survivor's
+			// node, and `openLinkForm`'s post-tick focus landed in an arbitrary
+			// one — or nowhere, leaving the caret on `<body>`.
+			//
+			// ORDER IS LOAD-BEARING: `setMenu(null)` is what clears
+			// `contextLinkOpen`, so closing afterwards would leave the flag set
+			// and put us straight back here.
+			//
+			// Reachable without a document `pointerdown` (which would have closed
+			// the bubble for us): Ctrl/Cmd+K over a selection, or a tap on a link
+			// while the toolbar link panel is already open.
+			if (contextMenu) setMenu(null);
 			// Fire-and-forget (focus lands after the tick); the catch keeps a
 			// torn-down tick from rejecting unhandled.
-			if (id === 'link') void openLinkForm('', 'accumulate').catch(() => {});
+			void openLinkForm('', 'accumulate').catch(() => {});
 		},
 		onClose: (id) => {
 			// The flag always clears — a displacement (link → palette) must not
@@ -1082,9 +1102,6 @@ export function createContextMenuState(opts: {
 		destroy() {
 			keepOpenForKeyboardFocus = false;
 			selectionPointerActive = false;
-			contextLinkOpen = false;
-			contextImageAltOpen = false;
-			contextLinkHasLink = false;
 			bubbleFocused = false;
 			linkDraftTarget = null;
 			refreshCoalescer.destroy();
@@ -1104,6 +1121,23 @@ export function createContextMenuState(opts: {
 			// `$state` write and hold a detached anchor after teardown. Routing
 			// through `setMenu` means the subordinate resets cannot be bypassed
 			// here either.
+			//
+			// It did NOT, in fact: `destroy()` still reset `contextLinkOpen`,
+			// `contextImageAltOpen` and `contextLinkHasLink` by hand a few lines
+			// above, and `setMenu(null)` resets all three. The duplicate was
+			// invisible because `context-menu.test.ts` asserts those three are
+			// false after `destroy()` — an assertion the hand-written copy
+			// satisfied on its own, so deleting the funnel's subordinate reset
+			// would have kept the test green. That is the same vacuity the test's
+			// own comment records one field over, for `contextMenuEl`. The three
+			// are gone from here: the funnel is the only writer, and now the test
+			// actually pins that.
+			//
+			// `keepOpenForKeyboardFocus`, `selectionPointerActive`, `bubbleFocused`
+			// and `linkDraftTarget` stay hand-written: the funnel clears
+			// `keepOpenForKeyboardFocus` and `bubbleFocused` on the `!menu` path
+			// but knows nothing of the other two, and duplicating only what the
+			// funnel does not own is the whole point.
 			//
 			// It does NOT clear the component's own DOM — the funnel has no business
 			// knowing about it. Those fields are written only by the template's

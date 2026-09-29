@@ -161,20 +161,51 @@ describe('the timeout idiom is not re-derived at a call site', () => {
 		//
 		// The check is per-statement, so it has to read the whole chain rather
 		// than the line the `void` is on: the `void x()` opens a chain whose
-		// handler is several lines down. So: a file may contain a `void <call>(`
-		// only if it also contains a `.catch(` — crude, but it fails the exact
-		// shape (a lone fire-and-forget in a file that has no other promise) and
-		// never has to parse a chain it cannot see the end of.
+		// handler is several lines down.
+		//
+		// It used to ask the question ONCE PER FILE — "does this file contain a
+		// `void`, and does it also contain a `.catch(` anywhere" — and claimed to
+		// fence the rule module-wide. It could not: every file that has a `void`
+		// today also has a `.catch(`, so the fence was already satisfied by
+		// unrelated code and adding a fourth unguarded `void` to
+		// `state/upload.svelte.ts` (which has exactly one, already handled)
+		// would have stayed green.
+		//
+		// A count is the honest form of "per-statement" without parsing a chain
+		// whose end is not visible: it fails when a file's `void`s outnumber its
+		// handlers, which is the direction the rule actually moves in. `void new
+		// Promise(...)` is included in the head, since it is the same hazard and
+		// the previous identifier-only pattern did not match it at all.
 		const offenders: string[] = [];
 		for (const { rel, source } of [...moduleSources('.ts'), ...moduleSources('.svelte')]) {
 			const code = source
 				.split('\n')
 				.filter((l) => !/^\s*(\/\/|\*|<!--)/.test(l))
 				.join('\n');
-			if (/\bvoid\s+[A-Za-z_$][\w$]*[.(]/.test(code) && !/\.catch\s*\(/.test(code)) {
-				offenders.push(rel);
-			}
+			const voids = code.match(/\bvoid\s+(?:new\s+)?[A-Za-z_$][\w$]*[.(]/g)?.length ?? 0;
+			const catches = code.match(/\.catch\s*\(/g)?.length ?? 0;
+			if (voids > catches) offenders.push(`${rel} (${voids} void / ${catches} catch)`);
 		}
 		expect(offenders).toEqual([]);
+	});
+
+	it('the fence itself fails on a file that drops a handler', () => {
+		// A fence nothing can fail is a comment. This is the same
+		// "delete the subordinate and watch the test go red" discipline the rest
+		// of this module applies to its own guards, applied to the guard.
+		// `voids > catches` is the condition, so a file with one `void` and one
+		// `.catch(` passes and a second bare `void` does not.
+		const count = (code: string) => {
+			const voids = code.match(/\bvoid\s+(?:new\s+)?[A-Za-z_$][\w$]*[.(]/g)?.length ?? 0;
+			const catches = code.match(/\.catch\s*\(/g)?.length ?? 0;
+			return voids > catches;
+		};
+		expect(count('void a();\na().catch(() => {});')).toBe(false);
+		expect(count('void a();\na().catch(() => {});\nvoid b();')).toBe(true);
+		// `void new Promise` is the case the old identifier-only pattern missed.
+		expect(count('void new Promise(() => {});')).toBe(true);
+		// A chained handler on the same expression counts, which is the shape
+		// every real site uses.
+		expect(count('void ensure().then(f).catch(() => {});')).toBe(false);
 	});
 });

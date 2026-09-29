@@ -125,9 +125,11 @@ export function createUploadState(opts: {
 				return;
 			}
 			statusRearms = 0;
-			imageStatus = null;
-			imageStatusKind = 'error';
-			failedFiles = [];
+			// The owner of "the row is gone", rather than a third hand-written
+			// copy of the same three statements. Safe inside the fired callback:
+			// `statusTimer` is already undefined by the time this runs, so
+			// `markStatusRetryable`'s `pauseStatusExpiry` has nothing to clear.
+			clearImageStatus();
 		}, IMAGE_STATUS_MS);
 	}
 
@@ -212,8 +214,14 @@ export function createUploadState(opts: {
 			return null;
 		}
 		leases.set(controller, editor);
-		clearStaleStatus();
-		failedFiles = [];
+		// `clearImageStatus()`, not `clearStaleStatus(); failedFiles = []`
+		// written out again. It is the same pair of statements one line apart in
+		// `clearStaleStatus`/`clearImageStatus`, and the docstring on
+		// `markStatusRetryable` above is the reason the pair exists as a unit: a
+		// fourth status field would land in three of four sites and this one
+		// would silently miss it. This is the "a new upload clears yesterday's
+		// error row" guarantee, so it is the site least affordable to get wrong.
+		clearImageStatus();
 		return controller;
 	}
 
@@ -279,8 +287,18 @@ export function createUploadState(opts: {
 		try {
 			file = await pickImageFile('image/*', opts.getWrapEl() ?? undefined, controller.signal);
 		} catch {
-			// Dialog torn down without a selection (abort, ceiling). The lease
-			// still has to go, or the next press reports "already uploading".
+			// A THROW, not a rejection. `pickImageFile` constructs its promise with
+			// `resolve` only, so an abort, a cancel event and the focus/ceiling
+			// timers all settle `null` and arrive at the `file` check below, not
+			// here — the comment this replaces claimed otherwise, and described a
+			// teardown path that does not exist.
+			//
+			// What IS reachable is a synchronous throw on the way in (the
+			// host-injected `getWrapEl`, or a `pickImageFile` that later gains a
+			// reject), and the lease still has to go: without this the picker stays
+			// held and the next press reports "already uploading" against a dialog
+			// that never opened. Cheap insurance on an `await` whose rejection
+			// path is currently unreachable.
 			releaseUpload(controller, editor);
 			return;
 		} finally {
@@ -451,9 +469,10 @@ export function createUploadState(opts: {
 		// a `pauseStatusExpiry()` above it was a redundant second clear.
 		statusTimer.destroy();
 		statusRearms = 0;
-		imageStatus = null;
-		imageStatusKind = 'error';
-		failedFiles = [];
+		// The same owner as the other two sites. `destroy()` has already latched
+		// the handle, so `markStatusRetryable`'s `pauseStatusExpiry` is a no-op
+		// and the reset is idempotent — which is what the comment above needs.
+		clearImageStatus();
 	}
 
 	return {

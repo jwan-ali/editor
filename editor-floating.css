@@ -161,8 +161,19 @@ button.ed-tcell:focus-visible {
 }
 /* Keyboard focus needs more than the hover border tint: same 2px ring the
    menu rows use, so arrowing the grid is distinguishable from the hover
-   preview (`.is-on`) at a glance. */
-button.ed-tcell:focus-visible {
+   preview (`.is-on`) at a glance.
+
+   SHARED with `button.ed-item` below, and it has to be one rule. They were two
+   byte-identical rules, which read as two independent decisions and were not:
+   the shared ring in `editor-chrome.css` is wrapped in `:where()` precisely so
+   these do not tie with it, and two rules at the same specificity tie with EACH
+   OTHER — so re-ordering the file silently flipped every menu row's and grid
+   cell's focus ring from outset to inset. One selector list removes the
+   intra-file ordering question, and the barrel order (chrome → prose →
+   floating) stays load-bearing only for the cross-file cases it actually
+   documents. */
+button.ed-tcell:focus-visible,
+button.ed-item:focus-visible {
 	outline: var(--ed-ring-outline);
 	outline-offset: -2px;
 }
@@ -200,10 +211,6 @@ button.ed-item {
 button.ed-item:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
-}
-button.ed-item:focus-visible {
-	outline: var(--ed-ring-outline);
-	outline-offset: -2px;
 }
 button.ed-item.is-on {
 	background: var(--ed-accent-bg);
@@ -532,14 +539,21 @@ button.ed-linkcard-act:hover {
 .ed-bubble-form {
 	padding: 0.25rem;
 }
-/* Stacked link variant keeps its own width in the bubble: the inputs go
-   full-width of the form instead of a legacy fixed single row. */
-.ed-form--link.ed-form--compact {
+/* Stacked form variant keeps its own width in the bubble: the inputs go
+   full-width of the form instead of a legacy fixed single row.
+   Keyed on `.ed-form--compact` ALONE, not `.ed-form--link.ed-form--compact`.
+   The pair used to be required, which forced the single-field alt-text form
+   (`ImageForm.svelte`) to carry a class meaning "the two-field link dialog" —
+   a class it has no business on, containing no link, no second field and no
+   `.ed-form-open` anchor. Any future rule keyed on `.ed-form--link` (a second
+   field, a URL validator, an Enter-order rule) would have silently applied to
+   it. `--compact` is the axis the width actually depends on. */
+.ed-form--compact {
 	width: 16rem;
 	max-width: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
 	max-width: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
 }
-.ed-form--link.ed-form--compact .ed-in {
+.ed-form--compact .ed-in {
 	width: 100%;
 }
 /* ed-form-open / ed-cmb share the toolbar button box — see the shared
@@ -941,10 +955,20 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap .tbl-preview {
 		outline: 2px solid Highlight;
 	}
+	/* `.ed-clear` is the palette's "None" row, and it was the one `is-on`
+	   toggle in the module with no rule in this block. Under HCM its
+	   `background` and `color` are both forced to system values, which made it
+	   identical to every UNSELECTED state — the swatches beside it un-highlighted
+	   correctly (they have a rule) while "None" gave no visual confirmation that
+	   the colour was cleared, and the screen reader still said "checked". Exactly
+	   the failure the `is-on` rule at the top of this file exists to prevent,
+	   and exactly what the a11y fence cannot catch: it checks that a base
+	   `.is-on` rule exists, not that a forced-colors fallback does. */
 	.tiptap-wrap .ed-tbb.is-on,
 	.tiptap-wrap .ed-trig.is-on,
 	.tiptap-wrap .ed-cmb.is-on,
-	.tiptap-wrap .ed-ftgl.is-on {
+	.tiptap-wrap .ed-ftgl.is-on,
+	.tiptap-wrap button.ed-clear.is-on {
 		outline: 2px solid Highlight;
 		outline-offset: 1px;
 	}

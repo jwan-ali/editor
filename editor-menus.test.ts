@@ -183,4 +183,54 @@ describe('editorMenus config', () => {
 		unregisterContextAction('open');
 		expect(contextMenuRegistry.open).toBe(original);
 	});
+
+	it('restores the built-in after two registrations of one id, in EITHER disposal order', () => {
+		// The single captured `previous` this replaced could be abandoned, and
+		// the symptom was invisible: two registrations of one id, disposed in
+		// REGISTRATION order (the normal teardown order for two hosts, or one
+		// host effect re-running), left the FIRST host's action installed
+		// forever. The first disposer saw an entry that was not its own and gave
+		// up — taking the built-in with it — and the second then restored the
+		// first host instead. After both were gone, Open was a dead callback with
+		// no error and no log.
+		//
+		// Both orders are asserted because a stack makes them equivalent, and an
+		// implementation that only fixed LIFO would pass half of this.
+		const original = contextMenuRegistry.open;
+		for (const order of ['fifo', 'lifo'] as const) {
+			const disposeA = registerContextAction({ id: 'open', label: 'A', run: () => true });
+			const disposeB = registerContextAction({ id: 'open', label: 'B', run: () => true });
+			expect(contextMenuRegistry.open?.label, order).toBe('B');
+			// Removing the MIDDLE entry must not disturb the live top.
+			if (order === 'fifo') {
+				disposeA();
+				expect(contextMenuRegistry.open?.label, order).toBe('B');
+				disposeB();
+			} else {
+				disposeB();
+				expect(contextMenuRegistry.open?.label, order).toBe('A');
+				disposeA();
+			}
+			// Both hosts gone, so the BUILT-IN is what must be left.
+			expect(contextMenuRegistry.open, order).toBe(original);
+			// A second dispose is a no-op, not a second restore.
+			disposeA();
+			disposeB();
+			expect(contextMenuRegistry.open, order).toBe(original);
+		}
+	});
+
+	it('a disposer left pending by unregisterContextAction does not resurrect its entry', () => {
+		// `unregisterContextAction` resets the stack, so a disposer issued before
+		// it finds itself off the stack and does nothing. Without the stack reset
+		// it would find its own entry, treat the removal as its own, and put a
+		// superseded registration back on top of the built-in.
+		const original = contextMenuRegistry.open;
+		const stale = registerContextAction({ id: 'open', label: 'Stale', run: () => true });
+		registerContextAction({ id: 'open', label: 'Newer', run: () => true });
+		unregisterContextAction('open');
+		expect(contextMenuRegistry.open).toBe(original);
+		stale();
+		expect(contextMenuRegistry.open).toBe(original);
+	});
 });

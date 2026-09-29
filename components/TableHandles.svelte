@@ -259,6 +259,16 @@
 		const band = resolveBandActions(handle);
 		const wantsDelete = menus.table.edit.includes('deleteTable');
 		const deleteTable = wantsDelete ? resolveTableAction('deleteTable') : null;
+		// An EMPTY result is `null`, not `{band: [], deleteTable: null}`. The
+		// template gates the bubble on this, and a truthy object with nothing in
+		// it rendered a floating pill labelled "Table actions" containing no
+		// buttons — which then swallowed arrow keys, because `handleMenuKeys`
+		// consumes them against a container whose rows match nothing. Both are
+		// reachable from a host that narrows `menus.table.edit` to an action in
+		// no band: `editorMenus.table.edit` carries `mergeOrSplit`, which is
+		// reachable only through the selection bubble, so a host may legitimately
+		// leave it as the sole edit action.
+		if (band.length === 0 && !deleteTable) return null;
 		return { band, deleteTable };
 	});
 
@@ -427,7 +437,19 @@
 			// Still drop: a pointer that left both the container and the overlay
 			// must take the handles and preview with it, or they hover over
 			// whatever is underneath.
-			dropHandles();
+			//
+			// `clearHandles()`, not `dropHandles()` — this arm is a LEAVE action,
+			// which is exactly what that guard is for, and all four other pointer
+			// teardown arms below route through it. It was the one that did not:
+			// handles materialise from `syncHandlesFromCaret`, so a keyboard user
+			// can Tab onto a row handle with no pointer involved, then move the
+			// mouse anywhere off `.tiptap-editor` and have the button they are
+			// standing on unmounted — focus to `<body>`, and the next Tab restarts
+			// from the top of the document. The bubble's `deferDocumentRefocus`
+			// reclaim does not cover it: `bubbleFocused` is driven by the
+			// BUBBLE's own focusin/focusout, and a handle is its sibling, not a
+			// descendant.
+			clearHandles();
 			return;
 		}
 		const target = composedElementFromEvent(e);

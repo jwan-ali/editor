@@ -62,6 +62,32 @@ describe('toolbar align probe equivalence', () => {
 		editor.destroy();
 	});
 
+	it('every NODE type declaring textAlign is a block', async () => {
+		// The other half of the same premise, which was not pinned. The probe
+		// reproduces tiptap's node check — `if (!type && !node.isBlock) return` —
+		// so a non-block node carrying `textAlign` would count here and not in
+		// `editor.isActive({textAlign})`, and the two would silently disagree
+		// while the six equivalence cases below still passed (they use fixed
+		// content, none of it a non-block node).
+		//
+		// Today `TextAlign` is configured for `['heading', 'paragraph']` and both
+		// are blocks, so this passes trivially — which is the point. It is the
+		// assertion that turns "currently unreachable" into "cannot be broken
+		// quietly".
+		const editor = await buildEditor(DOC);
+		const declaring = Object.entries(editor.schema.nodes)
+			.filter(([, n]) => Object.keys(n.spec.attrs ?? {}).includes('textAlign'))
+			.map(([name, n]) => {
+				expect(n.isBlock, `node ${name} declares textAlign but is not a block`).toBe(true);
+				return name;
+			})
+			.sort();
+		// And the configuration is what the probe's docstring names, so a change
+		// to it is a visible diff rather than a new assumption.
+		expect(declaring).toEqual(['heading', 'paragraph']);
+		editor.destroy();
+	});
+
 	it('matches editor.isActive({ textAlign }) across selection shapes', async () => {
 		const editor = await buildEditor(DOC);
 		const size = editor.state.doc.content.size;

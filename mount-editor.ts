@@ -20,7 +20,7 @@ import type { ContextMenuState } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
-import { emptyDoc, MAX_CONTENT_WALK_DEPTH } from './safe-content';
+import { emptyDoc } from './safe-content';
 import { CONTENTEDITABLE_SELECTOR, TEXT_FIELD_SELECTOR } from './roving';
 import { liveEditor } from './panel-focus';
 import {
@@ -100,41 +100,27 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 		if (!html || !html.trim()) return false;
 		if (typeof DOMParser !== 'undefined') {
 			const body = new DOMParser().parseFromString(html, 'text/html').body;
-			// ITERATIVE, and depth-bounded.
+			// ONE read, and the walk it replaced could not answer anything else.
 			//
-			// This runs on EVERY image paste and image drop, over a tree built
-			// from a fully attacker-controlled `text/html` clipboard payload. Two
-			// costs: `[...element.children]` allocated an array at every node (a
-			// full-document walk plus one allocation per element, per paste), and
-			// the recursion had no depth bound, so a payload of tens of thousands
-			// of nested `<div>`s recursed to the stack limit. That throw was
-			// caught and degraded to `false` — which means "swallow the user's
-			// pasted text and upload only the image", not a crash, but still a
-			// wrong answer to a legitimate paste.
+			// This used to be an iterative, depth-capped descent over
+			// `body.children`, re-checking `textContent?.trim()` at every node.
+			// The first node popped was `body` itself, and `textContent` is
+			// TRANSITIVE — it is the aggregate of the whole subtree — so the very
+			// first read decides the question: any text anywhere returns `true`
+			// immediately, and a payload with no text anywhere leaves every
+			// descendant's `textContent` empty too, which makes `return true`
+			// unreachable and drops straight to `false`. The descent could only
+			// ever re-derive the answer it already had. (The per-node `<img>` skip
+			// was dead for the same reason: `textContent` never sees `alt`.)
 			//
-			// The cap is the module's own `MAX_CONTENT_WALK_DEPTH`, asked the same
-			// way as every other tree walker here — `depth > cap` — so "deeper
-			// than the cap" means one thing module-wide. This walk used to carry a
-			// bare `64` with `depth >= 64` and a comment claiming it matched that
-			// precedent; it did not, and the doc inherited the claim. A paste
-			// payload is a different question from stored content (it arrives as
-			// a string, and the DOMParser already caps nesting far lower), which
-			// is a reason to think about the number here — not a reason to invent
-			// one. Real clipboard HTML is nowhere near this deep; this is
-			// belt-and-braces.
-			const stack: { el: Element; depth: number }[] = [{ el: body, depth: 0 }];
-			while (stack.length > 0) {
-				const { el, depth } = stack.pop() as { el: Element; depth: number };
-				if (el.textContent?.trim()) return true;
-				if (depth > MAX_CONTENT_WALK_DEPTH) continue;
-				// `for…of` over the live HTMLCollection, not a spread copy: no
-				// per-node array allocation.
-				for (const child of el.children) {
-					if (child.tagName === 'IMG') continue;
-					stack.push({ el: child, depth: depth + 1 });
-				}
-			}
-			return false;
+			// The `MAX_CONTENT_WALK_DEPTH` cap went with it, and it was defending
+			// the wrong axis anyway. The stated threat is a fully
+			// attacker-controlled `text/html` payload on EVERY image paste, and
+			// the cheap way to make that expensive is BREADTH, not depth: N
+			// shallow `<div><img></div>` reps never approach any depth cap while
+			// costing N `textContent` reads. A single `textContent` on the root
+			// is one O(n) string build with no per-node work at all.
+			return Boolean(body.textContent?.trim());
 		}
 		return /\S/.test(html.replace(/<img\b[^>]*>/gi, '').replace(/<[^>]+>/g, ''));
 	} catch {

@@ -151,7 +151,11 @@ describe('toolbar state', () => {
 			state: {
 				doc: {
 					nodesBetween: (_from: number, _to: number, visit: (n: unknown, pos: number) => void) =>
-						visit({ isText: false, nodeSize: 4, attrs: { textAlign: 'center' } }, 0)
+						// `isBlock: true` because the probe reproduces tiptap's own
+						// `if (!type && !node.isBlock) return` guard, and every real
+						// node has the flag. A double without it is thinner than the
+						// real thing, and reads as "this node is not a block".
+						visit({ isText: false, isBlock: true, nodeSize: 4, attrs: { textAlign: 'center' } }, 0)
 				},
 				selection: { from: 0, to: 4, empty: false }
 			}

@@ -293,6 +293,7 @@ const ALSO_PINNED = [
 	'isTypingTarget',
 	'ROVE_BUTTON_SELECTOR',
 	'BUBBLE_ROVE_SELECTOR',
+	'BUBBLE_CARD_ROVE_SELECTOR',
 	'TEXT_FIELD_SELECTOR',
 	'CONTENTEDITABLE_SELECTOR',
 	// Placement arithmetic plus the thresholds it compares against, so a host

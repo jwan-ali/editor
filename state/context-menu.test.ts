@@ -718,6 +718,55 @@ describe('context-menu state', () => {
 		await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
 	});
 
+	it('panelHooks: opening the link panel CLOSES a bubble already sitting behind it', async () => {
+		// There is ONE shared `LinkForm` and TWO independent render gates for
+		// it — the panel slot in `Editor.svelte` and the bubble's own
+		// `contextLinkOpen` in `ContextBubble.svelte` — and neither was aware of
+		// the other. `setMenu` deliberately does NOT clear `contextLinkOpen`
+		// when a bubble opens with no prior bubble, precisely so the panel-slot
+		// form can sit open behind it, so opening the panel's form on top of a
+		// live bubble mounted BOTH: two visible "Edit link" dialogs editing one
+		// URL, with `BubbleLinkForm`'s four `bind:`/`bind:this` targets bound
+		// twice. Whichever unmounted first then wrote `null` over the
+		// survivor's node.
+		//
+		// Reachable with no document `pointerdown` (which would have closed the
+		// bubble for us): Ctrl/Cmd+K over a selection, or a tap on a link while
+		// the toolbar link panel is already open.
+		const hooks: Record<'onOpen' | 'onClose', (id: MenuId) => void> = {} as never;
+		const editor = {
+			getAttributes: () => ({ href: 'https://current' }),
+			chain: () => ({ focus: () => ({ run: vi.fn() }) })
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		// Minimal panel double, same shape as the wiring test above: it only has
+		// to capture the registered hooks.
+		{
+			const h = {} as { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void };
+			hooks.onOpen = (id) => h.onOpen?.(id);
+			hooks.onClose = (id) => h.onClose?.(id);
+			h.onOpen = s.panelHooks.onOpen!;
+			h.onClose = s.panelHooks.onClose!;
+		}
+
+		// A live text bubble, as a selection or a tap would leave behind.
+		const para = document.createElement('p');
+		document.body.appendChild(para);
+		s.openContextMenu('text', para);
+		expect(s.contextMenu).not.toBeNull();
+		expect(s.contextLinkOpen).toBe(false);
+
+		hooks.onOpen!('link' as MenuId);
+		await vi.waitFor(() => expect(s.contextLinkOpen).toBe(true));
+
+		// The bubble is GONE, so exactly one of the two gates is true. Asserting
+		// the invariant rather than "the panel opened" is the point: the panel
+		// opening is not what was broken.
+		expect(s.contextMenu).toBeNull();
+		expect(s.contextLinkOpen).toBe(true);
+		para.remove();
+	});
+
 	it('keeps the image alt form open during a selection refresh', () => {
 		const editor = {
 			state: { selection: { from: 0, to: 4, empty: false } }

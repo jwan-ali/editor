@@ -90,8 +90,20 @@
 	extraClass="ed-panel--menu"
 	bind:element={rootEl}
 >
+	<!-- The empty state is an always-mounted live region with a conditional
+	     BODY, not a `role="status"` inside the `{#if}` below. A live region and
+	     its text mounting in the same frame announce nothing — the region has to
+	     already exist when the text arrives — which is the rule the module
+	     states in three places after getting it wrong in three. Here it was not
+	     even announced unreliably, it was announced NOT AT ALL: a block-type or
+	     align menu configured with zero items opened as a silently-labelled
+	     dialog. Same pattern as `FindPanel`'s `.ed-count` and the slash popup's
+	     `.sc-live`. Empty (not `&nbsp;`) when populated — no layout to hold. -->
+	<span class="ed-sr-only" aria-live="polite" aria-atomic="true"
+		>{#if items.length === 0}No options{/if}</span
+	>
 	{#if items.length === 0}
-		<div class="ed-item-lbl ed-item--empty" role="status">No options</div>
+		<div class="ed-item-lbl ed-item--empty" aria-hidden="true">No options</div>
 	{:else}
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}

@@ -275,6 +275,14 @@ export async function docxToPageContent(
 
 	let content: string;
 	try {
+		// ORDER IS LOAD-BEARING, and the HTML cap is the one that protects
+		// memory rather than merely bounding output: it is turndown's INPUT
+		// budget, so checking it before `htmlToMarkdown` is what bounds turndown's
+		// peak (this string + its DOM + the markdown it emits). The two caps below
+		// run after the work that produced their values, so a document that trips
+		// them did the work first — bounding that would need a mid-flight abort
+		// budget on the injected `htmlToMarkdown` helper, which its injected
+		// signature does not have. All three are OUTPUT contracts.
 		assertByteLimit(result.value, MAX_DOCX_HTML_BYTES, 'Converted Word document HTML');
 		const markdown = helpers.htmlToMarkdown(result.value);
 		assertByteLimit(markdown, MAX_DOCX_CONTENT_BYTES, 'Converted Word document');
@@ -303,34 +311,64 @@ export function truncateWordTitle(title: string, maxLength = WORD_TITLE_MAX): st
 	return Array.from(title).slice(0, maxLength).join('');
 }
 
-/** How much of the converted HTML the title search looks at.
+/** First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated, or null.
  *
- * The heading regex below is `[\s\S]*?` between an opening and a closing
- * heading tag, which restarts its forward scan at EVERY `<h[1-6]` occurrence
- * and only terminates at a `</h[1-6]>`. On a crafted `.docx` whose body is
- * `"<h1"` repeated with no closing tag that is O(n²/4) — about 10^11 character
- * comparisons for a 1 MB payload, i.e. minutes of pinned CPU, from an
- * authenticated user on a route whose whole design goal is rejecting
- * pathological input early (see the `MAX_DOCX_*` cluster above).
+ * A LINEAR scan for the first open tag, then the first close tag after it.
  *
- * A document title lives in the FIRST heading, so bounding the window is not a
- * heuristic that can miss a real title: 64 KB of HTML is far more than any
- * heading plus its lead-in. The regex is unchanged, so the accept set is
- * identical inside the window.
+ * The regex this replaced was `<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>`, and it was
+ * quadratic in the worst case: `[\s\S]*?` restarts its forward scan at EVERY
+ * `<h[1-6]` occurrence and only terminates at a `</h[1-6]>`, so a body of
+ * `"<h1"` repeated with no closing tag cost O(n²/4). Bounding the window to
+ * 64 KB tamed the constant without touching the complexity — measured at
+ * 1178 ms of pinned CPU inside a 64 KB window, still growing quadratically
+ * below it, on an authenticated import route whose whole design goal is
+ * rejecting pathological input early (see the `MAX_DOCX_*` cluster above).
+ *
+ * The backtracking buys nothing: a document title lives in the FIRST heading by
+ * definition, so there is no later heading worth falling through to. The accept
+ * set is unchanged, and the window is still a sane bound on the lead-in — it now
+ * just bounds a linear scan, so it is belt-and-braces rather than the mitigation.
  */
 const TITLE_SEARCH_BYTES = 64 * 1024;
 
-/** First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated, or null. */
 function extractTitle(html: string, decodeEntities: (s: string) => string): string | null {
 	// `slice` on a JS string is by UTF-16 code unit, not bytes — the constant
 	// names the budget in bytes because that is how the sibling caps are
 	// expressed, and one code unit is at most 3 bytes of UTF-8, so the window
 	// is conservative either way.
 	const window = html.length > TITLE_SEARCH_BYTES ? html.slice(0, TITLE_SEARCH_BYTES) : html;
-	const m = window.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i);
-	if (!m) return null;
+	// The first `<h1`…`<h6` open tag, and the first `</h1>`…`</h6>` after it.
+	// `indexOf` per candidate rather than one regex: a global regex would carry
+	// its own restart cost, and the backtracking was the whole problem.
+	let open = -1;
+	let tagEnd = -1;
+	for (let i = 0; i < window.length - 2; i++) {
+		if (window.charCodeAt(i) !== 60 /* < */) continue;
+		const level = window.charCodeAt(i + 1);
+		// `h` or `H`, then 1–6.
+		if (level !== 104 && level !== 72) continue;
+		const digit = window.charCodeAt(i + 2);
+		if (digit < 49 || digit > 54) continue;
+		open = i;
+		const close = window.indexOf('>', i + 3);
+		tagEnd = close < 0 ? -1 : close + 1;
+		break;
+	}
+	if (open < 0 || tagEnd < 0) return null;
+	const inner = window.slice(tagEnd);
+	let closeStart = -1;
+	for (let i = 0; i < inner.length - 3; i++) {
+		if (inner.charCodeAt(i) !== 60 /* < */ || inner.charCodeAt(i + 1) !== 47 /* / */) continue;
+		const level = inner.charCodeAt(i + 2);
+		if (level !== 104 && level !== 72) continue;
+		const digit = inner.charCodeAt(i + 3);
+		if (digit < 49 || digit > 54) continue;
+		closeStart = i;
+		break;
+	}
+	if (closeStart < 0) return null;
 	// Strip tags without breaking on `a > b`: only `<letter …>` looks like a tag.
-	const text = decodeEntities(m[1].replace(/<\/?[a-zA-Z][^>]*>/g, '')).trim();
+	const text = decodeEntities(inner.slice(0, closeStart).replace(/<\/?[a-zA-Z][^>]*>/g, '')).trim();
 	if (!text) return null;
 	return truncateWordTitle(text);
 }

@@ -302,6 +302,67 @@ describe('uploadImageFile', () => {
 		expect(onError).toHaveBeenCalledTimes(2);
 	});
 
+	it('keeps a host error result even when the object also carries a url key', async () => {
+		// `'url' in result` used to short-circuit, so the natural shape a host
+		// reaches for — `{ url: undefined, error: '…' }` — took the url branch,
+		// failed the string check, and was reported as
+		// `IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE`. The size-specific message the
+		// uploader produced was discarded and the user was told the server
+		// responded unexpectedly. The converse dropped the error on
+		// `{url: '/ok.png', error: '…'}` and inserted anyway.
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const run = vi.fn(() => true);
+		const onError = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run }) }) })
+		} as never;
+		const sizeMessage = 'Image too large (6.0 MB — maximum 5 MB).';
+
+		// (a) url present but not a usable string, error present: the ERROR wins,
+		// and its own text is what the user is told.
+		await expect(
+			uploadAndInsertImage(
+				editor,
+				file,
+				() => Promise.resolve({ url: undefined, error: sizeMessage } as never),
+				onError
+			)
+		).resolves.toBe(false);
+		expect(onError).toHaveBeenCalledWith(sizeMessage);
+
+		// (b) both usable: an error is still an error, so nothing is inserted.
+		onError.mockClear();
+		await expect(
+			uploadAndInsertImage(
+				editor,
+				file,
+				() => Promise.resolve({ url: '/ok.png', error: sizeMessage } as never),
+				onError
+			)
+		).resolves.toBe(false);
+		expect(onError).toHaveBeenCalledWith(sizeMessage);
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it('does not read an INHERITED url as the result', async () => {
+		// `'url' in` walks the prototype chain, so a result built on an object
+		// with an inherited `url` took the url branch and reported a
+		// bad-response for what was really an error result.
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const onError = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: vi.fn(() => true) }) }) })
+		} as never;
+		const inherited = Object.create({ url: '/from-prototype.png' }) as Record<string, unknown>;
+		inherited.error = 'nope';
+		await expect(
+			uploadAndInsertImage(editor, file, () => Promise.resolve(inherited as never), onError)
+		).resolves.toBe(false);
+		expect(onError).toHaveBeenCalledWith('nope');
+	});
+
 	it('maps the initiating position and avoids focus theft', async () => {
 		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
 		const focus = vi.fn();

@@ -53,8 +53,22 @@ export function uploadFailedMessage(source: 'fetch' | 'host-callback'): string {
 function isUploadResult(value: unknown): value is UploadResult {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
 	const result = value as Record<string, unknown>;
-	if ('url' in result) return typeof result.url === 'string' && isHttpOrRootRelativeUrl(result.url);
-	return typeof result.error === 'string';
+	// An ERROR result is a result, so it is checked FIRST and on its own value.
+	//
+	// This used to short-circuit on `'url' in result`, which threw a sibling
+	// `error` away: a host whose uploader returns the natural
+	// `{ url: undefined, error: 'Image too large (6.0 MB — maximum 5 MB).' }`
+	// failed the `url` string check and was reported as
+	// `IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE` — the size-specific message the user
+	// needs discarded and replaced with "unexpected server response". The
+	// converse discarded the error on `{ url: '/ok.png', error: '…' }` and
+	// inserted the image.
+	//
+	// `Object.hasOwn`, not `in`: `in` walks the prototype chain, so a result
+	// built on an object with an inherited `url` took the url branch.
+	if (typeof result.error === 'string') return true;
+	if (!Object.hasOwn(result, 'url')) return false;
+	return typeof result.url === 'string' && isHttpOrRootRelativeUrl(result.url);
 }
 
 /** Max alt-text length for inserted images (file names can be 255 chars). */
@@ -447,10 +461,17 @@ export async function uploadAndInsertImage(
 		reportError(IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE);
 		return false;
 	}
-	if ('error' in result) {
-		if (result.error) reportError(result.error);
+	// Read the VALUES rather than testing for a key, so the same answer comes out
+	// whichever way the object was built. `isUploadResult` already established
+	// that an error is a non-empty-shaped string, so an error result short-
+	// circuits here — which is the precedence a host's `{url, error}` deserves:
+	// it said something went wrong, so the image is not inserted.
+	const asError = result as { error?: unknown; url?: unknown };
+	if (typeof asError.error === 'string') {
+		if (asError.error) reportError(asError.error);
 		return false;
 	}
+	const url = asError.url as string;
 	try {
 		const position =
 			insertAt === null ? null : Math.max(0, Math.min(insertAt, editor.state.doc.content.size));
@@ -458,11 +479,11 @@ export async function uploadAndInsertImage(
 		const insertionChain = editor.isFocused !== false ? chain.focus() : chain;
 		const inserted =
 			position === null
-				? insertionChain.setImage({ src: result.url, alt: sanitizeImageAlt(file.name) }).run()
+				? insertionChain.setImage({ src: url, alt: sanitizeImageAlt(file.name) }).run()
 				: insertionChain
 						.insertContentAt(
 							{ from: position, to: position },
-							{ type: 'image', attrs: { src: result.url, alt: sanitizeImageAlt(file.name) } }
+							{ type: 'image', attrs: { src: url, alt: sanitizeImageAlt(file.name) } }
 						)
 						.run();
 		if (inserted === false) {

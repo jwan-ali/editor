@@ -157,10 +157,24 @@ function isSafeStringAttr(value: unknown, isSafe: (candidate: string) => boolean
  *
  * Shared by the markdown importer and the KB save validator, which audit the
  * same attributes on the same trees and used to carry near-identical walkers.
+ *
+ * The SHAPE guard is not optional, and the DOCX exporter's `isContentNode` — its
+ * sibling, walking the same trees — is the reason to believe it. Two walkers over
+ * the same JSON must not disagree about the same malformed input: without the
+ * three lines below, `{"type":"doc","content":"x"}` threw an uncaught
+ * `TypeError` out of `(node.content ?? []).every(...)`, and
+ * `{"type":"doc","content":[null]}` threw from the recursion. Both current
+ * in-app callers happen to be safe — the KB validator wraps in a `try` that
+ * fails closed to `false` by accident, and the importer only ever sees a
+ * manager-produced document — but that safety is incidental, and
+ * `internals.ts` exports this function as the supported seam for a host with a
+ * custom image path, which is exactly where it will be pointed at
+ * `JSON.parse(hostJson)`. There it must return `false`, not throw.
  */
 export function hasSafeContentAttributes(node: JSONContent, depth = 0): boolean {
 	if (depth > MAX_CONTENT_WALK_DEPTH) return true;
-	const attrs = node.attrs ?? {};
+	if (!isContentShape(node)) return false;
+	const attrs = isRecord(node.attrs) ? node.attrs : {};
 	// `isSafeStringAttr`, not `String(...)` and the predicate — see its docstring
 	// for what a coercion buys and what it costs. The image src is the one that
 	// is merely WRONG rather than crashing today (a number cannot form a
@@ -201,16 +215,36 @@ export function hasSafeContentAttributes(node: JSONContent, depth = 0): boolean 
 		!(typeof attrs.textAlign === 'string' && TEXT_ALIGNMENTS.has(attrs.textAlign))
 	)
 		return false;
-	for (const mark of node.marks ?? []) {
-		if (mark.type === 'link' && !isSafeStringAttr(mark.attrs?.href, isSafeHref)) return false;
+	for (const mark of Array.isArray(node.marks) ? node.marks : []) {
+		if (!isRecord(mark)) return false;
+		const markAttrs = isRecord(mark.attrs) ? mark.attrs : undefined;
+		if (mark.type === 'link' && !isSafeStringAttr(markAttrs?.href, isSafeHref)) return false;
 		if (
 			(mark.type === 'textStyle' || mark.type === 'highlight') &&
-			mark.attrs?.color != null &&
-			!isSafeCssColor(mark.attrs.color)
+			markAttrs?.color != null &&
+			!isSafeCssColor(markAttrs.color)
 		)
 			return false;
 	}
 	return (node.content ?? []).every((child) => hasSafeContentAttributes(child, depth + 1));
+}
+
+/** A plain object — not an array, not null. The one shape predicate every
+ * walker in this module family uses, exported so the DOCX exporter's
+ * `isContentNode` shares it instead of keeping a second copy that can drift. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The structural minimum a `JSONContent` node must have for the audit to walk
+ * it. Mirrors the DOCX exporter's `isContentNode`: a record with a string `type`,
+ * an array-or-absent `content`, and a record-or-absent `attrs`. */
+function isContentShape(node: unknown): node is JSONContent {
+	if (!isRecord(node) || typeof node.type !== 'string') return false;
+	if (node.content !== undefined && !Array.isArray(node.content)) return false;
+	if (node.attrs !== undefined && !isRecord(node.attrs)) return false;
+	if (node.marks !== undefined && !Array.isArray(node.marks)) return false;
+	return true;
 }
 
 /**

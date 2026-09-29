@@ -58,13 +58,18 @@ export const UPLOADING_IMAGE_MESSAGE = 'Uploading image…';
  * the title with a phrase that has no visible counterpart. */
 export const UPLOADING_IMAGE_ROW_LABEL = 'Image (uploading…)';
 
-/** The slash palette's Image row title, and the SENTINEL `isImageUploadingRow`
- * matches on to recognise "the row that opens a picker". A host that relabels
- * or localises the catalog row used to make that predicate silently return
- * false: the row stopped rendering as disabled mid-upload, a second press fell
- * through to the single-flight guard, and the user got `PICKER_OPEN_MESSAGE`
- * instead of a disabled row. One constant, so the visible title and the
- * sentinel cannot drift. */
+/** The slash palette's Image row title.
+ *
+ * This is now PURELY the visible string. It used to double as the SENTINEL
+ * `isImageUploadingRow` matched on, and the constant was introduced so the
+ * visible title and that sentinel could not drift — which fixed half the
+ * problem and hid the other half. Matching on a display LABEL means any host
+ * command that shares the label matches too, and the catalog is a documented
+ * extension point: during an upload, a second row titled `Image` rendered
+ * disabled, was skipped by the keyboard navigation, and refused to run. The
+ * predicate now matches the catalog item by identity, so this constant is only
+ * the label — and the identity is taken from the shipped catalog entry that
+ * carries it, so the two still cannot drift apart. */
 export const IMAGE_COMMAND_TITLE = 'Image';
 
 export const IMAGE_INSERT_FAILED_MESSAGE = 'Image could not be inserted.';

@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import SlashCommandList from './SlashCommandList.svelte';
+import { slashCommands } from './slash-command.svelte';
 import type { SlashCommandPopupState } from './slash-command.svelte';
 
 function mountList(items: SlashCommandPopupState['items']) {
@@ -110,8 +111,18 @@ describe('SlashCommandList', () => {
 	});
 
 	it('hover skips the uploading Image row (Enter/Tab skip it too)', async () => {
+		// The REAL catalog item, not a hand-built stand-in. The predicate matches
+		// by identity now, and a locally-constructed `{title: 'Image'}` is
+		// correctly NOT the shipped entry — which is the whole point (see the
+		// host-collision case below). Using a look-alike here would have kept
+		// passing under the old title-based match and failing under the real one.
+		const realImage = slashCommands.find((item) => item.title === 'Image');
+		expect(realImage, 'shipped catalog must still have an Image row').toBeDefined();
 		const state: SlashCommandPopupState = {
-			items: ITEMS,
+			items: [
+				{ title: 'Paragraph', description: 'Plain text block', command: () => {} },
+				realImage!
+			],
 			selectedIndex: 0,
 			uploading: true,
 			onSelect: vi.fn()
@@ -125,6 +136,80 @@ describe('SlashCommandList', () => {
 			expect(state.selectedIndex).toBe(0);
 			options[0].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
 			expect(state.selectedIndex).toBe(0);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+
+	it('a HOST row that merely shares the Image title is NOT disabled by an upload', async () => {
+		// The catalog is a documented extension point (`addOptions`, and
+		// `internals` re-exports `slashCommands` for exactly that), so a host
+		// adding a second command titled `Image` is not an unusual thing to do.
+		// Under the old title-based sentinel BOTH rows rendered disabled, both
+		// were skipped by arrow/Home/End, and both refused to run — a command
+		// the user could plainly see became unrunnable for the whole duration of
+		// an unrelated upload, with the only explanation a spinner on the other
+		// row.
+		const realImage = slashCommands.find((item) => item.title === 'Image');
+		const hostLookalike = {
+			title: 'Image',
+			description: 'Insert an image from a URL',
+			command: vi.fn()
+		};
+		const state: SlashCommandPopupState = {
+			items: [hostLookalike, realImage!],
+			selectedIndex: 0,
+			uploading: true,
+			onSelect: vi.fn()
+		};
+		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		try {
+			await tick();
+			const options = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
+			expect(options[0].getAttribute('aria-disabled'), 'host row stays enabled').toBeNull();
+			expect(options[1].getAttribute('aria-disabled'), 'the real Image row is locked').toBe('true');
+			// And hovering it is honoured, rather than swallowed.
+			options[0].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+			expect(state.selectedIndex).toBe(0);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+
+	it('carries the uploading message on the row that owns it, via aria-describedby', async () => {
+		// The popup's live region is `aria-atomic` and popup-GLOBAL, so putting
+		// the upload message there meant every arrow press re-announced it
+		// alongside whichever row the selection was on — "Uploading image…
+		// Divider, 1 of 13", telling a screen-reader user the Divider row was
+		// uploading. The message lives on the row instead, and a visually
+		// present span is not part of a button's accessible description unless
+		// `aria-describedby` resolves it.
+		const realImage = slashCommands.find((item) => item.title === 'Image');
+		const state: SlashCommandPopupState = {
+			items: [
+				{ title: 'Paragraph', description: 'Plain text block', command: () => {} },
+				realImage!
+			],
+			selectedIndex: 0,
+			uploading: true,
+			onSelect: vi.fn()
+		};
+		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		try {
+			await tick();
+			const doc = document;
+			const live = doc.querySelector('.sc-live');
+			// The live region carries the selection, and NOT the upload state.
+			expect(live?.textContent).not.toContain('Uploading');
+			const row = doc.querySelectorAll('[role="menuitem"]')[1] as HTMLElement;
+			const describedBy = row.getAttribute('aria-describedby');
+			expect(describedBy, 'the row must resolve a description').toBeTruthy();
+			expect(doc.getElementById(describedBy!)?.textContent).toContain('Uploading');
+			// Two rows, two ids: two editors on one page can both mount this.
+			const first = doc.querySelectorAll('[role="menuitem"]')[0] as HTMLElement;
+			expect(first.getAttribute('aria-describedby')).not.toBe(describedBy);
 		} finally {
 			await unmount(instance);
 			document.body.replaceChildren();

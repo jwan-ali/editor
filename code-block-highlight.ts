@@ -157,17 +157,23 @@ function codeBlockPositions(editor: Editor): number[] {
  * `MAX_CONTENT_WALK_DEPTH`.
  *
  * The predicate is "does this document contain a `codeBlock` node", and
- * `codeBlock` is a BLOCK node: it can only ever be a direct child of `doc`,
- * `blockquote`, `listItem`, `taskItem` or `tableCell` (depth 0 → 1 → 2). The
- * generic depth cap is a stack-overflow guard for arbitrary attacker-shaped
- * JSON, which is a different question from this one, and using it here left
- * the common case unbounded: `warmExtraGrammars` runs on EVERY transaction, and
- * the early exit only fires for a document that HAS a code block — so every
- * document without one re-walked its whole tree on every keystroke, forever.
+ * `codeBlock` is a BLOCK node, so it can only ever be a direct child of
+ * `doc`, `blockquote`, `listItem`, `taskItem` or `tableCell`. The generic depth
+ * cap is a stack-overflow guard for arbitrary attacker-shaped JSON, which is a
+ * different question from this one, and using it here left the common case
+ * unbounded: `warmExtraGrammars` runs on EVERY transaction, and the early exit
+ * only fires for a document that HAS a code block — so every document without
+ * one re-walked its whole tree on every keystroke, forever.
  *
- * One level of headroom over the schema's own 2, so a future container node
- * (a `details` block, say) does not silently break the grammar warm-up. */
-const CODE_BLOCK_SEARCH_DEPTH = 3;
+ * The deepest of those parents is `tableCell`, and the ORIGINAL arithmetic for
+ * it was wrong by one in the direction that mattered: it cost a single hop
+ * (`doc > tableCell`, depth 1), but a cell is `doc > table > tableRow >
+ * tableCell` — two container hops before it. With the cap at 3, a code block
+ * inside a table cell was invisible to this probe, so a saved or pasted
+ * PowerShell/nginx block in a cell never warmed its grammar and rendered
+ * through `highlightAuto` forever. Counting every legal parent is what makes
+ * the cap 4 rather than the schema's own 2. */
+const CODE_BLOCK_SEARCH_DEPTH = 4;
 
 /** Whether the document holds a `codeBlock` at all. A dedicated early-exit
  * walk rather than `codeBlockPositions(editor).length > 0`: this runs on EVERY
@@ -429,6 +435,23 @@ export function buildLanguageMenu(opts: {
 	onPick: (language: string) => void;
 	/** Escape path — refocuses the trigger (shared floating-menu contract). */
 	onClose: () => void;
+	/**
+	 * Tab path — dismisses WITHOUT refocusing, because the browser is about to
+	 * move focus on by its own and the trigger is the wrong place to start from.
+	 *
+	 * This has to be a separate callback rather than a flag, and the reason is
+	 * specific to this surface: the trigger is a button INSIDE the
+	 * ProseMirror document. Refocusing it put focus back inside the
+	 * `contenteditable`, so the browser's next Tab stop was a control in the
+	 * document — the user was teleported backwards out of wherever they were
+	 * tabbing to and into the code block they were editing. The panel consumers
+	 * of `handleMenuKeys` already pass a non-refocusing close, so the two
+	 * surfaces sharing that handler were disagreeing; this is the code-block
+	 * side catching up with the contract `handleMenuKeys` documents.
+	 *
+	 * Defaults to `onClose` so a host that does not care keeps the old shape.
+	 */
+	onTabOut?: () => void;
 }): LanguageMenu {
 	const el = document.createElement('div');
 	el.className = 'ed-panel ed-panel--menu code-lang-menu';
@@ -454,6 +477,12 @@ export function buildLanguageMenu(opts: {
 	const wrappedOnClose = () => {
 		releaseAriaControls();
 		opts.onClose();
+	};
+	// Both halves of the teardown, and only the `aria-controls` half runs for
+	// Tab — the same unwire, a different focus policy (see `onTabOut`).
+	const wrappedOnTabOut = () => {
+		releaseAriaControls();
+		(opts.onTabOut ?? opts.onClose)();
 	};
 
 	// Build the check icon once per menu (not once per row): ~40 rows share
@@ -499,12 +528,12 @@ export function buildLanguageMenu(opts: {
 	}
 
 	// Shared floating-menu contract: Escape refocuses the trigger, Tab
-	// dismisses (browser focus moves on), arrows rove the rows.
+	// dismisses without it (browser focus moves on), arrows rove the rows.
 	el.addEventListener('keydown', (e) => {
 		handleMenuKeys(e, {
 			container: listEl,
 			itemSelector: '.code-lang-opt:not([hidden])',
-			close: wrappedOnClose,
+			close: e.key === 'Tab' ? wrappedOnTabOut : wrappedOnClose,
 			trigger: opts.trigger
 		});
 	});
@@ -524,7 +553,19 @@ export function buildLanguageMenu(opts: {
 
 export type CodeBlockViewProps = {
 	node: { type: { name: string }; attrs: Record<string, unknown> };
+	/**
+	 * The node view's own handle on the instance.
+	 *
+	 * A structural subset rather than a full `Editor`, because a node view only
+	 * needs these three. `isDestroyed` is on it deliberately: it is the field
+	 * `liveEditor` reads, so the node view's captures go through the module's
+	 * liveness seam instead of acting on a destroyed instance. It is also the
+	 * field whose ABSENCE made this file's other liveness reads look complete —
+	 * with no `isDestroyed` in the type, the node view could not ask, which is
+	 * why `setLanguage` shipped reading the instance raw.
+	 */
 	editor: {
+		isDestroyed: boolean;
 		isEditable: boolean;
 		view: { dispatch: (tr: unknown) => void; focus: () => void };
 		state: { tr: { setNodeMarkup: (...args: unknown[]) => unknown } };
@@ -583,10 +624,6 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	let open = false;
 	let rows: LanguageMenuRow[] = [];
 	let rebuildPending = false;
-	// value -> label for the last built menu, kept after `rows` is dropped on
-	// close so `labelFor` can still prefer a selection made this session over
-	// the memoized catalog.
-	let rowLabels = new Map<string, string>();
 	// The current menu's own selection-marking function, captured by
 	// `buildMenu` so `syncSelection` has one implementation.
 	let syncMenuSelection: (language: string) => void = () => {};
@@ -626,9 +663,20 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// The open menu's own labels first (a selection made in this session is
 		// the freshest catalog), then the memoized group rows, then the raw
 		// grammar id for a language lowlight does not know (a stale persisted
-		// `language` attr, or one whose grammar has not loaded yet). Read from
-		// `rowLabels`, not `rows`, so a closed menu releases its buttons.
-		return rowLabels.get(language) ?? labelForId(language) ?? language;
+		// `language` attr, or one whose grammar has not loaded yet).
+		//
+		// ONE source, not two. This used to consult a `rowLabels` snapshot taken
+		// at the last `buildMenu()` first, which duplicated the memoized
+		// catalog's own value→label map for the same question. The two are built
+		// from the same data, so they can only ever disagree in the direction that
+		// is WORSE: `buildLanguageMenu` adds a row for a stale persisted language
+		// id that the catalog does not know, labelling it with the raw id — and
+		// `rowLabels`, which is consulted first, would keep returning that raw id
+		// even after a late grammar registration gave the memo a real label. The
+		// memo is keyed on `languageSetVersion` and self-invalidates, so
+		// falling through to it is both simpler and more correct; the
+		// `?? language` tail covers the stale-id case on its own.
+		return labelForId(language) ?? language;
 	}
 
 	function labelForId(language: string): string | undefined {
@@ -645,15 +693,28 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	}
 
 	function setLanguage(language: string | null) {
+		// LIVENESS, like every other read of the instance in this file. The
+		// documented exemption covers the extension hooks, which tiptap hands
+		// the instance to directly; the node view is a FOURTH entry point and
+		// not one of them, and it is the one that can act on a STALE POSITION.
+		// `getPos()` is valid as of the last reconciliation, so an undo, a
+		// remote edit, or a `deleteTable` on the parent row while the language
+		// menu is open still returns a number — and `setNodeMarkup` then writes
+		// `language` onto whatever node now occupies that slot. A number is not
+		// a liveness check. `panel-focus.test.ts`'s fence cannot see this either:
+		// it matches `getEditor()`/`activeEditor()` call shapes, not a captured
+		// `props.editor`.
+		const ed = liveEditor(editor as unknown as Editor);
+		if (!ed) return;
 		const pos = getPos();
 		if (typeof pos !== 'number') return;
-		editor.view.dispatch(
-			editor.state.tr.setNodeMarkup(pos, undefined, {
+		ed.view.dispatch(
+			ed.state.tr.setNodeMarkup(pos, undefined, {
 				...node.attrs,
 				language: language || null
 			})
 		);
-		editor.view.focus();
+		ed.view.focus();
 	}
 	function buildMenu() {
 		const owner = trigger?.closest('.tiptap')?.getAttribute('data-ed-editor-owner') ?? '';
@@ -665,14 +726,17 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 				setLanguage(value || null);
 				close(false);
 			},
-			onClose: () => close(true)
+			onClose: () => close(true),
+			// No refocus: see `onTabOut`. `close(false)` is this node view's
+			// own spelling of "dismiss without reclaiming the trigger".
+			onTabOut: () => close(false)
 		});
 		rows = m.rows;
-		// Values, not DOM: `labelFor` must keep resolving the freshest labels
-		// after a close, and keeping the row ELEMENTS to do that pinned ~40
-		// detached buttons (each with a cloned icon) per code block for the
-		// editor's lifetime. `close()` drops `rows`; this map survives.
-		rowLabels = new Map(m.rows.map((r) => [r.value, r.label]));
+		// Values, not DOM: `labelFor` reads the memoized catalog, which is
+		// module-level and re-validates itself, so there is nothing to keep here
+		// at all. Holding the row ELEMENTS to answer it pinned ~40 detached
+		// buttons (each with a cloned icon) per code block for the editor's
+		// lifetime.
 		// Delegate to the factory's own implementation rather than keeping a
 		// second copy in the node view: `markSelectedRow` is shared, and two
 		// callers were the reason the returned `syncSelection` member was
@@ -834,9 +898,8 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// alias, and `syncMenuSelection` is the menu FACTORY's `syncSelection`
 		// — a closure over the factory's own `rows`. Dropping only the alias
 		// left ~40 detached buttons per open→close cycle pinned for the
-		// editor's lifetime, which is exactly the leak the "values, not DOM"
-		// change above was fixing. `rowLabels` keeps the values `labelFor`
-		// needs, so nothing else reads them.
+		// editor's lifetime. `labelFor` needs nothing from either — it reads the
+		// module-level memo — so dropping both is complete.
 		rows = [];
 		syncMenuSelection = () => {};
 		document.removeEventListener('pointerdown', onDocPointerDown, true);

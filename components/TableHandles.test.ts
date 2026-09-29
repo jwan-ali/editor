@@ -363,6 +363,104 @@ describe('TableHandles.svelte', () => {
 		}
 	});
 
+	it('keeps a KEYBOARD-focused handle mounted when the pointer leaves the container', async () => {
+		// The gate above has to use `clearHandles()`, not `dropHandles()`.
+		//
+		// This arm is a LEAVE action, and it was the one pointer-teardown arm of
+		// the five that skipped the `handleFocused` guard the other four route
+		// through — so it unmounted the button a keyboard user was standing on.
+		// Handles materialise from `syncHandlesFromCaret`, so no pointer is needed
+		// to get one: caret in a table, Tab onto the row handle, then move the
+		// mouse anywhere off `.tiptap-editor` and focus drops to `<body>`, with
+		// the next Tab restarting from the top of the document.
+		//
+		// The bubble's `deferDocumentRefocus` reclaim does not save it:
+		// `bubbleFocused` is driven by the BUBBLE's own focusin/focusout, and a
+		// handle is the bubble's SIBLING, not a descendant.
+		//
+		// This branch had no coverage at all before — `mountHandles` does not
+		// pass `getContainerEl`, and the two tests that do only ever move INTO
+		// the container or ONTO the overlay. `getContainerEl` is always supplied
+		// in the shipped app, so it was a live production path under test.
+		const container = document.createElement('div');
+		const table = makeTable(2, 3);
+		container.appendChild(table);
+		document.body.appendChild(container);
+		const restore = withRects(
+			[table, ...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+			[
+				TABLE_RECT,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				CELL_RECT(0, 0),
+				CELL_RECT(50, 0),
+				CELL_RECT(100, 0),
+				CELL_RECT(0, 20),
+				CELL_RECT(50, 20),
+				CELL_RECT(100, 20)
+			]
+		);
+		const cellRef: Mount['cellRef'] = { el: table };
+		const { editor } = makeEditor(cellRef);
+		const instance = mount(TableHandles, {
+			target: document.body,
+			props: {
+				editor: null,
+				getEditor: () => editor,
+				runAction: vi.fn(),
+				getContainerEl: () => container
+			}
+		});
+		try {
+			await Promise.resolve();
+			pointerMoveAt(60, 30, table.rows[1].cells[1]!);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(2);
+
+			// Focus a handle, the way Tab would, and dispatch the focusin the
+			// component's latch listens for (jsdom does not synthesise it from
+			// `.focus()` the way a browser does).
+			const handle = handleButtons()[0]!;
+			handle.focus();
+			handle.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+			await Promise.resolve();
+			expect(document.activeElement).toBe(handle);
+
+			// The pointer leaves both the container and the overlay.
+			document.body.dispatchEvent(
+				Object.assign(new Event('pointermove', { bubbles: true, composed: true }), {
+					clientX: 900,
+					clientY: 900,
+					buttons: 0
+				})
+			);
+			await Promise.resolve();
+			// Still mounted, still focused — the same state
+			// `clearHandles()` exists to protect.
+			expect(handleButtons()).toHaveLength(2);
+			expect(document.activeElement).toBe(handle);
+
+			// Without focus, the very same move DOES drop them: proves the guard
+			// is what kept them above, not the event shape.
+			handle.blur();
+			handle.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+			await Promise.resolve();
+			document.body.dispatchEvent(
+				Object.assign(new Event('pointermove', { bubbles: true, composed: true }), {
+					clientX: 900,
+					clientY: 900,
+					buttons: 0
+				})
+			);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(0);
+		} finally {
+			await unmount(instance);
+			restore();
+			container.remove();
+		}
+	});
+
 	it('retargets and clears handles from editor selection updates', async () => {
 		const m = await mountHandles();
 		pointerMove(60, 30);

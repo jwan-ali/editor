@@ -517,10 +517,21 @@ describe('find state', () => {
 		s.destroy();
 	});
 
-	it('forwards the regex mode on every commit, not only when it is on', () => {
-		// The extension owns the mode, not the bar's mirror: turning regex off
-		// in the bar has to reach it immediately, or the extension keeps
-		// matching as a regex until the next storage read heals it.
+	it('forwards the regex mode on the FIRST commit even when it is off', () => {
+		// The test used to be named "on every commit, not only when it is on",
+		// which stated the OPPOSITE of the contract the code implements — and the
+		// suite's own inventory is what a later reader (or a later audit pass)
+		// would take the contract from. It passed only because it IS the first
+		// commit, where `lastPushedRegex` is still `null`; the very next test
+		// pins the real rule, that an unchanged mode is not re-pushed.
+		//
+		// So what this asserts is the one case that still matters: the very first
+		// commit must forward the mode even though the user never touched the
+		// regex toggle, because `lastPushedRegex` starts `null` and the
+		// extension's own initial value is not this module's to assume.
+		//
+		// Turning regex OFF in the bar is a separate, immediate path — the toggle
+		// handler at `find.svelte.ts`, not `applyFindTerm`.
 		const setUseRegex = vi.fn();
 		const ed = mockEditor(
 			{ currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: false },
@@ -534,6 +545,8 @@ describe('find state', () => {
 		s.findTerm = 'plain text';
 		s.applyFindTerm();
 		expect(setUseRegex).toHaveBeenCalledWith(false);
+		// ...and only once, which is the half the old name contradicted.
+		expect(setUseRegex).toHaveBeenCalledTimes(1);
 		s.destroy();
 	});
 

@@ -29,6 +29,7 @@
 		disabled = false,
 		label,
 		pressed,
+		busy,
 		children
 	}: {
 		tip: string | undefined;
@@ -45,6 +46,18 @@
 		 * default) means "not a toggle" and renders no attribute.
 		 */
 		pressed?: boolean;
+		/**
+		 * `aria-busy` for the disabled proxy, for a control that is disabled
+		 * because work is IN PROGRESS rather than because it is unavailable.
+		 *
+		 * Same problem `pressed` above solves, one attribute over: the inner
+		 * button is `disabled`, so it has left the tab order and the proxy span
+		 * is the only element AT can see. The Image button carried
+		 * `aria-busy` on the inner button, where it described an element
+		 * nothing can reach — the proxy announced "Uploading image…, dimmed"
+		 * with no busy state. `undefined` (the default) renders no attribute.
+		 */
+		busy?: boolean;
 		children: Snippet;
 	} = $props();
 </script>
@@ -62,6 +75,7 @@
 		aria-disabled="true"
 		aria-label={label ?? tip}
 		aria-pressed={pressed}
+		aria-busy={busy}
 	>
 		{@render children()}
 	</span>
