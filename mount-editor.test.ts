@@ -231,6 +231,46 @@ describe('wireEditorInstance', () => {
 		expect(bubble.focusContextMenu).toHaveBeenCalled();
 	});
 
+	it('Alt+Shift+T opens the table bubble from the document', async () => {
+		// The POSITIVE path for the toolbar's `TABLE` shortcut row, and it was
+		// missing: the row is advertised on a button (a `kbd` chip and an
+		// `aria-keyshortcuts`), and the only test named the chord exercised its
+		// GUARD — the press being ignored inside a text field. A row can therefore
+		// be advertised, be guarded, and have nothing anywhere asserting that
+		// pressing it does the thing its label says, which is the exact gap
+		// `shortcuts.test.ts` closes for the twelve rows it can press itself and
+		// checks by name for the three it cannot.
+		//
+		// Note the row advertises `Alt+Shift+T` while `ariaShortcut` prepends the
+		// platform modifier, so the announced spelling is `Control+Alt+Shift+T`
+		// and the handler — which tests `altKey && shiftKey` and NOT `ctrlKey` —
+		// accepts both. So the press below carries the platform modifier too, and
+		// the second press drops it: the row's chord and the row's announced chord
+		// both have to work, and neither is the one a reader would guess.
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const bubble = deps.bubble as unknown as {
+			openTableMenu: ReturnType<typeof vi.fn>;
+			focusContextMenu: ReturnType<typeof vi.fn>;
+		};
+		bubble.openTableMenu.mockReturnValue(true);
+
+		for (const ctrlKey of [true, false]) {
+			const ev = new KeyboardEvent('keydown', {
+				key: ctrlKey ? 'T' : 't',
+				altKey: true,
+				shiftKey: true,
+				ctrlKey,
+				bubbles: true,
+				cancelable: true
+			});
+			deps.containerEl.dispatchEvent(ev);
+			expect(bubble.openTableMenu, `ctrlKey=${ctrlKey}`).toHaveBeenCalled();
+			expect(ev.defaultPrevented, `ctrlKey=${ctrlKey}`).toBe(true);
+			bubble.openTableMenu.mockClear();
+		}
+	});
+
 	it('Alt+Shift+T does not open the table bubble from a text field', async () => {
 		// In edit mode this listener is bound to the wrapper, which CONTAINS the
 		// find bar and the link form — so the shortcut fired while the user was

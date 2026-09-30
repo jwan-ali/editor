@@ -2,8 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { blankSourceComments } from './fence-blank';
+import { existsSync, readFileSync } from 'node:fs';
+import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
 import { join } from 'node:path';
 import {
 	deleteImageAtElement,
@@ -654,35 +654,24 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 		// FRESH reading on every call by design (a stale width would clamp a
 		// surface against a viewport that no longer exists), and it attaches
 		// no listener.
-		const root = __dirname;
 		const offenders: string[] = [];
-		const walk = (dir: string): void => {
-			for (const entry of readdirSync(dir, { withFileTypes: true })) {
-				const full = join(dir, entry.name);
-				if (entry.isDirectory()) {
-					walk(full);
-					continue;
-				}
-				const rel = full.slice(root.length + 1);
-				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
-				if (rel === 'menu-dom.ts' || rel === 'placement.ts') continue;
-				// Strip block comments wholesale and line comments, so a comment that
-				// NAMES the property (several do, explaining the capture) is not an
-				// offence while a real read still is.
-				// Blanked, not deleted: this fence used to `.replace(…, '')` the
-				// block comments, which is correct for a boolean match and wrong for
-				// the `rel`-only report it makes here — and it is the one spelling
-				// `blankSourceComments` exists to end.
-				const src = blankSourceComments(readFileSync(full, 'utf8'));
-				if (/window\.visualViewport/.test(src)) offenders.push(rel);
-				// The pairing has to come from the helper too. A site that
-				// re-introduces a bare `captureVisualViewport()` and then writes
-				// its own add/remove has reintroduced the leak while reading the
-				// capture seam — so both spellings are fenced, not one.
-				if (/\bcaptureVisualViewport\s*\(/.test(src)) offenders.push(rel);
-			}
-		};
-		walk(root);
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
+			if (rel === 'menu-dom.ts' || rel === 'placement.ts') continue;
+			// Strip block comments wholesale and line comments, so a comment that
+			// NAMES the property (several do, explaining the capture) is not an
+			// offence while a real read still is.
+			// Blanked, not deleted: this fence used to `.replace(…, '')` the
+			// block comments, which is correct for a boolean match and wrong for
+			// the `rel`-only report it makes here — and it is the one spelling
+			// `blankSourceComments` exists to end.
+			const src = blankSourceComments(source);
+			if (/window\.visualViewport/.test(src)) offenders.push(rel);
+			// The pairing has to come from the helper too. A site that
+			// re-introduces a bare `captureVisualViewport()` and then writes
+			// its own add/remove has reintroduced the leak while reading the
+			// capture seam — so both spellings are fenced, not one.
+			if (/\bcaptureVisualViewport\s*\(/.test(src)) offenders.push(rel);
+		}
 		expect(offenders).toEqual([]);
 	});
 
@@ -706,19 +695,11 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 		// decision about the USER's focus. Named, so it is a choice and not a
 		// widening of the rule.
 		const EXEMPT = new Set(['menu-dom.ts', 'panel-focus.ts']);
-		const root2 = __dirname;
 		const offenders: string[] = [];
-		const walk = (dir: string): void => {
-			for (const entry of readdirSync(dir, { withFileTypes: true })) {
-				const full = join(dir, entry.name);
-				if (entry.isDirectory()) {
-					walk(full);
-					continue;
-				}
-				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
-				const rel = full.slice(root2.length + 1);
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
+			{
 				if (EXEMPT.has(rel)) continue;
-				blankSourceComments(readFileSync(full, 'utf8'))
+				blankSourceComments(source)
 					.split('\n')
 					.forEach((raw, i) => {
 						// `isDetached`'s own definition reads the property, and several
@@ -729,11 +710,10 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 						offenders.push(`${rel}:${i + 1}  ${raw.trim()}`);
 					});
 			}
-		};
-		walk(root2);
+		}
 		expect(offenders).toEqual([]);
 		for (const rel of EXEMPT) {
-			expect(existsSync(join(root2, rel))).toBe(true);
+			expect(existsSync(join(__dirname, rel))).toBe(true);
 		}
 	});
 
@@ -752,19 +732,11 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 		// Exempt: `menu-dom.ts` (the seam), `panel-focus.ts` (its one `false` caller,
 		// and the file that argues the policy), and `internals.ts` (the host barrel).
 		const EXEMPT = new Set(['menu-dom.ts', 'panel-focus.ts', 'internals.ts']);
-		const root3 = __dirname;
 		const offenders: string[] = [];
-		const walk = (dir: string): void => {
-			for (const entry of readdirSync(dir, { withFileTypes: true })) {
-				const full = join(dir, entry.name);
-				if (entry.isDirectory()) {
-					walk(full);
-					continue;
-				}
-				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
-				const rel = full.slice(root3.length + 1);
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
+			{
 				if (EXEMPT.has(rel)) continue;
-				blankSourceComments(readFileSync(full, 'utf8'))
+				blankSourceComments(source)
 					.split('\n')
 					.forEach((raw, i) => {
 						// The seam's own docstring and three explanatory comments QUOTE
@@ -774,11 +746,10 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 						offenders.push(`${rel}:${i + 1}  ${raw.trim()}`);
 					});
 			}
-		};
-		walk(root3);
+		}
 		expect(offenders).toEqual([]);
 		for (const rel of EXEMPT) {
-			expect(existsSync(join(root3, rel))).toBe(true);
+			expect(existsSync(join(__dirname, rel))).toBe(true);
 		}
 	});
 });

@@ -2,8 +2,9 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { moduleSources as walkModule } from '../fence-blank';
 import { mount } from 'svelte';
 import { createFormIds } from '../state/form-ids.svelte';
 import { PLAIN_TEXT_INPUT_ATTRS, PROSE_INPUT_ATTRS } from '../constants';
@@ -31,15 +32,14 @@ import type { Component } from 'svelte';
  * hand-rolled a replacement gets neither guarantee, and nothing failed.
  */
 
-/** Every `.svelte` in the module, plus the CSS files the `is-on` rules live in. */
-function moduleFiles<T extends string>(dir: string, ext: string): T[] {
-	const out: string[] = [];
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const path = `${dir}/${entry.name}`;
-		if (entry.isDirectory()) out.push(...moduleFiles<T>(path, ext));
-		else if (entry.name.endsWith(ext) && !/\.test\.ts$/.test(entry.name)) out.push(path);
-	}
-	return out as T[];
+/**
+ * Paths of every module file with the given extension — the shared walker
+ * (`fence-blank.ts`), which also settles the `server/` policy once for the
+ * whole module. This fence reads `server/` because the Word importer emits
+ * markup through the same helpers and a class it invents has to be styled too.
+ */
+function moduleFiles<T extends string>(ext: string): T[] {
+	return walkModule(ext, { includeServer: true }).map((f) => f.path as T);
 }
 
 /** Every `.css` the module ships, comment-stripped. DERIVED from the directory,
@@ -48,13 +48,44 @@ function moduleFiles<T extends string>(dir: string, ext: string): T[] {
  * `.is-on` and no-ARIA-keying sets, and a fourth `editor-*.css` would have been
  * outside both. Every other fence in the module walks the directory; this one
  * sat next to a walker and did not use it. */
-const CSS_FILES = moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.css').map((p) =>
-	stripCssComments(readFileSync(p, 'utf8'))
-);
+const CSS_FILES = moduleFiles('.css').map((p) => stripCssComments(readFileSync(p, 'utf8')));
 
 /** Comments carry prose that legitimately names the attributes; a rule cannot. */
 function stripCssComments(css: string): string {
 	return css.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+/**
+ * A stylesheet with every `@media … { … }` block replaced by spaces, length and
+ * line count preserved.
+ *
+ * Brace-matched rather than regex-matched, so a nested block (an `@media`
+ * inside an `@supports`, a brace inside a `url()` in a declaration) cannot end
+ * the strip early — the failure mode of `/@media[^{]*\{[\s\S]*?\}/`, which
+ * stops at the FIRST closing brace and leaves the rest of the block in place.
+ * That is the same class of bug `fence-blank.ts`'s header records for comment
+ * openers, and it is silent: the reader stops seeing what it meant to stop
+ * seeing, and the fence keeps passing.
+ */
+function stripMediaBlocks(css: string): string {
+	let out = '';
+	for (let i = 0; i < css.length;) {
+		if (css.startsWith('@media', i)) {
+			let depth = 0;
+			let j = css.indexOf('{', i);
+			if (j === -1) break;
+			for (; j < css.length; j++) {
+				if (css[j] === '{') depth++;
+				else if (css[j] === '}' && --depth === 0) break;
+			}
+			out += css.slice(i, j + 1).replace(/[^\n]/g, ' ');
+			i = j + 1;
+			continue;
+		}
+		out += css[i];
+		i++;
+	}
+	return out;
 }
 
 /** Every stylesheet the module can style its own markup with — the same set,
@@ -658,6 +689,94 @@ describe('the readers these fences are built on', () => {
 	});
 });
 
+/**
+ * Toggle classes that reach their button through a SHARED COMPONENT's `class`
+ * prop, resolved back to the call site that supplies the literal.
+ *
+ * ## Why the literal scan is not enough on its own
+ *
+ * The scan above reads `class="…"` on a `<button>` that also renders
+ * `class:is-on`. The moment two surfaces agree that a toggle button is one
+ * thing, that button moves into a shared component whose `class` is a PROP — and
+ * the literal is now on the CALLER's tag (`<IconToggle class="ed-ftgl" …>`), not
+ * on a `<button>`. The scan finds nothing, the class drops out of the derived
+ * set, and every assertion still passes: the fence has quietly stopped covering
+ * a control, which is the 18th pass's shape arriving from the direction the
+ * `.ts` reader was fixed from.
+ *
+ * It happened while this audit was being applied, which is the strongest argument
+ * for fixing it rather than working around it.
+ *
+ * ## The two halves
+ *
+ * 1. Find components that render a toggle button from a `class` prop — a
+ *    `<button>` with `class:is-on` whose `class` is a single `{IDENT}`, where
+ *    `IDENT` is what the component's props destructure calls it. That pairing is
+ *    the load-bearing part: a `class` prop on a component that does NOT render
+ *    `class:is-on` propagates nothing about toggle state, and a `class:is-on`
+ *    button with a literal class is already covered by the scan above.
+ * 2. In every module that imports one of those components, read the `class`
+ *    attribute on that component's tags and yield its literals.
+ *
+ * The import check is what keeps this from matching a same-named local element:
+ * `<button class="ed-ftgl">` in a file that never imports `IconToggle` must not
+ * be attributed to it. The check is a substring test on the import clause, which
+ * is deliberately loose — a false positive costs one extra class in the derived
+ * set, and the set is asserted exactly, so a false positive surfaces as a
+ * failure rather than as silence.
+ */
+function propagatedToggleClasses(): { token: string; from: string; line: number }[] {
+	const sources = walkModule('.svelte', { includeServer: true }).map((f) => ({
+		rel: f.rel,
+		source: f.source
+	}));
+	// Half 1: which component FILES render a toggle button from a `class` prop.
+	//
+	// Keyed on the file's OWN name, not on one of its imports: a shared component
+	// does not import itself, so an import-keyed version derives nothing at all —
+	// it finds only files that happen to be re-exported by something else. That
+	// first version reported an empty set and every assertion below still passed,
+	// which is the reader-cannot-see-the-construct failure this module keeps
+	// recording, arriving here from a third direction.
+	const propagators = new Set<string>();
+	for (const { rel, source } of sources) {
+		const src = stripComments(source);
+		for (const { tag } of startTags(src, 'button')) {
+			if (attributeValue(tag, 'class:is-on') === undefined) continue;
+			// `attributeValue` returns the value BETWEEN its delimiters — a
+			// literal without its quotes, a braced expression without its braces —
+			// so this is the bare name, not `{name}`. The first version of this
+			// helper matched the braced form and therefore never once matched a
+			// propagator, which is the reader finding nothing while the fence
+			// stayed green.
+			const value = attributeValue(tag, 'class')?.value ?? '';
+			const alias = /^[A-Za-z_$][\w$]*$/.exec(value);
+			if (!alias) continue;
+			// The name has to BE the prop: `class: className` in the destructure, and
+			// nothing else. A `class={SOME_CONST}` is NOT a propagator — that is the
+			// `GHOST_BTN` case the literal scan above already documents as
+			// undiscoverable, and a module constant is not reachable through a prop.
+			if (!new RegExp(`class:\\s*${alias[0]}\\b`).test(src)) continue;
+			propagators.add(rel.slice(rel.lastIndexOf('/') + 1).replace(/\.svelte$/, ''));
+		}
+	}
+	// Half 2: the call sites.
+	const out: { token: string; from: string; line: number }[] = [];
+	for (const { rel, source } of sources) {
+		const src = stripComments(source);
+		for (const component of propagators) {
+			if (!new RegExp(`import\\s+${component}\\s+from`).test(src)) continue;
+			for (const { tag, line } of startTags(src, component)) {
+				for (const token of (attributeValue(tag, 'class')?.value ?? '').split(/\s+/)) {
+					if (!token || token === 'is-on' || !/^ed-/.test(token)) continue;
+					out.push({ token, from: rel.slice(rel.lastIndexOf('/') + 1), line });
+				}
+			}
+		}
+	}
+	return out;
+}
+
 describe('visible toggle state', () => {
 	it('every aria-pressed/aria-checked control also renders class:is-on', () => {
 		// Read through `attributeValue`, so the braced AND the literal spelling
@@ -670,7 +789,7 @@ describe('visible toggle state', () => {
 		// invisible to its `.is-on` partner too, which skips any button with no
 		// `class:is-on` to find. Two omissions, one hole.
 		const offenders: string[] = [];
-		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+		for (const path of moduleFiles('.svelte')) {
 			const source = stripComments(readFileSync(path, 'utf8'));
 			const base = path.slice(path.lastIndexOf('/') + 1);
 			// Button-ish openings only — an `<input type="checkbox">` is styled
@@ -714,11 +833,28 @@ describe('visible toggle state', () => {
 		// is satisfied by an empty rule, which styles exactly as much as no rule —
 		// and an emptied rule is what a bad merge leaves behind. So the match is
 		// a selector followed by a brace and at least one declaration.
+		//
+		// The search runs on a stylesheet with its `@media` BLOCKS REMOVED, and
+		// that is load-bearing. The fence below says it checks that a base `.is-on`
+		// rule exists — and until the blocks were stripped it did not: the
+		// forced-colors block carries `.ed-ftgl.is-on`, `.ed-tbb.is-on`,
+		// `.ed-cmb.is-on` and `.ed-clear.is-on`, so deleting a base rule left the
+		// forced-colors one to satisfy the check. Emptied to `{\n}` — which the
+		// "at least one declaration" clause exists to catch, and did not — the
+		// suite stayed green.
+		//
+		// It is the same blindness as the note in the forced-colors block itself
+		// ("it checks that a base `.is-on` rule exists, not that a forced-colors
+		// fallback does"), pointing the other way: a fallback was counting as the
+		// base. Both directions are the same missing distinction, so the base
+		// rules are now read from the top level only and the fallback question is
+		// `media-queries.test.ts`'s to answer.
+		const BASE_CSS = CSS_FILES.map(stripMediaBlocks);
 		const hasRule = (token: string) =>
-			CSS_FILES.some((css) =>
+			BASE_CSS.some((css) =>
 				new RegExp(`\\.${token}\\.is-on[^{}]*\\{[^{}]*[a-zA-Z][^{}]*\\}`).test(css)
 			);
-		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+		for (const path of moduleFiles('.svelte')) {
 			const source = stripComments(readFileSync(path, 'utf8'));
 			const base = path.slice(path.lastIndexOf('/') + 1);
 			for (const { tag, line } of startTags(source, 'button')) {
@@ -734,9 +870,23 @@ describe('visible toggle state', () => {
 				}
 			}
 		}
+		// …and the classes that reach a toggle button THROUGH a shared component's
+		// `class` prop. See `propagatedToggleClasses` for why the literal scan above
+		// is not enough on its own — it is the same blindness the 18th pass recorded
+		// for the `.ts` side of the class reader, arriving from the other direction.
+		for (const { token, from, line } of propagatedToggleClasses()) {
+			found.push(token);
+			if (!hasRule(token)) {
+				offenders.push(`${from}:${line}  .${token} has no .${token}.is-on rule`);
+			}
+		}
 		expect(offenders).toEqual([]);
 		// Non-vacuity, and the guard against a derivation that quietly stops
-		// matching: eight toggle classes today, across four components.
+		// matching: eight toggle classes today, across four components. Asserting
+		// the EXACT set is what makes a reader that stops matching visible — the
+		// first version of this fence did, when the find bar's toggles moved into
+		// the shared `IconToggle` and `.ed-ftgl` simply stopped being derived, with
+		// every assertion still passing.
 		expect([...new Set(found)].sort()).toEqual([
 			'ed-clear',
 			'ed-cmb',
@@ -835,7 +985,7 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// after an `onclick` arrow was outside the tag these comparisons read.
 		const offenders: string[] = [];
 		let compared = 0;
-		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+		for (const path of moduleFiles('.svelte')) {
 			const source = stripComments(readFileSync(path, 'utf8'));
 			const base = path.slice(path.lastIndexOf('/') + 1);
 			for (const { tag, line } of [...startTags(source, 'button'), ...startTags(source, 'a')]) {
@@ -897,7 +1047,7 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// becomes the name, e.g. `BubbleButton`).
 		const offenders: string[] = [];
 		let compared = 0;
-		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+		for (const path of moduleFiles('.svelte')) {
 			const source = stripComments(readFileSync(path, 'utf8'));
 			const base = path.slice(path.lastIndexOf('/') + 1);
 			for (const tag of startTags(source, 'TipWrap')) {
@@ -962,7 +1112,7 @@ describe('every emitted class is styled by the module', () => {
 		const offenders: string[] = [];
 		let found = 0;
 		for (const ext of ['.svelte', '.ts'] as const) {
-			for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), ext)) {
+			for (const path of moduleFiles(ext)) {
 				const source =
 					ext === '.svelte'
 						? stripComments(readFileSync(path, 'utf8'))
@@ -1070,7 +1220,7 @@ describe('no form field re-spells the no-autocorrect block', () => {
 		// `moduleFiles` + `process.cwd()`, the same walker the other three
 		// fences in this file use — NOT `__dirname`, which is not defined the
 		// way this file's other fences assume under vitest's transform.
-		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+		for (const path of moduleFiles('.svelte')) {
 			const name = path.slice(path.lastIndexOf('/') + 1);
 			const src = readFileSync(path, 'utf8')
 				.replace(/<!--[\s\S]*?-->/g, '')
@@ -1119,7 +1269,7 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
 	function hasPopupSites(): HasPopupSite[] {
 		const out: HasPopupSite[] = [];
 		for (const ext of ['.svelte', '.ts'] as const) {
-			for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), ext)) {
+			for (const path of moduleFiles(ext)) {
 				const source = readFileSync(path, 'utf8');
 				const file = path.slice(path.lastIndexOf('/') + 1);
 				if (ext === '.svelte') {

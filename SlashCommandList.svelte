@@ -1,13 +1,8 @@
-<script lang="ts" module>
-	// Row-description id counter, module scope: two editors on one page can each
-	// mount this popup, so the ids must be unique per INSTANCE.
-	let listUid = 0;
-</script>
-
 <script lang="ts">
 	import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from './constants';
 	import { isImageUploadingRow } from './slash-command.svelte.ts';
 	import { scrollItemIntoContainer } from './placement';
+	import { nextFormUid } from './state/form-ids.svelte';
 	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
 	// tokens.css only: all styling here is scoped; the editor's shared
 	// chrome (editor.css) is imported by Editor.svelte, not this popup.
@@ -20,14 +15,23 @@
 	// comment) and is only announced if it is programmatically associated — a
 	// visually-present `<span>` inside a button is not part of that button's
 	// accessible description. Two editors on one page can both mount this popup,
-	// so the ids cannot be bare indices. Module scope, incremented per instance,
-	// for the same reason as the code-block language menu's counter.
+	// so the ids cannot be bare indices.
 	//
-	// The increment is its own statement rather than inline in the template: the
-	// combined form reads as a useless assignment to the linter, since the
-	// counter's value is never read again in this scope.
-	listUid += 1;
-	const rowIdBase = `sc-desc-${listUid}`;
+	// It was a MODULE-SCOPE counter incremented at component init, which is the
+	// shape `form-ids.svelte.ts` exists to end: an init-time counter drifts
+	// across SSR requests, so a server render and the client's first render
+	// disagree on the id. Safe here only because the popup is mounted
+	// imperatively from a tiptap plugin and so never exists during SSR — a fact
+	// about the CALLER, not about the mechanism, and a ported host rendering this
+	// surface through a normal component tree would hit it. `nextFormUid` takes
+	// the id from the module that owns the sequence, so the safety is a property
+	// of the allocation rather than of where it was called.
+	//
+	// `nextFormUid` and not `createFormIds` for a second reason: this component
+	// is mounted by `mount()` and never through a Svelte template, so there is no
+	// `onMount` for `createFormIds` to hang on — see that helper's note on
+	// imperative surfaces.
+	const rowIdBase = nextFormUid('sc-desc');
 
 	// The popup is a fixed-height list (max-height + overflow-y-auto); without
 	// this, arrow keys can move the active item out of view on short viewports.
@@ -44,7 +48,7 @@
 	$effect(() => {
 		// The index is the tracked dependency: scroll on every selection
 		// change (the query itself is what keeps the active row in view).
-		// Indexed lookup (not `.is-active`): the class lags the state by a
+		// Indexed lookup (not `.is-on`): the class lags the state by a
 		// frame during filtering, while the index is always current.
 		const idx = state.selectedIndex;
 		const active = listEl?.querySelectorAll('.sc-item')[idx] as HTMLElement | undefined;
@@ -116,7 +120,7 @@
 					type="button"
 					role="menuitem"
 					tabindex="-1"
-					class="sc-item {i === state.selectedIndex ? 'is-active' : ''}"
+					class="sc-item {i === state.selectedIndex ? 'is-on' : ''}"
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : undefined}
 					aria-describedby={`${rowIdBase}-${i}`}
@@ -202,7 +206,7 @@
 		cursor: pointer;
 		transition: var(--ed-transition-quick);
 	}
-	.sc-item.is-active {
+	.sc-item.is-on {
 		background: var(--ed-accent-bg, #f5f5f5);
 		color: var(--ed-accent-fg, #171717);
 	}

@@ -186,10 +186,6 @@ export function createContextMenuState(opts: {
 	// template must not read the editor instance, so the href is snapshotted
 	// into state here when a menu opens. `$state` (not a plain variable) so the
 	// bound inputs re-render when it changes.
-	// Mirror of the selection's link href for the toolbar-opened form: the
-	// template must not read the editor instance, so the href is snapshotted
-	// into state here when a menu opens. `$state` (not a plain variable) so the
-	// bound inputs re-render when it changes.
 	//
 	// TWO SOURCES, TWO NAMED WRITERS, and that is the whole reason this field
 	// needs a paragraph. It is answered from the anchor ELEMENT

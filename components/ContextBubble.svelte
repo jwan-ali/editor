@@ -12,6 +12,7 @@
 	import {
 		editorMenus,
 		isCopyAction,
+		isToggleAction,
 		resolveMenuActions,
 		type ContextMenuAction,
 		type EditorMenusConfig
@@ -24,10 +25,10 @@
 		CONTENTEDITABLE_SELECTOR,
 		TEXT_FIELD_SELECTOR
 	} from '../roving';
-	import { focusEditor, liveEditor } from '../panel-focus';
-	import { listenOnVisualViewport } from '../menu-dom';
+	import { focusEditor, resolveActiveEditor } from '../panel-focus';
 	import { COPY_FLASH_MS } from '../clipboard';
-	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampCenter, getViewport } from '../placement';
+	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampCenter } from '../placement';
+	import { createViewportWatch } from '../state/viewport-watch.svelte';
 	import ImageForm from './ImageForm.svelte';
 	import BubbleLinkForm from './BubbleLinkForm.svelte';
 	import TipWrap from './TipWrap.svelte';
@@ -63,11 +64,14 @@
 		menus?: EditorMenusConfig;
 	} = $props();
 
-	// The prop (the live instance) or the getter, once — `TableHandles`' exact
-	// shape, so the two floating surfaces cannot drift on the liveness half
-	// either. Read through ONE accessor so a future read cannot forget the
-	// `liveEditor` half.
-	const activeEditor = (): Editor | null => liveEditor(editor ?? getEditor());
+	// The prop (the live instance) or the getter, through the shared seam — the
+	// same one `TableHandles` reads, so the two floating surfaces cannot drift on
+	// the liveness half. It USED to be spelled out in both files, byte-identical,
+	// under comments in each arguing they could not drift; a claim about a copy is
+	// not a seam. See `panel-focus.ts#resolveActiveEditor` for why the prop is the
+	// reactive edge and the getter the fallback rather than the pair being
+	// redundant.
+	const activeEditor = (): Editor | null => resolveActiveEditor(editor, getEditor);
 	// The value form, for the `$derived` dependency (see the prop's doc).
 	const rawEditor = $derived(editor);
 
@@ -76,7 +80,7 @@
 	const actions = $derived(
 		bubble.contextMenu ? resolveMenuActions(bubble.contextMenu.type, readonly, menus) : []
 	);
-	// `liveEditor` on every read of the instance in this file, per the module's
+	// The liveness seam on every read of the instance in this file, per the module's
 	// liveness vocabulary: a transaction or rAF can land after editor teardown
 	// but before shell teardown, and a destroyed instance must read as "no
 	// editor" rather than as a state snapshot. `?.` alone does not cover it —
@@ -97,7 +101,7 @@
 	const tableActions = $derived(
 		!readonly &&
 			bubble.contextMenu?.type === 'text' &&
-			(liveEditor(rawEditor ?? getEditor())?.isActive('table') ?? false)
+			(resolveActiveEditor(rawEditor, getEditor)?.isActive('table') ?? false)
 			? resolveMenuActions('table', false, menus)
 			: []
 	);
@@ -155,18 +159,22 @@
 	// width-affecting inputs don't track (e.g. the keyboard table section
 	// appearing when the caret moves into a table); the manual voids cover
 	// jsdom/no-RO. Unmeasured (first frame, jsdom) falls back to the raw
-	// anchor. The viewport width is reactive state (not a getViewport()
-	// read): a resize with the bubble open must re-clamp, and a derived
-	// value cannot track a plain function call.
+	// anchor. The viewport comes from `viewport` below, as reactive state: a
+	// resize with the bubble open must re-clamp, and a `$derived` cannot track a
+	// plain function call.
 	let bubbleW = $state(0);
 	let bubbleH = $state(0);
-	// ONE snapshot, per the same rule panel.svelte.ts states: `getViewport()`
-	// re-reads window.visualViewport and re-rounds every call, so reading `.width`
-	// and `.height` in two calls could disagree mid keyboard-animation and give
-	// the bubble a viewport that no single moment actually had.
-	const initialViewport = getViewport();
-	let viewportW = $state(initialViewport.width);
-	let viewportH = $state(initialViewport.height);
+	// The viewport, as REACTIVE state — a `$derived` cannot track the plain
+	// `getViewport()` call the clamp below needs.
+	//
+	// The subscription, the snapshot, and the rAF-coalesced read all live in
+	// `state/viewport-watch.svelte.ts`, which `TableHandles` also uses. They were
+	// ~40 lines written out twice — a `vw`/`vh` pair, a `window.resize` listener,
+	// a `listenOnVisualViewport` pair, a coalescer and an `AbortController` — and
+	// the two had already diverged in the one part that is genuinely per-surface
+	// (this one clamps Y against the height, the table bubble does not), which is
+	// the clearest sign the shared part had no home.
+	const viewport = createViewportWatch();
 	// Measurement reads (getBoundingClientRect forces layout) are coalesced to
 	// one rAF per burst: content swaps (card ↔ form ↔ action row) and the
 	// ResizeObserver can otherwise fire several synchronous reads per frame.
@@ -233,45 +241,17 @@
 			measureCoalescer.cancel();
 		};
 	});
-	// iOS keyboards resize visualViewport without a window.resize, so both
-	// events feed the same two numbers. This is the component's ONLY viewport
-	// listener: it tracks the dims the clamp math derives from, nothing else.
-	// Repositioning the bubble (`repositionContextMenu`) is
-	// `doc-listeners.ts`'s job — it already coalesces scroll/resize/
-	// visualViewport into one rAF run per frame, so calling it from here too
-	// (as two uncoalesced listeners used to) doubled the work per event and
-	// the two paths could disagree about the final position.
-	$effect(() => {
-		if (typeof window === 'undefined') return;
-		// Declared inside the effect (not at module scope) so teardown can
-		// destroy exactly the instance this effect created.
-		const viewportCoalescer = createRafCoalescer();
-		const sync = () => {
-			viewportCoalescer.schedule(() => {
-				// Single read site (visualViewport-aware for the mobile keyboard).
-				const vp = getViewport();
-				viewportW = vp.width;
-				viewportH = vp.height;
-			});
-		};
-		// The `window.resize` bridge is this surface's own listener and stays
-		// one — only the VIEWPORT is replaced on mobile, so only the viewport
-		// half needs the paired helper, and that is the half that leaks. Both
-		// halves share the effect's controller, so the cleanup is one `abort()`
-		// rather than a hand-mirrored remove beside the helper's own release.
-		const listeners = new AbortController();
-		const releaseViewport = listenOnVisualViewport(sync, ['resize'], listeners.signal);
-		window.addEventListener('resize', sync, { signal: listeners.signal });
-		return () => {
-			viewportCoalescer.destroy();
-			listeners.abort();
-			releaseViewport();
-		};
-	});
+	// The viewport listener itself is `createViewportWatch`'s (declared above) —
+	// it owns BOTH halves, because an iOS keyboard resizes `visualViewport`
+	// without a `window.resize` and the pair has to be released together.
+	//
+	// What stays here is the CLAMP: unmeasured (first frame, jsdom) falls back to
+	// the raw anchor, which is a per-surface decision about when an unmeasured
+	// pill is better than a wrongly-clamped one.
 	const clampedX = $derived.by(() => {
 		const menu = bubble.contextMenu;
 		if (!menu || bubbleW <= 0) return menu?.x ?? 0;
-		return clampCenter(menu.x, bubbleW, viewportW);
+		return clampCenter(menu.x, bubbleW, viewport.width);
 	});
 	// Y-clamp for tall surfaces (link card + edit form): the flip decides
 	// above/below, but a tall bubble near the edge would still overflow.
@@ -283,15 +263,18 @@
 		if (!menu) return 0;
 		const raw = menu.y + (menu.below ? BUBBLE_GAP_PX : -BUBBLE_GAP_PX);
 		if (bubbleH <= 0) return raw;
-		const available = Math.max(0, viewportH - VIEWPORT_MARGIN_PX * 2);
+		const available = Math.max(0, viewport.height - VIEWPORT_MARGIN_PX * 2);
 		const height = Math.min(bubbleH, available);
 		if (menu.below) {
 			return Math.min(
 				Math.max(raw, VIEWPORT_MARGIN_PX),
-				Math.max(VIEWPORT_MARGIN_PX, viewportH - height - VIEWPORT_MARGIN_PX)
+				Math.max(VIEWPORT_MARGIN_PX, viewport.height - height - VIEWPORT_MARGIN_PX)
 			);
 		}
-		return Math.min(Math.max(raw, VIEWPORT_MARGIN_PX + height), viewportH - VIEWPORT_MARGIN_PX);
+		return Math.min(
+			Math.max(raw, VIEWPORT_MARGIN_PX + height),
+			viewport.height - VIEWPORT_MARGIN_PX
+		);
 	});
 
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
@@ -383,7 +366,15 @@
 	function bubblePressed(id: string): boolean | undefined {
 		if (id === 'toggleHeaderRow') return headerState?.row;
 		if (id === 'toggleHeaderColumn') return headerState?.column;
-		if (id !== 'bold' && id !== 'italic' && id !== 'strike' && id !== 'code') return undefined;
+		// `isToggleAction`, the SHARED rule (`editor-menus.ts#TOGGLE_ACTION_IDS`) —
+		// the same move as `isCopyAction` a few lines below, for the same reason.
+		// This was a hand-written chain of four string comparisons sitting in the
+		// middle of a component, so a host registering its own toggle through
+		// `registerContextAction` (the documented extension point) got a button
+		// that rendered and dispatched but carried no pressed state, with nothing
+		// failing. The header toggles answer first because they are band-scoped and
+		// read the table's DOM rather than the caret's marks.
+		if (!isToggleAction(id)) return undefined;
 		try {
 			return activeEditor()?.isActive(id) ?? false;
 		} catch {
@@ -432,6 +423,10 @@
 		// Real teardown of the measure coalescer (the effect above only
 		// cancels — it re-runs on every content swap).
 		measureCoalescer.destroy();
+		// …and of the viewport subscription, which outlives every effect: it was
+		// component-scope rather than inside an `$effect` precisely so teardown
+		// releases exactly the instance this component created.
+		viewport.destroy();
 	});
 	function flashCopied(actionId: string, anchor = bubble.contextMenu, extra = anchorExtra(anchor)) {
 		copied = {
@@ -723,7 +718,7 @@
 	<div
 		bind:this={bubble.contextMenuEl}
 		class="ed-bubble"
-		class:below={bubble.contextMenu.below}
+		class:is-below={bubble.contextMenu.below}
 		class:ed-bubble--card={showCard}
 		style:left={`${clampedX}px`}
 		style:top={`${clampedY}px`}

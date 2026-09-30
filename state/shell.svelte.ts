@@ -24,14 +24,23 @@ import type { EditorMenusConfig } from '../editor-menus';
 import { createEditorActions } from '../actions';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '../constants';
 import { createPanelState, isCtxPaletteMenu, type PaletteId, type MenuId } from './panel.svelte';
+// Re-exported for `PanelSwitch.svelte`, which types the `palettes` record it is
+// handed. The id is declared in `panel.svelte.ts` (which owns the `MenuId`
+// vocabulary) and there is deliberately no second copy of the four names here.
+export type { PaletteId };
 import { createToolbarState } from './toolbar.svelte';
 import { createFindState } from './find.svelte';
 import { createContextMenuState } from './context-menu.svelte';
 import { createTooltipState } from './tooltip.svelte';
 import { createTableGridState } from './table-grid.svelte';
 
-/** Config for one swatch palette panel (toolbar slot and bubble slot share it). */
-type PaletteConfig = {
+/** Config for one swatch palette panel (toolbar slot and bubble slot share it).
+ *
+ * Exported because `PanelSwitch.svelte` — the panel dispatcher — types the
+ * `palettes` record it reads, and a structural copy of this shape would be a
+ * second definition of the palette config, which is exactly what the `palettes`
+ * map exists to stop. */
+export type PaletteConfig = {
 	label: string;
 	colors: readonly string[];
 	current: () => string | null;

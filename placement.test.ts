@@ -2,8 +2,8 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { blankSourceComments } from './fence-blank';
+import { existsSync, readFileSync } from 'node:fs';
+import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
 import { resolve } from 'node:path';
 import {
 	anchorVisibleInContainer,
@@ -273,24 +273,19 @@ describe('magic numbers are pinned, not drifted', () => {
 		// The fallback literal is the thing that can rot — the token name
 		// cannot — so this asserts every `var(--ed-viewport-margin, Npx)`
 		// fallback anywhere in the module quotes this number.
-		const dir = resolve(process.cwd(), 'src/lib/editor');
-		const files: string[] = [];
-		const walk = (d: string) => {
-			for (const entry of readdirSync(d, { withFileTypes: true })) {
-				const path = `${d}/${entry.name}`;
-				if (entry.isDirectory()) walk(path);
-				else if (/\.(?:css|svelte)$/.test(entry.name)) files.push(path);
-			}
-		};
-		walk(dir);
+		// The shared walker, and this fence is the one that reads `server/`:
+		// the DOCX writers emit their own inline styling, and a
+		// `var(--ed-viewport-margin, Npx)` in one of them is the same drift. It
+		// also used to be the only walk here that did NOT exclude the test files,
+		// so a fixture quoting a wrong gutter would fail the module's own fence
+		// — the tests are not a stylesheet and must not be policed as one.
 		const offenders: string[] = [];
 		let uses = 0;
-		for (const file of files) {
-			const source = readFileSync(file, 'utf8');
+		for (const { rel, source } of walkModule(['.css', '.svelte'], { includeServer: true })) {
 			for (const m of source.matchAll(/var\(\s*--ed-viewport-margin\s*,\s*([\d.]+)px\s*\)/g)) {
 				uses += 1;
 				if (Number(m[1]) !== VIEWPORT_MARGIN_PX) {
-					offenders.push(`${file.slice(dir.length + 1)}: ${m[0]}`);
+					offenders.push(`${rel}: ${m[0]}`);
 				}
 			}
 		}
@@ -316,26 +311,17 @@ describe('magic numbers are pinned, not drifted', () => {
  * server DOCX export and in a host rendering a bare fragment with no
  * stylesheet at all. `placement.ts`'s `SLASH_POPUP_Z_INDEX` is the other.
  *
- * `server/` is excluded, like every other fence here: it is not in the client
- * tree and its exported styling is a fixed theme, not a token read.
+ * `server/` is EXCLUDED here, and the reason is the opposite of the
+ * `--ed-viewport-margin` fence's in this same file: that one reads the server
+ * tree because the DOCX writers are a place a `var()` fallback can appear, and
+ * this one does not because the fallback rule is about what a BROWSER cascade
+ * resolves and the server never runs one. The two policies are now both in
+ * `fence-blank.ts`'s `MODULE_WALKER_USERS`, with a test that reads the list, so
+ * "which fence scans `server/` and why" has one answer instead of five private
+ * `walk` closures and a comment on each.
  */
 function moduleStylesheets(): string[] {
-	const dir = resolve(process.cwd(), 'src/lib/editor');
-	const files: string[] = [];
-	const walk = (d: string) => {
-		for (const entry of readdirSync(d, { withFileTypes: true })) {
-			const path = `${d}/${entry.name}`;
-			if (entry.isDirectory()) {
-				// The server tree never reaches a client cascade.
-				if (entry.name === 'server') continue;
-				walk(path);
-			} else if (/\.(?:css|svelte|ts)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
-				files.push(path);
-			}
-		}
-	};
-	walk(dir);
-	return files;
+	return walkModule(['.css', '.svelte', '.ts'], { includeServer: false }).map((f) => f.path);
 }
 
 describe('every var() fallback quotes a value tokens.css declares', () => {

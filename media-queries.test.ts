@@ -185,6 +185,40 @@ describe('forced-colors', () => {
 			expect(block, selector).toContain(selector);
 		}
 	});
+
+	it('covers the slash popup, the one portalled family that had nothing', () => {
+		// `.sc-*` is named as a genuinely portalled family by the block's own
+		// header, and `.code-lang-opt` — the other one — appears in both the
+		// hover and the is-on groups. The popup appeared in NEITHER, and not in
+		// the coarse-pointer block either, because it carries its own scoped
+		// `(pointer: coarse)` sheet in `SlashCommandList.svelte` that this
+		// reader does not open. So under HCM its selected row (`.is-on`) lost
+		// both halves of its background+color accent and became identical to
+		// every unselected row — the same failure the `.ed-clear` comment in
+		// the block describes, and for the same reason no fence saw it.
+		//
+		// `.sc-pop` is the surface flatten (shadow + border), `.sc-item` the
+		// row states, and both the hover and focus halves of a row are named
+		// because the module's own `a11y.test.ts` `is-on` derivation cannot
+		// reach a class emitted from a `.svelte` scoped sheet.
+		for (const selector of [
+			'.sc-pop',
+			'.sc-item:hover',
+			'.sc-item:focus-visible',
+			'.sc-item.is-on'
+		]) {
+			expect(block, selector).toContain(selector);
+		}
+	});
+
+	it('carries a focus-visible rule, which the block comment used to claim and did not have', () => {
+		// The block's comment read "`.is-on` and `:focus-visible` were covered
+		// above" and no `:focus-visible` selector existed anywhere in it. A
+		// comment that describes a rule the file does not contain is the exact
+		// shape this module treats as the defect, so the rule is here now and
+		// the claim can be checked.
+		expect(block).toMatch(/:focus-visible/);
+	});
 });
 
 describe('print', () => {
@@ -230,6 +264,11 @@ describe('coarse pointer', () => {
 	);
 
 	it('enlarges the swatch, cell and handle targets', () => {
+		// Two blocks, and that is a SCOPE split rather than a duplicate: the
+		// first is wrap-scoped and the second carries the body-portalled
+		// `.code-lang-opt`, which no wrap-scoped rule can reach. They sit four
+		// lines apart and would merge into one mixed-selector block, which is
+		// why the count is pinned rather than merely described.
 		expect(all.length).toBe(2);
 		const wrapScoped = all[0];
 		expect(wrapScoped).not.toBe('');
@@ -239,7 +278,19 @@ describe('coarse pointer', () => {
 		// A real enlargement, not a restatement of the base values — the block's
 		// own comment records that the grid rules used to restate them verbatim,
 		// so under `pointer: coarse` nothing changed.
-		expect(wrapScoped).toMatch(/1\.75rem/);
+		//
+		// Asserted as the TOKEN rather than the literal it used to spell, because
+		// a literal is exactly the thing that rots: the assertion passed while
+		// the two pitches were indistinguishable if a re-skin moved the base.
+		// The second half is the one that carries the meaning — a block reading
+		// the BASE token is a restatement, and a token pair that happens to hold
+		// the same value is the same defect wearing a token.
+		expect(wrapScoped).toMatch(/var\(--ed-target-touch\)/);
+		expect(wrapScoped).not.toMatch(/var\(--ed-target\)/);
+		const declared = (name: string) =>
+			TOKENS.match(new RegExp(`${name}:\\s*([0-9.]+rem)`))?.[1] ?? '';
+		expect(declared('--ed-target-touch')).not.toBe('');
+		expect(declared('--ed-target-touch')).not.toBe(declared('--ed-target'));
 		expect(wrapScoped).toMatch(/min-height:\s*2rem/);
 	});
 

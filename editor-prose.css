@@ -118,13 +118,14 @@
 	/* 2px, and this is the ONE site in the module that is not -2px: `pre` is a
 	   scroll container, so an outset ring would be drawn half outside the visible
 	   box and clip against the scrollport. The rest of the module's ring sites
-	   (editor-chrome.css ×2, `.code-lang-opt`, `button.ed-tcell`,
-	   `button.ed-item`, the slash popup) are `-2px` — inset, so the ring hugs the
-	   control's own edge — and `editor-chrome.css:52-59` argues the shared
-	   `outline` is one ring across all of them. That claim is now written down
-	   here rather than left to be inferred: ONE `outline`, three offsets, each
-	   with a reason. Stated rather than asserted, because a ring offset is a
-	   rendering choice and jsdom evaluates none of it. */
+	   split two ways — `1px` on the two `editor-chrome.css` readers (the wrap
+	   reset and the TipWrap proxy) plus the toolbar triggers, `-2px` on the
+	   bordered surfaces that must not grow (`.code-lang-opt`,
+	   `button.ed-tcell`, `button.ed-item`, the slash popup) — and
+	   `editor-chrome.css` argues the shared `outline` is one ring across all of
+	   them. That claim is written down here rather than left to be inferred: ONE
+	   `outline`, three offsets, each with a reason. Stated rather than asserted,
+	   because a ring offset is a rendering choice and jsdom evaluates none of it. */
 	outline-offset: 2px;
 }
 .tiptap-wrap .tiptap pre code {
@@ -174,8 +175,8 @@
 	border-color: var(--ed-ring);
 }
 .tiptap-wrap .tiptap .code-lang-btn svg {
-	width: 0.75rem;
-	height: 0.75rem;
+	width: var(--ed-icon-sm);
+	height: var(--ed-icon-sm);
 }
 /* The trigger's language label. It carried a class with NO rule in any module,
    so it looked right only by inheriting the button's mono 0.75rem — while the
@@ -198,7 +199,7 @@
 	display: flex;
 	width: 100%;
 	align-items: center;
-	gap: 0.5rem;
+	gap: var(--ed-gap-lg);
 	border-radius: var(--ed-radius-sm);
 	/* `font` reset first: the shorthand would otherwise re-reset
 	   font-size after it. The menu lives on document.body, outside
@@ -218,7 +219,8 @@
 	transition: var(--ed-transition-quick);
 }
 .code-lang-opt:hover,
-.code-lang-opt:focus-visible {
+.code-lang-opt:focus-visible,
+.code-lang-opt.is-on {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
@@ -233,12 +235,16 @@
 	outline-offset: -2px;
 }
 .code-lang-ic {
-	width: 0.75rem;
-	height: 0.75rem;
+	width: var(--ed-icon-sm);
+	height: var(--ed-icon-sm);
 	flex-shrink: 0;
 	visibility: hidden;
 	color: var(--ed-accent-fg);
 }
+/* The SELECTED language gets the accent pair from the group above (hover /
+   focus / is-on), so this only has to reveal the check glyph that marks it —
+   it used to be the selected row's ONLY styling, which meant a screen reader
+   said "current language" and a sighted user saw nothing but a check. */
 .code-lang-opt.is-on .code-lang-ic {
 	visibility: visible;
 }
@@ -476,7 +482,7 @@
 .tiptap-wrap .tiptap ul[data-type='taskList'] > li {
 	display: flex;
 	align-items: flex-start;
-	gap: 0.5rem;
+	gap: var(--ed-gap-lg);
 }
 .tiptap-wrap .tiptap ul[data-type='taskList'] > li > div {
 	min-width: 0;

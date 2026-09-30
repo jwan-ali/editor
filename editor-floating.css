@@ -51,7 +51,8 @@
 	box-shadow: var(--ed-shadow-pop);
 }
 /* (Shared @keyframes ed-pop-in lives in tokens.css — same 130ms fade/scale
-   the slash popup uses. The tooltip below keeps its own, from scale 0.95.) */
+   the slash popup and the bubble use. The tooltip below keeps its own, from
+   scale 0.95.) */
 .ed-panel {
 	position: fixed;
 	z-index: var(--ed-z-panel, 70);
@@ -68,26 +69,32 @@
 	padding: 0.5rem;
 	/* Background, ink, border, radius, `overflow-y`, `overscroll-behavior` and the
 	   entrance animation are now declared ONCE in `tokens.css`, paired with the
-	   slash popup's `.sc-pop` — the popup imports only tokens.css, so it could not
-	   reuse this class, and the seven shared declarations had been restated in its
-	   scoped sheet. The two genuinely per-surface declarations stay here: the
-	   viewport clamp above (the popup has its own gutter token) and the padding. */
+	   slash popup's `.sc-pop` AND `.ed-bubble` — the popup imports only
+	   tokens.css, so it could not reuse this class, and the seven shared
+	   declarations had been restated in its scoped sheet. The two genuinely
+	   per-surface declarations stay here: the viewport clamp above (the popup has
+	   its own gutter token) and the padding. */
 }
+/* Compact command list: `MenuPanel`'s rows and the code-language menu. Placed
+   after the generic panel rules so the bare class wins ties by order.
+   Keep this position when re-skinning. */
 .ed-panel--menu {
 	min-width: 11rem;
 	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
 	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 	padding: 0.25rem;
 }
-/* Compact language list: placed
-   after the generic panel rules so the bare class wins ties by order.
-   Keep this position when re-skinning. */
+/* `.code-lang-menu` is the SAME element as `.ed-panel--menu`
+   (`code-block-highlight.ts` sets `ed-panel ed-panel--menu code-lang-menu` on
+   one node), so this block may only carry what genuinely differs. It used to
+   restate `max-width` (both axes) and `padding` byte-for-byte from
+   `.ed-panel--menu` twenty lines above — the bare-class ladder made the copy
+   win by order, so editing the shared value silently stopped reaching the
+   code-language menu. The two survivors are the two real differences: it is
+   narrower, and it is height-capped so a 40-language list scrolls. */
 .code-lang-menu {
 	min-width: 9rem;
-	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
-	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 	max-height: 10rem;
-	padding: 0.25rem;
 }
 .ed-panel--link {
 	width: 22rem;
@@ -140,7 +147,7 @@
 	   silent single-column grid, with no fallback to catch it. `TableGrid.svelte`
 	   also sets it inline, which shadows this either way. Same treatment as
 	   `--ed-ctl-h`, and the fallback fence checks the value. */
-	grid-template-columns: repeat(var(--ed-tgrid-size, 10), 1.5rem);
+	grid-template-columns: repeat(var(--ed-tgrid-size, 10), var(--ed-target));
 	gap: 2px;
 	padding: 2px;
 }
@@ -151,8 +158,8 @@
 }
 /* `button.` prefix is explicitness (see above). */
 button.ed-tcell {
-	width: 1.5rem;
-	height: 1.5rem;
+	width: var(--ed-target);
+	height: var(--ed-target);
 	border: 1px solid var(--ed-border);
 	border-radius: var(--ed-radius-xs, 0.125rem);
 	background: var(--ed-accent-bg);
@@ -204,7 +211,7 @@ button.ed-item {
 	display: flex;
 	width: 100%;
 	align-items: center;
-	gap: 0.5rem;
+	gap: var(--ed-gap-lg);
 	border-radius: var(--ed-radius-md);
 	/* Sides +2px so labels clear the highlight edge; top/bottom tight. */
 	padding: 0.25rem 0.625rem;
@@ -253,8 +260,8 @@ button.ed-item.is-on {
 button.ed-sw {
 	position: relative;
 	flex: 0 0 auto;
-	width: 1.5rem;
-	height: 1.5rem;
+	width: var(--ed-target);
+	height: var(--ed-target);
 	border-radius: 9999px;
 	background: var(--sw);
 	/* Two rings, both needed by the stack: the inset one bounds a pale
@@ -295,7 +302,7 @@ button.ed-sw.is-on {
 }
 button.ed-clear {
 	display: flex;
-	height: 1.75rem;
+	height: var(--ed-target-touch);
 	flex-shrink: 0;
 	align-items: center;
 	gap: var(--ed-gap);
@@ -324,7 +331,7 @@ button.ed-clear.is-on {
 .ed-form {
 	display: flex;
 	align-items: center;
-	gap: 0.5rem;
+	gap: var(--ed-gap-lg);
 	flex-wrap: wrap;
 }
 /* Two-field link dialog: Text over URL, actions in their own row. Both
@@ -338,7 +345,7 @@ button.ed-clear.is-on {
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
-	gap: 0.5rem;
+	gap: var(--ed-gap-lg);
 }
 /* Action-row normalization: the row sits flush with the `--ed-ctl-h` inputs.
    Apply/Cancel (`ed-btn--sm`) and the open/remove icon buttons are 2rem by
@@ -372,6 +379,27 @@ button.ed-clear.is-on {
 	font-size: var(--ed-fs-xs);
 	color: var(--ed-destructive);
 }
+/* A standing HINT, as opposed to the error above: same row, same size, but the
+   muted ink rather than the destructive one — an image with no alt text is worth
+   mentioning, not a failure the author has to clear. The two are siblings because
+   both are `flex-basis: 100%` paragraphs under the fields, and having them share
+   a rule is what stops a third kind of message arriving with its own spacing. */
+.ed-form-hint {
+	flex-basis: 100%;
+	margin: 0;
+	font-size: var(--ed-fs-xs);
+	color: var(--ed-muted-fg);
+}
+/* The find bar's replace-all outcome. A sibling modifier rather than its own rule
+   because the LINE is the difference: the error and hint rows above are
+   full-width paragraphs under a form's fields, and this one sits inside the find
+   bar's own column, directly under the match counter, so it needs the bar's row
+   gap instead of the form's flex basis. The colour is inherited from
+   `.ed-form-hint` — deliberately, so a re-skin that retunes the hint retunes
+   this too. */
+.ed-findoutcome {
+	margin-top: 0.25rem;
+}
 .ed-row {
 	display: flex;
 	align-items: center;
@@ -398,7 +426,13 @@ button.ed-clear.is-on {
 }
 .ed-findbox .ed-in {
 	width: 100%;
-	/* Clears the three toggles (3 × 1.375rem + gaps + right offset). */
+	/* Clears the three toggles plus the gap and the right offset. The
+	   arithmetic, so it can be CHECKED rather than trusted: each toggle is the
+	   `.ed-ic-s` glyph (0.75rem) + its own side padding (0 0.25rem) + the 1px
+	   border on each side ≈ 1.375rem; three of those plus two 2px gaps and the
+	   0.375rem right offset rounds to 5rem. The coarse-pointer block widens the
+	   toggles to 1.75rem tall and 0 0.375rem of side padding, which is why it
+	   carries its own 5.75rem — the two must move together. */
 	padding-right: 5rem;
 }
 .ed-findopts {
@@ -412,24 +446,24 @@ button.ed-clear.is-on {
 	   icon share this fixed-width centered cell so all three line up. */
 .ed-lead {
 	display: flex;
-	width: 1.5rem;
+	width: var(--ed-target);
 	flex-shrink: 0;
 	align-items: center;
 	justify-content: center;
 }
 .ed-lead .ed-btn--icon {
-	width: 1.5rem;
-	height: 1.5rem;
+	width: var(--ed-target);
+	height: var(--ed-target);
 }
 .ed-miss {
 	font-weight: var(--ed-fw-medium);
 	color: var(--ed-amber);
 }
-/* Sized to sit inside the 1.75rem find field with clearance on both
+/* Sized to sit inside the `--ed-target-touch` find field with clearance on both
 	   sides, so the toggles never crowd the field's border. */
 button.ed-ftgl {
 	display: inline-flex;
-	height: 1.5rem;
+	height: var(--ed-target);
 	align-items: center;
 	justify-content: center;
 	border: 1px solid transparent;
@@ -462,14 +496,17 @@ button.ed-ftgl:disabled {
 }
 
 /* ── Floating context-menu bubble ───────────────────────── */
+/* Surface (background / ink / border / radius / `overflow-y` /
+   `overscroll-behavior` / entrance animation) is the SHARED popover rule in
+   tokens.css, alongside `.ed-panel` and `.sc-pop` — this block is the
+   positioning and the clamp only. It used to re-declare five of the seven by
+   hand, and carry a sixth the shared rule does not: a `--ed-radius-md` corner
+   where the shared rule declares `--ed-radius-lg`. It also had no `animation`
+   at all, so the bubble was the one popover that never played the entrance. */
 .ed-bubble {
 	position: fixed;
 	z-index: var(--ed-z-bubble, 50);
 	transform: translate(-50%, -100%);
-	border-radius: var(--ed-radius-md);
-	border: 1px solid var(--ed-border);
-	background: var(--ed-popover-bg);
-	color: var(--ed-popover-fg);
 	padding: 0.25rem;
 	/* Viewport clamp (same guard as .ed-panel): a tall link card + edit
 	   form near the viewport edge must shrink instead of overflowing. The
@@ -479,10 +516,8 @@ button.ed-ftgl:disabled {
 	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 	max-height: calc(100vh - (var(--ed-viewport-margin, 8px) * 2));
 	max-height: calc(100dvh - (var(--ed-viewport-margin, 8px) * 2));
-	overflow-y: auto;
-	overscroll-behavior: contain;
 }
-.ed-bubble.below {
+.ed-bubble.is-below {
 	transform: translate(-50%, 0);
 }
 /* Link preview card: URL first (the information you hover for), then
@@ -560,7 +595,7 @@ button.ed-linkcard-act:hover {
 	width: 100%;
 }
 /* ed-form-open / ed-cmb share the toolbar button box — see the shared
-   1.75rem icon-square rule at the top of the file. */
+   `--ed-target-touch` icon-square rule at the top of the file. */
 
 /* ── Table handles (Notion-style, TableHandles.svelte) ───── */
 /* The bubble paints over the document via fixed positioning; token scope
@@ -581,8 +616,8 @@ button.ed-linkcard-act:hover {
 	   comments below used to say "24px" and "-5px" for the same values, which
 	   reads as a claim that they are NOT the same — and they are only the
 	   same at one root size. */
-	width: 1.5rem;
-	height: 1.5rem;
+	width: var(--ed-target);
+	height: var(--ed-target);
 	padding: 0;
 	color: var(--ed-muted-fg);
 	background: var(--ed-popover-bg);
@@ -626,7 +661,7 @@ button.ed-linkcard-act:hover {
 	   as the find highlights and skeleton below. */
 	background: var(--ed-accent-bg);
 	border-radius: var(--ed-radius-sm);
-	outline: 1px solid var(--ed-ring);
+	outline: var(--ed-hairline-outline, 1px solid var(--ed-ring));
 	background: color-mix(in srgb, var(--ed-primary) 12%, transparent);
 	/* 60%, not 30%: a 30% tint lands at ~1.96:1 on white, so the band this
 	   exists to show was effectively invisible in every modern browser. */
@@ -641,7 +676,7 @@ button.ed-linkcard-act:hover {
 	   loses the band preview's background AND its outline: the feature becomes
 	   invisible, which is worse there than in light mode. */
 	background: var(--ed-accent-bg);
-	outline: 1px solid var(--ed-ring);
+	outline: var(--ed-hairline-outline, 1px solid var(--ed-ring));
 	background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
 	outline: 1px solid color-mix(in srgb, var(--ed-primary) 50%, transparent);
 }
@@ -679,10 +714,10 @@ button.ed-linkcard-act:hover {
 	height: 1rem;
 	border-radius: var(--ed-radius-sm);
 	background: var(--ed-muted-bg);
-	animation: ed-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+	animation: ed-pulse var(--ed-dur-pulse) cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 .ed-skel-bar--lg {
-	height: 1.75rem;
+	height: var(--ed-target-touch);
 }
 .tiptap-wrap .ed-w-40 {
 	width: 40%;
@@ -701,7 +736,7 @@ button.ed-linkcard-act:hover {
 .ed-loadfail {
 	display: flex;
 	align-items: center;
-	gap: 0.5rem;
+	gap: var(--ed-gap-lg);
 	font-size: var(--ed-fs-sm);
 	color: var(--ed-destructive);
 }
@@ -762,7 +797,7 @@ button.ed-linkcard-act:hover {
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	font-size: 0.625rem;
 }
-.ed-tip.below {
+.ed-tip.is-below {
 	transform: translate(-50%, 0);
 }
 @keyframes ed-tip-in {
@@ -775,36 +810,42 @@ button.ed-linkcard-act:hover {
 /* Sub-24px controls (WCAG 2.5.8): widen pitch on touch so swatches, grid
    cells, handles, find toggles and task checkboxes are tappable. Same scoping
    as the base rules above (see the scope contract at the top of this file):
-   the portalled code-language menu needs its own block below, everything
-   else stays
-   wrap-scoped. */
+   the portalled code-language menu needs its own block below, everything else
+   stays wrap-scoped.
+
+   The two blocks are a SCOPE split, not a duplicate: `mediaBlock` in
+   `media-queries.test.ts` returns the first match, so that test collects them
+   by index and pins the count at two. They are four lines apart and could be
+   one block with a mixed selector list, which would read tidily and would
+   dissolve the distinction the whole file is organised around. */
 @media (pointer: coarse) {
 	/* The grid rules below used to restate the base values verbatim
-	   (1.5rem cells / 1.5rem tracks), so under `pointer: coarse` they changed
-	   nothing — `1.5rem` is already 24px. They now widen to 1.75rem, matching
-	   the swatches and handles in this same block, which is what the block
-	   exists to do. A 10-column picker at 1.75rem + gaps still fits a phone. */
+	   (the same `--ed-target` cells and tracks), so under `pointer: coarse` they
+	   changed nothing — `--ed-target` is already 24px. They now widen to
+	   `--ed-target-touch`, matching the swatches and handles in this same block,
+	   which is what the block exists to do. A 10-column picker at that pitch plus
+	   gaps still fits a phone. */
 	.tiptap-wrap button.ed-tcell {
-		width: 1.75rem;
-		height: 1.75rem;
+		width: var(--ed-target-touch);
+		height: var(--ed-target-touch);
 	}
 	.tiptap-wrap .ed-tgrid {
-		grid-template-columns: repeat(var(--ed-tgrid-size), 1.75rem);
+		grid-template-columns: repeat(var(--ed-tgrid-size), var(--ed-target-touch));
 	}
 	.tiptap-wrap .ed-pal-grid {
 		--sw-overlap: 0;
 		gap: 0.25rem;
 	}
 	.tiptap-wrap button.ed-sw {
-		width: 1.75rem;
-		height: 1.75rem;
+		width: var(--ed-target-touch);
+		height: var(--ed-target-touch);
 	}
 	.tiptap-wrap .tbl-handle {
-		width: 1.75rem;
+		width: var(--ed-target-touch);
 		height: 2rem;
 	}
 	.tiptap-wrap button.ed-ftgl {
-		height: 1.75rem;
+		height: var(--ed-target-touch);
 		padding: 0 0.375rem;
 	}
 	/* Task checkboxes meet the touch target alongside the other controls. */
@@ -813,7 +854,8 @@ button.ed-linkcard-act:hover {
 		height: 1.5rem;
 	}
 	/* Coarse toggles run wider (taller box, wider side padding): grow the
-	   input's right clearance with them so typed text never slides under. */
+	   input's right clearance with them so typed text never slides under. The
+	   base clearance's arithmetic is spelled at `.ed-findbox .ed-in` above. */
 	.tiptap-wrap .ed-findbox .ed-in {
 		padding-right: 5.75rem;
 	}
@@ -824,7 +866,8 @@ button.ed-linkcard-act:hover {
 	   `.ed-form-open` is listed BARE: it is the one control here that is not a
 	   <button> — LinkForm.svelte renders it as an <a> — so a `button.` prefix
 	   would make the rule inert. It already clears the bar via the shared
-	   1.75rem icon box in editor-chrome.css; this raises it to 2rem like the rest. */
+	   `--ed-target-touch` icon box in editor-chrome.css; this raises it to 2rem
+	   like the rest. */
 	.tiptap-wrap button.ed-tbb,
 	.tiptap-wrap button.ed-cmb,
 	.tiptap-wrap button.ed-linkcard-act,
@@ -852,7 +895,7 @@ button.ed-linkcard-act:hover {
 	}
 }
 
-/* Narrow viewports (320px): the find field's toggle clearance (5rem) eats
+/* Narrow viewports (≤380px): the find field's toggle clearance (5rem) eats
    ~30% of the input — stack the bar's rows instead of squeezing one line. The
    link row already wraps via flex-wrap; the find bar stacks here.
 
@@ -920,24 +963,41 @@ button.ed-linkcard-act:hover {
 		box-shadow: none;
 		border: 1px solid var(--ed-sw-hairline-hcm);
 	}
-	button.ed-sw.is-on,
-	button.ed-sw:hover {
+	/* `is-on` only, and deliberately NOT `:hover`: the shared hover group below
+	   sets 1px at the SAME specificity (0,2,1) and comes later, so a `:hover`
+	   listed here was already being overridden — the swatch hover ring rendered
+	   at half the selected ring's weight, for no stated reason. `is-on` is a
+	   STATE the user has chosen and keeps the heavier ring. */
+	button.ed-sw.is-on {
 		outline: 2px solid Highlight;
 		outline-offset: 1px;
 	}
 	/* Hover feedback, which forced-colors otherwise erases module-wide: the
 	   whole editor expresses hover as a background+color pair, and BOTH are
 	   forced (background → Canvas, color → CanvasText), so a pointer user got
-	   no feedback at all on any control. `.is-on` and `:focus-visible` were
-	   covered above; only the swatch had a `:hover` rule. */
+	   no feedback at all on any control. */
 	.tiptap-wrap button:hover,
 	.code-lang-opt:hover,
+	.sc-item:hover,
 	.tiptap-wrap .tbl-handle:hover {
 		outline: 1px solid Highlight;
 		outline-offset: 1px;
 	}
-	button.ed-tcell:hover {
-		outline: 1px solid Highlight;
+	/* Focus, which is the same class of loss and was genuinely NOT covered: the
+	   comment above used to claim "`is-on` and `:focus-visible` were covered",
+	   and no `:focus-visible` selector existed anywhere in this block. The
+	   module's own ring (`--ed-ring-outline`) resolves to CanvasText under HCM so
+	   it does paint, which is why nothing was obviously missing — but it is the
+	   one ring in the module that does not go through `Highlight`, the system
+	   colour HCM designs focus indication around, and the popup's is the one
+	   whose fallback path is least predictable. Stated here so the claim and the
+	   block agree. */
+	.tiptap-wrap button:focus-visible,
+	.tiptap-wrap input:focus-visible,
+	.code-lang-opt:focus-visible,
+	.sc-item:focus-visible {
+		outline: 2px solid Highlight;
+		outline-offset: 1px;
 	}
 	.tiptap-wrap .tbl-handle.is-open {
 		outline: 2px solid Highlight;
@@ -952,7 +1012,10 @@ button.ed-linkcard-act:hover {
 		outline: 1px solid Highlight;
 	}
 	/* Floating chrome flattens too: the primary-pill tooltip loses its fill
-	   and the popover panels lose their shadow/border contrast. */
+	   and the popover panels lose their shadow/border contrast. `.sc-pop` is in
+	   the group for the same reason `.ed-panel` and `.ed-bubble` are — it is a
+	   popover, and the block's own header above names it as one of the two
+	   genuinely portalled families. */
 	.ed-tip {
 		forced-color-adjust: none;
 		background: Canvas;
@@ -971,7 +1034,8 @@ button.ed-linkcard-act:hover {
 		border: 1px solid CanvasText;
 	}
 	.ed-panel,
-	.ed-bubble {
+	.ed-bubble,
+	.sc-pop {
 		box-shadow: none;
 		border: 1px solid CanvasText;
 		animation: none;
@@ -1000,6 +1064,23 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap .ed-cmb.is-on,
 	.tiptap-wrap .ed-ftgl.is-on,
 	.tiptap-wrap button.ed-clear.is-on {
+		outline: 2px solid Highlight;
+		outline-offset: 1px;
+	}
+	/* `.sc-item.is-on` was the ONE selected-row state in the module with no
+	   forced-colors fallback, and it is the same failure the `.ed-clear` note
+	   above describes: `background` and `color` are both forced to system values,
+	   so the row the arrows are on became pixel-identical to every unselected
+	   row while the screen reader still said "current". It escaped every fence
+	   for two independent reasons, which is why it is worth naming — the
+	   `.is-on`/`aria-pressed` fence in `a11y.test.ts` derives its class list from
+	   `<button>` tags in `.svelte` files, and this row is styled in a scoped
+	   sheet inside `SlashCommandList.svelte`; and `media-queries.test.ts` reads
+	   only the four module stylesheets, so a media query written beside the rule
+	   it amends would be invisible to it. The state is spelled `is-on` here,
+	   where it used to be `is-active`: the popup was the only selected row in
+	   the module using a second name for the same concept. */
+	.sc-item.is-on {
 		outline: 2px solid Highlight;
 		outline-offset: 1px;
 	}

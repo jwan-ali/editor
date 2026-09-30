@@ -8,29 +8,12 @@
  * pending, that `set` replaces rather than stacks, and that `destroy` latches.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { createTimeout } from './defer';
+import { moduleSources as walkModule } from '../fence-blank';
 
-const EDITOR_DIR = resolve(process.cwd(), 'src/lib/editor');
-function moduleSources(ext: string): { base: string; rel: string; source: string }[] {
-	const out: { base: string; rel: string; source: string }[] = [];
-	const walk = (dir: string) => {
-		for (const entry of readdirSync(dir, { withFileTypes: true })) {
-			const path = `${dir}/${entry.name}`;
-			if (entry.isDirectory()) walk(path);
-			else if (entry.name.endsWith(ext) && !/\.test\.ts$/.test(entry.name)) {
-				out.push({
-					base: entry.name,
-					rel: path.slice(EDITOR_DIR.length + 1),
-					source: readFileSync(path, 'utf8')
-				});
-			}
-		}
-	};
-	walk(EDITOR_DIR);
-	return out;
-}
+// The shared walker (`fence-blank.ts`). `rel` is what this file's messages key
+// on, and the walker hands it back rather than each caller re-deriving a slice.
+const moduleSources = (ext: string) => walkModule(ext, { includeServer: true });
 
 beforeEach(() => {
 	vi.useFakeTimers();

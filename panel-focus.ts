@@ -255,3 +255,43 @@ export function isSameLiveEditor(getEditor: () => Editor | null, e: Editor | nul
 export function liveEditor(editor: Editor | null | undefined): Editor | null {
 	return editor && !editor.isDestroyed ? editor : null;
 }
+
+/**
+ * The ONE reader for "which editor instance, if it is still alive", for the two
+ * floating surfaces that take both shapes.
+ *
+ * ## Why it exists
+ *
+ * `ContextBubble` and `TableHandles` each carry this accessor, and it was
+ * BYTE-IDENTICAL in both:
+ *
+ * ```ts
+ * const activeEditor = (): Editor | null => liveEditor(editor ?? getEditor());
+ * ```
+ *
+ * Both files' comments argue the shape is load-bearing and that the two
+ * surfaces "cannot drift on the liveness half" — and then duplicate the code
+ * that decides it. The prose was a claim about a copy, which is the module's
+ * own recurring shape: the seventeenth pass's five contradictory pairs were all
+ * a stated rule and a silent second implementation of it.
+ *
+ * ## Why the `editor` prop is not redundant with the getter
+ *
+ * The prop is the REACTIVE EDGE and the getter is the fallback, and they answer
+ * different questions. `getEditor` is a plain closure over the shell's
+ * `$state.raw` instance, and a `$derived` that reads through a plain function
+ * does not track the value behind it — so a surface given only the getter
+ * evaluates its deriveds against `null` on first render and only recomputes when
+ * some other dependency moves. It self-heals in practice, but only because every
+ * caret move that could change the answer also rewrites `contextMenu`: an
+ * accident of the dependency set, and "it happens to work" is not a contract.
+ *
+ * So the prop is a real input, not a convenience, and this seam takes it first
+ * and keeps the getter as the fallback for a host that passes neither.
+ */
+export function resolveActiveEditor(
+	editor: Editor | null | undefined,
+	getEditor: () => Editor | null
+): Editor | null {
+	return liveEditor(editor ?? getEditor());
+}

@@ -1,3 +1,44 @@
+<script module lang="ts">
+	// The shortcut table is module scope so `shortcuts.test.ts` can read the
+	// SAME record the buttons render their `kbd` chip and `aria-keyshortcuts`
+	// from. It was instance scope, which is right for the memoized label cache
+	// below and wrong for this: a fence handed its own copy of the table would
+	// be asserting against a literal it typed out, so a rename that moved a
+	// row would leave the test green and the button announcing the old binding.
+	// Exported rather than duplicated for that reason — see the fence, which
+	// presses every row and checks the document.
+	//
+	// One row per toolbar shortcut. BOTH halves of a shortcut — the memoized
+	// display label and the `aria-keyshortcuts` value the button announces —
+	// are derived from the same `keys` array by the `toolButton`/`toolDropdown`
+	// snippets, so a binding cannot drift from the label shown for it.
+	//
+	// This replaced a `KEYS` record paired with a parallel `K` object of
+	// getters, passed as two separate positional arguments at 14 call sites.
+	// Nothing linked the two, so renaming a key in one was silent and the
+	// button then showed the wrong `kbd` next to a wrong `aria-keyshortcuts`.
+	// The paired shape the old comment claimed to mirror, `BLOCK_TYPES[].keys`,
+	// is itself gone: those rows advertised `Alt+0..4`, which nothing bound, so
+	// a row may carry `keys` only once the keymap actually registers it.
+	export const SHORTCUTS = {
+		UNDO: ['Z'],
+		REDO: ['Shift', 'Z'],
+		BOLD: ['B'],
+		ITALIC: ['I'],
+		STRIKE: ['Shift', 'S'],
+		CODE: ['E'],
+		LINK: ['K'],
+		QUOTE: ['Shift', 'B'],
+		CODE_BLOCK: ['Alt', 'C'],
+		BULLET: ['Shift', '8'],
+		ORDERED: ['Shift', '7'],
+		TASK: ['Shift', '9'],
+		DIVIDER: ['Alt', '-'],
+		TABLE: ['Alt', 'Shift', 'T'],
+		FIND: ['F']
+	} as const satisfies Record<string, readonly string[]>;
+</script>
+
 <script lang="ts">
 	import type { WithEditor } from '../actions';
 	import type { Component, Snippet } from 'svelte';
@@ -63,8 +104,8 @@
 	// Shortcut display labels, formatted lazily on first read per instance
 	// and never at module load: the platform sniff must not bake the SSR
 	// host's platform into client HTML — same getter idiom as BLOCK_TYPES'
-	// `shortcut` getters. (It is also why this file has no module-scope
-	// state at all.) Each label formats once and caches: the platform cannot
+	// `shortcut` getters. (It is also why this file has no other module-scope
+	// state.) Each label formats once and caches: the platform cannot
 	// change without a reload, and the toolbar re-renders on every caret
 	// move. Plain record (not Map): no reactivity is needed.
 	const labelCache: Record<string, string> = {};
@@ -78,36 +119,6 @@
 		if (!ready) return 'Ctrl+' + keys.join('+');
 		return (labelCache[key] ??= kbShortcut(keys));
 	}
-	// One row per toolbar shortcut. BOTH halves of a shortcut — the memoized
-	// display label and the `aria-keyshortcuts` value the button announces —
-	// are derived from the same `keys` array by the `toolButton`/`toolDropdown`
-	// snippets, so a binding cannot drift from the label shown for it.
-	//
-	// This replaced a `KEYS` record paired with a parallel `K` object of
-	// getters, passed as two separate positional arguments at 14 call sites.
-	// Nothing linked the two, so renaming a key in one was silent and the
-	// button then showed the wrong `kbd` next to a wrong `aria-keyshortcuts`.
-	// The paired shape the old comment claimed to mirror, `BLOCK_TYPES[].keys`,
-	// is itself gone: those rows advertised `Alt+0..4`, which nothing bound, so
-	// a row may carry `keys` only once the keymap actually registers it.
-	const SHORTCUTS = {
-		UNDO: ['Z'],
-		REDO: ['Shift', 'Z'],
-		BOLD: ['B'],
-		ITALIC: ['I'],
-		STRIKE: ['Shift', 'S'],
-		CODE: ['E'],
-		LINK: ['K'],
-		QUOTE: ['Shift', 'B'],
-		CODE_BLOCK: ['Alt', 'C'],
-		BULLET: ['Shift', '8'],
-		ORDERED: ['Shift', '7'],
-		TASK: ['Shift', '9'],
-		DIVIDER: ['Alt', '-'],
-		TABLE: ['Alt', 'Shift', 'T'],
-		FIND: ['F']
-	} as const satisfies Record<string, readonly string[]>;
-
 	type ShortcutId = keyof typeof SHORTCUTS;
 
 	/** The display label for a shortcut row, or null when the control has none. */

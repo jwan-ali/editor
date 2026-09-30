@@ -23,6 +23,12 @@ import {
 import { liveEditor } from './panel-focus';
 import { handleMenuKeys } from './roving';
 import { createRafCoalescer } from './state/raf-coalesce';
+// The menu's id comes from the module that owns the id sequence, so the
+// hydration-safety rule behind it is stated once (see `form-ids.svelte.ts`).
+// This used to be a local module counter assigned here, which is the same
+// init-time shape that rule exists to end — safe only because a tiptap extension
+// hook builds this element imperatively, so it never exists during SSR.
+import { nextFormUid } from './state/form-ids.svelte';
 import {
 	attachBelowOrFlipAbove,
 	clampLeft,
@@ -436,11 +442,6 @@ function groupedLanguageCatalog(): NonNullable<typeof groupedRowsMemo> {
 	return groupedRowsMemo;
 }
 
-// Per-menu id counter for the listbox/trigger wiring below. Module scope:
-// every open menu takes the next value so co-existing menus (two editors on
-// one page) never share an id.
-let languageMenuUid = 0;
-
 export function buildLanguageMenu(opts: {
 	currentLanguage: string | null;
 	trigger: HTMLButtonElement | null;
@@ -478,7 +479,7 @@ export function buildLanguageMenu(opts: {
 
 	const listEl = document.createElement('div');
 	listEl.className = 'code-lang-list';
-	listEl.id = `code-lang-list-${++languageMenuUid}`;
+	listEl.id = nextFormUid('code-lang-list');
 	listEl.setAttribute('role', 'listbox');
 	listEl.setAttribute('aria-label', 'Code language');
 	el.append(listEl);

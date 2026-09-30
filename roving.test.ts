@@ -2,8 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { moduleSources as walkModule } from './fence-blank';
 import {
 	BUBBLE_ROVE_SELECTOR,
 	ROVE_BUTTON_SELECTOR,
@@ -20,23 +19,11 @@ import {
 	bubbleFocusLatch
 } from './roving';
 
-function moduleSources(ext: string): { base: string; source: string }[] {
-	const out: { base: string; source: string }[] = [];
-	const walk = (dir: string) => {
-		for (const entry of readdirSync(dir, { withFileTypes: true })) {
-			const path = `${dir}/${entry.name}`;
-			if (entry.isDirectory()) walk(path);
-			else if (entry.name.endsWith(ext) && !/\.test\.ts$/.test(entry.name)) {
-				out.push({
-					base: path.slice(path.lastIndexOf('/') + 1),
-					source: readFileSync(path, 'utf8')
-				});
-			}
-		}
-	};
-	walk(resolve(process.cwd(), 'src/lib/editor'));
-	return out;
-}
+// The shared walker (`fence-blank.ts`) — see its header for why the `server/`
+// policy is stated there rather than re-derived per fence. This fence reads the
+// client tree AND `server/`, because the Word importer walks the same DOM
+// helpers and a selector spelled there is just as much a second spelling.
+const moduleSources = (ext: string) => walkModule(ext, { includeServer: true });
 
 describe('the editable-selector lists are the only spelling of them', () => {
 	// `isTypingTarget` is documented as the single home for "did this press land

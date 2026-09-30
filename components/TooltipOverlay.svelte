@@ -31,7 +31,7 @@
 		bind:this={tipEl}
 		id={tooltip.tipId}
 		class="ed-tip"
-		class:below={tooltip.tip.below}
+		class:is-below={tooltip.tip.below}
 		role="tooltip"
 		style="left: {tooltip.tip.x}px; top: {tooltip.tip.y}px;"
 	>

@@ -273,10 +273,136 @@ export function pickImageFile(
  * loudly rather than POSTing to the current page. `signal` aborts the fetch
  * (upload-state teardown uses it so unmounting mid-upload stops the network
  * instead of merely ignoring the result); an abort settles silent (`{error:''}`). */
+/**
+ * How much of an upload has actually left the client, for a caller that asked
+ * to be told.
+ *
+ * `total` is `0` when the browser will not say — a `FormData` body has no known
+ * content length to most engines, and the multipart encoder computes it after
+ * the fact. Callers must render an INDETERMINATE bar in that case rather than
+ * dividing by it, and `uploadProgressMessage` below is what turns the pair into
+ * the two strings a status row shows.
+ */
+export type UploadProgress = { loaded: number; total: number };
+
+/** True when the pair describes a measurable fraction (0 < total). */
+export function progressIsMeasurable(p: UploadProgress): boolean {
+	return p.total > 0;
+}
+
+/** The percentage, or `null` when the total is unknown. */
+export function progressPercent(p: UploadProgress): number | null {
+	if (!progressIsMeasurable(p)) return null;
+	return Math.max(0, Math.min(100, Math.round((p.loaded / p.total) * 100)));
+}
+
+/**
+ * `fetch` cannot report UPLOAD progress — it can only tell you the response is
+ * still pending — so a caller that wants a real bar needs a transport that
+ * emits `upload.onprogress`. That is `XMLHttpRequest`, and it is opt-in: the
+ * `fetch` path below is the DEFAULT and is byte-for-byte what it always was, so
+ * nothing about the tested network path changes. The XHR path is a SECOND
+ * implementation of the same contract, and the reasons it is not the only one
+ * are worth stating, because "rewrite the uploader on XHR" is the obvious
+ * suggestion and it would have been wrong:
+ *
+ *  - `fetch` is what every test in `upload.test.ts` stubs, and the abort /
+ *    timeout / bad-response ordering those tests pin is subtle (see the
+ *    `timedOut` comment below) — swapping transports re-opens all of it.
+ *  - A host that supplies its own `uploadImage` gets no progress at all, and
+ *    making progress a hard requirement would have made that extension point
+ *    second-class.
+ *  - A caller that does not want a bar should not pay for an XHR.
+ *
+ * What the two paths SHARE, deliberately, is every gate above the transport:
+ * the abort check, the MIME allow-list, the size ceiling. So the choice of
+ * transport cannot change which files are accepted.
+ */
+function uploadImageFileViaXhr(
+	file: File,
+	uploadUrl: string,
+	signal: AbortSignal | undefined,
+	timedOut: () => boolean,
+	outerSignalAborted: () => boolean,
+	onProgress: (p: UploadProgress) => void
+): Promise<UploadResult> {
+	return new Promise<UploadResult>((resolve) => {
+		const xhr = new XMLHttpRequest();
+		// The SAME URL contract as the fetch path. `open` before any handler so a
+		// throw below cannot leave a request in flight with nothing listening.
+		xhr.open('POST', uploadUrl, true);
+		xhr.responseType = 'json';
+		// `upload.onprogress` is the only progress signal a browser offers for an
+		// outgoing body. `lengthComputable` is the guard that matters: it is false
+		// for a `FormData` body in most engines, and a `total` of 0 there is what
+		// `progressIsMeasurable` exists to detect.
+		xhr.upload.onprogress = (e) => {
+			onProgress({ loaded: e.loaded, total: e.lengthComputable ? e.total : 0 });
+		};
+		const finish = (result: UploadResult) => resolve(result);
+		const onAbort = () => {
+			xhr.abort();
+			// Silent, matching the fetch path's `if (signal?.aborted) return { error: '' }`:
+			// a teardown is not something to report to a user who is leaving.
+			finish(outerSignalAborted() ? { error: '' } : { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
+		};
+		if (signal) {
+			if (signal.aborted) {
+				onAbort();
+				return;
+			}
+			signal.addEventListener('abort', onAbort, { once: true });
+		}
+		xhr.onload = () => {
+			signal?.removeEventListener('abort', onAbort);
+			if (xhr.status >= 200 && xhr.status < 300) {
+				const body = xhr.response as { url?: unknown } | null;
+				if (!body || typeof body.url !== 'string' || !isHttpOrRootRelativeUrl(body.url)) {
+					finish({ error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE });
+					return;
+				}
+				finish({ url: body.url });
+				return;
+			}
+			// `0` is the network-failure status XHR reports, and `onload` still
+			// fires for it — which is the one place the two transports disagree
+			// about shape, and the reason this branch tests the status rather than
+			// branching on the event.
+			if (xhr.status === 0) {
+				console.error(uploadFailedMessage('fetch'), new Error('XHR status 0'));
+				finish({ error: timedOut() ? IMAGE_UPLOAD_TIMEOUT_MESSAGE : IMAGE_UPLOAD_FAILED_MESSAGE });
+				return;
+			}
+			finish({ error: imageUploadHttpMessage(xhr.status) });
+		};
+		xhr.onerror = () => {
+			signal?.removeEventListener('abort', onAbort);
+			console.error(uploadFailedMessage('fetch'), new Error('XHR network error'));
+			finish({ error: timedOut() ? IMAGE_UPLOAD_TIMEOUT_MESSAGE : IMAGE_UPLOAD_FAILED_MESSAGE });
+		};
+		xhr.onabort = () => {
+			signal?.removeEventListener('abort', onAbort);
+			finish(outerSignalAborted() ? { error: '' } : { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
+		};
+		try {
+			const fd = new FormData();
+			fd.set('image', file);
+			xhr.send(fd);
+		} catch (err) {
+			signal?.removeEventListener('abort', onAbort);
+			console.error(uploadFailedMessage('fetch'), err);
+			finish({ error: IMAGE_UPLOAD_FAILED_MESSAGE });
+		}
+	});
+}
+
 export async function uploadImageFile(
 	file: File,
 	uploadUrl: string,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	/** Supply this to get real upload progress, and the XHR transport with it.
+	 * Omit it and the `fetch` path below runs unchanged. */
+	onProgress?: (p: UploadProgress) => void
 ): Promise<UploadResult> {
 	if (signal?.aborted) return { error: '' };
 	if (!uploadUrl) return { error: UPLOAD_NOT_CONFIGURED_MESSAGE };
@@ -307,6 +433,21 @@ export async function uploadImageFile(
 		timedOut = true;
 		requestController.abort();
 	}, UPLOAD_FETCH_TIMEOUT_MS);
+	if (onProgress) {
+		try {
+			return await uploadImageFileViaXhr(
+				file,
+				uploadUrl,
+				signal,
+				() => timedOut,
+				() => Boolean(signal?.aborted),
+				onProgress
+			);
+		} finally {
+			uploadTimeout.clear();
+			signal?.removeEventListener('abort', abortRequest);
+		}
+	}
 	try {
 		const fd = new FormData();
 		fd.set('image', file);
@@ -374,9 +515,23 @@ export async function uploadImageFile(
 export async function uploadAndInsertImage(
 	editor: Editor,
 	file: File,
-	upload: (file: File, signal?: AbortSignal) => Promise<UploadResult>,
+	/**
+	 * The transport. It takes the progress channel as its THIRD argument, which
+	 * is the same slot `HostProps#uploadImage` uses — so a host that wired a
+	 * three-argument `uploadImage` to this module gets progress for free, and one
+	 * that did not is unaffected. Declared with the optional third parameter
+	 * rather than a separate overload because the channel is only ever forwarded.
+	 */
+	upload: (
+		file: File,
+		signal?: AbortSignal,
+		onProgress?: (p: UploadProgress) => void
+	) => Promise<UploadResult>,
 	onError: (message: string) => void,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	/** Forwarded to `upload` verbatim. `undefined` means the caller wants no bar,
+	 * and the built-in uploader then runs its `fetch` path unchanged. */
+	onProgress?: (p: UploadProgress) => void
 ): Promise<boolean> {
 	if (signal?.aborted) return false;
 	let insertAt: number | null = null;
@@ -443,7 +598,7 @@ export async function uploadAndInsertImage(
 			ceiling.set(() => resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE }), UPLOAD_FETCH_TIMEOUT_MS);
 		});
 		try {
-			result = await Promise.race([upload(file, signal), bounded]);
+			result = await Promise.race([upload(file, signal, onProgress), bounded]);
 		} finally {
 			ceiling.clear();
 		}

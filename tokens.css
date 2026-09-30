@@ -89,6 +89,14 @@
 	--ed-radius-md: 0.375rem;
 	--ed-radius-lg: 0.5rem;
 	--ed-ring-outline: 2px solid var(--ed-ring);
+	/* A 1px ring, for the surfaces that must show a boundary WITHOUT the focus
+	   ring's weight — the table handles' band preview is a large translucent
+	   rectangle, and a 2px outline on it reads as a focus state it is not. Same
+	   colour, half the width. It was spelled as a bare `outline: 1px solid
+	   var(--ed-ring)` at two sites in the light/dark pair in editor-floating.css
+	   (`.tbl-preview`), so the value had two homes; this is the single one, and
+	   it is fenced like `--ed-ring-outline` by the `var()`-fallback test. */
+	--ed-hairline-outline: 1px solid var(--ed-ring);
 	--ed-disabled-opacity: 0.4;
 	/* Type + spacing scale. This is the one scale that was never tokenized while
 	   radius, duration, shadow and z-index all were, and the same rule applies:
@@ -107,12 +115,32 @@
 	--ed-lh-sm: 1rem;
 	--ed-fw-medium: 500;
 	--ed-gap: 0.375rem;
-	/* Durations. 120ms is the module-wide rhythm and 130ms the popup rhythm;
-	   both were restated as bare literals in nine places, so a re-skin that
-	   wanted a different feel had to find all nine. */
+	/* Durations. 120ms is the module-wide rhythm, 130ms the popup rhythm, 1s
+	   the spinner and 2s the skeleton pulse — all four were restated as bare
+	   literals at their use sites, so a re-skin that wanted a different feel had
+	   to find every one. The two reduced-motion overrides are tokens too, for
+	   the same reason: `1.8s` is a DECISION (slow the spinner rather than stop
+	   it) and it is quoted three lines above the rule that sets it. */
 	--ed-dur-quick: 120ms;
 	--ed-dur-pop: 130ms;
+	--ed-dur-spin: 1s;
+	--ed-dur-spin-reduced: 1.8s;
+	--ed-dur-pulse: 2s;
 	--ed-transition-quick: background-color var(--ed-dur-quick), color var(--ed-dur-quick);
+	/* Control pitch and glyph boxes. The three sizes below are read at
+	   `width`/`height`/`padding` sites across all three consumer files, and the
+	   coarse-pointer block re-declares two of them at a LARGER value, so a
+	   re-skin that moved only the desktop pitch left touch on the old one. The
+	   counts: `--ed-target` 6 sites, `--ed-target-touch` 8, `--ed-icon` 2 rules
+	   and `--ed-icon-sm` 3. */
+	--ed-target: 1.5rem;
+	--ed-target-touch: 1.75rem;
+	--ed-icon: 0.875rem;
+	--ed-icon-sm: 0.75rem;
+	/* `--ed-gap-lg`, for the same reason `--ed-gap` exists: six rules restated
+	   `0.5rem` while the module already shipped a token and a class for the
+	   0.375rem beside it, so the pair read as a scale with a gap in it. */
+	--ed-gap-lg: 0.5rem;
 	/* Single home for the value `VIEWPORT_MARGIN_PX` mirrors in
 	   placement.ts (pinned against it by placement.test.ts). Every viewport
 	   gutter in the module reads this rather than restating `1rem`, which also
@@ -192,11 +220,6 @@
 .dark .tiptap-wrap,
 .dark .sc-pop,
 .dark .code-lang-menu,
-[data-ed-theme='dark'] .tiptap-wrap,
-[data-ed-theme='dark'] .sc-pop,
-[data-ed-theme='dark'] .code-lang-menu,
-.tiptap-wrap[data-ed-theme='dark'],
-.sc-pop[data-ed-theme='dark'],
 /* `.sc-portal` is the WRAPPER `slash-command.svelte.ts` creates on
    `document.body` and mounts the popup into, and it is the element that carries
    the inline `z-index: var(--ed-z-slash)` — which is why it is one of the four
@@ -204,6 +227,13 @@
    popup themed correctly only because `.sc-pop` happens to be a DESCENDANT of it:
    a wrapper that set `data-ed-theme` on itself and mounted the popup somewhere
    else would have themed nothing. */
+.dark .sc-portal,
+[data-ed-theme='dark'] .tiptap-wrap,
+[data-ed-theme='dark'] .sc-pop,
+[data-ed-theme='dark'] .code-lang-menu,
+[data-ed-theme='dark'] .sc-portal,
+.tiptap-wrap[data-ed-theme='dark'],
+.sc-pop[data-ed-theme='dark'],
 .sc-portal[data-ed-theme='dark'],
 .code-lang-menu[data-ed-theme='dark'] {
 	color-scheme: dark;
@@ -254,7 +284,7 @@
    and the slash Image row (SlashCommandList.svelte, which imports only
    tokens.css) cannot drift. */
 .ed-spin {
-	animation: ed-spin 1s linear infinite;
+	animation: ed-spin var(--ed-dur-spin) linear infinite;
 }
 @keyframes ed-spin {
 	to {
@@ -287,20 +317,34 @@
 	white-space: nowrap;
 }
 
-/* The popover SURFACE, shared by `.ed-panel` (editor-floating.css) and
-   `.sc-pop` (the slash popup's own scoped sheet): one declaration, two names,
-   for the reason the sr-only pair above gives — the popup imports only
+/* The popover SURFACE, shared by the THREE surfaces that paint one:
+   `.ed-panel` (editor-floating.css), `.sc-pop` (the slash popup's own scoped
+   sheet) and `.ed-bubble` (the selection / link / image bubble and the table
+   handle bubble, which render `class="ed-bubble …"`): one declaration, three
+   names, for the reason the sr-only pair above gives — the popup imports only
    tokens.css, so it cannot reuse the editor.css class, and seven shared
-   declarations had been restated in its scoped sheet. Two are NOT shared and
-   stay with their surfaces: the viewport clamp (the panel uses
-   `--ed-viewport-margin`, the popup its own `--ed-sc-gutter`) and the padding
-   (`0.5rem` vs the popup's tighter `0.25rem`).
+   declarations had been restated in its scoped sheet.
+
+   The bubble was the one that was missed, and it had drifted while being
+   missed: `editor-floating.css` re-declared five of the seven by hand
+   (`border`, `background`, `color`, `overflow-y`, `overscroll-behavior`) and
+   carried a sixth it should not have — a `border-radius` of
+   `var(--ed-radius-md)` where this rule declares `--ed-radius-lg`. It also
+   declared NO `animation`, so the two bubbles never played the entrance the
+   rule below gives every other popover — while the reduced-motion block
+   further down still listed `.ed-bubble` and neutralised an
+   `animation-duration` it never had. It is a member now, and the two rules
+   that are genuinely per-surface stay with their surfaces: the viewport clamp
+   (the panel and the bubble use `--ed-viewport-margin`, the popup its own
+   `--ed-sc-gutter`) and the padding (`0.5rem` / `0.5rem` / the popup's tighter
+   `0.25rem`).
 
    The fallbacks move with the declarations, and they are load-bearing: a ported
    host that loads the popup without tokens.css gets them. `placement.test.ts`
    checks each one against the token's declared value, so they cannot drift. */
 .sc-pop,
-.ed-panel {
+.ed-panel,
+.ed-bubble {
 	background: var(--ed-popover-bg, #ffffff);
 	color: var(--ed-popover-fg, #0a0a0a);
 	border: 1px solid var(--ed-border, #e5e5e5);
@@ -351,6 +395,6 @@
 	}
 	.tiptap-wrap .ed-spin,
 	.sc-pop .ed-spin {
-		animation-duration: 1.8s !important;
+		animation-duration: var(--ed-dur-spin-reduced) !important;
 	}
 }

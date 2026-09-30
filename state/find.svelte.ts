@@ -7,6 +7,7 @@
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { getViewport } from '../placement';
+import { replaceAllMessage } from '../constants';
 import { deferDocumentRefocus, isSameLiveEditor, liveEditor } from '../panel-focus';
 import { createRafCoalescer } from './raf-coalesce';
 import { createTimeout } from './defer';
@@ -371,7 +372,15 @@ export function createFindState(opts: {
 	function withFindCommand(
 		run: (cmds: NonNullable<ReturnType<typeof findCommands>>) => void,
 		{ requireMatch = false }: { requireMatch?: boolean } = {}
-	) {
+	): boolean {
+		// Returns WHETHER the command ran, which is not the same as "did not
+		// throw". Every existing caller ignored the result, so this is purely
+		// additive — and `replaceAll` needs it, because the ONE thing a refused
+		// action must not do is report that it replaced nothing: the refusal paths
+		// (a pattern error, a disconnected extension, no matches) all leave the
+		// match count exactly as it was, so the difference a replace-all computes
+		// is 0 either way.
+		//
 		// The flush comes FIRST, and it is the only error check: the error row
 		// on screen describes the term as of the last COMMIT, so a pattern the
 		// user has already fixed in the input is still showing the old error for
@@ -381,10 +390,11 @@ export function createFindState(opts: {
 		// post-flush read is the current one, and it is the pair
 		// `toggleFindOption` already takes.
 		const cmds = flushForCommand(requireMatch, 'refuseIfStands');
-		if (!cmds) return;
+		if (!cmds) return false;
 		run(cmds);
 		findPatternError = false;
 		afterFindCommand();
+		return true;
 	}
 
 	function stepFind(dir: 1 | -1) {
@@ -394,12 +404,54 @@ export function createFindState(opts: {
 		});
 	}
 
+	/**
+	 * How many replacements the LAST `replaceAll` made, or `null` when none has
+	 * run in this bar's lifetime.
+	 *
+	 * Replace-all is the one find action whose OUTCOME the user cannot see
+	 * afterwards: the bar still reads "1/38" afterwards and the document simply
+	 * has fewer matches, so "replaced 38", "replaced 3 of 38" and "replaced
+	 * nothing" are indistinguishable without counting. The extension's command
+	 * reports neither, so the count is taken from the bar's own `findTotal`
+	 * immediately before the command and compared after — which is the number of
+	 * matches that existed, not the number that were replaced (a `replaceAll` that
+	 * rewrites identical text changes nothing the count can see), and is the
+	 * honest framing: the copy says "replaced N matches", not "N edits".
+	 *
+	 * `$state` and not `$derived`, because it is a fact about a PAST action, not
+	 * a function of current state.
+	 */
+	let lastReplaceCount = $state<number | null>(null);
+
+	/** The outcome line, or `null` when there is nothing new to say.
+	 *
+	 * Cleared by the first `replaceCurrent` and by the close hook, so a stale
+	 * "replaced 38" cannot sit next to a counter that has since changed. */
+	const replaceOutcome = $derived(
+		lastReplaceCount === null ? null : replaceAllMessage(lastReplaceCount)
+	);
+
 	function replaceCurrent() {
+		// A single replace supersedes the bulk one: the bar's own count moves, and
+		// leaving "replaced 38" beside it would be a claim about a document state
+		// that no longer holds.
+		lastReplaceCount = null;
 		withFindCommand((cmds) => cmds.replace(), { requireMatch: true });
 	}
 
 	function replaceAll() {
-		withFindCommand((cmds) => cmds.replaceAll(), { requireMatch: true });
+		// The BEFORE count, read here rather than inside the action: the action's
+		// body runs BEFORE `withFindCommand`'s tail re-syncs the bar, so a count
+		// taken inside it is the pre-command number twice and the difference is
+		// always zero. That was the first version, and it reported "Replaced 0
+		// matches." for every real replace-all.
+		const before = findTotal;
+		// `withFindCommand` REPORTS whether it ran, which is what keeps a refused
+		// command from claiming it replaced nothing. A refusal leaves the count
+		// unchanged, so the difference would be 0 — and "Replaced 0 matches." is a
+		// statement about the document that is not true (nothing was attempted).
+		if (!withFindCommand((cmds) => cmds.replaceAll(), { requireMatch: true })) return;
+		lastReplaceCount = Math.max(0, before - findTotal);
 	}
 
 	// One pending frame for `scrollToCurrentMatch`, through the module's shared
@@ -616,6 +668,9 @@ export function createFindState(opts: {
 		scrollCoalescer.cancel();
 		cancelFindDebounce();
 		findPatternError = false;
+		// The bar is closing, so its outcome line goes with it — a reopened bar must
+		// not open showing a count from the previous session.
+		lastReplaceCount = null;
 		clearSearch();
 		findIndex = 0;
 		findTotal = 0;
@@ -692,6 +747,17 @@ export function createFindState(opts: {
 		},
 		get findPatternError() {
 			return findPatternError;
+		},
+		/**
+		 * The replace-all outcome line, for the bar to render under the counter.
+		 *
+		 * Exported on the state object rather than computed in the component so the
+		 * MESSAGE lives beside the count it describes — the module's rule for a
+		 * user-facing string, and the one `contextActionFailedMessage` states: two
+		 * copies of one sentence is how a host's UI ends up with two dialects.
+		 */
+		get replaceOutcome() {
+			return replaceOutcome;
 		},
 		get findInput() {
 			return findInput;

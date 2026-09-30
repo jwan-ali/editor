@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { Check, X } from '@lucide/svelte';
 	import type { WithEditor } from '../actions';
-	import { escapeToClose } from '../panel-focus';
+	import { Check, X } from '@lucide/svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { PROSE_INPUT_ATTRS } from '../constants';
+	import { escapeToClose } from '../panel-focus';
+	import FormShell from './FormShell.svelte';
 
 	let {
 		alt = $bindable(''),
@@ -17,30 +18,55 @@
 		onclose: () => void;
 	} = $props();
 
-	let error = $state(false);
-	// Same id strategy as LinkForm, from the shared helper. The `<label>` +
-	// pre-mount `aria-label` fallback below is LinkForm's approach too — this
-	// form had the uid machinery but skipped the label half, leaving the two
-	// sibling forms with different labelling strategies for no reason.
+	let error = $state<string | null>(null);
+	// Same id strategy as LinkForm, from the shared helper — and the reason the
+	// ERROR id is passed INTO `FormShell` rather than minted there: the input's
+	// `aria-describedby` and the paragraph's `id` have to come from one allocation,
+	// or a fifth field added to one form would describe an element that does not
+	// exist. The `<label>` + pre-mount `aria-label` fallback below is LinkForm's
+	// approach too, and is now the shared shape rather than two habits that
+	// happened to match.
 	const formIds = createFormIds('ed-image-alt');
 	const inputId = $derived(formIds.id('input'));
-	const errorId = $derived(formIds.id('error'));
+	const errorId = $derived(formIds.id('err'));
+	/**
+	 * Whether saving an EMPTY alt is worth a second look.
+	 *
+	 * An image with no alt text is invisible to a screen reader, and this editor
+	 * is a knowledge-base authoring tool: an un-alt'd screenshot is a real defect
+	 * in a published article, and the form is the one moment the author is looking
+	 * at the image. `alt=""` is also legitimate — it marks a DECORATIVE image —
+	 * so this is a hint and not a gate: it never blocks the save, and the copy
+	 * says what to do instead of only what is wrong.
+	 *
+	 * It is a hint rather than a warning-with-a-dialog because the bubble's form
+	 * is a floating surface with no room for a confirmation step, and a modal
+	 * would be a worse answer than a line of text the author can read and ignore.
+	 */
+	const altIsEmpty = $derived(alt.trim().length === 0);
+	const hintId = $derived(formIds.id('hint'));
+	// ONE `aria-describedby` for both, space-joined. Written as a derived rather
+	// than two attributes because an element can carry the attribute only once —
+	// a second `aria-describedby` would silently replace the first, so whichever
+	// branch came last would win and the other message would be unreachable.
+	const describedBy = $derived(
+		[error ? errorId : null, altIsEmpty ? hintId : null].filter(Boolean).join(' ') || undefined
+	);
 
 	function apply() {
 		const result = withEditor((editor) =>
 			editor.commands.updateAttributes('image', { alt: alt.trim() })
 		);
 		if (result === false) {
-			error = true;
+			// A FAILED apply keeps the form open — same policy as LinkForm's, and
+			// the reason `FormShell` separates `onsubmit` from `onclose`: closing a
+			// dialog whose write did not land loses the user's draft silently.
+			error = 'The alt text could not be saved.';
+			input?.focus();
 			return;
 		}
 		onclose();
 	}
-
-	// Same shared Escape-closes handler LinkForm uses (see there for why it is
-	// per-control rather than on the <form>). The thunk form reads `onclose`
-	// at press time, so a parent that swaps the callback is honoured.
-	const closeOnEscape = escapeToClose(() => onclose());
 </script>
 
 <!-- `ed-form--compact` alone. This form is a SINGLE field: it has no link, no
@@ -50,14 +76,7 @@
      The compact width rules used to be written `.ed-form--link.ed-form--compact`,
      which forced this form to wear the link modifier for no reason; they are
      now keyed on `--compact`, the axis the width actually depends on. -->
-<form
-	novalidate
-	class="ed-form ed-form--compact"
-	onsubmit={(event) => {
-		event.preventDefault();
-		apply();
-	}}
->
+<FormShell errId={errorId} class="ed-form--compact" {onclose} onsubmit={apply} {error}>
 	<label class="ed-sr-only" for={inputId}>Image alt text</label>
 	<input
 		bind:this={input}
@@ -68,26 +87,34 @@
 		placeholder="Describe the image"
 		{...PROSE_INPUT_ATTRS}
 		aria-invalid={error ? true : undefined}
-		aria-describedby={error ? errorId : undefined}
-		oninput={() => (error = false)}
-		onkeydown={closeOnEscape}
+		aria-describedby={describedBy}
+		oninput={() => (error = null)}
+		onkeydown={escapeToClose(() => onclose())}
 	/>
-	{#if error}
-		<p id={errorId} class="ed-form-err" role="alert">The alt text could not be saved.</p>
+	<!-- `aria-describedby` joins the error id, so the hint and the failure are
+	     read as one description rather than the hint replacing it. A `role="note"`
+	     rather than `role="status"`: it is the state of a field the user is
+	     already editing, not an event, and an `aria-live` region would re-announce
+	     it on every keystroke as the field empties and refills. -->
+	{#if altIsEmpty}
+		<p id={hintId} class="ed-form-hint">
+			No alt text — a screen reader will skip this image. Leave it empty only if the image is
+			decorative.
+		</p>
 	{/if}
-	<div class="ed-form-row">
+	{#snippet actions(onEscape)}
 		<button
 			type="button"
 			class="ed-btn ed-btn--icon"
 			aria-label="Cancel"
-			onkeydown={closeOnEscape}
+			onkeydown={onEscape}
 			onclick={onclose}
 		>
 			<X class="ed-ic" aria-hidden="true"></X>
 		</button>
-		<button type="submit" class="ed-btn ed-btn--sm" onkeydown={closeOnEscape}>
+		<button type="submit" class="ed-btn ed-btn--sm" onkeydown={onEscape}>
 			<Check class="ed-ic" aria-hidden="true"></Check>
 			Save
 		</button>
-	</div>
-</form>
+	{/snippet}
+</FormShell>

@@ -49,6 +49,9 @@
  * editing any paragraph above.
  */
 
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
 /** The module's block-comment grammar, stated as the thing it is. */
 export const COMMENT_GRAMMAR = 'line-leading' as const;
 
@@ -104,3 +107,99 @@ export function blankLineComments(source: string): string {
 export function blankSourceComments(source: string): string {
 	return blankLineComments(blankComments(source));
 }
+
+/**
+ * The ONE module walker, for the fences that read this module's own source.
+ *
+ * ## Why it is here and not in each fence
+ *
+ * Five fences walked `src/lib/editor` and there were three of them here, each
+ * with its own private `walk` closure. They did not agree on either question the
+ * walk has to answer, and neither answer was recorded anywhere:
+ *
+ *  - **Does `server/` count?** `a11y.test.ts`, `roving.test.ts` and
+ *    `defer.test.ts` included it; `placement.test.ts` and `surface.test.ts`
+ *    excluded it — and `placement.test.ts` itself did BOTH, in two fences in the
+ *    same file, so the policy was not even internally consistent. Neither choice
+ *    is wrong on its own (the `server/` subtree holds the Word import and the
+ *    DOCX writers, which have their own reasons to be inside and outside a
+ *    browser-facing rule), but a reader cannot tell which is which, and a fence
+ *    that silently narrows its own input is the 16th pass's class one level up
+ *    from the blanker that fixed the same thing.
+ *  - **Are the test files themselves walked?** Every copy excluded `*.test.ts`,
+ *    and every copy spelled that as a regex on the filename.
+ *
+ * ## The `server/` policy, stated rather than inherited
+ *
+ * `includeServer: false` is the DEFAULT, and it is the right default for a
+ * browser-facing rule: `server/` runs in Node, imports `@tiptap/*` values on the
+ * import/DOCX paths, and is loaded by the Word converter rather than by a
+ * component — so a `document`-shaped rule does not apply to it and a fence that
+ * scans it can only produce false readings.
+ *
+ * The two fences that genuinely want it pass `includeServer: true` explicitly,
+ * and {@link MODULE_WALKER_USERS} names them and what each one is reading there.
+ * A third fence that needs it is then a one-word change to a named list rather
+ * than a fourth `walk` closure.
+ *
+ * This function returns RAW source — blanking is the caller's decision, because
+ * three of the five fences want a specific one of the passes and
+ * `media-queries.test.ts` wants a NON-length-preserving one (its reader reports
+ * no line numbers, so preserving them buys nothing there).
+ */
+export function moduleSources(
+	ext: string | readonly string[],
+	opts: { includeServer?: boolean } = {}
+): { path: string; rel: string; base: string; source: string }[] {
+	const { includeServer = false } = opts;
+	const exts = (Array.isArray(ext) ? ext : [ext]).map((e) => (e.startsWith('.') ? e : `.${e}`));
+	const root = resolve(process.cwd(), 'src/lib/editor');
+	const out: { path: string; rel: string; base: string; source: string }[] = [];
+	const walk = (dir: string) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				// The ONE place the `server/` policy is applied. Callers that
+				// need it say so; nobody re-derives it per fence.
+				if (!includeServer && entry.name === 'server') continue;
+				walk(full);
+				continue;
+			}
+			// The tests are module source too — a fence that skipped them would
+			// stop noticing a banned construct the moment someone wrote a
+			// helper that spelled it.
+			if (/\.test\.ts$/.test(entry.name)) continue;
+			if (!exts.some((e) => entry.name.endsWith(e))) continue;
+			out.push({
+				path: full,
+				rel: full.slice(root.length + 1),
+				base: entry.name,
+				source: readFileSync(full, 'utf8')
+			});
+		}
+	};
+	walk(root);
+	return out;
+}
+
+/**
+ * The fences that read this module's source, and whether each scans `server/`.
+ *
+ * Exported so the list is CHECKABLE rather than folklore: `fence-blank.test.ts`
+ * asserts every entry here is a real file that actually calls
+ * {@link moduleSources}, and that no test file calls it without being listed —
+ * the same "derive, do not enumerate" shape `surface.test.ts` uses for the
+ * `internals` barrel, because a fence that enumerates a list cannot see an
+ * omission and a caller that is not on it is a caller whose policy nobody
+ * knows.
+ */
+export const MODULE_WALKER_USERS = {
+	'components/a11y.test.ts': { includeServer: true },
+	'doc-listeners.test.ts': { includeServer: true },
+	'menu-dom.test.ts': { includeServer: true },
+	'panel-focus.test.ts': { includeServer: true },
+	'placement.test.ts': { includeServer: false },
+	'roving.test.ts': { includeServer: true },
+	'state/defer.test.ts': { includeServer: true },
+	'surface.test.ts': { includeServer: false }
+} as const satisfies Record<string, { includeServer: boolean }>;

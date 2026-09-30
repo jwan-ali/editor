@@ -8,6 +8,7 @@
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import TipWrap from './TipWrap.svelte';
+	import FormShell from './FormShell.svelte';
 
 	import { focusedChain } from '../menu-dom';
 	let {
@@ -70,6 +71,28 @@
 	const openHref = $derived(safeHrefOrNull(linkUrl));
 	const canOpen = $derived(openHref !== null);
 
+	/** Clear the inline error on any keystroke. ONE handler for both fields —
+	 * it was spelled twice, which is the visible cost of the form skeleton being
+	 * copied rather than shared (see `FormShell`). */
+	const clearError = () => (linkError = null);
+
+	/** Remove the link from the current selection. Its own function because the
+	 * inline `onclick` it used to carry was eleven lines nested three levels deep
+	 * in the action row, and the failure branch (the command declined) is a
+	 * POLICY — keep the form open with an error rather than closing on a write
+	 * that did not land — that is worth reading on its own. */
+	function removeLink() {
+		const result = withEditor((e) => focusedChain(e).extendMarkRange('link').unsetLink().run());
+		if (result === false) {
+			linkError = 'The link could not be removed.';
+			linkInput?.focus();
+			return;
+		}
+		linkUrl = '';
+		linkText = '';
+		close();
+	}
+
 	function apply() {
 		// Blocked: the user typed something that normalizes, and the gate
 		// rejected it. Refuse with an inline error and keep the form open —
@@ -118,14 +141,16 @@
 	}
 </script>
 
-<form
-	novalidate
-	class="ed-form ed-form--link"
-	class:ed-form--compact={compact}
-	onsubmit={(e) => {
-		e.preventDefault();
-		apply();
-	}}
+<!-- The layout modifier is a class and not a boolean: `ed-form--link` is the
+     two-field dialog's column layout, and `--compact` the single-field one.
+     `ImageForm` wears `--compact` alone, which is why the width rules key on it
+     rather than on the link modifier. -->
+<FormShell
+	{errId}
+	class={compact ? 'ed-form--compact' : 'ed-form--link'}
+	onclose={close}
+	onsubmit={apply}
+	error={linkError}
 >
 	<label class="ed-sr-only" for={textId}>Display text</label>
 	<input
@@ -136,7 +161,7 @@
 		placeholder="Display text"
 		{...PLAIN_TEXT_INPUT_ATTRS}
 		class="ed-in"
-		oninput={() => (linkError = null)}
+		oninput={clearError}
 		onkeydown={closeOnEscape}
 	/>
 	<label class="ed-sr-only" for={urlId}>Link URL</label>
@@ -152,19 +177,17 @@
 		aria-describedby={linkError ? errId : undefined}
 		{...PLAIN_TEXT_INPUT_ATTRS}
 		class="ed-in"
-		oninput={() => (linkError = null)}
+		oninput={clearError}
 		onkeydown={closeOnEscape}
 	/>
-	{#if linkError}
-		<p class="ed-form-err" id={errId} role="alert">{linkError}</p>
-	{/if}
-	<div class="ed-form-row">
+
+	{#snippet actions(onEscape)}
 		{#if !compact}
 			<button
 				type="button"
 				class="ed-btn ed-btn--sm ed-btn--outline"
 				onclick={close}
-				onkeydown={closeOnEscape}>Cancel</button
+				onkeydown={onEscape}>Cancel</button
 			>
 		{/if}
 		{#if compact}
@@ -211,23 +234,16 @@
 				class="ed-btn ed-btn--icon ed-danger"
 				aria-label={removeLabel}
 				data-tip={removeLabel}
-				onkeydown={closeOnEscape}
-				onclick={() => {
-					const result = withEditor((e) =>
-						focusedChain(e).extendMarkRange('link').unsetLink().run()
-					);
-					if (result === false) {
-						linkError = 'The link could not be removed.';
-						return;
-					}
-					linkUrl = '';
-					linkText = '';
-					close();
-				}}
+				onkeydown={onEscape}
+				onclick={removeLink}
 			>
 				<Unlink class="ed-ic" aria-hidden="true"></Unlink>
 			</button>
 		{/if}
-		<button type="submit" class="ed-btn ed-btn--sm" onkeydown={closeOnEscape}>Apply</button>
-	</div>
-</form>
+		<!-- `onkeydown` here is LOAD-BEARING, and it is why `FormShell` passes
+		     the handler into this snippet: Escape on the submit button would
+		     otherwise reach the bubble behind this form and close the bubble too
+		     (`ContextBubble.test.ts` pins it). -->
+		<button type="submit" class="ed-btn ed-btn--sm" onkeydown={onEscape}>Apply</button>
+	{/snippet}
+</FormShell>

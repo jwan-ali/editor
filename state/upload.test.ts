@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createUploadState } from './upload.svelte';
-import { IMAGE_STATUS_MS } from '../constants';
+import { IMAGE_STATUS_MS, UPLOAD_CANCELLED_MESSAGE } from '../constants';
 import { acquireUploadLock, releaseUploadLock } from '../upload-lock';
 
 // The upload UI state extracted from Editor.svelte: status line + spinner +
@@ -320,5 +320,128 @@ describe('upload state', () => {
 		expect(upload).not.toHaveBeenCalled();
 		expect(state.imageStatus).toContain('picker is already open');
 		releaseUploadLock(editor as never, controller);
+	});
+
+	// ── Progress and cancel ────────────────────────────────────────────────
+	//
+	// Both are about the one lease this store holds, so both are driven through
+	// a real upload rather than a unit call — the interesting property is that the
+	// bar tracks an ATTEMPT and dies with it, which is only observable once a
+	// `doUpload` that reports progress and then settles is involved.
+
+	function deferred<T>() {
+		let resolve!: (v: T) => void;
+		let reject!: (e: unknown) => void;
+		const promise = new Promise<T>((res, rej) => {
+			resolve = res;
+			reject = rej;
+		});
+		return { promise, resolve, reject };
+	}
+
+	function makeProgressState() {
+		const gate = deferred<{ url: string } | { error: string }>();
+		const upload = vi.fn(
+			(
+				_file: File,
+				_signal?: AbortSignal,
+				onProgress?: (p: { loaded: number; total: number }) => void
+			) => {
+				// A host that ignores the third argument proves the store does not
+				// depend on the transport reporting anything.
+				if (onProgress) {
+					onProgress({ loaded: 25, total: 100 });
+					onProgress({ loaded: 50, total: 100 });
+				}
+				return gate.promise;
+			}
+		) as unknown as (
+			file: File,
+			signal?: AbortSignal,
+			onProgress?: (p: { loaded: number; total: number }) => void
+		) => Promise<{ url: string }>;
+		const editor = { isDestroyed: false } as never;
+		const state = createUploadState({
+			getEditor: () => editor,
+			doUpload: upload,
+			getWrapEl: () => null
+		});
+		return { state, upload, gate, editor };
+	}
+
+	it('reports a measurable percentage while an upload is in flight', async () => {
+		const { state, gate } = makeProgressState();
+		// No pre-acquired lock: `uploadAndInsert` takes the lease itself, and
+		// holding one first makes `acquireUpload` refuse — which is a second
+		// thing being tested elsewhere.
+		const file = new File(['x'], 'a.png', { type: 'image/png' });
+		const done = state.uploadAndInsert(file);
+		// Two events have been delivered synchronously by the stub.
+		expect(state.uploadPercent).toBe(50);
+		expect(state.uploadProgressKnown).toBe(true);
+		expect(state.canCancelUpload).toBe(true);
+		gate.resolve({ url: '/u.png' });
+		await done;
+		// …and the bar is gone with the attempt. The lease is the STORE's to
+		// release — a test that reached for `releaseUploadLock` would need the
+		// controller it never held.
+		expect(state.uploadPercent).toBe(null);
+	});
+
+	it('draws an indeterminate bar when the browser will not report a total', async () => {
+		const gate = deferred<{ url: string }>();
+		const editor = { isDestroyed: false } as never;
+		const state = createUploadState({
+			getEditor: () => editor,
+			doUpload: ((
+				_f: File,
+				_s?: AbortSignal,
+				onProgress?: (p: { loaded: number; total: number }) => void
+			) => {
+				// `lengthComputable: false` for a FormData body is the common case,
+				// and `total: 0` is how it reaches us.
+				onProgress?.({ loaded: 4096, total: 0 });
+				return gate.promise;
+			}) as never,
+			getWrapEl: () => null
+		});
+		const done = state.uploadAndInsert(new File(['x'], 'a.png', { type: 'image/png' }));
+		expect(state.uploadPercent).toBe(null);
+		expect(state.uploadProgressKnown).toBe(false);
+		// Still cancellable: an upload the user cannot see the size of is exactly
+		// the one they most want to be able to stop.
+		expect(state.canCancelUpload).toBe(true);
+		gate.resolve({ url: '/u.png' });
+		await done;
+	});
+
+	it('cancel aborts the lease, keeps the row, and does NOT offer a retry', async () => {
+		const { state, gate } = makeProgressState();
+		const file = new File(['x'], 'a.png', { type: 'image/png' });
+		const done = state.uploadAndInsert(file);
+		expect(state.canCancelUpload).toBe(true);
+		state.cancelUpload();
+		expect(state.canCancelUpload).toBe(false);
+		expect(state.imageStatus).toBe(UPLOAD_CANCELLED_MESSAGE);
+		// A cancel is not a failure: the file is not queued for another attempt.
+		expect(state.canRetryUpload).toBe(false);
+		// …and the bar is cleared, so it cannot sit frozen mid-way.
+		expect(state.uploadPercent).toBe(null);
+		gate.resolve({ error: '' });
+		await done;
+	});
+
+	it('cancel during the native picker is not offered — it reports instead', () => {
+		// `pickImage` deliberately does not kill the first dialog, so a Cancel
+		// appearing there would promise something the module refuses to do. The
+		// state expresses that by leaving `canCancelUpload` false for the pick
+		// phase; this pins the shape of the guard without driving a file dialog.
+		const { state } = makeState();
+		expect(state.canCancelUpload).toBe(false);
+		state.cancelUpload();
+		// A no-op, and specifically not a status write: there is nothing to
+		// cancel, so saying "cancelled" would be a lie about an upload that never
+		// started.
+		expect(state.imageStatus).toBe(null);
 	});
 });

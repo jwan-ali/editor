@@ -4,7 +4,7 @@
 // sync — the doc comment below says so) to avoid a circular runtime import.
 
 import type { EditorMenusConfig } from './editor-menus';
-import type { UploadResult } from './upload';
+import type { UploadProgress, UploadResult } from './upload';
 
 /** Editor API handed to the host via `onReady`. Calls after teardown are silent no-ops. */
 export type EditorFns = {
@@ -61,7 +61,15 @@ export type HostProps = {
 	 * Receives the upload-session signal so the built-in fetch aborts on
 	 * teardown; custom hosts may ignore it (their late result is still
 	 * dropped silently). */
-	uploadImage?: (file: File, signal?: AbortSignal) => Promise<UploadResult>;
+	uploadImage?: (
+		file: File,
+		signal?: AbortSignal,
+		/** The progress channel, when the editor has one to give. Supplying it
+		 * is what makes the status row show a real bar; omitting it costs nothing
+		 * and the row falls back to indeterminate. Optional and third so every
+		 * existing two-argument host still satisfies the type. */
+		onProgress?: (p: UploadProgress) => void
+	) => Promise<UploadResult>;
 	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided).
 	 * When both are absent the editor warns (`UPLOAD_NOT_CONFIGURED_MESSAGE`)
 	 * instead of POSTing — there is no portable default. */

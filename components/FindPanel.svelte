@@ -18,6 +18,7 @@
 	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import PanelShell from './PanelShell.svelte';
 	import TipWrap from './TipWrap.svelte';
+	import IconToggle from './IconToggle.svelte';
 
 	let {
 		panel,
@@ -76,24 +77,23 @@
 	// this is the third site that had to be taught it separately.
 	reason?: string
 )}
-	<!-- Shared wrapper (see TipWrap) so disabled toggles stay keyboard-reachable.
-	     `pressed` is mirrored onto the proxy: a disabled toggle drops the inner
-	     button out of the tab order, so without it the on/off state is
-	     announced by nothing at all — reachable in the default config, where
-	     "Whole word" disables as soon as "Use regular expression" is on. -->
-	<TipWrap tip={reason ?? label} {disabled} {label} pressed={active}>
-		<button
-			type="button"
-			class="ed-ftgl"
-			class:is-on={active}
-			{disabled}
-			aria-label={label}
-			aria-pressed={active}
-			onclick={action}
-		>
-			<Icon class="ed-ic-s" aria-hidden="true"></Icon>
-		</button>
-	</TipWrap>
+	<!-- The shared wrapper — see `IconToggle`, which is where the proxy, the
+	     `pressed` mirror and the reason-in-the-tip rule live. This snippet was a
+	     second copy of the toolbar's `toolButton` and had DROPPED the mirror:
+	     "Whole word" disables as soon as "Use regular expression" is on, so the
+	     proxy becomes the only element AT can see and a disabled toggle's state
+	     was announced by nothing. The toolbar's comment recorded the divergence
+	     rather than the cause. -->
+	<IconToggle
+		class="ed-ftgl"
+		{label}
+		pressed={active}
+		{disabled}
+		{reason}
+		icon={Icon}
+		iconClass="ed-ic-s"
+		onclick={action}
+	/>
 {/snippet}
 
 <!-- The two match steppers: identical chrome, differing only in icon, label,
@@ -181,6 +181,22 @@
 		<p id={errorId} class="ed-form-err" role="alert">
 			That pattern is not a valid regular expression.
 		</p>
+	{/if}
+	<!-- The replace-all outcome, under the count.
+
+	     `role="status"` on a paragraph that MOUNTS with the message, which is the
+	     one exception to the module's always-mounted live-region rule — the same
+	     exception `FormShell`'s error row documents, and for the same reason: the
+	     message is the direct result of a press the user just made, so the
+	     announcement and the action are the same interaction. The rule exists for
+	     regions whose text arrives on someone else's schedule (a keystroke, a
+	     scroll frame), not for one the user just triggered.
+
+	     It is NOT folded into the count region above, which is `aria-atomic` and
+	     re-announces its whole string on every keystroke: a replace-all outcome
+	     living there would be read out again on the next character typed. -->
+	{#if find.replaceOutcome}
+		<p class="ed-form-hint ed-findoutcome" role="status">{find.replaceOutcome}</p>
 	{/if}
 	<!-- Match navigation is mode-agnostic (readonly users step through
 	     results with Enter too); only the replace fold is edit-only. -->

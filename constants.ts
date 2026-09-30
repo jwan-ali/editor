@@ -35,6 +35,49 @@ export const IMAGE_STATUS_MS = 5000;
  * palette so the two surfaces cannot drift. */
 export const UPLOAD_IN_FLIGHT_MESSAGE = 'An image is already uploading — wait for it to finish.';
 
+/** The user pressed Cancel on an in-flight upload.
+ *
+ * A distinct string from every error, and deliberately: the uploader's own
+ * abort path settles `{ error: '' }` so a teardown stays silent, which means a
+ * cancelled upload would otherwise leave the spinner and no explanation at all.
+ * It is not phrased as a failure because the user asked for it, and it is not
+ * "Upload cancelled." either — that reads as a fault to anyone who pressed
+ * Cancel by accident. */
+export const UPLOAD_CANCELLED_MESSAGE = 'Image upload cancelled.';
+
+/** The readonly page's copy control's accessible name, and its success line.
+ *
+ * Two strings rather than one because the button is a toggle of STATE, not a
+ * one-shot: the name says what pressing it will do and the confirmation says
+ * what happened, and collapsing them into "Copied" makes the next press
+ * ambiguous for anyone who did not see the first. Both are announced — the name
+ * through the button, the outcome through the row's own live region — so a
+ * screen-reader user learns both without the label flickering.
+ *
+ * Deliberately markdown and not plain text: this editor stores and exports
+ * markdown (`getMarkdown` is on the public `EditorFns` surface), so a reader who
+ * wants the document out of the page wants the format it is kept in, and a
+ * knowledge-base article pasted into a ticket keeps its headings and links. */
+export const COPY_MARKDOWN_LABEL = 'Copy article as Markdown';
+export const COPY_MARKDOWN_DONE = 'Article copied as Markdown.';
+
+/** The find bar's report for a completed replace-all.
+ *
+ * A builder rather than a literal because the count is the whole message, and the
+ * singular case is the one a template string gets wrong: "Replaced 1 matches"
+ * beside a button labelled "Replace all" is a grammar error a screen reader
+ * user hears and a sighted user reads. `find.svelte.ts` owns the COUNT and this
+ * owns the SENTENCE, which is the module's rule for a user-facing string — two
+ * copies of one sentence is how a host's UI ends up with two dialects.
+ *
+ * It reports MATCHES replaced, not edits made, and the distinction is the honest
+ * one: `replaceAll` that rewrites text with identical text changes nothing an
+ * edit count would see, and a user told "3 replacements" after replacing 38
+ * identical matches would be right to distrust the number. */
+export function replaceAllMessage(count: number): string {
+	return count === 1 ? 'Replaced 1 match.' : `Replaced ${count} matches.`;
+}
+
 /** Toolbar picker pressed while the native dialog is still open. The first
  * dialog stays alive (aborting it would swallow the user's selection), so
  * the second press reports instead of silently doing nothing. */

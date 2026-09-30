@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFindState, FIND_DEBOUNCE_MS } from './find.svelte';
 import { createPanelState } from './panel.svelte';
+import { replaceAllMessage } from '../constants';
 
 /**
  * Deterministic rAF harness.
@@ -1106,5 +1107,106 @@ describe('find bar lifecycle', () => {
 		expect(s.findPatternError).toBe(false);
 		expect(setUseRegex).toHaveBeenCalledWith(false);
 		s.destroy();
+	});
+
+	// Replace-all is the one find action whose OUTCOME the user cannot see
+	// afterwards: the bar reads "1/38" before and after, and the document
+	// simply has fewer matches. So the count is a feature, and these are its
+	// three states — none, some, and the singular sentence.
+
+	it('reports nothing until a replace-all has run', () => {
+		const state = createFindState({
+			getEditor: () => null,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		expect(state.replaceOutcome).toBe(null);
+	});
+
+	it('reports the singular form for one match', () => {
+		// The sentence lives in `constants.ts` beside every other user-facing
+		// string, and the singular is the case a template gets wrong: "Replaced 1
+		// matches" beside a button labelled "Replace all" is a grammar error a
+		// screen-reader user hears. Pinned here because the state owns the COUNT
+		// and the constants own the WORDING, so nothing else would catch a change
+		// to one half.
+		expect(replaceAllMessage(1)).toBe('Replaced 1 match.');
+		expect(replaceAllMessage(0)).toBe('Replaced 0 matches.');
+		expect(replaceAllMessage(38)).toBe('Replaced 38 matches.');
+	});
+
+	it('clears the outcome when a single replace supersedes it', () => {
+		// Otherwise the bar would sit on "Replaced 38 matches" beside a counter
+		// that has since moved — a claim about a document state that no longer
+		// holds, and the exact failure the module's stale-copy rules exist for.
+		const state = createFindState({
+			getEditor: () => null,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		state.replaceCurrent();
+		expect(state.replaceOutcome).toBe(null);
+	});
+
+	it('counts the matches a replace-all removed, and forgets it when the bar closes', () => {
+		// A reopened bar must not open showing a count from the previous session.
+		//
+		// The count is the DIFFERENCE across the command, because the extension's
+		// `replaceAll` reports nothing: three matches before, zero after, so three
+		// is the only number available and it is the honest one ("replaced 3
+		// matches", not "3 edits" — a replace that rewrites identical text changes
+		// nothing an edit count would see).
+		const panel = createPanelState({ getReadonly: () => false });
+		const storage = {
+			currentIndex: 0,
+			results: [{}, {}, {}],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		let total = 3;
+		const editor = {
+			storage: { findAndReplace: storage },
+			commands: {
+				setSearchTerm: vi.fn(),
+				setReplaceTerm: vi.fn(),
+				setCaseSensitive: vi.fn(),
+				setWholeWord: vi.fn(),
+				setUseRegex: vi.fn(),
+				goToNextResult: vi.fn(),
+				goToPreviousResult: vi.fn(),
+				replace: vi.fn(),
+				// The command's effect: the matches are gone, and the bar's own
+				// `syncFindState` then re-reads that from storage.
+				replaceAll: vi.fn(() => {
+					total = 0;
+					storage.results = [];
+					return true;
+				}),
+				clearSearch: vi.fn()
+			},
+			state: { doc: { content: { size: 50 } } },
+			isDestroyed: false
+		} as never;
+		const state = createFindState({
+			getEditor: () => editor,
+			getContainerEl: () => null,
+			getReadonly: () => false,
+			getPanel: () => panel
+		});
+		// The shell wires the bar's hooks onto the panel; a test that does not is
+		// not a rewiring host, it is a bar whose CLOSE path nothing calls — and
+		// `afterClosed` is what forgets the count.
+		panel.setPanelHooks(state.panelHooks);
+		// The bar skips its storage read entirely while closed (see
+		// `syncFindState`), so it has to be OPEN before the count means anything.
+		state.open();
+		state.syncFindState();
+		expect(state.findTotal).toBe(3);
+		state.replaceAll();
+		expect(state.replaceOutcome).toBe('Replaced 3 matches.');
+		expect(total).toBe(0);
+		state.close();
+		expect(state.replaceOutcome).toBe(null);
 	});
 });

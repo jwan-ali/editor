@@ -42,8 +42,8 @@ describe('SlashCommandList', () => {
 			expect(options).toHaveLength(2);
 			// Active state is visual only (announced via the live region):
 			// aria-current means current-page, not highlighted-option.
-			expect(options[0].classList.contains('is-active')).toBe(true);
-			expect(options[1].classList.contains('is-active')).toBe(false);
+			expect(options[0].classList.contains('is-on')).toBe(true);
+			expect(options[1].classList.contains('is-on')).toBe(false);
 			expect(options[0].getAttribute('aria-current')).toBeNull();
 			// Stable keys across keystrokes (title, not object identity).
 			expect((options[0] as HTMLElement).textContent).toContain('Paragraph');
@@ -73,7 +73,7 @@ describe('SlashCommandList', () => {
 		try {
 			await tick();
 			const options = [...document.body.querySelectorAll('[role="menuitem"]')];
-			expect(options[1].classList.contains('is-active')).toBe(true);
+			expect(options[1].classList.contains('is-on')).toBe(true);
 			const live = document.body.querySelector('.sc-live');
 			expect(live?.textContent).toContain('Paragraph');
 			expect(live?.textContent).toContain(`1 of ${ITEMS.length}`);

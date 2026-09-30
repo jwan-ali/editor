@@ -14,7 +14,7 @@ import type { EditorMenusConfig } from './editor-menus';
 import { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
 import { isPaletteMenu } from './state/panel.svelte';
 import type { EditorFns } from './types';
-import type { UploadResult } from './upload';
+import type { UploadProgress, UploadResult } from './upload';
 import type { PanelState } from './state/panel.svelte';
 import type { ContextMenuState } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
@@ -56,7 +56,13 @@ type EditorInstanceDeps = {
 	onImageFiles: (files: File[]) => void;
 	/** Host upload path (WebLARS passes uploadUrl or uploadImage via Editor; portable default warns).
 	 * Receives the slash upload-session signal; custom hosts may ignore it. */
-	uploadImage?: (file: File, signal?: AbortSignal) => Promise<UploadResult>;
+	uploadImage?: (
+		file: File,
+		signal?: AbortSignal,
+		/** Real upload progress, when the host has a channel to give. Forwarded
+		 * verbatim; omitting it means the status row shows an indeterminate bar. */
+		onProgress?: (p: UploadProgress) => void
+	) => Promise<UploadResult>;
 	/** False once the component has unmounted; aborts the async-load race. */
 	isAlive: () => boolean;
 	/** Live read of the host's update handler (same getter idiom as the

@@ -12,8 +12,11 @@ import type { Editor } from '@tiptap/core';
 import { SvelteMap } from 'svelte/reactivity';
 import {
 	pickImageFile,
+	progressIsMeasurable,
+	progressPercent,
 	uploadAndInsertImage,
 	MAX_STATUS_REARMS,
+	type UploadProgress,
 	type UploadResult
 } from '../upload';
 import {
@@ -28,6 +31,7 @@ import {
 	IMAGE_INSERT_FAILED_MESSAGE,
 	IMAGE_STATUS_MS,
 	PICKER_OPEN_MESSAGE,
+	UPLOAD_CANCELLED_MESSAGE,
 	imagesInsertedMessage
 } from '../constants';
 import { liveEditor } from '../panel-focus';
@@ -41,7 +45,11 @@ export function createUploadState(opts: {
 	 * Receives the upload-session signal so the built-in fetch aborts on
 	 * teardown; custom host callbacks may ignore it (their result is still
 	 * dropped silently on abort). */
-	doUpload: (file: File, signal?: AbortSignal) => Promise<UploadResult>;
+	doUpload: (
+		file: File,
+		signal?: AbortSignal,
+		onProgress?: (p: UploadProgress) => void
+	) => Promise<UploadResult>;
 	/** Where the transient file input mounts (shadow-root-safe anchor). */
 	getWrapEl: () => HTMLElement | null | undefined;
 }) {
@@ -111,6 +119,81 @@ export function createUploadState(opts: {
 	// UNREACHABLE, so the documented "a second press reports
 	// PICKER_OPEN_MESSAGE" behavior could not occur.
 	const imageUploading = $derived(leases.size > 0 && !picking);
+
+	// ── Progress and cancel ────────────────────────────────────────────────
+	//
+	// Both are about the ONE lease this store holds, so both live beside
+	// `leases` rather than in the component: the component cannot abort a
+	// controller it does not own, and a progress value parked in the component
+	// would be a second copy of the answer `leases.size` already gives.
+	//
+	// `$state.raw`: replaced wholesale per event and read by the status row. A
+	// `progress` event fires many times a second, so a deep proxy would buy
+	// nothing over a record that is written and thrown away whole.
+	let progress = $state.raw<UploadProgress | null>(null);
+	/** The measured percentage, or `null` when the browser will not say.
+	 *
+	 * A `$derived` rather than a stored number, because "is it measurable" is a
+	 * question about the pair and both halves of the answer are already state —
+	 * storing the percentage would be a THIRD copy that can disagree with them. */
+	const uploadPercent = $derived(progress ? progressPercent(progress) : null);
+	/** Whether a bar can be drawn at all.
+	 *
+	 * Distinct from `uploadPercent !== null`, and the distinction is the whole
+	 * reason both exist: a `null` percent means "the browser would not tell us",
+	 * which is what most engines report for a `FormData` body — so the row draws
+	 * an INDETERMINATE bar rather than dividing by a zero total. */
+	const uploadProgressKnown = $derived(Boolean(progress) && progressIsMeasurable(progress!));
+
+	/**
+	 * Bind a progress channel to ONE attempt, and forget it when the attempt
+	 * ends.
+	 *
+	 * Per-attempt and not a field: a late `upload.onprogress` from an abandoned
+	 * request would otherwise repaint the bar for an upload that is already over,
+	 * and the user would watch it fill to 100% and stop. The attempt's own `AbortSignal`
+	 * decides the lifetime — the same signal `destroy()` and `cancelUpload()` use —
+	 * so "forget the progress" and "give up the upload" are one event rather than
+	 * two that can disagree.
+	 */
+	function progressChannel(signal: AbortSignal): (p: UploadProgress) => void {
+		return (p) => {
+			if (destroyed || signal.aborted) return;
+			progress = p;
+		};
+	}
+
+	/**
+	 * Give up the in-flight upload, keeping the row.
+	 *
+	 * The lease's own controller is the handle, and `abortUploadLock` is what the
+	 * module uses everywhere else to release one, so this is not a parallel
+	 * teardown: it is the same one, minus the "release the per-editor lock"
+	 * half, which the owner's `finally` performs when the aborted upload settles.
+	 *
+	 * A CANCEL is not a failure, so the row says so rather than reporting an
+	 * error, and the file is NOT added to the retry set — the user asked to stop,
+	 * and offering "Retry" for something they deliberately abandoned is a second
+	 * question. The uploader's own abort path settles `{ error: '' }`, which
+	 * `uploadAndInsertImage` treats as silent, so nothing overwrites this.
+	 */
+	function cancelUpload() {
+		if (destroyed || leases.size === 0) return;
+		for (const [controller, editor] of leases) {
+			abortUploadLock(editor, controller);
+			controller.abort();
+		}
+		// Drop the leases HERE rather than waiting for each attempt's `finally`.
+		// Without it the Cancel button stayed on screen for as long as the aborted
+		// request took to settle — which for a slow connection is seconds — and a
+		// second press re-aborted and re-reported the same cancellation. Both
+		// halves of the loop above are idempotent (`abortUploadLock` matches on the
+		// controller before deleting, `abort()` on an aborted signal is a no-op), so
+		// the owner's later `releaseUpload` is a no-op rather than a double release.
+		leases.clear();
+		progress = null;
+		showImageStatus(UPLOAD_CANCELLED_MESSAGE);
+	}
 
 	function isStatusFocused(): boolean {
 		try {
@@ -253,6 +336,7 @@ export function createUploadState(opts: {
 		// would silently miss it. This is the "a new upload clears yesterday's
 		// error row" guarantee, so it is the site least affordable to get wrong.
 		clearImageStatus();
+		progress = null;
 		return controller;
 	}
 
@@ -260,6 +344,11 @@ export function createUploadState(opts: {
 		const owner = editor ?? leases.get(controller);
 		leases.delete(controller);
 		if (owner) releaseUploadLock(owner, controller);
+		// The bar belongs to the attempt, so it ends with it. Keyed on the
+		// collection going EMPTY rather than on this one release, because a batch
+		// holds one lease and a pick hands its lease to the upload — so this
+		// function also runs mid-attempt, twice, with the upload still running.
+		if (leases.size === 0) progress = null;
 	}
 
 	/** Toolbar picker → upload → insert at the caret. A second press while
@@ -379,7 +468,14 @@ export function createUploadState(opts: {
 		if (!controller) return;
 		const signal = controller.signal;
 		try {
-			const ok = await uploadAndInsertImage(editor, file, opts.doUpload, showImageStatus, signal);
+			const ok = await uploadAndInsertImage(
+				editor,
+				file,
+				opts.doUpload,
+				showImageStatus,
+				signal,
+				progressChannel(signal)
+			);
 			// `liveEditor(editor)` where this used to read a raw
 			// `!editor.isDestroyed`: the await above can land after teardown, and
 			// this file already speaks the module's liveness vocabulary. Live is
@@ -426,9 +522,22 @@ export function createUploadState(opts: {
 			const collectError = (message: string) => {
 				firstError ??= message;
 			};
+			// One channel for the whole BATCH, bound to the batch's signal: a
+			// per-file channel would reset the bar to 0% on every file, and a
+			// reader cannot tell that from one large upload restarting. The bar
+			// therefore tracks "this batch", which is what the row's cancel
+			// actually aborts.
+			const report = progressChannel(signal);
 			for (const file of files) {
 				if (destroyed || signal.aborted) break;
-				const ok = await uploadAndInsertImage(editor, file, opts.doUpload, collectError, signal);
+				const ok = await uploadAndInsertImage(
+					editor,
+					file,
+					opts.doUpload,
+					collectError,
+					signal,
+					report
+				);
 				if (signal.aborted || destroyed) break;
 				if (ok) inserted++;
 				else failed.push(file);
@@ -519,9 +628,24 @@ export function createUploadState(opts: {
 		// the handle, so `markStatusRetryable`'s `pauseStatusExpiry` is a no-op
 		// and the reset is idempotent — which is what the comment above needs.
 		clearImageStatus();
+		progress = null;
 	}
 
 	return {
+		get uploadPercent() {
+			return uploadPercent;
+		},
+		get uploadProgressKnown() {
+			return uploadProgressKnown;
+		},
+		/** True while there is an upload a Cancel would act on. Distinct from
+		 * `imageUploading`, which is the toolbar's "past the pick" state — during
+		 * the native dialog there is a lease but nothing to cancel yet, because
+		 * `pickImage` reports a second press rather than killing the dialog. */
+		get canCancelUpload() {
+			return leases.size > 0 && !picking;
+		},
+		cancelUpload,
 		get imageStatus() {
 			return imageStatus;
 		},

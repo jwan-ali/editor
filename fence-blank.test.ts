@@ -2,11 +2,15 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import {
 	blankComments,
 	blankLineComments,
 	blankSourceComments,
-	blockCommentCountsBalance
+	blockCommentCountsBalance,
+	moduleSources,
+	MODULE_WALKER_USERS
 } from './fence-blank';
 
 // This helper exists because the fences' comment blanker was silently eating
@@ -111,5 +115,98 @@ describe('blockCommentCountsBalance', () => {
 		// "this file's opener/closer counts disagree, so do not trust a
 		// count-based assertion about it", which is what a caller can decide.
 		expect(blockCommentCountsBalance("const a = 'image/*';\n/* b */")).toBe(false);
+	});
+});
+
+// The walker went in for the same reason the blanker did: five fences had five
+// private `walk` closures and three of them were the SAME closure with a
+// different `server/` answer, so "which files does this fence read" was a
+// property of whichever file you were in. The reader's own cases are below; the
+// registry's are here, because a registry nothing checks is a list, and a list
+// is exactly what cannot see its own fourth entry.
+describe('the module walker', () => {
+	const ROOT = resolve(process.cwd(), 'src/lib/editor');
+
+	it('finds sources in the client tree and derives a module-relative path', () => {
+		const files = moduleSources('.ts');
+		const rels = files.map((f) => f.rel);
+		// Three files at three different depths, because a walker that only
+		// handles a flat directory reads the root and misses the rest — and
+		// `state/` is where most of the runes modules live.
+		expect(rels).toContain('roving.ts');
+		expect(rels).toContain('state/defer.ts');
+		expect(rels).toContain('state/form-ids.svelte.ts');
+		// `base` is the filename and `path` is absolute — the three names a caller
+		// might reach for, all present, so nobody slices a path by hand again.
+		const one = files.find((f) => f.rel === 'roving.ts')!;
+		expect(one.base).toBe('roving.ts');
+		expect(one.path.startsWith(ROOT)).toBe(true);
+		expect(one.source).toContain('wrapIndex');
+	});
+
+	it('excludes `server/` by default and includes it on request', () => {
+		// The policy itself, on the two halves. It was three answers across five
+		// fences, and the default was whichever the file being edited happened to
+		// have — so adding a fence meant re-deciding a question with no record of
+		// the previous decision.
+		expect(moduleSources('.ts').some((f) => f.rel.startsWith('server/'))).toBe(false);
+		const withServer = moduleSources('.ts', { includeServer: true });
+		expect(withServer.some((f) => f.rel.startsWith('server/'))).toBe(true);
+		// Opting IN must not narrow anything else — the server tree is additive.
+		expect(withServer.length).toBeGreaterThan(moduleSources('.ts').length);
+	});
+
+	it('excludes the test files, which are module source but not a rule subject', () => {
+		// A fence that scanned its own file would have to police its own fixtures:
+		// a test holding a deliberately-wrong literal (there are several, that is
+		// what a fixture is) would fail the module's own rule about it.
+		expect(moduleSources('.ts').some((f) => f.rel.includes('.test.'))).toBe(false);
+	});
+
+	it('accepts one extension or several, with or without the dot', () => {
+		// Every call site spelled it `.ts` with the dot, and a caller who wrote
+		// `'ts'` would have got a silent empty list — a fence that passes by
+		// reading nothing, which is the failure mode this whole file exists for.
+		expect(moduleSources('ts')).toHaveLength(moduleSources('.ts').length);
+		const both = moduleSources(['.css', '.svelte']);
+		expect(both.some((f) => f.rel.endsWith('.css'))).toBe(true);
+		expect(both.some((f) => f.rel.endsWith('.svelte'))).toBe(true);
+		expect(both.some((f) => f.rel.endsWith('.ts'))).toBe(false);
+	});
+
+	it('names every fence that uses it, and nothing that does not', () => {
+		// The registry is the record the walkers used to lack, so it is checked in
+		// both directions: a listed caller that stopped walking is a stale claim,
+		// and — the half that matters — an UNLISTED caller is a fence whose
+		// `server/` policy nobody knows. The list is derived from the tree and
+		// diffed, for the reason `surface.test.ts` gives for deriving the
+		// `internals` barrel: an enumerated list cannot see an omission.
+		//
+		// This file is excluded from the derivation because it is the registry's
+		// OWN test rather than a fence — it calls the walker to test the walker,
+		// and its "policy" is deliberately both answers (it asserts each). Naming
+		// the exclusion is the point: an unnamed one would be a hole.
+		const SELF = 'fence-blank.test.ts';
+		const allTestFiles = (dir: string, out: string[] = []): string[] => {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const full = join(dir, entry.name);
+				if (entry.isDirectory()) allTestFiles(full, out);
+				else if (entry.name.endsWith('.test.ts')) out.push(full.slice(ROOT.length + 1));
+			}
+			return out;
+		};
+		const actual = allTestFiles(ROOT)
+			.filter((rel) => rel !== SELF)
+			.filter((rel) => readFileSync(join(ROOT, rel), 'utf8').includes('moduleSources'))
+			.sort();
+		expect(actual).toEqual(Object.keys(MODULE_WALKER_USERS).sort());
+		expect(actual).not.toContain(SELF);
+		// And each entry's declared policy is the one the call site passes, so a
+		// reader can trust the table without opening six files.
+		for (const [rel, policy] of Object.entries(MODULE_WALKER_USERS)) {
+			const src = readFileSync(join(ROOT, rel), 'utf8');
+			const expected = policy.includeServer ? 'includeServer: true' : 'includeServer: false';
+			expect(src, rel).toContain(expected);
+		}
 	});
 });

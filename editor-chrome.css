@@ -59,16 +59,23 @@
    inset to outset. (0,2,0) still loses to both.
 
    ON THE OFFSETS. There is ONE `outline` token (`--ed-ring-outline`) and three
-   offsets across its seven sites, and "the same 2px ring" means the same
-   *outline*, not the same offset: `1px` here and on the toolbar triggers, `-2px`
-   (inset) on every bordered surface that must not grow — menu rows, grid cells,
-   the code-language options, the slash popup — and `2px` on exactly one site,
-   `.tiptap pre`, because `pre` is a scroll container and an outset ring is
-   drawn half outside the visible box. The offsets are a per-surface rendering
-   decision, not drift, and the reason each is where it is is recorded at the
-   site. Two identical pairs are worth naming because they are the ones a future
-   edit is most likely to desynchronise: `editor-chrome.css` states this 1px pair
-   twice, and the inset ring appears verbatim at four sites in three files.
+   offsets across its six sites, and "the same 2px ring" means the same
+   *outline*, not the same offset: `1px` here, on the TipWrap proxy, and on the
+   toolbar triggers; `-2px` (inset) on the bordered surfaces that must not grow
+   — menu rows, grid cells, the code-language options, the slash popup; and
+   `2px` on exactly one site, `.tiptap pre`, because `pre` is a scroll container
+   and an outset ring is drawn half outside the visible box. The offsets are a
+   per-surface rendering decision, not drift, and the reason each is where it
+   is is recorded at the site. The 1px pair is worth naming because it is the one
+   a future edit is most likely to desynchronise: `editor-chrome.css` states it
+   twice, here and at the `.ed-tbc` proxy. The inset ring appears verbatim at
+   TWO sites in two module stylesheets (`editor-prose.css`, `editor-floating.css`)
+   plus a third reader in `SlashCommandList.svelte` whose copy carries nested
+   fallbacks and so is not verbatim.
+
+   (A fourth reader, `.tbl-preview`'s band outline, is deliberately NOT one of
+   these: a large translucent rectangle wearing a 2px focus ring reads as a
+   focus state it is not, so it uses the separate `--ed-hairline-outline`.)
 
    The wrap stays a real class for the reason above — `:where(.tiptap-wrap)`
    here matched every control in the host document, and `--ed-ring-outline` is
@@ -86,13 +93,13 @@
 	   <svg> roots, which never receive this component's scope class
 	   (Svelte 5 does not propagate it across component boundaries). */
 .tiptap-wrap .ed-ic {
-	width: 0.875rem;
-	height: 0.875rem;
+	width: var(--ed-icon);
+	height: var(--ed-icon);
 	flex-shrink: 0;
 }
 .tiptap-wrap .ed-ic-s {
-	width: 0.75rem;
-	height: 0.75rem;
+	width: var(--ed-icon-sm);
+	height: var(--ed-icon-sm);
 	flex-shrink: 0;
 }
 /* Self-contained spinner lives in tokens.css (shared with the slash
@@ -108,8 +115,8 @@
    wrap (MenuPanel renders at the component root). */
 .tiptap-wrap .ed-ic-sp {
 	display: inline-block;
-	width: 0.875rem;
-	height: 0.875rem;
+	width: var(--ed-icon);
+	height: var(--ed-icon);
 	flex-shrink: 0;
 }
 /* Visually-hidden labels live in tokens.css (shared with the slash popup's
@@ -158,7 +165,7 @@
 .tiptap-wrap .ed-tbc-inner {
 	display: contents;
 }
-/* Shared 1.75rem icon-square box for toolbar buttons, context-bubble
+/* Shared `--ed-target-touch` icon-square box for toolbar buttons, context-bubble
    buttons (ed-cmb) and the link form's open-link anchor (ed-form-open).
    One box, one hover/is-on state: color-only variants subclass it. */
 button.ed-tbb,
@@ -169,8 +176,8 @@ button.ed-cmb {
 	flex: 0 0 auto;
 	align-items: center;
 	justify-content: center;
-	width: 1.75rem;
-	height: 1.75rem;
+	width: var(--ed-target-touch);
+	height: var(--ed-target-touch);
 	border-radius: var(--ed-radius-md);
 	color: var(--ed-muted-fg);
 	transition: var(--ed-transition-quick);
@@ -380,6 +387,13 @@ button.ed-linkcard-act.ed-danger {
 .tiptap-wrap {
 	width: 100%;
 	min-width: 0;
+	/* The positioning context for `.ed-scrollmore`, which is absolutely placed
+	   against the bottom of the editor card. `relative` and not `static`, and
+	   deliberately on the WRAP rather than on `.tiptap-editor`: the scroller is
+	   the thing that moves, so an absolutely-positioned child of it would scroll
+	   away with its own content — the hint has to stay pinned to the box's bottom
+	   edge while the box scrolls. */
+	position: relative;
 }
 .tiptap-editor {
 	outline: none;
@@ -436,6 +450,45 @@ button.ed-linkcard-act.ed-danger {
 .tiptap-view .tiptap-editor {
 	padding: 0;
 }
+
+/* "There is more below the fold", shown only while that is true (see the effect
+   in `Editor.svelte`). A gradient, not a shadow and not a border: the affordance
+   is "the content continues", so the mark has to look like content fading out
+   rather than like a divider under it.
+
+   The gradient goes to the WRAPPER's surface rather than to `transparent`,
+   because the editor card is `--ed-popover-bg` and a fade to transparent over a
+   different host background would darken instead. `--ed-scrollfade` is declared
+   here rather than in `tokens.css` because it is a paint of the wrap's own box,
+   not a palette value — and the wrap is the one element both the light and dark
+   branches already target.
+
+   `pointer-events: none` so it cannot eat a click meant for the last line of the
+   document, which is exactly the line the hint is drawing attention to. */
+.ed-scrollmore {
+	position: absolute;
+	inset-inline: 0;
+	bottom: 0;
+	height: 2.5rem;
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
+	padding-bottom: 0.25rem;
+	pointer-events: none;
+	background: linear-gradient(
+		to top,
+		var(--ed-popover-bg, #ffffff) 30%,
+		rgb(from var(--ed-popover-bg, #ffffff) r g b / 0)
+	);
+}
+.ed-scrollmore-label {
+	padding: 0.125rem 0.5rem;
+	border-radius: 9999px;
+	background: var(--ed-muted-bg);
+	color: var(--ed-muted-fg);
+	font-size: var(--ed-fs-xs);
+	line-height: var(--ed-lh-sm);
+}
 .ed-tb {
 	position: sticky;
 	top: var(--ed-header-h, 0px);
@@ -483,9 +536,9 @@ button.ed-linkcard-act.ed-danger {
 /* Narrow viewports (≤720px): wrap the toolbar instead of horizontal
    scrolling — every control stays visible without a scrollbar gesture, at
    the cost of a taller sticky bar (the --ed-header-h clamp already accounts
-   for the toolbar's own height approximately; the 5px daylight covers one
-   wrapped row). Separators hide when wrapped so a row never starts with a
-   dangling rule. */
+   for the toolbar's own height approximately; the `--ed-editor-daylight`
+   gap of 0.25rem covers one wrapped row). Separators hide when wrapped so a
+   row never starts with a dangling rule. */
 @media (max-width: 720px) {
 	/* Scoped to the toolbar, which is the ONLY surface that wraps. These
 	   classes are shared: ContextBubble (the danger group AND the whole table
@@ -539,4 +592,70 @@ button.ed-linkcard-act.ed-danger {
    normal foreground — destructive red would misread as an error. */
 .ed-imgstatus.ed-imgok {
 	color: var(--ed-muted-fg);
+}
+/* Upload progress, and the two ways it can be drawn.
+   `role="progressbar"` on the element, so the shape is not the only thing a
+   screen reader gets — see the markup's note on why the indeterminate form
+   omits `aria-valuenow` rather than reporting 0. */
+/* The readonly view page's single affordance row. Sits at the same sticky
+   offset as the edit-mode toolbar and shares its shape, so a host that styles
+   one has the other to think about — and because the view page has NO toolbar,
+   this is the only chrome the reader sees.
+   `.ed-sr-only` inside it is the live region, which is why the row exists at
+   all rather than the status living on the button: the button's own
+   `aria-label` is the ACTION, and the outcome needs its own always-mounted
+   region (see `Editor.svelte`). */
+.ed-viewbar {
+	position: sticky;
+	top: 0;
+	z-index: var(--ed-z-toolbar, 20);
+	display: flex;
+	align-items: center;
+	gap: var(--ed-gap);
+	padding: 0.375rem 0.5rem;
+	background: var(--ed-popover-bg, #ffffff);
+	border: 1px solid var(--ed-border);
+	border-radius: var(--ed-radius-lg);
+	box-shadow: var(--ed-shadow-sm);
+}
+.ed-imgbar {
+	/* 0.5rem: a bar thin enough to read as chrome beside 0.75rem text, and
+	   thick enough to have a visible fill at 1×. */
+	width: 4rem;
+	height: 0.5rem;
+	overflow: hidden;
+	border-radius: 9999px;
+	background: var(--ed-muted-bg);
+	flex-shrink: 0;
+}
+.ed-imgbar-fill {
+	display: block;
+	height: 100%;
+	border-radius: inherit;
+	background: var(--ed-primary);
+	transition: width var(--ed-dur-quick) linear;
+}
+/* The indeterminate form. A sheen, not a percentage, because `total` is 0 for a
+   `FormData` body in most engines — the alternative would be a bar frozen at 0%
+   next to a spinner, which reads as "stalled" rather than "working". The
+   transform is a COMPOSITOR property, so this animates without a layout pass on
+   every frame; the reduced-motion block in tokens.css neutralizes it. */
+.ed-imgbar--indeterminate .ed-imgbar-fill {
+	width: 40%;
+	transition: none;
+	animation: ed-imgbar-slide 1.4s ease-in-out infinite;
+}
+@keyframes ed-imgbar-slide {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(250%);
+	}
+}
+/* Success and cancel rows are not faults, so the bar is tinted with the row's
+   own foreground rather than the destructive red it inherits — the same reason
+   `.ed-imgok` overrides the colour. */
+.ed-imgstatus.ed-imgok .ed-imgbar-fill {
+	background: var(--ed-primary);
 }

@@ -105,7 +105,13 @@ export {
 	// action must add its id here or the bubble will close with no visual
 	// confirmation while still announcing "Copied" — see the docstring.
 	COPY_ACTION_IDS,
-	isCopyAction
+	isCopyAction,
+	// The toggle contract, and the same argument: a host-registered toggle action
+	// renders with no `aria-pressed` and no pressed styling until its id is here.
+	// These two records are the module's only "a host adds its own id" lists, and
+	// they sit together so the pair is discoverable as a pair.
+	TOGGLE_ACTION_IDS,
+	isToggleAction
 } from './editor-menus';
 export type { EditorMenusConfig, ContextMenuAction, MenuTargetType } from './editor-menus';
 

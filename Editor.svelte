@@ -1,26 +1,27 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { CircleAlert, CircleCheck } from '@lucide/svelte';
+	import { CircleAlert, CircleCheck, Copy } from '@lucide/svelte';
 	import { editorMenus } from './editor-menus';
-	import { uploadImageFile } from './upload';
-	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
+	import { uploadImageFile, type UploadProgress } from './upload';
+	import {
+		COPY_MARKDOWN_DONE,
+		COPY_MARKDOWN_LABEL,
+		UPLOAD_NOT_CONFIGURED_MESSAGE
+	} from './constants';
+	import { copyText, COPY_FLASH_MS } from './clipboard';
+	import { createTimeout } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
-	import { isPaletteMenu } from './state/panel.svelte';
 	import { markPlatformReady } from './state/toolbar.svelte';
 	import { MOUNT_WAIT_FRAMES } from './placement';
 	import { createUploadState } from './state/upload.svelte';
+	import type { EditorFns } from './types';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
-	import BubbleLinkForm from './components/BubbleLinkForm.svelte';
 	import TableHandles from './components/TableHandles.svelte';
 	import ContextBubble from './components/ContextBubble.svelte';
-	import FindPanel from './components/FindPanel.svelte';
-	import TableGrid from './components/TableGrid.svelte';
 	import TooltipOverlay from './components/TooltipOverlay.svelte';
-	import MenuPanel from './components/MenuPanel.svelte';
-	import PalettePanel from './components/PalettePanel.svelte';
-	import PanelShell from './components/PanelShell.svelte';
+	import PanelSwitch from './components/PanelSwitch.svelte';
 	// `tokens.css` reaches this component through the `editor.css` barrel
 	// (first, so a module can never win a cascade against a token it reads).
 	// `SlashCommandList.svelte` imports it directly because the body-portalled
@@ -75,9 +76,14 @@
 	// no direct status write is needed here. The session signal aborts the
 	// built-in fetch on teardown; a custom `uploadImage` may ignore it
 	// (its late result is still dropped silently by uploadAndInsertImage).
+	// The third argument is the PROGRESS channel, and passing it is what selects
+	// the XHR transport inside `uploadImageFile` — `fetch` cannot report outgoing
+	// progress, so "show a bar" and "use XHR" are the same request. Omitting it
+	// runs the `fetch` path unchanged, which is why a host that does not care
+	// pays nothing for the capability.
 	const doUpload = $derived(
 		uploadImage ??
-			((file: File, signal?: AbortSignal) => {
+			((file: File, signal?: AbortSignal, onProgress?: (p: UploadProgress) => void) => {
 				const url = uploadUrl;
 				if (signal?.aborted) {
 					return Promise.resolve({ error: '' });
@@ -85,11 +91,57 @@
 				if (!url) {
 					return Promise.resolve({ error: UPLOAD_NOT_CONFIGURED_MESSAGE });
 				}
-				return uploadImageFile(file, url, signal);
+				return uploadImageFile(file, url, signal, onProgress);
 			})
 	);
 
 	let loadFailed = $state(false);
+	// The `EditorFns` handoff, retained so the READONLY copy control below can
+	// read the document. It is not mirrored state: `getMarkdown` is a live read
+	// of the instance, and holding the functions is the only thing the control
+	// needs — re-deriving the markdown path here would be a second serialization
+	// route with its own idea of the format.
+	//
+	// `$state.raw`: replaced once, on `onReady`, and read imperatively by a click
+	// handler. A deep proxy over an object of closures buys nothing, and the
+	// functions close over the editor's ProseMirror view.
+	let editorFns: EditorFns | null = $state.raw(null);
+	// The copy control's confirmation, and the timer that retires it. Owned here
+	// rather than in the upload status row because it is a DIFFERENT row with a
+	// different lifetime: this one appears in readonly, where there is no toolbar
+	// and no upload state at all. `createTimeout` so teardown can latch it — the
+	// `void promise → .catch` pair below is the module's rule for a fire-and-forget
+	// whose rejection would otherwise be unhandled.
+	const copyFlash = createTimeout();
+	let copyStatus = $state<string | null>(null);
+	/**
+	 * Copy the article as markdown, and say so.
+	 *
+	 * The button's own name is the ACTION ("Copy article as Markdown") and the row
+	 * is the OUTCOME, so the two never fight over one string: a screen reader
+	 * hears the button and then the confirmation, and a sighted user sees the
+	 * label flip to a check for a moment.
+	 *
+	 * A failure is not reported here. `copyText` resolves to a boolean and the
+	 * only way it is false is a denied clipboard permission, for which there is no
+	 * status row in readonly and no host callback to route it to — and a message
+	 * that named a permission the reader may not know they denied would be worse
+	 * than silence. The button simply does not confirm, which is the honest
+	 * signal that nothing was copied.
+	 */
+	async function copyArticleMarkdown() {
+		const fns = editorFns;
+		if (!fns) return;
+		const markdown = fns.getMarkdown();
+		if (!markdown) return;
+		copyFlash.clear();
+		copyStatus = null;
+		if (!(await copyText(markdown, document.body))) return;
+		copyStatus = COPY_MARKDOWN_DONE;
+		copyFlash.set(() => {
+			copyStatus = null;
+		}, COPY_FLASH_MS);
+	}
 	// Retry seam: the template's Retry button re-runs the mount without a
 	// full page reload (which would lose unsaved host form state). Assigned
 	// inside onMount where `cancelled` lives; defaults to a no-op so the
@@ -154,10 +206,67 @@
 	const uploadState = createUploadState({
 		getEditor,
 		// Read the derived at call time (not creation) so a live `uploadUrl`
-		// swap is honored by uploads started after the change.
-		doUpload: (file, signal) => doUpload(file, signal),
+		// swap is honored by uploads started after the change — and so a swap
+		// AFTER an upload started does not retarget the in-flight one, because the
+		// progress closure is bound per attempt inside the state.
+		doUpload: (file, signal, onProgress) => doUpload(file, signal, onProgress),
 		getWrapEl
 	});
+	// Does the document still have content BELOW the fold?
+	//
+	// The editor caps its own scroller to the space under the sticky chrome, so a
+	// long article is scrollable inside a box that looks like it ends — and on a
+	// page with no other cue, "the article stops here" is a real reading. The
+	// `.ed-scrollmore` hint is the smallest thing that says otherwise, and it is
+	// the module's to own: the clamp is `contentMaxHeight`, a prop this editor
+	// interprets, and a host that renders the fade itself would have to re-derive
+	// the same "is there more below" question against a scroller it does not know
+	// the height of.
+	//
+	// A scroll LISTENER rather than a ResizeObserver on the content: the question
+	// flips on the container's own `scrollTop` reaching its end, and a resize of
+	// the content only matters because it can change that. Both are covered by
+	// reading the two numbers after either fires.
+	//
+	// Read-only: it never writes to the scroller, so it cannot fight the find
+	// bar's `scrollToCurrentMatch` or a user dragging the scrollbar. jsdom reports
+	// every dimension as 0, which is why the guard is `> 1` rather than `> 0` — a
+	// zero-height scroller would otherwise report "there is more below" forever.
+	let hasMoreBelow = $state(false);
+	$effect(() => {
+		const el = containerEl;
+		if (!el || !ready) {
+			hasMoreBelow = false;
+			return;
+		}
+		const measure = () => {
+			hasMoreBelow = el.scrollHeight - el.clientHeight - el.scrollTop > 1;
+		};
+		measure();
+		// The signal, not a mirrored `removeEventListener` — the module's rule,
+		// and `doc-listeners.test.ts` fences the alternative, which is how the
+		// first version of this was caught. The options object is then written
+		// once: `passive` and the signal cannot drift apart across an add and a
+		// remove, and a hand-written pair is a place for them to.
+		const listeners = new AbortController();
+		el.addEventListener('scroll', measure, { passive: true, signal: listeners.signal });
+		// `contentMaxHeight` is a prop and the content is the user's, so both can
+		// change the answer while nothing is scrolling. `ResizeObserver` on the
+		// CONTENT is the one that catches an edit; the container's own observer
+		// would not fire when the box changes size without its content doing so.
+		let ro: ResizeObserver | null = null;
+		if (typeof ResizeObserver !== 'undefined') {
+			ro = new ResizeObserver(measure);
+			ro.observe(el);
+			if (el.firstElementChild) ro.observe(el.firstElementChild);
+		}
+		return () => {
+			listeners.abort();
+			ro?.disconnect();
+			ro = null;
+		};
+	});
+
 	$effect(() => {
 		const el = toolbarEl;
 		if (!el) return;
@@ -202,6 +311,11 @@
 
 	function retryImageUpload() {
 		uploadState.retryUpload();
+		reclaimFocus();
+	}
+
+	function cancelImageUpload() {
+		uploadState.cancelUpload();
 		reclaimFocus();
 	}
 
@@ -299,10 +413,13 @@
 					// of a status row.
 					void uploadState.uploadAndInsertFiles(files).catch(() => {});
 				},
-				uploadImage: (file, signal) => doUpload(file, signal),
+				uploadImage: (file, signal, onProgress) => doUpload(file, signal, onProgress),
 				isAlive: () => !cancelled && epoch === mountEpoch,
 				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
-				onReady: (fns) => onReady?.(fns),
+				onReady: (fns) => {
+					editorFns = fns;
+					onReady?.(fns);
+				},
 				showImageStatus: (message) => showImageStatus(message),
 				getOnContentError: () => onContentError
 			})
@@ -340,6 +457,7 @@
 			instance = null;
 			uploadState.destroy();
 			shell.destroy();
+			copyFlash.destroy();
 		};
 	});
 </script>
@@ -399,6 +517,49 @@
 						<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
 					{/if}
 					<span class="ed-grow">{uploadState.imageStatus}</span>
+					<!-- The progress bar, and the two ways it is INDETERMINATE.
+					     `uploadProgressKnown` is false when the browser will not
+					     report a total — which is what most engines do for a
+					     `FormData` body, and is why the bar is a moving sheen rather
+					     than a percentage there. Both forms are the same element
+					     with a different class, so the announcement (below) and the
+					     shape cannot disagree about which is showing.
+
+					     `role="progressbar"` with the ARIA value attributes, because
+					     a plain styled div is a rectangle to a screen reader. The
+					     INDETERMINATE form deliberately omits `aria-valuenow`: a
+					     progressbar with no value is "indeterminate" by definition,
+					     and reporting 0% for an upload already under way would be a
+					     lie in the one place the user cannot see the sheen. -->
+					{#if uploadState.uploadPercent !== null}
+						<span
+							class="ed-imgbar"
+							role="progressbar"
+							aria-label="Image upload progress"
+							aria-valuemin="0"
+							aria-valuemax="100"
+							aria-valuenow={uploadState.uploadPercent}
+						>
+							<span class="ed-imgbar-fill" style:width="{uploadState.uploadPercent}%"></span>
+						</span>
+					{:else if uploadState.imageUploading}
+						<span
+							class="ed-imgbar ed-imgbar--indeterminate"
+							role="progressbar"
+							aria-label="Image upload in progress"
+						>
+							<span class="ed-imgbar-fill"></span>
+						</span>
+					{/if}
+					{#if uploadState.canCancelUpload}
+						<button
+							type="button"
+							class="ed-btn ed-btn--xs ed-btn--outline"
+							onclick={cancelImageUpload}
+						>
+							Cancel
+						</button>
+					{/if}
 					{#if uploadState.canRetryUpload}
 						<button
 							type="button"
@@ -419,6 +580,42 @@
 				</div>
 			{/key}
 		{/if}
+	{/if}
+
+	{#if mountReadonly && ready}
+		<!-- The READONLY affordances. A view page has no toolbar and no bubble
+		     unless the pointer is over a link, so "get the document out of this
+		     page" had no route at all — and for a knowledge-base article that is
+		     the one thing a reader usually wants.
+
+		     A single control rather than a set: every other action on a view page
+		     belongs to the HOST (print, share, related links), and the module has
+		     no way to know what they are. Copying the document is the one action
+		     that is self-evidently the editor's, because the module is what holds
+		     the document and what owns its markdown representation
+		     (`EditorFns.getMarkdown` is on the public surface).
+
+		     The live region is ALWAYS MOUNTED and only its body is conditional —
+		     the module's rule, and the reason a copy confirmation is announced at
+		     all. It is a SIBLING of the button rather than a child, because a
+		     region inside a `role="toolbar"`-shaped row would be announced as part
+		     of that row rather than on its own change. -->
+		<div class="ed-viewbar">
+			<button
+				type="button"
+				class="ed-btn ed-btn--sm ed-btn--outline"
+				aria-label={copyStatus ? COPY_MARKDOWN_DONE : COPY_MARKDOWN_LABEL}
+				onclick={() => void copyArticleMarkdown().catch(() => {})}
+			>
+				{#if copyStatus}
+					<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
+				{:else}
+					<Copy class="ed-ic-s" aria-hidden="true"></Copy>
+				{/if}
+				{COPY_MARKDOWN_LABEL}
+			</button>
+			<span class="ed-sr-only" role="status" aria-atomic="true">{copyStatus ?? ''}</span>
+		</div>
 	{/if}
 
 	{#if bubble.contextMenu && menus.enabled}
@@ -450,51 +647,19 @@
 	<!-- Dropdown panels. Fixed-position at the component root: outside the
 	     toolbar's horizontal scroller and the card's `overflow-clip`, anchored
 	     to their trigger by use:panel. One slot (`panel.openMenu`) — opening one
-	     closes any other. -->
-	{#if panel.openMenu === 'blockType'}
-		<MenuPanel
-			{panel}
-			items={toolbar.blockTypeItems}
-			activeKey={toolbar.tb.blockType}
-			{withEditor}
-			label="Block type"
-		/>
-	{/if}
-	{#if panel.openMenu === 'align'}
-		<MenuPanel
-			{panel}
-			items={toolbar.alignItems}
-			activeKey={toolbar.tb.align}
-			{withEditor}
-			label="Align"
-		/>
-	{/if}
-	{#if isPaletteMenu(panel.openMenu)}
-		{@const palette = palettes[panel.openMenu]!}
-		<PalettePanel
-			{panel}
-			label={palette.label}
-			colors={palette.colors}
-			current={palette.current()}
-			pick={palette.pick}
-		/>
-	{/if}
-	{#if panel.openMenu === 'link'}
-		<!-- Toolbar-opened link form: anchored at its trigger like Find/Align,
-		     but rendering the SAME shared LinkForm (state lives in the bubble).
-		     Shared chrome via PanelShell (same as MenuPanel/PalettePanel). -->
-		<PanelShell {panel} role="dialog" label="Add or edit link" extraClass="ed-panel--link">
-			<!-- The bind list lives in `BubbleLinkForm`, shared with the
-			     bubble's own Edit form — see that component's header. -->
-			<BubbleLinkForm {panel} {bubble} {withEditor} />
-		</PanelShell>
-	{/if}
-	{#if panel.openMenu === 'find'}
-		<FindPanel {panel} {find} readonly={mountReadonly} closeFindBar={find.close} />
-	{/if}
-	{#if panel.openMenu === 'table'}
-		<TableGrid {panel} grid={tableGrid} />
-	{/if}
+	     closes any other. The `MenuId` → component map and every panel's props
+	     live in `PanelSwitch`, so this is one element rather than six arms that
+	     each re-derived the same answer. -->
+	<PanelSwitch
+		{panel}
+		{toolbar}
+		{find}
+		{tableGrid}
+		{bubble}
+		{palettes}
+		{withEditor}
+		readonly={mountReadonly}
+	/>
 
 	<!-- Hidden (not just transparent) while the editor JS loads: the editor is
 	     the `.tiptap-editor` scroll container with a `min-height`, so a
@@ -540,6 +705,23 @@
 			<div class="ed-skel-bar ed-w-80"></div>
 			<div class="ed-skel-bar ed-w-60"></div>
 			<div class="ed-skel-bar ed-w-66"></div>
+		</div>
+	{/if}
+
+	<!-- The "there is more below" hint. A sibling of the scroller rather than a
+	     sticky element inside the wrap, and `aria-hidden` because it is a VISUAL
+	     affordance: the same fact is available to a screen reader through the
+	     document itself, and announcing "scroll for more" from a region the user
+	     did not ask about is noise. It is not focusable either — it is an
+	     indicator, not a control, and making it a button would imply a scroll it
+	     does not perform.
+
+	     It renders while the scroller HAS more below and disappears the moment it
+	     does not, which is what makes it informative rather than decorative: a
+	     static fade at the bottom of a box that has reached its end is a lie. -->
+	{#if hasMoreBelow}
+		<div class="ed-scrollmore" aria-hidden="true">
+			<span class="ed-scrollmore-label">More below</span>
 		</div>
 	{/if}
 

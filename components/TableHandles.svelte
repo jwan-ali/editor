@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
-	import type { Component } from 'svelte';
+	import { onDestroy, type Component } from 'svelte';
 	import {
 		editorMenus,
 		lookupContextAction,
@@ -10,18 +10,14 @@
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
-	import {
-		composedElementFromEvent,
-		eventInsideContainer,
-		listenOnVisualViewport,
-		setAriaControls
-	} from '../menu-dom';
+	import { composedElementFromEvent, eventInsideContainer, setAriaControls } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { deferDocumentRefocus, focusEditor, liveEditor } from '../panel-focus';
+	import { deferDocumentRefocus, focusEditor, resolveActiveEditor } from '../panel-focus';
 	import { settleActionResult } from '../actions';
 	import { contextActionFailedMessage } from '../editor-menus';
 	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatch, focusEdge, handleBubbleKeys } from '../roving';
-	import { clampCenter, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
+	import { clampCenter, TABLE_BUBBLE_OFFSET_PX } from '../placement';
+	import { createViewportWatch } from '../state/viewport-watch.svelte';
 	import {
 		caretCellInfo,
 		caretTableEl,
@@ -55,19 +51,19 @@
 		getContainerEl?: () => HTMLElement | null | undefined;
 	} = $props();
 
-	// The `editor` prop (the live instance) or the getter, once. The prop is
-	// load-bearing, not redundant: a bare `getEditor()` inside the subscription
-	// effect below would not re-run when the async tiptap instance resolves,
-	// so the value form is the reactive edge. The getter is the fallback for
-	// hosts that pass neither.
+	// The `editor` prop (the live instance) or the getter, through the shared
+	// seam — the same one `ContextBubble` reads. This line was byte-identical in
+	// both files under a comment in each claiming they could not drift, which is
+	// the claim-about-a-copy shape the seventeenth pass found five of.
+	// `panel-focus.ts#resolveActiveEditor` owns the shape and the reasoning.
 	//
-	// `liveEditor`, not the bare pair: a `selectionUpdate` handler, a
+	// `liveEditor` under it, not the bare pair: a `selectionUpdate` handler, a
 	// `pointermove` and a dispatched action can all arrive after editor teardown
 	// but before shell teardown, and the instance is non-null then — just dead.
 	// Folding the check into the accessor fixes every consumer at once, and
 	// `focusEditor`/`deferDocumentRefocus` (the two reclaim paths below) apply
 	// the same check again, which is idempotent.
-	const activeEditor = (): Editor | null => liveEditor(editor ?? getEditor());
+	const activeEditor = (): Editor | null => resolveActiveEditor(editor, getEditor);
 
 	// Handles for the band the pointer is over; empty hides the whole overlay.
 	// `$state.raw` for the same reason as `openRect`/`preview` below: the array
@@ -158,10 +154,19 @@
 	// no compare at all.
 	let preview = $state.raw<BandRect | null>(null);
 	let bubbleWidth = $state(0);
-	let viewportWidth = $state(getViewport().width);
+	// The viewport, from the shared watcher `ContextBubble` also uses — the
+	// subscription, the snapshot and the rAF-coalesced read were ~40 lines
+	// written out twice and had already diverged in the one part that is
+	// genuinely per-surface (this surface does not clamp Y; it flips instead, via
+	// `tableBubbleFlipsBelow`). Unmeasured falls back to the raw centre, which is
+	// this surface's choice about a first frame, not a shared default.
+	//
+	// Released in the component's own teardown below rather than in an `$effect`:
+	// the subscription outlives every effect this component has.
+	const viewport = createViewportWatch();
 	const bubbleLeft = $derived.by(() => {
 		if (!openRect || bubbleWidth <= 0) return openRect ? openRect.left + openRect.width / 2 : 0;
-		return clampCenter(openRect.left + openRect.width / 2, bubbleWidth, viewportWidth);
+		return clampCenter(openRect.left + openRect.width / 2, bubbleWidth, viewport.width);
 	});
 	// The hovered (or open) band, drawn as a translucent preview rectangle.
 	// Declared `$state.raw` up with `openRect` above (one rationale, one place).
@@ -186,16 +191,59 @@
 	// state, with no error. `raw` because it is only ever replaced wholesale.
 	let openTableEl = $state.raw<HTMLTableElement | null>(null);
 
+	type TableBandSide = 'row' | 'column';
+
+	/**
+	 * One band's command signature, named so the record below can be
+	 * `satisfies`-checked against it — which is what makes a renamed or
+	 * re-signatured command fail to COMPILE, and the read side is the only cast.
+	 */
+	type BAND_COMMAND = (
+		editor: Editor,
+		index: number | undefined,
+		tableEl: HTMLTableElement | undefined
+	) => boolean;
+
+	/** The band an id belongs to, or `null` for a band-less one. */
+	function bandSideOf(id: string): TableBandSide | null {
+		return (
+			(TABLE_BAND as Record<string, { side: TableBandSide | null } | undefined>)[id]?.side ?? null
+		);
+	}
+
 	// Band membership: which configured action ids belong on the row vs column
-	// bubble. Everything else in menus.table.edit (mergeOrSplit, etc.) stays
-	// reachable through the selection-bubble path.
-	const ROW_BAND_IDS = ['addRowBefore', 'addRowAfter', 'toggleHeaderRow', 'deleteRow'];
-	const COLUMN_BAND_IDS = [
-		'addColumnBefore',
-		'addColumnAfter',
-		'toggleHeaderColumn',
-		'deleteColumn'
-	];
+	// bubble, and the command each one dispatches. ONE record for both, and
+	// everything else in `menus.table.edit` (mergeOrSplit, etc.) stays reachable
+	// through the selection-bubble path.
+	//
+	// It was four lists. `ROW_BAND_IDS` and `COLUMN_BAND_IDS` named the eight
+	// band ids; `menus.table.edit.includes('deleteTable')` plus
+	// `resolveTableAction('deleteTable')` named the ninth a third and fourth time
+	// inside the derived that resolves the bubble; and `BAND_COMMANDS` named all
+	// nine again as its keys, beside a `Table2` import and a lookup that no
+	// longer existed. `deleteTable` is in NO band, which is the whole reason it
+	// needed its own arm — so the three spellings of it were the visible symptom
+	// of the band question being answered in four places.
+	//
+	// The `side` is what the band is, and `TABLE_BAND.deleteTable` is the
+	// band-less one, which is the shape the derived below actually wants: "give
+	// me the actions for this side, and separately the delete-table action if the
+	// host configured it". `command` is `null` for an id with no band-aware
+	// command, which `act` then dispatches through the shared registry instead.
+	const TABLE_BAND = {
+		addRowBefore: { side: 'row', command: tableHandleCommands.addRowBefore },
+		addRowAfter: { side: 'row', command: tableHandleCommands.addRowAfter },
+		toggleHeaderRow: { side: 'row', command: tableHandleCommands.toggleHeaderRow },
+		deleteRow: { side: 'row', command: tableHandleCommands.deleteRow },
+		addColumnBefore: { side: 'column', command: tableHandleCommands.addColumnBefore },
+		addColumnAfter: { side: 'column', command: tableHandleCommands.addColumnAfter },
+		toggleHeaderColumn: { side: 'column', command: tableHandleCommands.toggleHeaderColumn },
+		deleteColumn: { side: 'column', command: tableHandleCommands.deleteColumn },
+		// Band-aware too (it focuses the handle's table first so a multi-table
+		// page deletes the right one) but in no band, so it never appears in
+		// `resolveBandActions`' answer.
+		deleteTable: { side: null, command: tableHandleCommands.deleteTable }
+	} as const satisfies Record<string, { side: TableBandSide | null; command: BAND_COMMAND }>;
 
 	// Registry-driven (labels/icons/config all come from menus.table.edit via
 	// contextMenuRegistry — same source ContextBubble resolves from).
@@ -237,11 +285,13 @@
 	}
 	function resolveBandActions(handle: HandlePosition | null) {
 		if (!handle) return [];
-		const band = handle.side === 'row' ? ROW_BAND_IDS : COLUMN_BAND_IDS;
 		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) return [];
 		const actions = [];
 		for (const id of menus.table.edit) {
-			if (!band.includes(id)) continue;
+			// `bandSideOf`, the ONE band answer. The old two-list form had to keep
+			// `ROW_BAND_IDS` and `COLUMN_BAND_IDS` in step with each other and with
+			// `menus.table.edit`; a new band id meant editing three files.
+			if (bandSideOf(id) !== handle.side) continue;
 			const action = resolveTableAction(id);
 			if (action) actions.push(action);
 		}
@@ -258,8 +308,15 @@
 		const handle = openHandle;
 		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) return null;
 		const band = resolveBandActions(handle);
-		const wantsDelete = menus.table.edit.includes('deleteTable');
-		const deleteTable = wantsDelete ? resolveTableAction('deleteTable') : null;
+		// `deleteTable` is the one band-LESS id, so it gets its own arm — and the
+		// id is named once, from `TABLE_BAND`'s own key set, rather than spelled
+		// here a second time next to the record that already carries it.
+		const bandless = Object.keys(TABLE_BAND).filter((id) => bandSideOf(id) === null);
+		const deleteTable = bandless.length
+			? menus.table.edit.includes(bandless[0])
+				? resolveTableAction(bandless[0])
+				: null
+			: null;
 		// An EMPTY result is `null`, not `{band: [], deleteTable: null}`. The
 		// template gates the bubble on this, and a truthy object with nothing in
 		// it rendered a floating pill labelled "Table actions" containing no
@@ -604,33 +661,27 @@
 		setPreview(tableEl ? targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()) : null);
 	}
 
-	// Band-aware command dispatch: insert/delete/header-toggles target the
-	// handle's row or column, not wherever the caret happens to sit. Keys are
-	// config ids from editor-menus (not derivable from the command names);
-	// the property accesses below fail to compile if a command is renamed,
-	// and unknown dispatch ids fall through to the shared registry.
-	// deleteTable is band-aware too (focuses the handle's table first so a
-	// multi-table page deletes the right one).
-	const BAND_COMMANDS: Record<
-		string,
-		(editor: Editor, index: number | undefined, tableEl: HTMLTableElement | undefined) => boolean
-	> = {
-		addRowBefore: tableHandleCommands.addRowBefore,
-		addRowAfter: tableHandleCommands.addRowAfter,
-		addColumnBefore: tableHandleCommands.addColumnBefore,
-		addColumnAfter: tableHandleCommands.addColumnAfter,
-		deleteRow: tableHandleCommands.deleteRow,
-		deleteColumn: tableHandleCommands.deleteColumn,
-		toggleHeaderRow: tableHandleCommands.toggleHeaderRow,
-		toggleHeaderColumn: tableHandleCommands.toggleHeaderColumn,
-		deleteTable: tableHandleCommands.deleteTable
-	};
-
 	async function act(id: string) {
 		const handle = openHandle;
 		const ed = activeEditor();
 		const tableEl = openTableEl ?? (ed ? caretCellInfo(ed)?.tableEl : undefined);
-		const bandCommand = BAND_COMMANDS[id];
+		// Band-aware command dispatch: insert/delete/header-toggles target the
+		// handle's row or column, not wherever the caret happens to sit.
+		//
+		// DERIVED from `TABLE_BAND` rather than a second record naming the same
+		// nine ids. It was a `BAND_COMMANDS` map whose keys had to be kept in step
+		// with `ROW_BAND_IDS` / `COLUMN_BAND_IDS` / `menus.table.edit` by hand —
+		// four lists, and a new band action meant adding it to all four or
+		// silently losing band-awareness for it (it would dispatch through the
+		// shared registry instead, against whatever the caret happened to be in).
+		// `deleteTable` is band-aware too (it focuses the handle's table first so
+		// a multi-table page deletes the right one), which is why it carries a
+		// command here while carrying no band.
+		//
+		// An id `TABLE_BAND` does not name falls through to the shared registry
+		// below, so a host-registered action still dispatches.
+		const bandCommand = (TABLE_BAND as Record<string, { command?: BAND_COMMAND } | undefined>)[id]
+			?.command;
 		if (ed && tableEl && bandCommand) {
 			if (bandCommand(ed, handle?.index, tableEl) === false) return;
 		} else {
@@ -792,25 +843,20 @@
 	});
 
 	function onWindowScrollOrResize() {
-		viewportWidth = getViewport().width;
 		closeBubble();
 		clearHandles();
 	}
 
-	// Two paths to the same handler, deliberately. `svelte:window
-	// onscrollcapture` covers the desktop case (capture-phase scroll on ANY
-	// scroller on the page, plus window resize); this effect covers the
-	// mobile one (an iOS keyboard or a collapsing URL bar resizes the
-	// VISUAL viewport, which does not reliably fire a window resize).
-	// Idempotent — the handler re-reads and clears — so the overlap is cheap,
-	// and dropping either path loses a real case.
-	$effect(() => {
-		// `listenOnVisualViewport` owns the capture AND the release from the
-		// same object, so the mobile-replacement rationale lives in one place
-		// rather than being restated here as a comment on a local `const`.
-		const release = listenOnVisualViewport(onWindowScrollOrResize);
-		return release;
-	});
+	// Only the SCROLL path is here. `onresize` and the `visualViewport` pair are
+	// the shared watcher's, which this surface uses for the clamp — so a resize
+	// arrives twice by design: once to close the stale bubble, once to update the
+	// viewport the next bubble clamps against. That overlap was two hand-written
+	// subscriptions each re-reading `getViewport()`; the handler no longer reads
+	// it at all.
+	//
+	// A scroll is NOT the watcher's concern — the bubble closes rather than
+	// re-anchoring — so it stays a `svelte:window` capture listener here.
+	onDestroy(viewport.destroy);
 </script>
 
 <!-- One band-bubble button. The band loop and the delete-table button were the
@@ -898,7 +944,7 @@
 		<div
 			bind:this={bubbleEl}
 			class="ed-bubble tbl-bubble"
-			class:below={placedBelow}
+			class:is-below={placedBelow}
 			id={ids.uid ?? undefined}
 			style="left: {bubbleLeft}px; top: {placedBelow
 				? openRect.top - TABLE_BUBBLE_OFFSET_PX

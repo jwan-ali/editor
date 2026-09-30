@@ -587,6 +587,50 @@ export function isCopyAction(id: string): boolean {
 }
 
 /**
+ * The action ids that render as a TOGGLE — the ones whose button carries
+ * `aria-pressed` and whose pressed state the surface must track.
+ *
+ * ## Why this needs a home of its own
+ *
+ * It is structurally the same question as {@link COPY_ACTION_IDS} one function
+ * up, and it is the reason that one exists: a rule spelled in two places fails
+ * SILENTLY, not loudly. The copy half has two consumers that must agree
+ * (`context-menu.svelte.ts#runMenuAction`'s `keepOpen` and `ContextBubble`'s
+ * flash predicate), and when they disagree the bubble closes with no Check icon
+ * while `announce('Copied')` still fires.
+ *
+ * The toggle half had one consumer, `ContextBubble#bubblePressed`, which spelled
+ * the set as a hand-written chain of string comparisons in the middle of a
+ * component:
+ *
+ * ```ts
+ * if (id !== 'bold' && id !== 'italic' && id !== 'strike' && id !== 'code') return undefined;
+ * ```
+ *
+ * That list is invisible to every fence in the module and unreachable by a host:
+ * `registerContextAction` is the documented extension point, so a host
+ * registering its own toggle action got a button that rendered, dispatched, and
+ * announced itself as a plain action — with no pressed state at all, and no
+ * warning. So the two halves are the same shape of rule and one is now a record
+ * beside the other, which is what makes a fifth kind of action a one-line change
+ * rather than a component edit.
+ *
+ * `aria-pressed` is NOT how this is enforced at the DOM: `a11y.test.ts` fences
+ * that every control rendering `aria-pressed` also renders `class:is-on`,
+ * because no stylesheet keys off the attribute. This list decides WHICH controls
+ * are in that set; the fence decides the attribute is visible.
+ *
+ * A host that registers a toggle action adds its id here. Its `run` is expected
+ * to be a tiptap toggle, since the pressed state is read with
+ * `editor.isActive(id)`.
+ */
+export const TOGGLE_ACTION_IDS: readonly string[] = ['bold', 'italic', 'strike', 'code'];
+
+export function isToggleAction(id: string): boolean {
+	return TOGGLE_ACTION_IDS.includes(id);
+}
+
+/**
  * Register a custom context-menu action (host extension point). The entry is
  * frozen on add so later mutation cannot leak across instances. Re-registering
  * an id replaces it (the previous entry is dropped, not merged). Built-in ids

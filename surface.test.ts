@@ -2,8 +2,9 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { moduleSources as walkModule } from './fence-blank';
 import * as publicSurface from './index';
 import * as internals from './internals';
 // The type-only re-exports, imported so this file COMPILES against them. The
@@ -136,6 +137,12 @@ const PUBLIC_SURFACE = [
 	'unregisterContextAction',
 	'COPY_ACTION_IDS',
 	'isCopyAction',
+	// The toggle contract, and the same argument as the two above it: a host
+	// registering its own toggle action gets no pressed state until its id is
+	// here. Paired on the barrel so the pair is discoverable as a pair — the
+	// module's only "a host adds its own id" lists.
+	'TOGGLE_ACTION_IDS',
+	'isToggleAction',
 	// --- Language catalog ---
 	'buildLanguageOptions',
 	'compareLanguageLabels',
@@ -712,7 +719,7 @@ describe('eager tiptap graph', () => {
 		// a bare `import { A } from 'x'` is not. Matching the clause (rather
 		// than the whole statement) is what tells them apart.
 		const offenders: string[] = [];
-		for (const file of moduleFiles(__dirname)) {
+		for (const file of moduleFiles()) {
 			const rel = relative(__dirname, file);
 			if (ALLOWED_STATIC_VALUE_IMPORTS.has(rel)) continue;
 			for (const clause of valueImportClauses(file)) {
@@ -755,19 +762,15 @@ describe('eager tiptap graph', () => {
 	});
 });
 
-/** Every `.ts` / `.svelte` file in the module tree, tests excluded. */
-function moduleFiles(dir: string): string[] {
-	const out: string[] = [];
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const path = `${dir}/${entry.name}`;
-		if (entry.isDirectory()) {
-			if (entry.name === 'server') continue;
-			out.push(...moduleFiles(path));
-		} else if (/\.(ts|svelte)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
-			out.push(path);
-		}
-	}
-	return out;
+/**
+ * Every `.ts` / `.svelte` file in the CLIENT tree — the shared walker
+ * (`fence-blank.ts`), which settles the `server/` policy for the whole module.
+ * This fence excludes the server tree: the rule is about the client bundle's
+ * static import graph, and the Word converter is Node and imports `@tiptap/*`
+ * values on purpose.
+ */
+function moduleFiles(): string[] {
+	return walkModule(['.ts', '.svelte'], { includeServer: false }).map((f) => f.path);
 }
 
 /** The `from '…'` clauses of every import in a file that bind a VALUE from

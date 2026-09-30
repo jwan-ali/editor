@@ -9,9 +9,9 @@
  * silently. Every branch below is one that a plausible edit could break.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
-import { blankSourceComments } from './fence-blank';
-import { join, resolve } from 'node:path';
+
+import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
+
 import {
 	deferDocumentRefocus,
 	escapeToClose,
@@ -378,39 +378,34 @@ describe('the liveness seam is the only way to read the instance', () => {
 	//
 	// The helpers below take a raw instance BY DESIGN and apply the check
 	// themselves, so handing them one is correct, not an offence:
-	// `focusEditor` (panel-focus.ts:89), `isSameLiveEditor` (`:203`), and the
-	// `withEditor` / `runContextAction` / `applyTextColor` / `applyHighlight`
-	// dispatch surface (`actions.ts`, which all route through `liveEditor`).
-	// `TableHandles`' `activeEditor` is a fourth: it is ITSELF the
-	// liveness-wrapped accessor, so its definition is the single place in the
-	// module permitted to read the instance bare, and its N call sites are all
-	// compliant by construction.
+	// `focusEditor`, `isSameLiveEditor`, `resolveActiveEditor` (all in
+	// panel-focus.ts), and the `withEditor` / `runContextAction` /
+	// `applyTextColor` / `applyHighlight` dispatch surface (`actions.ts`, which
+	// all route through `liveEditor`).
+	// The two surfaces' `activeEditor` aliases are a further two: each is ITSELF
+	// a liveness-wrapped accessor — both now a one-line call to
+	// `resolveActiveEditor`, which is why this file's rule covers the shape once
+	// instead of two byte-identical copies each claiming they could not drift.
 	const SEAMS_THAT_CHECK_THEMSELVES =
-		/\b(focusEditor|isSameLiveEditor|withEditor|runContextAction|applyTextColor|applyHighlight|activeEditor)\s*\(/;
+		/\b(focusEditor|isSameLiveEditor|resolveActiveEditor|withEditor|runContextAction|applyTextColor|applyHighlight|activeEditor)\s*\(/;
 	/** Reads that yield the instance, in the shapes the module actually uses. */
 	const RAW_READ = /(?<![.\w])(?:opts\.)?getEditor\(\)|(?<![.\w])activeEditor\(\)/;
 
 	it('fences every module that reads the editor without a liveness check', () => {
-		const root = resolve(process.cwd(), 'src/lib/editor');
 		const offenders: string[] = [];
-		const walk = (dir: string): void => {
-			for (const entry of readdirSync(dir, { withFileTypes: true })) {
-				const full = join(dir, entry.name);
-				if (entry.isDirectory()) {
-					walk(full);
-					continue;
-				}
-				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
-				const rel = full.slice(root.length + 1);
-				// The owner, and the module whose every entry point applies the
-				// check internally (see the seam list above).
-				if (rel === 'panel-focus.ts' || rel === 'actions.ts') continue;
-				// Blank comments IN PLACE — every non-newline character becomes a
-				// space, so a JSDoc paragraph (whose continuation lines each start
-				// with `*`) cannot report an offence, line numbers stay true, and
-				// a real read inside a template literal or string still is one.
-				const lines = blankSourceComments(readFileSync(full, 'utf8')).split('\n');
-				lines.forEach((code, i) => {
+		// The shared walker, `server/` included: the Word importer reads the
+		// instance too, and a raw read there is the same quiet degradation.
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
+			// The owner, and the module whose every entry point applies the
+			// check internally (see the seam list above).
+			if (rel === 'panel-focus.ts' || rel === 'actions.ts') continue;
+			// Blank comments IN PLACE — every non-newline character becomes a
+			// space, so a JSDoc paragraph (whose continuation lines each start
+			// with `*`) cannot report an offence, line numbers stay true, and
+			// a real read inside a template literal or string still is one.
+			blankSourceComments(source)
+				.split('\n')
+				.forEach((code, i) => {
 					const line = code.replace(/^\s*\/\/.*$/, '');
 					if (!line.trim() || !RAW_READ.test(line)) return;
 					// Already inside a liveness check, or handed to a seam that
@@ -419,9 +414,7 @@ describe('the liveness seam is the only way to read the instance', () => {
 					if (SEAMS_THAT_CHECK_THEMSELVES.test(line)) return;
 					offenders.push(`${rel}:${i + 1}  ${line.trim()}`);
 				});
-			}
-		};
-		walk(root);
+		}
 		expect(offenders).toEqual([]);
 	});
 });

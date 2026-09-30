@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { blankSourceComments } from './fence-blank';
+import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attachDocListeners } from './doc-listeners';
@@ -308,28 +308,30 @@ describe('no hand-mirrored listener pairs outside the abort-signal shape', () =>
 		// explaining a construction that no longer exists, which is precisely the
 		// kind of line a text count picks up as one.
 		//
-		// Seven runtime controllers, and the composition is the point: FIVE are
-		// listener bundles (the `doc-listeners` bundle, `mount-editor`, the
-		// code-language menu, `ContextBubble`'s effect, `upload`'s picker) and TWO
-		// predate this change and are not listeners at all — the fetch request
-		// (`upload.ts`) and the per-editor upload lease (`upload-lock.ts`). A count
-		// of five would be wrong the moment either of those is refactored, which is
-		// why it is seven and why the list is here.
-		const root = resolve(process.cwd(), 'src/lib/editor');
+		// EIGHT runtime controllers, and the composition is the point.
+		//
+		// SIX are listener bundles: the `doc-listeners` bundle,
+		// `state/viewport-watch.svelte.ts` (shared by both bubbles — the two
+		// hand-written copies it replaced are gone), `Editor.svelte`'s
+		// scroll-more listener, `mount-editor`'s keydown bundle, the
+		// code-language menu's, and `upload`'s file-picker.
+		//
+		// TWO are not listeners at all: the fetch request in `upload.ts` and the
+		// per-editor upload lease in `upload-lock.ts`. A count of six would be
+		// wrong the moment either of those is refactored, which is why it is eight
+		// and why the composition is written here.
+		//
+		// The count is a NON-VACUITY FLOOR, and it is the only thing that stops this
+		// fence passing by absence — a `removeEventListener` fence whose walk
+		// returned nothing reports nothing, which is the 16th pass's shape. It has
+		// now caught two real additions, which is the argument for keeping a
+		// number in a file about listener hygiene: both arrived as ordinary
+		// features and neither author would have thought to update it.
 		let controllers = 0;
-		const walk = (dir: string): void => {
-			for (const entry of readdirSync(dir, { withFileTypes: true })) {
-				const full = join(dir, entry.name);
-				if (entry.isDirectory()) {
-					walk(full);
-					continue;
-				}
-				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
-				const code = blankSourceComments(readFileSync(full, 'utf8'));
-				controllers += (code.match(/new AbortController\(\)/g) ?? []).length;
-			}
-		};
-		walk(root);
-		expect(controllers).toBe(7);
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
+			if (rel === 'doc-listeners.test.ts') continue;
+			controllers += (blankSourceComments(source).match(/new AbortController\(\)/g) ?? []).length;
+		}
+		expect(controllers).toBe(8);
 	});
 });
