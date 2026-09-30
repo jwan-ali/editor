@@ -3,7 +3,7 @@
 	import type { Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
-	import type { PanelState } from '../state/panel.svelte';
+	import { menuPanelRole, type PanelState } from '../state/panel.svelte';
 	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
 	import { focusPanelOnOpen } from '../panel-focus';
 	import PanelShell from './PanelShell.svelte';
@@ -82,26 +82,39 @@
      command list); the empty state is role="dialog", because a menu may only
      contain menuitems and its empty state is a status. One shell, one role
      expression: the two branches used to render the whole panel twice, so the
-     chrome (class, label, bind, positioning) had two homes. -->
+     chrome (class, label, bind, positioning) had two homes.
+
+     The live region is a SIBLING of the panel, not a child of it, and both
+     halves of that are load-bearing. Inside, it is an illegal direct child of
+     `role="menu"` — a menu owns only menuitems, the exact rule
+     `SlashCommandList.svelte` states verbatim and honours by sitting its
+     `.sc-live` beside the menu rather than in it. It went unnoticed here
+     because the region is EMPTY whenever the menu is populated, and an empty
+     span is invisible in every sense a review can see.
+
+     The obvious repair — gating the region on the same expression the role is
+     — breaks the other rule, and the test that pins it is why this is written
+     down: a live region and its text mounting in the same frame announce
+     NOTHING, and `items` CAN go populated → empty while the panel stays
+     mounted (`MenuPanel.svelte.test.ts` drives exactly that swap). Gating
+     would put the region and "No options" into the accessibility tree in the
+     same frame — the always-mounted rule broken, and the original bug back.
+
+     So the region stays mounted unconditionally and only its BODY is
+     conditional, and it moves out of the element that carries the role. Being a
+     sibling costs nothing: `.ed-sr-only` is a 1px `position: absolute` box, and
+     `PanelShell` positions and sizes off its own `use:panel.panelAction` box,
+     which is unchanged. -->
+<span class="ed-sr-only" aria-live="polite" aria-atomic="true"
+	>{#if items.length === 0}No options{/if}</span
+>
 <PanelShell
 	{panel}
-	role={items.length === 0 ? 'dialog' : 'menu'}
+	role={menuPanelRole(items.length)}
 	{label}
 	extraClass="ed-panel--menu"
 	bind:element={rootEl}
 >
-	<!-- The empty state is an always-mounted live region with a conditional
-	     BODY, not a `role="status"` inside the `{#if}` below. A live region and
-	     its text mounting in the same frame announce nothing — the region has to
-	     already exist when the text arrives — which is the rule the module
-	     states in three places after getting it wrong in three. Here it was not
-	     even announced unreliably, it was announced NOT AT ALL: a block-type or
-	     align menu configured with zero items opened as a silently-labelled
-	     dialog. Same pattern as `FindPanel`'s `.ed-count` and the slash popup's
-	     `.sc-live`. Empty (not `&nbsp;`) when populated — no layout to hold. -->
-	<span class="ed-sr-only" aria-live="polite" aria-atomic="true"
-		>{#if items.length === 0}No options{/if}</span
-	>
 	{#if items.length === 0}
 		<div class="ed-item-lbl ed-item--empty" aria-hidden="true">No options</div>
 	{:else}

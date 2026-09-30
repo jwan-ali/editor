@@ -40,6 +40,7 @@
 		readonly,
 		withEditor,
 		getEditor,
+		editor = null,
 		menus = editorMenus
 	}: {
 		/** The selection/link/image bubble store. */
@@ -49,8 +50,25 @@
 		withEditor: WithEditor;
 		/** Editor accessor for the in-table check (keyboard table section). */
 		getEditor: () => Editor | null;
+		/**
+		 * The live editor INSTANCE, or `null` before it resolves. The reactive
+		 * edge: `getEditor` is a plain closure over the shell's `$state.raw`, and
+		 * a `$derived` reading through a plain function does not track the value
+		 * behind it. Omit it and the deriveds fall back to the getter (correct
+		 * but untracked) — the same split `TableHandles.svelte` documents, which
+		 * is why this is a prop rather than a local `$effect` workaround.
+		 */
+		editor?: Editor | null;
 		menus?: EditorMenusConfig;
 	} = $props();
+
+	// The prop (the live instance) or the getter, once — `TableHandles`' exact
+	// shape, so the two floating surfaces cannot drift on the liveness half
+	// either. Read through ONE accessor so a future read cannot forget the
+	// `liveEditor` half.
+	const activeEditor = (): Editor | null => liveEditor(editor ?? getEditor());
+	// The value form, for the `$derived` dependency (see the prop's doc).
+	const rawEditor = $derived(editor);
 
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
@@ -62,10 +80,23 @@
 	// but before shell teardown, and a destroyed instance must read as "no
 	// editor" rather than as a state snapshot. `?.` alone does not cover it —
 	// the instance is non-null then, just dead.
+	//
+	// The reactivity, and it is the same argument `TableHandles.svelte` makes
+	// for its `editor` prop: `getEditor` is a plain closure over the shell's
+	// `$state.raw` instance (`Editor.svelte:130`), and a `$derived` that reads
+	// through a plain function is not tracking the value behind it. So these
+	// two deriveds evaluate against `null` on first render and only recompute
+	// when `bubble.contextMenu` / `readonly` / `menus` move. It self-heals
+	// today only because every caret move that could change the answer also
+	// rewrites `contextMenu` — an accident of the dependency set rather than a
+	// property of the code, and the panel-focus seam's whole argument is that
+	// "it happens to work" is not a contract. The reactive edge is the raw
+	// VALUE; the getter stays as the fallback for a host that passes neither,
+	// which is what `TableHandles.activeEditor` already models.
 	const tableActions = $derived(
 		!readonly &&
 			bubble.contextMenu?.type === 'text' &&
-			(liveEditor(getEditor())?.isActive('table') ?? false)
+			(liveEditor(rawEditor ?? getEditor())?.isActive('table') ?? false)
 			? resolveMenuActions('table', false, menus)
 			: []
 	);
@@ -242,9 +273,9 @@
 	// which does not apply to the bubble.
 	function closeEditForm() {
 		try {
-			const editor = liveEditor(getEditor());
-			const href = editor?.getAttributes('link')?.href;
-			const active = editor?.isActive?.('link') ?? false;
+			const ed = activeEditor();
+			const href = ed?.getAttributes('link')?.href;
+			const active = ed?.isActive?.('link') ?? false;
 			bubble.linkHref = typeof href === 'string' ? href : '';
 			bubble.contextLinkHasLink = Boolean(href || active);
 		} catch {
@@ -308,8 +339,8 @@
 	// row/column, so the walk is `table-handles.ts`'s `caretHeaderPressedState`.
 	const headerState = $derived.by(() => {
 		if (!tableActions.length) return null;
-		const editor = liveEditor(getEditor());
-		return editor ? caretHeaderPressedState(editor) : null;
+		const ed = activeEditor();
+		return ed ? caretHeaderPressedState(ed) : null;
 	});
 
 	function bubblePressed(id: string): boolean | undefined {
@@ -317,7 +348,7 @@
 		if (id === 'toggleHeaderColumn') return headerState?.column;
 		if (id !== 'bold' && id !== 'italic' && id !== 'strike' && id !== 'code') return undefined;
 		try {
-			return liveEditor(getEditor())?.isActive(id) ?? false;
+			return activeEditor()?.isActive(id) ?? false;
 		} catch {
 			return false;
 		}
@@ -353,7 +384,7 @@
 		if (anchor.type === 'link') return bubble.linkHref || anchor.href || '';
 		if (anchor.src) return anchor.src;
 		try {
-			const sel = liveEditor(getEditor())?.state.selection;
+			const sel = activeEditor()?.state.selection;
 			return sel ? `${sel.from}:${sel.to}` : anchor.type;
 		} catch {
 			return anchor.type;
@@ -394,7 +425,7 @@
 	function isActionDisabled(id: string): boolean {
 		if (id !== 'mergeOrSplit') return false;
 		try {
-			const ed = liveEditor(getEditor());
+			const ed = activeEditor();
 			return !ed || !mergeOrSplitEnabled(ed);
 		} catch {
 			return true;
@@ -407,20 +438,35 @@
 		if (action.id === 'open' && unsafeOpen) return;
 		const target = bubble.contextMenu;
 		const targetExtra = anchorExtra(target);
-		const result = bubble.runMenuAction(action, actionType);
-		const ok = isPromiseResult(result) ? await result : result;
-		if (!ok) {
-			bubble.announce(isCopyAction(action.id) ? 'Could not copy' : 'Action could not be completed');
-			return;
-		}
 		// `sameContextTarget`, the store's own predicate (and the counterpart of
 		// the `keepOpen` it just applied) — a local `?.el === ?.el` would drop
-		// the type half and, worse, would be a third copy of the rule.
-		if (
-			isCopyAction(action.id) &&
-			sameContextTarget(bubble.contextMenu, target) &&
-			anchorExtra(target) === targetExtra
-		) {
+		// the type half and, worse, would be a third copy of the rule. Read
+		// BEFORE the await, because `bubble.contextMenu` is a `$state.raw` the
+		// caret and every scroll rewrite: by the time the promise settles the
+		// value has moved on, which is the whole point of the check.
+		const stillOnTarget = () =>
+			sameContextTarget(bubble.contextMenu, target) && anchorExtra(target) === targetExtra;
+		const result = bubble.runMenuAction(action, actionType);
+		const ok = isPromiseResult(result) ? await result : result;
+		// BOTH outcomes are gated, and the failure half was the one that was
+		// not. The live region is always-mounted (see `Editor.svelte`), so an
+		// ungated write is spoken even after the bubble has moved on — and the
+		// only async result producer is a clipboard action, whose rejection
+		// (permission prompt, non-secure context) is genuinely later than the
+		// click. Move the caret in that window and the user hears "Could not
+		// copy" against a selection they never tried to copy. `announce` is
+		// teardown-latched, so unmount was already covered; what was missing is
+		// still-mounted-but-moved, which is the same guard the success half
+		// has always had.
+		if (!ok) {
+			if (stillOnTarget()) {
+				bubble.announce(
+					isCopyAction(action.id) ? 'Could not copy' : 'Action could not be completed'
+				);
+			}
+			return;
+		}
+		if (isCopyAction(action.id) && stillOnTarget()) {
 			flashCopied(action.id, target, targetExtra);
 			bubble.announce('Copied');
 		}

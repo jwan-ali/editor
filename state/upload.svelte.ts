@@ -133,11 +133,29 @@ export function createUploadState(opts: {
 		}, IMAGE_STATUS_MS);
 	}
 
+	/**
+	 * The shared status writer, so every surface funnels through it — including
+	 * ones holding no lease of their own (the slash palette's error handler
+	 * routes here through `Editor.svelte`, on a lease `uploadState` never sees).
+	 *
+	 * The `failedFiles` guard is the `resumeStatusExpiry` one, and it was missing
+	 * here: a retryable row is the one state the fade must never touch, because
+	 * the fired timer ends in `clearImageStatus()`, which clears the failed set
+	 * with it. Re-arming over a pending retry therefore did not just shorten the
+	 * message — it deleted the file the user could still Retry, with no notice.
+	 * Reachable with no race: a paste fails (retryable row, fade disarmed), the
+	 * user then runs `/image` and its upload fails too, and that surface's report
+	 * lands here.
+	 */
 	function showImageStatus(message: string, kind: 'error' | 'success' = 'error') {
 		if (destroyed) return;
 		imageStatus = message;
 		imageStatusKind = kind;
 		statusRearms = 0;
+		// A new message does not retire a pending retry: the Retry set outlives
+		// the row that introduced it, and `clearStaleStatus` (the start of an
+		// upload) is the thing that owns clearing both.
+		if (failedFiles.length > 0) return;
 		armStatusTimer();
 	}
 
@@ -427,17 +445,32 @@ export function createUploadState(opts: {
 	function retryUpload() {
 		if (failedFiles.length === 0 || destroyed) return;
 		const files = failedFiles;
-		clearImageStatus();
-		// `.catch` here for the same reason `Editor.svelte` puts it on its call
-		// site: `uploadAndInsertFiles` is `try { … } finally { … }` with no
-		// `catch`, so it cannot reject today — but that is an incidental
-		// property of `uploadAndInsertImage` swallowing its own failures, one
-		// file over, and not something a future edit to the body should be able
-		// to rely on. Without this, a `throw` added inside that `try` turns
-		// Retry into a silent unhandled rejection with no status row — and the
-		// user has just clicked Retry, so "nothing happened" is the worst
-		// possible symptom.
-		void uploadAndInsertFiles(files).catch(() => {});
+		// Clear on the arm, not before it. `uploadAndInsertFiles` has four ways
+		// to give up in silence (destroyed, no editor, lease refused, empty
+		// batch), and every one of them leaves the captured `files` as the last
+		// reference to a file the user asked us to try again — dropped on the
+		// floor with the Retry button already gone. The lease is the only one of
+		// the four that reports anything, and it reports about the lock rather
+		// than the retry. Clearing here instead means a refusal still shows the
+		// old row with a working Retry, which is the state the user was already
+		// in.
+		void uploadAndInsertFiles(files)
+			.then(() => {
+				// Armed, so the row has served its purpose — and a batch that
+				// failed again has already written a fresh retryable row, whose
+				// `failedFiles` this must not clear.
+				if (failedFiles === files) clearImageStatus();
+			})
+			// `.catch` here for the same reason `Editor.svelte` puts it on its
+			// call site: `uploadAndInsertFiles` is `try { … } finally { … }` with
+			// no `catch`, so it cannot reject today — but that is an incidental
+			// property of `uploadAndInsertImage` swallowing its own failures, one
+			// file over, and not something a future edit to the body should be able
+			// to rely on. Without this, a `throw` added inside that `try` turns
+			// Retry into a silent unhandled rejection with no status row — and the
+			// user has just clicked Retry, so "nothing happened" is the worst
+			// possible symptom.
+			.catch(() => {});
 	}
 
 	/** Component teardown: clear the timer and ignore late status writes so

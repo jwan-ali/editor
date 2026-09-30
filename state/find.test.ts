@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createFindState } from './find.svelte';
+import { createFindState, FIND_DEBOUNCE_MS } from './find.svelte';
 import { createPanelState } from './panel.svelte';
 
 /**
@@ -640,6 +640,66 @@ describe('find state', () => {
 		s.replaceAll();
 		expect(goToNextResult).not.toHaveBeenCalled();
 		expect(replaceAll).not.toHaveBeenCalled();
+		s.destroy();
+	});
+
+	it('a pattern the user has already FIXED is navigable, not just the committed one', () => {
+		// The regression, and it is a window rather than a state: the error row
+		// describes the term as of the last COMMIT, so for the whole
+		// `FIND_DEBOUNCE_MS` after a fix the bar is showing an error for a
+		// pattern that is no longer the one in the box. `withFindCommand` read
+		// that stale value FIRST and returned, so Enter / Shift+Enter / both
+		// replace keys were dead for that window — the exact defect the
+		// `requireMatch` docstring says stepping must not have, one line earlier.
+		//
+		// The case above (`(unclosed` + immediate command) cannot catch it: its
+		// error is already COMMITTED, so the post-flush read still sees it and
+		// both orders agree. The fix is only observable while a debounce is
+		// pending, which is why this asserts against the input's own text.
+		vi.useFakeTimers();
+		const goToNextResult = vi.fn();
+		const setSearchTerm = vi.fn();
+		const ed = mockEditor(
+			{ currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: true },
+			{
+				setSearchTerm,
+				setReplaceTerm: vi.fn(),
+				setCaseSensitive: vi.fn(),
+				setWholeWord: vi.fn(),
+				setUseRegex: vi.fn(),
+				goToNextResult,
+				goToPreviousResult: vi.fn(),
+				replace: vi.fn(),
+				replaceAll: vi.fn(),
+				clearSearch: vi.fn()
+			}
+		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.toggleFindOption('regex');
+		// Unparseable, and let the debounce commit it so the error row is real.
+		s.findTerm = '(unclosed';
+		s.applyFindTermDebounced();
+		vi.advanceTimersByTime(FIND_DEBOUNCE_MS + 10);
+		expect(s.findPatternError).toBe(true);
+
+		// The user types the missing paren. The box now holds a VALID pattern;
+		// its commit is still 150ms away, so the stale error is what is on screen.
+		s.findTerm = '(unclosed)';
+		s.applyFindTermDebounced();
+		expect(s.findPatternError).toBe(true);
+
+		s.stepFind(1);
+
+		// The command flushed the pending term, so the extension searched the
+		// pattern the user can SEE, and navigation happened in that same call.
+		expect(setSearchTerm).toHaveBeenLastCalledWith('(unclosed)');
+		expect(goToNextResult).toHaveBeenCalled();
+		expect(s.findPatternError).toBe(false);
+		vi.useRealTimers();
 		s.destroy();
 	});
 

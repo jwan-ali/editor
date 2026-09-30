@@ -524,3 +524,66 @@ describe('no form field re-spells the no-autocorrect block', () => {
 		}
 	});
 });
+
+describe("a trigger's aria-haspopup is the role its panel renders", () => {
+	it('no MENU trigger derives its popup kind from a name list', () => {
+		// `Toolbar`'s command-list trigger and `MenuPanel` were two functions in
+		// two files answering one question — "what kind of popup is this" — from
+		// two different inputs. The trigger used a NAME list
+		// (`name !== 'blockType' && name !== 'align'`) because it had no access
+		// to the items; the panel used its DATA
+		// (`items.length === 0 ? 'dialog' : 'menu'`).
+		//
+		// They agreed only while both catalogs are non-empty constants, so the
+		// drift had no reachable instance and no test could see it. A host that
+		// filtered a catalog to nothing would get a trigger promising
+		// `aria-haspopup="menu"` over a `role="dialog"` — the same
+		// silently-labelled popup the empty state was fixed for. Both sides now
+		// read `menuPanelHasPopup` / `menuPanelRole`.
+		//
+		// The fence is deliberately narrow, and the narrowness IS the rule. A
+		// LITERAL `aria-haspopup` is fine and is not what this bans: three exist
+		// and each is statically true — `ContextBubble`'s ctx-palette triggers
+		// (always a `PalettePanel`, so always a dialog) and the code-language
+		// trigger's `listbox`. What cannot be statically true is a value
+		// COMPUTED in the markup, because a computed value is a second source of
+		// truth for a fact the panel derives from its own data. So the offence
+		// is the computation, and `menuPanelHasPopup(...)` is the one permitted
+		// form of it.
+		const offenders: string[] = [];
+		const seen = new Set<string>();
+		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+			// Comments stripped in place, so line numbers stay true and a
+			// comment naming the banned pattern is not an offence.
+			const lines = readFileSync(path, 'utf8')
+				.replace(/\/\*[\s\S]*?\*\//g, (b) => b.replace(/[^\n]/g, ' '))
+				.split('\n');
+			lines.forEach((code, i) => {
+				const line = code.replace(/^\s*\/\/.*$/, '');
+				if (!line.includes('aria-haspopup')) return;
+				const value = line.match(/aria-haspopup=(?:"([^"]*)"|\{([^}]*)\})/);
+				if (!value) return;
+				const expr = value[2];
+				// A literal cannot disagree with itself. Only an expression can.
+				if (expr === undefined) return;
+				// The one other permitted form, and it is a PARAMETER rather than a
+				// second decision: `Toolbar`'s shared `toolDropdown` snippet takes
+				// `haspopup` as an argument, so each caller states the role of the
+				// panel it opens and the snippet cannot infer one from its own name.
+				// That is what makes it safe where the name list was not — the value
+				// arrives from the caller that also renders the panel.
+				if (/^(haspopup|menuPanelHasPopup\(.+\))$/.test(expr.trim())) {
+					seen.add(path);
+					return;
+				}
+				offenders.push(
+					`${path.slice(path.lastIndexOf('/') + 1)}:${i + 1}  aria-haspopup={${expr}}`
+				);
+			});
+		}
+		expect(offenders).toEqual([]);
+		// Non-vacuity: the extractor has to actually be seeing the shared call,
+		// or a narrowing of the `aria-haspopup` match would pass silently.
+		expect(seen.size, 'no aria-haspopup is derived from menuPanelHasPopup').toBeGreaterThan(0);
+	});
+});

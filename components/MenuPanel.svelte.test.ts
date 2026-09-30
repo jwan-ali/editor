@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import { Bold } from '@lucide/svelte';
 import MenuPanel from './MenuPanel.svelte';
-import { createPanelState } from '../state/panel.svelte';
+import { createPanelState, menuPanelHasPopup, menuPanelRole } from '../state/panel.svelte';
 import type { WithEditor } from '../actions';
 
 // `.svelte.test.ts` (not `.test.ts`) so this file can use `$state` — the slot
@@ -130,18 +130,34 @@ describe('MenuPanel.svelte', () => {
 		// tree when the text arrives announces nothing. A block-type or align
 		// menu configured with zero items opened as a silently-labelled dialog.
 		//
-		// The region now lives OUTSIDE the branch and only its body is
-		// conditional, which is the same pattern as `FindPanel`'s `.ed-count`,
-		// the slash popup's `.sc-live` and the editor's load status — the module
-		// states the rule three times after getting it wrong three times.
+		// The region is now always-mounted with only its BODY conditional, which
+		// is the same pattern as `FindPanel`'s `.ed-count`, the slash popup's
+		// `.sc-live` and the editor's load status — the module states the rule
+		// three times after getting it wrong three times. It also has to sit
+		// BESIDE the panel rather than inside it, because the populated panel is
+		// a `role="menu"` and a menu may only contain menuitems; both properties
+		// are asserted, because each fix is the other one's regression.
+		// The region now lives BESIDE the panel, not inside it: `role="menu"`
+		// owns only menuitems, so a live region is an illegal child of the
+		// populated panel — the rule `SlashCommandList.svelte` states and
+		// honours. Gating it on `items.length` instead would satisfy that and
+		// break the rule this test exists for (a region and its text mounting in
+		// one frame announce nothing), because `items` goes populated → empty
+		// while the panel stays mounted. Both halves are asserted below.
 		const m = mountMenu();
 		await tick();
 		// Premise: the region exists while the menu is POPULATED. If it were
 		// inside the `{#if}` it would not be here yet, and the empty state would
 		// have nothing to announce into.
-		const live = m.root.querySelector('[aria-live="polite"]');
+		const live = document.body.querySelector('[aria-live="polite"]');
 		expect(live, 'live region must exist before the empty state does').not.toBeNull();
 		expect(live?.textContent?.trim()).toBe('');
+		// …and it is NOT inside the menu: a menu may only contain menuitems.
+		expect(m.root.contains(live), 'live region must not be a child of role=menu').toBe(false);
+		expect(
+			[...m.root.children].every((c) => c.getAttribute('role') === 'menuitemradio'),
+			'every child of role=menu is a menuitem'
+		).toBe(true);
 
 		m.props.items = [];
 		await tick();
@@ -152,6 +168,40 @@ describe('MenuPanel.svelte', () => {
 		expect(empty?.getAttribute('role')).toBeNull();
 		// The already-mounted region is what carries the announcement.
 		expect(live?.textContent?.trim()).toBe('No options');
+		await unmount(m.instance);
+	});
+
+	it("the role and the trigger's aria-haspopup come from ONE function", () => {
+		// The fence for a pair that was two functions in two files. `Toolbar`'s
+		// trigger decided from a NAME list while this panel decided from its
+		// DATA, so a zero-item command list would promise `aria-haspopup="menu"`
+		// over a `role="dialog"` — the same silently-labelled popup the empty
+		// state was fixed for. Unreachable while both catalogs are constants,
+		// which is exactly why nothing caught it.
+		//
+		// Asserted as a function, not as today's values: the point is that a
+		// populated and an empty list each answer the same on both sides, and
+		// that a future third case cannot be added to one side only.
+		expect(menuPanelRole(ITEMS.length)).toBe('menu');
+		expect(menuPanelHasPopup(ITEMS.length)).toBe('menu');
+		expect(menuPanelRole(0)).toBe('dialog');
+		expect(menuPanelHasPopup(0)).toBe('dialog');
+		// The trigger and the panel cannot answer differently for the same input.
+		for (const n of [0, 1, ITEMS.length, 99]) {
+			expect(menuPanelHasPopup(n)).toBe(menuPanelRole(n));
+		}
+	});
+
+	it('the panel renders the role its own trigger promises', async () => {
+		// The behavioural half, so the two functions above are not just mutually
+		// consistent: the mounted panel's real `role` and the value a trigger
+		// would advertise have to agree in both states.
+		const m = mountMenu();
+		await tick();
+		expect(m.root.getAttribute('role')).toBe(menuPanelHasPopup(ITEMS.length));
+		m.props.items = [];
+		await tick();
+		expect(m.root.getAttribute('role')).toBe(menuPanelHasPopup(0));
 		await unmount(m.instance);
 	});
 

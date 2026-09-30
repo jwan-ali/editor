@@ -49,6 +49,41 @@ export function isPaletteMenu(id: MenuId | null): id is PaletteId {
 }
 
 /**
+ * The ARIA role a command-list panel renders for a given item count, and the
+ * SINGLE source for both the panel's own `role` and the trigger's
+ * `aria-haspopup`.
+ *
+ * These are one fact — "what kind of popup is this" — and they were computed
+ * from two different inputs in two different files: `Toolbar`'s trigger decided
+ * from a NAME list (`name !== 'blockType' && name !== 'align'`) while
+ * `MenuPanel` decided from its DATA (`items.length === 0 ? 'dialog' : 'menu'`).
+ * They agreed only because both catalogs are constants, so a zero-item
+ * block-type menu could not be configured; when it could, the trigger would
+ * promise `aria-haspopup="menu"` over a panel that is a `dialog` — the same
+ * silently-labelled-popup shape the empty state was fixed for.
+ *
+ * The data is the honest input (it is what the panel actually renders) and it
+ * is the one that stays right: a name list cannot know an item count, and it
+ * rots the moment a host filters a catalog. It lives here rather than in
+ * `MenuPanel.svelte` because `Toolbar` needs it too, and a runtime import of a
+ * `.svelte` file's exports is not a supported Svelte 5 shape.
+ */
+export function menuPanelRole(itemCount: number): 'dialog' | 'menu' {
+	return itemCount === 0 ? 'dialog' : 'menu';
+}
+
+/**
+ * The `aria-haspopup` a trigger must promise for a panel of this size. Same
+ * value as the role, kept as a separate name because a trigger promising a
+ * "popup kind" is a distinct statement from a container declaring a role, and
+ * reading `aria-haspopup={menuPanelRole(n)}` invites exactly the question this
+ * pair exists to answer.
+ */
+export function menuPanelHasPopup(itemCount: number): 'dialog' | 'menu' {
+	return menuPanelRole(itemCount);
+}
+
+/**
  * Whether `id` is a palette subordinate to the selection bubble. Prefix-
  * matched, NOT enumerated against the `PaletteId` union, so a future `ctx*`
  * palette orphans with the bubble without anyone updating this predicate.

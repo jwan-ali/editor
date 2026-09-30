@@ -137,6 +137,15 @@
 	outline-offset: 1px;
 	border-radius: var(--ed-radius-md);
 }
+/* The control a disabled `TipWrap` proxy stands in for. `aria-hidden` (on the
+   markup) because the proxy announces it and the two must not both reach the
+   a11y tree; `display: contents` so the wrapper contributes no box — the
+   proxy's `inline-flex` must lay its child out exactly as it did unwrapped, or
+   every disabled control in the module shifts by one element. Same treatment
+   `.ed-tgrid-row` gets in floating, for the same reason. */
+.tiptap-wrap .ed-tbc-inner {
+	display: contents;
+}
 /* Shared 1.75rem icon-square box for toolbar buttons, context-bubble
    buttons (ed-cmb) and the link form's open-link anchor (ed-form-open).
    One box, one hover/is-on state: color-only variants subclass it. */

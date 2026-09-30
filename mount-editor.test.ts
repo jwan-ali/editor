@@ -963,50 +963,36 @@ describe('handlePaste / handleDrop', () => {
 		).toBe(true);
 	});
 
-	it('survives a pathological nesting depth instead of overflowing the stack', async () => {
-		// The walk is iterative and depth-capped precisely because the old
-		// recursive version recursed to the stack limit on a payload of tens of
-		// thousands of nested `<div>`s — and that throw was caught and degraded to
-		// `false`, i.e. "swallow the user's text and upload only the image".
+	it('finds text anywhere in the payload, however deep', async () => {
+		// ONE case, because there is only one answer to pin. These were two tests
+		// at depth 2000 and depth 4000 asserting the identical pair, and since
+		// the walk they describe was replaced by a single `textContent` read
+		// (see `hasTextPayload`), neither the depth nor the cap can change the
+		// result — so the second was pure duplicated runtime.
 		//
-		// Depth 2000, down from 5000, and the number is a cost decision rather than
-		// a threshold: jsdom's parse is superlinear in NESTING depth (same node
-		// count, measured here: 500 deep → 190ms, 2000 → 1.2s, 5000 → 6.3s, while
-		// 5000 SIBLING divs parse in 155ms — it is the ancestor chain that costs),
-		// so 5000 spent 6.5s of a 5s budget inside `DOMParser.parseFromString` and
-		// timed out. 2000 is still 20× the walk cap.
+		// That runtime was not small. jsdom's parse is superlinear in NESTING
+		// depth specifically (same node count, measured on this machine: 500 →
+		// 45ms, 1000 → 136ms, 2000 → 483ms, 3000 → 971ms, 4000 → 2463ms, while
+		// 5000 SIBLING divs parse in ~155ms — it is the ancestor chain that
+		// costs). The depth-4000 copy spent ~1.8s of a 5s budget alone, and
+		// ~6.3s under the full suite, where it TIMED OUT. The file's own claim
+		// that the fix was "the payload, not the budget" was true of the 5000→2000
+		// step and then quietly untrue again at 4000.
 		//
-		// It does not have to be the depth that overflows a recursive walk, because
-		// no affordable depth is: in Node that threshold sits near 6000 (a
-		// hand-rolled recursive walk survives 5000 and throws at 6000), so this
-		// test was never a stack-overflow probe. What pins the bound the cap
-		// provides is the visit-count test below; this one is about the ANSWER on a
-		// large payload — text found ⇒ mixed payload ⇒ the default paste still runs.
+		// Depth 2000 is 20× the walk cap and ~0.5s, and it is the property that
+		// matters: the answer is depth-INDEPENDENT. The cap's own bound is pinned
+		// exactly, and cheaply, by the read-count test below.
+		//
+		// It was never a stack-overflow probe and does not need to be one: no
+		// affordable depth is. In Node a hand-rolled recursive walk survives 5000
+		// and throws at 6000, and the depth that would overflow it is also the
+		// depth jsdom cannot parse inside a 5s budget.
 		const { onImageFiles, props } = await wire();
-		const deep = `${'<div>'.repeat(2000)}text${'</div>'.repeat(2000)}`;
-		const handled = props.handlePaste({}, { clipboardData: payload([image('a.png')], deep) });
+		const deep = `${'<div>'.repeat(2000)}deep text${'</div>'.repeat(2000)}`;
 		// Text found ⇒ mixed payload ⇒ default paste still runs. (`body`'s own
 		// `textContent` sees the whole subtree, so this returns on the first
 		// node — the point here is that it does not throw.)
-		expect(handled).toBe(false);
-		expect(onImageFiles).toHaveBeenCalledTimes(1);
-	});
-
-	it('finds text anywhere in the payload, however deep', async () => {
-		// What the answer has to be, stated precisely because it is easy to
-		// assume the opposite: "does this payload also carry text?" is a question
-		// about the WHOLE payload, not about the top of it. `textContent` is
-		// transitive, so a single read on the parsed root answers it at any
-		// depth — a payload is mixed iff any text exists in it.
-		//
-		// Text present ⇒ mixed payload ⇒ the default paste still runs, so the
-		// user's text is inserted rather than swallowed.
-		const { onImageFiles, props } = await wire();
-		const depth = 4000;
-		const beyondAnyReasonableCap = `${'<div>'.repeat(depth)}deep text${'</div>'.repeat(depth)}`;
-		expect(
-			props.handlePaste({}, { clipboardData: payload([image('a.png')], beyondAnyReasonableCap) })
-		).toBe(false);
+		expect(props.handlePaste({}, { clipboardData: payload([image('a.png')], deep) })).toBe(false);
 		expect(onImageFiles).toHaveBeenCalledTimes(1);
 	});
 

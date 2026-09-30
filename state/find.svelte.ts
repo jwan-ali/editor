@@ -325,7 +325,14 @@ export function createFindState(opts: {
 		run: (cmds: NonNullable<ReturnType<typeof findCommands>>) => void,
 		{ requireMatch = false }: { requireMatch?: boolean } = {}
 	) {
-		if (findPatternError) return;
+		// The flush comes FIRST, and it is the only error check: the error row
+		// on screen describes the term as of the last COMMIT, so a pattern the
+		// user has already fixed in the input is still showing the old error for
+		// the whole `FIND_DEBOUNCE_MS` window. Gating on that stale value first
+		// made Enter/Shift+Enter/Replace dead keys for that window — the exact
+		// defect the `requireMatch` note below says stepping must not have. The
+		// post-flush read is the current one, and it is the pair
+		// `toggleFindOption` already takes.
 		flushFindTerm();
 		if (findPatternError) return;
 		const cmds = findCommands();

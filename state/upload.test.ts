@@ -247,6 +247,68 @@ describe('upload state', () => {
 		expect(state.canRetryUpload).toBe(false);
 	});
 
+	it('a refused Retry keeps the row and the file, instead of dropping both', async () => {
+		// The regression: `retryUpload` cleared the status (and with it the
+		// failed set) BEFORE the retry was known to be startable, while
+		// `uploadAndInsertFiles` has four ways to give up in silence — destroyed,
+		// no live editor, lease refused, empty batch. Only the lease reports
+		// anything, and it reports about the lock rather than the retry. So a
+		// refusal left the user with a message about being busy and NO Retry
+		// button for a file they had just asked us to try again.
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state, upload } = makeState({
+			getEditor: () => editor,
+			doUpload: () => Promise.resolve({ error: 'too big' })
+		});
+		await state.uploadAndInsert(new File([new Uint8Array(1)], 'a.png', { type: 'image/png' }));
+		expect(state.canRetryUpload).toBe(true);
+
+		// A lease the retry cannot take — the pick phase, which `imageUploading`
+		// deliberately excludes so the button is still enabled.
+		const controller = acquireUploadLock(editor as never, 'pick')!;
+		const attemptsBefore = (upload as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+		state.retryUpload();
+		await vi.waitFor(() => expect(state.imageStatus).toContain('picker is already open'));
+		expect(
+			(upload as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
+			'the retry never started'
+		).toBe(attemptsBefore);
+		// The file is still retryable: the row the user was already looking at
+		// survived the refusal, so they can press Retry again.
+		expect(state.canRetryUpload).toBe(true);
+		releaseUploadLock(editor as never, controller);
+	});
+
+	it('a status write from another surface cannot retire a pending retry', async () => {
+		// The regression: `showImageStatus` re-armed the fade unconditionally, so
+		// any report from a surface holding no lease here (the slash palette's
+		// error handler, which `Editor.svelte` routes to this same writer) turned
+		// a retryable row back into a fading one. The fired timer ends in
+		// `clearImageStatus()`, so 5s later the Retry button AND the file behind
+		// it were gone — the user had to re-paste, with no message explaining it.
+		// Reachable with no race: a paste fails, then `/image` fails too.
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: () => Promise.resolve({ error: 'too big' })
+		});
+		await state.uploadAndInsert(new File([new Uint8Array(1)], 'a.png', { type: 'image/png' }));
+		expect(state.canRetryUpload).toBe(true);
+
+		// The other surface reports. The message is adopted...
+		state.showImageStatus('image command failed');
+		expect(state.imageStatus).toBe('image command failed');
+		// ...but the retry set outlives the row that introduced it.
+		vi.advanceTimersByTime(IMAGE_STATUS_MS * 2);
+		expect(state.canRetryUpload).toBe(true);
+	});
+
 	it('shares the per-editor lock with other upload surfaces', async () => {
 		const editor = {
 			isDestroyed: false,

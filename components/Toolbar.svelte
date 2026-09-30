@@ -25,7 +25,7 @@
 		RemoveFormatting,
 		Undo2
 	} from '@lucide/svelte';
-	import type { MenuId, PanelState } from '../state/panel.svelte';
+	import { menuPanelHasPopup, type MenuId, type PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import { ariaShortcut, isPlatformReady, kbShortcut } from '../state/toolbar.svelte';
 	import { ROVE_BUTTON_SELECTOR, focusEdge, isRovingNavKey, roveFocus } from '../roving';
@@ -190,13 +190,22 @@
 	children: Snippet,
 	extraClass = '',
 	shortcut?: ShortcutId,
-	accessibleLabel?: string
+	accessibleLabel?: string,
+	// The `aria-haspopup` this trigger promises, which must be the role the
+	// panel it opens actually renders. A PARAMETER rather than a name list
+	// inside: the panel derives its own role from its DATA (see
+	// `menuPanelRole`), and a name list here could not know an item count — so
+	// the two would agree only while both catalogs are constants. `undefined`
+	// means `dialog`, the role every non-MenuPanel popup renders.
+	haspopup: 'dialog' | 'menu' = 'dialog'
 )}
 	<!-- Only blockType/align render role="menu" (MenuPanel); color/highlight
 	     (PalettePanel), link (LinkForm wrapper), find (FindPanel) and table
 	     (TableGrid root) all render role="dialog" — the table's inner grid is
-	     a group, but the popup root carrying the label is the dialog. -->
-	{@const isDialog = name !== 'blockType' && name !== 'align'}
+	     a group, but the popup root carrying the label is the dialog. Those two
+	     pass the default, and the two `MenuPanel` triggers below pass
+	     `menuPanelHasPopup(<its own item count>)`, so the promise and the panel
+	     cannot disagree. -->
 	<button
 		type="button"
 		use:panel.triggerAction={name}
@@ -204,7 +213,7 @@
 		class:is-on={active || panel.openMenu === name}
 		aria-label={accessibleLabel ?? label}
 		aria-expanded={panel.openMenu === name}
-		aria-haspopup={isDialog ? 'dialog' : 'menu'}
+		aria-haspopup={haspopup}
 		aria-keyshortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
 		data-tip={label}
 		data-kbd={shortcutLabel(shortcut)}
@@ -286,7 +295,8 @@
 		blockTypeChildren,
 		'ed-trig--lbl',
 		undefined,
-		`Block type: ${toolbar.currentBlock.label}`
+		`Block type: ${toolbar.currentBlock.label}`,
+		menuPanelHasPopup(toolbar.blockTypeItems.length)
 	)}
 	{@render toolButton(
 		Bold,
@@ -378,7 +388,8 @@
 		alignChildren,
 		'ed-trig--lbl',
 		undefined,
-		`Align text: ${toolbar.currentAlign.label}`
+		`Align text: ${toolbar.currentAlign.label}`,
+		menuPanelHasPopup(toolbar.alignItems.length)
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(

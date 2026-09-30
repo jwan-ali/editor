@@ -422,7 +422,19 @@
 	{/if}
 
 	{#if bubble.contextMenu && menus.enabled}
-		<ContextBubble {bubble} {panel} readonly={mountReadonly} {withEditor} {getEditor} {menus} />
+		<!-- `editor` is the same reactive edge `TableHandles` gets below: the
+		     bubble's `tableActions` / `headerState` deriveds read the instance,
+		     and the plain accessor closure over `$state.raw` is not a tracked
+		     dependency. Both surfaces resolve it the same way now. -->
+		<ContextBubble
+			{bubble}
+			{panel}
+			readonly={mountReadonly}
+			{withEditor}
+			{getEditor}
+			editor={instance?.editor ?? null}
+			{menus}
+		/>
 	{/if}
 
 	{#if !mountReadonly && menus.enabled && menus.table?.event === 'handle'}

@@ -77,7 +77,34 @@
 		aria-pressed={pressed}
 		aria-busy={busy}
 	>
-		{@render children()}
+		<!-- The wrapped control is `aria-hidden` in THIS branch only, and the
+		     reason is the difference between the tab order and the accessibility
+		     tree. The header argued the two were the same thing — "the inner
+		     button is disabled and out of the tab order, so nothing interactive is
+		     actually nested inside the proxy" — and for the tab order that is
+		     true. `disabled` is a STATE, not `display:none`/`aria-hidden`, so the
+		     button stays fully exposed: in browse mode this control is announced
+		     twice ("Whole word, toggle button, pressed, unavailable" then the
+		     same again from the child), Voice Control has two matching targets,
+		     and the mirrored `aria-pressed` is duplicated, so the two can even
+		     be reported out of step. Reachable in the default config: turning on
+		     "Use regular expression" disables "Whole word".
+
+		     `ed-tbc-inner` is `display: contents` (editor-chrome.css, same
+		     treatment `.ed-tgrid-row` gets for the same reason) so the wrapper
+		     contributes no box of its own — the proxy's `inline-flex` must still
+		     lay its child out exactly as it did unwrapped, or every disabled
+		     control in the module shifts by one element.
+
+		     Safe against the roving/panel machinery, both of which already treat
+		     the inner button as absent: `roving.ts` skips it via
+		     `hasAttribute('disabled')` (and `isTipProxy` selects the SPAN), and
+		     the panel keydown's roving selector is matched against the proxy. The
+		     enabled branch below is untouched — there the inner button IS the
+		     control and must stay exposed. -->
+		<span class="ed-tbc-inner" aria-hidden="true">
+			{@render children()}
+		</span>
 	</span>
 {:else}
 	<span class="ed-tbc" data-tip={tip} data-kbd={kbd}>
