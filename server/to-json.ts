@@ -14,7 +14,8 @@
 import type { MarkdownManager } from '@tiptap/markdown';
 import type { Extensions } from '@tiptap/core';
 import { createNodeFromContent, getSchema } from '@tiptap/core';
-import type { Schema } from '@tiptap/pm/model';
+import { Fragment, Node, type MarkType, type NodeType, type Schema } from '@tiptap/pm/model';
+import type { JSONContent } from '@tiptap/core';
 import { hasSafeContentAttributes } from '../safe-content';
 import { MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from '../constants';
 
@@ -77,6 +78,304 @@ async function getManager(): Promise<MarkdownManager> {
 export const MAX_MARKDOWN_BYTES = MAX_IMPORT_CONTENT_BYTES;
 
 /**
+ * Normalise the markdown parser's JSON to the editor's schema, structurally.
+ *
+ * **The parser emits structurally invalid documents for ordinary markdown, and
+ * the validator below is right to reject them.** `@tiptap/markdown` builds JSON
+ * directly and so never runs ProseMirror's two structural rules — a node type's
+ * content expression, and a mark's `excludes` — on its own output. Two ordinary
+ * shapes break it, and both were skipping real KB posts in the WordPress import:
+ *
+ *   - a BLOCK node inside a text-flow block. Markdown puts an image in a heading
+ *     (`# Titel ![a](x)`) and turndown emits `text\n![a](x)` with no blank line,
+ *     so the parser nests an `image` inside a `paragraph` or `heading` — and
+ *     `image` is a block here, which `inline*` does not admit. Also reachable via
+ *     a table cell holding only an image, and via a blockquote.
+ *   - an INCOMPATIBLE or REPEATED mark on one text node. `**bold \`code\`**` gives
+ *     `[{bold},{code}]` and `code` has `excludes: '_'`; `****x****` gives
+ *     `[{bold},{bold}]`. Both are invalid mark sets.
+ *
+ * So the fix is to normalise, not to stop validating: hoisting a block out of a
+ * text flow and collapsing a mark set lose no information (the image is kept
+ * verbatim, just at the right level; `bold,bold` is `bold`), and the two rules are
+ * read FROM THE SCHEMA rather than hard-coded — `contentMatch.matchType` for the
+ * first, `Mark.addToSet` for the second, which is ProseMirror's own implementation
+ * of `excludes`. A fifth mark type or a different image grouping needs no change
+ * here.
+ *
+ * Anything the repair cannot make valid still throws below, so this is not a
+ * blanket accept: it fixes the two shapes and leaves every other rejection in
+ * place.
+ */
+function normaliseForSchema(node: JSONContent, schema: Schema): JSONContent[] {
+	const nodeType = nodeTypeOf(node, schema);
+	if (node.marks?.length) node.marks = normaliseMarks(node.marks, schema);
+	// An unknown node type is left alone for the validator to name, rather than
+	// guessed at here.
+	if (!nodeType || !node.content) return [node];
+
+	const kept: JSONContent[] = [];
+	const hoisted: JSONContent[] = [];
+	for (const raw of node.content) {
+		// A child can itself split, so each PIECE is placed independently: what a
+		// grandchild hoisted out of the child has to be tested against THIS node,
+		// not against the child it left.
+		for (const piece of normaliseForSchema(raw, schema)) {
+			if (accepts(nodeType, nodeTypeOf(piece, schema))) kept.push(piece);
+			else hoisted.push(piece);
+		}
+	}
+
+	// The hoist emptied this node. What happens next is a question only the schema
+	// can answer, and it has TWO answers:
+	//
+	//   - the type ACCEPTS empty (`paragraph`, `heading` — `inline*`). Then an empty
+	//     one is an artifact the source never had, and it is dropped: `# ![img]` is
+	//     an image that happened to be a heading, not a heading with no title, and
+	//     storing it would put an unlabelled entry in the AT navigation tree.
+	//   - the type REQUIRES content (`listItem` is `paragraph block*`). Then the
+	//     node cannot be dropped at all, and dropping its last child left it as
+	//     `content: []` — the third shape this repair has to handle, and the one
+	//     `Invalid content for node listItem: <>` is. It is REFILLED with the
+	//     node type's own required content, which `createAndFill` is ProseMirror's
+	//     own primitive for.
+	//
+	// Both sides keep this from being a way to delete authored content: `kept`
+	// reaches zero only if `node.content` was non-empty when the loop started, and
+	// whatever the hoist removed is returned as siblings rather than discarded.
+	if (kept.length === 0 && node.content.length > 0) {
+		if (acceptsEmpty(nodeType)) return hoisted;
+		node.content = fillFor(nodeType, node.attrs);
+		return [node, ...hoisted];
+	}
+	// `kept` is non-empty but may still need a PREFIX: `listItem` is
+	// `paragraph block*`, so an item whose only child is a hoisted image is
+	// `[image]` — invalid, because the required leading `paragraph` went away with
+	// the empty one, and the item then fails as `Invalid content for node
+	// listItem`. `createAndFill` with the kept content is ProseMirror's own answer
+	// to "make this valid around what you have", so the prefix is read from the
+	// schema rather than hard-coded — and a type needing none pays nothing.
+	if (kept.length) {
+		node.content = fillWith(nodeType, node, kept, schema) ?? kept;
+	} else {
+		node.content = kept;
+	}
+	return [node, ...hoisted];
+}
+
+/**
+ * `kept` wrapped in whatever the type requires around it, or `null` when it
+ * cannot be built (an unknown child type, which the validator names better).
+ *
+ * `createAndFill` — not `create`, which does not fill, and not
+ * `contentMatch.fillBefore`, which returns a Fragment whose `size` and `toJSON()`
+ * disagree for the prefix-plus-content case this is asking about.
+ */
+function fillWith(
+	parent: NodeType,
+	node: JSONContent,
+	kept: JSONContent[],
+	schema: Schema
+): JSONContent[] | null {
+	try {
+		// `Node.fromJSON` rather than `type.create(attrs)`, and the difference is
+		// the whole bug this helper had: `create` with no content builds an EMPTY
+		// child, so probing a `bulletList` whose child is a `listItem` handed
+		// `createAndFill` a fragment that was already invalid one level down — and
+		// `createAndFill` only fills the level it is asked about, so it returned
+		// `{ type: 'listItem' }` with no content and the item failed as
+		// `Invalid content for node listItem: <>` all the same. The child carries
+		// its OWN already-repaired content here, so building it from that is both
+		// correct and one line.
+		const nodes = kept.map((child) => Node.fromJSON(schema, child));
+		const filled = parent.createAndFill(node.attrs ?? null, Fragment.from(nodes), undefined);
+		if (!filled) return null;
+		// Did the schema INSERT anything? That is the only part of the result worth
+		// applying, and asking it precisely is what keeps the repair a no-op
+		// everywhere else: `createAndFill` also fills in each child's DEFAULT attrs,
+		// so applying its result whenever it merely DIFFERS put `width`/`height` on
+		// an image and `class`/`rel`/`target` on a link, and a document that was
+		// already valid came back in a new shape. A prefix shows up as more children
+		// than were handed in, and nothing else counts.
+		if (filled.childCount === nodes.length) return null;
+		return filled.content.toJSON() as JSONContent[];
+	} catch {
+		return null;
+	}
+}
+
+/** A minimal valid content for a type that REQUIRES content and has none. */
+function fillFor(parent: NodeType, attrs: Record<string, unknown> | undefined) {
+	const filled = parent.createAndFill(attrs ?? null);
+	// The ORIGINAL attrs, not the filled node's: a task-list item carries `checked`,
+	// and `createAndFill()` with no attrs would answer `false` for a checked item
+	// that only ever had a checkbox in it. Only the content is taken.
+	return (filled?.content.toJSON() as JSONContent[] | undefined) ?? [];
+}
+
+/**
+ * The node type for a `JSONContent`, or `undefined` when it has no `type` or the
+ * schema has no such node.
+ *
+ * `JSONContent['type']` is `string | undefined` in tiptap's own types, and a
+ * `JSONContent` with no `type` at all reaches here from a third-party parser. Both
+ * are left for the validator to name rather than guessed at: `accepts` treats an
+ * unknown child as acceptable, so the repair leaves it in place and the
+ * `createNodeFromContent` call reports it.
+ */
+function nodeTypeOf(node: JSONContent, schema: Schema): NodeType | undefined {
+	return typeof node.type === 'string' ? schema.nodes[node.type] : undefined;
+}
+
+/**
+ * "Can this node type hold this child ANYWHERE?", asked of the schema.
+ *
+ * **Not** `parent.contentMatch.matchType(child)`, which is the obvious call and
+ * answers a different question: "can this be the FIRST child". For `listItem`
+ * (`paragraph block*`) that is `false` for an `image`, so the repair hoisted a
+ * list item's only image out to the LIST level and left the item empty — an
+ * unlabelled bullet the author never wrote, with the image beside it. `fillBefore`
+ * is no better; it answers "what must precede this", not "does this fit".
+ *
+ * The question is whether some valid sequence reaches a state that admits the
+ * child, and the schema already knows one such sequence: the node type's own
+ * minimal valid content. `createAndFill()` builds it, `contentMatchAt` walks to
+ * the state after it, and `matchType` asks the real question there. All three
+ * are public API, and the answers are the ones that matter — `listItem <- image`
+ * fits, `paragraph <- image` does not.
+ */
+function accepts(parent: NodeType, child: NodeType | undefined): boolean {
+	if (!child) return true;
+	// A type that cannot be built at all (no minimal form) is left to the
+	// validator; treating it as "holds anything" keeps the repair a no-op there
+	// rather than guessing a placement.
+	const minimal = parent.createAndFill();
+	if (!minimal) return true;
+	return minimal.contentMatchAt(minimal.childCount).matchType(child) !== null;
+}
+
+/**
+ * Whether a node type tolerates no content at all.
+ *
+ * `checkContent(Fragment.empty)` is the right question and the right method: it is
+ * the same one `NodeType.check` — the frame in the stack trace of every one of
+ * these failures — uses, and it answers for the distinction that matters here. A
+ * `paragraph`/`heading` (`inline*`) accepts empty; a `tableCell`/`blockquote`
+ * (`block+`) does not, and dropping one of those instead of reporting it would
+ * make the cell invalid rather than fix it.
+ *
+ * `contentMatch.matchType(null)` looks like the same question and is not: it
+ * answers `false` for every type tested here, including `paragraph`, so the first
+ * version of this dropped nothing at all. `validContent` is worse still — it
+ * REPAIRS rather than rejects, so it never says no.
+ */
+function acceptsEmpty(type: NodeType): boolean {
+	try {
+		// `checkContent` is the method `NodeType.check` calls — the frame at the
+		// bottom of every one of these stack traces — but it is not in the public
+		// `.d.ts`, so the cast is load-bearing rather than a shortcut. `validContent`
+		// is the tempting neighbour and is wrong: it REPAIRS rather than rejects, so
+		// it never says no.
+		(type as unknown as { checkContent(content: Fragment): void }).checkContent(Fragment.empty);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Resolve a mark set to something the schema accepts, order-independently.
+ *
+ * **ProseMirror does not do this for us, and that is the whole finding.** Its own
+ * text-node constructor calls `Mark.setFrom`, which only SORTS by rank — it
+ * neither collapses repeats nor applies `excludes`. It then lets `check()` throw,
+ * which is exactly the failure being fixed here. And `Mark.addToSet` is not a
+ * substitute: it asks only whether the ADDED mark excludes the ones already
+ * present, so `[{code},{bold}]` survives intact (`bold` does not exclude `code`)
+ * while `[{bold},{code}]` would collapse to `[code]` (`code` excludes everything).
+ * A repair that depended on the parser's mark order would fix half the posts.
+ *
+ * So the rule is resolved here, and read from the schema rather than named:
+ * `excludes: '_'` (or a specific type name) comes off the mark's own spec.
+ *
+ *   - a repeat of one type collapses to its FIRST occurrence, so the attrs the
+ *     parser put first are the ones kept and the document is order-stable;
+ *   - a mark is dropped when some OTHER mark's spec excludes it and its own spec
+ *     does not exclude that other — an ASYMMETRIC pair, so exactly one survives;
+ *   - when the exclusion is MUTUAL, neither is dropped, because there is no valid
+ *     mark set and inventing one would lose formatting. The validator reports it.
+ *
+ * An unknown mark type returns the input untouched, so the validator names it
+ * rather than this discarding it.
+ */
+function normaliseMarks(
+	marks: NonNullable<JSONContent['marks']>,
+	schema: Schema
+): JSONContent['marks'] {
+	// The mark's NodeType travels WITH its JSON, because `JSONContent['type']` on a
+	// mark is a STRING and the exclusion rule is read off the type. Keeping the
+	// two in one record is what stops `excludes()` from being handed a string and
+	// answering "excludes nothing" for every mark — which is a repair that repairs
+	// nothing and still reads as if it ran.
+	type MarkJson = { type: string; attrs?: Record<string, unknown> };
+	const entries: { json: MarkJson; type: MarkType }[] = [];
+	for (const m of marks as MarkJson[]) {
+		if (typeof m.type !== 'string') return marks;
+		const type = schema.marks[m.type];
+		// Unknown mark type: return the input untouched so the validator names it.
+		if (!type) return marks;
+		// Collapse repeats, keeping the first occurrence, so the attrs the parser
+		// put first are the ones kept and the result is order-stable.
+		if (entries.some((e) => e.type.name === type.name)) continue;
+		entries.push({ json: m, type });
+	}
+
+	// Resolve ASYMMETRIC exclusions, so exactly one of a pair survives: `code`
+	// (`excludes: '_'`) beats `bold` (excludes nothing), and the reverse order
+	// gives the same answer. A MUTUAL pair drops neither — there is no valid mark
+	// set and inventing one would lose formatting, so the validator reports it.
+	const kept = entries.filter((entry, i) =>
+		entries.every((other, j) => {
+			if (i === j) return true;
+			return !(excludes(other.type, entry.type) && !excludes(entry.type, other.type));
+		})
+	);
+
+	// A repair is a no-op on content that was already valid. This is not only
+	// tidiness: rebuilding a Mark fills in its type's DEFAULT attrs, so a
+	// round-tripped `[link]` would grow `class: null, rel, target` the source
+	// never had, and every already-clean post would be re-stored in a new shape.
+	if (
+		sameShape(
+			kept.map((e) => e.json),
+			marks
+		)
+	)
+		return marks;
+	return kept.map((e) => e.json);
+}
+
+/** ProseMirror's own `excludes` rule, read off the mark type's spec. */
+function excludes(a: MarkType, b: MarkType): boolean {
+	const value = (a.spec as { excludes?: string | MarkType | boolean }).excludes;
+	if (value === undefined || value === '' || value === false) return false;
+	// `_` (and the legacy `true`) is the "excludes every other mark" sentinel;
+	// anything else is either a type name or, in newer ProseMirror, the type.
+	if (value === '_' || value === true) return true;
+	return typeof value === 'string' ? value === b.name : value === b;
+}
+
+/**
+ * Same node TYPES, same order, same length — the mark-set comparison.
+ *
+ * The node comparison below is deliberately not this one, and the difference is
+ * load-bearing in both directions; see each call site.
+ */
+function sameShape(present: { type: string }[], input: { type?: string }[]): boolean {
+	return present.length === input.length && present.every((m, i) => m.type === input[i].type);
+}
+
+/**
  * Convert imported markdown to the stored JSON document. Empty documents
  * serialize to '' to match the editor's `getJSON()` convention.
  */
@@ -87,10 +386,19 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
 		throw new Error(oversizeMessage('Import', bytes, MAX_MARKDOWN_BYTES));
 	}
 	const manager = await getManager();
-	const doc = manager.parse(markdown);
+	const schema = await getImportSchema();
+	// Normalise BEFORE validating, and always — not only on a failure — so the
+	// STORED shape is the repaired one and a re-import of the same input produces
+	// the same document.
+	const parsed = manager.parse(markdown);
+	const doc = (
+		parsed.content?.length
+			? { ...parsed, content: parsed.content.flatMap((n) => normaliseForSchema(n, schema)) }
+			: parsed
+	) as JSONContent;
 	if (doc.content && doc.content.length > 0) {
 		try {
-			createNodeFromContent(doc, await getImportSchema(), { errorOnInvalidContent: true });
+			createNodeFromContent(doc, schema, { errorOnInvalidContent: true });
 		} catch (error) {
 			throw new Error('Imported markdown produced invalid editor content.', { cause: error });
 		}

@@ -105,3 +105,250 @@ describe('markdownToPageContent', () => {
 		expect(good).toContain('"heading"');
 	});
 });
+
+/**
+ * The two shapes `@tiptap/markdown` emits invalid JSON for, and the shapes it
+ * does not.
+ *
+ * Every case below was a real WordPress post skipped with
+ * "Imported markdown produced invalid editor content", and the `RangeError` named
+ * the fault precisely: `Invalid content for node paragraph: <"Remote Host Name…",
+ * image>` and `Invalid collection of marks for node text: bold,code`. The parser
+ * builds JSON directly and never runs ProseMirror's content-expression or
+ * `excludes` rules on its own output, so ordinary markdown produces a document
+ * the editor's own schema rejects.
+ */
+describe('structural normalisation', () => {
+	it('hoists a block node out of a text-flow block', async () => {
+		// The WordPress shape: turndown emits `text\n![img](url)` with no blank
+		// line, and `image` is a block here, which `inline*` does not admit.
+		const content = await markdownToPageContent(
+			'Remote Host Name sollte eingetragen sein\n![alt](https://example.test/a.png)\n'
+		);
+		const doc = JSON.parse(content);
+		// The image is KEPT, and it is a sibling of the paragraph rather than a
+		// child of it — hoisting is a placement change, not a deletion.
+		const [paragraph, image] = doc.content;
+		expect(paragraph.type).toBe('paragraph');
+		expect(paragraph.content.every((n: { type: string }) => n.type === 'text')).toBe(true);
+		expect(image).toMatchObject({ type: 'image', attrs: { src: 'https://example.test/a.png' } });
+	});
+
+	it('keeps the heading and hoists a same-line image out of it', async () => {
+		const doc = JSON.parse(
+			await markdownToPageContent('# Titel ![alt](https://example.test/a.png)\n')
+		);
+		expect(doc.content[0].type).toBe('heading');
+		expect(doc.content[0].content[0].text).toContain('Titel');
+		expect(doc.content[1].type).toBe('image');
+	});
+
+	it('drops a heading that was ONLY an image rather than storing it empty', async () => {
+		// An AT navigation artifact the source never had: `# ![img]` is an image
+		// that happened to be a heading, not a heading with no title.
+		const doc = JSON.parse(await markdownToPageContent('# ![alt](https://example.test/a.png)\n'));
+		expect(doc.content).toHaveLength(1);
+		expect(doc.content[0].type).toBe('image');
+	});
+
+	it('repairs a table cell whose only content is an image', async () => {
+		// The cell's content expression is `block+`, so the cell itself may not
+		// become empty — which is why the hoist is one level up and the emptiness
+		// check asks the schema.
+		const doc = JSON.parse(
+			await markdownToPageContent('| a |\n| - |\n| ![i](https://example.test/a.png) |\n')
+		);
+		// The image is hoisted OUT of the cell's paragraph and becomes a sibling
+		// INSIDE the cell, where `block+` admits it. The paragraph it left behind
+		// held nothing, so it is dropped rather than stored as an empty cell
+		// paragraph — the emptiness check asks the schema, and a `tableCell` is
+		// `block+`, so the CELL itself is never dropped.
+		const cell = doc.content[0].content[1].content[0];
+		expect(cell.type).toBe('tableCell');
+		expect(cell.content).toEqual([
+			{ type: 'image', attrs: { src: 'https://example.test/a.png', title: null, alt: 'i' } }
+		]);
+	});
+
+	it('repairs a blockquote holding text and an image', async () => {
+		const doc = JSON.parse(
+			await markdownToPageContent('> quote\n> ![alt](https://example.test/a.png)\n')
+		);
+		expect(JSON.stringify(doc)).toContain('https://example.test/a.png');
+	});
+
+	it('repairs two images on one line', async () => {
+		const doc = JSON.parse(
+			await markdownToPageContent(
+				'![a](https://example.test/a.png) ![b](https://example.test/b.png)\n'
+			)
+		);
+		expect(doc.content.filter((n: { type: string }) => n.type === 'image')).toHaveLength(2);
+	});
+
+	it('collapses a repeated mark, honouring the schema not a name list', async () => {
+		// `****doubled****` is `[{bold},{bold}]`, which is not a valid mark set.
+		const doc = JSON.parse(await markdownToPageContent('****doubled****\n'));
+		const marks = doc.content[0].content[0].marks;
+		expect(marks).toEqual([{ type: 'bold' }]);
+	});
+
+	it('keeps the EXCLUDING mark and drops the excluded one, per the spec', async () => {
+		// `code` carries `excludes: '_'`, so `{bold,code}` is an invalid set — and
+		// the resolution is ASYMMETRIC, which is the part that is easy to get
+		// backwards: `code` is the one that survives, because it is the one whose
+		// spec excludes. The other direction (`{code,bold}`) would drop `code`
+		// under a naive "last mark wins", and the repair must not depend on the
+		// order the parser happened to emit them in.
+		const doc = JSON.parse(await markdownToPageContent('**bold `code` italic**\n'));
+		const codeRun = doc.content[0].content.find((n: { text: string }) => n.text === 'code');
+		expect(codeRun.marks).toEqual([{ type: 'code' }]);
+		// The bold run either side is untouched, so the fix is local.
+		for (const node of doc.content[0].content) {
+			if (node.text === 'code') continue;
+			expect((node.marks ?? []).every((m: { type: string }) => m.type === 'bold')).toBe(true);
+		}
+	});
+
+	it('collapses an excluded mark in EITHER order', async () => {
+		// The order-independence assertion, because ProseMirror's own
+		// `Mark.addToSet` is order-dependent: it only asks whether the ADDED mark
+		// excludes the present ones, so `{code,bold}` survives intact while
+		// `{bold,code}` collapses. A repair built on it would fix half the posts.
+		const doc = JSON.parse(await markdownToPageContent('*italic `code` italic*\n'));
+		const codeRun = doc.content[0].content.find((n: { text: string }) => n.text === 'code');
+		expect(codeRun.marks).toEqual([{ type: 'code' }]);
+	});
+
+	it('leaves already-valid markdown byte-identical', async () => {
+		// A repair that rewrites valid content is not a repair. Mark attributes are
+		// the trap: `addToSet` builds a Mark and so fills in its type's DEFAULTS, so
+		// round-tripping a good `[link]` would store `class: null, rel, target` the
+		// source never had.
+		const md = '# Titel\n\nEin [Link](https://example.com) und `code`.\n\n- a\n- b\n';
+		const before = await markdownToPageContent(md);
+		expect(await markdownToPageContent(md)).toBe(before);
+		// Find the link run by its mark rather than by index: a positional
+		// assertion here would be a fourth place to break when the parser's
+		// segmentation changes, and the thing under test is the ATTRS.
+		const runs = JSON.parse(before).content[1].content;
+		const link = runs.find((n: { marks?: { type: string }[] }) =>
+			n.marks?.some((m) => m.type === 'link')
+		);
+		expect(link).toBeDefined();
+		// No `class`, no `rel`, no `target` — the defaults `Mark.create` would have
+		// filled in had the mark been rebuilt.
+		expect(
+			Object.keys(link.marks.find((m: { type: string }) => m.type === 'link').attrs).sort()
+		).toEqual(['href', 'title']);
+	});
+
+	it('is NOT a blanket accept: raw HTML becomes literal text, not a node', async () => {
+		// Recorded because the obvious "unrepairable" input is not one: the markdown
+		// parser turns `<div>` into TEXT, so the document is valid and the import
+		// succeeds — with the markup escaped in the body. That is the parser's
+		// correct behaviour, and it means the repair never sees a node type the
+		// schema lacks, so the validator's real remaining job is the attribute walk
+		// (next test) rather than the content expression.
+		const doc = JSON.parse(await markdownToPageContent('<div class="x">raw html</div>\n'));
+		expect(doc.content[0].type).toBe('paragraph');
+		expect(doc.content[0].content[0].text).toBe('<div class="x">raw html</div>');
+	});
+
+	it('leaves the stored-content audit in force after repairing', async () => {
+		// The repair moves nodes and drops marks; it must not weaken the safety
+		// walk, which runs after it. An unsafe image destination still throws.
+		await expect(markdownToPageContent('![x](javascript:alert(1))\n')).rejects.toThrow();
+	});
+});
+
+/**
+ * The list shapes: a block hoisted out of a list item's paragraph.
+ *
+ * A third failure class, and the one the first two repairs made WORSE before they
+ * made it right. `- ![img](url)` is a list item whose only content is an image, so
+ * the hoist empties the paragraph and leaves the item with nothing — which fails
+ * as `Invalid content for node listItem: <>`. Two things had to be true at once,
+ * and each was wrong on its own first:
+ *
+ *   - "can this parent hold the child AT ALL" is not "can it be the FIRST child".
+ *     `contentMatch.matchType` asks the latter, so the image was hoisted out of
+ *     the item to the LIST level, leaving an unlabelled bullet with the image
+ *     beside it. The real question needs the type's minimal valid content as the
+ *     starting point (`createAndFill().contentMatchAt(childCount)`).
+ *   - the required PREFIX then has to be re-inserted: `listItem` is
+ *     `paragraph block*`, so an item holding only an image is invalid. The schema
+ *     names the prefix (`createAndFill` with the kept content), and it must be
+ *     asked about the child's OWN repaired content — a probe built with
+ *     `type.create(attrs)` is an empty child, and `createAndFill` only fills the
+ *     level it was asked about, so it returned `{ type: 'listItem' }` with no
+ *     content and the item failed exactly as before.
+ *
+ * Every case below is one that failed in the production import, or the
+ * structural neighbour of one that did.
+ */
+describe('a block hoisted out of a list item', () => {
+	it('keeps the image inside the item, after the required paragraph', async () => {
+		const doc = JSON.parse(await markdownToPageContent('- ![i](https://x.test/a.png)\n'));
+		const item = doc.content[0].content[0];
+		expect(item.type).toBe('listItem');
+		// The prefix is a real paragraph and the image is a SIBLING of it inside
+		// the item — not hoisted out to the list, which is what the first version
+		// did and what an unlabelled bullet in the document reads as.
+		expect(item.content[0].type).toBe('paragraph');
+		expect(item.content[1]).toMatchObject({ type: 'image' });
+		// And nothing is left at the list level.
+		expect(doc.content[0].content).toHaveLength(1);
+	});
+
+	it("preserves a task item's checked state through the refilled paragraph", async () => {
+		// The reason the refilled content is taken and not the filled NODE's: a
+		// task item carries `checked`, and taking `createAndFill()`\'s own node would
+		// answer `false` for an item whose only content was a checkbox and an image.
+		for (const [marker, expected] of [
+			['- [ ] ![i](https://x.test/a.png)\n', false],
+			['- [x] ![i](https://x.test/a.png)\n', true]
+		] as const) {
+			const doc = JSON.parse(await markdownToPageContent(marker));
+			const item = doc.content[0].content[0];
+			expect(item.type).toBe('taskItem');
+			expect(item.attrs.checked).toBe(expected);
+			expect(item.content[1].type).toBe('image');
+		}
+	});
+
+	it('handles an item between two text items, and two image items', async () => {
+		const middle = JSON.parse(
+			await markdownToPageContent('- a\n- ![i](https://x.test/a.png)\n- b\n')
+		);
+		expect(middle.content[0].content).toHaveLength(3);
+		const two = JSON.parse(
+			await markdownToPageContent('- ![i](https://x.test/a.png)\n- ![j](https://y.test/b.png)\n')
+		);
+		expect(two.content[0].content).toHaveLength(2);
+		for (const item of two.content[0].content) expect(item.content[1].type).toBe('image');
+	});
+
+	it('handles a nested list, and a list inside a blockquote', async () => {
+		const nested = JSON.parse(await markdownToPageContent('- a\n  - ![i](https://x.test/a.png)\n'));
+		// The nested list is a child of the OUTER ITEM, not of the outer list.
+		const outerItem = nested.content[0].content[0];
+		const inner = outerItem.content[1];
+		expect(inner.type).toBe('bulletList');
+		expect(inner.content[0].content[1].type).toBe('image');
+
+		const quoted = JSON.parse(await markdownToPageContent('> - ![i](https://x.test/a.png)\n'));
+		const list = quoted.content[0].content[0];
+		expect(list.type).toBe('bulletList');
+		expect(list.content[0].content[1].type).toBe('image');
+	});
+
+	it('keeps a caption beside the image in the same item', async () => {
+		// Not a hoist at all — the item has real text — and it is here because it is
+		// the case that must NOT change.
+		const doc = JSON.parse(await markdownToPageContent('- ![i](https://x.test/a.png) caption\n'));
+		const item = doc.content[0].content[0];
+		expect(item.content[0].content[0].text).toContain('caption');
+		expect(item.content[1].type).toBe('image');
+	});
+});
