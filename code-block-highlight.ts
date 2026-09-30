@@ -310,12 +310,23 @@ export function refreshCodeBlockDecorations(editor: Editor): void {
 	}
 }
 
+// The only class these DOM-built icons carry. Named because
+// `components/a11y.test.ts`'s class-existence fence reads class names off the
+// code that builds DOM, and the name used to reach the page as a literal
+// argument to `buildIcon` — a value two functions from the `setAttribute` that
+// consumed it, so no pattern reading the assignment could see it. Renaming it
+// left the check glyph in every code-block language menu unstyled with the
+// suite green. Setting it here, next to the `setAttribute` that writes it,
+// keeps the name where the fence looks.
+const ICON_CLASS = 'code-lang-ic';
+
 // DOM-built icons (a strict Trusted-Types CSP blocks `innerHTML` sinks,
 // including `template.innerHTML`): both share one builder so the check and
-// the chevron cannot drift.
-function buildIcon(pathD: string, className?: string): SVGSVGElement {
+// the chevron cannot drift. It takes no class — the one icon that wants one
+// applies it, which is what keeps the name adjacent to the `setAttribute`
+// above rather than a parameter threaded through a signature.
+function buildIcon(pathD: string): SVGSVGElement {
 	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-	if (className) svg.setAttribute('class', className);
 	svg.setAttribute('viewBox', '0 0 24 24');
 	svg.setAttribute('fill', 'none');
 	svg.setAttribute('stroke', 'currentColor');
@@ -334,7 +345,9 @@ function buildChevron(): SVGSVGElement {
 }
 
 function buildCheck(): SVGSVGElement {
-	return buildIcon('M20 6 9 17l-5-5', 'code-lang-ic');
+	const svg = buildIcon('M20 6 9 17l-5-5');
+	svg.setAttribute('class', ICON_CLASS);
+	return svg;
 }
 
 // ── Language menu factory ──────────────────────────────────────────────

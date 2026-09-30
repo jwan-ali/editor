@@ -15,8 +15,12 @@
 	//   element is not focusable and this span must be reachable by keyboard.
 	//   It promises no activation: AT announces it as unavailable, and
 	//   `roving.ts` already skips `aria-disabled` items when roving.
-	// - The inner button is disabled and out of the tab order, so nothing
-	//   interactive is actually nested inside the proxy.
+	// - The inner button is disabled and out of the TAB ORDER — and that is
+	//   only what it is out of. `disabled` is a STATE, not `display:none`, so
+	//   the button stays fully exposed in the ACCESSIBILITY TREE and announces
+	//   twice; the wrapper therefore hides it with `aria-hidden` in the
+	//   disabled branch only. See the comment in the markup below, which is
+	//   where the reasoning lives.
 	//
 	// When enabled it is a plain span and the inner button owns focus. The
 	// disabled proxy is intentionally focusable (keyboard path to the tip) —
@@ -79,22 +83,29 @@
 	>
 		<!-- The wrapped control is `aria-hidden` in THIS branch only, and the
 		     reason is the difference between the tab order and the accessibility
-		     tree. The header argued the two were the same thing — "the inner
-		     button is disabled and out of the tab order, so nothing interactive is
-		     actually nested inside the proxy" — and for the tab order that is
-		     true. `disabled` is a STATE, not `display:none`/`aria-hidden`, so the
-		     button stays fully exposed: in browse mode this control is announced
-		     twice ("Whole word, toggle button, pressed, unavailable" then the
-		     same again from the child), Voice Control has two matching targets,
-		     and the mirrored `aria-pressed` is duplicated, so the two can even
-		     be reported out of step. Reachable in the default config: turning on
-		     "Use regular expression" disables "Whole word".
+		     tree. The header used to argue the two were the same thing — "the
+		     inner button is disabled and out of the tab order, so nothing
+		     interactive is actually nested inside the proxy" — and for the tab
+		     order that is true. `disabled` is a STATE, not
+		     `display:none`/`aria-hidden`, so the button stays fully exposed: in
+		     browse mode this control is announced twice ("Whole word, toggle
+		     button, pressed, unavailable" then the same again from the child),
+		     Voice Control has two matching targets, and the mirrored
+		     `aria-pressed` is duplicated, so the two can even be reported out of
+		     step. Reachable in the default config: turning on "Use regular
+		     expression" disables "Whole word".
 
 		     `ed-tbc-inner` is `display: contents` (editor-chrome.css, same
 		     treatment `.ed-tgrid-row` gets for the same reason) so the wrapper
 		     contributes no box of its own — the proxy's `inline-flex` must still
 		     lay its child out exactly as it did unwrapped, or every disabled
 		     control in the module shifts by one element.
+
+		     The attribute is on this WRAPPER, not on the proxy above it: hiding
+		     the proxy would take `role="button"`, the name and the mirrored
+		     state out of the tree with it, which is worse than the double
+		     announcement. `TipWrap.test.ts` asserts both directions, because a
+		     fence that only bans the double-exposure also bans this fix.
 
 		     Safe against the roving/panel machinery, both of which already treat
 		     the inner button as absent: `roving.ts` skips it via

@@ -68,9 +68,41 @@ const ALL_STYLESHEETS = CSS_FILES.join('\n');
  * so a rename that leaves the old rule behind reads as "still styled" — which is
  * the exact failure this fence exists to catch. The trailing boundary is what
  * makes it a class test rather than a text search.
+ *
+ * This is the WHOLE check, and there is deliberately no second, weaker one
+ * beside it. An `ALL_STYLESHEETS.includes('.' + token)` guard was there once as
+ * belt-and-braces, and it could not fail: a regex match for `\.token` implies
+ * the substring `.token` is present, so it could only ever push a duplicate of
+ * the offender two lines above. A guard that cannot fail is worse than no
+ * guard — it reads like coverage and is not.
  */
 function definesClass(token: string): boolean {
 	return new RegExp(`\\.${token}(?![a-zA-Z0-9_-])`).test(ALL_STYLESHEETS);
+}
+
+/**
+ * Classes a component's OWN `<style>` block defines.
+ *
+ * Svelte compiles scoped styles to `.token.svelte-hash`, so a class styled
+ * there never appears in the module stylesheets — and the class-existence fence
+ * would otherwise report every one of them. The fix used to be
+ * `if (base === 'SlashCommandList.svelte') continue`, which is an exemption by
+ * FILENAME with no bound: the day a second component grows a `<style>`, or that
+ * one grows a class in neither its style block nor a module stylesheet, the
+ * class is skipped in silence and the fence's non-vacuity floor does not move.
+ *
+ * This reads the block instead, so the exemption is exactly "styled by its own
+ * component" and a new unstyled class in that file is still an offender.
+ * `:global(.x)` counts — the scope hash is not applied to it, and the name is
+ * still one the component puts on the DOM.
+ */
+function componentScopedClasses(source: string): Set<string> {
+	const out = new Set<string>();
+	const block = /<style[^>]*>([\s\S]*?)<\/style>/.exec(source)?.[1];
+	if (!block) return out;
+	const body = stripCssComments(block);
+	for (const [, token] of body.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) out.add(token);
+	return out;
 }
 
 /**
@@ -113,46 +145,150 @@ function emittedClasses(source: string): Set<string> {
 }
 
 /**
- * Class names a source file can put on the DOM, by either mechanism.
+ * Svelte/JS comments, removed as WHITESPACE of the same length.
  *
- * `.svelte` goes through `emittedClasses` (attributes and `class:` toggles).
- * `.ts` has no attributes at all — the module builds the code-block language
- * menu and the slash portal wrapper by ASSIGNMENT (`el.className = '…'`,
- * `classList.add(…)`), and those names are as real as any in a template.
- * Reading only the `.svelte` half left eleven of them unwatched, which is the
- * same blind spot as a fence that reads one of two spellings.
+ * Every other fence in this file has to strip them — a comment legitimately
+ * names the attributes and classes being policed — but the length-preserving
+ * part is load-bearing twice over:
  *
- * Only the two assignment forms, with no attribute fallback: the module writes
- * no `class="…"` in a `.ts` file, so a third pattern would only match prose.
+ *  - a line number reported against the result is the line a reader will open;
+ *    and
+ *  - a fence that then scans LINE BY LINE is no longer reasoning about the
+ *    file the author wrote. The `aria-haspopup` fence did exactly that, and the
+ *    repo's own prettier (`printWidth: 100`) breaks a computed attribute across
+ *    three lines, so the pattern that fence exists to ban — written in the form
+ *    `pnpm format` produces — was skipped without a record.
+ *
+ * Hence the rule for the fences below: strip, then scan the file AS A WHOLE.
  */
-function assignedClasses(source: string, ext: '.svelte' | '.ts'): Set<string> {
-	const out = new Set<string>();
-	if (ext === '.svelte') return emittedClasses(source);
-	// A value carrying a template hole (`className = lang ? \`language-${lang}\` :
-	// ''`) is composed at runtime and is not a checkable class name, so it is
-	// skipped rather than reported as an unstyled `.language-${lang}`. The
-	// branches of such a ternary are separate matches and ARE checked.
-	for (const [, , value] of source.matchAll(/\bclassName\s*=\s*(['"`])([^'"`]*)\1/g)) {
-		if (value.includes('${')) continue;
-		for (const token of value.split(/\s+/)) if (token) out.add(token);
+function stripComments(src: string): string {
+	return src
+		.replace(/<!--[\s\S]*?-->/g, (b) => b.replace(/[^\n]/g, ' '))
+		.replace(/\/\*[\s\S]*?\*\//g, (b) => b.replace(/[^\n]/g, ' '))
+		.replace(/^[^\S\n]*\/\/.*$/gm, (line) => ' '.repeat(line.length));
+}
+
+function countNewlines(src: string, from: number, to: number): number {
+	let n = 0;
+	for (let i = from; i < to; i++) if (src[i] === '\n') n++;
+	return n;
+}
+
+/**
+ * The index just past the `>` that really ends the start tag beginning at
+ * `from`, or the end of input if the tag never closes.
+ *
+ * A `>` can appear without ending a tag in exactly two places: inside a quoted
+ * attribute value, and inside a `{…}` expression — which is every Svelte
+ * handler, since `onclick={() => …}` puts one there. A lazy
+ * `/<button\b[\s\S]*?>/` cannot see either, and it truncated fifteen of the
+ * module's buttons mid-`onclick`. The fences below read attributes POSITIONALLY
+ * inside the tag they extracted, so a cut at the arrow hides every attribute
+ * after the first handler without any of them knowing.
+ */
+function tagEnd(src: string, from: number): number {
+	let depth = 0;
+	let quote: string | null = null;
+	for (let i = from; i < src.length; i++) {
+		const c = src[i];
+		if (quote) {
+			if (c === quote) quote = null;
+			continue;
+		}
+		if (c === '"' || c === "'") {
+			quote = c;
+			continue;
+		}
+		if (c === '{') depth++;
+		else if (c === '}') depth--;
+		else if (c === '>' && depth === 0) return i + 1;
 	}
-	for (const [, , value] of source.matchAll(
-		/\bclassList\.(?:add|toggle)\(\s*(['"`])([^'"`]*)\1/g
-	)) {
-		for (const token of value.split(/\s+/)) if (token) out.add(token);
+	return src.length;
+}
+
+type StartTag = { tag: string; line: number; end: number };
+
+/**
+ * Every `<name …>` start tag, read to its real end. See {@link tagEnd}.
+ *
+ * `'*'` means every element, for the fences that ask "does this attribute
+ * appear on any tag" rather than about one tag name.
+ */
+function startTags(src: string, name: string): StartTag[] {
+	const out: StartTag[] = [];
+	const open = name === '*' ? /<[a-zA-Z]/g : new RegExp(`<${name}\\b`, 'g');
+	let cursor = 0;
+	let line = 1;
+	let m: RegExpExecArray | null;
+	while ((m = open.exec(src))) {
+		line += countNewlines(src, cursor, m.index);
+		const end = tagEnd(src, m.index + m[0].length);
+		out.push({ tag: src.slice(m.index, end), line, end });
+		cursor = end;
+		open.lastIndex = end;
 	}
 	return out;
 }
 
 /**
- * An attribute's value from a start tag, in BOTH Svelte forms.
+ * The text between a paired element's start tag and its matching close tag,
+ * depth-counted so a nested element of the same name does not end it early.
  *
- * `name="literal"` and `name={expr}` are the same attribute and the fences must
- * not care which one a component used. A fence that only reads the quoted form
- * is not a weaker version of one that reads both — it is a fence that silently
- * stops covering the module the moment a value stops being constant, which is
- * exactly the direction these attributes travel (a literal becomes a `{@const}`
- * when a second consumer appears).
+ * `null` for a self-closing invocation, which has no child to pair with — the
+ * caller then has nothing to compare, and says so rather than passing.
+ */
+function elementBody(src: string, tag: StartTag): string | null {
+	if (tag.tag.trimEnd().endsWith('/>')) return null;
+	const name = /^<([a-zA-Z][\w.-]*)/.exec(tag.tag)?.[1];
+	if (!name) return null;
+	const scanner = new RegExp(`<(/?)${name}\\b[^>]*?(/?)>`, 'g');
+	scanner.lastIndex = tag.end;
+	let depth = 1;
+	let m: RegExpExecArray | null;
+	while ((m = scanner.exec(src))) {
+		if (m[1] === '/') {
+			if (--depth === 0) return src.slice(tag.end, m.index);
+		} else if (!m[2]) depth++;
+	}
+	return null;
+}
+
+/**
+ * The text inside the balanced `{…}` that begins at `tag[open]`, or `null` if
+ * the braces never close. Quote-aware, so a `}` inside a string in the
+ * expression does not end it early.
+ */
+function bracedValue(tag: string, open: number): string | null {
+	let depth = 0;
+	let quote: string | null = null;
+	for (let i = open; i < tag.length; i++) {
+		const c = tag[i];
+		if (quote) {
+			if (c === quote) quote = null;
+			continue;
+		}
+		if (c === '"' || c === "'") quote = c;
+		else if (c === '{') depth++;
+		else if (c === '}' && --depth === 0) return tag.slice(open + 1, i).trim();
+	}
+	return null;
+}
+
+/**
+ * An attribute's value from a start tag, in EVERY Svelte spelling.
+ *
+ * `name="literal"`, `name={expr}` and the shorthand `name` (which is
+ * `name={name}`) are the same attribute, and the fences must not care which one
+ * a component used. A fence that only reads the quoted form is not a weaker
+ * version of one that reads both — it is a fence that silently stops covering
+ * the module the moment a value stops being constant, which is exactly the
+ * direction these attributes travel (a literal becomes a `{@const}` when a
+ * second consumer appears). The `aria-pressed`/`aria-checked` fence read only
+ * the braced form, so a control whose state was a compile-time constant passed
+ * it, and passing it also slipped past the `.is-on` half by omission.
+ *
+ * Brace- and quote-aware, and reading across newlines, because `tagEnd` may
+ * hand over an expression prettier has already wrapped.
  *
  * The form is returned alongside the value because the name/tip fence needs it:
  * two expressions must MATCH, while two literals must merely DIFFER (see
@@ -162,26 +298,274 @@ function attributeValue(
 	tag: string,
 	name: string
 ): { form: 'expr' | 'literal'; value: string } | undefined {
-	const braced = new RegExp(`\\b${name}=\\{([^}]*)\\}`).exec(tag);
-	if (braced) return { form: 'expr', value: braced[1].trim() };
-	const quoted = new RegExp(`\\b${name}="([^"]*)"`).exec(tag);
-	return quoted ? { form: 'literal', value: quoted[1] } : undefined;
+	// `name` not followed by `=` is either the shorthand `{name}` or not this
+	// attribute at all. The leading `[\s{]` is what lets the shorthand through
+	// (there the `{` precedes the name) while keeping `class` from matching
+	// `class:is-on`.
+	for (const m of tag.matchAll(new RegExp(`(?:^|[\\s{])${name}(?![\\w-])`, 'g'))) {
+		const at = m.index + m[0].length;
+		if (tag[at] === '=') {
+			if (tag[at + 1] === '"') {
+				const close = tag.indexOf('"', at + 2);
+				if (close !== -1) return { form: 'literal', value: tag.slice(at + 2, close) };
+			} else if (tag[at + 1] === '{') {
+				const expr = bracedValue(tag, at + 1);
+				if (expr !== null) return { form: 'expr', value: expr };
+			}
+		} else if (
+			// Shorthand: Svelte writes it ` {label}`, so the `{` is the character
+			// the leading class matched and the closing `}` is the one `at` sits
+			// on. It counts only if the braces carry THIS name — `{...spread}`,
+			// and a same-named word inside another prop's expression, do not.
+			m[0].length === name.length + 1 &&
+			m[0][0] === '{' &&
+			/\s$/.test(tag.slice(0, m.index))
+		) {
+			const expr = bracedValue(tag, m.index);
+			if (expr === name) return { form: 'expr', value: expr };
+		}
+	}
+	return undefined;
 }
 
-describe('visible toggle state', () => {
-	// A control that reports a pressed/checked state to AT.
-	const STATE_ATTR = /aria-(?:pressed|checked)=\{/;
+/**
+ * Class names a source file can put on the DOM, by any of the three mechanisms.
+ *
+ * `.svelte` goes through `emittedClasses` (attributes and `class:` toggles).
+ * `.ts` builds the code-block language menu and the slash portal wrapper by
+ * ASSIGNMENT (`el.className = '…'`, `classList.add(…)`) or by ATTRIBUTE
+ * (`setAttribute('class', …)`), and those names are as real as any in a
+ * template. Reading only the `.svelte` half left eleven of them unwatched,
+ * which is the same blind spot as a fence that reads one of two spellings.
+ *
+ * The three forms differ in how far the value can be followed, and the comment
+ * used to claim the first two were the whole story — which was false.
+ * `code-block-highlight.ts` writes `svg.setAttribute('class', className)`, so
+ * the name never appears at the assignment at all: it is a parameter, supplied
+ * as a literal two functions away. That made `code-lang-ic` — a class with real
+ * rules in `editor-prose.css` — invisible to this fence, and renaming it left
+ * the check glyph in every code-block language menu unstyled with the suite
+ * green. So the attribute form is read here, and a value that is an IDENTIFIER
+ * is resolved through the file's own module-level `const`s, which is what makes
+ * the name a single named value (`ICON_CHECK_CLASS`) instead of a literal
+ * threaded through a signature.
+ */
+function assignedClasses(source: string, ext: '.svelte' | '.ts'): Set<string> {
+	const out = new Set<string>();
+	if (ext === '.svelte') return emittedClasses(source);
+	const add = (value: string) => {
+		for (const token of value.split(/\s+/)) if (token) out.add(token);
+	};
+	// A value carrying a template hole (`className = lang ? `language-${lang}` :
+	// ''`) is composed at runtime and is not a checkable class name, so it is
+	// skipped rather than reported as an unstyled `.language-${lang}`. The
+	// branches of such a ternary are separate matches and ARE checked.
+	for (const [, , value] of source.matchAll(/\bclassName\s*=\s*(['"`])([^'"`]*)\1/g)) {
+		if (value.includes('${')) continue;
+		add(value);
+	}
+	for (const [, , value] of source.matchAll(
+		/\bclassList\.(?:add|toggle)\(\s*(['"`])([^'"`]*)\1/g
+	)) {
+		add(value);
+	}
+	// The attribute form. A literal is the name; an identifier is resolved
+	// through this file's module-level `const` bindings, so a value that lives
+	// one name away from the `setAttribute` stays watchable. An identifier with
+	// no such binding is skipped rather than reported as a class named after a
+	// variable — which is why `ICON_CLASS` is declared next to the call rather
+	// than threaded through a parameter.
+	const consts = new Map(
+		[...source.matchAll(/^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*'([^']*)'/gm)].map(
+			(m) => [m[1], m[2]] as const
+		)
+	);
+	for (const [, literal, ident] of source.matchAll(
+		/\bsetAttribute\(\s*'class'\s*,\s*(?:'([^']*)'|([A-Za-z_$][\w$]*))/g
+	)) {
+		add(literal ?? consts.get(ident ?? '') ?? '');
+	}
+	return out;
+}
 
+describe('the readers these fences are built on', () => {
+	// Everything above depends on three scanners reading the file the author
+	// wrote. Each of them had a defect that removed its own subject, and the
+	// consequences were invisible from the outside: a fence that reads nothing
+	// reports nothing, and a fence that reads half a tag cannot know which half
+	// it read. So the readers are asserted on their own, with the exact input
+	// shapes that broke them.
+	//
+	// This block is also why one of the module's old fences has no mutation to
+	// demonstrate it: the truncating `<button …>` regex had no isolating failure
+	// left once the `.is-on` derivation's equality list existed, because that
+	// list caught the consequence of a cut tag for every `ed-` control. The
+	// reader was still wrong, and "no mutation reaches it" is not a reason to
+	// leave it wrong.
+
+	it('startTags reads a tag to its real end, past a handler arrow', () => {
+		// The shape that truncated fifteen of the module's buttons: a `>` that
+		// belongs to an arrow function, not to the tag.
+		const src = `<button
+	type="button"
+	class="ed-item"
+	onclick={() => {
+		panel.closeMenu();
+	}}
+	class:is-on={active}
+	aria-checked={active}
+></button>`;
+		const tags = startTags(src, 'button');
+		expect(tags).toHaveLength(1);
+		expect(tags[0].tag).toContain('class:is-on={active}');
+		expect(tags[0].tag).toContain('aria-checked={active}');
+		expect(tags[0].tag.trimEnd().endsWith('>')).toBe(true);
+	});
+
+	it('startTags reads a > inside a quoted attribute value as a value', () => {
+		const src = `<button title="a > b" class="ed-item" aria-pressed="true"></button>`;
+		expect(startTags(src, 'button')[0].tag).toContain('aria-pressed="true"');
+	});
+
+	it('stripComments removes comments without removing LINES', () => {
+		// The invariant every reported line number rests on, and the one a fence
+		// that splits the file into lines and scans each piece silently breaks:
+		// a comment spanning newlines (a block comment, an HTML comment) replaced
+		// by `''` takes its line breaks with it, and every line after it is then
+		// reported one lower than the line a reader will open. The line-comment
+		// form cannot do this — `$` stops before the `\n` — which is why the two
+		// are separate replacements and only the multi-line ones must BLANK.
+		const src = [
+			'<script>',
+			'\t// a line comment',
+			'</script>',
+			'<!-- a block',
+			'\tcomment over two lines -->',
+			'\t/* and a css-style',
+			'\t   one too */',
+			'\t<button class="x"></button>'
+		].join('\n');
+		const stripped = stripComments(src);
+		expect(stripped.split('\n')).toHaveLength(src.split('\n').length);
+		// …and the button is therefore still on the line it is written on.
+		expect(startTags(stripped, 'button')[0].line).toBe(8);
+		// A comment naming the pattern being policed is not itself an offence.
+		expect(stripped).not.toContain('a css-style');
+	});
+
+	it('attributeValue reads all three spellings, across newlines', () => {
+		// (a) braced, (b) shorthand — ` {label}`, which is `label={label}` and is
+		// three of the module's TipWrap sites, (c) a literal, (d) a braced value
+		// prettier has already wrapped onto three lines.
+		expect(attributeValue(`<TipWrap {label}>`, 'label')).toEqual({ form: 'expr', value: 'label' });
+		expect(attributeValue(`<TipWrap label={a}>`, 'label')).toEqual({ form: 'expr', value: 'a' });
+		expect(attributeValue(`<button aria-pressed="true">`, 'aria-pressed')).toEqual({
+			form: 'literal',
+			value: 'true'
+		});
+		expect(
+			attributeValue(
+				`<button aria-haspopup={a === 'b' || c === 'd'\n\t? 'dialog'\n\t: 'menu'}>`,
+				'aria-haspopup'
+			)
+		).toEqual({ form: 'expr', value: "a === 'b' || c === 'd'\n\t? 'dialog'\n\t: 'menu'" });
+		// A `}` inside a quoted string inside the expression is not the end of
+		// it, and neither is a `}` inside a sibling attribute's value.
+		expect(attributeValue(`<button aria-label={m['a}b']}>`, 'aria-label')).toEqual({
+			form: 'expr',
+			value: "m['a}b']"
+		});
+		expect(attributeValue(`<button title="a } b" aria-label={c}>`, 'aria-label')).toEqual({
+			form: 'expr',
+			value: 'c'
+		});
+	});
+
+	it('attributeValue does not match a longer name, a substring, or a sibling prop', () => {
+		// `aria-label` is not a `label`; `class:is-on` is not a `class`; a `label`
+		// inside another prop's expression is not this prop; and neither is a
+		// spread. Each of these was a way to read the wrong value.
+		expect(attributeValue(`<button aria-label="x">`, 'label')).toBeUndefined();
+		expect(attributeValue(`<button class:is-on={a}>`, 'class')).toBeUndefined();
+		expect(attributeValue(`<TipWrap tip={label}>`, 'label')).toBeUndefined();
+		expect(attributeValue(`<TipWrap {...rest}>`, 'label')).toBeUndefined();
+		expect(attributeValue(`<TipWrap label={other} {label}>`, 'label')).toEqual({
+			form: 'expr',
+			value: 'other'
+		});
+	});
+
+	it('elementBody depth-matches, and a nested same-name element does not end it', () => {
+		const src = `<TipWrap label={a}>
+	<TipWrap label={b}><button aria-label="inner"></button></TipWrap>
+	<button aria-label="outer"></button>
+</TipWrap>`;
+		const body = elementBody(src, startTags(src, 'TipWrap')[0]);
+		expect(body).not.toBeNull();
+		// The OUTER button is in the body, so the inner `</TipWrap>` did not end
+		// it early.
+		expect(body).toContain('aria-label="outer"');
+		expect(elementBody(src, { tag: '<TipWrap />', line: 1, end: 10 })).toBeNull();
+	});
+
+	it('assignedClasses sees all three mechanisms a .ts file can use', () => {
+		const src = [
+			`const ICON_CLASS = 'ed-icon';`,
+			`el.className = 'ed-menu';`,
+			`el.classList.add('ed-row');`,
+			`svg.setAttribute('class', ICON_CLASS);`,
+			`other.setAttribute('class', 'ed-opt');`
+		].join('\n');
+		expect([...assignedClasses(src, '.ts')].sort()).toEqual([
+			'ed-icon',
+			'ed-menu',
+			'ed-opt',
+			'ed-row'
+		]);
+		// A value the file does not bind is skipped, not reported as a class
+		// named after a variable.
+		expect(assignedClasses(`el.setAttribute('class', someParam);`, '.ts').size).toBe(0);
+	});
+
+	it('the toggle rule reads a state attribute that follows a handler arrow', () => {
+		// The A1 rule, end to end, on the input that used to defeat it. It
+		// cannot be shown by mutating the module — the `.is-on` equality list
+		// catches the consequence for every `ed-` control — so it is shown here
+		// on the shape itself.
+		const src = `<button
+	class="ed-ctl"
+	onclick={() => {}}
+	aria-pressed={active}
+></button>`;
+		const tag = startTags(src, 'button')[0].tag;
+		const state = attributeValue(tag, 'aria-pressed') ?? attributeValue(tag, 'aria-checked');
+		expect(state).toEqual({ form: 'expr', value: 'active' });
+		expect(attributeValue(tag, 'class:is-on')).toBeUndefined();
+	});
+});
+
+describe('visible toggle state', () => {
 	it('every aria-pressed/aria-checked control also renders class:is-on', () => {
+		// Read through `attributeValue`, so the braced AND the literal spelling
+		// count. A hand-typed `/aria-(?:pressed|checked)=\{/` read only the
+		// braced one, and this file's own `attributeValue` docstring says why
+		// that is the wrong shape to hand a fence: these attributes travel
+		// toward constant, not away, and a control whose state is a literal
+		// (`aria-checked="true"` on a static "recommended" option) was
+		// therefore invisible to the one fence that exists to catch it — and
+		// invisible to its `.is-on` partner too, which skips any button with no
+		// `class:is-on` to find. Two omissions, one hole.
 		const offenders: string[] = [];
 		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
-			const source = readFileSync(path, 'utf8');
+			const source = stripComments(readFileSync(path, 'utf8'));
 			const base = path.slice(path.lastIndexOf('/') + 1);
 			// Button-ish openings only — an `<input type="checkbox">` is styled
 			// by the browser's own checked rendering, and the module has none.
-			for (const [tag] of source.matchAll(/<button\b[\s\S]*?>/g)) {
-				if (!STATE_ATTR.test(tag)) continue;
-				if (!/class:is-on=/.test(tag)) offenders.push(`${base}: ${tag.replace(/\s+/g, ' ')}`);
+			for (const { tag, line } of startTags(source, 'button')) {
+				const state = attributeValue(tag, 'aria-pressed') ?? attributeValue(tag, 'aria-checked');
+				if (!state) continue;
+				if (attributeValue(tag, 'class:is-on') === undefined)
+					offenders.push(`${base}:${line}  ${tag.replace(/\s+/g, ' ')}`);
 			}
 		}
 		expect(offenders).toEqual([]);
@@ -205,6 +589,11 @@ describe('visible toggle state', () => {
 		// remaining `.is-on` rules in the CSS (`is-editor-empty`, `selectedCell`,
 		// the find decorations) are tiptap-emitted prose decorations, not
 		// classes a component puts a toggle next to.
+		//
+		// `startTags`, not the old `/<button\b[\s\S]*?>/`: the lazy form ended a
+		// tag at the first `>` inside a handler expression, and both the
+		// `class:is-on` test and the static-`class` read are positional, so a
+		// tag cut at an arrow reported whatever preceded the cut.
 		const offenders: string[] = [];
 		const found: string[] = [];
 		// A rule must have a BODY, and not merely a selector: `includes('.ed-clear.is-on')`
@@ -216,17 +605,18 @@ describe('visible toggle state', () => {
 				new RegExp(`\\.${token}\\.is-on[^{}]*\\{[^{}]*[a-zA-Z][^{}]*\\}`).test(css)
 			);
 		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
-			const source = readFileSync(path, 'utf8');
+			const source = stripComments(readFileSync(path, 'utf8'));
 			const base = path.slice(path.lastIndexOf('/') + 1);
-			for (const [tag] of source.matchAll(/<button\b[\s\S]*?>/g)) {
-				if (!/class:is-on=/.test(tag)) continue;
-				const statics = /class="([^"]*)"/.exec(tag)?.[1] ?? '';
+			for (const { tag, line } of startTags(source, 'button')) {
+				if (attributeValue(tag, 'class:is-on') === undefined) continue;
+				const statics = attributeValue(tag, 'class')?.value ?? '';
 				for (const token of statics.split(/\s+/)) {
 					// `class={GHOST_BTN}` carries no literal, so its classes are not
 					// discoverable this way; `is-on` is the toggle, not a subject.
 					if (!token || token === 'is-on' || !/^ed-/.test(token)) continue;
 					found.push(token);
-					if (!hasRule(token)) offenders.push(`${base}: .${token} has no .${token}.is-on rule`);
+					if (!hasRule(token))
+						offenders.push(`${base}:${line}  .${token} has no .${token}.is-on rule`);
 				}
 			}
 		}
@@ -325,12 +715,16 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// convention itself — "one value, never two writes of one string" — and
 		// unlike the literal rule it is decidable. A mixed pair is undecidable
 		// textually, so it is treated as a split and must be listed above.
+		//
+		// `startTags`, not the old `/<(?:button|a)\b[\s\S]*?>/`: a lazy quantifier
+		// ends at the first `>` inside a handler expression, so any attribute
+		// after an `onclick` arrow was outside the tag these comparisons read.
 		const offenders: string[] = [];
 		let compared = 0;
 		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
-			const source = readFileSync(path, 'utf8');
+			const source = stripComments(readFileSync(path, 'utf8'));
 			const base = path.slice(path.lastIndexOf('/') + 1);
-			for (const [tag] of source.matchAll(/<(?:button|a)\b[\s\S]*?>/g)) {
+			for (const { tag, line } of [...startTags(source, 'button'), ...startTags(source, 'a')]) {
 				const label = attributeValue(tag, 'aria-label');
 				const tip = attributeValue(tag, 'data-tip');
 				if (label === undefined || tip === undefined) continue;
@@ -340,17 +734,17 @@ describe('an accessible name and the tip that describes it are one value', () =>
 					// The convention: ONE expression on both. Same expression is
 					// the good case, and it is what the `{@const}` sites all do.
 					if (label.value !== tip.value && !DELIBERATE_SPLITS.has(described))
-						offenders.push(described);
+						offenders.push(`${base}:${line}  ${described}`);
 					continue;
 				}
 				// Two different LITERALS is the allowed case (WCAG 2.5.3), not a
 				// finding. Identical ones are the drift this fence was written for.
 				if (label.form === 'literal' && tip.form === 'literal') {
-					if (label.value === tip.value) offenders.push(described);
+					if (label.value === tip.value) offenders.push(`${base}:${line}  ${described}`);
 					continue;
 				}
 				// Mixed: undecidable textually, so treated as a split and stated.
-				if (!DELIBERATE_SPLITS.has(described)) offenders.push(described);
+				if (!DELIBERATE_SPLITS.has(described)) offenders.push(`${base}:${line}  ${described}`);
 			}
 		}
 		expect(offenders).toEqual([]);
@@ -359,6 +753,66 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// deliberate splits above. It can only go UP, since sharing a name is the
 		// convention rather than a deviation from it.
 		expect(compared).toBeGreaterThanOrEqual(10);
+	});
+
+	it('a TipWrap proxy names the same control its child names', () => {
+		// The half of the convention the tag-to-tag rule above cannot see, and
+		// one of the four sites its own comment names as FIXED was on this side:
+		// the TipWrap'd open button also restated the name as the wrapper's
+		// `label`. The wrapper is a different element, so `<button>`/`<a>` never
+		// compared the two — and the proxy is what a disabled control actually
+		// exposes to AT, so a divergence there is the drift (the proxy describes
+		// a control with a different name) rather than a cosmetic one.
+		//
+		// ONE rule, and it is the INVERSE of the rule above, which is the point:
+		// there, `data-tip` is a DESCRIPTION of the name and WCAG 2.5.3 wants
+		// the two to differ; here, `label` IS the name, rendered by a second
+		// element, so the two must MATCH. Reading this pair with the other
+		// rule's polarity would have demanded that every `TipWrap` label
+		// DIFFER from the control it names.
+		//
+		// What it cannot enforce is "written once" — the wrapper and the control
+		// are different elements, so no text-level rule can see that they are
+		// one value rather than two derivations that currently agree (the same
+		// prop-boundary blindness that puts `BubbleButton` in `DELIBERATE_SPLITS`
+		// above). It CAN enforce that they agree, which is the half that rots.
+		//
+		// The child is whatever the wrapper renders, so the region between the
+		// tags is depth-matched rather than the whole file, and scanned for the
+		// first `aria-label` (a raw control) or `label` (a component whose prop
+		// becomes the name, e.g. `BubbleButton`).
+		const offenders: string[] = [];
+		let compared = 0;
+		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
+			const source = stripComments(readFileSync(path, 'utf8'));
+			const base = path.slice(path.lastIndexOf('/') + 1);
+			for (const tag of startTags(source, 'TipWrap')) {
+				const label = attributeValue(tag.tag, 'label');
+				if (label === undefined) continue;
+				const body = elementBody(source, tag);
+				// Self-closing, or a child this fence cannot name: nothing to
+				// compare, and the non-vacuity count below is what notices.
+				if (body === null) continue;
+				const child = [...startTags(body, 'button'), ...startTags(body, 'BubbleButton')]
+					.map((t) => attributeValue(t.tag, 'aria-label') ?? attributeValue(t.tag, 'label'))
+					.find((v) => v !== undefined);
+				if (child === undefined) continue;
+				compared++;
+				const described = `${base}: TipWrap label="${label.value}" / child="${child.value}"`;
+				if (label.form !== child.form) {
+					offenders.push(
+						`${described}  (mixed spellings — one side is a literal, which is the drift)`
+					);
+					continue;
+				}
+				if (label.value !== child.value) offenders.push(described);
+			}
+		}
+		expect(offenders).toEqual([]);
+		// Non-vacuity: nine `TipWrap` call sites across four components, and each
+		// must have been paired. A `startTags`/`elementBody` regression that
+		// returned nothing would otherwise pass with `offenders` empty.
+		expect(compared, 'every TipWrap label is paired with its child').toBeGreaterThanOrEqual(8);
 	});
 });
 
@@ -383,34 +837,50 @@ describe('every emitted class is styled by the module', () => {
 		// `.svelte` AND `.ts`, because the module does not only write markup:
 		// `code-block-highlight.ts` builds a whole floating surface by
 		// assignment (`className = 'code-lang-menu'`, `'code-lang-opt'`, …) and
+		// by attribute (`setAttribute('class', ICON_CHECK_CLASS)`), and
 		// `slash-command.svelte.ts` names `sc-portal` the same way. Those
 		// eleven names were invisible here — running this extractor over every
 		// `.ts` in the module used to return an empty set — so a rename on
 		// either side of one of those assignments broke the styling with the
-		// suite green.
+		// suite green. `code-lang-ic` was the last one out: it reached the DOM
+		// as a `buildIcon` PARAMETER, so no pattern that reads the assignment
+		// could ever see it.
 		const offenders: string[] = [];
 		let found = 0;
 		for (const ext of ['.svelte', '.ts'] as const) {
 			for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), ext)) {
-				const source = readFileSync(path, 'utf8');
+				const source =
+					ext === '.svelte'
+						? stripComments(readFileSync(path, 'utf8'))
+						: readFileSync(path, 'utf8');
 				const base = path.slice(path.lastIndexOf('/') + 1);
-				// Scoped Svelte styles compile to `.token.svelte-hash`, so a class
-				// styled in a component's own <style> never appears in the module
-				// stylesheets. Those are self-contained by construction — the
-				// component ships its rule with it — and the slash popup is the
-				// only component with one.
-				if (base === 'SlashCommandList.svelte') continue;
+				// Scoped Svelte styles compile to `.token.svelte-hash`, so a
+				// class styled in a component's own <style> is defined by
+				// construction — the component ships its rule with it. Read
+				// from the block rather than exempted by filename, so a new
+				// unstyled class in a styled component is still reported.
+				const own = ext === '.svelte' ? componentScopedClasses(source) : new Set<string>();
 				for (const token of assignedClasses(source, ext)) {
-					if (!definesClass(token)) offenders.push(`${base}: .${token}`);
+					if (!own.has(token) && !definesClass(token)) offenders.push(`${base}: .${token}`);
 					found++;
-					if (!ALL_STYLESHEETS.includes(`.${token}`)) offenders.push(`${base}: .${token}`);
 				}
 			}
 		}
 		expect(offenders).toEqual([]);
 		// Non-vacuity across BOTH halves: a `class` attribute in markup and a
-		// `className`/`classList` assignment in a `.ts` file.
+		// `className`/`classList`/`setAttribute` assignment in a `.ts` file.
+		// The floor is above the `.svelte` half on its own, so narrowing the
+		// `.ts` extractor back to one mechanism would fail here.
 		expect(found).toBeGreaterThan(100);
+		// …and the third `.ts` mechanism specifically, since it is the newest
+		// and the one whose absence `code-lang-ic` hid behind. Asserted by
+		// name, not by count: a count could be met by the other two.
+		expect(
+			assignedClasses(
+				readFileSync(resolve(process.cwd(), 'src/lib/editor/code-block-highlight.ts'), 'utf8'),
+				'.ts'
+			)
+		).toContain('code-lang-ic');
 	});
 });
 
@@ -526,7 +996,47 @@ describe('no form field re-spells the no-autocorrect block', () => {
 });
 
 describe("a trigger's aria-haspopup is the role its panel renders", () => {
-	it('no MENU trigger derives its popup kind from a name list', () => {
+	// Where an `aria-haspopup` may legally be written. Two mechanisms, because
+	// the module builds some surfaces in markup and some in `.ts`, and a fence
+	// that walked only one of them was the "read one spelling" shape this file
+	// already has three of.
+	type HasPopupSite = { file: string; line: number; expr: string | null; value: string | null };
+
+	function hasPopupSites(): HasPopupSite[] {
+		const out: HasPopupSite[] = [];
+		for (const ext of ['.svelte', '.ts'] as const) {
+			for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), ext)) {
+				const source = readFileSync(path, 'utf8');
+				const file = path.slice(path.lastIndexOf('/') + 1);
+				if (ext === '.svelte') {
+					for (const { tag, line } of startTags(stripComments(source), '*')) {
+						const attr = attributeValue(tag, 'aria-haspopup');
+						if (attr)
+							out.push({
+								file,
+								line,
+								expr: attr.form === 'expr' ? attr.value : null,
+								value: attr.form === 'literal' ? attr.value : null
+							});
+					}
+				} else {
+					// The imperative spelling: `el.setAttribute('aria-haspopup', v)`.
+					for (const m of source.matchAll(/setAttribute\(\s*'aria-haspopup'\s*,\s*([^)]*)\)/g)) {
+						const arg = m[1].trim();
+						out.push({
+							file,
+							line: countNewlines(source, 0, m.index) + 1,
+							expr: /^'/.test(arg) ? null : arg,
+							value: /^'([^']*)'$/.exec(arg)?.[1] ?? null
+						});
+					}
+				}
+			}
+		}
+		return out;
+	}
+
+	it('no trigger derives its popup kind from a name list', () => {
 		// `Toolbar`'s command-list trigger and `MenuPanel` were two functions in
 		// two files answering one question — "what kind of popup is this" — from
 		// two different inputs. The trigger used a NAME list
@@ -541,49 +1051,121 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
 		// silently-labelled popup the empty state was fixed for. Both sides now
 		// read `menuPanelHasPopup` / `menuPanelRole`.
 		//
-		// The fence is deliberately narrow, and the narrowness IS the rule. A
-		// LITERAL `aria-haspopup` is fine and is not what this bans: three exist
-		// and each is statically true — `ContextBubble`'s ctx-palette triggers
-		// (always a `PalettePanel`, so always a dialog) and the code-language
-		// trigger's `listbox`. What cannot be statically true is a value
-		// COMPUTED in the markup, because a computed value is a second source of
-		// truth for a fact the panel derives from its own data. So the offence
-		// is the computation, and `menuPanelHasPopup(...)` is the one permitted
-		// form of it.
+		// The rule is about the COMPUTATION, not the markup: a literal cannot
+		// disagree with itself, and a computed value is a second source of truth
+		// for a fact the panel derives from its own data. `menuPanelHasPopup(…)`
+		// is the one permitted computed form.
+		//
+		// This version reads the ATTRIBUTE, not the line. The first one split the
+		// file on newlines and matched per line, so any computed value long enough
+		// for the repo's own prettier to wrap (`printWidth: 100`) put its closing
+		// brace on a later line, the match failed, and the line was dropped
+		// without a record — the banned pattern, written the way `pnpm format`
+		// writes it, passed. `startTags` + `attributeValue` read across newlines.
 		const offenders: string[] = [];
 		const seen = new Set<string>();
-		for (const path of moduleFiles<string>(resolve(process.cwd(), 'src/lib/editor'), '.svelte')) {
-			// Comments stripped in place, so line numbers stay true and a
-			// comment naming the banned pattern is not an offence.
-			const lines = readFileSync(path, 'utf8')
-				.replace(/\/\*[\s\S]*?\*\//g, (b) => b.replace(/[^\n]/g, ' '))
-				.split('\n');
-			lines.forEach((code, i) => {
-				const line = code.replace(/^\s*\/\/.*$/, '');
-				if (!line.includes('aria-haspopup')) return;
-				const value = line.match(/aria-haspopup=(?:"([^"]*)"|\{([^}]*)\})/);
-				if (!value) return;
-				const expr = value[2];
-				// A literal cannot disagree with itself. Only an expression can.
-				if (expr === undefined) return;
-				// The one other permitted form, and it is a PARAMETER rather than a
-				// second decision: `Toolbar`'s shared `toolDropdown` snippet takes
-				// `haspopup` as an argument, so each caller states the role of the
-				// panel it opens and the snippet cannot infer one from its own name.
-				// That is what makes it safe where the name list was not — the value
-				// arrives from the caller that also renders the panel.
-				if (/^(haspopup|menuPanelHasPopup\(.+\))$/.test(expr.trim())) {
-					seen.add(path);
-					return;
-				}
-				offenders.push(
-					`${path.slice(path.lastIndexOf('/') + 1)}:${i + 1}  aria-haspopup={${expr}}`
-				);
-			});
+		for (const site of hasPopupSites()) {
+			if (site.expr === null) continue;
+			const expr = site.expr;
+			// The one other permitted form, and it is a PARAMETER rather than a
+			// second decision: `Toolbar`'s shared `toolDropdown` snippet takes
+			// `haspopup` as an argument, so each caller states the role of the
+			// panel it opens and the snippet cannot infer one from its own name.
+			// That is what makes it safe where the name list was not — the value
+			// arrives from the caller that also renders the panel.
+			if (/^(haspopup|menuPanelHasPopup\(.+\))$/.test(expr)) {
+				seen.add(site.file);
+				continue;
+			}
+			offenders.push(`${site.file}:${site.line}  aria-haspopup={${expr}}`);
 		}
 		expect(offenders).toEqual([]);
-		// Non-vacuity: the extractor has to actually be seeing the shared call,
-		// or a narrowing of the `aria-haspopup` match would pass silently.
+		// Non-vacuity: the extractor has to actually be seeing the parameter
+		// form, or a narrowing of the `aria-haspopup` match would pass silently.
+		// (The two `menuPanelHasPopup` call sites are pinned by count and by
+		// argument in the last test — `seen` here is a set of FILES, so it
+		// cannot see them apart.)
 		expect(seen.size, 'no aria-haspopup is derived from menuPanelHasPopup').toBeGreaterThan(0);
+	});
+
+	it('every literal aria-haspopup is on the register, and the register is current', () => {
+		// The exemption above is a claim about a value, and a claim needs a
+		// fence. Each literal is "statically true" because the thing it names
+		// cannot be anything else — so the register below states WHICH, and why,
+		// and this test fails if a literal appears that nobody has justified.
+		//
+		// It previously read as "three exist" and named a code-language trigger
+		// that this walker could not see: `code-block-highlight.ts` writes its
+		// `aria-haspopup` with `setAttribute`, so it is a `.ts` method call
+		// rather than a markup attribute. Counting the markup alone found ONE.
+		// That is why both mechanisms are walked above, and why the register has
+		// a length assertion: a hand-typed list with no floor drifts by omission,
+		// and the list is the whole fence.
+		const register: Record<string, string> = {
+			'ContextBubble.svelte':
+				'ctx-palette trigger — always opens a PalettePanel, always role="dialog"',
+			'code-block-highlight.ts': "code-language trigger — the list it opens is role='listbox'"
+		};
+		const literals = hasPopupSites().filter((s) => s.value !== null);
+		expect(
+			literals.map((s) => s.file).sort(),
+			'every literal aria-haspopup must be justified in the register beside this test'
+		).toEqual(Object.keys(register).sort());
+		for (const site of literals) expect(register[site.file], site.file).toBeTruthy();
+		// Non-vacuity: the fence has to be seeing the `.ts` mechanism at all, or
+		// the register above is a list of nothing.
+		expect(literals.map((s) => s.file)).toContain('code-block-highlight.ts');
+	});
+
+	it("the code-language trigger's promise matches the list it opens", () => {
+		// The one literal whose correctness is a claim about ANOTHER element, so
+		// it is the one that can actually rot: `setAttribute('aria-haspopup',
+		// 'listbox')` beside a `setAttribute('role', 'listbox')` in the same
+		// factory, agreeing because two literals were typed the same. Read both
+		// out of the source, so a rename on either side is an offender rather
+		// than a mismatch no one notices.
+		const source = readFileSync(
+			resolve(process.cwd(), 'src/lib/editor/code-block-highlight.ts'),
+			'utf8'
+		);
+		const haspopup = source.match(/setAttribute\(\s*'aria-haspopup'\s*,\s*'([^']*)'\s*\)/)?.[1];
+		const role = source.match(/setAttribute\(\s*'role'\s*,\s*'([^']*)'\s*\)/)?.[1];
+		expect(haspopup, 'the code-language trigger declares aria-haspopup').toBeTruthy();
+		expect(haspopup).toBe(role);
+	});
+
+	it("the panel's role and the trigger's promise both read the single source", () => {
+		// The behavioural test above cannot tell "reads `menuPanelRole`" from
+		// "re-derives the same answer": both catalogs are constants, so the
+		// assertion passes against the exact pre-fix expression the two were
+		// merged to remove. Only the CALL SITES carry the claim, so they are
+		// read here — which is the general shape of the module's fences: the
+		// behaviour test proves the answer, this proves the one source.
+		const offenders: string[] = [];
+		const menuPanel = readFileSync(
+			resolve(process.cwd(), 'src/lib/editor/components/MenuPanel.svelte'),
+			'utf8'
+		);
+		for (const { tag, line } of startTags(stripComments(menuPanel), '*')) {
+			const role = attributeValue(tag, 'role');
+			if (role?.form !== 'expr') continue;
+			if (!/^menuPanelRole\(/.test(role.value))
+				offenders.push(`MenuPanel.svelte:${line}  role={${role.value}}`);
+		}
+		// Comments stripped, or the prose that explains this rule quotes
+		// `menuPanelHasPopup(<its own item count>)` and the fence reads its own
+		// documentation as a third call site.
+		const toolbar = stripComments(
+			readFileSync(resolve(process.cwd(), 'src/lib/editor/components/Toolbar.svelte'), 'utf8')
+		);
+		// Every `toolDropdown` call site that promises a popup kind must pass it
+		// from `menuPanelHasPopup(<its own item count>)`, and a count of zero or
+		// an empty argument is the failure the two used to share.
+		const counts = [...toolbar.matchAll(/menuPanelHasPopup\(([^)]*)\)/g)].map((m) => m[1].trim());
+		expect(counts.sort(), 'each MenuPanel trigger passes its own item count').toEqual([
+			'toolbar.alignItems.length',
+			'toolbar.blockTypeItems.length'
+		]);
+		expect(offenders).toEqual([]);
 	});
 });

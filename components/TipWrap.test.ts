@@ -87,7 +87,7 @@ async function mountFindPanel() {
 }
 
 describe('a disabled TipWrap proxy does not double-expose its control', () => {
-	it('the inner button is aria-hidden, and the proxy keeps the name and state', async () => {
+	it('the inner wrapper is aria-hidden, the proxy is not, and it keeps the name and state', async () => {
 		const { instance, target, find } = await mountFindPanel();
 		// The default config's own reachable case: regex on ⇒ Whole word off.
 		find.toggleFindOption('regex');
@@ -97,6 +97,7 @@ describe('a disabled TipWrap proxy does not double-expose its control', () => {
 
 		const proxies = [...target.querySelectorAll<HTMLElement>('.ed-tbc[role="button"]')];
 		expect(proxies.length, 'at least one disabled proxy is on screen').toBeGreaterThan(0);
+		let checked = 0;
 
 		// The whole word toggle: the one control that is BOTH a proxy and a
 		// toggle, so it is the case where a duplicated `aria-pressed` can be
@@ -106,20 +107,43 @@ describe('a disabled TipWrap proxy does not double-expose its control', () => {
 		expect(proxy.getAttribute('aria-disabled')).toBe('true');
 		expect(proxy.getAttribute('aria-pressed')).toBe('true');
 
-		// Every button under a proxy is hidden from the a11y tree, so the proxy
-		// is the ONLY thing AT sees.
+		// BOTH directions, and this is the half that was missing. The first
+		// version asked only `btn.closest('[aria-hidden="true"]')` — and
+		// `closest` walks ANCESTORS, so moving the attribute from the inner
+		// wrapper up onto the proxy itself satisfied it. That mutation is
+		// strictly worse than the bug the test exists for: it takes
+		// `role="button"`, `aria-label`, `aria-pressed` and `aria-disabled` out
+		// of the accessibility tree together, so every disabled control in the
+		// module is announced as nothing at all. A fence that only bans the
+		// double-exposure also bans the fix; the fix here is the wrapper, so
+		// the wrapper is what gets asserted.
 		for (const p of proxies) {
+			// The PROXY is the control: nothing may hide it.
+			expect(
+				p.getAttribute('aria-hidden'),
+				`the "${p.getAttribute('aria-label')}" proxy must stay in the a11y tree`
+			).toBeNull();
+			// The INNER wrapper is the thing that hides the child.
+			const inner = p.querySelector('.ed-tbc-inner');
+			expect(inner, `the "${p.getAttribute('aria-label')}" proxy wraps .ed-tbc-inner`).toBeTruthy();
+			expect(
+				inner!.getAttribute('aria-hidden'),
+				`the inner wrapper of "${p.getAttribute('aria-label')}" must be aria-hidden`
+			).toBe('true');
 			for (const btn of p.querySelectorAll('button')) {
-				expect(
-					btn.closest('[aria-hidden="true"]'),
-					`inner button of "${p.getAttribute('aria-label')}" must be aria-hidden`
-				).not.toBeNull();
+				// …and the control really is inside THAT wrapper, so the two
+				// assertions above are about this button and not a sibling.
+				expect(inner!.contains(btn), 'the wrapped control is inside the hidden wrapper').toBe(true);
 				// Still disabled and still out of the tab order — the roving
 				// filter keys off `hasAttribute('disabled')`, and hiding it must
 				// not have replaced that.
 				expect(btn.hasAttribute('disabled')).toBe(true);
+				checked++;
 			}
 		}
+		// Non-vacuity: the loop above is a no-op on a proxy with no wrapped
+		// control, which is the shape a future refactor to a snippet would take.
+		expect(checked, 'the proxies wrap real controls').toBeGreaterThan(0);
 		await unmount(instance);
 	});
 
