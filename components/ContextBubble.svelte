@@ -6,6 +6,7 @@
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
+	import type { PaletteId } from '../constants';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import { createTimeout } from '../state/defer';
 	import {
@@ -32,7 +33,7 @@
 	import TipWrap from './TipWrap.svelte';
 	import BubbleButton from './BubbleButton.svelte';
 	import { mergeOrSplitEnabled, caretHeaderPressedState } from '../table-handles';
-	import { isPromiseResult } from '../actions';
+	import { settleActionResult } from '../actions';
 
 	let {
 		bubble,
@@ -117,6 +118,27 @@
 	// reverse: disabled while the registry would have allowed it). It is a
 	// `$derived` rather than a helper so all three read the same memoized value
 	// within a render.
+	/**
+	 * Which palette panel a `ContextMenuAction.palette` opens FROM THE BUBBLE,
+	 * and with which icon.
+	 *
+	 * This was two `{#if action.palette === '…'}` arms naming the TOOLBAR ids
+	 * (`color`/`highlight`) and opening the `ctx*` ones, so the mapping from
+	 * "what the host registered" to "what the bubble opens" lived in a render
+	 * ladder that could not be read as data. It is a record now, which is what
+	 * makes the type widening real rather than nominal: a host can register
+	 * `ctxColor` and this maps it. A `PaletteId` with no entry here is the
+	 * compile-time-visible half of a mistake, so the arms fall through to a
+	 * plain button rather than rendering nothing.
+	 */
+	type CtxPaletteId = 'ctxColor' | 'ctxHighlight';
+	const ctxPalette: Partial<Record<PaletteId, { id: CtxPaletteId; icon: typeof Palette }>> = {
+		color: { id: 'ctxColor', icon: Palette },
+		highlight: { id: 'ctxHighlight', icon: Highlighter },
+		ctxColor: { id: 'ctxColor', icon: Palette },
+		ctxHighlight: { id: 'ctxHighlight', icon: Highlighter }
+	};
+
 	const unsafeOpen = $derived(!isSafeHref(liveTargetUrl));
 	// `editLink` now comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
@@ -234,12 +256,15 @@
 		};
 		// The `window.resize` bridge is this surface's own listener and stays
 		// one — only the VIEWPORT is replaced on mobile, so only the viewport
-		// half needs the paired helper, and that is the half that leaks.
-		const releaseViewport = listenOnVisualViewport(sync, ['resize']);
-		window.addEventListener('resize', sync);
+		// half needs the paired helper, and that is the half that leaks. Both
+		// halves share the effect's controller, so the cleanup is one `abort()`
+		// rather than a hand-mirrored remove beside the helper's own release.
+		const listeners = new AbortController();
+		const releaseViewport = listenOnVisualViewport(sync, ['resize'], listeners.signal);
+		window.addEventListener('resize', sync, { signal: listeners.signal });
 		return () => {
 			viewportCoalescer.destroy();
-			window.removeEventListener('resize', sync);
+			listeners.abort();
 			releaseViewport();
 		};
 	});
@@ -272,16 +297,28 @@
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,
 	// which does not apply to the bubble.
 	function closeEditForm() {
+		// The MARK side of `linkHref`, read through the store's own reader so a
+		// third copy of "read the link mark" cannot exist. This site wrote the pair
+		// itself, with its own `typeof === 'string'` test and its own `try` — the
+		// same two shapes `openLinkForm` and the `editLink` reseed each spelled
+		// differently. `markHref` is exported for exactly this: it guards the read
+		// and returns `''` on a torn-down editor, so the teardown below only has to
+		// decide what the form does next, not how the href was obtained.
+		const ed = activeEditor();
+		const href = bubble.markHref(ed);
+		// `isActive` is a SEPARATE probe and can throw on its own (a destroyed
+		// editor throws there before `getAttributes` would), so it keeps the guard
+		// rather than joining the reader.
+		// Assigned in BOTH arms, so there is no initializer to write: a
+		// `let active = false` here was dead the moment the catch also assigned it.
+		let active: boolean;
 		try {
-			const ed = activeEditor();
-			const href = ed?.getAttributes('link')?.href;
-			const active = ed?.isActive?.('link') ?? false;
-			bubble.linkHref = typeof href === 'string' ? href : '';
-			bubble.contextLinkHasLink = Boolean(href || active);
+			active = typeof ed?.isActive === 'function' && ed.isActive('link');
 		} catch {
-			bubble.linkHref = '';
-			bubble.contextLinkHasLink = false;
+			active = false;
 		}
+		bubble.linkHref = href;
+		bubble.contextLinkHasLink = Boolean(href || active);
 		bubble.contextLinkOpen = false;
 		focusEditor(getEditor());
 	}
@@ -447,7 +484,15 @@
 		const stillOnTarget = () =>
 			sameContextTarget(bubble.contextMenu, target) && anchorExtra(target) === targetExtra;
 		const result = bubble.runMenuAction(action, actionType);
-		const ok = isPromiseResult(result) ? await result : result;
+		// `settleActionResult`, not a bare `await`. It never rejects, so this line
+		// cannot produce the unhandled rejection the raw await did: this function
+		// is floated from two `onclick` handlers with no rejection handler
+		// anywhere in this file, so a host-registered async action that rejected
+		// (a clipboard permission prompt is the built-in case) took the rejection
+		// out of the module entirely. The ladder also logs it, so a fault is a
+		// console entry and a DECLINE is what reaches the announce below — which
+		// is the distinction the two arms of that block were written to make.
+		const ok = await settleActionResult(action.id, result);
 		// BOTH outcomes are gated, and the failure half was the one that was
 		// not. The live region is always-mounted (see `Editor.svelte`), so an
 		// ungated write is spoken even after the bubble has moved on — and the
@@ -566,7 +611,7 @@
 	</div>
 {/snippet}
 
-{#snippet paletteTrigger(menuId: 'ctxColor' | 'ctxHighlight', label: string, Icon: typeof Palette)}
+{#snippet paletteTrigger(menuId: CtxPaletteId, label: string, Icon: typeof Palette)}
 	<button
 		type="button"
 		use:panel.triggerAction={menuId}
@@ -622,10 +667,9 @@
 			{#if action.danger}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
-			{#if action.palette === 'color'}
-				{@render paletteTrigger('ctxColor', action.label, Palette)}
-			{:else if action.palette === 'highlight'}
-				{@render paletteTrigger('ctxHighlight', action.label, Highlighter)}
+			{@const pal = action.palette ? ctxPalette[action.palette] : undefined}
+			{#if pal}
+				{@render paletteTrigger(pal.id, action.label, pal.icon)}
 			{:else}
 				<!-- `copied` hoisted: it re-reads the editor selection and
 			     builds a string, and the loop body used to ask for it

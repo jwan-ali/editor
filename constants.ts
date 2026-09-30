@@ -295,3 +295,26 @@ export const PROSE_INPUT_ATTRS = Object.freeze({
 	...PLAIN_TEXT_INPUT_ATTRS,
 	spellcheck: 'true'
 });
+
+/**
+ * The palette panels, as ONE tuple, and the single source of the whole palette
+ * vocabulary.
+ *
+ * It lived in `state/panel.svelte.ts`, which is a fine home for it and the wrong
+ * one: `editor-menus.ts` needs the same four names to type and validate a
+ * `ContextMenuAction.palette`, and importing a `.svelte.ts` from there would have
+ * pulled runes into a module that has none. `constants.ts` is already the
+ * svelte-free, tiptap-free home, so the tuple moved here and `panel.svelte.ts`
+ * re-exports it — the two files agree by construction now rather than by a
+ * shared copy nobody would remember to update.
+ *
+ * The two halves are named for WHICH surface opens them, and that is the reason
+ * the id is not derivable: `color`/`highlight` are the toolbar's panels, and
+ * `ctxColor`/`ctxHighlight` are the bubble's, because a bubble must not displace
+ * the panel-slot toolbar form. A host registering a context action therefore has
+ * to say which, and that is a decision rather than an inference.
+ */
+export const PALETTE_IDS = ['color', 'highlight', 'ctxColor', 'ctxHighlight'] as const;
+
+/** Palette panels share text/highlight configs under two MenuId aliases each. */
+export type PaletteId = (typeof PALETTE_IDS)[number];

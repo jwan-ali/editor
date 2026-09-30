@@ -12,15 +12,20 @@ import {
 	lookupContextAction,
 	contextActionFailedMessage
 } from '../editor-menus';
-import { isPromiseResult, runContextAction } from '../actions';
+import { runContextAction, settleActionResult } from '../actions';
 import {
 	anchorVisibleInContainer,
 	CONTEXT_MENU_FLIP_PX,
 	flipAboveBelow,
 	REPOSITION_EPSILON_PX
 } from '../placement';
-import { composedElementFromEvent, isDetached, selectImageElement } from '../menu-dom';
-import { BUBBLE_ROVE_SELECTOR, roveFocus } from '../roving';
+import {
+	composedElementFromEvent,
+	focusedChain,
+	isDetached,
+	selectImageElement
+} from '../menu-dom';
+import { BUBBLE_ROVE_SELECTOR, focusEdge } from '../roving';
 import { deferDocumentRefocus, isSameLiveEditor, liveEditor } from '../panel-focus';
 import { createHoverTracker } from './hover';
 import { createRafCoalescer } from './raf-coalesce';
@@ -149,12 +154,24 @@ export function createContextMenuState(opts: {
 	// every capture-phase window scroll, so an open link bubble allocated a
 	// proxy per scroll event and every template read paid a `get` trap.
 	let contextMenu = $state.raw<ContextMenuTarget | null>(null);
-	let suppressSelectionMenu = $state(false);
-	// Read imperatively only (the in-container pointerdown latch), never by
-	// a derived or the template — a plain `let` keeps the write off the proxy
-	// without losing anything. `suppressSelectionMenu` above is read by
-	// `mount-editor.ts`, so that one must stay `$state`.
-	let selectionPointerActive = false;
+	//
+	// ONE latch with a REASON, and the reason is the point rather than the
+	// tidiness. There were two booleans meaning "no selection menu right now", in
+	// different files, with different polarities, and — the part that mattered
+	// — different release rules. `selectionPointerActive` (a plain `let`, set by an
+	// in-container pointerdown) is released by `pointerup`/`pointercancel`.
+	// `suppressSelectionMenu` (a `$state`, set by an outside press and by blur) is
+	// released by `selectionUpdate`, which lives in `mount-editor.ts` and so could
+	// only be cleared ACROSS a module boundary. Nothing said which latch a new
+	// "don't show it" reason belonged in, and the two behave differently on
+	// release: a `selectionUpdate` must NOT clear a drag in progress, which is
+	// precisely why a `boolean` setter could not have expressed it.
+	//
+	// So each release names the reason it clears, and a release that does not
+	// match is a no-op — which is the behaviour, not a comment about it. It stays
+	// `$state` because `mount-editor.ts` reads it; a reason-carrying field has no
+	// cheaper home.
+	let selectionBlock = $state<'pointer' | 'outside' | null>(null);
 	let contextLinkOpen = $state(false);
 	let contextLinkUrl = $state('');
 	let contextLinkInput = $state<HTMLInputElement | null>(null);
@@ -169,7 +186,80 @@ export function createContextMenuState(opts: {
 	// template must not read the editor instance, so the href is snapshotted
 	// into state here when a menu opens. `$state` (not a plain variable) so the
 	// bound inputs re-render when it changes.
+	// Mirror of the selection's link href for the toolbar-opened form: the
+	// template must not read the editor instance, so the href is snapshotted
+	// into state here when a menu opens. `$state` (not a plain variable) so the
+	// bound inputs re-render when it changes.
+	//
+	// TWO SOURCES, TWO NAMED WRITERS, and that is the whole reason this field
+	// needs a paragraph. It is answered from the anchor ELEMENT
+	// (`el.getAttribute('href')`) on the open, the scroll-driven reposition and
+	// the action dispatch, and from the DOCUMENT's link mark
+	// (`editor.getAttributes('link').href`) on the form seeds and the form
+	// close. Those are not two spellings of one question — an anchor can carry
+	// an href the mark does not have yet, and the mark can carry one the
+	// anchor's attribute has already lost. So the field is last-writer-wins
+	// WITHIN a source and free to disagree ACROSS them, and "unreachable rather
+	// than merely unlikely" is not a claim about a single seed: it is a
+	// consequence of there being a named writer per source and every opener
+	// going through one. It had seven assignments across the two, with four
+	// different fallback chains, and the doc claimed two writers.
+	//
+	// `linkHref` is deliberately NOT reset by the `setMenu` funnel, and that is
+	// now a property of these two writers rather than a coincidence.
 	let linkHref = $state('');
+
+	/**
+	 * The ANCHOR side: read the element's own `href` and make it the field. The
+	 * element is authoritative, so the chain is element → `menuHref` (the menu's
+	 * own copy, which was itself seeded from the element) → the caller's tail.
+	 *
+	 * Returns the resolved value, because three of the four callers also need it
+	 * for `placeAtAnchor` or the dispatch context. Writes only when something was
+	 * resolved: "leave it alone" is a different instruction from "clear it", and
+	 * the two are spelled differently on purpose.
+	 */
+	function syncHrefFromAnchor(
+		el: HTMLElement | null | undefined,
+		menuHref?: string | undefined
+	): string | undefined {
+		const next = el?.getAttribute('href') ?? menuHref;
+		if (next !== undefined) linkHref = next;
+		return next;
+	}
+
+	/**
+	 * The MARK side: the document's link mark, guarded.
+	 *
+	 * A READER, not a writer, and deliberately: the two mark-side call sites have
+	 * genuinely different write POLICIES, not different reads. `openLinkForm`
+	 * always writes (`markHref() || seedHref` — a fresh form takes the seed), and
+	 * the `editLink` reseed writes only on a non-empty mark, so a stale draft is
+	 * not clobbered by an empty read. Both are commented where they happen. What
+	 * they did NOT share was the read, and the read is where the drift lived:
+	 * one site used `typeof href === 'string' && href`, the other
+	 * `?.getAttributes('link').href || ''`, and each wrapped it in its own
+	 * `try`/`catch` — so an editor torn down mid-read was handled twice, two
+	 * ways, and one of them swallowed the `isActive` result with the href.
+	 *
+	 * Returns `''` on a throw rather than propagating: every caller is a form
+	 * seed or a teardown, and there is nowhere to report a read that failed
+	 * during one.
+	 */
+	function markHref(editor: Editor | null | undefined): string {
+		try {
+			return editor?.getAttributes('link').href || '';
+		} catch (error) {
+			// The editor was torn down between the liveness check and this read.
+			// Recoverable by design — the seeds stay as they were opened and the
+			// form still opens — but named, because the alternative is a form whose
+			// URL silently differs from the mark it was seeded from.
+			if (import.meta.env.DEV) {
+				console.warn('Editor: link mark read failed — link form seeds unchanged.', error);
+			}
+			return '';
+		}
+	}
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
 	let activeContextEl: HTMLElement | null = null;
 	let keepOpenForKeyboardFocus = false;
@@ -280,9 +370,7 @@ export function createContextMenuState(opts: {
 		if (replacesTarget) {
 			hover.clearTimers();
 			keepOpenForKeyboardFocus = false;
-			contextLinkOpen = false;
-			contextImageAltOpen = false;
-			contextLinkHasLink = false;
+			closeSubordinateForms();
 			opts.closeOrphanPalettes?.();
 		}
 		contextMenu = menu;
@@ -332,11 +420,40 @@ export function createContextMenuState(opts: {
 		// and it had drifted by more than a hundred lines: a line number is not a
 		// reference that survives an edit, and this is the one a reader is most
 		// likely to trust, since it documents an ordering invariant.)
+		// `replacesTarget` IS in this condition, and it reads like the duplicate it
+		// used to be: the branch above already ran the full reset. It is here as a
+		// RE-ASSERTION, and the one case it earns is a rewiring host — a close hook
+		// on the panel slot that calls this module's exported `openLinkForm` sets
+		// `contextLinkOpen = true` synchronously, between the two blocks, and this
+		// is what re-closes it. In the shipped wiring nothing sets the flag there,
+		// so the arm is a no-op; it is kept because deleting it would trade a
+		// silent host-wiring bug for a documented one.
+		//
+		// What is NOT kept is the duplicated FIELD LIST. Both blocks named the same
+		// two flags by hand, so a fourth form flag added to one of them reset on
+		// close and on `imageTakesOver` but not on target replacement — the exact
+		// stale-flag failure the comment above this one exists to prevent. One
+		// function, called from both conditions.
 		const imageTakesOver = menu !== null && noPriorBubble && menu.type === 'image';
 		if (!menu || replacesTarget || imageTakesOver) {
-			contextLinkOpen = false;
-			contextImageAltOpen = false;
+			closeSubordinateForms();
 		}
+	}
+
+	/**
+	 * The ONE writer for the subordinate form flags, so the two conditions that
+	 * reset them cannot disagree about the list.
+	 *
+	 * `contextLinkHasLink` is in here but the re-assertion above re-clears the
+	 * whole set: a replacement target must not inherit the outgoing anchor's "has
+	 * a link" answer, and `linkHref` is re-seeded per open by every path that can
+	 * open a link surface (see its two writers above), so a stale one is
+	 * unreachable rather than merely unlikely.
+	 */
+	function closeSubordinateForms(): void {
+		contextLinkOpen = false;
+		contextImageAltOpen = false;
+		contextLinkHasLink = false;
 	}
 
 	/** Close the menu (releasing its anchor and subordinates). */
@@ -352,7 +469,10 @@ export function createContextMenuState(opts: {
 			// The state may have closed (or been torn down) across the tick;
 			// roving a detached node would strand the keyboard.
 			if (destroyed || !contextMenu) return;
-			roveFocus(contextMenuEl, BUBBLE_ROVE_SELECTOR, null, 1);
+			// `focusEdge`, the shared seam — see the note on the other bubble's
+			// focus-on-open. Both bubbles are the pair the module most wants
+			// identical, and one of them was spelling this seam's body out inline.
+			focusEdge(contextMenuEl, BUBBLE_ROVE_SELECTOR, 'first');
 		} finally {
 			queueMicrotask(() => {
 				keepOpenForKeyboardFocus = false;
@@ -388,7 +508,10 @@ export function createContextMenuState(opts: {
 				src: type === 'image' ? (el.getAttribute('src') ?? undefined) : undefined
 			})
 		);
-		if (type === 'link') linkHref = href ?? '';
+		// The ANCHOR writer. `''` is the tail because a fresh open has no prior
+		// menu to inherit a copy from, and a link with no `href` attribute must
+		// still clear the field rather than leave the previous link's URL in it.
+		if (type === 'link') syncHrefFromAnchor(el, '');
 		// An image bubble is NOT the toolbar form's owner, so nothing needs
 		// `linkHref` preserved for it — and leaving a previous link's href in
 		// place made `ContextBubble`'s `liveHref`/`liveTargetUrl` resolve the
@@ -495,9 +618,14 @@ export function createContextMenuState(opts: {
 		}
 		// Context forms and the find bar suppress selection menus.
 		if (contextLinkOpen || contextImageAltOpen || opts.getOpenMenu() === 'find') return;
-		if (suppressSelectionMenu) return;
-		if (selectionPointerActive) {
-			if (contextMenu?.type === 'text') setMenu(null);
+		// One branch, because the two latches it replaces are mutually exclusive in
+		// practice (an in-container press cannot also be an outside one) and both
+		// answered the same question. `pointer` is named rather than folded into
+		// the guard above because it has a distinct consequence: a drag in progress
+		// closes a TEXT bubble, because the caret is about to be somewhere else and
+		// the menu is describing a position that no longer exists.
+		if (selectionBlock) {
+			if (selectionBlock === 'pointer' && contextMenu?.type === 'text') setMenu(null);
 			return;
 		}
 		if (menus.text?.event === 'selection') {
@@ -634,8 +762,11 @@ export function createContextMenuState(opts: {
 				return;
 			}
 			const rect = activeContextEl.getBoundingClientRect();
-			const href = activeContextEl.getAttribute('href') ?? contextMenu.href;
-			if (href !== undefined) linkHref = href;
+			// The ANCHOR writer again, mid-scroll: the menu's own copy is the
+			// fallback because the bubble is open and already carries the href it
+			// was opened with, and re-reading a detached anchor is the case the
+			// `isDetached` guard two lines above already excluded.
+			const href = syncHrefFromAnchor(activeContextEl, contextMenu.href);
 			const next = { ...placeAtAnchor(rect, contextMenu), href };
 			if (!movedTo(next)) return;
 			setMenu(next);
@@ -687,19 +818,23 @@ export function createContextMenuState(opts: {
 		if (contextMenuEl?.contains(t)) return;
 		const containerEl = opts.getContainerEl();
 		if (containerEl?.contains(t)) {
-			selectionPointerActive = true;
+			selectionBlock = 'pointer';
 			if (contextMenu && (contextMenu.type === 'link' || contextMenu.type === 'image')) {
 				setMenu(null);
 			}
 			return;
 		}
-		suppressSelectionMenu = true;
+		selectionBlock = 'outside';
 		setMenu(null);
 	}
 
 	function onDocPointerUp() {
-		if (!selectionPointerActive) return;
-		selectionPointerActive = false;
+		// Releases ONLY the drag. An `outside` press is released by the next
+		// `selectionUpdate` instead, because a press outside the editor is cleared
+		// by the caret moving, not by the finger lifting — the two were separate
+		// booleans precisely because their release events differ.
+		if (selectionBlock !== 'pointer') return;
+		selectionBlock = null;
 		refreshContextMenu();
 	}
 
@@ -745,10 +880,7 @@ export function createContextMenuState(opts: {
 				// (the old order opened first and re-seeded after).
 				try {
 					const pos = editor.view.posAtDOM(menu.el, 0);
-					if (
-						typeof pos !== 'number' ||
-						editor.chain().focus().setTextSelection(pos).run() === false
-					)
+					if (typeof pos !== 'number' || focusedChain(editor).setTextSelection(pos).run() === false)
 						return false;
 				} catch {
 					// `posAtDOM` throws on a detached DOM, and the chain throws on a
@@ -796,16 +928,13 @@ export function createContextMenuState(opts: {
 						// document's href into the live form. This is the same
 						// identity + destroyed pair `panel-focus.ts` checks.
 						if (!isSameLiveEditor(opts.getEditor, editor)) return;
-						// Read first, write second: a throw from `getAttributes`
-						// (editor torn down mid-open) must not leave the form
-						// half-seeded with a URL but no display text.
-						let href = '';
-						try {
-							href = editor.getAttributes('link').href;
-						} catch {
-							// Editor torn down mid-open — seeds stay as opened.
-						}
-						if (typeof href === 'string' && href) {
+						// The MARK reader. Read first, write second, so a throw from
+						// `getAttributes` (editor torn down mid-open) cannot leave the
+						// form half-seeded with a URL but no display text. The write is
+						// CONDITIONAL — a non-empty mark only — which is this site's own
+						// policy and not the one `openLinkForm` uses; see `markHref`.
+						const href = markHref(editor);
+						if (href) {
 							linkHref = href;
 							if (!contextLinkUrl) contextLinkUrl = href;
 						}
@@ -829,9 +958,12 @@ export function createContextMenuState(opts: {
 		// rule, and when they disagree the bubble closes with no Check icon
 		// while `announce('Copied')` still fires. See `COPY_ACTION_IDS`.
 		const keepOpen = isCopyAction(action.id);
+		// The ANCHOR writer's deepest chain, and the only site that needs all
+		// three rungs: the element, the menu's copy, then the field itself. Passed
+		// as the tail rather than spelled here so this stays the ONE place the
+		// chain exists.
 		const liveHref =
-			targetType === 'link' ? (menu.el.getAttribute('href') ?? menu.href ?? linkHref) : menu.href;
-		if (targetType === 'link' && typeof liveHref === 'string') linkHref = liveHref;
+			targetType === 'link' ? syncHrefFromAnchor(menu.el, menu.href ?? linkHref) : menu.href;
 		const ctx = {
 			type: targetType,
 			el: menu.el,
@@ -857,21 +989,15 @@ export function createContextMenuState(opts: {
 			}
 			return ok;
 		};
-		// A REJECTION is a fault, not a decline, so it is logged — byte-for-byte
-		// the shape `actions.ts`'s `runContextAction` had, where a silent fold to
-		// `false` made a host-registered async action's failure indistinguishable
-		// from a declined one. Same shared string, so both dispatch surfaces and
-		// both timings report in one dialect.
-		if (isPromiseResult(result)) {
-			return Promise.resolve(result).then(
-				(value) => finish(value !== false),
-				(error: unknown) => {
-					console.error(contextActionFailedMessage(action.id), error);
-					return false;
-				}
-			);
-		}
-		return finish(result !== false);
+		// A REJECTION is a fault, not a decline, so it is logged — the same
+		// `settleActionResult` ladder `actions.ts`'s `runContextAction` uses, shared
+		// string and all, so both dispatch surfaces and both timings report in one
+		// dialect. It used to be spelled out here byte-for-byte, which is how four
+		// sites ended up in three dialects: two logged, one awaited raw with no
+		// handler at all, and one swallowed it in a bare `catch`. `finish` is the
+		// `onOk` continuation, so it runs on the resolved path only — a rejection
+		// must not close the bubble.
+		return settleActionResult(action.id, result, finish);
 	}
 
 	/**
@@ -901,10 +1027,12 @@ export function createContextMenuState(opts: {
 		const editor = liveEditor(opts.getEditor());
 		const target = currentLinkDraftTarget();
 		const keepDraft = mode === 'accumulate' && sameLinkDraftTarget(linkDraftTarget, target);
-		let editorHref = '';
+		// The MARK reader, and this site's write policy is UNCONDITIONAL: a fresh
+		// form takes `seedHref` when the mark is empty, which is why the two
+		// mark-side writes differ while sharing one read.
+		const editorHref = markHref(editor);
 		let hasLink: boolean;
 		try {
-			editorHref = editor?.getAttributes('link').href || '';
 			hasLink = Boolean(
 				editorHref ||
 				seedHref ||
@@ -1012,11 +1140,22 @@ export function createContextMenuState(opts: {
 		get shouldKeepOpenOnBlur() {
 			return keepOpenForKeyboardFocus;
 		},
-		get suppressSelectionMenu() {
-			return suppressSelectionMenu;
+		/**
+		 * Suppress the selection menu for a NAMED reason, and clear exactly that
+		 * one. `mount-editor.ts` is the only external caller and it is the module
+		 * that observes a `selectionUpdate`, so it owns the `outside` half; a
+		 * reason it does not name is left alone, which is what keeps a drag in
+		 * progress from being cancelled by a caret move.
+		 */
+		blockSelectionMenu(reason: 'outside') {
+			selectionBlock = reason;
 		},
-		set suppressSelectionMenu(v: boolean) {
-			suppressSelectionMenu = v;
+		clearSelectionBlock(reason: 'outside') {
+			if (selectionBlock !== reason) return;
+			selectionBlock = null;
+		},
+		get selectionBlocked() {
+			return selectionBlock;
 		},
 		get contextLinkOpen() {
 			return contextLinkOpen;
@@ -1072,6 +1211,7 @@ export function createContextMenuState(opts: {
 		set linkHref(v: string) {
 			linkHref = v;
 		},
+		markHref,
 		get contextLinkHasLink() {
 			return contextLinkHasLink;
 		},
@@ -1101,7 +1241,7 @@ export function createContextMenuState(opts: {
 		refreshContextMenuDeferred,
 		destroy() {
 			keepOpenForKeyboardFocus = false;
-			selectionPointerActive = false;
+			selectionBlock = null;
 			bubbleFocused = false;
 			linkDraftTarget = null;
 			refreshCoalescer.destroy();
@@ -1133,7 +1273,7 @@ export function createContextMenuState(opts: {
 			// are gone from here: the funnel is the only writer, and now the test
 			// actually pins that.
 			//
-			// `keepOpenForKeyboardFocus`, `selectionPointerActive`, `bubbleFocused`
+			// `keepOpenForKeyboardFocus`, `selectionBlock`, `bubbleFocused`
 			// and `linkDraftTarget` stay hand-written: the funnel clears
 			// `keepOpenForKeyboardFocus` and `bubbleFocused` on the `!menu` path
 			// but knows nothing of the other two, and duplicating only what the

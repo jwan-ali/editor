@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { blankSourceComments } from './fence-blank';
 import { resolve } from 'node:path';
 import {
 	anchorVisibleInContainer,
@@ -300,6 +301,43 @@ describe('magic numbers are pinned, not drifted', () => {
 	});
 });
 
+/**
+ * Every file that can EMIT a `var(--ed-*, …)` with a fallback literal —
+ * `.ts` included, not just stylesheets — and every file that can carry a bare
+ * colour literal (the companion fence below). Module scope, because two
+ * describes read it and a per-describe copy is the drift this file exists to
+ * catch.
+ *
+ * It was `.css`/`.svelte` only, which is a fence that reads the majority of
+ * the sources and calls itself covered. The module emits CSS from a `.ts`
+ * file in two places, and the first is the highest-consequence literal in it:
+ * the image node's inline `style:` in `extensions.ts`, whose `var()` is the
+ * only thing keeping the authored colour from rendering as `inherit` in the
+ * server DOCX export and in a host rendering a bare fragment with no
+ * stylesheet at all. `placement.ts`'s `SLASH_POPUP_Z_INDEX` is the other.
+ *
+ * `server/` is excluded, like every other fence here: it is not in the client
+ * tree and its exported styling is a fixed theme, not a token read.
+ */
+function moduleStylesheets(): string[] {
+	const dir = resolve(process.cwd(), 'src/lib/editor');
+	const files: string[] = [];
+	const walk = (d: string) => {
+		for (const entry of readdirSync(d, { withFileTypes: true })) {
+			const path = `${d}/${entry.name}`;
+			if (entry.isDirectory()) {
+				// The server tree never reaches a client cascade.
+				if (entry.name === 'server') continue;
+				walk(path);
+			} else if (/\.(?:css|svelte|ts)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+				files.push(path);
+			}
+		}
+	};
+	walk(dir);
+	return files;
+}
+
 describe('every var() fallback quotes a value tokens.css declares', () => {
 	// A `var(--ed-*, <fallback>)` second argument is a DUPLICATE of the token
 	// value, not an alternative — and nothing checked it, so the copies rotted
@@ -321,40 +359,6 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 	const HOST_OWNED = new Set(['--ed-header-h', '--ed-toolbar-h', '--ed-below-h']);
 	/** Set by an inline `style:` on a component; the module's fallback is 0. */
 	const INLINE_SET = new Set(['--ed-editor-min-height', '--ed-tgrid-size', '--ed-authored-color']);
-
-	/**
-	 * Every file that can EMIT a `var(--ed-*, …)` with a fallback literal —
-	 * `.ts` included, not just stylesheets.
-	 *
-	 * It was `.css`/`.svelte` only, which is a fence that reads the majority of
-	 * the sources and calls itself covered. The module emits CSS from a `.ts`
-	 * file in two places, and the first is the highest-consequence literal in it:
-	 * the image node's inline `style:` in `extensions.ts`, whose `var()` is the
-	 * only thing keeping the authored colour from rendering as `inherit` in the
-	 * server DOCX export and in a host rendering a bare fragment with no
-	 * stylesheet at all. `placement.ts`'s `SLASH_POPUP_Z_INDEX` is the other.
-	 *
-	 * `server/` is excluded, like every other fence here: it is not in the client
-	 * tree and its exported styling is a fixed theme, not a token read.
-	 */
-	function moduleStylesheets(): string[] {
-		const dir = resolve(process.cwd(), 'src/lib/editor');
-		const files: string[] = [];
-		const walk = (d: string) => {
-			for (const entry of readdirSync(d, { withFileTypes: true })) {
-				const path = `${d}/${entry.name}`;
-				if (entry.isDirectory()) {
-					// The server tree never reaches a client cascade.
-					if (entry.name === 'server') continue;
-					walk(path);
-				} else if (/\.(?:css|svelte|ts)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
-					files.push(path);
-				}
-			}
-		};
-		walk(dir);
-		return files;
-	}
 
 	/** Whitespace-insensitive, 3-digit hex expanded, case-folded. */
 	function normalize(value: string): string {
@@ -385,9 +389,8 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 
 	/** Every value declared for a token, across BOTH theme branches. */
 	function declaredValues(): Map<string, Set<string>> {
-		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8').replace(
-			/\/\*[\s\S]*?\*\//g,
-			''
+		const css = blankSourceComments(
+			readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8')
 		);
 		const out = new Map<string, Set<string>>();
 		for (const m of css.matchAll(/(--ed-[a-z0-9-]+):\s*([^;]+);/g)) {
@@ -435,7 +438,16 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 		}
 		for (const file of moduleStylesheets()) {
 			const rel = file.slice(resolve(process.cwd(), 'src/lib/editor').length + 1);
-			for (const { token, fallback } of varFallbacks(readFileSync(file, 'utf8'))) {
+			// Comments blanked first, which this fence did not used to do. It counts
+			// a docstring that writes out `var(--ed-x, #abc)` as a real fallback, so
+			// the error direction here is a FALSE POSITIVE rather than a miss — safe,
+			// and still wrong: it makes the fence's own report lie about how much it
+			// checked, and this file's docstrings quote fallbacks deliberately (see
+			// `resolveNested` two functions down). The same `fence-blank` reader the
+			// other fences use, so one blanking discipline answers for all of them.
+			for (const { token, fallback } of varFallbacks(
+				blankSourceComments(readFileSync(file, 'utf8'))
+			)) {
 				if (HOST_OWNED.has(token) || INLINE_SET.has(token)) continue;
 				const values = declared.get(token);
 				if (!values) {
@@ -456,6 +468,201 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 		expect(offenders).toEqual([]);
 		// The fence must not pass by finding nothing to check.
 		expect(checked).toBeGreaterThan(10);
+	});
+});
+
+describe('no raw colour literal copies a token it could read', () => {
+	// The fence above reads `var(--ed-*, <fallback>)` and nothing else, so the
+	// one form of token-drift it structurally cannot see is a bare literal. The
+	// find decorations were eight of them: `rgb(245 158 11 / α)` beside
+	// `color-mix(in srgb, var(--ed-find-match) α, transparent)`, where
+	// `245 158 11` IS `--ed-find-match`'s light value. Retuning the token moved
+	// the color-mix line and left the fallback beside it on the old hue — in
+	// precisely the color-mix-less webview the fallback exists to serve, which is
+	// also the one nobody tests in. Fixed by declaring `--ed-find-rgb` (the
+	// channel triplet) in the theme branch, so the hue is written once.
+	//
+	// The rule is deliberately narrow, because a broad "no literals in CSS" ban
+	// would fail on work the module has already reasoned about: the 15 `hljs-*`
+	// syntax hexes are a third-party palette that no token declares, so they are
+	// not copies of anything. What is banned is the actual defect — a literal
+	// that is a COPY of a value tokens.css declares, which puts one colour in two
+	// homes with nothing tying them. A literal matching no token is a value this
+	// module chose here, which is a decision rather than a copy.
+
+	/**
+	 * The source with every `var(--ed-x, …)` fallback removed, paren-counted.
+	 *
+	 * A literal that is a `var()` fallback belongs to the fence ABOVE, which reads
+	 * those across nested parens and resolves nested tokens. Blanking the whole
+	 * `var()` keeps one owner per form — and the blanking has to count parens like
+	 * the fence does, because the popup's shadow fallback is a multi-line pair
+	 * whose first `rgb(...)` closes before the `var(` does. A non-greedy closer
+	 * stopped there and exposed the second shadow's channels as a bare literal,
+	 * which is how the first version of this fence reported thirteen offences
+	 * that were nine exemptions.
+	 *
+	 * Ranges are collected before anything is rewritten, because mutating the
+	 * string from inside its own `replace` callback puts the scanner and the
+	 * output in different coordinate spaces — which produced thirteen and then
+	 * zero, from the same source.
+	 */
+	function withoutVarFallbacks(source: string): string {
+		const ranges: [number, number][] = [];
+		for (const m of source.matchAll(/var\(\s*--ed-[a-z0-9-]+\s*,/g)) {
+			const at = m.index ?? 0;
+			let depth = 1;
+			let i = at + m[0].length;
+			while (i < source.length && depth > 0) {
+				if (source[i] === '(') depth += 1;
+				else if (source[i] === ')') depth -= 1;
+				i += 1;
+			}
+			ranges.push([at, i]);
+		}
+		if (!ranges.length) return source;
+		let out = '';
+		let cursor = 0;
+		for (const [from, to] of ranges) {
+			out += source.slice(cursor, from) + ' '.repeat(to - from);
+			cursor = to;
+		}
+		return out + source.slice(cursor);
+	}
+
+	/**
+	 * `#rgb`/`#rrggbb` and `rgb(r g b)`/`rgba(r,g,b)` → `r g b`, with the offset
+	 * each was found at. The offset is load-bearing: the `color-mix` test has to
+	 * ask about the literal's POSITION, and the first version searched the raw
+	 * source for a string it had been found in a blanked one.
+	 */
+	function* colourLiterals(
+		code: string
+	): Generator<{ literal: string; channels: string; at: number }> {
+		for (const m of code.matchAll(/#([0-9a-f]{3}|[0-9a-f]{6})\b/gi)) {
+			const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
+			const n = parseInt(hex, 16);
+			yield {
+				literal: m[0],
+				channels: `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`,
+				at: m.index ?? 0
+			};
+		}
+		for (const m of code.matchAll(/\brgba?\(\s*([^)]*)\)/gi)) {
+			// `rgb(var(--ed-x) / α)` names a token and is what this fence wants.
+			if (m[1].includes('var(')) continue;
+			const nums = m[1]
+				.split(/[\s,/]+/)
+				.filter(Boolean)
+				.map(Number)
+				.filter((n) => Number.isInteger(n));
+			if (nums.length < 3) continue;
+			yield {
+				literal: m[0],
+				channels: `${nums[0]} ${nums[1]} ${nums[2]}`,
+				at: m.index ?? 0
+			};
+		}
+	}
+
+	/**
+	 * A COLOUR token, and only a colour token: one whose WHOLE declaration is
+	 * exactly one colour literal. `--ed-shadow-sm` embeds `rgb(0 0 0 / 0.4)` but
+	 * is a shadow, and nothing licenses `background: rgb(0 0 0 / 0.4)` — so the
+	 * distinction is the declaration's shape, not its name. A name test was the
+	 * first attempt and it was wrong twice over: a negative lookahead after an
+	 * optional group lets the engine skip the group and match anyway.
+	 */
+	function colourTokens(): Map<string, Set<string>> {
+		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/tokens.css'), 'utf8');
+		const out = new Map<string, Set<string>>();
+		for (const m of css.matchAll(/(--ed-[a-z0-9-]+):\s*([^;]+);/g)) {
+			const found = [...colourLiterals(blankSourceComments(m[2]))];
+			if (found.length !== 1) continue;
+			if (!out.has(m[1])) out.set(m[1], new Set());
+			out.get(m[1])!.add(found[0].channels);
+		}
+		return out;
+	}
+
+	/**
+	 * Files whose colours are CONTENT, not this module's theme, so a value
+	 * coinciding with a token is not a copy of one. Asserted non-empty, and
+	 * asserted to resolve — a typo in a path would otherwise silently widen the
+	 * fence's reach rather than narrow it.
+	 *
+	 * `constants.ts` holds the authored swatch palettes (`TEXT_COLORS`,
+	 * `HIGHLIGHT_COLORS`, `COLOR_NAMES`) and the code-language palette. Those are
+	 * values a USER applies to their content: `#f59e0b` is in the text palette
+	 * because it reads as amber on white, which is the same reason
+	 * `--ed-find-match` is that hue — but retheming the find decoration must not
+	 * move a user's swatch, and editing the swatch palette must not restyle find.
+	 * Coupling them would be the bug, not the fix.
+	 */
+	const CONTENT_PALETTES = new Set(['constants.ts']);
+
+	/**
+	 * A `color-mix()` partner is a DERIVATION INPUT, not a declaration. The two
+	 * authored-colour rules mix toward pure `#000`/`#fff` to derive a readable
+	 * variant, deliberately in BOTH themes (a dark-mode tint still mixes toward
+	 * white to stay legible) — the opposite of a theme-branched token, which is
+	 * what `--ed-border` is.
+	 *
+	 * Depth-counted, not `indexOf(')')`: those rules pass
+	 * `var(--ed-authored-color)` BEFORE the partner, so the first closer after
+	 * `color-mix(` closes that call and the literal looks like a sibling.
+	 */
+	function isColorMixPartner(at: number, code: string): boolean {
+		const open = code.lastIndexOf('color-mix(', at);
+		if (open === -1) return false;
+		// The count has to start AT the `color-mix` paren, since starting past it
+		// reads the partner as a sibling.
+		const paren = code.indexOf('(', open);
+		let depth = 0;
+		for (let i = paren; i < at; i += 1) {
+			if (code[i] === '(') depth += 1;
+			else if (code[i] === ')') depth -= 1;
+		}
+		return depth > 0;
+	}
+
+	it('finds no literal that a token already declares', () => {
+		const byChannels = new Map<string, string[]>();
+		for (const [token, channels] of colourTokens()) {
+			for (const c of channels) byChannels.set(c, [...(byChannels.get(c) ?? []), token]);
+		}
+		const offenders: string[] = [];
+		let checked = 0;
+		for (const file of moduleStylesheets()) {
+			const rel = file.slice(resolve(process.cwd(), 'src/lib/editor').length + 1);
+			// tokens.css is where values are DECLARED — a literal there is the
+			// definition, not a copy of one.
+			if (rel === 'tokens.css' || CONTENT_PALETTES.has(rel)) continue;
+			// The SAME blanked string the extractor reads, so the offset the
+			// partner test gets is the offset the literal was found at.
+			const code = withoutVarFallbacks(blankSourceComments(readFileSync(file, 'utf8')));
+			for (const { literal, channels, at } of colourLiterals(code)) {
+				checked += 1;
+				if (isColorMixPartner(at, code)) continue;
+				const tokens = byChannels.get(channels);
+				if (!tokens?.length) continue;
+				offenders.push(
+					`${rel}: ${literal} duplicates ${[...new Set(tokens)].join(', ')} — read the token`
+				);
+			}
+		}
+		expect(offenders).toEqual([]);
+		// The fence must not pass by reading nothing. 17 is what is actually left
+		// after the two structural exclusions, and naming the composition is the
+		// point: the 15 `hljs-*` syntax hexes (a third-party palette no token
+		// declares) plus the two `color-mix` partners. A round number would be a
+		// guess, and a guess here is how the next narrowing goes unnoticed.
+		expect(checked).toBeGreaterThanOrEqual(17);
+		// The exemptions must not become the hole the fence is written around.
+		expect(CONTENT_PALETTES.size).toBeGreaterThan(0);
+		for (const rel of CONTENT_PALETTES) {
+			expect(existsSync(resolve(process.cwd(), 'src/lib/editor', rel))).toBe(true);
+		}
 	});
 });
 

@@ -58,6 +58,18 @@
    the barrel silently flipped every menu row's and grid cell's focus ring from
    inset to outset. (0,2,0) still loses to both.
 
+   ON THE OFFSETS. There is ONE `outline` token (`--ed-ring-outline`) and three
+   offsets across its seven sites, and "the same 2px ring" means the same
+   *outline*, not the same offset: `1px` here and on the toolbar triggers, `-2px`
+   (inset) on every bordered surface that must not grow — menu rows, grid cells,
+   the code-language options, the slash popup — and `2px` on exactly one site,
+   `.tiptap pre`, because `pre` is a scroll container and an outset ring is
+   drawn half outside the visible box. The offsets are a per-surface rendering
+   decision, not drift, and the reason each is where it is is recorded at the
+   site. Two identical pairs are worth naming because they are the ones a future
+   edit is most likely to desynchronise: `editor-chrome.css` states this 1px pair
+   twice, and the inset ring appears verbatim at four sites in three files.
+
    The wrap stays a real class for the reason above — `:where(.tiptap-wrap)`
    here matched every control in the host document, and `--ed-ring-outline` is
    declared only on `.tiptap-wrap, .sc-portal, .sc-pop, .code-lang-menu`
@@ -112,7 +124,7 @@
 /* Empty menu fallback (MenuPanel with no items). */
 .tiptap-wrap .ed-item--empty {
 	padding: 0.375rem 0.625rem;
-	font-size: 0.875rem;
+	font-size: var(--ed-fs-sm);
 	color: var(--ed-muted-fg);
 }
 /* TipWrap proxy wrapper: an inline-flex box so a disabled action's focusable
@@ -167,9 +179,9 @@ button.ed-trig--lbl {
 	width: auto;
 	gap: 0.25rem;
 	padding: 0 0.375rem;
-	font-size: 0.75rem;
-	line-height: 1rem;
-	font-weight: 500;
+	font-size: var(--ed-fs-xs);
+	line-height: var(--ed-lh-sm);
+	font-weight: var(--ed-fw-medium);
 }
 .ed-tbb:hover,
 .ed-trig:hover,
@@ -203,10 +215,10 @@ button.ed-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 0.375rem;
-	line-height: 1rem;
+	gap: var(--ed-gap);
+	line-height: var(--ed-lh-sm);
 	border-radius: var(--ed-radius-md);
-	font-weight: 500;
+	font-weight: var(--ed-fw-medium);
 	white-space: nowrap;
 	transition:
 		var(--ed-transition-quick),
@@ -216,8 +228,14 @@ button.ed-btn {
    out-specifies a bare class.
 
    ON THE REPEATED `background: var(--ed-accent-bg); color: var(--ed-accent-fg);`
-   PAIR: it appears in ~9 hover/active blocks across all three modules and has
-   deliberately NOT been collapsed into one shared selector list. Collecting
+   PAIR: it appears in 20 hover/active blocks across all three modules (8 here, 1
+   in editor-prose.css, 11 in editor-floating.css) plus a 12th in the slash
+   popup's own scoped sheet, and has deliberately NOT been collapsed into one
+   shared selector list. That fourth file is the argument rather than a
+   counterexample: it could not JOIN such a list even if one existed, because it
+   cannot import the chrome. The count is written out rather than approximated
+   because it has rotted in both directions before — it said "~9 … across all
+   three modules" when the figure was 11 across three plus a fourth. Collecting
    them would move each block out of its own file's position, and this module
    depends on source order in ways its own comments name — `.code-lang-menu`
    after `.ed-panel--menu`, `button.ed-danger` after the shared icon-square
@@ -244,7 +262,7 @@ button.ed-btn--sm {
 button.ed-btn--xs {
 	height: 1.625rem;
 	padding: 0 0.5rem;
-	font-size: 0.75rem;
+	font-size: var(--ed-fs-xs);
 }
 button.ed-btn--xs.ed-btn--outline {
 	border: 1px solid var(--ed-muted-fg);
@@ -307,7 +325,7 @@ button.ed-btn--find {
 	flex-shrink: 0;
 	padding: 0 0.625rem;
 	font-size: 0.8125rem;
-	font-weight: 500;
+	font-weight: var(--ed-fw-medium);
 }
 button.ed-btn--icon {
 	width: 2rem;
@@ -320,7 +338,13 @@ button.ed-btn--icon:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
-.ed-btn:disabled {
+/* `button.` prefixed like every other `ed-btn*` rule, and it was the ONE
+   exception — so the note above it ("applies to every `ed-btn*` … button rule
+   below") was false in a single place, in a file whose whole discipline is that a
+   comment is a claim. It won anyway: (0,2,0) over the (0,1,1) base, so the
+   disabled dimming applied either way and the omission had no symptom, which is
+   exactly why it survived. */
+button.ed-btn:disabled {
 	opacity: var(--ed-disabled-opacity);
 	cursor: not-allowed;
 }
@@ -344,7 +368,7 @@ button.ed-linkcard-act.ed-danger {
 	border: 1px solid var(--ed-border);
 	border-radius: var(--ed-radius-md);
 	padding: 0 0.5rem;
-	font-size: 0.875rem;
+	font-size: var(--ed-fs-sm);
 	background: transparent;
 	color: var(--ed-fg);
 }
@@ -445,6 +469,17 @@ button.ed-linkcard-act.ed-danger {
 .ed-sep--tight {
 	margin: 0 2px;
 }
+/* The tall variant, for a row whose neighbours are taller than a 1rem bar (the
+   palette's swatch grid, whose buttons are 1.5rem). This was a SECOND NAME for
+   the same rule — `.ed-vsep`, in editor-floating.css, one call site — and it is
+   worth recording that it also disagreed about the margin: `.ed-vsep` declared
+   none, so the "None" button beside the swatches sat butt against the divider
+   while every other separator in the module was spaced. The spacing is the
+   correct reading of a separator, so the modifier inherits it rather than
+   cancelling it, and a third spelling is now inexpressible. */
+.ed-sep--lg {
+	height: 1.25rem;
+}
 /* Narrow viewports (≤720px): wrap the toolbar instead of horizontal
    scrolling — every control stays visible without a scrollbar gesture, at
    the cost of a taller sticky bar (the --ed-header-h clamp already accounts
@@ -452,18 +487,27 @@ button.ed-linkcard-act.ed-danger {
    wrapped row). Separators hide when wrapped so a row never starts with a
    dangling rule. */
 @media (max-width: 720px) {
-	.ed-tb {
-		flex-wrap: wrap;
-		overflow-x: visible;
-	}
 	/* Scoped to the toolbar, which is the ONLY surface that wraps. These
 	   classes are shared: ContextBubble (the danger group AND the whole table
 	   section), TableHandles and FindPanel all render separators, none of them
 	   wrap, and the context/table bubbles are exactly the narrow pills most
 	   likely to be under 720px. An unscoped rule here stripped the group
-	   separators from all three on every phone. */
-	.ed-tb .ed-sep,
-	.ed-tb .ed-sep--tight {
+	   separators from all three on every phone.
+
+	   The `.tiptap-wrap` prefix is the scope contract at the top of
+	   editor-floating.css, applied to this file too. The separator rules were
+	   already safe by DESCENDANT — `.ed-tb .ed-sep` cannot reach another
+	   surface's separators, which is why the shipped regression needed the
+	   unscoped `.ed-sep` form that has since gone — while the subject itself
+	   was not: a bare `.ed-tb` matches any element carrying the class, in a
+	   host's page as much as in the editor. This comment used to say "Scoped"
+	   and meant only the descendant half. */
+	.tiptap-wrap .ed-tb {
+		flex-wrap: wrap;
+		overflow-x: visible;
+	}
+	.tiptap-wrap .ed-tb .ed-sep,
+	.tiptap-wrap .ed-tb .ed-sep--tight {
 		display: none;
 	}
 }
@@ -482,9 +526,9 @@ button.ed-linkcard-act.ed-danger {
 	display: flex;
 	min-width: 0;
 	align-items: center;
-	gap: 0.375rem;
+	gap: var(--ed-gap);
 	padding: 0.375rem 0.5rem 2px;
-	font-size: 0.75rem;
+	font-size: var(--ed-fs-xs);
 	color: var(--ed-destructive);
 }
 .ed-imgstatus .ed-grow {

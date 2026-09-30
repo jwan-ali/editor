@@ -3,7 +3,8 @@ import type { Editor } from '@tiptap/core';
 import { mergeOrSplit } from './table-handles';
 import { isSafeHref, openInNewTab } from './link-url';
 import { copyText } from './clipboard';
-import { editorMount, selectElement, deleteImageAtElement } from './menu-dom';
+import { PALETTE_IDS, type PaletteId } from './constants';
+import { deleteImageAtElement, editorMount, focusedChain, selectElement } from './menu-dom';
 import {
 	ArrowUpRight,
 	Bold,
@@ -197,7 +198,26 @@ export type ContextMenuAction = {
 	icon?: Component;
 	run?: (ctx: ContextMenuActionCtx) => void | boolean | Promise<boolean>;
 	hook?: 'editLink' | 'bubbleLink' | 'editImage';
-	palette?: 'color' | 'highlight';
+	/**
+	 * Render this action as a trigger for one of the four palette panels.
+	 *
+	 * All FOUR, not the two the type used to allow. It said
+	 * `'color' | 'highlight'` while `PALETTE_IDS` — the tuple this module's own
+	 * vocabulary is built from — also contains `ctxColor`/`ctxHighlight`, and the
+	 * runtime check right below rejected anything but the first two. So a host
+	 * registering a *bubble* palette action, which is the case a context action
+	 * most obviously is, was refused by both the type and the guard, and the
+	 * bubble's own render ladder only matched the two toolbar names. The pair is
+	 * not a coincidence: the `ctx*` ids exist because a bubble must not displace
+	 * the panel-slot toolbar form, so an action rendered IN a bubble has to open
+	 * the `ctx*` one.
+	 *
+	 * `PaletteId` is the derived type, so a fifth palette fails to compile here,
+	 * fails the guard, and — because the bubble's ladder is keyed off the same
+	 * record below — is reported at render time rather than silently rendering no
+	 * trigger.
+	 */
+	palette?: PaletteId;
 	/** Destructive action: renders with danger styling + a preceding divider. */
 	danger?: boolean;
 	/** Non-mutating action: still dispatches on a non-editable (readonly)
@@ -207,6 +227,27 @@ export type ContextMenuAction = {
 	readonlySafe?: boolean;
 };
 
+/**
+ * "May this action run on a non-editable editor?" — ONE definition of the
+ * readonly gate.
+ *
+ * It had three copies that each derived the answer independently, and the two
+ * shapes of that derivation are not the same question: `runContextAction` and
+ * `runMenuAction` test the live editor at DISPATCH time, while
+ * `resolveMenuActions` filters a list at RENDER time and additionally warns per
+ * dropped id. So all three are needed and none is redundant — but a fourth
+ * spelling is a fourth place to forget the flag, and the failure is quiet in the
+ * dispatch halves: an action dropped where nothing is rendered looks identical
+ * to an action that was never registered.
+ *
+ * Kept beside the field it reads, per the same rule as the palette vocabulary:
+ * a predicate that has to be imported from a second module to check a second
+ * module's type is one refactor away from being wrong in one of them.
+ */
+export function actionAllowedInReadonly(action: Pick<ContextMenuAction, 'readonlySafe'>): boolean {
+	return action.readonlySafe === true;
+}
+
 // The copy actions dispatch through `copyText` (./clipboard) — the same helper
 // `$lib/editor/pure` exports for host copy buttons, so the async Clipboard API
 // + shadow-root-safe execCommand fallback lives in one place.
@@ -214,6 +255,19 @@ export type ContextMenuAction = {
 // Link/image actions act on the hovered element via the DOM→caret helpers in
 // menu-dom.ts (selectElement / deleteImageAtElement + the shared editorMount).
 
+/**
+ * The action registry. **Exported for this module's own tests, which need an
+ * observation point** — they assert what a built-in id resolves to, that an
+ * entry is frozen, and that a stack unwinds in registration order, none of which
+ * is reachable through `lookupContextAction` alone.
+ *
+ * So the export is real but the EXPOSURE is not: it is on no barrel, and the
+ * comment twenty lines below states the policy it sits next to — "only the
+ * entries are sealed". An export is a second way in that the policy did not
+ * acknowledge, and a host that reached it could assign over a sealed map and
+ * change every later instance. `surface.test.ts` fences it off both barrels, so
+ * "not on any barrel" is checked rather than asserted here.
+ */
 export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 	open: {
 		id: 'open',
@@ -267,7 +321,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 			if (!el) return false;
 			// Guarded: a detached anchor must not clear the caret's link.
 			if (!selectElement(editor, el)) return false;
-			return editor.chain().focus().extendMarkRange('link').unsetLink().run();
+			return focusedChain(editor).extendMarkRange('link').unsetLink().run();
 		}
 	},
 	editImage: { id: 'editImage', label: 'Edit alt text', icon: Pencil, hook: 'editImage' },
@@ -285,58 +339,58 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'addRowBefore',
 		label: 'Insert row above',
 		icon: ChevronUp,
-		run: ({ editor }) => editor.chain().focus().addRowBefore().run()
+		run: ({ editor }) => focusedChain(editor).addRowBefore().run()
 	},
 	addRowAfter: {
 		id: 'addRowAfter',
 		label: 'Insert row below',
 		icon: ChevronDown,
-		run: ({ editor }) => editor.chain().focus().addRowAfter().run()
+		run: ({ editor }) => focusedChain(editor).addRowAfter().run()
 	},
 	addColumnBefore: {
 		id: 'addColumnBefore',
 		label: 'Insert column left',
 		icon: ChevronLeft,
-		run: ({ editor }) => editor.chain().focus().addColumnBefore().run()
+		run: ({ editor }) => focusedChain(editor).addColumnBefore().run()
 	},
 	addColumnAfter: {
 		id: 'addColumnAfter',
 		label: 'Insert column right',
 		icon: ChevronRight,
-		run: ({ editor }) => editor.chain().focus().addColumnAfter().run()
+		run: ({ editor }) => focusedChain(editor).addColumnAfter().run()
 	},
 	deleteRow: {
 		id: 'deleteRow',
 		label: 'Delete row',
 		icon: Trash2,
 		danger: true,
-		run: ({ editor }) => editor.chain().focus().deleteRow().run()
+		run: ({ editor }) => focusedChain(editor).deleteRow().run()
 	},
 	deleteColumn: {
 		id: 'deleteColumn',
 		label: 'Delete column',
 		icon: Trash2,
 		danger: true,
-		run: ({ editor }) => editor.chain().focus().deleteColumn().run()
+		run: ({ editor }) => focusedChain(editor).deleteColumn().run()
 	},
 	deleteTable: {
 		id: 'deleteTable',
 		label: 'Delete table',
 		icon: Table2,
 		danger: true,
-		run: ({ editor }) => editor.chain().focus().deleteTable().run()
+		run: ({ editor }) => focusedChain(editor).deleteTable().run()
 	},
 	toggleHeaderRow: {
 		id: 'toggleHeaderRow',
 		label: 'Toggle header row',
 		icon: PanelTop,
-		run: ({ editor }) => editor.chain().focus().toggleHeaderRow().run()
+		run: ({ editor }) => focusedChain(editor).toggleHeaderRow().run()
 	},
 	toggleHeaderColumn: {
 		id: 'toggleHeaderColumn',
 		label: 'Toggle header column',
 		icon: PanelLeft,
-		run: ({ editor }) => editor.chain().focus().toggleHeaderColumn().run()
+		run: ({ editor }) => focusedChain(editor).toggleHeaderColumn().run()
 	},
 	// One smart action: merges when several cells are selected, splits a
 	// merged cell otherwise (see mergeOrSplit in table-handles.ts). The label
@@ -352,25 +406,25 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		id: 'bold',
 		label: 'Bold',
 		icon: Bold,
-		run: ({ editor }) => editor.chain().focus().toggleBold().run()
+		run: ({ editor }) => focusedChain(editor).toggleBold().run()
 	},
 	italic: {
 		id: 'italic',
 		label: 'Italic',
 		icon: Italic,
-		run: ({ editor }) => editor.chain().focus().toggleItalic().run()
+		run: ({ editor }) => focusedChain(editor).toggleItalic().run()
 	},
 	strike: {
 		id: 'strike',
 		label: 'Strikethrough',
 		icon: Strikethrough,
-		run: ({ editor }) => editor.chain().focus().toggleStrike().run()
+		run: ({ editor }) => focusedChain(editor).toggleStrike().run()
 	},
 	code: {
 		id: 'code',
 		label: 'Inline code',
 		icon: Code,
-		run: ({ editor }) => editor.chain().focus().toggleCode().run()
+		run: ({ editor }) => focusedChain(editor).toggleCode().run()
 	},
 	bubbleLink: { id: 'bubbleLink', label: 'Link', icon: LinkIcon, hook: 'bubbleLink' },
 	color: { id: 'color', label: 'Text color', palette: 'color' },
@@ -382,7 +436,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		// Marks-only (not clearNodes): the bubble acts on a text selection
 		// where unwrapping blocks/headings would surprise; the toolbar's
 		// "Clear marks and nodes" is the full reset. Labels differ on purpose.
-		run: ({ editor }) => editor.chain().focus().unsetAllMarks().run()
+		run: ({ editor }) => focusedChain(editor).unsetAllMarks().run()
 	}
 };
 Object.setPrototypeOf(contextMenuRegistry, null);
@@ -399,22 +453,20 @@ export function resolveMenuActions(
 	// is findable.
 	const section = menus[type] as MenuSectionConfig | undefined;
 	if (!section) {
-		if (import.meta.env.DEV)
-			console.warn(`Editor: missing context-menu section "${type}" — empty menu.`);
+		if (import.meta.env.DEV) console.warn(missingContextMenuWarning('section', type));
 		return actions;
 	}
 	const mode = isReadonly ? 'readonly' : 'edit';
 	const ids = section[mode] as readonly string[] | undefined;
 	if (!ids) {
-		if (import.meta.env.DEV)
-			console.warn(`Editor: missing context-menu list "${type}.${mode}" — empty menu.`);
+		if (import.meta.env.DEV) console.warn(missingContextMenuWarning('list', type, mode));
 		return actions;
 	}
 	for (const id of ids) {
 		if (seen.has(id)) continue;
 		seen.add(id);
 		const action = lookupContextAction(id);
-		if (action && isReadonly && !action.readonlySafe) {
+		if (action && isReadonly && !actionAllowedInReadonly(action)) {
 			if (import.meta.env.DEV)
 				console.warn(
 					`Editor: readonly context-menu action "${id}" is not readonly-safe — dropped.`
@@ -443,12 +495,37 @@ const builtInActions = new Map(Object.entries(contextMenuRegistry));
  *
  * `Object.hasOwn` rather than a bare `registry[id]` truthiness test, so a
  * prototype key (`toString`, `constructor`) can never resolve to an action.
- * Five call sites spelled this themselves — `resolveMenuActions`, the dispatch
- * surface, and the table-handle band's two resolvers — which is how the same
- * lookup ended up with two different miss behaviours.
+ * Four call sites spelled this themselves — `resolveMenuActions`, the dispatch
+ * surface, and the table-handle band's resolver — which is how the same lookup
+ * ended up with two different miss behaviours.
+ *
+ * The counts and the shape here are the CURRENT tree, and both were stale: it
+ * said five sites and named "the band's two resolvers", describing a tree from
+ * before `resolveBandActions` and `bubbleButtons` were merged into one. A reader
+ * auditing the claim hunts for a second resolver that does not exist, which is
+ * the 16th pass's cost of a rotted count.
  */
 export function lookupContextAction(id: string): ContextMenuAction | undefined {
 	return Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
+}
+
+/**
+ * The DEV warning for a host config that names a section or a mode list the
+ * module does not have. One builder for both, because they are one fault — the
+ * config is incomplete — and the only difference is which half of the path is
+ * missing. They were two inline literals beside the two exported builders below,
+ * so the file's own convention ("a literal spelled here would have the dispatch
+ * surface and the menu resolver report the same mistake in two dialects") was
+ * broken in the one file that states it.
+ */
+export function missingContextMenuWarning(
+	what: 'section' | 'list',
+	type: string,
+	mode?: string
+): string {
+	return mode === undefined
+		? `Editor: missing context-menu ${what} "${type}" — empty menu.`
+		: `Editor: missing context-menu ${what} "${type}.${mode}" — empty menu.`;
 }
 
 /**
@@ -545,12 +622,17 @@ export function registerContextAction(action: ContextMenuAction): () => void {
 	) {
 		throw new Error('Editor: registerContextAction has an unknown hook.');
 	}
+	// Checked against the TUPLE, not a name list: a fifth palette is then one
+	// edit rather than three, and the list cannot name one the tuple does not
+	// have (which is what made a `Extract<…, 'color' | 'highlight'>` type plus a
+	// two-value guard the wrong shape — `Extract` silently excluded a new id
+	// without erroring, which is the 12th pass's `GROUP_ORDER` finding one file
+	// over).
 	if (
 		action.palette !== undefined &&
-		action.palette !== 'color' &&
-		action.palette !== 'highlight'
+		!(PALETTE_IDS as readonly string[]).includes(action.palette)
 	) {
-		throw new Error('Editor: registerContextAction has an unknown palette.');
+		throw new Error(`Editor: registerContextAction has an unknown palette "${action.palette}".`);
 	}
 	// ONE stack per id, and the registry entry is always its TOP.
 	//

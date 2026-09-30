@@ -18,8 +18,24 @@ export const VIEWPORT_MARGIN_PX = 8;
  * never returns a negative or NaN coordinate. Non-finite inputs fall back to
  * the margin instead of producing `NaNpx` (which would hide the surface).
  */
+/**
+ * "Are all of these finite?", for the six placement guards below.
+ *
+ * The file is where the module's whole viewport contract is visible, and it
+ * spelled the same predicate fifteen times across five guards, each time
+ * re-listing its own operands. The FALLBACKS are genuinely per-surface — a
+ * margin, a centre point, a flip, the layout viewport — and they stayed. The
+ * predicate is one question, so it is one function.
+ *
+ * Named `allFinite` rather than `isFinite` so a call site cannot be misread as
+ * the single-argument builtin it shadows, and it is spread rather than a
+ * fixed-arity function because the guards genuinely differ in how many operands
+ * they check.
+ */
+const allFinite = (...values: number[]): boolean => values.every(Number.isFinite);
+
 export function clampLeft(left: number, width: number, viewportWidth: number): number {
-	if (!Number.isFinite(left) || !Number.isFinite(width) || !Number.isFinite(viewportWidth)) {
+	if (!allFinite(left, width, viewportWidth)) {
 		return VIEWPORT_MARGIN_PX;
 	}
 	if (width + VIEWPORT_MARGIN_PX * 2 >= viewportWidth) return VIEWPORT_MARGIN_PX;
@@ -59,9 +75,25 @@ export function clampLeft(left: number, width: number, viewportWidth: number): n
  * below gives for the same question, on the same surface.
  */
 export function clampCenter(centerX: number, width: number, viewportWidth: number): number {
-	if (!Number.isFinite(centerX) || !Number.isFinite(width) || !Number.isFinite(viewportWidth)) {
-		return Number.isFinite(width) ? VIEWPORT_MARGIN_PX + width / 2 : VIEWPORT_MARGIN_PX;
-	}
+	// ONLY `width` is load-bearing, and the other two terms were not carrying
+	// their weight. Worked through:
+	//
+	//   - `centerX` non-finite: `clampLeft(NaN, …)` already returns the margin, so
+	//     the round trip gives `margin + width / 2` — the same answer the guard
+	//     returns.
+	//   - `viewportWidth` non-finite: `clampLeft(…, NaN)` likewise returns the
+	//     margin, for the same reason.
+	//   - `width` non-finite: the guard returns `margin`, and WITHOUT it the
+	//     round trip computes `margin + NaN / 2` = `NaN`. Different.
+	//
+	// So the two redundant terms agreed with the guard only because `clampLeft`
+	// carries the SAME fallback — the answers are coupled by a repeated condition
+	// rather than by the single `clampLeft` call the note above credits, which
+	// means changing `clampLeft`'s fallback silently changes this one too. Narrowing
+	// the guard to the term that decides it is what makes that coupling visible
+	// rather than incidental; the parity is a property of `clampLeft`, not of a
+	// duplicated list.
+	if (!allFinite(width)) return VIEWPORT_MARGIN_PX;
 	return clampLeft(centerX - width / 2, width, viewportWidth) + width / 2;
 }
 
@@ -81,13 +113,7 @@ export function attachBelowOrFlipAbove(
 	viewportHeight: number,
 	gap: number
 ): number {
-	if (
-		!Number.isFinite(rect.top) ||
-		!Number.isFinite(rect.bottom) ||
-		!Number.isFinite(height) ||
-		!Number.isFinite(viewportHeight) ||
-		!Number.isFinite(gap)
-	) {
+	if (!allFinite(rect.top, rect.bottom, height, viewportHeight, gap)) {
 		return VIEWPORT_MARGIN_PX;
 	}
 	const below = rect.bottom + gap;
@@ -107,7 +133,7 @@ export function flipAboveBelow(
 	rect: { top: number; bottom: number },
 	flip: number
 ): { y: number; below: boolean } {
-	if (!Number.isFinite(rect.top) || !Number.isFinite(rect.bottom) || !Number.isFinite(flip)) {
+	if (!allFinite(rect.top, rect.bottom, flip)) {
 		return { y: VIEWPORT_MARGIN_PX, below: false };
 	}
 	const below = rect.top < flip;
@@ -166,11 +192,7 @@ export function bubbleFlipFor(
 	bubbleHeight: number,
 	viewportHeight: number = getViewport().height
 ): boolean {
-	if (
-		!Number.isFinite(openRect.bottom) ||
-		!Number.isFinite(bubbleHeight) ||
-		!Number.isFinite(viewportHeight)
-	) {
+	if (!allFinite(openRect.bottom, bubbleHeight, viewportHeight)) {
 		return false;
 	}
 	const top = openRect.top;

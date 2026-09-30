@@ -20,13 +20,25 @@ export function markdownFilename(title: string | null | undefined): string {
 	return `${safeFilenameBase(stem)}.md`;
 }
 
-/** Triggers a browser download of `markdown` as a .md file.
+/**
+ * Triggers a browser download of `markdown` as a .md file.
+ *
+ * The first parameter is a TITLE, not a filename, and it was called `filename`
+ * while being handed straight to {@link markdownFilename}, whose parameter is
+ * `title`. Nothing in the body can tell the difference — the two names are the
+ * only place the distinction exists — so a host reading this signature and
+ * passing an actual filename got `notes.txt` → `notes-txt.md`, because
+ * `markdownFilename` strips `.md`/`.markdown` and nothing else. The one
+ * production caller already passed a title, with a comment saying so, which is
+ * how the contract was carried by a caller instead of by the signature.
+ *
  * `container` is where the transient anchor mounts — pass the host's container
  * when the page runs inside a shadow root (defaults to body, same seam as
  * `pickImageFile`). Browser-only: no-op on the server (barrel-exported, so an
- * SSR `load` calling it must not throw). */
+ * SSR `load` calling it must not throw).
+ */
 export function downloadMarkdownFile(
-	filename: string,
+	title: string,
 	markdown: string,
 	container?: HTMLElement | DocumentFragment
 ): void {
@@ -37,8 +49,8 @@ export function downloadMarkdownFile(
 	try {
 		a.href = url;
 		// Sanitize: the download attribute flows into the filesystem.
-		// (`markdownFilename` strips a trailing `.md` itself — pass the raw name.)
-		a.download = markdownFilename(filename);
+		// (`markdownFilename` strips a trailing `.md` itself — pass the raw title.)
+		a.download = markdownFilename(title);
 		// The shared transient-anchor seam, same as `openInNewTab`: attached for
 		// the click (older WebKit ignores clicks on detached nodes) and removed
 		// in a `finally`, so a throwing click cannot strand it in the DOM.

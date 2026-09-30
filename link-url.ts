@@ -6,6 +6,7 @@ import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './constants';
 import { clickTransientAnchor } from './menu-dom';
 import type { Editor, JSONContent } from '@tiptap/core';
 
+import { focusedChain } from './menu-dom';
 function escapeRegExp(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -433,9 +434,7 @@ export function applyLink(
 	// documented way to clear a link, and an unallowlisted scheme must not
 	// leave a live mark behind either.
 	const removeLink = (): 'removed' | 'failed' =>
-		editor.chain().focus().extendMarkRange('link').unsetLink().run() === false
-			? 'failed'
-			: 'removed';
+		focusedChain(editor).extendMarkRange('link').unsetLink().run() === false ? 'failed' : 'removed';
 	// `safeHrefOrNull`, not a hand-rolled pair: this is the path that WRITES an
 	// `href` into the document, and the ORDER matters as much as the check —
 	// the module's stated contract is reject-then-normalize, and normalizing
@@ -489,7 +488,7 @@ export function applyLink(
 			}
 		}
 		if (collapseWS(text) !== collapseWS(current)) {
-			if (editor.chain().focus().extendMarkRange('link').run() === false) return 'failed';
+			if (focusedChain(editor).extendMarkRange('link').run() === false) return 'failed';
 			const { from, to } = editor.state.selection;
 			const content: JSONContent = {
 				type: 'text',
@@ -498,12 +497,12 @@ export function applyLink(
 			};
 			const inserted =
 				from === to
-					? editor.chain().focus().insertContent(content).run()
-					: editor.chain().focus().insertContentAt({ from, to }, content).run();
+					? focusedChain(editor).insertContent(content).run()
+					: focusedChain(editor).insertContentAt({ from, to }, content).run();
 			return inserted === false ? 'failed' : 'applied';
 		}
 	}
-	return editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run() === false
+	return focusedChain(editor).extendMarkRange('link').setLink({ href: url }).run() === false
 		? 'failed'
 		: 'applied';
 }

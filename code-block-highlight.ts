@@ -805,6 +805,11 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	// rather than the object, because that is what `listenOnVisualViewport`
 	// closes over: the object is not reachable from here, so it cannot be the
 	// thing that is re-read.
+	// Beside `releaseViewport` rather than declared at the add site: `close` is a
+	// SIBLING closure, not a nested one, so a controller declared where the
+	// listeners are added is out of its scope at the `abort()`. Both are per-open
+	// cycle state, so they belong together.
+	let menuListeners: AbortController | null = null;
 	let releaseViewport: (() => void) | null = null;
 	function schedulePosition() {
 		positionCoalescer.schedule(positionMenu);
@@ -878,13 +883,27 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		positionMenu();
 		trigger.classList.add('is-open');
 		trigger.setAttribute('aria-expanded', 'true');
-		document.addEventListener('pointerdown', onDocPointerDown, true);
-		window.addEventListener('scroll', onWindowChange, true);
-		window.addEventListener('resize', onWindowChange);
+		// ONE controller per open, aborted by `close()`. This is the surface the
+		// 14th pass found leaking two listeners per open→close cycle on a mobile
+		// engine, and the leak was never the capture (the helper owns that) — it
+		// was three hand-mirrored pairs whose removal options had to be repeated
+		// verbatim, `true` for the capture-phase two and nothing for the third. A
+		// per-open controller is right rather than a per-NODEVIEW one: this menu
+		// belongs to one open cycle.
+		menuListeners = new AbortController();
+		document.addEventListener('pointerdown', onDocPointerDown, {
+			capture: true,
+			signal: menuListeners.signal
+		});
+		window.addEventListener('scroll', onWindowChange, {
+			capture: true,
+			signal: menuListeners.signal
+		});
+		window.addEventListener('resize', onWindowChange, { signal: menuListeners.signal });
 		// Captured once, and `close()` releases that same capture: the helper
 		// owns both halves, so a mobile engine replacing the object mid-open
 		// cannot leave two live listeners per open→close cycle.
-		releaseViewport = listenOnVisualViewport(onWindowChange);
+		releaseViewport = listenOnVisualViewport(onWindowChange, undefined, menuListeners.signal);
 		// Focus the current row so arrowing starts from the active language.
 		const current = rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''));
 		current?.row.focus({ preventScroll: true });
@@ -915,9 +934,10 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// module-level memo — so dropping both is complete.
 		rows = [];
 		syncMenuSelection = () => {};
-		document.removeEventListener('pointerdown', onDocPointerDown, true);
-		window.removeEventListener('scroll', onWindowChange, true);
-		window.removeEventListener('resize', onWindowChange);
+		// Idempotent in both halves: `abort()` on an already-aborted controller is a
+		// no-op, and nulling it means a second `close()` cannot reach a dead one.
+		menuListeners?.abort();
+		menuListeners = null;
 		releaseViewport?.();
 		releaseViewport = null;
 		trigger?.classList.remove('is-open');

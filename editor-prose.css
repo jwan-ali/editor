@@ -115,12 +115,22 @@
 }
 .tiptap-wrap .tiptap pre:focus-visible {
 	outline: var(--ed-ring-outline);
+	/* 2px, and this is the ONE site in the module that is not -2px: `pre` is a
+	   scroll container, so an outset ring would be drawn half outside the visible
+	   box and clip against the scrollport. The rest of the module's ring sites
+	   (editor-chrome.css ×2, `.code-lang-opt`, `button.ed-tcell`,
+	   `button.ed-item`, the slash popup) are `-2px` — inset, so the ring hugs the
+	   control's own edge — and `editor-chrome.css:52-59` argues the shared
+	   `outline` is one ring across all of them. That claim is now written down
+	   here rather than left to be inferred: ONE `outline`, three offsets, each
+	   with a reason. Stated rather than asserted, because a ring offset is a
+	   rendering choice and jsdom evaluates none of it. */
 	outline-offset: 2px;
 }
 .tiptap-wrap .tiptap pre code {
 	background: transparent;
 	padding: 0;
-	font-size: 0.875rem;
+	font-size: var(--ed-fs-sm);
 }
 
 /* ── Code block language picker (node view) ─────── */
@@ -142,7 +152,7 @@
 	gap: 0.25rem;
 	cursor: pointer;
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
-	font-size: 0.75rem;
+	font-size: var(--ed-fs-xs);
 	line-height: 1.25rem;
 	color: var(--ed-muted-fg);
 	background: var(--ed-popover-bg);
@@ -198,8 +208,8 @@
 	/* Tight vertical rhythm for a compact, scrollable language list. */
 	min-height: 1.5rem;
 	padding: 0.25rem 0.5rem;
-	font-size: 0.75rem;
-	line-height: 1rem;
+	font-size: var(--ed-fs-xs);
+	line-height: var(--ed-lh-sm);
 	text-align: left;
 	background: transparent;
 	border: none;
@@ -211,8 +221,13 @@
 .code-lang-opt:focus-visible {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
-	outline: none;
 }
+/* No `outline: none` in the group above, where it was inert: the group's only two
+   selectors are `:hover` and `:focus-visible`, the base `.code-lang-opt` sets no
+   outline, and the rule below re-states one — so it was three lines of nothing
+   that read as a focus-suppression the next author would have to reason about.
+   The two sibling ring sites (button.ed-tcell, button.ed-item) never paired
+   their selectors, and this one now matches. */
 .code-lang-opt:focus-visible {
 	outline: var(--ed-ring-outline);
 	outline-offset: -2px;
@@ -403,7 +418,7 @@
 	width: 100%;
 	border-collapse: collapse;
 	margin: 1rem 0;
-	font-size: 0.875rem;
+	font-size: var(--ed-fs-sm);
 }
 .tiptap-wrap .tiptap th,
 .tiptap-wrap .tiptap td {
@@ -506,36 +521,42 @@
 /* Decorations from the FindAndReplace extension; amber = any match,
    deeper = current. Plain rgb first (older webviews), color-mix over the
    dedicated find tokens second — `--ed-amber` is the body TEXT amber, not a
-   highlight tint, and its value is a different hue in each theme. The plain
-   rgb lines are the light branch's tokens, matching the light rules above
-   and the dark block below. */
+   highlight tint, and its value is a different hue in each theme.
+
+   The plain rgb lines read `--ed-find-rgb`, the CHANNEL triplet of the same
+   two theme tokens, so there is no literal here to fall out of step with
+   `--ed-find-match`. They used to be eight hardcoded `rgb(245 158 11 / α)` /
+   `rgb(251 191 36 / α)` pairs — invisible to `placement.test.ts`, whose
+   fallback fence only reads `var(--ed-*, <fallback>)` — so a hue change moved
+   the color-mix line and left the fallback behind it, in precisely the
+   color-mix-less webview the fallback exists to serve. */
 .tiptap-wrap .find-and-replace-result {
 	border-radius: var(--ed-radius-xs, 0.125rem);
-	background: rgb(245 158 11 / 0.35);
+	background: rgb(var(--ed-find-rgb) / 0.35);
 	background: color-mix(in srgb, var(--ed-find-match) 35%, transparent);
-	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.45);
+	box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.45);
 	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 45%, transparent);
 }
 .tiptap-wrap .find-and-replace-result-current {
 	border-radius: var(--ed-radius-xs, 0.125rem);
-	background: rgb(245 158 11 / 0.7);
+	background: rgb(var(--ed-find-rgb) / 0.7);
 	background: color-mix(in srgb, var(--ed-find-current) 70%, transparent);
-	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.85);
+	box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.85);
 	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 85%, transparent);
 }
 /* Dark: stronger alpha + dark text stays legible over code/pre surfaces. */
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result,
 .tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result {
-	background: rgb(245 158 11 / 0.45);
+	background: rgb(var(--ed-find-rgb) / 0.45);
 	background: color-mix(in srgb, var(--ed-find-match) 45%, transparent);
-	box-shadow: 0 0 0 1px rgb(245 158 11 / 0.6);
+	box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.6);
 	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 60%, transparent);
 }
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result-current,
 .tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result-current {
-	background: rgb(251 191 36 / 0.85);
+	background: rgb(var(--ed-find-rgb) / 0.85);
 	background: color-mix(in srgb, var(--ed-find-current) 85%, transparent);
-	box-shadow: 0 0 0 1px rgb(251 191 36 / 1);
+	box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 1);
 	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 100%, transparent);
 	color: var(--ed-on-tint);
 }

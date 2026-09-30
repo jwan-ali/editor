@@ -12,6 +12,7 @@ import type { Editor } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
 import { liveEditor } from './panel-focus';
 import {
+	actionAllowedInReadonly,
 	contextActionFailedMessage,
 	lookupContextAction,
 	missingContextTypeWarning,
@@ -20,6 +21,7 @@ import {
 } from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
 
+import { focusedChain } from './menu-dom';
 /** Dispatch + read seam as a bound prop: void callbacks report `true`/`false`,
  * value callbacks propagate their value (`false` when no editor was ready).
  * One type for the five components that take it as a prop, and for
@@ -64,6 +66,53 @@ export function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
 }
 
 /**
+ * Settle an action result — THE ladder from "the action returned" to "did it
+ * work", for every surface that dispatches one.
+ *
+ * `false` is a DECLINE (the action ran and said no: unsafe-Open, a declined
+ * copy) and needs nothing said about it. A REJECTION is a fault, so it is
+ * logged through the same {@link contextActionFailedMessage} the synchronous
+ * throw uses, and folded to `false` so the four callers cannot each invent
+ * their own answer.
+ *
+ * It exists because the ladder had four hand-copies in three dialects, and the
+ * drift was not hypothetical: two logged, one awaited raw, and one swallowed
+ * the rejection in a bare `catch { return; }` that also returned *past* its
+ * teardown — so a rejecting host-registered async action left a floating
+ * surface mounted with focus on `<body>` and no breadcrumb. The one that
+ * awaited raw was worse still: it had no rejection handler anywhere, so the
+ * same host action produced an UNHANDLED REJECTION. A rule applied in four
+ * places is four chances to apply it three times, which is the 13th pass's
+ * whole subject.
+ *
+ * `onOk` runs on the resolved path only — a rejection must not close a panel
+ * or clear a form, because the action did not report success. It receives the
+ * normalized boolean and returns what the caller should hand back, which is how
+ * `runMenuAction` threads its `finish` through without re-spelling the
+ * `.then` pair.
+ *
+ * Never rejects. That is the property callers depend on, and it is why the
+ * surfaces can `await` it without a `try`.
+ */
+export function settleActionResult(
+	id: string,
+	result: void | boolean | PromiseLike<unknown>,
+	onOk?: (ok: boolean) => boolean
+): boolean | Promise<boolean> {
+	const finish = (raw: unknown): boolean => {
+		const ok = raw !== false;
+		return onOk ? onOk(ok) : ok;
+	};
+	if (isPromiseResult(result)) {
+		return Promise.resolve(result).then(finish, (error: unknown) => {
+			console.error(contextActionFailedMessage(id), error);
+			return false;
+		});
+	}
+	return finish(result);
+}
+
+/**
  * Dispatch a context-menu registry action by id. Returns the action's result
  * (`false` for unknown ids / missing editors / unsafe-URL rejects; `true`
  * for void dispatches; the Promise for async copy actions). Callers ignoring
@@ -98,7 +147,7 @@ export function runContextAction(
 	if (!action.run) return false;
 	const live = liveEditor(editor);
 	if (!live) return false;
-	if (live.isEditable === false && !action.readonlySafe) return false;
+	if (live.isEditable === false && !actionAllowedInReadonly(action)) return false;
 	// Anchor-bearing dispatches must name their target type — dev-warn so new
 	// anchors don't hide behind the fallback below. Production still
 	// dispatches with an anchor-derived fallback (href → link, src → image,
@@ -144,20 +193,13 @@ export function runContextAction(
 		// returns a Promise): void means dispatched. Matches context-menu
 		// state's `runMenuAction` contract so both dispatch paths agree.
 		//
-		// The REJECTION arm is a fault, not a decline, so it is logged — the
-		// synchronous throw on the line below is, and a host-registered async
-		// action (an upload, a copy) that rejects is exactly the case a silent
-		// `false` hides. Both arms share `contextActionFailedMessage` with
-		// `runMenuAction`, so one string covers both surfaces and both timings.
-		if (isPromiseResult(result))
-			return Promise.resolve(result).then(
-				(ok) => ok !== false,
-				(error: unknown) => {
-					console.error(contextActionFailedMessage(id), error);
-					return false;
-				}
-			);
-		return result !== false;
+		// `settleActionResult`, the shared ladder: the REJECTION arm is a fault,
+		// not a decline, so it is logged — the synchronous throw below is, and a
+		// host-registered async action (an upload, a copy) that rejects is exactly
+		// the case a silent `false` hides. One string covers both surfaces and
+		// both timings, and the four call sites can no longer disagree about
+		// which half logs.
+		return settleActionResult(id, result);
 	} catch (error) {
 		console.error(contextActionFailedMessage(id), error);
 		return false;
@@ -176,7 +218,7 @@ function applyMark(
 	if (editor?.isEditable === false || (hex !== null && !isSafeCssColor(hex))) return false;
 	return (
 		withEditor(editor, (e) => {
-			const chain = e.chain().focus();
+			const chain = focusedChain(e);
 			return hex ? set(chain, hex) : unset(chain);
 		}) !== false
 	);

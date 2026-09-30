@@ -84,7 +84,7 @@
 			></button>
 		{/each}
 	</div>
-	<span class="ed-vsep" aria-hidden="true"></span>
+	<span class="ed-sep ed-sep--lg" aria-hidden="true"></span>
 	<button
 		type="button"
 		class="ed-clear"

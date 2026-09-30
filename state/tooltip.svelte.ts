@@ -1,5 +1,5 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
-import { composedElementFromEvent } from '../menu-dom';
+import { composedElementFromEvent, isDetached } from '../menu-dom';
 import {
 	clampCenter,
 	getViewport,
@@ -108,7 +108,7 @@ export function createTooltipState(
 	}
 
 	function placeTip(el: HTMLElement) {
-		if (!el.isConnected) return;
+		if (isDetached(el)) return;
 		const rect = el.getBoundingClientRect();
 		const below = rect.top < TOOLTIP_FLIP_PX;
 		// Centered x, clamped so the pill never runs off-screen. Width is
@@ -139,7 +139,7 @@ export function createTooltipState(
 	function reclampTip(measuredWidth: number) {
 		const current = tip;
 		const target = tipTarget;
-		if (!current || !target || !target.isConnected) return;
+		if (!current || !target || isDetached(target)) return;
 		if (!Number.isFinite(measuredWidth) || measuredWidth <= 0) return;
 		const rect = target.getBoundingClientRect();
 		const width = Math.min(measuredWidth, TOOLTIP_MAX_WIDTH_PX);
@@ -169,7 +169,7 @@ export function createTooltipState(
 			return;
 		}
 		tipTimer.set(() => {
-			if (!tipTarget || !tipTarget.isConnected) return;
+			if (!tipTarget || isDetached(tipTarget)) return;
 			placeTip(tipTarget);
 		}, delay);
 	}
@@ -181,6 +181,48 @@ export function createTooltipState(
 		tip = null;
 	}
 
+	/**
+	 * The `[data-tip]` ancestor of whatever the event happened on, or `null`.
+	 *
+	 * The composed `closest()` walk is the whole reason this is a function: inside
+	 * a shadow root the ambient read would return the shadow HOST, which carries no
+	 * `data-tip`, and both the hover and the focus path would silently stop finding
+	 * tips. It was written out in both, which is how one of them could gain a fix
+	 * the other did not.
+	 */
+	function tipTargetFrom(e: Event): HTMLElement | null {
+		return composedElementFromEvent(e)?.closest?.('[data-tip]') as HTMLElement | null;
+	}
+
+	/**
+	 * Move the tip to `el`, or hide it when there is nothing to point at.
+	 *
+	 * `hideOnNull` is a real difference between the two callers, not a
+	 * convenience, and the first version of this function erased it and shipped a
+	 * regression: it returned early on a null target, so a `pointerover` on a
+	 * non-tip element stopped HIDING an open tip. The two genuinely differ —
+	 *
+	 *   - pointerover with no `[data-tip]` under it means the pointer left every
+	 *     tip-bearing element, so the tip must go. The old hover path got this for
+	 *     free: `el === tipTarget` compares two nullables, so null-vs-target fell
+	 *     through to the hide.
+	 *   - focusin with no `[data-tip]` under it means focus moved to something
+	 *     that simply has no tip, which says nothing about whether the visible one
+	 *     is still the right answer.
+	 *
+	 * So the difference is a named argument at the call site rather than two
+	 * functions that happen to diverge — which is what let the focus path's
+	 * `!el ||` grow where the hover path's did not.
+	 */
+	function retargetTip(el: HTMLElement | null, delay: number, hideOnNull: boolean): void {
+		// The load-bearing line: it keeps a pointer crossing WITHIN one control from
+		// restarting the delay, and it makes null-vs-null a no-op in both callers.
+		if (el === tipTarget) return;
+		if (!el && !hideOnNull) return;
+		hideTip();
+		if (el) showTipFor(el, delay);
+	}
+
 	function onDocPointerOver(e: PointerEvent) {
 		// Touch has no hover: a tap can otherwise schedule a tip that fires
 		// after the tap already activated the control.
@@ -188,10 +230,7 @@ export function createTooltipState(
 			hideTip();
 			return;
 		}
-		const el = composedElementFromEvent(e)?.closest?.('[data-tip]') as HTMLElement | null;
-		if (el === tipTarget) return;
-		hideTip();
-		if (el) showTipFor(el);
+		retargetTip(tipTargetFrom(e), TOOLTIP_DELAY_MS, true);
 	}
 
 	function onDocPointerDown(e: PointerEvent) {
@@ -203,13 +242,10 @@ export function createTooltipState(
 		// A tap that just activated a control must not flash its tooltip on
 		// the focus that follows, so focus inside the quiet window is silent.
 		if (Date.now() - lastTouchPointerDown < TOUCH_FOCUS_QUIET_MS) return;
-		const el = composedElementFromEvent(e)?.closest?.('[data-tip]') as HTMLElement | null;
-		if (!el || el === tipTarget) return;
-		// Keyboard focus shows immediately (hover keeps the delay): waiting
-		// 450ms after Tab leaves keyboard users without feedback, and the
-		// old path showed the previous target until the new delay elapsed.
-		hideTip();
-		showTipFor(el, 0);
+		// Keyboard focus shows immediately (hover keeps the delay): waiting 450ms
+		// after Tab leaves keyboard users without feedback, and the old path showed
+		// the previous target until the new delay elapsed.
+		retargetTip(tipTargetFrom(e), 0, false);
 	}
 
 	function onDocFocusOut(e: FocusEvent) {

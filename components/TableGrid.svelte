@@ -4,7 +4,7 @@
 	// constants ride along here because the labels derive from them, and
 	// Svelte forbids re-declaring a module binding in the instance script —
 	// which can still read both.
-	import { TABLE_GRID_CELLS, TABLE_GRID_SIZE } from '../state/table-grid.svelte';
+	import { TABLE_GRID_CELLS, TABLE_GRID_SIZE, gridCellSelector } from '../state/table-grid.svelte';
 
 	/**
 	 * Pre-built `aria-label` strings, one per cell. A diagonal pointer sweep
@@ -56,7 +56,7 @@
 	// open keeps focus on the trigger. Stated as "on open" this read as an
 	// unconditional promise the helper does not keep.
 	onMount(() => {
-		focusPanelOnOpen(grid.tableGridEl, panel.openTriggerEl, '[data-row="1"][data-col="1"]');
+		focusPanelOnOpen(grid.tableGridEl, panel.openTriggerEl, gridCellSelector(1, 1));
 	});
 </script>
 

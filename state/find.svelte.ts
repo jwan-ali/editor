@@ -267,15 +267,11 @@ export function createFindState(opts: {
 			commitFindTerm(next, { onReject: () => (findRegex = !next), skipEmptyTerm: true });
 			return;
 		}
+		// `refuseIfNew`, not `refuseIfStands`: a case/whole-word toggle acts on a
+		// FLAG, and a stale pattern error (which is about the TERM) is no reason to
+		// refuse it. It still declines to CLEAR the error — see the tail.
 		const hadPatternError = findPatternError;
-		flushFindTerm();
-		if (!hadPatternError && findPatternError) return;
-		// AFTER the flush, for the same reason `withFindCommand` reads its
-		// snapshot there: `editor.commands` freezes the plugin state it is built
-		// over, so a snapshot taken before the flush dispatches its
-		// `setPluginMeta` onto a transaction rooted in the pre-flush state — one
-		// transaction behind, and a throw if the document moved under it.
-		const cmds = findCommands();
+		const cmds = flushForCommand(false, 'refuseIfNew');
 		if (!cmds) return;
 		if (option === 'case') {
 			findCaseSensitive = !findCaseSensitive;
@@ -284,9 +280,60 @@ export function createFindState(opts: {
 			findWholeWord = !findWholeWord;
 			cmds.setWholeWord(findWholeWord);
 		}
-		if (hadPatternError) return;
-		findPatternError = false;
 		afterFindCommand();
+		// A stale error is left standing even though the toggle acted: the bar is
+		// still showing an invalid TERM, and clearing the message because a
+		// different control was pressed would hide a problem the user still has.
+		if (hadPatternError) findPatternError = true;
+	}
+
+	/**
+	 * The prologue BOTH command paths share, and the one place its two policies
+	 * are written down.
+	 *
+	 * Five statements appeared in two places, in a different order, with one
+	 * clause REVERSED between them — and the difference is real, which is why it
+	 * is a parameter rather than erased:
+	 *
+	 *   - `withFindCommand` (step / replace / replace-all) refuses while a pattern
+	 *     error STANDS after the flush. It does NOT care whether the error was
+	 *     there before: a user who has just fixed the term must be able to step
+	 *     into the results they can now see, which is the whole point of flushing
+	 *     first.
+	 *   - `toggleFindOption` (the case / whole-word toggles) acts anyway, and
+	 *     declines only if the flush PRODUCED A NEW error — a term that was
+	 *     rejected right now. An error that was already on screen is no reason to
+	 *     refuse: these act on a FLAG, which is valid input whatever the term is.
+	 *
+	 * Those are two different questions about the same flag, and the first version
+	 * of this function merged them into one `tolerateExistingError` boolean — and
+	 * shipped a regression on the way, refusing a step into results the user had
+	 * just fixed the term to reach. Hence two named policies rather than one
+	 * inverted flag.
+	 *
+	 * Returns the command handle to act on, or `null` for "do nothing" — so
+	 * neither caller has to re-derive the three guards that make it `null`.
+	 */
+	function flushForCommand(
+		requireMatch: boolean,
+		errorPolicy: 'refuseIfStands' | 'refuseIfNew'
+	): ReturnType<typeof findCommands> {
+		const hadPatternError = findPatternError;
+		flushFindTerm();
+		// AFTER the flush, for the same reason both call sites read the snapshot
+		// there: `editor.commands` freezes the plugin state it is built over, so a
+		// snapshot taken before the flush dispatches its `setPluginMeta` onto a
+		// transaction rooted in the pre-flush state — one transaction behind, and a
+		// throw if the document moved under it.
+		if (
+			errorPolicy === 'refuseIfStands' ? findPatternError : !hadPatternError && findPatternError
+		) {
+			return null;
+		}
+		const cmds = findCommands();
+		if (!cmds) return null;
+		if (requireMatch && findTotal === 0) return null;
+		return cmds;
 	}
 
 	/**
@@ -333,12 +380,10 @@ export function createFindState(opts: {
 		// defect the `requireMatch` note below says stepping must not have. The
 		// post-flush read is the current one, and it is the pair
 		// `toggleFindOption` already takes.
-		flushFindTerm();
-		if (findPatternError) return;
-		const cmds = findCommands();
+		const cmds = flushForCommand(requireMatch, 'refuseIfStands');
 		if (!cmds) return;
-		if (requireMatch && findTotal === 0) return;
 		run(cmds);
+		findPatternError = false;
 		afterFindCommand();
 	}
 
@@ -383,6 +428,28 @@ export function createFindState(opts: {
 		typeof window.matchMedia === 'function' &&
 		window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+	/**
+	 * "Is there a current match to scroll to?", as ONE predicate.
+	 *
+	 * It was written out twice inside `scrollToCurrentMatch` — once before the
+	 * frame and once inside it, which is the correct shape (the re-read is
+	 * required and documented) — and the two copies were not the same question:
+	 * the outer asked "is there a storage with a current index and some results",
+	 * the inner added a THIRD clause the outer had, "is the indexed result
+	 * actually there" (a hole in `results`, which the frame's re-read can produce
+	 * and the outer cannot). The inner also needed an `as number` cast to index
+	 * with a `number | null`, which is the compiler saying the two shapes are not
+	 * the same. One function, and the cast goes with it.
+	 *
+	 * The return is the match itself, so the caller needs no second lookup.
+	 */
+	function currentMatch(s: FindStorage | null) {
+		if (!s) return null;
+		const index = s.currentIndex;
+		if (index == null) return null;
+		return s.results[index] ?? null;
+	}
+
 	/** Scroll behavior honoring reduced-motion (guarded: no matchMedia in SSR). */
 	function scrollBehavior(): ScrollBehavior {
 		return prefersReducedMotion ? 'auto' : 'smooth';
@@ -397,8 +464,7 @@ export function createFindState(opts: {
 		// scheduled frame that outlived the editor.
 		const editor = liveEditor(getEditor());
 		if (!containerEl || !editor) return;
-		const s = findStorage();
-		if (!s || s.currentIndex == null || s.results.length === 0) return;
+		if (!currentMatch(findStorage())) return;
 
 		// Decoration-class-free path: source from storage/coords rather than
 		// querying the current-result decoration in the DOM (which would couple
@@ -410,9 +476,7 @@ export function createFindState(opts: {
 			// must scroll to the new match, not the stale captured one.
 			// (No isConnected guard: scrolling a detached node in tests is a
 			// harmless no-op, and a detached editor scrolls nowhere visible.)
-			const inner = findStorage();
-			if (!inner || inner.currentIndex == null || inner.results.length === 0) return;
-			const fresh = inner.results[inner.currentIndex as number];
+			const fresh = currentMatch(findStorage());
 			if (!fresh) return;
 			// The frame runs after the command: a keystroke in between can
 			// leave `current.from` past the new document end (or the editor

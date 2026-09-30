@@ -1,12 +1,15 @@
 /**
  * @vitest-environment jsdom
  */
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	applyHighlight,
 	applyTextColor,
 	createEditorActions,
 	runContextAction,
+	settleActionResult,
 	withEditor
 } from './actions';
 import {
@@ -303,6 +306,136 @@ describe('runContextAction', () => {
 			error.mockRestore();
 			unregisterContextAction('__throwing');
 		}
+	});
+});
+
+describe('settleActionResult', () => {
+	// The seam the four dispatch surfaces now share. Its tests are the module's
+	// first coverage of the RULE rather than of one caller's copy of it: the
+	// copies had drifted into three dialects, and two of the four tests below are
+	// named for the drift they would each have let through.
+
+	it('is the only way a caller may settle an action result', () => {
+		// The rule, fenced. `isPromiseResult` is the NARROWING half of the ladder —
+		// it exists so a caller can tell "did this return a promise" from "did it
+		// decline", and its only reason to be reachable was so the four sites could
+		// each spell the settle themselves. Which is what happened, and they drifted
+		// into three dialects: two logged a rejection, one awaited it raw with no
+		// handler in the file, and one swallowed it in a bare `catch` that returned
+		// past its own teardown. So the narrowing half goes back inside the seam.
+		//
+		// Two files are exempt and both are re-export barrels rather than dispatch
+		// sites: `actions.ts` (the definition) and `internals.ts` (the documented
+		// host surface, where a rewiring host that is building its OWN surface
+		// legitimately wants to narrow). The exemption is asserted rather than
+		// commented, so a third file cannot join it by accident.
+		const EXEMPT = new Set(['actions.ts', 'internals.ts']);
+		const root = resolve(process.cwd(), 'src/lib/editor');
+		const offenders: string[] = [];
+		const walk = (dir: string): void => {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const full = join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full);
+					continue;
+				}
+				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
+				const rel = full.slice(root.length + 1);
+				if (EXEMPT.has(rel)) continue;
+				// Comments blanked IN PLACE so a JSDoc paragraph naming the symbol
+				// cannot report an offence.
+				readFileSync(full, 'utf8')
+					.split('\n')
+					.forEach((raw, i) => {
+						const line = raw.replace(/^\s*\/\/.*$/, '');
+						if (!/\bisPromiseResult\b/.test(line)) return;
+						offenders.push(`${rel}:${i + 1}  ${line.trim()}`);
+					});
+			}
+		};
+		walk(root);
+		expect(offenders).toEqual([]);
+		// The fence must not pass by naming a file that is not there, which is how
+		// an exemption list silently grows.
+		for (const rel of EXEMPT) {
+			expect(existsSync(join(root, rel))).toBe(true);
+		}
+	});
+
+	it('normalizes void and true to a decline-free success', () => {
+		// `void` means dispatched. Folding it to `false` would make every action
+		// that returns nothing read as a decline.
+		expect(settleActionResult('__x', undefined)).toBe(true);
+		expect(settleActionResult('__x', true)).toBe(true);
+		expect(settleActionResult('__x', false)).toBe(false);
+	});
+
+	it('logs a rejection, folds it to false, and NEVER throws', async () => {
+		// The property the two component callers depend on. `ContextBubble`
+		// floated this promise from an `onclick` with no rejection handler anywhere
+		// in the file, so a rejecting host action left the module entirely as an
+		// unhandled rejection; `TableHandles` caught it bare and returned past its
+		// own teardown. "Never rejects" is what makes both call sites correct, so
+		// it is asserted directly rather than inferred from a resolved value.
+		const boom = new Error('host upload failed');
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			await expect(settleActionResult('__reject', Promise.reject(boom))).resolves.toBe(false);
+			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__reject'), boom);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('does not log a DECLINED result, and does not run onOk for it', async () => {
+		// The other direction. If the ladder logged every `false`, the real faults
+		// above would be unfindable in a console full of declines.
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const onOk = vi.fn((ok: boolean) => ok);
+		try {
+			expect(settleActionResult('__decline', Promise.resolve(false), onOk)).toBeInstanceOf(Promise);
+			await expect(settleActionResult('__decline', Promise.resolve(false), onOk)).resolves.toBe(
+				false
+			);
+			expect(error).not.toHaveBeenCalled();
+			// A decline is a resolved outcome, so the continuation DOES run — it is
+			// only a REJECTION that skips it, because the action never reported.
+			expect(onOk).toHaveBeenCalledWith(false);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('skips onOk on a rejection, so a fault cannot close a panel', async () => {
+		// `runMenuAction`'s `finish` closes the bubble on success. Running it for a
+		// rejection would dismiss the surface on the strength of an action that
+		// never reported — and the caller could not tell that from a decline.
+		const onOk = vi.fn((ok: boolean) => ok);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			await expect(
+				settleActionResult('__reject2', Promise.reject(new Error('nope')), onOk)
+			).resolves.toBe(false);
+			expect(onOk).not.toHaveBeenCalled();
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('threads onOk through the resolved path, sync and async alike', async () => {
+		// `runMenuAction` needs its `finish` on BOTH timings — the sync path
+		// returned `finish(result !== false)` inline, so the two were only agreeing
+		// by hand.
+		const seen: boolean[] = [];
+		const onOk = (ok: boolean) => {
+			seen.push(ok);
+			return ok;
+		};
+		settleActionResult('__sync', true, onOk);
+		await settleActionResult('__async', Promise.resolve(true), onOk);
+		settleActionResult('__syncFalse', false, onOk);
+		await settleActionResult('__asyncFalse', Promise.resolve(false), onOk);
+		expect(seen).toEqual([true, true, false, false]);
 	});
 });
 

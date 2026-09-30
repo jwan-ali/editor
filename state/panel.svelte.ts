@@ -32,10 +32,13 @@ import {
  * failure. That is exactly the drift the `isCtxPaletteMenu` docstring below
  * warns about, in the one predicate that had not been fixed.
  */
-export const PALETTE_IDS = ['color', 'highlight', 'ctxColor', 'ctxHighlight'] as const;
-
-/** Palette panels share text/highlight configs under two MenuId aliases each. */
-export type PaletteId = (typeof PALETTE_IDS)[number];
+// Re-exported, not declared: `editor-menus.ts` types and validates a
+// `ContextMenuAction.palette` against the same four names, and importing a
+// `.svelte.ts` from there would put runes in a module that has none. The tuple
+// lives in `constants.ts`; this is the same binding, so the two files cannot
+// disagree and `internals.ts` needs no change.
+import { PALETTE_IDS, type PaletteId } from '../constants';
+export { PALETTE_IDS, type PaletteId };
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
 // as find/align; the bubble's Edit renders the same shared form anchored at
@@ -166,9 +169,28 @@ export function createPanelState(opts: {
 		openMenu = id;
 		openTriggerEl = triggerEl;
 		if (!samePanel) openPanelEl = null;
-		if (displaced) for (const h of [...closeHooks]) safeCallHook(h, displaced);
-		for (const h of [...openHooks]) safeCallHook(h, id);
+		if (displaced) dispatchHooks(closeHooks, displaced);
+		dispatchHooks(openHooks, id);
 		if (samePanel && openPanelEl) positionPanel(openPanelEl);
+	}
+
+	/**
+	 * Iterate a SNAPSHOT of the hook list, guarding each call.
+	 *
+	 * Both halves were re-typed at the three dispatch sites — `[...hooks]`, then
+	 * the per-hook guard — so the contract `docs/editor.md` states ("registrations
+	 * accumulate, dispatch over a snapshot in registration order, each hook
+	 * guarded") had three homes and a fourth dispatch site would have had to
+	 * remember both halves rather than one call.
+	 *
+	 * The snapshot is the load-bearing part and is not a micro-optimisation: a hook
+	 * that registers or disposes another (which `shell.svelte.ts`'s own teardown
+	 * does) would otherwise mutate the array mid-iteration and skip a hook. The
+	 * guard is the other half: one hook throwing must not starve the rest, or a
+	 * find hook that throws costs the bubble's own close choreography.
+	 */
+	function dispatchHooks(hooks: ((id: MenuId) => void)[], id: MenuId) {
+		for (const h of [...hooks]) safeCallHook(h, id);
 	}
 
 	function safeCallHook(h: (id: MenuId) => void, id: MenuId) {
@@ -200,7 +222,7 @@ export function createPanelState(opts: {
 		openMenu = null;
 		openTriggerEl = null;
 		openPanelEl = null;
-		for (const h of [...closeHooks]) safeCallHook(h, closing);
+		dispatchHooks(closeHooks, closing);
 	}
 
 	/** Close the slot only if `id` owns it; silent no-op otherwise. */

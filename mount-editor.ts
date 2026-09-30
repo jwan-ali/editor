@@ -517,7 +517,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	}
 	editor.on('transaction', scheduleUiRefresh);
 	editor.on('selectionUpdate', () => {
-		bubble.suppressSelectionMenu = false;
+		// Clears the `outside` reason ONLY. A drag inside the editor is
+		// released by `pointerup`, and a `selectionUpdate` mid-drag must not cancel
+		// it — which a plain boolean setter could not have expressed.
+		bubble.clearSelectionBlock('outside');
 		scheduleUiRefresh();
 	});
 	if (!readonly) {
@@ -535,7 +538,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 				return;
 			// bubble.close() (not a raw null): subordinates die with the bubble.
 			bubble.close();
-			bubble.suppressSelectionMenu = true;
+			bubble.blockSelectionMenu('outside');
 		});
 		toolbar.refreshToolbar();
 	}
@@ -697,16 +700,37 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	const keydownTarget: Document | HTMLDivElement = readonly
 		? document
 		: ((wrapEl ?? containerEl) as HTMLDivElement);
-	keydownTarget.addEventListener('keydown', editorKeydown as EventListener);
-	let rememberReadonlyOwner: ((event: Event) => void) | null = null;
+	// ONE `AbortController` for the four global listeners below, aborted by
+	// `teardown`. The hand-mirrored version was the one place in the module where
+	// the two halves had to repeat an option verbatim: `pointerdown`/`focusin` on
+	// `document` and the portal `keydown` are all capture-phase, so `true` had to
+	// appear in the add AND in the remove for each — and `rememberReadonlyOwner` is
+	// a `let` that is only assigned inside an `if (readonly)`, so the removal block
+	// had to re-narrow it to null before touching the document. A signal makes the
+	// two halves the same statement and drops the narrowing to a `if (readonly)`
+	// that only owns the `lastReadonlyEditor` bookkeeping, which is real state and
+	// still needs it.
+	const listeners = new AbortController();
+	keydownTarget.addEventListener('keydown', editorKeydown as EventListener, {
+		signal: listeners.signal
+	});
+	// `const` inside the `if`, not a `let` outside it: the signal owns the
+	// removal, so the teardown no longer has to re-narrow this to null, which is
+	// what made the outer `let` and its initializer load-bearing.
 	if (readonly) {
-		rememberReadonlyOwner = (event: Event) => {
+		const rememberReadonlyOwner = (event: Event) => {
 			if (closestEditorWrap(composedElementFromEvent(event)) === wrapEl) {
 				lastReadonlyEditor = editor;
 			}
 		};
-		document.addEventListener('pointerdown', rememberReadonlyOwner, true);
-		document.addEventListener('focusin', rememberReadonlyOwner, true);
+		document.addEventListener('pointerdown', rememberReadonlyOwner, {
+			capture: true,
+			signal: listeners.signal
+		});
+		document.addEventListener('focusin', rememberReadonlyOwner, {
+			capture: true,
+			signal: listeners.signal
+		});
 	}
 	// Body-portalled surfaces (the code-block language menu renders at
 	// document.body, outside the wrapper) never see the wrapper listener.
@@ -716,9 +740,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// owned by the menu itself (its shared floating-menu contract refocuses
 	// the trigger); edit mode is the only mode with the menu, so readonly
 	// (document-bound above) needs no bridge. Removed on teardown below.
-	let portalKeydown: ((e: KeyboardEvent) => void) | null = null;
+	// `const` inside the `if`, for the same reason as `rememberReadonlyOwner`
+	// above: the signal owns the removal.
 	if (!readonly) {
-		portalKeydown = (e: KeyboardEvent) => {
+		const portalKeydown = (e: KeyboardEvent) => {
 			if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f')
 				return;
 			const t = composedElementFromEvent(e);
@@ -731,7 +756,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			e.stopPropagation();
 			openFindBar();
 		};
-		document.addEventListener('keydown', portalKeydown as EventListener, true);
+		document.addEventListener('keydown', portalKeydown as EventListener, {
+			capture: true,
+			signal: listeners.signal
+		});
 	}
 
 	let current: Editor | null = editor;
@@ -747,15 +775,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		taskObserver = null;
 		setSlashUploadHandler(editor, null);
 		setSlashErrorHandler(editor, null);
-		keydownTarget.removeEventListener('keydown', editorKeydown as EventListener);
-		if (rememberReadonlyOwner) {
-			document.removeEventListener('pointerdown', rememberReadonlyOwner, true);
-			document.removeEventListener('focusin', rememberReadonlyOwner, true);
-			if (lastReadonlyEditor === editor) lastReadonlyEditor = null;
-		}
-		if (portalKeydown)
-			document.removeEventListener('keydown', portalKeydown as EventListener, true);
-		portalKeydown = null;
+		// Releases the keydown pair, both capture-phase `rememberReadonlyOwner`
+		// listeners and the portal keydown, in one statement. `abort()` is
+		// synchronous and idempotent, and it cannot miss a listener the way a
+		// hand-written removal can.
+		listeners.abort();
+		if (readonly && lastReadonlyEditor === editor) lastReadonlyEditor = null;
 		current = null;
 		// Guarded, like the abandoned-instance teardown above: the same call on
 		// the same kind of object, and a throw here would abort the rest of the

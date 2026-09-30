@@ -4,7 +4,9 @@
 
 import type { Editor } from '@tiptap/core';
 import { bubbleFlipFor, TABLE_BUBBLE_HEIGHT_PX } from './placement';
-import { canHitTestFromPoint, elementFromPointFor, selectElement } from './menu-dom';
+
+import { focusedChain } from './menu-dom';
+import { canHitTestFromPoint, elementFromPointFor, isDetached, selectElement } from './menu-dom';
 
 // Re-exported for TableHandles.svelte: the bubble's flip decision lives with
 // the other placement math, and the component shouldn't import placement.ts
@@ -609,7 +611,7 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
 	// than one editor or table. Callers get it from caretCellInfo().
 	const rowEl = tableEl.rows[row - 1];
 	const cell = rowEl ? cellAtLogicalColumn(rowEl, col, row - 1) : null;
-	if (!cell || !cell.isConnected) return false;
+	if (!cell || isDetached(cell)) return false;
 	// `selectElement` owns the posAtDOM + doc-size-bounds + chain tail that
 	// this used to re-implement; `warn: false` because a band deleted under an
 	// open bubble is a normal outcome here, not a broken anchor.
@@ -642,7 +644,7 @@ function bandCommand(
 			// second focus so the caret isn't yanked twice.
 			return run(editor.chain()).run();
 		}
-		return run(editor.chain().focus()).run();
+		return run(focusedChain(editor)).run();
 	} catch {
 		return false;
 	}
@@ -677,7 +679,7 @@ export const tableHandleCommands = {
 		// here — the old one existed only to feed a comment-only `if`.
 		try {
 			if (tableEl && !focusCellAt(editor, 1, 1, tableEl)) return false;
-			return editor.chain().focus().deleteTable().run();
+			return focusedChain(editor).deleteTable().run();
 		} catch {
 			return false;
 		}
@@ -724,7 +726,7 @@ export function mergeOrSplit(editor: Editor): boolean {
 	// action fire from a button the probe reports as disabled.
 	const cellSelection = selection as unknown as { $anchorCell?: number; $headCell?: number };
 	if ('$anchorCell' in cellSelection && cellSelection.$anchorCell !== cellSelection.$headCell)
-		return editor.chain().focus().mergeCells().run();
+		return focusedChain(editor).mergeCells().run();
 	if (selection.from !== selection.to || !mergeOrSplitEnabled(editor)) return false;
-	return editor.chain().focus().splitCell().run();
+	return focusedChain(editor).splitCell().run();
 }

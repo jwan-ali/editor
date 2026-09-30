@@ -141,7 +141,84 @@ function emittedClasses(source: string): Set<string> {
 		for (const token of outside.split(/\s+/)) if (token) out.add(token);
 	}
 	for (const [, name] of source.matchAll(/\bclass:([a-z][a-z0-9-]*)=/g)) out.add(name);
+	// Three more `.svelte` emission forms, all verified blind against the two
+	// patterns above before being added here. The generalisation is the 18th
+	// pass's: a fence that reads one spelling of a construct the module uses more
+	// than one way is not covering the construct.
+	//
+	// 1. `extraClass="…"` — how `PanelShell`'s `ed-panel--menu`/`--find`/`--pal`/
+	//    `--table` all ship. The class attribute pattern is `\bclass`, and in
+	//    `extraClass` the `C` is capital, so it does not match and never did.
+	// 2. A module-scope `const` whose value is a class list, read at its `class=`
+	//    use site (`FindPanel`'s `GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost'`,
+	//    applied through `class={GHOST_BTN}`). The `.ts` half of this file already
+	//    resolves identifier values for exactly this reason; the `.svelte` half
+	//    returned early and never did.
+	// 3. A string argument to a component or snippet invocation
+	//    (`toolDropdown(…, 'ed-trig--lbl')`), which is how a modifier reaches the
+	//    DOM without appearing in any attribute.
+	//
+	// Each is STRUCTURAL rather than a name list, so a fifth emission form is a
+	// deliberate addition here rather than something this reader guesses at. The
+	// risk of #3 is over-matching — a string argument to any call is not a class —
+	// so it is deliberately narrow: only a `class`-shaped token in a position that
+	// is a call argument, and only for the two invocation names this module uses
+	// to pass a class through. That is recorded as the reason the set of names is
+	// not derived, because deriving it is the 12th pass's `GROUP_ORDER` finding.
+	const consts = new Map(
+		[...source.matchAll(/^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*'([^']*)'/gm)].map(
+			(m) => [m[1], m[2]] as const
+		)
+	);
+	for (const [, value] of source.matchAll(/\bclass=\{([A-Za-z_$][\w$]*)\}/g)) {
+		const resolved = consts.get(value);
+		if (resolved) for (const token of resolved.split(/\s+/)) if (token) out.add(token);
+	}
+	for (const [, value] of source.matchAll(/\bextraClass=\{?['"]([^'"]*)['"]\}?/g)) {
+		for (const token of value.split(/\s+/)) if (token) out.add(token);
+	}
+	// #3 is shape-matched, NOT position-matched. The first attempt took the first
+	// quoted argument of a `toolDropdown(` call and reported `'blockType'` and
+	// `'Block type'` as unstyled classes — the menu id and the label, which reach
+	// the DOM as neither. Positional targeting by argument index is the wrong
+	// instrument: it breaks the moment a parameter is inserted, which is silent.
+	// So the test is "does this string argument LOOK like a class list" — every
+	// whitespace-separated token carries one of the module's own class-name
+	// prefixes, which is the naming convention the stylesheets already assume.
+	// `'blockType'` and `'Block type'` fail it; `'ed-trig--lbl'` passes it.
+	const CLASS_SHAPED = /^(?:ed|tbl|sc|code-lang)-[\w-]+$/;
+	for (const call of callArguments(source, 'toolDropdown')) {
+		for (const [, value] of call.matchAll(/'([^']*)'/g)) {
+			const tokens = value.split(/\s+/).filter(Boolean);
+			if (tokens.length && tokens.every((t) => CLASS_SHAPED.test(t))) {
+				for (const token of tokens) out.add(token);
+			}
+		}
+	}
 	return out;
+}
+
+/**
+ * The argument text of every `name(` call, paren-balanced.
+ *
+ * Depth-counted rather than closed with a terminator, because the terminator is
+ * not a constant: a `{@render toolDropdown(…)}` ends in `)}`, a statement ends in
+ * `);`, and a nested call ends in neither. A lazy `\);` matched the FIRST call's
+ * `)` in the file and reported the arguments of the wrong call.
+ */
+function* callArguments(source: string, name: string): Generator<string> {
+	const re = new RegExp(`\\b${name}\\(`, 'g');
+	for (const m of source.matchAll(re)) {
+		let depth = 1;
+		let i = (m.index ?? 0) + m[0].length;
+		const start = i;
+		while (i < source.length && depth > 0) {
+			if (source[i] === '(') depth += 1;
+			else if (source[i] === ')') depth -= 1;
+			i += 1;
+		}
+		yield source.slice(start, i - 1);
+	}
 }
 
 /**
@@ -506,6 +583,43 @@ describe('the readers these fences are built on', () => {
 		// it early.
 		expect(body).toContain('aria-label="outer"');
 		expect(elementBody(src, { tag: '<TipWrap />', line: 1, end: 10 })).toBeNull();
+	});
+
+	it('emittedClasses sees the three .svelte forms the class pattern cannot', () => {
+		// Each input below is a shape the module actually uses, verified to produce
+		// NOTHING from the two `class`/`class:` patterns before the reader was
+		// extended. The 18th pass's note applies: read the construct, not an
+		// approximation of it, and every mechanism the module actually uses.
+		//
+		// 1. `extraClass` — the capital `C` means `\bclass` never matches, and all
+		//    four `ed-panel--*` modifiers ship through it.
+		expect([...emittedClasses('<PanelShell extraClass="ed-panel--find" />')]).toContain(
+			'ed-panel--find'
+		);
+		expect([...emittedClasses('<PanelShell extraClass={x} />')]).not.toContain('ed-panel--find');
+
+		// 2. A module-scope `const` read at the use site. The `.ts` half of this
+		//    reader already resolved identifier values; the `.svelte` half returned
+		//    early and never did, so `GHOST_BTN` was invisible.
+		const ghost = [
+			"const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost';",
+			'<button class={GHOST_BTN}>x</button>'
+		].join('\n');
+		expect([...emittedClasses(ghost)].sort()).toEqual(['ed-btn', 'ed-btn--ghost', 'ed-btn--icon']);
+
+		// 3. A class list as a snippet ARGUMENT, which reaches the DOM through a
+		//    parameter and appears in no attribute at all.
+		expect([
+			...emittedClasses(
+				"{@render toolDropdown('blockType', 'Block type', a, kids, 'ed-trig--lbl')}"
+			)
+		]).toContain('ed-trig--lbl');
+
+		// And the SHAPE test that makes #3 safe: a menu id and a label reach the DOM
+		// as neither, and the first attempt reported both.
+		const call = "{@render toolDropdown('blockType', 'Block type', a, kids, 'ed-trig--lbl')}";
+		expect([...emittedClasses(call)]).not.toContain('blockType');
+		expect([...emittedClasses(call)]).not.toContain('Block');
 	});
 
 	it('assignedClasses sees all three mechanisms a .ts file can use', () => {

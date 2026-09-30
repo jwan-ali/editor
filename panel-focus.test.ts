@@ -10,6 +10,7 @@
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
+import { blankSourceComments } from './fence-blank';
 import { join, resolve } from 'node:path';
 import {
 	deferDocumentRefocus,
@@ -233,14 +234,24 @@ describe('deferDocumentRefocus', () => {
 
 		// Swapped: a remount (the load-failure Retry) builds a new Editor, and
 		// focusing the old one would act on a detached document.
+		//
+		// BOTH editors must be untouched, and that is the half this test used to
+		// miss: it asserted only that the OLD instance was not focused, which the
+		// tautological `isSameLiveEditor(opts.getEditor, current)` satisfied
+		// vacuously while the code went on to focus the FRESH one. The guard is
+		// "skip the reclaim entirely", so the fresh instance is where the bug
+		// showed — a user who just rebuilt the editor had the caret yanked into
+		// the document they were still looking at.
 		const old = mockEditor();
 		const oldRun = stubChain(old);
 		const fresh = mockEditor();
+		const freshRun = stubChain(fresh);
 		let current: EditorStub = old;
 		deferDocumentRefocus({ getEditor: () => current as never });
 		current = fresh;
 		await flush();
 		expect(oldRun).not.toHaveBeenCalled();
+		expect(freshRun).not.toHaveBeenCalled();
 	});
 
 	it('is a no-op without an editor, and contains a destroy race', async () => {
@@ -398,9 +409,7 @@ describe('the liveness seam is the only way to read the instance', () => {
 				// space, so a JSDoc paragraph (whose continuation lines each start
 				// with `*`) cannot report an offence, line numbers stay true, and
 				// a real read inside a template literal or string still is one.
-				const lines = readFileSync(full, 'utf8')
-					.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
-					.split('\n');
+				const lines = blankSourceComments(readFileSync(full, 'utf8')).split('\n');
 				lines.forEach((code, i) => {
 					const line = code.replace(/^\s*\/\/.*$/, '');
 					if (!line.trim() || !RAW_READ.test(line)) return;

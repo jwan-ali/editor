@@ -17,6 +17,7 @@ import {
 } from '@lucide/svelte';
 import { liveEditor } from '../panel-focus';
 
+import { focusedChain } from '../menu-dom';
 // Platform sniff, evaluated lazily and memoized per module lifetime (not
 // once at module load): shortcut labels render on every rAF-coalesced
 // toolbar refresh (a dozen `K.*` getters per Toolbar render), and a
@@ -105,31 +106,31 @@ export const BLOCK_TYPES = [
 		key: 'paragraph' as const,
 		label: 'Paragraph',
 		icon: Type as Component,
-		action: (e: Editor) => e.chain().focus().setParagraph().run()
+		action: (e: Editor) => focusedChain(e).setParagraph().run()
 	},
 	{
 		key: 'heading1' as const,
 		label: 'Heading 1',
 		icon: Heading1 as Component,
-		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 1 }).run()
+		action: (e: Editor) => focusedChain(e).toggleHeading({ level: 1 }).run()
 	},
 	{
 		key: 'heading2' as const,
 		label: 'Heading 2',
 		icon: Heading2 as Component,
-		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 2 }).run()
+		action: (e: Editor) => focusedChain(e).toggleHeading({ level: 2 }).run()
 	},
 	{
 		key: 'heading3' as const,
 		label: 'Heading 3',
 		icon: Heading3 as Component,
-		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 3 }).run()
+		action: (e: Editor) => focusedChain(e).toggleHeading({ level: 3 }).run()
 	},
 	{
 		key: 'heading4' as const,
 		label: 'Heading 4',
 		icon: Heading4 as Component,
-		action: (e: Editor) => e.chain().focus().toggleHeading({ level: 4 }).run()
+		action: (e: Editor) => focusedChain(e).toggleHeading({ level: 4 }).run()
 	}
 ] as const;
 
@@ -138,25 +139,25 @@ export const ALIGN_OPTIONS = [
 		key: 'left' as const,
 		label: 'Align left',
 		icon: AlignLeft as Component,
-		action: (e: Editor) => e.chain().focus().setTextAlign('left').run()
+		action: (e: Editor) => focusedChain(e).setTextAlign('left').run()
 	},
 	{
 		key: 'center' as const,
 		label: 'Align center',
 		icon: AlignCenter as Component,
-		action: (e: Editor) => e.chain().focus().setTextAlign('center').run()
+		action: (e: Editor) => focusedChain(e).setTextAlign('center').run()
 	},
 	{
 		key: 'right' as const,
 		label: 'Align right',
 		icon: AlignRight as Component,
-		action: (e: Editor) => e.chain().focus().setTextAlign('right').run()
+		action: (e: Editor) => focusedChain(e).setTextAlign('right').run()
 	},
 	{
 		key: 'justify' as const,
 		label: 'Align justify',
 		icon: AlignJustify as Component,
-		action: (e: Editor) => e.chain().focus().setTextAlign('justify').run()
+		action: (e: Editor) => focusedChain(e).setTextAlign('justify').run()
 	}
 ] as const;
 

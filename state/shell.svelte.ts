@@ -23,7 +23,7 @@ import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
 import { createEditorActions } from '../actions';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '../constants';
-import { createPanelState, isCtxPaletteMenu, type PaletteId } from './panel.svelte';
+import { createPanelState, isCtxPaletteMenu, type PaletteId, type MenuId } from './panel.svelte';
 import { createToolbarState } from './toolbar.svelte';
 import { createFindState } from './find.svelte';
 import { createContextMenuState } from './context-menu.svelte';
@@ -93,12 +93,18 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// readonly (the view page blurs surrounding chrome while the bar is up;
 	// edit pages keep chrome interactive). `readonly` is read inside the
 	// closures so a prop change is honored, not just the initial value.
+	// The mirror's applicability, named. `id === 'find' && getReadonly()` was
+	// written in both halves of the one registration that has them, so a change to
+	// either condition had to be made twice in eight lines — and this is the only
+	// one of the five `setPanelHooks` calls with an `onClose` at all, so the two
+	// copies are also the only place the symmetry is visible.
+	const findMirrorApplies = (id: MenuId) => id === 'find' && getReadonly();
 	const unsubFindMirror = panel.setPanelHooks({
 		onOpen: (id) => {
-			if (id === 'find' && getReadonly()) opts.onFindOpen?.(true);
+			if (findMirrorApplies(id)) opts.onFindOpen?.(true);
 		},
 		onClose: (id) => {
-			if (id === 'find' && getReadonly()) opts.onFindOpen?.(false);
+			if (findMirrorApplies(id)) opts.onFindOpen?.(false);
 		}
 	});
 

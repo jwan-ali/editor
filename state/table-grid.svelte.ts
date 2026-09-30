@@ -4,6 +4,7 @@ import type { Editor } from '@tiptap/core';
 import { handleEscape, isNavKey, isRovingNavKey } from '../roving';
 import { liveEditor } from '../panel-focus';
 
+import { focusedChain } from '../menu-dom';
 export const TABLE_GRID_SIZE = 10;
 export const TABLE_GRID_CELLS = Array.from({ length: TABLE_GRID_SIZE }, (_, i) => i);
 
@@ -32,6 +33,27 @@ const NO_STEP: [number, number] = [0, 0];
 function clampCell(v: number): number {
 	if (!Number.isFinite(v)) return 1;
 	return Math.max(1, Math.min(TABLE_GRID_SIZE, v));
+}
+
+/**
+ * The address ONE cell, in the selector shape the grid's markup uses.
+ *
+ * Three sites built this string — the two keydown arms and `TableGrid`'s
+ * focus-on-open — and the third hard-coded `1,1`, so it could not be built from
+ * the same expression the other two used. The file's own comment at the
+ * non-finite guard already argues the address should not be spelled twice in one
+ * function; the same argument applies one level down to the selector.
+ *
+ * Exported because `TableGrid.svelte` needs it for its first-cell focus, and
+ * re-deriving it there is how the hard-coded pair got there in the first place.
+ */
+export function gridCellSelector(rows: number, cols: number): string {
+	return `[data-row="${rows}"][data-col="${cols}"]`;
+}
+
+/** Focus the cell at `rows`/`cols`, if the grid is bound. */
+function focusCell(el: HTMLElement | null, rows: number, cols: number): void {
+	el?.querySelector<HTMLButtonElement>(gridCellSelector(rows, cols))?.focus();
 }
 
 export function createTableGridState(
@@ -85,7 +107,7 @@ export function createTableGridState(
 		// guarded; a throw here escaped through Svelte's event dispatch with
 		// the panel already open and the preview gone.
 		try {
-			if (editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run() === false)
+			if (focusedChain(editor).insertTable({ rows, cols, withHeaderRow: true }).run() === false)
 				return;
 		} catch (error) {
 			console.error('Editor: table insert failed.', error);
@@ -140,9 +162,7 @@ export function createTableGridState(
 				e.preventDefault();
 				const next = { rows: row, cols: e.key === 'Home' ? 1 : TABLE_GRID_SIZE };
 				tableHover = next;
-				tableGridEl
-					?.querySelector<HTMLButtonElement>(`[data-row="${next.rows}"][data-col="${next.cols}"]`)
-					?.focus();
+				focusCell(tableGridEl, next.rows, next.cols);
 			}
 			return;
 		}
@@ -166,7 +186,7 @@ export function createTableGridState(
 		const rr = dr !== 0 ? clampCell(curR + dr) : curR;
 		const cc = dc !== 0 ? clampCell(curC + dc) : curC;
 		tableHover = { rows: rr, cols: cc };
-		tableGridEl?.querySelector<HTMLButtonElement>(`[data-row="${rr}"][data-col="${cc}"]`)?.focus();
+		focusCell(tableGridEl, rr, cc);
 	}
 
 	return {

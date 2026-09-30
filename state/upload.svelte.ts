@@ -79,13 +79,26 @@ export function createUploadState(opts: {
 	// `upload.ts`'s single-upload policy works to prevent. The editor is the
 	// map's VALUE, so there is nothing left to keep in sync.
 	//
-	// `pickAbort` is deliberately in neither: it exists to cover the
-	// editorless `new AbortController()` below, which is not a lease on
-	// anything.
+	// `pickAbort` is deliberately in neither, and the reason is no longer the one
+	// this comment used to give. It said it covered "the editorless
+	// `new AbortController()` below", which stopped being true when the pick began
+	// bailing BEFORE the dialog on a dead editor — there is no editorless
+	// construction left in this file, so `pickAbort` is always a live KEY of
+	// `leases` (the only assignment is the `pick`-phase `acquireUpload` below,
+	// which registers unconditionally). It is still not a member because it is
+	// not a distinct thing to count: it names the ONE lease currently in its pick
+	// phase, which `picking` is the reactive half of.
 	const leases = new SvelteMap<AbortController, Editor>();
 	// True only while the NATIVE picker is open, i.e. the `pick` lease phase.
-	// Reactive on purpose: `getUploadLockPhase` reads a plain WeakMap, so it is
-	// not a legal `$derived` input.
+	// Reactive on purpose, and NOT a read of `getUploadLockPhase` (that reads a
+	// plain WeakMap, so it is not a legal `$derived` input).
+	//
+	// Paired with `pickAbort` by hand at three sites, and the pairing already
+	// disagreed in its guards — the release test is `pickAbort === controller`
+	// while this is an unconditional `false`. They are only ever equal because
+	// `pickImage`'s `if (pickAbort)` guard means a second pick cannot start, and
+	// nothing said so. `pickAbort` is a plain `let` here rather than `$state` for
+	// the same reason this is: both are read imperatively, never in a template.
 	let picking = $state(false);
 	// Derived (not mirrored state): uploading is exactly "a lease is held AND
 	// we are past the pick".

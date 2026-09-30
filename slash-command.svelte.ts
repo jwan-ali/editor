@@ -44,6 +44,8 @@ import { liveEditor } from './panel-focus';
 import { isRovingNavKey, wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
 import { getSlashErrorHandler, getSlashUploadHandler } from './slash-handlers';
+
+import { focusedChain } from './menu-dom';
 import {
 	acquireUploadLock,
 	isUploadInFlight,
@@ -103,7 +105,7 @@ function slashMountRoot(editor: Editor): HTMLElement | DocumentFragment {
  * their block command on the wrong text. */
 function deleteSlashQuery(editor: Editor, range: Range): boolean {
 	try {
-		return editor.chain().focus().deleteRange(range).run();
+		return focusedChain(editor).deleteRange(range).run();
 	} catch {
 		return false;
 	}
@@ -116,8 +118,8 @@ function deleteSlashQuery(editor: Editor, range: Range): boolean {
 function ensureHeading(editor: Editor, range: Range, level: 1 | 2 | 3 | 4): void {
 	if (!deleteSlashQuery(editor, range)) return;
 	try {
-		const ok = editor.chain().focus().setHeading({ level }).run();
-		if (!ok) editor.chain().focus().toggleHeading({ level }).run();
+		const ok = focusedChain(editor).setHeading({ level }).run();
+		if (!ok) focusedChain(editor).toggleHeading({ level }).run();
 	} catch {
 		// Stale doc — nothing to do.
 	}
@@ -141,7 +143,7 @@ function ensureToggle(
 	}
 	if (!deleteSlashQuery(editor, range)) return;
 	try {
-		toggle(editor.chain().focus()).run();
+		toggle(focusedChain(editor)).run();
 	} catch {
 		// Stale doc — nothing to do.
 	}
@@ -161,7 +163,7 @@ export const slashCommands: SlashCommandItem[] = [
 		command: ({ editor, range }) => {
 			if (!deleteSlashQuery(editor, range)) return;
 			try {
-				editor.chain().focus().setParagraph().run();
+				focusedChain(editor).setParagraph().run();
 			} catch {
 				return;
 			}
@@ -317,7 +319,7 @@ export const slashCommands: SlashCommandItem[] = [
 		command: ({ editor, range }) => {
 			if (!deleteSlashQuery(editor, range)) return;
 			try {
-				editor.chain().focus().setHorizontalRule().run();
+				focusedChain(editor).setHorizontalRule().run();
 			} catch {
 				return;
 			}

@@ -55,37 +55,51 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	const coalescer = createRafCoalescer();
 	const onScrollOrResizeCoalesced = () => coalescer.schedule(onScrollOrResize);
 
+	// ONE `AbortController` for the whole bundle. It replaces nine hand-mirrored
+	// `addEventListener`/`removeEventListener` pairs spread over two closures,
+	// and the reason to prefer it is not brevity — it is that a pair written by
+	// hand has nothing stopping the two halves from disagreeing. The concrete
+	// hazard was the OPTIONS: removal matches on `capture` only, so
+	// `pointerdown` was added with `{ passive: true }` and removed with no
+	// options while `pointerup`/`pointercancel` had to repeat `{ capture: true }`
+	// in both halves — a difference a reader has to notice, on four of nine
+	// lines, to keep from breaking the other five. With a signal, the two halves
+	// are the same statement and the options are written once.
+	//
+	// `capture` is still passed where the listener needs the capture PHASE, which
+	// is not the same thing as the abort wiring and does not merge with it.
+	const teardown = new AbortController();
+	const { signal } = teardown;
+
 	// The visual-viewport half is `listenOnVisualViewport`, which owns the
 	// capture AND the release from the same object. Re-reading
 	// `window.visualViewport` at teardown (minutes or navigations later) can
 	// target a different object, and the removals would then silently miss —
 	// leaking both listeners for the life of the page, so a retired editor kept
 	// repositioning panels on every scroll. `releaseViewport` closes over the
-	// captured object, so the two halves cannot drift.
-	const releaseViewport = listenOnVisualViewport(onScrollOrResizeCoalesced);
+	// captured object, so the two halves cannot drift; the signal joins it to the
+	// rest of the bundle, and the early release is still there for a caller that
+	// needs to stop this half before the surface unmounts.
+	const releaseViewport = listenOnVisualViewport(onScrollOrResizeCoalesced, undefined, signal);
 
-	window.addEventListener('scroll', onScrollOrResizeCoalesced, true);
-	window.addEventListener('resize', onScrollOrResizeCoalesced);
-	window.addEventListener('pointermove', onPointerMove, { passive: true });
+	window.addEventListener('scroll', onScrollOrResizeCoalesced, { capture: true, signal });
+	window.addEventListener('resize', onScrollOrResizeCoalesced, { signal });
+	window.addEventListener('pointermove', onPointerMove, { passive: true, signal });
 	// Never `preventDefault`s — passive so it never blocks the scroll pipeline.
-	document.addEventListener('pointerdown', onPointerDown, { passive: true });
-	document.addEventListener('pointerup', onPointerUp, { capture: true });
-	document.addEventListener('pointercancel', onPointerUp, { capture: true });
-	document.addEventListener('pointerover', tooltip.onDocPointerOver);
-	document.addEventListener('focusin', tooltip.onDocFocusIn);
-	document.addEventListener('focusout', tooltip.onDocFocusOut);
+	document.addEventListener('pointerdown', onPointerDown, { passive: true, signal });
+	document.addEventListener('pointerup', onPointerUp, { capture: true, signal });
+	document.addEventListener('pointercancel', onPointerUp, { capture: true, signal });
+	document.addEventListener('pointerover', tooltip.onDocPointerOver, { signal });
+	document.addEventListener('focusin', tooltip.onDocFocusIn, { signal });
+	document.addEventListener('focusout', tooltip.onDocFocusOut, { signal });
 
 	return () => {
+		// Order matters only in that the coalescer's latch has to be set before
+		// anything can schedule a frame, and `abort()` is synchronous — so it
+		// releases all nine plus the viewport pair, and `releaseViewport` is then
+		// a no-op by its own idempotence rather than a second mechanism.
 		coalescer.destroy();
+		teardown.abort();
 		releaseViewport();
-		window.removeEventListener('scroll', onScrollOrResizeCoalesced, true);
-		window.removeEventListener('resize', onScrollOrResizeCoalesced);
-		window.removeEventListener('pointermove', onPointerMove);
-		document.removeEventListener('pointerdown', onPointerDown);
-		document.removeEventListener('pointerup', onPointerUp, { capture: true });
-		document.removeEventListener('pointercancel', onPointerUp, { capture: true });
-		document.removeEventListener('pointerover', tooltip.onDocPointerOver);
-		document.removeEventListener('focusin', tooltip.onDocFocusIn);
-		document.removeEventListener('focusout', tooltip.onDocFocusOut);
 	};
 }

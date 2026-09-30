@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import { isSafeCssColor } from './constants';
@@ -35,6 +35,28 @@ vi.mock('./SlashCommandList.svelte', () => ({ default: {} }));
 function names(exts: { name: string }[]): string[] {
 	return exts.map((e) => e.name);
 }
+
+// The slash graph is loaded by a DYNAMIC import inside the factory — the
+// tiptap suggestion surface plus the lowlight grammars — and it is by far the
+// heaviest thing this file does: whichever test first asks for `withSlash: true`
+// pays it, measured at ~2.8s against vitest's default 5s per-test budget, and
+// every test after it costs 1–3ms because the module cache is warm.
+//
+// So the cost was landing inside a test's budget, which made it a function of
+// machine load rather than of the code: run the editor suite (57 files, and this
+// one competes with them for the transform cache) and it crossed 5s roughly one
+// run in three. It is not a slow test; it is a slow LOAD, and the two want
+// different budgets. A hook is the right owner for that, and giving it its own
+// explicit timeout rather than leaning on the 10s `hookTimeout` default says the
+// number is deliberate: it is a bound on a transform-cache state, not on any
+// assertion in this file.
+//
+// It also removes the file's order-sensitivity. Previously `-t 'client with
+// slash'` run on its own paid the load inside the 5s test budget; now it pays it
+// here, under 30s.
+beforeAll(async () => {
+	await createClientExtensions({ withSlash: true });
+}, 30_000);
 
 describe('extensions factories', () => {
 	it('client includes TextStyle when called with defaults', async () => {

@@ -1,6 +1,9 @@
 /**
  * @vitest-environment jsdom
  */
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { blankSourceComments } from '../fence-blank';
+import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createContextMenuState } from './context-menu.svelte';
 import type { MenuId } from './panel.svelte';
@@ -176,9 +179,9 @@ describe('context-menu state', () => {
 		const trigger = document.createElement('button');
 		const outside = document.createElement('div');
 		document.body.appendChild(outside);
-		s.suppressSelectionMenu = false;
+		s.clearSelectionBlock('outside');
 		s.onDocPointerDown({ target: outside } as unknown as PointerEvent, panel, trigger, () => {});
-		expect(s.suppressSelectionMenu).toBe(true);
+		expect(s.selectionBlocked).toBe('outside');
 		outside.remove();
 	});
 
@@ -916,5 +919,172 @@ describe('context-menu state', () => {
 				globalThis.cancelAnimationFrame = realCancel;
 			}
 		});
+	});
+});
+
+describe('the link mark has one reader', () => {
+	// `linkHref` is answered from TWO sources — the anchor element's attribute
+	// and the document's link mark — and the two are genuinely different
+	// questions, so it needs one writer per source rather than one rule. The mark
+	// side had THREE readers, and they disagreed about the only thing a read of
+	// `getAttributes` can disagree about: `openLinkForm` used
+	// `?.getAttributes('link').href || ''` inside a `try` whose catch also covered
+	// an unrelated `isActive` probe, so a throw there discarded the `isActive`
+	// answer too; the `editLink` reseed used `typeof href === 'string' && href` in
+	// its own `try`; and `ContextBubble.closeEditForm` used `?.href` with a third
+	// `try` that set both fields to a hard-coded empty pair. So an editor torn
+	// down mid-read was handled three ways.
+	//
+	// `markHref` is the one reader now, and it is EXPORTED because the bubble is
+	// not in this module. So the rule cannot be "only this file may read it" —
+	// it has to be "nobody may spell the call", which is what this checks.
+	it('is spelled at no other call site', () => {
+		// ROOT-relative, and one file: the definition. A `.test.ts` never reaches
+		// the walk at all, so listing one would be a second spelling of a rule the
+		// glob already states.
+		const EXEMPT = new Set(['state/context-menu.svelte.ts']);
+		const root = resolve(process.cwd(), 'src/lib/editor');
+		const offenders: string[] = [];
+		const walk = (dir: string): void => {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const full = join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full);
+					continue;
+				}
+				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
+				const rel = full.slice(root.length + 1);
+				if (EXEMPT.has(rel)) continue;
+				// Block comments blanked IN PLACE (newlines kept, so line numbers
+				// stay true) as well as line comments: `markHref`'s own JSDoc quotes
+				// both spellings it replaced, and that is the paragraph a reader is
+				// most likely to copy from.
+				blankSourceComments(readFileSync(full, 'utf8'))
+					.split('\n')
+					.forEach((raw, i) => {
+						const line = raw.replace(/^[^\S\n]*\/\/.*$/, '');
+						if (!/getAttributes\(\s*['"]link['"]/.test(line)) return;
+						offenders.push(`${rel}:${i + 1}  ${line.trim()}`);
+					});
+			}
+		};
+		walk(root);
+		expect(offenders).toEqual([]);
+		for (const rel of EXEMPT) {
+			expect(existsSync(join(root, rel))).toBe(true);
+		}
+	});
+
+	it('returns the mark href, and an empty string when the editor cannot answer', () => {
+		// The reader's own contract, because a fence on the call sites cannot see
+		// what the function does. Both halves: a value when there is a mark, and a
+		// NAMED empty when the read throws — the shape every caller treats as "no
+		// href", so it has to be reachable and it has to be silent about the reason.
+		const withMark = {
+			getAttributes: (name: string) => (name === 'link' ? { href: 'https://example.test/a' } : {})
+		} as never;
+		expect(makeState({ getEditor: () => withMark }).markHref(withMark)).toBe(
+			'https://example.test/a'
+		);
+		const bare = { getAttributes: () => ({}) } as never;
+		expect(makeState().markHref(bare)).toBe('');
+		expect(makeState().markHref(null)).toBe('');
+		const throwing = {
+			getAttributes: () => {
+				throw new Error('destroyed');
+			}
+		} as never;
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			expect(makeState().markHref(throwing)).toBe('');
+		} finally {
+			warn.mockRestore();
+		}
+	});
+});
+
+describe('the selection block carries a REASON, not a boolean', () => {
+	// Two booleans used to mean "no selection menu right now", in this module and
+	// in `mount-editor.ts`, with different release events: `pointerup`/`pointercancel`
+	// for the drag, `selectionUpdate` for the outside press. A single boolean
+	// setter cannot express that, because each release has to clear exactly its own
+	// reason — and getting it wrong is not a wrong answer, it is a menu that
+	// reappears mid-drag or one that never comes back.
+	// `openPanelEl: null` is load-bearing in this helper: passing a real element
+	// makes `openPanelEl.contains(t)` return before the container test, so every
+	// press reads as an outside one and the drag half is untestable. The other two
+	// arguments are irrelevant here — no panel is open, so the first branch is not
+	// taken.
+	const press = (s: ReturnType<typeof makeState>, target: Element) =>
+		s.onDocPointerDown({ target } as unknown as PointerEvent, null, null, () => {});
+
+	it('clears the drag on pointer release', () => {
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const s = makeState({ getContainerEl: () => container });
+		press(s, container);
+		expect(s.selectionBlocked).toBe('pointer');
+		s.onDocPointerUp();
+		expect(s.selectionBlocked).toBeNull();
+		container.remove();
+	});
+
+	it('clears the outside press on a selection update', () => {
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const outside = document.createElement('div');
+		document.body.appendChild(outside);
+		const s = makeState({ getContainerEl: () => container });
+		press(s, outside);
+		expect(s.selectionBlocked).toBe('outside');
+		s.clearSelectionBlock('outside');
+		expect(s.selectionBlocked).toBeNull();
+		outside.remove();
+		container.remove();
+	});
+
+	it('does NOT let a selection update cancel a drag in progress', () => {
+		// The half a boolean could not have said, and the reason the field is not
+		// one. `mount-editor.ts` fires this from `selectionUpdate`, which a drag
+		// inside the editor produces continuously — so a boolean cleared here
+		// re-opened the selection menu on every pointermove of a text selection.
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const s = makeState({ getContainerEl: () => container });
+		press(s, container);
+		s.clearSelectionBlock('outside');
+		expect(s.selectionBlocked).toBe('pointer');
+		s.onDocPointerUp();
+		expect(s.selectionBlocked).toBeNull();
+		container.remove();
+	});
+
+	it('does NOT let a pointer release clear the outside press', () => {
+		// The mirror: an outside press is cleared by the caret MOVING, not by the
+		// finger lifting, so the two release events are not interchangeable in
+		// either direction.
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const outside = document.createElement('div');
+		document.body.appendChild(outside);
+		const s = makeState({ getContainerEl: () => container });
+		press(s, outside);
+		s.onDocPointerUp();
+		expect(s.selectionBlocked).toBe('outside');
+		outside.remove();
+		container.remove();
+	});
+
+	it('is a no-op when the reason does not match, rather than clearing anyway', () => {
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const s = makeState({ getContainerEl: () => container });
+		press(s, container);
+		s.clearSelectionBlock('outside');
+		expect(s.selectionBlocked).toBe('pointer');
+		s.onDocPointerUp();
+		s.clearSelectionBlock('outside');
+		expect(s.selectionBlocked).toBeNull();
+		container.remove();
 	});
 });

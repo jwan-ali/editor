@@ -33,6 +33,7 @@
 	import { UPLOADING_IMAGE_MESSAGE } from '../constants';
 	import TipWrap from './TipWrap.svelte';
 
+	import { focusedChain } from '../menu-dom';
 	let {
 		panel,
 		toolbar,
@@ -146,13 +147,29 @@
 </script>
 
 {#snippet toolButton(
-	Icon: Component,
+	Icon: Component | undefined,
 	label: string,
 	active: boolean,
 	disabled: boolean,
 	action: () => void,
 	shortcut?: ShortcutId,
-	toggle?: boolean
+	toggle?: boolean,
+	// `aria-busy` on the disabled proxy, for a control that is disabled because
+	// work is IN PROGRESS rather than because it is unavailable. The Image button
+	// is the only one that sets it, and it is a parameter rather than something
+	// `toolButton` infers: the proxy is the only element AT can see once the
+	// inner button leaves the tab order, so a busy state announced on the inner
+	// button describes an element nothing can reach.
+	busy?: boolean,
+	// The icon, when it is not a single Component. The Image button is the only
+	// control that swaps its glyph (a spinner while uploading), and it used to be
+	// a hand-copied `TipWrap` + `.ed-tbb` + `aria-label` block for that reason —
+	// a second home for the whole button contract, in the one file where that
+	// contract is most worth having in one place. A snippet keeps the swap and
+	// the sharing; the alternative (a `busy` prop on `toolButton` and a special
+	// case for the Image icon) puts the uploader's state into a snippet that has
+	// nothing to do with uploading.
+	iconContent?: Snippet
 )}
 	<!-- Disabled proxy lives in TipWrap (shared wrapper so keyboard users
 	     still reach the tip + label when the inner button leaves tab order).
@@ -166,6 +183,7 @@
 		kbd={shortcutLabel(shortcut)}
 		{disabled}
 		{label}
+		{busy}
 		pressed={toggle ? active : undefined}
 	>
 		<button
@@ -178,7 +196,8 @@
 			aria-keyshortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
 			onclick={action}
 		>
-			<Icon class="ed-ic" aria-hidden="true"></Icon>
+			{#if iconContent}{@render iconContent()}{:else if Icon}<Icon class="ed-ic" aria-hidden="true"
+				></Icon>{/if}
 		</button>
 	</TipWrap>
 {/snippet}
@@ -276,7 +295,7 @@
 		'Undo',
 		false,
 		!toolbar.tb.undo,
-		() => withEditor((e) => e.chain().focus().undo().run()),
+		() => withEditor((e) => focusedChain(e).undo().run()),
 		'UNDO'
 	)}
 	{@render toolButton(
@@ -284,7 +303,7 @@
 		'Redo',
 		false,
 		!toolbar.tb.redo,
-		() => withEditor((e) => e.chain().focus().redo().run()),
+		() => withEditor((e) => focusedChain(e).redo().run()),
 		'REDO'
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
@@ -303,7 +322,7 @@
 		'Bold',
 		toolbar.tb.bold,
 		false,
-		() => withEditor((e) => e.chain().focus().toggleBold().run()),
+		() => withEditor((e) => focusedChain(e).toggleBold().run()),
 		'BOLD',
 		true
 	)}
@@ -312,7 +331,7 @@
 		'Italic',
 		toolbar.tb.italic,
 		false,
-		() => withEditor((e) => e.chain().focus().toggleItalic().run()),
+		() => withEditor((e) => focusedChain(e).toggleItalic().run()),
 		'ITALIC',
 		true
 	)}
@@ -321,7 +340,7 @@
 		'Strikethrough',
 		toolbar.tb.strike,
 		false,
-		() => withEditor((e) => e.chain().focus().toggleStrike().run()),
+		() => withEditor((e) => focusedChain(e).toggleStrike().run()),
 		'STRIKE',
 		true
 	)}
@@ -330,7 +349,7 @@
 		'Inline code',
 		toolbar.tb.code,
 		false,
-		() => withEditor((e) => e.chain().focus().toggleCode().run()),
+		() => withEditor((e) => focusedChain(e).toggleCode().run()),
 		'CODE',
 		true
 	)}
@@ -367,7 +386,7 @@
 		'Blockquote',
 		toolbar.tb.quote,
 		false,
-		() => withEditor((e) => e.chain().focus().toggleBlockquote().run()),
+		() => withEditor((e) => focusedChain(e).toggleBlockquote().run()),
 		'QUOTE',
 		true
 	)}
@@ -376,7 +395,7 @@
 		'Code block',
 		toolbar.tb.codeBlock,
 		false,
-		() => withEditor((e) => e.chain().focus().toggleCodeBlock().run()),
+		() => withEditor((e) => focusedChain(e).toggleCodeBlock().run()),
 		'CODE_BLOCK',
 		true
 	)}
@@ -397,7 +416,7 @@
 		'Bullet list',
 		toolbar.tb.bulletList,
 		false,
-		() => withEditor((e) => e.chain().focus().toggleBulletList().run()),
+		() => withEditor((e) => focusedChain(e).toggleBulletList().run()),
 		'BULLET',
 		true
 	)}
@@ -406,7 +425,7 @@
 		'Numbered list',
 		toolbar.tb.orderedList,
 		false,
-		() => withEditor((e) => e.chain().focus().toggleOrderedList().run()),
+		() => withEditor((e) => focusedChain(e).toggleOrderedList().run()),
 		'ORDERED',
 		true
 	)}
@@ -415,7 +434,7 @@
 		'Task list',
 		toolbar.tb.taskList,
 		false,
-		() => withEditor((e) => e.chain().focus().toggleTaskList().run()),
+		() => withEditor((e) => focusedChain(e).toggleTaskList().run()),
 		'TASK',
 		true
 	)}
@@ -429,32 +448,40 @@
 		'Divider',
 		false,
 		false,
-		() => withEditor((e) => e.chain().focus().setHorizontalRule().run()),
+		() => withEditor((e) => focusedChain(e).setHorizontalRule().run()),
 		'DIVIDER'
 	)}
 	<!-- Shared wrapper (see TipWrap) so the uploading state stays
-	     keyboard-reachable with its tip while the inner button is disabled. -->
-	<TipWrap tip={imageLabel} disabled={imageUploading} label={imageLabel} busy={imageUploading}>
-		<button
-			type="button"
-			class="ed-tbb"
-			disabled={imageUploading}
-			aria-label={imageLabel}
-			onclick={pickImage}
-		>
-			{#if imageUploading}
-				<LoaderCircle class="ed-ic ed-spin" aria-hidden="true" />
-			{:else}
-				<ImageIcon class="ed-ic" aria-hidden="true" />
-			{/if}
-		</button>
-	</TipWrap>
+	     keyboard-reachable with its tip while the inner button is disabled. The
+	     button itself is the shared `toolButton`, like every other control here:
+	     the only thing that makes this one different is the glyph, and that is
+	     what the `iconContent` parameter is for. `imageLabel` above is the single
+	     source for the tip, the TipWrap label and the announced name, so the
+	     "Uploading image…" string cannot reach one attribute and miss another. -->
+	{#snippet imageIcon()}
+		{#if imageUploading}
+			<LoaderCircle class="ed-ic ed-spin" aria-hidden="true" />
+		{:else}
+			<ImageIcon class="ed-ic" aria-hidden="true" />
+		{/if}
+	{/snippet}
+	{@render toolButton(
+		undefined,
+		imageLabel,
+		false,
+		imageUploading,
+		pickImage,
+		undefined,
+		false,
+		imageUploading,
+		imageIcon
+	)}
 	{@render toolButton(ImageOff, 'Remove image', false, !toolbar.tb.image, () =>
-		withEditor((e) => e.chain().focus().deleteSelection().run())
+		withEditor((e) => focusedChain(e).deleteSelection().run())
 	)}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton(RemoveFormatting, 'Clear marks and nodes', false, false, () =>
-		withEditor((e) => e.chain().focus().unsetAllMarks().clearNodes().run())
+		withEditor((e) => focusedChain(e).unsetAllMarks().clearNodes().run())
 	)}
 	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', 'FIND')}
 </div>

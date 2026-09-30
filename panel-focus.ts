@@ -8,7 +8,7 @@
 // (buttons today; the type stays wide so input-anchored panels can reuse it).
 
 import type { Editor } from '@tiptap/core';
-import { composedActiveElement } from './menu-dom';
+import { composedActiveElement, focusedChain, isDetached } from './menu-dom';
 
 export function focusPanelOnOpen(
 	rootEl: HTMLElement | null,
@@ -35,17 +35,22 @@ export function focusPanelOnOpen(
 	if (!target) return false;
 	if (target.hasAttribute('disabled')) {
 		// Prefer the first enabled match when the preferred row is disabled.
-		try {
-			const fallback = [...rootEl.querySelectorAll<HTMLElement>(selector)].find(
-				(el) => !el.hasAttribute('disabled')
-			);
-			if (!fallback) return false;
-			target = fallback;
-		} catch {
-			return false;
-		}
+		//
+		// No `try`, and the one this had was unreachable: `querySelectorAll(selector)`
+		// cannot throw when `querySelector(selector)` on the same element and the
+		// same selector has already returned (line above, itself guarded), because
+		// both parse the selector the same way. So the `catch` could only ever fire
+		// from a host that made one of the two throw and not the other — a test
+		// double stubbing one method. It was this file's SECOND unnamed swallowed
+		// catch, in the one file whose own header explains in six lines why the
+		// first one has to name its cause.
+		const fallback = [...rootEl.querySelectorAll<HTMLElement>(selector)].find(
+			(el) => !el.hasAttribute('disabled')
+		);
+		if (!fallback) return false;
+		target = fallback;
 	}
-	if (!target.isConnected) return false;
+	if (isDetached(target)) return false;
 	// `composedActiveElement`, not `document.activeElement`: inside a shadow
 	// root the ambient read is the shadow HOST, so `contains` is false for
 	// both tests below and a keyboard-opened panel never receives focus.
@@ -89,7 +94,12 @@ export function focusEditor(editor: Editor | null | undefined): boolean {
 	const target = liveEditor(editor);
 	if (!target) return false;
 	try {
-		target.chain().focus(undefined, { scrollIntoView: false }).run();
+		// `focusedChain(target, false)`: the reclaim is the ONE place in the module
+		// that must not scroll the caret back into view, and the seam is what makes
+		// that greppable — every other call site says `focusedChain(editor)`, so a
+		// reader can see this one differs without having to know that tiptap's
+		// default is `true`.
+		focusedChain(target, false).run();
 		return true;
 	} catch {
 		// Destroyed between the check and the call — nothing to do.
@@ -152,8 +162,20 @@ export function deferDocumentRefocus(opts: {
 		.then(() => {
 			// Reopened meanwhile, or torn down / swapped: never focus a stale target.
 			if (opts.getOpenMenu?.()) return;
-			const current = opts.getEditor();
-			if (!isSameLiveEditor(opts.getEditor, current)) return;
+			// `isSameLiveEditor` against the instance captured at SCHEDULE time,
+			// not against a fresh read of the same getter — the identity half is
+			// `getEditor() === e`, so passing a value read on the line above made
+			// it a tautology that could only fire for an impure getter, and the
+			// captured `target` was bound, null-checked and then never read
+			// again. So the "swapped" guard this docstring and the comment above
+			// both claimed had nothing behind it: a remount (the load-failure
+			// Retry builds a new Editor) between the close and the tick read the
+			// NEW instance and focused it. That is the wrong answer twice over —
+			// the panel that closed belonged to the old document, and yanking the
+			// caret into a document the user is still looking at is a request
+			// nobody made. Skipping leaves focus wherever the tick finds it, which
+			// is where a user who just rebuilt the editor expects it to be.
+			if (!isSameLiveEditor(opts.getEditor, target)) return;
 			// `composedActiveElement`, not `document.activeElement`: inside a
 			// shadow root the ambient read is the connected shadow HOST, so
 			// `isConnected` is true and this early-returned unconditionally —
@@ -173,7 +195,7 @@ export function deferDocumentRefocus(opts: {
 			// body (keyboard/✕ close) — focus is about to be lost to nowhere,
 			// so the document is reclaimed.
 			if (active && active !== document.body && active.isConnected) return;
-			focusEditor(current);
+			focusEditor(target);
 		})
 		.catch(() => {});
 }

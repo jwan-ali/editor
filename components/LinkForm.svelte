@@ -9,6 +9,7 @@
 	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import TipWrap from './TipWrap.svelte';
 
+	import { focusedChain } from '../menu-dom';
 	let {
 		panel,
 		linkUrl = $bindable(''),
@@ -213,7 +214,7 @@
 				onkeydown={closeOnEscape}
 				onclick={() => {
 					const result = withEditor((e) =>
-						e.chain().focus().extendMarkRange('link').unsetLink().run()
+						focusedChain(e).extendMarkRange('link').unsetLink().run()
 					);
 					if (result === false) {
 						linkError = 'The link could not be removed.';

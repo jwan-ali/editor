@@ -192,8 +192,12 @@ export function pickImageFile(
 			fallbackTimer.clear();
 			ceilingTimer.clear();
 			focusGraceTimer.clear();
-			window.removeEventListener('focus', onWindowFocus);
-			window.removeEventListener('blur', onWindowBlur);
+			// Releases the `focus`/`blur` pair and the two input listeners in one
+			// statement. The `abort` listener stays hand-removed below because it
+			// hangs off the CALLER's signal, not this one — a picker's job is to
+			// stop listening to the caller's signal, and aborting a signal you did
+			// not create is not this function's to do.
+			pickListeners.abort();
 			signal?.removeEventListener('abort', onAbort);
 			input.remove();
 			resolve(file);
@@ -236,10 +240,19 @@ export function pickImageFile(
 		};
 		fallbackTimer.set(onFallbackTimer, FALLBACK_CANCEL_MS);
 		ceilingTimer.set(() => settle(null), PICKER_CEILING_MS);
-		window.addEventListener('blur', onWindowBlur);
-		input.addEventListener('change', () => settle(input.files?.[0] ?? null));
-		input.addEventListener('cancel', () => settle(null));
-		window.addEventListener('focus', onWindowFocus);
+		// One controller for this pick's four listeners. They are all short-lived —
+		// `settle` runs on selection, on ceiling, on abort, or on the fallback
+		// timer — and a picker that has already settled must not be holding a
+		// window listener. The controller is declared beside the timers because it
+		// is the same kind of per-pick resource, and `settle` is a closure over
+		// both.
+		const pickListeners = new AbortController();
+		window.addEventListener('blur', onWindowBlur, { signal: pickListeners.signal });
+		input.addEventListener('change', () => settle(input.files?.[0] ?? null), {
+			signal: pickListeners.signal
+		});
+		input.addEventListener('cancel', () => settle(null), { signal: pickListeners.signal });
+		window.addEventListener('focus', onWindowFocus, { signal: pickListeners.signal });
 		signal?.addEventListener('abort', onAbort, { once: true });
 		target.appendChild(input);
 		try {

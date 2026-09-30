@@ -44,6 +44,16 @@
 	   `--ed-amber` moved the wrong surface. */
 	--ed-find-match: #f59e0b;
 	--ed-find-current: #f59e0b;
+	/* The same two values as CHANNEL triplets, for the `rgb(var(--ed-find-rgb) / α)`
+	   plain fallbacks in editor-prose.css. Declared here, inside the theme
+	   branch, because that is the only place a hue change has to be made twice
+	   — and it was: the eight fallback literals in that file are the one
+	   duplication in the module a token edit can silently desynchronize, since
+	   `placement.test.ts`'s fallback fence reads `var(--ed-*, <fallback>)` and
+	   these are not `var()` at all. Retuning `--ed-find-match` used to move the
+	   `color-mix` line while the fallback beside it kept the old hue, in exactly
+	   the color-mix-less webview the fallback exists to serve. */
+	--ed-find-rgb: 245 158 11;
 	/* Ink over an authored highlight tint. Constant across themes by design:
 	   every `HIGHLIGHT_COLORS` entry is a light pastel, so the text on top of
 	   one stays dark even in dark mode. (Distinct from `--ed-primary`, which
@@ -80,6 +90,23 @@
 	--ed-radius-lg: 0.5rem;
 	--ed-ring-outline: 2px solid var(--ed-ring);
 	--ed-disabled-opacity: 0.4;
+	/* Type + spacing scale. This is the one scale that was never tokenized while
+	   radius, duration, shadow and z-index all were, and the same rule applies:
+	   `docs/editor.md` puts "a colour or a DIMENSION that more than one module
+	   reads" here, and these were read 8–14 times each across three files. The
+	   counts are worth recording, because that is the argument: `0.75rem` 14
+	   sites, `0.875rem` 8, `gap: 0.375rem` 8, `font-weight: 500` 7,
+	   `line-height: 1rem` 7.
+	   `.ed-gap` is the sharpest of them: the module already shipped a CLASS whose
+	   entire job is to name 0.375rem, and six rules restated the literal anyway,
+	   so the value had two homes and the class was the one nobody used.
+	   `--ed-lh-sm` is the companion of `--ed-fs-xs` and is almost always set
+	   beside it — a small label at a fixed line box — so it moves with it. */
+	--ed-fs-xs: 0.75rem;
+	--ed-fs-sm: 0.875rem;
+	--ed-lh-sm: 1rem;
+	--ed-fw-medium: 500;
+	--ed-gap: 0.375rem;
 	/* Durations. 120ms is the module-wide rhythm and 130ms the popup rhythm;
 	   both were restated as bare literals in nine places, so a re-skin that
 	   wanted a different feel had to find all nine. */
@@ -148,15 +175,36 @@
       irrelevant; both set the same custom properties.
    `.sc-pop` and `.code-lang-menu` float at document level, so for them the
    attribute selector only works via an ancestor (e.g. `html[data-ed-theme]`);
-   the plain-attribute branch below covers the .tiptap-wrap case directly. */
-html.dark .tiptap-wrap,
-html.dark .sc-pop,
-html.dark .code-lang-menu,
+   the plain-attribute branch below covers the .tiptap-wrap case directly.
+
+   Trigger 1 is spelled `.dark`, NOT `html.dark`, and that is load-bearing
+   rather than a loosening. The twelve dark RULE blocks in editor-prose.css
+   and editor-floating.css all use `:is(.dark, [data-ed-theme='dark'])` as
+   their subject, which matches a `.dark` class on ANY ancestor — so a host
+   that puts `.dark` on `<body>` (a common convention, and the one a ported
+   host is most likely to reach for) got every dark rule body against LIGHT
+   tokens: a selected-cell wash on a light surface, `color-mix(... 72%, #fff)`
+   pulling authored text colours toward white on a white page, and seven dark
+   `hljs-*` rules on a light `pre`. Narrowing the tokens to `html.dark` would
+   have made the two files disagree in the other direction, so the tokens
+   match the rules. `html.dark` still matches this selector, so the WebLARS
+   contract is unchanged. */
+.dark .tiptap-wrap,
+.dark .sc-pop,
+.dark .code-lang-menu,
 [data-ed-theme='dark'] .tiptap-wrap,
 [data-ed-theme='dark'] .sc-pop,
 [data-ed-theme='dark'] .code-lang-menu,
 .tiptap-wrap[data-ed-theme='dark'],
 .sc-pop[data-ed-theme='dark'],
+/* `.sc-portal` is the WRAPPER `slash-command.svelte.ts` creates on
+   `document.body` and mounts the popup into, and it is the element that carries
+   the inline `z-index: var(--ed-z-slash)` — which is why it is one of the four
+   token roots. The dark branch listed the other three and not this one, so the
+   popup themed correctly only because `.sc-pop` happens to be a DESCENDANT of it:
+   a wrapper that set `data-ed-theme` on itself and mounted the popup somewhere
+   else would have themed nothing. */
+.sc-portal[data-ed-theme='dark'],
 .code-lang-menu[data-ed-theme='dark'] {
 	color-scheme: dark;
 	--ed-border: rgb(255 255 255 / 0.14);
@@ -174,6 +222,7 @@ html.dark .code-lang-menu,
 	--ed-amber: #fbbf24;
 	--ed-find-match: #fbbf24;
 	--ed-find-current: #fbbf24;
+	--ed-find-rgb: 251 191 36;
 	/* Elevation must survive dark surfaces: 0.1-alpha black vanishes on
 	   #202020/#262626, so lift the alphas (tooltip keeps its own darker pair). */
 	--ed-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
@@ -236,6 +285,33 @@ html.dark .code-lang-menu,
 	clip: rect(0, 0, 0, 0);
 	clip-path: inset(50%);
 	white-space: nowrap;
+}
+
+/* The popover SURFACE, shared by `.ed-panel` (editor-floating.css) and
+   `.sc-pop` (the slash popup's own scoped sheet): one declaration, two names,
+   for the reason the sr-only pair above gives — the popup imports only
+   tokens.css, so it cannot reuse the editor.css class, and seven shared
+   declarations had been restated in its scoped sheet. Two are NOT shared and
+   stay with their surfaces: the viewport clamp (the panel uses
+   `--ed-viewport-margin`, the popup its own `--ed-sc-gutter`) and the padding
+   (`0.5rem` vs the popup's tighter `0.25rem`).
+
+   The fallbacks move with the declarations, and they are load-bearing: a ported
+   host that loads the popup without tokens.css gets them. `placement.test.ts`
+   checks each one against the token's declared value, so they cannot drift. */
+.sc-pop,
+.ed-panel {
+	background: var(--ed-popover-bg, #ffffff);
+	color: var(--ed-popover-fg, #0a0a0a);
+	border: 1px solid var(--ed-border, #e5e5e5);
+	border-radius: var(--ed-radius-lg, 0.5rem);
+	overflow-y: auto;
+	/* Scrolling a long menu must not chain-scroll the page behind it — and the
+	   popup is portalled on `document.body`, where there is no editor scroller
+	   behind it at all, so this matters MORE there than on a panel. */
+	overscroll-behavior: contain;
+	/* Shared entrance (keyframes in this file, so the popup gets it too). */
+	animation: ed-pop-in var(--ed-dur-pop, 130ms) ease-out;
 }
 
 /* Reduced motion: neutralize the module's transitions and entrance

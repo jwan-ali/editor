@@ -168,21 +168,18 @@
 		max-height: 24rem;
 		max-height: min(24rem, calc(100vh - (var(--ed-sc-gutter) * 2)));
 		max-height: min(24rem, calc(100dvh - (var(--ed-sc-gutter) * 2)));
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		border-radius: var(--ed-radius-lg, 0.5rem);
-		border: 1px solid var(--ed-border, #e5e5e5);
-		background: var(--ed-popover-bg, #ffffff);
-		color: var(--ed-popover-fg, #0a0a0a);
 		box-shadow: var(
 			--ed-shadow-pop,
 			0 10px 15px -3px rgb(0 0 0 / 0.1),
 			0 4px 6px -4px rgb(0 0 0 / 0.1)
 		);
 		padding: 0.25rem;
-		/* Shared entrance with panels/bubbles (@keyframes ed-pop-in lives in
-		   tokens.css — this popup imports only tokens.css, not editor.css). */
-		animation: ed-pop-in var(--ed-dur-pop) ease-out;
+		/* Background, ink, border, radius, `overflow-y`, `overscroll-behavior` and
+		   the entrance animation are declared ONCE in `tokens.css`, paired with
+		   `.ed-panel` — this popup imports only tokens.css and cannot reuse the
+		   editor.css class, so the seven shared declarations used to be restated
+		   here. `padding` and the viewport clamp stay local: they are the two that
+		   genuinely differ from the panel's. */
 	}
 	@media (pointer: coarse) {
 		.sc-item {
@@ -198,7 +195,7 @@
 		border-radius: var(--ed-radius-md, 0.375rem);
 		padding: 0.375rem 0.5rem;
 		text-align: left;
-		font-size: 0.875rem;
+		font-size: var(--ed-fs-sm);
 		color: inherit;
 		background: transparent;
 		border: none;
@@ -233,7 +230,7 @@
 	}
 	.sc-empty {
 		padding: 0.375rem 0.5rem;
-		font-size: 0.875rem;
+		font-size: var(--ed-fs-sm);
 		color: var(--ed-muted-fg, #666666);
 	}
 	/* (Visually-hidden live region shares tokens.css with .ed-sr-only.) */
@@ -246,14 +243,14 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-weight: 500;
+		font-weight: var(--ed-fw-medium);
 	}
 	.sc-desc {
 		display: block;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 0.75rem;
+		font-size: var(--ed-fs-xs);
 		color: var(--ed-muted-fg, #666666);
 	}
 </style>

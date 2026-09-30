@@ -73,7 +73,8 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 	const panel = createPanelState({ getReadonly: () => false });
 	const ctx = {
 		refreshContextMenu: vi.fn(),
-		suppressSelectionMenu: false,
+		blockSelectionMenu: vi.fn(),
+		clearSelectionBlock: vi.fn(),
 		contextLinkOpen: false,
 		close: vi.fn(),
 		onWindowPointerMove: vi.fn(),

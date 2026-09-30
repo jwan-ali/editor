@@ -18,8 +18,9 @@
 	} from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { deferDocumentRefocus, focusEditor, liveEditor } from '../panel-focus';
-	import { isPromiseResult } from '../actions';
-	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatch, handleBubbleKeys } from '../roving';
+	import { settleActionResult } from '../actions';
+	import { contextActionFailedMessage } from '../editor-menus';
+	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatch, focusEdge, handleBubbleKeys } from '../roving';
 	import { clampCenter, getViewport, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import {
 		caretCellInfo,
@@ -583,9 +584,15 @@
 			// webviews this module targets, and the fallback focuses nothing
 			// rather than throwing out of a keydown handler.
 			if (typeof requestAnimationFrame === 'function') {
-				requestAnimationFrame(() =>
-					bubbleEl?.querySelector<HTMLElement>(BUBBLE_ROVE_SELECTOR)?.focus()
-				);
+				// `focusEdge`, the shared "focus the first rovable item" seam, and
+				// not a bare `querySelector(BUBBLE_ROVE_SELECTOR)?.focus()`. That
+				// line was the one focus path in the module landing on a bubble row
+				// without consulting `rovingItems` — the filter that skips a row the
+				// user cannot land on — and this bubble is `inert` until it has been
+				// measured, so the two answers could disagree. `focusEdge` goes
+				// through `roveFocus`, which is what the toolbar's Home/End uses and
+				// what the sibling bubble does via `roveFocus` directly.
+				requestAnimationFrame(() => focusEdge(bubbleEl, BUBBLE_ROVE_SELECTOR, 'first'));
 			}
 		}
 		// The band stays visible under the open bubble. This was the one writer
@@ -630,16 +637,26 @@
 			let result: void | boolean | Promise<boolean>;
 			try {
 				result = runAction(id);
-			} catch {
+			} catch (error) {
+				// The SYNCHRONOUS throw, which cannot reach the ladder below: the
+				// action never returned, so there is no result to settle. Logged
+				// with the same shared string the other two dispatch surfaces use
+				// for their own sync arm, so a fault reads identically whichever
+				// surface dispatched it — and named, because the old bare `catch {
+				// return; }` here had no cause at all and swallowed the one case
+				// (a host action throwing) that is never benign.
+				console.error(contextActionFailedMessage(id), error);
 				return;
 			}
-			if (isPromiseResult(result)) {
-				try {
-					if ((await result) === false) return;
-				} catch {
-					return;
-				}
-			} else if (result === false) return;
+			// `settleActionResult`, and the reason it is worth a seam is the arm
+			// it replaces. That one caught a rejection with a bare `catch` and
+			// `return`ed, so a rejecting host-registered async action skipped
+			// `closeBubble()`, `clearHandles()` and `focusDocument()` below —
+			// stranding a mounted handle bar with focus on `<body>` and no
+			// breadcrumb. The shared ladder logs the rejection and folds it to
+			// `false`, so this `if` is a decline and the teardown still runs.
+			const ok = await settleActionResult(id, result);
+			if (!ok) return;
 		}
 		closeBubble();
 		clearHandles();

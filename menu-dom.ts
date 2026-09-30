@@ -305,6 +305,31 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
 	return typeof el?.isConnected === 'boolean' && !el.isConnected;
 }
 
+/**
+ * `focusedChain(editor)` — the module's ONE spelling of it, and the seam that
+ * makes the focus policy greppable.
+ *
+ * tiptap's `focus` command defaults to `scrollIntoView: true`, so a bare
+ * `chain().focus()` scrolls the caret back into view. That is right for a command
+ * the user just asked for and wrong for a reclaim: `focusEditor` is the single
+ * site that passes `false`, on the policy this module states at length — that
+ * returning the caret is not the same request as showing the user where it is.
+ *
+ * The problem was never that one site was wrong. It was that the module spelled
+ * the chain out 61 times and exactly one of those said `false`, so no reader
+ * could tell which of the 61 were the intentional scroll and which were the
+ * default nobody had thought about. `focusedChain(editor, false)` is the reclaim
+ * and `focusedChain(editor)` is the command, so the difference is an argument at
+ * the call site rather than a comment somebody has to go and find.
+ *
+ * Returns tiptap's chain, so the rest of the command sequence composes exactly
+ * as before — the only change is that the focus command's options are no longer
+ * implicit. `import type` only, so this costs the `pure.ts` path nothing.
+ */
+export function focusedChain(editor: Editor, scrollIntoView = true): ReturnType<Editor['chain']> {
+	return editor.chain().focus(undefined, { scrollIntoView });
+}
+
 /** `window.visualViewport`, read ONCE, for a listener pair that must add and
  * remove on the SAME object.
  *
@@ -320,9 +345,25 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
  * CAPTURE, and that is the half that leaks.
  *
  * `null` is a real answer, not a failure: no `window` (SSR), or no
- * `visualViewport` (every engine outside the mobile set). Callers add
- * conditionally and remove from the same captured value. */
-export function captureVisualViewport(): VisualViewport | null {
+ * `visualViewport` (every engine outside the mobile set).
+ *
+ * **MODULE-PRIVATE, and the last sentence of the previous version of this
+ * comment is what it cost.** It used to say "Callers add conditionally and
+ * remove from the same captured value" and was exported, on the reasoning — held
+ * in the TEST, not here — that it was worth keeping. But that instruction is
+ * precisely what {@link listenOnVisualViewport} exists to make unnecessary: a
+ * caller who follows it hand-writes the add and the remove as separate
+ * statements, and the second one is the half that leaks. An export is a second
+ * way in, and the reasoning for it lived one file away from the function, which
+ * is the 16th pass's "the claim was where nobody reading the code would see it".
+ * It is now `function`, not `export function`, and this is the place the
+ * reasoning lives.
+ *
+ * The 14th pass's own fence still bans the call outside this file by NAME, and
+ * that is deliberate rather than incidental: the name is what a re-introducing
+ * edit would write, so the fence still fires, and it now also proves the export
+ * is not there. */
+function captureVisualViewport(): VisualViewport | null {
 	if (typeof window === 'undefined') return null;
 	return window.visualViewport ?? null;
 }
@@ -353,11 +394,24 @@ export function captureVisualViewport(): VisualViewport | null {
  */
 export function listenOnVisualViewport(
 	handler: EventListener,
-	events: readonly ('resize' | 'scroll')[] = ['resize', 'scroll']
+	events: readonly ('resize' | 'scroll')[] = ['resize', 'scroll'],
+	/** Abort the pair along with everything else on this surface.
+	 *
+	 * The pair is already safe against the leak this seam exists for — it closes
+	 * over the CAPTURED object, so add and remove cannot drift onto two different
+	 * `VisualViewport`s. What it could not do before is join the rest of a
+	 * surface's teardown: the caller held a `release` closure to call, and
+	 * forgetting it is exactly the failure the hand-mirrored pairs kept making.
+	 * With a signal, "and the rest" is one `abort()`.
+	 *
+	 * The returned release stays, and stays idempotent, because a caller that
+	 * releases early (a menu closed by its own Escape, before the surface
+	 * unmounts) must not leave the listeners live until teardown. */
+	signal?: AbortSignal
 ): () => void {
 	const viewport = captureVisualViewport();
 	if (!viewport) return () => {};
-	for (const type of events) viewport.addEventListener(type, handler);
+	for (const type of events) viewport.addEventListener(type, handler, { signal });
 	let released = false;
 	return () => {
 		if (released) return;
@@ -443,6 +497,20 @@ function docSize(editor: Editor): number | undefined {
 	}
 }
 
+/**
+ * "Is `pos` inside the document?", as one predicate.
+ *
+ * `undefined` is `true` and that is the point, not an oversight: `docSize`
+ * returns `undefined` when it cannot read a bound (a test double, an editor
+ * mid-teardown), and every caller has always treated that as "no check" rather
+ * than "refuse". Spelling the expression at each site meant each site could
+ * re-decide that, and they did agree only by hand — the same line twice, once in
+ * each select helper.
+ */
+function positionInDoc(size: number | undefined, pos: number): boolean {
+	return size === undefined || (pos >= 0 && pos <= size);
+}
+
 export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boolean => {
 	// The bubble's anchor can detach between open and click (scroll-away,
 	// re-render): posAtDOM throws on detached nodes, so a stale anchor is a
@@ -458,19 +526,38 @@ export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boo
 		}
 		return false;
 	}
-	const size = docSize(editor);
-	if (size !== undefined && (pos < 0 || pos > size)) return false;
+	if (!positionInDoc(docSize(editor), pos)) return false;
 	try {
-		return editor.chain().focus().setTextSelection(pos).run() !== false;
+		return focusedChain(editor).setTextSelection(pos).run() !== false;
 	} catch (error) {
 		if (import.meta.env.DEV) console.warn('Editor: caret placement failed.', error);
 		return false;
 	}
 };
 
-export const selectImageElement = (editor: Editor, el: HTMLElement): boolean => {
+/**
+ * Select the image at `el`, or `false`.
+ *
+ * The twin of `selectElement` above, and it was the one WITHOUT the `warn` flag —
+ * which contradicted this file's own header, four hundred lines up: *"other error
+ * types from a stale anchor must degrade to the same silent no-op (the call sites
+ * already DEV-warn)"*. One call site read that and took it as permission:
+ * `context-menu.svelte.ts` returns `false` on this function's answer with no
+ * breadcrumb of its own, so a detached image anchor was a dead click with nothing
+ * anywhere. The flag is here now for the same reason `selectElement` has it.
+ *
+ * The bounds check is `positionInDoc` below rather than the line it used to
+ * re-type — it was the same expression, with the same `undefined`-means-no-check
+ * semantics, in both functions, and only the two names differed.
+ */
+export const selectImageElement = (editor: Editor, el: HTMLElement, warn = true): boolean => {
 	const pos0 = posOfElement(editor, el);
-	if (pos0 === null) return false;
+	if (pos0 === null) {
+		if (warn && import.meta.env.DEV) {
+			console.warn('Editor: context-menu image anchor detached — action skipped.');
+		}
+		return false;
+	}
 	try {
 		let pos = pos0;
 		let node = editor.state.doc.nodeAt(pos);
@@ -479,9 +566,8 @@ export const selectImageElement = (editor: Editor, el: HTMLElement): boolean => 
 			node = editor.state.doc.nodeAt(pos);
 		}
 		if (!node || node.type.name !== 'image') return false;
-		const size = docSize(editor);
-		if (size !== undefined && (pos < 0 || pos > size)) return false;
-		return editor.chain().focus().setNodeSelection(pos).run() !== false;
+		if (!positionInDoc(docSize(editor), pos)) return false;
+		return focusedChain(editor).setNodeSelection(pos).run() !== false;
 	} catch (error) {
 		if (import.meta.env.DEV) console.warn('Editor: image selection failed.', error);
 		return false;

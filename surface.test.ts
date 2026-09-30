@@ -3,7 +3,7 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { relative } from 'node:path';
+import { join, relative } from 'node:path';
 import * as publicSurface from './index';
 import * as internals from './internals';
 // The type-only re-exports, imported so this file COMPILES against them. The
@@ -12,6 +12,7 @@ import * as internals from './internals';
 // `export type` produces no runtime key. `PinnedTypes` then keeps the list
 // honest from the other end.
 import type {
+	BubbleTarget,
 	CellGeometry,
 	CodeBlockNodeView,
 	CodeBlockViewProps,
@@ -273,12 +274,26 @@ const ALSO_PINNED = [
 	'slashCommands',
 	'filterCommands',
 	'setSelectedIndex',
-	// Menu DOM helpers, ALL of them: a host implementing its own floating surface
-	// needs the same seams these two bubbles are built on.
+	// Menu DOM helpers, and the count is asserted rather than the word "ALL" being
+	// trusted: this comment claimed all of them and the list was four short, which
+	// is the 12th/13th-pass lesson — a fence pins what IS there and cannot see
+	// what is missing.
+	//
+	// The four that were absent are the four a rewiring host needs most and the
+	// four its own surface would silently re-implement: the hit-test AVAILABILITY
+	// half (`canHitTestFromPoint`, whose docstring is explicit that a caller needs
+	// it to tell "no hit test exists" from "the hit test ran and missed"), the
+	// shadow-safe pointer gate, the viewport listener pair, and the transient-anchor
+	// mount. A host that cannot reach them deep-imports the module, which the
+	// barrel's own header says is unsupported.
 	'selectElement',
 	'selectImageElement',
 	'deleteImageAtElement',
 	'isDetached',
+	'canHitTestFromPoint',
+	'eventInsideContainer',
+	'listenOnVisualViewport',
+	'clickTransientAnchor',
 	'closestEditorWrap',
 	'syncPortalTheme',
 	'anchorVisibleInContainer',
@@ -289,6 +304,10 @@ const ALSO_PINNED = [
 	// (both pinned above) — the selectors the roving functions match on, so a
 	// host's markup roves the same way.
 	'focusEdge',
+	// The focus-chain seam, so a rewiring host's own commands spell the focus
+	// policy the way the module's 61 call sites now do instead of re-adopting
+	// tiptap's implicit `scrollIntoView: true` by writing `chain().focus()`.
+	'focusedChain',
 	'handleEscape',
 	'isTypingTarget',
 	'ROVE_BUTTON_SELECTOR',
@@ -373,7 +392,71 @@ const ALSO_PINNED = [
  * actually governs types.
  */
 
+/**
+ * The menu-DOM surface a rewiring host gets, cross-checked against what
+ * `menu-dom.ts` actually exports.
+ *
+ * The pin list above can only fail when a name is REMOVED from it. It said "ALL
+ * of them" over a list four short, and stayed green, because a fence that
+ * enumerates cannot see an omission — the 12th pass's shape, and the reason this
+ * check exists: it derives the expected set from the module and diffs it, so an
+ * export that never reaches the barrel is the thing that fails.
+ *
+ * `DELIBERATELY_PRIVATE` is the exemption list, and it is checked to be exactly
+ * what it claims — one name, which exists only so `listenOnVisualViewport` can
+ * call it. Adding a second omission to it should be a deliberate edit here.
+ */
+describe('the internals barrel carries the whole menu-DOM surface', () => {
+	const DELIBERATELY_PRIVATE = ['captureVisualViewport'];
+
+	it('re-exports every menu-dom export except the documented ones', () => {
+		const source = readFileSync(join(__dirname, 'menu-dom.ts'), 'utf8');
+		const exported = [
+			...source.matchAll(/^export (?:const|function|async function|type) (\w+)/gm)
+		].map((m) => m[1]);
+		// `type` exports are erased at runtime, so they are checked by
+		// `PinnedTypes` instead; only the value surface is diffed here.
+		const values = exported.filter(
+			(name) => !new RegExp(`^export type ${name}\\b`, 'm').test(source)
+		);
+		expect(values.length).toBeGreaterThan(10);
+		const barrel = readFileSync(join(__dirname, 'internals.ts'), 'utf8');
+		const fromMenuDom = barrel
+			.split("} from './menu-dom';")[0]
+			.split("} from './menu-dom';")[0]
+			.slice(barrel.lastIndexOf('export {', barrel.indexOf("} from './menu-dom';") - 1));
+		const missing = values.filter(
+			(name) =>
+				!DELIBERATELY_PRIVATE.includes(name) && !new RegExp(`\\b${name}\\b`).test(fromMenuDom)
+		);
+		expect(missing).toEqual([]);
+	});
+
+	it('keeps the mutable registry off both barrels', () => {
+		// `contextMenuRegistry` is the one mutable map in the module, and its own
+		// policy comment says only its ENTRIES are sealed. It stays exported for this
+		// repo's tests, which need somewhere to observe registration order and the
+		// freeze — so the check that matters is that no host can reach it, which
+		// means it must not be re-exported from either barrel. A host that did reach
+		// it could assign over a sealed map and change every later instance.
+		for (const barrel of ['index.ts', 'internals.ts']) {
+			expect(readFileSync(join(__dirname, barrel), 'utf8')).not.toContain('contextMenuRegistry');
+		}
+	});
+
+	it('has exactly one deliberate omission, and says which', () => {
+		// The exemption list is the one place a second gap could be introduced
+		// silently, so its size is asserted rather than trusted.
+		expect(DELIBERATELY_PRIVATE).toEqual(['captureVisualViewport']);
+		const source = readFileSync(join(__dirname, 'menu-dom.ts'), 'utf8');
+		for (const name of DELIBERATELY_PRIVATE) {
+			expect(source).toContain(`function ${name}(`);
+		}
+	});
+});
+
 type PinnedTypes = [
+	BubbleTarget,
 	CellGeometry,
 	CodeBlockNodeView,
 	CodeBlockViewProps,
@@ -468,7 +551,7 @@ describe('internals rewiring seam', () => {
 		// if the barrel drops or renames any of them. The length assertion is
 		// the runtime half — it catches a name being deleted from the tuple
 		// itself, which is the only edit that would otherwise make this vacuous.
-		expectTypeOf<PinnedTypes['length']>().toEqualTypeOf<28>();
+		expectTypeOf<PinnedTypes['length']>().toEqualTypeOf<29>();
 	});
 
 	it('keeps every seam defined (a rename cannot leave a hole behind)', () => {

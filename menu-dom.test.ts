@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { blankSourceComments } from './fence-blank';
 import { join } from 'node:path';
 import {
 	deleteImageAtElement,
@@ -12,7 +13,6 @@ import {
 	eventInsideContainer,
 	canHitTestFromPoint,
 	clickTransientAnchor,
-	captureVisualViewport,
 	isDetached,
 	listenOnVisualViewport,
 	mountFromElement,
@@ -567,21 +567,66 @@ describe('clickTransientAnchor', () => {
 	});
 });
 
-describe('captureVisualViewport', () => {
-	it('returns the live object, and null when the engine has none', () => {
+describe('captureVisualViewport (through the helper, which owns the pairing)', () => {
+	// The function is module-private now, so this cannot call it. What it CAN
+	// assert is the property the 12th pass found untestable: that the helper
+	// attaches to the object it read, and detaches from THAT one. The first case
+	// is the leak itself — swapping `window.visualViewport` for a new object
+	// before the release, which is what a mobile engine does when the on-screen
+	// keyboard opens, and which a re-read-at-teardown implementation misses.
+	function viewportStub() {
+		const calls: string[] = [];
+		const target = {
+			addEventListener: (type: string) => calls.push(`add:${type}`),
+			removeEventListener: (type: string) => calls.push(`remove:${type}`)
+		};
+		return { calls, target: target as unknown as VisualViewport };
+	}
+
+	it('attaches to the object it read, and releases from that same one', () => {
 		const descriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
-		const vv = new EventTarget() as unknown as VisualViewport;
+		const first = viewportStub();
+		const second = viewportStub();
 		try {
-			Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
-			expect(captureVisualViewport()).toBe(vv);
-			// jsdom ships none by default; a host engine may not either, and
-			// "no visual viewport" is a real answer rather than a failure.
-			Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true });
-			expect(captureVisualViewport()).toBeNull();
+			Object.defineProperty(window, 'visualViewport', { value: first.target, configurable: true });
+			const release = listenOnVisualViewport(() => {}, ['resize', 'scroll']);
+			expect(first.calls).toEqual(['add:resize', 'add:scroll']);
+			// The engine REPLACES the object. A teardown that re-reads
+			// `window.visualViewport` would remove from `second`, which never had
+			// the listeners, and `first` would keep both plus every handler.
+			Object.defineProperty(window, 'visualViewport', { value: second.target, configurable: true });
+			release();
+			expect(first.calls).toEqual(['add:resize', 'add:scroll', 'remove:resize', 'remove:scroll']);
+			expect(second.calls).toEqual([]);
 		} finally {
 			if (descriptor) Object.defineProperty(window, 'visualViewport', descriptor);
 			else Reflect.deleteProperty(window, 'visualViewport');
 		}
+	});
+
+	it('is a no-op release when the engine has no visual viewport', () => {
+		// The "no visual viewport" answer, which is a real answer and not a
+		// failure: every engine outside the mobile set, and SSR. The release is
+		// still a function, so a caller's cleanup does not have to know.
+		const descriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+		try {
+			Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true });
+			const release = listenOnVisualViewport(() => {});
+			expect(() => release()).not.toThrow();
+		} finally {
+			if (descriptor) Object.defineProperty(window, 'visualViewport', descriptor);
+			else Reflect.deleteProperty(window, 'visualViewport');
+		}
+	});
+
+	it('is not exported, and the export list says so', () => {
+		// The reason it is private lives on the function; the reason the test does
+		// not import it is HERE. `surface.test.ts` diffs `menu-dom.ts`'s value
+		// exports against the barrel and carries this one name in its
+		// deliberate-omission list, so an accidental re-export fails there too.
+		const source = readFileSync(join(__dirname, 'menu-dom.ts'), 'utf8');
+		expect(source).toContain('function captureVisualViewport(');
+		expect(source).not.toContain('export function captureVisualViewport');
 	});
 
 	it('is the only place a listener pair may read window.visualViewport', () => {
@@ -595,8 +640,15 @@ describe('captureVisualViewport', () => {
 		// The capture alone was not enough to prevent it: all four sites kept
 		// hand-writing the add and the remove as separate statements, which is
 		// the half that actually leaks. `listenOnVisualViewport` now owns both,
-		// so the fence below is the CAPTURE (which stays exported, and is
-		// asserted above) plus the only-callers rule.
+		// so the fence below is the CAPTURE plus the only-callers rule.
+		//
+		// The capture is MODULE-PRIVATE now, and this test reaches it through the
+		// helper's own observable behaviour rather than by importing it — the
+		// block below is asserted against the object the helper actually attached
+		// to, which is the property the 12th pass found untestable. The reason the
+		// export is gone lives on the function, where the next reader of this file
+		// will see it; it used to live HERE, which is the 16th pass's point about
+		// where a claim has to be to count.
 		//
 		// `placement.ts` is the one allowed reader: `getViewport()` takes a
 		// FRESH reading on every call by design (a stale width would clamp a
@@ -617,9 +669,11 @@ describe('captureVisualViewport', () => {
 				// Strip block comments wholesale and line comments, so a comment that
 				// NAMES the property (several do, explaining the capture) is not an
 				// offence while a real read still is.
-				const src = readFileSync(full, 'utf8')
-					.replace(/\/\*[\s\S]*?\*\//g, '')
-					.replace(/^[^\S\n]*\/\/.*$/gm, '');
+				// Blanked, not deleted: this fence used to `.replace(…, '')` the
+				// block comments, which is correct for a boolean match and wrong for
+				// the `rel`-only report it makes here — and it is the one spelling
+				// `blankSourceComments` exists to end.
+				const src = blankSourceComments(readFileSync(full, 'utf8'));
 				if (/window\.visualViewport/.test(src)) offenders.push(rel);
 				// The pairing has to come from the helper too. A site that
 				// re-introduces a bare `captureVisualViewport()` and then writes
@@ -630,6 +684,102 @@ describe('captureVisualViewport', () => {
 		};
 		walk(root);
 		expect(offenders).toEqual([]);
+	});
+
+	it('is the only spelling of "is this node still in the document"', () => {
+		// `isDetached` is documented as "one home for the check", and three state
+		// sites had adopted it — which is what made the residue invisible, the
+		// 14th pass's whole finding. Six same-polarity sites still read
+		// `.isConnected` bare across the root helpers and `tooltip.svelte.ts`.
+		//
+		// The defensive half matters, not tidiness: `isDetached` tolerates a
+		// missing `isConnected` (a test double, a partial host polyfill) and a bare
+		// `!el.isConnected` does not, so the two forms are not the same predicate
+		// with different spelling — on a double without the property the bare form
+		// answers `true` and the guarded form answers `false`, which is a node
+		// treated as detached that is attached.
+		//
+		// ONE exception, and it is a POLARITY exception rather than a tolerated
+		// duplicate: `panel-focus.ts` asks "is this CONNECTED" (a positive test, to
+		// decide that focus is parked somewhere real and must be left alone), where
+		// `isDetached` would be a double negative on a path that reads as a
+		// decision about the USER's focus. Named, so it is a choice and not a
+		// widening of the rule.
+		const EXEMPT = new Set(['menu-dom.ts', 'panel-focus.ts']);
+		const root2 = __dirname;
+		const offenders: string[] = [];
+		const walk = (dir: string): void => {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const full = join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full);
+					continue;
+				}
+				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
+				const rel = full.slice(root2.length + 1);
+				if (EXEMPT.has(rel)) continue;
+				blankSourceComments(readFileSync(full, 'utf8'))
+					.split('\n')
+					.forEach((raw, i) => {
+						// `isDetached`'s own definition reads the property, and several
+						// comments explain WHY the guarded form exists — a comment that
+						// names the property is not a read of it.
+						if (!/\.isConnected\b/.test(raw)) return;
+						if (/\bisDetached\b/.test(raw)) return;
+						offenders.push(`${rel}:${i + 1}  ${raw.trim()}`);
+					});
+			}
+		};
+		walk(root2);
+		expect(offenders).toEqual([]);
+		for (const rel of EXEMPT) {
+			expect(existsSync(join(root2, rel))).toBe(true);
+		}
+	});
+
+	it('is the only spelling of the focus chain, so the scroll policy is greppable', () => {
+		// The module stated the `scrollIntoView: false` policy at length in
+		// `panel-focus.ts` and then spelled `chain().focus()` out 61 times, exactly
+		// one of which passed `false`. So the policy was not a rule — it was a fact
+		// about one line, and no reader could tell which of the 61 were the
+		// intentional scroll from the command the user had just asked for.
+		//
+		// `focusedChain(editor)` vs `focusedChain(editor, false)` makes it a visible
+		// argument, and this fence is what stops the shorthand creeping back: a bare
+		// `chain().focus()` re-adopts the implicit `scrollIntoView: true`, which is
+		// the whole hazard.
+		//
+		// Exempt: `menu-dom.ts` (the seam), `panel-focus.ts` (its one `false` caller,
+		// and the file that argues the policy), and `internals.ts` (the host barrel).
+		const EXEMPT = new Set(['menu-dom.ts', 'panel-focus.ts', 'internals.ts']);
+		const root3 = __dirname;
+		const offenders: string[] = [];
+		const walk = (dir: string): void => {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const full = join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full);
+					continue;
+				}
+				if (!/\.(ts|svelte)$/.test(entry.name) || entry.name.endsWith('.test.ts')) continue;
+				const rel = full.slice(root3.length + 1);
+				if (EXEMPT.has(rel)) continue;
+				blankSourceComments(readFileSync(full, 'utf8'))
+					.split('\n')
+					.forEach((raw, i) => {
+						// The seam's own docstring and three explanatory comments QUOTE
+						// the banned spelling, and a comment that names what it forbids
+						// is not a use of it — which is what the blanking is for.
+						if (!/\.chain\(\)\s*\.\s*focus\(/.test(raw)) return;
+						offenders.push(`${rel}:${i + 1}  ${raw.trim()}`);
+					});
+			}
+		};
+		walk(root3);
+		expect(offenders).toEqual([]);
+		for (const rel of EXEMPT) {
+			expect(existsSync(join(root3, rel))).toBe(true);
+		}
 	});
 });
 

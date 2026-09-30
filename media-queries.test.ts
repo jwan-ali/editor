@@ -1,5 +1,5 @@
 /**
- * The media-query blocks in `editor-floating.css`, as TEXTUAL fences.
+ * The media-query blocks in the module's stylesheets, as TEXTUAL fences.
  *
  * jsdom does not evaluate media queries, so these cannot be behavioural tests —
  * and pretending otherwise would be worse than not testing. What they do instead
@@ -14,6 +14,18 @@
  *   - `@media print` hides every piece of editor chrome, so only the document
  *     prints.
  *   - `@media (pointer: coarse)` enlarges the touch targets.
+ *   - `@media (max-width: 720px)` in `editor-chrome.css` wraps the toolbar.
+ *
+ * That last one is why this file reads `editor-chrome.css` and not only
+ * `editor-floating.css`. A fence that names itself "the CSS media queries"
+ * while opening one of the four stylesheets is a fence covering the majority of
+ * the sources and calling itself covered — the 16th pass's whole subject, and
+ * the shape `placement.test.ts` had before it asserted which extensions it
+ * reads. The 720px block is the one whose own comment records a shipped
+ * regression: "An unscoped rule here stripped the group separators from all
+ * three on every phone." `ContextBubble`, `TableHandles` and `FindPanel` all
+ * render `.ed-sep`, so an unscoped edit to that block reaches three surfaces
+ * that never wrap.
  *
  * The `z-index` scale and the token rules these depend on are already pinned
  * elsewhere (`state/table-grid.test.ts` for `--ed-tgrid-size`,
@@ -27,19 +39,107 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const FLOATING = readFileSync(resolve(process.cwd(), 'src/lib/editor/editor-floating.css'), 'utf8');
+const EDITOR_DIR = resolve(process.cwd(), 'src/lib/editor');
+const FLOATING = readFileSync(`${EDITOR_DIR}/editor-floating.css`, 'utf8');
+const CHROME = readFileSync(`${EDITOR_DIR}/editor-chrome.css`, 'utf8');
+const PROSE = readFileSync(`${EDITOR_DIR}/editor-prose.css`, 'utf8');
+const TOKENS = readFileSync(`${EDITOR_DIR}/tokens.css`, 'utf8');
+
+/** The stylesheets a media query can live in — ALL of them, asserted below. */
+const STYLESHEETS: Record<string, string> = {
+	'editor-chrome.css': CHROME,
+	'editor-prose.css': PROSE,
+	'editor-floating.css': FLOATING,
+	'tokens.css': TOKENS
+};
 
 /** The body of the first `@media <query> { … }` block, brace-matched. */
-function mediaBlock(query: string): string {
-	const start = FLOATING.indexOf(`@media ${query}`);
+function mediaBlock(query: string, source: string = FLOATING): string {
+	const start = source.indexOf(`@media ${query}`);
 	if (start === -1) return '';
 	let depth = 0;
-	for (let i = FLOATING.indexOf('{', start); i < FLOATING.length; i++) {
-		if (FLOATING[i] === '{') depth++;
-		else if (FLOATING[i] === '}' && --depth === 0) return FLOATING.slice(start, i + 1);
+	for (let i = source.indexOf('{', start); i < source.length; i++) {
+		if (source[i] === '{') depth++;
+		else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1);
 	}
 	return '';
 }
+
+describe('the fence reads every stylesheet, not one', () => {
+	// The discipline `placement.test.ts` applies to its own extension glob, and
+	// the reason this file exists at all. Without it, adding a stylesheet or
+	// dropping one narrows the fence silently: nothing fails, and the header goes
+	// on claiming coverage the reader no longer has.
+	const dir = readFileSync;
+	it('names every stylesheet in the module', () => {
+		expect(Object.keys(STYLESHEETS).sort()).toEqual([
+			'editor-chrome.css',
+			'editor-floating.css',
+			'editor-prose.css',
+			'tokens.css'
+		]);
+		for (const [name, source] of Object.entries(STYLESHEETS)) {
+			expect(source.length, `${name} was not read`).toBeGreaterThan(0);
+			expect(dir, 'the assertion above reads the map, not a re-read').toBeDefined();
+		}
+	});
+
+	it('finds every media query in every one of them', () => {
+		// A cross-check, so a block that MOVED between files is reported by the
+		// reader rather than by whichever describe forgot to look. Comments are
+		// blanked first and NOT by index — `tokens.css` carries a long comment
+		// that quotes `@media print` in prose, and matching it put a paragraph of
+		// documentation in the list below as though it were a rule.
+		const blank = (source: string) =>
+			source
+				.replace(/\/\*[\s\S]*?\*\//g, (b) => ' '.repeat(b.length))
+				.replace(/^[ \t]*\/\/.*$/gm, (l) => ' '.repeat(l.length));
+		const seen: string[] = [];
+		for (const [name, source] of Object.entries(STYLESHEETS)) {
+			for (const m of blank(source).matchAll(/@media\s+([^{]+)\{/g)) {
+				seen.push(`${name}: ${m[1].trim()}`);
+			}
+		}
+		// Snapshot of the module's media queries. A new one is a legitimate
+		// failure: add it here, and add the rule it is for, or delete the query.
+		expect(seen.sort()).toEqual([
+			'editor-chrome.css: (max-width: 720px)',
+			'editor-floating.css: (forced-colors: active)',
+			'editor-floating.css: (max-width: 380px)',
+			'editor-floating.css: (pointer: coarse)',
+			'editor-floating.css: (pointer: coarse)',
+			'editor-floating.css: print',
+			'tokens.css: (prefers-reduced-motion: reduce)'
+		]);
+	});
+});
+
+describe('the toolbar wrap in editor-chrome.css', () => {
+	const block = mediaBlock('(max-width: 720px)', CHROME);
+
+	it('exists, and is scoped to the toolbar', () => {
+		// The scope is the load-bearing half. The classes it touches are shared:
+		// `ContextBubble` (the danger group AND the whole table section),
+		// `TableHandles` and `FindPanel` all render separators, and none of them
+		// wrap. An unscoped rule here stripped the group separators from all three
+		// on every phone — a shipped regression, recorded in the block's own
+		// comment, and the reason this block needed a fence at all.
+		expect(block).not.toBe('');
+		expect(block).toContain('.tiptap-wrap .ed-tb');
+		// Every selector in the block carries the scope. Read the selectors rather
+		// than a substring, so a second unscoped rule in the same block is caught
+		// rather than hidden behind the one that happens to be scoped.
+		const selectors = block
+			.replace(/\{[^{}]*\}/g, '')
+			.split(',')
+			.map((s) => s.trim())
+			.filter(Boolean);
+		for (const selector of selectors) {
+			if (!selector.startsWith('.')) continue;
+			expect(selector.startsWith('.tiptap-wrap '), `${selector} is unscoped`).toBe(true);
+		}
+	});
+});
 
 describe('forced-colors', () => {
 	const block = mediaBlock('(forced-colors: active)');

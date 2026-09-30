@@ -10,7 +10,7 @@
 // keyboard and AT could land on the transient field), and the `execCommand`
 // result check.
 
-import { composedActiveElement } from './menu-dom';
+import { composedActiveElement, isDetached } from './menu-dom';
 
 /** How long a "Copied" confirmation stays up. One home: this module. It sat
  * in `placement.ts`'s gap block, which is about geometry — this is a copy-UI
@@ -81,7 +81,7 @@ export async function copyText(
 			// `isConnected` guards the case where the focus holder was itself
 			// removed while the copy was in flight (a re-render that
 			// replaced the caret's node).
-			if (previous && previous.isConnected) previous.focus();
+			if (previous && !isDetached(previous)) previous.focus();
 		}
 	}
 }

@@ -144,6 +144,8 @@ export {
 // complete list, and they are the four a host rewiring a portal, a pointer
 // path or a focus path needs most — its own tooltip, its own hit test, its own
 // shadow-safe mount, and the focus read that is correct inside a shadow root.
+// A second round found four more missing, and `surface.test.ts` had been
+// claiming "ALL of them" the whole time.
 export {
 	editorMount,
 	mountFromElement,
@@ -155,9 +157,27 @@ export {
 	composedElementFromEvent,
 	composedActiveElement,
 	elementFromPointFor,
+	// The four a host that builds its OWN floating surface needs and had to
+	// deep-import (which `index.ts`'s header calls unsupported). `canHitTestFromPoint`
+	// first: it is the availability half of `elementFromPointFor`, and without it
+	// a caller cannot tell "this engine has no hit test" from "nothing was there" —
+	// so a host polyfilling only `ShadowRoot.prototype.elementFromPoint` paid a
+	// forced layout plus a rect scan on every `pointermove` to get the same answer.
+	canHitTestFromPoint,
+	// The shadow-safe pointer gate for a listener bound to `window`, where
+	// `e.target` is retargeted to the shadow host.
+	eventInsideContainer,
+	// The viewport listener pair, which owns the capture so add and remove cannot
+	// drift onto two different `VisualViewport`s. `captureVisualViewport` is
+	// deliberately NOT here: it exists to be called by this helper, and a host that
+	// needs the pair needs the helper.
+	listenOnVisualViewport,
+	// The shadow-safe mount for a transient anchor (open-in-new-tab, copy).
+	clickTransientAnchor,
 	setAriaControls,
 	resolveBubbleTarget,
-	closestEditorWrap
+	closestEditorWrap,
+	focusedChain
 } from './menu-dom';
 
 // --- Code-block language menu (for a host that re-skins the picker) ---
@@ -186,6 +206,10 @@ export {
 // re-export here (for rewiring hosts that already import state from this
 // module); the runtime catalog stays in the barrel.
 export type { LanguageOption, GroupedLanguageRow } from './code-languages';
+// The two menu-DOM TYPES, which are pins like any other: `BubbleTarget` is what
+// `resolveBubbleTarget` returns, so a host typing its own bubble's anchor
+// variable needs it, and `surface.test.ts` compiles against it to catch a rename.
+export type { BubbleTarget } from './menu-dom';
 
 export {
 	acquireUploadLock,
