@@ -8,7 +8,7 @@
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
 	import { contextActionFailedMessage } from '../editor-menus';
-	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatch, focusEdge } from '../roving';
+	import { BUBBLE_ROVE_SELECTOR, bubbleFocusIn, bubbleFocusLatch, focusEdge } from '../roving';
 	import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
 	import {
@@ -928,7 +928,7 @@
 				: openRect.top - TABLE_BUBBLE_OFFSET_PX}
 			{unmeasured}
 			pointer="stop"
-			onfocus={() => (bubbleFocused = true)}
+			onfocus={bubbleFocusIn((v) => (bubbleFocused = v))}
 			onfocusout={onBubbleFocusOut}
 			keys={{ container: bubbleEl, close: () => closeBubble(), focusDocument }}
 		>

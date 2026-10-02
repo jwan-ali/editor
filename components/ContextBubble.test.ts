@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
@@ -474,5 +476,109 @@ describe('ContextBubble link card: per-action disabled state', () => {
 		} finally {
 			release();
 		}
+	});
+});
+
+/**
+ * The bubble's form wrapper carries no pointer handler, and the toolbar's link
+ * panel carries none either.
+ *
+ * `.ed-bubble-form` had `onpointerdown={(e) => e.stopPropagation()}`, with a
+ * comment saying it "keeps the bubble's pointerdown-preventDefault from stealing
+ * focus while typing in the shared form". That behaviour was already covered:
+ * `BubbleShell`'s own `onpointerdown` returns early for any target matching
+ * `TEXT_FIELD_SELECTOR` (`input, textarea`), which is what both forms' fields
+ * are.
+ *
+ * What the handler cost is the real finding. `pointerdown` is in Svelte 5's
+ * `DELEGATED_EVENTS` and the delegated walk breaks on `event.cancelBubble`,
+ * which also halts NATIVE propagation at the mount root — so
+ * `doc-listeners.ts`'s bubble-phase `document` `pointerdown` pair never fired
+ * for any press inside these forms, and `tooltip.onDocPointerDown` was skipped.
+ *
+ * The asymmetry is the sharper half: the IDENTICAL shared form in the toolbar's
+ * link panel (`PanelSwitch.svelte`) never had the wrapper, so one press behaved
+ * differently on two surfaces rendering one component.
+ */
+describe('the bubble form wrapper does not swallow pointerdown', () => {
+	it('no stopPropagation on the bubble form wrapper', () => {
+		const src = readFileSync(
+			resolve(process.cwd(), 'src/lib/editor/components/ContextBubble.svelte'),
+			'utf8'
+		);
+		const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');
+		// Scoped to the wrapper, so an unrelated handler elsewhere in the file is
+		// not caught by it.
+		const wrapper = /<div\s+class="ed-bubble-form"[\s\S]*?>/.exec(code)?.[0];
+		expect(wrapper, 'the wrapper is still there — it owns the group role').toBeTruthy();
+		expect(wrapper, 'and it carries no pointer handler').not.toMatch(
+			/onpointerdown|stopPropagation/
+		);
+	});
+
+	it('BOTH surfaces that render the shared link form agree', () => {
+		// The rule rather than the one site: `BubbleLinkForm` is rendered from two
+		// callers, and neither may add a pointer handler of its own around it.
+		for (const rel of [
+			'src/lib/editor/components/ContextBubble.svelte',
+			'src/lib/editor/components/PanelSwitch.svelte'
+		]) {
+			const code = readFileSync(resolve(process.cwd(), rel), 'utf8')
+				.replace(/\/\*[\s\S]*?\*\//g, '')
+				.replace(/<!--[\s\S]*?-->/g, '');
+			expect(code, `${rel} renders the shared form`).toContain('BubbleLinkForm');
+			expect(code, `${rel} does not stop pointerdown around it`).not.toMatch(
+				/onpointerdown=\{\(e\) => e\.stopPropagation\(\)\}/
+			);
+		}
+	});
+});
+
+/**
+ * The action row is ONE loop over both action sources.
+ *
+ * It was two `{#each}` blocks over `actions` and `tableActions` with the render
+ * ladder written out twice, and the second copy was quietly NARROWER: it omitted
+ * the palette branch and the copy-confirmation hoist the first had. Harmless
+ * only while `tableActions` contains no palette id and no copy id — a property of
+ * a host's `menus.table.edit` array rather than of this file, so a host adding
+ * `'ctxColor'` to the table section got a row of dead buttons with no warning.
+ *
+ * The danger separator and the group separator were each written twice as well.
+ */
+describe('the bubble action row is one loop over one list', () => {
+	function actionRowSource(): string {
+		const src = readFileSync(
+			resolve(process.cwd(), 'src/lib/editor/components/ContextBubble.svelte'),
+			'utf8'
+		);
+		const start = src.indexOf('{#snippet actionRow()}');
+		expect(start, 'the snippet exists').toBeGreaterThan(-1);
+		const code = src
+			.slice(start)
+			.replace(/\/\*[\s\S]*?\*\//g, '')
+			.replace(/<!--[\s\S]*?-->/g, '');
+		return code.slice(0, code.indexOf('{/snippet}'));
+	}
+
+	it('iterates the combined list once', () => {
+		const row = actionRowSource();
+		const loops = row.match(/\{#each\b/g) ?? [];
+		expect(loops, 'exactly one loop, not one per action source').toHaveLength(1);
+		expect(row, 'and it iterates rowActions').toMatch(/\{#each\s+rowActions\b/);
+	});
+
+	it('the ladder appears once, with the palette branch and the copy hoist', () => {
+		const row = actionRowSource();
+		expect(row.match(/\{#if pal\}/g) ?? [], 'one palette branch').toHaveLength(1);
+		expect(row.match(/\{@const justCopied/g) ?? [], 'one copy hoist').toHaveLength(1);
+		// The old second loop carried NEITHER, which is the whole finding.
+		expect(row, 'no bare {#each tableActions}').not.toMatch(/\{#each\s+tableActions\b/);
+	});
+
+	it('still separates the two groups with one group separator', () => {
+		const row = actionRowSource();
+		expect(row, 'the boundary is the primary count').toMatch(/\{#if\s+i\s*===\s*primaryRowCount\}/);
+		expect(row.match(/ed-sep ed-sep--tight/g) ?? []).toHaveLength(2);
 	});
 });

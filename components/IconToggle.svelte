@@ -115,8 +115,15 @@
 		 * the proxy is the only element AT can see once the inner button leaves
 		 * the tab order, so a busy state announced on the inner button describes
 		 * an element nothing can reach.
+		 *
+		 * `undefined`, NOT `false`, and the default is load-bearing rather than
+		 * cosmetic: `TipWrap` renders `aria-busy` verbatim, so a `false` default
+		 * put `aria-busy="false"` on EVERY proxy this component makes — which is
+		 * every disabled control in the toolbar and the find bar. That
+		 * contradicted `TipWrap`'s own contract ("undefined … renders no
+		 * attribute") and is precisely why the default has to be the tri-state.
 		 */
-		busy = false,
+		busy = undefined,
 		/** The glyph's own class — `.ed-ic-s` for the small toggles. */
 		iconClass = 'ed-ic',
 		onclick
@@ -131,7 +138,7 @@
 		icon?: Component;
 		iconContent?: import('svelte').Snippet;
 		ariaKeyShortcuts?: string;
-		busy?: boolean;
+		busy?: boolean | undefined;
 		iconClass?: string;
 		onclick: () => void;
 	} = $props();

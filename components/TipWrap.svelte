@@ -19,14 +19,29 @@
 	//   only what it is out of. `disabled` is a STATE, not `display:none`, so
 	//   the button stays fully exposed in the ACCESSIBILITY TREE and announces
 	//   twice; the wrapper therefore hides it with `aria-hidden` in the
-	//   disabled branch only. See the comment in the markup below, which is
-	//   where the reasoning lives.
+	//   disabled state only. See the comment on the inner wrapper below, which
+	//   is where the reasoning lives.
 	//
 	// When enabled it is a plain span and the inner button owns focus. The
 	// disabled proxy is intentionally focusable (keyboard path to the tip) —
-	// hence the ignore comment in the template, not a missing role.
-	// Two static branches (not dynamic attrs) so static a11y analysis stays
-	// clean otherwise.
+	// hence the ignore comments in the template, not a missing role.
+	//
+	// ONE DOM TREE for both states, which is the whole point of the shape.
+	// This used to be `{#if disabled}` / `{:else}` over two sets of static
+	// attributes, so flipping `disabled` DESTROYED the wrapper and the button
+	// inside it and created the other pair — a focused control silently lost
+	// to `<body>` with no reclaim. Six sites flip it on a value the user can
+	// change under the cursor: the find bar's `navDisabled` (Replace all on the
+	// last match drops `findTotal` to 0 under the focused button), the link
+	// form's `!canOpen` while a URL is typed, the link card's
+	// `isActionDisabled`, and every `IconToggle` — the toolbar's Image button
+	// among them, whose `busy` flips the moment the file picker returns.
+	// The two branches were byte-identical apart from the attributes, so the
+	// fix is not a behaviour change: it is the same attributes, computed.
+	// The reason it was ever two branches is in the deleted comment — "two
+	// static branches (not dynamic attrs) so static a11y analysis stays clean
+	// otherwise" — and the a11y warnings it bought are suppressed by ignore
+	// comments below, next to the markup they are about.
 	let {
 		tip,
 		kbd = null,
@@ -59,66 +74,68 @@
 		 * is the only element AT can see. The Image button carried
 		 * `aria-busy` on the inner button, where it described an element
 		 * nothing can reach — the proxy announced "Uploading image…, dimmed"
-		 * with no busy state. `undefined` (the default) renders no attribute.
+		 * with no busy state. `undefined` (the default) renders no attribute,
+		 * so a caller that has no busy notion must not pass `false`: the
+		 * attribute would then be present on every proxy this component makes,
+		 * which is the one thing the default is for.
 		 */
 		busy?: boolean;
 		children: Snippet;
 	} = $props();
 </script>
 
-{#if disabled}
-	<!-- Disabled-action tooltip proxy: focusable by design (keyboard path to the
-	     tip). `role="button"` makes it an interactive element, so the tabindex
-	     needs no a11y escape hatch. -->
-	<span
-		class="ed-tbc"
-		data-tip={tip}
-		data-kbd={kbd}
-		tabindex="0"
-		role="button"
-		aria-disabled="true"
-		aria-label={label ?? tip}
-		aria-pressed={pressed}
-		aria-busy={busy}
-	>
-		<!-- The wrapped control is `aria-hidden` in THIS branch only, and the
-		     reason is the difference between the tab order and the accessibility
-		     tree. The header used to argue the two were the same thing — "the
-		     inner button is disabled and out of the tab order, so nothing
-		     interactive is actually nested inside the proxy" — and for the tab
-		     order that is true. `disabled` is a STATE, not
-		     `display:none`/`aria-hidden`, so the button stays fully exposed: in
-		     browse mode this control is announced twice ("Whole word, toggle
-		     button, pressed, unavailable" then the same again from the child),
-		     Voice Control has two matching targets, and the mirrored
-		     `aria-pressed` is duplicated, so the two can even be reported out of
-		     step. Reachable in the default config: turning on "Use regular
-		     expression" disables "Whole word".
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<!-- The proxy's role/tabindex/label appear only in the disabled state, where
+     this span IS the control (a focusable, named, unavailable button). In the
+     enabled state every one of them is `undefined`, so the attributes are
+     omitted and the inner button owns the semantics. The warnings are about
+     static markup; these are computed, which is the same reason `svelte-ignore`
+     appears beside `matches(':focus-visible')` in `panel-focus.ts`. -->
+<span
+	class="ed-tbc"
+	data-tip={tip}
+	data-kbd={kbd}
+	tabindex={disabled ? 0 : undefined}
+	role={disabled ? 'button' : undefined}
+	aria-disabled={disabled ? 'true' : undefined}
+	aria-label={disabled ? (label ?? tip) : undefined}
+	aria-pressed={disabled ? pressed : undefined}
+	aria-busy={disabled ? busy : undefined}
+>
+	<!-- The wrapped control is `aria-hidden` in the DISABLED state only, and
+	     the reason is the difference between the tab order and the accessibility
+	     tree. The header used to argue the two were the same thing — "the inner
+	     button is disabled and out of the tab order, so nothing interactive is
+	     actually nested inside the proxy" — and for the tab order that is true.
+	     `disabled` is a STATE, not `display:none`/`aria-hidden`, so the button
+	     stays fully exposed: in browse mode this control is announced twice
+	     ("Whole word, toggle button, pressed, unavailable" then the same again
+	     from the child), Voice Control has two matching targets, and the mirrored
+	     `aria-pressed` is duplicated, so the two can even be reported out of
+	     step. Reachable in the default config: turning on "Use regular
+	     expression" disables "Whole word".
 
-		     `ed-tbc-inner` is `display: contents` (editor-chrome.css, same
-		     treatment `.ed-tgrid-row` gets for the same reason) so the wrapper
-		     contributes no box of its own — the proxy's `inline-flex` must still
-		     lay its child out exactly as it did unwrapped, or every disabled
-		     control in the module shifts by one element.
+	     `ed-tbc-inner` is `display: contents` (editor-chrome.css, same
+	     treatment `.ed-tgrid-row` gets for the same reason) so the wrapper
+	     contributes no box of its own — the proxy's `inline-flex` must still lay
+	     its child out exactly as it did unwrapped, or every disabled control in
+	     the module shifts by one element. That is also what makes rendering it
+	     in BOTH states free: it is not a box, so the enabled markup is
+	     unchanged apart from the element.
 
-		     The attribute is on this WRAPPER, not on the proxy above it: hiding
-		     the proxy would take `role="button"`, the name and the mirrored
-		     state out of the tree with it, which is worse than the double
-		     announcement. `TipWrap.test.ts` asserts both directions, because a
-		     fence that only bans the double-exposure also bans this fix.
+	     The attribute is on THIS wrapper, not on the proxy above it: hiding
+	     the proxy would take `role="button"`, the name and the mirrored state
+	     out of the tree with it, which is worse than the double announcement.
+	     `TipWrap.test.ts` asserts both directions, because a fence that only
+	     bans the double-exposure also bans this fix.
 
-		     Safe against the roving/panel machinery, both of which already treat
-		     the inner button as absent: `roving.ts` skips it via
-		     `hasAttribute('disabled')` (and `isTipProxy` selects the SPAN), and
-		     the panel keydown's roving selector is matched against the proxy. The
-		     enabled branch below is untouched — there the inner button IS the
-		     control and must stay exposed. -->
-		<span class="ed-tbc-inner" aria-hidden="true">
-			{@render children()}
-		</span>
-	</span>
-{:else}
-	<span class="ed-tbc" data-tip={tip} data-kbd={kbd}>
+	     Safe against the roving/panel machinery, both of which already treat
+	     the inner button as absent: `roving.ts` skips it via
+	     `hasAttribute('disabled')` (and `isTipProxy` selects the SPAN), and
+	     the panel keydown's roving selector is matched against the proxy. The
+	     ENABLED state is the case where the inner button IS the control: it
+	     carries no `aria-hidden` here and must stay exposed. -->
+	<span class="ed-tbc-inner" aria-hidden={disabled ? 'true' : undefined}>
 		{@render children()}
 	</span>
-{/if}
+</span>

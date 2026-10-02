@@ -18,7 +18,7 @@
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import { isSafeHref } from '../link-url';
-	import { bubbleFocusLatch, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
+	import { bubbleFocusIn, bubbleFocusLatch, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
 	import { makeEditorSeam } from '../panel-focus';
 	import { observeSize } from '../menu-dom';
 	import { createCopyFlash } from '../state/copy-flash.svelte';
@@ -132,6 +132,29 @@
 	);
 	const isLink = $derived(bubble.contextMenu?.type === 'link');
 	const isImage = $derived(bubble.contextMenu?.type === 'image');
+
+	/**
+	 * The action row as ONE list: the selection-driven actions, then the
+	 * caret-scoped table actions.
+	 *
+	 * This was two `{#each}` loops over `actions` and `tableActions` with the
+	 * ladder written out twice, and the second copy was quietly NARROWER — it
+	 * omitted the palette branch and the copy-confirmation hoist the first had.
+	 * That is harmless only while `tableActions` contains no palette id and no
+	 * copy id, which is a property of a host's `menus.table.edit` array rather
+	 * than of this file, so a host adding `'ctxColor'` to the table section got
+	 * a row of dead buttons with no warning.
+	 *
+	 * `justCopied` is deliberately NOT folded in: it re-reads the editor
+	 * selection on every evaluation, and it stays an `{@const}` in the loop body
+	 * so it is read per action rather than once per list.
+	 */
+	const rowActions = $derived([
+		...actions.map((action) => ({ action, actionType: undefined as 'table' | undefined })),
+		...tableActions.map((action) => ({ action, actionType: 'table' as const }))
+	]);
+	/** Where the table block starts, so the group separator is rendered once. */
+	const primaryRowCount = $derived(actions.length);
 	// The link PREVIEW card: a link target whose edit form is not open. It was a
 	// template `{@const}` only, which meant `bubbleKeys` (script scope) could
 	// not ask which surface it was on — and the card needs a different roving
@@ -615,15 +638,34 @@
 </script>
 
 {#snippet bubbleForm(label: string, form: Snippet)}
-	<!-- stopPropagation keeps the bubble's pointerdown-preventDefault
-	     from stealing focus while typing in the shared form. Both bubble forms
-	     use it, so the wrapper (and the reason for it) is written once. -->
-	<div
-		class="ed-bubble-form"
-		role="group"
-		aria-label={label}
-		onpointerdown={(e) => e.stopPropagation()}
-	>
+	<!-- Group wrapper for both bubble forms — the image alt-text form and the
+	     link form. Both bubble forms use it, so the wrapper is written once.
+
+	     It carries NO pointer handler, which is the fix. It used to
+	     `onpointerdown={(e) => e.stopPropagation()}` with a comment saying it
+	     "keeps the bubble's pointerdown-preventDefault from stealing focus
+	     while typing in the shared form" — and that half was already covered:
+	     `BubbleShell`'s own `onpointerdown` returns early for any target
+	     matching `TEXT_FIELD_SELECTOR` (`input, textarea`), which is exactly
+	     what both forms' fields are. So the handler bought nothing and cost
+	     two things:
+
+	     1. `pointerdown` is in Svelte 5's `DELEGATED_EVENTS`, and the
+	        delegated walk breaks on `event.cancelBubble`
+	        (`dom/elements/events.js`), which also halts NATIVE propagation at
+	        the mount root. `doc-listeners.ts`'s `pointerdown` pair sits on
+	        `document` in the BUBBLE phase, so neither `tooltip.onDocPointerDown`
+	        nor `bubble.onDocPointerDown` ran for any press inside these forms —
+	        a visible tooltip survived the press that dismissed it.
+	     2. The IDENTICAL form in the toolbar's link panel
+	        (`PanelSwitch.svelte`) never had the wrapper, so the same press
+	        behaved differently on two surfaces rendering one shared component.
+
+	     Which is the module's own recurring shape: a rule stated once and
+	     implemented twice, where the copy was the one that broke it. The rule
+	     now lives only in `BubbleShell`, which is where the behaviour it
+	     describes already was. -->
+	<div class="ed-bubble-form" role="group" aria-label={label}>
 		{@render form()}
 	</div>
 {/snippet}
@@ -732,45 +774,42 @@
 	     here too. They are caret-scoped (act on the caret's row/column), so the
 	     registry dispatch needs no handle anchor. Edit mode only. -->
 	<div class="ed-row">
-		{#each actions as action (action.id)}
-			{#if action.danger}
+		{#each rowActions as entry, i (entry.action.id)}
+			<!-- The separator BETWEEN the two groups, keyed on the index the
+			     table block starts at rather than written out before its own
+			     `{#each}`. Same output as the two-loop version. -->
+			{#if i === primaryRowCount}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
-			{@const pal = action.palette ? ctxPalette[action.palette] : undefined}
+			{#if entry.action.danger}
+				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
+			{/if}
+			{@const pal = entry.action.palette ? ctxPalette[entry.action.palette] : undefined}
 			{#if pal}
-				{@render paletteTrigger(pal.id, action.label, pal.icon)}
+				{@render paletteTrigger(pal.id, entry.action.label, pal.icon)}
 			{:else}
 				<!-- `copied` hoisted: it re-reads the editor selection and
-			     builds a string, and the loop body used to ask for it
-			     twice per action. Named `justCopied` so it does not
-			     shadow the component-level `copied` flash state.
+				     builds a string, and the loop body used to ask for it
+				     twice per action. Named `justCopied` so it does not
+				     shadow the component-level `copied` flash state.
 
-			     The name passed as `tip` (which IS this button's
-			     `aria-label`) stays stable across the copy flash: the
-			     confirmation is announced by the editor-owned polite live
-			     region in `runBubbleAction`, so a "— copied" suffix here
-			     announced twice over — the focused button's own name,
-			     then the region. `justCopied` drives the Check icon and
-			     the label styling only. -->
-				{@const justCopied = isCopyAction(action.id) && copiedFor(action.id)}
+				     The name passed as `tip` (which IS this button's
+				     `aria-label`) stays stable across the copy flash: the
+				     confirmation is announced by the editor-owned polite live
+				     region in `runBubbleAction`, so a "— copied" suffix here
+				     announced twice over — the focused button's own name,
+				     then the region. `justCopied` drives the Check icon and
+				     the label styling only. -->
+				{@const justCopied = isCopyAction(entry.action.id) && copiedFor(entry.action.id)}
 				{@render bubbleButton(
-					action,
-					action.label,
-					bubblePressed(action.id),
-					undefined,
+					entry.action,
+					entry.action.label,
+					bubblePressed(entry.action.id),
+					entry.actionType,
 					justCopied
 				)}
 			{/if}
 		{/each}
-		{#if tableActions.length > 0}
-			<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
-			{#each tableActions as action (action.id)}
-				{#if action.danger}
-					<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
-				{/if}
-				{@render bubbleButton(action, action.label, bubblePressed(action.id), 'table')}
-			{/each}
-		{/if}
 	</div>
 {/snippet}
 
@@ -798,7 +837,7 @@
 		below={bubble.contextMenu.below}
 		left={clampedX}
 		top={clampedY}
-		onfocus={() => (bubble.bubbleFocused = true)}
+		onfocus={bubbleFocusIn((v) => (bubble.bubbleFocused = v))}
 		onfocusout={onBubbleFocusOut}
 		keys={{
 			container: bubble.contextMenuEl,

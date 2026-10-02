@@ -313,8 +313,16 @@ async function docToHtml(doc: JSONContent): Promise<string> {
 		import('@tiptap/html'),
 		import('../../extensions')
 	]);
+	// …and the extension SET with them. `createExportExtensions()` performs ~9
+	// more dynamic imports of its own, so awaiting it inside the try made the
+	// hoisting above a half-measure: a chunk-load failure there was caught by
+	// the "genuine render error on a valid tree" handler and degraded to
+	// `<p></p>` — a valid, empty .docx with a 200, for a whole page, with the
+	// log line blaming the stored content. The comment's stated intent is only
+	// true once BOTH loads are out; this is that line.
+	const extensions = await createExportExtensions();
 	try {
-		return generateHTML(doc, await createExportExtensions());
+		return generateHTML(doc, extensions);
 	} catch (error) {
 		console.warn('Editor: stored content could not be rendered for DOCX export.', error);
 		return '<p></p>';

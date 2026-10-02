@@ -1354,6 +1354,66 @@ describe('every teardown-owning store in state/ refuses work after destroy()', (
 		}
 	});
 
+	it('table-grid guards EVERY exported writer, not most of them', () => {
+		// The fence above proves the latch EXISTS and that `destroy()` closes it.
+		// It does not prove any individual member consults it, and one did not:
+		// `clearHover` was the only exported writer in the file with no guard,
+		// while `setHover`, the public `tableHover` setter and
+		// `insertTableFromGrid` all had one.
+		//
+		// A SHAPE fence, and it has to be — the write is only ever `null`, and
+		// `$state.raw` compares with `===`, so re-assigning `null` over `null`
+		// invalidates nothing. There is no observable consequence to test; this is
+		// the module's own rule ("a rule with no observable consequence needs a
+		// fence on its SHAPE, or it should not be claimed"). The value of the
+		// guard is that the family's invariant is now uniform, so a future
+		// `clearHover` that gains a second field is guarded by construction rather
+		// than by a reader noticing the one member that was missing.
+		//
+		// The ordering constraint is the other half and the reason this is not a
+		// per-site `expect`: `destroy()` calls `clearHover()` BEFORE
+		// `latch.close()`, so its own release must still run. The guard inside
+		// `clearHover` is what makes that ordering load-bearing, and asserting
+		// both together is what stops someone "fixing" it the other way round.
+		const file = walkModule(['.ts'], { includeServer: false }).find(
+			(f) => f.rel === 'state/table-grid.svelte.ts'
+		);
+		const body = blankSourceComments(file!.source);
+
+		// Every function whose body ASSIGNS `tableHover` must consult the latch
+		// first. Read per function body rather than as a whole-file count, so one
+		// guarded member cannot cover an unguarded neighbour — which is exactly
+		// how `clearHover` survived next to a guarded `setHover`.
+		//
+		// The two members are `setHover` and `clearHover`; `insertTableFromGrid`
+		// is not one because it releases through `clearHover` rather than
+		// assigning, and it guards itself on its own account (it is the only
+		// editor-MUTATING call in the state layer).
+		const writers = [...body.matchAll(/function\s+(\w+)\s*\([^)]*\)\s*\{([\s\S]*?)\n\t\}/g)]
+			.filter(([, , fnBody]) => /\btableHover\s*=/.test(fnBody ?? ''))
+			.map(([, name, fnBody]) => ({ name: name as string, fnBody: fnBody as string }));
+		expect(writers.map((w) => w.name).sort(), 'the writers of tableHover').toEqual([
+			'clearHover',
+			'setHover'
+		]);
+		for (const { name, fnBody } of writers) {
+			expect(fnBody, `${name} consults the latch`).toMatch(/latch\.guard\(\)/);
+		}
+
+		// The public setter is a writer too, and it is not a `function`.
+		expect(body, 'the tableHover setter consults the latch').toMatch(
+			/set\s+tableHover\s*\([^)]*\)\s*\{[^}]*latch\.guard\(\)/
+		);
+
+		// …and `destroy()` releases through `clearHover` while still live.
+		const destroyBody = /destroy\s*\(\s*\)\s*\{([\s\S]*?)\n\t{1,2}\}/.exec(body)?.[1] ?? '';
+		expect(destroyBody, 'destroy() releases via clearHover').toMatch(/\bclearHover\(\)/);
+		expect(
+			destroyBody.indexOf('clearHover()'),
+			'clearHover runs before latch.close(), or destroy() releases nothing'
+		).toBeLessThan(destroyBody.indexOf('latch.close()'));
+	});
+
 	it('the stores that hold their own resources all use the one latch', () => {
 		for (const rel of [
 			'state/context-menu.svelte.ts',

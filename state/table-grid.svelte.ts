@@ -97,6 +97,14 @@ export function createTableGridState(
 	 * synchronously by calling `.focus()`. Each wrote a FRESH literal with the
 	 * same values, so every arrow press invalidated twice.
 	 *
+	 * A THIRD writer was the cell's `onmouseenter`, and it is the one the
+	 * docstring used to miss: it assigned through the public setter two lines
+	 * above the `onfocus` that calls this. `onfocus` has to re-enter the guard
+	 * because `focusCell` fires it after the store already moved; `mouseenter`
+	 * has no such reason at all, so its only effect for a pointer that returns
+	 * to the cell it just left — across the `.ed-tgrid-lbl` strip, or within the
+	 * cell's own box — was to re-invalidate all 100 cells for an equal value.
+	 *
 	 * `TableHandles#setPreview` owns the same compare for the sibling
 	 * `$state.raw` field, which is why this is that shape and not a new idea.
 	 */
@@ -108,8 +116,23 @@ export function createTableGridState(
 
 	/** Clear the cursor. A dedicated verb rather than `setHover(0, 0)`: a
 	 * reset to null is not a cursor position, and routing it through the
-	 * compare would invite a caller to "clear" by passing a value. */
+	 * compare would invite a caller to "clear" by passing a value.
+	 *
+	 * Latched like `setHover`, which makes this the only exported writer in the
+	 * file that was not. To be precise about the cost, because the claim is easy
+	 * to overstate: there is NO observable consequence today. The write is only
+	 * ever `null` and `tableHover` is `$state.raw`, so re-assigning `null` over
+	 * `null` invalidates nothing — a behavioural test for the missing guard
+	 * passes against the unguarded code. The guard is here so the family's
+	 * invariant is uniform rather than "most members", and `surface.test.ts`
+	 * fences it on SHAPE for that reason.
+	 *
+	 * The ordering constraint `destroy()` documents is unaffected — the guard
+	 * reads the latch, and `destroy()` calls this BEFORE `latch.close()`, so its
+	 * own release still runs. That ordering is what the guard makes
+	 * load-bearing, and the fence asserts both together. */
 	function clearHover() {
+		if (!latch.guard()) return;
 		tableHover = null;
 	}
 
@@ -148,7 +171,15 @@ export function createTableGridState(
 		clearHover();
 		const editor = liveEditor(getEditor());
 		if (!editor || !hover) return;
-		const { rows, cols } = hover;
+		// Clamped, like both arms in `tableGridKeys`. `clampCell`'s docstring
+		// names the public `tableHover` setter as the one path that can hand
+		// this a non-number, and this is the no-cursor arm — reachable from the
+		// keydown handler below, where the event target is not a cell. Passing
+		// `NaN` straight through is what `clampCell` was written for, but there
+		// it cost a `[data-row="NaN"]` selector that matches nothing; here it
+		// reaches `insertTable` as the actual arguments.
+		const rows = clampCell(hover.rows);
+		const cols = clampCell(hover.cols);
 		// The one editor-mutating `.run()` in the state layer that was not
 		// guarded; a throw here escaped through Svelte's event dispatch with
 		// the panel already open and the preview gone.

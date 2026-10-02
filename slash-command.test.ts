@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { isUploadInFlight } from './upload-lock';
 import { filterCommands, slashCommands, type SlashCommandItem } from './slash-command.svelte';
@@ -272,5 +274,84 @@ describe('the block-type vocabulary agrees with the toolbar', () => {
 			const palette = slashCommands.find((c) => c.title === `Heading ${level}`)!;
 			expect(palette.keywords).toContain(`h${level}`);
 		}
+	});
+});
+
+/**
+ * ## Why this is a SHAPE fence and not a behavioural one
+ *
+ * Enter selects the highlighted row. It did not, and nothing could see it: the
+ * arm sat BELOW `if (!isRovingNavKey(event)) return false;`, and
+ * `isRovingNavKey` is `Home` / `End` / `Arrow*` with no modifier
+ * (`roving.ts`), so Enter returned `false` at that guard and the arm was
+ * unreachable. The palette closed, ProseMirror's `baseKeymap` split the block,
+ * and no command ran.
+ *
+ * `roving.test.ts` asserts `isRovingNavKey('Enter') === false`, so the fence
+ * CONFIRMED the bug — the guard was green, correct, and load-bearing for
+ * exactly the case that never reached it. A behavioural test cannot be built
+ * here either: `onKeyDown` gates on the popup state's `items`, and
+ * `@tiptap/suggestion` fills that ONLY after its async `items` fetch resolves
+ * (a synchronous `items` function yields `props.items === []` on the first
+ * `onStart`), while activating a real suggestion also MOUNTS `SlashCommandList`
+ * — which renders the `@lucide/svelte` leaves this suite stubs as plain
+ * objects, and a stub object is not a mountable component.
+ *
+ * So this fences the CONSTRUCT — the ordering relationship between the Enter
+ * arm and the roving gate — which is precisely what the defect was. It is a
+ * shape fence because the consequence is only reachable through a mount chain
+ * this file cannot construct, not because the property is untestable.
+ */
+describe('the slash palette selects on Enter, ahead of the roving gate', () => {
+	/** The `onKeyDown` body of `addProseMirrorPlugins`. */
+	function onKeyDownBody(): string {
+		const src = readFileSync(resolve(import.meta.dirname, 'slash-command.svelte.ts'), 'utf8');
+		const start = src.indexOf('onKeyDown: ({ event, view }) => {');
+		expect(start, 'the palette has an onKeyDown').toBeGreaterThan(-1);
+		// Walk braces to the end of the arrow body. Comments are stripped first
+		// so a brace inside prose cannot end the walk early.
+		const code = src.slice(start).replace(/\/\*[\s\S]*?\*\//g, '');
+		// Start at the BODY's brace, not the destructuring parameter's — the
+		// arrow's own `=> {` is the first `{` after it.
+		const bodyStart = code.indexOf('=> {');
+		let depth = 0;
+		for (let i = code.indexOf('{', bodyStart); i < code.length; i++) {
+			if (code[i] === '{') depth++;
+			else if (code[i] === '}' && --depth === 0) return code.slice(0, i + 1);
+		}
+		throw new Error('unterminated onKeyDown body');
+	}
+
+	it('runs the highlighted row on a plain Enter', () => {
+		const body = onKeyDownBody();
+		// The POSITIVE half: an arm that selects. Not "Enter is not handled" —
+		// the broken code satisfied that.
+		expect(body, 'there is an Enter arm').toContain(
+			"event.key === 'Enter' && !modified && !event.shiftKey"
+		);
+		const arm = body.indexOf("event.key === 'Enter' && !modified");
+		// …and it SELECTS, rather than dismissing.
+		expect(body.slice(arm), 'the Enter arm runs onSelect').toContain(
+			'state.onSelect(state.selectedIndex)'
+		);
+	});
+
+	it('places that arm BEFORE the roving gate that used to make it dead', () => {
+		const body = onKeyDownBody();
+		const arm = body.indexOf("event.key === 'Enter' && !modified");
+		const gate = body.indexOf('if (!isRovingNavKey(event)) return false;');
+		expect(gate, 'the roving gate is present').toBeGreaterThan(-1);
+		// THE defect, stated as the relationship that produced it. With the
+		// gate first, every key it rejects — Enter included — can never reach
+		// the arm below it; `roving.test.ts` pins that Enter is one of them.
+		expect(arm, 'the Enter arm must precede the isRovingNavKey early-return').toBeGreaterThan(-1);
+		expect(arm).toBeLessThan(gate);
+	});
+
+	it('keeps Shift+Enter out of it', () => {
+		// A soft line break is not a selection, so the arm's own modifier test
+		// is what excludes it — asserted here so hoisting the arm above the gate
+		// cannot quietly swallow it.
+		expect(onKeyDownBody()).toContain("event.key === 'Enter' && !modified && !event.shiftKey");
 	});
 });

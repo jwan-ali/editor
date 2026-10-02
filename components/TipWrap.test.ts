@@ -176,3 +176,188 @@ describe('a disabled TipWrap proxy does not double-expose its control', () => {
 		expect(rule![1].replace(/\s+/g, ' ')).toContain('display: contents');
 	});
 });
+
+/**
+ * Flipping `disabled` must not move focus.
+ *
+ * `TipWrap` was two `{#if}` / `{:else}` branches over two sets of static
+ * attributes. They were byte-identical apart from those attributes, so a
+ * `disabled` flip DESTROYED the wrapper and the button inside it and built the
+ * other pair — a focused control silently lost to `<body>`, with no reclaim and
+ * nothing in the a11y tree to notice.
+ *
+ * The reachable cases are ordinary user actions, not edge cases:
+ *   - FindPanel: press "Replace all" on a term with one match left. The command
+ *     empties the result set and `navDisabled` flips under the focused button.
+ *   - LinkForm: `!canOpen` flips while the user is still typing the URL.
+ *   - the toolbar's Image button, whose `busy` flips the moment the picker
+ *     returns.
+ *
+ * Driven through the REAL `FindPanel`, because the property is about the
+ * relationship between the wrapper and a live control. `findTotal` is a getter
+ * over the extension's storage, so it is driven the way the extension drives it
+ * — write `storage.results`, then `syncFindState()` — rather than assigned.
+ */
+describe('a control that merely disables keeps focus', () => {
+	async function mountFind(matches: number) {
+		const storage = {
+			results: Array.from({ length: matches }, (_, i) => ({ from: i, to: i + 5 })),
+			currentIndex: matches ? 0 : -1,
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const noop = () => {};
+		const ed = {
+			storage: { findAndReplace: storage },
+			commands: {
+				setSearchTerm: noop,
+				setReplaceTerm: noop,
+				setCaseSensitive: noop,
+				setWholeWord: noop,
+				setUseRegex: noop,
+				goToNextResult: noop,
+				goToPreviousResult: noop,
+				replace: noop,
+				replaceAll: noop,
+				clearSearch: noop
+			},
+			state: { doc: { content: { size: 50 } } },
+			view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
+			isDestroyed: false
+		} as unknown as import('@tiptap/core').Editor;
+		const panel = createPanelState({ getReadonly: () => false });
+		const find = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		panel.setPanelHooks(find.panelHooks);
+		find.open(document.createElement('button'));
+		find.findReplaceOpen = true;
+		find.findTerm = 'alpha';
+		// `open` seeds from the editor before the storage above is published.
+		find.syncFindState();
+		const target = document.createElement('div');
+		document.body.appendChild(target);
+		const inst = mount(FindPanel, {
+			target,
+			props: { panel, find, readonly: false, closeFindBar: find.close } as never
+		});
+		await tick();
+
+		/** Drive the match count the way the extension does. */
+		const setMatches = async (n: number) => {
+			storage.results = Array.from({ length: n }, (_, i) => ({ from: i, to: i + 5 }));
+			storage.currentIndex = n ? 0 : -1;
+			find.syncFindState();
+			await tick();
+		};
+		const button = (label: string) =>
+			[...target.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label) as
+				HTMLButtonElement | undefined;
+		const proxy = (label: string) =>
+			[...target.querySelectorAll<HTMLElement>('.ed-tbc[role="button"]')].find(
+				(p) => p.getAttribute('aria-label') === label
+			);
+		return { find, target, inst, setMatches, button, proxy };
+	}
+
+	it('keeps the focused Replace-all button focused when the match count hits zero', async () => {
+		const { find, inst, setMatches, button, proxy } = await mountFind(24);
+		expect(find.findTotal).toBe(24);
+
+		const replaceAll = button('Replace all matches');
+		expect(replaceAll, 'the Replace all button renders live').toBeTruthy();
+		replaceAll!.focus();
+		expect(document.activeElement, 'it holds focus').toBe(replaceAll);
+
+		// The command ran: the extension's result set is now empty.
+		await setMatches(0);
+		expect(find.findTotal).toBe(0);
+		expect(proxy('Replace all matches'), 'the proxy took over').toBeTruthy();
+
+		expect(
+			document.activeElement,
+			'focus must not land on <body> when the control only disables'
+		).not.toBe(document.body);
+		expect(
+			document.activeElement?.getAttribute('aria-label'),
+			'focus is still on the control, now in its proxy form'
+		).toBe('Replace all matches');
+		await unmount(inst);
+	});
+
+	it('keeps focus going the other way — proxy back to enabled', async () => {
+		const { inst, setMatches, button, proxy } = await mountFind(0);
+		const p = proxy('Replace all matches');
+		expect(p, 'a disabled proxy is on screen').toBeTruthy();
+		p!.focus();
+		expect(document.activeElement, 'the proxy holds focus').toBe(p);
+
+		await setMatches(1);
+
+		expect(document.activeElement, 'focus did not fall to <body>').not.toBe(document.body);
+		// The wrapper SPAN is where focus rests, and that is the point of the
+		// single tree: it is the element that was already focused, so it never
+		// left. It no longer carries role/tabindex — it is a plain wrapper whose
+		// inner button owns the semantics again — so the control is one Tab away
+		// rather than being unmounted. Asserting `tagName === 'BUTTON'` here would
+		// be asserting a DIFFERENT fix (moving focus on enable), which is a
+		// behaviour change nobody asked for; what must not happen is the unmount.
+		expect(
+			document.activeElement?.closest('.ed-tbc'),
+			'focus is still inside the wrapper'
+		).toBeTruthy();
+		expect(button('Replace all matches'), 'the button is back and enabled').toBeTruthy();
+		expect(button('Replace all matches')!.hasAttribute('disabled')).toBe(false);
+		await unmount(inst);
+	});
+});
+
+/**
+ * `busy` is tri-state, and the default has to be `undefined`.
+ *
+ * `TipWrap` renders `aria-busy` verbatim, and `IconToggle` — which every
+ * toolbar and find-bar control goes through — defaulted it to `false`. That put
+ * `aria-busy="false"` on EVERY disabled proxy in the module, contradicting
+ * `TipWrap`'s own contract ("`undefined` … renders no attribute"). The attribute
+ * is semantically harmless; the point is that a caller with no busy notion was
+ * forced to state one, which is how a control that is merely UNAVAILABLE ends up
+ * advertising that it is not busy.
+ */
+describe('aria-busy is opt-in, not a default', () => {
+	async function toggleProxies() {
+		const { find, target, instance } = await mountFindPanel();
+		// Regex on ⇒ "Whole word" disables ⇒ an IconToggle proxy is on screen.
+		find.toggleFindOption('regex');
+		find.findTerm = '';
+		find.applyFindTerm();
+		await tick();
+		const proxies = [...target.querySelectorAll<HTMLElement>('.ed-tbc[role="button"]')];
+		return { instance, proxies };
+	}
+
+	it('a proxy with no busy notion carries no aria-busy', async () => {
+		const { instance, proxies } = await toggleProxies();
+		expect(proxies.length, 'a proxy is on screen').toBeGreaterThan(0);
+		for (const p of proxies) {
+			expect(
+				p.hasAttribute('aria-busy'),
+				`the "${p.getAttribute('aria-label')}" proxy has no busy state to state`
+			).toBe(false);
+		}
+		await unmount(instance);
+	});
+
+	it('no component defaults busy to a value', async () => {
+		// The shape half, and the half that would catch the regression at its
+		// source: a future `busy = false` re-introduces the attribute on every
+		// proxy without changing any caller's behaviour, which is exactly why the
+		// behavioural case above cannot be the only fence.
+		const src = readFileSync(resolve(import.meta.dirname, 'IconToggle.svelte'), 'utf8');
+		const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');
+		expect(code).toMatch(/\bbusy\s*=\s*undefined\b/);
+		expect(code, 'no `busy = false` default').not.toMatch(/\bbusy\s*=\s*false\b/);
+	});
+});

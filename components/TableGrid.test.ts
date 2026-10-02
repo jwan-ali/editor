@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import TableGrid from './TableGrid.svelte';
@@ -283,5 +285,61 @@ describe('TableGrid', () => {
 		await mountGrid();
 		const shell = document.body.querySelector('.ed-panel');
 		expect(shell?.getAttribute('aria-label')).toBe('Insert table');
+	});
+});
+
+/**
+ * The pointer arm must use `setHover`, like the focus arm two lines below it.
+ *
+ * `setHover`'s compare exists because `tableHover` is `$state.raw`: replacing the
+ * object with an EQUAL one still invalidates, and the template reads it four
+ * times per cell across 100 cells (`highlighted`, `isActive`, `tabindex`). The
+ * store's docstring named two per-move writers — its own keydown arm and the
+ * cell's `onfocus`, which `focusCell` fires after the store already moved — and
+ * the component's `onmouseenter` was a THIRD, which it did not name because the
+ * duplicate it described sat immediately above the one it did.
+ *
+ * `onfocus` has to re-enter the guard; `mouseenter` has no such reason, so for a
+ * pointer that leaves and re-enters the cell it was just on — constantly, since
+ * the `.ed-tgrid-lbl` strip sits right under the grid — its only effect was to
+ * re-evaluate all 100 cells for an unchanged value.
+ *
+ * Asserted as a SHAPE, because the consequence is a wasted render rather than a
+ * wrong one: the panel's own docstring records that a pointer sweep "fires ~10
+ * `mouseenter` events, each re-rendering all 100 cells", and no observable value
+ * differs. What is observable is the WRITE — and that is what is pinned.
+ */
+describe('the pointer arm goes through setHover', () => {
+	it('no cell assigns tableHover through the raw setter', async () => {
+		await mountGrid();
+		const src = readFileSync(
+			resolve(process.cwd(), 'src/lib/editor/components/TableGrid.svelte'),
+			'utf8'
+		);
+		// Comments stripped, so prose about the setter is not the construct.
+		const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');
+		// The exported SETTER is the hazard: it bypasses the compare. Reading
+		// `grid.tableHover` (the getter) is fine, so only assignments count.
+		expect(code, 'no component assigns grid.tableHover directly').not.toMatch(
+			/grid\.tableHover\s*=(?!=)/
+		);
+		expect(code, 'the hover path uses setHover').toMatch(/grid\.setHover\(\s*rows,\s*cols\s*\)/);
+	});
+
+	it('re-entering the same cell leaves the preview value untouched', async () => {
+		const { grid } = await mountGrid();
+		cell(3, 3).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		const first = grid.tableHover;
+		expect(first).toEqual({ rows: 3, cols: 3 });
+
+		// Leave (over the label strip) and come back to the same cell.
+		cell(3, 3).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+
+		// `setHover`'s compare means the object is IDENTICAL, so the 100 cells
+		// that read it are not invalidated. Identity is the observable proxy for
+		// "nothing re-rendered", because `$state.raw` compares with `===`.
+		expect(grid.tableHover, 'the very same object — no re-invalidation').toBe(first);
 	});
 });

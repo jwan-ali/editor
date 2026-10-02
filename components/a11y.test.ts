@@ -1225,7 +1225,15 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// floor catches a reader silently stopping — which would take it to zero
 		// — and is NOT a ratchet, so it is set where it is and the note above is
 		// what tells the next reader why it moved DOWN.
-		expect(compared).toBeGreaterThanOrEqual(8);
+		//
+		// And once more, eight to seven, for the identical reason: the find bar's
+		// Close button was a hand-written `aria-label` + `data-tip` pair sitting
+		// forty lines below the `stepper` snippet that is the same shape, and
+		// putting it on `IconToggle` replaced one duplicated pair with the shared
+		// one. The comparison can no longer SEE that pair at all — it lives
+		// inside a component now — which is the whole point of the change and
+		// also why the floor had to move with it.
+		expect(compared).toBeGreaterThanOrEqual(7);
 	});
 
 	it('a TipWrap proxy names the same control its child names', () => {
@@ -1767,11 +1775,24 @@ describe('aria-pressed is written by the shared components, not by hand', () => 
 	it('each owner writes it exactly once, from a `pressed` prop', () => {
 		// The non-vacuity half: an owner that stopped rendering the attribute
 		// would satisfy the fence above by absence.
+		//
+		// The reader accepts any expression that READS `pressed`, not the one
+		// spelling `aria-pressed={pressed}`. `TipWrap` guards the attribute —
+		// `disabled ? pressed : undefined` — because the mirror belongs on the
+		// PROXY and the enabled wrapper must carry no name, state or role at
+		// all; that guard is the component's own contract rather than a
+		// caller's expression, so the old regex read a narrower construct than
+		// the rule and failed a correct file. This is the module's own fence
+		// lesson (a fence must read the construct, not one spelling of it): the
+		// ban above is what keeps the SET closed, and this only has to see
+		// that each owner still derives the value from its `pressed` prop.
 		for (const rel of OWNERS) {
 			const file = walkModule(['.svelte'], { includeServer: false }).find((f) => f.rel === rel);
 			expect(file, `${rel} is walked`).toBeTruthy();
 			const code = stripComments(file!.source);
-			const writes = code.split('\n').filter((l) => /\baria-pressed=\{pressed\}/.test(l));
+			const writes = code
+				.split('\n')
+				.filter((l) => /\baria-pressed=\{[^}]*\bpressed\b[^}]*\}/.test(l));
 			expect(writes, `${rel} emits aria-pressed from pressed`).toHaveLength(1);
 		}
 	});

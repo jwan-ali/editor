@@ -537,3 +537,24 @@ export function bubbleFocusLatch(
 		setFocused(false);
 	};
 }
+
+/**
+ * The latch's OTHER half: the handler for a focus that landed ON the bubble.
+ *
+ * `bubbleFocusLatch` above is the half with the real logic, and both bubbles
+ * had been sharing it — while the setting half was written out by hand at each
+ * site (`onfocus={() => (bubble.bubbleFocused = true)}`,
+ * `onfocus={() => (bubbleFocused = true)}`). A latch with one half shared and
+ * one half duplicated is the module's own recurring shape: the copy is the half
+ * that cannot fail on its own, so a rename or a rule change reaches one surface
+ * and not the other, with nothing to notice.
+ *
+ * It stays this small on purpose. `BubbleShell` takes both halves as CALLBACKS
+ * (its own docstring records that the earlier `$bindable` prop was one half in
+ * and one half out), so what a caller needs here is a handler, not a value.
+ *
+ * Usage: `onfocus={bubbleFocusIn((v) => (bubble.bubbleFocused = v))}`
+ */
+export function bubbleFocusIn(setFocused: (focused: boolean) => void): () => void {
+	return () => setFocused(true);
+}

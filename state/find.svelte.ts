@@ -280,22 +280,44 @@ export function createFindState(opts: {
 		}
 		// `refuseIfNew`, not `refuseIfStands`: a case/whole-word toggle acts on a
 		// FLAG, and a stale pattern error (which is about the TERM) is no reason to
-		// refuse it. It still declines to CLEAR the error — see the tail.
-		const hadPatternError = findPatternError;
+		// refuse it. Nothing re-asserts the error afterwards either — see the tail.
 		const cmds = flushForCommand(false, 'refuseIfNew');
 		if (!cmds) return;
-		if (option === 'case') {
-			findCaseSensitive = !findCaseSensitive;
-			cmds.setCaseSensitive(findCaseSensitive);
-		} else {
-			findWholeWord = !findWholeWord;
-			cmds.setWholeWord(findWholeWord);
+		// The mirror is written AFTER the dispatch, not before, and both calls are
+		// inside one `try`: a throw here would otherwise escape through Svelte's
+		// dispatch with no status row and no log — the hazard `findCommands`'
+		// own docstring names — and a mirror flipped before a failing call
+		// disagrees with `storage.findAndReplace` until some later transaction's
+		// `syncFindState` happens to re-sync it.
+		try {
+			if (option === 'case') {
+				cmds.setCaseSensitive(!findCaseSensitive);
+				findCaseSensitive = !findCaseSensitive;
+			} else {
+				cmds.setWholeWord(!findWholeWord);
+				findWholeWord = !findWholeWord;
+			}
+		} catch (error) {
+			console.error('Editor: find option toggle failed.', error);
+			return;
 		}
 		afterFindCommand();
-		// A stale error is left standing even though the toggle acted: the bar is
-		// still showing an invalid TERM, and clearing the message because a
-		// different control was pressed would hide a problem the user still has.
-		if (hadPatternError) findPatternError = true;
+		// No re-assert of the pre-flush error here, which is where this used to
+		// end. `flushForCommand` above runs `flushFindTerm()`, and
+		// `commitFindTerm` sets `findPatternError` to the CURRENT term's verdict
+		// (`:226` on success). Snapshotting it before the flush and restoring it
+		// afterwards resurrected an error the same call had just disproved: fix
+		// an invalid regex, press Match case inside `FIND_DEBOUNCE_MS`, and the
+		// flush validates the term while this line puts `true` back — which
+		// disables every nav/replace control (`FindPanel`'s `navDisabled`) and
+		// makes Enter a dead key via `withFindCommand`'s `refuseIfStands`, for a
+		// search with results on screen.
+		//
+		// The old comment here argued the bar was "still showing an invalid
+		// TERM". That was the claim, and the flush disproves it: whatever the
+		// error row says, the term has just been validated. An error that
+		// genuinely stands is not cleared either — it simply survives the
+		// toggle, because nothing wrote to it.
 	}
 
 	/**

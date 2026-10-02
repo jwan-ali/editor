@@ -140,3 +140,47 @@ describe('buildLanguageOptions', () => {
 		});
 	});
 });
+
+/**
+ * A grammar id that collides with `Object.prototype` must not resolve through
+ * the prototype chain.
+ *
+ * `LABELS` and `GROUP_OF` are bare object literals typed `Record<string, …>`,
+ * so TypeScript cannot flag a miss and `LABELS[id] ?? id` presumes one reads as
+ * `undefined`. It does not: `LABELS['constructor']` is a FUNCTION, and
+ * `LABELS['__proto__']` is `Object.prototype` — so a host that registered a
+ * grammar under such an id (the module's own docstring calls `lowlight`
+ * registration a supported extension point) got a `LanguageOption.label` that
+ * is not a string, which then reached `localeCompare` and the rendered row.
+ *
+ * The DEV coverage fence used `in`, so it read a prototype key as PRESENT in
+ * the other table and never warned about the collision — the one instrument
+ * that would have surfaced it was silent for exactly this shape.
+ */
+describe('catalog lookups do not resolve through Object.prototype', () => {
+	it('a prototype-named grammar falls back to its own id, as a string', () => {
+		for (const id of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
+			const rows = buildLanguageOptions([id]);
+			const row = rows.find((r) => r.value === id);
+			expect(row, `${id} stays visible under "Other"`).toBeTruthy();
+			expect(typeof row!.label, `${id}'s label is a string`).toBe('string');
+			expect(row!.label, `${id} labels itself`).toBe(id);
+			// The other half of the property: it must be usable as a string.
+			expect(() => compareLanguageLabels(row!.label, 'x')).not.toThrow();
+		}
+	});
+
+	it('a real label still wins over the fallback', () => {
+		// Non-vacuity: `Object.hasOwn` must not be so eager that it ignores the
+		// catalog. `bash` is in both tables.
+		const row = buildLanguageOptions(['bash']).find((r) => r.value === 'bash');
+		expect(row?.label).not.toBe('bash');
+		expect(typeof row?.label).toBe('string');
+	});
+
+	it('a catalogue language is unaffected', () => {
+		// The ordinary path, so the fix is shown narrow.
+		const row = buildLanguageOptions(['javascript']).find((r) => r.value === 'javascript');
+		expect(row?.label).toBe('JavaScript');
+	});
+});

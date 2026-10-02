@@ -656,7 +656,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// Same rule the arrow/Home/End branches below apply —
 							// `shiftKey` is EXCLUDED here on purpose (it selects the
 							// Tab branch's Shift+Tab dismissal and nothing else), so
-							// the Enter branch below tests it separately.
+							// the Enter branch tests it separately.
 							const modified = event.ctrlKey || event.metaKey || event.altKey;
 							// Plain Tab selects the active item (like Enter):
 							// without this the key falls through to the editor
@@ -674,22 +674,48 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								exitSuggestion(view, slashCommandKey);
 								return true;
 							}
+							// Enter selects, and it is handled BEFORE the roving gate
+							// below rather than after it. `isRovingNavKey` is `Home` /
+							// `End` / `Arrow*` with no modifier (`roving.ts`), so an
+							// Enter that reached that guard returned false and this
+							// arm was unreachable: the palette closed and
+							// ProseMirror's `baseKeymap` split the block instead.
+							// `@tiptap/suggestion` has no Enter fallback (it forwards
+							// every non-Escape key here and does nothing with a
+							// `false`), so nothing else ran the command — which is
+							// why the defect was invisible: `roving.test.ts` asserts
+							// the guard's answer for Enter, so the fence confirmed
+							// the bug. Order is the whole fix; the key set below is
+							// unchanged.
+							//
+							// Shift+Enter stays out: a soft line break is not a
+							// selection, so it falls through to the editor as a plain
+							// newline.
+							if (event.key === 'Enter' && !modified && !event.shiftKey) {
+								event.preventDefault();
+								if (!isImageUploadingRow(state, state.selectedIndex)) {
+									state.onSelect(state.selectedIndex);
+								}
+								return true;
+							}
 							// `isRovingNavKey`, the SHARED modifier exemption, not a local
 							// three-way test. The module-wide rule is that a modified
 							// navigation key belongs to the browser or the OS —
 							// Shift+Arrow extends a text selection, Ctrl+Arrow moves by
-							// word, Alt+Arrow by line — and this is the one site that
+							// word, Alt+Arrow by line — and this was the one site that
 							// did not honour it, so Shift+Arrow / Shift+Home /
 							// Shift+End moved the highlighted row instead of extending
 							// the selection in the editor behind the palette.
 							//
 							// It used to be spelled locally and EXCLUDE shift, with a
 							// comment saying shift is load-bearing for the Tab branch.
-							// It is not: both `Tab` branches above already returned by
-							// the time this line runs, so the key reaching here is
-							// necessarily an arrow / Home / End. The exclusion bought
-							// the Tab branch nothing and cost every other navigation key
-							// its exemption. Both halves are shared now — key set AND
+							// It is not: both `Tab` branches and `Enter` above already
+							// returned by the time this line runs, so the key reaching
+							// here IS necessarily an arrow / Home / End — which is the
+							// property the Enter arm depends on, and the reason moving
+							// it up was safe. The exclusion bought the Tab branch
+							// nothing and cost every other navigation key its
+							// exemption. Both halves are shared now — key set AND
 							// modifier — so the module's one answer to "is this a
 							// navigation key we own?" cannot drift from the toolbar's,
 							// the table grid's, or a future panel's.
@@ -712,16 +738,6 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							if (event.key === 'End') {
 								event.preventDefault();
 								setSelectedIndex(state, lastSelectable(state));
-								return true;
-							}
-							// Shift+Enter (soft line break) is NOT a selection:
-							// the slash menu must never run a command for it, so
-							// it falls through to the editor as a plain newline.
-							if (event.key === 'Enter' && !modified && !event.shiftKey) {
-								event.preventDefault();
-								if (!isImageUploadingRow(state, state.selectedIndex)) {
-									state.onSelect(state.selectedIndex);
-								}
 								return true;
 							}
 							return false;

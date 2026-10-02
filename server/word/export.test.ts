@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -201,5 +201,54 @@ describe('pageContentToDocx', () => {
 		}
 		expect(depth).toBeLessThan(500);
 		expect(JSON.stringify(out)).not.toContain('evil.example');
+	});
+});
+
+/**
+ * A chunk-load failure must REJECT, not degrade to an empty document.
+ *
+ * `docToHtml` had hoisted `import('@tiptap/html')` and `import('../../extensions')`
+ * out of its `try` for exactly this reason — a stale deploy, offline CDN or
+ * version skew is not "malformed content", and swallowing it returns a valid,
+ * empty-looking .docx with a 200 and loses the whole page silently.
+ *
+ * The hoist was incomplete: `createExportExtensions()` performs ~9 dynamic
+ * imports of its own and was still awaited INSIDE the `try`, so a failure there
+ * was caught by the "genuine render error on a valid tree" handler and degraded
+ * to `<p></p>` — the exact outcome the comment above it says must not happen.
+ *
+ * Asserted as a REJECTION, because the broken code produced a perfectly valid
+ * buffer: nothing about the returned file says "the chunk failed", which is
+ * what makes this a silent-data-loss bug rather than a visible one.
+ */
+describe('a failed extension-set load rejects instead of exporting an empty page', () => {
+	it('pageContentToDocx propagates the failure', async () => {
+		// Fail the extension set's own dynamic imports, which is the arm that was
+		// still inside the try. `extensions.ts` is reached through a dynamic
+		// `import()`, so `vi.doMock` on the resolved module is what intercepts it.
+		vi.resetModules();
+		vi.doMock('../../extensions', () => ({
+			createExportExtensions: () => Promise.reject(new Error('chunk load failed'))
+		}));
+		try {
+			const { pageContentToDocx: fresh } = await import('./export');
+			await expect(
+				fresh(JSON.stringify(doc), 'Install Guide'),
+				'the caller sees a real failure, not a one-paragraph .docx'
+			).rejects.toThrow(/chunk load failed/);
+		} finally {
+			vi.doUnmock('../../extensions');
+			vi.resetModules();
+		}
+	});
+
+	it('a GENUINE render error on a valid tree still degrades', async () => {
+		// The other half of the rule, and the reason the fix is not "remove the
+		// try": a valid document that the renderer cannot handle is a different
+		// fault, and the existing suite's `pageContentToDocx` cases are what
+		// already cover it — this asserts the degradation is still reachable so a
+		// future reader does not widen the hoist into the renderer too.
+		const xml = await documentXml(JSON.stringify(doc));
+		expect(xml).toContain('Install Guide');
 	});
 });

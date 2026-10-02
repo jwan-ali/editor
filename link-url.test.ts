@@ -514,3 +514,44 @@ describe('applyLink', () => {
 		expect(applyLink(editor, 'https://example.com', 'Docs')).toBe('failed');
 	});
 });
+
+/**
+ * A bare filename with an interior space must survive normalization.
+ *
+ * `parserView` strips every `\x00-\x20`, and the FILE-LIKE branch returned
+ * `view` — so `normalizeUrl('my notes.md')` came back as `'mynotes.md'`. Through
+ * `safeHrefOrNull` that corrupted path is what got stored in the document, which
+ * makes this a data-loss bug rather than a display one.
+ *
+ * It was invisible because the two halves were fenced separately:
+ * `my notes/page` takes the `isRelativeRef` branch (it starts with `.`), and
+ * `notes.md` has no space to lose. Only the conjunction was untested.
+ */
+describe('a spaced filename is left verbatim, not space-stripped', () => {
+	it('keeps the interior space in normalizeUrl', () => {
+		expect(normalizeUrl('my notes.md')).toBe('my notes.md');
+		expect(normalizeUrl('report final.pdf')).toBe('report final.pdf');
+		expect(normalizeUrl('a b.json')).toBe('a b.json');
+	});
+
+	it('keeps it through safeHrefOrNull, which is what gets stored', () => {
+		// The half with the consequence: this is the value a pasted or imported
+		// link is written as.
+		expect(safeHrefOrNull('my notes.md')).toBe('my notes.md');
+	});
+
+	it('still refuses an unsafe spaced value', () => {
+		// Non-vacuity for the fix: returning `value` must not open the door the
+		// stripped `view` was closed against. A space cannot START a scheme, so
+		// these were already relative before and stay relative.
+		expect(isSafeHref('my notes.md')).toBe(true);
+		expect(normalizeUrl('java\tscript:alert(1) notes.md')).not.toMatch(/^javascript:/i);
+	});
+
+	it('the unspaced filename and the relative path are unchanged', () => {
+		// The two cases the old tests fenced, so the fix is shown to be narrow.
+		expect(normalizeUrl('notes.md')).toBe('notes.md');
+		expect(normalizeUrl('my notes/page')).toBe('my notes/page');
+		expect(normalizeUrl('example.com/a b')).toBe('https://example.com/ab');
+	});
+});

@@ -435,3 +435,81 @@ describe('table-grid refuses every entry point after destroy()', () => {
 		}
 	});
 });
+
+/**
+ * Three properties of the grid's cursor, all of which had a hole at the same
+ * place: a writer that skipped `setHover`'s compare, a writer that skipped the
+ * teardown latch, and a consumer that skipped the clamp its own docstring says
+ * every path needs.
+ */
+describe('the table-grid cursor', () => {
+	function harness() {
+		const close = vi.fn();
+		// Typed as a one-argument spy so `mock.calls[0][0]` is the insert shape
+		// rather than a zero-length tuple.
+		const insertTable = vi.fn((_args: unknown) => ({ run: vi.fn(() => true) }));
+		const editor = {
+			chain: () => ({ focus: () => ({ insertTable }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createTableGridState(
+			() => editor,
+			close,
+			() => null
+		);
+		return { s, insertTable, close };
+	}
+
+	it('destroy() releases the preview through clearHover, while the store is live', () => {
+		// The ORDERING half of the latch rule, which is behavioural and does not
+		// need a shape fence: `destroy()` closes the latch LAST, so if a guard
+		// were added to `clearHover` ahead of it the release would go inert and
+		// the preview would outlive the store.
+		//
+		// The GUARD itself is fenced on SHAPE in `surface.test.ts`, and this file
+		// cannot test it: `clearHover` writes only `null` and `tableHover` is
+		// `$state.raw`, so re-assigning `null` over `null` invalidates nothing —
+		// there is no observable consequence either way. That is the module's own
+		// rule for a rule with no observable consequence.
+		const { s } = harness();
+		s.setHover(3, 4);
+		expect(s.tableHover).toEqual({ rows: 3, cols: 4 });
+		s.destroy();
+		expect(s.tableHover, 'the preview was released').toBeNull();
+	});
+
+	it('insertTableFromGrid clamps a non-finite cursor before ProseMirror sees it', () => {
+		// `clampCell`'s docstring names the public `tableHover` setter as the one
+		// path that can hand this a non-number, and `tableGridKeys` clamps both of
+		// its sources. The no-cursor arm — reachable from the keydown handler,
+		// where the event target is not a cell — did not, so `NaN` reached
+		// `insertTable` as the actual arguments. There it costs a broken table
+		// rather than the `[data-row="NaN"]` selector miss the clamp was written
+		// for.
+		const { s, insertTable } = harness();
+		s.tableHover = { rows: Number.NaN, cols: Number.NaN };
+		s.insertTableFromGrid();
+		expect(insertTable).toHaveBeenCalled();
+		expect(insertTable.mock.calls[0][0], 'clamped to the 1×1 default').toEqual({
+			rows: 1,
+			cols: 1,
+			withHeaderRow: true
+		});
+	});
+
+	it('an in-range cursor is passed through unchanged', () => {
+		// Non-vacuity for the clamp.
+		const { s, insertTable } = harness();
+		s.insertTableFromGrid({ rows: 7, cols: 3 });
+		expect(insertTable.mock.calls[0][0]).toEqual({
+			rows: 7,
+			cols: 3,
+			withHeaderRow: true
+		});
+	});
+
+	it('an out-of-range cursor is clamped to the grid, not passed through', () => {
+		const { s, insertTable } = harness();
+		s.insertTableFromGrid({ rows: 99, cols: -4 });
+		expect(insertTable.mock.calls[0][0]).toMatchObject({ rows: TABLE_GRID_SIZE, cols: 1 });
+	});
+});

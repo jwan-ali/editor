@@ -152,21 +152,45 @@ const GROUPS: Partial<Record<LangGroup, readonly string[]>> = (() => {
 	return g;
 })();
 
+/**
+ * `LABELS[id]`, or the id itself when the catalog has no entry.
+ *
+ * `Object.hasOwn` rather than `LABELS[id] ?? id`: both tables are bare object
+ * literals typed `Record<string, string>`, so TypeScript cannot flag a miss and
+ * `??` presumes one reads as `undefined`. It does not — `LABELS['constructor']`
+ * is `Object`'s constructor FUNCTION and `LABELS['__proto__']` is
+ * `Object.prototype`, so a host that registers a grammar under a
+ * prototype-colliding id (the docstring above calls `lowlight` registration a
+ * supported extension point) got a `LanguageOption.label` that is not a string,
+ * which then reached `compareLanguageLabels`' `localeCompare` and the rendered
+ * row. `upload.ts` picked `Object.hasOwn` for the same reason.
+ *
+ * One helper for both call sites below, so a fourth cannot re-spell it.
+ */
+function labelFor(id: string): string {
+	return Object.hasOwn(LABELS, id) ? LABELS[id] : id;
+}
+
 // Catalog coverage, both directions. A labeled id without a group silently
 // lands in "Other"; a grouped id without a label renders as the raw grammar id
 // (worse — the user sees `nginx` where every neighbour says "Nginx config").
 // Both fail fast in DEV so a one-sided addition is found at the call site
 // rather than in a screenshot.
+//
+// `Object.hasOwn` on both sides, not `in`, and for the same reason `labelFor`
+// gives: `in` walks the prototype chain, so an id named `constructor` or
+// `toString` reads as PRESENT in the other table and this fence — the only
+// thing that would have surfaced such a collision — stays silent about it.
 if (import.meta.env.DEV) {
 	for (const id of Object.keys(LABELS)) {
-		if (!(id in GROUP_OF)) {
+		if (!Object.hasOwn(GROUP_OF, id)) {
 			console.warn(
 				`Editor: code-languages "${id}" has a label but no group — it lands in "Other".`
 			);
 		}
 	}
 	for (const id of Object.keys(GROUP_OF)) {
-		if (!(id in LABELS)) {
+		if (!Object.hasOwn(LABELS, id)) {
 			console.warn(
 				`Editor: code-languages "${id}" has a group but no label — it renders as its raw grammar id.`
 			);
@@ -264,7 +288,7 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 			seen.add(id);
 			options.push({
 				value: id,
-				label: LABELS[id] ?? id,
+				label: labelFor(id),
 				group
 			});
 		}
@@ -279,7 +303,7 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 	// caller could reach.
 	for (const id of [...available].filter((id) => !seen.has(id)).sort(compareLanguageLabels)) {
 		seen.add(id);
-		options.push({ value: id, label: LABELS[id] ?? id, group: 'Other' });
+		options.push({ value: id, label: labelFor(id), group: 'Other' });
 	}
 
 	return options;

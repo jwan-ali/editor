@@ -159,7 +159,17 @@
 								: -1}
 						aria-label={TABLE_GRID_LABELS[r][c]}
 						onmouseenter={() => {
-							grid.tableHover = { rows, cols };
+							// `setHover`, like the `onfocus` below: the compare is
+							// what keeps an equal-valued re-entry from
+							// re-evaluating all 100 cells. Nothing forces this
+							// arm the way it forces `onfocus` (which
+							// `focusCell` fires after the store already
+							// moved), so assigning through the raw setter was
+							// pure cost — and the pointer leaves and re-enters
+							// the same cell constantly, across the
+							// `.ed-tgrid-lbl` strip below the grid and within
+							// the cell's own box.
+							grid.setHover(rows, cols);
 							announceHover(rows, cols);
 						}}
 						onfocus={() => {

@@ -230,11 +230,29 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// the view exists to prevent. Length-bounded because this pattern (unlike
 	// the mailto and loopback branches) backtracks quadratically — see
 	// `MAX_SHAPE_TEST_LENGTH`.
+	//
+	// Only the DECISION runs on the view; the filename it returns does not.
+	// `view` has every space removed, so returning it silently RENAMED the
+	// file: `normalizeUrl('my notes.md')` → `'mynotes.md'`, and through
+	// `safeHrefOrNull` that corrupted path was written into the document. A
+	// bare spaced filename reaches this branch rather than the
+	// `isRelativeRef` one above — it has no `.`/`/` prefix to match on — which
+	// is why the two halves were fenced by separate tests and the conjunction
+	// was not. `value`, because this branch's whole contract is the comment
+	// above: "leave the value verbatim", and the function's own docstring
+	// promises internal spaces survive into the returned value. The URL parser
+	// percent-encodes an interior space rather than dropping it, so there is
+	// nothing here that needs stripping.
+	//
+	// The `https://` prefix below IS a rewrite, so that one keeps the stripped
+	// view — which is what the docstring's "a scheme-matched URL returns the
+	// stripped candidate" clause covers. A value being re-expressed behind a
+	// scheme is normalized on the way; a value being passed through is not.
 	if (view.length <= MAX_SHAPE_TEST_LENGTH && BARE_DOMAIN_SHAPE_RE.test(view)) {
 		const bare = /^([^\s/?#]+)$/.exec(view);
 		if (bare) {
 			const suffix = view.slice(view.lastIndexOf('.') + 1).toLowerCase();
-			if (FILE_LIKE_EXTENSIONS.has(suffix)) return view;
+			if (FILE_LIKE_EXTENSIONS.has(suffix)) return value;
 		}
 		return `https://${view}`;
 	}

@@ -3,6 +3,7 @@
 	import { isImageUploadingRow } from './slash-command.svelte.ts';
 	import { scrollItemIntoContainer } from './placement';
 	import { nextFormUid } from './state/form-ids.svelte';
+	import LiveRegion from './components/LiveRegion.svelte';
 	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
 	// tokens.css only: all styling here is scoped; the editor's shared
 	// chrome (editor.css) is imported by Editor.svelte, not this popup.
@@ -54,6 +55,25 @@
 		const active = listEl?.querySelectorAll('.sc-item')[idx] as HTMLElement | undefined;
 		if (listEl && active) scrollItemIntoContainer(listEl, active);
 	});
+
+	/**
+	 * What the popup's live region says, as ONE derived string.
+	 *
+	 * It was two `{#if}` blocks inside the region's markup, which is the shape
+	 * that makes a component's "conditional BODY, always-mounted node" contract
+	 * impossible to read: the two branches interleaved with the element and had
+	 * to be understood as a single string. Returning the whole message keeps
+	 * that property — and `LiveRegion` renders `{message}`, so the node is
+	 * still mounted across every change including the empty one.
+	 *
+	 * `state.uploading` is deliberately absent here; see the region's comment
+	 * below for why it must not reach this string.
+	 */
+	function slashLiveMessage(s: SlashCommandPopupState): string {
+		if (s.items.length === 0) return 'No matching commands — press Esc to dismiss';
+		const ai = s.announcedIndex ?? s.selectedIndex;
+		return `${s.items[ai]?.title ?? ''}, ${ai + 1} of ${s.items.length}`;
+	}
 </script>
 
 <!-- `onmousedown` preventDefault keeps focus in the editor so the suggestion
@@ -91,12 +111,7 @@
 	     13": the region told a screen-reader user the Divider row was uploading.
 	     The upload state is already carried by the row that owns it — its
 	     `aria-label` and `aria-describedby` below — so nothing is lost here. -->
-	<span class="sc-live" aria-live="polite" aria-atomic="true">
-		{#if state.items.length === 0}No matching commands — press Esc to dismiss{/if}
-		{#if state.items.length > 0}{@const ai = state.announcedIndex ?? state.selectedIndex}{state
-				.items[ai]?.title ?? ''},
-			{ai + 1} of {state.items.length}{/if}
-	</span>
+	<LiveRegion srOnly={false} class="sc-live" message={slashLiveMessage(state)} />
 	{#if state.items.length === 0}
 		<div class="sc-pop">
 			<div class="sc-empty" aria-hidden="true">No matching commands — press Esc to dismiss</div>

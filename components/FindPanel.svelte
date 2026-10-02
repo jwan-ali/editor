@@ -17,6 +17,7 @@
 	import { createFormIds } from '../state/form-ids.svelte';
 	import TextField from './TextField.svelte';
 	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
+	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import IconToggle from './IconToggle.svelte';
@@ -182,16 +183,28 @@
 		     invalid-regex hint below owns its own role="alert", so this
 		     region stays empty on pattern errors to avoid a double
 		     announcement. Empty (not &nbsp;) when idle — layout holds via
-		     min-width on .ed-count. -->
-		<span
-			class="ed-count"
-			class:ed-miss={find.findTotal === 0}
-			aria-live="polite"
-			aria-atomic="true"
-		>
-			{#if find.findPatternError}{:else if find.findTotal > 0}{find.findIndex +
-					1}/{find.findTotal}{:else if find.findTerm}No results{/if}
-		</span>
+		     min-width on .ed-count.
+
+		     `LiveRegion` with `srOnly={false}`: this region is VISIBLE (it is
+		     the match counter), and it used to hand-write
+		     `aria-live="polite" aria-atomic="true"` because the component's
+		     `ed-sr-only` was unconditional. That copy sat outside
+		     `a11y.test.ts`'s class fence — which covers the classes a SHARED
+		     component emits, so a hand-written sibling escapes it entirely —
+		     and the message had to move to a `message` prop, since a component
+		     cannot take `class:`. Hence `ed-miss` composed into the `class`
+		     string rather than a `class:ed-miss` directive on this tag. -->
+		<LiveRegion
+			srOnly={false}
+			class="ed-count{find.findTotal === 0 ? ' ed-miss' : ''}"
+			message={find.findPatternError
+				? ''
+				: find.findTotal > 0
+					? `${find.findIndex + 1}/${find.findTotal}`
+					: find.findTerm
+						? 'No results'
+						: ''}
+		/>
 	</div>
 	<!-- No id (two editors on one page could co-mount): announced via its own
 	     role="alert", not the count live region above. -->
@@ -250,17 +263,28 @@
 		{@render stepper('Previous match', 'Shift+Enter', ArrowUp, () => find.stepFind(-1))}
 		{@render stepper('Next match', 'Enter', ArrowDown, () => find.stepFind(1))}
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
-		<button
-			type="button"
+		<!-- The close control, on `IconToggle` like every other tipped icon button in
+		     this bar. It was a hand-written button carrying `GHOST_BTN`,
+		     `aria-label`, `data-tip` and `data-kbd` forty lines below the
+		     `stepper` snippet that is the same shape — which made it the only
+		     `data-kbd` in the module not produced by `TipWrap` and the only
+		     `aria-keyshortcuts` not produced by `ariaShortcut`.
+
+		     `IconToggle`'s docstring declines to absorb "every `TipWrap`-wrapped
+		     button", on the grounds that a text-child site with no pressed state
+		     is a different contract rather than a variant. That reasoning is
+		     about `pressed`, and this button has none — `pressed` defaults to
+		     `undefined`, which is exactly how it says "not a toggle". -->
+		<IconToggle
 			class={GHOST_BTN}
-			aria-label="Close find and replace"
-			aria-keyshortcuts="Escape"
-			data-tip="Close"
-			data-kbd="Esc"
+			label="Close find and replace"
+			tip="Close"
+			kbd="Esc"
+			ariaKeyShortcuts="Escape"
+			icon={X}
+			iconClass="ed-ic"
 			onclick={closeFindBar}
-		>
-			<X class="ed-ic" aria-hidden="true"></X>
-		</button>
+		/>
 	</div>
 	{#if !readonly && find.findReplaceOpen}
 		<div class="ed-row ed-gap">

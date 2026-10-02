@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { moduleSources as walkModule } from './fence-blank';
 import {
@@ -16,7 +18,8 @@ import {
 	isNavKey,
 	isRovingNavKey,
 	isTypingTarget,
-	bubbleFocusLatch
+	bubbleFocusLatch,
+	bubbleFocusIn
 } from './roving';
 import { composedActiveElement } from './menu-dom';
 
@@ -954,5 +957,43 @@ describe('roving origin across a shadow boundary', () => {
 			spy.mockRestore();
 			container.remove();
 		}
+	});
+});
+
+/**
+ * The bubble focus latch has TWO halves, and both are shared.
+ *
+ * `bubbleFocusLatch` — the focus-OUT half, which carries the real logic — was
+ * already shared by both bubbles. The focus-IN half was hand-written at each
+ * site (`onfocus={() => (bubble.bubbleFocused = true)}`,
+ * `onfocus={() => (bubbleFocused = true)}`), so a latch with one half shared and
+ * one half duplicated is the module's recurring shape: the copy is the half that
+ * cannot fail on its own, so a rename reaches one surface and not the other.
+ */
+describe('the bubble focus latch is shared in both directions', () => {
+	it('neither bubble hand-writes the focus-in half', () => {
+		for (const rel of [
+			'src/lib/editor/components/ContextBubble.svelte',
+			'src/lib/editor/components/TableHandles.svelte'
+		]) {
+			const code = readFileSync(resolve(process.cwd(), rel), 'utf8')
+				.replace(/\/\*[\s\S]*?\*\//g, '')
+				.replace(/<!--[\s\S]*?-->/g, '');
+			expect(code, `${rel} takes the shared focus-in handler`).toMatch(/onfocus=\{bubbleFocusIn\(/);
+			expect(code, `${rel} does not assign the latch by hand`).not.toMatch(
+				/bubbleFocused\s*=\s*true/
+			);
+			expect(code, `${rel} still shares the focus-OUT half`).toMatch(
+				/onfocusout=\{onBubbleFocusOut\}/
+			);
+		}
+	});
+
+	it('bubbleFocusIn sets the flag and takes nothing else', () => {
+		// The unit, so the helper is not just a name that happens to appear in two
+		// files: it has to actually call through.
+		const set = vi.fn();
+		bubbleFocusIn(set)();
+		expect(set).toHaveBeenCalledWith(true);
 	});
 });

@@ -25,16 +25,36 @@
 	 * screen reader's announcement cadence) actually depends on. A caller needing
 	 * `role="alert"` for an assertive interruption is a DIFFERENT component —
 	 * see the note in `Editor.svelte`'s load-failure row, which mounts its own.
+	 *
+	 * ## `srOnly`
+	 *
+	 * A region can be VISIBLE and still live: the find bar's `.ed-count` and the
+	 * slash popup's `.sc-live` both announce a visible counter, and both used to
+	 * hand-write `aria-live="polite" aria-atomic="true"` because `ed-sr-only` was
+	 * unconditional here. Those two copies sat OUTSIDE the `a11y.test.ts` class
+	 * fence this component's whole argument rests on — the fence covers the class
+	 * a shared component emits, so a hand-written sibling escapes it entirely.
+	 *
+	 * `srOnly = false` is how a caller says "same region, but it is on screen",
+	 * which keeps the rule one implementation. It is a boolean rather than a
+	 * `className` composition because `ed-sr-only` is a VISUAL contract (the
+	 * clip-rect technique) and a caller must not be able to drop it by editing a
+	 * class string.
 	 */
 	let {
 		message = '',
-		class: className = ''
+		class: className = '',
+		srOnly = true
 	}: {
 		/** The text to announce. Empty (or omitted) leaves the region silent. */
 		message?: string;
 		/** Extra classes beside `ed-sr-only`. `ed-count` is the one caller. */
 		class?: string;
+		/** `false` for a region whose text is visible (the find counter). */
+		srOnly?: boolean;
 	} = $props();
 </script>
 
-<span class="ed-sr-only {className}" aria-live="polite" aria-atomic="true">{message}</span>
+<span class="{srOnly ? 'ed-sr-only ' : ''}{className}" aria-live="polite" aria-atomic="true"
+	>{message}</span
+>

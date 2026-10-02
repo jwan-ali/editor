@@ -1419,3 +1419,128 @@ describe('find bar lifecycle', () => {
 		}
 	});
 });
+
+/**
+ * A case/whole-word toggle must not resurrect a pattern error the flush it
+ * performs has just disproved.
+ *
+ * The defect is an ORDERING one, which is why no assertion of the shape "the
+ * error is still shown" would have caught it: `toggleFindOption` snapshotted
+ * `findPatternError` BEFORE `flushForCommand` and re-asserted it AFTER, so
+ * fixing an invalid regex and pressing a toggle inside `FIND_DEBOUNCE_MS`
+ * validated the term (the flush) and then put `true` back. The user was left
+ * staring at "That pattern is not a valid regular expression" over a search
+ * with results, and every nav/replace control disabled.
+ *
+ * Both cases below are POSITIVE — the error must be ABSENT afterwards, and the
+ * command must have run — because the broken code also satisfied the negative
+ * form ("the error is showing", which is what the old comment argued for).
+ */
+describe('a find option toggle does not resurrect a cleared pattern error', () => {
+	function harness() {
+		const storage = {
+			results: [] as Array<{ from: number; to: number }>,
+			currentIndex: -1,
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const cmds = {
+			setSearchTerm: vi.fn(),
+			setReplaceTerm: vi.fn(),
+			setCaseSensitive: vi.fn(),
+			setWholeWord: vi.fn(),
+			setUseRegex: vi.fn((v: boolean) => {
+				storage.useRegex = v;
+			}),
+			goToNextResult: vi.fn(),
+			goToPreviousResult: vi.fn(),
+			replace: vi.fn(),
+			replaceAll: vi.fn(),
+			clearSearch: vi.fn()
+		};
+		const ed = {
+			storage: { findAndReplace: storage },
+			commands: cmds,
+			state: { doc: { content: { size: 50 } } },
+			view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
+			isDestroyed: false
+		} as unknown as import('@tiptap/core').Editor;
+		const find = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		return { find, cmds };
+	}
+
+	/** Regex on, an invalid term committed, so the error row is on screen. */
+	function withInvalidPattern(find: ReturnType<typeof harness>['find']) {
+		find.toggleFindOption('regex');
+		expect(find.findRegex).toBe(true);
+		find.findTerm = '[';
+		find.applyFindTermDebounced();
+		vi.advanceTimersByTime(FIND_DEBOUNCE_MS + 5);
+		expect(find.findPatternError, 'the error is on screen').toBe(true);
+	}
+
+	it('leaves no error standing after a toggle fixed the term', () => {
+		vi.useFakeTimers();
+		const { find, cmds } = harness();
+		withInvalidPattern(find);
+
+		// The user fixes the regex but does not wait out the debounce, then
+		// presses the Match case toggle. The toggle's flush validates `[a-z]`.
+		find.findTerm = '[a-z]';
+		find.applyFindTermDebounced();
+		find.toggleFindOption('case');
+
+		expect(cmds.setCaseSensitive, 'the flag was applied').toHaveBeenCalledWith(true);
+		expect(find.findPatternError, 'the flush proved the term valid, so no error may stand').toBe(
+			false
+		);
+	});
+
+	it('same for the whole-word toggle', () => {
+		vi.useFakeTimers();
+		const { find, cmds } = harness();
+		withInvalidPattern(find);
+
+		find.findTerm = '(a|b)';
+		find.applyFindTermDebounced();
+		find.toggleFindOption('word');
+
+		expect(cmds.setWholeWord, 'the flag was applied').toHaveBeenCalledWith(true);
+		expect(find.findPatternError, 'no resurrected error').toBe(false);
+	});
+
+	it('still leaves a GENUINE error standing, so the control is not a blind clear', () => {
+		// The other half of the rule, and the reason the fix is not "always
+		// clear at the tail": a term that is STILL invalid after the flush must
+		// keep its error. Here nothing is pending, so the flush is a no-op and
+		// the snapshot and the current value agree.
+		vi.useFakeTimers();
+		const { find } = harness();
+		withInvalidPattern(find);
+
+		find.toggleFindOption('case');
+
+		expect(find.findPatternError, 'the term is still invalid, so the error stands').toBe(true);
+	});
+
+	it('leaves the mirror agreeing with the extension when the dispatch throws', () => {
+		// `findCommands`' own docstring states this hazard for exactly this
+		// shape, and these two calls were the last two callers outside a try.
+		// The mirror must not be flipped before a failing dispatch.
+		const { find, cmds } = harness();
+		const boom = new Error('extension refused');
+		cmds.setCaseSensitive.mockImplementationOnce(() => {
+			throw boom;
+		});
+		const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+		expect(() => find.toggleFindOption('case')).not.toThrow();
+		expect(find.findCaseSensitive, 'the mirror did not move').toBe(false);
+		expect(err, 'the throw is reported, not swallowed').toHaveBeenCalled();
+		err.mockRestore();
+	});
+});
