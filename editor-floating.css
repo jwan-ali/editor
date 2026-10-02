@@ -405,6 +405,19 @@ button.ed-clear.is-on {
 	align-items: center;
 	gap: 2px;
 }
+/* An unscoped UTILITY-shaped class, and the only one in the module.
+   Every other `ed-*` utility is prefixed or scoped — `.tiptap-wrap .ed-w-40` and
+   friends in this file, `.ed-grow` in editor-chrome.css — and the scope contract
+   above explains why an unscoped utility-class name here is exactly what once
+   shadowed Tailwind's responsive `hidden lg:block` and made the KB layout vanish
+   a second after load.
+
+   It stays bare because all three uses are `.ed-row` inside `.ed-panel--find`
+   (FindPanel's find / replace / options rows), so the name is module-private in
+   practice — and it is recorded here rather than left implicit, because "the one
+   unscoped utility in a file that forbids unscoped utilities" is the sort of thing
+   a future surface copies without asking. If a second surface wants this, prefix
+   it; if that surface is portalled, it needs its own root. */
 .ed-gap {
 	gap: var(--ed-gap);
 }
@@ -812,6 +825,14 @@ button.ed-linkcard-act:hover {
    as the base rules above (see the scope contract at the top of this file):
    the portalled code-language menu needs its own block below, everything else
    stays wrap-scoped.
+
+   The ONE subject in the first block that is bare by necessity is
+   `.ed-form-open`: it is an `<a>`, not a `<button>`, so the bare form is the only
+   one that matches it (see the rule's own comment in editor-chrome.css). It is
+   called out here because this block's header otherwise claims uniform scoping,
+   and "uniform except one, for a reason written in another file" is exactly the
+   kind of omission a reader auditing scope coverage will find and cannot resolve
+   from here.
 
    The two blocks are a SCOPE split, not a duplicate: `mediaBlock` in
    `media-queries.test.ts` returns the first match, so that test collects them

@@ -10,6 +10,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { SvelteMap } from 'svelte/reactivity';
+import { fireAndForget } from './defer';
 import {
 	pickImageFile,
 	progressIsMeasurable,
@@ -35,7 +36,7 @@ import {
 	imagesInsertedMessage
 } from '../constants';
 import { liveEditor } from '../panel-focus';
-import { createTimeout } from './defer';
+import { createLatch, createTimeout } from './defer';
 import { composedActiveElement } from '../menu-dom';
 
 export function createUploadState(opts: {
@@ -75,10 +76,7 @@ export function createUploadState(opts: {
 	// IMAGE_STATUS_MS forever while a keyboard user sits on the row.
 	// Canonical value lives in `../upload.ts` (MAX_STATUS_REARMS ≈ 60s).
 	let statusRearms = 0;
-	let destroyed = false;
-	// Abort for a pending native picker: unmounting with the dialog open
-	// releases its input + listeners instead of waiting out the ceiling timer.
-	let pickAbort: AbortController | null = null;
+	const latch = createLatch();
 	// ONE collection, not a Set + a parallel Map. Both were written and cleared
 	// in lockstep at four sites, and the invariant "a controller in the Set is
 	// also in the Map" was unenforced: an `abort()`-only path touching one
@@ -95,19 +93,32 @@ export function createUploadState(opts: {
 	// `leases` (the only assignment is the `pick`-phase `acquireUpload` below,
 	// which registers unconditionally). It is still not a member because it is
 	// not a distinct thing to count: it names the ONE lease currently in its pick
-	// phase, which `picking` is the reactive half of.
+	// phase, and `picking` below is now derived from it rather than paired with
+	// it by hand.
 	const leases = new SvelteMap<AbortController, Editor>();
+	// The native picker's AbortController: unmounting with the dialog open
+	// releases its input + listeners instead of waiting out the ceiling timer.
 	// True only while the NATIVE picker is open, i.e. the `pick` lease phase.
 	// Reactive on purpose, and NOT a read of `getUploadLockPhase` (that reads a
 	// plain WeakMap, so it is not a legal `$derived` input).
 	//
-	// Paired with `pickAbort` by hand at three sites, and the pairing already
-	// disagreed in its guards — the release test is `pickAbort === controller`
-	// while this is an unconditional `false`. They are only ever equal because
-	// `pickImage`'s `if (pickAbort)` guard means a second pick cannot start, and
-	// nothing said so. `pickAbort` is a plain `let` here rather than `$state` for
-	// the same reason this is: both are read imperatively, never in a template.
-	let picking = $state(false);
+	// This was `let picking = $state(false)` paired with `pickAbort` BY HAND at
+	// three sites, and the pairing already disagreed in its guards — the release
+	// test was `pickAbort === controller` while this was an unconditional
+	// `false`. They were only ever equal because `pickImage`'s `if (pickAbort)`
+	// guard means a second pick cannot start, and nothing said so. Relax that one
+	// guard (to allow two pickers, or if a host calls `uploadAndInsert`
+	// concurrently) and a second pick's `finally` clears `picking` while the
+	// FIRST dialog is still open, which reinstates exactly the defect the next
+	// paragraph describes.
+	//
+	// So it is DERIVED from the one thing it means: `pickAbort` is the single lease
+	// currently in its pick phase. `pickAbort` is `$state` rather than a plain
+	// `let` for exactly this — it is now an input to a `$derived`, which a plain
+	// `let` cannot legally be (same reason `getUploadLockPhase` is not read
+	// directly above). Nothing is paired by hand any more, so there is nothing left
+	// to drift.
+	let pickAbort = $state<AbortController | null>(null);
 	// Derived (not mirrored state): uploading is exactly "a lease is held AND
 	// we are past the pick".
 	//
@@ -118,6 +129,7 @@ export function createUploadState(opts: {
 	// `disabled={imageUploading}`, that made the `pickAbort` guard below
 	// UNREACHABLE, so the documented "a second press reports
 	// PICKER_OPEN_MESSAGE" behavior could not occur.
+	const picking = $derived(pickAbort !== null);
 	const imageUploading = $derived(leases.size > 0 && !picking);
 
 	// ── Progress and cancel ────────────────────────────────────────────────
@@ -158,7 +170,7 @@ export function createUploadState(opts: {
 	 */
 	function progressChannel(signal: AbortSignal): (p: UploadProgress) => void {
 		return (p) => {
-			if (destroyed || signal.aborted) return;
+			if (!latch.guard() || signal.aborted) return;
 			progress = p;
 		};
 	}
@@ -178,7 +190,7 @@ export function createUploadState(opts: {
 	 * `uploadAndInsertImage` treats as silent, so nothing overwrites this.
 	 */
 	function cancelUpload() {
-		if (destroyed || leases.size === 0) return;
+		if (!latch.guard() || leases.size === 0) return;
 		for (const [controller, editor] of leases) {
 			abortUploadLock(editor, controller);
 			controller.abort();
@@ -244,7 +256,7 @@ export function createUploadState(opts: {
 	 * lands here.
 	 */
 	function showImageStatus(message: string, kind: 'error' | 'success' = 'error') {
-		if (destroyed) return;
+		if (!latch.guard()) return;
 		imageStatus = message;
 		imageStatusKind = kind;
 		statusRearms = 0;
@@ -264,7 +276,7 @@ export function createUploadState(opts: {
 	}
 
 	function resumeStatusExpiry() {
-		if (destroyed || !imageStatus || failedFiles.length > 0 || statusTimer.pending) return;
+		if (!latch.guard() || !imageStatus || failedFiles.length > 0 || statusTimer.pending) return;
 		armStatusTimer();
 	}
 
@@ -360,7 +372,7 @@ export function createUploadState(opts: {
 		// immediate one self-guards. Without it a post-destroy call would
 		// `acquireUpload` on a torn-down editor and open a native dialog that
 		// `destroy()`'s abort had already missed.
-		if (destroyed) return;
+		if (!latch.guard()) return;
 		if (pickAbort) {
 			showImageStatus(PICKER_OPEN_MESSAGE);
 			return;
@@ -396,13 +408,19 @@ export function createUploadState(opts: {
 		const lock = acquireUpload(editor, 'pick');
 		if (!lock) return;
 		const controller = lock;
+		// Arming the pick phase: `picking` is derived from this (see its
+		// declaration), so it is true for the whole native dialog and the toolbar
+		// neither spins nor disables itself while the user is still choosing a
+		// file. The `finally` disarms before the `upload` phase below, so the
+		// spinner covers the real upload and not the file browser.
+		//
+		// There is deliberately no `picking = true` beside this line any more. It
+		// was paired by hand, its release was an UNCONDITIONAL `false` while this
+		// release is conditional on identity, and the two disagreed the moment two
+		// picks overlapped — the old `finally` would have cleared the flag while
+		// the second dialog was still open. Deriving it from the one thing it means
+		// is what lets the conditional guard be correct.
 		pickAbort = controller;
-		// Reactive half of the lease phase (see `picking`): armed for the whole
-		// native dialog, so the toolbar neither spins nor disables itself while
-		// the user is still choosing a file. The `finally` clears it before the
-		// `upload` phase below, so the spinner covers the real upload and not
-		// the file browser.
-		picking = true;
 		let file: File | null;
 		try {
 			file = await pickImageFile('image/*', opts.getWrapEl() ?? undefined, controller.signal);
@@ -422,10 +440,14 @@ export function createUploadState(opts: {
 			releaseUpload(controller, editor);
 			return;
 		} finally {
+			// Identity-guarded, and that guard is now the WHOLE release: `picking`
+			// is derived from this field, so clearing it disarms the phase. The old
+			// code also set `picking = false` here UNCONDITIONALLY, which a second
+			// overlapping pick would have used to clear while its own dialog was
+			// still open — reachable by relaxing the `if (pickAbort)` guard above.
 			if (pickAbort === controller) pickAbort = null;
-			picking = false;
 		}
-		if (destroyed) {
+		if (!latch.guard()) {
 			releaseUpload(controller, editor);
 			return;
 		}
@@ -445,7 +467,7 @@ export function createUploadState(opts: {
 		knownEditor?: Editor,
 		existingController?: AbortController
 	) {
-		if (destroyed) {
+		if (!latch.guard()) {
 			// Symmetric with the `!editor` branch below: an abandoned lease must
 			// not keep the per-editor upload lock held or the spinner lit. Safe
 			// after `destroy()` — that already aborted and cleared both
@@ -455,7 +477,7 @@ export function createUploadState(opts: {
 			return;
 		}
 		const editor = liveEditor(knownEditor ?? opts.getEditor());
-		// No second `destroyed` read here: there is no `await` between the
+		// No second latch read here: there is no `await` between the
 		// guard above and this check, so nothing could have set it.
 		if (!editor) {
 			if (existingController) releaseUpload(existingController, null);
@@ -482,14 +504,14 @@ export function createUploadState(opts: {
 			// the positive case here — a failure on a still-usable editor is the
 			// user's problem, so it earns a retryable row; a torn-down one has
 			// nowhere to show it.
-			if (!ok && !destroyed && !signal.aborted && liveEditor(editor)) {
+			if (!ok && latch.guard() && !signal.aborted && liveEditor(editor)) {
 				failedFiles = [file];
 				// Retryable row: the fade never runs while a failed set is
 				// pending, and the budget it would have spent starts over.
 				markStatusRetryable();
 			} else if (ok) {
 				failedFiles = [];
-				if (!destroyed) showImageStatus(IMAGE_INSERTED_MESSAGE, 'success');
+				if (latch.guard()) showImageStatus(IMAGE_INSERTED_MESSAGE, 'success');
 			}
 		} finally {
 			releaseUpload(controller, editor);
@@ -503,7 +525,7 @@ export function createUploadState(opts: {
 	 * surfaces the first error retryably (inserted images stay inserted) and
 	 * Retry re-attempts the whole failed subset, not just the first file. */
 	async function uploadAndInsertFiles(files: File[]) {
-		if (destroyed || files.length === 0) return;
+		if (!latch.guard() || files.length === 0) return;
 		const editor = liveEditor(opts.getEditor());
 		if (!editor) return;
 		if (files.length === 1) return uploadAndInsert(files[0]);
@@ -529,7 +551,7 @@ export function createUploadState(opts: {
 			// actually aborts.
 			const report = progressChannel(signal);
 			for (const file of files) {
-				if (destroyed || signal.aborted) break;
+				if (!latch.guard() || signal.aborted) break;
 				const ok = await uploadAndInsertImage(
 					editor,
 					file,
@@ -538,11 +560,11 @@ export function createUploadState(opts: {
 					signal,
 					report
 				);
-				if (signal.aborted || destroyed) break;
+				if (signal.aborted || !latch.guard()) break;
 				if (ok) inserted++;
 				else failed.push(file);
 			}
-			if (destroyed) return;
+			if (!latch.guard()) return;
 			if (failed.length > 0) {
 				const error = firstError ?? IMAGE_INSERT_FAILED_MESSAGE;
 				failedFiles = failed;
@@ -565,7 +587,7 @@ export function createUploadState(opts: {
 	}
 
 	function retryUpload() {
-		if (failedFiles.length === 0 || destroyed) return;
+		if (failedFiles.length === 0 || !latch.guard()) return;
 		const files = failedFiles;
 		// Clear on the arm, not before it. `uploadAndInsertFiles` has four ways
 		// to give up in silence (destroyed, no editor, lease refused, empty
@@ -576,23 +598,22 @@ export function createUploadState(opts: {
 		// than the retry. Clearing here instead means a refusal still shows the
 		// old row with a working Retry, which is the state the user was already
 		// in.
-		void uploadAndInsertFiles(files)
-			.then(() => {
+		// `fireAndForget`, which carries the handler for the same reason
+		// `Editor.svelte` does: `uploadAndInsertFiles` is `try { … } finally { … }`
+		// with no `catch`, so it cannot reject today — but that is an incidental
+		// property of `uploadAndInsertImage` swallowing its own failures, one file
+		// over, and not something a future edit to the body should be able to rely
+		// on. Without the handler, a `throw` added inside that `try` turns Retry
+		// into a silent unhandled rejection with no status row — and the user has
+		// just clicked Retry, so "nothing happened" is the worst possible symptom.
+		fireAndForget(
+			uploadAndInsertFiles(files).then(() => {
 				// Armed, so the row has served its purpose — and a batch that
 				// failed again has already written a fresh retryable row, whose
 				// `failedFiles` this must not clear.
 				if (failedFiles === files) clearImageStatus();
 			})
-			// `.catch` here for the same reason `Editor.svelte` puts it on its
-			// call site: `uploadAndInsertFiles` is `try { … } finally { … }` with
-			// no `catch`, so it cannot reject today — but that is an incidental
-			// property of `uploadAndInsertImage` swallowing its own failures, one
-			// file over, and not something a future edit to the body should be able
-			// to rely on. Without this, a `throw` added inside that `try` turns
-			// Retry into a silent unhandled rejection with no status row — and the
-			// user has just clicked Retry, so "nothing happened" is the worst
-			// possible symptom.
-			.catch(() => {});
+		);
 	}
 
 	/** Component teardown: clear the timer and ignore late status writes so
@@ -604,10 +625,12 @@ export function createUploadState(opts: {
 	 * a destroyed store still reported a live message, a `success` kind, and
 	 * a populated `failedFiles` retry set. */
 	function destroy() {
-		destroyed = true;
+		latch.close();
+		// `pickAbort = null` IS the `picking = false` this used to also write, and
+		// it is the only line needed: the flag is derived, so there is no second
+		// statement left that could disagree with the abort.
 		pickAbort?.abort();
 		pickAbort = null;
-		picking = false;
 		// One collection now, so one loop: abort the lease, release the
 		// per-editor lock, abort the signal, and drop the entry. The previous
 		// two-collection version could leave the Map cleared while a controller
@@ -638,12 +661,16 @@ export function createUploadState(opts: {
 		get uploadProgressKnown() {
 			return uploadProgressKnown;
 		},
-		/** True while there is an upload a Cancel would act on. Distinct from
-		 * `imageUploading`, which is the toolbar's "past the pick" state — during
-		 * the native dialog there is a lease but nothing to cancel yet, because
-		 * `pickImage` reports a second press rather than killing the dialog. */
+		/** True while a Cancel would have something to act on. This IS
+		 * `imageUploading` — it was spelled out a second time under a comment
+		 * claiming the two were "distinct", and the two expressions were
+		 * byte-identical, so the comment told a reader they deliberately differed
+		 * when they could not. Two names for one question also means the status row
+		 * can show an indeterminate spinner next to a Cancel that disagrees with
+		 * it, and `state/upload.test.ts` asserted each in isolation with nothing
+		 * tying them together. It reads the derived instead, so they cannot. */
 		get canCancelUpload() {
-			return leases.size > 0 && !picking;
+			return imageUploading;
 		},
 		cancelUpload,
 		get imageStatus() {

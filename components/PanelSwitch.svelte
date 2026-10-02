@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Component } from 'svelte';
+	import type { Component, ComponentProps } from 'svelte';
 	import type { MenuId, PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import type { FindState } from '../state/find.svelte';
@@ -34,9 +34,17 @@
 	 * `Exclude<MenuId, PaletteId | 'link'>`: a derived union would admit a new
 	 * `MenuId` by not being in it, which is the `Extract`-that-silently-excludes
 	 * shape `panel.svelte.ts` already records a scar from. Here a missing entry is
-	 * a COMPILE error, and an entry naming a component that does not take the
-	 * props supplied is caught by the `PanelProps` signature rather than by
-	 * reading the component.
+	 * a COMPILE error.
+	 *
+	 * The second half of that sentence used to claim that "an entry naming a
+	 * component that does not take the props supplied is caught by the
+	 * `PanelProps` signature rather than by reading the component", and it was
+	 * FALSE: `Omit<PanelProps, 'panel' | 'withEditor'>` is `{}`, and excess-property
+	 * checking does not fire against a contextual `{}`. So `FindPanel` was being
+	 * rendered without its `find` prop and threw on first read. The props are now
+	 * typed per component via `ComponentProps` — see `PanelSpec` — and
+	 * `PanelSwitch.test.ts` covers what the type layer cannot, namely a well-typed
+	 * wrong VALUE.
 	 *
 	 * ## What it deliberately does not do
 	 *
@@ -67,18 +75,43 @@
 		readonly: boolean;
 	} = $props();
 
-	/** What every dispatched panel receives, plus whatever it adds. */
+	/**
+	 * What every dispatched panel receives, plus whatever it adds.
+	 *
+	 * `component` is erased to `Component<PanelProps>` on purpose — the map holds
+	 * four DIFFERENT components with four different prop sets, so there is no one
+	 * component type to check against. That erasure is also what used to erase
+	 * the PROPS: `props: () => Omit<PanelProps, 'panel' | 'withEditor'>` resolves
+	 * to `{}`, and excess-property checking does not fire against a contextual
+	 * `{}`, so returning `{ items, activeKey, label }` from a function typed that
+	 * way produced ZERO diagnostics. This file's own header claimed "an entry
+	 * naming a component that does not take the props supplied is caught by the
+	 * `PanelProps` signature rather than by reading the component", and that was
+	 * false.
+	 *
+	 * It cost something real: `FindPanel` declares `find: FindState` and reads it
+	 * throughout (`find.findTotal`, `bind:this={find.findInput}`, `find.stepFind`),
+	 * and `PanelSwitch` was passing `{ readonly, closeFindBar }` — so the find bar
+	 * rendered with `find` undefined and threw on first read. No test referenced
+	 * this component at all, so nothing caught it.
+	 *
+	 * The fix is to type each `props` function's RETURN against the component it
+	 * feeds (`Omit<ComponentProps<typeof FindPanel>, 'panel'>`), which puts the
+	 * check where the information is. A renamed prop is then TS2561, a missing
+	 * required prop is TS2739, and both fail `pnpm check`. `PanelProps` below is
+	 * kept for the `component` slot, where a single type is all the map can hold.
+	 */
 	type PanelProps = { panel: PanelState; withEditor: WithEditor };
 	type PanelSpec = {
 		component: Component<PanelProps>;
 		/** Reactive, because every one of these reads caret-tracked state. */
-		props: () => Omit<PanelProps, 'panel' | 'withEditor'>;
+		props: () => Record<string, unknown>;
 	};
 
 	const STATIC_PANELS = {
 		blockType: {
 			component: MenuPanel as unknown as Component<PanelProps>,
-			props: () => ({
+			props: (): Omit<ComponentProps<typeof MenuPanel>, 'panel' | 'withEditor'> => ({
 				items: toolbar.blockTypeItems,
 				activeKey: toolbar.tb.blockType,
 				label: 'Block type'
@@ -86,7 +119,7 @@
 		},
 		align: {
 			component: MenuPanel as unknown as Component<PanelProps>,
-			props: () => ({
+			props: (): Omit<ComponentProps<typeof MenuPanel>, 'panel' | 'withEditor'> => ({
 				items: toolbar.alignItems,
 				activeKey: toolbar.tb.align,
 				label: 'Align'
@@ -94,11 +127,15 @@
 		},
 		find: {
 			component: FindPanel as unknown as Component<PanelProps>,
-			props: () => ({ readonly, closeFindBar: find.close })
+			props: (): Omit<ComponentProps<typeof FindPanel>, 'panel'> => ({
+				find,
+				readonly,
+				closeFindBar: find.close
+			})
 		},
 		table: {
 			component: TableGrid as unknown as Component<PanelProps>,
-			props: () => ({ grid: tableGrid })
+			props: (): Omit<ComponentProps<typeof TableGrid>, 'panel'> => ({ grid: tableGrid })
 		}
 	} satisfies Record<Exclude<MenuId, PaletteId | 'link'>, PanelSpec>;
 
@@ -147,6 +184,10 @@
 	     chrome via PanelShell (same as MenuPanel/PalettePanel), and the bind list
 	     lives in `BubbleLinkForm`, shared with the bubble's own Edit form. -->
 	<PanelShell {panel} role="dialog" label="Add or edit link" extraClass="ed-panel--link">
-		<BubbleLinkForm {panel} {bubble} {withEditor} />
+		<!-- `onclose` is explicit rather than defaulted from `panel.closeMenu()`
+		     inside `LinkForm`: the panel's close is a fact about THIS caller, not a
+		     fallback the form should know about, and stating it here is what lets
+		     `LinkForm` drop the `panel` prop entirely. -->
+		<BubbleLinkForm {bubble} {withEditor} variant="panel" onclose={() => panel.closeMenu()} />
 	</PanelShell>
 {/if}

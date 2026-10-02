@@ -2,7 +2,9 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
 import { createPanelState, isCtxPaletteMenu, isPaletteMenu, PALETTE_IDS } from './panel.svelte';
+import { moduleSources } from '../fence-blank';
 import type { MenuId } from './panel.svelte';
 
 // The complement of `PALETTE_IDS`, written out so the partition it forms with
@@ -351,12 +353,83 @@ describe('panel state', () => {
 			expect(panel.openMenu).toBe(null);
 			expect(panel.openTriggerEl).toBe(null);
 			expect(panel.getTrigger('find')).toBe(null);
-			// …and a torn-down state is no longer reachable through a hook: the
-			// slot still opens (it is plain state), but nothing dispatches.
-			const openedBefore = opened;
+			// …and a DESTROYED state refuses to be re-opened at all. It used to
+			// still open (`openMenu` is plain state, and nothing consulted a
+			// teardown flag), which meant a rewiring host calling `destroy()`
+			// and then driving a trigger could repopulate `openMenu`,
+			// `openTriggerEl` and `openPanelEl` — with `openHooks`/`closeHooks`
+			// now empty, so find's `afterClosed`, the bubble's link-form reset
+			// and the host's mirror all stopped firing SILENTLY, and a real
+			// `HTMLDivElement` was retained by a torn-down store. Every sibling
+			// store in this family latches (`toolbar.svelte.ts:277`,
+			// `context-menu.svelte.ts:275`, `upload.svelte.ts:79`,
+			// `tooltip.svelte.ts:40`, `hover.ts:63`); this one did not.
 			panel.toggleMenu('find', trigger);
-			expect(opened).toBe(openedBefore);
+			expect(panel.openMenu, 'a destroyed slot stays shut').toBe(null);
+			panel.openMenuForced('color', trigger);
+			expect(panel.openMenu, 'and cannot be force-opened either').toBe(null);
 			trigger.remove();
+		});
+
+		it('a destroyed panel refuses to re-adopt a panel element', async () => {
+			// The retained-DOM-node half, which is the part that outlives the
+			// component: `panelAction` sets `openPanelEl` to the element it is
+			// applied to and installs a ResizeObserver. Applied after `destroy()`,
+			// nothing will ever release that observer, because `destroy()` has
+			// already run.
+			const panel = createPanelState({ getReadonly: () => false });
+			panel.destroy();
+			const el = document.createElement('div');
+			document.body.append(el);
+			const action = panel.panelAction(el);
+			expect(panel.openPanelEl, 'a torn-down store adopts no panel element').toBe(null);
+			// Releasing is still the caller's job; the point is that nothing was
+			// retained to begin with.
+			action?.destroy?.();
+			el.remove();
+		});
+
+		// The regression, and the reason `destroy()` routes through `closeMenu()`
+		// rather than resetting the three fields itself. It used to empty
+		// `closeHooks` FIRST and then null the fields by hand, so the close
+		// choreography never ran — and the shipped path was safe only because
+		// `state/shell.svelte.ts` happened to call `closeMenu()` before `destroy()`,
+		// an ordering enforced by prose across two files. `createPanelState` is on
+		// `internals`, so a rewiring host calling the documented teardown verb got
+		// no `onClose` at all: nothing threw and nothing failed.
+		it('fires the close choreography for a slot it is tearing down open', () => {
+			const panel = createPanelState({ getReadonly: () => false });
+			let closed: string | null = null;
+			panel.setPanelHooks({ onClose: (id) => (closed = id) });
+			const trigger = document.createElement('button');
+			document.body.appendChild(trigger);
+			panel.triggerAction(trigger, 'find');
+			panel.toggleMenu('find', trigger);
+			expect(panel.openMenu).toBe('find');
+
+			// No prior `closeMenu()` — the host's teardown path.
+			panel.destroy();
+
+			expect(closed).toBe('find');
+			expect(panel.openMenu).toBe(null);
+			expect(panel.openTriggerEl).toBe(null);
+			expect(panel.openPanelEl).toBe(null);
+		});
+
+		it('is idempotent, and closing an already-closed slot stays a no-op', () => {
+			const panel = createPanelState({ getReadonly: () => false });
+			let closed = 0;
+			panel.setPanelHooks({ onClose: () => closed++ });
+			const trigger = document.createElement('button');
+			document.body.appendChild(trigger);
+			panel.triggerAction(trigger, 'find');
+			panel.toggleMenu('find', trigger);
+			panel.destroy();
+			expect(closed).toBe(1);
+			// The second `destroy()` re-enters `closeMenu`, whose `if (!openMenu)
+			// return` makes it a no-op rather than a second dispatch.
+			expect(() => panel.destroy()).not.toThrow();
+			expect(closed).toBe(1);
 		});
 
 		it('is idempotent', () => {
@@ -364,5 +437,102 @@ describe('panel state', () => {
 			panel.destroy();
 			expect(() => panel.destroy()).not.toThrow();
 		});
+	});
+});
+
+/**
+ * The panel's roving selector is COMPOSED from `roving.ts`'s, not re-spelled.
+ *
+ * `PANEL_ROVE_SELECTOR` hand-copied `ROVE_BUTTON_SELECTOR`'s two tokens while
+ * its own docstring cited that constant as the source of them. They agreed, so
+ * nothing failed — and the failure mode on a future divergence is the silent
+ * one this module keeps hitting: the panel's arrow keys keep the old token set,
+ * `handleMenuKeys` preventDefaults and reports the key handled, and focus does
+ * not move. That is precisely the defect widening this list originally repaired
+ * (every arrow key in the `link` and `find` panels was a dead key).
+ */
+describe('PANEL_ROVE_SELECTOR stays composed from ROVE_BUTTON_SELECTOR', () => {
+	it('includes every token of the shared selector', () => {
+		// Read from source, because `PANEL_ROVE_SELECTOR` is module-private —
+		// and the thing being fenced is the SHAPE of the constant, which no
+		// behavioural test can see.
+		const file = moduleSources('.ts', { includeServer: false }).find(
+			(f) => f.rel === 'state/panel.svelte.ts'
+		);
+		expect(file, 'state/panel.svelte.ts is walked').toBeTruthy();
+		const decl = /const PANEL_ROVE_SELECTOR = `([^`]*)`/.exec(file!.source);
+		expect(decl, 'the constant is a template literal composing the shared set').toBeTruthy();
+		const value = decl![1]!;
+		// Interpolated, not spelled: the composition is the fence.
+		expect(value).toContain('${ROVE_BUTTON_SELECTOR}');
+		// And it must not ALSO hand-copy the tokens, or the composition is
+		// decorative and the copy is what still governs.
+		expect(value).not.toMatch(/\bbutton\b/);
+		expect(value).not.toContain('.ed-tbc');
+	});
+});
+
+describe('setPanelHooks owns its disposers', () => {
+	// The claim `state/shell.svelte.ts` used to make and could not keep: "a
+	// registration that forgets its disposer fails loudly". It did not — the
+	// disposer was an anonymous arrow, so dropping it on the floor failed
+	// SILENTLY, and a sixth registration that forgot would have been exactly
+	// that. The shell held five by name, which is the enumeration the panel now
+	// does itself.
+	it('teardown releases a registration whose disposer was never kept', () => {
+		// The claim `state/shell.svelte.ts` made and could not keep: "a
+		// registration that forgets its disposer fails loudly". It does not, and
+		// the disposer is an anonymous arrow — but the hooks ARE still released,
+		// because `destroy()` empties both registries directly. That was verified
+		// by mutation: an intermediate version of this change had the panel own a
+		// `disposers` array so a forgotten disposer "could not leak", and
+		// removing the drain passed everything, because the registry clear already
+		// covered it. So this test pins what is actually true rather than what a
+		// second mechanism would also have satisfied.
+		const panel = makePanel();
+		const onOpen = vi.fn();
+		const onClose = vi.fn();
+		// Deliberately NOT keeping the returned disposer.
+		panel.setPanelHooks({ onOpen, onClose });
+
+		panel.openMenuForced('find', null);
+		flushSync();
+		expect(onOpen).toHaveBeenCalledWith('find');
+		panel.closeMenu();
+		expect(onClose).toHaveBeenCalledWith('find');
+
+		panel.destroy();
+		// Reopening after teardown is refused by the latch, so the hooks cannot be
+		// observed firing again even if the registries somehow survived.
+		panel.openMenuForced('link', null);
+		flushSync();
+		expect(onOpen, 'nothing dispatched after teardown').toHaveBeenCalledTimes(1);
+		expect(onClose, 'nor closed').toHaveBeenCalledTimes(1);
+	});
+
+	it('an early dispose still detaches, and is idempotent', () => {
+		const panel = makePanel();
+		const onOpen = vi.fn();
+		const dispose = panel.setPanelHooks({ onOpen });
+		dispose();
+		expect(() => dispose()).not.toThrow();
+		panel.openMenuForced('find', null);
+		flushSync();
+		expect(onOpen).not.toHaveBeenCalled();
+	});
+
+	it('a registration made after destroy() is refused, not silently dead', () => {
+		// The rewiring-host shape: a surface that registers a hook after the
+		// panel tore down used to push into registries nothing dispatches, and its
+		// disposer spliced from a dead array.
+		const panel = makePanel();
+		panel.destroy();
+		const onOpen = vi.fn();
+		const dispose = panel.setPanelHooks({ onOpen });
+		expect(typeof dispose).toBe('function');
+		expect(() => dispose()).not.toThrow();
+		panel.openMenuForced('find', null);
+		flushSync();
+		expect(onOpen, 'a refused registration dispatches nothing').not.toHaveBeenCalled();
 	});
 });

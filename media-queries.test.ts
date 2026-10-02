@@ -141,6 +141,52 @@ describe('the toolbar wrap in editor-chrome.css', () => {
 	});
 });
 
+/**
+ * The two STICKY chrome rows share one offset, and this is the fence for it.
+ *
+ * `.ed-tb` (the edit-mode toolbar) and `.ed-viewbar` (the readonly view page's
+ * single affordance row) both stick to the top and both claim the same offset in
+ * their comments. `.ed-viewbar` said `top: 0` while the comment above it said
+ * "sits at the same sticky offset as the edit-mode toolbar", which is the 20th
+ * pass's shape — a comment stating an invariant the code does not hold.
+ *
+ * The consequence was reachable on the only shipped consumer that renders the
+ * viewbar: `kb/[slug]/+page.svelte` passes `headerHeight={56}` under a `sticky
+ * top-0 z-50` NavHeader, so the row stuck to the viewport top at
+ * `--ed-z-toolbar` (20) and slid UNDER the header as the reader scrolled. The
+ * one affordance the view page has, disappearing behind the chrome above it.
+ *
+ * Derived rather than pinned to a literal, because the invariant is "the same
+ * expression", not "the value `var(--ed-header-h, 0px)`" — a host that stacks
+ * three bars still wants all three rows to agree about where they start.
+ */
+describe('the sticky chrome rows share one offset', () => {
+	function stickyTop(selector: string): string | null {
+		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/editor-chrome.css'), 'utf8');
+		const rule = new RegExp(`\\.${selector}\\s*\\{([^}]*)\\}`).exec(css);
+		if (!rule) return null;
+		return /\btop:\s*([^;]+);/.exec(rule[1])?.[1].trim() ?? null;
+	}
+
+	it('pins both rows to the same `top` expression', () => {
+		const toolbar = stickyTop('ed-tb');
+		const viewbar = stickyTop('ed-viewbar');
+		expect(toolbar).not.toBeNull();
+		expect(viewbar).not.toBeNull();
+		expect(viewbar).toBe(toolbar);
+		// …and it is the HEADER token rather than a bare `0`: a bare zero is what
+		// made the row disappear under a host's own sticky chrome.
+		expect(viewbar).toMatch(/--ed-header-h/);
+	});
+
+	it('keeps the host override reachable (the host decides the height)', () => {
+		// `--ed-header-h` is set by `Editor.svelte` from its `headerHeight` prop, so
+		// the `0px` fallback is only the portable default. Asserting the token is
+		// present is asserting the host still owns the number.
+		expect(stickyTop('ed-viewbar')).toMatch(/var\(--ed-header-h,\s*0px\)/);
+	});
+});
+
 describe('forced-colors', () => {
 	const block = mediaBlock('(forced-colors: active)');
 

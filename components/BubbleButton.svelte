@@ -23,10 +23,22 @@
 		label,
 		pressed = undefined,
 		disabled = false,
-		icon = undefined,
-		fallbackIcon = undefined,
+		/**
+		 * Aliases, and they are the reason these buttons render a glyph at all.
+		 *
+		 * Svelte treats a lowercase tag as an HTML ELEMENT, so a bare `<icon>` or
+		 * `<fallbackIcon>` produced an unknown empty element rather than the
+		 * component the prop holds — a blank button that still carried its
+		 * `aria-label` and its tooltip, so every existing fence passed while the
+		 * icon was invisible. Capitalising the binding is what makes Svelte compile
+		 * it as a component; the PROP names are unchanged, so no caller changes.
+		 * `action.icon` in the next arm is written dotted and was always correct.
+		 */
+		icon: Icon = undefined,
+		fallbackIcon: FallbackIcon = undefined,
 		iconClass = '',
 		dataTip = undefined,
+		class: className = 'ed-cmb',
 		onclick
 	}: {
 		action: { id: string; label: string; danger?: boolean; icon?: Component };
@@ -53,6 +65,22 @@
 		 * and passes it, which is also why it is allowed to skip `TipWrap`.
 		 */
 		dataTip?: string;
+		/**
+		 * The button's class, defaulting to `ed-cmb`.
+		 *
+		 * A PARAMETER, not a fixed value, and the reason is functional rather than
+		 * cosmetic: `roving.ts`'s `BUBBLE_ROVE_SELECTOR` keys this module's
+		 * arrow-key navigation on `.ed-cmb` / `.ed-linkcard-act` / `.ed-tbc`, so a
+		 * control that needs to be part of that set has to carry the matching
+		 * class. With the class hardcoded, `ContextBubble`'s link-card action
+		 * buttons had to hand-write their whole button (12 lines) rather than use
+		 * this component — and the palette trigger had to STEAL `ed-cmb` to join
+		 * the roving set, so a dropdown trigger was styled as an action button as
+		 * a side effect of being keyboard-reachable.
+		 *
+		 * `IconToggle` already takes its class the same way, for the same reason.
+		 */
+		class?: string;
 		onclick: () => void;
 	} = $props();
 </script>
@@ -63,7 +91,7 @@
      both halves of that pair module-wide. -->
 <button
 	type="button"
-	class="ed-cmb"
+	class={className}
 	class:is-on={pressed === true}
 	class:ed-danger={action.danger}
 	aria-label={label}
@@ -72,11 +100,11 @@
 	{disabled}
 	{onclick}
 >
-	{#if icon}
-		<icon class="ed-ic {iconClass}" aria-hidden="true"></icon>
+	{#if Icon}
+		<Icon class="ed-ic {iconClass}" aria-hidden="true" />
 	{:else if action.icon}
 		<action.icon class="ed-ic {iconClass}" aria-hidden="true"></action.icon>
-	{:else if fallbackIcon}
-		<fallbackIcon class="ed-ic {iconClass}" aria-hidden="true"></fallbackIcon>
+	{:else if FallbackIcon}
+		<FallbackIcon class="ed-ic {iconClass}" aria-hidden="true" />
 	{/if}
 </button>

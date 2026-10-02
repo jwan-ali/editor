@@ -90,6 +90,53 @@ describe('upload state', () => {
 		expect(state.imageStatus).toBe('too big');
 	});
 
+	// The two were byte-identical expressions under a comment claiming they were
+	// "distinct", and every existing test asserted one or the other in isolation —
+	// so nothing would have noticed a change to one leaving the other behind, and
+	// the status row would show an indeterminate spinner beside a Cancel that
+	// disagrees with it. One question, two names: they must answer together, in
+	// every phase, including the pick phase where both are false.
+	it('agrees with imageUploading in every phase, because it IS that question', async () => {
+		let resolveUpload: (result: { url: string }) => void = () => {};
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: () =>
+				new Promise((resolve) => {
+					resolveUpload = resolve;
+				})
+		});
+		// Idle.
+		expect(state.canCancelUpload).toBe(state.imageUploading);
+		// PICK phase: both false — a Cancel must not be offered while the native
+		// dialog is open, because `pickImage` reports a second press rather than
+		// killing the dialog. This is the phase the old comment misdescribed as
+		// where the two names differed.
+		const pending = state.pickImage();
+		const input = document.body.querySelector('input[type="file"]');
+		Object.defineProperty(input!, 'files', { configurable: true, value: [] });
+		input!.dispatchEvent(new Event('change'));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(state.canCancelUpload).toBe(state.imageUploading);
+		// Upload phase: both true.
+		const file = new File([new Uint8Array(1)], 'picked.png', { type: 'image/png' });
+		const done = state.uploadAndInsert(file);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(state.imageUploading).toBe(true);
+		expect(state.canCancelUpload).toBe(state.imageUploading);
+		resolveUpload({ url: '/uploads/picked.png' });
+		await done;
+		await pending;
+		// Settled.
+		expect(state.canCancelUpload).toBe(state.imageUploading);
+		expect(state.imageUploading).toBe(false);
+	});
+
 	it('keeps the spinner active while a picked file uploads', async () => {
 		let resolveUpload: (result: { url: string }) => void = () => {};
 		const editor = {

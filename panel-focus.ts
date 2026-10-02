@@ -9,6 +9,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { composedActiveElement, focusedChain, isDetached } from './menu-dom';
+import { fireAndForget } from './state/defer';
 
 export function focusPanelOnOpen(
 	rootEl: HTMLElement | null,
@@ -155,11 +156,12 @@ export function deferDocumentRefocus(opts: {
 	// and this is an `internals` seam, so that host is exactly the audience. An
 	// unhandled rejection here would surface as a console error on a close path
 	// that otherwise has nowhere to report: there is no status row for a
-	// failed focus reclaim. Matches the module's own `void p().catch(() => {})`
-	// convention (`mount-editor.ts`'s two bubble focus calls, `Editor.svelte`'s
-	// upload).
-	void Promise.resolve()
-		.then(() => {
+	// failed focus reclaim. `fireAndForget` (`state/defer.ts`) is what makes the
+	// handler unrepresentable rather than merely conventional — it is the promise
+	// counterpart to `createTimeout`, and it is what the other nine such sites in
+	// the module now call.
+	fireAndForget(
+		Promise.resolve().then(() => {
 			// Reopened meanwhile, or torn down / swapped: never focus a stale target.
 			if (opts.getOpenMenu?.()) return;
 			// `isSameLiveEditor` against the instance captured at SCHEDULE time,
@@ -197,7 +199,7 @@ export function deferDocumentRefocus(opts: {
 			if (active && active !== document.body && active.isConnected) return;
 			focusEditor(target);
 		})
-		.catch(() => {});
+	);
 }
 
 /**
@@ -294,4 +296,109 @@ export function resolveActiveEditor(
 	getEditor: () => Editor | null
 ): Editor | null {
 	return liveEditor(editor ?? getEditor());
+}
+
+/**
+ * "Return the caret to the document from this surface" — the composition of
+ * {@link resolveActiveEditor} and {@link focusEditor}, as one callable.
+ *
+ * Both floating surfaces wrote it out, and each file's comment says so:
+ * `ContextBubble`'s reads "It USED to be spelled out in both files, byte-identical,
+ * under comments in each arguing they could not drift; a claim about a copy is not
+ * a seam", and `TableHandles`' names the duplication again two dozen lines later.
+ * The 20th pass extracted the BODY — `resolveActiveEditor` — and left two call
+ * sites, which is the one place a two-line composition can still drift: it is
+ * where someone re-derives "the editor this surface was given".
+ *
+ * It was not a live defect (both spellings were correct); it is here because the
+ * whole argument of the module's duplication passes is that a correct copy is
+ * still a copy waiting for the one edit that only reaches one of them. Two lines
+ * is not much, but it is not zero, and this makes `focusDocument` greppable as
+ * ONE symbol rather than two bodies.
+ */
+export function makeFocusDocument(getEditor: () => Editor | null): () => void {
+	return () => focusEditor(getEditor());
+}
+
+/**
+ * The whole editor SEAM a floating surface needs, in one call.
+ *
+ * `ContextBubble` and `TableHandles` each built the same two bindings — an
+ * `activeEditor()` accessor from the `editor`-prop-or-getter pair, and the
+ * `focusDocument` reclaim built on it — and both files carry a comment saying
+ * that pair is the shared seam. The 20th pass extracted the two halves
+ * (`resolveActiveEditor`, `makeFocusDocument`) and left the composition in each
+ * file, which is the one place a pair can still drift: it is where someone
+ * re-derives "the editor THIS surface was given" and can resolve the
+ * `editor ?? getEditor()` precedence the wrong way for one surface.
+ *
+ * Returned as a record rather than a tuple because both names are meaningful at
+ * every call site and a `const [activeEditor, focusDocument]` would trade the
+ * question for a positional read.
+ *
+ * **The prop arrives as a GETTER, and that is load-bearing rather than a style
+ * preference.** Passing `editor` by value would capture it once, at the moment
+ * the seam was built — and every later read through `activeEditor()` would answer
+ * for the instance that existed at mount. The inline version this replaces read
+ * the prop inside a component closure, which re-reads it on every call, so the
+ * seam has to be told to do the same. Svelte's `state_referenced_locally`
+ * diagnostic is what says so; the alternative is a bubble that keeps addressing
+ * a replaced editor.
+ *
+ * BOTH arguments are getters, for the same reason and not one of them by
+ * accident: `editor` and `getEditor` are PROPS on both surfaces, and a prop read
+ * eagerly is the value at mount. `Editor.svelte` re-binds `editor` on mount and
+ * again on a retry, so a value-captured seam would leave a bubble addressing the
+ * instance it was built with.
+ *
+ * `getEditorProp` is optional because a host on the `internals` seam may pass
+ * neither — in which case the getter alone is the answer, and
+ * `resolveActiveEditor`'s docstring already covers why that is a real fallback
+ * rather than a degraded one.
+ */
+export function makeEditorSeam(
+	getEditor: () => Editor | null,
+	getEditorProp?: () => Editor | null | undefined
+): { activeEditor: () => Editor | null; focusDocument: () => void } {
+	const activeEditor = (): Editor | null => resolveActiveEditor(getEditorProp?.(), getEditor);
+	return { activeEditor, focusDocument: makeFocusDocument(activeEditor) };
+}
+
+/**
+ * Hand the caret back, unless something else already took the surface.
+ *
+ * The four reclaim sites each asked two questions before calling
+ * {@link deferDocumentRefocus}: "is another panel / bubble open?", and only then
+ * "reclaim". All four asked the FIRST question the same way — an
+ * `if (getOpenMenu()) return;` on the line above the call — and each supplied
+ * its own probe: the panel slot for the find bar and the toolbar link form, the
+ * bubble's own slot for the two bubble closes.
+ *
+ * That is one predicate with one parameter, and it is here because a site that
+ * has to re-derive "am I meant to cancel" is a site that can answer wrongly. The
+ * bubble's comment names the trap explicitly — the PANEL slot must not cancel a
+ * bubble's reclaim, and a bubble re-open must — and that distinction belongs in
+ * the CALLER's probe, which is why the probe stays a parameter rather than being
+ * guessed from a menu id.
+ *
+ * The probe is passed to `deferDocumentRefocus` as its own `getOpenMenu`, so the
+ * microtask re-checks the same slot the caller did: a close that is followed by
+ * an open in the SAME turn is cancelled once, not twice by two mechanisms.
+ */
+export function refocusIfSlotFree(opts: {
+	getEditor: () => Editor | null;
+	/** The slot this reclaim's surface competes with. Null or empty means the
+	 * caller has no slot to check and the reclaim always runs. */
+	getOccupied: () => string | null | undefined;
+}): void {
+	const getOccupied = opts.getOccupied;
+	if (getOccupied()) return;
+	// `?? null` at the boundary: the probe is allowed to answer `undefined`
+	// (an absent optional getter is exactly that) and `deferDocumentRefocus`
+	// types its slot probe as `string | null`. Normalising here rather than
+	// widening that signature keeps "no probe" one type at the call sites.
+	deferDocumentRefocus({
+		getEditor: opts.getEditor,
+		getOpenMenu: () => getOccupied() ?? null
+	});
 }

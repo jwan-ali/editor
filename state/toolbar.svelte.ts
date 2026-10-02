@@ -4,6 +4,7 @@
 import type { Editor } from '@tiptap/core';
 import type { Component } from 'svelte';
 import { createRafCoalescer } from './raf-coalesce';
+import { createLatch } from './defer';
 import {
 	AlignCenter,
 	AlignJustify,
@@ -101,6 +102,13 @@ export function ariaShortcut(keys: readonly string[]): string {
 // contract: a row may carry `keys` only once `mount-editor.ts` / `extensions.ts`
 // actually binds it. `ALIGN_OPTIONS` below has never had any, which is why it
 // never drifted.
+//
+// Both are exported for their tests (`toolbar.test.ts` asserts each list's keys
+// and labels; `slash-command.test.ts` reads `BLOCK_TYPES` for the palette), and
+// for nothing else: `kbShortcut` and `ariaShortcut` from this same module ARE on
+// the `internals` seam, so a host rewiring the toolbar can reach those but not
+// these lists — which is correct, because a host that re-skins the block-type
+// menu wants its OWN entries, not the module's.
 export const BLOCK_TYPES = [
 	{
 		key: 'paragraph' as const,
@@ -166,17 +174,30 @@ type AlignKey = (typeof ALIGN_OPTIONS)[number]['key'];
 
 // Heading level probes for readToolbar — invariant, hoisted out of the
 // rAF-coalesced refresh path.
+//
+// The `isActive` ARGUMENT is part of the table, not built per probe. It used to
+// be `[key, level]` and `readToolbar` did `editor.isActive('heading', { level })`,
+// so the table was hoisted and the object literal was not — up to four
+// allocations on every keystroke, in the module's hottest loop. `ALIGN_PROBE_ORDER`
+// below was hoisted precisely to avoid this and its sibling was not; a hoisted
+// table whose rows allocate on read has moved the allocation, not removed it.
 const HEADING_PROBES = [
-	['heading1', 1],
-	['heading2', 2],
-	['heading3', 3],
-	['heading4', 4]
+	{ key: 'heading1', args: { level: 1 } },
+	{ key: 'heading2', args: { level: 2 } },
+	{ key: 'heading3', args: { level: 3 } },
+	{ key: 'heading4', args: { level: 4 } }
 ] as const;
 
 // Align probe order (justify → left): hoisted so the per-frame refresh does
 // not allocate. Only consulted for MEMBERSHIP in the set `activeAligns`
 // collects, so the order is a priority, not a search.
 const ALIGN_PROBE_ORDER: AlignKey[] = ['justify', 'right', 'center', 'left'];
+
+// Key → entry lookups for the two reactive getters that ran a linear scan per
+// caret move. Module-level, so they are built once per app rather than once per
+// editor mount.
+const BLOCK_TYPE_BY_KEY = new Map(BLOCK_TYPES.map((b) => [b.key, b]));
+const ALIGN_BY_KEY = new Map(ALIGN_OPTIONS.map((a) => [a.key, a]));
 
 /**
  * The `textAlign` values that are *in effect* for the current selection, or
@@ -212,8 +233,25 @@ function activeAligns(editor: Editor): Set<string> {
 	// writes `tb.align` explicitly, which is what the template reacts to.
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const present = new Set<string>();
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	const covered = new Map<string, number>();
+	// LAZY, and that is the point: every collapsed-caret keystroke — which is
+	// every keystroke, since that is what a caret is — took the `empty` path,
+	// built this `Map`, filled it in, and returned `present` without ever
+	// reading it. Allocating it inside the walk keeps ONE traversal (a second
+	// `nodesBetween` for the caret case would duplicate the guard above and
+	// create two spellings of the same filter) while dropping the second
+	// container from the hot path.
+	//
+	// The HOLDER, not the map: TypeScript narrows a `let` assigned only inside
+	// the `nodesBetween` callback to `null` at the read, because a closure
+	// assignment is not part of its control-flow graph — so a bare
+	// `let covered: Map | null` made `for (const … of covered)` after the
+	// `if (!covered) return` a `never`. Property reads are not narrowed the same
+	// way, and one object literal costs nothing next to the `Map` it defers.
+	//
+	// (The holder also retires an `eslint-disable` this needed before: the rule
+	// reads `new Map()`/`new Set()` at the binding, and there is none here — the
+	// map is created inside the walk.)
+	const coverage: { map: Map<string, number> | null } = { map: null };
 	editor.state.doc.nodesBetween(from, to, (node, pos) => {
 		// `!node.isText` AND `node.isBlock`. The node half of the equivalence is
 		// "reproduced verbatim" above, and verbatim includes tiptap's own
@@ -234,40 +272,80 @@ function activeAligns(editor: Editor): Set<string> {
 		present.add(value);
 		if (empty) return;
 		const length = Math.min(to, pos + node.nodeSize) - Math.max(from, pos);
-		covered.set(value, (covered.get(value) ?? 0) + length);
+		coverage.map ??= new Map();
+		coverage.map.set(value, (coverage.map.get(value) ?? 0) + length);
 	});
 	// A collapsed caret: any node carrying the attribute is "active" (tiptap's
 	// `!!matchedNodeRanges.length`). A range: only a value covering ALL of it.
-	if (empty) return present;
+	// `covered` is null on the caret path, which is how that first answer is
+	// reached — there is no separate `if (empty)` to keep in step with the
+	// walk's own.
+	if (!coverage.map) return present;
 	const total = to - from;
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const active = new Set<string>();
-	for (const [value, length] of covered) if (length >= total) active.add(value);
+	for (const [value, length] of coverage.map) if (length >= total) active.add(value);
 	return active;
 }
 
-export function createToolbarState(getEditor: () => Editor | null) {
-	const tb = $state({
-		undo: false,
-		redo: false,
-		bold: false,
-		italic: false,
-		strike: false,
-		code: false,
-		link: false,
-		quote: false,
-		codeBlock: false,
-		bulletList: false,
-		orderedList: false,
-		taskList: false,
-		image: false,
-		color: null as string | null,
-		highlight: null as string | null,
-		blockType: 'paragraph' as BlockTypeKey,
-		align: 'left' as AlignKey
-	});
+/** The snapshot shape, named so `$state.raw` and the initial value agree. */
+type ToolbarSnapshot = {
+	undo: boolean;
+	redo: boolean;
+	bold: boolean;
+	italic: boolean;
+	strike: boolean;
+	code: boolean;
+	link: boolean;
+	quote: boolean;
+	codeBlock: boolean;
+	bulletList: boolean;
+	orderedList: boolean;
+	taskList: boolean;
+	image: boolean;
+	color: string | null;
+	highlight: string | null;
+	blockType: BlockTypeKey;
+	align: AlignKey;
+};
 
-	let destroyed = false;
+/** The pre-mount snapshot every probe starts from. */
+const EMPTY_SNAPSHOT: ToolbarSnapshot = {
+	undo: false,
+	redo: false,
+	bold: false,
+	italic: false,
+	strike: false,
+	code: false,
+	link: false,
+	quote: false,
+	codeBlock: false,
+	bulletList: false,
+	orderedList: false,
+	taskList: false,
+	image: false,
+	color: null,
+	highlight: null,
+	blockType: 'paragraph',
+	align: 'left'
+};
+
+export function createToolbarState(getEditor: () => Editor | null) {
+	// `$state.raw`, and this is the record the rest of the module's own rule was
+	// written about — "replaced wholesale, never field-written ⇒ `$state.raw`" —
+	// which five other stores state and this one missed. It was also the record
+	// with the highest write rate in the module: `readToolbar` assigned all
+	// seventeen fields one at a time on the per-keystroke path, so a deep proxy
+	// took seventeen `set` traps and seventeen version bumps for what is one
+	// atomic observation of the editor.
+	//
+	// One replacement also makes the SNAPSHOT atomic in a way field writes were
+	// not: nothing can read a half-updated toolbar, which is not reachable today
+	// (reads are all inside the next frame) and is exactly the kind of thing that
+	// becomes reachable when someone adds a synchronous reader.
+	let tb = $state.raw<ToolbarSnapshot>({ ...EMPTY_SNAPSHOT });
+
+	const latch = createLatch();
 	const coalescer = createRafCoalescer();
 
 	function readToolbar() {
@@ -288,39 +366,47 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		// respect to the undo/redo probes, so reuse is the same answer;
 		// `toolbar.align.test.ts` pins that there is exactly one call.
 		const can = editor.can();
-		tb.undo = can.undo();
-		tb.redo = can.redo();
-		tb.bold = editor.isActive('bold');
-		tb.italic = editor.isActive('italic');
-		tb.strike = editor.isActive('strike');
-		tb.code = editor.isActive('code');
-		tb.link = editor.isActive('link');
-		tb.blockType =
-			HEADING_PROBES.find(([, level]) => editor.isActive('heading', { level }))?.[0] ?? 'paragraph';
-		tb.quote = editor.isActive('blockquote');
-		tb.codeBlock = editor.isActive('codeBlock');
-		tb.bulletList = editor.isActive('bulletList');
-		tb.orderedList = editor.isActive('orderedList');
-		tb.taskList = editor.isActive('taskList');
-		tb.image = editor.isActive('image');
 		const textStyle = editor.getAttributes('textStyle');
-		tb.color = typeof textStyle.color === 'string' && textStyle.color ? textStyle.color : null;
 		const hl = editor.getAttributes('highlight');
-		tb.highlight = typeof hl.color === 'string' && hl.color ? hl.color : null;
-		// The two `getAttributes` reads above stay as they are: they resolve a
-		// MARK across the range, and measured 0.2 us for the pair even on a
+		const aligns = activeAligns(editor);
+		// ONE replacement, not seventeen assignments. The `getAttributes` pair
+		// and the align probe are read ABOVE it rather than in the middle of the
+		// assignments they used to interrupt: reads before writes, the ordering
+		// `panel.svelte.ts` calls out by name for its own layout batch.
+		tb = {
+			...tb,
+			undo: can.undo(),
+			redo: can.redo(),
+			bold: editor.isActive('bold'),
+			italic: editor.isActive('italic'),
+			strike: editor.isActive('strike'),
+			code: editor.isActive('code'),
+			link: editor.isActive('link'),
+			blockType:
+				HEADING_PROBES.find((probe) => editor.isActive('heading', probe.args))?.key ?? 'paragraph',
+			quote: editor.isActive('blockquote'),
+			codeBlock: editor.isActive('codeBlock'),
+			bulletList: editor.isActive('bulletList'),
+			orderedList: editor.isActive('orderedList'),
+			taskList: editor.isActive('taskList'),
+			image: editor.isActive('image'),
+			color: typeof textStyle.color === 'string' && textStyle.color ? textStyle.color : null,
+			highlight: typeof hl.color === 'string' && hl.color ? hl.color : null,
+			align: ALIGN_PROBE_ORDER.find((a) => aligns.has(a)) ?? 'left'
+		};
+
+		// The two `getAttributes` reads stay as they are: they resolve a MARK
+		// across the range, and measured 0.2 us for the pair even on a
 		// whole-document selection. The mark probes stay too — they carry
 		// tiptap's `range >= selectionRange` coverage semantics, and cost ~0.6 us
 		// each on the collapsed-caret case that every keystroke actually is.
 		// Measured, same editor both sides: collapsed caret 99 → 60 us,
 		// whole-document selection 3.14 ms → 1.55 ms.
-		const aligns = activeAligns(editor);
-		tb.align = ALIGN_PROBE_ORDER.find((a) => aligns.has(a)) ?? 'left';
 	}
 
 	/** Immediate — for blur/selectionUpdate and tests. */
 	function refreshToolbar() {
-		if (destroyed) return;
+		if (!latch.guard()) return;
 		readToolbar();
 	}
 
@@ -331,16 +417,15 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	 * toolbar read and the bubble read land in the same frame. This exists for
 	 * the host that replaces the shell, and it is pinned as a name by
 	 * `surface.test.ts`.
-	 * No `destroyed` check inside: `coalescer.destroy()` both cancels the
-	 * pending frame and latches, so the body cannot run after teardown. The
-	 * module-level `destroyed` flag still guards the immediate `refreshToolbar`
-	 * above. */
+	 * No latch check inside: `coalescer.destroy()` both cancels the pending
+	 * frame and latches, so the body cannot run after teardown. The store's own
+	 * latch still guards the immediate `refreshToolbar` above. */
 	function refreshToolbarDeferred() {
 		coalescer.schedule(readToolbar);
 	}
 
 	function destroy() {
-		destroyed = true;
+		latch.close();
 		coalescer.destroy();
 	}
 
@@ -352,10 +437,15 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		refreshToolbarDeferred,
 		destroy,
 		get currentBlock() {
-			return BLOCK_TYPES.find((b) => b.key === tb.blockType) ?? BLOCK_TYPES[0];
+			// The Map, not `BLOCK_TYPES.find(...)`: this getter is read by the
+			// template on every caret move, so it re-ran a linear scan of five
+			// entries per keystroke per read site. `ALIGN_PROBE_ORDER` below was
+			// hoisted for the same reason and this was not — a lookup table next to
+			// the array it indexes, built once at module load.
+			return BLOCK_TYPE_BY_KEY.get(tb.blockType) ?? BLOCK_TYPES[0];
 		},
 		get currentAlign() {
-			return ALIGN_OPTIONS.find((a) => a.key === tb.align) ?? ALIGN_OPTIONS[0];
+			return ALIGN_BY_KEY.get(tb.align) ?? ALIGN_OPTIONS[0];
 		},
 		get blockTypeItems() {
 			return BLOCK_TYPES;

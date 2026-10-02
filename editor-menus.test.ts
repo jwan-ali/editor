@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	contextMenuRegistry,
 	editorMenus,
+	HREF_GATED_ACTION_IDS,
+	isHrefGatedAction,
 	registerContextAction,
 	resolveMenuActions,
 	unregisterContextAction
@@ -232,5 +234,53 @@ describe('editorMenus config', () => {
 		expect(contextMenuRegistry.open).toBe(original);
 		stale();
 		expect(contextMenuRegistry.open).toBe(original);
+	});
+});
+
+/**
+ * The set of ids whose `run` consults `isSafeHref`, and the set the bubble
+ * renders DISABLED for, are one fact with two homes — and the failure is silent
+ * in the worst direction: an id in the first and not the second renders a live
+ * button that refuses the click, which is precisely the state the disabled
+ * attribute exists to prevent.
+ *
+ * It is a fence rather than a value pin because the ids are not a constant
+ * anyone maintains by hand: they are whichever built-ins happen to call
+ * `isSafeHref`. So the test derives one from the other. `copy` is the case that
+ * matters — it gates exactly as `open` does, and a `=== 'open'` test missed it,
+ * which is how the link card came to disable every action on an unsafe href.
+ */
+describe('HREF_GATED_ACTION_IDS agrees with the registry that gates on isSafeHref', () => {
+	it('every built-in that consults isSafeHref is in the set', () => {
+		for (const [id, action] of Object.entries(contextMenuRegistry)) {
+			// `String(action.run)` rather than calling it: the question is which
+			// ids CONTAIN the gate, and invoking a registry action to find out
+			// would open tabs and write to the clipboard.
+			if (!String(action.run).includes('isSafeHref')) continue;
+			expect(HREF_GATED_ACTION_IDS, `${id} gates on isSafeHref`).toContain(id);
+		}
+	});
+
+	it('every id in the set really does consult isSafeHref', () => {
+		// The converse, so the set cannot rot into a list of ids that merely
+		// LOOK like they need gating — which would disable a working action.
+		for (const id of HREF_GATED_ACTION_IDS) {
+			const action = contextMenuRegistry[id];
+			expect(action, `${id} is a registry entry`).toBeDefined();
+			expect(String(action.run), `${id} consults isSafeHref`).toContain('isSafeHref');
+		}
+	});
+
+	it('the two built-ins it currently holds are the ones that gate', () => {
+		expect([...HREF_GATED_ACTION_IDS].sort()).toEqual(['copy', 'open']);
+	});
+
+	it('isHrefGatedAction agrees with the set', () => {
+		expect(isHrefGatedAction('open')).toBe(true);
+		expect(isHrefGatedAction('copy')).toBe(true);
+		// The recovery routes, which must never be gated — they are how a user
+		// fixes or deletes an unsafe link.
+		expect(isHrefGatedAction('editLink')).toBe(false);
+		expect(isHrefGatedAction('removeLink')).toBe(false);
 	});
 });

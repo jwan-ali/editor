@@ -5,7 +5,7 @@
 	import type { WithEditor } from '../actions';
 	import { menuPanelRole, type PanelState } from '../state/panel.svelte';
 	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
-	import { focusPanelOnOpen } from '../panel-focus';
+	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 
 	type MenuItem = {
@@ -44,37 +44,30 @@
 		label: string;
 	} = $props();
 
-	let rootEl: HTMLDivElement | null = $state(null);
-	// Focus the active row on open so keyboard users land on the current value
-	// (roving arrows take it from there). Shared conditional contract via
-	// focusPanelOnOpen (same as PalettePanel/TableGrid), and the same `$effect`
-	// keyed on `label`.
-	//
-	// The `void label` dependency is insurance, not load-bearing HERE: both
-	// call sites render the two menus in separate `{#if}` blocks, so a
-	// blockType↔align swap destroys this component and creates another and the
-	// element never persists. It is kept because `PalettePanel` IS one block
-	// whose `palette` prop changes in place, so its version of this effect does
-	// real work — and because a direct consumer of `MenuPanel` that keeps one
-	// instance mounted across a slot swap should get the refocus too. The two
-	// components are meant to behave alike. (The comment here previously argued
-	// the opposite — that the element persisted — and was wrong; see
-	// docs/details/editor-audit-history.md.)
-	//
 	// The tab stops are roving (`-1` on every row, `0` on the active one), the
 	// same shape `code-block-highlight.ts` and `SlashCommandList.svelte` use:
 	// a `role="menu"` is ONE tab stop, so the rows cannot each be one. Tab from
 	// the trigger dismisses the panel rather than walking the rows
 	// (`panelKeys` → `handleMenuKeys`), which is only deterministic when the
 	// container is not a queue of tab stops being torn down in the same keydown.
-	$effect(() => {
-		// Track the panel identity so the focus follows the swap.
-		void label;
-		if (!rootEl) return;
-		// Fallback to the roving tab stop when nothing is checked (an activeKey
-		// the item list does not contain). Both siblings have one.
-		focusPanelOnOpen(rootEl, panel.openTriggerEl, '.ed-item.is-on, .ed-item[tabindex="0"]');
-	});
+	//
+	// Focus-on-open is `PanelShell`'s now (`focusSelector` + `focusKey`), because
+	// the shell already owns the node as a `$bindable` — this file used to keep a
+	// second `rootEl` binding purely to hand it over, and queried the current row
+	// by CLASS where `PalettePanel` queried it by ATTRIBUTE.
+	//
+	// `focusKey` is the panel identity. Not load-bearing from either shipped call
+	// site — they render the two menus in separate `{#if}` blocks, so a
+	// blockType↔align swap destroys this component and creates another. It is
+	// passed because a direct consumer keeping one instance mounted across a slot
+	// swap should get the refocus, and because `PalettePanel` IS one block whose
+	// palette changes in place, so there the key does real work. (The comment this
+	// replaces argued the opposite — that the element persisted — and was wrong;
+	// see docs/details/editor-audit-history.md.)
+	//
+	// The selector falls back to the roving tab stop when nothing is checked (an
+	// `activeKey` the item list does not contain). Both siblings have one.
+	const FOCUS_SELECTOR = '.ed-item.is-on, .ed-item[tabindex="0"]';
 </script>
 
 <!-- The role spread across popups is deliberate — see docs/editor.md,
@@ -105,15 +98,14 @@
      sibling costs nothing: `.ed-sr-only` is a 1px `position: absolute` box, and
      `PanelShell` positions and sizes off its own `use:panel.panelAction` box,
      which is unchanged. -->
-<span class="ed-sr-only" aria-live="polite" aria-atomic="true"
-	>{#if items.length === 0}No options{/if}</span
->
+<LiveRegion message={items.length === 0 ? 'No options' : ''} />
 <PanelShell
 	{panel}
 	role={menuPanelRole(items.length)}
 	{label}
 	extraClass="ed-panel--menu"
-	bind:element={rootEl}
+	focusSelector={FOCUS_SELECTOR}
+	focusKey={label}
 >
 	{#if items.length === 0}
 		<div class="ed-item-lbl ed-item--empty" aria-hidden="true">No options</div>

@@ -18,7 +18,8 @@ import {
 } from './constants';
 import { SAFE_IMAGE_MIME_RE } from './safe-content';
 import { liveEditor } from './panel-focus';
-import { createTimeout } from './state/defer';
+import { focusedChainIfFocused, lastResortMount } from './menu-dom';
+import { callHostCallback, createTimeout } from './state/defer';
 
 /**
  * Upload outcome: `{ url }` on success, `{ error }` on failure. An empty
@@ -36,7 +37,9 @@ export type UploadResult = { url: string } | { error: string };
  * a host `uploadImage` that THREW are different bugs with different fixes, but
  * both were logged as the same literal in two places in this file, so the
  * console could not tell them apart. Mirrors `contextActionFailedMessage` in
- * `editor-menus.ts`, for the same reason.
+ * `editor-menus.ts`, for the same reason — and where that one IS cross-file, this
+ * one's six call sites are all in this file, so it is exported only for
+ * `upload.test.ts`, which asserts both dialects are distinguishable.
  */
 export function uploadFailedMessage(source: 'fetch' | 'host-callback'): string {
 	return `Editor: image upload failed (${source}).`;
@@ -141,11 +144,16 @@ export const MAX_STATUS_REARMS = 12;
  */
 export function pickImageFile(
 	accept = 'image/*',
-	container?: HTMLElement | DocumentFragment,
+	// Nullable, because the callers pass `lastResortMount`'s answer and that can
+	// be null on the server and in the window where `document.body` does not exist.
+	// The signature used to say `undefined` only, which made the honest return
+	// type of the mount seam unrepresentable at every call site — three of them
+	// reached for `?? document.body` and then a re-check, in two spellings.
+	container?: HTMLElement | DocumentFragment | null,
 	signal?: AbortSignal
 ): Promise<File | null> {
 	if (typeof document === 'undefined') return Promise.resolve(null);
-	const target = container ?? document.body;
+	const target = lastResortMount(container);
 	if (!target) return Promise.resolve(null);
 	if (signal?.aborted) return Promise.resolve(null);
 	return new Promise((resolve) => {
@@ -266,13 +274,6 @@ export function pickImageFile(
 	});
 }
 
-/** Upload an image file and return the inserted URL or an error message.
- * `url` must be supplied by the host (no portable default). Passing an
- * empty string is treated as "not configured" by the editor's wrapper — this
- * function validates instead so a ported consumer calling it directly fails
- * loudly rather than POSTing to the current page. `signal` aborts the fetch
- * (upload-state teardown uses it so unmounting mid-upload stops the network
- * instead of merely ignoring the result); an abort settles silent (`{error:''}`). */
 /**
  * How much of an upload has actually left the client, for a caller that asked
  * to be told.
@@ -396,6 +397,13 @@ function uploadImageFileViaXhr(
 	});
 }
 
+/** Upload an image file and return the inserted URL or an error message.
+ * `url` must be supplied by the host (no portable default). Passing an
+ * empty string is treated as "not configured" by the editor's wrapper — this
+ * function validates instead so a ported consumer calling it directly fails
+ * loudly rather than POSTing to the current page. `signal` aborts the fetch
+ * (upload-state teardown uses it so unmounting mid-upload stops the network
+ * instead of merely ignoring the result); an abort settles silent (`{error:''}`). */
 export async function uploadImageFile(
 	file: File,
 	uploadUrl: string,
@@ -433,22 +441,45 @@ export async function uploadImageFile(
 		timedOut = true;
 		requestController.abort();
 	}, UPLOAD_FETCH_TIMEOUT_MS);
-	if (onProgress) {
-		try {
+	// ONE release for both transports. The `finally` used to be written out twice
+	// in this function — once around the XHR arm and once around the fetch arm —
+	// byte-identical, and `state/defer.ts`'s header names that shape as the thing
+	// its helper exists to remove: "they are the same code written twice in the
+	// same scope, so a fix to one is a silent miss on the other". The
+	// `removeEventListener` half is the one that leaks: a caller-supplied signal
+	// that keeps a live listener after the upload resolves holds `abortRequest`,
+	// which closes over `requestController`, which closes over `timedOut`.
+	const release = () => {
+		uploadTimeout.clear();
+		signal?.removeEventListener('abort', abortRequest);
+	};
+	try {
+		if (onProgress) {
+			// `requestController.signal`, NOT the caller's — and that distinction
+			// is the whole timeout. This arm used to receive `signal`, so the
+			// controller the ceiling aborts was one nothing was listening to:
+			// `UPLOAD_FETCH_TIMEOUT_MS` fired, `timedOut` flipped, and no transfer
+			// was ever cancelled. Since `onProgress` is what SELECTS this arm, and
+			// production always supplies one, the ceiling did not exist for the
+			// transport the app actually uses — a caller could wait indefinitely,
+			// and the editor's outer race reported "timed out" over a POST still
+			// streaming (so a retry uploaded the same bytes twice).
+			//
+			// The two abort CAUSES stay distinguishable because the XHR's
+			// `outerSignalAborted` still closes over the caller's signal: an outer
+			// abort settles silent (`{error:''}`, the teardown owns the UI), while
+			// the ceiling reports a timeout. That is what makes the timeout arm of
+			// `onAbort`/`onabort` reachable — previously dead, since the only
+			// caller of `onAbort` was an outer abort.
 			return await uploadImageFileViaXhr(
 				file,
 				uploadUrl,
-				signal,
+				requestController.signal,
 				() => timedOut,
 				() => Boolean(signal?.aborted),
 				onProgress
 			);
-		} finally {
-			uploadTimeout.clear();
-			signal?.removeEventListener('abort', abortRequest);
 		}
-	}
-	try {
 		const fd = new FormData();
 		fd.set('image', file);
 		const res = await fetch(uploadUrl, {
@@ -486,8 +517,7 @@ export async function uploadImageFile(
 		console.error(uploadFailedMessage('fetch'), err);
 		return { error: IMAGE_UPLOAD_FAILED_MESSAGE };
 	} finally {
-		uploadTimeout.clear();
-		signal?.removeEventListener('abort', abortRequest);
+		release();
 	}
 }
 
@@ -618,13 +648,8 @@ export async function uploadAndInsertImage(
 	if (signal?.aborted || !liveEditor(editor)) {
 		return false;
 	}
-	const reportError = (message: string) => {
-		try {
-			onError(message);
-		} catch (error) {
-			console.error('Editor: image upload error handler failed.', error);
-		}
-	};
+	const reportError = (message: string) =>
+		callHostCallback('image upload error handler', () => onError(message));
 	if (!isUploadResult(result)) {
 		reportError(IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE);
 		return false;
@@ -643,8 +668,7 @@ export async function uploadAndInsertImage(
 	try {
 		const position =
 			insertAt === null ? null : Math.max(0, Math.min(insertAt, editor.state.doc.content.size));
-		const chain = editor.chain();
-		const insertionChain = editor.isFocused !== false ? chain.focus() : chain;
+		const insertionChain = focusedChainIfFocused(editor);
 		const inserted =
 			position === null
 				? insertionChain.setImage({ src: url, alt: sanitizeImageAlt(file.name) }).run()

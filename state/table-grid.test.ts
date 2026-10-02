@@ -275,3 +275,163 @@ describe('table-grid state', () => {
 		expect(s.tableGridEl).toBeNull();
 	});
 });
+
+/**
+ * `tableHover` is written once per keypress by the store AND once more by the
+ * cell's own `onfocus`, because `focusCell` focuses the cell synchronously and
+ * jsdom (like a browser) fires `focus` for it. Two writes of two DIFFERENT
+ * object literals with the same values — and `tableHover` is `$state.raw`, whose
+ * `equals` is `===`, so each write invalidates the signal and re-evaluates
+ * `highlighted` / `isActive` / `tabindex` for all 100 cells. Twice per keypress
+ * instead of once.
+ *
+ * `TableHandles` already owns exactly this compare for its sibling `$state.raw`
+ * field (`setPreview`), which is why the fix here is the same shape: a single
+ * writer that skips an equal value, so the second call is a no-op.
+ *
+ * Observable as object IDENTITY, which is what the signal compares.
+ */
+describe('tableHover writes once per cursor move', () => {
+	function makeState() {
+		const grid = document.createElement('div');
+		document.body.append(grid);
+		const state = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		return { grid, state };
+	}
+
+	it('a repeated cursor at the same cell does not replace the object', () => {
+		const t = makeState();
+		try {
+			t.state.setHover(3, 4);
+			const first = t.state.tableHover;
+			expect(first).toEqual({ rows: 3, cols: 4 });
+			// The second write is what the cell's `onfocus` performs on the way
+			// out of `focusCell`; identity proves it changed nothing.
+			t.state.setHover(3, 4);
+			expect(t.state.tableHover, 'no replacement → no invalidation').toBe(first);
+			// A genuine move still replaces.
+			t.state.setHover(3, 5);
+			expect(t.state.tableHover).not.toBe(first);
+		} finally {
+			t.grid.remove();
+		}
+	});
+
+	it('the clear path still writes, so a reset is not swallowed by the compare', () => {
+		// The non-vacuity half: a compare that also skipped the reset would
+		// strand the hover highlight.
+		const t = makeState();
+		try {
+			t.state.setHover(2, 2);
+			expect(t.state.tableHover).not.toBe(null);
+			t.state.clearHover();
+			expect(t.state.tableHover).toBe(null);
+		} finally {
+			t.grid.remove();
+		}
+	});
+});
+
+describe('table-grid refuses every entry point after destroy()', () => {
+	/** A state whose `getEditor` returns a live editor whose `insertTable` is
+	 * observable, so the mutation this fence exists for is countable.
+	 *
+	 * The double has to satisfy `focusedChain` (`menu-dom.ts`), which is
+	 * `editor.chain().focus(undefined, {...})` — so `chain` is a FUNCTION whose
+	 * result is chainable, and `.focus()` returns the chain. Modelling it as a
+	 * plain `chain: { insertTable }` object throws inside `insertTableFromGrid`,
+	 * the call site catches it, and the test passes with or without the latch —
+	 * which is the vacuous-fence shape. Verified by mutation. */
+	function makeLiveState() {
+		const run = vi.fn(() => true);
+		const insertTable = vi.fn(() => ({ run }));
+		const chainable = {
+			focus: vi.fn(() => chainable),
+			insertTable,
+			run
+		};
+		const chain = vi.fn(() => chainable);
+		const editor = {
+			chain,
+			isDestroyed: false,
+			isFocused: true,
+			isEditable: true,
+			state: { selection: { from: 1, to: 1, empty: true } }
+		};
+		const state = createTableGridState(
+			() => editor as never,
+			vi.fn(),
+			() => null
+		);
+		return { state, run, insertTable, chainable };
+	}
+
+	it('does not insert a table into a torn-down editor', () => {
+		// THE behaviour the latch was added for. `insertTableFromGrid` is the
+		// only editor-MUTATING call in the state layer, so a keydown landing in
+		// the frame after teardown wrote a real table into the document — no
+		// throw, no warning, just a table that appeared after the editor went
+		// away. Reachable rather than theoretical: the cells are buttons and the
+		// panel slot unmounts asynchronously.
+		const { state, run } = makeLiveState();
+		state.destroy();
+		state.insertTableFromGrid({ rows: 3, cols: 4 });
+		expect(run, 'no editor mutation after teardown').not.toHaveBeenCalled();
+	});
+
+	it('a keydown after destroy() moves no cursor and inserts nothing', () => {
+		const { state, run, insertTable } = makeLiveState();
+		const grid = document.createElement('div');
+		const cell = document.createElement('button');
+		cell.dataset.row = '2';
+		cell.dataset.col = '2';
+		grid.append(cell);
+		document.body.append(grid);
+		try {
+			state.destroy();
+			const ev = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true });
+			cell.dispatchEvent(ev);
+			expect(state.tableHover, 'no preview written').toBe(null);
+			expect(ev.defaultPrevented, 'the key is not consumed either').toBe(false);
+			expect(insertTable).not.toHaveBeenCalled();
+			expect(run).not.toHaveBeenCalled();
+
+			// Enter on a non-button target takes the other insert arm; it has to
+			// be equally inert.
+			const bare = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
+			grid.dispatchEvent(bare);
+			expect(bare.defaultPrevented).toBe(false);
+			expect(run).not.toHaveBeenCalled();
+		} finally {
+			grid.remove();
+		}
+	});
+
+	it('destroy() releases the preview and the bound element BEFORE latching', () => {
+		// The order is load-bearing: `clearHover` is the mechanism doing the
+		// releasing, so the latch has to be set last or the store would refuse
+		// to clean up after itself. Without the ordering this is a store whose
+		// `destroy()` leaves its preview highlight on screen.
+		const grid = document.createElement('div');
+		document.body.append(grid);
+		const state = createTableGridState(
+			() => null,
+			vi.fn(),
+			() => null
+		);
+		try {
+			state.setHover(5, 6);
+			expect(state.tableHover).not.toBe(null);
+			state.tableGridEl = document.createElement('div');
+			state.destroy();
+			expect(state.tableHover, 'preview released').toBe(null);
+			expect(state.tableGridEl, 'element released').toBe(null);
+		} finally {
+			grid.remove();
+		}
+	});
+});

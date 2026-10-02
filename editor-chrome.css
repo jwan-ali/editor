@@ -167,7 +167,16 @@
 }
 /* Shared `--ed-target-touch` icon-square box for toolbar buttons, context-bubble
    buttons (ed-cmb) and the link form's open-link anchor (ed-form-open).
-   One box, one hover/is-on state: color-only variants subclass it. */
+   One box, one hover/is-on state: color-only variants subclass it.
+
+   `.ed-form-open` is the ONE subject without a `button.` prefix, and that is the
+   element type rather than an oversight: it is an `<a>`, so prefixing it would
+   make this rule inert. The reason is written at its own definition too (see
+   `editor-floating.css`, which is where the `<a>` is rendered), but it is repeated
+   here because the `button.` prefix is this file's stated convention — a reader
+   applying that convention to the fourth subject would silently break the link
+   form's open-link button, and a bare `.ed-form-open` sitting in a list of
+   `button.` selectors reads as a mistake until they go looking for the note. */
 button.ed-tbb,
 button.ed-trig,
 .ed-form-open,
@@ -235,20 +244,28 @@ button.ed-btn {
    out-specifies a bare class.
 
    ON THE REPEATED `background: var(--ed-accent-bg); color: var(--ed-accent-fg);`
-   PAIR: it appears in 20 hover/active blocks across all three modules (8 here, 1
-   in editor-prose.css, 11 in editor-floating.css) plus a 12th in the slash
-   popup's own scoped sheet, and has deliberately NOT been collapsed into one
-   shared selector list. That fourth file is the argument rather than a
-   counterexample: it could not JOIN such a list even if one existed, because it
-   cannot import the chrome. The count is written out rather than approximated
-   because it has rotted in both directions before — it said "~9 … across all
-   three modules" when the figure was 11 across three plus a fourth. Collecting
-   them would move each block out of its own file's position, and this module
-   depends on source order in ways its own comments name — `.code-lang-menu`
-   after `.ed-panel--menu`, `button.ed-danger` after the shared icon-square
-   rule, `button.ed-btn--sm:hover` after the accent hover. One combined list
-   is a tidier-looking rule and a subtler break than the duplication it
-   removes. The pair is two lines and reads identically everywhere; leave it. */
+   PAIR: it appears in a dozen hover/active blocks spread across all four
+   stylesheets, and has deliberately NOT been collapsed into one shared selector
+   list. That fourth file is the argument rather than a counterexample: the slash
+   popup carries its own scoped sheet, could not JOIN such a list even if one
+   existed, and could not import the chrome.
+
+   **The count that used to be here is gone, deliberately.** This paragraph carried
+   a per-file tally ("20 blocks: 8 here, 1 in editor-prose, 11 in editor-floating")
+   and the tally was wrong — it was 12 across the four files, with chrome at 5
+   rather than 8, so a reader sizing the duplication was reading a figure off by
+   two thirds. That is the second time this number rotted (its own history records
+   the first: it said "~9 … across all three modules" when the figure was 11), and
+   the fix is not a corrected number but its removal: a count written next to a
+   "do not refactor this" has to be re-audited every time a file gains a button,
+   and the ARGUMENT does not need it. What justifies leaving the pair alone is
+   structural and still true —
+   collecting them would move each block out of its own file's position, and this
+   module depends on source order in ways its own comments name: `.code-lang-menu`
+   after `.ed-panel--menu`, `button.ed-danger` after the shared icon-square rule,
+   `button.ed-btn--sm:hover` after the accent hover. One combined list is a
+   tidier-looking rule and a subtler break than the duplication it removes. The
+   pair is two lines and reads identically everywhere; leave it. */
 /* Shared primary-button fill (sm + xs differ only in size): one place for
    the background/foreground so the ramp cannot drift. */
 button.ed-btn--sm,
@@ -458,10 +475,14 @@ button.ed-linkcard-act.ed-danger {
 
    The gradient goes to the WRAPPER's surface rather than to `transparent`,
    because the editor card is `--ed-popover-bg` and a fade to transparent over a
-   different host background would darken instead. `--ed-scrollfade` is declared
-   here rather than in `tokens.css` because it is a paint of the wrap's own box,
-   not a palette value — and the wrap is the one element both the light and dark
-   branches already target.
+   different host background would darken instead. The gradient is written INLINE
+   rather than as a token: it is a paint of this element's own box, referenced by
+   exactly one rule, so a `--ed-*` name would be a second spelling to keep in step
+   with nothing. (This paragraph previously said "`--ed-scrollfade` is declared
+   here" — naming a custom property that does not exist anywhere in the module. A
+   comment that describes code that is not there is worse than no comment: the next
+   author goes looking for the token, does not find it, and either re-creates it or
+   concludes the fade was refactored away.)
 
    `pointer-events: none` so it cannot eat a click meant for the last line of the
    document, which is exactly the line the hint is drawing attention to. */
@@ -604,10 +625,19 @@ button.ed-linkcard-act.ed-danger {
    `.ed-sr-only` inside it is the live region, which is why the row exists at
    all rather than the status living on the button: the button's own
    `aria-label` is the ACTION, and the outcome needs its own always-mounted
-   region (see `Editor.svelte`). */
+   region (see `Editor.svelte`).
+
+   `top` reads `--ed-header-h`, like `.ed-tb` above. It was `0`, while the
+   comment here claimed parity with the toolbar — a comment stating an invariant
+   the code did not hold. The consequence was real and reachable on the only
+   shipped consumer that renders this row: `kb/[slug]/+page.svelte` passes
+   `headerHeight={56}` under a `sticky top-0 z-50` NavHeader, so the viewbar
+   stuck to the viewport top at `--ed-z-toolbar` (20) and slid UNDER the header
+   as the reader scrolled — the one affordance the view page has, disappearing
+   behind the chrome above it. */
 .ed-viewbar {
 	position: sticky;
-	top: 0;
+	top: var(--ed-header-h, 0px);
 	z-index: var(--ed-z-toolbar, 20);
 	display: flex;
 	align-items: center;

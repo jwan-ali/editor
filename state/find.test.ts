@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Editor } from '@tiptap/core';
 import { createFindState, FIND_DEBOUNCE_MS } from './find.svelte';
 import { createPanelState } from './panel.svelte';
 import { replaceAllMessage } from '../constants';
@@ -518,21 +519,47 @@ describe('find state', () => {
 		s.destroy();
 	});
 
-	it('forwards the regex mode on the FIRST commit even when it is off', () => {
-		// The test used to be named "on every commit, not only when it is on",
-		// which stated the OPPOSITE of the contract the code implements — and the
-		// suite's own inventory is what a later reader (or a later audit pass)
-		// would take the contract from. It passed only because it IS the first
-		// commit, where `lastPushedRegex` is still `null`; the very next test
-		// pins the real rule, that an unchanged mode is not re-pushed.
+	it('forwards the regex mode when the extension does not already report it', () => {
+		// This test was named "forwards the regex mode on the FIRST commit even
+		// when it is off", and it asserted that a commit which found the
+		// extension ALREADY reporting `useRegex: false` would still push
+		// `false` at it. It passed only because `lastPushedRegex` used to start
+		// `null` — a stand-in for "this module does not know the extension's
+		// initial value" — so the first commit pushed unconditionally.
 		//
-		// So what this asserts is the one case that still matters: the very first
-		// commit must forward the mode even though the user never touched the
-		// regex toggle, because `lastPushedRegex` starts `null` and the
-		// extension's own initial value is not this module's to assume.
+		// That ignorance was removable: `findStorage()` returns the extension's
+		// own `useRegex` through an accessor this file already has. So the rule
+		// is now the honest one — push iff the extension's reported mode
+		// DIFFERS — and the first commit is no longer special.
 		//
-		// Turning regex OFF in the bar is a separate, immediate path — the toggle
-		// handler at `find.svelte.ts`, not `applyFindTerm`.
+		// The case that still has to work is the one the `null` seed existed for:
+		// the bar is in a mode the extension is not in, and the user never
+		// touched the toggle (a restored document, a host that seeded the term).
+		// Here the extension reports `true` and the bar wants `false`.
+		const setUseRegex = vi.fn();
+		const ed = mockEditor(
+			{ currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: true },
+			{ setUseRegex }
+		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
+		s.findTerm = 'plain text';
+		s.applyFindTerm();
+		expect(setUseRegex).toHaveBeenCalledWith(false);
+		expect(setUseRegex).toHaveBeenCalledTimes(1);
+		s.destroy();
+	});
+
+	it('pushes nothing when the extension already reports the wanted mode', () => {
+		// The positive half of the rule above, and the half that has no
+		// observable symptom if it is wrong — which is why it needed stating:
+		// `setUseRegex` is a plugin-meta set, so it dispatches a transaction, and
+		// every transaction re-enters the whole per-transaction path. Reading
+		// the extension instead of memo-guessing is what makes SKIPPING correct
+		// rather than lucky.
 		const setUseRegex = vi.fn();
 		const ed = mockEditor(
 			{ currentIndex: 0, results: [1], caseSensitive: false, wholeWord: false, useRegex: false },
@@ -545,16 +572,41 @@ describe('find state', () => {
 		});
 		s.findTerm = 'plain text';
 		s.applyFindTerm();
+		expect(setUseRegex).not.toHaveBeenCalled();
+		s.destroy();
+	});
+
+	it('pushes on the first commit when the extension reports no storage at all', () => {
+		// The `?? null` case, and the one the old `lastPushedRegex = null` seed
+		// covered for real: an extension without `storage.findAndReplace`, or a
+		// torn-down editor. "We cannot read the mode" must mean "send ours", not
+		// "assume they match" — the failure would be a bar showing plain text
+		// while the document still searches as a regex.
+		const setUseRegex = vi.fn();
+		const storage = {
+			currentIndex: 0,
+			results: [1],
+			caseSensitive: false,
+			wholeWord: false
+		};
+		const ed = mockEditor(storage as never, { setUseRegex });
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false
+		});
+		s.findTerm = 'plain text';
+		s.applyFindTerm();
 		expect(setUseRegex).toHaveBeenCalledWith(false);
-		// ...and only once, which is the half the old name contradicted.
-		expect(setUseRegex).toHaveBeenCalledTimes(1);
 		s.destroy();
 	});
 
 	it('re-pushes the regex mode only when it actually changes', () => {
-		// The first commit ALWAYS pushes (`lastPushedRegex` starts `null`, not
-		// `false` — the extension's own initial value is not this module's to
-		// assume). After that, an unchanged mode is skipped.
+		// The extension starts reporting `false` and the bar wants `false`, so
+		// under the new rule this first commit pushes NOTHING — which is the
+		// point of reading the extension rather than guessing from a `null`
+		// seed. The pushes the test counts are therefore all attributable: the
+		// toggle, then the term that follows it.
 		//
 		// Why it matters: `setUseRegex` is a plugin-meta set, so it dispatches a
 		// transaction. It used to run on EVERY committed term, so one debounced
@@ -581,22 +633,24 @@ describe('find state', () => {
 			getContainerEl: makeContainer,
 			getReadonly: () => false
 		});
+		// Matches → no push, however many terms are committed.
 		s.findTerm = 'a';
 		s.applyFindTerm();
-		expect(setUseRegex).toHaveBeenCalledTimes(1);
-
 		s.findTerm = 'ab';
 		s.applyFindTerm();
 		s.findTerm = 'abc';
 		s.applyFindTerm();
-		expect(setUseRegex).toHaveBeenCalledTimes(1);
+		expect(setUseRegex, 'an unchanged mode is never re-pushed').not.toHaveBeenCalled();
 
-		// Toggling the mode DOES reach the extension, in both directions.
+		// Toggling the mode DOES reach the extension, in both directions, and a
+		// committed term after a toggle does not push again.
 		s.toggleFindOption('regex');
 		expect(setUseRegex).toHaveBeenLastCalledWith(true);
+		s.findTerm = 'abcd';
+		s.applyFindTerm();
 		s.toggleFindOption('regex');
 		expect(setUseRegex).toHaveBeenLastCalledWith(false);
-		expect(setUseRegex).toHaveBeenCalledTimes(3);
+		expect(setUseRegex, 'two toggles, two pushes').toHaveBeenCalledTimes(2);
 		s.destroy();
 	});
 
@@ -1123,6 +1177,66 @@ describe('find bar lifecycle', () => {
 		expect(state.replaceOutcome).toBe(null);
 	});
 
+	/**
+	 * An editor double whose match COUNT the test drives, so a replace-all can be
+	 * run against a term whose match total differs from the previously committed
+	 * one. `setSearchTerm` re-seeds `results` from `pendingTotal`, standing in for
+	 * the extension recomputing matches: that recompute is what `syncFindState`
+	 * reads back, and it is the step that makes the pre-flush and post-flush
+	 * counts differ.
+	 */
+	function makeReplaceAllEditor() {
+		const storage = {
+			currentIndex: 0,
+			results: [] as unknown[],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		let total = 0;
+		const editor = {
+			storage: { findAndReplace: storage },
+			/** Make the NEXT committed search find `n` matches. */
+			seed: (n: number) => {
+				total = n;
+			},
+			commands: {
+				setSearchTerm: vi.fn(() => {
+					storage.results = Array.from({ length: total });
+				}),
+				setReplaceTerm: vi.fn(),
+				setCaseSensitive: vi.fn((v: boolean) => {
+					storage.caseSensitive = v;
+				}),
+				setWholeWord: vi.fn((v: boolean) => {
+					storage.wholeWord = v;
+				}),
+				// Must write THROUGH to storage: `syncFindState` re-reads
+				// `findRegex` from it, so a double that only records the call has
+				// the toggle silently reverted by the post-command sync — which
+				// is the extension's actual contract.
+				setUseRegex: vi.fn((v: boolean) => {
+					storage.useRegex = v;
+				}),
+				goToNextResult: vi.fn(),
+				goToPreviousResult: vi.fn(),
+				replace: vi.fn(),
+				replaceAll: vi.fn(() => {
+					total = 0;
+					storage.results = [];
+					return true;
+				}),
+				clearSearch: vi.fn()
+			},
+			state: { doc: { content: { size: 50 } } },
+			isDestroyed: false
+		};
+		// Two casts, deliberately: `as never` to satisfy the `Editor` slot (this
+		// file's existing idiom for the double), then re-asserted so `seed` is
+		// still typed on the way out. Collapsing them to one loses `seed`.
+		return editor as never as Editor & { seed: (n: number) => void };
+	}
+
 	it('reports the singular form for one match', () => {
 		// The sentence lives in `constants.ts` beside every other user-facing
 		// string, and the singular is the case a template gets wrong: "Replaced 1
@@ -1208,5 +1322,100 @@ describe('find bar lifecycle', () => {
 		expect(total).toBe(0);
 		state.close();
 		expect(state.replaceOutcome).toBe(null);
+	});
+
+	it('counts the matches of the term it flushed, not the one before it', () => {
+		// The regression, and it needs a PENDING DEBOUNCE to exist at all — which
+		// is why every other replace-all case missed it (they all ran with
+		// nothing pending, so the pre-flush and post-flush counts coincided and
+		// the assertion passed vacuously).
+		//
+		// `replaceAll` read `findTotal` for its "before", but `withFindCommand`
+		// flushes the pending term FIRST (`flushForCommand` → `flushFindTerm` →
+		// `commitFindTerm` → `setSearchTerm` → a transaction → `syncFindState`),
+		// which rewrites `findTotal` to the NEW term's count. So the reported
+		// number belonged to the PREVIOUS search. Type "alpha" (25), type "gamma"
+		// (19), hit Replace-All inside the 150ms window: the bar announced
+		// "Replaced 25 matches."
+		//
+		// The docstring ~90 lines above `replaceAll` argues at length that the
+		// snapshot must be taken AFTER the flush ("that ordering is the whole
+		// contract"), and the read was on the wrong side of it.
+		vi.useFakeTimers();
+		try {
+			const editor = makeReplaceAllEditor();
+			const state = createFindState({
+				getEditor: () => editor,
+				getContainerEl: () => null,
+				getReadonly: () => false
+			});
+			state.open();
+			state.syncFindState();
+
+			// "alpha" → 25 matches, typed the way `FindPanel`'s input types it:
+			// the setter is a bare state write, and `applyFindTermDebounced` is
+			// what arms the timer.
+			editor.seed(25);
+			state.findTerm = 'alpha';
+			state.applyFindTermDebounced();
+			vi.advanceTimersByTime(FIND_DEBOUNCE_MS);
+			state.syncFindState();
+			expect(state.findTotal).toBe(25);
+
+			// "gamma" → 19, typed but NOT yet committed (inside the window).
+			editor.seed(19);
+			state.findTerm = 'gamma';
+			state.applyFindTermDebounced();
+			expect(state.findTotal, 'still the committed count').toBe(25);
+
+			// Replace-All flushes "gamma" and removes 19.
+			state.replaceAll();
+			expect(state.replaceOutcome).toBe('Replaced 19 matches.');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('clears the outcome when replace-all is refused', () => {
+		// `replaceCurrent` clears `lastReplaceCount` on entry; `replaceAll` only
+		// overwrote it on the success tail, so a REFUSED replace-all (here: a
+		// term that trips the invalid-regex check, committed by the flush) left
+		// the previous run's sentence on screen — beside a counter and a term
+		// that had both moved on. The docstring promises the count is cleared by
+		// the first `replaceCurrent` and by the close hook; the refusal path was
+		// the missing third.
+		vi.useFakeTimers();
+		try {
+			const editor = makeReplaceAllEditor();
+			const state = createFindState({
+				getEditor: () => editor,
+				getContainerEl: () => null,
+				getReadonly: () => false
+			});
+			state.open();
+			state.syncFindState();
+
+			editor.seed(3);
+			state.findTerm = 'alpha';
+			state.applyFindTermDebounced();
+			vi.advanceTimersByTime(FIND_DEBOUNCE_MS);
+			state.syncFindState();
+			expect(state.findTotal).toBe(3);
+			state.replaceAll();
+			expect(state.replaceOutcome).toBe('Replaced 3 matches.');
+
+			// Now a term the engine rejects, inside the debounce window.
+			// `toggleFindOption` is the public way in (`findRegex` is a getter).
+			state.toggleFindOption('regex');
+			expect(state.findRegex).toBe(true);
+			editor.seed(0);
+			state.findTerm = '(unclosed';
+			state.applyFindTermDebounced();
+			state.replaceAll();
+			expect(state.findPatternError).toBe(true);
+			expect(state.replaceOutcome, 'the stale sentence is gone').toBe(null);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

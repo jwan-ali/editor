@@ -8,8 +8,8 @@
  * pending, that `set` replaces rather than stacks, and that `destroy` latches.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTimeout } from './defer';
-import { moduleSources as walkModule } from '../fence-blank';
+import { createLatch, createTimeout, fireAndForget } from './defer';
+import { blankSourceComments, moduleSources as walkModule } from '../fence-blank';
 
 // The shared walker (`fence-blank.ts`). `rel` is what this file's messages key
 // on, and the walker hands it back rather than each caller re-deriving a slice.
@@ -132,63 +132,100 @@ describe('the timeout idiom is not re-derived at a call site', () => {
 		expect(offenders).toEqual([]);
 	});
 
-	it('every fire-and-forget promise carries a rejection handler', () => {
-		// A `void promise` with no handler is an unhandled rejection the moment
-		// the chain rejects, and `void` reads as "I don't care" rather than "I
-		// checked". Three sites had it: the two `ensureExtraGrammars()` chains
-		// in `code-block-highlight.ts` (whose `.then` bodies build and mount a
-		// menu, and whose `finally` passes a rejection straight through) and
-		// `panel-focus.ts`'s deferred refocus (whose body calls host-injected
-		// getters). The module's own convention everywhere else is
-		// `void p().catch(() => {})` — six sites already did it.
+	it('routes every fire-and-forget through the helper, so the pair cannot split', () => {
+		// This replaced a COUNT — "a file's `void`s must not outnumber its
+		// `.catch(`s" — which was the honest answer while `void p().catch(() => {})`
+		// was the convention, because a chain's end is not visible to a line-based
+		// reader and counting is the only thing it can do. Counting is also why the
+		// rule was invisible in practice: the count is a property of the FILE, so a
+		// new bare `void` next to an unrelated handled one balances out and stays
+		// green, and ten call sites could each restate the pairing without any of
+		// them being wrong about the count.
 		//
-		// The check is per-statement, so it has to read the whole chain rather
-		// than the line the `void` is on: the `void x()` opens a chain whose
-		// handler is several lines down.
+		// `fireAndForget` makes the balance unrepresentable instead, so the
+		// enforceable rule is now a NAME: the raw spelling is banned outside the
+		// helper. That is strictly stronger than the count, and it is checkable —
+		// where the count could only be approximated.
 		//
-		// It used to ask the question ONCE PER FILE — "does this file contain a
-		// `void`, and does it also contain a `.catch(` anywhere" — and claimed to
-		// fence the rule module-wide. It could not: every file that has a `void`
-		// today also has a `.catch(`, so the fence was already satisfied by
-		// unrelated code and adding a fourth unguarded `void` to
-		// `state/upload.svelte.ts` (which has exactly one, already handled)
-		// would have stayed green.
+		// The three `ALLOWED_` entries are each a DIFFERENT shape of promise, which
+		// is why a blanket ban would have been wrong rather than merely annoying:
 		//
-		// A count is the honest form of "per-statement" without parsing a chain
-		// whose end is not visible: it fails when a file's `void`s outnumber its
-		// handlers, which is the direction the rule actually moves in. `void new
-		// Promise(...)` is included in the head, since it is the same hazard and
-		// the previous identifier-only pattern did not match it at all.
+		//  - `state/defer.ts` is the helper itself.
+		//  - `export-markdown.ts` revokes an object URL on a bare `setTimeout` with
+		//    no promise involved at all (the `ALLOWED_SETTIMEOUT` case above).
+		//  - `server/word/convert.ts` awaits a `mkdir`, which is a real
+		//    best-effort-with-a-handler — the Node-only half of the module, where a
+		//    `.catch` on an awaited call is the idiom rather than the hazard the
+		//    helper is about.
+		const ALLOWED = new Set(['state/defer.ts', 'export-markdown.ts', 'server/word/convert.ts']);
 		const offenders: string[] = [];
 		for (const { rel, source } of [...moduleSources('.ts'), ...moduleSources('.svelte')]) {
+			if (ALLOWED.has(rel)) continue;
 			const code = source
 				.split('\n')
 				.filter((l) => !/^\s*(\/\/|\*|<!--)/.test(l))
 				.join('\n');
-			const voids = code.match(/\bvoid\s+(?:new\s+)?[A-Za-z_$][\w$]*[.(]/g)?.length ?? 0;
-			const catches = code.match(/\.catch\s*\(/g)?.length ?? 0;
-			if (voids > catches) offenders.push(`${rel} (${voids} void / ${catches} catch)`);
+			for (const raw of code.split('\n')) {
+				// The bare `void promise` — an unhandled rejection the moment the chain
+				// rejects. `void new Promise` is included in the head: it is the same
+				// hazard, and the previous identifier-only pattern did not match it.
+				//
+				// The line NUMBER is deliberately not reported. `code` has had its
+				// comment lines FILTERED rather than blanked, so its indices no longer
+				// correspond to the source — and a `file:line` that points at the wrong
+				// line is worse than no pointer at all, because the verdict is right and
+				// the reader lands elsewhere and concludes the fence is broken. That is
+				// the reason `fence-blank.ts` preserves newlines.
+				if (/\bvoid\s+(?:new\s+)?[A-Za-z_$][\w$]*[.(]/.test(raw)) {
+					offenders.push(`${rel}: ${raw.trim()}`);
+				}
+			}
 		}
 		expect(offenders).toEqual([]);
 	});
 
-	it('the fence itself fails on a file that drops a handler', () => {
-		// A fence nothing can fail is a comment. This is the same
-		// "delete the subordinate and watch the test go red" discipline the rest
-		// of this module applies to its own guards, applied to the guard.
-		// `voids > catches` is the condition, so a file with one `void` and one
-		// `.catch(` passes and a second bare `void` does not.
-		const count = (code: string) => {
-			const voids = code.match(/\bvoid\s+(?:new\s+)?[A-Za-z_$][\w$]*[.(]/g)?.length ?? 0;
-			const catches = code.match(/\.catch\s*\(/g)?.length ?? 0;
-			return voids > catches;
-		};
-		expect(count('void a();\na().catch(() => {});')).toBe(false);
-		expect(count('void a();\na().catch(() => {});\nvoid b();')).toBe(true);
-		// `void new Promise` is the case the old identifier-only pattern missed.
-		expect(count('void new Promise(() => {});')).toBe(true);
-		// A chained handler on the same expression counts, which is the shape
-		// every real site uses.
-		expect(count('void ensure().then(f).catch(() => {});')).toBe(false);
+	it('the helper swallows a rejection, and resolves nothing', async () => {
+		// The behavior the ten call sites depend on, asserted directly rather than
+		// inferred from their own tests passing: a rejecting promise must not become
+		// an unhandled rejection, and the caller gets `undefined` back because there
+		// is nothing to await. `fireAndForget` is a VOID function precisely so no
+		// caller can start depending on the promise it discarded.
+		expect(fireAndForget(Promise.reject(new Error('boom')))).toBeUndefined();
+		// A macrotask turn so an unhandled rejection would have surfaced as a test
+		// failure by now — and NOT a bare `setTimeout`, which is the spelling the
+		// fence at the top of this file bans for the same "no handle to clear"
+		// reason it allows exactly one in `export-markdown.ts`. `queueMicrotask`
+		// is the right size here: a rejection is reported at the end of the turn,
+		// and this file has no timers to leak.
+		await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+		expect(fireAndForget(Promise.resolve('value'))).toBeUndefined();
+	});
+});
+
+describe('createLatch', () => {
+	it('guards until closed, and reports the first close only', () => {
+		const latch = createLatch();
+		expect(latch.closed).toBe(false);
+		expect(latch.guard(), 'an open latch lets the caller proceed').toBe(true);
+		expect(latch.close(), 'the first close is the one that counts').toBe(true);
+		expect(latch.closed).toBe(true);
+		expect(latch.guard(), 'a closed latch refuses').toBe(false);
+		expect(latch.close(), 'a second close is a no-op').toBe(false);
+		expect(latch.closed, 'and it stays closed').toBe(true);
+	});
+
+	it('is not reactive — no proxy behind the read', () => {
+		// The one design decision worth pinning: `closed` is read inside
+		// imperative entry points and callbacks, never rendered, so a `$state`
+		// here would put a proxy behind every one of those reads for nothing.
+		// There is no behavioural way to see the difference, so the instrument is
+		// the shape: the module source declares a plain `let`, not a rune.
+		const file = walkModule(['.ts'], { includeServer: false }).find(
+			(f) => f.rel === 'state/defer.ts'
+		);
+		expect(file, 'defer.ts is walked').toBeTruthy();
+		const src = blankSourceComments(file!.source);
+		expect(src).toMatch(/let\s+closed\s*=\s*false\s*;/);
+		expect(src, 'no rune wraps the latch').not.toMatch(/\$state[^;\n]*\bclosed\b/);
 	});
 });

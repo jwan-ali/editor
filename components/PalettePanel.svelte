@@ -2,7 +2,6 @@
 	import type { PanelState } from '../state/panel.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import Swatches from './Swatches.svelte';
-	import { focusPanelOnOpen } from '../panel-focus';
 
 	let {
 		panel,
@@ -18,25 +17,37 @@
 		pick: (hex: string | null) => void;
 	} = $props();
 
-	let rootEl: HTMLDivElement | null = $state(null);
-	// Focus the checked swatch on a KEYBOARD open so keyboard users can arrow
-	// immediately (roving arrows in Swatches take it from there). Shared
-	// conditional contract via focusPanelOnOpen — a mouse open keeps focus on
-	// the trigger — and it falls back to the first tabbable swatch for retired
-	// hexes (Swatches guarantees one).
-	$effect(() => {
-		// Track the palette identity: the panel element persists while the
-		// slot swaps color ↔ highlight, and the focus must follow.
-		void label;
-		if (!rootEl) return;
-		const checked = rootEl.querySelector('[aria-checked="true"]');
-		const selector = checked
-			? '[aria-checked="true"]'
-			: '.ed-sw[tabindex="0"], .ed-clear[tabindex="0"]';
-		focusPanelOnOpen(rootEl, panel.openTriggerEl, selector);
-	});
+	/**
+	 * Where the current swatch is, as ONE selector for both halves.
+	 *
+	 * It used to be a runtime `querySelector` for `'[aria-checked="true"]'`
+	 * followed by a conditional fallback — which is the same question
+	 * `MenuPanel` answered by CLASS (`.ed-item.is-on`), in a pair whose
+	 * comments both called the behaviour "the same contract". Two answers, and
+	 * the divergence was invisible because both happened to work.
+	 *
+	 * A selector LIST settles it: the checked swatch is found by the attribute
+	 * `Swatches` already writes (so it is the same value the roving tab stop
+	 * moves to), and if the current hex is one `Swatches` no longer offers —
+	 * a retired colour — there is no checked swatch and the list falls through
+	 * to the roving tab stop it guarantees. `Swatches` is the component that
+	 * owns that guarantee, which is why the fallback names its classes rather
+	 * than counting rows.
+	 */
+	const FOCUS_SELECTOR = '[aria-checked="true"], .ed-sw[tabindex="0"], .ed-clear[tabindex="0"]';
 </script>
 
-<PanelShell {panel} role="dialog" {label} extraClass="ed-panel--pal" bind:element={rootEl}>
+<!-- `focusKey` is the panel identity, and here it is load-bearing rather than
+     insurance: `ctxColor` ↔ `ctxHighlight` swap in place on the SAME slot, so
+     the element persists across the swap and the focus has to be re-driven. This
+     component is the reason `focusKey` is a prop at all. -->
+<PanelShell
+	{panel}
+	role="dialog"
+	{label}
+	extraClass="ed-panel--pal"
+	focusSelector={FOCUS_SELECTOR}
+	focusKey={label}
+>
 	<Swatches {colors} {current} {pick} groupLabel="{label} options" />
 </PanelShell>

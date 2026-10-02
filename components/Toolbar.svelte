@@ -42,6 +42,7 @@
 <script lang="ts">
 	import type { WithEditor } from '../actions';
 	import type { Component, Snippet } from 'svelte';
+	import type { Editor } from '@tiptap/core';
 	import {
 		Bold,
 		ChevronDown,
@@ -69,10 +70,10 @@
 	import { menuPanelHasPopup, type MenuId, type PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import { ariaShortcut, isPlatformReady, kbShortcut } from '../state/toolbar.svelte';
-	import { ROVE_BUTTON_SELECTOR, focusEdge, isRovingNavKey, roveFocus } from '../roving';
-	import { composedActiveElement } from '../menu-dom';
+	import { ROVE_BUTTON_SELECTOR, focusEdge, isRovingNavKey, roveButtonsFromEvent } from '../roving';
 	import { UPLOADING_IMAGE_MESSAGE } from '../constants';
-	import TipWrap from './TipWrap.svelte';
+	import IconToggle from './IconToggle.svelte';
+	import PanelTrigger from './PanelTrigger.svelte';
 
 	import { focusedChain } from '../menu-dom';
 	let {
@@ -94,6 +95,47 @@
 		ready: boolean;
 		element?: HTMLDivElement | null;
 	} = $props();
+
+	/**
+	 * A toolbar button's action, as a bare tiptap command.
+	 *
+	 * Fourteen buttons in this file each wrote the whole composition —
+	 * `action: () => withEditor((e) => focusedChain(e).toggleBold().run())` — and
+	 * the repetition was not harmless tidiness. Three policies are welded into that
+	 * one expression:
+	 *
+	 *   - `withEditor`, which drops the press while the editor has not mounted (the
+	 *     silent no-op `ready` exists to make visible);
+	 *   - `focusedChain`, whose whole job is to make the module's focus policy
+	 *     greppable rather than a property of one line;
+	 *   - `.run()`, the only place the chain is committed.
+	 *
+	 * Any of the three can be dropped at one site and the button still compiles,
+	 * still type-checks, and fails silently in the way that policy prevents. A bare
+	 * `chain()` loses the focus policy; a missing `.run()` builds a chain and
+	 * discards it; dropping `withEditor` runs a command against a null editor.
+	 * Restating the triple fourteen times is fourteen chances to spell one of them
+	 * differently, which is the "a duplicated definition is a shared definition
+	 * that has not been written yet" rule in its most literal form.
+	 *
+	 * `cmd` takes the chain step rather than a finished closure, so a call site
+	 * cannot smuggle its own `.run()` in the middle of the chain:
+	 * `cmd((c) => c.toggleBold())`. That also makes the multi-command case
+	 * (`unsetAllMarks().clearNodes()`) read as the chain it is instead of as two
+	 * nested callbacks.
+	 *
+	 * `ToolbarChain` is `ReturnType<Editor['chain']>`, derived the way
+	 * `menu-dom.ts`'s `focusedChain` derives its own return type, because tiptap
+	 * does not export a `Chain` type by that name — `Editor['chain']` is the one
+	 * spelling that cannot go stale against a tiptap upgrade, and the alternative
+	 * (hand-writing the chain's shape) is exactly the duplication this helper
+	 * removes one level down. `WithEditor` is generic, so `Parameters<WithEditor>`
+	 * cannot reach the editor type: the concrete `Editor` is imported instead.
+	 */
+	type ToolbarChain = ReturnType<Editor['chain']>;
+	function cmd(command: (chain: ToolbarChain) => unknown) {
+		return () => withEditor((editor) => (command(focusedChain(editor)) as ToolbarChain).run());
+	}
 
 	// One label feeds all three of the Image button's attributes (tip,
 	// TipWrap `label`, `aria-label`). They were three copies of the same
@@ -142,93 +184,140 @@
 		const root = e.currentTarget as HTMLElement | null;
 		if (!root) return;
 		e.preventDefault();
+		// `roveButtonsFromEvent`, which owns BOTH the item filter and the origin
+		// rule. This handler used to spell the origin itself —
+		// `(e.target as Element | null) ?? composedActiveElement()` — byte-identical
+		// to `handleMenuKeys` in `roving.ts`, under a comment citing that file. Two
+		// copies of the origin rule, and the comment described behaviour the
+		// operator did not have: at a shadow boundary `e.target` is the retargeted
+		// HOST (non-null), so the composed fallback never ran and every arrow press
+		// landed first/last instead of advancing. One call, one rule.
 		if (e.key === 'Home' || e.key === 'End') {
-			// Same filtered set as the arrow path (disabled/hidden skipped,
-			// TipWrap proxies included).
 			focusEdge(root, ROVE_BUTTON_SELECTOR, e.key === 'Home' ? 'first' : 'last');
 			return;
 		}
 		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
-		// Composed, not `document.activeElement` — see `handleMenuKeys` in
-		// roving.ts: inside a shadow root the ambient read is the shadow HOST,
-		// so every arrow press would land first/last instead of advancing.
-		const from = (e.target as Element | null) ?? composedActiveElement();
-		roveFocus(root, ROVE_BUTTON_SELECTOR, from, dir as 1 | -1);
+		roveButtonsFromEvent(root, ROVE_BUTTON_SELECTOR, e, dir as 1 | -1);
 	}
 </script>
 
-{#snippet toolButton(
-	Icon: Component | undefined,
-	label: string,
-	active: boolean,
-	disabled: boolean,
-	action: () => void,
-	shortcut?: ShortcutId,
-	toggle?: boolean,
-	// `aria-busy` on the disabled proxy, for a control that is disabled because
-	// work is IN PROGRESS rather than because it is unavailable. The Image button
-	// is the only one that sets it, and it is a parameter rather than something
-	// `toolButton` infers: the proxy is the only element AT can see once the
-	// inner button leaves the tab order, so a busy state announced on the inner
-	// button describes an element nothing can reach.
-	busy?: boolean,
-	// The icon, when it is not a single Component. The Image button is the only
-	// control that swaps its glyph (a spinner while uploading), and it used to be
-	// a hand-copied `TipWrap` + `.ed-tbb` + `aria-label` block for that reason —
-	// a second home for the whole button contract, in the one file where that
-	// contract is most worth having in one place. A snippet keeps the swap and
-	// the sharing; the alternative (a `busy` prop on `toolButton` and a special
-	// case for the Image icon) puts the uploader's state into a snippet that has
-	// nothing to do with uploading.
-	iconContent?: Snippet
-)}
-	<!-- Disabled proxy lives in TipWrap (shared wrapper so keyboard users
-	     still reach the tip + label when the inner button leaves tab order).
-	     `pressed` is forwarded so the proxy MIRRORS a toggle's on/off state:
-	     when the inner button disables, it leaves the tab order and the proxy
-	     becomes the focusable element, so without the mirror a disabled
-	     toggle's state would be announced by nothing. `FindPanel` and
-	     `ContextBubble` both pass it; this one computed it and dropped it. -->
-	<TipWrap
-		tip={label}
-		kbd={shortcutLabel(shortcut)}
-		{disabled}
+<!--
+	NINE POSITIONAL PARAMETERS became one named object, for the same reason
+	`IconToggle` takes its class as a parameter: the Image button's call site was
+	`toolButton(undefined, imageLabel, false, imageUploading, pickImage, undefined,
+	false, imageUploading, imageIcon)` — two `undefined` placeholders to reach
+	slots 7 and 8, which are BOTH booleans sitting next to each other. Swapping
+	`toggle` and `busy` compiles, reads plausibly, and the failure is "the spinner
+	proxy stops mirroring its busy state" with nothing to catch it.
+
+	An object does not make that mistake impossible — a reader can still put
+	`toggle` where `busy` belongs — but it makes the INTENT legible at the call
+	site, and it is the only form where skipping an optional (`shortcut`) does not
+	mean writing `undefined` in its place.
+-->
+{#snippet toolButton({
+	Icon,
+	label,
+	active,
+	disabled,
+	action,
+	shortcut,
+	toggle,
+	busy,
+	iconContent
+}: {
+	Icon?: Component;
+	label: string;
+	active: boolean;
+	disabled: boolean;
+	action: () => void;
+	shortcut?: ShortcutId;
+	toggle?: boolean;
+	/**
+	 * `aria-busy` on the disabled proxy, for a control that is disabled because
+	 * work is IN PROGRESS rather than because it is unavailable. The Image button
+	 * is the only one that sets it, and it is a parameter rather than something
+	 * `toolButton` infers: the proxy is the only element AT can see once the
+	 * inner button leaves the tab order, so a busy state announced on the inner
+	 * button describes an element nothing can reach.
+	 */
+	busy?: boolean;
+	/**
+	 * The icon, when it is not a single Component. The Image button is the only
+	 * control that swaps its glyph (a spinner while uploading), and it used to be
+	 * a hand-copied `TipWrap` + `.ed-tbb` + `aria-label` block for that reason —
+	 * a second home for the whole button contract, in the one file where that
+	 * contract is most worth having in one place. A snippet keeps the swap and
+	 * the sharing; the alternative (a `busy` prop on `toolButton` and a special
+	 * case for the Image icon) puts the uploader's state into a snippet that has
+	 * nothing to do with uploading.
+	 */
+	iconContent?: Snippet;
+})}
+	<!-- `IconToggle`, not a hand-written `TipWrap` + button. This block WAS a
+	     second home for the whole button contract, in the one file where that
+	     contract is most worth having in one place — and the part it re-spelled
+	     is the MIRROR: `class:is-on` beside `aria-pressed`, written by hand at
+	     every site, which is the one thing that has to agree BY CONSTRUCTION.
+	     `IconToggle` is that one place now.
+
+	     `busy` is the Image button's `aria-busy` on the disabled PROXY — it is a
+	     `TipWrap` prop, so it forwards through `IconToggle` rather than becoming
+	     a tenth thing this component has to know about: it is the same proxy
+	     contract, one level down. -->
+	<IconToggle
+		class="ed-tbb"
 		{label}
-		{busy}
+		kbd={shortcutLabel(shortcut)}
 		pressed={toggle ? active : undefined}
-	>
-		<button
-			type="button"
-			class="ed-tbb"
-			class:is-on={active}
-			{disabled}
-			aria-label={label}
-			aria-pressed={toggle ? active : undefined}
-			aria-keyshortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
-			onclick={action}
-		>
-			{#if iconContent}{@render iconContent()}{:else if Icon}<Icon class="ed-ic" aria-hidden="true"
-				></Icon>{/if}
-		</button>
-	</TipWrap>
+		{disabled}
+		{busy}
+		{iconContent}
+		icon={Icon}
+		ariaKeyShortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
+		onclick={action}
+	/>
 {/snippet}
 
-{#snippet toolDropdown(
-	name: MenuId,
-	label: string,
-	active: boolean,
-	children: Snippet,
+<!-- Same reason as `toolButton`: an object, so the three ADJACENT optionals
+     (`extraClass`, `shortcut`, `accessibleLabel`) are named at the call site
+     rather than reached by position. `toolDropdown('table', 'Insert table', false,
+     tableChildren, '', 'TABLE')` has to spell an empty string to reach `shortcut`,
+     and the empty string is not obviously "no modifier class" at a glance. -->
+{#snippet toolDropdown({
+	name,
+	label,
+	active,
+	children,
 	extraClass = '',
-	shortcut?: ShortcutId,
-	accessibleLabel?: string,
-	// The `aria-haspopup` this trigger promises, which must be the role the
-	// panel it opens actually renders. A PARAMETER rather than a name list
-	// inside: the panel derives its own role from its DATA (see
-	// `menuPanelRole`), and a name list here could not know an item count — so
-	// the two would agree only while both catalogs are constants. `undefined`
-	// means `dialog`, the role every non-MenuPanel popup renders.
-	haspopup: 'dialog' | 'menu' = 'dialog'
-)}
+	shortcut,
+	accessibleLabel,
+	haspopup = 'dialog'
+}: {
+	name: MenuId;
+	label: string;
+	active: boolean;
+	children: Snippet;
+	/** Extra class beside `ed-trig` — `ed-trig--lbl` for the two triggers whose
+	 * children already carry visible text. */
+	extraClass?: string;
+	shortcut?: ShortcutId;
+	accessibleLabel?: string;
+	/**
+	 * The `aria-haspopup` this trigger promises, which must be the role the panel
+	 * it opens actually renders. A PARAMETER rather than a name list inside: the
+	 * panel derives its own role from its DATA (see `menuPanelRole`), and a name
+	 * list here could not know an item count — so the two would agree only while
+	 * both catalogs are constants. Defaults to `dialog`, the role every
+	 * non-MenuPanel popup renders.
+	 */
+	haspopup?: 'dialog' | 'menu';
+})}
+	<!-- `PanelTrigger` owns the `triggerAction` / `aria-expanded` / `toggleMenu`
+	     quadruple and the `haspopup` promise; this snippet supplies the name, the
+	     class, the shortcut pair and the glyph. The bubble's own trigger rendered
+	     the same four attributes separately and had already drifted on
+	     `haspopup` — the toolbar parameterised it, the bubble hardcoded it. -->
 	<!-- Only blockType/align render role="menu" (MenuPanel); color/highlight
 	     (PalettePanel), link (LinkForm wrapper), find (FindPanel) and table
 	     (TableGrid root) all render role="dialog" — the table's inner grid is
@@ -236,21 +325,19 @@
 	     pass the default, and the two `MenuPanel` triggers below pass
 	     `menuPanelHasPopup(<its own item count>)`, so the promise and the panel
 	     cannot disagree. -->
-	<button
-		type="button"
-		use:panel.triggerAction={name}
+	<PanelTrigger
+		{panel}
+		menuId={name}
+		{label}
+		{haspopup}
+		{accessibleLabel}
+		{active}
 		class="ed-trig {extraClass}"
-		class:is-on={active || panel.openMenu === name}
-		aria-label={accessibleLabel ?? label}
-		aria-expanded={panel.openMenu === name}
-		aria-haspopup={haspopup}
-		aria-keyshortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
-		data-tip={label}
-		data-kbd={shortcutLabel(shortcut)}
-		onclick={(e) => panel.toggleMenu(name, e.currentTarget)}
+		keyshortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
+		dataKbd={shortcutLabel(shortcut)}
 	>
 		{@render children()}
-	</button>
+	</PanelTrigger>
 {/snippet}
 
 <!-- Inert until the editor mounts (see `ready`): every action routes
@@ -301,167 +388,170 @@
 		></ChevronDown>{/snippet}
 	{#snippet findChildren()}<Search class="ed-ic" aria-hidden="true"></Search>{/snippet}
 	{#snippet tableChildren()}<Table2 class="ed-ic" aria-hidden="true"></Table2>{/snippet}
-	{@render toolButton(
-		Undo2,
-		'Undo',
-		false,
-		!toolbar.tb.undo,
-		() => withEditor((e) => focusedChain(e).undo().run()),
-		'UNDO'
-	)}
-	{@render toolButton(
-		Redo2,
-		'Redo',
-		false,
-		!toolbar.tb.redo,
-		() => withEditor((e) => focusedChain(e).redo().run()),
-		'REDO'
-	)}
+	{@render toolButton({
+		Icon: Undo2,
+		label: 'Undo',
+		active: false,
+		disabled: !toolbar.tb.undo,
+		action: cmd((c) => c.undo()),
+		shortcut: 'UNDO'
+	})}
+	{@render toolButton({
+		Icon: Redo2,
+		label: 'Redo',
+		active: false,
+		disabled: !toolbar.tb.redo,
+		action: cmd((c) => c.redo()),
+		shortcut: 'REDO'
+	})}
 	<span aria-hidden="true" class="ed-sep"></span>
-	{@render toolDropdown(
-		'blockType',
-		'Block type',
-		toolbar.tb.blockType !== 'paragraph',
-		blockTypeChildren,
-		'ed-trig--lbl',
-		undefined,
-		`Block type: ${toolbar.currentBlock.label}`,
-		menuPanelHasPopup(toolbar.blockTypeItems.length)
-	)}
-	{@render toolButton(
-		Bold,
-		'Bold',
-		toolbar.tb.bold,
-		false,
-		() => withEditor((e) => focusedChain(e).toggleBold().run()),
-		'BOLD',
-		true
-	)}
-	{@render toolButton(
-		Italic,
-		'Italic',
-		toolbar.tb.italic,
-		false,
-		() => withEditor((e) => focusedChain(e).toggleItalic().run()),
-		'ITALIC',
-		true
-	)}
-	{@render toolButton(
-		Strikethrough,
-		'Strikethrough',
-		toolbar.tb.strike,
-		false,
-		() => withEditor((e) => focusedChain(e).toggleStrike().run()),
-		'STRIKE',
-		true
-	)}
-	{@render toolButton(
-		Code,
-		'Inline code',
-		toolbar.tb.code,
-		false,
-		() => withEditor((e) => focusedChain(e).toggleCode().run()),
-		'CODE',
-		true
-	)}
-	{@render toolDropdown(
-		'color',
-		'Text color',
-		toolbar.tb.color !== null,
-		textColorChildren,
-		'',
-		undefined,
-		toolbar.tb.color ? 'Text color (active)' : 'Text color'
-	)}
-	{@render toolDropdown(
-		'highlight',
-		'Highlight',
-		toolbar.tb.highlight !== null,
-		highlightChildren,
-		'',
-		undefined,
-		toolbar.tb.highlight ? 'Highlight (active)' : 'Highlight'
-	)}
-	{@render toolDropdown(
-		'link',
-		'Link',
-		toolbar.tb.link,
-		linkChildren,
-		'',
-		'LINK',
-		toolbar.tb.link ? 'Link (active)' : 'Link'
-	)}
+	{@render toolDropdown({
+		name: 'blockType',
+		label: 'Block type',
+		active: toolbar.tb.blockType !== 'paragraph',
+		children: blockTypeChildren,
+		extraClass: 'ed-trig--lbl',
+		shortcut: undefined,
+		accessibleLabel: `Block type: ${toolbar.currentBlock.label}`,
+		haspopup: menuPanelHasPopup(toolbar.blockTypeItems.length)
+	})}
+	{@render toolButton({
+		Icon: Bold,
+		label: 'Bold',
+		active: toolbar.tb.bold,
+		disabled: false,
+		action: cmd((c) => c.toggleBold()),
+		shortcut: 'BOLD',
+		toggle: true
+	})}
+	{@render toolButton({
+		Icon: Italic,
+		label: 'Italic',
+		active: toolbar.tb.italic,
+		disabled: false,
+		action: cmd((c) => c.toggleItalic()),
+		shortcut: 'ITALIC',
+		toggle: true
+	})}
+	{@render toolButton({
+		Icon: Strikethrough,
+		label: 'Strikethrough',
+		active: toolbar.tb.strike,
+		disabled: false,
+		action: cmd((c) => c.toggleStrike()),
+		shortcut: 'STRIKE',
+		toggle: true
+	})}
+	{@render toolButton({
+		Icon: Code,
+		label: 'Inline code',
+		active: toolbar.tb.code,
+		disabled: false,
+		action: cmd((c) => c.toggleCode()),
+		shortcut: 'CODE',
+		toggle: true
+	})}
+	{@render toolDropdown({
+		name: 'color',
+		label: 'Text color',
+		active: toolbar.tb.color !== null,
+		children: textColorChildren,
+		shortcut: undefined,
+		accessibleLabel: toolbar.tb.color ? 'Text color (active)' : 'Text color'
+	})}
+	{@render toolDropdown({
+		name: 'highlight',
+		label: 'Highlight',
+		active: toolbar.tb.highlight !== null,
+		children: highlightChildren,
+		shortcut: undefined,
+		accessibleLabel: toolbar.tb.highlight ? 'Highlight (active)' : 'Highlight'
+	})}
+	{@render toolDropdown({
+		name: 'link',
+		label: 'Link',
+		active: toolbar.tb.link,
+		children: linkChildren,
+		shortcut: 'LINK',
+		accessibleLabel: toolbar.tb.link ? 'Link (active)' : 'Link'
+	})}
 	<span aria-hidden="true" class="ed-sep"></span>
-	{@render toolButton(
-		Quote,
-		'Blockquote',
-		toolbar.tb.quote,
-		false,
-		() => withEditor((e) => focusedChain(e).toggleBlockquote().run()),
-		'QUOTE',
-		true
-	)}
-	{@render toolButton(
-		SquareCode,
-		'Code block',
-		toolbar.tb.codeBlock,
-		false,
-		() => withEditor((e) => focusedChain(e).toggleCodeBlock().run()),
-		'CODE_BLOCK',
-		true
-	)}
+	{@render toolButton({
+		Icon: Quote,
+		label: 'Blockquote',
+		active: toolbar.tb.quote,
+		disabled: false,
+		action: cmd((c) => c.toggleBlockquote()),
+		shortcut: 'QUOTE',
+		toggle: true
+	})}
+	{@render toolButton({
+		Icon: SquareCode,
+		label: 'Code block',
+		active: toolbar.tb.codeBlock,
+		disabled: false,
+		action: cmd((c) => c.toggleCodeBlock()),
+		shortcut: 'CODE_BLOCK',
+		toggle: true
+	})}
 	<span aria-hidden="true" class="ed-sep"></span>
-	{@render toolDropdown(
-		'align',
-		'Align text',
-		toolbar.tb.align !== 'left',
-		alignChildren,
-		'ed-trig--lbl',
-		undefined,
-		`Align text: ${toolbar.currentAlign.label}`,
-		menuPanelHasPopup(toolbar.alignItems.length)
-	)}
+	{@render toolDropdown({
+		name: 'align',
+		label: 'Align text',
+		active: toolbar.tb.align !== 'left',
+		children: alignChildren,
+		extraClass: 'ed-trig--lbl',
+		shortcut: undefined,
+		accessibleLabel: `Align text: ${toolbar.currentAlign.label}`,
+		haspopup: menuPanelHasPopup(toolbar.alignItems.length)
+	})}
 	<span aria-hidden="true" class="ed-sep"></span>
-	{@render toolButton(
-		List,
-		'Bullet list',
-		toolbar.tb.bulletList,
-		false,
-		() => withEditor((e) => focusedChain(e).toggleBulletList().run()),
-		'BULLET',
-		true
-	)}
-	{@render toolButton(
-		ListOrdered,
-		'Numbered list',
-		toolbar.tb.orderedList,
-		false,
-		() => withEditor((e) => focusedChain(e).toggleOrderedList().run()),
-		'ORDERED',
-		true
-	)}
-	{@render toolButton(
-		ListChecks,
-		'Task list',
-		toolbar.tb.taskList,
-		false,
-		() => withEditor((e) => focusedChain(e).toggleTaskList().run()),
-		'TASK',
-		true
-	)}
+	{@render toolButton({
+		Icon: List,
+		label: 'Bullet list',
+		active: toolbar.tb.bulletList,
+		disabled: false,
+		action: cmd((c) => c.toggleBulletList()),
+		shortcut: 'BULLET',
+		toggle: true
+	})}
+	{@render toolButton({
+		Icon: ListOrdered,
+		label: 'Numbered list',
+		active: toolbar.tb.orderedList,
+		disabled: false,
+		action: cmd((c) => c.toggleOrderedList()),
+		shortcut: 'ORDERED',
+		toggle: true
+	})}
+	{@render toolButton({
+		Icon: ListChecks,
+		label: 'Task list',
+		active: toolbar.tb.taskList,
+		disabled: false,
+		action: cmd((c) => c.toggleTaskList()),
+		shortcut: 'TASK',
+		toggle: true
+	})}
 	<!-- `Alt+Shift+T` (wired in mount-editor's keydown) reaches the same panel
 	     from the document, so it belongs in SHORTCUTS like every other
 	     registered binding — it was the one keymap row the record did not
 	     know about, which is the drift the record exists to prevent. -->
-	{@render toolDropdown('table', 'Insert table', false, tableChildren, '', 'TABLE')}
-	{@render toolButton(
-		Minus,
-		'Divider',
-		false,
-		false,
-		() => withEditor((e) => focusedChain(e).setHorizontalRule().run()),
-		'DIVIDER'
-	)}
+	{@render toolDropdown({
+		name: 'table',
+		label: 'Insert table',
+		active: false,
+		children: tableChildren,
+		shortcut: 'TABLE'
+	})}
+	{@render toolButton({
+		Icon: Minus,
+		label: 'Divider',
+		active: false,
+		disabled: false,
+		action: cmd((c) => c.setHorizontalRule()),
+		shortcut: 'DIVIDER'
+	})}
 	<!-- Shared wrapper (see TipWrap) so the uploading state stays
 	     keyboard-reachable with its tip while the inner button is disabled. The
 	     button itself is the shared `toolButton`, like every other control here:
@@ -476,23 +566,36 @@
 			<ImageIcon class="ed-ic" aria-hidden="true" />
 		{/if}
 	{/snippet}
-	{@render toolButton(
-		undefined,
-		imageLabel,
-		false,
-		imageUploading,
-		pickImage,
-		undefined,
-		false,
-		imageUploading,
-		imageIcon
-	)}
-	{@render toolButton(ImageOff, 'Remove image', false, !toolbar.tb.image, () =>
-		withEditor((e) => focusedChain(e).deleteSelection().run())
-	)}
+	{@render toolButton({
+		Icon: undefined,
+		label: imageLabel,
+		active: false,
+		disabled: imageUploading,
+		action: pickImage,
+		toggle: false,
+		busy: imageUploading,
+		iconContent: imageIcon
+	})}
+	{@render toolButton({
+		Icon: ImageOff,
+		label: 'Remove image',
+		active: false,
+		disabled: !toolbar.tb.image,
+		action: cmd((c) => c.deleteSelection())
+	})}
 	<span aria-hidden="true" class="ed-sep"></span>
-	{@render toolButton(RemoveFormatting, 'Clear marks and nodes', false, false, () =>
-		withEditor((e) => focusedChain(e).unsetAllMarks().clearNodes().run())
-	)}
-	{@render toolDropdown('find', 'Find & replace', false, findChildren, '', 'FIND')}
+	{@render toolButton({
+		Icon: RemoveFormatting,
+		label: 'Clear marks and nodes',
+		active: false,
+		disabled: false,
+		action: cmd((c) => c.unsetAllMarks().clearNodes())
+	})}
+	{@render toolDropdown({
+		name: 'find',
+		label: 'Find & replace',
+		active: false,
+		children: findChildren,
+		shortcut: 'FIND'
+	})}
 </div>

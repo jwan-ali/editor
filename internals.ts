@@ -100,6 +100,26 @@ export { createHoverTracker, type HoverTracker } from './state/hover';
 // equivalent has to re-derive.
 export { createRafCoalescer } from './state/raf-coalesce';
 export { createTimeout } from './state/defer';
+// The reactive viewport, for a host building its own floating surface. It was
+// absent while both of the module's own bubbles depend on it, which is the one
+// gap `surface.test.ts` could not see: the two consumers are inside the tree, so
+// every liveness and mount check passed. `createViewportWatch` and its return
+// type travel together because a host that stores the watch in typed state needs
+// the type to name — the same pairing every other factory on this barrel has, and
+// the reason `ViewportWatch` was a dead export until now.
+export { createViewportWatch, type ViewportWatch } from './state/viewport-watch.svelte';
+// The copy-flash timer, beside the other two "show it briefly, then retire it"
+// helpers. Both of its consumers are components (`Editor.svelte`'s readonly copy
+// bar, `ContextBubble`'s copy buttons), so a host replacing either reached past
+// this barrel — the one place a duplicated `setTimeout` + `$state` pair belongs.
+export { createCopyFlash } from './state/copy-flash.svelte';
+// The tiptap wiring itself, for a host that replaces `Editor.svelte` wholesale
+// rather than restyling it. `index.ts`'s header calls a deep import of this
+// module unsupported while `internals.ts` is where a rewiring host is pointed, so
+// a host had no supported route to either — and these two are the ones whose
+// absence is a rewrite rather than a reskin.
+export { wireEditorInstance } from './mount-editor';
+export { attachDocListeners } from './doc-listeners';
 export {
 	createEditorActions,
 	withEditor,
@@ -135,9 +155,28 @@ export {
 	caretHeaderPressedState,
 	tableHandleCommands,
 	tableBubbleFlipsBelow,
+	// The BAND vocabulary, which was the half of this module most conspicuously
+	// absent: `tableHandleCommands` shipped without the record that says which of
+	// its ids live on the row band, which on the column band, and which on
+	// neither. Both floating surfaces reach for it cross-file — `TableHandles`
+	// walks `TABLE_BAND` to build its bubble and `bandSideOf` to fill it, and
+	// `ContextBubble` reads `headerAxisFor` to give the header toggles their
+	// `aria-pressed` — so a host building its own table surface had exactly the
+	// command list and none of the structure that says what to do with it, and
+	// would re-derive the mapping by reading the module's source.
+	//
+	// `BandRect` and `TableBandSide` travel with them because `bandSideOf` and
+	// `headerAxisFor` return the latter and `targetBandRect` accepts the former:
+	// a host that cannot name those cannot type its own wrappers around them.
+	TABLE_BAND,
+	bandSideOf,
+	headerAxisFor,
+	type BandCommand,
+	type BandRect,
 	type HandlePosition,
 	type HandleSide,
-	type CellGeometry
+	type CellGeometry,
+	type TableBandSide
 } from './table-handles';
 // `isDetached` / `composedElementFromEvent` / `elementFromPointFor` /
 // `composedActiveElement` are here too: they were missing from an otherwise
@@ -174,10 +213,27 @@ export {
 	listenOnVisualViewport,
 	// The shadow-safe mount for a transient anchor (open-in-new-tab, copy).
 	clickTransientAnchor,
+	// The one ResizeObserver idiom: guard, observe, and an idempotent release
+	// bound to the same observer. A host writing its own floating surface needs
+	// the same pair, and splitting the two statements is what let three of the
+	// module's four sites drift on the identity re-check.
+	observeSize,
+	// The last-resort mount, beside `mountFromElement` and `editorMount`: those
+	// two answer "where does this belong", and this one answers "…and if even
+	// that fails". Five sites had that third question written out as a `??`
+	// against `document.body` plus a re-check of the result, in two spellings —
+	// and the re-check is the half that is easy to drop, because it reads as
+	// defensive rather than as the SSR arm it actually is.
+	lastResortMount,
 	setAriaControls,
 	resolveBubbleTarget,
 	closestEditorWrap,
-	focusedChain
+	// All THREE focus policies. `focusedChainIfFocused` is here for the same
+	// reason as the other two: a host that replaces a surface needs the rule that
+	// decides whether an async command takes focus at all, and it was reachable
+	// only by deep import — which is the path this barrel exists to retire.
+	focusedChain,
+	focusedChainIfFocused
 } from './menu-dom';
 
 // --- Code-block language menu (for a host that re-skins the picker) ---
@@ -314,21 +370,55 @@ export {
 } from './safe-content';
 
 // --- Panel chrome (for a host that re-skins floating panels) ---
-// All SIX exports, not two: `escapeToClose` is the Escape handler every
+// EVERY export, not two: `escapeToClose` is the Escape handler every
 // shared form control wires (LinkForm, ImageForm), `isSameLiveEditor` is
 // this module's single home for the "same live editor" identity guard that
 // both state stores read, and `focusEditor` is the synchronous half of
 // `deferDocumentRefocus` — the one every keyboard close has to use, since
 // the deferred half self-suppresses while the closing surface is still
-// mounted. A rewiring host had to deep-import `../panel-focus` for them —
+// mounted. `resolveActiveEditor` is the accessor half of the same seam (the
+// prop-then-getter rule `ContextBubble` and `TableHandles` both read through),
+// so a host replacing either surface has it here rather than re-deriving it.
+// A rewiring host had to deep-import `../panel-focus` for them —
 // the unsupported path this file exists to retire.
+//
+// "EVERY", not a number: the count was written when the set had six members
+// and the seventh (`resolveActiveEditor`) arrived without it, which is how the
+// omission survived. `surface.test.ts` derives the expected set from
+// `panel-focus.ts` and diffs it against this block — a fence that enumerates a
+// list cannot see an omission, so the list is derived rather than counted.
+// `makeFocusDocument` is the composition of `resolveActiveEditor` and
+// `focusEditor`, for a host replacing either floating surface: both wrote
+// `focusEditor(resolveActiveEditor(...))` by hand, under comments in each naming
+// the duplication rather than closing it. See `panel-focus.ts`.
+//
+// `refocusIfSlotFree` is the "…unless something already took the surface"
+// half every keyboard/pointer reclaim had to spell for itself — four sites,
+// each re-deriving the same guard over its own slot probe. It is exported so a
+// rewiring host closing its own surface gets the same cancellation rule rather
+// than a fifth spelling. See `panel-focus.ts#refocusIfSlotFree`.
+//
+// `makeEditorSeam` is that composition TOGETHER — the pair both surfaces now
+// build in one call, so a rewiring host gets the same binding rather than
+// re-deriving "the editor this surface was given" (and cannot resolve the
+// `editor ?? getEditor()` precedence differently for one of them). Both of its
+// arguments are getters, because `editor` is a prop and a prop read at component
+// top level is the value at mount. See `panel-focus.ts#makeEditorSeam`.
+//
+// (Inside the block, not above it: `surface.test.ts` derives this block's members
+// by splitting on commas, so a comment between two entries would be read as part
+// of the preceding name.)
 export {
 	focusPanelOnOpen,
 	focusEditor,
 	deferDocumentRefocus,
 	escapeToClose,
 	isSameLiveEditor,
-	liveEditor
+	liveEditor,
+	resolveActiveEditor,
+	makeFocusDocument,
+	makeEditorSeam,
+	refocusIfSlotFree
 } from './panel-focus';
 
 // --- Placement / a11y primitives ---

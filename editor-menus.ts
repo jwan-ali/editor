@@ -87,6 +87,27 @@ export function sectionOpensOnHandle(section: MenuSectionConfig | undefined): bo
 	return section?.event === 'handle';
 }
 
+/**
+ * Whether the table band handles are ENABLED — the whole predicate, not one half.
+ *
+ * `TableHandles` and `Editor.svelte` each asked this as two conjuncts, and the
+ * second was spelled differently at each: `sectionOpensOnHandle(menus.table)`
+ * against a hand-written `menus.table?.event === 'handle'`. So the surface
+ * mounted on one answer and the component gated itself on another — which is
+ * invisible until a host's config moves between the two, and the failure mode is
+ * an empty set of handles with no error, or handles that render on a surface
+ * whose own gate refuses them.
+ *
+ * `TableHandles` argues in its own comment that the composite test "is a POLICY
+ * rather than an incidental condition… so the two halves have to stay together
+ * at every arm". A policy with two arms needs one home for the whole thing, and
+ * this is it — the same shape as `sectionOpensOnPress`, which exists because the
+ * hover and click arms had drifted apart the same way.
+ */
+export function menusEnableTableHandles(menus: EditorMenusConfig): boolean {
+	return menus.enabled && sectionOpensOnHandle(menus.table);
+}
+
 export type EditorMenusConfig = {
 	enabled: boolean;
 	showDelay: number;
@@ -476,7 +497,13 @@ export function resolveMenuActions(
 		if (action) actions.push(action);
 		// A config typo must not silently render a shorter menu: dev-warn so
 		// the missing action is found, while production keeps rendering.
-		else if (import.meta.env.DEV) console.warn(unknownContextActionWarning(id));
+		//
+		// `warnOnce`, because THIS function runs at RENDER time — inside a `$derived`
+		// that re-evaluates on every `contextMenu` write. A bare `console.warn` here
+		// fired once per caret move, so one typo produced a console flood that buried
+		// the first occurrence and trained a reader to skip it. The key is the action
+		// id, so a config naming TWO bad ids still reports both.
+		else warnOnce(`unknown-action:${id}`, unknownContextActionWarning(id));
 	}
 	return actions;
 }
@@ -517,12 +544,16 @@ export function lookupContextAction(id: string): ContextMenuAction | undefined {
  * so the file's own convention ("a literal spelled here would have the dispatch
  * surface and the menu resolver report the same mistake in two dialects") was
  * broken in the one file that states it.
+ *
+ * MODULE-LOCAL, unlike its three siblings below: those are consumed by
+ * `actions.ts` and `TableHandles.svelte`, so a shared string there is what stops
+ * one fault being reported in two dialects. This one has both call sites in this
+ * file, and the fence below is what keeps it that way — an `export` with no
+ * cross-file reader is a second spelling waiting to happen, which is how it was
+ * already reading as part of a four-name family of which it was the only member
+ * with no external consumer.
  */
-export function missingContextMenuWarning(
-	what: 'section' | 'list',
-	type: string,
-	mode?: string
-): string {
+function missingContextMenuWarning(what: 'section' | 'list', type: string, mode?: string): string {
 	return mode === undefined
 		? `Editor: missing context-menu ${what} "${type}" — empty menu.`
 		: `Editor: missing context-menu ${what} "${type}.${mode}" — empty menu.`;
@@ -550,6 +581,51 @@ export function unknownContextActionWarning(id: string): string {
  */
 export function missingContextTypeWarning(id: string): string {
 	return `Editor: context action "${id}" ran with an anchor but no type — supply ctx.type.`;
+}
+
+/**
+ * A DEV-only "say this once" ledger, keyed by whatever the caller passes.
+ *
+ * The module's own rule for a warning is "one resolution, one warning" — which is
+ * a REQUIREMENT on any site reached more than once, not a nicety, and nothing
+ * enforced it. `resolveMenuActions` runs inside a `$derived` on every
+ * `contextMenu` write, so a host typo in `menus[type].edit` warned once per caret
+ * move: hundreds of identical console lines for one fault, which trains a reader
+ * to skip the warning that matters and buries the first occurrence under the
+ * scrollback. Two of the three emitters had a ledger (`TableHandles`) or sat on a
+ * once-per-click path (`runContextAction`); only the render-time one did not, and
+ * it is the one with the multiplier.
+ *
+ * Three shapes of "warn in DEV, once" is three chances to disagree about whether
+ * to latch, so this is the shape: `warnOnce(key, message)` — a plain `Set`, DEV
+ * only, never in production. The key is the caller's own identity (an action id, a
+ * prop name), because "once" has to mean once per FAULT and the fault is whatever
+ * the site considers distinct.
+ *
+ * A plain `Set` rather than a Svelte-reactive one on purpose — this is read from
+ * `TableHandles`' `bubbleButtons` `$derived`, and a reactive collection read there
+ * would make the derived self-invalidating on its own write. Same reasoning as
+ * that file's `warnedTableActionIds`, which this replaces.
+ */
+const warnedOnce = new Set<string>();
+
+/** Report `message` in DEV, at most once per `key`. No-op in production. */
+export function warnOnce(key: string, message: string): void {
+	if (!import.meta.env.DEV) return;
+	if (warnedOnce.has(key)) return;
+	warnedOnce.add(key);
+	console.warn(message);
+}
+
+/**
+ * Reset the ledger. TEST-ONLY, like `resetPlatformMemo`: a test that asserts
+ * "warns exactly once" across two cases needs the first case's key not to
+ * suppress the second, and there is no production reason to want it. Not on any
+ * barrel — `surface.test.ts` pins that absence for `resetPlatformMemo` and this
+ * is the same shape of footgun, so it is checked there too.
+ */
+export function resetWarnOnceLedger(): void {
+	warnedOnce.clear();
 }
 
 /**
@@ -628,6 +704,36 @@ export const TOGGLE_ACTION_IDS: readonly string[] = ['bold', 'italic', 'strike',
 
 export function isToggleAction(id: string): boolean {
 	return TOGGLE_ACTION_IDS.includes(id);
+}
+
+/**
+ * The action ids whose `run` REFUSES an unsafe target URL, and which therefore
+ * render disabled while the target's href/src is not `isSafeHref`.
+ *
+ * The third member of the family {@link COPY_ACTION_IDS} and
+ * {@link TOGGLE_ACTION_IDS} opened, for the same reason: it is a set of ids
+ * that THREE places must agree about (the bubble's `disabled` attribute, its
+ * tip, and the click guard), and where disagreement is silent.
+ *
+ * It matters here because `copy` is the easy one to forget. `open` and `copy`
+ * BOTH gate on `isSafeHref` in the registry — copying a `javascript:` or
+ * `data:text/html` href to the clipboard executes nothing in-app but hands the
+ * user something that will elsewhere — so the rendered `disabled` has to cover
+ * both or the card shows a live button that silently refuses. The set existed
+ * only inside `ContextBubble#isActionDisabled` as a bare `if (id === 'open')`,
+ * which is how `copy` came to be missed: the guard refused, the attribute did
+ * not, and nothing logged the difference.
+ *
+ * The ids NOT in here are the point of the list as much as the ones that are.
+ * `editLink` and `removeLink` are NOT href-gated — they are how a user fixes or
+ * deletes an unsafe link, so they must stay live while one is selected. An
+ * earlier version of the card computed one flag from `isActionDisabled('open')`
+ * and applied it to every action in the loop, which disabled exactly those two.
+ */
+export const HREF_GATED_ACTION_IDS: readonly string[] = ['open', 'copy'];
+
+export function isHrefGatedAction(id: string): boolean {
+	return HREF_GATED_ACTION_IDS.includes(id);
 }
 
 /**

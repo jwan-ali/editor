@@ -5,8 +5,8 @@
 // their trigger. See Editor.svelte for lifecycle wiring.
 
 import type { Action } from 'svelte/action';
-import { isDetached } from '../menu-dom';
-import { handleMenuKeys, isTypingTarget } from '../roving';
+import { isDetached, observeSize } from '../menu-dom';
+import { handleMenuKeys, isTypingTarget, ROVE_BUTTON_SELECTOR } from '../roving';
 import {
 	attachBelowOrFlipAbove,
 	clampLeft,
@@ -16,7 +16,8 @@ import {
 	PANEL_UNANCHORED_MARGIN_NARROW_PX,
 	PANEL_UNANCHORED_MARGIN_WIDE_PX,
 	PANEL_UNANCHORED_TOP_OFFSET_PX,
-	READONLY_FIND_GAP_PX
+	READONLY_FIND_GAP_PX,
+	rectMidX
 } from '../placement';
 
 /**
@@ -38,6 +39,7 @@ import {
 // lives in `constants.ts`; this is the same binding, so the two files cannot
 // disagree and `internals.ts` needs no change.
 import { PALETTE_IDS, type PaletteId } from '../constants';
+import { createLatch } from './defer';
 export { PALETTE_IDS, type PaletteId };
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
@@ -114,7 +116,13 @@ export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
  *   `.ed-tbc[tabindex="0"]` is the same token `ROVE_BUTTON_SELECTOR` and
  *   `BUBBLE_ROVE_SELECTOR` already carry for the toolbar and the bubbles; the
  *   list is a comma union, so an element matching two selectors is still
- *   collected once.
+ *   collected once. It is COMPOSED from `ROVE_BUTTON_SELECTOR` below rather
+ *   than re-spelled: this list used to hand-copy that constant's two tokens,
+ *   under a comment that cited the constant as its source — so if `roving.ts`
+ *   ever widened its selector the panel's arrow keys would keep the old token
+ *   set and report "handled" while moving no focus, which is exactly the defect
+ *   widening the list was meant to repair. A duplicated selector list is a
+ *   shared definition that has not been written yet.
  *
  * The alternative to widening this list is the empty-set guard in
  * `handleMenuKeys`, and that guard is deliberately NOT taken: an earlier pass
@@ -123,9 +131,8 @@ export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
  * sound for the transient case. The bug was never the guard — it was that the
  * `link` and `find` panels are empty PERMANENTLY under the old list, so every
  * arrow key in them was consumed having moved nothing. `button` closes that
- * without touching the transient contract, and it is the same token
- * `ROVE_BUTTON_SELECTOR` already uses for the toolbar. */
-const PANEL_ROVE_SELECTOR = '.ed-item, .ed-sw, .ed-clear, button, .ed-tbc[tabindex="0"]';
+ * without touching the transient contract. */
+const PANEL_ROVE_SELECTOR = `.ed-item, .ed-sw, .ed-clear, ${ROVE_BUTTON_SELECTOR}`;
 
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
 const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
@@ -145,11 +152,42 @@ export function createPanelState(opts: {
 	/** App chrome height for the sticky offset + readonly find-bar clamp (default 0 — pass the stacked sticky sum, e.g. 112 for NavHeader 56 + form bar 56). Pass a getter to stay reactive to prop changes. */
 	headerHeight?: number | (() => number);
 }) {
+	// The function-or-number shape is RESOLVED once, here, rather than branched
+	// per read. `headerH` is called twice inside `positionPanel`, which runs on
+	// every reposition frame, so this was a `typeof` check and a call twice per
+	// frame to read one number. Resolving at construction keeps the call sites
+	// as one call each and still honours a GETTER — which is the whole reason the
+	// option is a union, since `headerHeight` is a host prop and a number
+	// captured here would freeze it.
+	const headerHeight = typeof opts.headerHeight === 'function' ? opts.headerHeight : null;
 	const headerH = () =>
-		(typeof opts.headerHeight === 'function' ? opts.headerHeight() : opts.headerHeight) ?? 0;
+		(headerHeight ? headerHeight() : (opts.headerHeight as number | undefined)) ?? 0;
 	let openMenu = $state<MenuId | null>(null);
 	let openTriggerEl = $state<HTMLElement | null>(null);
 	let openPanelEl = $state<HTMLDivElement | null>(null);
+
+	// Teardown latch, the shared `createLatch` — every store in this family has
+	// one and now says so the same way.
+	//
+	// Without it, `destroy()` cleared the registries and left `setSlot` /
+	// `toggleMenu` / `openMenuForced` / `panelAction` live, so a rewiring host
+	// calling the documented teardown verb and then driving a trigger could
+	// repopulate the slot AND `openPanelEl` (a real `HTMLDivElement`) with both
+	// hook arrays empty — so find's `afterClosed`, the bubble's link-form reset
+	// and the host's `onFindOpen` mirror all stopped firing SILENTLY, and
+	// `panelAction` could install a `ResizeObserver` nothing would ever release.
+	// `createPanelState` is on the `internals` seam, so this is reachable from
+	// outside the tree. Nothing threw; the symptom was a panel slot that came
+	// back with no choreography.
+	//
+	// (This comment used to read the other way round — it argued that this file
+	// LACKED a latch the others had, six store/line references down, on the line
+	// immediately above `let destroyed = false`. Every one of the six references
+	// was accurate, which is exactly why it survived a read: a reader who
+	// spot-checked `toolbar.svelte.ts:277`, found a latch, and concluded the
+	// comment's claim was itself verified. `surface.test.ts` now fences the
+	// family's shape, so the claim has something behind it.)
+	const latch = createLatch();
 
 	// Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
 	// slot authority; the hooks let domain states (find, the bubble's link form)
@@ -165,6 +203,7 @@ export function createPanelState(opts: {
 	 * displaced-close then open hooks in registration order. Both toggleMenu
 	 * and openMenuForced land here. */
 	function setSlot(id: MenuId, triggerEl: HTMLElement | null, displaced: MenuId | null) {
+		if (!latch.guard()) return;
 		const samePanel = openMenu === id;
 		openMenu = id;
 		openTriggerEl = triggerEl;
@@ -237,9 +276,32 @@ export function createPanelState(opts: {
 	// form seeds/focuses, the editor mirrors host callbacks). Returns an
 	// unsubscribe so a remounted host can cleanly detach without leaking.
 	function setPanelHooks(hooks: { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void }) {
+		// Refuse after teardown. This is the one registration a rewiring host can
+		// make post-destroy (the shell wires five during construction, but a host
+		// rewiring a surface can add one later), and without this it pushed into
+		// registries `destroy()` had just emptied: the hook was silently dead and
+		// its disposer spliced from an array nothing dispatches.
+		if (!latch.guard()) return () => {};
 		if (hooks.onOpen) openHooks.push(hooks.onOpen);
 		if (hooks.onClose) closeHooks.push(hooks.onClose);
-		return () => {
+		// The returned disposer is for a caller that wants to detach EARLY. There
+		// is deliberately no second list of disposers here to make "forgetting it"
+		// harmless: `destroy()` empties both registries directly, so a registration
+		// whose disposer was dropped IS released by teardown.
+		//
+		// That was checked rather than assumed — an earlier version of this change
+		// had the panel own a `disposers` array precisely so a forgotten disposer
+		// could not leak, and a mutation that removed the drain still passed every
+		// test. The registry clear already covers it, so the array was a second
+		// mechanism guarding the same teardown, which is the shape
+		// `state/shell.svelte.ts` is exempt from in `surface.test.ts`'s latch fence
+		// for exactly this reason.
+		//
+		// What `state/shell.svelte.ts` DID get from this is the removal of its own
+		// claim that "a registration that forgets its disposer fails loudly" — it
+		// did not, the disposer was an anonymous arrow, and the comment was simply
+		// wrong. The shell now stores nothing.
+		const dispose = () => {
 			if (hooks.onOpen) {
 				const i = openHooks.indexOf(hooks.onOpen);
 				if (i !== -1) openHooks.splice(i, 1);
@@ -249,6 +311,7 @@ export function createPanelState(opts: {
 				if (i !== -1) closeHooks.splice(i, 1);
 			}
 		};
+		return dispose;
 	}
 
 	// use:trigger — remember trigger buttons for keyboard-opened panels.
@@ -299,19 +362,23 @@ export function createPanelState(opts: {
 	// Repositions on content-size change (palette swap, font load) via
 	// ResizeObserver so the anchor never drifts.
 	function panelAction(el: HTMLDivElement) {
+		// Latched like `setSlot`: an action applied after `destroy()` would
+		// otherwise adopt the element AND install the `ResizeObserver` below,
+		// which nothing can release because teardown has already run.
+		if (!latch.guard()) return;
 		openPanelEl = el;
 		positionPanel(el);
-		let ro: ResizeObserver | null = null;
-		if (typeof ResizeObserver !== 'undefined') {
-			ro = new ResizeObserver(() => {
-				if (openPanelEl === el) positionPanel(el);
-			});
-			ro.observe(el);
-		}
+		// `observeSize` rather than an inline observer: the identity check and the
+		// disconnect are the two halves of one binding, and a Svelte action's
+		// `destroy` is a separate statement from its setup, which is exactly the
+		// shape where the two drift — an observer left watching a node the slot no
+		// longer points at still repositions whatever it measures.
+		const release = observeSize(el, (observed) => {
+			if (openPanelEl === observed) positionPanel(observed);
+		});
 		return {
 			destroy: () => {
-				ro?.disconnect();
-				ro = null;
+				release();
 				if (openPanelEl === el) openPanelEl = null;
 			}
 		};
@@ -351,7 +418,7 @@ export function createPanelState(opts: {
 			if (viewport.width - rect.right >= width + gap * 2) {
 				left = Math.max(gap, rect.right + gap);
 			} else {
-				left = Math.max(gap, rect.left + rect.width / 2 - width / 2);
+				left = Math.max(gap, rectMidX(rect) - width / 2);
 			}
 			el.style.left = `${clampLeft(left, width, viewport.width)}px`;
 			el.style.top = `${top}px`;
@@ -444,14 +511,43 @@ export function createPanelState(opts: {
 		 * them the same way. Nothing leaks today — `getTrigger` prunes
 		 * disconnected triggers lazily and the shell collects all five hook
 		 * disposers — but without this a future sixth registration that
-		 * forgets to store its disposer fails silently. Idempotent. */
+		 * forgets to store its disposer fails silently. Idempotent, and it
+		 * CLOSES the slot through `closeMenu()` on its way out, so a host that
+		 * tears down without a prior `closeMenu()` still gets its `onClose`
+		 * choreography. */
 		destroy() {
+			// Through `closeMenu`, not by hand, and BEFORE the registries are
+			// emptied — the three-field reset below used to be written out again
+			// here, which is the 16th pass's finding: `context-menu.test.ts`'s
+			// "destroy releases the bubble…" asserted three flags that `destroy()`
+			// also reset by hand three lines above the funnel, so deleting the
+			// funnel's subordinate reset left the test green. That was fixed in
+			// `context-menu.svelte.ts` and left here.
+			//
+			// It was not tidiness. `closeMenu()` dispatches `closeHooks`; the
+			// hand-written reset could not, because emptying the registry is what it
+			// did first. So the shipped path was safe only because
+			// `state/shell.svelte.ts` happens to call `closeMenu()` before
+			// `destroy()`, an ordering enforced by prose across two files. A
+			// rewiring host calling the documented teardown verb without that prior
+			// close got no `onClose` choreography at all: find's `afterClosed` never
+			// ran (so its search decorations outlived the bar), the bubble's link-form
+			// flag was never cleared (so it gated `refreshContextMenu` forever), and
+			// the host's mirror never fired. Nothing throws; nothing fails.
+			//
+			// The ORDER is the load-bearing half, and it is why this is not just
+			// "call the funnel at the end": clearing first would make the dispatch a
+			// no-op and reproduce the original bug through the new spelling.
+			closeMenu();
 			openHooks.length = 0;
 			closeHooks.length = 0;
 			triggerEls.clear();
-			openMenu = null;
-			openTriggerEl = null;
-			openPanelEl = null;
+			// LAST, and through the same funnel as everything else: the flag is what
+			// makes every entry point above inert, so setting it earlier would make
+			// the `closeMenu()` this teardown depends on a no-op and the close
+			// choreography would never dispatch — which is precisely the ordering bug
+			// the comment above the registries records.
+			latch.close();
 		}
 	};
 }

@@ -39,7 +39,7 @@ import {
 import SlashCommandList from './SlashCommandList.svelte';
 import { pickImageFile, uploadAndInsertImage } from './upload';
 import { IMAGE_COMMAND_TITLE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
-import { editorMount, syncPortalTheme } from './menu-dom';
+import { editorMount, lastResortMount, syncPortalTheme } from './menu-dom';
 import { liveEditor } from './panel-focus';
 import { isRovingNavKey, wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
@@ -96,8 +96,8 @@ const slashCommandKey = new PluginKey('slashCommand');
 /** Shadow-root-safe mount for transient nodes (picker input): single home in
  * `menu-dom.ts:editorMount` (shared with `editor-menus.ts`) so the rule
  * cannot drift. Falls back to body when the mount is null (SSR). */
-function slashMountRoot(editor: Editor): HTMLElement | DocumentFragment {
-	return editorMount(editor) ?? document.body;
+function slashMountRoot(editor: Editor): HTMLElement | DocumentFragment | null {
+	return lastResortMount(editorMount(editor));
 }
 
 /** Delete the slash query, tolerating a stale range (popup outlived an edit).
@@ -248,9 +248,7 @@ export const slashCommands: SlashCommandItem[] = [
 		command: ({ editor, range }) => {
 			if (!deleteSlashQuery(editor, range)) return;
 			try {
-				editor
-					.chain()
-					.focus()
+				focusedChain(editor)
 					.insertTable({ rows: SLASH_TABLE_SIZE, cols: SLASH_TABLE_SIZE, withHeaderRow: true })
 					.run();
 			} catch {

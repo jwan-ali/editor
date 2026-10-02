@@ -10,7 +10,7 @@
 // keyboard and AT could land on the transient field), and the `execCommand`
 // result check.
 
-import { composedActiveElement, isDetached } from './menu-dom';
+import { composedActiveElement, isDetached, lastResortMount } from './menu-dom';
 
 /** How long a "Copied" confirmation stays up. One home: this module. It sat
  * in `placement.ts`'s gap block, which is about geometry — this is a copy-UI
@@ -52,7 +52,7 @@ export async function copyText(
 		ta.setAttribute('readonly', '');
 		ta.setAttribute('aria-hidden', 'true');
 		ta.tabIndex = -1;
-		const target = container ?? document.body;
+		const target = lastResortMount(container);
 		if (!target) return false;
 		// The fallback steals focus: `select()` moves `activeElement` onto the
 		// transient field, and removing it drops focus to `<body>`. Every call

@@ -118,17 +118,77 @@ function safeImage(image: AnyExtension): AnyExtension {
 	});
 }
 
+/**
+ * The render-time backstop for a table cell's `align`, and the reason it needs
+ * a docstring: the gate was SECURITY-shaped and it turned out to be doing
+ * something else entirely.
+ *
+ * `@tiptap/extension-table` declares `align` as an attribute whose
+ * `renderHTML` returns `{ style: \`text-align: ${attributes.align}\` }` — the
+ * stored value interpolated into a live `style` attribute, with the same
+ * unvalidated-render hole `safeTextAlign` below documents for `textAlign`. It
+ * does NOT emit an `align` HTML attribute, and ProseMirror runs every
+ * attribute through its own `renderHTML` BEFORE the node's `renderHTML` sees
+ * `HTMLAttributes` — so by the time this function runs, the alignment has
+ * already become a `style` string and `HTMLAttributes.align` is `undefined`.
+ *
+ * The first version of this gate read `attrs.align`. That made `align` always
+ * `''`, made the `TABLE_ALIGNMENTS` test always fail, and left
+ * `delete attrs.style` as the only live statement — so it stripped the
+ * injection AND every legitimate alignment, and `safe-content.ts`'s audit
+ * (which accepts `align: 'center'` on the way IN) disagreed with the renderer
+ * on the way OUT. Nothing caught it because `extensions.test.ts` asserted only
+ * the *absence* of a bad value, which the delete satisfied.
+ *
+ * So the value has to be read back out of the `style` string the attribute
+ * produced, and re-derived from the allow-list: parse the declaration, and
+ * emit a style ONLY when the parsed value is a member. `center; position:
+ * fixed` parses to `center; position: fixed`, which is not a member, so it
+ * fails closed — which is the behaviour the gate was written for and did not
+ * have.
+ */
 function safeTableCell(cell: AnyExtension, tag: 'td' | 'th'): AnyExtension {
 	return cell.extend({
 		renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) {
 			const attrs = { ...HTMLAttributes };
-			const align = typeof attrs.align === 'string' ? attrs.align : '';
+			const align = readAlignFromStyle(attrs.style);
 			delete attrs.align;
 			delete attrs.style;
-			if (TABLE_ALIGNMENTS.has(align)) attrs.style = `text-align: ${align}`;
+			if (align && TABLE_ALIGNMENTS.has(align)) attrs.style = `text-align: ${align}`;
 			return [tag, attrs, 0];
 		}
 	});
+}
+
+/**
+ * Pull the `text-align` value back out of the `style` string
+ * `@tiptap/extension-table`'s align attribute rendered.
+ *
+ * Deliberately NOT a general CSS parser and deliberately not a substring
+ * search: the input is untrusted and the output is a decision about whether to
+ * write a live `style` attribute, so the only thing that may survive is a
+ * value that is an EXACT member of `TABLE_ALIGNMENTS`. A prefix match would
+ * re-open the hole (`text-align: center; position: fixed`.startsWith the safe
+ * value), which is why the whole declaration is trimmed and then compared
+ * whole. Anything unparseable — a number, a `!important` suffix, an absent or
+ * non-string `style` — is `null`, and `null` is not in the set.
+ */
+function readAlignFromStyle(style: unknown): string | null {
+	if (typeof style !== 'string') return null;
+	// `text-align:center`, and the trailing `;` tiptap's template does not add
+	// but a hand-authored document can. Split on `;` so a smuggled SECOND
+	// declaration is a separate entry rather than part of the value.
+	for (const declaration of style.split(';')) {
+		const colon = declaration.indexOf(':');
+		if (colon === -1) continue;
+		if (declaration.slice(0, colon).trim().toLowerCase() !== 'text-align') continue;
+		const value = declaration
+			.slice(colon + 1)
+			.trim()
+			.toLowerCase();
+		return value === '' ? null : value;
+	}
+	return null;
 }
 
 /**
@@ -364,7 +424,15 @@ function stylingExtensions(
  * Client-only (edit affordance): the import/export sets stay keymap-free. */
 function editorKeymap(Extension: CoreExtension): AnyExtension {
 	return Extension.create({
-		name: 'weblarsEditorKeymap',
+		// `ed`-prefixed, not `weblars`-prefixed. An extension name is part of this
+		// module's public surface: a ported host's `editor.extensions` array
+		// contains these two strings, and they were named after the application
+		// this module was copied FROM. That is the leak the portability contract is
+		// about — `DEFAULT_WEBLARS_UPLOAD_URL` is a WebLARS *default* the editor
+		// ignores unless a host passes `uploadUrl`, and an extension name is not
+		// even configurable. The prefix matches the module's own class convention
+		// (`ed-*` in the stylesheets).
+		name: 'edEditorKeymap',
 		addKeyboardShortcuts() {
 			return {
 				'Mod-Alt--': () => this.editor.commands.setHorizontalRule()
@@ -378,7 +446,7 @@ function editorKeymap(Extension: CoreExtension): AnyExtension {
  * this the toolbar's shortcut label would promise a key that does nothing. */
 function taskListKeymap(Extension: CoreExtension): AnyExtension {
 	return Extension.create({
-		name: 'weblarsTaskListKeymap',
+		name: 'edTaskListKeymap',
 		addKeyboardShortcuts() {
 			return {
 				'Mod-Shift-9': () => {

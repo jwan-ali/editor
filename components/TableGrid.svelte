@@ -24,11 +24,10 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
+	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
-	import { focusPanelOnOpen } from '../panel-focus';
 
 	let { panel, grid }: { panel: PanelState; grid: TableGridState } = $props();
 
@@ -90,14 +89,19 @@
 		hoverAnnouncement = { rows, cols };
 	}
 
-	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow
-	// immediately (roving tabindex takes it from there) — the shared
-	// conditional contract via focusPanelOnOpen (same as MenuPanel): a mouse
-	// open keeps focus on the trigger. Stated as "on open" this read as an
-	// unconditional promise the helper does not keep.
-	onMount(() => {
-		focusPanelOnOpen(grid.tableGridEl, panel.openTriggerEl, gridCellSelector(1, 1));
-	});
+	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow immediately
+	// (roving tabindex takes it from there) — the shared conditional contract via
+	// focusPanelOnOpen: a mouse open keeps focus on the trigger. Stated as "on
+	// open" this used to read as an unconditional promise the helper does not
+	// keep.
+	//
+	// It is `PanelShell`'s `focusSelector` now, and the `onMount` it replaces is
+	// the reason this component could not behave like its two siblings: an
+	// `onMount` cannot re-run, so this panel — the one whose slot swap keeps the
+	// element mounted — was the odd one out by mechanism rather than by policy.
+	// No `focusKey` here, because the grid has no contents identity to swap; the
+	// shell's effect is still what runs, so all three panels now share one path.
+	const FOCUS_SELECTOR = gridCellSelector(1, 1);
 </script>
 
 <PanelShell
@@ -106,6 +110,7 @@
 	label="Insert table"
 	extraClass="ed-panel--table"
 	onkeydown={grid.tableGridKeys}
+	focusSelector={FOCUS_SELECTOR}
 	bind:element={grid.tableGridEl}
 >
 	<div
@@ -159,7 +164,15 @@
 						}}
 						onfocus={() => {
 							roving = { rows, cols };
-							grid.tableHover = { rows, cols };
+							// `setHover`, not the raw setter: `focusCell` focuses the
+							// target cell, which fires this handler, so the store's keydown
+							// arm has ALREADY moved the cursor to here. Assigning through
+							// the setter would write a second, equal-but-distinct literal —
+							// and `tableHover` is `$state.raw`, so it would invalidate again
+							// and re-evaluate every cell's `highlighted`/`isActive`/`tabindex`.
+							// `setHover` is the same compare `TableHandles#setPreview` uses
+							// for its sibling field.
+							grid.setHover(rows, cols);
 						}}
 						onclick={() => grid.insertTableFromGrid({ rows, cols })}
 					></button>
@@ -187,7 +200,9 @@
 	     this one is the accessible copy. The visible strip carries the same
 	     sentence, so the two agree by construction: both read `grid.tableHover`
 	     and this one adds nothing of its own. -->
-	<span class="ed-sr-only" aria-live="polite" aria-atomic="true"
-		>{#if hoverAnnouncement}Insert {hoverAnnouncement.rows} by {hoverAnnouncement.cols} table{/if}</span
-	>
+	<LiveRegion
+		message={hoverAnnouncement
+			? `Insert ${hoverAnnouncement.rows} by ${hoverAnnouncement.cols} table`
+			: ''}
+	/>
 </PanelShell>

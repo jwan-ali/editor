@@ -1,18 +1,16 @@
 <script lang="ts">
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { WithEditor } from '../actions';
-	import type { PanelState } from '../state/panel.svelte';
 	import { applyLink, isSafeHref, normalizeUrl, openInNewTab, safeHrefOrNull } from '../link-url';
-	import { mountFromElement } from '../menu-dom';
-	import { escapeToClose } from '../panel-focus';
+	import { lastResortMount, mountFromElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
+	import TextField from './TextField.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import FormShell from './FormShell.svelte';
 
 	import { focusedChain } from '../menu-dom';
 	let {
-		panel,
 		linkUrl = $bindable(''),
 		linkInput = $bindable<HTMLInputElement | null>(null),
 		linkText = $bindable(''),
@@ -20,10 +18,9 @@
 		hasLink = false,
 		href = '',
 		withEditor,
-		compact = false,
+		variant,
 		onclose
 	}: {
-		panel: PanelState;
 		linkUrl: string;
 		linkInput: HTMLInputElement | null;
 		/** Display text — prefilled from the selection, inserted on a collapsed caret. */
@@ -31,17 +28,45 @@
 		linkTextInput: HTMLInputElement | null;
 		/** Whether the target already carries a link (shows Remove). */
 		hasLink?: boolean;
-		/** The current href, shown as a clickable "test before applying" link. */
+		/**
+		 * The current href, shown as a clickable "test before applying" link.
+		 *
+		 * Only the `panel` variant renders it — see {@link variant}. It is still a
+		 * plain prop rather than two components because the FIELDS and the submit
+		 * path are identical, and splitting those would duplicate the apply logic
+		 * that is the whole point of having one form.
+		 */
 		href?: string;
 		withEditor: WithEditor;
-		/** Bubble variant: no Cancel button (click-away closes). */
-		compact?: boolean;
-		/** Close callback — defaults to panel.closeMenu() (toolbar usage);
-		    the bubble passes one that collapses its edit form instead. */
-		onclose?: () => void;
+		/**
+		 * WHICH surface this form is on — and it selects behaviour, not layout.
+		 * That is why it was `compact: boolean` and why that was not a neutral
+		 * rename: the flag chose THREE branches at once (no Cancel button; a
+		 * disabled "Open link" `TipWrap` button; and, by sitting in front of the
+		 * `{:else if href …}` arm, made the anchor below it UNREACHABLE). A reader
+		 * met `compact` where Cancel was being suppressed would reasonably take it
+		 * for a layout flag.
+		 *
+		 * A discriminated name says what it selects, and the unreachable arm is
+		 * visible rather than inferred: only `panel` renders the "open the current
+		 * link" anchor.
+		 */
+		variant: 'panel' | 'bubble';
+		/**
+		 * REQUIRED, and there is no `panel.closeMenu()` fallback any more.
+		 *
+		 * `panel` used to be a pure pass-through: `LinkForm` read it for exactly one
+		 * thing — `const close = () => (onclose ? onclose() : panel.closeMenu())` —
+		 * which rode it three hops (`Editor.svelte` → `PanelSwitch` →
+		 * `BubbleLinkForm` → `LinkForm`) to reach a method both callers already
+		 * hold. Making the callback required removes a prop from two components and
+		 * a hop from the panel's own close, and it makes the choice explicit: a
+		 * bubble collapses its edit form, a panel closes the slot.
+		 */
+		onclose: () => void;
 	} = $props();
 
-	const close = () => (onclose ? onclose() : panel.closeMenu());
+	const close = () => onclose();
 
 	// Rejected-protocol feedback: tiptap's setLink silently returns false for
 	// non-allowlisted schemes (javascript:/data:/…), so validate up front and
@@ -74,7 +99,10 @@
 	/** Clear the inline error on any keystroke. ONE handler for both fields —
 	 * it was spelled twice, which is the visible cost of the form skeleton being
 	 * copied rather than shared (see `FormShell`). */
-	const clearError = () => (linkError = null);
+	// `TextField`'s `oninput` hands the NEW VALUE; the error clears on any
+	// keystroke, which is what the old inline `oninput={clearError}` (no argument)
+	// meant. The signature is the component's, not this form's — hence the wrapper.
+	const clearError = (_value: string) => (linkError = null);
 
 	/** Remove the link from the current selection. Its own function because the
 	 * inline `onclick` it used to carry was eleven lines nested three levels deep
@@ -123,21 +151,14 @@
 		close();
 	}
 
-	// Escape closes the form. Per-control rather than one handler on the
-	// <form>: Svelte's a11y rule rejects a keydown listener on a
-	// non-interactive element, and keydown bubbles anyway, so the observable
-	// behaviour is identical. `stopPropagation` keeps it from also reaching
-	// PanelShell's panel keydown (which would close the whole panel too).
-	const closeOnEscape = escapeToClose(() => close());
-
 	// Shadow-root-safe mount for the transient open-link anchor (same seam as
 	// pickImageFile/openInNewTab): inside a shadow host the anchor must mount
 	// under the form's own root — document.body would land outside it.
 	// Resolved through the shared `mountFromElement` (menu-dom.ts) from the
 	// form's own input, so no new prop (and no editor accessor) is needed to
 	// stay self-contained.
-	function formMount(): HTMLElement | DocumentFragment {
-		return mountFromElement((linkInput ?? linkTextInput) as Element | null) ?? document.body;
+	function formMount(): HTMLElement | DocumentFragment | null {
+		return lastResortMount(mountFromElement((linkInput ?? linkTextInput) as Element | null));
 	}
 </script>
 
@@ -147,42 +168,45 @@
      rather than on the link modifier. -->
 <FormShell
 	{errId}
-	class={compact ? 'ed-form--compact' : 'ed-form--link'}
+	class={variant === 'bubble' ? 'ed-form--compact' : 'ed-form--link'}
 	onclose={close}
 	onsubmit={apply}
 	error={linkError}
 >
-	<label class="ed-sr-only" for={textId}>Display text</label>
-	<input
-		bind:this={linkTextInput}
-		bind:value={linkText}
-		id={textId}
-		aria-label={textId ? undefined : 'Display text'}
-		placeholder="Display text"
-		{...PLAIN_TEXT_INPUT_ATTRS}
-		class="ed-in"
-		oninput={clearError}
-		onkeydown={closeOnEscape}
-	/>
-	<label class="ed-sr-only" for={urlId}>Link URL</label>
-	<input
-		bind:this={linkInput}
-		bind:value={linkUrl}
-		id={urlId}
-		aria-label={urlId ? undefined : 'Link URL'}
-		type="text"
-		inputmode="url"
-		placeholder="Link URL (https://…)"
-		aria-invalid={linkError ? true : undefined}
-		aria-describedby={linkError ? errId : undefined}
-		{...PLAIN_TEXT_INPUT_ATTRS}
-		class="ed-in"
-		oninput={clearError}
-		onkeydown={closeOnEscape}
-	/>
+	<!-- `onEscape` is `FormShell`'s, handed to both rows. This form used to
+	     build its own with a local `escapeToClose(() => close())` — the same
+	     handler, the same `stopPropagation` half, re-derived — while the shell
+	     owned the identical one for the buttons below. Escape inside a field must
+	     not ALSO reach `PanelShell`'s panel keydown and close the panel behind
+	     the form, and that guarantee now has one implementation. -->
+	{#snippet children(onEscape)}
+		<TextField
+			id={textId}
+			label="Display text"
+			bind:input={linkTextInput}
+			bind:value={linkText}
+			placeholder="Display text"
+			attrs={PLAIN_TEXT_INPUT_ATTRS}
+			oninput={clearError}
+			onkeydown={onEscape}
+		/>
+		<TextField
+			id={urlId}
+			label="Link URL"
+			bind:input={linkInput}
+			bind:value={linkUrl}
+			inputmode="url"
+			placeholder="Link URL (https://…)"
+			invalid={!!linkError}
+			describedBy={linkError ? errId : undefined}
+			attrs={PLAIN_TEXT_INPUT_ATTRS}
+			oninput={clearError}
+			onkeydown={onEscape}
+		/>
+	{/snippet}
 
 	{#snippet actions(onEscape)}
-		{#if !compact}
+		{#if variant === 'panel'}
 			<button
 				type="button"
 				class="ed-btn ed-btn--sm ed-btn--outline"
@@ -190,7 +214,7 @@
 				onkeydown={onEscape}>Cancel</button
 			>
 		{/if}
-		{#if compact}
+		{#if variant === 'bubble'}
 			<!-- Shared wrapper (see TipWrap) so the disabled open-link stays keyboard-reachable. -->
 			<!-- WCAG 2.5.3 (Label in Name), same as the bubble's preview-card
 			     actions: the accessible name stays the plain "Open link" (so

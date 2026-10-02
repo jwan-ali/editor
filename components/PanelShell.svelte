@@ -3,6 +3,7 @@
 	import type { PanelState } from '../state/panel.svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { setAriaControls } from '../menu-dom';
+	import { focusPanelOnOpen } from '../panel-focus';
 
 	// Shared floating-panel chrome: one home for the `ed-panel` wrapper
 	// across MenuPanel / PalettePanel / TableGrid / the toolbar link form
@@ -14,6 +15,8 @@
 		label,
 		extraClass = '',
 		onkeydown,
+		focusSelector,
+		focusKey,
 		element = $bindable<HTMLDivElement | null>(null),
 		children
 	}: {
@@ -24,6 +27,26 @@
 		/** Keydown contract — defaults to the shared panel keys (TableGrid
 		 * passes its grid math instead). */
 		onkeydown?: (e: KeyboardEvent) => void;
+		/**
+		 * Where the "current" row is inside this panel, for focus-on-open.
+		 *
+		 * Omit it and the panel does NOT move focus on open — a mouse open must
+		 * leave focus on the trigger, and `focusPanelOnOpen` is what distinguishes
+		 * the two by testing `:focus-visible` on the trigger. Naming the selector
+		 * is therefore how a panel declares that it is keyboard-reachable at all,
+		 * so the decision belongs to the panel and not to the shell.
+		 */
+		focusSelector?: string;
+		/**
+		 * Re-run the open-focus when this changes, so a slot swap that keeps the
+		 * element mounted still moves focus.
+		 *
+		 * The two callers that needed this passed their panel's `label` and
+		 * `void`ed it in an `$effect`; a third (`TableGrid`) used `onMount`,
+		 * which cannot re-run at all. One dependency, supplied by the caller
+		 * because only the caller knows what identifies its contents.
+		 */
+		focusKey?: unknown;
 		/** Two-way element binding so owners needing the node (focus,
 		 * grid state) keep it without a second wrapper. */
 		element?: HTMLDivElement | null;
@@ -49,6 +72,30 @@
 	// the slot swaps to a different trigger: the previous one must not keep a
 	// stale token, and must not strip the one its replacement just wrote.
 	$effect(() => setAriaControls(panel.openTriggerEl, ids.uid));
+
+	/**
+	 * Focus the current row when the panel opens to the KEYBOARD.
+	 *
+	 * It lived in three panels, each re-declaring its own `rootEl` binding and
+	 * its own `$effect`, and the two `$effect` copies had already disagreed about
+	 * how "the current row" is found — `PalettePanel` queried the ATTRIBUTE
+	 * (`[aria-checked="true"]`), `MenuPanel` the CLASS (`.ed-item.is-on`) — in a
+	 * pair whose comments both describe them as the same contract. Two answers to
+	 * one question, in the components a reader would check first.
+	 *
+	 * The shell is where it belongs because the shell is what OWNS the node:
+	 * `element` is already a `$bindable` here, so each caller was declaring a
+	 * second `let rootEl = $state(null)` purely to hand the node to this helper.
+	 *
+	 * `focusKey` is read, not derived: only a caller knows what identifies its
+	 * contents, and the two that needed a swap re-run passed their `label`.
+	 */
+	$effect(() => {
+		if (!focusSelector) return;
+		void focusKey;
+		if (!element) return;
+		focusPanelOnOpen(element, panel.openTriggerEl, focusSelector);
+	});
 </script>
 
 <div

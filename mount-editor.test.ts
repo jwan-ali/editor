@@ -178,6 +178,51 @@ describe('wireEditorInstance', () => {
 		expect(deps.panel.openMenu).toBe(null);
 	});
 
+	// The Escape branch of `editorKeydown` is the only one of its five with no
+	// scoping, and in readonly that matters because the listener is on
+	// `document` (`:738-740`) — so the key can arrive from ANYWHERE on the page.
+	// The ContextMenu branch guards with `!containerEl?.contains(target)`
+	// (`:642`) and Ctrl+F with its own multi-editor arbitration (`:719-728`);
+	// Escape had neither, and could not get one because
+	// `composedElementFromEvent(e)` is only computed INSIDE each branch
+	// (628, 665, 678, 710, 786), never once at the top.
+	//
+	// So a knowledge-base page's own `<dialog>`, filter input or header link
+	// had its Escape silently tear down this editor's find bar, link bubble and
+	// panel slot. The non-vacuity half follows: an Escape from INSIDE the editor
+	// must still work, or the guard would be "Escape does nothing".
+	it('readonly ignores Escape arriving from outside the editor', async () => {
+		const deps = makeDeps({ readonly: true });
+		await trackedWireEditorInstance(deps);
+		// Open something, so a close would be observable.
+		deps.panel.openMenuForced('find', null);
+		expect(deps.panel.openMenu).toBe('find');
+
+		// Page chrome, outside the editor's container entirely.
+		const dialog = document.createElement('div');
+		document.body.appendChild(dialog);
+		dialog.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		expect(deps.panel.openMenu, 'a foreign Escape does not close this editor').toBe('find');
+		expect((deps.bubble as { close: ReturnType<typeof vi.fn> }).close).not.toHaveBeenCalled();
+		dialog.remove();
+	});
+
+	it('readonly still honours Escape from inside the editor', async () => {
+		// The non-vacuity half: without this, "Escape does nothing" would satisfy
+		// the test above.
+		const deps = makeDeps({ readonly: true });
+		await trackedWireEditorInstance(deps);
+		deps.panel.openMenuForced('find', null);
+		expect(deps.panel.openMenu).toBe('find');
+		deps.containerEl.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		expect(deps.panel.openMenu).toBe(null);
+		expect((deps.bubble as { close: ReturnType<typeof vi.fn> }).close).toHaveBeenCalledTimes(1);
+	});
+
 	it('Ctrl+F force-opens the find bar with the toolbar trigger anchor', async () => {
 		const deps = makeDeps();
 		await trackedWireEditorInstance(deps);

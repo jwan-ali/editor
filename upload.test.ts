@@ -413,6 +413,193 @@ describe('uploadImageFile', () => {
 	});
 });
 
+/**
+ * The XHR transport, which is the one PRODUCTION takes.
+ *
+ * `onProgress` is not an opt-in in this app: `state/upload.svelte.ts` always
+ * supplies `progressChannel(signal)`, and `uploadImageFile` selects the XHR arm
+ * whenever `onProgress` is present. So this branch is the shipped path — and it
+ * had NO test at all, because every test in the file stubs `globalThis.fetch`
+ * and nothing in the repo stubbed `XMLHttpRequest`. That gap is what let the
+ * 30s timeout ship inert here (see the timeout test below).
+ */
+describe('uploadImageFile (XHR transport)', () => {
+	interface FakeXhr {
+		open: ReturnType<typeof vi.fn>;
+		send: ReturnType<typeof vi.fn>;
+		abort: ReturnType<typeof vi.fn>;
+		status: number;
+		response: unknown;
+		responseType: string;
+		upload: { onprogress: ((e: unknown) => void) | null };
+		onload: (() => void) | null;
+		onerror: (() => void) | null;
+		onabort: (() => void) | null;
+	}
+
+	function installXhrDouble(opts: { sendThrows?: boolean } = {}): {
+		last: () => FakeXhr;
+		restore: () => void;
+	} {
+		const orig = globalThis.XMLHttpRequest;
+		let captured: FakeXhr | null = null;
+		class Fake {
+			open = vi.fn();
+			send = opts.sendThrows
+				? vi.fn(() => {
+						throw new Error('blocked');
+					})
+				: vi.fn();
+			abort = vi.fn(() => {
+				// A real abort fires `onabort`; the module's `onAbort` handler
+				// calls `xhr.abort()`, so without this the fake would deadlock
+				// the very test that is trying to observe the abort.
+				queueMicrotask(() => captured?.onabort?.());
+			});
+			status = 0;
+			response: unknown = null;
+			responseType = '';
+			upload: FakeXhr['upload'] = { onprogress: null };
+			onload: (() => void) | null = null;
+			onerror: (() => void) | null = null;
+			onabort: (() => void) | null = null;
+			constructor() {
+				captured = this as unknown as FakeXhr;
+			}
+		}
+		globalThis.XMLHttpRequest = Fake as unknown as typeof XMLHttpRequest;
+		return {
+			last: () => captured as unknown as FakeXhr,
+			restore: () => {
+				globalThis.XMLHttpRequest = orig;
+			}
+		};
+	}
+
+	const png = () => new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+
+	it('aborts the in-flight request when the upload ceiling fires', async () => {
+		// The regression. `uploadImageFile` created a `requestController` and
+		// armed `UPLOAD_FETCH_TIMEOUT_MS` against it, but handed the XHR arm the
+		// CALLER's signal instead — so the timeout aborted a controller nothing
+		// was listening to, `timedOut()` flipped with no transfer cancelled, and
+		// `UPLOAD_FETCH_TIMEOUT_MS` was a lie for the transport production uses.
+		// The user's outer race still reported a timeout, so the symptom was a
+		// still-streaming POST plus a retry that uploaded the same bytes twice.
+		vi.useFakeTimers();
+		const xhr = installXhrDouble();
+		try {
+			const pending = uploadImageFile(png(), '/api/kb/images', undefined, () => {});
+			await vi.advanceTimersByTimeAsync(UPLOAD_FETCH_TIMEOUT_MS);
+			await expect(pending).resolves.toEqual({ error: 'Image upload timed out.' });
+			expect(xhr.last().abort).toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+			xhr.restore();
+		}
+	});
+
+	it('reports a timeout when the transfer stalls rather than hangs the caller', async () => {
+		// The user-visible half of the same defect, asserted without touching
+		// the abort: a stalled XHR settles at the ceiling.
+		vi.useFakeTimers();
+		const xhr = installXhrDouble();
+		try {
+			const pending = uploadImageFile(png(), '/api/kb/images', undefined, () => {});
+			await vi.advanceTimersByTimeAsync(UPLOAD_FETCH_TIMEOUT_MS);
+			await expect(pending).resolves.toEqual({ error: 'Image upload timed out.' });
+		} finally {
+			vi.useRealTimers();
+			xhr.restore();
+		}
+	});
+
+	it('settles silent on an outer abort, and cancels the request', async () => {
+		const xhr = installXhrDouble();
+		try {
+			const controller = new AbortController();
+			const pending = uploadImageFile(png(), '/api/kb/images', controller.signal, () => {});
+			controller.abort();
+			await expect(pending).resolves.toEqual({ error: '' });
+			expect(xhr.last().abort).toHaveBeenCalled();
+		} finally {
+			xhr.restore();
+		}
+	});
+
+	it('returns the url on a 2xx, and rejects a bad body shape', async () => {
+		const xhr = installXhrDouble();
+		try {
+			const good = uploadImageFile(png(), '/api/kb/images', undefined, () => {});
+			const h1 = xhr.last();
+			h1.status = 200;
+			h1.response = { url: '/uploads/x.png' };
+			h1.onload?.();
+			await expect(good).resolves.toEqual({ url: '/uploads/x.png' });
+
+			const bad = uploadImageFile(png(), '/api/kb/images', undefined, () => {});
+			const h2 = xhr.last();
+			h2.status = 200;
+			h2.response = { url: 'javascript:alert(1)' };
+			h2.onload?.();
+			await expect(bad).resolves.toEqual({ error: expect.any(String) });
+		} finally {
+			xhr.restore();
+		}
+	});
+
+	it('reports the HTTP status on a non-2xx, and status 0 as a failure', async () => {
+		const xhr = installXhrDouble();
+		try {
+			const denied = uploadImageFile(png(), '/api/kb/images', undefined, () => {});
+			const h1 = xhr.last();
+			h1.status = 413;
+			h1.onload?.();
+			await expect(denied).resolves.toEqual({ error: expect.stringContaining('413') });
+
+			const dead = uploadImageFile(png(), '/api/kb/images', undefined, () => {});
+			const h2 = xhr.last();
+			h2.status = 0;
+			h2.onload?.();
+			await expect(dead).resolves.toEqual({ error: 'Image upload failed.' });
+		} finally {
+			xhr.restore();
+		}
+	});
+
+	it('forwards upload progress from the transport', async () => {
+		// `onProgress` is what SELECTS this arm in production, so the selection
+		// and the progress event are one contract.
+		const xhr = installXhrDouble();
+		try {
+			const onProgress = vi.fn();
+			const pending = uploadImageFile(png(), '/api/kb/images', undefined, onProgress);
+			const h = xhr.last();
+			h.upload.onprogress?.({ loaded: 5, total: 10, lengthComputable: true });
+			h.status = 200;
+			h.response = { url: '/u.png' };
+			h.onload?.();
+			await expect(pending).resolves.toEqual({ url: '/u.png' });
+			expect(onProgress).toHaveBeenCalledWith({ loaded: 5, total: 10 });
+		} finally {
+			xhr.restore();
+		}
+	});
+
+	it('reports a send() throw as a failure rather than an unhandled rejection', async () => {
+		// `send` throws after `open`, so the request is never in flight — the
+		// arm's own try/catch has to settle the promise.
+		const xhr = installXhrDouble({ sendThrows: true });
+		try {
+			await expect(uploadImageFile(png(), '/api/kb/images', undefined, () => {})).resolves.toEqual({
+				error: 'Image upload failed.'
+			});
+		} finally {
+			xhr.restore();
+		}
+	});
+});
+
 describe('pickImageFile', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();

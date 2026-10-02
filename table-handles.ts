@@ -3,7 +3,7 @@
 // keeping the math here makes it testable without a DOM.
 
 import type { Editor } from '@tiptap/core';
-import { bubbleFlipFor, TABLE_BUBBLE_HEIGHT_PX } from './placement';
+import { bubbleFlipFor, rectMidX, rectMidY, TABLE_BUBBLE_HEIGHT_PX } from './placement';
 
 import { focusedChain } from './menu-dom';
 import { canHitTestFromPoint, elementFromPointFor, isDetached, selectElement } from './menu-dom';
@@ -330,6 +330,31 @@ export function caretCellInfo(editor: Editor): {
 		}
 	};
 }
+/**
+ * Which table axis a header action toggles, or `null` for any other id.
+ *
+ * DERIVED from {@link TABLE_BAND}'s own `side`, so it cannot name an id the band
+ * record does not, and the two answers — "which bubble does this action belong
+ * on" and "which axis is its pressed state" — are the same field read two ways.
+ *
+ * SINGLE home, beside `headerPressedState` (the thing it feeds) and `TABLE_BAND`
+ * (the thing it reads). The module was answering it in three places: here, and a
+ * hand-written `id → .row / .column` chain in each of `ContextBubble` and
+ * `TableHandles`. That is the 20th pass's generalisation applied to the
+ * neighbouring question — "a duplicated definition is a shared definition that
+ * has not been written yet" — and it was invisible: a rename or a third
+ * header-ish action landed `aria-pressed` on the wrong axis, or dropped it, in
+ * one surface and not the other.
+ *
+ * Narrower than {@link bandSideOf} on purpose: `deleteRow` is a row-band action
+ * but it has no `aria-pressed` axis, so this returns `null` for it and the caller
+ * renders no attribute. That is why it is not simply `bandSideOf`.
+ */
+export function headerAxisFor(id: string): TableBandSide | null {
+	const side = bandSideOf(id);
+	return side && (id === 'toggleHeaderRow' || id === 'toggleHeaderColumn') ? side : null;
+}
+
 /** Whether the given 1-based row / logical column are header rows/columns —
  * i.e. the `aria-pressed` state of `toggleHeaderRow` / `toggleHeaderColumn`.
  *
@@ -454,13 +479,20 @@ export function computeHandles(
 			side: 'row',
 			index: cell.row,
 			x: tableRect.left,
-			y: cell.rect.top + cell.rect.height / 2,
+			// `rectMidY`, not `cell.rect.top + cell.rect.height / 2` inlined: the
+			// module-wide fence for "what is this rect's midpoint" bans three
+			// spellings and its own non-vacuity test asserts those three — so the
+			// fourth shape, `top + height / 2`, matched none of the arms, the fence
+			// walked this file, and reported zero offenders while this line was
+			// live. `rectMidY` takes the EDGE pair, and a `CellGeometry.rect` is a
+			// full `DOMRect`, so `top`/`bottom` are both present.
+			y: rectMidY(cell.rect.top, cell.rect.bottom),
 			horizontal: true
 		},
 		{
 			side: 'column',
 			index: cell.col,
-			x: cell.rect.left + cell.rect.width / 2,
+			x: rectMidX(cell.rect),
 			y: tableRect.top,
 			horizontal: false
 		}
@@ -685,6 +717,76 @@ export const tableHandleCommands = {
 		}
 	}
 };
+
+export type TableBandSide = 'row' | 'column';
+
+/**
+ * Band membership: which configured action ids belong on the row vs column
+ * bubble, and the command each one dispatches. ONE record for both, and
+ * everything else in `menus.table.edit` (mergeOrSplit, etc.) stays reachable
+ * through the selection-bubble path.
+ *
+ * It was four lists. `ROW_BAND_IDS` and `COLUMN_BAND_IDS` named the eight band
+ * ids; `menus.table.edit.includes('deleteTable')` plus `resolveTableAction('deleteTable')`
+ * named the ninth a third and fourth time inside the derived that resolves the
+ * bubble; and `BAND_COMMANDS` named all nine again as its keys, beside a `Table2`
+ * import and a lookup that no longer existed. `deleteTable` is in NO band, which
+ * is the whole reason it needed its own arm — so the three spellings of it were
+ * the visible symptom of the band question being answered in four places.
+ *
+ * The `side` is what the band is, and `deleteTable` is the band-less one, which is
+ * the shape the consumer wants: "give me the actions for this side, and separately
+ * the delete-table action if the host configured it". `command` is `null` for an
+ * id with no band-aware command, which then dispatches through the shared registry
+ * instead.
+ *
+ * ## Why it lives HERE and not in the component
+ *
+ * It was component-local to `TableHandles.svelte`, which meant `ContextBubble` —
+ * the other surface that renders these actions and their `aria-pressed` — could not
+ * read it. So the axis question got answered a second and third time as a
+ * hand-written `id → .row / .column` chain in each component, beside
+ * {@link headerAxisFor}, which is now derived from this record instead of naming
+ * the two ids again. A rename or a third header action used to land `aria-pressed`
+ * on the wrong axis, or drop it, in ONE surface: no compile error, no test, and
+ * precisely the state `headerPressedState` exists to prevent.
+ *
+ * The keys are the same nine ids `tableHandleCommands` exports, so
+ * `satisfies` below is what makes a command rename a COMPILE error rather than a
+ * missing band.
+ */
+export const TABLE_BAND = {
+	addRowBefore: { side: 'row', command: tableHandleCommands.addRowBefore },
+	addRowAfter: { side: 'row', command: tableHandleCommands.addRowAfter },
+	toggleHeaderRow: { side: 'row', command: tableHandleCommands.toggleHeaderRow },
+	deleteRow: { side: 'row', command: tableHandleCommands.deleteRow },
+	addColumnBefore: { side: 'column', command: tableHandleCommands.addColumnBefore },
+	addColumnAfter: { side: 'column', command: tableHandleCommands.addColumnAfter },
+	toggleHeaderColumn: { side: 'column', command: tableHandleCommands.toggleHeaderColumn },
+	deleteColumn: { side: 'column', command: tableHandleCommands.deleteColumn },
+	// Band-aware too (it focuses the handle's table first so a multi-table
+	// page deletes the right one) but in no band, so it never appears in
+	// `resolveBandActions`' answer.
+	deleteTable: { side: null, command: tableHandleCommands.deleteTable }
+} as const satisfies Record<string, { side: TableBandSide | null; command: BandCommand }>;
+
+/**
+ * One band's command signature, named so {@link TABLE_BAND} can be
+ * `satisfies`-checked against it — which is what makes a renamed or
+ * re-signatured command fail to COMPILE, and leaves the read side the only cast.
+ */
+export type BandCommand = (
+	editor: Editor,
+	index: number | undefined,
+	tableEl: HTMLTableElement | undefined
+) => boolean;
+
+/** The band an id belongs to, or `null` for a band-less or unknown one. */
+export function bandSideOf(id: string): TableBandSide | null {
+	return (
+		(TABLE_BAND as Record<string, { side: TableBandSide | null } | undefined>)[id]?.side ?? null
+	);
+}
 
 /**
  * Whether the smart merge/split action can do anything right now: a

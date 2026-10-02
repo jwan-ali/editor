@@ -220,3 +220,60 @@ describe('no frame scheduler', () => {
 		}
 	});
 });
+
+describe('reschedule — the latest-wins verb', () => {
+	beforeEach(() => {
+		queue = [];
+		globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+			queue.push(cb);
+			return queue.length;
+		}) as typeof requestAnimationFrame;
+		globalThis.cancelAnimationFrame = ((handle: number) => {
+			queue[handle - 1] = () => {};
+		}) as typeof cancelAnimationFrame;
+	});
+
+	afterEach(() => {
+		globalThis.requestAnimationFrame = realRaf;
+		globalThis.cancelAnimationFrame = realCancel;
+	});
+
+	// It exists because the one site that needs latest-wins had written
+	// `cancel(); schedule(fn);` by hand. That pair is two statements with an
+	// ordering dependency, and the wrong order (schedule, then cancel) silently
+	// drops the new work while still reading correct. Making it a verb puts the
+	// order in the implementation and lets a fence read the intent at the call
+	// site.
+	it('replaces a pending frame rather than dropping the second call', () => {
+		const c = createRafCoalescer();
+		const ran: string[] = [];
+		c.schedule(() => ran.push('first'));
+		expect(c.pending).toBe(true);
+		// A plain `schedule` here is a no-op while a frame is pending — which is
+		// the whole reason the site needed a second verb.
+		c.schedule(() => ran.push('coalesced-away'));
+		c.reschedule(() => ran.push('second'));
+		expect(ran, 'nothing ran synchronously').toEqual([]);
+		flush();
+		expect(ran, 'the FIRST call was replaced, not coalesced').toEqual(['second']);
+		expect(c.pending).toBe(false);
+	});
+
+	it('is a no-op after destroy()', () => {
+		const c = createRafCoalescer();
+		const ran = vi.fn();
+		c.destroy();
+		c.reschedule(ran);
+		expect(c.pending).toBe(false);
+		expect(ran).not.toHaveBeenCalled();
+	});
+
+	it('schedules normally when nothing is pending', () => {
+		const c = createRafCoalescer();
+		const ran = vi.fn();
+		c.reschedule(ran);
+		expect(c.pending).toBe(true);
+		flush();
+		expect(ran).toHaveBeenCalledTimes(1);
+	});
+});

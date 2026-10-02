@@ -1,27 +1,32 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { CircleAlert, CircleCheck, Copy } from '@lucide/svelte';
-	import { editorMenus } from './editor-menus';
+	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
 	import {
 		COPY_MARKDOWN_DONE,
 		COPY_MARKDOWN_LABEL,
 		UPLOAD_NOT_CONFIGURED_MESSAGE
 	} from './constants';
-	import { copyText, COPY_FLASH_MS } from './clipboard';
-	import { createTimeout } from './state/defer';
+	import { copyText } from './clipboard';
+	import { createCopyFlash } from './state/copy-flash.svelte';
+	import { fireAndForget } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { markPlatformReady } from './state/toolbar.svelte';
 	import { MOUNT_WAIT_FRAMES } from './placement';
+	import { editorMount, observeSize } from './menu-dom';
+	import { focusEditor } from './panel-focus';
 	import { createUploadState } from './state/upload.svelte';
 	import type { EditorFns } from './types';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
+	import ImageStatusRow from './components/ImageStatusRow.svelte';
 	import TableHandles from './components/TableHandles.svelte';
 	import ContextBubble from './components/ContextBubble.svelte';
 	import TooltipOverlay from './components/TooltipOverlay.svelte';
 	import PanelSwitch from './components/PanelSwitch.svelte';
+	import LiveRegion from './components/LiveRegion.svelte';
 	// `tokens.css` reaches this component through the `editor.css` barrel
 	// (first, so a module can never win a cascade against a token it reads).
 	// `SlashCommandList.svelte` imports it directly because the body-portalled
@@ -106,14 +111,22 @@
 	// handler. A deep proxy over an object of closures buys nothing, and the
 	// functions close over the editor's ProseMirror view.
 	let editorFns: EditorFns | null = $state.raw(null);
-	// The copy control's confirmation, and the timer that retires it. Owned here
-	// rather than in the upload status row because it is a DIFFERENT row with a
-	// different lifetime: this one appears in readonly, where there is no toolbar
-	// and no upload state at all. `createTimeout` so teardown can latch it — the
-	// `void promise → .catch` pair below is the module's rule for a fire-and-forget
-	// whose rejection would otherwise be unhandled.
-	const copyFlash = createTimeout();
-	let copyStatus = $state<string | null>(null);
+	// The copy control's confirmation. Owned here rather than in the upload status
+	// row because it is a DIFFERENT row with a different lifetime: this one appears
+	// in readonly, where there is no toolbar and no upload state at all.
+	//
+	// The timer, the window and the replace-don't-stack rule are
+	// `createCopyFlash`'s, shared with `ContextBubble`'s copy confirmation — the two
+	// were the same shape at two sites, against the same `COPY_FLASH_MS`, and this
+	// is its `destroy()` so a copy resolving after teardown cannot write back.
+	const copyFlash = createCopyFlash<string>();
+	// `valueFor('copy')`, not `copyFlash.value?.value` — the store owns "is the
+	// live flash still the one this bar should show", which was being re-spelled
+	// here and in `ContextBubble.copiedFor` while the store's own copy had no
+	// production caller. One answer, one home. This bar has a single action and
+	// no anchor, so it supplies no identity callback — that is why the parameter
+	// is optional rather than a field every payload must carry.
+	const copyStatus = $derived(copyFlash.valueFor('copy'));
 	/**
 	 * Copy the article as markdown, and say so.
 	 *
@@ -135,12 +148,24 @@
 		const markdown = fns.getMarkdown();
 		if (!markdown) return;
 		copyFlash.clear();
-		copyStatus = null;
-		if (!(await copyText(markdown, document.body))) return;
-		copyStatus = COPY_MARKDOWN_DONE;
-		copyFlash.set(() => {
-			copyStatus = null;
-		}, COPY_FLASH_MS);
+		// `editorMount(editor)`, NOT `document.body`. `copyText`'s second
+		// argument is where its off-screen fallback textarea mounts, and its own
+		// docstring says to pass the host's container "when the page runs inside
+		// a shadow root, since the body fallback would sit outside it (same seam
+		// as `pickImageFile` / `openInNewTab` / the markdown-download helper)".
+		// The two other `copyText` call sites (`editor-menus.ts`) both pass
+		// `editorMount(editor)`; this one hand-coded the body, which put it
+		// outside the editor's root on the `execCommand` fallback path and made
+		// it the one site the "five sites, one ladder" rule did not cover — so a
+		// change to the ladder would have silently missed it.
+		//
+		// Null-safe: `editorMount` returns null on the server, and this only runs
+		// from a click, so the live instance is there. `?? document.body` keeps
+		// the pre-existing fallback for a torn-down instance rather than passing
+		// null (which `copyText` treats as "mount nowhere").
+		const mount = instance ? editorMount(instance.editor) : null;
+		if (!(await copyText(markdown, mount ?? document.body))) return;
+		copyFlash.flash('copy', COPY_MARKDOWN_DONE);
 	}
 	// Retry seam: the template's Retry button re-runs the mount without a
 	// full page reload (which would lose unsaved host form state). Assigned
@@ -254,16 +279,19 @@
 		// change the answer while nothing is scrolling. `ResizeObserver` on the
 		// CONTENT is the one that catches an edit; the container's own observer
 		// would not fire when the box changes size without its content doing so.
-		let ro: ResizeObserver | null = null;
-		if (typeof ResizeObserver !== 'undefined') {
-			ro = new ResizeObserver(measure);
-			ro.observe(el);
-			if (el.firstElementChild) ro.observe(el.firstElementChild);
-		}
+		// `extraTargets` is the load-bearing argument: the container's own observer
+		// does not fire when the CONTENT grows without the box changing, and
+		// `contentMaxHeight` depends on the content. `observeSize` takes the list so
+		// the second `observe` cannot be forgotten at a site that watched two nodes
+		// for one reason.
+		const releaseSize = observeSize(
+			el,
+			measure,
+			el.firstElementChild ? [el.firstElementChild] : []
+		);
 		return () => {
 			listeners.abort();
-			ro?.disconnect();
-			ro = null;
+			releaseSize();
 		};
 	});
 
@@ -274,10 +302,7 @@
 			toolbarHeight = el.getBoundingClientRect().height;
 		};
 		measure();
-		if (typeof ResizeObserver === 'undefined') return;
-		const observer = new ResizeObserver(measure);
-		observer.observe(el);
-		return () => observer.disconnect();
+		return observeSize(el, measure);
 	});
 
 	const pickImage = uploadState.pickImage;
@@ -295,18 +320,29 @@
 			}
 		}
 		await tick();
-		const surface = containerEl?.querySelector<HTMLElement>('.tiptap');
-		(surface ?? wrapEl)?.focus();
+		// `focusEditor(instance?.editor)`, NOT a raw `surface.focus()`.
+		//
+		// The raw `.focus()` this replaces reached around the module's own focus
+		// seam, and `panel-focus.ts#focusEditor` states that `scrollIntoView:
+		// false` "is a POLICY, not a default" and that the reclaim is the ONE
+		// place in the module which must not scroll the caret back into view. A
+		// DOM `.focus()` takes the browser default — which scrolls — so every
+		// upload-row dismiss on a long article jumped the page to the caret. It
+		// also had no liveness check and no try/catch, which `focusEditor` has.
+		//
+		// The two other reclaims (`ContextBubble.focusDocument`,
+		// `TableHandles.focusDocument`) are `focusEditor(activeEditor())` and
+		// were already correct; this was the third spelling of the same seam.
+		focusEditor(instance?.editor ?? null);
 	}
 
-	// Fire-and-forget focus reclaim. The trailing `.catch` is not redundant with
-	// the `void`: `focusEditorSurface` awaits `tick()`, which rejects when any
-	// `$effect` throws, and an unhandled rejection is a console error on a
-	// button press that otherwise has nothing to report — there is no status row
-	// for a failed focus reclaim. Same contract as the sibling
-	// `uploadAndInsertFiles(files).catch(() => {})` below.
+	// Fire-and-forget focus reclaim. `fireAndForget`'s handler is not redundant:
+	// `focusEditorSurface` awaits `tick()`, which rejects when any `$effect` throws,
+	// and an unhandled rejection is a console error on a button press that
+	// otherwise has nothing to report — there is no status row for a failed focus
+	// reclaim. Same contract as the sibling `uploadAndInsertFiles` call below.
 	function reclaimFocus() {
-		void focusEditorSurface().catch(() => {});
+		fireAndForget(focusEditorSurface());
 	}
 
 	function retryImageUpload() {
@@ -411,7 +447,7 @@
 					// seam — a future edit inside that function's `try` would
 					// silently turn a paste into an unhandled rejection instead
 					// of a status row.
-					void uploadState.uploadAndInsertFiles(files).catch(() => {});
+					fireAndForget(uploadState.uploadAndInsertFiles(files));
 				},
 				uploadImage: (file, signal, onProgress) => doUpload(file, signal, onProgress),
 				isAlive: () => !cancelled && epoch === mountEpoch,
@@ -491,95 +527,12 @@
 			bind:element={toolbarEl}
 		/>
 
-		<!-- The KIND is part of the `{#if}`, not just read inside it. `role` is a
-		     live-region SELECTOR, and this node persists while a message is on
-		     screen: a success following a failure mutated `role` in place from
-		     `alert` to `status`, which detaches and re-attaches the live-region
-		     identity mid-announcement — the same "announced unreliably" hazard the
-		     module's other live regions avoid by keying the block on the
-		     announcement's own value (the slash palette's empty state, the find
-		     bar's count). Keying here forces the re-mount `role="alert"` semantics
-		     assume. -->
-		{#if uploadState.imageStatus}
-			{@const isSuccess = uploadState.imageStatusKind === 'success'}
-			{#key isSuccess}
-				<div
-					class="ed-imgstatus"
-					class:ed-imgok={isSuccess}
-					role={isSuccess ? 'status' : 'alert'}
-					aria-atomic="true"
-					onfocusin={() => uploadState.pauseStatusExpiry()}
-					onfocusout={() => uploadState.resumeStatusExpiry()}
-				>
-					{#if isSuccess}
-						<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
-					{:else}
-						<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
-					{/if}
-					<span class="ed-grow">{uploadState.imageStatus}</span>
-					<!-- The progress bar, and the two ways it is INDETERMINATE.
-					     `uploadProgressKnown` is false when the browser will not
-					     report a total — which is what most engines do for a
-					     `FormData` body, and is why the bar is a moving sheen rather
-					     than a percentage there. Both forms are the same element
-					     with a different class, so the announcement (below) and the
-					     shape cannot disagree about which is showing.
-
-					     `role="progressbar"` with the ARIA value attributes, because
-					     a plain styled div is a rectangle to a screen reader. The
-					     INDETERMINATE form deliberately omits `aria-valuenow`: a
-					     progressbar with no value is "indeterminate" by definition,
-					     and reporting 0% for an upload already under way would be a
-					     lie in the one place the user cannot see the sheen. -->
-					{#if uploadState.uploadPercent !== null}
-						<span
-							class="ed-imgbar"
-							role="progressbar"
-							aria-label="Image upload progress"
-							aria-valuemin="0"
-							aria-valuemax="100"
-							aria-valuenow={uploadState.uploadPercent}
-						>
-							<span class="ed-imgbar-fill" style:width="{uploadState.uploadPercent}%"></span>
-						</span>
-					{:else if uploadState.imageUploading}
-						<span
-							class="ed-imgbar ed-imgbar--indeterminate"
-							role="progressbar"
-							aria-label="Image upload in progress"
-						>
-							<span class="ed-imgbar-fill"></span>
-						</span>
-					{/if}
-					{#if uploadState.canCancelUpload}
-						<button
-							type="button"
-							class="ed-btn ed-btn--xs ed-btn--outline"
-							onclick={cancelImageUpload}
-						>
-							Cancel
-						</button>
-					{/if}
-					{#if uploadState.canRetryUpload}
-						<button
-							type="button"
-							class="ed-btn ed-btn--xs ed-btn--outline"
-							onclick={retryImageUpload}
-						>
-							Retry
-						</button>
-					{/if}
-					<button
-						type="button"
-						class="ed-btn ed-btn--xs ed-btn--outline"
-						aria-label={isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'}
-						onclick={dismissImageStatus}
-					>
-						Dismiss
-					</button>
-				</div>
-			{/key}
-		{/if}
+		<ImageStatusRow
+			upload={uploadState}
+			onRetry={retryImageUpload}
+			onCancel={cancelImageUpload}
+			onDismiss={dismissImageStatus}
+		/>
 	{/if}
 
 	{#if mountReadonly && ready}
@@ -601,11 +554,21 @@
 		     region inside a `role="toolbar"`-shaped row would be announced as part
 		     of that row rather than on its own change. -->
 		<div class="ed-viewbar">
+			<!-- The name is the ACTION, always. It used to be
+			     `copyStatus ? COPY_MARKDOWN_DONE : COPY_MARKDOWN_LABEL`, which
+			     contradicted the policy stated above and is the shape
+			     `ContextBubble.svelte` documents as a bug it fixed: the name
+			     change is announced by the focused button, and then AGAIN by the
+			     live region below. `COPY_MARKDOWN_DONE` also does not contain
+			     `COPY_MARKDOWN_LABEL`, so for the whole 1.5s flash the accessible
+			     name stopped containing the visible label (WCAG 2.5.3) and Voice
+			     Control's "click Copy article as Markdown" stopped matching. The
+			     outcome belongs in the region, which is what it is for. -->
 			<button
 				type="button"
 				class="ed-btn ed-btn--sm ed-btn--outline"
-				aria-label={copyStatus ? COPY_MARKDOWN_DONE : COPY_MARKDOWN_LABEL}
-				onclick={() => void copyArticleMarkdown().catch(() => {})}
+				aria-label={COPY_MARKDOWN_LABEL}
+				onclick={() => fireAndForget(copyArticleMarkdown())}
 			>
 				{#if copyStatus}
 					<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
@@ -634,7 +597,7 @@
 		/>
 	{/if}
 
-	{#if !mountReadonly && menus.enabled && menus.table?.event === 'handle'}
+	{#if !mountReadonly && menusEnableTableHandles(menus)}
 		<TableHandles
 			{getEditor}
 			editor={instance?.editor ?? null}
@@ -742,5 +705,10 @@
 	>
 
 	<TooltipOverlay {tooltip} />
-	<span class="ed-sr-only" aria-live="polite" aria-atomic="true">{bubble.liveMessage}</span>
+	<!-- `LiveRegion`, the module's one always-mounted polite region. The two
+	     `role="status"` rows above are deliberately NOT this component: a
+	     semantic ROLE is what a screen reader keys its announcement cadence off,
+	     and `components/a11y.test.ts` pins those spellings. This one was already
+	     the explicit `aria-live`/`aria-atomic` form, so it is the exact match. -->
+	<LiveRegion message={bubble.liveMessage} />
 </div>

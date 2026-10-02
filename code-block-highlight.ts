@@ -15,6 +15,7 @@ import {
 import {
 	composedActiveElement,
 	composedElementFromEvent,
+	lastResortMount,
 	listenOnVisualViewport,
 	mountFromElement,
 	setAriaControls,
@@ -23,6 +24,7 @@ import {
 import { liveEditor } from './panel-focus';
 import { handleMenuKeys } from './roving';
 import { createRafCoalescer } from './state/raf-coalesce';
+import { fireAndForget } from './state/defer';
 // The menu's id comes from the module that owns the id sequence, so the
 // hydration-safety rule behind it is stated once (see `form-ids.svelte.ts`).
 // This used to be a local module counter assigned here, which is the same
@@ -240,6 +242,16 @@ function fragmentHasCodeBlock(content: Fragment, depth: number): boolean {
 	return found;
 }
 
+/**
+ * MODULE-LOCAL in intent, exported for its tests: both call sites are in this
+ * file (`onCreate` and `onTransaction` below), and its sibling
+ * `ensureExtraGrammars` is the one on the `internals` seam because a host
+ * writing its own code-block extension needs the promise-returning form, not
+ * this void probe. The two tests that exercise the step gate import it from
+ * here, which is the same trade `server/word/convert.ts` documents for its
+ * budget constants — an `export` that exists so a test can reach a real internal
+ * is a seam; one that exists because nobody checked is not.
+ */
 export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
 	if (extrasRegistered || warmingEditors.has(editor)) return;
 	// WHY THE STEP GATE. Without a `tr` this is the one-shot `onCreate` probe,
@@ -251,43 +263,44 @@ export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
 	// and exact: a `codeBlock` can only appear by a step that carries one.
 	if (tr ? !mayIntroduceCodeBlock(tr) : !hasCodeBlock(editor)) return;
 	warmingEditors.add(editor);
-	void ensureExtraGrammars()
-		.then(() => {
-			// `liveEditor`, not a raw `isDestroyed` — the module's own liveness
-			// vocabulary. The IDENTITY half of `isSameLiveEditor` is
-			// deliberately absent: this module is reached only from tiptap
-			// extension hooks (`onCreate`/`onTransaction`, which hand it
-			// `this.editor`) and a node view, so there is no owner getter to
-			// compare a captured instance against. It is also not needed — a
-			// tiptap remount always destroys the previous instance, so a
-			// chunk load that lands after the host swapped `{#key readonly}`
-			// sees `isDestroyed` and stops here.
-			if (liveEditor(editor) && extrasRegistered && hasCodeBlock(editor)) {
-				refreshCodeBlockDecorations(editor);
-			}
-		})
-		// Release the per-editor guard only once the grammars actually
-		// REGISTERED. Dropping it unconditionally meant a failed chunk load
-		// (offline, stale deploy) put the editor straight back on the
-		// transaction path: every keystroke and every caret move re-walked the
-		// document AND re-issued three dynamic imports, forever. The retry the
-		// header promises still happens — the language menu's open path calls
-		// `ensureExtraGrammars()` directly, which is not behind this guard, and
-		// that resets `extrasPromise` on failure.
-		//
-		// The trailing `.catch` is load-bearing and NOT redundant with the
-		// `void`: `ensureExtraGrammars` itself never rejects, but the `.then`
-		// body above does real work that can (a torn-down node view, a missing
-		// mount target), and `ensureExtraGrammars` deliberately re-throws
-		// through `extrasPromise` for the language menu's own retry path — so a
-		// rejection of the CHAIN is reachable. `finally` does not absorb one, and
-		// an unhandled rejection is a console error on every failed chunk load.
-		// `ensureExtraGrammars` has already logged the underlying cause, so this
-		// arm only keeps the chain quiet.
-		.finally(() => {
-			if (extrasRegistered) warmingEditors.delete(editor);
-		})
-		.catch(() => {});
+	fireAndForget(
+		ensureExtraGrammars()
+			.then(() => {
+				// `liveEditor`, not a raw `isDestroyed` — the module's own liveness
+				// vocabulary. The IDENTITY half of `isSameLiveEditor` is
+				// deliberately absent: this module is reached only from tiptap
+				// extension hooks (`onCreate`/`onTransaction`, which hand it
+				// `this.editor`) and a node view, so there is no owner getter to
+				// compare a captured instance against. It is also not needed — a
+				// tiptap remount always destroys the previous instance, so a
+				// chunk load that lands after the host swapped `{#key readonly}`
+				// sees `isDestroyed` and stops here.
+				if (liveEditor(editor) && extrasRegistered && hasCodeBlock(editor)) {
+					refreshCodeBlockDecorations(editor);
+				}
+			})
+			// Release the per-editor guard only once the grammars actually
+			// REGISTERED. Dropping it unconditionally meant a failed chunk load
+			// (offline, stale deploy) put the editor straight back on the
+			// transaction path: every keystroke and every caret move re-walked the
+			// document AND re-issued three dynamic imports, forever. The retry the
+			// header promises still happens — the language menu's open path calls
+			// `ensureExtraGrammars()` directly, which is not behind this guard, and
+			// that resets `extrasPromise` on failure.
+			//
+			// `fireAndForget`'s handler is load-bearing and NOT redundant: the
+			// `ensureExtraGrammars` call itself never rejects, but the `.then`
+			// body above does real work that can (a torn-down node view, a missing
+			// mount target), and `ensureExtraGrammars` deliberately re-throws
+			// through `extrasPromise` for the language menu's own retry path — so a
+			// rejection of the CHAIN is reachable. `finally` does not absorb one, and
+			// an unhandled rejection is a console error on every failed chunk load.
+			// `ensureExtraGrammars` has already logged the underlying cause, so this
+			// arm only keeps the chain quiet.
+			.finally(() => {
+				if (extrasRegistered) warmingEditors.delete(editor);
+			})
+	);
 }
 
 export function refreshCodeBlockDecorations(editor: Editor): void {
@@ -779,8 +792,15 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		menu.style.top = `${top}px`;
 	}
 
-	function menuMountTarget(): HTMLElement | DocumentFragment {
-		return mountFromElement(trigger) ?? document.body;
+	/**
+	 * Where the language menu mounts. `lastResortMount` can still answer `null`,
+	 * on the server and in the window where `document.body` does not exist yet —
+	 * and the old `?? document.body` returned null there too while the signature
+	 * claimed otherwise. The type now says it, so the `.append(menu)` below is
+	 * visibly the thing that would throw rather than being protected by a lie.
+	 */
+	function menuMountTarget(): HTMLElement | DocumentFragment | null {
+		return lastResortMount(mountFromElement(trigger));
 	}
 
 	function onDocPointerDown(e: PointerEvent) {
@@ -843,44 +863,51 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// for one registration.
 		if (!rebuildPending) {
 			rebuildPending = true;
-			void ensureExtraGrammars()
-				.then(() => {
-					if (!open || !menu) return;
-					if (lowlight.listLanguages().length === knownAtOpen) return;
-					// The scroll container is the inner `.code-lang-list`, not the
-					// outer panel — preserving the outer's scrollTop was a no-op.
-					const scrollTop = menuListEl?.scrollTop ?? 0;
-					// Composed, not `document.activeElement`: inside a shadow root
-					// the ambient read is the shadow HOST, so the rebuild could
-					// never find the focused row and lost it on every open.
-					const active = composedActiveElement();
-					const focused = active && menu.contains(active) ? active : null;
-					const focusedValue = rows.find((r) => r.row === focused)?.value;
-					menu.remove();
-					menu = buildMenu();
-					syncSelection();
-					menuMountTarget().append(menu);
-					positionMenu();
-					if (menuListEl) menuListEl.scrollTop = scrollTop;
-					const refocus =
-						(focusedValue ? rows.find((r) => r.value === focusedValue)?.row : null) ??
-						rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''))?.row;
-					refocus?.focus({ preventScroll: true });
-				})
-				.finally(() => {
-					rebuildPending = false;
-				})
+			fireAndForget(
+				ensureExtraGrammars()
+					.then(() => {
+						if (!open || !menu) return;
+						if (lowlight.listLanguages().length === knownAtOpen) return;
+						// The scroll container is the inner `.code-lang-list`, not the
+						// outer panel — preserving the outer's scrollTop was a no-op.
+						const scrollTop = menuListEl?.scrollTop ?? 0;
+						// Composed, not `document.activeElement`: inside a shadow root
+						// the ambient read is the shadow HOST, so the rebuild could
+						// never find the focused row and lost it on every open.
+						const active = composedActiveElement();
+						const focused = active && menu.contains(active) ? active : null;
+						const focusedValue = rows.find((r) => r.row === focused)?.value;
+						menu.remove();
+						menu = buildMenu();
+						syncSelection();
+						menuMountTarget()?.append(menu);
+						positionMenu();
+						if (menuListEl) menuListEl.scrollTop = scrollTop;
+						const refocus =
+							(focusedValue ? rows.find((r) => r.value === focusedValue)?.row : null) ??
+							rows.find((r) => r.value === ((node.attrs.language as string | null) ?? ''))?.row;
+						refocus?.focus({ preventScroll: true });
+					})
+					.finally(() => {
+						rebuildPending = false;
+					})
 				// Same reason as the transaction-path site above: the `.then`
 				// body tears down and rebuilds a menu, mounts it and restores
 				// focus, all of which can throw against a node view that went
 				// away while the chunks were loading. `finally` passes a
 				// rejection through, and `ensureExtraGrammars` has already
-				// logged the cause.
-				.catch(() => {});
+				// logged the cause — so `fireAndForget`'s handler is the only
+				// thing between a torn-down node view and a console error on
+				// every open.
+			);
 		}
 		menu = buildMenu();
 		syncSelection();
-		menuMountTarget().append(menu);
+		// The mount can be null (no document body yet), and the nullable return is
+		// what makes that visible: an open with nowhere to mount leaves `menu`
+		// unappended rather than throwing out of a `pointerdown` handler. The
+		// `trigger` below is still marked open either way, so the menu is closable.
+		menuMountTarget()?.append(menu);
 		positionMenu();
 		trigger.classList.add('is-open');
 		trigger.setAttribute('aria-expanded', 'true');

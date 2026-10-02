@@ -268,6 +268,65 @@
    `.tiptap-wrap[data-ed-theme='dark']` theme (they only see an ancestor
    attribute when the host sets it higher). */
 
+/* HOST-RESET INDEPENDENCE: `box-sizing: border-box`.
+
+   This is the one declaration the module was getting from its host and never
+   asked for. `editor-chrome.css` hand-rolls FIVE of the six Tailwind preflight
+   resets its buttons need (`font`, `color`, `background`, `border`, `padding`
+   — see its `button` block) precisely so the module does not depend on a host
+   reset, and the sixth — `box-sizing` — was the one left behind. The host
+   supplied it: a Tailwind v4 build's preflight is `*, ::before, ::after {
+   box-sizing: border-box }`. A ported host without Tailwind gets `content-box`,
+   the CSS initial value, and **every dimension in this module is authored as a
+   border box.**
+
+   The decisive case is a rule that states its own contract three declarations
+   above the one that defeats it. `.ed-panel` in editor-floating.css:
+
+     max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
+     padding: 0.5rem;
+
+   The comment above the `max-width` says the clamp "keeps it on-screen instead
+   of overflowing right". As a border box that is true with an 8px gutter per
+   side. As a content box the padding and the 1px border (declared with the
+   other shared surface declarations further down this file) fall OUTSIDE the
+   clamp: `100dvw - 16px + 16px + 2px` = `100dvw + 2px`. The guard inverts into
+   the overflow it was written to prevent, and it inverts on exactly the narrow
+   viewports that motivated it.
+
+   Specificity is the same idiom as editor-chrome.css's `:where(button)` block:
+   `:where()` contributes zero, so the descendant arm lands at (0,1,0) and ties
+   no rule — the host-override contract at the top of editor-chrome.css ("keep
+   it at a single class and let source order decide") is preserved, and a host
+   that genuinely wants `content-box` on a descendant can still win with its own
+   bare class in its own sheet.
+
+   The ROOT LIST IS THE ONE ABOVE, deliberately, and not a second list: per
+   editor-floating.css's scope contract, `.ed-panel`, `.ed-bubble` and the
+   `.tbl-*` handles are `.tiptap-wrap` DESCENDANTS that merely paint outside
+   the wrap via `position: fixed`, so they are covered by the first arm. Only
+   the two genuinely portalled families need their own — `.sc-portal`/`.sc-pop`
+   (slash-command.svelte.ts) and `.code-lang-menu`, which is itself an
+   `ed-panel` node mounted on document.body (code-block-highlight.ts). Adding a
+   surface that portals somewhere new means adding it HERE and to the token
+   scope block above, which is the point of sharing the list.
+
+   FENCED, and derived rather than enumerated: `placement.test.ts` walks this
+   module's CSS, collects every rule whose body sets a box dimension (width,
+   height, min/max of either, or inset) TOGETHER WITH padding, border or
+   outline-width, and fails if no `box-sizing: border-box` rule's subject is a
+   prefix of that rule's subject. Enumerating the affected rules instead would
+   be the 12th pass's shape — a list cannot see an omission, and a nineteenth
+   sensitive rule would slip past a fence that was written before it existed. */
+.tiptap-wrap,
+.tiptap-wrap :where(*, *::before, *::after),
+.sc-portal,
+.sc-portal :where(*, *::before, *::after),
+.sc-pop,
+.code-lang-menu {
+	box-sizing: border-box;
+}
+
 /* Shared entrance: panels, bubbles and the slash popup scale-fade
    identically (130ms, from scale 0.97). Single home — editor.css and
    SlashCommandList.svelte reference it; the tooltip keeps its own

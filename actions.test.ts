@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -16,8 +17,10 @@ import {
 	contextActionFailedMessage,
 	missingContextTypeWarning,
 	registerContextAction,
+	resetWarnOnceLedger,
 	unknownContextActionWarning,
-	unregisterContextAction
+	unregisterContextAction,
+	warnOnce
 } from './editor-menus';
 
 function stubEditor(runResult: boolean | undefined = undefined) {
@@ -146,6 +149,39 @@ describe('runContextAction', () => {
 		expect(() => runContextAction(null, 'deleteTable')).not.toThrow();
 	});
 
+	// The readonly gate had FOUR spellings and the seam's own docstring counted
+	// three, because the fourth — `!action.readonlySafe` in the bubble's
+	// unregistered dispatch arm — skipped the definition. It is a STRICT `=== true`
+	// beside a truthiness test, so a host registering `readonlySafe: 1` from plain
+	// JS (which `registerContextAction` does not validate) got the action
+	// dispatched by the bubble, refused by `runContextAction`, and dropped at
+	// render by `resolveMenuActions`: three answers to one question.
+	//
+	// This walks the module so a FIFTH spelling cannot arrive, the same
+	// derive-don't-enumerate shape as the `clearTimeout` and `isDetached` fences:
+	// `readonlySafe` is read in exactly one place outside `editor-menus.ts`, and
+	// that place is the definition.
+	it('reads readonlySafe in exactly one place, and that place is the definition', () => {
+		const readers: string[] = [];
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
+			if (rel === 'editor-menus.ts') continue;
+			blankSourceComments(source)
+				.split('\n')
+				.forEach((line, i) => {
+					// The TYPE declaration is the definition's own neighbour.
+					if (!/readonlySafe/.test(line)) return;
+					if (/readonlySafe\??\s*[:?]/.test(line)) return;
+					readers.push(`${rel}:${i + 1}  ${line.trim()}`);
+				});
+		}
+		expect(readers).toEqual([]);
+		// …and the definition itself is still there, so the fence cannot pass by
+		// the field having been renamed out of existence.
+		const menus = readFileSync(resolve(process.cwd(), 'src/lib/editor/editor-menus.ts'), 'utf8');
+		expect(menus).toMatch(/function actionAllowedInReadonly\s*\(/);
+		expect(menus).toMatch(/readonlySafe === true/);
+	});
+
 	it('blocks mutating actions on a readonly editor but keeps readonlySafe ones', async () => {
 		const { registerContextAction, unregisterContextAction } = await import('./editor-menus');
 		const run = vi.fn(() => true);
@@ -212,6 +248,10 @@ describe('runContextAction', () => {
 
 	it('warns in DEV on unknown ids', () => {
 		const { editor } = stubEditor();
+		// `warnOnce` is module-level state, so a test that asserts a warning has to
+		// start from a clean ledger — otherwise the assertion passes or fails
+		// depending on which tests ran first, which is the worst kind of fence.
+		resetWarnOnceLedger();
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		try {
 			runContextAction(editor, 'does-not-exist');
@@ -228,6 +268,42 @@ describe('runContextAction', () => {
 		} finally {
 			warn.mockRestore();
 		}
+	});
+
+	it('says an unknown id ONCE, however many times it is dispatched', () => {
+		// The behavior change, and the reason `warnOnce` exists. `resolveMenuActions`
+		// runs inside a `$derived` that re-evaluates on every `contextMenu` write, so
+		// an ungated warning fired once per caret move — one typo producing hundreds
+		// of identical lines, which buries the first occurrence and teaches a reader
+		// to skip it. Two of the three emitters already latched; this is the one that
+		// multiplied, and the dispatch surface latched under a DIFFERENT key, so the
+		// same fault reported at both was reported twice.
+		const { editor } = stubEditor();
+		resetWarnOnceLedger();
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			for (let i = 0; i < 5; i++) runContextAction(editor, 'does-not-exist');
+			expect(warn).toHaveBeenCalledTimes(1);
+			// The KEY is per fault, not global: a different id is a different mistake
+			// and must still be reported, or the ledger would silence a second typo
+			// the author had not seen yet.
+			runContextAction(editor, 'also-does-not-exist');
+			expect(warn).toHaveBeenCalledTimes(2);
+			expect(warn.mock.calls[1][0]).toBe(unknownContextActionWarning('also-does-not-exist'));
+		} finally {
+			warn.mockRestore();
+			resetWarnOnceLedger();
+		}
+	});
+
+	it('gives the ledger a reset, and keeps it off both barrels', () => {
+		// The reset is test-only. A host holding a reference could clear the ledger
+		// and re-flood the console, which is harmless but means the "once" contract
+		// is no longer the module's to keep — the same reason
+		// `resetPlatformMemo` is unpinned from `internals.ts`, and `surface.test.ts`
+		// asserts that absence by name.
+		expect(typeof resetWarnOnceLedger).toBe('function');
+		expect(warnOnce).toBeTypeOf('function');
 	});
 
 	it('warns in DEV on a missing type, from the shared builder', () => {

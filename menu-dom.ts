@@ -59,6 +59,43 @@ export function mountFromElement(
 	return document.body;
 }
 
+/**
+ * The last-resort mount, and the one rule about what happens when there is none.
+ *
+ * Every transient node in the module — the clipboard's fallback textarea, the
+ * file picker's `<input>`, the open-in-new-tab anchor, the slash popup, the
+ * code-language menu — needs somewhere to live that is not the element it is
+ * attached to, and every one of them answered "and if even that fails?" by
+ * writing `?? document.body` and then re-checking the result. Five sites, in two
+ * spellings: three took `mountFromElement`'s null, two took a host-supplied
+ * container. Same rule, written out twice.
+ *
+ * The rule is: **the document body is the last resort, and its ABSENCE is a
+ * give-up, not a fallback.** `document.body` is `null` before the parser reaches
+ * it and `undefined` when there is no document at all (SSR), so `?? document.body`
+ * does not by itself produce a usable node — every one of those five sites had to
+ * test the result afterwards and bail. Two of them bail by returning `false` or
+ * `Promise.resolve(null)`, which is the same answer to "I could not mount this" in
+ * two vocabularies.
+ *
+ * One function owns the whole ladder, so a caller passes what it has and gets
+ * `null` — meaning "cannot mount" — or a real target. The `DocumentFragment` arm
+ * is load-bearing for the shadow-root case: inside a shadow root `document.body`
+ * is the WRONG answer (the node would render outside the tree the host owns), so
+ * `mountFromElement` returns the `ShadowRoot` and this must pass it through
+ * untouched rather than prefer body.
+ */
+export function lastResortMount(
+	preferred: HTMLElement | DocumentFragment | null | undefined
+): HTMLElement | DocumentFragment | null {
+	if (preferred) return preferred;
+	if (typeof document === 'undefined') return null;
+	// Explicitly typed rather than inferred: `document.body` is typed
+	// `HTMLElement`, and this function's null case has to be reachable from the
+	// `document === undefined` branch above, which the compiler cannot see.
+	return document.body ?? null;
+}
+
 /** Shadow-root-safe mount for transient nodes (clipboard textarea, picker
  * input, new-tab anchor): the editor's `.tiptap-wrap` when present, else the
  * shadow root, else body. Single home so `editor-menus.ts` and
@@ -112,14 +149,73 @@ export function clickTransientAnchor(
 	}
 }
 
+/**
+ * `value` as an `Element`, or `null` — ACROSS REALMS.
+ *
+ * `instanceof` compares against a specific realm's constructor, so for a node
+ * owned by another document (an `<iframe>`, or a second `window` in a test) it
+ * is `false` even though the node is a perfectly ordinary element. This module
+ * supports that topology: `table-handles.ts` names a cross-realm table cell as a
+ * supported case, and `mount-editor.ts`/`composedElementFromEvent` exist to
+ * cross shadow boundaries — so a realm is a supported kind of boundary, not a
+ * theoretical one.
+ *
+ * Three sites paid for that with a silently-wrong answer rather than an
+ * exception, which is what makes it worth one helper:
+ *
+ *  - `eventInsideContainer` returned **false for a move genuinely inside the
+ *    container**, so the window-level pointer gate stopped tracking an editor
+ *    living in another document;
+ *  - `bubbleFocusLatch` **always cleared** on `focusout`, because
+ *    `relatedTarget instanceof Node` was false for a foreign node;
+ *  - `composedElementFromEvent` walked the path and found nothing, then fell
+ *    through to `null`.
+ *
+ * `instanceof` is kept as the FIRST test: it is the cheap one, and it is what
+ * narrows the type for the checker. The duck-type is the fallback, and it tests
+ * for a capability rather than a constructor — `nodeType === 1` is ELEMENT_NODE
+ * per the DOM spec, and it holds in every realm because it is a number on the
+ * node, not an identity comparison.
+ */
+export function asElement(value: unknown): Element | null {
+	if (typeof Element !== 'undefined' && value instanceof Element) return value;
+	if (isDomNode(value) && (value as Node).nodeType === 1) return value as Element;
+	return null;
+}
+
+/** {@link asElement} for any node type — see its note on realms. */
+export function asNode(value: unknown): Node | null {
+	if (typeof Node !== 'undefined' && value instanceof Node) return value;
+	return isDomNode(value) ? (value as Node) : null;
+}
+
+/**
+ * A realm-independent "is this a DOM node" test.
+ *
+ * Deliberately NOT a constructor check, and deliberately narrow: `nodeType` is
+ * the one property every DOM implementation exposes on `Node`, it is a NUMBER
+ * (so it survives a cross-realm boundary, where `instanceof` does not), and
+ * checking for it cannot be satisfied by a plain object that merely looks like
+ * an element in some other way.
+ */
+function isDomNode(value: unknown): value is Node {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		typeof (value as Node).nodeType === 'number' &&
+		typeof (value as Node).nodeName === 'string'
+	);
+}
+
 export function composedElementFromEvent(event: Event): Element | null {
 	const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
 	for (const item of path) {
-		if (typeof Element !== 'undefined' && item instanceof Element) return item;
+		const el = asElement(item);
+		if (el) return el;
 	}
-	const target = event.target;
-	if (typeof Element !== 'undefined' && target instanceof Element) return target;
-	return typeof Node !== 'undefined' && target instanceof Node ? target.parentElement : null;
+	const target = asElement(event.target);
+	if (target) return target;
+	return asNode(event.target)?.parentElement ?? null;
 }
 
 /**
@@ -142,12 +238,14 @@ export function composedElementFromEvent(event: Event): Element | null {
  * and an allocation only when the cheap test says no.
  */
 export function eventInsideContainer(container: Element, event: Event): boolean {
-	// `instanceof Node` rather than a cast: the guard is what tells the checker the
-	// target is a node, and it is also true — a DOM event's target is always a Node
-	// or null. The `typeof Node` form keeps it safe in a non-DOM host that somehow
-	// reaches the branch.
-	const raw = event.target;
-	if (typeof Node !== 'undefined' && raw instanceof Node && container.contains(raw)) return true;
+	// `asNode`, not `instanceof Node`: the guard that tells the checker the target
+	// is a node is also the thing that was false for a node from another
+	// document, which made this return FALSE for a move genuinely inside the
+	// container — a silently-wrong answer, not an exception. The `instanceof`
+	// claim it replaced ("a DOM event's target is always a Node or null") is true
+	// and silent about realm.
+	const raw = asNode(event.target);
+	if (raw && container.contains(raw)) return true;
 	// Cannot be wrong in the other direction either: a false accept needs
 	// `composedElementFromEvent` to resolve to something the container holds, which
 	// means the event did originate inside it.
@@ -306,6 +404,64 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
 }
 
 /**
+ * Watch `el`'s size, and hand back the release. The one ResizeObserver idiom.
+ *
+ * Four sites each wrote the whole thing — `typeof ResizeObserver === 'undefined'`
+ * guard, construct, `observe(el)`, `disconnect()` on teardown — and three of the
+ * four ALSO carried the same identity re-check ("is this still the element I
+ * own?"), because a `ResizeObserver` fires on a detached node too and an
+ * `$effect` cleanup can run after a re-init has already bound a new observer.
+ * That pair is the whole hazard: the observer outlives the binding it was made
+ * for, measures a node nothing reads, and in `ContextBubble`'s case cancels a
+ * coalescer that belongs to the newer effect run.
+ *
+ * So the guard and the release are INEXPRESSIBLE to get wrong separately — a
+ * caller passes the element and gets one function back, and there is no way to
+ * construct an observer here and tear it down somewhere else. That is the same
+ * argument as `listenOnVisualViewport` below, which closed the same leak for
+ * listeners: the capture is only load-bearing if the release is bound to it.
+ *
+ * **`observe` returns a no-op when `ResizeObserver` is absent** rather than
+ * throwing, so a caller in an environment without one (jsdom, an old webview)
+ * needs no guard of its own. `extraTargets` covers the content-observing case —
+ * `Editor.svelte` watches the scroll container AND its first child, because a
+ * box whose content grows without the box changing is the case a container-only
+ * observer misses entirely.
+ *
+ * The callback receives the element, so an identity re-check reads as
+ * `if (openPanelEl === observed) …` rather than closing over a variable the
+ * observer and the binding could disagree about.
+ *
+ * GENERIC over the element type, and that is load-bearing rather than decorative:
+ * both callers need the concrete subtype inside the callback — `positionPanel`
+ * and `scheduleMeasure` take `HTMLDivElement`, and a callback typed `(el: Element)`
+ * would make every one of them cast at the call site, which is precisely the
+ * re-declaration `observeSize` exists to remove. Passing the element in also means
+ * the callback cannot be handed a different node than the one observed.
+ */
+export function observeSize<T extends Element>(
+	el: T | null | undefined,
+	callback: (observed: T) => void,
+	extraTargets: readonly Element[] = []
+): () => void {
+	if (!el || typeof ResizeObserver === 'undefined') return () => {};
+	const ro = new ResizeObserver(() => callback(el));
+	ro.observe(el);
+	for (const target of extraTargets) ro.observe(target);
+	// Idempotent: an `$effect` cleanup can run after the teardown already
+	// disconnected (the `ro = null` arm in `Editor.svelte`'s version existed for
+	// exactly that), and `disconnect` on an already-disconnected observer is a
+	// no-op in every engine — but the latch makes the double-release harmless by
+	// construction rather than by specification.
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		ro.disconnect();
+	};
+}
+
+/**
  * `focusedChain(editor)` — the module's ONE spelling of it, and the seam that
  * makes the focus policy greppable.
  *
@@ -328,6 +484,34 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
  */
 export function focusedChain(editor: Editor, scrollIntoView = true): ReturnType<Editor['chain']> {
 	return editor.chain().focus(undefined, { scrollIntoView });
+}
+
+/**
+ * `focusedChainIfFocused(editor)` — the module's THIRD focus policy, beside the
+ * two above, and the reason the fence for them had to be widened rather than
+ * satisfied.
+ *
+ * `focusedChain(editor)` and `focusedChain(editor, false)` differ about whether to
+ * SCROLL. This one differs about whether to take focus AT ALL: an upload that
+ * finishes after the user has clicked away must not yank the caret back into the
+ * document they left. So the chain is focused only when the editor still holds
+ * focus, and returned unfocused otherwise.
+ *
+ * It was `editor.isFocused !== false ? chain.focus() : chain`, hand-written
+ * against a local `chain` — a spelling no amount of grepping `focusedChain` would
+ * ever find, so the fence below was reporting zero offenders while the module had
+ * three sites outside its seam. Modelling it as a NAMED policy is the only repair:
+ * exempting the site would have left the fence honest and the module not.
+ *
+ * The `!== false` is deliberate and is `upload.ts`'s: a test double with no
+ * `isFocused` must be treated as focused, so the default (`true`) is the side
+ * that preserves the previous behaviour. `focusedChain`'s `!== true` for
+ * `readonlySafe` is the opposite default, and both are load-bearing in their own
+ * place.
+ */
+export function focusedChainIfFocused(editor: Editor): ReturnType<Editor['chain']> {
+	if (editor.isFocused === false) return editor.chain();
+	return focusedChain(editor);
 }
 
 /** `window.visualViewport`, read ONCE, for a listener pair that must add and

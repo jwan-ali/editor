@@ -2,9 +2,14 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { moduleSources as walkModule } from './fence-blank';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import {
+	blankLineComments,
+	blankSourceComments,
+	moduleSources as walkModule,
+	relativeSpecifiers
+} from './fence-blank';
 import * as publicSurface from './index';
 import * as internals from './internals';
 // The type-only re-exports, imported so this file COMPILES against them. The
@@ -14,6 +19,8 @@ import * as internals from './internals';
 // honest from the other end.
 import type {
 	BubbleTarget,
+	BandCommand,
+	BandRect,
 	CellGeometry,
 	CodeBlockNodeView,
 	CodeBlockViewProps,
@@ -36,11 +43,13 @@ import type {
 	RunContextActionCtx,
 	SlashCommandItem,
 	SlashCommandPopupState,
+	TableBandSide,
 	TableGridState,
 	ToolbarState,
 	TooltipState,
 	UploadLockPhase,
 	UploadState,
+	ViewportWatch,
 	WithEditor
 } from './internals';
 import * as pure from './pure';
@@ -143,6 +152,12 @@ const PUBLIC_SURFACE = [
 	// module's only "a host adds its own id" lists.
 	'TOGGLE_ACTION_IDS',
 	'isToggleAction',
+	// The third of the trio, same argument again: a host action that refuses an
+	// unsafe target URL renders a LIVE button that then silently does nothing
+	// until its id is here. `copy` is the built-in that proved it — it gates on
+	// `isSafeHref` exactly as `open` does, and a `=== 'open'` test missed it.
+	'HREF_GATED_ACTION_IDS',
+	'isHrefGatedAction',
 	// --- Language catalog ---
 	'buildLanguageOptions',
 	'compareLanguageLabels',
@@ -180,6 +195,19 @@ const REWIRING_SEAMS = [
 	'createFormIds',
 	'createRafCoalescer',
 	'createTimeout',
+	// The two factories that had no route to a host at all. `createViewportWatch`
+	// is reactive state both of the module's own floating surfaces depend on, and
+	// `createCopyFlash` is the timer behind two components' copy affordances — a
+	// host replacing either surface had to hand-roll the subscription pair or the
+	// `setTimeout` + `$state` that the module already de-duplicated once.
+	'createViewportWatch',
+	'createCopyFlash',
+	// The tiptap wiring and the window/document listener bundle: the two entry
+	// points a host needs when it replaces `Editor.svelte` rather than restyling
+	// it. They were reachable only by a deep import `index.ts` calls unsupported,
+	// which left "rewrite the shell" as the one host job with no supported route.
+	'wireEditorInstance',
+	'attachDocListeners',
 	// Liveness / focus vocabulary. `focusEditor` is the synchronous reclaim
 	// seam every keyboard close has to use (the deferred half self-suppresses
 	// while the closing surface is still mounted).
@@ -189,6 +217,26 @@ const REWIRING_SEAMS = [
 	'focusEditor',
 	'deferDocumentRefocus',
 	'escapeToClose',
+	// The accessor half of the same liveness seam: `liveEditor(editor ??
+	// getEditor())`, folded into one `activeEditor()` in both `ContextBubble` and
+	// `TableHandles`. It was on `panel-focus.ts` and on NO barrel, so a host
+	// replacing either floating surface had to deep-import to reach the rule that
+	// decides which accessor wins — see the derived `panel-focus` check below.
+	'resolveActiveEditor',
+	// The composition of the two above, for a host replacing either floating
+	// surface: both wrote `focusEditor(resolveActiveEditor(...))` by hand, under
+	// comments in each naming the duplication rather than closing it.
+	'makeFocusDocument',
+	// That composition TOGETHER — the pair both surfaces now build in one call,
+	// so a rewiring host gets the same binding rather than re-deriving which
+	// editor a surface was given. Pinned here for the same reason as the two
+	// halves: a host replacing `ContextBubble` or `TableHandles` would otherwise
+	// have to deep-import `../panel-focus` for it, which is the omission the
+	// derived check above exists to catch.
+	'makeEditorSeam',
+	// The "…unless something already took the surface" half every reclaim site
+	// spelled for itself — four of them, each over its own slot probe.
+	'refocusIfSlotFree',
 	// Dispatch surface.
 	'withEditor',
 	'runContextAction',
@@ -274,6 +322,14 @@ const ALSO_PINNED = [
 	'targetBandRect',
 	'tableHandleCommands',
 	'tableBubbleFlipsBelow',
+	// The band vocabulary that says WHICH of those commands live on the row band,
+	// the column band, or neither. The command list without it is the majority of
+	// the module and none of its structure: a host building its own table surface
+	// had to read the module's source to learn that `deleteTable` is in no band
+	// while `addRowBefore` is a row-band command.
+	'TABLE_BAND',
+	'bandSideOf',
+	'headerAxisFor',
 	'buildLanguageMenu',
 	'createCodeBlockNodeView',
 	'ensureExtraGrammars',
@@ -301,6 +357,8 @@ const ALSO_PINNED = [
 	'eventInsideContainer',
 	'listenOnVisualViewport',
 	'clickTransientAnchor',
+	'observeSize',
+	'lastResortMount',
 	'closestEditorWrap',
 	'syncPortalTheme',
 	'anchorVisibleInContainer',
@@ -314,7 +372,11 @@ const ALSO_PINNED = [
 	// The focus-chain seam, so a rewiring host's own commands spell the focus
 	// policy the way the module's 61 call sites now do instead of re-adopting
 	// tiptap's implicit `scrollIntoView: true` by writing `chain().focus()`.
+	// `focusedChainIfFocused` is the third policy and was on no barrel: it answers
+	// "should this async command take focus at all", which is a different question
+	// from `focusedChain`'s and was only reachable by deep import.
 	'focusedChain',
+	'focusedChainIfFocused',
 	'handleEscape',
 	'isTypingTarget',
 	'ROVE_BUTTON_SELECTOR',
@@ -414,7 +476,17 @@ const ALSO_PINNED = [
  * call it. Adding a second omission to it should be a deliberate edit here.
  */
 describe('the internals barrel carries the whole menu-DOM surface', () => {
-	const DELIBERATELY_PRIVATE = ['captureVisualViewport'];
+	// `captureVisualViewport` exists only so `listenOnVisualViewport` can call
+	// it — a two-name seam split for one internal call.
+	//
+	// `asElement` / `asNode` are the realm-safe node accessors. They are private
+	// for a stronger reason than the first: they are the answer to a question
+	// about THIS module's own DOM reads, and a rewiring host has its own
+	// elements in its own realm, where `instanceof` already works. Exporting them
+	// would invite a host to route its own event handling through a helper whose
+	// contract is "the node the module was handed", which is not a general-purpose
+	// element resolver.
+	const DELIBERATELY_PRIVATE = ['captureVisualViewport', 'asElement', 'asNode'];
 
 	it('re-exports every menu-dom export except the documented ones', () => {
 		const source = readFileSync(join(__dirname, 'menu-dom.ts'), 'utf8');
@@ -451,19 +523,134 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 		}
 	});
 
-	it('has exactly one deliberate omission, and says which', () => {
-		// The exemption list is the one place a second gap could be introduced
-		// silently, so its size is asserted rather than trusted.
-		expect(DELIBERATELY_PRIVATE).toEqual(['captureVisualViewport']);
+	it('names every deliberate omission, and says which', () => {
+		// The exemption list is the one place a further gap could be introduced
+		// silently, so its contents are asserted rather than trusted.
+		expect(DELIBERATELY_PRIVATE).toEqual(['captureVisualViewport', 'asElement', 'asNode']);
 		const source = readFileSync(join(__dirname, 'menu-dom.ts'), 'utf8');
 		for (const name of DELIBERATELY_PRIVATE) {
 			expect(source).toContain(`function ${name}(`);
 		}
 	});
+
+	/**
+	 * The same derivation for `panel-focus.ts`, which the check above did not
+	 * cover.
+	 *
+	 * The menu-dom fence derives its expected set from the module and diffs it,
+	 * precisely because "ALL of them" over a hand-written list cannot see an
+	 * omission — that list was four short and stayed green. `panel-focus.ts` had
+	 * the same gap for the same reason: the barrel block and its comment were
+	 * written when the set had six members, a seventh (`resolveActiveEditor`)
+	 * arrived, and neither was updated. The comment still said "All SIX exports"
+	 * with seven on the next line.
+	 *
+	 * Nothing about that omission is detectable from `menu-dom.ts`, so the
+	 * derivation has to be a second one. It is a second copy of the IDEA, not of
+	 * the list: the expected set comes from `panel-focus.ts` on every run, so a
+	 * future export that forgets the barrel fails the moment it is written.
+	 */
+	it('re-exports every panel-focus export', () => {
+		const source = readFileSync(join(__dirname, 'panel-focus.ts'), 'utf8');
+		const values = [...source.matchAll(/^export (?:const|function|async function) (\w+)/gm)].map(
+			(m) => m[1]
+		);
+		expect(values.length).toBeGreaterThan(5);
+		const barrel = readFileSync(join(__dirname, 'internals.ts'), 'utf8');
+		// The block is the `export { … } from './panel-focus'` statement, found by
+		// its specifier rather than by a line range, so reformatting cannot make
+		// it read the wrong statement.
+		const block = /export\s*\{([^}]*)\}\s*from\s*'\.\/panel-focus'/.exec(barrel);
+		expect(block).not.toBeNull();
+		const carried = (block?.[1] ?? '')
+			.split(',')
+			.map((n) => n.trim())
+			.filter(Boolean);
+		expect(values.filter((name) => !carried.includes(name))).toEqual([]);
+		// …and the block carries nothing extra, so a rename on one side cannot
+		// leave a stale name behind that merely looks like coverage.
+		expect(carried.filter((name) => !values.includes(name))).toEqual([]);
+	});
+
+	/**
+	 * The third derivation, for `table-handles.ts`, and the module's largest
+	 * remaining hole until now.
+	 *
+	 * The barrel shipped `tableHandleCommands`, `computeHandles`, `pointerToCell`
+	 * and `targetBandRect` while leaving out the entire BAND half — `TABLE_BAND`,
+	 * `bandSideOf`, `headerAxisFor` — which is the record that maps a command id to
+	 * the row band, the column band, or neither. Both of the module's own floating
+	 * surfaces import it across a file boundary, so every existing check passed:
+	 * the consumers were inside the tree, and neither `menu-dom.ts` nor
+	 * `panel-focus.ts` — the two modules whose exhaustiveness is checked — mentions
+	 * `table-handles.ts` at all.
+	 *
+	 * That is the shape this file exists to prevent, one level up from a
+	 * hand-written pin list: the omission was not a name someone forgot to type,
+	 * it was a whole HALF of a module the pin list had entries for. A list that
+	 * names some things cannot see an unmentioned category, so the expected set has
+	 * to come from the module on every run.
+	 */
+	it('re-exports every table-handles export', () => {
+		const source = readFileSync(join(__dirname, 'table-handles.ts'), 'utf8');
+		const values = [
+			...source.matchAll(/^export (?:const|function|async function|class) (\w+)/gm)
+		].map((m) => m[1]);
+		// The module exports 21 names — 15 values and 6 types — so this floor is
+		// below the true count rather than at it: the point is that a reader that
+		// quietly stopped matching `export const` fails here instead of passing a
+		// vacuous empty diff. Asserting the exact number would make every future
+		// export a test edit, which is the pin-list maintenance this derivation
+		// exists to remove.
+		expect(values.length).toBeGreaterThan(10);
+		const barrel = readFileSync(join(__dirname, 'internals.ts'), 'utf8');
+		const block = /export\s*\{([^}]*)\}\s*from\s*'\.\/table-handles'/.exec(barrel);
+		expect(block).not.toBeNull();
+		// STRIP COMMENTS BEFORE SPLITTING, or the list is read off prose rather than
+		// off names. This block carries an explanatory comment per group, and those
+		// contain commas and identifier-shaped words — so a naive `split(',')`
+		// produced fragments like "…there is how a whole-table walk per pointer event
+		// got in.\n\tcaretTableEl", and three real names then read as absent. It is
+		// the 18th pass's shape one level down: a fence that reads an APPROXIMATION
+		// of the construct reports a false gap, and the natural response to a false
+		// gap is to trust the next one.
+		//
+		// `blankLineComments` is the module's own reader for exactly this, and it
+		// preserves newlines, so a name that shared a line with a comment would still
+		// be found by the per-line filter below.
+		const carried = blankLineComments(block?.[1] ?? '')
+			.split('\n')
+			.flatMap((line) => line.split(','))
+			.map((n) => n.trim())
+			.filter(Boolean);
+		// The two lists are compared LIKE WITH LIKE. `values` is the module's VALUE
+		// surface (`export type` is erased, so those names are not in it), while the
+		// barrel block also carries `type X` spellings for the six erased ones. So
+		// the block is partitioned: a bare name must be a real value export, and a
+		// `type` name is asserted by `PinnedTypes` instead. Diffing the union against
+		// the values alone would report all six types as "carried but not exported" —
+		// a false gap produced by comparing two different vocabularies, which is the
+		// 18th pass's shape and is exactly what a reader should not do.
+		const typeSpelled = new Set(
+			carried.filter((n) => /^type\s+/.test(n)).map((n) => n.replace(/^type\s+/, ''))
+		);
+		const carriedValues = carried.filter((n) => !/^type\s+/.test(n));
+		expect(values.filter((name) => !carriedValues.includes(name))).toEqual([]);
+		expect(carriedValues.filter((name) => !values.includes(name))).toEqual([]);
+		// The erased half is not unchecked for being invisible here: every name the
+		// block spells as `type` must be a real type export of the module, which is
+		// what stops a typo'd `type Bandcommand` from looking like coverage.
+		const moduleTypes = [
+			...readFileSync(join(__dirname, 'table-handles.ts'), 'utf8').matchAll(/^export type (\w+)/gm)
+		].map((m) => m[1]);
+		expect([...typeSpelled].filter((name) => !moduleTypes.includes(name))).toEqual([]);
+	});
 });
 
 type PinnedTypes = [
 	BubbleTarget,
+	BandCommand,
+	BandRect,
 	CellGeometry,
 	CodeBlockNodeView,
 	CodeBlockViewProps,
@@ -486,11 +673,13 @@ type PinnedTypes = [
 	RunContextActionCtx,
 	SlashCommandItem,
 	SlashCommandPopupState,
+	TableBandSide,
 	TableGridState,
 	ToolbarState,
 	TooltipState,
 	UploadLockPhase,
 	UploadState,
+	ViewportWatch,
 	WithEditor
 ];
 
@@ -558,7 +747,7 @@ describe('internals rewiring seam', () => {
 		// if the barrel drops or renames any of them. The length assertion is
 		// the runtime half — it catches a name being deleted from the tuple
 		// itself, which is the only edit that would otherwise make this vacuous.
-		expectTypeOf<PinnedTypes['length']>().toEqualTypeOf<29>();
+		expectTypeOf<PinnedTypes['length']>().toEqualTypeOf<33>();
 	});
 
 	it('keeps every seam defined (a rename cannot leave a hole behind)', () => {
@@ -575,6 +764,18 @@ describe('internals rewiring seam', () => {
 		// `Ctrl`/`Control` labels with no way back, and there is no production
 		// reason to want that.
 		expect(internals).not.toHaveProperty('resetPlatformMemo');
+	});
+
+	it('does not expose the test-only warn-once reset', () => {
+		// Same trade, second instance. `resetWarnOnceLedger` clears the DEV warning
+		// ledger, which is exactly what a TEST needs between cases and exactly what a
+		// host has no reason to want: clearing it re-arms every suppressed warning, so
+		// a host that found the loop and called this on purpose would put the console
+		// flood back. The ledger itself (`warnOnce`) IS a seam and is pinned below —
+		// the reset is not, and the two are exported from the same module, so this has
+		// to be a name-level assertion rather than a comment.
+		expect(internals).not.toHaveProperty('resetWarnOnceLedger');
+		expect(internals).not.toHaveProperty('warnedOnce');
 	});
 
 	it('exposes the grammar-memo reset on the seam but not the barrel', () => {
@@ -821,3 +1022,468 @@ function tiptapValueClauses(source: string): string[] {
 	}
 	return out;
 }
+
+/**
+ * The last unfenced half of the portability contract: a RELATIVE path that
+ * escapes the tree.
+ *
+ * `eslint.config.js` restricts `$lib`, `$app` and `$env`, and
+ * `no-restricted-imports` cannot see a dynamic `import()` at all — hence the
+ * separate `no-restricted-syntax` rule on `ImportExpression > Literal`. Neither
+ * can express a path that is not a restricted ALIAS but escapes anyway:
+ * `../../server/db` reaches the same host code as `$lib/server/db` while matching
+ * no pattern, and it additionally dodges Vite's dep optimizer, so it is strictly
+ * worse than the alias form rather than equally bad.
+ *
+ * `docs/editor.md` recorded this as the fence's "remaining gap" and asserted a
+ * complement — "`surface.test.ts`, which resolves every barrel". The complement did
+ * not exist: importing a barrel proves the barrel RESOLVES, which says nothing
+ * about what it REACHES, and no test in the module read a single import specifier.
+ * Documented and unfenced at the same time.
+ *
+ * ## Two deliberate scope decisions
+ *
+ * **`server/` IS scanned** (`includeServer: true` at this call site), unlike the
+ * tiptap client-graph fence above it. That rule is browser-shaped — the Word
+ * converter is Node and imports tiptap values on purpose — whereas this one is a
+ * PORTABILITY rule: the server tree reaching out of the module is exactly as much
+ * a break as a component doing it, and `server/word/convert.test.ts` is where a
+ * `$lib` import is most tempting to add, since the host helpers it needs are
+ * injected for exactly that reason.
+ *
+ * **The TEST files are walked too**, which `moduleSources` deliberately excludes.
+ * A test is module source in the sense that matters here: it is the most likely
+ * place for a host import to appear, `eslint.config.js` exempts tests from the
+ * static rule, and a fence that skipped them would stop noticing the moment
+ * someone wrote a helper that spelled it.
+ */
+describe('no relative import escapes the module', () => {
+	const ROOT = resolve(process.cwd(), 'src/lib/editor');
+
+	it('finds no specifier resolving outside src/lib/editor', () => {
+		const escapes: string[] = [];
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
+			for (const { spec } of relativeSpecifiers(source)) {
+				const abs = resolve(dirname(join(ROOT, rel)), spec);
+				if (!abs.startsWith(ROOT)) escapes.push(`${rel} -> '${spec}'`);
+			}
+		}
+		// …and the tests, which `walkModule` skips by design.
+		for (const file of readdirSync(ROOT, { recursive: true })) {
+			const rel = String(file);
+			if (!rel.endsWith('.test.ts')) continue;
+			// This file skips ITSELF, and that is not a hole: the reader test below
+			// has to name `'../../server/db'` and `import(`../../server/db`)` as
+			// string literals to prove the reader sees them, and a reader that
+			// cannot tell a string literal from a use is a reader that cannot
+			// police anything — the same reason `fence-blank.ts` exists. Every other
+			// test file is still walked, and this one is walked by every OTHER fence.
+			if (rel === 'surface.test.ts') continue;
+			const source = readFileSync(join(ROOT, rel), 'utf8');
+			for (const { spec } of relativeSpecifiers(source)) {
+				const abs = resolve(dirname(join(ROOT, rel)), spec);
+				if (!abs.startsWith(ROOT)) escapes.push(`${rel} -> '${spec}'`);
+			}
+		}
+		expect(escapes).toEqual([]);
+	});
+
+	it('resolves every relative specifier it reads', () => {
+		// A specifier that does not resolve is a typo, and it would make the fence
+		// above pass for the wrong reason if the path happened to stay inside the
+		// tree. This is what makes the escape check's `[]` mean "inside" rather
+		// than "unreadable".
+		const missing: string[] = [];
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
+			for (const { spec } of relativeSpecifiers(source)) {
+				const abs = resolve(dirname(join(ROOT, rel)), spec);
+				// This module writes extensionless (`from './panel-focus'`), so a
+				// bare path that only resolves once the extension is supplied is
+				// normal, not a typo.
+				if (!existsSync(abs) && !existsSync(`${abs}.ts`)) missing.push(`${rel} -> '${spec}'`);
+			}
+		}
+		expect(missing).toEqual([]);
+	});
+
+	it('reads the escaping forms, not just the static one', () => {
+		// The instrument, on the exact inputs the shape of the gap requires: a
+		// dynamic import with a template-literal specifier (the form that also
+		// dodges `no-restricted-imports` entirely) and a `vi.mock` specifier,
+		// which is not an import statement at all.
+		const src = [
+			"import { db } from '$lib/server/db';",
+			"import { x } from '../../server/db';",
+			'import styles from "./x.css";',
+			"const m = await import('$lib/server/db');",
+			'const n = await import(`../../server/db`);',
+			"vi.mock('../../server/db', () => ({}));"
+		].join('\n');
+		const specs = [...relativeSpecifiers(src)].map((r) => r.spec);
+		expect(specs).toContain('../../server/db');
+		expect(specs).toContain('./x.css');
+		expect(specs).not.toContain('$lib/server/db'); // the alias rule's job, not this one
+		// A comment that NAMES the path is not a use of it — the blanker's whole
+		// reason for existing, asserted where it now matters.
+		expect([...relativeSpecifiers("// import x from '../../server/db';")]).toHaveLength(0);
+	});
+});
+
+/**
+ * No host application's name in the module's shipped client tree.
+ *
+ * The portability contract is about more than `$lib`: anything naming the app this
+ * module was copied FROM is a leak, because the whole point is that a ported host
+ * is not WebLARS. Two of them were live. `extensions.ts` named two tiptap
+ * extensions `weblarsEditorKeymap` / `weblarsTaskListKeymap`, which is worse than a
+ * comment because an extension `name` is part of the PUBLIC surface — it shows up in
+ * a host's `editor.extensions` array and is not configurable, so unlike
+ * `DEFAULT_WEBLARS_UPLOAD_URL` there was no way to override it. And
+ * `link-url.ts`'s docstring used `weblars.com` as its bare-domain example.
+ *
+ * `DEFAULT_WEBLARS_UPLOAD_URL` is deliberately NOT this rule: it is a WebLARS
+ * default the editor ignores unless a host passes `uploadUrl`, and `constants.ts`
+ * already argues that distinction at length. This fence is about names that reach
+ * the host unasked.
+ *
+ * Derived from a NAMESPACE list rather than a single string, because the honest
+ * version of "does not name the host app" outlives any one spelling of the app —
+ * but the list is short and each entry names the leak it exists for, which is the
+ * difference between an exemption list and a blacklist nobody updates.
+ */
+describe('no host application name reaches the client tree', () => {
+	// Each entry with the thing it was added for. `Server`-side files are excluded
+	// by `includeServer: false`, which is right for a different reason: the Word
+	// importer legitimately knows about WebLARS' uploads directory.
+	const HOST_NAMES = ['weblars'];
+	/**
+	 * Comments out, in BOTH grammars. `blankSourceComments` handles a `.ts`
+	 * file's `//` and `/* *\/`; a `.svelte` file's markup comments are `<!-- -->`
+	 * and are not JS, so a fence that used only the former read `Editor.svelte`'s
+	 * own prose about "WebLARS passes 112 on edit pages" as a leak. A comment that
+	 * NAMES a banned construct is not a use of it — which is the same reason
+	 * `fence-blank.ts` exists, and the reason this needs the second grammar rather
+	 * than a narrower rule.
+	 */
+	const withoutComments = (source: string) =>
+		blankSourceComments(source).replace(/<!--[\s\S]*?-->/g, (b) => b.replace(/[^\n]/g, ' '));
+
+	it('finds no host name outside the documented default', () => {
+		const offenders: string[] = [];
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: false })) {
+			for (const raw of withoutComments(source).split('\n')) {
+				const line = raw.trim();
+				const at = raw.search(new RegExp(HOST_NAMES.join('|'), 'i'));
+				if (at === -1) continue;
+				// The one documented exception, matched on the DECLARATION and the
+				// BARREL RE-EXPORT rather than on the word — so renaming the constant
+				// closes the exemption instead of silently widening the fence, and a
+				// third mention elsewhere is still reported.
+				//
+				// The test is against the whole line, not the slice from the match: the
+				// match starts mid-identifier (inside `DEFAULT_WEBLARS_UPLOAD_URL`,
+				// at `WEBLARS`), so a slice-based test can never see the name it is
+				// exempting. That is the same class of defect as the fences that
+				// matched a line containing a seam rather than the seam's own argument.
+				if (/^(?:export const )?DEFAULT_WEBLARS_UPLOAD_URL\b/.test(line)) continue;
+				offenders.push(`${rel}  ${line}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	it('does not let the exception grow silently', () => {
+		// The fence above would pass just as happily if the default were removed
+		// AND a second leak opened, so the exception is pinned to its own shape:
+		// exactly one `DEFAULT_WEBLARS_UPLOAD_URL` declaration, in `constants.ts`,
+		// and every other mention of it is the barrel re-export.
+		const declarations = walkModule(['.ts', '.svelte'], { includeServer: false }).filter((f) =>
+			/export const DEFAULT_WEBLARS_UPLOAD_URL\b/.test(f.source)
+		);
+		expect(declarations.map((d) => d.rel)).toEqual(['constants.ts']);
+		const mentioned = walkModule(['.ts', '.svelte'], { includeServer: false }).filter((f) =>
+			withoutComments(f.source).includes('DEFAULT_WEBLARS_UPLOAD_URL')
+		);
+		expect(mentioned.map((m) => m.rel).sort()).toEqual(['constants.ts', 'index.ts']);
+	});
+});
+
+/**
+ * The focus reclaim goes through the module's own seam.
+ *
+ * `panel-focus.ts#focusEditor` carries the module's stated policy: the reclaim
+ * is "the ONE place in the module that must not scroll the caret back into
+ * view", implemented as `focusedChain(target, false)`. Every call site that
+ * hands focus back goes through it — `ContextBubble.focusDocument`,
+ * `TableHandles.focusDocument`, `deferDocumentRefocus`.
+ *
+ * `Editor.svelte#focusEditorSurface` did not. It reached around the seam for
+ * `containerEl.querySelector('.tiptap').focus()`, which takes the BROWSER
+ * default for scrolling, so every upload-row dismiss (retry / cancel / dismiss)
+ * on a long article jumped the page to the caret. The other two reclaims were
+ * already correct, so this was the third spelling of one seam.
+ *
+ * A source fence rather than a behavioural test, and the reason is specific:
+ * the reclaim is reachable only from the upload row's handlers, which render
+ * only while an upload status exists. Asserting on `focusEditor` directly would
+ * pass whether or not the COMPONENT calls it — it would not have caught this.
+ * What the bug was is a call site using the wrong seam, so the instrument has to
+ * read the call site.
+ */
+describe('the focus reclaim uses the module seam, not a raw DOM focus', () => {
+	/** `Editor.svelte`'s reclaim, as code with comments and markup stripped. */
+	function editorScript(): string {
+		const file = walkModule(['.svelte'], { includeServer: false }).find(
+			(f) => f.rel === 'Editor.svelte'
+		);
+		expect(file, 'Editor.svelte is walked').toBeTruthy();
+		const body = /<script[^>]*>([\s\S]*?)<\/script>/.exec(file!.source)?.[1] ?? '';
+		return blankSourceComments(body).replace(/<!--[\s\S]*?-->/g, (b) => b.replace(/[^\n]/g, ' '));
+	}
+
+	it('Editor.svelte has no raw .focus() call in its script', () => {
+		const offenders: string[] = [];
+		for (const [i, raw] of editorScript().split('\n').entries()) {
+			// A bare DOM focus: `x.focus()`, `x?.focus()`, `(x ?? y).focus()`.
+			// `focusEditor(...)` and `focusPanelOnOpen(...)` are seams, not DOM.
+			if (/\.\s*focus\s*\(\s*\)/.test(raw)) offenders.push(`Editor.svelte:${i + 1}: ${raw.trim()}`);
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	it("TableHandles' disabled arm does not read the state it tears down", () => {
+		// The same class of claim as the one above: a call site using the wrong
+		// discipline, with no user-visible symptom, so the instrument has to read
+		// the call site. `TableHandles`' effect called `dropHandles()` bare, and
+		// `dropHandles` READS `openHandle` (to decide whether to close the bubble)
+		// while `closeBubble` WRITES it — so the effect subscribed to state it
+		// then mutated, and Svelte scheduled a second run to settle. The value
+		// converges, so nothing was observably wrong; it is fenced because it is
+		// the one place in the file that breaks the rule the module states.
+		const file = walkModule(['.svelte'], { includeServer: false }).find(
+			(f) => f.rel === 'components/TableHandles.svelte'
+		);
+		expect(file, 'TableHandles.svelte is walked').toBeTruthy();
+		const arm = /if \(!handlesEnabled\(\)\) \{([\s\S]*?)\n\t{2}\}/.exec(file!.source);
+		expect(arm, 'the disabled arm is located').toBeTruthy();
+		expect(arm![1]).toContain('untrack(dropHandles)');
+		expect(arm![1], 'the teardown is untracked, not bare').not.toMatch(/^\s*dropHandles\(\);/m);
+	});
+
+	it('Editor.svelte reclaims through focusEditor', () => {
+		// The positive half, so the fence above cannot be satisfied by deleting
+		// the reclaim instead of routing it.
+		expect(editorScript()).toMatch(/focusEditor\(\s*instance\?\.editor/);
+	});
+});
+
+/**
+ * Every store in `state/` that exposes a `destroy()` refuses work afterwards
+ * through a MECHANISM it owns, not through a caller remembering.
+ *
+ * This is a SHAPE fence and it is deliberately one. The claim — "a post-teardown
+ * call is inert" — has no observable consequence for most of these members:
+ * `tableGrid.setHover`, `insertTableFromGrid`, the `tableHover` setter and the
+ * `editLink` continuation are all reachable only after a component that would
+ * have unmounted first, so a behavioural test would be green either way. That
+ * is the case this module's own rule names: **a rule with no observable
+ * consequence needs a fence on its SHAPE, or it should not be claimed.**
+ *
+ * The failure it protects against is silent in the worst way. A post-teardown
+ * `insertTableFromGrid` reaches `focusedChain(editor).insertTable(...)` and
+ * mutates a document; a post-teardown `openLinkForm` continuation focuses an
+ * input on a destroyed store; a post-destroy `setPanelHooks` pushes into
+ * registries nothing will dispatch. None of them throws.
+ *
+ * The two members named here as EXEMPT are named with their reasons, because a
+ * bare "every store" rule would be satisfied by deleting `destroy()` from a
+ * store rather than by making it refuse.
+ */
+describe('every teardown-owning store in state/ refuses work after destroy()', () => {
+	/** A store that exposes `destroy()` and has to refuse behind it. */
+	function storeRequiresLatch(rel: string, { withLatch }: { withLatch: boolean }) {
+		const file = walkModule(['.ts'], { includeServer: false }).find((f) => f.rel === rel);
+		expect(file, `${rel} is walked`).toBeTruthy();
+		const body = blankSourceComments(file!.source);
+		expect(body, `${rel} exposes a destroy()`).toMatch(/\bdestroy\s*\(\s*\)\s*\{/);
+		if (withLatch) {
+			// The MECHANISM, and it is the SHARED one rather than a bare
+			// `let destroyed`: nine stores re-declared the same three statements
+			// and the copies had already diverged in three ways that mattered —
+			// idempotence (`hover.ts` cleared timers `destroy()` then cleared
+			// again), presence (`find.svelte.ts` had no boolean, using its epoch
+			// instead, so the rule was invisible at the declaration), and
+			// `table-grid.svelte.ts`, which had a `destroy()` and no latch at all
+			// while `insertTableFromGrid` still reached the editor afterwards.
+			//
+			// A store with no latch at all cannot satisfy this by adding an
+			// `if (destroyed) return` to the one member that happens to be
+			// exercised, which is what a per-site fence would have checked.
+			expect(body, `${rel} uses the shared latch`).toMatch(/const\s+latch\s*=\s*createLatch\(\);/);
+			expect(body, `${rel} has no re-declared local latch`).not.toMatch(
+				/\blet\s+destroyed\s*=\s*(?:false|true)/
+			);
+			// …and destroy() is what CLOSES it, which is the half a reader
+			// spot-checks a declaration for and a caller never sees.
+			const destroyBody = /destroy\s*\(\s*\)\s*\{([\s\S]*?)\n\t{1,2}\}/.exec(body)?.[1] ?? '';
+			expect(destroyBody, `${rel}'s destroy() closes the latch`).toMatch(/\blatch\.close\(\)/);
+		}
+	}
+
+	/**
+	 * `table-grid` and `shell` are the two that were MISSING one, and both are
+	 * fixed. `shell` is exempt from the latch half and not from the rest: it is
+	 * a fan-out over six child stores that each latch themselves, so its own
+	 * flag would be a second mechanism guarding the same teardown, and the
+	 * parity argument that puts a latch in the other nine does not apply to a
+	 * store that holds nothing of its own.
+	 */
+	it('table-grid latches, and shell delegates to children that do', () => {
+		storeRequiresLatch('state/table-grid.svelte.ts', { withLatch: true });
+
+		const shell = walkModule(['.ts'], { includeServer: false }).find(
+			(f) => f.rel === 'state/shell.svelte.ts'
+		);
+		const shellBody = blankSourceComments(shell!.source);
+		// It has no field of its own to release, so what it must do is call the
+		// children's own teardown verbs — all six, by name.
+		for (const child of ['tableGrid', 'toolbar', 'bubble', 'tooltip', 'find', 'panel']) {
+			expect(shellBody, `shell.destroy() disposes ${child}`).toMatch(
+				new RegExp(`${child}\\.destroy\\(\\)`)
+			);
+		}
+	});
+
+	it('the stores that hold their own resources all use the one latch', () => {
+		for (const rel of [
+			'state/context-menu.svelte.ts',
+			'state/toolbar.svelte.ts',
+			'state/upload.svelte.ts',
+			'state/tooltip.svelte.ts',
+			'state/panel.svelte.ts',
+			'state/copy-flash.svelte.ts',
+			'state/hover.ts'
+		]) {
+			storeRequiresLatch(rel, { withLatch: true });
+		}
+	});
+});
+
+/**
+ * The two epoch guards — the supersede ticket for the shared link form and for
+ * the find bar — both REFUSE their pending continuation at teardown, by bumping
+ * the counter rather than by depending on a flag some other function clears.
+ *
+ * Also a SHAPE fence, and the honest reason is the one `find.svelte.ts`'s own
+ * comment gives: bumping the epoch in `destroy()` has NO observable consequence
+ * today, because `destroy()` also clears `contextLinkOpen` through
+ * `setMenu(null)` → `closeSubordinateForms()`, and the continuation's
+ * `if (!contextLinkOpen)` check catches it. A behavioural test is green with or
+ * without the bump — verified by mutation.
+ *
+ * So the bump is a decoupling, not a fix: it removes a dependency of "this form
+ * may not focus itself after teardown" on the field list of a function that has
+ * nothing to do with focus. That is only worth having if it is pinned, because
+ * the next edit to `closeSubordinateForms` is exactly when it would silently stop
+ * mattering and nobody would notice it was gone.
+ */
+describe('FormShell hands both rows the same Escape handler', () => {
+	/**
+	 * BOTH comment syntaxes. `blankSourceComments` handles JS comments, but a
+	 * `.svelte` file's prose is mostly in HTML comments — and one of them quotes
+	 * the very expression this fence bans, because explaining WHY a form stopped
+	 * building the handler is worth a paragraph. A reader that counted prose would
+	 * report the fix as the offence, which is the 18th pass's shape: the
+	 * instrument has to read the construct, and prose about a construct is not the
+	 * construct.
+	 */
+	const code = (source: string) =>
+		blankSourceComments(source).replace(/<!--[\s\S]*?-->/g, (b) => b.replace(/[^\n]/g, ' '));
+
+	/**
+	 * `escapeToClose` is the handler every form's controls bind, and its
+	 * `stopPropagation` half is the whole point: Escape inside a field must not
+	 * ALSO reach `PanelShell`'s panel keydown and close the panel behind the form.
+	 *
+	 * The shell built it for its own action row, and both field-owning forms
+	 * rebuilt it for their inputs — `ImageForm` inline, `LinkForm` as a local
+	 * `closeOnEscape`. So the rule had two implementations and three call sites,
+	 * and a form that dropped the `stopPropagation` would close its dialog AND the
+	 * panel with one keypress, with nothing failing.
+	 *
+	 * The instrument is the SHAPE — `escapeToClose` has one caller — because the
+	 * behavioural half is already covered by each form's own Escape test, and a
+	 * fourth caller rebuilding it is a regression no behavioural test would see:
+	 * the form it was added to would still work.
+	 */
+	it('has exactly one construction site, and hands it to both snippets', () => {
+		const files = walkModule(['.ts', '.svelte'], { includeServer: false });
+		const callers: string[] = [];
+		for (const { rel, source } of files) {
+			// `internals.ts` re-exports it for a rewiring host, and `panel-focus.ts`
+			// defines it; neither constructs one.
+			if (rel === 'internals.ts' || rel === 'panel-focus.ts') continue;
+			if (/escapeToClose\s*\(/.test(code(source))) callers.push(rel);
+		}
+		expect(callers, 'only the shell builds an Escape handler').toEqual([
+			'components/FormShell.svelte'
+		]);
+
+		const shell = walkModule(['.svelte'], { includeServer: false }).find(
+			(f) => f.rel === 'components/FormShell.svelte'
+		);
+		const shellCode = code(shell!.source);
+		// Both rows receive it, from ONE handler binding — not a re-derived
+		// second one, which is what the identity shim this removed existed for.
+		expect(shellCode).toMatch(/\{@render\s+children\(closeOnEscape\)\}/);
+		expect(shellCode).toMatch(/\{@render\s+actions\(closeOnEscape\)\}/);
+		// And the type makes ignoring the parameter visible, so a form cannot
+		// silently take a `Snippet` with no handler to bind.
+		expect(shellCode).toMatch(/children:\s*Snippet<\[onEscape: \(e: KeyboardEvent\) => void\]>/);
+		expect(shellCode).toMatch(/actions:\s*Snippet<\[onEscape: \(e: KeyboardEvent\) => void\]>/);
+	});
+
+	it("every FormShell caller binds the field row's handler", () => {
+		// The other direction: the shell offers the handler, so a caller that
+		// passes implicit children is taking the `children` snippet WITHOUT one.
+		// That compiles and works — the extra argument is ignored — which is
+		// exactly why it has to be checked.
+		for (const { rel, source } of walkModule(['.svelte'], { includeServer: false })) {
+			const src = code(source);
+			if (!/<FormShell\b/.test(src)) continue;
+			expect(src, `${rel} binds the field row's Escape handler`).toMatch(
+				/\{#snippet\s+children\(onEscape\)/
+			);
+		}
+	});
+});
+
+describe('an epoch guard is bumped on teardown, not left to a flag someone else clears', () => {
+	function destroyBodyOf(rel: string): string {
+		const file = walkModule(['.ts'], { includeServer: false }).find((f) => f.rel === rel);
+		expect(file, `${rel} is walked`).toBeTruthy();
+		return blankSourceComments(file!.source);
+	}
+
+	it("find's destroy() bumps openEpoch", () => {
+		const body = destroyBodyOf('state/find.svelte.ts');
+		expect(body).toMatch(/\bopenEpoch\+\+\s*;/);
+	});
+
+	it("the link form's destroy() bumps linkFormEpoch", () => {
+		const body = destroyBodyOf('state/context-menu.svelte.ts');
+		expect(body).toMatch(/\blinkFormEpoch\+\+\s*;/);
+		// The POSITIVE half, so the fence above cannot be satisfied by an
+		// increment somewhere unrelated in the file — `destroy()` is the only
+		// place that may take one, and `openLinkForm` is the only other writer.
+		// Both SPELLINGS count: `++linkFormEpoch` (a ticket taken) and
+		// `linkFormEpoch++` (an invalidation), because a reader checking one
+		// form would miss the other, which is the composed-selector mistake the
+		// 18th pass recorded in `panel.svelte.ts`.
+		const writes = [...body.matchAll(/(?:\+\+linkFormEpoch\b|\blinkFormEpoch\+\+)/g)];
+		expect(writes, 'linkFormEpoch is written in exactly two places').toHaveLength(2);
+		expect(body, 'one bump is in openLinkForm, one in destroy').toMatch(
+			/const epoch = \+\+linkFormEpoch;[\s\S]*destroy\s*\(\s*\)\s*\{[\s\S]*?linkFormEpoch\+\+;/
+		);
+	});
+});

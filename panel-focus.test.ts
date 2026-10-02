@@ -382,14 +382,38 @@ describe('the liveness seam is the only way to read the instance', () => {
 	// panel-focus.ts), and the `withEditor` / `runContextAction` /
 	// `applyTextColor` / `applyHighlight` dispatch surface (`actions.ts`, which
 	// all route through `liveEditor`).
-	// The two surfaces' `activeEditor` aliases are a further two: each is ITSELF
-	// a liveness-wrapped accessor — both now a one-line call to
-	// `resolveActiveEditor`, which is why this file's rule covers the shape once
-	// instead of two byte-identical copies each claiming they could not drift.
-	const SEAMS_THAT_CHECK_THEMSELVES =
-		/\b(focusEditor|isSameLiveEditor|resolveActiveEditor|withEditor|runContextAction|applyTextColor|applyHighlight|activeEditor)\s*\(/;
-	/** Reads that yield the instance, in the shapes the module actually uses. */
-	const RAW_READ = /(?<![.\w])(?:opts\.)?getEditor\(\)|(?<![.\w])activeEditor\(\)/;
+	//
+	// `activeEditor` is in that list too, and for a DIFFERENT reason that used to
+	// be indistinguishable from the others: it is not a consumer of a raw instance
+	// but the surfaces' own alias for `resolveActiveEditor` — each is a one-line
+	// call to it, which is why this file's rule covers the shape once instead of
+	// two byte-identical copies each claiming they could not drift.
+	//
+	// **Why the two are now read as two rules, and not one exemption.** The list
+	// was applied to the whole LINE, so it was satisfied by the CONSUMER rather
+	// than by the accessor's own name — and `focusEditor(getEditor())` matched it
+	// on both counts. That is `liveEditor(liveEditor(getEditor()))`, so the check
+	// runs and then the PROP half of the rule is thrown away: `ContextBubble`
+	// folded its accessor into `activeEditor` and then kept handing three reclaim
+	// paths the raw getter, which differs exactly when the `editor` prop is the
+	// live instance — the shape `resolveActiveEditor` exists to serve, and the
+	// same one `TableHandles` was fixed for. Every reclaim silently became a no-op
+	// and the caret landed on `<body>`, which is the failure `focusEditor` exists
+	// to prevent.
+	//
+	// So: `activeEditor()` is legal anywhere (it IS the seam), and `getEditor()` is
+	// legal only where it is what `resolveActiveEditor` consumes. Every other raw
+	// read is an offence, whatever else the line contains.
+	const ACTIVE_READ = /(?<![.\w])activeEditor\(\)/;
+	const RAW_GETTER = /(?<![.\w])(?:opts\.)?getEditor\(\)/;
+	/**
+	 * The two places a raw getter is an INPUT rather than a shortcut.
+	 *
+	 * `resolveActiveEditor(editor, getEditor)` folds the getter into the
+	 * liveness check; `makeEditorSeam` composes that fold with the focus reclaim,
+	 * and takes the same getter (plus the value prop, as a getter) as its inputs.
+	 */
+	const ACCESSOR_DEFINITION = /\b(?:resolveActiveEditor|makeEditorSeam)\s*\(/;
 
 	it('fences every module that reads the editor without a liveness check', () => {
 		const offenders: string[] = [];
@@ -403,18 +427,72 @@ describe('the liveness seam is the only way to read the instance', () => {
 			// space, so a JSDoc paragraph (whose continuation lines each start
 			// with `*`) cannot report an offence, line numbers stay true, and
 			// a real read inside a template literal or string still is one.
-			blankSourceComments(source)
-				.split('\n')
-				.forEach((code, i) => {
-					const line = code.replace(/^\s*\/\/.*$/, '');
-					if (!line.trim() || !RAW_READ.test(line)) return;
-					// Already inside a liveness check, or handed to a seam that
-					// applies one: the call itself IS the guard.
-					if (/\bliveEditor\s*\(/.test(line)) return;
-					if (SEAMS_THAT_CHECK_THEMSELVES.test(line)) return;
+			const lines = blankSourceComments(source).split('\n');
+			lines.forEach((code, i) => {
+				const line = code.replace(/^\s*\/\/.*$/, '');
+				if (!line.trim()) return;
+				// Already inside a liveness check: the call itself IS the guard.
+				if (/\bliveEditor\s*\(/.test(line)) return;
+				// The accessor alias — it is liveness-wrapped at its definition.
+				if (ACTIVE_READ.test(line)) return;
+				// A raw getter, which is only an input where the accessor that
+				// folds it with the prop is defined.
+				//
+				// **The neighbourhood, not the line.** This rule used to test the
+				// line ALONE, which is the 18th pass's shape for the sixth time: the
+				// value it exempts is invisible in the multi-line form prettier
+				// produces, and both floating surfaces now pass their inputs on
+				// their own lines — which they must, since a prop read at component
+				// top level is the value at mount and each one needs its own closure.
+				// The window is two lines either side: `resolveActiveEditor(editor,
+				// getEditor)` names the seam on the SAME line, while a wrapped
+				// `makeEditorSeam(` call names it on the line ABOVE its first
+				// argument.
+				//
+				// Two lines is deliberately tight — enough for a wrapped argument
+				// list and its callee, not enough to excuse a read several
+				// statements away. The fence's own regression case below is what
+				// this window must NOT be widened to swallow.
+				const window = lines.slice(Math.max(0, i - 2), i + 3).join('\n');
+				if (RAW_GETTER.test(line) && ACCESSOR_DEFINITION.test(window)) return;
+				if (RAW_GETTER.test(line)) {
 					offenders.push(`${rel}:${i + 1}  ${line.trim()}`);
-				});
+				}
+			});
 		}
 		expect(offenders).toEqual([]);
+	});
+
+	it('the neighbourhood window does not excuse a read that is NOT a seam input', () => {
+		// The instrument guarding the instrument. A window of ±2 lines is enough
+		// for a wrapped argument list; this asserts it is not enough for a raw
+		// read two statements after a seam name, which is the over-exemption a
+		// line-based rule invites when it is widened to see multi-line calls.
+		const lines = [
+			'\tconst seam = makeEditorSeam(',
+			'\t\t() => getEditor(),',
+			'\t\t() => editor',
+			'\t);',
+			'\tconst rows = getEditor();'
+		];
+		const windowAt = (i: number) => lines.slice(Math.max(0, i - 2), i + 3).join('\n');
+		// The genuine input, three lines above its callee — exempt.
+		expect(RAW_GETTER.test(lines[1]) && ACCESSOR_DEFINITION.test(windowAt(1))).toBe(true);
+		// A read on the line AFTER the call closes — the shape that must fail.
+		expect(RAW_GETTER.test(lines[4]) && ACCESSOR_DEFINITION.test(windowAt(4))).toBe(false);
+	});
+
+	it('fences the raw getter even when the line also names a seam', () => {
+		// The regression, as an instrument. The old rule exempted the whole line on
+		// a seam name, so this line passed while doing the wrong thing; a fence
+		// whose exemption is satisfied by a word that happens to be present is not
+		// reading the construct, which is the same defect the `aria-haspopup` and
+		// `focusedChain` fences each had.
+		const line = 'focusDocument: () => focusEditor(getEditor()),';
+		expect(/\bfocusEditor\s*\(/.test(line)).toBe(true);
+		expect(RAW_GETTER.test(line)).toBe(true);
+		// It is an offence, and the sibling rule must therefore reach it.
+		expect(ACTIVE_READ.test(line)).toBe(false);
+		expect(line.includes('activeEditor()')).toBe(false);
 	});
 });

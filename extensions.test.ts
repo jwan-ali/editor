@@ -77,13 +77,13 @@ describe('extensions factories', () => {
 
 	it('client includes the task-list toggle keymap (toolbar shortcut is real)', async () => {
 		const exts = await createClientExtensions({ withSlash: true });
-		expect(names(exts as { name: string }[])).toContain('weblarsTaskListKeymap');
+		expect(names(exts as { name: string }[])).toContain('edTaskListKeymap');
 	});
 
 	it('server sets stay keymap-free (no edit affordances)', async () => {
 		const [i, e] = await Promise.all([createImportExtensions(), createExportExtensions()]);
-		expect(names(i as { name: string }[])).not.toContain('weblarsTaskListKeymap');
-		expect(names(e as { name: string }[])).not.toContain('weblarsTaskListKeymap');
+		expect(names(i as { name: string }[])).not.toContain('edTaskListKeymap');
+		expect(names(e as { name: string }[])).not.toContain('edTaskListKeymap');
 	});
 
 	it('placeholder advertises slash only when the palette exists', async () => {
@@ -171,6 +171,185 @@ describe('extensions factories', () => {
 		});
 		try {
 			expect(editor.getHTML()).not.toContain('position: fixed');
+		} finally {
+			editor.destroy();
+			host.remove();
+		}
+	});
+
+	// The POSITIVE half of the gate above, and it is the half that was missing.
+	// `safeTableCell` re-derives the cell's `align` from `TABLE_ALIGNMENTS`, but
+	// it read it off `attrs.align` — and `@tiptap/extension-table`'s align
+	// attribute renders `{ style: 'text-align: ' + align }` and NEVER emits an
+	// `align` HTML attribute, because ProseMirror runs every attribute through
+	// its own `renderHTML` before the NODE's renderHTML sees `HTMLAttributes`.
+	// So `align` was always `undefined`, the allow-list test always failed, and
+	// the override's only surviving effect was the unconditional
+	// `delete attrs.style`. Every VALID alignment was dropped on the way out
+	// while `safe-content.ts` accepted it on the way in — two halves of one
+	// policy disagreeing, which is why `safe-content.test.ts` (asserting the
+	// store accepts `align: 'center'`) stayed green.
+	it('keeps a safe table alignment on the way OUT, not just drops the unsafe one', async () => {
+		const extensions = await createImportExtensions();
+		const host = document.createElement('div');
+		document.body.append(host);
+		const editor = new Editor({
+			extensions,
+			element: host,
+			contentType: 'json',
+			content: {
+				type: 'doc',
+				content: [
+					{
+						type: 'table',
+						content: [
+							{
+								type: 'tableRow',
+								content: ['center', 'right', 'left'].map((align) => ({
+									type: 'tableCell',
+									attrs: { align },
+									content: [{ type: 'paragraph', content: [{ type: 'text', text: align }] }]
+								}))
+							}
+						]
+					}
+				]
+			}
+		});
+		try {
+			const html = editor.getHTML();
+			expect(html).toContain('text-align: center');
+			expect(html).toContain('text-align: right');
+			expect(html).toContain('text-align: left');
+		} finally {
+			editor.destroy();
+			host.remove();
+		}
+	});
+
+	it('renders a header cell alignment as well as a body cell (th twin of the gate)', async () => {
+		const extensions = await createImportExtensions();
+		const host = document.createElement('div');
+		document.body.append(host);
+		const editor = new Editor({
+			extensions,
+			element: host,
+			contentType: 'json',
+			content: {
+				type: 'doc',
+				content: [
+					{
+						type: 'table',
+						content: [
+							{
+								type: 'tableRow',
+								content: [
+									{
+										type: 'tableHeader',
+										attrs: { align: 'center' },
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'h' }] }]
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		});
+		try {
+			expect(editor.getHTML()).toContain('text-align: center');
+		} finally {
+			editor.destroy();
+			host.remove();
+		}
+	});
+
+	it('re-derives alignment from the allow-list, so an unsafe value fails closed', async () => {
+		// The gate the fix has to keep: the value is re-derived from
+		// `TABLE_ALIGNMENTS` and re-EMITTED, never passed through. So a smuggled
+		// SECOND declaration is discarded while a legitimate leading
+		// `text-align` survives — the style attribute ends up containing exactly
+		// the re-derived declaration and nothing else.
+		const extensions = await createImportExtensions();
+		const host = document.createElement('div');
+		document.body.append(host);
+		const editor = new Editor({
+			extensions,
+			element: host,
+			contentType: 'json',
+			content: {
+				type: 'doc',
+				content: [
+					{
+						type: 'table',
+						content: [
+							{
+								type: 'tableRow',
+								content: [
+									{
+										type: 'tableCell',
+										attrs: { align: 'center; position: fixed' },
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }]
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		});
+		try {
+			const html = editor.getHTML();
+			expect(html).not.toContain('position: fixed');
+			// The td's style attribute holds EXACTLY the re-derived declaration —
+			// one entry, and it is the allow-listed one. Compared as a set
+			// because the DOM normalises the value (`text-align: center;`).
+			const declarations = (/<td[^>]*\sstyle="([^"]*)"/.exec(html)?.[1] ?? '')
+				.split(';')
+				.map((d) => d.trim())
+				.filter(Boolean);
+			expect(declarations).toEqual(['text-align: center']);
+		} finally {
+			editor.destroy();
+			host.remove();
+		}
+	});
+
+	it('emits no style at all when the alignment itself is not allow-listed', async () => {
+		// The other half of "fails closed": an alignment the set does not contain
+		// must produce NO style attribute, rather than a sanitised near-miss.
+		const extensions = await createImportExtensions();
+		const host = document.createElement('div');
+		document.body.append(host);
+		const editor = new Editor({
+			extensions,
+			element: host,
+			contentType: 'json',
+			content: {
+				type: 'doc',
+				content: [
+					{
+						type: 'table',
+						content: [
+							{
+								type: 'tableRow',
+								content: [
+									{
+										type: 'tableCell',
+										attrs: { align: 'url(https://evil.example/x)' },
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }]
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		});
+		try {
+			const html = editor.getHTML();
+			expect(html).not.toContain('text-align');
+			expect(html).not.toContain('url(');
 		} finally {
 			editor.destroy();
 			host.remove();

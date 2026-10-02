@@ -18,6 +18,7 @@ import {
 	isTypingTarget,
 	bubbleFocusLatch
 } from './roving';
+import { composedActiveElement } from './menu-dom';
 
 // The shared walker (`fence-blank.ts`) — see its header for why the `server/`
 // policy is stated there rather than re-derived per fence. This fence reads the
@@ -830,5 +831,128 @@ describe('bubbleFocusLatch', () => {
 		t.b1.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
 		t.rove(t.b1, null);
 		expect(t.focused).toBe(false);
+	});
+});
+
+/**
+ * The roving ORIGIN, across a shadow boundary.
+ *
+ * `handleMenuKeys` (and `Toolbar.toolbarKeys`, byte-identical) resolved where to
+ * rove from with `(e.target as Element | null) ?? composedActiveElement()`, and
+ * the comment above it said the composed read "is the fallback for a host that
+ * binds at a shadow boundary". That is backwards for exactly the case it names:
+ * at a shadow boundary `e.target` is RETARGETED to the shadow host, which is
+ * non-null — so `??` never reaches the composed read, the host is not one of
+ * `items`, `idx` is -1, and every arrow press lands on the FIRST (or last)
+ * rovable item instead of advancing. The comment describes the correct
+ * behaviour and the operator underneath it does the opposite.
+ *
+ * The fix is not to swap the operator: both candidates are wrong in general
+ * (`e.target` is wrong at a boundary, the composed read is wrong when focus is
+ * elsewhere entirely). The answer is to pick the candidate that is actually one
+ * of the items — which also lets the items be collected ONCE, fixing the second
+ * defect the comment claimed was already fixed.
+ */
+describe('roving origin across a shadow boundary', () => {
+	/** A row of `count` buttons inside a shadow root, focused on `index`. */
+	function shadowRow(count: number, index: number) {
+		const host = document.createElement('div');
+		document.body.append(host);
+		const root = host.attachShadow({ mode: 'open' });
+		const container = document.createElement('div');
+		container.setAttribute('part', 'row');
+		for (let i = 0; i < count; i++) container.append(document.createElement('button'));
+		root.append(container);
+		const items = [...container.querySelectorAll('button')];
+		items[index].focus();
+		return { host, container, items };
+	}
+
+	/** A keydown whose `target` is the shadow HOST — what a boundary binding sees. */
+	function retargetedKey(key: string, host: Element): KeyboardEvent {
+		const e = new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true });
+		Object.defineProperty(e, 'target', { value: host });
+		return e;
+	}
+
+	it('advances from the focused item when the event target is a shadow host', () => {
+		const t = shadowRow(3, 1);
+		try {
+			// `document.activeElement` is the HOST while focus is inside a shadow
+			// root — which is exactly the read `composedActiveElement` exists to
+			// fix, and the reason the ambient read cannot be used directly.
+			expect(document.activeElement, 'the ambient read is the host').toBe(t.host);
+			expect(composedActiveElement(), 'the composed read is the item').toBe(t.items[1]);
+			// A binding at the shadow boundary sees the HOST as the event target.
+			handleMenuKeys(retargetedKey('ArrowDown', t.host), {
+				container: t.container,
+				itemSelector: 'button',
+				close: vi.fn(),
+				trigger: null
+			});
+			// Must ADVANCE from item 1 to item 2, not restart at the first.
+			expect(composedActiveElement(), 'advanced past the host retarget').toBe(t.items[2]);
+		} finally {
+			t.host.remove();
+		}
+	});
+
+	it('still roves from the target when the composed read is elsewhere', () => {
+		// The converse, so the fix cannot be "always prefer composedActiveElement":
+		// with focus OUTSIDE the container, the ambient read points at another
+		// surface entirely and roving must fall back to the event's own target.
+		const container = document.createElement('div');
+		for (let i = 0; i < 3; i++) container.append(document.createElement('button'));
+		document.body.append(container);
+		const elsewhere = document.createElement('button');
+		document.body.append(elsewhere);
+		elsewhere.focus();
+		const items = [...container.querySelectorAll('button')];
+		const e = new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true });
+		Object.defineProperty(e, 'target', { value: items[0] });
+		try {
+			handleMenuKeys(e, {
+				container,
+				itemSelector: 'button',
+				close: vi.fn(),
+				trigger: null
+			});
+			expect(items[1]).toBe(document.activeElement);
+		} finally {
+			container.remove();
+			elsewhere.remove();
+		}
+	});
+
+	it('collects the rovable items ONCE per keypress', () => {
+		// The comment this file carried claimed items are "collected ONCE per
+		// keypress rather than once to decide and again inside
+		// `focusEdge`/`roveFocus`" — and the code called `rovingItems` for the
+		// emptiness guard and then again inside the helper that acted on it.
+		// Every Home/End/arrow press built the array twice.
+		const container = document.createElement('div');
+		for (let i = 0; i < 3; i++) container.append(document.createElement('button'));
+		document.body.append(container);
+		const spy = vi.spyOn(container, 'querySelectorAll');
+		// Resolved BEFORE the spy arms: the fixture's own lookup must not be
+		// counted, or the test would measure itself.
+		const first = container.querySelectorAll('button')[0];
+		try {
+			for (const key of ['ArrowDown', 'Home', 'End', 'ArrowUp']) {
+				spy.mockClear();
+				const e = new KeyboardEvent('keydown', { key, cancelable: true });
+				Object.defineProperty(e, 'target', { value: first });
+				handleMenuKeys(e, {
+					container,
+					itemSelector: 'button',
+					close: vi.fn(),
+					trigger: null
+				});
+				expect(spy, `${key} queries the rovable set once`).toHaveBeenCalledTimes(1);
+			}
+		} finally {
+			spy.mockRestore();
+			container.remove();
+		}
 	});
 });

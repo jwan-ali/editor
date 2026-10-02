@@ -17,6 +17,7 @@ import {
 	lookupContextAction,
 	missingContextTypeWarning,
 	unknownContextActionWarning,
+	warnOnce,
 	type MenuTargetType
 } from './editor-menus';
 import type { ContextMenuActionCtx } from './editor-menus';
@@ -141,7 +142,12 @@ export function runContextAction(
 		// here would have the dispatch surface and the menu resolver report the
 		// same mistake in two dialects — and a `stringContaining` assertion in
 		// `actions.test.ts` would defend the divergence. The test pins the id.
-		if (import.meta.env.DEV) console.warn(unknownContextActionWarning(id));
+		//
+		// `warnOnce`, keyed by id: this is reachable from a host action that runs on
+		// every dispatch, and the same identity was reported three separate ways —
+		// latched here, latched in `TableHandles`, and bare at the render-time
+		// resolver, which is the one that floods.
+		warnOnce(`unknown-action:${id}`, unknownContextActionWarning(id));
 		return false;
 	}
 	if (!action.run) return false;

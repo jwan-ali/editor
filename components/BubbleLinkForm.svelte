@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { WithEditor } from '../actions';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
-	import type { PanelState } from '../state/panel.svelte';
 	import LinkForm from './LinkForm.svelte';
 
 	/**
@@ -12,7 +11,7 @@
 	 * each used to write the same eight lines, including FOUR two-way `bind:`
 	 * targets that have to stay in step with `LinkForm`'s `$bindable`
 	 * destructuring. Only two things actually differ between them (`href`'s
-	 * expression and the bubble-only `compact`/`onclose`), so the six identical
+	 * expression and the bubble-only `variant`/`onclose`), so the six identical
 	 * lines were pure duplication with a failure mode: add a fifth bindable to
 	 * `LinkForm`, wire it in one caller, and the other surface's draft is
 	 * permanently stale — no type error, because every one of the four defaults
@@ -25,34 +24,36 @@
 	 * the store's `destroy()` release is then in step with it by construction.
 	 */
 	let {
-		panel,
 		bubble,
 		withEditor,
-		/** The current href for the "test before applying" link. */
+		/** The current href for the "test before applying" link — panel variant only. */
 		href = bubble.linkHref,
-		/** Bubble variant: no Cancel button (click-away closes). */
-		compact = false,
-		/** Bubble variant: collapse the edit form instead of the panel. */
+		/** Which surface this form is on; selects behaviour, not layout. See `LinkForm`. */
+		variant,
+		/** Collapse the edit form (bubble) or close the slot (panel). */
 		onclose
 	}: {
-		panel: PanelState;
 		bubble: ContextMenuState;
 		withEditor: WithEditor;
 		href?: string;
-		compact?: boolean;
-		onclose?: () => void;
+		variant: 'panel' | 'bubble';
+		onclose: () => void;
 	} = $props();
 </script>
 
+<!--
+	No `panel` here any more: `LinkForm` read it for exactly one thing, a
+	`panel.closeMenu()` fallback behind `onclose`, and both callers already hold a
+	close — so it was a pass-through riding two components for nothing.
+-->
 <LinkForm
-	{panel}
 	bind:linkUrl={bubble.contextLinkUrl}
 	bind:linkInput={bubble.contextLinkInput}
 	bind:linkText={bubble.contextLinkText}
 	bind:linkTextInput={bubble.contextLinkTextInput}
 	hasLink={bubble.contextLinkHasLink}
 	{href}
-	{compact}
 	{withEditor}
+	{variant}
 	{onclose}
 />

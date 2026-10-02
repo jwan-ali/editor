@@ -36,9 +36,12 @@
  * The alternative was a real lexer (strings, template literals, regex literals,
  * and the ambiguity between a regex and a division). That is a lot of machinery
  * whose own bugs would be as silent as the thing it replaces, for a codebase
- * with a known comment grammar. `COMMENT_GRAMMAR` below states the assumption
- * the constraint buys, and {@link blockCommentCountsBalance} is what keeps that
- * assumption from being folklore.
+ * whose block comments are all LINE-LEADING: the assumption this constraint buys
+ * is stated here as prose rather than as a constant, because nothing in this
+ * file reads one — a named `COMMENT_GRAMMAR` const was doing the work of this
+ * sentence for twenty passes. {@link blockCommentCountsBalance} is what keeps
+ * the assumption from being folklore, and it is a REPORT over real source, not
+ * a declaration that the source obeys a rule.
  *
  * ## One thing this file must never do
  *
@@ -51,9 +54,6 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-
-/** The module's block-comment grammar, stated as the thing it is. */
-export const COMMENT_GRAMMAR = 'line-leading' as const;
 
 /**
  * Opener and closer counts must balance, or a reader is running past its own
@@ -86,15 +86,16 @@ export function blockCommentCountsBalance(source: string): boolean {
  * wrong verdict, because the verdict is right and the pointer is not — a reader
  * who trusts it lands somewhere else and concludes the fence is broken. It was
  * in the module before this file, in the four fences that blanked block comments
- * by length. Hence {@link blankBlock}, spelled as a separate function: the
- * newline-preserving version is the one call site should use.
+ * by length. Hence {@link blankBlock}, a MODULE-LOCAL helper: it has one call
+ * site, so exporting it would only offer a second way to spell the newline-
+ * preserving form and a name to reach it by.
  */
 export function blankComments(source: string): string {
 	return source.replace(/^[^\S\n]*\/\*[\s\S]*?\*\/[^\S\n]*$/gm, (block) => blankBlock(block));
 }
 
 /** Replace every non-newline character with a space. */
-export function blankBlock(text: string): string {
+function blankBlock(text: string): string {
 	return text.replace(/[^\n]/g, ' ');
 }
 
@@ -139,8 +140,22 @@ export function blankSourceComments(source: string): string {
  *
  * The two fences that genuinely want it pass `includeServer: true` explicitly,
  * and {@link MODULE_WALKER_USERS} names them and what each one is reading there.
- * A third fence that needs it is then a one-word change to a named list rather
- * than a fourth `walk` closure.
+ * A third fence that needs it is then a one-word change to a named list rather than
+ * a fourth `walk` closure.
+ *
+ * ## One file, two policies
+ *
+ * `surface.test.ts` holds both. Its DOMINANT rule is the tiptap client-import
+ * graph, which is genuinely browser-shaped and correctly excludes the server tree
+ * (`moduleFiles()` passes `includeServer: false`), so that is the value its table
+ * entry records. Its relative-specifier fence is a PORTABILITY rule, not a
+ * browser-shaped one — the Word converter reaching out of the tree is exactly as
+ * much a break as a component doing it — and it passes `includeServer: true` at
+ * its own call site, where the reason is recorded. The table field is therefore
+ * "the policy the DOMINANT fence in this file passes", and
+ * {@link MODULE_WALKER_USERS}'s docstring says so; the alternative was making the
+ * field a list to accommodate one file, which is more structure than one
+ * exception is worth.
  *
  * This function returns RAW source — blanking is the caller's decision, because
  * three of the five fences want a specific one of the passes and
@@ -183,7 +198,63 @@ export function moduleSources(
 }
 
 /**
+ * Every RELATIVE import specifier in a source file, with its position.
+ *
+ * ## Why this exists
+ *
+ * `eslint.config.js` restricts `$lib`, `$app` and `$env` for this module, and
+ * `no-restricted-imports` cannot see a dynamic `import()` at all (its visitor
+ * list has no `ImportExpression` handler), which is why a separate
+ * `no-restricted-syntax` rule on `ImportExpression > Literal` exists. What
+ * neither rule can express is a path that is not a restricted ALIAS but escapes
+ * the tree anyway: `../../server/db` reaches the same host code as `$lib/server/db`
+ * while matching no pattern, and it also dodges Vite's dep optimizer, so it is
+ * strictly worse than the alias form rather than equally bad.
+ *
+ * `docs/editor.md` records this as the fence's "remaining gap" and then asserts a
+ * complement: "`surface.test.ts`, which resolves every barrel". That complement
+ * did not exist — resolving a barrel proves the barrel RESOLVES, which says
+ * nothing about what it REACHES, and no test in the module read a single import
+ * specifier. So the gap was documented and unfenced at the same time.
+ *
+ * ## Read as a whole source, not line by line
+ *
+ * Blank the comments first (this file's header says why: a comment that names a
+ * banned construct is not a use of it, and this module explains rules in prose
+ * that quotes the exact spelling). The patterns are brace- and depth-aware about
+ * the import list because a multi-line `import {\n a,\n b\n} from '../x'` is the
+ * form prettier produces for a long list, and a single-line pattern would miss
+ * it — the `aria-haspopup` fence's defect, on a different construct.
+ */
+export function* relativeSpecifiers(source: string): Generator<{ spec: string; at: number }> {
+	const code = blankSourceComments(source);
+	const forms: RegExp[] = [
+		// `from '../x'` — the tail of an ImportDeclaration or a re-export.
+		/\bfrom\s*(['"])(\.[^'"]*)\1/g,
+		// A bare side-effect import: `import '../x.css';`
+		/\bimport\s*(['"])(\.[^'"]*)\1/g,
+		// A dynamic import, whose specifier may be a template literal.
+		/\bimport\s*\(\s*(['"])(\.[^'"]*)\1\s*\)/g,
+		/\bimport\s*\(\s*`([^`]*)`\s*\)/g,
+		// `vi.mock('../x')` and friends — a specifier that is not an import
+		// statement but still binds this file to a path outside the tree.
+		/\b(?:mock|doMock|unmock)\s*\(\s*(['"])(\.[^'"]*)\1/g,
+		/\b(?:mock|doMock|unmock)\s*\(\s*`([^`]*)`\s*\)/g
+	];
+	for (const re of forms) {
+		for (const m of code.matchAll(re)) {
+			// Group 2 for the paired forms, group 1 for the bare-template ones.
+			yield { spec: (m[2] ?? m[3] ?? m[1]) as string, at: m.index ?? 0 };
+		}
+	}
+}
+
+/**
  * The fences that read this module's source, and whether each scans `server/`.
+ *
+ * The value is the policy the file's DOMINANT fence passes — see "One file, two
+ * policies" above for `surface.test.ts`, which holds a second, explicitly-passed
+ * one for a portability rule rather than a browser-shaped rule.
  *
  * Exported so the list is CHECKABLE rather than folklore: `fence-blank.test.ts`
  * asserts every entry here is a real file that actually calls
@@ -194,6 +265,7 @@ export function moduleSources(
  * knows.
  */
 export const MODULE_WALKER_USERS = {
+	'actions.test.ts': { includeServer: true },
 	'components/a11y.test.ts': { includeServer: true },
 	'doc-listeners.test.ts': { includeServer: true },
 	'menu-dom.test.ts': { includeServer: true },
@@ -201,5 +273,10 @@ export const MODULE_WALKER_USERS = {
 	'placement.test.ts': { includeServer: false },
 	'roving.test.ts': { includeServer: true },
 	'state/defer.test.ts': { includeServer: true },
+	// The `PANEL_ROVE_SELECTOR` composition fence: it reads a module-private
+	// constant's SOURCE, because what is being fenced is the shape of the
+	// declaration (composed from `ROVE_BUTTON_SELECTOR`, not re-spelled), which
+	// no behavioural test can observe.
+	'state/panel.test.ts': { includeServer: false },
 	'surface.test.ts': { includeServer: false }
 } as const satisfies Record<string, { includeServer: boolean }>;

@@ -17,6 +17,7 @@ import {
 	targetBandRect
 } from './table-handles';
 import { TABLE_BUBBLE_HEIGHT_PX } from './placement';
+import type { Editor } from '@tiptap/core';
 
 function makeTable(rows: number, cols: number): HTMLTableElement {
 	const table = document.createElement('table');
@@ -942,5 +943,79 @@ describe('headerPressedState', () => {
 		expect(
 			caretHeaderPressedState({ isDestroyed: true, state: { selection: {} } } as never)
 		).toBeNull();
+	});
+});
+
+/**
+ * "Is this mergeable?" and "merge" must answer the same question.
+ *
+ * `mergeOrSplitEnabled` decides whether the bubble's Merge-or-split button is
+ * enabled; `mergeOrSplit` is what a click on it dispatches. They carried
+ * byte-identical copies of the `$anchorCell !== $headCell` test — the probe
+ * deciding enabled-ness on one side and the dispatch branching on the other — and
+ * a comment stating they "must match exactly" was the only thing keeping them
+ * aligned. Nothing checked it: each was tested separately, and no test asserted
+ * the pair, so changing one side to `>=` would have failed nothing.
+ *
+ * The two failure modes are both silent and both user-visible: a button that
+ * dispatches a no-op, or a working action rendered disabled.
+ */
+describe('mergeOrSplit and mergeOrSplitEnabled agree', () => {
+	/** An editor whose selection is a multi-cell or single-cell CellSelection. */
+	function makeSelectionEditor(cells: { from: number; to: number; anchor: number; head: number }) {
+		// A chainable double in the module's own idiom (see `mergedCellContext`):
+		// every command returns the chain, and `run()` is the terminal. `focus`
+		// is present because `focusedChain` opens with it.
+		const chain: Record<string, unknown> = {};
+		for (const name of ['focus', 'mergeCells', 'splitCell']) {
+			chain[name] = vi.fn(() => chain);
+		}
+		chain.run = vi.fn(() => true);
+		return {
+			chain: chain as Record<string, ReturnType<typeof vi.fn>>,
+			editor: {
+				isActive: (name: string) => name === 'table',
+				chain: () => chain,
+				state: {
+					selection: {
+						from: cells.from,
+						to: cells.to,
+						$anchorCell: cells.anchor,
+						$headCell: cells.head
+					}
+				},
+				view: { nodeDOM: () => null }
+			} as unknown as Editor
+		};
+	}
+
+	it('a single-cell CellSelection is enabled nowhere and merges nowhere', () => {
+		// The lockstep case: `$anchorCell === $headCell` with a non-collapsed
+		// selection. `mergeCells()` on it is a no-op, so the probe says no and the
+		// dispatch must not fire.
+		const { editor, chain } = makeSelectionEditor({ from: 1, to: 3, anchor: 2, head: 2 });
+		expect(mergeOrSplitEnabled(editor)).toBe(false);
+		// And the dispatch agrees — this is the assertion neither side had.
+		expect(mergeOrSplit(editor)).toBe(false);
+		// `mergeCells()` returns the chain and `.run()` is the terminal, so the
+		// spy that proves the dispatch happened is `mergeCells` itself.
+		expect(chain.mergeCells).not.toHaveBeenCalled();
+		expect(chain.splitCell).not.toHaveBeenCalled();
+	});
+
+	it('a multi-cell CellSelection is enabled and merges', () => {
+		const { editor, chain } = makeSelectionEditor({ from: 1, to: 5, anchor: 1, head: 3 });
+		expect(mergeOrSplitEnabled(editor)).toBe(true);
+		expect(mergeOrSplit(editor)).toBe(true);
+		expect(chain.mergeCells).toHaveBeenCalledTimes(1);
+		expect(chain.run).toHaveBeenCalledTimes(1);
+	});
+
+	it('neither side is a table', () => {
+		const { editor, chain } = makeSelectionEditor({ from: 0, to: 0, anchor: 0, head: 0 });
+		(editor as unknown as { isActive: (n: string) => boolean }).isActive = () => false;
+		expect(mergeOrSplitEnabled(editor)).toBe(false);
+		expect(mergeOrSplit(editor)).toBe(false);
+		expect(chain.mergeCells).not.toHaveBeenCalled();
 	});
 });

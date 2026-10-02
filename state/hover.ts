@@ -25,7 +25,7 @@ import {
 	resolveBubbleTarget
 } from '../menu-dom';
 import { HOVER_CLOSE_GRACE_MS } from '../placement';
-import { createTimeout } from './defer';
+import { createLatch, createTimeout } from './defer';
 import type { ContextMenuTarget } from './context-menu.svelte';
 
 export function createHoverTracker(opts: {
@@ -60,7 +60,7 @@ export function createHoverTracker(opts: {
 	// returned object after `destroy()` — without the latch, one more move
 	// re-arms both timers and the hover-open callback then drives
 	// `openContextMenu`/`closeMenu` on a destroyed bubble store.
-	let destroyed = false;
+	const latch = createLatch();
 
 	/**
 	 * What is under the pointer at the tracked position, or `null` when there
@@ -212,7 +212,7 @@ export function createHoverTracker(opts: {
 		// Teardown latch — `destroy()` below stays reachable on the returned
 		// object, and one more pointermove would otherwise re-arm both timers
 		// and drive `openContextMenu`/`closeMenu` on a destroyed bubble store.
-		if (destroyed) return;
+		if (!latch.guard()) return;
 		// The cheap gate FIRST, before `composedElementFromEvent`.
 		//
 		// This listener is on `window`, so it sees every pointermove on the page.
@@ -262,10 +262,19 @@ export function createHoverTracker(opts: {
 	// as well as clearing, matching `tooltip.destroy()` (a `showTipFor`
 	// reaching a destroyed tooltip would re-arm its timer). Idempotent.
 	function destroy() {
-		destroyed = true;
-		clearTimers();
-		// `destroy`, not `clear`: the module-level `destroyed` flag above guards
-		// the pointer entry points, and these two latch independently so a
+		// `close()` before the releases, not after: the releases are what make
+		// this a teardown, and a guard set afterwards would leave the window in
+		// which a queued pointermove could re-arm the timers this call is
+		// clearing. (The inverse order is `panel.svelte.ts`'s — there the latch
+		// is deliberately LAST, because `closeMenu()` dispatches hooks that must
+		// still run. Order follows what has to happen, not what the latch wants.)
+		latch.close();
+		// `destroy`, not `clear`, and NOT `clearTimers()` first: `clearTimers` is
+		// `clearHover()` + `clearGrace()`, and both timers' `destroy()` already
+		// clears them. Calling all four was a redundant second clear — the
+		// `upload.svelte.ts` teardown records having removed the same shape.
+		//
+		// `destroy` rather than `clear` because these latch independently, so a
 		// callback already queued when teardown ran cannot fire either.
 		hoverTimer.destroy();
 		closeGraceTimer.destroy();

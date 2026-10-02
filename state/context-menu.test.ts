@@ -349,6 +349,74 @@ describe('context-menu state', () => {
 			expect(s.contextMenu).toBeNull();
 		});
 
+		it('repositioning an ELEMENT bubble reads the anchor rect ONCE per frame', () => {
+			// The same rule as the text path above, on the path that had none.
+			//
+			// `anchorIsVisible`'s parameter was typed `SelectionGeometry | null`, so
+			// the text caller could thread its one `coordsAtPos` read through both
+			// decisions while the element caller had nowhere to put its rect and
+			// re-read `activeContextEl.getBoundingClientRect()` inside the
+			// visibility check and again for the placement. That is three forced
+			// layouts a frame — on every scroller on the page, for as long as a
+			// link or image bubble is open — and the asymmetry was the defect, not
+			// the count.
+			//
+			// Counted per ELEMENT, because "the total is small" is satisfiable by a
+			// change that traded one read for another.
+			const container = document.createElement('div');
+			container.getBoundingClientRect = () =>
+				({ top: 0, left: 0, right: 500, bottom: 500, width: 500, height: 500 }) as DOMRect;
+			let containerReads = 0;
+			const originalContainerRect = container.getBoundingClientRect;
+			container.getBoundingClientRect = (() => {
+				containerReads++;
+				return originalContainerRect.call(container);
+			}) as never;
+
+			let anchorReads = 0;
+			const anchor = document.createElement('a');
+			anchor.setAttribute('href', 'https://example.com');
+			anchor.getBoundingClientRect = (() => {
+				anchorReads++;
+				return { top: 40, left: 10, right: 90, bottom: 56, width: 80, height: 16 } as DOMRect;
+			}) as never;
+			// In the tree, all the way up: `repositionContextMenu` closes a
+			// DETACHED anchor before it reads a rect, and `isDetached` is
+			// `!isConnected` — so a container that was never appended would measure
+			// zero reads for a reason that has nothing to do with what is under
+			// test.
+			document.body.append(container);
+			container.append(anchor);
+
+			const s = makeState({ getContainerEl: () => container });
+			s.openContextMenu('link', anchor);
+			anchorReads = 0;
+			containerReads = 0;
+
+			s.repositionContextMenu();
+			// ONE anchor read for two decisions (visible? where?), and ONE
+			// container read for the clipping test.
+			expect(anchorReads, 'the anchor rect is taken once and shared').toBe(1);
+			expect(containerReads, 'and the container rect once').toBe(1);
+
+			// The non-vacuity half: a bubble that actually MOVES still reads once.
+			anchor.getBoundingClientRect = (() => {
+				anchorReads++;
+				return { top: 90, left: 10, right: 90, bottom: 106, width: 80, height: 16 } as DOMRect;
+			}) as never;
+			anchorReads = 0;
+			const beforeMove = s.contextMenu?.y;
+			s.repositionContextMenu();
+			expect(anchorReads, 'a real move does not re-read either').toBe(1);
+			// The placement came from the ONE read: the anchor moved 50px down,
+			// so the bubble did too. Asserting the relation rather than a literal
+			// because which edge `y` names depends on the flip, and the flip is
+			// `placement.test.ts`'s subject, not this fence's.
+			expect(s.contextMenu?.y).not.toBe(beforeMove);
+			expect(s.contextMenu?.y).toBeGreaterThan((beforeMove ?? 0) + 40);
+			container.remove();
+		});
+
 		it('repositioning a text bubble reads the selection coords ONCE per frame', () => {
 			// `repositionContextMenu` runs from the capture-phase window
 			// scroll/resize bundle, so it is once per frame for as long as a text
@@ -690,6 +758,72 @@ describe('context-menu state', () => {
 		expect(s.contextLinkUrl).toBe('https://b');
 	});
 
+	it('openLinkForm resolves false when it declines or is superseded', async () => {
+		// The RETURN is the fence for the supersede check living inside the
+		// function rather than at its callers. `openLinkForm` has two early
+		// returns above the `++linkFormEpoch` that takes its ticket
+		// (`destroyed`, `getReadonly()`), so "whatever the counter holds after
+		// the call" is not reliably this open's ticket — the `editLink` caller
+		// used to read it back that way and could inherit the PREVIOUS open's.
+		// `false` makes that unrepresentable rather than merely guarded.
+		const editor = {
+			getAttributes: () => ({}),
+			isActive: () => false,
+			state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => '' } }
+		} as never;
+
+		// Declined in readonly.
+		const ro = makeState({ getEditor: () => editor, getReadonly: () => true });
+		await expect(ro.openLinkForm('https://x', 'replace')).resolves.toBe(false);
+
+		// Won.
+		const ok = makeState({ getEditor: () => editor });
+		await expect(ok.openLinkForm('https://x', 'replace')).resolves.toBe(true);
+
+		// Superseded: `a` takes a ticket, `b` bumps it, `a` settles second.
+		const s = makeState({ getEditor: () => editor });
+		const a = s.openLinkForm('https://a', 'replace');
+		const b = s.openLinkForm('https://b', 'replace');
+		await expect(Promise.all([a, b])).resolves.toEqual([false, true]);
+	});
+
+	it('a link-form open still awaiting its tick cannot focus after destroy()', async () => {
+		// The `linkFormEpoch++` in `destroy()`, which the sibling guard in
+		// `find.svelte.ts` already had.
+		//
+		// It was passing by ACCIDENT: `destroy()` clears `contextLinkOpen`
+		// indirectly, through `setMenu(null)` → `closeSubordinateForms()`, and the
+		// post-tick `if (!contextLinkOpen)` check happened to notice. That couples
+		// "may not focus itself after teardown" to an unrelated function's field
+		// list — so this test alone does NOT fence the epoch. The positive half
+		// that does is the epoch's own reach: an open that has already passed
+		// `setMenu`/the flag writes and is parked on the tick must not reach its
+		// focus call.
+		//
+		// So drive it through the path where the flag is NOT what stops the
+		// continuation: open, let the seeding land, then destroy, and assert the
+		// input was never focused at all.
+		const input = document.createElement('input');
+		const textInput = document.createElement('input');
+		const urlFocus = vi.spyOn(input, 'focus');
+		const textFocus = vi.spyOn(textInput, 'focus');
+		const editor = {
+			getAttributes: () => ({}),
+			isActive: () => false,
+			state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => '' } }
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		s.contextLinkInput = input;
+		s.contextLinkTextInput = textInput;
+		const opening = s.openLinkForm('', 'replace');
+		s.destroy();
+		await opening;
+		expect(urlFocus).not.toHaveBeenCalled();
+		expect(textFocus).not.toHaveBeenCalled();
+		// And it reported the decline rather than claiming a win.
+		await expect(opening).resolves.toBe(false);
+	});
+
 	it('panelHooks wiring: toolbar-opened link form seeds + focuses, close refocuses', async () => {
 		const input = document.createElement('input');
 		const focus = vi.spyOn(input, 'focus');
@@ -829,6 +963,91 @@ describe('context-menu state', () => {
 		document.body.appendChild(img);
 		s.openContextMenu('image', img);
 		expect(s.linkHref).toBe('');
+	});
+
+	it('clears linkHref for a TEXT target too, not just an image one', () => {
+		// The image half of this was fixed; the text and table halves were not.
+		// `linkHref` is deliberately NOT reset by the `setMenu` funnel (the
+		// toolbar-opened form reads it directly), so the selection paths that
+		// open a non-link menu have to clear it themselves — exactly as
+		// `openContextMenu` does for `image`. They did not, so:
+		//   hover a link → bubble closes → user selects plain text
+		// left `linkHref` at the PREVIOUS link's URL, and `ContextBubble`'s
+		// `liveHref` / `unsafeOpen` then gated the text bubble's Open and Copy
+		// actions on an unrelated link. Latent today only because the shipped
+		// `text.edit` list omits `open` — and `'open'` is the FIRST entry of both
+		// `link.edit` and `image.edit`, so one config line arms it.
+		const s = makeState();
+		const a = document.createElement('a');
+		a.getAttribute = (name: string) => (name === 'href' ? 'https://old.example' : null);
+		document.body.appendChild(a);
+		s.openContextMenu('link', a);
+		expect(s.linkHref).toBe('https://old.example');
+
+		// A text target with a live selection and a caret.
+		const editor = {
+			isActive: () => false,
+			view: { coordsAtPos: () => ({ left: 10, top: 20, bottom: 40 }) },
+			state: { selection: { from: 0, to: 4, empty: false, $from: {} }, doc: {} }
+		} as never;
+		const live = makeState({ getEditor: () => editor });
+		live.openContextMenu('link', a);
+		expect(live.linkHref).toBe('https://old.example');
+		live.refreshContextMenu();
+		expect(live.contextMenu?.type, 'the text bubble opened').toBe('text');
+		expect(live.linkHref, 'and it carries no leftover link URL').toBe('');
+		document.body.replaceChildren();
+	});
+
+	it('seeds the form and the mirror from the SAME source when they disagree', async () => {
+		// Two fields describe "the link's URL" and used opposite precedence on the
+		// same two inputs:
+		//
+		//   linkHref       = editorHref || seedHref                        (mark wins)
+		//   contextLinkUrl = ... || seedHref || editorHref                (seed wins)
+		//
+		// `editorHref` is the DOCUMENT's link mark; `seedHref` is the anchor
+		// ELEMENT's `href` attribute. They diverge whenever a sanitising renderer
+		// has rewritten one — and the 188-line comment at :193 enumerates two
+		// WRITERS in detail without noticing that the two SEEDS were ordered
+		// against each other.
+		//
+		// The consequence: `linkHref` (which feeds `ContextBubble`'s `liveHref`
+		// and its `unsafeOpen` gate) and `contextLinkUrl` (the bound `<input>`,
+		// i.e. what gets COMMITTED) were different strings. The form is the only
+		// place the user can see the divergence before committing it over the
+		// correct value.
+		//
+		// The mark is the right winner for BOTH: the form wraps/edits the
+		// document's link mark, so the input must show what the document
+		// currently holds — which is also what the next commit will write.
+		const editor = {
+			getAttributes: () => ({ href: 'https://mark.example/doc' }),
+			isActive: () => true,
+			state: { selection: { from: 0, to: 4, empty: false }, doc: { textBetween: () => 'Docs' } }
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		// A stale anchor attribute — what a sanitising renderer leaves behind.
+		await s.openLinkForm('https://stale-attr.example', 'replace');
+		expect(s.linkHref, 'the mirror reads the mark').toBe('https://mark.example/doc');
+		expect(
+			s.contextLinkUrl,
+			'and the committed field reads the SAME string, not the stale attribute'
+		).toBe(s.linkHref);
+	});
+
+	it('falls back to the seed when the document carries no link mark', async () => {
+		// The non-vacuity half: if the mark is empty the seed must still win, or
+		// "prefer the mark" would blank the field.
+		const editor = {
+			getAttributes: () => ({}),
+			isActive: () => false,
+			state: { selection: { from: 0, to: 0, empty: true }, doc: { textBetween: () => '' } }
+		} as never;
+		const s = makeState({ getEditor: () => editor });
+		await s.openLinkForm('https://seed.example', 'replace');
+		expect(s.linkHref).toBe('https://seed.example');
+		expect(s.contextLinkUrl).toBe('https://seed.example');
 	});
 
 	it('tracks an existing link on a text selection', async () => {

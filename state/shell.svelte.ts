@@ -79,7 +79,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		getPanel: () => panel,
 		getHeaderHeight: opts.getHeaderHeight
 	});
-	const unsubFind = panel.setPanelHooks(find.panelHooks);
+	panel.setPanelHooks(find.panelHooks);
 
 	const bubble = createContextMenuState({
 		getEditor,
@@ -96,7 +96,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	});
 	// Canonical hook wiring (uniform with find.panelHooks): the bubble exposes
 	// panelHooks; the shell is the only wiring site.
-	const unsubBubble = panel.setPanelHooks(bubble.panelHooks);
+	panel.setPanelHooks(bubble.panelHooks);
 
 	// Readonly host mirror: onFindOpen fires on find-bar transitions only while
 	// readonly (the view page blurs surrounding chrome while the bar is up;
@@ -108,7 +108,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// one of the five `setPanelHooks` calls with an `onClose` at all, so the two
 	// copies are also the only place the symmetry is visible.
 	const findMirrorApplies = (id: MenuId) => id === 'find' && getReadonly();
-	const unsubFindMirror = panel.setPanelHooks({
+	panel.setPanelHooks({
 		onOpen: (id) => {
 			if (findMirrorApplies(id)) opts.onFindOpen?.(true);
 		},
@@ -128,7 +128,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// Re-opening the grid starts with a fresh hover: the hover survives the
 	// panel being closed (Escape mid-hover), and the old $effect used to
 	// reset it on open.
-	const unsubTable = panel.setPanelHooks({
+	panel.setPanelHooks({
 		onOpen: (id) => {
 			if (id === 'table') tableGrid.tableHover = null;
 		}
@@ -140,7 +140,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// HOOK, not an `$effect` in Editor.svelte watching `panel.openMenu` and
 	// writing it, which docs/editor.md explicitly forbids (the slot is the
 	// single source of truth; a hook cannot be bypassed).
-	const unsubCtxGuard = panel.setPanelHooks({
+	panel.setPanelHooks({
 		onOpen: (id) => {
 			if (isCtxPaletteMenu(id) && !getMenus().enabled) panel.closeMenu();
 		}
@@ -178,17 +178,23 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	};
 
 	function destroy() {
-		panel.closeMenu();
 		bubble.close();
-		unsubFind();
-		unsubBubble();
-		unsubFindMirror();
-		unsubTable();
-		unsubCtxGuard();
-		// Reset the slot + hover so a remounted host never inherits a stale
-		// open panel or preview. `panel.destroy()` then drops the trigger map
-		// and both hook registries, so the fan-out below is the only teardown
-		// path and a registration that forgets its disposer fails loudly.
+		// Reset the slot + hover so a remounted host never inherits a stale open
+		// panel or preview. `panel.destroy()` then drops the trigger map and both
+		// hook registries, so the fan-out below is the only teardown path.
+		//
+		// The five `unsub*()` calls this used to make are GONE, and not because
+		// the hooks are cheap to leave behind — `panel.setPanelHooks` now owns its
+		// own disposers and drains them, so a registration can no longer be
+		// forgotten because there is nothing for the caller to forget. This file
+		// had claimed the opposite ("a registration that forgets its disposer
+		// fails loudly") while holding five disposers by name, which is the
+		// enumeration the panel now does itself.
+		//
+		// And `panel.closeMenu()` is no longer called first: `panel.destroy()` runs
+		// `closeMenu()` itself, on the way out and BEFORE the registries are
+		// emptied, which is the ordering its own docstring argues is load-bearing.
+		// Calling it here as well ran the whole close choreography twice.
 		tableGrid.destroy();
 		toolbar.destroy();
 		bubble.destroy();

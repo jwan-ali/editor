@@ -43,6 +43,26 @@
 	 * module stylesheet. Both read this file's markup, so both now cover every
 	 * caller at once — which is the other reason the chrome belongs in one place
 	 * rather than in a snippet each caller re-spells.
+	 *
+	 * ## Why it also absorbs `Toolbar` and `FindPanel`
+	 *
+	 * The class being a PARAMETER is what let those two in: the toolbar's buttons
+	 * are `.ed-tbb` square icon buttons and the find bar's are `.ed-ftgl`/ghost
+	 * toggles, each with its own `:hover` / `.is-on` / `:focus-visible` rules
+	 * including the forced-colors fallbacks — so neither could just reuse the
+	 * other's markup. What they each re-spelled instead was the MIRROR: the
+	 * `class:is-on` and `aria-pressed` pair, written by hand at every site, which
+	 * is the one thing that has to agree by construction.
+	 *
+	 * So this widened to take `iconContent` (a glyph swap, or a text child), an
+	 * `ariaKeyShortcuts`, and an optional `icon` — the three things the callers
+	 * needed that the original four did not model. It is deliberately NOT widened
+	 * to absorb every `TipWrap`-wrapped button in the module: a component that
+	 * takes eleven optional props to cover six call sites is the
+	 * "component with eleven boolean props" trap `BubbleShell` documents, and
+	 * the sites that carry a TEXT CHILD and no pressed state (the link card's
+	 * actions, find's Replace / Replace all) are a different contract rather than
+	 * a variant of this one. Those keep their bespoke markup.
 	 */
 	let {
 		/** The button's own class, which owns its size and hover treatment. */
@@ -66,8 +86,37 @@
 		 * now gets it from here.
 		 */
 		reason = null,
-		/** The glyph. */
-		icon: Icon,
+		/**
+		 * The glyph. Optional when `iconContent` is supplied.
+		 *
+		 * Aliased to `Icon` in the destructure below — that is NOT a style choice,
+		 * it is the whole reason the buttons render at all. Svelte treats a
+		 * lowercase tag as an HTML ELEMENT, so `<icon>` produced
+		 * `<icon aria-hidden="true" class="ed-ic"></icon>` in the DOM: an unknown
+		 * element with no children, which is an empty square. Every control using
+		 * this component lost its glyph, and nothing failed — the button still had
+		 * its `aria-label` and its tooltip, so both the a11y fence and the tooltip
+		 * tests passed while every icon in the toolbar and the find bar was blank.
+		 *
+		 * Capitalising the binding is what makes Svelte compile the reference as a
+		 * component. The PROP name stays `icon`, so no caller changes; and
+		 * `IconToggle.test.ts` asserts an `<svg>` is actually in the DOM, which is
+		 * the positive half the old arrangement could not have satisfied.
+		 */
+		icon: Icon = undefined,
+		/** A glyph swap or a text child, rendered INSTEAD of `icon`. */
+		iconContent = undefined,
+		/** The `kbd` chip's sibling on the button itself — `aria-keyshortcuts`. */
+		ariaKeyShortcuts = undefined,
+		/**
+		 * `aria-busy` on the disabled PROXY — a control disabled because work is IN
+		 * PROGRESS rather than unavailable (the toolbar's Image button while
+		 * uploading). It is a `TipWrap` prop, forwarded rather than re-modelled:
+		 * the proxy is the only element AT can see once the inner button leaves
+		 * the tab order, so a busy state announced on the inner button describes
+		 * an element nothing can reach.
+		 */
+		busy = false,
 		/** The glyph's own class — `.ed-ic-s` for the small toggles. */
 		iconClass = 'ed-ic',
 		onclick
@@ -79,7 +128,10 @@
 		pressed?: boolean;
 		disabled?: boolean;
 		reason?: string | null;
-		icon: Component;
+		icon?: Component;
+		iconContent?: import('svelte').Snippet;
+		ariaKeyShortcuts?: string;
+		busy?: boolean;
 		iconClass?: string;
 		onclick: () => void;
 	} = $props();
@@ -87,7 +139,7 @@
 	const tipText = $derived(reason ?? tip ?? label);
 </script>
 
-<TipWrap tip={tipText} {kbd} {disabled} {label} {pressed}>
+<TipWrap tip={tipText} {kbd} {disabled} {label} {pressed} {busy}>
 	<button
 		type="button"
 		class={className}
@@ -95,8 +147,12 @@
 		{disabled}
 		aria-label={label}
 		aria-pressed={pressed}
+		aria-keyshortcuts={ariaKeyShortcuts}
 		{onclick}
 	>
-		<Icon class={iconClass} aria-hidden="true"></Icon>
+		{#if iconContent}{@render iconContent()}{:else if Icon}<Icon
+				class={iconClass}
+				aria-hidden="true"
+			/>{/if}
 	</button>
 </TipWrap>

@@ -15,6 +15,7 @@
 	import type { FindState } from '../state/find.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
+	import TextField from './TextField.svelte';
 	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import PanelShell from './PanelShell.svelte';
 	import TipWrap from './TipWrap.svelte';
@@ -40,6 +41,12 @@
 	// `aria-describedby` never wired. `LinkForm` and `ImageForm` both get this
 	// right; the find bar was the odd one out.
 	const formIds = createFormIds('ed-find');
+	// Two ids, not one: `TextField` renders the `<label for>` that pairs with
+	// them, so each field needs its own. They come from THIS panel's allocator,
+	// beside the `errorId` its `aria-describedby` names — so a label, a field and
+	// a description can never come from two different generators.
+	const inputId = $derived(formIds.id('input'));
+	const replaceInputId = $derived(formIds.id('replace-input'));
 	const errorId = $derived(formIds.id('error'));
 
 	// Navigation/replace buttons share one disabled state (no results).
@@ -100,44 +107,55 @@
      kbd and direction. They are wrapped in TipWrap (not bare buttons) so a
      disabled stepper still exposes its tip and label to the keyboard. -->
 {#snippet stepper(label: string, kbd: string, Icon: Component, action: () => void)}
-	<TipWrap tip={label} {kbd} disabled={navDisabled} {label}>
-		<button
-			type="button"
-			class={GHOST_BTN}
-			aria-label={label}
-			disabled={navDisabled}
-			onclick={action}
-		>
-			<Icon class="ed-ic" aria-hidden="true"></Icon>
-		</button>
-	</TipWrap>
+	<!-- `IconToggle` with NO `pressed`, which is how it says "not a toggle" —
+	     no `aria-pressed`, no `is-on`, per the component's contract. The bare
+	     `TipWrap` + button this replaces carried the same pair by hand, and a
+	     stepper is not a toggle, so the pair had to be *omitted* correctly at
+	     every site rather than mirrored. The wrapper stays (not a bare button) so
+	     a disabled stepper still exposes its tip and label to the keyboard. -->
+	<IconToggle class={GHOST_BTN} {label} {kbd} icon={Icon} onclick={action} disabled={navDisabled} />
 {/snippet}
 
 <PanelShell {panel} role="dialog" label="Find and replace" extraClass="ed-panel--find">
 	<div class="ed-row ed-gap">
 		<span class="ed-lead" aria-hidden="true"><Search class="ed-ic ed-dim"></Search></span>
 		<div class="ed-findbox ed-grow">
-			<input
-				bind:this={find.findInput}
+			<!-- `TextField`, and the reason it is worth routing both inputs
+			     through it: the hand-written pair this replaced applied
+			     `{...PLAIN_TEXT_INPUT_ATTRS}` + `class="ed-in"` by hand twice and
+			     carried NO `<label for>` at all, so both fields were named by
+			     `aria-label` alone — which is the pre-mount fallback, correct only
+			     until the id exists. The visible `<label>` is what takes over after
+			     mount, so without it there was no label element for either field.
+
+			     That is the same shape of gap `TextField`'s own docstring records
+			     for the three forms that DID route through it: the field ids come
+			     from this panel's `createFormIds('ed-find')`, so the label and the
+			     `aria-describedby` target cannot come from two allocators. -->
+			<TextField
+				id={inputId}
+				label="Find"
+				bind:input={find.findInput}
 				bind:value={find.findTerm}
 				placeholder="Find…"
-				aria-label="Find"
-				aria-invalid={find.findPatternError ? true : undefined}
-				aria-describedby={find.findPatternError ? errorId : undefined}
-				{...PLAIN_TEXT_INPUT_ATTRS}
-				class="ed-in"
-				oninput={(e) => {
-					// Two writers, two directions — both required:
-					// `bind:value` above owns state → DOM (seeding the term from
-					// the selection on open, clearing it on close), and this
-					// handler owns DOM → state + the extension sync. The bound
-					// setter is a bare state write (see `find.svelte.ts`), so
-					// dropping this would silently desync the extension with no
-					// error. Read `e.currentTarget.value`, not the bound state:
-					// the binding flushes async, so the state can still be the
-					// previous keystroke. Debounced — a large document must not
-					// pay a full scan per keystroke.
-					find.findTerm = e.currentTarget.value;
+				attrs={PLAIN_TEXT_INPUT_ATTRS}
+				invalid={find.findPatternError}
+				describedBy={find.findPatternError ? errorId : undefined}
+				oninput={(value) => {
+					// TWO writers, two directions — both required, and neither is
+					// `TextField`'s business to reconcile:
+					// `bind:value` owns state → DOM (seeding the term from the
+					// selection on open, clearing it on close), and this handler
+					// owns DOM → state + the extension sync. The bound setter is a
+					// bare state write (see `find.svelte.ts`), so dropping this would
+					// silently desync the extension with no error.
+					//
+					// Reading the EVENT value was the load-bearing half and is now
+					// the parameter's whole job: `TextField`'s `oninput` hands over
+					// `e.currentTarget.value`, because the binding flushes async and
+					// the bound state can still be the previous keystroke. Debounced —
+					// a large document must not pay a full scan per keystroke.
+					find.findTerm = value;
 					find.applyFindTermDebounced();
 				}}
 				onkeydown={(e) => findInputKeys(e, false)}
@@ -204,21 +222,25 @@
 		{#if !readonly}
 			{@const replaceLabel = 'Toggle replace'}
 			<span class="ed-lead">
-				<button
-					type="button"
+				<!-- `IconToggle` with the glyph as an `iconContent` swap, so the
+				     mirror (`class:is-on` ↔ `aria-pressed`) stays structural. This
+				     button was one of the three that shipped `aria-pressed` with no
+				     `is-on` at all — the pairing fence in `a11y.test.ts` now covers
+				     it because the pair is written once, here. -->
+				<IconToggle
 					class={GHOST_BTN}
-					class:is-on={find.findReplaceOpen}
-					aria-label={replaceLabel}
-					aria-pressed={find.findReplaceOpen}
-					data-tip={replaceLabel}
+					label={replaceLabel}
+					pressed={find.findReplaceOpen}
 					onclick={() => (find.findReplaceOpen = !find.findReplaceOpen)}
 				>
-					{#if find.findReplaceOpen}
-						<ChevronUp class="ed-ic" aria-hidden="true"></ChevronUp>
-					{:else}
-						<ChevronDown class="ed-ic" aria-hidden="true"></ChevronDown>
-					{/if}
-				</button>
+					{#snippet iconContent()}
+						{#if find.findReplaceOpen}
+							<ChevronUp class="ed-ic" aria-hidden="true"></ChevronUp>
+						{:else}
+							<ChevronDown class="ed-ic" aria-hidden="true"></ChevronDown>
+						{/if}
+					{/snippet}
+				</IconToggle>
 			</span>
 		{/if}
 		<span class="ed-grow" aria-hidden="true"></span>
@@ -245,19 +267,18 @@
 			<span class="ed-lead" aria-hidden="true"
 				><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span
 			>
-			<input
+			<!-- The replace half, same component and the same two-writer split:
+			     `bind:value` owns state → DOM, `oninput` owns DOM → state. `ed-grow`
+			     rides on the `class` prop because the field is the flexible one in
+			     this row, and `TextField`'s default is `ed-in` alone. -->
+			<TextField
+				id={replaceInputId}
+				label="Replace with"
 				bind:value={find.findReplaceTerm}
 				placeholder="Replace…"
-				aria-label="Replace with"
-				{...PLAIN_TEXT_INPUT_ATTRS}
+				attrs={PLAIN_TEXT_INPUT_ATTRS}
 				class="ed-in ed-grow"
-				oninput={(e) => {
-					// Same two-writer split as the find input above:
-					// `bind:value` owns state → DOM, this owns DOM → state +
-					// the extension sync, and reads the event value because the
-					// binding flush is async.
-					find.setReplaceTerm(e.currentTarget.value);
-				}}
+				oninput={(value) => find.setReplaceTerm(value)}
 				onkeydown={(e) => findInputKeys(e, true)}
 			/>
 			<TipWrap

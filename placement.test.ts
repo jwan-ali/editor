@@ -15,6 +15,8 @@ import {
 	getViewport,
 	HOVER_CLOSE_GRACE_MS,
 	REPOSITION_EPSILON_PX,
+	rectMidX,
+	rectMidY,
 	scrollItemIntoContainer,
 	SLASH_POPUP_Z_INDEX,
 	TABLE_BUBBLE_HEIGHT_PX,
@@ -748,5 +750,100 @@ describe('reposition epsilon', () => {
 		// exported so the two cannot drift into different values — and so it is
 		// not an inline `0.5` in either file again.
 		expect(REPOSITION_EPSILON_PX).toBe(0.5);
+	});
+});
+
+/**
+ * "What is this rect's midpoint" has ONE spelling in the module.
+ *
+ * Nine sites across six files once answered it in-line, in four different
+ * shapes, and none of them was wrong — so a future in-line spelling compiles,
+ * type-checks and passes every other test here. The rule therefore has to be
+ * WALKED, not asserted per value.
+ *
+ * The four shapes, all of which this fence must catch:
+ *
+ *   1. `left + width / 2`
+ *   2. `(left + right) / 2`
+ *   3. `top + (bottom - top) / 2`
+ *   4. `top + height / 2`
+ *
+ * Shape 4 is why the non-vacuity half matters here. An earlier version of this
+ * fence banned three shapes and its own "fails on what it bans" test asserted
+ * those same three — so the FOURTH shape matched no arm, the fence walked
+ * `table-handles.ts`, and reported zero offenders while
+ * `y: cell.rect.top + cell.rect.height / 2` sat live in it. A fence whose
+ * non-vacuity test enumerates the same list as the fence has one list's worth
+ * of coverage no matter how many arms it has.
+ */
+describe('rect midpoint arithmetic is reached through the shared helpers', () => {
+	const SELF = 'placement.test.ts';
+
+	/** Every in-line midpoint spelling, as a regex per shape. */
+	const MIDPOINT_SHAPES: readonly { name: string; re: RegExp }[] = [
+		{ name: 'left + width / 2', re: /\bleft\s*\+\s*[A-Za-z_$][\w$.]*\.?width\s*\/\s*2/ },
+		{
+			name: '(left + right) / 2',
+			re: /\(\s*[A-Za-z_$][\w$.]*\.left\s*\+\s*[A-Za-z_$][\w$.]*\.right\s*\)\s*\/\s*2/
+		},
+		{
+			name: 'top + (bottom - top) / 2',
+			re: /\+\s*\(\s*[A-Za-z_$][\w$.]*\s*-\s*[A-Za-z_$][\w$.]*\s*\)\s*\/\s*2/
+		},
+		// The shape the previous fence could not see. `top + height / 2` matches
+		// neither arm 1 (which requires the literal token `left`) nor arm 3
+		// (which requires parenthesised subtraction).
+		{ name: 'top + height / 2', re: /\btop\s*\+\s*[A-Za-z_$][\w$.]*\.?height\s*\/\s*2/ }
+	];
+
+	it('rectMidX answers both rect shapes, and never NaN', () => {
+		// Two shapes because the module genuinely passes two: a `DOMRect` (width
+		// present) and tiptap's edge-only `coordsAtPos` (no width). `left +
+		// undefined / 2` is `NaN`, which renders as `top: NaNpx` and silently
+		// hides the surface — the one outcome every helper here promises it
+		// cannot produce.
+		expect(rectMidX({ left: 100, width: 50, right: 150 })).toBe(125);
+		expect(rectMidX({ left: 100, right: 150 })).toBe(125);
+		// Degenerate: only a left edge. Falls back to `left`, not `NaN`.
+		expect(rectMidX({ left: 100 })).toBe(100);
+	});
+
+	it('rectMidY is the vertical midpoint of the edge pair', () => {
+		expect(rectMidY(50, 150)).toBe(100);
+		expect(rectMidY(50, 50)).toBe(50);
+	});
+
+	it('the fence finds no in-line midpoint anywhere in the module', () => {
+		const offenders: string[] = [];
+		for (const { rel, source } of walkModule('.ts')) {
+			// `placement.ts` owns the definition; the test files are blanked of
+			// comments first so this pattern cannot match the prose naming the rule.
+			if (rel === 'placement.ts' || rel === SELF) continue;
+			const code = blankSourceComments(source);
+			for (const [i, raw] of code.split('\n').entries()) {
+				for (const { name, re } of MIDPOINT_SHAPES) {
+					if (re.test(raw)) offenders.push(`${rel}:${i + 1} [${name}] ${raw.trim()}`);
+				}
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	it('the fence fails on every shape it is supposed to ban', () => {
+		// The non-vacuity half, and the lesson: this must assert a DIFFERENT set of
+		// inputs than the fence walks. An earlier version asserted the same three
+		// shapes the fence banned, so the fourth went uncovered on both sides.
+		const banned = (raw: string) => MIDPOINT_SHAPES.some(({ re }) => re.test(raw));
+		// One input per banned shape, including the one that slipped through.
+		expect(banned('x: cell.rect.left + cell.rect.width / 2,')).toBe(true);
+		expect(banned('x: (box.left + box.right) / 2,')).toBe(true);
+		expect(banned('const mid = top + (bottom - top) / 2;')).toBe(true);
+		expect(banned('y: cell.rect.top + cell.rect.height / 2,')).toBe(true);
+		// And the permitted forms, including the half-width arithmetic a clamp
+		// legitimately keeps (`rectMidX(rect) - width / 2` is a `clampLeft`
+		// round-trip, not a midpoint).
+		expect(banned('x: rectMidX(rect),')).toBe(false);
+		expect(banned('left = Math.max(gap, rectMidX(rect) - width / 2);')).toBe(false);
+		expect(banned('y: rectMidY(rect.top, rect.bottom),')).toBe(false);
 	});
 });

@@ -5,6 +5,7 @@ import { handleEscape, isNavKey, isRovingNavKey } from '../roving';
 import { liveEditor } from '../panel-focus';
 
 import { focusedChain } from '../menu-dom';
+import { createLatch } from './defer';
 export const TABLE_GRID_SIZE = 10;
 export const TABLE_GRID_CELLS = Array.from({ length: TABLE_GRID_SIZE }, (_, i) => i);
 
@@ -71,6 +72,46 @@ export function createTableGridState(
 	// never mutated field-wise. The NaN guard on `row`/`col` below is another
 	// reason not to hand a proxy to a value the grid may reject.
 	let tableHover = $state.raw<{ rows: number; cols: number } | null>(null);
+	// Teardown latch, the one the other eight stores in this directory carry.
+	// This file had a `destroy()` and no flag behind it, so every exported entry
+	// point stayed live afterwards — and the one that matters most is the
+	// editor-mutating one: a keydown landing after teardown still reached
+	// `focusedChain(editor).insertTable(...)` and wrote a table into the
+	// document. Nothing throws, nothing warns; the symptom is a table that
+	// appeared after the editor went away.
+	//
+	// It was reachable rather than theoretical: `TableGrid`'s cells are buttons
+	// and the panel slot tears down asynchronously, so a keydown in the frame
+	// after the unmount is ordinary. `surface.test.ts` fences the SHAPE, because
+	// a behavioural test would have to win a race to observe it.
+	const latch = createLatch();
+
+	/**
+	 * The ONE writer of `tableHover`, and the compare is load-bearing.
+	 *
+	 * `$state.raw` compares with `===`, so replacing the object with an equal
+	 * one still invalidates the signal — and `TableGrid.svelte` reads
+	 * `tableHover` in `highlighted`, `isActive` and `tabindex` for all 100
+	 * cells. There were two writers per cursor move: this store's keydown arm,
+	 * and the target cell's own `onfocus`, which `focusCell` triggers
+	 * synchronously by calling `.focus()`. Each wrote a FRESH literal with the
+	 * same values, so every arrow press invalidated twice.
+	 *
+	 * `TableHandles#setPreview` owns the same compare for the sibling
+	 * `$state.raw` field, which is why this is that shape and not a new idea.
+	 */
+	function setHover(rows: number, cols: number) {
+		if (!latch.guard()) return;
+		if (tableHover && tableHover.rows === rows && tableHover.cols === cols) return;
+		tableHover = { rows, cols };
+	}
+
+	/** Clear the cursor. A dedicated verb rather than `setHover(0, 0)`: a
+	 * reset to null is not a cursor position, and routing it through the
+	 * compare would invite a caller to "clear" by passing a value. */
+	function clearHover() {
+		tableHover = null;
+	}
 
 	/**
 	 * Insert the table for `cursor`, or for the pointer preview when the caller
@@ -96,10 +137,15 @@ export function createTableGridState(
 	 * and the preview IS the cursor.
 	 */
 	function insertTableFromGrid(cursor: { rows: number; cols: number } | null = null) {
+		// Before the preview is read, and the one place the latch is load-bearing:
+		// this is the only editor-MUTATING call in the state layer, so a
+		// post-teardown keydown would insert a table rather than merely write a
+		// stale highlight.
+		if (!latch.guard()) return;
 		const hover = cursor ?? tableHover;
 		// Always clear the preview — even when there is no editor — so a
 		// failed/early attempt never leaves a stale highlight.
-		tableHover = null;
+		clearHover();
 		const editor = liveEditor(getEditor());
 		if (!editor || !hover) return;
 		const { rows, cols } = hover;
@@ -117,6 +163,7 @@ export function createTableGridState(
 	}
 
 	function tableGridKeys(e: KeyboardEvent) {
+		if (!latch.guard()) return;
 		if (handleEscape(e, closeMenu, getOpenTriggerEl())) return;
 		if (e.key === 'Tab') {
 			closeMenu();
@@ -160,9 +207,10 @@ export function createTableGridState(
 					? clampCell(focusedRow)
 					: clampCell(tableHover?.rows ?? 1);
 				e.preventDefault();
-				const next = { rows: row, cols: e.key === 'Home' ? 1 : TABLE_GRID_SIZE };
-				tableHover = next;
-				focusCell(tableGridEl, next.rows, next.cols);
+				const nextRows = row;
+				const nextCols = e.key === 'Home' ? 1 : TABLE_GRID_SIZE;
+				setHover(nextRows, nextCols);
+				focusCell(tableGridEl, nextRows, nextCols);
 			}
 			return;
 		}
@@ -185,7 +233,7 @@ export function createTableGridState(
 		e.preventDefault();
 		const rr = dr !== 0 ? clampCell(curR + dr) : curR;
 		const cc = dc !== 0 ? clampCell(curC + dc) : curC;
-		tableHover = { rows: rr, cols: cc };
+		setHover(rr, cc);
 		focusCell(tableGridEl, rr, cc);
 	}
 
@@ -200,20 +248,29 @@ export function createTableGridState(
 			return tableHover;
 		},
 		set tableHover(v: { rows: number; cols: number } | null) {
+			if (!latch.guard()) return;
 			tableHover = v;
 		},
+		setHover,
+		clearHover,
 		insertTableFromGrid,
 		tableGridKeys,
 		/**
-		 * Release the preview and the bound element. The shell's `destroy()`
-		 * fanned out to toolbar/bubble/tooltip/find/panel but hand-wrote this
-		 * member's reset instead — so this was the one state in `state/` with
-		 * no disposer, and the moment it grew a timer the shell would have no
-		 * place to release it with no compile-time signal.
+		 * Release the preview and the bound element, then REFUSE every entry
+		 * point above. The shell's `destroy()` fanned out to
+		 * toolbar/bubble/tooltip/find/panel but hand-wrote this member's reset
+		 * instead — so this was the one state in `state/` with no disposer, and
+		 * the moment it grew a timer the shell would have had no place to
+		 * release it with no compile-time signal.
+		 *
+		 * LAST is the latch, and the order is the same one `panel.svelte.ts`
+		 * records: the resets above must run while the store is still live,
+		 * because `clearHover` is the mechanism doing the releasing.
 		 */
 		destroy() {
-			tableHover = null;
+			clearHover();
 			tableGridEl = null;
+			latch.close();
 		}
 	};
 }

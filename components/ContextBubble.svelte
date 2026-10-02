@@ -8,32 +8,30 @@
 	import type { PanelState } from '../state/panel.svelte';
 	import type { PaletteId } from '../constants';
 	import { createRafCoalescer } from '../state/raf-coalesce';
-	import { createTimeout } from '../state/defer';
 	import {
 		editorMenus,
 		isCopyAction,
+		isHrefGatedAction,
 		isToggleAction,
 		resolveMenuActions,
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import { isSafeHref } from '../link-url';
-	import {
-		bubbleFocusLatch,
-		handleBubbleKeys,
-		BUBBLE_CARD_ROVE_SELECTOR,
-		CONTENTEDITABLE_SELECTOR,
-		TEXT_FIELD_SELECTOR
-	} from '../roving';
-	import { focusEditor, resolveActiveEditor } from '../panel-focus';
-	import { COPY_FLASH_MS } from '../clipboard';
+	import { bubbleFocusLatch, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
+	import { makeEditorSeam } from '../panel-focus';
+	import { observeSize } from '../menu-dom';
+	import { createCopyFlash } from '../state/copy-flash.svelte';
 	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampCenter } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
 	import ImageForm from './ImageForm.svelte';
 	import BubbleLinkForm from './BubbleLinkForm.svelte';
+	import LinkPreviewCard from './LinkPreviewCard.svelte';
+	import PanelTrigger from './PanelTrigger.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import BubbleButton from './BubbleButton.svelte';
-	import { mergeOrSplitEnabled, caretHeaderPressedState } from '../table-handles';
+	import BubbleShell from './BubbleShell.svelte';
+	import { mergeOrSplitEnabled, caretHeaderPressedState, headerAxisFor } from '../table-handles';
 	import { settleActionResult } from '../actions';
 
 	let {
@@ -71,9 +69,38 @@
 	// not a seam. See `panel-focus.ts#resolveActiveEditor` for why the prop is the
 	// reactive edge and the getter the fallback rather than the pair being
 	// redundant.
-	const activeEditor = (): Editor | null => resolveActiveEditor(editor, getEditor);
-	// The value form, for the `$derived` dependency (see the prop's doc).
-	const rawEditor = $derived(editor);
+	// The pair, from one call — `makeEditorSeam` composes `resolveActiveEditor`
+	// with `makeFocusDocument`, and `TableHandles` builds the same two bindings
+	// separately. Two lines is not much, but it is not zero: this is where someone
+	// re-derives "the editor this surface was given", and the `editor ??
+	// getEditor()` precedence is the half that could be resolved one way here and
+	// the other way there.
+	//
+	// `rawEditor` used to sit here as well — a `$derived(editor)` the file's own
+	// comment justified as "the value form, for the `$derived` dependency". It was
+	// unnecessary: `editor` is a PROP, so it is already the tracked edge and
+	// `resolveActiveEditor` reads it directly. Four other `$derived`s in this file
+	// call `activeEditor()` with no alias at all. The prop's docstring is still
+	// right about `getEditor` being the UNTRACKED fallback; it was only ever wrong
+	// about needing a second spelling of the tracked half.
+	//
+	// `focusDocument`'s ORDER is the policy and now lives with it in
+	// `panel-focus.ts`: read liveness first (a `focusEditor` on a destroyed
+	// instance is a no-op, but passing one at all means the caller has to know
+	// that), then reclaim WITHOUT scrolling. A caller that wanted the caret
+	// visible would call `focusedChain` itself.
+	//
+	// Both wrapped, not just `editor`. Svelte's `state_referenced_locally`
+	// diagnostic fires on EITHER prop read at component top level, and it is a
+	// heuristic that does not know a function prop is already a live accessor —
+	// so `() => getEditor()` costs one arrow call to satisfy a rule the
+	// alternative violates for the OTHER argument anyway. Wrapping both keeps the
+	// pair symmetrical and means a host that swaps either PROP is honoured, which
+	// is what the warning is protecting.
+	const { activeEditor, focusDocument } = makeEditorSeam(
+		() => getEditor(),
+		() => editor
+	);
 
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
@@ -99,9 +126,7 @@
 	// VALUE; the getter stays as the fallback for a host that passes neither,
 	// which is what `TableHandles.activeEditor` already models.
 	const tableActions = $derived(
-		!readonly &&
-			bubble.contextMenu?.type === 'text' &&
-			(resolveActiveEditor(rawEditor, getEditor)?.isActive('table') ?? false)
+		!readonly && bubble.contextMenu?.type === 'text' && (activeEditor()?.isActive('table') ?? false)
 			? resolveMenuActions('table', false, menus)
 			: []
 	);
@@ -143,7 +168,32 @@
 		ctxHighlight: { id: 'ctxHighlight', icon: Highlighter }
 	};
 
+	// "May this target be OPENED", because the answer is needed in three places —
+	// the click guard, the button's `disabled`, and the tip that explains WHY it
+	// is disabled — and the first two had to agree or the button would render
+	// enabled and then silently do nothing (or the reverse: disabled while the
+	// registry would have allowed it). It is a `$derived` rather than a helper so
+	// all three read the same memoized value within a render.
+	//
+	// Paired with `hasTargetUrl`, which is the half that makes the answer mean
+	// something. `isSafeHref('')` is `false`, so `unsafeOpen` alone is `true` for a
+	// target with no url at all — "no url" and "an unsafe url" are different
+	// answers, and only the second one should disable anything. `isActionDisabled`
+	// reads both.
+	const hasTargetUrl = $derived(liveTargetUrl !== '');
 	const unsafeOpen = $derived(!isSafeHref(liveTargetUrl));
+	// The CARD's own answer, and it is a separate derived because it is a
+	// separate question: the preview card links to the LINK's href, while
+	// `liveTargetUrl` falls back to `src` for an image target (a card never
+	// shows for one, so the two coincide there — but "coincide" is not the same
+	// as "one derived").
+	//
+	// It exists because the template was calling `isSafeHref(liveHref)` directly,
+	// re-running the URL parser on every render of the card, and the comment
+	// above `unsafeOpen` claims all three of its readers share ONE memoized
+	// value within a render — a claim the fourth reader falsified. Memoize it
+	// here so the claim and the code are the same thing.
+	const safeLiveHref = $derived(isSafeHref(liveHref));
 	// `editLink` now comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
 	// that relabels it via `menus.link.edit` or overrides it through
@@ -225,13 +275,15 @@
 			bubbleW = r.width;
 			bubbleH = r.height;
 		}
-		if (!el || typeof ResizeObserver === 'undefined') return;
-		const ro = new ResizeObserver(() => {
-			if (bubble.contextMenuEl === el) scheduleMeasure(el);
+		// `observeSize` (`menu-dom.ts`) owns the guard and the release, so the
+		// identity check below is the only thing left here and it cannot drift from
+		// the teardown: there is no second statement that has to agree about which
+		// element the observer belongs to.
+		const release = observeSize(el, (observed) => {
+			if (bubble.contextMenuEl === observed) scheduleMeasure(observed);
 		});
-		ro.observe(el);
 		return () => {
-			ro.disconnect();
+			release();
 			// `cancel`, NOT `destroy`: this is a re-init (the effect re-runs on
 			// every content swap and on every open), and `destroy` is a
 			// permanent latch — one card↔form swap would leave the coalescer
@@ -300,40 +352,40 @@
 		} catch {
 			active = false;
 		}
-		bubble.linkHref = href;
-		bubble.contextLinkHasLink = Boolean(href || active);
+		// `adoptLinkMirror`, not two property assignments. The store used to
+		// export a `linkHref` setter and a `contextLinkHasLink` setter, which
+		// made this the module's THIRD writer to a field whose own docstring
+		// claims "two sources, two named writers" — and it took the opposite
+		// policy from one of them: `syncHrefFromAnchor` deliberately does not
+		// clear when the anchor cannot be read, while this site wants
+		// `markHref`'s `''` to land on a torn-down editor. The verb puts the
+		// choice in the file that documents both, and moves both fields at once
+		// because they always move together.
+		bubble.adoptLinkMirror(href, Boolean(href || active));
 		bubble.contextLinkOpen = false;
-		focusEditor(getEditor());
+		focusDocument();
 	}
 
 	function closeImageForm() {
 		bubble.contextImageAltOpen = false;
-		focusEditor(getEditor());
+		focusDocument();
 	}
 
-	// role="toolbar" implies arrow-key navigation (roving.ts is the single
-	// source): arrows move among the bubble buttons (horizontal toolbar, so
-	// Up/Down mirror Left/Right), Home/End jump to first/last, Escape closes
-	// and refocuses the document. Link-card actions use .ed-linkcard-act, so
-	// both selectors rove (roveFocus skips disabled/hidden itself, but lands
-	// on TipWrap proxies so disabled tips stay reachable).
+	// The keyboard contract itself moved to `BubbleShell`, which owns the
+	// `onkeydown` bridge for both floating surfaces — `role="toolbar"` implies
+	// arrow-key navigation, and `roving.ts` is the single source of the rules.
+	// What stayed here is the `keys` object it takes, and the one line of it that
+	// is this surface's decision rather than the shared one:
 	//
-	// `focusEditor` is the shared reclaim seam, and the callback is here rather
-	// than left to `bubble.close()`'s own `deferDocumentRefocus` because that
-	// deferral self-suppresses while this bubble is still mounted — Svelte
-	// unmounts asynchronously, so the deferred check runs too early and the
-	// caret would land on `<body>`. See `focusEditor`.
-	function bubbleKeys(e: KeyboardEvent) {
-		handleBubbleKeys(e, {
-			container: bubble.contextMenuEl,
-			close: () => bubble.close(),
-			focusDocument: () => focusEditor(getEditor()),
-			// The card is not the action row: it leads with the link, and the
-			// default selector has no `a` in it, so arrows walked the action
-			// buttons and skipped the URL the card exists to show.
-			itemSelector: showCard ? BUBBLE_CARD_ROVE_SELECTOR : undefined
-		});
-	}
+	//  - `itemSelector`: the card is not the action row, so it passes
+	//    `BUBBLE_CARD_ROVE_SELECTOR`; with the default, arrows walked the action
+	//    buttons and skipped the URL the card exists to show.
+	//  - `focusDocument`: the local composition of `activeEditor()` and
+	//    `focusEditor`, so this passes the function itself. It is here rather than
+	//    left to `bubble.close()`'s own `deferDocumentRefocus` because that
+	//    deferral self-suppresses while this bubble is still mounted — Svelte
+	//    unmounts asynchronously, so the deferred check runs too early and the
+	//    caret would land on `<body>`. See `focusEditor`.
 
 	// The focus latch is `bubbleFocusLatch`'s (see roving.ts) — the two bubbles
 	// each had a byte-identical copy of this handler, and both `setMenu` and
@@ -364,8 +416,13 @@
 	});
 
 	function bubblePressed(id: string): boolean | undefined {
-		if (id === 'toggleHeaderRow') return headerState?.row;
-		if (id === 'toggleHeaderColumn') return headerState?.column;
+		// The AXIS is `table-handles.ts#headerAxisFor`'s answer, beside the
+		// `headerPressedState` this feeds and beside the two commands it names — not a
+		// second hand-written chain. `TableHandles` used to carry its own copy of
+		// these two lines, so a rename or a third header action landed `aria-pressed`
+		// on the wrong axis in one surface and not the other, invisibly.
+		const axis = headerAxisFor(id);
+		if (axis) return headerState?.[axis];
 		// `isToggleAction`, the SHARED rule (`editor-menus.ts#TOGGLE_ACTION_IDS`) —
 		// the same move as `isCopyAction` a few lines below, for the same reason.
 		// This was a hand-written chain of four string comparisons sitting in the
@@ -391,22 +448,15 @@
 	// a stale timer must not confirm the wrong row. Element + range are
 	// stable across scroll-repositions (which only move x/y), so a legit
 	// flash survives scrolling but never leaks onto a new anchor.
-	type CopiedFlash = { id: string; el: HTMLElement | null; extra: string };
-	// `$state.raw`: replaced wholesale on every flash and never field-written.
-	// A plain `$state` would deep-proxy the literal, so the read in `copiedFor`
-	// would cost a `get` trap on the bubble's hottest render path.
 	//
-	// The count used to be quoted as "three times PER ACTION PER RENDER", which
-	// is what a reader would size a performance decision on. `copiedFor`
-	// short-circuits on `copied?.id !== actionId` before its only remaining
-	// read, so it costs AT MOST one read per call. The `raw` choice is right for
-	// the reason above either way; the stated measurement was not, and a wrong
-	// number in a comment about a hot path is worse than none.
-	let copied = $state.raw<CopiedFlash | null>(null);
-	// `createTimeout` — see `state/defer.ts`. `flashCopied` REPLACES the flash
-	// window on every copy (a second copy of a different action restarts the
-	// first one's fade), which is a replace, not a coalesce.
-	const copiedTimer = createTimeout();
+	// The window, the retirement and the destroy latch are `createCopyFlash`'s,
+	// shared with `Editor.svelte`'s readonly copy confirmation — the two were the
+	// same shape at two sites against the same `COPY_FLASH_MS`. What stays here is
+	// the PAYLOAD (the anchor identity, which is this surface's concern and has no
+	// counterpart in the other) and the comparison that decides whether the live
+	// flash still belongs to what the reader is looking at.
+	type CopiedFlash = { el: HTMLElement | null; extra: string };
+	const copiedFlash = createCopyFlash<CopiedFlash>();
 	function anchorExtra(anchor = bubble.contextMenu): string {
 		if (!anchor) return '';
 		if (anchor.type === 'link') return bubble.linkHref || anchor.href || '';
@@ -419,7 +469,7 @@
 		}
 	}
 	onDestroy(() => {
-		copiedTimer.destroy();
+		copiedFlash.destroy();
 		// Real teardown of the measure coalescer (the effect above only
 		// cancels — it re-runs on every content swap).
 		measureCoalescer.destroy();
@@ -429,19 +479,24 @@
 		viewport.destroy();
 	});
 	function flashCopied(actionId: string, anchor = bubble.contextMenu, extra = anchorExtra(anchor)) {
-		copied = {
-			id: actionId,
-			el: anchor?.el ?? null,
-			extra
-		};
-		copiedTimer.set(() => {
-			copied = null;
-		}, COPY_FLASH_MS);
+		copiedFlash.flash(actionId, { el: anchor?.el ?? null, extra });
 	}
 	function copiedFor(actionId: string): boolean {
 		const anchor = bubble.contextMenu;
-		if (!anchor || copied?.id !== actionId || copied.el !== anchor.el) return false;
-		return copied.extra === anchorExtra();
+		if (!anchor) return false;
+		// `valueFor`, not a hand-rolled re-test of `live.key` + element + extra:
+		// the store owns the "does this flash still belong to what the reader is
+		// looking at" rule, and this surface contributes only the half only it
+		// knows — its anchor element and that anchor's "extra" identity. The rule
+		// used to be spelled here AND in `Editor.svelte`'s bar while the store's
+		// own structurally-drift-proof copy had no production caller, so a fix
+		// could land in the shipped copies and miss the shared one.
+		return (
+			copiedFlash.valueFor(actionId, (live) => {
+				if (live.el !== anchor.el) return false;
+				return live.extra === anchorExtra();
+			}) !== null
+		);
 	}
 	// Always-mounted live region reads this (not the per-button label swap).
 	// `isCopyAction` is the SHARED rule (see `COPY_ACTION_IDS` in
@@ -455,6 +510,46 @@
 	// discoverable while disabled — `disabled` suppresses pointer events on
 	// the button itself.)
 	function isActionDisabled(id: string): boolean {
+		// `open` is in here, not only at the click guard below. `unsafeOpen`'s own
+		// docstring says this derived exists because "the button rendered enabled and
+		// then did nothing" — and that is exactly what happened on the ACTION ROW:
+		// the link CARD got `disabled={openDisabled}`, while the row went through
+		// this predicate, which returned `false` for every id but `mergeOrSplit`.
+		// So for a non-link target the Open button rendered live and
+		// `runBubbleAction` silently refused.
+		//
+		// One predicate now drives the guard, the `disabled` attribute and the tip,
+		// which is the same "the answer has one home" move as `COPY_ACTION_IDS` and
+		// `TOGGLE_ACTION_IDS` beside it. A fourth `'open'` predicate would have been
+		// a fourth place to forget.
+		//
+		// PER ACTION, and that is the half this used to get wrong: the card computed
+		// one flag from `isActionDisabled('open')` — which does not reference the
+		// loop variable — and applied it to every action it rendered. So an unsafe
+		// href disabled `copy`, `editLink` AND `removeLink` too, and all four tips
+		// read "Unsafe link — not opened". `editLink`/`removeLink` are the only
+		// in-place routes to fixing or deleting an unsafe link, so the unsafe state
+		// removed the user's ability to recover from the bubble itself. And the
+		// click guard was always per-action, so the attribute and the guard
+		// disagreed — the drift the comment above claims to have removed.
+		//
+		// `HREF_GATED_ACTION_IDS` rather than a local `id === 'open' || id === 'copy'`:
+		// `copy` gates on `isSafeHref` in the registry too (an unsafe href on the
+		// clipboard executes elsewhere), so it belongs in the disabled set — and it
+		// is exactly the id a one-off `=== 'open'` would miss.
+		//
+		// …but the id alone is too coarse, and the `hasTargetUrl` conjunct is what
+		// keeps it honest. `unsafeOpen` is `!isSafeHref(liveTargetUrl)`, and
+		// `isSafeHref('')` is false — so on a target with NO url at all (a plain
+		// text selection) it reads `true`, and an id-only test disabled `copy`
+		// there. That is wrong twice over: the registry's own `copy` resolves
+		// `href ?? src` and refuses on a text target, but a HOST may register its
+		// own `copy`-id action that does something else entirely (and does —
+		// `ContextBubble.test.ts` registers a `copy` override to exercise the
+		// announce path). "There is no URL here" is not "this URL is unsafe", and
+		// conflating them disables controls that were never gated. Hence: gated
+		// only when there IS a target url to have judged.
+		if (isHrefGatedAction(id) && hasTargetUrl) return unsafeOpen;
 		if (id !== 'mergeOrSplit') return false;
 		try {
 			const ed = activeEditor();
@@ -467,7 +562,13 @@
 		action: ContextMenuAction,
 		actionType?: 'text' | 'link' | 'image' | 'table'
 	) {
-		if (action.id === 'open' && unsafeOpen) return;
+		// The SAME predicate the row's and the card's `disabled` use, so the guard
+		// and the attribute cannot drift: before this, the card rendered `disabled`
+		// and the row rendered live, both for the same `open` action. The id set
+		// (`HREF_GATED_ACTION_IDS`), not `action.id === 'open'`, so the guard covers
+		// `copy` as well — a live button whose action refuses is the same defect the
+		// attribute existed to prevent.
+		if (isHrefGatedAction(action.id) && isActionDisabled(action.id)) return;
 		const target = bubble.contextMenu;
 		const targetExtra = anchorExtra(target);
 		// `sameContextTarget`, the store's own predicate (and the counterpart of
@@ -548,78 +649,51 @@
 	<!-- The bind list lives in `BubbleLinkForm`, shared with the toolbar's link
 	     panel — see that component's header. `liveHref` rather than
 	     `bubble.linkHref` is the one thing that differs here. -->
-	<BubbleLinkForm {panel} {bubble} {withEditor} href={liveHref} compact onclose={closeEditForm} />
+	<BubbleLinkForm {bubble} {withEditor} href={liveHref} variant="bubble" onclose={closeEditForm} />
 {/snippet}
 
 {#snippet linkPreviewCard()}
-	<!-- Preview card: the URL first (the information you hover for), then
-	     labeled actions. The full href sits in `title` so an ellipsis-truncated
-	     URL still reveals itself on hover. -->
-	<div class="ed-linkcard">
-		<div class="ed-linkcard-url">
-			<!-- `liveHref`, not `liveTargetUrl` (which `unsafeOpen` reads): the
-			     card is the LINK's own preview, and the two coincide here because
-			     `setMenu` seeds `linkHref` from the anchor's href. They are not
-			     interchangeable in general — `liveTargetUrl` falls back to `src`
-			     for an image target, and a card never shows for one. -->
-			{#if isSafeHref(liveHref)}
-				<a href={liveHref} target="_blank" rel="noopener noreferrer" title={liveHref}>
-					{liveHref}
-				</a>
-			{:else}
-				<span title={liveHref}>{liveHref}</span>
-			{/if}
-		</div>
-		<div class="ed-linkcard-actions">
-			{#each actions as action (action.id)}
-				{@const openDisabled = action.id === 'open' && unsafeOpen}
-				{@const copied = isCopyAction(action.id) && copiedFor(action.id)}
-				<!-- WCAG 2.5.3 (Label in Name): the accessible name must
-				     CONTAIN the visible label. The reason rides in
-				     `aria-describedby` via the TipWrap tip, never in the
-				     name — naming the button "Unsafe link — not opened"
-				     breaks voice control ("click Open link") and leaves AT
-				     announcing a label with no visible counterpart. -->
-				{@const cardTip = openDisabled ? 'Unsafe link — not opened' : action.label}
-				<TipWrap tip={cardTip} disabled={openDisabled} label={action.label}>
-					<!-- Stable name AND stable label: `runBubbleAction` announces
-					     the copy through the editor-owned polite live region
-					     (`bubble.announce`), so flipping the accessible name
-					     to "… — copied" announced twice — the name change
-					     here, then the live region. The visual confirmation is
-					     the Check icon plus the label's own styling. -->
-					<button
-						type="button"
-						class="ed-linkcard-act"
-						class:ed-danger={action.danger}
-						disabled={openDisabled}
-						aria-label={action.label}
-						onclick={() => runBubbleAction(action)}
-					>
-						{#if action.icon}<action.icon class="ed-ic" aria-hidden="true"></action.icon>{/if}
-						<span>{action.label}</span>
-						{#if copied}<Check class="ed-ic ed-copy-check" aria-hidden="true" />{/if}
-					</button>
-				</TipWrap>
-			{/each}
-		</div>
-	</div>
+	<!-- `LinkPreviewCard`, extracted whole. All four things it needs were already
+	     members of this file — `safeLiveHref`, `actions`, `isActionDisabled`,
+	     `copiedFor` and the one verb `runBubbleAction` — so nothing here became a
+	     new decision; what stays behind is the parent's job alone: resolving the
+	     editor and building `actions`.
+
+	     It went into a component rather than remaining a snippet because it carries
+	     two policies that must not be re-derived: the WCAG 2.5.3 split (the reason
+	     a button is disabled rides in the tip, never the accessible NAME) and the
+	     stable name across the copy flash (the announcement is the editor-owned
+	     live region's job, so the name must not flip too). A snippet is a place
+	     somebody edits when adding an action, and both rules are invisible in the
+	     output. -->
+	<LinkPreviewCard
+		href={liveHref}
+		safe={safeLiveHref}
+		{actions}
+		disabled={isActionDisabled}
+		copied={copiedFor}
+		onaction={runBubbleAction}
+	/>
 {/snippet}
 
 {#snippet paletteTrigger(menuId: CtxPaletteId, label: string, Icon: typeof Palette)}
-	<button
-		type="button"
-		use:panel.triggerAction={menuId}
-		class="ed-cmb"
-		class:is-on={panel.openMenu === menuId}
-		aria-label={label}
-		aria-expanded={panel.openMenu === menuId}
-		aria-haspopup="dialog"
-		data-tip={label}
-		onclick={(e) => panel.toggleMenu(menuId, e.currentTarget)}
-	>
+	<!-- `PanelTrigger`, and the reason it exists. This block WAS byte-comparable
+	     to `Toolbar.svelte`'s `toolDropdown` — same `triggerAction` /
+	     `aria-expanded` / `toggleMenu` quadruple — and the two had already
+	     drifted on `aria-haspopup`: the toolbar took it as a PARAMETER, with a
+	     comment explaining why a name list cannot work when the panel derives its
+	     role from its own data, while this one hardcoded `"dialog"`. That was
+	     correct only because the bubble's palettes happen to render
+	     `PalettePanel`; nothing connected the two facts, so a panel swap would
+	     have left the trigger promising a role no longer rendered.
+
+	     `ed-cmb` stays the class because `roving.ts`'s `BUBBLE_ROVE_SELECTOR`
+	     keys this surface's arrow-key navigation on it — the class is a
+	     functional dependency here, not styling, which is why it is passed
+	     explicitly rather than defaulted. -->
+	<PanelTrigger {panel} {menuId} {label} class="ed-cmb">
 		<Icon class="ed-ic" aria-hidden="true"></Icon>
-	</button>
+	</PanelTrigger>
 {/snippet}
 
 {#snippet bubbleButton(
@@ -715,38 +789,26 @@
 			: showForm
 				? 'Edit link'
 				: 'Editor actions'}
-	<div
-		bind:this={bubble.contextMenuEl}
-		class="ed-bubble"
-		class:is-below={bubble.contextMenu.below}
-		class:ed-bubble--card={showCard}
-		style:left={`${clampedX}px`}
-		style:top={`${clampedY}px`}
+	<BubbleShell
+		bind:element={bubble.contextMenuEl}
+		extraClass={showCard ? 'ed-bubble--card' : ''}
+		label={surfaceLabel}
 		role={isFormSurface ? 'dialog' : 'toolbar'}
-		aria-label={surfaceLabel}
-		aria-orientation={isFormSurface ? undefined : 'horizontal'}
-		onpointerdown={(e) => {
-			// Buttons preventDefault to keep editor focus; links/inputs keep
-			// native behavior (drag, selection, AT focus).
-			//
-			// The two halves are separate on purpose and neither is
-			// `isTypingTarget`: the editable half uses the SHARED selector list
-			// (`roving.ts`) rather than a bare `[contenteditable]`, which would
-			// also match `[contenteditable="false"]` and any flavor the list does
-			// not know about. This guard is not a typing guard — being too WIDE
-			// only means one more press keeps its native behavior, so there is
-			// no failure either way, but the list is already single-sourced and
-			// hand-restating it here is how the flavor list drifts. BOTH lists,
-			// interpolated: the previous `a, input, textarea, ${CONTENTEDITABLE_SELECTOR}`
-			// spelled the field half inline, and `roving.test.ts` could not see
-			// it because it derives its allowance from these very lists.
-			const t = e.target as HTMLElement | null;
-			if (t?.closest?.(`a, ${TEXT_FIELD_SELECTOR}, ${CONTENTEDITABLE_SELECTOR}`)) return;
-			e.preventDefault();
-		}}
-		onkeydown={bubbleKeys}
-		onfocusin={() => (bubble.bubbleFocused = true)}
+		orientation={isFormSurface ? undefined : 'horizontal'}
+		below={bubble.contextMenu.below}
+		left={clampedX}
+		top={clampedY}
+		onfocus={() => (bubble.bubbleFocused = true)}
 		onfocusout={onBubbleFocusOut}
+		keys={{
+			container: bubble.contextMenuEl,
+			close: () => bubble.close(),
+			focusDocument,
+			// The card is not the action row: it leads with the link, and the
+			// default selector has no `a` in it, so arrows walked the action
+			// buttons and skipped the URL the card exists to show.
+			itemSelector: showCard ? BUBBLE_CARD_ROVE_SELECTOR : undefined
+		}}
 	>
 		{#if showImageForm}
 			{@render imageForm()}
@@ -757,5 +819,5 @@
 		{:else}
 			{@render actionRow()}
 		{/if}
-	</div>
+	</BubbleShell>
 {/if}

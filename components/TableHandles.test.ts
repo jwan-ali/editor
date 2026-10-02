@@ -838,4 +838,81 @@ describe('TableHandles.svelte', () => {
 		expect(m.chain.focus).toHaveBeenCalled();
 		await m.unmount();
 	});
+
+	// `below` and `top` are ONE placement decision split across a prop and a
+	// style, and the stylesheet is what says which edge of the bubble `top`
+	// names: `.ed-bubble` is `translate(-50%, -100%)` (so `top` is the bubble's
+	// BOTTOM edge — it hangs upward) and `.ed-bubble.is-below` is
+	// `translate(-50%, 0)` (so `top` is the TOP edge — it hangs downward).
+	// `.tbl-bubble` overrides only z-index/padding, so the pairing is inherited.
+	//
+	// `placement.test.ts` pins `bubbleFlipFor` and `TableHandles.test.ts` pins
+	// the flip flag, but nothing pinned the COMPOSITION — and the two arms were
+	// swapped, so the flip achieved the opposite of its purpose: with `below`
+	// the bubble's top edge sat 4px above the handle and covered the table band
+	// its own actions target, and without it the bubble hung up from a point
+	// below the handle. `ContextBubble` is the reference pairing (below ⇒
+	// `anchor.y + gap`, i.e. below the anchor).
+	describe('bubble placement: below/top compose against the CSS transform', () => {
+		/** The painted span of the bubble, derived the way the stylesheet does. */
+		function paintedSpan(el: HTMLElement, height: number): { top: number; bottom: number } {
+			const top = Number.parseFloat(el.style.top);
+			return el.classList.contains('is-below')
+				? { top, bottom: top + height }
+				: { top: top - height, bottom: top };
+		}
+
+		async function openAt(handleIndex: number, handleTop: number) {
+			const m = await mountHandles();
+			pointerMove(60, 30);
+			await Promise.resolve();
+			const handle = handleButtons()[handleIndex]!;
+			// `openRect` is the handle button's own rect, read on click.
+			const restore = withRects(
+				[handle],
+				[{ top: handleTop, bottom: handleTop + 24, left: 0, right: 24 } as DOMRect]
+			);
+			handle.click();
+			await Promise.resolve();
+			return {
+				b: bubble()!,
+				handleTop,
+				restore,
+				async done() {
+					restore();
+					await m.unmount();
+				}
+			};
+		}
+
+		it('places the bubble ABOVE the handle when there is room above', async () => {
+			// Room above (viewport is 768 in jsdom, bubble constant is 210), so
+			// `bubbleFlipFor` returns false. Not-below means `top` names the
+			// bubble's BOTTOM edge, which must land above the handle's top edge —
+			// never below it.
+			const { b, handleTop, done } = await openAt(0, 400);
+			try {
+				expect(b.classList.contains('is-below')).toBe(false);
+				const span = paintedSpan(b, 210);
+				expect(span.bottom).toBeLessThanOrEqual(handleTop);
+				expect(span.top).toBeLessThan(handleTop);
+			} finally {
+				await done();
+			}
+		});
+
+		it('places the bubble BELOW the handle when there is no room above', async () => {
+			// Near the top of the viewport: `bubbleFlipFor` flips to below.
+			// Below means `top` names the bubble's TOP edge, which must land below
+			// the handle's bottom edge — never above it.
+			const { b, handleTop, done } = await openAt(0, 4);
+			try {
+				expect(b.classList.contains('is-below')).toBe(true);
+				const span = paintedSpan(b, 210);
+				expect(span.top).toBeGreaterThanOrEqual(handleTop + 24);
+			} finally {
+				await done();
+			}
+		});
+	});
 });

@@ -2,7 +2,7 @@
 // the Escape-to-close contract, and the floating-panel keydown shape used
 // by panel state and the code-block language menu.
 
-import { composedActiveElement } from './menu-dom';
+import { asElement, asNode, composedActiveElement } from './menu-dom';
 
 /** Wrap-around index: ((i + delta) % len + len) % len, handles negatives.
  * Returns -1 when there is nothing to rove to (empty / non-finite length)
@@ -46,13 +46,64 @@ function rovingItems(container: HTMLElement | null, selector: string): HTMLEleme
  * for a no-op swallows the key from both the page and the editor. Both falsy
  * states reach here — a null container, and a live one whose filter matched
  * nothing (every row momentarily disabled). */
-export function roveFocus(
-	container: HTMLElement | null,
-	selector: string,
-	current: Element | null,
-	dir: 1 | -1
-): boolean {
-	const items = rovingItems(container, selector);
+/** The rovable items of a container, together with the selector they were
+ * collected with. A pair rather than a bare array because both consumers need
+ * the selector: `roveOrigin` resolves an inner target (a lucide `<svg>` inside a
+ * button) through `closest(selector)`, and `roveFocusItems` does the same. */
+type RoveSet = { items: HTMLElement[]; selector: string };
+
+function collectRoveSet(container: HTMLElement | null, selector: string): RoveSet {
+	return { items: rovingItems(container, selector), selector };
+}
+
+/** Where to rove FROM, given the already-collected set.
+ *
+ * Both obvious candidates are wrong in general, which is why this is a function
+ * rather than an operator at the call site:
+ *
+ *  - `e.target` is right for a listener bound inside the same tree and WRONG at
+ *    a shadow boundary, where the target is retargeted to the shadow HOST. That
+ *    host is not one of `items`, so `idx` is -1 and every arrow press lands on
+ *    the first (or last) item instead of advancing.
+ *  - `composedActiveElement()` is right at a boundary and wrong when focus is
+ *    elsewhere entirely (a keydown reaching a menu whose items are not focused),
+ *    where it points at an unrelated surface.
+ *
+ * So the answer is whichever candidate actually IS one of the items, tested
+ * against the same set the roving will act on. Order is only a tie-break:
+ * `e.target` first, being the cheaper read and correct whenever it is a member.
+ *
+ * This replaces `(e.target as Element | null) ?? composedActiveElement()`,
+ * whose comment claimed the composed read was the fallback for a host bound at
+ * a shadow boundary — where `e.target` is non-null, so the fallback could never
+ * run. See the `roving origin across a shadow boundary` block in
+ * `roving.test.ts`.
+ */
+function roveOrigin(set: RoveSet, ...candidates: (Element | null)[]): Element | null {
+	for (const candidate of candidates) {
+		if (!candidate) continue;
+		// `asElement`, not `instanceof`: these come from a `Document`-level
+		// event, where `e.target` can be a Document, AND a node from another
+		// document fails `instanceof` outright. A retargeted foreign host would
+		// therefore be rejected here — and "not a candidate" is exactly what
+		// makes `roveFocusItems` restart at the first item. See `asElement`.
+		const el = asElement(candidate);
+		if (!el) continue;
+		if (set.items.includes(el as HTMLElement)) return el;
+		try {
+			const ancestor = el.closest<HTMLElement>(set.selector);
+			if (ancestor && set.items.includes(ancestor)) return ancestor;
+		} catch {
+			// `closest` can throw under a partial DOM polyfill; the next
+			// candidate is still worth trying.
+		}
+	}
+	return null;
+}
+
+/** Rove focus among an already-collected set. */
+function roveFocusItems(set: RoveSet, current: Element | null, dir: 1 | -1): boolean {
+	const { items } = set;
 	if (!items.length) return false;
 	// Resolve inner targets (lucide <svg>/paths inside a button): focus may
 	// sit on a descendant, so rove from the closest matching ancestor instead
@@ -61,7 +112,10 @@ export function roveFocus(
 	// whole keydown down.
 	let resolved: Element | null = current;
 	try {
-		if (current instanceof Element) resolved = current.closest(selector) ?? current;
+		// `asElement` — a foreign-realm focus target is an Element, and
+		// `instanceof` would not say so.
+		const el = asElement(current);
+		if (el) resolved = el.closest(set.selector) ?? el;
 	} catch {
 		resolved = current;
 	}
@@ -79,6 +133,51 @@ export function roveFocus(
 	if (next < 0) return false;
 	items[next]?.focus();
 	return true;
+}
+
+/** Rove focus among buttons matching `selector` inside `container`.
+ * Disabled / hidden items are skipped — landing on them looks like stuck focus.
+ * Exception: TipWrap's disabled-action proxy (`span.ed-tbc[tabindex="0"]`,
+ * a plain focusable span exposing the tip + label — see TipWrap.svelte)
+ * stays rovable. It is the keyboard path to the tip + label of an action
+ * whose inner button left tab order; every other aria-disabled item still
+ * skips.
+ *
+ * Returns whether focus actually MOVED. "There was nothing to rove to" is a
+ * distinct answer from "moved", and the caller has to be able to tell them
+ * apart: `handleMenuKeys` reports a keystroke as consumed, so returning `true`
+ * for a no-op swallows the key from both the page and the editor. Both falsy
+ * states reach here — a null container, and a live one whose filter matched
+ * nothing (every row momentarily disabled).
+ *
+ * The public entry point. `handleMenuKeys` does NOT use it: it already holds
+ * the collected set (it needs the emptiness answer before deciding to consume),
+ * and calling this would query the DOM a second time per keypress. */
+export function roveFocus(
+	container: HTMLElement | null,
+	selector: string,
+	current: Element | null,
+	dir: 1 | -1
+): boolean {
+	return roveFocusItems(collectRoveSet(container, selector), current, dir);
+}
+
+/** {@link roveFocus} for a caller that already has the set — `Toolbar`'s own
+ * arrow handler, so the origin rule and the item filter cannot drift apart
+ * between the two surfaces. */
+export function roveButtonsFromEvent(
+	container: HTMLElement,
+	selector: string,
+	e: KeyboardEvent,
+	dir: 1 | -1
+): boolean {
+	const set = collectRoveSet(container, selector);
+	if (!set.items.length) return false;
+	return roveFocusItems(
+		set,
+		roveOrigin(set, e.target as Element | null, composedActiveElement()),
+		dir
+	);
 }
 
 /** Handle Escape inside a floating panel: close and refocus trigger. */
@@ -308,16 +407,20 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	// `return true` there swallowed the keystroke from the page AND the editor:
 	// nothing scrolled, nothing focused, and the key never reached the document.
 	//
-	// Checking up front also means the items are collected ONCE per keypress
-	// rather than once to decide and again inside `focusEdge`/`roveFocus`.
+	// Checking up front also means the items are collected ONCE per keypress:
+	// the set below is what both the emptiness decision and the roving act on.
+	// It used to be collected here and then AGAIN inside `focusEdge`/`roveFocus`,
+	// so every arrow and Home/End press queried the DOM twice — while the
+	// comment right above claimed the opposite.
 	//
 	// Escape and Tab are deliberately ABOVE this guard: both close the surface,
 	// and both still work with a null container, so they must not be refused.
 	// `handleBubbleKeys` has always carried the same guard for the same reason.
-	if (!rovingItems(opts.container ?? null, opts.itemSelector).length) return false;
+	const set = collectRoveSet(opts.container ?? null, opts.itemSelector);
+	if (!set.items.length) return false;
 	if (e.key === 'Home' || e.key === 'End') {
 		e.preventDefault();
-		focusEdge(opts.container, opts.itemSelector, e.key === 'Home' ? 'first' : 'last');
+		roveFocusItems(set, null, e.key === 'Home' ? 1 : -1);
 		return true;
 	}
 	const both = opts.arrows === 'both';
@@ -325,14 +428,16 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	const isUp = e.key === 'ArrowUp' || (both && e.key === 'ArrowLeft');
 	if (!isDown && !isUp) return false;
 	e.preventDefault();
-	// Composed, not `document.activeElement`: inside a shadow root the ambient
-	// read is the shadow HOST, which is not one of `items`, so `idx` is -1 and
-	// EVERY arrow press lands on the first (or last) rovable item instead of
-	// the next one. `e.target` is the focused row and is not retargeted for a
-	// listener inside the same tree, so it is both cheaper and correct; the
-	// composed read is the fallback for a host that binds at a shadow boundary.
-	const from = (e.target as Element | null) ?? composedActiveElement();
-	roveFocus(opts.container, opts.itemSelector, from, isDown ? 1 : -1);
+	// The origin is whichever candidate is actually one of the collected items —
+	// see `roveOrigin`. It used to be `e.target ?? composedActiveElement()`, whose
+	// comment described a composed-read fallback for a host bound at a shadow
+	// boundary; `e.target` is non-null in exactly that case, so the fallback
+	// could never run and every arrow press restarted at the first item.
+	roveFocusItems(
+		set,
+		roveOrigin(set, e.target as Element | null, composedActiveElement()),
+		isDown ? 1 : -1
+	);
 	return true;
 }
 
@@ -422,11 +527,13 @@ export function bubbleFocusLatch(
 		// descendant by construction: any test on it is true for every event
 		// that can arrive here.
 		const next = e.relatedTarget;
-		// `instanceof Node` rather than a cast, for the reason
-		// `eventInsideContainer` gives: it is the guard that tells the checker
-		// `relatedTarget` is a node, and a focus destination that is not one
-		// cannot be inside the bubble either, so it falls through to the clear.
-		if (next instanceof Node && getContainer()?.contains(next)) return;
+		// `asNode`, not `instanceof Node` — the reason `eventInsideContainer`
+		// gives, and here the cost of getting it wrong is concrete: a `relatedTarget`
+		// from another document FAILS `instanceof`, so the latch treated "focus
+		// moved to a node inside this bubble" as "focus left the bubble" and
+		// cleared it every time.
+		const node = asNode(next);
+		if (node && getContainer()?.contains(node)) return;
 		setFocused(false);
 	};
 }

@@ -1,36 +1,33 @@
 <script lang="ts">
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
-	import { onDestroy, type Component } from 'svelte';
-	import {
-		editorMenus,
-		lookupContextAction,
-		sectionOpensOnHandle,
-		unknownContextActionWarning,
-		type ContextMenuAction,
-		type EditorMenusConfig
-	} from '../editor-menus';
+	import { onDestroy, untrack, type Component } from 'svelte';
+	import { editorMenus, type ContextMenuAction, type EditorMenusConfig } from '../editor-menus';
 	import { composedElementFromEvent, eventInsideContainer, setAriaControls } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { deferDocumentRefocus, focusEditor, resolveActiveEditor } from '../panel-focus';
+	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
 	import { contextActionFailedMessage } from '../editor-menus';
-	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatch, focusEdge, handleBubbleKeys } from '../roving';
-	import { clampCenter, TABLE_BUBBLE_OFFSET_PX } from '../placement';
+	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatch, focusEdge } from '../roving';
+	import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
 	import {
 		caretCellInfo,
 		caretTableEl,
 		computeHandles,
+		headerAxisFor,
 		headerPressedState as headerState,
 		pointerToCell,
 		tableBubbleFlipsBelow,
-		tableHandleCommands,
+		TABLE_BAND,
 		targetBandRect,
+		type BandCommand,
 		type BandRect,
 		type HandlePosition
 	} from '../table-handles';
 	import BubbleButton from './BubbleButton.svelte';
+	import BubbleShell from './BubbleShell.svelte';
+	import { createTableHandleActions } from '../table-handle-actions.svelte';
 
 	let {
 		getEditor,
@@ -63,7 +60,16 @@
 	// Folding the check into the accessor fixes every consumer at once, and
 	// `focusEditor`/`deferDocumentRefocus` (the two reclaim paths below) apply
 	// the same check again, which is idempotent.
-	const activeEditor = (): Editor | null => resolveActiveEditor(editor, getEditor);
+	// `makeEditorSeam`, one call, and it also supplies the `focusDocument` below —
+	// so this surface and `ContextBubble` build the pair the same way and cannot
+	// resolve the `editor ?? getEditor()` precedence differently. Both props are
+	// wrapped: they are PROPS, and a prop read at component top level is the value
+	// at mount, which for `editor` means the instance that existed before the
+	// mount resolved.
+	const { activeEditor, focusDocument } = makeEditorSeam(
+		() => getEditor(),
+		() => editor
+	);
 
 	// Handles for the band the pointer is over; empty hides the whole overlay.
 	// `$state.raw` for the same reason as `openRect`/`preview` below: the array
@@ -123,6 +129,11 @@
 	// dismissal has to hand focus back. Tracked with focusin/focusout on the
 	// bubble (composed events cross the shadow boundary; an `activeElement`
 	// read would not) rather than a `contains` probe.
+	//
+	// Plain, not `$state`: read only from the blur path, never in the template.
+	// `BubbleShell` takes the latch as a CALLBACK rather than a `bind:` prop, which
+	// is what keeps that true — a `bind:` would have made this a reactive edge and
+	// cost a signal for a boolean nothing here renders.
 	let bubbleFocused = false;
 	// `$state.raw`, not `$state`, for TWO reasons, and the first one matters
 	// more than the trap count:
@@ -165,8 +176,8 @@
 	// the subscription outlives every effect this component has.
 	const viewport = createViewportWatch();
 	const bubbleLeft = $derived.by(() => {
-		if (!openRect || bubbleWidth <= 0) return openRect ? openRect.left + openRect.width / 2 : 0;
-		return clampCenter(openRect.left + openRect.width / 2, bubbleWidth, viewport.width);
+		if (!openRect || bubbleWidth <= 0) return openRect ? rectMidX(openRect) : 0;
+		return clampCenter(rectMidX(openRect), bubbleWidth, viewport.width);
 	});
 	// The hovered (or open) band, drawn as a translucent preview rectangle.
 	// Declared `$state.raw` up with `openRect` above (one rationale, one place).
@@ -191,144 +202,48 @@
 	// state, with no error. `raw` because it is only ever replaced wholesale.
 	let openTableEl = $state.raw<HTMLTableElement | null>(null);
 
-	type TableBandSide = 'row' | 'column';
-
-	/**
-	 * One band's command signature, named so the record below can be
-	 * `satisfies`-checked against it — which is what makes a renamed or
-	 * re-signatured command fail to COMPILE, and the read side is the only cast.
-	 */
-	type BAND_COMMAND = (
-		editor: Editor,
-		index: number | undefined,
-		tableEl: HTMLTableElement | undefined
-	) => boolean;
-
-	/** The band an id belongs to, or `null` for a band-less one. */
-	function bandSideOf(id: string): TableBandSide | null {
-		return (
-			(TABLE_BAND as Record<string, { side: TableBandSide | null } | undefined>)[id]?.side ?? null
-		);
-	}
-
-	// Band membership: which configured action ids belong on the row vs column
-	// bubble, and the command each one dispatches. ONE record for both, and
-	// everything else in `menus.table.edit` (mergeOrSplit, etc.) stays reachable
-	// through the selection-bubble path.
-	//
-	// It was four lists. `ROW_BAND_IDS` and `COLUMN_BAND_IDS` named the eight
-	// band ids; `menus.table.edit.includes('deleteTable')` plus
-	// `resolveTableAction('deleteTable')` named the ninth a third and fourth time
-	// inside the derived that resolves the bubble; and `BAND_COMMANDS` named all
-	// nine again as its keys, beside a `Table2` import and a lookup that no
-	// longer existed. `deleteTable` is in NO band, which is the whole reason it
-	// needed its own arm — so the three spellings of it were the visible symptom
-	// of the band question being answered in four places.
-	//
-	// The `side` is what the band is, and `TABLE_BAND.deleteTable` is the
-	// band-less one, which is the shape the derived below actually wants: "give
-	// me the actions for this side, and separately the delete-table action if the
-	// host configured it". `command` is `null` for an id with no band-aware
-	// command, which `act` then dispatches through the shared registry instead.
-	const TABLE_BAND = {
-		addRowBefore: { side: 'row', command: tableHandleCommands.addRowBefore },
-		addRowAfter: { side: 'row', command: tableHandleCommands.addRowAfter },
-		toggleHeaderRow: { side: 'row', command: tableHandleCommands.toggleHeaderRow },
-		deleteRow: { side: 'row', command: tableHandleCommands.deleteRow },
-		addColumnBefore: { side: 'column', command: tableHandleCommands.addColumnBefore },
-		addColumnAfter: { side: 'column', command: tableHandleCommands.addColumnAfter },
-		toggleHeaderColumn: { side: 'column', command: tableHandleCommands.toggleHeaderColumn },
-		deleteColumn: { side: 'column', command: tableHandleCommands.deleteColumn },
-		// Band-aware too (it focuses the handle's table first so a multi-table
-		// page deletes the right one) but in no band, so it never appears in
-		// `resolveBandActions`' answer.
-		deleteTable: { side: null, command: tableHandleCommands.deleteTable }
-	} as const satisfies Record<string, { side: TableBandSide | null; command: BAND_COMMAND }>;
-
 	// Registry-driven (labels/icons/config all come from menus.table.edit via
 	// contextMenuRegistry — same source ContextBubble resolves from).
 	// Unknown ids warn in DEV like resolveMenuActions does (once per id — this
 	// runs per render); ids outside the row/column band are intentionally
 	// excluded, not unknown. Everything else in menus.table.edit (mergeOrSplit,
 	// etc.) stays reachable through the selection-bubble path.
-	// A PLAIN `Set` (hence the disable), deliberately not a `SvelteSet` — the
-	// lint rule that wants reactive built-ins is right by default and wrong
-	// here, and here it is not merely wasteful but illegal. `resolveTableAction`
-	// is reached from `bubbleButtons`, a `$derived.by`, and a `SvelteSet.add`
-	// routes its size through Svelte's rune-aware `set()`, which THROWS
-	// `state_unsafe_mutation` when the active reaction is a derived. So an
-	// unknown id in `menus.table.edit` made the bubble's derived throw instead of
-	// degrading, and the `{#if … bubbleButtons}` that gates the whole bubble
-	// evaluated false — the "no delete button and no breadcrumb" case this ledger
-	// exists to make findable, reproduced by the ledger meant to expose it. The
-	// `has` read has the mirror problem: it reads the same source the write moves,
-	// so registering the read as a dependency would make the derived
-	// self-invalidating. A plain set has neither issue. (Contrast
-	// `state/upload.svelte.ts`, whose lease map IS read by a `$derived`.)
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	const warnedTableActionIds = new Set<string>();
-	// One resolution, one warning. `resolveBandActions` and `bubbleButtons` both
-	// asked the registry for ids, and only the first reported an unknown one —
-	// which is the worse half to miss, because `deleteTable` is in NO band, so
-	// `resolveBandActions` never inspects it and a host that renames or removes
-	// it rendered a handle bubble with no delete button and no breadcrumb at
-	// all. Both callers go through here so the ledger and the lookup cannot
-	// drift apart.
-	function resolveTableAction(id: string) {
-		const action = lookupContextAction(id);
-		if (action) return action;
-		if (import.meta.env.DEV && !warnedTableActionIds.has(id)) {
-			warnedTableActionIds.add(id);
-			console.warn(unknownContextActionWarning(id));
-		}
-		return null;
-	}
-	function resolveBandActions(handle: HandlePosition | null) {
-		if (!handle) return [];
-		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) return [];
-		const actions = [];
-		for (const id of menus.table.edit) {
-			// `bandSideOf`, the ONE band answer. The old two-list form had to keep
-			// `ROW_BAND_IDS` and `COLUMN_BAND_IDS` in step with each other and with
-			// `menus.table.edit`; a new band id meant editing three files.
-			if (bandSideOf(id) !== handle.side) continue;
-			const action = resolveTableAction(id);
-			if (action) actions.push(action);
-		}
-		return actions;
-	}
+	//
+	// The ledger is `warnOnce`'s, in `editor-menus.ts`, and its KEY is
+	// `unknown-action:${id}` — the same key the dispatch surface and the render-time
+	// resolver use, which is the point of sharing it. This file's was keyed on the
+	// bare id and lived in three separate ledgers keyed three ways, so the same
+	// typo reported at three sites reported three times; the reader said "warn
+	// once" and the code disagreed about what once was across.
+	//
+	// The band's ACTION RESOLUTION, out of this file and into
+	// `table-handle-actions.svelte.ts`.
+	//
+	// Nothing in the block it replaced touched a browser: `resolveTableAction`,
+	// `handlesEnabled`, `resolveBandActions` and the `bubbleButtons` derivation
+	// answer questions about `menus` and a handle POSITION, so all 70 of those
+	// lines were testable only by mounting this component, driving a pointer
+	// across a table and reading the rendered button set. `TableHandles.svelte` is
+	// the module's largest file and none of this is why a component should be
+	// large — it is why a component was the wrong home.
+	//
+	// `menus` is a getter because it is a host PROP and this module must not
+	// capture the value it had at mount.
+	const { handlesEnabled, resolveBubbleButtons } = createTableHandleActions(() => menus);
 
 	// Resolved once per config/handle change, not once per render: calling
-	// `bubbleActions(openHandle)` inline re-walks `menus.table.edit` and re-does
-	// the `Object.hasOwn` lookups on every render. `deleteTable` comes from the
-	// same registry resolution as the band actions, so a host overriding its
-	// label/icon is honored here too — hardcoding it would silently ignore that
-	// override.
-	const bubbleButtons = $derived.by(() => {
-		const handle = openHandle;
-		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) return null;
-		const band = resolveBandActions(handle);
-		// `deleteTable` is the one band-LESS id, so it gets its own arm — and the
-		// id is named once, from `TABLE_BAND`'s own key set, rather than spelled
-		// here a second time next to the record that already carries it.
-		const bandless = Object.keys(TABLE_BAND).filter((id) => bandSideOf(id) === null);
-		const deleteTable = bandless.length
-			? menus.table.edit.includes(bandless[0])
-				? resolveTableAction(bandless[0])
-				: null
-			: null;
-		// An EMPTY result is `null`, not `{band: [], deleteTable: null}`. The
-		// template gates the bubble on this, and a truthy object with nothing in
-		// it rendered a floating pill labelled "Table actions" containing no
-		// buttons — which then swallowed arrow keys, because `handleMenuKeys`
-		// consumes them against a container whose rows match nothing. Both are
-		// reachable from a host that narrows `menus.table.edit` to an action in
-		// no band: `editorMenus.table.edit` carries `mergeOrSplit`, which is
-		// reachable only through the selection bubble, so a host may legitimately
-		// leave it as the sole edit action.
-		if (band.length === 0 && !deleteTable) return null;
-		return { band, deleteTable };
-	});
+	// `resolveBubbleButtons(menus, openHandle)` inline in the template re-walks
+	// `menus.table.edit` and redoes the registry lookups on every render.
+	//
+	// The `$derived` lives HERE rather than inside `table-handle-actions.svelte.ts`,
+	// and that is not a placement preference. A derived that read `openHandle`
+	// through a getter INTO that module went stale — the same getter, called from
+	// this file, returned the full row-band set while the derived kept the empty
+	// band it computed on first render, so the bubble rendered with its
+	// `deleteTable` button and none of its row actions. Nothing logged, and the
+	// symptom is indistinguishable from an unknown action id. The resolver stayed
+	// put; the reactivity came home to the state it derives from.
+	const bubbleButtons = $derived(resolveBubbleButtons(menus, openHandle));
 
 	/** Unconditional teardown — a real close, like `destroy()` on a coalescer.
 	 *
@@ -423,8 +338,19 @@
 	}
 
 	$effect(() => {
-		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) {
-			dropHandles();
+		if (!handlesEnabled()) {
+			// `untrack`: `dropHandles` READS `openHandle` (`if (openHandle)
+			// closeBubble()`) and `closeBubble` WRITES it — along with
+			// `openRect`, `bubbleWidth` and `measuredBelow`. Read at the effect's
+			// top level, that made this effect a subscriber to state it then
+			// mutated, so Svelte scheduled a SECOND run to settle: the bubble
+			// tore down mid-flight and the teardown executed twice per flip. The
+			// value converges (run 2 finds `openHandle` already null), so nothing
+			// user-visible was wrong — but it is the one place in this file that
+			// violates the module's own effect discipline, and it is unobservable
+			// from outside, which is why `surface.test.ts` fences the shape rather
+			// than a behaviour.
+			untrack(dropHandles);
 			return;
 		}
 		const ed = activeEditor();
@@ -446,25 +372,55 @@
 	const OVERLAY_CHROME_SELECTOR = '.tbl-handle, .tbl-bubble';
 
 	/**
-	 * Is this event inside the overlay chrome? The same cheap-then-composed shape
-	 * as `eventInsideContainer` (`menu-dom.ts`), and for the same reason: a
-	 * window-bound listener sees a retargeted `e.target` inside a shadow root, so
-	 * the cheap read misses and the composed one answers. It is a local because
-	 * the selector is this surface's own — the seam that would generalise it is
-	 * `eventInsideContainer`, and a second `closest` walk on the page-wide path is
-	 * the cost the gate exists to avoid.
+	 * Is this element the overlay's own chrome?
+	 *
+	 * Takes the ELEMENT rather than the event, and that is the fix: three sites
+	 * answer this question and two of them had already found a second way to ask.
+	 * The window-level gate below needs the cheap-then-composed fallback, because
+	 * `e.target` is retargeted to the shadow HOST inside a shadow root; the other
+	 * two (the move handler and the document-capture press handler) already have
+	 * the composed element in hand from `composedElementFromEvent`, so they were
+	 * free to write their own walk — and the press handler spelled the selector as
+	 * TWO `closest()` calls rather than the one constant this file declares two
+	 * lines above it, next to a comment saying two hand-spelled copies is how the
+	 * one that got skipped got skipped.
+	 *
+	 * That is not a style objection. A fourth piece of chrome (a resize grip, say)
+	 * would be added to the selector, and the press handler would keep closing the
+	 * bubble under it while the move handler kept ignoring moves over it — the
+	 * exact divergence this selector was introduced to end. So the parameter is the
+	 * composed element and the selector is read once.
+	 *
+	 * The optional-call form (`closest?.`) is kept because the element can come
+	 * from `composedPath()` as a node that is not an `Element` — a text node under
+	 * a handle, which has no `closest` at all.
+	 */
+	function isOverlayChrome(target: Element | null | undefined): boolean {
+		return Boolean(target?.closest?.(OVERLAY_CHROME_SELECTOR));
+	}
+
+	/**
+	 * The EVENT form, for the window-level gate: cheap `e.target` first, composed
+	 * read on a miss. Same shape and same reason as `eventInsideContainer`
+	 * (`menu-dom.ts`) — a window-bound listener sees a retargeted `e.target` inside
+	 * a shadow root, so the cheap read misses and the composed one answers. It is a
+	 * local rather than a `menu-dom` seam because the selector is this surface's
+	 * own, and generalising it would add a second `closest` walk to the
+	 * page-wide path, which is the cost the gate exists to avoid.
 	 */
 	function overOverlayChrome(e: Event): boolean {
 		const raw = e.target;
 		if (typeof Element !== 'undefined' && raw instanceof Element) {
 			if (raw.closest(OVERLAY_CHROME_SELECTOR)) return true;
 		}
-		const composed = composedElementFromEvent(e);
-		return Boolean(composed && (composed as Element).closest?.(OVERLAY_CHROME_SELECTOR));
+		return isOverlayChrome(composedElementFromEvent(e));
 	}
 
 	function onPointerMove(e: PointerEvent) {
-		if (!menus.enabled || !sectionOpensOnHandle(menus.table)) {
+		if (!handlesEnabled()) {
+			// Plain call, no `untrack`: this is an EVENT handler, not an effect, so
+			// there is no tracking context for the read to register against. Only
+			// the `$effect` arm needs it.
 			dropHandles();
 			return;
 		}
@@ -514,7 +470,7 @@
 		// Pointer over the overlay chrome is not a document hover: leave
 		// handles and preview untouched (this also keeps a handle-button hover
 		// preview from being reset by the move events the hover itself fires).
-		if (target?.closest?.(OVERLAY_CHROME_SELECTOR)) return;
+		if (isOverlayChrome(target)) return;
 		// The hovered table wins; the caret's table is the fallback for moves
 		// whose target carries no table (a synthetic window-target dispatch,
 		// or the pointer resting on non-table content).
@@ -669,7 +625,10 @@
 		// handle's row or column, not wherever the caret happens to sit.
 		//
 		// DERIVED from `TABLE_BAND` rather than a second record naming the same
-		// nine ids. It was a `BAND_COMMANDS` map whose keys had to be kept in step
+		// nine ids — and that record now lives in `table-handles.ts`, beside the
+		// commands it names, so `ContextBubble` can read its `side` too instead of
+		// re-spelling the header axis (see `headerAxisFor`). It was a `BAND_COMMANDS`
+		// map whose keys had to be kept in step
 		// with `ROW_BAND_IDS` / `COLUMN_BAND_IDS` / `menus.table.edit` by hand —
 		// four lists, and a new band action meant adding it to all four or
 		// silently losing band-awareness for it (it would dispatch through the
@@ -680,7 +639,7 @@
 		//
 		// An id `TABLE_BAND` does not name falls through to the shared registry
 		// below, so a host-registered action still dispatches.
-		const bandCommand = (TABLE_BAND as Record<string, { command?: BAND_COMMAND } | undefined>)[id]
+		const bandCommand = (TABLE_BAND as Record<string, { command?: BandCommand } | undefined>)[id]
 			?.command;
 		if (ed && tableEl && bandCommand) {
 			if (bandCommand(ed, handle?.index, tableEl) === false) return;
@@ -749,24 +708,25 @@
 		);
 	});
 
+	// Through `headerAxisFor`, shared with `ContextBubble`'s copy of this
+	// question — the same move as `TABLE_BAND.side` above, and the reason this is
+	// not another hand-written chain: the two used to disagree silently on a rename
+	// or a third header action.
 	function headerPressedFor(id: string): boolean | undefined {
-		if (id === 'toggleHeaderRow') return headerPressed.row;
-		if (id === 'toggleHeaderColumn') return headerPressed.column;
-		return undefined;
+		const axis = headerAxisFor(id);
+		return axis ? headerPressed[axis] : undefined;
 	}
 
-	function bubbleKeys(e: KeyboardEvent) {
-		// Shared bubble contract (same as ContextBubble): Escape closes
-		// + refocuses, Tab dismisses, both arrow axes rove, Home/End jump.
-		// The container is the module-scope `bubbleEl` bound on the bubble div
-		// below — the sole call site used to pass `e.currentTarget`, which is
-		// that same element, as a redundant second argument.
-		handleBubbleKeys(e, {
-			container: bubbleEl,
-			close: () => closeBubble(),
-			focusDocument
-		});
-	}
+	// The keyboard contract moved to `BubbleShell`, which owns the `onkeydown`
+	// bridge for both floating surfaces. What stayed is the `keys` object above it
+	// takes, whose `container` is this file's module-scope `bubbleEl` — the sole
+	// call site used to pass `e.currentTarget`, which is that same element, as a
+	// redundant second argument.
+	//
+	// Both bubbles rove: Escape closes and refocuses, Tab dismisses, both arrow
+	// axes move, Home/End jump to first/last. `focusDocument` is the reclaim
+	// below; the table bubble needs no `itemSelector` because it has no
+	// link-preview card to lead with.
 
 	/**
 	 * Return focus to the document after the bubble closes. Reads
@@ -781,9 +741,9 @@
 	 * try/catch at all, so a teardown racing the keydown threw out of the event
 	 * handler) and the reclaim does not scroll the viewport.
 	 */
-	function focusDocument() {
-		focusEditor(activeEditor());
-	}
+	// `focusDocument` came from `makeEditorSeam` at the top of the file; why that
+	// composition is a factory rather than two lines at each site is recorded in
+	// `panel-focus.ts#makeEditorSeam`.
 
 	function closeBubble() {
 		// A close that walks away from live focus drops the caret on `<body>`
@@ -802,12 +762,12 @@
 		measuredBelow = null;
 		setBubbleTrigger(null);
 		if (refocus) {
-			deferDocumentRefocus({
+			refocusIfSlotFree({
 				getEditor: activeEditor,
 				// A re-open between here and the microtask (a click on another
 				// handle) must keep its own focus — same guard the find bar and
 				// the shared link form pass.
-				getOpenMenu: () => (openHandle ? 'tbl' : null)
+				getOccupied: () => (openHandle ? 'tbl' : null)
 			});
 		}
 	}
@@ -819,7 +779,7 @@
 		// shadow HOST and `closest('.tbl-handle')` never matches — a press on a
 		// handle always closed the bubble. Same seam as `onPointerMove` below.
 		const t = composedElementFromEvent(e);
-		if (t && (t.closest('.tbl-handle') || t.closest('.tbl-bubble'))) return;
+		if (isOverlayChrome(t)) return;
 		closeBubble();
 	}
 
@@ -941,26 +901,36 @@
 		{@const below = tableBubbleFlipsBelow(openRect)}
 		{@const unmeasured = measuredBelow === null}
 		{@const placedBelow = measuredBelow ?? below}
-		<div
-			bind:this={bubbleEl}
-			class="ed-bubble tbl-bubble"
-			class:is-below={placedBelow}
+		<!-- `below` and `top` are ONE placement decision and the stylesheet is
+		     what says which edge of the bubble `top` names: `.ed-bubble` is
+		     `translate(-50%, -100%)` (top = the bubble's BOTTOM edge, hanging up)
+		     and `.ed-bubble.is-below` is `translate(-50%, 0)` (top = its TOP edge,
+		     hanging down). So ABOVE takes `openRect.top` and BELOW takes
+		     `openRect.bottom` — the opposite pairing, which is what this had. The
+		     flip then achieved the reverse of its purpose: `below` painted the
+		     bubble downward from 4px above the handle, over the very table band its
+		     row/column actions target. `ContextBubble` is the reference pairing.
+		     `placement.test.ts` pins `bubbleFlipFor` and this file's suite pinned
+		     the flip FLAG; neither could see the composition, which is why it
+		     survived — see the `below/top compose against the CSS transform` block
+		     in `TableHandles.test.ts`. -->
+		<BubbleShell
+			bind:element={bubbleEl}
+			extraClass="tbl-bubble"
+			orientation="horizontal"
 			id={ids.uid ?? undefined}
-			style="left: {bubbleLeft}px; top: {placedBelow
-				? openRect.top - TABLE_BUBBLE_OFFSET_PX
-				: openRect.bottom + TABLE_BUBBLE_OFFSET_PX}px;{unmeasured
-				? ' visibility: hidden; pointer-events: none;'
-				: ''}"
-			role="toolbar"
-			aria-label="Table actions"
-			aria-hidden={unmeasured ? true : undefined}
-			inert={unmeasured ? true : undefined}
-			aria-orientation="horizontal"
-			tabindex="-1"
-			onpointerdown={(e) => e.stopPropagation()}
-			onkeydown={bubbleKeys}
-			onfocusin={() => (bubbleFocused = true)}
+			tabindex={-1}
+			label="Table actions"
+			below={placedBelow}
+			left={bubbleLeft}
+			top={placedBelow
+				? openRect.bottom + TABLE_BUBBLE_OFFSET_PX
+				: openRect.top - TABLE_BUBBLE_OFFSET_PX}
+			{unmeasured}
+			pointer="stop"
+			onfocus={() => (bubbleFocused = true)}
 			onfocusout={onBubbleFocusOut}
+			keys={{ container: bubbleEl, close: () => closeBubble(), focusDocument }}
 		>
 			{#each bubbleButtons.band as a (a.id)}
 				{@render bubbleButton(a, headerPressedFor(a.id))}
@@ -970,6 +940,6 @@
 				<span class="ed-sep" aria-hidden="true"></span>
 				{@render bubbleButton(del, undefined, Table2)}
 			{/if}
-		</div>
+		</BubbleShell>
 	{/if}
 {/if}

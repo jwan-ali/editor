@@ -18,6 +18,19 @@
 type RafCoalescer = {
 	/** Queue `fn` for the next frame unless one is already queued. */
 	schedule: (fn: () => void) => void;
+	/**
+	 * Queue `fn` for the next frame, REPLACING whatever is already queued.
+	 *
+	 * The latest-wins counterpart to `schedule`, and it existed as a hand-written
+	 * `cancel(); schedule(fn);` pair at the one site that needs it — the find
+	 * bar's scroll-to-match, where a second call in the same frame must scroll to
+	 * the NEW match and `schedule` alone is a no-op while a frame is pending. The
+	 * pair is two statements with an ordering dependency between them, which is
+	 * the same thing `state/defer.ts`'s header calls "the same code written twice
+	 * in the same scope, so a fix to one is a silent miss on the other" — with the
+	 * copy being two lines of the same file rather than two call sites.
+	 */
+	reschedule: (fn: () => void) => void;
 	/** Drop the pending frame without tearing the coalescer down. */
 	cancel: () => void;
 	/** `cancel()` + refuse all future scheduling. Idempotent. */
@@ -85,6 +98,20 @@ export function createRafCoalescer(): RafCoalescer {
 				if (destroyed) return;
 				fn();
 			});
+		},
+		// Composed from the two verbs rather than open-coded, so the ORDER lives
+		// here. Written the other way round (`schedule` then `cancel`) it would
+		// silently drop the new work — and it would look correct.
+		reschedule(fn) {
+			if (destroyed) return;
+			cancel();
+			// `this.schedule`, not a bare `schedule`: the sibling verbs are
+			// hoisted consts (`cancel` is), while `schedule` is a method on the
+			// handle being built, so a bare reference is not in scope here. Using
+			// `this` is safe for the shape this returns — a plain object literal
+			// with no prototype — but it is the fragile spelling, so the type
+			// carries the reason rather than a reader having to infer it.
+			this.schedule(fn);
 		},
 		cancel,
 		destroy() {

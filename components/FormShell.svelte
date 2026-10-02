@@ -80,20 +80,35 @@
 		onclose: () => void;
 		onsubmit: () => void;
 		error?: string | null;
-		children: Snippet;
+		/**
+		 * The FIELD row, handed the same Escape handler the action row gets.
+		 *
+		 * It is handed rather than left to each form because both field-owning
+		 * forms were rebuilding it from the `escapeToClose` import — `ImageForm`
+		 * inline and `LinkForm` as a local `closeOnEscape` — so the shell owned
+		 * the rule for its buttons and each form owned it for its own inputs. The
+		 * `stopPropagation` half is the part that matters: Escape inside a field
+		 * must not ALSO reach `PanelShell`'s panel keydown and close the whole
+		 * panel behind the form, and a handler built at the call site is a place
+		 * that can quietly lose it.
+		 *
+		 * `Snippet<[onEscape]>` rather than plain `Snippet`, so the parameter is
+		 * required by the type — a form that ignored it still works, but cannot
+		 * do so without the signature saying there is something to bind.
+		 */
+		children: Snippet<[onEscape: (e: KeyboardEvent) => void]>;
 		actions: Snippet<[onEscape: (e: KeyboardEvent) => void]>;
 	} = $props();
-
-	/** What the action row's buttons bind. A named binding rather than an inline
-	 * `closeOnEscape` so the render call site reads as "here is the handler",
-	 * and so the type above is the one a caller's snippet has to satisfy. */
-	const escapeToCloseForm = (e: KeyboardEvent) => closeOnEscape(e);
 
 	// Per-control rather than one handler on the `<form>`: Svelte's a11y rule
 	// rejects a keydown listener on a non-interactive element, and keydown
 	// bubbles anyway — so the observable behaviour is identical either way. The
 	// thunk form reads `onclose` at press time, so a parent that swaps the
 	// callback is honoured.
+	//
+	// ONE handler for both rows, so the identity shim this used to need is gone:
+	// `{@render children(closeOnEscape)}` and `{@render actions(closeOnEscape)}`
+	// can hand the same function to both.
 	const closeOnEscape = escapeToClose(() => onclose());
 </script>
 
@@ -105,11 +120,11 @@
 		onsubmit();
 	}}
 >
-	{@render children()}
+	{@render children(closeOnEscape)}
 	{#if error}
 		<p id={errId} class="ed-form-err" role="alert">{error}</p>
 	{/if}
 	<div class="ed-form-row">
-		{@render actions(escapeToCloseForm)}
+		{@render actions(closeOnEscape)}
 	</div>
 </form>

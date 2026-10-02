@@ -160,7 +160,7 @@ function parserView(raw: string): string {
 /**
  * Normalize a user-typed URL for the `link` mark:
  * - trims whitespace
- * - prepends `https://` for bare domains (`weblars.com/x`, `www.x.com`)
+ * - prepends `https://` for bare domains (`example.com/x`, `www.example.com`)
  * - prepends `mailto:` for `user@host` shapes
  * - leaves anything already absolute (`https:`, `http:`, `mailto:`, `tel:`),
  *   anchors (`#x`), and site-relative paths (`/x`, `../x`) untouched
@@ -452,9 +452,7 @@ export function applyLink(
 	// Fresh insert: no selection to attach to, so create the linked text.
 	if (sel.empty && !inLink) {
 		const display = text || url;
-		return editor
-			.chain()
-			.focus()
+		return focusedChain(editor)
 			.insertContent({
 				type: 'text',
 				text: display,

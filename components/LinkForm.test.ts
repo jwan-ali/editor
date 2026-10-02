@@ -24,18 +24,17 @@ describe('LinkForm', () => {
 	});
 
 	it('accepts relative URLs and submits them to the editor seam', async () => {
-		const panel = createPanelState({ getReadonly: () => false });
 		const withEditor = vi.fn(() => true);
 		const close = vi.fn();
 		mountTracked(LinkForm, {
 			target: document.body,
 			props: {
-				panel,
 				linkUrl: '/kb/page',
 				linkInput: null,
 				linkText: 'Page',
 				linkTextInput: null,
 				withEditor,
+				variant: 'panel',
 				onclose: close
 			}
 		});
@@ -50,17 +49,16 @@ describe('LinkForm', () => {
 	});
 
 	it('keeps the form open when the editor is unavailable', async () => {
-		const panel = createPanelState({ getReadonly: () => false });
 		const close = vi.fn();
 		mountTracked(LinkForm, {
 			target: document.body,
 			props: {
-				panel,
 				linkUrl: '/kb/page',
 				linkInput: null,
 				linkText: 'Page',
 				linkTextInput: null,
 				withEditor: () => false,
+				variant: 'panel',
 				onclose: close
 			}
 		});
@@ -126,12 +124,12 @@ describe('LinkForm', () => {
 		mountTracked(LinkForm, {
 			target: document.body,
 			props: {
-				panel,
 				linkUrl: '/kb/page',
 				linkInput: null,
 				linkText: 'Page',
 				linkTextInput: null,
 				withEditor: () => true,
+				variant: 'panel',
 				onclose: close
 			}
 		});
@@ -188,12 +186,12 @@ describe('LinkForm', () => {
 		mountTracked(LinkForm, {
 			target: document.body,
 			props: {
-				panel,
 				linkUrl,
 				linkInput: null,
 				linkText: 'Page',
 				linkTextInput: null,
 				withEditor: withEditorSpy,
+				variant: 'panel',
 				onclose: close,
 				...extra
 			}

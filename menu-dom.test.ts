@@ -10,12 +10,17 @@ import {
 	editorMount,
 	composedActiveElement,
 	elementFromPointFor,
+	focusedChainIfFocused,
 	eventInsideContainer,
+	composedElementFromEvent,
+	asElement,
+	asNode,
 	canHitTestFromPoint,
 	clickTransientAnchor,
 	isDetached,
 	listenOnVisualViewport,
 	mountFromElement,
+	observeSize,
 	resolveBubbleTarget,
 	selectElement,
 	setAriaControls,
@@ -729,28 +734,100 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 		// `chain().focus()` re-adopts the implicit `scrollIntoView: true`, which is
 		// the whole hazard.
 		//
-		// Exempt: `menu-dom.ts` (the seam), `panel-focus.ts` (its one `false` caller,
-		// and the file that argues the policy), and `internals.ts` (the host barrel).
+		// Exempt: `menu-dom.ts` (the seam and the third policy it now owns),
+		// `panel-focus.ts` (its one `false` caller, and the file that argues the
+		// policy), and `internals.ts` (the host barrel).
 		const EXEMPT = new Set(['menu-dom.ts', 'panel-focus.ts', 'internals.ts']);
 		const offenders: string[] = [];
 		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
 			{
 				if (EXEMPT.has(rel)) continue;
-				blankSourceComments(source)
-					.split('\n')
-					.forEach((raw, i) => {
-						// The seam's own docstring and three explanatory comments QUOTE
-						// the banned spelling, and a comment that names what it forbids
-						// is not a use of it — which is what the blanking is for.
-						if (!/\.chain\(\)\s*\.\s*focus\(/.test(raw)) return;
-						offenders.push(`${rel}:${i + 1}  ${raw.trim()}`);
-					});
+				// The WHOLE blanked source, not one line at a time.
+				//
+				// The line-by-line form was this fence's own blind spot, and it was
+				// the module's `aria-haspopup` defect exactly: the repo's prettier
+				// (`printWidth: 100`) wraps a chain, so `editor\n.chain()\n.focus()`
+				// never matched — while the comment beside the site counted "three"
+				// occurrences its own extractor could not see. It reported zero
+				// offenders with the module holding three.
+				//
+				// Note the PATTERN was never wrong: `\s` spans newlines, so
+				// `/\.chain\(\)\s*\.\s*focus\(/` finds the wrapped form when handed the
+				// whole file. Splitting the file into lines first is what removed it —
+				// a scanner that matches each line is reading the formatting, not the
+				// construct, and it was searching for a shape `pnpm format` never
+				// emits. That is why the sibling test asserts the difference between
+				// two APPLICATIONS of one pattern rather than a property of it.
+				const code = blankSourceComments(source);
+				const banned = /\.chain\(\)\s*\.\s*focus\(/g;
+				for (const m of code.matchAll(banned)) {
+					offenders.push(
+						`${rel}:${code.slice(0, m.index).split('\n').length}  ${m[0].replace(/\s+/g, ' ')}`
+					);
+				}
 			}
 		}
 		expect(offenders).toEqual([]);
 		for (const rel of EXEMPT) {
 			expect(existsSync(join(__dirname, rel))).toBe(true);
 		}
+	});
+});
+
+/**
+ * The focus-policy seams, as named values rather than as spellings a fence has
+ * to recognise. This block's second test exists because the fence above was
+ * reporting zero offenders while three sites sat outside the seam — two of them
+ * because prettier wrapped the chain and the fence read the file line by line,
+ * and one because it was a third POLICY with no name to grep for.
+ */
+describe('focusedChain', () => {
+	it('reads the wrapped chain, which the line-based form could not', () => {
+		// The instrument, on the exact formatting `pnpm format` produces. Two sites
+		// in the module were written this way and neither was reported:
+		// `link-url.ts`'s fresh-insert branch and `slash-command.svelte.ts`'s
+		// `/table` command.
+		//
+		// **The pattern was never the defect — the LINE SPLIT was.** `\s` matches a
+		// newline, so the original `/\.chain\(\)\s*\.\s*focus\(/` finds the wrapped
+		// form perfectly well when handed the whole file. What defeated it was
+		// `.split('\n').forEach(...)` above: inside a single line there is no
+		// newline for `\s*` to span, so the fence was searching for a construct the
+		// repo's own formatter never emits. That distinction is the point of the
+		// test, so it is asserted as a difference between two APPLICATIONS of one
+		// pattern rather than as a property of the pattern.
+		const WRAPPED = /\.chain\(\)\s*\.\s*focus\(/;
+		const wrapped = ['editor', '  .chain()', '  .focus()', '  .run()'].join('\n');
+		// Whole file: found.
+		expect(WRAPPED.test(wrapped)).toBe(true);
+		// Line by line: missed — and the `\s*` cannot help it, because a line has
+		// no newline in it.
+		expect(wrapped.split('\n').some((line) => WRAPPED.test(line))).toBe(false);
+		// The seam's own spelling is not an offence, or the fence bans its own fix.
+		expect(WRAPPED.test('focusedChain(editor).run()')).toBe(false);
+	});
+
+	it('models the focus-not-stolen policy as a named seam, not an exemption', () => {
+		// `upload.ts` used `editor.isFocused !== false ? chain.focus() : chain`
+		// against a LOCAL chain — invisible to any fence that greps `focusedChain`,
+		// so the module had a third focus policy and no seam for it. Exempting the
+		// site would have left the fence honest and the module not, so the policy
+		// is a name.
+		const FOCUSED = 'FOCUSED';
+		const stub = (isFocused: boolean | undefined) =>
+			({
+				isFocused,
+				chain: () => ({ focus: () => FOCUSED })
+			}) as never;
+		// A double with NO `isFocused` counts as FOCUSED, which is the documented
+		// default and the side that preserves the previous behaviour: the strict
+		// `=== true` reading would silently stop focusing in tests and in any host
+		// whose editor reports it late.
+		expect(focusedChainIfFocused(stub(undefined))).toBe(FOCUSED);
+		expect(focusedChainIfFocused(stub(true))).toBe(FOCUSED);
+		// Unfocused: the chain comes back untouched, so the insertion does not
+		// yank the caret back into a document the user has left.
+		expect(focusedChainIfFocused(stub(false))).not.toBe(FOCUSED);
 	});
 });
 
@@ -866,5 +943,186 @@ describe('listenOnVisualViewport', () => {
 		} finally {
 			restoreViewport();
 		}
+	});
+});
+
+describe('observeSize', () => {
+	/** A ResizeObserver stand-in that records what was observed and can be fired
+	 * on demand. jsdom has no ResizeObserver, so the module's own
+	 * `typeof ResizeObserver === 'undefined'` guard makes this the environment
+	 * every jsdom test runs in — which is why the stub is installed explicitly
+	 * rather than relied on. */
+	function stubObserver() {
+		const observed: Element[] = [];
+		let disconnects = 0;
+		let deliver: (() => void) | null = null;
+		class Stub {
+			constructor(cb: () => void) {
+				deliver = cb;
+			}
+			observe(el: Element) {
+				observed.push(el);
+			}
+			unobserve() {}
+			disconnect() {
+				disconnects++;
+			}
+		}
+		(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = Stub;
+		return {
+			observed,
+			fire: () => deliver?.(),
+			disconnects: () => disconnects,
+			restore: () => {
+				Reflect.deleteProperty(globalThis as unknown as object, 'ResizeObserver');
+			}
+		};
+	}
+
+	it('returns a no-op release when ResizeObserver is absent, rather than throwing', () => {
+		// The guard is the reason four call sites needed no guard of their own. An
+		// old webview (or a host with a stub that does not expose the global) must
+		// degrade to "no size watching", not to a thrown ReferenceError inside an
+		// `$effect` — which Svelte reports as an unhandled error and which would
+		// read as the editor failing to mount.
+		Reflect.deleteProperty(globalThis as unknown as object, 'ResizeObserver');
+		expect(() => observeSize(document.createElement('div'), () => {})()).not.toThrow();
+		// A null element is the same answer: the caller is not ready yet.
+		expect(() => observeSize(null, () => {})()).not.toThrow();
+	});
+
+	it('observes the element and its extra targets, and releases once', () => {
+		const stub = stubObserver();
+		try {
+			const el = document.createElement('div');
+			const child = document.createElement('span');
+			const sibling = document.createElement('b');
+			// The content case from `Editor.svelte`: a box whose CONTENT grows
+			// without the box changing is invisible to a container-only observer, and
+			// that is the case `contentMaxHeight` depends on.
+			const release = observeSize(el, () => {}, [child, sibling]);
+			expect(stub.observed).toEqual([el, child, sibling]);
+			// Idempotent, because an `$effect` cleanup can run after the teardown
+			// that already disconnected.
+			release();
+			release();
+			expect(stub.disconnects()).toBe(1);
+		} finally {
+			stub.restore();
+		}
+	});
+
+	it('hands the callback the observed element, so the identity check reads one value', () => {
+		// The reason the callback takes the element rather than closing over a
+		// variable: the observer and the binding that created it must agree about
+		// which element they are watching, and an argument cannot drift from the
+		// element the observer was constructed with.
+		const stub = stubObserver();
+		try {
+			const el = document.createElement('div');
+			let seen: Element | null = null;
+			observeSize(el, (observed) => {
+				seen = observed;
+			});
+			stub.fire();
+			expect(seen).toBe(el);
+		} finally {
+			stub.restore();
+		}
+	});
+
+	it('stops delivering after the release', () => {
+		const stub = stubObserver();
+		try {
+			let calls = 0;
+			const release = observeSize(document.createElement('div'), () => calls++);
+			stub.fire();
+			expect(calls).toBe(1);
+			release();
+			// The stub's `disconnect` is a counter, not a real detach — so this
+			// asserts the RELEASE was called rather than that the browser stopped
+			// delivering, which jsdom cannot model.
+			expect(stub.disconnects()).toBe(1);
+		} finally {
+			stub.restore();
+		}
+	});
+});
+
+/**
+ * Cross-realm nodes.
+ *
+ * `instanceof` compares against a specific realm's constructor, so a node owned
+ * by another document — an `<iframe>`, or a second `window` — fails it while
+ * being an entirely ordinary node. This module supports that topology:
+ * `table-handles.ts` names a cross-realm table cell as a supported case, and the
+ * whole `composedElementFromEvent` family exists to cross shadow boundaries, so
+ * a realm is a supported KIND of boundary rather than a theoretical one.
+ *
+ * jsdom gives no second realm cheaply, so the foreign node is built the way a
+ * cross-realm node behaves: the DOM SHAPE (the `nodeType` / `nodeName` numbers
+ * and strings that cross the boundary intact) without the identity that
+ * `instanceof` tests. That is precisely what the duck-type fallback reads, and
+ * precisely what the old `instanceof` guards could not.
+ *
+ * The three symptoms, each of which was a silently-wrong answer rather than a
+ * throw: the window-level pointer gate rejecting in-editor moves; the bubble
+ * focus latch clearing on every focusout; and the composed-element walk finding
+ * nothing.
+ */
+describe('cross-realm DOM nodes', () => {
+	/** A node shaped like a DOM node but belonging to no realm we can test against. */
+	function foreignElement(nodeName = 'A'): Element {
+		return {
+			nodeType: 1,
+			nodeName,
+			parentElement: null,
+			closest: () => null,
+			getAttribute: () => null
+		} as unknown as Element;
+	}
+
+	it('asElement accepts a foreign-realm element and rejects a non-element', () => {
+		expect(asElement(foreignElement())).not.toBe(null);
+		// nodeType 3 is TEXT_NODE — a Node but not an Element.
+		expect(asElement({ nodeType: 3, nodeName: '#text' } as unknown)).toBe(null);
+		// A plain object that merely looks element-ish is not a node at all.
+		expect(asElement({ id: 'x' })).toBe(null);
+		expect(asElement(null)).toBe(null);
+		expect(asElement(undefined)).toBe(null);
+		expect(asElement('button')).toBe(null);
+	});
+
+	it('asNode accepts any foreign-realm node, element or not', () => {
+		expect(asNode({ nodeType: 3, nodeName: '#text' } as unknown)).not.toBe(null);
+		expect(asNode({ nodeType: 1, nodeName: 'DIV' } as unknown)).not.toBe(null);
+		expect(asNode({ nodeType: 'nope', nodeName: 'DIV' } as unknown)).toBe(null);
+	});
+
+	it('eventInsideContainer does not reject a foreign target the container holds', () => {
+		// The regression: the guard read `target instanceof Node`, which is false
+		// for a foreign node, so this returned FALSE for a move genuinely inside
+		// the container — and a `window`-bound pointer gate that says "not inside"
+		// stops tracking the editor entirely.
+		const container = document.createElement('div');
+		const foreign = foreignElement();
+		document.body.append(container);
+		container.contains = ((n: unknown) => n === foreign) as typeof container.contains;
+		try {
+			const e = new Event('pointermove');
+			Object.defineProperty(e, 'target', { value: foreign });
+			expect(eventInsideContainer(container, e)).toBe(true);
+		} finally {
+			container.remove();
+		}
+	});
+
+	it('composedElementFromEvent walks a path of foreign nodes', () => {
+		// The other symptom: the walk tested `item instanceof Element` per entry,
+		// so every entry was skipped and the walk returned null.
+		const foreign = foreignElement('BUTTON');
+		const e = new Event('keydown');
+		Object.defineProperty(e, 'composedPath', { value: () => [foreign] });
+		expect(composedElementFromEvent(e)).toBe(foreign);
 	});
 });

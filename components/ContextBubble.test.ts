@@ -303,3 +303,176 @@ describe('ContextBubble table section', () => {
 		}
 	});
 });
+
+/**
+ * The link PREVIEW CARD's disabled state.
+ *
+ * The card renders one button per action from `menus.link.edit` — `open`,
+ * `copy`, `editLink`, `removeLink` — and it computed `openDisabled` from
+ * `isActionDisabled('open')`, which does not reference the loop variable. So the
+ * flag was constant across the loop: an unsafe href disabled Copy, Edit link and
+ * Remove link too, and every tooltip read "Unsafe link — not opened".
+ *
+ * That matters because those two are the only in-place routes to FIXING the link
+ * (edit the URL) or getting rid of it (remove) — so the unsafe state removed the
+ * user's ability to recover from the bubble, forcing a selection plus the
+ * toolbar. And the click guard was per-action (`runBubbleAction`), so the
+ * rendered attribute and the guard disagreed — the exact drift the comment above
+ * `isActionDisabled` claims to have eliminated with "one predicate now drives the
+ * guard, the `disabled` attribute and the tip".
+ */
+describe('ContextBubble link card: per-action disabled state', () => {
+	beforeEach(() => {
+		document.body.replaceChildren();
+	});
+	afterEach(() => {
+		document.body.replaceChildren();
+	});
+
+	async function mountLinkCard(href: string) {
+		const chain = makeChain();
+		const editor = makeEditor(false, chain);
+		const panel = createPanelState({ getReadonly: () => false });
+		const bubble = createContextMenuState({
+			getEditor: () => editor,
+			getContainerEl: () => document.body,
+			getReadonly: () => false,
+			getOpenMenu: () => panel.openMenu
+		});
+		const anchor = document.createElement('a');
+		anchor.setAttribute('href', href);
+		anchor.getBoundingClientRect = () =>
+			({ left: 100, top: 200, right: 150, bottom: 220, width: 50, height: 20 }) as DOMRect;
+		document.body.append(anchor);
+		bubble.openContextMenu('link', anchor);
+
+		const instance = mount(ContextBubble, {
+			target: document.body,
+			props: {
+				bubble,
+				panel,
+				readonly: false,
+				withEditor: (fn: (e: Editor) => void) => {
+					fn(editor);
+					return true;
+				},
+				getEditor: () => editor
+			}
+		});
+		await tick();
+		return { instance, bubble };
+	}
+
+	function cardButtons(): HTMLButtonElement[] {
+		return [...document.body.querySelectorAll<HTMLButtonElement>('.ed-linkcard-act')];
+	}
+
+	it('disables ONLY the href-gated actions when the href is unsafe', async () => {
+		// `open` and `copy` are BOTH href-gated — `copy` puts the URL on the
+		// clipboard, and the registry refuses an unsafe one for exactly that
+		// reason — so both are legitimately disabled. `editLink` and
+		// `removeLink` are the recovery routes and must stay live: they are the
+		// only in-place way to fix the URL or delete the link.
+		const { instance } = await mountLinkCard('javascript:alert(1)');
+		try {
+			const byLabel = new Map(cardButtons().map((b) => [b.getAttribute('aria-label'), b]));
+			expect([...byLabel.keys()].sort()).toEqual(['Copy URL', 'Edit', 'Open', 'Remove']);
+			expect(byLabel.get('Open')!.disabled, 'open is gated on the href').toBe(true);
+			expect(byLabel.get('Copy URL')!.disabled, 'copying the URL is gated too').toBe(true);
+			expect(byLabel.get('Edit')!.disabled, 'the recovery route stays available').toBe(false);
+			expect(byLabel.get('Remove')!.disabled, 'so does deleting it').toBe(false);
+		} finally {
+			await unmount(instance);
+		}
+	});
+
+	it('leaves every action enabled for a safe href', async () => {
+		// The non-vacuity half: an all-disabled card would satisfy the test above.
+		const { instance } = await mountLinkCard('https://example.com/page');
+		try {
+			expect(cardButtons().length).toBeGreaterThan(0);
+			for (const b of cardButtons())
+				expect(b.disabled, b.getAttribute('aria-label') ?? '').toBe(false);
+		} finally {
+			await unmount(instance);
+		}
+	});
+
+	it('puts the unsafe reason only on the href-gated actions', async () => {
+		const { instance } = await mountLinkCard('javascript:alert(1)');
+		try {
+			const tips = [...document.body.querySelectorAll('.ed-tbc[data-tip]')].map((el) =>
+				el.getAttribute('data-tip')
+			);
+			// Twice — on Open and Copy URL — and not on Edit/Remove, whose labels
+			// must survive (WCAG 2.5.3: the tip explains, the name does not change).
+			expect(tips.filter((t) => t === 'Unsafe link — not opened')).toHaveLength(2);
+			expect(tips).toContain('Edit');
+			expect(tips).toContain('Remove');
+		} finally {
+			await unmount(instance);
+		}
+	});
+
+	it('does not disable an href-gated id on a target that has no url at all', async () => {
+		// "No url" and "an unsafe url" are DIFFERENT answers, and only the second
+		// should disable a control. `isSafeHref('')` is false, so a gate reading
+		// `unsafeOpen` alone reported `true` for every target with no url — which
+		// disabled a plain text-selection `copy` that nothing had ever gated.
+		// Caught by the pre-existing announce test above, which registers a
+		// host `copy` override over a text target.
+		const { config, release } = (() => {
+			const cfg = { text: { edit: ['copy'] } };
+			return {
+				config: cfg,
+				release: registerContextAction({
+					id: 'copy',
+					label: 'Copy',
+					run: () => Promise.resolve(true) as unknown as void
+				})
+			};
+		})();
+		try {
+			const chain = makeChain();
+			const editor = makeEditor(false, chain);
+			const panel = createPanelState({ getReadonly: () => false });
+			const bubble = createContextMenuState({
+				getEditor: () => editor,
+				getContainerEl: () => document.body,
+				getReadonly: () => false,
+				getOpenMenu: () => panel.openMenu
+			});
+			const anchor = document.createElement('div');
+			anchor.getBoundingClientRect = () =>
+				({ left: 100, top: 200, right: 150, bottom: 220, width: 50, height: 20 }) as DOMRect;
+			document.body.append(anchor);
+			bubble.openContextMenu('text', anchor);
+			const instance = mount(ContextBubble, {
+				target: document.body,
+				props: {
+					bubble,
+					panel,
+					readonly: false,
+					menus: config as unknown as EditorMenusConfig,
+					withEditor: (fn: (e: Editor) => void) => {
+						fn(editor);
+						return true;
+					},
+					getEditor: () => editor
+				}
+			});
+			await tick();
+			try {
+				const btn = [...document.body.querySelectorAll('button')].find(
+					(b) => b.getAttribute('aria-label') === 'Copy'
+				);
+				expect(btn, 'the copy action renders').toBeTruthy();
+				expect(btn!.disabled, 'and is not disabled for want of a url').toBe(false);
+			} finally {
+				await unmount(instance);
+			}
+		} finally {
+			release();
+		}
+	});
+});

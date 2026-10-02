@@ -20,6 +20,7 @@ import type { ContextMenuState } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
+import { callHostCallback, fireAndForget } from './state/defer';
 import { emptyDoc } from './safe-content';
 import { CONTENTEDITABLE_SELECTOR, TEXT_FIELD_SELECTOR } from './roving';
 import { liveEditor } from './panel-focus';
@@ -161,12 +162,10 @@ function takeImagePayload(
 
 /** Surface a corrupt-content message to the host callback, else a breadcrumb. */
 function reportContentError(message: string, onError?: (message: string) => void): void {
-	try {
+	callHostCallback('content-error handler', () => {
 		if (onError) onError(message);
 		else console.warn(`Editor: ${message}`);
-	} catch (error) {
-		console.error('Editor: content-error handler failed.', error);
-	}
+	});
 }
 
 /** The ONE host-facing sentence for "the stored document is not a ProseMirror
@@ -410,11 +409,7 @@ function buildEditorOptions(
 		onUpdate: ({ editor: ed }: { editor: Editor }) => {
 			const fn = currentUpdateHandler(deps);
 			if (!fn) return;
-			try {
-				fn(ed.getMarkdown());
-			} catch (error) {
-				console.error('Editor: onUpdate handler failed.', error);
-			}
+			callHostCallback('onUpdate handler', () => fn(ed.getMarkdown()));
 		}
 	};
 }
@@ -577,18 +572,55 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	 *
 	 * ONE local, and all five sites below call it rather than re-deriving the
 	 * two lines. A seam its own callers duplicate is not a seam.
+	 *
+	 * It takes the RESOLVED TARGET rather than the event, which is the half that
+	 * was duplicated: three of the five call sites already had the composed
+	 * element in hand (the Ctrl+F arm needs it for the foreign-contenteditable
+	 * check two lines later, the ContextMenu arm for `pressBubbleTarget`), and
+	 * each was re-walking `composedElementFromEvent` — a `composedPath()` walk —
+	 * to ask this question a second time. Two of the five still pass the event's
+	 * target directly, since they have nothing else to hand it.
 	 */
-	function inTextField(e: KeyboardEvent): boolean {
-		const target = composedElementFromEvent(e);
+	function inTextField(target: Element | null | undefined): boolean {
 		return Boolean(target?.closest?.(TEXT_FIELD_SELECTOR));
+	}
+
+	/**
+	 * "Is this the Cmd/Ctrl chord for `key`, with no other modifier down?"
+	 *
+	 * The modifier half of the module's three bindings was written out three
+	 * times, and — this is the part that matters — in TWO POLARITIES: two sites
+	 * test it positively and the third tests its negation (`!(metaKey ||
+	 * ctrlKey) || shift || alt || key !== 'f'`). The two forms do not agree by
+	 * construction: the negated one is a De Morgan rewrite, so `e.key` is compared
+	 * with `!== 'f'` while the positive ones use `=== 'f'`, and any future fourth
+	 * binding has to guess which shape this file wants.
+	 *
+	 * One function removes the guess and, more usefully, makes the POLICY legible:
+	 * a binding with `shiftKey` or `altKey` is a DIFFERENT shortcut and must be
+	 * registered as one. That is the whole reason these three guards exist — the
+	 * comment above the Ctrl+F arm spells it out for the browser (Ctrl+Shift+F and
+	 * Ctrl+Alt+F belong to other commands), and `Ctrl+Alt+T` is a host convention
+	 * on some systems. A chord test that reads as "meta or ctrl, and nothing else"
+	 * says that at a glance; four `&&` clauses do not.
+	 *
+	 * Both accepted modifiers are correct and neither is canonical: macOS binds
+	 * Cmd, everything else Ctrl, and browsers deliver whichever the platform uses.
+	 * `key` is compared case-insensitively because the arming layout puts Shift on
+	 * the physical key, so an uppercase `e.key` is a Shift+K — already excluded by
+	 * the modifier test, but the lowercase form is what makes the comparison
+	 * robust to a webview that reports it uppercased.
+	 */
+	function isModCombo(e: KeyboardEvent, key: string): boolean {
+		return (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === key;
 	}
 
 	function editorKeydown(e: KeyboardEvent) {
 		const contextKey = e.key === 'ContextMenu' || e.key === 'F10';
 		if (contextKey) {
 			if (!deps.getMenus().enabled) return;
-			if (inTextField(e)) return;
 			const target = composedElementFromEvent(e);
+			if (inTextField(target)) return;
 			// **In readonly this listener is on `document`, so the key can come
 			// from anywhere on the page**, and the two guards above only cover
 			// text fields and a FOREIGN contenteditable. A press on a plain
@@ -620,17 +652,11 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// cost of logging would be a console line on every teardown race.
 			// (The bubble-open paths here are already `preventDefault`ed, so the
 			// fallback state is the caret, which the keydown came from.)
-			void bubble.focusContextMenu().catch(() => {});
+			fireAndForget(bubble.focusContextMenu());
 			return;
 		}
-		if (
-			!readonly &&
-			(e.metaKey || e.ctrlKey) &&
-			!e.shiftKey &&
-			!e.altKey &&
-			e.key.toLowerCase() === 'k'
-		) {
-			if (inTextField(e)) return;
+		if (!readonly && isModCombo(e, 'k')) {
+			if (inTextField(composedElementFromEvent(e))) return;
 			e.preventDefault();
 			panel.openMenuForced('link', panel.getTrigger('link'));
 			return;
@@ -643,13 +669,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// exempt here — unlike Ctrl+F, this branch has no document-side
 			// handling to defer to, and typing in the document is not a reason to
 			// swallow a shortcut that a host page may also bind.)
-			if (inTextField(e)) return;
+			if (inTextField(composedElementFromEvent(e))) return;
 			if (bubble.openTableMenu()) {
 				e.preventDefault();
 				// Same fire-and-forget contract as the ContextMenu-key branch
 				// above, and for the same reason: a focus failure has no status
 				// row, and the bubble's guards already handle the torn-down case.
-				void bubble.focusContextMenu().catch(() => {});
+				fireAndForget(bubble.focusContextMenu());
 				return;
 			}
 		}
@@ -658,6 +684,19 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// preventDefault): a panel/bubble Escape already closed + refocused,
 			// so the document handler must not double-close or fight focus.
 			if (e.defaultPrevented) return;
+			// Scoped in readonly, because THIS listener is on `document` there
+			// (`:738-740`) and so the key can arrive from anywhere on the page.
+			// The ContextMenu branch guards with `!containerEl?.contains(target)`
+			// (`:642`) and Ctrl+F with its own arbitration (`:719-728`); Escape
+			// had neither, so a knowledge-base page's own `<dialog>`, filter input
+			// or header link had its Escape silently tear down this editor's find
+			// bar, link bubble and panel slot. In EDIT mode the listener is the
+			// wrapper, so everything that reaches here IS ours and this is the
+			// inert no-op it looks like.
+			if (readonly) {
+				const t = composedElementFromEvent(e);
+				if (t && !containerEl?.contains(t)) return;
+			}
 			// bubble.close() (not a raw null): palettes and the shared link form
 			// are subordinates that must die with the bubble.
 			bubble.close();
@@ -666,7 +705,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		// Plain Ctrl/Cmd+F only: Ctrl+Shift+F / Ctrl+Alt+F belong to other
 		// commands (IDE-style project search, locale input) and must keep
 		// their native behavior.
-		if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+		if (isModCombo(e, 'f')) {
 			// Never hijack browser find from another input: form fields and
 			// foreign contenteditables keep their native find. The editor's
 			// own document is exempt — it is contenteditable too, and matching
@@ -676,7 +715,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// to `isTypingTarget`; the selector lists themselves are shared with
 			// it (see roving.ts) so the FLAVORS cannot drift.
 			const t = composedElementFromEvent(e);
-			if (inTextField(e)) return;
+			if (inTextField(t)) return;
 			const foreignEditable = t?.closest?.(CONTENTEDITABLE_SELECTOR) as HTMLElement | null;
 			if (foreignEditable && !containerEl?.contains(foreignEditable)) return;
 			// Readonly binds on `document` (shortcuts must work wherever focus
@@ -750,14 +789,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// above: the signal owns the removal.
 	if (!readonly) {
 		const portalKeydown = (e: KeyboardEvent) => {
-			if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f')
-				return;
+			if (!isModCombo(e, 'f')) return;
 			const t = composedElementFromEvent(e);
 			const menu = t?.closest?.('.code-lang-menu') as HTMLElement | null;
 			if (!menu) return;
 			const owner = menu.getAttribute('data-ed-editor-owner');
 			if (owner && owner !== editorOwnerId) return;
-			if (inTextField(e)) return;
+			if (inTextField(t)) return;
 			e.preventDefault();
 			e.stopPropagation();
 			openFindBar();

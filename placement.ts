@@ -11,14 +11,6 @@
 export const VIEWPORT_MARGIN_PX = 8;
 
 /**
- * Clamp a horizontally-anchored left coordinate into the viewport.
- * `left` is the unclamped anchor x (panel's left edge / menu's right edge).
- * When the surface is wider than the viewport the CSS `max-width` shrink
- * (see .ed-panel) is the real guard — here we pin to the margin so the math
- * never returns a negative or NaN coordinate. Non-finite inputs fall back to
- * the margin instead of producing `NaNpx` (which would hide the surface).
- */
-/**
  * "Are all of these finite?", for the six placement guards below.
  *
  * The file is where the module's whole viewport contract is visible, and it
@@ -34,12 +26,69 @@ export const VIEWPORT_MARGIN_PX = 8;
  */
 const allFinite = (...values: number[]): boolean => values.every(Number.isFinite);
 
+/**
+ * Clamp a horizontally-anchored left coordinate into the viewport.
+ * `left` is the unclamped anchor x (panel's left edge / menu's right edge).
+ * When the surface is wider than the viewport the CSS `max-width` shrink
+ * (see .ed-panel) is the real guard — here we pin to the margin so the math
+ * never returns a negative or NaN coordinate. Non-finite inputs fall back to
+ * the margin instead of producing `NaNpx` (which would hide the surface).
+ */
 export function clampLeft(left: number, width: number, viewportWidth: number): number {
 	if (!allFinite(left, width, viewportWidth)) {
 		return VIEWPORT_MARGIN_PX;
 	}
 	if (width + VIEWPORT_MARGIN_PX * 2 >= viewportWidth) return VIEWPORT_MARGIN_PX;
 	return Math.max(VIEWPORT_MARGIN_PX, Math.min(left, viewportWidth - width - VIEWPORT_MARGIN_PX));
+}
+
+/**
+ * The horizontal midpoint of a rect — the anchor every centred floating surface
+ * hangs from, and the input `clampCenter` below exists to clamp.
+ *
+ * **Two spellings of one question, which agreed only because the rects were
+ * complete.** `left + width / 2` (six sites) and `(left + right) / 2` (one) are
+ * the same number whenever `right === left + width`, so for every `DOMRect` this
+ * is a tidiness change with no behaviour in it. It is NOT the same number for a
+ * rect carrying only the edges, and one caller in this module passes exactly
+ * that: `placeAtSelectionGeometry` builds its geometry from tiptap's
+ * `coordsAtPos`, whose `{ top, bottom, left, right }` has no `width`, and its
+ * test stub mirrors that shape. Writing it as `left + width / 2` there produced
+ * `NaN` — which `sameContextMenu`'s `x` comparison read as "the position
+ * changed", so a no-op transaction replaced the whole context target and
+ * re-rendered the bubble. `(left + right) / 2` was not a tidier spelling at that
+ * site; it was the only one that worked.
+ *
+ * So this takes EITHER edge pair and derives the missing half. `width` when it is
+ * there, `right` when it is not — the two forms agree for a complete rect, and
+ * only one of them is available for each of the two shapes the module actually
+ * passes. That is the extraction's actual content: the seven sites were not
+ * seven copies of one question, they were seven sites spanning two rect shapes,
+ * and a helper that picked one spelling would have silently broken half of them.
+ *
+ * `Number.isFinite` rather than a truthiness test, so `width: 0` is honoured as
+ * the rect's real (degenerate) width rather than falling through to the edge
+ * pair — a zero-width rect and a rect with no width are different things, and
+ * only the second is missing data.
+ *
+ * Deliberately NOT defensive about a non-finite RESULT, unlike the clamps above:
+ * a `NaN` midpoint passed to `clampCenter` already collapses to the margin by
+ * that function's own contract, so a guard here would be a second answer to a
+ * question the caller has already delegated.
+ */
+export function rectMidX(rect: { left: number; width?: number; right?: number }): number {
+	if (Number.isFinite(rect.width)) return rect.left + (rect.width as number) / 2;
+	// The edge pair, with `right` absent meaning the rect has only a left edge —
+	// which is the degenerate case, and its midpoint is that edge. Falling back to
+	// `left` rather than `NaN` keeps a position comparable with the previous
+	// frame's, which is what `sameContextMenu` depends on.
+	const right = rect.right;
+	return Number.isFinite(right) ? (rect.left + (right as number)) / 2 : rect.left;
+}
+
+/** The vertical midpoint of a range's two edges — see {@link rectMidX}. */
+export function rectMidY(top: number, bottom: number): number {
+	return top + (bottom - top) / 2;
 }
 
 /**

@@ -6,10 +6,11 @@
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
-import { getViewport } from '../placement';
+import { getViewport, rectMidY } from '../placement';
 import { replaceAllMessage } from '../constants';
-import { deferDocumentRefocus, isSameLiveEditor, liveEditor } from '../panel-focus';
+import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { createRafCoalescer } from './raf-coalesce';
+import { fireAndForget } from './defer';
 import { createTimeout } from './defer';
 import type { MenuId, PanelState } from './panel.svelte';
 
@@ -70,17 +71,16 @@ export function createFindState(opts: {
 	} = opts;
 	let findTerm = $state('');
 	let findReplaceTerm = $state('');
+	// COMPONENT-OWNED: nothing in this factory writes it — see the note at the
+	// accessor below. It stays exposed here rather than moving to `FindPanel`
+	// because the panel reads every other field from `find`, and splitting one out
+	// would give the bar two sources for its state.
 	let findReplaceOpen = $state(false);
 	let findIndex = $state(0);
 	let findTotal = $state(0);
 	let findCaseSensitive = $state(false);
 	let findWholeWord = $state(false);
 	let findRegex = $state(false);
-	/** What the extension's `useRegex` plugin flag is currently set to, so
-	 * `commitFindTerm` can skip a no-op re-push. Starts `null` (unknown), not
-	 * `false`, so the FIRST commit always pushes — the extension's own initial
-	 * value is not something this module should assume. */
-	let lastPushedRegex: boolean | null = null;
 	let findInput = $state<HTMLInputElement | null>(null);
 
 	/** The extension's commands, typed. Returns null when no LIVE editor.
@@ -201,10 +201,20 @@ export function createFindState(opts: {
 			// cost 3 refreshes instead of 1. `toggleFindOption` sets `findRegex`
 			// first and passes the new value in, so it still reaches the
 			// extension.
-			if (useRegex !== lastPushedRegex) {
-				cmds.setUseRegex(useRegex);
-				lastPushedRegex = useRegex;
-			}
+			//
+			// `findStorage()?.useRegex`, and NOT a `lastPushedRegex` memo. The
+			// memo was a hand-maintained THIRD copy of a fact the module can read
+			// through its own accessor: `findRegex` here, `lastPushedRegex` in a
+			// plain `let`, and `storage.findAndReplace.useRegex` — which
+			// `findStorage()` already returns typed, three lines above this call.
+			// Two copies of a boolean that must agree are one divergence waiting
+			// to happen; the memo's only saving was a property read.
+			//
+			// `?? null` is the "unknown" case the old memo's `null` start
+			// represented: a null storage (no live editor) compares unequal, so
+			// the first commit after a mount pushes — which is right, since the
+			// extension's own initial value is not this module's to assume.
+			if (useRegex !== (findStorage()?.useRegex ?? null)) cmds.setUseRegex(useRegex);
 			if (findTerm || !opts.skipEmptyTerm) cmds.setSearchTerm(findTerm);
 		} catch {
 			// The extension rejected the pattern (defensive: pre-validation
@@ -440,17 +450,41 @@ export function createFindState(opts: {
 	}
 
 	function replaceAll() {
-		// The BEFORE count, read here rather than inside the action: the action's
-		// body runs BEFORE `withFindCommand`'s tail re-syncs the bar, so a count
-		// taken inside it is the pre-command number twice and the difference is
-		// always zero. That was the first version, and it reported "Replaced 0
-		// matches." for every real replace-all.
-		const before = findTotal;
-		// `withFindCommand` REPORTS whether it ran, which is what keeps a refused
-		// command from claiming it replaced nothing. A refusal leaves the count
-		// unchanged, so the difference would be 0 — and "Replaced 0 matches." is a
-		// statement about the document that is not true (nothing was attempted).
-		if (!withFindCommand((cmds) => cmds.replaceAll(), { requireMatch: true })) return;
+		// The BEFORE count has to be read AFTER the pending debounce is flushed
+		// and BEFORE the command runs, and only `withFindCommand` can supply
+		// that window — its prologue is the flush. This used to read `findTotal`
+		// out here, BEFORE the call, which put the read on the wrong side of the
+		// flush: `flushForCommand` commits the pending term, the extension
+		// recomputes, and `afterFindCommand` → `syncFindState` rewrites
+		// `findTotal` to the NEW term's count. So the number reported was the
+		// PREVIOUS search's — search "alpha" (25), type "gamma" (19), hit
+		// Replace-All inside the 150ms window, and the bar announced "Replaced 25
+		// matches." It read as correct in every test that existed, because each
+		// ran with nothing pending, so the pre-flush and post-flush counts
+		// coincided. The `withFindCommand` docstring argues at length that this
+		// ordering is the whole contract; the read was on the other side of it.
+		//
+		// `lastReplaceCount` is cleared up FRONT, like `replaceCurrent`, so a
+		// REFUSED replace-all does not leave the previous run's sentence on
+		// screen beside a counter and a term that have both since changed. It
+		// only overwrote the count on the success tail, which is the third
+		// clearing path the `replaceOutcome` docstring promised and did not have.
+		// Cleared up front, on the same grounds as `replaceCurrent`: a bulk
+		// replace that gets REFUSED (a pattern error committed by the flush, a
+		// disconnected extension, no matches) attempted nothing, so leaving the
+		// previous run's "Replaced 38 matches." on screen is a claim about a
+		// document state that no longer holds.
+		lastReplaceCount = null;
+		let before = 0;
+		const ran = withFindCommand(
+			(cmds) => {
+				// Inside the command, so AFTER the flush and BEFORE the run.
+				before = findTotal;
+				cmds.replaceAll();
+			},
+			{ requireMatch: true }
+		);
+		if (!ran) return;
 		lastReplaceCount = Math.max(0, before - findTotal);
 	}
 
@@ -458,9 +492,11 @@ export function createFindState(opts: {
 	// coalescer like every other per-frame site. This one is latest-wins rather
 	// than coalesce-then-run: a second call in the same frame must scroll to
 	// the NEW match, and `schedule()` alone is a no-op while a frame is
-	// pending. Hence the `cancel()`-then-`schedule()` pair — and hence
-	// `cancel()` (not `destroy()`) on the close path, because the bar can be
-	// reopened and find-scrolling must survive that.
+	// pending. Hence `reschedule()`, which is that pair — in the ORDER that pair
+	// had to be written, and as one verb, since the wrong order looks correct.
+	//
+	// And hence `cancel()` (not `destroy()`) on the close path, because the bar
+	// can be reopened and find-scrolling must survive that.
 	const scrollCoalescer = createRafCoalescer();
 
 	// Reduced-motion preference, read ONCE PER STATE INSTANCE rather than per
@@ -522,8 +558,7 @@ export function createFindState(opts: {
 		// querying the current-result decoration in the DOM (which would couple
 		// us to the extension's decoration class names and to a layout flush).
 		// coordsAtPos is also stable even while decorations are still flushing.
-		scrollCoalescer.cancel();
-		scrollCoalescer.schedule(() => {
+		scrollCoalescer.reschedule(() => {
 			// Re-read inside the frame: a keystroke between schedule and run
 			// must scroll to the new match, not the stale captured one.
 			// (No isConnected guard: scrolling a detached node in tests is a
@@ -551,7 +586,7 @@ export function createFindState(opts: {
 			// Single-point highlight is one line; using this thin anchor's
 			// midpoint is the same centering an element-rect read would achieve
 			// without touching the DOM.
-			const mid = top + (bottom - top) / 2;
+			const mid = rectMidY(top, bottom);
 			const behavior = scrollBehavior();
 			// The editor's own scroller is the target in both modes — the
 			// container scroll for edit, and for readonly whenever the
@@ -674,11 +709,7 @@ export function createFindState(opts: {
 		clearSearch();
 		findIndex = 0;
 		findTotal = 0;
-		if (getPanel()?.openMenu) return;
-		deferDocumentRefocus({
-			getEditor,
-			getOpenMenu: () => getPanel()?.openMenu ?? null
-		});
+		refocusIfSlotFree({ getEditor, getOccupied: () => getPanel()?.openMenu ?? null });
 	}
 
 	// Programmatic open (Ctrl/Cmd+F). Force-open: re-seeds and re-focuses even
@@ -704,7 +735,7 @@ export function createFindState(opts: {
 		onOpen: (id: MenuId) => {
 			// Fire-and-forget (focus lands after the tick); the catch keeps a
 			// torn-down tick from rejecting unhandled.
-			if (id === 'find') void afterOpened().catch(() => {});
+			if (id === 'find') fireAndForget(afterOpened());
 		},
 		onClose: (id: MenuId) => {
 			if (id === 'find') afterClosed();
@@ -724,6 +755,23 @@ export function createFindState(opts: {
 		set findReplaceTerm(v: string) {
 			findReplaceTerm = v;
 		},
+		/**
+		 * The replace FOLD's visibility — COMPONENT-OWNED, the one field here this
+		 * factory does not write.
+		 *
+		 * It is labelled because the uniform accessor shape is otherwise
+		 * indistinguishable from the seven fields beside it that ARE written here,
+		 * and a reader auditing "which of these can this store actually answer for"
+		 * gets no signal. Nothing derives it and nothing closes it: `FindPanel`
+		 * toggles it, and it resets only when the panel remounts, which is the
+		 * behaviour the toggle implies (a fold you re-open should still be folded
+		 * the way you left it within a session).
+		 *
+		 * It stays here rather than moving into the component so the bar has one
+		 * source for its state; a field that lives in the store but is written by
+		 * the view is a seam, and labelling it is cheaper than splitting the object
+		 * in two.
+		 */
 		get findReplaceOpen() {
 			return findReplaceOpen;
 		},

@@ -108,10 +108,19 @@ export {
 	isCopyAction,
 	// The toggle contract, and the same argument: a host-registered toggle action
 	// renders with no `aria-pressed` and no pressed styling until its id is here.
-	// These two records are the module's only "a host adds its own id" lists, and
-	// they sit together so the pair is discoverable as a pair.
 	TOGGLE_ACTION_IDS,
-	isToggleAction
+	isToggleAction,
+	// The unsafe-target contract, and the same argument a third time: a host
+	// action whose `run` refuses a `javascript:`/`data:` target URL renders a
+	// LIVE button that then silently does nothing until its id is here. `copy`
+	// is the built-in that made the case — it gates on `isSafeHref` exactly as
+	// `open` does, and a `=== 'open'` test missed it, which is how the link card
+	// came to disable every action on an unsafe href.
+	//
+	// These three records are the module's only "a host adds its own id" lists,
+	// and they sit together so the trio is discoverable as a trio.
+	HREF_GATED_ACTION_IDS,
+	isHrefGatedAction
 } from './editor-menus';
 export type { EditorMenusConfig, ContextMenuAction, MenuTargetType } from './editor-menus';
 

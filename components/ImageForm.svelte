@@ -3,8 +3,8 @@
 	import { Check, X } from '@lucide/svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { PROSE_INPUT_ATTRS } from '../constants';
-	import { escapeToClose } from '../panel-focus';
 	import FormShell from './FormShell.svelte';
+	import TextField from './TextField.svelte';
 
 	let {
 		alt = $bindable(''),
@@ -77,31 +77,37 @@
      which forced this form to wear the link modifier for no reason; they are
      now keyed on `--compact`, the axis the width actually depends on. -->
 <FormShell errId={errorId} class="ed-form--compact" {onclose} onsubmit={apply} {error}>
-	<label class="ed-sr-only" for={inputId}>Image alt text</label>
-	<input
-		bind:this={input}
-		bind:value={alt}
-		id={inputId}
-		aria-label={inputId ? undefined : 'Image alt text'}
-		class="ed-in"
-		placeholder="Describe the image"
-		{...PROSE_INPUT_ATTRS}
-		aria-invalid={error ? true : undefined}
-		aria-describedby={describedBy}
-		oninput={() => (error = null)}
-		onkeydown={escapeToClose(() => onclose())}
-	/>
-	<!-- `aria-describedby` joins the error id, so the hint and the failure are
+	<!-- `onEscape` is `FormShell`'s, handed to the field row — the same handler
+	     its buttons get. This form used to rebuild it inline from the
+	     `escapeToClose` import, so the shell owned the rule for one row and this
+	     file owned it for the other. Escape inside the field must not also reach
+	     `PanelShell`'s panel keydown, and that guarantee now has one
+	     implementation. -->
+	{#snippet children(onEscape)}
+		<TextField
+			id={inputId}
+			label="Image alt text"
+			bind:input
+			bind:value={alt}
+			placeholder="Describe the image"
+			attrs={PROSE_INPUT_ATTRS}
+			invalid={!!error}
+			{describedBy}
+			oninput={(_value: string) => (error = null)}
+			onkeydown={onEscape}
+		/>
+		<!-- `aria-describedby` joins the error id, so the hint and the failure are
 	     read as one description rather than the hint replacing it. A `role="note"`
 	     rather than `role="status"`: it is the state of a field the user is
 	     already editing, not an event, and an `aria-live` region would re-announce
 	     it on every keystroke as the field empties and refills. -->
-	{#if altIsEmpty}
-		<p id={hintId} class="ed-form-hint">
-			No alt text — a screen reader will skip this image. Leave it empty only if the image is
-			decorative.
-		</p>
-	{/if}
+		{#if altIsEmpty}
+			<p id={hintId} class="ed-form-hint">
+				No alt text — a screen reader will skip this image. Leave it empty only if the image is
+				decorative.
+			</p>
+		{/if}
+	{/snippet}
 	{#snippet actions(onEscape)}
 		<button
 			type="button"

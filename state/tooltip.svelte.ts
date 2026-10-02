@@ -1,8 +1,10 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
+import { untrack } from 'svelte';
 import { composedElementFromEvent, isDetached } from '../menu-dom';
 import {
 	clampCenter,
 	getViewport,
+	rectMidX,
 	REPOSITION_EPSILON_PX,
 	TOOLTIP_DELAY_MS,
 	TOOLTIP_EST_BASE_PX,
@@ -14,7 +16,7 @@ import {
 	TOOLTIP_MAX_WIDTH_PX,
 	TOUCH_FOCUS_QUIET_MS
 } from '../placement';
-import { createTimeout } from './defer';
+import { createLatch, createTimeout } from './defer';
 
 let tooltipUid = 0;
 
@@ -36,7 +38,7 @@ export function createTooltipState(
 	// delay or the touch-quiet window, and both were armed by writing an id and
 	// disarmed by clearing it and writing `undefined` back, in three places.
 	const tipTimer = createTimeout();
-	let destroyed = false;
+	const latch = createLatch();
 	let tipTarget: HTMLElement | null = null;
 	// Touch-tap focus must not flash a tip after the tap already activated
 	// the control: a tap fires pointerdown → focus, and the focus path shows
@@ -126,7 +128,7 @@ export function createTooltipState(
 		tip = {
 			label,
 			kbd: el.dataset.kbd ?? null,
-			x: clampCenter(rect.left + rect.width / 2, estWidth, getViewport().width),
+			x: clampCenter(rectMidX(rect), estWidth, getViewport().width),
 			y: below ? rect.bottom + TOOLTIP_GAP_PX : rect.top - TOOLTIP_GAP_PX,
 			below
 		};
@@ -135,23 +137,52 @@ export function createTooltipState(
 
 	/** Post-render correction: the overlay reports its measured width and
 	 * the center re-clamps through the same primitive (no-op when the
-	 * estimate already landed). Called from TooltipOverlay's effect. */
+	 * estimate already landed). Called from TooltipOverlay's effect.
+	 *
+	 * **The whole body is `untrack`ed, and that is the contract rather than a
+	 * detail.** The one production caller is `TooltipOverlay`'s post-render
+	 * effect, whose dependency list is deliberately `tipKey` ALONE — "a
+	 * different tip", not "the tip object moved". Nothing here may widen it:
+	 * a synchronous call in an effect body contributes its OWN reads to the
+	 * dependency set, so the `const current = tip` below would join `tip` to a
+	 * set whose only member is meant to be the primitive key.
+	 *
+	 * What that costs without the `untrack` is NOT a self-inflicted re-run —
+	 * Svelte 5 does not re-run an effect from a write the effect itself made,
+	 * so the correcting `tip = {...current, x}` never re-armed anything, and a
+	 * test asserting only "the read count stopped growing" was green against
+	 * the untracked version. The observable cost is a write from OUTSIDE the
+	 * effect: `showTipFor` replaces `tip` with a fresh object for the same
+	 * (label, kbd) pair, which leaves `tipKey` unchanged, so `tip` on the list
+	 * is the only reason that re-show would re-measure a pill whose text and
+	 * size had not moved. `retargetTip` reaches it on every pointer move that
+	 * re-resolves to the same control. Measured in
+	 * `TooltipOverlay.test.ts`: 2 reads untracked, 1 tracked.
+	 *
+	 * The `untrack` belongs HERE rather than at the call site because this
+	 * function owns the decision "I read `tip`, but my caller must not depend
+	 * on it" — spelled as a call-site `untrack` it is a detail of one
+	 * component, and a second caller would have to rediscover it. Writing
+	 * `tip` inside an `untrack` is still a real write; only the READ is
+	 * de-tracked, which is what was wanted. */
 	function reclampTip(measuredWidth: number) {
-		const current = tip;
-		const target = tipTarget;
-		if (!current || !target || isDetached(target)) return;
-		if (!Number.isFinite(measuredWidth) || measuredWidth <= 0) return;
-		const rect = target.getBoundingClientRect();
-		const width = Math.min(measuredWidth, TOOLTIP_MAX_WIDTH_PX);
-		const x = clampCenter(rect.left + rect.width / 2, width, getViewport().width);
-		// `REPOSITION_EPSILON_PX` (placement.ts): a re-clamp that lands within
-		// half a pixel of the current value must not replace the object, or
-		// every resize/scroll frame re-renders the pill for nothing.
-		if (Math.abs(x - current.x) > REPOSITION_EPSILON_PX) tip = { ...current, x };
+		untrack(() => {
+			const current = tip;
+			const target = tipTarget;
+			if (!current || !target || isDetached(target)) return;
+			if (!Number.isFinite(measuredWidth) || measuredWidth <= 0) return;
+			const rect = target.getBoundingClientRect();
+			const width = Math.min(measuredWidth, TOOLTIP_MAX_WIDTH_PX);
+			const x = clampCenter(rectMidX(rect), width, getViewport().width);
+			// `REPOSITION_EPSILON_PX` (placement.ts): a re-clamp that lands within
+			// half a pixel of the current value must not replace the object, or
+			// every resize/scroll frame re-renders the pill for nothing.
+			if (Math.abs(x - current.x) > REPOSITION_EPSILON_PX) tip = { ...current, x };
+		});
 	}
 
 	function showTipFor(el: HTMLElement, delay: number = TOOLTIP_DELAY_MS) {
-		if (destroyed || !ownsTarget(el)) return;
+		if (!latch.guard() || !ownsTarget(el)) return;
 		// Empty labels (a bare data-tip="" or a kbd-only marker) would render
 		// an empty bubble — skip them instead of flashing chrome. Inert
 		// ancestors (pre-mount toolbar) never show tips.
@@ -258,7 +289,7 @@ export function createTooltipState(
 		// the timer and re-attach `aria-describedby` to a dead component.
 		// `createTooltipState` is an `internals` rewire seam, where the
 		// teardown order is the host's problem, not ours.
-		destroyed = true;
+		latch.close();
 		hideTip();
 		tipTimer.destroy();
 	}
