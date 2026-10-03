@@ -181,6 +181,64 @@ describe('filterCommands', () => {
 		// Multi-space pasted queries still filter instead of matching nothing.
 		expect(filterCommands(items, 'bullet   list').map((i) => i.title)).toEqual(['Bullet list']);
 	});
+
+	it('an item added to an ALREADY-CACHED array still matches on all three fields', () => {
+		// The reachable shape of the cache miss. `catalogCache` is a `WeakMap` keyed
+		// on the ARRAY, so the index is built on the first call and never rebuilt —
+		// a host that pushes onto the `slashCommands` it re-exported (`internals`)
+		// after the first keystroke leaves the new entry uncached for the rest of the
+		// popup's life.
+		//
+		// Only the TITLE had a fallback for that case. Description and keywords were
+		// read as `index.get(item)?.description.includes(q)`, so an uncached entry
+		// matched on neither — and its title was compared RAW, breaking the
+		// diacritic normalization `filterCommands`'s own docstring promises.
+		const hostCatalog: SlashCommandItem[] = [
+			{ title: 'Alpha', description: 'first', command: () => {} }
+		];
+		// Populate the cache for this array identity.
+		expect(filterCommands(hostCatalog, 'alpha')).toHaveLength(1);
+		// Now the host extends it in place — the shape `addOptions`/`internals`
+		// invites, and the one the cache cannot see.
+		hostCatalog.push({
+			title: 'Café callout',
+			description: 'Quoted block',
+			keywords: ['quote'],
+			command: () => {}
+		});
+
+		// All THREE fields, not just the title.
+		expect(filterCommands(hostCatalog, 'cafe').map((i) => i.title)).toEqual(['Café callout']);
+		expect(filterCommands(hostCatalog, 'quoted').map((i) => i.title)).toEqual(['Café callout']);
+		expect(filterCommands(hostCatalog, 'quote').map((i) => i.title)).toEqual(['Café callout']);
+		// …and the uncached entry must not disturb the cached one's answers.
+		expect(filterCommands(hostCatalog, 'alpha').map((i) => i.title)).toEqual(['Alpha']);
+	});
+
+	it('the cached and uncached paths normalize identically (differential)', () => {
+		// The property the fix actually rests on, stated as a difference between two
+		// arrays that differ only in cache state. Every other test in this file builds
+		// a fresh array, which means it exercises the UNCACHED path throughout — so
+		// nothing here would notice the two paths disagreeing.
+		const build = (): SlashCommandItem[] => [
+			{
+				title: 'Café callout',
+				description: 'Quoted  block',
+				keywords: ['Quote'],
+				command: () => {}
+			}
+		];
+		const queries = ['cafe', 'CAFÉ', 'quoted', 'quote', 'callout', '  café  '];
+		const cold = build();
+		const warm = build();
+		filterCommands(warm, 'warm the cache'); // populate only `warm`
+		for (const q of queries) {
+			expect(
+				filterCommands(cold, q).map((i) => i.title),
+				`cold, q=${q}`
+			).toEqual(filterCommands(warm, q).map((i) => i.title));
+		}
+	});
 });
 
 describe('slash image single-upload guard', () => {

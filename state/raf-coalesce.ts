@@ -81,37 +81,41 @@ export function createRafCoalescer(): RafCoalescer {
 		}
 		handle = undefined;
 	};
+	// ALSO hoisted, for the same reason `cancel` is, and for one more: it was a
+	// METHOD on the object literal below, so `reschedule` reached it as
+	// `this.schedule`. That is the fragile spelling — the returned type carries
+	// no `this` requirement, so `const { reschedule } = createRafCoalescer()`
+	// type-checks and then throws `TypeError: Cannot read properties of
+	// undefined (reading 'schedule')`. Nothing stopped that except the one
+	// current caller happening to write `coalescer.reschedule(...)`. `schedule`
+	// goes through `cancel`, so hoisting it changes no behaviour and the ORDER
+	// the pair has to be composed in stays visible at the composition site.
+	const schedule = (fn: () => void) => {
+		if (destroyed || handle !== undefined) return;
+		if (!rafAvailable()) {
+			// No frame scheduler: run inline. A coalescer that silently
+			// dropped its work would leave a toolbar stale forever; one
+			// extra synchronous pass is the correct degradation. (A half-
+			// present pair lands here too, which is why the probe checks
+			// both — see `rafAvailable`.)
+			fn();
+			return;
+		}
+		handle = requestAnimationFrame(() => {
+			handle = undefined;
+			if (destroyed) return;
+			fn();
+		});
+	};
 	return {
-		schedule(fn) {
-			if (destroyed || handle !== undefined) return;
-			if (!rafAvailable()) {
-				// No frame scheduler: run inline. A coalescer that silently
-				// dropped its work would leave a toolbar stale forever; one
-				// extra synchronous pass is the correct degradation. (A half-
-				// present pair lands here too, which is why the probe checks
-				// both — see `rafAvailable`.)
-				fn();
-				return;
-			}
-			handle = requestAnimationFrame(() => {
-				handle = undefined;
-				if (destroyed) return;
-				fn();
-			});
-		},
+		schedule,
 		// Composed from the two verbs rather than open-coded, so the ORDER lives
 		// here. Written the other way round (`schedule` then `cancel`) it would
 		// silently drop the new work — and it would look correct.
 		reschedule(fn) {
 			if (destroyed) return;
 			cancel();
-			// `this.schedule`, not a bare `schedule`: the sibling verbs are
-			// hoisted consts (`cancel` is), while `schedule` is a method on the
-			// handle being built, so a bare reference is not in scope here. Using
-			// `this` is safe for the shape this returns — a plain object literal
-			// with no prototype — but it is the fragile spelling, so the type
-			// carries the reason rather than a reader having to infer it.
-			this.schedule(fn);
+			schedule(fn);
 		},
 		cancel,
 		destroy() {

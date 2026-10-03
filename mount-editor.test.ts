@@ -32,7 +32,7 @@ let editorStub: {
 	commands: Record<string, ReturnType<typeof vi.fn>>;
 	chain: () => { focus: () => ChainStub };
 	state: unknown;
-	view: unknown;
+	view: { dom?: HTMLElement };
 	isDestroyed: boolean;
 	isEmpty: boolean;
 	getJSON: () => unknown;
@@ -129,13 +129,29 @@ beforeEach(() => {
 			selection: { from: 0, to: 5, empty: false },
 			doc: { textBetween: () => 'hello world' }
 		},
-		view: {},
+		view: { dom: document.createElement('div') },
 		isDestroyed: false,
 		isEmpty: false,
 		getJSON: () => ({ type: 'doc' }),
 		getMarkdown: () => '# hello'
 	};
 });
+
+/**
+ * The id `wireEditorInstance` stamped onto this test's editor's view DOM.
+ *
+ * Read off the stub rather than re-derived: the counter is module-private and
+ * increments per mount, so a test that computed the expected value would be
+ * asserting its own arithmetic. What matters is only that the portalled menu
+ * carries the SAME id the editor stamped, which is what production's
+ * `createLanguageMenu` does (it reads the id back off the trigger's `.tiptap`
+ * ancestor).
+ */
+function editorOwnerId(): string {
+	const id = editorStub.view.dom?.getAttribute('data-ed-editor-owner');
+	expect(id, 'the mount must stamp an owner id onto the view DOM').toBeTruthy();
+	return id as string;
+}
 
 describe('wireEditorInstance', () => {
 	it('creates the editor editable in edit mode and wires the wrapper keydown', async () => {
@@ -374,6 +390,13 @@ describe('wireEditorInstance', () => {
 		const inst = await trackedWireEditorInstance(deps);
 		const menu = document.createElement('div');
 		menu.className = 'code-lang-menu';
+		// Stamped the way `code-block-highlight.ts#createLanguageMenu` stamps it —
+		// from the trigger's own `.tiptap` ancestor. The double used to omit this,
+		// which meant it was asserting the FAIL-OPEN branch: with no owner
+		// attribute the old guard (`if (owner && owner !== editorOwnerId) return`)
+		// let ANY mounted editor claim the key, so the test passed for the wrong
+		// reason and two editors on one page would both have opened a find bar.
+		menu.setAttribute('data-ed-editor-owner', editorOwnerId());
 		const row = document.createElement('button');
 		menu.appendChild(row);
 		document.body.appendChild(menu);
@@ -387,6 +410,65 @@ describe('wireEditorInstance', () => {
 			row.dispatchEvent(e);
 			expect(e.defaultPrevented).toBe(true);
 			expect(deps.panel.openMenu).toBe('find');
+		} finally {
+			menu.remove();
+			inst!.teardown();
+		}
+	});
+
+	it('an UNSTAMPED language menu is claimed by nobody (the guard fails closed)', async () => {
+		// The counterpart to the case above, and the reason the guard reads
+		// `owner !== editorOwnerId` rather than `owner && owner !== …`.
+		//
+		// `createLanguageMenu` omits the attribute whenever the trigger has no
+		// `.tiptap` ancestor to read an owner from (`?? ''`, then `if (opts.ownerId)`).
+		// So "no owner attribute" is a REACHABLE production state, and under the
+		// fail-open spelling every editor on the page claimed it — a cross-instance
+		// misfire, which is strictly worse than the mirror-image cost: an editor
+		// that cannot stamp does not bridge, and the user gets the browser's own
+		// find instead. Nothing happens twice either way.
+		const deps = makeDeps();
+		const inst = await trackedWireEditorInstance(deps);
+		const menu = document.createElement('div');
+		menu.className = 'code-lang-menu';
+		const row = document.createElement('button');
+		menu.appendChild(row);
+		document.body.appendChild(menu);
+		try {
+			const e = new KeyboardEvent('keydown', {
+				key: 'f',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true
+			});
+			row.dispatchEvent(e);
+			expect(e.defaultPrevented, 'not intercepted').toBe(false);
+			expect(deps.panel.openMenu).not.toBe('find');
+		} finally {
+			menu.remove();
+			inst!.teardown();
+		}
+	});
+
+	it("another editor's stamped menu is left alone", async () => {
+		const deps = makeDeps();
+		const inst = await trackedWireEditorInstance(deps);
+		const menu = document.createElement('div');
+		menu.className = 'code-lang-menu';
+		menu.setAttribute('data-ed-editor-owner', 'ed-editor-somebody-else');
+		const row = document.createElement('button');
+		menu.appendChild(row);
+		document.body.appendChild(menu);
+		try {
+			const e = new KeyboardEvent('keydown', {
+				key: 'f',
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true
+			});
+			row.dispatchEvent(e);
+			expect(e.defaultPrevented, 'not intercepted').toBe(false);
+			expect(deps.panel.openMenu).not.toBe('find');
 		} finally {
 			menu.remove();
 			inst!.teardown();

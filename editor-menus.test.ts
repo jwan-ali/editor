@@ -3,6 +3,7 @@ import {
 	contextMenuRegistry,
 	editorMenus,
 	HREF_GATED_ACTION_IDS,
+	TOGGLE_ACTION_IDS,
 	isHrefGatedAction,
 	registerContextAction,
 	resolveMenuActions,
@@ -23,6 +24,55 @@ describe('editorMenus config', () => {
 	it('every registry key matches its action id', () => {
 		for (const [id, action] of Object.entries(contextMenuRegistry)) {
 			expect(action.id).toBe(id);
+		}
+	});
+
+	it('the shipped config references the id sets rather than re-spelling them', () => {
+		// The duplication this module's whole architecture exists to prevent, found
+		// in the module's own DEFAULT CONFIG: `link.readonly` and `image.readonly`
+		// each spelled `['open','copy']` (which IS `HREF_GATED_ACTION_IDS`) and
+		// `text.edit` spelled the four toggle literals (which IS
+		// `TOGGLE_ACTION_IDS`), ~600 lines from the sets that own those questions.
+		//
+		// Asserted as IDENTITY, not equality. Equality would keep passing if someone
+		// edited one copy, which is the failure being fenced; identity passes only
+		// while the config reads the same array.
+		expect(editorMenus.link.readonly).toBe(HREF_GATED_ACTION_IDS);
+		expect(editorMenus.image.readonly).toBe(HREF_GATED_ACTION_IDS);
+		// The toggle half is a PREFIX rather than the whole list — `text.edit` also
+		// carries bubbleLink/color/highlight/clear/copyText — so the check is
+		// "the set leads, in order", which is what the spread guarantees and what a
+		// hand-typed copy would not survive a reordering of.
+		expect(editorMenus.text.edit.slice(0, TOGGLE_ACTION_IDS.length)).toEqual([
+			...TOGGLE_ACTION_IDS
+		]);
+	});
+
+	it('a NON-ITERABLE mode list degrades to an empty menu instead of throwing', () => {
+		// `resolveMenuActions` runs inside a `$derived`, so a `TypeError` here is a
+		// swallowed console error and a blanked menu — the exact outcome its guards
+		// exist to prevent. The guards were `!ids`, which catches a MISSING list
+		// and nothing else, and both of these are reachable from a plain-JS host
+		// config that nothing type-checks.
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			expect(
+				resolveMenuActions('link', false, {
+					...editorMenus,
+					link: {
+						event: 'hover',
+						edit: {},
+						readonly: []
+					}
+				} as never)
+			).toEqual([]);
+			// A STRING is iterable, so it did not throw either — it iterated
+			// CHARACTERS, emitting four bogus unknown-action warnings for one bad id.
+			const warned = warn.mock.calls.flat().join('\n');
+			expect(warned).not.toContain('"c"');
+			expect(warned).toMatch(/missing context-menu list "link\.edit"/);
+		} finally {
+			warn.mockRestore();
 		}
 	});
 

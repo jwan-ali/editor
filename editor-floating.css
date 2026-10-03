@@ -64,8 +64,8 @@
 	   on-screen instead of overflowing right. Gutter is the shared viewport
 	   margin on both sides (see --ed-viewport-margin in tokens.css and
 	   VIEWPORT_MARGIN_PX in placement.ts). */
-	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
-	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
+	max-width: var(--ed-clamp-vw);
+	max-width: var(--ed-clamp-dvw);
 	padding: 0.5rem;
 	/* Background, ink, border, radius, `overflow-y`, `overscroll-behavior` and the
 	   entrance animation are now declared ONCE in `tokens.css`, paired with the
@@ -80,8 +80,8 @@
    Keep this position when re-skinning. */
 .ed-panel--menu {
 	min-width: 11rem;
-	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
-	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
+	max-width: var(--ed-clamp-vw);
+	max-width: var(--ed-clamp-dvw);
 	padding: 0.25rem;
 }
 /* `.code-lang-menu` is the SAME element as `.ed-panel--menu`
@@ -98,8 +98,8 @@
 }
 .ed-panel--link {
 	width: 22rem;
-	max-width: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
-	max-width: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	max-width: var(--ed-clamp-lg-vw);
+	max-width: var(--ed-clamp-lg-dvw);
 }
 /* Find & replace bar. A flex column owns *all* vertical rhythm: every row
 	   is spaced by this one gap (matching `.ed-gap` horizontally), so folding
@@ -107,8 +107,8 @@
 	   not have. Nothing inside the panel sets its own margin. */
 .ed-panel--find {
 	display: flex;
-	width: min(27rem, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
-	width: min(27rem, calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2)));
+	width: min(27rem, var(--ed-clamp-lg-vw));
+	width: min(27rem, var(--ed-clamp-lg-dvw));
 	flex-direction: column;
 	gap: var(--ed-gap);
 	padding: 0.5rem 0.625rem;
@@ -133,8 +133,8 @@
 .ed-panel--pal,
 .ed-panel--table {
 	width: fit-content;
-	max-width: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
-	max-width: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	max-width: var(--ed-clamp-lg-vw);
+	max-width: var(--ed-clamp-lg-dvw);
 }
 .ed-tgrid {
 	display: grid;
@@ -482,7 +482,7 @@ button.ed-ftgl {
 	border: 1px solid transparent;
 	border-radius: var(--ed-radius-md);
 	padding: 0 0.25rem;
-	font-size: 0.6875rem;
+	font-size: var(--ed-fs-xxs);
 	line-height: var(--ed-lh-sm);
 	font-weight: var(--ed-fw-medium);
 	color: var(--ed-muted-fg);
@@ -525,8 +525,8 @@ button.ed-ftgl:disabled {
 	   form near the viewport edge must shrink instead of overflowing. The
 	   JS Y-clamp keeps the anchor; this keeps the whole pill on-screen.
 	   Gutter is the shared viewport margin on both sides. */
-	max-width: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
-	max-width: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
+	max-width: var(--ed-clamp-vw);
+	max-width: var(--ed-clamp-dvw);
 	max-height: calc(100vh - (var(--ed-viewport-margin, 8px) * 2));
 	max-height: calc(100dvh - (var(--ed-viewport-margin, 8px) * 2));
 }
@@ -542,10 +542,10 @@ button.ed-ftgl:disabled {
 .ed-linkcard {
 	display: flex;
 	flex-direction: column;
-	min-width: min(16rem, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
-	min-width: min(16rem, calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2)));
-	max-width: min(24rem, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
-	max-width: min(24rem, calc(100dvw - (var(--ed-viewport-margin, 8px) * 2)));
+	min-width: min(16rem, var(--ed-clamp-lg-vw));
+	min-width: min(16rem, var(--ed-clamp-lg-dvw));
+	max-width: min(24rem, var(--ed-clamp-vw));
+	max-width: min(24rem, var(--ed-clamp-dvw));
 }
 .ed-linkcard-url {
 	padding: 0.375rem 0.625rem;
@@ -601,8 +601,8 @@ button.ed-linkcard-act:hover {
    it. `--compact` is the axis the width actually depends on. */
 .ed-form--compact {
 	width: 16rem;
-	max-width: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
-	max-width: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	max-width: var(--ed-clamp-lg-vw);
+	max-width: var(--ed-clamp-lg-dvw);
 }
 .ed-form--compact .ed-in {
 	width: 100%;
@@ -786,8 +786,8 @@ button.ed-linkcard-act:hover {
 	/* Wrap (not nowrap): clamped x still overflows on narrow viewports with
 	   long labels — max-width keeps the pill on-screen. */
 	white-space: normal;
-	max-width: min(20rem, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
-	max-width: min(20rem, calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2)));
+	max-width: min(20rem, var(--ed-clamp-lg-vw));
+	max-width: min(20rem, var(--ed-clamp-lg-dvw));
 	text-align: center;
 	pointer-events: none;
 	/* Same geometry as --ed-shadow-pop but darker alphas: the tooltip
@@ -808,7 +808,7 @@ button.ed-linkcard-act:hover {
 	border-radius: var(--ed-radius-sm);
 	padding: 0 0.25rem;
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 0.625rem;
+	font-size: var(--ed-fs-xxxs);
 }
 .ed-tip.is-below {
 	transform: translate(-50%, 0);
@@ -863,16 +863,19 @@ button.ed-linkcard-act:hover {
 	}
 	.tiptap-wrap .tbl-handle {
 		width: var(--ed-target-touch);
-		height: 2rem;
+		height: var(--ed-ctl-panel);
 	}
 	.tiptap-wrap button.ed-ftgl {
 		height: var(--ed-target-touch);
 		padding: 0 0.375rem;
 	}
-	/* Task checkboxes meet the touch target alongside the other controls. */
+	/* Task checkboxes meet the touch target alongside the other controls, and
+	   they take the TOUCH pitch like every other control in this block — the base
+	   `--ed-target` would be a restatement of the value that is already in force
+	   at desktop size, which is the defect `media-queries.test.ts` fences. */
 	.tiptap-wrap .tiptap ul[data-type='taskList'] > li input[type='checkbox'] {
-		width: 1.5rem;
-		height: 1.5rem;
+		width: var(--ed-target-touch);
+		height: var(--ed-target-touch);
 	}
 	/* Coarse toggles run wider (taller box, wider side padding): grow the
 	   input's right clearance with them so typed text never slides under. The
@@ -894,11 +897,11 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap button.ed-linkcard-act,
 	.tiptap-wrap button.ed-clear,
 	.tiptap-wrap .ed-form-open {
-		min-width: 2rem;
-		min-height: 2rem;
+		min-width: var(--ed-ctl-panel);
+		min-height: var(--ed-ctl-panel);
 	}
 	.tiptap-wrap .ed-in {
-		min-height: 2rem;
+		min-height: var(--ed-ctl-panel);
 	}
 	/* No hover on touch — the code-language picker would stay invisible. */
 	.tiptap-wrap .tiptap .code-lang-btn {
@@ -984,20 +987,40 @@ button.ed-linkcard-act:hover {
 		box-shadow: none;
 		border: 1px solid var(--ed-sw-hairline-hcm);
 	}
-	/* `is-on` only, and deliberately NOT `:hover`: the shared hover group below
-	   sets 1px at the SAME specificity (0,2,1) and comes later, so a `:hover`
-	   listed here was already being overridden — the swatch hover ring rendered
-	   at half the selected ring's weight, for no stated reason. `is-on` is a
-	   STATE the user has chosen and keeps the heavier ring. */
-	button.ed-sw.is-on {
+	/* `is-on`, listed BEFORE the shared hover group on purpose — which is the whole
+	   reason it carries `:hover` in its selector list now.
+
+	   The previous arrangement dropped `:hover` from this rule, with a comment
+	   explaining that the shared hover group sets 1px at the SAME specificity
+	   (0,2,1) and comes later, so a `:hover` here "was already being overridden".
+	   The reasoning was right and the conclusion was inverted: removing `:hover`
+	   did not stop the two rules from colliding, it stopped THIS one from winning
+	   the collision. `button.ed-sw.is-on` alone is (0,2,1) and the hover group is
+	   (0,2,1) and comes later, so a swatch that is BOTH selected and hovered — the
+	   only combination that occurs in practice, since you hover a swatch to judge
+	   whether it is the one you picked — rendered the 1px HOVER ring rather than
+	   the 2px SELECTED one. The stated goal ("`is-on` is a STATE the user has
+	   chosen and keeps the heavier ring") was not achieved.
+
+	   With `:hover` in the list this is (0,3,1) and wins outright, which is what
+	   makes the comment true rather than aspirational. */
+	button.ed-sw.is-on,
+	button.ed-sw.is-on:hover {
 		outline: 2px solid Highlight;
 		outline-offset: 1px;
 	}
 	/* Hover feedback, which forced-colors otherwise erases module-wide: the
 	   whole editor expresses hover as a background+color pair, and BOTH are
 	   forced (background → Canvas, color → CanvasText), so a pointer user got
-	   no feedback at all on any control. */
+	   no feedback at all on any control.
+
+	   `.ed-form-open` is the fourth member and the one that was missing: it is the
+	   link form's open-link ANCHOR, so it is an `<a>` and not a `button`, and its
+	   only hover rule anywhere in the module is the `background` + `color` pair at
+	   `editor-chrome.css` — exactly the pair this comment says is erased. Focus was
+	   already covered by the base ring's `a` arm; hover had nothing. */
 	.tiptap-wrap button:hover,
+	.tiptap-wrap .ed-form-open:hover,
 	.code-lang-opt:hover,
 	.sc-item:hover,
 	.tiptap-wrap .tbl-handle:hover {
@@ -1012,9 +1035,16 @@ button.ed-linkcard-act:hover {
 	   one ring in the module that does not go through `Highlight`, the system
 	   colour HCM designs focus indication around, and the popup's is the one
 	   whose fallback path is least predictable. Stated here so the claim and the
-	   block agree. */
+	   block agree.
+
+	   `[contenteditable]` is here for the same reason it is in the light-mode
+	   ring: the document surface suppresses its own outline in `editor-prose.css`
+	   and was in no HCM block either, so under forced colors it had NO focus
+	   indicator at all — the one environment where a suppressed indicator is most
+	   likely to be load-bearing. */
 	.tiptap-wrap button:focus-visible,
 	.tiptap-wrap input:focus-visible,
+	.tiptap-wrap [contenteditable]:focus-visible,
 	.code-lang-opt:focus-visible,
 	.sc-item:focus-visible {
 		outline: 2px solid Highlight;

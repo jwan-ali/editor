@@ -45,7 +45,13 @@ async function mountBubble(opts: {
 	 * that has to spell all of them to change one is a test that will break on
 	 * the next unrelated section.
 	 */
-	menus?: { text?: { edit: string[]; readonly?: string[] } };
+	menus?: {
+		text?: { edit: string[]; readonly?: string[] };
+		/** Only `edit` is read by this surface (`resolveMenuActions` reads one
+		 * section's one mode list), so a case that needs a table row should not
+		 * have to spell `event` and `readonly` as well. */
+		table?: { edit: string[]; readonly?: string[] };
+	};
 }) {
 	const chain = makeChain();
 	const editor = makeEditor(opts.inTable, chain);
@@ -211,6 +217,56 @@ describe('ContextBubble table section', () => {
 			expect(document.body.querySelector('button[aria-label="Insert row above"]')).toBe(null);
 			// The text actions themselves still render.
 			expect(document.body.querySelector('.ed-bubble')).not.toBe(null);
+		} finally {
+			await unmount(instance);
+		}
+	});
+
+	/**
+	 * An action id listed in BOTH `menus.text.edit` and `menus.table.edit`.
+	 *
+	 * This is a supported configuration, not a broken one — `menus` is a host
+	 * prop, and making one control reachable from either surface is the obvious
+	 * thing to want — and the merged `{#each}` is keyed on `action.id`. Svelte
+	 * THROWS on a duplicate key (`each_key_duplicate`, in production as well as
+	 * in dev), so before the dedup this mount rejected rather than rendering:
+	 * the bubble was dead, with nothing in the config to say it was wrong.
+	 *
+	 * Every assertion is POSITIVE, and each one a wrong fix would also fail:
+	 * the overlapping id appears ONCE (not zero, which a delete-everything fix
+	 * satisfies), the row beside it in the same section survives, the table-only
+	 * row survives, and the group separator is still drawn between the two
+	 * blocks — which only holds because dedup keeps the text rows first.
+	 */
+	it('renders an action listed in both sections once, instead of throwing', async () => {
+		const { instance } = await mountBubble({
+			inTable: true,
+			readonly: false,
+			menus: {
+				text: { edit: ['bold', 'italic'] },
+				table: { edit: ['bold', 'addRowBefore'] }
+			}
+		});
+		try {
+			const labels = [...document.body.querySelectorAll('.ed-row button')].map((b) =>
+				b.getAttribute('aria-label')
+			);
+			expect(
+				labels.filter((l) => l === 'Bold'),
+				'the shared id appears once'
+			).toHaveLength(1);
+			expect(
+				labels.filter((l) => l === 'Italic'),
+				'and the row that is only in the text section still renders'
+			).toHaveLength(1);
+			expect(
+				labels.filter((l) => l === 'Insert row above'),
+				'and so does the table-only row'
+			).toHaveLength(1);
+			expect(
+				document.body.querySelector('.ed-sep--tight'),
+				'the group separator survives'
+			).not.toBe(null);
 		} finally {
 			await unmount(instance);
 		}
@@ -539,10 +595,11 @@ describe('the bubble form wrapper does not swallow pointerdown', () => {
  *
  * It was two `{#each}` blocks over `actions` and `tableActions` with the render
  * ladder written out twice, and the second copy was quietly NARROWER: it omitted
- * the palette branch and the copy-confirmation hoist the first had. Harmless
- * only while `tableActions` contains no palette id and no copy id — a property of
- * a host's `menus.table.edit` array rather than of this file, so a host adding
- * `'ctxColor'` to the table section got a row of dead buttons with no warning.
+ * the palette branch and the copy-confirmation hoist the first had. Merging them
+ * fixed that and introduced the duplicate-key question the two loops never had —
+ * see "renders an action listed in both sections once" above for the behavioural
+ * half, and `rowActions`' own docstring for why the dedup keeps the text rows
+ * first.
  *
  * The danger separator and the group separator were each written twice as well.
  */
@@ -580,5 +637,53 @@ describe('the bubble action row is one loop over one list', () => {
 		const row = actionRowSource();
 		expect(row, 'the boundary is the primary count').toMatch(/\{#if\s+i\s*===\s*primaryRowCount\}/);
 		expect(row.match(/ed-sep ed-sep--tight/g) ?? []).toHaveLength(2);
+	});
+});
+
+/**
+ * The bubble's action dispatch is floated WITH its rejection handler.
+ *
+ * The seventeenth pass fixed the INNER promise — `settleActionResult` never
+ * rejects, which is why `runBubbleAction` can `await` it bare — and left the
+ * OUTER one raw. `runBubbleAction` is `async`, so a synchronous throw anywhere
+ * inside it becomes a rejected promise, and both callers passed it as
+ * `() => runBubbleAction(...)`, which floats it: a floating surface has no
+ * status row, so the whole cost was an unhandled rejection in the console on a
+ * button press. The handler is `fireAndForget`'s for the same reason the module
+ * uses it everywhere else — the `void` and the `.catch(` are independent halves,
+ * so dropping either one compiles.
+ *
+ * Both assertions are SHAPE, because the throw is not reachable through the
+ * module's own code (every editor read in the function is guarded) and the only
+ * remaining sources are host-injected getters on an `internals` seam. A
+ * behavioural test would have to make a getter throw, which tests the harness
+ * rather than the rule.
+ */
+describe('the bubble action dispatch carries its rejection handler', () => {
+	function bubbleScript(): string {
+		return readFileSync(
+			resolve(process.cwd(), 'src/lib/editor/components/ContextBubble.svelte'),
+			'utf8'
+		)
+			.replace(/\/\*[\s\S]*?\*\//g, '')
+			.replace(/<!--[\s\S]*?-->/g, '');
+	}
+
+	it('calls runBubbleAction exactly once, and inside fireAndForget', () => {
+		const script = bubbleScript();
+		// The declaration and the one call. Comments are already stripped, so the
+		// docstring's mentions do not inflate the count.
+		expect(script.match(/\brunBubbleAction\s*\(/g) ?? []).toHaveLength(2);
+		expect(script).toMatch(/fireAndForget\(\s*runBubbleAction\(/);
+	});
+
+	it('floats it through neither an inline arrow nor a bare handler prop', () => {
+		const script = bubbleScript();
+		// The two spellings that were shipped. Each is a way of calling an async
+		// function and throwing its promise away.
+		expect(script, 'nothing arrows straight at it').not.toMatch(/=>\s*runBubbleAction\s*\(/);
+		expect(script, 'and it is not handed out as a handler either').not.toMatch(
+			/on(?:click|action)=\{runBubbleAction\}/
+		);
 	});
 });

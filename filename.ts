@@ -62,8 +62,64 @@ export function safeFilenameBase(title: string | null | undefined): string {
 	return base;
 }
 
+/**
+ * The extensions this module ITSELF produces, so a title carrying one is not
+ * given a second: `notes.md` does not become `notes.md.md`, and a page titled
+ * `Report.docx` exports as `Report.docx` whether it goes out as markdown or as
+ * a Word document.
+ *
+ * **One policy, both formats — and they disagreed.** `markdownFilename` stripped
+ * `.md`/`.markdown` while `docxContentDisposition` stripped nothing, so the same
+ * title produced `Report.docx.md` from the client export and
+ * `Content-Disposition: filename="Report.docx.docx"` from the server route. This
+ * file's own header claims both functions exist "so both produce the same
+ * basename for the same title", and `filename.test.ts` pinned only the
+ * non-extension cases, so nothing could see the disagreement.
+ *
+ * `.txt` is deliberately absent, and the reason is specific rather than an
+ * oversight: a `.txt` page title is a legitimate stem that happens to end in
+ * three letters, and stripping it would turn a real title into `notes.md`. The
+ * same reasoning excludes `.pdf` and every other real format. So this is
+ * deliberately NOT "strip any known extension" — a host adding a download format
+ * adds only ITS OWN here.
+ */
+const OWN_EXTENSION_RES: readonly RegExp[] = [/\.md$/i, /\.markdown$/i, /\.docx$/i];
+
+/**
+ * Strips a trailing extension this module would otherwise double — REPEATEDLY,
+ * since `notes.md.md` is as wrong as `notes.md`.
+ *
+ * A fixed pass count over non-global regexes rather than a `/g` regex: `RegExp`
+ * with the `g` flag carries `lastIndex` between calls, so a shared one alternates
+ * between matching and not matching depending on who called last. A loop over
+ * fresh, stateless patterns cannot have that bug — which is the same "shared
+ * definition" argument the module makes about every other piece of state here.
+ *
+ * Exported for `export-markdown.ts`, whose `markdownFilename` applies the same
+ * policy. That is the whole point: one list, two call sites.
+ */
+export function stripOwnExtension(stem: string): string {
+	let out = stem;
+	// Bounded, not `while`: with no extension left the `next === out` break fires
+	// on the first pass, so four is a backstop against a pathological input rather
+	// than the normal exit.
+	for (let pass = 0; pass < 4; pass++) {
+		const next = OWN_EXTENSION_RES.reduce((acc, re) => acc.replace(re, ''), out);
+		if (next === out) break;
+		out = next;
+	}
+	return out;
+}
+
+/**
+ * `attachment; filename="…"; filename*=UTF-8''…` for a `.docx` download.
+ *
+ * The stem goes through the SAME `stripOwnExtension` policy as the markdown
+ * export, and is trimmed first so a title with trailing whitespace cannot escape
+ * the policy the way `markdownFilename` explicitly guards against.
+ */
 export function docxContentDisposition(stem: string | null | undefined): string {
-	const safeStem = safeFilenameBase(stem);
+	const safeStem = safeFilenameBase(stripOwnExtension((stem ?? '').trim()));
 	const fallbackStem =
 		Array.from(safeStem, (char) => (/[\x20-\x7e]/.test(char) ? char : '_')).join('') || 'download';
 	let encodedStem: string;

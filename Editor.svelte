@@ -1,13 +1,9 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { CircleAlert, CircleCheck, Copy } from '@lucide/svelte';
+	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
-	import {
-		COPY_MARKDOWN_DONE,
-		COPY_MARKDOWN_LABEL,
-		UPLOAD_NOT_CONFIGURED_MESSAGE
-	} from './constants';
+	import { COPY_MARKDOWN_DONE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import { copyText } from './clipboard';
 	import { createCopyFlash } from './state/copy-flash.svelte';
 	import { fireAndForget } from './state/defer';
@@ -26,6 +22,7 @@
 	import ContextBubble from './components/ContextBubble.svelte';
 	import TooltipOverlay from './components/TooltipOverlay.svelte';
 	import PanelSwitch from './components/PanelSwitch.svelte';
+	import ReadonlyCopyBar from './components/ReadonlyCopyBar.svelte';
 	import LiveRegion from './components/LiveRegion.svelte';
 	// `tokens.css` reaches this component through the `editor.css` barrel
 	// (first, so a module can never win a cascade against a token it reads).
@@ -548,37 +545,11 @@
 		     the document and what owns its markdown representation
 		     (`EditorFns.getMarkdown` is on the public surface).
 
-		     The live region is ALWAYS MOUNTED and only its body is conditional —
-		     the module's rule, and the reason a copy confirmation is announced at
-		     all. It is a SIBLING of the button rather than a child, because a
-		     region inside a `role="toolbar"`-shaped row would be announced as part
-		     of that row rather than on its own change. -->
-		<div class="ed-viewbar">
-			<!-- The name is the ACTION, always. It used to be
-			     `copyStatus ? COPY_MARKDOWN_DONE : COPY_MARKDOWN_LABEL`, which
-			     contradicted the policy stated above and is the shape
-			     `ContextBubble.svelte` documents as a bug it fixed: the name
-			     change is announced by the focused button, and then AGAIN by the
-			     live region below. `COPY_MARKDOWN_DONE` also does not contain
-			     `COPY_MARKDOWN_LABEL`, so for the whole 1.5s flash the accessible
-			     name stopped containing the visible label (WCAG 2.5.3) and Voice
-			     Control's "click Copy article as Markdown" stopped matching. The
-			     outcome belongs in the region, which is what it is for. -->
-			<button
-				type="button"
-				class="ed-btn ed-btn--sm ed-btn--outline"
-				aria-label={COPY_MARKDOWN_LABEL}
-				onclick={() => fireAndForget(copyArticleMarkdown())}
-			>
-				{#if copyStatus}
-					<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
-				{:else}
-					<Copy class="ed-ic-s" aria-hidden="true"></Copy>
-				{/if}
-				{COPY_MARKDOWN_LABEL}
-			</button>
-			<span class="ed-sr-only" role="status" aria-atomic="true">{copyStatus ?? ''}</span>
-		</div>
+		     The markup is `ReadonlyCopyBar`, extracted for the same reason
+		     `ImageStatusRow` was: 25 lines of view with one handler, reachable
+		     only by mounting the whole shell. What stayed here is the copy itself
+		     and the two stores it spans. -->
+		<ReadonlyCopyBar status={copyStatus} oncopy={() => fireAndForget(copyArticleMarkdown())} />
 	{/if}
 
 	{#if bubble.contextMenu && menus.enabled}

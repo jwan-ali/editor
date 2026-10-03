@@ -112,10 +112,11 @@ describe('SlashCommandList', () => {
 
 	it('hover skips the uploading Image row (Enter/Tab skip it too)', async () => {
 		// The REAL catalog item, not a hand-built stand-in. The predicate matches
-		// by identity now, and a locally-constructed `{title: 'Image'}` is
-		// correctly NOT the shipped entry — which is the whole point (see the
-		// host-collision case below). Using a look-alike here would have kept
-		// passing under the old title-based match and failing under the real one.
+		// on the row's `id` (see `isImageUploadingRow`), so a locally-constructed
+		// `{title: 'Image'}` is correctly NOT the shipped entry — which is the
+		// whole point (see the host-collision case below). Using a look-alike here
+		// would have kept passing under an id-less sentinel and failing under the
+		// real one.
 		const realImage = slashCommands.find((item) => item.title === 'Image');
 		expect(realImage, 'shipped catalog must still have an Image row').toBeDefined();
 		const state: SlashCommandPopupState = {
@@ -146,11 +147,17 @@ describe('SlashCommandList', () => {
 		// The catalog is a documented extension point (`addOptions`, and
 		// `internals` re-exports `slashCommands` for exactly that), so a host
 		// adding a second command titled `Image` is not an unusual thing to do.
-		// Under the old title-based sentinel BOTH rows rendered disabled, both
+		// Under an earlier title-based sentinel BOTH rows rendered disabled, both
 		// were skipped by arrow/Home/End, and both refused to run — a command
-		// the user could plainly see became unrunnable for the whole duration of
-		// an unrelated upload, with the only explanation a spinner on the other
+		// the user could plainly see became unrunnable for the whole duration
+		// of an unrelated upload, with the only explanation a spinner on the other
 		// row.
+		//
+		// The sentinel is an `id` the host must opt into, which is what separates
+		// the two. `slash-command.proxy.svelte.test.ts` is the fence for the
+		// predicate itself THROUGH a `$state` proxy; this one is the rendered
+		// consequence, and it keeps the plain-literal state the component tests
+		// use (runes do not transform in `.test.ts`).
 		const realImage = slashCommands.find((item) => item.title === 'Image');
 		const hostLookalike = {
 			title: 'Image',

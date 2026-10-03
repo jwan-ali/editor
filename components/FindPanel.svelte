@@ -143,19 +143,27 @@
 				invalid={find.findPatternError}
 				describedBy={find.findPatternError ? errorId : undefined}
 				oninput={(value) => {
-					// TWO writers, two directions — both required, and neither is
-					// `TextField`'s business to reconcile:
-					// `bind:value` owns state → DOM (seeding the term from the
-					// selection on open, clearing it on close), and this handler
-					// owns DOM → state + the extension sync. The bound setter is a
-					// bare state write (see `find.svelte.ts`), so dropping this would
-					// silently desync the extension with no error.
+					// This handler and `bind:value` BOTH write `find.findTerm`;
+					// neither of them owns "state → DOM" on its own, and neither
+					// is `TextField`'s business to reconcile. The comment here
+					// used to call them "TWO writers, two directions" and that was
+					// wrong: `bind:value` is bidirectional, so it writes the
+					// store on every keystroke as well as seeding the DOM from it.
 					//
-					// Reading the EVENT value was the load-bearing half and is now
-					// the parameter's whole job: `TextField`'s `oninput` hands over
-					// `e.currentTarget.value`, because the binding flushes async and
-					// the bound state can still be the previous keystroke. Debounced —
-					// a large document must not pay a full scan per keystroke.
+					// What this handler adds is the EXTENSION SYNC — dropping it
+					// leaves the store and the FindAndReplace plugin disagreeing
+					// with no error anywhere, because both writes succeed. The
+					// duplicate write itself is free (`$state` compares, so the
+					// second one is a no-op); it is kept because removing it would
+					// mean dropping the `bind:value` that seeds the input from the
+					// selection on open, and that seeding is load-bearing.
+					//
+					// Reading the EVENT value is the load-bearing half and is the
+					// parameter's whole job: `TextField`'s `oninput` hands over
+					// `e.currentTarget.value`, because the binding flushes async
+					// and the bound state can still be the previous keystroke.
+					// Debounced — a large document must not pay a full scan per
+					// keystroke.
 					find.findTerm = value;
 					find.applyFindTermDebounced();
 				}}

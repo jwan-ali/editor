@@ -130,7 +130,23 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 			return Boolean(body.textContent?.trim());
 		}
 		return /\S/.test(html.replace(/<img\b[^>]*>/gi, '').replace(/<[^>]+>/g, ''));
-	} catch {
+	} catch (error) {
+		// NAMED cause, and the answer is deliberately "no text" rather than "has
+		// text". The reads above are `DataTransfer.getData` and `DOMParser` on a
+		// payload the user just pasted — both are recoverable-by-design here (a
+		// browser that refuses to hand over `text/html`, an older webview with no
+		// `DOMParser`), and the regex branch already exists precisely so the answer
+		// does not depend on the parser being present.
+		//
+		// It still earns a DEV breadcrumb, because the wrong answer is SILENT DATA
+		// LOSS in one direction: `takeImagePayload` returns `!hasTextPayload(data)`,
+		// so a throw reported as "no text" makes a mixed image+text paste look like
+		// images-only and the TEXT is swallowed rather than inserted. That is the
+		// exact failure this function's docstring exists to prevent, and it would be
+		// indistinguishable from a genuine images-only paste with nothing logged.
+		if (import.meta.env.DEV) {
+			console.warn('Editor: could not read the pasted payload as HTML.', error);
+		}
 		return false;
 	}
 }
@@ -451,8 +467,20 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	}
 	const editorOwnerId = `ed-editor-${++editorOwnerUid}`;
 	const viewDom = editor.view.dom as HTMLElement | undefined;
-	if (viewDom && typeof viewDom.setAttribute === 'function') {
-		viewDom.setAttribute('data-ed-editor-owner', editorOwnerId);
+	let ownerStamped = false;
+	try {
+		if (viewDom && typeof viewDom.setAttribute === 'function') {
+			viewDom.setAttribute('data-ed-editor-owner', editorOwnerId);
+			ownerStamped = true;
+		}
+	} catch (error) {
+		// Best-effort — a host with a frozen or proxied `view.dom` loses the
+		// stamp, not the editor. Which is why the READ below fails CLOSED:
+		// `ownerStamped` is what makes "the attribute is absent" mean "not mine"
+		// rather than "anyone's". See the portal bridge.
+		if (import.meta.env.DEV) {
+			console.warn('Editor: could not stamp the editor owner attribute.', error);
+		}
 	}
 
 	// Readonly task checkboxes: tiptap renders native inputs that stay
@@ -551,12 +579,31 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		find.open(readonly ? wrapEl : (panel.getFindTrigger() ?? wrapEl));
 	}
 
+	/**
+	 * The bubble target under the caret, or `null` when there is none to read.
+	 *
+	 * Named cause, DEV-only breadcrumb: `domAtPos` throws on a detached or
+	 * destroyed VIEW, and `resolveBubbleTarget` reads `containerEl` off a DOM that
+	 * may have gone with it. Both are recoverable-by-design — the caller falls
+	 * through to `bubble.refreshContextMenu()`, which is the correct answer for a
+	 * text bubble.
+	 *
+	 * It still earns a log, because the caller has ALREADY eaten the native menu by
+	 * the time this returns null (`e.preventDefault()` on the ContextMenu key runs
+	 * page-wide before the target is resolved). So the recovery is not free: the
+	 * user gets no browser menu at all, and the only trace is a null return in a
+	 * function whose other null answer — "the caret is on ordinary text" — is
+	 * entirely normal. Without a breadcrumb those two are indistinguishable.
+	 */
 	function contextTargetAtSelection(ed: Editor): BubbleTarget | null {
 		try {
 			const node = ed.view.domAtPos(ed.state.selection.from).node;
 			const element = node instanceof Element ? node : node.parentElement;
 			return resolveBubbleTarget(element, containerEl);
-		} catch {
+		} catch (error) {
+			if (import.meta.env.DEV) {
+				console.warn('Editor: could not resolve a context target at the caret.', error);
+			}
 			return null;
 		}
 	}
@@ -723,15 +770,19 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// single Ctrl+F. A press inside another editor's wrap belongs to
 			// that instance — ignore it here (body/chrome focus still opens
 			// this editor's bar; the other instance ignores us symmetrically).
+			//
+			// NO `try` around this, which the module's rule about swallowed catches
+			// earns twice over. `closestEditorWrap` has its own internal catch and
+			// cannot throw (`menu-dom.ts:33-40`), so the wrapper was unreachable —
+			// and its body did the OPPOSITE of the two guarded lines above it: those
+			// only claim ownership for a chrome press (`!otherWrap`), while the catch
+			// claimed it unconditionally, so the one input that could not happen was
+			// also the one that would have let two editors both own the key.
 			if (readonly) {
-				try {
-					const otherWrap = closestEditorWrap(t);
-					if (otherWrap && wrapEl && otherWrap !== wrapEl) return;
-					if (!otherWrap && lastReadonlyEditor && lastReadonlyEditor !== editor) return;
-					if (!otherWrap) lastReadonlyEditor = editor;
-				} catch {
-					lastReadonlyEditor = editor;
-				}
+				const otherWrap = closestEditorWrap(t);
+				if (otherWrap && wrapEl && otherWrap !== wrapEl) return;
+				if (!otherWrap && lastReadonlyEditor && lastReadonlyEditor !== editor) return;
+				if (!otherWrap) lastReadonlyEditor = editor;
 			}
 			e.preventDefault();
 			openFindBar();
@@ -787,14 +838,35 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// (document-bound above) needs no bridge. Removed on teardown below.
 	// `const` inside the `if`, for the same reason as `rememberReadonlyOwner`
 	// above: the signal owns the removal.
-	if (!readonly) {
+	//
+	// `ownerStamped` is part of the guard because whether the stamp LANDED
+	// decides whether this bridge can work at all: an editor that could not stamp
+	// would install a document listener whose every invocation is a guaranteed
+	// no-op, since the read below fails closed. Best-effort at the write,
+	// fail-closed at the read.
+	if (!readonly && ownerStamped) {
 		const portalKeydown = (e: KeyboardEvent) => {
 			if (!isModCombo(e, 'f')) return;
 			const t = composedElementFromEvent(e);
 			const menu = t?.closest?.('.code-lang-menu') as HTMLElement | null;
 			if (!menu) return;
 			const owner = menu.getAttribute('data-ed-editor-owner');
-			if (owner && owner !== editorOwnerId) return;
+			// FAIL CLOSED, and the asymmetry with the write above is the whole
+			// point. The stamp is best-effort (`ownerStamped`), so "the attribute is
+			// absent" is a reachable state with two very different meanings: this
+			// editor never stamped (the attribute is missing because nothing wrote
+			// it) or SOME OTHER editor stamped and the value did not survive. Under
+			// the old `if (owner && owner !== editorOwnerId) return`, an absent
+			// attribute let EVERY mounted editor's bridge claim Ctrl+F from that
+			// menu — so two editors on one page both opened a find bar, which is a
+			// cross-instance misfire rather than the lost `preventDefault` a
+			// fail-open fallback would have cost.
+			//
+			// The cost of failing closed here is the mirror image and much cheaper: an
+			// editor that could not stamp simply does not bridge Ctrl+F out of a
+			// portalled menu. The user gets the browser's own find, and nothing
+			// happens twice.
+			if (owner !== editorOwnerId) return;
 			if (inTextField(t)) return;
 			e.preventDefault();
 			e.stopPropagation();

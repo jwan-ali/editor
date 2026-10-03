@@ -94,6 +94,24 @@ export function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
  *
  * Never rejects. That is the property callers depend on, and it is why the
  * surfaces can `await` it without a `try`.
+ *
+ * **What it does NOT promise: that it SETTLES.** It waits on whatever it is
+ * handed, and a host-registered thenable whose `then` invokes neither callback
+ * leaves the returned promise pending forever. Recorded rather than repaired,
+ * because the repair is a timeout and a timeout misreports a merely SLOW host
+ * action as a fault — strictly worse than the gap it closes. The consequence is
+ * inert: nothing escapes unhandled, a bubble simply never reaches its announce
+ * and a handle bubble never reaches its teardown. `actions.test.ts` asserts the
+ * boundary so "never rejects" is not over-read into "never waits".
+ *
+ * **And it never throws, which the four callers also depend on** — three of them
+ * float it from an `onclick` with no handler anywhere, and a host-registered
+ * action is third-party code by definition. The `isPromiseResult` read below
+ * inspects a value the module does not own: it dereferences `value.then`, and a
+ * thenable with a THROWING `then` getter escapes a bare read. `runContextAction`
+ * already wraps the identical read for exactly this reason (see its note), so
+ * the same value was hardened on one path and left open on the three that call
+ * this seam directly. An uninspectable value is a DECLINE here, and says so.
  */
 export function settleActionResult(
 	id: string,
@@ -104,7 +122,20 @@ export function settleActionResult(
 		const ok = raw !== false;
 		return onOk ? onOk(ok) : ok;
 	};
-	if (isPromiseResult(result)) {
+	let pending: boolean;
+	try {
+		pending = isPromiseResult(result);
+	} catch (error) {
+		// A value whose `then` getter throws cannot be settled, so it cannot be
+		// reported as done — but it is a fault about the ACTION, not about the
+		// caller, and it is logged through the same shared string the rejection
+		// arm uses. Folded to `false` (a DECLINE) rather than rethrown: this
+		// function's contract is that it cannot fault its caller, and every
+		// caller is an event handler with no status row to route to.
+		console.error(contextActionFailedMessage(id), error);
+		return false;
+	}
+	if (pending) {
 		return Promise.resolve(result).then(finish, (error: unknown) => {
 			console.error(contextActionFailedMessage(id), error);
 			return false;
@@ -176,7 +207,13 @@ export function runContextAction(
 		typeof ctx.href !== 'undefined' ||
 		typeof ctx.src !== 'undefined';
 	if (!ctx.type && carriesAnchor) {
-		if (import.meta.env.DEV) console.warn(missingContextTypeWarning(id));
+		// `warnOnce`, not a bare `console.warn`, and the reasoning is the sibling
+		// warn's twenty lines up: this file's own rule is that a warning on a site
+		// reached more than once gets a ledger, because a host whose action omits
+		// `ctx.type` dispatches it on EVERY click — the same fault, hundreds of
+		// identical lines, with the first occurrence buried. Keyed by id so two
+		// offending actions each still report once.
+		warnOnce(`missing-ctx-type:${id}`, missingContextTypeWarning(id));
 	}
 	// Strip a runtime `ctx.editor` (the type omits it, but JS callers can
 	// still pass one): the explicit `editor` arg always wins. `type` is spread

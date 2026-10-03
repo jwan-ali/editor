@@ -109,9 +109,35 @@
 	   entire job is to name 0.375rem, and six rules restated the literal anyway,
 	   so the value had two homes and the class was the one nobody used.
 	   `--ed-lh-sm` is the companion of `--ed-fs-xs` and is almost always set
-	   beside it — a small label at a fixed line box — so it moves with it. */
+	   beside it — a small label at a fixed line box — so it moves with it.
+
+	   `--ed-fs-md` is the one that was left at the time: `0.8125rem` sat as a bare
+	   literal at exactly the two sites it governs (the small primary button and
+	   find's Replace / Replace-all), so a re-skin that moved the scale kept the
+	   buttons. Same shape as `.ed-gap` above and the same fix — a name, so the
+	   value has one home.
+
+	   **The "only non-tokenised size left" claim was itself an audit error, and
+	   the fix that exposed it is the generalization.** It was read off the FONT
+	   scale and generalized to every size in the module, which is the same shape as
+	   several claims this file has had to correct: the literal it did not think to
+	   look for was in the CONTROL boxes, not the type scale. There were eight
+	   `2rem` literals at control sites beside an existing `--ed-ctl-h`, a bare
+	   `1.5rem` in a coarse-pointer block whose siblings all used
+	   `--ed-target-touch`, and two font sizes below the floor. All are named now;
+	   `--ed-ctl-panel` and the two sub-floor steps are what that pass added. */
 	--ed-fs-xs: 0.75rem;
 	--ed-fs-sm: 0.875rem;
+	--ed-fs-md: 0.8125rem;
+	/* The two sizes BELOW the scale floor, which is what made the claim "it is the
+	   only non-tokenised size left in the module" false: `0.625rem` and
+	   `0.6875rem` sat as bare literals at the three sites that use them (a
+	   `.code-lang-group` heading, a tooltip `kbd` chip, and the find bar's `.ed-ftgl`
+	   toggles), with nothing between them and `--ed-fs-xs`. A re-skin that moved
+	   the floor left all three behind — the same `.ed-gap` shape two tokens up,
+	   which is why these needed names too. */
+	--ed-fs-xxs: 0.6875rem;
+	--ed-fs-xxxs: 0.625rem;
 	--ed-lh-sm: 1rem;
 	--ed-fw-medium: 500;
 	--ed-gap: 0.375rem;
@@ -135,6 +161,18 @@
 	   and `--ed-icon-sm` 3. */
 	--ed-target: 1.5rem;
 	--ed-target-touch: 1.75rem;
+	/* The panel-pitch control box, and the one coarse-pointer block overrides.
+	   Eight rules stated `2rem` literally — the primary small button, the find
+	   bar's Replace/Replace-all, the link form's open/remove icon buttons, the
+	   table handle, and the three coarse-pointer minimums — while `--ed-ctl-h`
+	   (`1.7rem`) sat beside them naming the EDIT-mode control box. So a re-skin
+	   that moved the control pitch had to find eight literals, and the one place
+	   that DID tokenize it (`--ed-target-touch`, 8 sites) is a different value
+	   governing a different set of controls.
+
+	   A coarse-pointer block that wants 2rem instead of 1.75rem overrides this,
+	   which is why it is a separate name rather than a bump to `--ed-ctl-h`. */
+	--ed-ctl-panel: 2rem;
 	--ed-icon: 0.875rem;
 	--ed-icon-sm: 0.75rem;
 	/* `--ed-gap-lg`, for the same reason `--ed-gap` exists: six rules restated
@@ -148,6 +186,33 @@
 	   is the wider gutter the menus and link card use. */
 	--ed-viewport-margin: 8px;
 	--ed-viewport-margin-lg: 16px;
+	/* The CLAMP built from those margins — and it was the single most-repeated
+	   expression in the module: twelve `max-width`/`min-width`/`width`
+	   declarations, twenty-four lines, spelling
+	   `calc(100{d,}vw - (var(--ed-viewport-margin, 8px) * 2))` or its `-lg` twin.
+	   Tokenizing the margin (above) and not the clamp composed from it left the
+	   expensive half duplicated.
+
+	   **Two tokens per margin, not one, and the duplication is load-bearing.**
+	   Every use site is a progressive-enhancement PAIR — a `vw` line then a `dvw`
+	   line over it — because a browser without `dvw` support must fall back to
+	   `vw` rather than dropping the clamp. Collapsing each pair into one token
+	   would delete the fallback, so the pair moves into the tokens intact and a
+	   use site still spends two lines:
+
+	   ```css
+	   max-width: var(--ed-clamp-vw);
+	   max-width: var(--ed-clamp-dvw);
+	   ```
+
+	   The fallback survives because a custom property referencing `dvw` is
+	   invalid at computed-value time in a browser that lacks it, so the earlier
+	   declaration stands — the same mechanism the pairs relied on before they had
+	   names. */
+	--ed-clamp-vw: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
+	--ed-clamp-dvw: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
+	--ed-clamp-lg-vw: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	--ed-clamp-lg-dvw: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
 	/* Stacking order — single home (placement.ts documents the same scale
 	   for JS-positioned surfaces): toolbar 20 < table preview 40
 	   < bubble/slash 50 < handles 60 < panels 70 < tooltip 90. */
@@ -311,19 +376,27 @@
    surface that portals somewhere new means adding it HERE and to the token
    scope block above, which is the point of sharing the list.
 
-   FENCED, and derived rather than enumerated: `placement.test.ts` walks this
-   module's CSS, collects every rule whose body sets a box dimension (width,
-   height, min/max of either, or inset) TOGETHER WITH padding, border or
-   outline-width, and fails if no `box-sizing: border-box` rule's subject is a
-   prefix of that rule's subject. Enumerating the affected rules instead would
-   be the 12th pass's shape — a list cannot see an omission, and a nineteenth
-   sensitive rule would slip past a fence that was written before it existed. */
+   FENCED, and narrowed to the half a CSS fence can actually answer. `placement.test.ts`
+   asserts that each ROOT family below has both a root rule and a `:where(*)`
+   descendant arm, and that no stylesheet spells a raw `content-box`. It does NOT
+   do the prefix check the previous version of this comment claimed ("fails if no
+   `box-sizing: border-box` rule's subject is a prefix of that rule's subject"),
+   because that check cannot be built here: the module's stylesheets are UNSCOPED,
+   so `.ed-in` and `.ed-tb` name no ancestor and rely on the DOM nesting instead.
+   "Is this element inside `.tiptap-wrap`?" therefore has no answer in the selector
+   text, and a prefix test reports every rule in the module. An earlier draft did
+   exactly that — 26 offenders, nearly all correct code.
+
+   The narrowed check is the half with the real defect, and it found one:
+   `.code-lang-menu` had a root rule and no descendant arm, so its rows were
+   `content-box` in the `document.body` mount case. See the note below. */
 .tiptap-wrap,
 .tiptap-wrap :where(*, *::before, *::after),
 .sc-portal,
 .sc-portal :where(*, *::before, *::after),
 .sc-pop,
-.code-lang-menu {
+.code-lang-menu,
+.code-lang-menu :where(*, *::before, *::after) {
 	box-sizing: border-box;
 }
 

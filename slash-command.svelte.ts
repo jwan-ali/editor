@@ -88,6 +88,22 @@ export type SlashCommandItem = {
 	description: string;
 	keywords?: string[];
 	icon?: Component;
+	/**
+	 * Stable identity for this row, used by {@link isImageUploadingRow}.
+	 *
+	 * A STRING, and that is the whole point — see that function's docstring. The
+	 * previous sentinel was object identity against the shipped Image entry, and
+	 * object identity cannot survive Svelte 5's `$state`: the popup state is a deep
+	 * proxy, so `state.items[i]` is a Proxy wrapping the catalog entry and never
+	 * `===` the raw object the sentinel held. A string survives the proxy
+	 * untouched.
+	 *
+	 * Hosts should give their commands an `id` too, so the two can be told apart
+	 * by construction rather than by title. Optional rather than required: it is
+	 * only consulted for the one sentinel, and every host command so far works
+	 * without one.
+	 */
+	id?: string;
 	command: (props: { editor: Editor; range: Range }) => void;
 };
 
@@ -153,6 +169,16 @@ function ensureToggle(
  * row's visible description and the command it runs must agree; they were the
  * same number written twice. */
 const SLASH_TABLE_SIZE = 3;
+
+/** The shipped Image entry's `id` — the one sentinel `isImageUploadingRow`
+ * matches on. Named here rather than derived, so renaming the row's title or
+ * reordering the catalog cannot silently unhook the sentinel.
+ *
+ * Declared ABOVE `slashCommands` because the catalog entry reads it at module
+ * init; the old version derived its sentinel from the catalog with a `.find()`
+ * cast, which is the same dependency spelled backwards (and could hold
+ * `undefined` while its type said otherwise). */
+const IMAGE_COMMAND_ID = 'ed.image';
 
 export const slashCommands: SlashCommandItem[] = [
 	{
@@ -261,6 +287,11 @@ export const slashCommands: SlashCommandItem[] = [
 		description: 'Insert an image from your device',
 		keywords: ['picture', 'photo', 'upload', 'img'],
 		icon: ImageIcon,
+		// The sentinel `isImageUploadingRow` matches on. Declared HERE, on the
+		// row, rather than looked up from the catalog afterwards — which is what
+		// made the old version's `.find()` cast able to hold `undefined` while
+		// its type said otherwise.
+		id: IMAGE_COMMAND_ID,
 		command: ({ editor, range }) => {
 			if (!liveEditor(editor)) return;
 			if (isUploadInFlight(editor)) {
@@ -339,22 +370,55 @@ export function filterCommands(items: SlashCommandItem[], query: string): SlashC
 	const index = catalogIndex(items);
 	const scored: { item: SlashCommandItem; score: number }[] = [];
 	for (const item of items) {
-		const title = index.get(item)?.title ?? normalizeFilterQuery(item.title);
-		if (title.startsWith(q)) {
+		// ONE lookup, and ONE place that knows how to normalize. The title had a
+		// `?? normalizeFilterQuery(item.title)` fallback and the other two fields had
+		// none — so an item the cache had not seen matched on its RAW title (breaking
+		// the `cafe` → `Café` normalization this function's docstring promises) and
+		// not at all on description or keywords, because `?.description.includes(q)`
+		// short-circuits to `undefined`.
+		//
+		// That is reachable rather than theoretical: the cache is a `WeakMap` keyed
+		// on the ARRAY, so a host that pushes onto the `slashCommands` it re-exported
+		// (`internals.ts`) after the first keystroke leaves the new entry uncached for
+		// the rest of the popup's life. All three fields now take the same path.
+		const normalized = normalizedItem(index, item);
+		if (normalized.title.startsWith(q)) {
 			scored.push({ item, score: 3 });
 			continue;
 		}
-		if (title.includes(q)) {
+		if (normalized.title.includes(q)) {
 			scored.push({ item, score: 2 });
 			continue;
 		}
-		const keywords = index.get(item)?.keywords;
-		if (index.get(item)?.description.includes(q) || keywords?.some((k) => k.includes(q))) {
+		if (normalized.description.includes(q) || normalized.keywords?.some((k) => k.includes(q))) {
 			scored.push({ item, score: 1 });
 		}
 	}
 	// Stable: equal scores keep catalog order (spec-guaranteed since ES2019).
 	return scored.sort((a, b) => b.score - a.score).map((s) => s.item);
+}
+
+/**
+ * One item's normalized fields, from the cache when it has them and computed
+ * when it does not.
+ *
+ * The single fallback for all three fields, which is what makes the cached and
+ * uncached paths answer the same question. It is deliberately NOT a cache write:
+ * `catalogIndex` is keyed on the array, and a host that mutates an array in place
+ * would then hold a half-populated index whose entries no longer match its
+ * contents. Missing an optimization is fine; being wrong is not.
+ */
+function normalizedItem(
+	index: Map<SlashCommandItem, NormalizedItem>,
+	item: SlashCommandItem
+): NormalizedItem {
+	const cached = index.get(item);
+	if (cached) return cached;
+	return {
+		title: normalizeFilterQuery(item.title),
+		description: normalizeFilterQuery(item.description),
+		keywords: item.keywords?.map(normalizeFilterQuery)
+	};
 }
 
 /** One item's normalised fields, so the filter does not re-normalise the whole
@@ -377,9 +441,10 @@ type NormalizedItem = {
  * Keyed on the array, not the module: `items` is host-overridable through
  * `addOptions`, so a host that swaps the catalog gets its own index, and two
  * editors on a page with different catalogs cannot read each other's. A `WeakMap`
- * so a discarded catalog is collectable. The fallback (`?? normalize…`) is what
- * a caller pays when it passes items the cache has not seen — the exported
- * function stays correct for an array literal, at the old cost.
+ * so a discarded catalog is collectable. An item the cache has not seen falls back
+ * to computing its fields — which is what `normalizedItem` does for ALL THREE,
+ * not just the title, which is what kept an uncached entry from matching on its
+ * description or keywords at all.
  */
 const catalogCache = new WeakMap<SlashCommandItem[], SvelteMap<SlashCommandItem, NormalizedItem>>();
 
@@ -433,36 +498,38 @@ export type SlashCommandPopupState = {
 	announcedIndex?: number;
 };
 
-/** The ONE catalog item whose command opens a picker.
- *
- * Identity, not the title. `isImageUploadingRow` used to match on
- * `title === IMAGE_COMMAND_TITLE`, which the constant above was introduced to
- * keep in sync with the visible label — and that fixed drift between the label
- * and the sentinel while leaving the real hole open: the catalog is a
- * documented host extension point (`addOptions`, and `internals` re-exports
- * `slashCommands` for exactly that), so a host adding its own command titled
- * `Image` matched too. During any pick + upload, BOTH rows rendered disabled,
- * BOTH were skipped by the arrow/Home/End navigation, and BOTH refused to run —
- * a command the user could plainly see became unrunnable for the whole duration
- * of an unrelated upload, with the only explanation a spinner on the other row.
- *
- * A module-level reference to the shipped Image entry is stable across the
- * filtering `filterCommands` does (it sorts and maps, never clones), so identity
- * is exact and needs no host cooperation.
- */
-const IMAGE_COMMAND_ITEM: SlashCommandItem = slashCommands.find(
-	(item) => item.title === IMAGE_COMMAND_TITLE
-) as SlashCommandItem;
-
 /** True when the row is the Image command mid-upload — keyboard and
  * pointer selection must skip it (a second pick would hit the
  * single-flight guard). Self-contained so the list component and the
- * keydown handler share one predicate. */
+ * keydown handler share one predicate.
+ *
+ * **A STRING `id`, not object identity — and the earlier version was object
+ * identity, which could never have worked.** The popup state is a `$state`
+ * object, so `state.items` and every element read out of it go through Svelte's
+ * deep-proxy `get` trap and come back wrapped. `state.items[i] === IMAGE_COMMAND_ITEM`
+ * is therefore `false` for every row, always: not in a test, not in jsdom, and
+ * not in a browser. Verified against the repo's own client runtime — the same
+ * call on a plain object literal finds row 11, and on the `$state` proxy
+ * returns "not found" for all 13.
+ *
+ * Every consumer was dead with it: the row rendered live with no spinner and no
+ * `aria-disabled` mid-upload, arrow/Home/End never skipped it, and `onSelect` /
+ * Tab / Enter never refused — so pressing Enter on Image surfaced a lock-refused
+ * *error* where the design says the row should have been visibly unavailable.
+ *
+ * A string is immune to all of it: the proxy wraps the ITEM, never a primitive
+ * property read off it. The earlier attempt also rejected title matching because
+ * the catalog is a host extension point (`addOptions`, and `internals`
+ * re-exports `slashCommands`), so a host command titled `Image` matched too and
+ * both rows went dead during an unrelated upload. An `id` the host must opt into
+ * fixes that without reintroducing the collision. */
 export function isImageUploadingRow(
 	state: Pick<SlashCommandPopupState, 'items' | 'uploading'>,
 	index: number
 ): boolean {
-	return Boolean(state.uploading) && state.items[index] === IMAGE_COMMAND_ITEM;
+	if (!state.uploading) return false;
+	const id = state.items[index]?.id;
+	return id !== undefined && id === IMAGE_COMMAND_ID;
 }
 
 /** Keep keyboard + live-region indices together — one setter so a future

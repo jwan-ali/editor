@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { downloadMarkdownFile, markdownFilename } from './export-markdown';
-import { safeFilenameBase } from './filename';
+import { safeFilenameBase, docxContentDisposition } from './filename';
 
 describe('markdownFilename', () => {
 	it('appends .md to the sanitized stem', () => {
@@ -21,6 +21,23 @@ describe('markdownFilename', () => {
 		const long = markdownFilename('A very '.repeat(80));
 		expect(long.endsWith('.md')).toBe(true);
 		expect(long.length).toBeLessThanOrEqual(100 + 3);
+	});
+
+	it('shares ONE extension policy with the .docx download', () => {
+		// The two download formats disagreed about which trailing extension to
+		// strip: this one stripped `.md`/`.markdown`, `docxContentDisposition`
+		// stripped nothing, and the file each lives in claimed they agreed. A page
+		// titled `Report.docx` therefore exported as `Report.docx.md` here and as
+		// `filename="Report.docx.docx"` there.
+		//
+		// Asserted against the OTHER function rather than against a list, so the
+		// two cannot drift by one gaining an extension the other lacks.
+		for (const title of ['Report.docx', 'notes.md', 'notes.txt', 'Install Guide']) {
+			const md = markdownFilename(title).replace(/\.md$/, '');
+			expect(docxContentDisposition(title), `docx stem for "${title}"`).toContain(
+				`filename="${md ? md.replace(/ /g, '-') : 'untitled'}.docx"`
+			);
+		}
 	});
 });
 
@@ -61,6 +78,31 @@ describe('downloadMarkdownFile', () => {
 			expect(document.body.querySelector('a')).toBe(null);
 			await vi.advanceTimersByTimeAsync(1000);
 			expect(revoke).toHaveBeenCalledWith('blob:x');
+		} finally {
+			click.mockRestore();
+		}
+	});
+
+	it('REPORTS whether the download started, instead of returning void', () => {
+		// The function used to return `void` and discard `clickTransientAnchor`'s own
+		// boolean, so three genuinely different failures were indistinguishable from
+		// success: a CSP-blocked synthetic click, no `document.body` to mount on, and
+		// a browser refusing the download. The production caller had nothing to
+		// branch on, so "Export markdown" silently did nothing.
+		//
+		// Asserted as a return value because that IS the fix — a caller cannot
+		// report a failure it is never told about.
+		//
+		// Only the `true` half is reachable under jsdom: `clickTransientAnchor`
+		// answers `false` solely when there is no mount target at all, which in a
+		// DOM means no `document.body` and no container — and the server path is
+		// this function's own `typeof document` guard. Asserting the reachable
+		// half plus the throw path (above) covers both answers a browser can give.
+		vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:ok');
+		vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		try {
+			expect(downloadMarkdownFile('page', '# hi'), 'the happy path reports success').toBe(true);
 		} finally {
 			click.mockRestore();
 		}

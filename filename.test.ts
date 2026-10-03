@@ -76,4 +76,29 @@ describe('docxContentDisposition', () => {
 			'attachment; filename="Install-Guide.docx"; filename*=UTF-8\'\'Install-Guide.docx'
 		);
 	});
+
+	it('does not double an extension this module itself produces', () => {
+		// The asymmetry this file's own header claims does not exist: it says both
+		// download functions exist "so both produce the same basename for the same
+		// title", and `docxContentDisposition` stripped nothing while
+		// `markdownFilename` stripped `.md`/`.markdown`. So a page titled
+		// `Report.docx` exported as Word got `filename="Report.docx.docx"` while
+		// the same title exported as Markdown got `Report.docx.md` — and the tests
+		// on both sides pinned only the non-extension cases, so nothing could see it.
+		expect(docxContentDisposition('Report.docx')).toContain('filename="Report.docx"');
+		expect(docxContentDisposition('Report.docx')).not.toContain('docx.docx');
+		// Repeated, and any case, and after trailing whitespace.
+		expect(docxContentDisposition('Report.docx.docx')).toContain('filename="Report.docx"');
+		expect(docxContentDisposition('Report.DOCX ')).toContain('filename="Report.docx"');
+	});
+
+	it('leaves extensions this module does NOT produce alone', () => {
+		// `.txt` is the case the policy is written around: a `.txt` page title is a
+		// legitimate stem that happens to end in three letters, and stripping it
+		// would invent a title the user never wrote. So this list is deliberately
+		// NOT "strip any known extension" — the `.` is preserved by the stem
+		// sanitizer (only path and shell metacharacters become `-`).
+		expect(docxContentDisposition('notes.txt')).toContain('filename="notes.txt.docx"');
+		expect(docxContentDisposition('report.pdf')).toContain('filename="report.pdf.docx"');
+	});
 });

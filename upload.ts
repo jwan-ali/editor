@@ -568,7 +568,20 @@ export async function uploadAndInsertImage(
 	try {
 		const from = editor.state.selection.from;
 		if (typeof from === 'number' && Number.isFinite(from)) insertAt = from;
-	} catch {
+	} catch (error) {
+		// Named cause, and it is NOT the benign one it looks like. `editor.state`
+		// throws once the instance is destroyed, and a destroyed editor can still
+		// be reached here — the caller resolved it before the `signal` check.
+		//
+		// `insertAt = null` is the right RECOVERY (it routes to the
+		// `position === null` branch below, which re-reads the selection at insert
+		// time), but it is indistinguishable from "the caret was already past the
+		// end", so the fact that a position could not be captured is worth a
+		// DEV breadcrumb: an upload landing at a different place than the one the
+		// user picked at is otherwise invisible.
+		if (import.meta.env.DEV) {
+			console.warn('Editor: could not capture the caret position for the upload.', error);
+		}
 		insertAt = null;
 	}
 	const onTransaction = (payload: {

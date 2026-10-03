@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
 import { resolve } from 'node:path';
 import {
@@ -845,5 +845,125 @@ describe('rect midpoint arithmetic is reached through the shared helpers', () =>
 		expect(banned('x: rectMidX(rect),')).toBe(false);
 		expect(banned('left = Math.max(gap, rectMidX(rect) - width / 2);')).toBe(false);
 		expect(banned('y: rectMidY(rect.top, rect.bottom),')).toBe(false);
+	});
+});
+
+/**
+ * Every ROOT box family declares `box-sizing: border-box`, for itself and for
+ * its descendants.
+ *
+ * **`tokens.css` claimed a fence here since the twenty-first pass, and no test in
+ * the repo read `box-sizing` at all** — `grep -rn "box-sizing" --include='*.ts'
+ * src/` returned zero. The claim was load-bearing: that pass added the rules
+ * precisely because every dimension in the module is authored as a border box, and
+ * the decisive case is `.ed-panel`'s own `max-width: calc(100dvw - 16px)` guard,
+ * whose `padding: 0.5rem` plus 1px border fall OUTSIDE that clamp under
+ * `content-box` — the guard inverts into the overflow it exists to prevent, on
+ * exactly the narrow viewports that motivated it.
+ *
+ * ## What this fence checks, and what it deliberately does not
+ *
+ * The claim this replaces was *"fails if no `box-sizing: border-box` rule's
+ * subject is a prefix of that rule's subject"* — a derived check over every
+ * dimensioned rule. **That check cannot be built here, and the reason belongs in
+ * the record because it is a property of this module, not of the fence.**
+ *
+ * The module's three stylesheets are UNSCOPED. `.ed-in`, `.ed-tb` and
+ * `.ed-viewbar` name no ancestor and rely on the DOM nesting instead — which is
+ * the portability contract `editor-chrome.css` states at the top ("keep it at a
+ * single class and let source order decide"). So "is this element inside
+ * `.tiptap-wrap`?" has no answer in the selector text at all, and a prefix test
+ * reports every unscoped rule in the module as an offender.
+ *
+ * An earlier draft of this fence did exactly that: 26 offenders, nearly all of
+ * them correct code. Widening it until it stops crying wolf would mean walking
+ * the DOM, which a textual CSS fence cannot do. So the check is narrowed to the
+ * half that IS answerable from source — and it is the half with the real defect.
+ *
+ * ## The half that is answerable, and the defect it found
+ *
+ * A family that can render OUTSIDE `.tiptap-wrap` cannot inherit the wrap's
+ * `box-sizing`, so it needs its own root rule. And a root rule alone is not
+ * enough: it styles the element and nothing inside it.
+ *
+ * `.code-lang-menu` had a root rule and NO descendant arm, so the menu element
+ * itself was a border box while every row inside it was `content-box` — and
+ * `code-block-highlight.ts` mounts that menu on `document.body` for any host that
+ * renders no wrap, which is the portable case the module exists for. The casualty
+ * is `.code-lang-opt`: `width: 100%` plus `padding: 0.25rem 0.5rem` inside an
+ * `overflow-y: auto` parent, which forces `overflow-x: auto` and grows a
+ * horizontal scrollbar that clips the labels.
+ *
+ * That defect is invisible to a reader checking the rule that NAMES
+ * `.code-lang-menu`, because that rule exists and does apply to it. Only the
+ * absence of the descendant arm gives it away — which is why the descendant half
+ * is asserted separately rather than as part of "is a root".
+ */
+describe('every root box family is a border box, itself and its descendants', () => {
+	const ROOT = resolve(process.cwd(), 'src/lib/editor');
+	const TOKENS_SRC = readFileSync(`${ROOT}/tokens.css`, 'utf8');
+
+	// The three families that need their OWN rule. `.sc-pop` is deliberately absent:
+	// it is a DESCENDANT of `.sc-portal`, so that family's descendant arm already
+	// covers it, and listing it would demand a second, redundant arm. The fence
+	// below asserts that relationship instead of restating it as a peer.
+	const ROOT_FAMILIES = ['.tiptap-wrap', '.sc-portal', '.code-lang-menu'];
+
+	// The selector list immediately preceding the rule that sets the property.
+	// `lastIndexOf` rather than `indexOf` because the rule's own docstring mentions
+	// the property by name — reading the first occurrence would fence a COMMENT,
+	// which is the mistake this file's other fences exist to avoid.
+	function borderBoxRule(): string {
+		const at = TOKENS_SRC.lastIndexOf('box-sizing: border-box');
+		expect(at, 'tokens.css declares box-sizing: border-box').toBeGreaterThan(-1);
+		const open = TOKENS_SRC.lastIndexOf('{', at);
+		// Walk back to the `}` or `;` that ends the previous declaration.
+		const start = Math.max(TOKENS_SRC.lastIndexOf('}', open), TOKENS_SRC.lastIndexOf(';', open));
+		return TOKENS_SRC.slice(start + 1, open).replace(/\/\*[\s\S]*?\*\//g, '');
+	}
+
+	it('declares box-sizing: border-box for every root family', () => {
+		const rule = borderBoxRule();
+		expect(rule).toContain('box-sizing: border-box');
+		for (const family of ROOT_FAMILIES) {
+			expect(rule, `${family} is a border-box root`).toContain(family);
+		}
+	});
+
+	it('gives every root family a DESCENDANT arm, not just a root', () => {
+		// The half that was missing, and the half a root-only check cannot see: a
+		// family with a root rule and no descendant arm looks completely correct
+		// from the outside and fails only on the elements INSIDE it.
+		for (const family of ROOT_FAMILIES) {
+			const escaped = family.replace('.', '\\.');
+			expect(
+				TOKENS_SRC,
+				`${family} carries a \`:where(*)\` descendant arm — a root rule alone leaves its children content-box`
+			).toMatch(new RegExp(`${escaped}\\s*:where\\(\\*`));
+		}
+	});
+
+	it('.sc-pop is covered by an ancestor arm rather than needing its own', () => {
+		// The relationship stated rather than restated. `.sc-pop` mounts INSIDE
+		// `.sc-portal` (`slash-command.svelte.ts` creates the wrapper and mounts the
+		// component into it), so `.sc-portal :where(*)` already reaches it. Giving
+		// it its own descendant arm would be a second spelling of one rule.
+		expect(TOKENS_SRC, '.sc-pop still has its own ROOT rule').toMatch(/^\.sc-pop,/m);
+		expect(borderBoxRule(), 'and that root rule is in the same block').toContain('.sc-pop');
+	});
+
+	it('the module spells no raw content-box that would defeat this', () => {
+		// A `content-box` anywhere re-opens the twenty-first pass's bug from the other
+		// direction, and nothing else here would see it: the root and descendant arms
+		// are all `border-box`, so the list reads as intact.
+		const offenders = readdirSync(ROOT)
+			.filter((f) => f.endsWith('.css'))
+			.flatMap((f) => {
+				const source = readFileSync(`${ROOT}/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+				return [...source.matchAll(/box-sizing:\s*content-box/g)].map(
+					() => `${f} declares content-box`
+				);
+			});
+		expect(offenders).toEqual([]);
 	});
 });

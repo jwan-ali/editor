@@ -276,4 +276,28 @@ describe('reschedule — the latest-wins verb', () => {
 		flush();
 		expect(ran).toHaveBeenCalledTimes(1);
 	});
+
+	/**
+	 * Both verbs are callable off the handle rather than off a receiver.
+	 *
+	 * `reschedule` reached its sibling as `this.schedule`, and the returned type
+	 * carries no `this` requirement — so `const { reschedule } =
+	 * createRafCoalescer()` type-checked and then threw `TypeError: Cannot read
+	 * properties of undefined (reading 'schedule')` at the call. The only thing
+	 * stopping that was the single current caller happening to write it bound,
+	 * which is not a contract the type or the runtime states.
+	 */
+	it('survives being destructured off the handle', () => {
+		const { reschedule, schedule } = createRafCoalescer();
+		const ran = vi.fn();
+		reschedule(ran);
+		expect(ran, 'still nothing runs synchronously').not.toHaveBeenCalled();
+		flush();
+		expect(ran, 'the queued frame ran').toHaveBeenCalledTimes(1);
+		// And the other verb off the same destructuring, for the same reason.
+		const second = vi.fn();
+		schedule(second);
+		flush();
+		expect(second).toHaveBeenCalledTimes(1);
+	});
 });

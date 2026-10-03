@@ -463,6 +463,95 @@ describe('settleActionResult', () => {
 		}
 	});
 
+	it('a value whose `then` GETTER throws is a logged DECLINE, not an escape', () => {
+		// The SYNCHRONOUS twin of the case above, and the one a promise cannot
+		// reach. `isPromiseResult` reads `value.then` off whatever a
+		// host-registered action returned, and a thenable whose `then` is a
+		// GETTER that throws escapes a bare read — there is no promise yet, so
+		// `Promise.resolve` never gets the chance to convert it into a rejection.
+		// `runContextAction` already wraps that identical read for exactly this
+		// reason, so the value was hardened on one dispatch path and left open on
+		// the three that call this seam directly. All three float the result from an
+		// event handler with no handler anywhere, so an escape is an unhandled
+		// error on a button press.
+		//
+		// Asserted as "does not throw" because that is the property the callers
+		// rely on; the fold and the log are pinned beside it so the shape of the
+		// answer is a claim too.
+		//
+		// A throwing `then` METHOD is deliberately NOT this case: `Promise.resolve`
+		// assimilates it and the rejection arm above already handles it. Naming the
+		// difference here is what keeps the two from being confused later.
+		const boom = new Error('host returned a hostile thenable');
+		const hostile = {};
+		Object.defineProperty(hostile, 'then', {
+			get() {
+				throw boom;
+			}
+		});
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const onOk = vi.fn((ok: boolean) => ok);
+		try {
+			let settled: unknown;
+			expect(() => {
+				settled = settleActionResult('__hostile', hostile as never, onOk);
+			}).not.toThrow();
+			// A DECLINE, and `onOk` is the resolved-path continuation — it must not
+			// run, or a hostile value could close a panel or clear a form.
+			expect(settled).toBe(false);
+			expect(onOk).not.toHaveBeenCalled();
+			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__hostile'), boom);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('a conforming thenable that rejects lands in the rejection arm', async () => {
+		// The twin of the getter case, and already correct — asserted so the pair
+		// above cannot be read as "thenables throw" and so a future edit that
+		// hardens the getter path does not accidentally double-handle this one.
+		const boom = new Error('host thenable rejected');
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		// Typed as the real signature rather than left to inference: the argument is
+		// cast to `never` at the call site, which suppresses the contextual typing
+		// the arrow would otherwise get.
+		const conforming = {
+			then: (_resolve: unknown, reject: (reason: unknown) => void) => reject(boom)
+		};
+		try {
+			await expect(settleActionResult('__thenable', conforming as never)).resolves.toBe(false);
+			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__thenable'), boom);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('BOUNDARY: a thenable that never settles is NOT rescued by this seam', async () => {
+		// Recorded rather than fixed, because the only repair would be a timeout
+		// and a timeout is the worse bug: it would report a fault for a host
+		// action that is merely SLOW, which is the one thing `settleActionResult`'s
+		// no-`try` contract is protecting.
+		//
+		// So the honest statement of the seam's reach: it cannot throw and it
+		// cannot reject, but it DOES wait on whatever it is handed. A thenable
+		// whose `then` never calls either callback — not a promise, and not
+		// something `Promise.resolve` can repair — leaves the returned promise
+		// pending forever. The consequence is inert rather than broken: nothing
+		// unhandled escapes, `ContextBubble` simply never reaches its announce
+		// and `TableHandles` never reaches its teardown, so the bubble stays
+		// mounted and focused where it was.
+		//
+		// Asserted as a fact about the seam rather than left as folklore, because
+		// "never rejects" is a claim a reader will otherwise over-extend into "never
+		// waits". It needs a real timer, hence the generous timeout.
+		const settled = Symbol('settled');
+		const outcome = await Promise.race([
+			settleActionResult('__hang', { then: () => {} } as never),
+			new Promise((resolve) => setTimeout(() => resolve(settled), 50))
+		]);
+		expect(outcome).toBe(settled);
+	});
+
 	it('does not log a DECLINED result, and does not run onOk for it', async () => {
 		// The other direction. If the ladder logged every `false`, the real faults
 		// above would be unfindable in a console full of declines.

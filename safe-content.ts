@@ -104,9 +104,13 @@ export function isStorableImageSource(value: string | null | undefined): boolean
  * **What "uninspected" costs, stated exactly, because this docstring used to
  * get it wrong in the reassuring direction.** It weakens the whole ATTRIBUTE
  * audit — every URL, colour and alignment below the cap, not the URL/colour
- * subset. It does not weaken the SHAPE check, which is true, but that is not
- * what carries the safety: `isValidPageContent` schema-validates the document
- * first, and the shape is what makes it a document at all. The claim that
+ * subset. It does NOT weaken the SHAPE check, and that took an explicit ordering
+ * change to make true: the cap's answer is "accept uninspected", so it has to be
+ * evaluated AFTER `isContentShape` or it accepts the shape check too. (The two
+ * lines were the other way round until this pass; see the note at the guard.)
+ * But shape is not what carries the safety — the render-time gates below are —
+ * and `isValidPageContent` schema-validates the document before calling in
+ * regardless. The claim that
  * mattered was the unstated one — that an attribute which escapes the walk
  * cannot then escape the RENDER, and four of the five do not need it to. An
  * image `src` is re-gated by `isSafeImageSource` in `extensions.ts`, a colour
@@ -170,10 +174,34 @@ function isSafeStringAttr(value: unknown, isSafe: (candidate: string) => boolean
  * `internals.ts` exports this function as the supported seam for a host with a
  * custom image path, which is exactly where it will be pointed at
  * `JSON.parse(hostJson)`. There it must return `false`, not throw.
+ *
+ * The parameter is `unknown` for that reason, and that is not a loosening: it is
+ * the honest type for the seam's stated contract. It was `JSONContent`, which
+ * (a) was a claim the docstring immediately contradicted — a value from
+ * `JSON.parse` is not a `JSONContent` — and (b) forced the only in-repo caller to
+ * write an unchecked cast, since it holds an `unknown` from its own parse. The
+ * cast was where a wrong-shape value could enter without the compiler seeing it.
+ * `isContentShape` is the type gate; everything after it is narrowing.
  */
-export function hasSafeContentAttributes(node: JSONContent, depth = 0): boolean {
-	if (depth > MAX_CONTENT_WALK_DEPTH) return true;
+export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
+	// The SHAPE guard FIRST, and the ordering is load-bearing: the depth cap below
+	// is an "accept uninspected" answer, so anything it skips is skipped ENTIRELY —
+	// shape included. With the cap first, `{"type":"doc","content":"x"}` at depth
+	// 101 returned `true`, which is the opposite of what this function's own
+	// docstring claims ("It does not weaken the SHAPE check, which is true").
+	//
+	// The claim survived only because `isValidPageContent` schema-validates before
+	// calling in — the very dependency the same paragraph says is "not what carries
+	// the safety". On the `internals.ts` seam, where a host hands this function
+	// `JSON.parse(hostJson)` directly, there is no such caller, and the shape check
+	// is the only thing standing between a malformed tree and the walk that
+	// dereferences `node.content`.
+	//
+	// Cost of the reorder: none. `isContentShape` is a shallow property test, not a
+	// walk, so it is O(1) at any depth — and past the cap this function returns
+	// `true` without touching the tree anyway.
 	if (!isContentShape(node)) return false;
+	if (depth > MAX_CONTENT_WALK_DEPTH) return true;
 	const attrs = isRecord(node.attrs) ? node.attrs : {};
 	// `isSafeStringAttr`, not `String(...)` and the predicate — see its docstring
 	// for what a coercion buys and what it costs. The image src is the one that

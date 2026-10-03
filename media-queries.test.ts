@@ -331,13 +331,24 @@ describe('coarse pointer', () => {
 		// The second half is the one that carries the meaning — a block reading
 		// the BASE token is a restatement, and a token pair that happens to hold
 		// the same value is the same defect wearing a token.
+		//
+		// `--ed-target` and `--ed-target-touch` cover the ICON boxes. The two
+		// CONTROL boxes at the coarse pitch are a THIRD pair: `--ed-ctl-h` in
+		// edit mode and `--ed-ctl-panel` here. All four used to be `2rem`
+		// literals at eight sites, so a re-skin had to find them one at a time —
+		// which is what the token names now exist to prevent.
 		expect(wrapScoped).toMatch(/var\(--ed-target-touch\)/);
 		expect(wrapScoped).not.toMatch(/var\(--ed-target\)/);
 		const declared = (name: string) =>
 			TOKENS.match(new RegExp(`${name}:\\s*([0-9.]+rem)`))?.[1] ?? '';
 		expect(declared('--ed-target-touch')).not.toBe('');
 		expect(declared('--ed-target-touch')).not.toBe(declared('--ed-target'));
-		expect(wrapScoped).toMatch(/min-height:\s*2rem/);
+		expect(wrapScoped).toMatch(/min-height:\s*var\(--ed-ctl-panel\)/);
+		// …and the panel pitch must be a DIFFERENT value from the edit-mode
+		// control box, or the token is the restatement this fence exists to
+		// catch wearing a name.
+		expect(declared('--ed-ctl-panel')).not.toBe('');
+		expect(declared('--ed-ctl-panel')).not.toBe(declared('--ed-ctl-h'));
 	});
 
 	it('covers the sub-24px chrome, including the two that were missing', () => {
@@ -371,19 +382,80 @@ function braceBody(start: number): string {
 }
 
 describe('dynamic viewport units', () => {
-	it('every 100vw guard has a 100dvw twin declared after it', () => {
-		// A surface sized in `vw` can exceed the VISUAL viewport on a phone with
-		// collapsed browser chrome, which is exactly where the floating surfaces
-		// live. The doc claims every `100vw` has a `100dvw` twin; this is that
-		// claim, mechanically.
-		const bare = [...FLOATING.matchAll(/100vw/g)];
-		expect(bare.length).toBeGreaterThan(0);
-		for (const m of bare) {
-			const after = FLOATING.slice(m.index);
-			const twin = after.indexOf('100dvw');
-			const nextBare = after.indexOf('100vw', 1);
-			expect(twin, `no 100dvw twin after a 100vw at index ${m.index}`).toBeGreaterThan(-1);
-			if (nextBare > -1) expect(twin).toBeLessThan(nextBare);
+	// Every clamp is a TOKEN pair now (`tokens.css` holds `--ed-clamp-vw` /
+	// `--ed-clamp-dvw` and their `-lg` twins), so the pairing rule is asserted
+	// against the tokens rather than against a literal `100vw` that no use site
+	// spells any more. The rule itself is unchanged and still load-bearing: a
+	// surface sized in `vw` can exceed the VISUAL viewport on a phone with
+	// collapsed browser chrome, which is exactly where the floating surfaces live.
+	const TOKENS_SRC = TOKENS;
+
+	it('the token set declares a dvw twin for every vw clamp', () => {
+		const vw = [...TOKENS_SRC.matchAll(/--(ed-clamp[\w-]*)-vw:\s*calc\(100vw/g)];
+		expect(vw.length, 'the module tokenizes its viewport clamps').toBeGreaterThan(0);
+		for (const m of vw) {
+			const twin = new RegExp(`--${m[1]}-dvw:\\s*calc\\(100dvw`).test(TOKENS_SRC);
+			expect(twin, `--${m[1]}-vw has no -dvw twin`).toBe(true);
 		}
+	});
+
+	it('every clamp use site is a vw-then-dvw PAIR, in that order', () => {
+		// The fallback is the whole reason the pair exists: a custom property whose
+		// value references `dvw` is invalid at computed-value time in a browser
+		// lacking it, so the EARLIER declaration stands. A `-dvw`-first pair — or a
+		// lone `-dvw` — silently drops the fallback for exactly the older webviews
+		// the module says it targets, and nothing else in the suite would see it.
+		const uses = [...FLOATING.matchAll(/var\(--(ed-clamp[\w-]*)-(d?vw)\)/g)];
+		expect(uses.length, 'use sites reference the clamp tokens').toBeGreaterThan(0);
+
+		// Direction one: every `-vw` is followed by its own `-dvw`.
+		for (let i = 0; i < uses.length; i++) {
+			if (uses[i][2] === 'dvw') continue; // checked by the pass below
+			const next = uses[i + 1];
+			expect(next, `a -vw clamp at ${uses[i].index} is not followed by its twin`).toBeTruthy();
+			expect(next![1], 'the twin is the same clamp').toBe(uses[i][1]);
+			expect(next![2], 'and it is the dvw half').toBe('dvw');
+			// Between the pair there is only the declaration terminator
+			// and the second declaration's property name and value opening. Anything
+			// else — a comment, a third declaration, a second rule — means the
+			// fallback is not what it looks. A few sites wrap the clamp in
+			// `min(<width>, …)`, so the value half is not required to be empty.
+			const between = FLOATING.slice(uses[i].index + uses[i][0].length, next!.index).trim();
+			expect(between, 'the pair must be adjacent declarations').toMatch(
+				/^[\s);]*;\s*[a-z-]+\s*:\s*[^;]*$/
+			);
+		}
+
+		// Direction two: every `-dvw` is PRECEDED by its own `-vw`. Without this the
+		// loop above is satisfied by a lone `-dvw` — it has no `-vw` to be the first
+		// half of, so nothing checks it, and the whole fallback silently disappears
+		// while both assertions stay green. That is the fence failing to see its own
+		// subject, which is the failure mode this module keeps re-learning.
+		const dvwUses = uses.filter((u) => u[2] === 'dvw');
+		expect(dvwUses.length, 'there are dvw halves to check').toBeGreaterThan(0);
+		for (const use of dvwUses) {
+			const before = FLOATING.slice(0, use.index);
+			const prev = [...before.matchAll(/var\(--(ed-clamp[\w-]*)-(d?vw)\)/g)].pop();
+			expect(prev, `a lone -dvw clamp at ${use.index} has no fallback`).toBeTruthy();
+			expect(prev![1], 'the fallback is the same clamp').toBe(use[1]);
+			expect(prev![2], 'and it is the vw half').toBe('vw');
+			const between = FLOATING.slice(prev!.index + prev![0].length, use.index).trim();
+			expect(between, 'the fallback must be the immediately preceding declaration').toMatch(
+				/^[\s);]*;\s*[a-z-]+\s*:\s*[^;]*$/
+			);
+		}
+	});
+
+	it('no use site spells the clamp as a bare calc() any more', () => {
+		// The duplication this replaced: twenty-four lines composing
+		// `calc(100{d,}vw - (var(--ed-viewport-margin…, Npx) * 2))` by hand. If a
+		// new surface reintroduces the literal, the token stops being the single
+		// home — which is the module's own "a duplicated definition is a shared
+		// definition that has not been written yet".
+		const literal = [...FLOATING.matchAll(/calc\(100d?vw\s*-\s*\(\s*var\(--ed-viewport-margin/g)];
+		expect(
+			literal.map((m) => FLOATING.slice(Math.max(0, m.index - 60), m.index + 20)),
+			'spell the clamp with var(--ed-clamp-*-vw / -dvw) instead'
+		).toEqual([]);
 	});
 });

@@ -52,7 +52,35 @@ const EMPTY_OCCUPIED: ReadonlySet<number> = new Set<number>();
 
 /** Whether any cell in the table spans, i.e. whether the logical-column walk
  * can differ from the DOM index at all. Cheap pre-check over the live
- * `HTMLCollection`, so the scan path stays O(cells) for unmerged tables. */
+ * `HTMLCollection`, so the scan path stays O(cells) for unmerged tables.
+ *
+ * **Called on the per-`pointermove` path, and deliberately NOT cached.** An audit
+ * flagged this as the module's perf invariant unmet — it is a rows×cells walk at
+ * 60–120 Hz, and this file has removed the same scan twice for the same reason
+ * (`pointerToCellByScan` called it per row, making the UNMERGED case O(rows ×
+ * cells) per move; `caretCellInfo` was split so the pointer path would not carry
+ * the cell scan at all). Two things were measured before declining the fix:
+ *
+ *  - **It is not the dominant term on that path.** Every pointer move over a table
+ *    already forces a synchronous layout — `tableRect` in `onPointerMove`, then
+ *    `cell.getBoundingClientRect()` and `targetBandRect`'s row rect — plus
+ *    `cellAtLogicalColumn` → `occupiedColumnsBeforeRow`, which is the SAME kind of
+ *    walk. A few dozen `colSpan`/`rowSpan` property reads next to a forced layout
+ *    is not the cost that matters.
+ *  - **There is no correct cache for it.** `spanned` flips false→true when the
+ *    user merges cells, with NO change to the table element's identity, so a cache
+ *    keyed on `handlesTableEl` goes stale silently and feeds wrong logical columns
+ *    into `cellIndices` — a wrong handle, not a slow one. Threading it as a
+ *    parameter was rejected too: `pointerToCell` has one production caller, and
+ *    it is the pointer path, which by construction does not know the answer. A
+ *    parameter no caller can fill is dead code, which this module rejects
+ *    elsewhere.
+ *
+ * So the honest position is that this scan stays, and the next reader does not
+ * have to re-derive the accounting to know it was considered. If the pointer path
+ * ever stops forcing layout, revisit it then — and with a merge-aware invalidation
+ * strategy, not an identity-keyed one.
+ */
 function hasSpans(tableEl: HTMLTableElement): boolean {
 	for (let i = 0; i < tableEl.rows.length; i++) {
 		const cells = tableEl.rows[i].cells;

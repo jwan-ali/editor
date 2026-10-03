@@ -273,6 +273,56 @@ describe('hasSafeContentAttributes', () => {
 		for (let i = 0; i < 5; i++) shallow = { type: 'blockquote', content: [shallow] };
 		expect(hasSafeContentAttributes(doc([shallow]))).toBe(false);
 	});
+
+	it('the depth cap does NOT skip the SHAPE check', () => {
+		// The ordering of the two guards, asserted because it is invisible in the
+		// result for every well-formed input. The cap's answer is "accept
+		// uninspected", so evaluated first it accepts the shape check too — and the
+		// function's own docstring claimed the opposite ("It does not weaken the
+		// SHAPE check, which is true").
+		//
+		// The claim survived only because `isValidPageContent` schema-validates
+		// before calling in. On the `internals.ts` seam, where a host hands this
+		// function `JSON.parse(hostJson)` directly, there is no such caller and the
+		// shape guard is the only thing between a malformed tree and the walk that
+		// dereferences `node.content`.
+		//
+		// Driven through `doc()` so the assertion is about the REAL call shape, with the
+		// malformed node landing at EXACTLY `MAX_CONTENT_WALK_DEPTH + 1` — one level
+		// past the cap, which is the only depth at which the two orderings differ.
+		// Burying it deeper would not do: the walk stops at the first node past the
+		// cap, so anything below that is never visited either way, and the test
+		// would pass against the OLD ordering while asserting nothing.
+		//
+		// The pair is a CONTROLLED comparison — same depth, same node type, the only
+		// difference being whether the innermost node's `content` is a valid array.
+		// That is what makes "accepted uninspected" and "shape check still ran"
+		// distinguishable from one another rather than two restatements of one answer.
+		const wrapTo = (leaf: Record<string, unknown>) => {
+			let node = leaf;
+			// doc is depth 0, so N wrappers put the leaf at depth N + 1.
+			for (let i = 0; i < MAX_CONTENT_WALK_DEPTH; i++) {
+				node = { type: 'blockquote', content: [node] };
+			}
+			return node;
+		};
+		// Leaf at depth MAX + 1: past the cap, so accepted uninspected — the
+		// documented, intended behaviour.
+		expect(hasSafeContentAttributes(doc([wrapTo({ type: 'paragraph' })]))).toBe(true);
+		// Same depth and shape, MALFORMED content: the shape guard still runs.
+		expect(hasSafeContentAttributes(doc([wrapTo({ type: 'paragraph', content: 'x' })]))).toBe(
+			false
+		);
+	});
+
+	it('a malformed subtree just INSIDE the cap is rejected too (control for the above)', () => {
+		// Without this, the case above would also pass against a `depth` cap of
+		// zero — which is the other way to stop skipping the shape check, and the
+		// one that would defeat the stack-overflow protection the cap exists for.
+		let deep: Record<string, unknown> = { type: 'doc', content: 'x' };
+		for (let i = 0; i < 5; i++) deep = { type: 'blockquote', content: [deep] };
+		expect(hasSafeContentAttributes(deep)).toBe(false);
+	});
 });
 
 describe('inline image formats', () => {

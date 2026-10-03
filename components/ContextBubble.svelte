@@ -12,7 +12,6 @@
 		editorMenus,
 		isCopyAction,
 		isHrefGatedAction,
-		isToggleAction,
 		resolveMenuActions,
 		type ContextMenuAction,
 		type EditorMenusConfig
@@ -31,8 +30,10 @@
 	import TipWrap from './TipWrap.svelte';
 	import BubbleButton from './BubbleButton.svelte';
 	import BubbleShell from './BubbleShell.svelte';
-	import { mergeOrSplitEnabled, caretHeaderPressedState, headerAxisFor } from '../table-handles';
+	import { caretHeaderPressedState } from '../table-handles';
 	import { settleActionResult } from '../actions';
+	import { createBubbleActionPredicates } from '../bubble-actions';
+	import { fireAndForget } from '../state/defer';
 
 	let {
 		bubble,
@@ -140,19 +141,47 @@
 	 * This was two `{#each}` loops over `actions` and `tableActions` with the
 	 * ladder written out twice, and the second copy was quietly NARROWER — it
 	 * omitted the palette branch and the copy-confirmation hoist the first had.
-	 * That is harmless only while `tableActions` contains no palette id and no
-	 * copy id, which is a property of a host's `menus.table.edit` array rather
-	 * than of this file, so a host adding `'ctxColor'` to the table section got
-	 * a row of dead buttons with no warning.
+	 * Merging them fixed that, and introduced a second question the two loops
+	 * never had to answer: the merged `{#each}` is keyed on `action.id`, and
+	 * Svelte **throws** on a duplicate key — `each_key_duplicate`, in production
+	 * as well as in dev.
+	 *
+	 * An overlap is a SUPPORTED configuration, not a broken one: `menus` is a
+	 * host prop, so a host adding `'color'`, `'copyText'` or a custom action to
+	 * BOTH `menus.text.edit` and `menus.table.edit` — the obvious way to make one
+	 * control reachable from either surface — produced a thrown error and a dead
+	 * bubble, with nothing in the config to say it was wrong. The text section is
+	 * the caret-scoped one and wins; the table duplicate is dropped.
+	 *
+	 * `primaryRowCount` below is `actions.length` for the same reason and is
+	 * therefore correct: dedup keeps the text rows first, so the table block
+	 * still starts exactly there. An earlier version of this comment called the
+	 * overlap "harmless", which was a claim about a mechanism — Svelte's
+	 * duplicate-key throw — with nothing behind it.
 	 *
 	 * `justCopied` is deliberately NOT folded in: it re-reads the editor
 	 * selection on every evaluation, and it stays an `{@const}` in the loop body
 	 * so it is read per action rather than once per list.
 	 */
-	const rowActions = $derived([
-		...actions.map((action) => ({ action, actionType: undefined as 'table' | undefined })),
-		...tableActions.map((action) => ({ action, actionType: 'table' as const }))
-	]);
+	const rowActions = $derived.by(() => {
+		const rows: { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];
+		// A PLAIN `Set`, not a `SvelteSet`: this is function-local scratch built
+		// and discarded inside one evaluation, read by no template, no `$derived`
+		// and no effect — the same reasoning as `panel.svelte.ts`'s `triggerEls` and
+		// `toolbar.svelte.ts`'s `activeAligns`.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const seen = new Set<string>();
+		for (const action of actions) {
+			seen.add(action.id);
+			rows.push({ action, actionType: undefined });
+		}
+		for (const action of tableActions) {
+			if (seen.has(action.id)) continue;
+			seen.add(action.id);
+			rows.push({ action, actionType: 'table' });
+		}
+		return rows;
+	});
 	/** Where the table block starts, so the group separator is rendered once. */
 	const primaryRowCount = $derived(actions.length);
 	// The link PREVIEW card: a link target whose edit form is not open. It was a
@@ -198,13 +227,17 @@
 	// registry would have allowed it). It is a `$derived` rather than a helper so
 	// all three read the same memoized value within a render.
 	//
-	// Paired with `hasTargetUrl`, which is the half that makes the answer mean
-	// something. `isSafeHref('')` is `false`, so `unsafeOpen` alone is `true` for a
-	// target with no url at all — "no url" and "an unsafe url" are different
-	// answers, and only the second one should disable anything. `isActionDisabled`
-	// reads both.
-	const hasTargetUrl = $derived(liveTargetUrl !== '');
-	const unsafeOpen = $derived(!isSafeHref(liveTargetUrl));
+	// `hasTargetUrl` and `unsafeOpen` used to live here beside this, and both are
+	// GONE rather than kept for the reader: `bubble-actions.ts#disabled` re-derives
+	// them from the one value they share, which is the value its `getTargetUrl`
+	// takes. Two deriveds computing the same pair in two files is the duplication
+	// this module exists to remove, and the copy here had no reader — the comment
+	// claiming "the TEMPLATE reads them" was wrong, which is how it went unnoticed
+	// through the extraction.
+	//
+	// The pairing itself is preserved where it now lives: `isSafeHref('')` is
+	// false, so the unsafe answer alone would be `true` for a target with no url at
+	// all, and "no url" and "an unsafe url" are different answers.
 	// The CARD's own answer, and it is a separate derived because it is a
 	// separate question: the preview card links to the LINK's href, while
 	// `liveTargetUrl` falls back to `src` for an image target (a card never
@@ -212,10 +245,11 @@
 	// as "one derived").
 	//
 	// It exists because the template was calling `isSafeHref(liveHref)` directly,
-	// re-running the URL parser on every render of the card, and the comment
-	// above `unsafeOpen` claims all three of its readers share ONE memoized
-	// value within a render — a claim the fourth reader falsified. Memoize it
-	// here so the claim and the code are the same thing.
+	// re-running the URL parser on every render of the card, and a neighbouring
+	// comment claimed all of its readers shared ONE memoized value within a render
+	// — a claim this fourth reader falsified. Memoized here so the claim and the
+	// code are the same thing. It is NOT the same value as the bubble action row's
+	// `disabled`, which judges `liveTargetUrl`: see the note above.
 	const safeLiveHref = $derived(isSafeHref(liveHref));
 	// `editLink` now comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
@@ -394,6 +428,51 @@
 		focusDocument();
 	}
 
+	/**
+	 * `aria-pressed` for the bubble's two header toggles, as ONE derived.
+	 *
+	 * Band-scoped, not caret-scoped: these read the table's DOM rather than the
+	 * caret's marks. It is a `$derived` rather than a per-render probe because
+	 * `bubblePressed` runs once per action per render — the walk behind it
+	 * (`caretHeaderPressedState`) copies the row list and addresses every cell,
+	 * and repeating it per action is the same cost `TableHandles` already removed
+	 * from its own bubble by hoisting one derived.
+	 *
+	 * `null` (rather than `{}`) when this bubble has no table section, which is
+	 * what makes `pressed` return `undefined` — no `aria-pressed` at all — rather
+	 * than a misleading `false`.
+	 */
+	const headerState = $derived.by(() => {
+		if (!tableActions.length) return null;
+		const ed = activeEditor();
+		return ed ? caretHeaderPressedState(ed) : null;
+	});
+
+	// The three per-action PREDICATES, in `bubble-actions.ts`.
+	//
+	// They were here, and none of them could be exercised without mounting this
+	// component: `pressed`, `disabled` and `anchorExtra` answer questions about
+	// the editor and the anchor, so every case needed a bubble opened on a real
+	// anchor plus a stub editor that answered whatever the case was about — and
+	// the three answers are independent, so one mount carried one assertion.
+	// `bubble-actions.test.ts` now reaches all three directly.
+	//
+	// WHAT STAYED, and why: `headerState` below and `liveTargetUrl` are
+	// `$derived`s over state this component owns, and a `$derived` that reads
+	// state it does not belong in another module. So they are passed as GETTERS
+	// — read at call time, which is what keeps the module off the staleness
+	// `table-handle-actions.svelte.ts` records as a scar.
+	const {
+		pressed: bubblePressed,
+		disabled: isActionDisabled,
+		anchorExtra
+	} = createBubbleActionPredicates({
+		getEditor: activeEditor,
+		getHeaderState: () => headerState,
+		getTargetUrl: () => liveTargetUrl,
+		getAnchor: () => ({ linkHref: bubble.linkHref, menu: bubble.contextMenu })
+	});
+
 	// The keyboard contract itself moved to `BubbleShell`, which owns the
 	// `onkeydown` bridge for both floating surfaces — `role="toolbar"` implies
 	// arrow-key navigation, and `roving.ts` is the single source of the rules.
@@ -419,49 +498,6 @@
 		(v) => (bubble.bubbleFocused = v)
 	);
 
-	// Mark toggles mirror the toolbar's aria-pressed (toolbar.tb.* equivalent
-	// via isActive — the bubble has no tb snapshot, so probe directly; a dead
-	// editor reads as unpressed).
-	//
-	// The two header toggles are included: this bubble renders the table
-	// actions for KEYBOARD users — the selection-driven route into the table
-	// UI, alongside the handle bubbles, which are ordinary tab stops and DO have
-	// a keyboard path of their own (a `detail === 0` activation focuses the
-	// bubble's first row). Both routes existed; this one used to render the
-	// toggles with no state at all, so "Toggle header row" was indistinguishable
-	// from a header row that was already on. Caret-scoped, not band-scoped: a
-	// bubble has no handle, and the dispatch below acts on the caret's
-	// row/column, so the walk is `table-handles.ts`'s `caretHeaderPressedState`.
-	const headerState = $derived.by(() => {
-		if (!tableActions.length) return null;
-		const ed = activeEditor();
-		return ed ? caretHeaderPressedState(ed) : null;
-	});
-
-	function bubblePressed(id: string): boolean | undefined {
-		// The AXIS is `table-handles.ts#headerAxisFor`'s answer, beside the
-		// `headerPressedState` this feeds and beside the two commands it names — not a
-		// second hand-written chain. `TableHandles` used to carry its own copy of
-		// these two lines, so a rename or a third header action landed `aria-pressed`
-		// on the wrong axis in one surface and not the other, invisibly.
-		const axis = headerAxisFor(id);
-		if (axis) return headerState?.[axis];
-		// `isToggleAction`, the SHARED rule (`editor-menus.ts#TOGGLE_ACTION_IDS`) —
-		// the same move as `isCopyAction` a few lines below, for the same reason.
-		// This was a hand-written chain of four string comparisons sitting in the
-		// middle of a component, so a host registering its own toggle through
-		// `registerContextAction` (the documented extension point) got a button
-		// that rendered and dispatched but carried no pressed state, with nothing
-		// failing. The header toggles answer first because they are band-scoped and
-		// read the table's DOM rather than the caret's marks.
-		if (!isToggleAction(id)) return undefined;
-		try {
-			return activeEditor()?.isActive(id) ?? false;
-		} catch {
-			return false;
-		}
-	}
-
 	// Inline copy confirmation: the registry keeps the bubble open for
 	// copy/copyText so this can flash without a toast system. Single object
 	// (not three parallel states): keyed by action + anchor element +
@@ -480,17 +516,6 @@
 	// flash still belongs to what the reader is looking at.
 	type CopiedFlash = { el: HTMLElement | null; extra: string };
 	const copiedFlash = createCopyFlash<CopiedFlash>();
-	function anchorExtra(anchor = bubble.contextMenu): string {
-		if (!anchor) return '';
-		if (anchor.type === 'link') return bubble.linkHref || anchor.href || '';
-		if (anchor.src) return anchor.src;
-		try {
-			const sel = activeEditor()?.state.selection;
-			return sel ? `${sel.from}:${sel.to}` : anchor.type;
-		} catch {
-			return anchor.type;
-		}
-	}
 	onDestroy(() => {
 		copiedFlash.destroy();
 		// Real teardown of the measure coalescer (the effect above only
@@ -526,61 +551,6 @@
 	// `editor-menus.ts`): the state store's `keepOpen` in `runMenuAction` is
 	// the other half of it, and a local copy here is how the two drifted — with
 	// a silent failure (no flash, but a spoken "Copied").
-	// The smart merge/split action no-ops over a text selection inside one
-	// cell — disable it there instead of swallowing the click. Live: the
-	// bubble re-renders per selection refresh, so the button tracks the caret.
-	// (The tooltip lives on the wrapper span in bubbleButton, so it stays
-	// discoverable while disabled — `disabled` suppresses pointer events on
-	// the button itself.)
-	function isActionDisabled(id: string): boolean {
-		// `open` is in here, not only at the click guard below. `unsafeOpen`'s own
-		// docstring says this derived exists because "the button rendered enabled and
-		// then did nothing" — and that is exactly what happened on the ACTION ROW:
-		// the link CARD got `disabled={openDisabled}`, while the row went through
-		// this predicate, which returned `false` for every id but `mergeOrSplit`.
-		// So for a non-link target the Open button rendered live and
-		// `runBubbleAction` silently refused.
-		//
-		// One predicate now drives the guard, the `disabled` attribute and the tip,
-		// which is the same "the answer has one home" move as `COPY_ACTION_IDS` and
-		// `TOGGLE_ACTION_IDS` beside it. A fourth `'open'` predicate would have been
-		// a fourth place to forget.
-		//
-		// PER ACTION, and that is the half this used to get wrong: the card computed
-		// one flag from `isActionDisabled('open')` — which does not reference the
-		// loop variable — and applied it to every action it rendered. So an unsafe
-		// href disabled `copy`, `editLink` AND `removeLink` too, and all four tips
-		// read "Unsafe link — not opened". `editLink`/`removeLink` are the only
-		// in-place routes to fixing or deleting an unsafe link, so the unsafe state
-		// removed the user's ability to recover from the bubble itself. And the
-		// click guard was always per-action, so the attribute and the guard
-		// disagreed — the drift the comment above claims to have removed.
-		//
-		// `HREF_GATED_ACTION_IDS` rather than a local `id === 'open' || id === 'copy'`:
-		// `copy` gates on `isSafeHref` in the registry too (an unsafe href on the
-		// clipboard executes elsewhere), so it belongs in the disabled set — and it
-		// is exactly the id a one-off `=== 'open'` would miss.
-		//
-		// …but the id alone is too coarse, and the `hasTargetUrl` conjunct is what
-		// keeps it honest. `unsafeOpen` is `!isSafeHref(liveTargetUrl)`, and
-		// `isSafeHref('')` is false — so on a target with NO url at all (a plain
-		// text selection) it reads `true`, and an id-only test disabled `copy`
-		// there. That is wrong twice over: the registry's own `copy` resolves
-		// `href ?? src` and refuses on a text target, but a HOST may register its
-		// own `copy`-id action that does something else entirely (and does —
-		// `ContextBubble.test.ts` registers a `copy` override to exercise the
-		// announce path). "There is no URL here" is not "this URL is unsafe", and
-		// conflating them disables controls that were never gated. Hence: gated
-		// only when there IS a target url to have judged.
-		if (isHrefGatedAction(id) && hasTargetUrl) return unsafeOpen;
-		if (id !== 'mergeOrSplit') return false;
-		try {
-			const ed = activeEditor();
-			return !ed || !mergeOrSplitEnabled(ed);
-		} catch {
-			return true;
-		}
-	}
 	async function runBubbleAction(
 		action: ContextMenuAction,
 		actionType?: 'text' | 'link' | 'image' | 'table'
@@ -634,6 +604,30 @@
 			flashCopied(action.id, target, targetExtra);
 			bubble.announce('Copied');
 		}
+	}
+	/**
+	 * `runBubbleAction` as the surfaces call it: floated WITH its handler.
+	 *
+	 * The seventeenth pass fixed the INNER promise — `settleActionResult` never
+	 * rejects, which is why the `.then` above can be a bare `await` — and left
+	 * the OUTER one raw. `runBubbleAction` is `async`, so any synchronous throw
+	 * inside it becomes a rejected promise, and both callers passed it as
+	 * `() => runBubbleAction(...)` with nothing downstream: the rejection left
+	 * the module as an unhandled one. A floating surface has no status row, so
+	 * the whole cost was a console error on a button press.
+	 *
+	 * The throw is not reachable through the module's own code — every editor read
+	 * below is guarded — but two of the values are host-injected on an `internals`
+	 * seam (`getEditor` here and `opts.getEditor` in the store), which is the
+	 * same reachability `deferDocumentRefocus` documents before guarding itself.
+	 * `fireAndForget` makes the pairing unrepresentable rather than conventional,
+	 * and it is the module's rule for every other such site.
+	 */
+	function onBubbleAction(
+		action: ContextMenuAction,
+		actionType?: 'text' | 'link' | 'image' | 'table'
+	): void {
+		fireAndForget(runBubbleAction(action, actionType));
 	}
 </script>
 
@@ -714,7 +708,7 @@
 		{actions}
 		disabled={isActionDisabled}
 		copied={copiedFor}
-		onaction={runBubbleAction}
+		onaction={onBubbleAction}
 	/>
 {/snippet}
 
@@ -759,7 +753,7 @@
 			{disabled}
 			icon={copied ? Check : undefined}
 			iconClass={copied ? 'ed-copy-check' : ''}
-			onclick={() => runBubbleAction(action, actionType)}
+			onclick={() => onBubbleAction(action, actionType)}
 		/>
 	</TipWrap>
 {/snippet}
