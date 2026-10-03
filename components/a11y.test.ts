@@ -96,7 +96,7 @@ const ALL_STYLESHEETS = CSS_FILES.join('\n');
  * Does any rule in these stylesheets SELECT this class?
  *
  * A substring test (`css.includes('.ed-sw')`) also answers yes for `.ed-swatch`,
- * so a rename that leaves the old rule behind reads as "still styled" — which is
+ * so a rename that leaves a stale rule behind reads as "still styled" — which is
  * the exact failure this fence exists to catch. The trailing boundary is what
  * makes it a class test rather than a text search.
  *
@@ -116,9 +116,9 @@ function definesClass(token: string): boolean {
  *
  * Svelte compiles scoped styles to `.token.svelte-hash`, so a class styled
  * there never appears in the module stylesheets — and the class-existence fence
- * would otherwise report every one of them. The fix used to be
- * `if (base === 'SlashCommandList.svelte') continue`, which is an exemption by
- * FILENAME with no bound: the day a second component grows a `<style>`, or that
+ * would otherwise report every one of them. An exemption keyed on
+ * `if (base === 'SlashCommandList.svelte') continue` is by FILENAME with no
+ * bound: the day a second component grows a `<style>`, or that
  * one grows a class in neither its style block nor a module stylesheet, the
  * class is skipped in silence and the fence's non-vacuity floor does not move.
  *
@@ -147,10 +147,10 @@ function componentScopedClasses(source: string): Set<string> {
  *   - `class:foo={expr}` — a toggle, so the emitted class is `foo` and the
  *     expression is not a name at all.
  *
- * The `m[1] ?? m[2]` in the unwrap used to be `[, lit] … lit[1] ?? lit[2]`,
- * which reads as "the match array's group 1" and is not: `[, lit]` destructures
- * the MatchArray, so `lit` IS group 1 — a string — and `lit[1]` was its second
- * CHARACTER. Every interpolated class in the module was therefore extracted as
+ * Writing the unwrap as `[, lit] … lit[1] ?? lit[2]` reads as "the match array's
+ * group 1" and is not: `[, lit]` destructures
+ * the MatchArray, so `lit` IS group 1 — a string — and `lit[1]` is its second
+ * CHARACTER. Every interpolated class in the module is then extracted as
  * its own second letter (`'tiptap-view'` → `i`), and the fence has been checking
  * `.i` ever since. It passed only because the check was a substring test, and
  * `.i` is a prefix of `.is-loading`; tightening the check to a class boundary
@@ -249,9 +249,9 @@ function emittedClasses(source: string): Set<string> {
 	// invisible: `ed-form--link` has real rules in editor-floating.css and
 	// reached the DOM with no fence on it, while `ed-form--compact` survived in
 	// that file only by accident, through a literal `class=` in a sibling
-	// component. This is the 18th pass's shape — "a fence that reads one
-	// spelling of a construct the module uses more than one way is not covering
-	// the construct" — and `attributeValue`'s own docstring already names it,
+	// component. This is the shape a fence takes when it reads ONE SPELLING of a
+	// construct the module uses more than one way, and `attributeValue`'s own
+	// docstring already names it,
 	// because the `aria-pressed`/`aria-checked` fence made exactly this mistake.
 	const code = stripComments(source);
 	for (const { tag } of startTags(code, '*')) {
@@ -300,7 +300,8 @@ function emittedClasses(source: string): Set<string> {
 	// so it is deliberately narrow: only a `class`-shaped token in a position that
 	// is a call argument, and only for the two invocation names this module uses
 	// to pass a class through. That is recorded as the reason the set of names is
-	// not derived, because deriving it is the 12th pass's `GROUP_ORDER` finding.
+	// not derived, because a derived list would accept a shape the module does
+	// not emit and nothing would say so.
 	for (const [, value] of source.matchAll(/\bextraClass=\{?['"]([^'"]*)['"]\}?/g)) add(value);
 	// #2 is shape-matched, NOT position-matched. The first attempt took the first
 	// quoted argument of a `toolDropdown(` call and reported `'blockType'` and
@@ -537,8 +538,8 @@ function attributeValue(
  * template. Reading only the `.svelte` half left eleven of them unwatched,
  * which is the same blind spot as a fence that reads one of two spellings.
  *
- * The three forms differ in how far the value can be followed, and the comment
- * used to claim the first two were the whole story — which was false.
+ * The three forms differ in how far the value can be followed, so the first two
+ * are NOT the whole story.
  * `code-block-highlight.ts` writes `svg.setAttribute('class', className)`, so
  * the name never appears at the assignment at all: it is a parameter, supplied
  * as a literal two functions away. That made `code-lang-ic` — a class with real
@@ -710,8 +711,8 @@ describe('the readers these fences are built on', () => {
 	it('emittedClasses sees the three .svelte forms the class pattern cannot', () => {
 		// Each input below is a shape the module actually uses, verified to produce
 		// NOTHING from the two `class`/`class:` patterns before the reader was
-		// extended. The 18th pass's note applies: read the construct, not an
-		// approximation of it, and every mechanism the module actually uses.
+		// extended. Read the construct, not an approximation of it, and every
+		// mechanism the module actually uses.
 		//
 		// 1. `extraClass` — the capital `C` means `\bclass` never matches, and all
 		//    four `ed-panel--*` modifiers ship through it.
@@ -752,8 +753,8 @@ describe('the readers these fences are built on', () => {
 		// rules in editor-floating.css, reached the DOM unwatched. The live
 		// instance is first, verbatim from LinkForm.
 		//
-		// The old reader's `class=\{IDENT\}` arm DID cover a bare identifier, so
-		// `class={GHOST_BTN}` looks like it passed before. It did not: that arm
+		// A reader whose `class=\{IDENT\}` arm covers a bare identifier makes
+		// `class={GHOST_BTN}` look like it passed. It does not: that arm
 		// only resolved identifiers the file happened to declare as a
 		// single-quoted module-scope `const`, so a double-quoted or backticked one
 		// fell through and was reported as its own letter-names.
@@ -779,8 +780,8 @@ describe('the readers these fences are built on', () => {
 		expect([...emittedClasses('<b {class}>x</b>')]).not.toContain('class');
 		expect([...emittedClasses('<b {class="ed-item"}>x</b>')]).toContain('ed-item');
 
-		// A capitalised `class:` DIRECTIVE. The old pattern was `[a-z]`, so
-		// `class:isActive` was unwatched — and nothing in the stylesheets can tell
+		// A capitalised `class:` DIRECTIVE. A `[a-z]` pattern leaves
+		// `class:isActive` unwatched — and nothing in the stylesheets can tell
 		// the two spellings apart either, which is why the reader is shape-based.
 		// Both cases on one tag, because a tag carrying both is where a
 		// case-sensitive reader would drop one and quietly half-cover the other.
@@ -801,15 +802,15 @@ describe('the readers these fences are built on', () => {
 			const src = [`const B = ${q}ed-btn ed-btn--ghost${q};`, '<b class={B}>x</b>'].join('\n');
 			expect([...emittedClasses(src)].sort()).toEqual(['ed-btn', 'ed-btn--ghost']);
 		}
-		// …including a type annotation on the binding, which the old pattern's
-		// `\s*=\s*` did not tolerate at all.
+		// …including a type annotation on the binding, which a bare
+		// `\s*=\s*` does not tolerate at all.
 		const typed = ['const B: string = "ed-btn";', '<b class={B}>x</b>'].join('\n');
 		expect([...emittedClasses(typed)]).toContain('ed-btn');
 	});
 
 	it('CLASS_SHAPED excludes nothing the module actually emits', () => {
-		// `CLASS_SHAPED` is a hand-written prefix list, and a hand-written list is the
-		// 12th pass's shape — it goes stale silently, and staleness here is invisible:
+		// `CLASS_SHAPED` is a hand-written prefix list, and a hand-written list goes
+		// stale silently — staleness here is invisible:
 		// a class the filter rejects simply stops being read, so the fence stops
 		// covering it while still reporting zero offenders. It was written with four
 		// prefixes and was already wrong about `is-on`, which is on half the module's
@@ -856,7 +857,7 @@ describe('the readers these fences are built on', () => {
 	});
 
 	it('the toggle rule reads a state attribute that follows a handler arrow', () => {
-		// The A1 rule, end to end, on the input that used to defeat it. It
+		// The A1 rule, end to end, on the input that defeats it. It
 		// cannot be shown by mutating the module — the `.is-on` equality list
 		// catches the consequence for every `ed-` control — so it is shown here
 		// on the shape itself.
@@ -881,11 +882,11 @@ describe('the readers these fences are built on', () => {
  * The scan above reads `class="…"` on a `<button>` that also renders
  * `class:is-on`. The moment two surfaces agree that a toggle button is one
  * thing, that button moves into a shared component whose `class` is a PROP — and
- * the literal is now on the CALLER's tag (`<IconToggle class="ed-ftgl" …>`), not
+ * the literal is then on the CALLER's tag (`<IconToggle class="ed-ftgl" …>`), not
  * on a `<button>`. The scan finds nothing, the class drops out of the derived
  * set, and every assertion still passes: the fence has quietly stopped covering
- * a control, which is the 18th pass's shape arriving from the direction the
- * `.ts` reader was fixed from.
+ * a control — the same blindness, arriving from the direction the `.ts` reader
+ * was fixed from.
  *
  * It happened while this audit was being applied, which is the strongest argument
  * for fixing it rather than working around it.
@@ -1006,7 +1007,7 @@ describe('visible toggle state', () => {
 		// the find decorations) are tiptap-emitted prose decorations, not
 		// classes a component puts a toggle next to.
 		//
-		// `startTags`, not the old `/<button\b[\s\S]*?>/`: the lazy form ended a
+		// `startTags`, not `/<button\b[\s\S]*?>/`: the lazy form ends a
 		// tag at the first `>` inside a handler expression, and both the
 		// `class:is-on` test and the static-`class` read are positional, so a
 		// tag cut at an arrow reported whatever preceded the cut.
@@ -1030,7 +1031,7 @@ describe('visible toggle state', () => {
 		// ("it checks that a base `.is-on` rule exists, not that a forced-colors
 		// fallback does"), pointing the other way: a fallback was counting as the
 		// base. Both directions are the same missing distinction, so the base
-		// rules are now read from the top level only and the fallback question is
+		// rules are read from the top level only and the fallback question is
 		// `media-queries.test.ts`'s to answer.
 		const BASE_CSS = CSS_FILES.map(stripMediaBlocks);
 		const hasRule = (token: string) =>
@@ -1055,8 +1056,8 @@ describe('visible toggle state', () => {
 		}
 		// …and the classes that reach a toggle button THROUGH a shared component's
 		// `class` prop. See `propagatedToggleClasses` for why the literal scan above
-		// is not enough on its own — it is the same blindness the 18th pass recorded
-		// for the `.ts` side of the class reader, arriving from the other direction.
+		// is not enough on its own — the same blindness the `.ts` side of the class
+		// reader has, arriving from the other direction.
 		for (const { token, from, line } of propagatedToggleClasses()) {
 			found.push(token);
 			if (!hasRule(token)) {
@@ -1122,9 +1123,8 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// deliberately shorter tip, because the close button's label has to name
 		// the surface it closes.
 		'FindPanel.svelte: Close find and replace / Close',
-		// The TipWrap'd dropdown trigger, now inside `PanelTrigger` (this entry
-		// used to name `Toolbar.svelte`, and moved when the trigger's four-part
-		// contract did): the button takes the plain label, and the focusable
+		// The TipWrap'd dropdown trigger, inside `PanelTrigger`: the button takes
+		// the plain label, and the focusable
 		// `TipWrap` proxy — which is what a disabled control actually exposes to
 		// AT — takes the richer `accessibleLabel`. Same control, two surfaces, two
 		// names by design. WCAG 2.5.3 still holds, because the longer name
@@ -1132,8 +1132,8 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// color'), which is the whole reason the split is safe rather than
 		// merely tolerated.
 		//
-		// It was listed for `Toolbar.svelte` and no longer appears there at all:
-		// consolidating the dropdown trigger onto `PanelTrigger` REMOVED the
+		// The dropdown trigger on `Toolbar.svelte` is absent from it entirely:
+		// consolidating that trigger onto `PanelTrigger` REMOVES the
 		// pair rather than adding one, which is the same non-vacuity direction
 		// the count note below records.
 		'PanelTrigger.svelte: accessibleLabel ?? label / label',
@@ -1173,7 +1173,7 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// unlike the literal rule it is decidable. A mixed pair is undecidable
 		// textually, so it is treated as a split and must be listed above.
 		//
-		// `startTags`, not the old `/<(?:button|a)\b[\s\S]*?>/`: a lazy quantifier
+		// `startTags`, not `/<(?:button|a)\b[\s\S]*?>/`: a lazy quantifier
 		// ends at the first `>` inside a handler expression, so any attribute
 		// after an `onclick` arrow was outside the tag these comparisons read.
 		const offenders: string[] = [];
@@ -1205,34 +1205,26 @@ describe('an accessible name and the tip that describes it are one value', () =>
 			}
 		}
 		expect(offenders).toEqual([]);
-		// Non-vacuity. A fence that compares nothing passes, and this one did for
-		// its whole life. Eight today: six same-expression pairs, the two
+		// Non-vacuity. A fence that compares nothing passes, so the floor is the
+		// part that carries the fence. Eight: six same-expression pairs, the two
 		// deliberate splits above.
 		//
-		// It was ten, and this comment used to say the count "can only go UP,
-		// since sharing a name is the convention rather than a deviation from it."
-		// That was wrong in an interesting way: consolidating the pressed/toggled
+		// **THE FLOOR IS A BOUND, NOT A RATCHET, AND IT CAN MOVE DOWN.**
+		// Consolidating the pressed/toggled
 		// buttons onto `IconToggle` — the find bar's steppers, its replace-fold
-		// chevron and the toolbar's `toolButton` each hand-wrote an
-		// `aria-label` + `data-tip` pair — REDUCED the count, because three
-		// duplicated pairs became one shared pair. Fewer copies of the right
-		// thing is the improvement, not a regression, and the floor is a
-		// non-vacuity bound rather than a target to grow toward.
+		// chevron and the toolbar's `toolButton` each hand-write an
+		// `aria-label` + `data-tip` pair — REDUCES the count, because three
+		// duplicated pairs become one shared pair. Fewer copies of the right
+		// thing is the improvement, not a regression.
 		//
-		// It came down again, from nine to eight, for the same reason: routing the
-		// toolbar's dropdown trigger and the bubble's palette trigger through
-		// `PanelTrigger` replaced two hand-written pairs with one shared pair. The
-		// floor catches a reader silently stopping — which would take it to zero
-		// — and is NOT a ratchet, so it is set where it is and the note above is
-		// what tells the next reader why it moved DOWN.
-		//
-		// And once more, eight to seven, for the identical reason: the find bar's
-		// Close button was a hand-written `aria-label` + `data-tip` pair sitting
-		// forty lines below the `stepper` snippet that is the same shape, and
-		// putting it on `IconToggle` replaced one duplicated pair with the shared
-		// one. The comparison can no longer SEE that pair at all — it lives
-		// inside a component now — which is the whole point of the change and
-		// also why the floor had to move with it.
+		// Routing the toolbar's dropdown trigger and the bubble's palette trigger
+		// through `PanelTrigger` replaces two more hand-written pairs with one
+		// shared pair, for the identical reason, as does putting the find bar's
+		// Close button on `IconToggle` when the `stepper` snippet forty lines
+		// below is the same shape. The comparison can no longer SEE such a pair
+		// at all — it lives inside a component — which is the whole point of the
+		// change and also why the floor moves with it. What the floor still
+		// catches is a reader silently stopping, which takes it to zero.
 		expect(compared).toBeGreaterThanOrEqual(7);
 	});
 
@@ -1297,7 +1289,7 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// Was eight across four. Two call sites moved onto `IconToggle` when it
 		// absorbed the find bar's stepper and the toolbar's `toolButton` — the same
 		// consolidation that took the count above from ten to nine. `IconToggle`'s
-		// OWN `TipWrap` is now one of these six, so the proxy/child pairing is
+		// OWN `TipWrap` is one of these six, so the proxy/child pairing is
 		// still compared for every toggle the module renders, in one place.
 		expect(compared, 'every TipWrap label is paired with its child').toBeGreaterThanOrEqual(6);
 	});
@@ -1326,9 +1318,9 @@ describe('every emitted class is styled by the module', () => {
 		// assignment (`className = 'code-lang-menu'`, `'code-lang-opt'`, …) and
 		// by attribute (`setAttribute('class', ICON_CHECK_CLASS)`), and
 		// `slash-command.svelte.ts` names `sc-portal` the same way. Those
-		// eleven names were invisible here — running this extractor over every
-		// `.ts` in the module used to return an empty set — so a rename on
-		// either side of one of those assignments broke the styling with the
+		// eleven names are invisible here — an extractor reading only `.svelte`
+		// markup returns an empty set over `.ts` — so a rename on
+		// either side of one of those assignments breaks the styling with the
 		// suite green. `code-lang-ic` was the last one out: it reached the DOM
 		// as a `buildIcon` PARAMETER, so no pattern that reads the assignment
 		// could ever see it.
@@ -1438,10 +1430,10 @@ describe('no form field re-spells the no-autocorrect block', () => {
 	// practice was `autocapitalize` — a phone keyboard capitalising the first
 	// character of a URL, so the link form silently produced `Https://…`.
 	//
-	// `TextField.svelte` is now the OWNER: it applies `{...attrs}` (a parameter,
+	// `TextField.svelte` is the OWNER: it applies `{...attrs}` (a parameter,
 	// so the fence cannot match the constant by name) and every form field routes
 	// through it. It is listed below so the non-vacuity assert counts the spread
-	// where it now lives, and so a NEW field that spreads the constants directly
+	// where it lives, and so a NEW field that spreads the constants directly
 	// is still checked for a hand-written attribute.
 	const FIELD_OWNER = 'TextField.svelte';
 	it('finds an <input> that hand-writes any of the four attributes', () => {
@@ -1485,8 +1477,8 @@ describe('no form field re-spells the no-autocorrect block', () => {
 		//   3. `<TextField attrs={PLAIN_TEXT_INPUT_ATTRS}>` — a form that hands
 		//      the constant to the owner.
 		//
-		// The count used to be `>= 3` and asserted shapes 1 and 2 only, because
-		// shape 3 did not exist: `FindPanel` hand-wrote both its inputs and
+		// A floor of `>= 3` asserting shapes 1 and 2 only is a floor with a hole
+		// in it: `FindPanel` hand-wrote both its inputs and
 		// spread the constant on each. Routing them through `TextField` — which
 		// is the point, since it is what finally gave those two fields the
 		// `<label for>` they were missing — dropped the count to 1 while the
@@ -1622,8 +1614,8 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
 			//
 			// It is also the shape BOTH floating surfaces and the whole toolbar now
 			// route through, which is why the exemption below is what the module
-			// would have failed to: the bubble's own trigger used to carry a
-			// literal here and pass only because a register entry explained it.
+			// would have failed to: the bubble's own trigger carrying a
+			// literal here passes only because a register entry explains it.
 			if (/^(haspopup|menuPanelHasPopup\(.+\))$/.test(expr)) {
 				seen.add(site.file);
 				continue;
@@ -1645,8 +1637,8 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
 		// cannot be anything else — so the register below states WHICH, and why,
 		// and this test fails if a literal appears that nobody has justified.
 		//
-		// It previously read as "three exist" and named a code-language trigger
-		// that this walker could not see: `code-block-highlight.ts` writes its
+		// A comment here claiming "three exist" and naming a code-language trigger
+		// is unfalsifiable by this walker: `code-block-highlight.ts` writes its
 		// `aria-haspopup` with `setAttribute`, so it is a `.ts` method call
 		// rather than a markup attribute. Counting the markup alone found ONE.
 		// That is why both mechanisms are walked above, and why the register has
@@ -1719,7 +1711,7 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
 		);
 		// Every `toolDropdown` call site that promises a popup kind must pass it
 		// from `menuPanelHasPopup(<its own item count>)`, and a count of zero or
-		// an empty argument is the failure the two used to share.
+		// an empty argument is the failure the two share.
 		const counts = [...toolbar.matchAll(/menuPanelHasPopup\(([^)]*)\)/g)].map((m) => m[1].trim());
 		expect(counts.sort(), 'each MenuPanel trigger passes its own item count').toEqual([
 			'toolbar.alignItems.length',
@@ -1781,7 +1773,7 @@ describe('aria-pressed is written by the shared components, not by hand', () => 
 		// `disabled ? pressed : undefined` — because the mirror belongs on the
 		// PROXY and the enabled wrapper must carry no name, state or role at
 		// all; that guard is the component's own contract rather than a
-		// caller's expression, so the old regex read a narrower construct than
+		// caller's expression, so a regex read here is a narrower construct than
 		// the rule and failed a correct file. This is the module's own fence
 		// lesson (a fence must read the construct, not one spelling of it): the
 		// ban above is what keeps the SET closed, and this only has to see
@@ -1807,7 +1799,7 @@ describe('aria-pressed is written by the shared components, not by hand', () => 
  * BODY is conditional.
  *
  * This is deliberately a FENCE and not a shared `<LiveRegion>` component. The
- * extraction was scoped and rejected for a reason the 17th pass already paid
+ * extraction was scoped and rejected for a reason this module has already paid
  * for: `MenuPanel`'s region must be a SIBLING of the panel, not a child (inside,
  * it is an illegal direct child of `role="menu"`), and the obvious repair —
  * gating the region on the same expression the role uses — breaks the
@@ -1893,7 +1885,7 @@ describe('live regions stay always-mounted', () => {
 		// sense a review can see — which is how a `role="menu"` with an illegal
 		// live-region child shipped.
 		//
-		// It is now enforced one level UP. `MenuPanel` renders `<LiveRegion>`,
+		// Enforce it one level UP instead. `MenuPanel` renders `<LiveRegion>`,
 		// whose template is a bare `<span>` carrying `aria-live`/`aria-atomic` and
 		// NO role of its own — so "the region does not share an element with
 		// `role="menu"`" is a property of the component's markup rather than of

@@ -629,7 +629,7 @@ describe('the bubble action row is one loop over one list', () => {
 		const row = actionRowSource();
 		expect(row.match(/\{#if pal\}/g) ?? [], 'one palette branch').toHaveLength(1);
 		expect(row.match(/\{@const justCopied/g) ?? [], 'one copy hoist').toHaveLength(1);
-		// The old second loop carried NEITHER, which is the whole finding.
+		// A second loop carrying NEITHER is the whole finding.
 		expect(row, 'no bare {#each tableActions}').not.toMatch(/\{#each\s+tableActions\b/);
 	});
 
@@ -643,9 +643,8 @@ describe('the bubble action row is one loop over one list', () => {
 /**
  * The bubble's action dispatch is floated WITH its rejection handler.
  *
- * The seventeenth pass fixed the INNER promise — `settleActionResult` never
- * rejects, which is why `runBubbleAction` can `await` it bare — and left the
- * OUTER one raw. `runBubbleAction` is `async`, so a synchronous throw anywhere
+ * Fixing the INNER promise — `settleActionResult` never rejects, which is why
+ * `runBubbleAction` can `await` it bare — left the OUTER one raw. `runBubbleAction` is `async`, so a synchronous throw anywhere
  * inside it becomes a rejected promise, and both callers passed it as
  * `() => runBubbleAction(...)`, which floats it: a floating surface has no
  * status row, so the whole cost was an unhandled rejection in the console on a

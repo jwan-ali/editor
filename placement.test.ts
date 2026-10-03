@@ -83,8 +83,8 @@ describe('clampCenter', () => {
 		// `clampLeft` pins the LEFT edge to the margin when the surface cannot
 		// fit, so the round-trip puts the centre at `margin + width / 2` and the
 		// rendered left edge is back on the margin. PINNING, not centring, is the
-		// contract — and the docstring used to claim the opposite, describing the
-		// naive round-trip as the bug it was in fact already the answer to. The
+		// contract — so a docstring claiming the opposite, describing the
+		// naive round-trip as the bug, is describing the answer to itself. The
 		// alternative overflows both edges equally; this pins one. The branch is
 		// unreachable in practice (the CSS `max-width` guards), so what matters
 		// here is that it stays a decision rather than drifting back by accident.
@@ -278,8 +278,8 @@ describe('magic numbers are pinned, not drifted', () => {
 		// The shared walker, and this fence is the one that reads `server/`:
 		// the DOCX writers emit their own inline styling, and a
 		// `var(--ed-viewport-margin, Npx)` in one of them is the same drift. It
-		// also used to be the only walk here that did NOT exclude the test files,
-		// so a fixture quoting a wrong gutter would fail the module's own fence
+		// also has to NOT exclude the test files:
+		// a fixture quoting a wrong gutter would otherwise fail the module's own fence
 		// — the tests are not a stylesheet and must not be policed as one.
 		const offenders: string[] = [];
 		let uses = 0;
@@ -317,7 +317,7 @@ describe('magic numbers are pinned, not drifted', () => {
  * `--ed-viewport-margin` fence's in this same file: that one reads the server
  * tree because the DOCX writers are a place a `var()` fallback can appear, and
  * this one does not because the fallback rule is about what a BROWSER cascade
- * resolves and the server never runs one. The two policies are now both in
+ * resolves and the server never runs one. Both policies live in
  * `fence-blank.ts`'s `MODULE_WALKER_USERS`, with a test that reads the list, so
  * "which fence scans `server/` and why" has one answer instead of five private
  * `walk` closures and a comment on each.
@@ -332,8 +332,8 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 	// silently. The slash popup's scoped stylesheet had drifted three ways: a
 	// popover ink that was not the popover ink (`#171717` against a `#0a0a0a`
 	// token), a focus ring at 2.5:1 against white where the token is 7.8:1
-	// (below the 3:1 non-text floor, and the token had been lifted from the
-	// DARK branch's muted), and a muted that was Tailwind `neutral-500`.
+	// (below the 3:1 non-text floor, and the token belongs to the
+	// DARK branch's muted), and a muted hard-coded to Tailwind `neutral-500`.
 	//
 	// All three were unreachable in the shipped build — `.sc-pop` is one of the
 	// four scopes the tokens are declared on — which is exactly why they were
@@ -426,7 +426,7 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 		}
 		for (const file of moduleStylesheets()) {
 			const rel = file.slice(resolve(process.cwd(), 'src/lib/editor').length + 1);
-			// Comments blanked first, which this fence did not used to do. It counts
+			// Comments blanked first, because this fence counts
 			// a docstring that writes out `var(--ed-x, #abc)` as a real fallback, so
 			// the error direction here is a FALSE POSITIVE rather than a miss — safe,
 			// and still wrong: it makes the fence's own report lie about how much it
@@ -464,8 +464,8 @@ describe('no raw colour literal copies a token it could read', () => {
 	// one form of token-drift it structurally cannot see is a bare literal. The
 	// find decorations were eight of them: `rgb(245 158 11 / α)` beside
 	// `color-mix(in srgb, var(--ed-find-match) α, transparent)`, where
-	// `245 158 11` IS `--ed-find-match`'s light value. Retuning the token moved
-	// the color-mix line and left the fallback beside it on the old hue — in
+	// `245 158 11` IS `--ed-find-match`'s light value. Retuning the token moves
+	// the color-mix line and strands the fallback beside it on a stale hue — in
 	// precisely the color-mix-less webview the fallback exists to serve, which is
 	// also the one nobody tests in. Fixed by declaring `--ed-find-rgb` (the
 	// channel triplet) in the theme branch, so the hue is written once.
@@ -521,8 +521,8 @@ describe('no raw colour literal copies a token it could read', () => {
 	/**
 	 * `#rgb`/`#rrggbb` and `rgb(r g b)`/`rgba(r,g,b)` → `r g b`, with the offset
 	 * each was found at. The offset is load-bearing: the `color-mix` test has to
-	 * ask about the literal's POSITION, and the first version searched the raw
-	 * source for a string it had been found in a blanked one.
+	 * ask about the literal's POSITION, so searching the raw
+	 * source for a string found in a blanked one cannot answer it.
 	 */
 	function* colourLiterals(
 		code: string
@@ -768,9 +768,9 @@ describe('reposition epsilon', () => {
  *   3. `top + (bottom - top) / 2`
  *   4. `top + height / 2`
  *
- * Shape 4 is why the non-vacuity half matters here. An earlier version of this
- * fence banned three shapes and its own "fails on what it bans" test asserted
- * those same three — so the FOURTH shape matched no arm, the fence walked
+ * Shape 4 is why the non-vacuity half matters here. A fence that bans three
+ * shapes and whose own "fails on what it bans" test asserts
+ * those same three leaves the FOURTH shape matching no arm: the fence walks
  * `table-handles.ts`, and reported zero offenders while
  * `y: cell.rect.top + cell.rect.height / 2` sat live in it. A fence whose
  * non-vacuity test enumerates the same list as the fence has one list's worth
@@ -831,8 +831,8 @@ describe('rect midpoint arithmetic is reached through the shared helpers', () =>
 
 	it('the fence fails on every shape it is supposed to ban', () => {
 		// The non-vacuity half, and the lesson: this must assert a DIFFERENT set of
-		// inputs than the fence walks. An earlier version asserted the same three
-		// shapes the fence banned, so the fourth went uncovered on both sides.
+		// inputs than the fence walks. Asserting the same three
+		// shapes the fence bans leaves the fourth uncovered on both sides.
 		const banned = (raw: string) => MIDPOINT_SHAPES.some(({ re }) => re.test(raw));
 		// One input per banned shape, including the one that slipped through.
 		expect(banned('x: cell.rect.left + cell.rect.width / 2,')).toBe(true);
@@ -852,8 +852,8 @@ describe('rect midpoint arithmetic is reached through the shared helpers', () =>
  * Every ROOT box family declares `box-sizing: border-box`, for itself and for
  * its descendants.
  *
- * **`tokens.css` claimed a fence here since the twenty-first pass, and no test in
- * the repo read `box-sizing` at all** — `grep -rn "box-sizing" --include='*.ts'
+ * **`tokens.css` claimed a fence here for several passes, and no test in the
+ * repo read `box-sizing` at all** — `grep -rn "box-sizing" --include='*.ts'
  * src/` returned zero. The claim was load-bearing: that pass added the rules
  * precisely because every dimension in the module is authored as a border box, and
  * the decisive case is `.ed-panel`'s own `max-width: calc(100dvw - 16px)` guard,
@@ -875,7 +875,7 @@ describe('rect midpoint arithmetic is reached through the shared helpers', () =>
  * `.tiptap-wrap`?" has no answer in the selector text at all, and a prefix test
  * reports every unscoped rule in the module as an offender.
  *
- * An earlier draft of this fence did exactly that: 26 offenders, nearly all of
+ * A prefix test broad enough to catch that reports 26 offenders, nearly all of
  * them correct code. Widening it until it stops crying wolf would mean walking
  * the DOM, which a textual CSS fence cannot do. So the check is narrowed to the
  * half that IS answerable from source — and it is the half with the real defect.
@@ -953,8 +953,8 @@ describe('every root box family is a border box, itself and its descendants', ()
 	});
 
 	it('the module spells no raw content-box that would defeat this', () => {
-		// A `content-box` anywhere re-opens the twenty-first pass's bug from the other
-		// direction, and nothing else here would see it: the root and descendant arms
+		// A `content-box` anywhere re-opens that bug from the other direction, and
+		// nothing else here would see it: the root and descendant arms
 		// are all `border-box`, so the list reads as intact.
 		const offenders = readdirSync(ROOT)
 			.filter((f) => f.endsWith('.css'))

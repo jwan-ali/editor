@@ -15,7 +15,7 @@ import { isSafeHref, markdownDestination, markdownTitle, safeHrefOrNull } from '
 // `parseMarkdown` with the same allowlist; a rejected link keeps its text but
 // loses the link.
 //
-// Used wherever markdown becomes a document: the editor no longer parses
+// Used wherever markdown becomes a document: the editor does not parse
 // markdown (its markdown tab is read-only), but WordPress imports still do
 // server-side, and the Link extension itself guards pasted/typed URLs in the
 // visual editor.

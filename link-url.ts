@@ -355,7 +355,7 @@ const LINE_END_RE = /[\r\n\u2028\u2029]+/g;
 
 /**
  * Markdown serialization escapers, shared by every renderer in the module
- * (`safe-link.ts` and `extensions.ts` used to carry separate copies, which
+ * (`safe-link.ts` and `extensions.ts` each carried a copy, and they
  * had already drifted). `destination` wraps in `<…>` and percent-encodes the
  * characters that would otherwise terminate or restructure the destination —
  * including `(` and `)`, without which `![a](x/a)b)` parses as a different
@@ -431,7 +431,7 @@ function collapseWS(s: string): string {
  * share the collapsed-caret fix:
  *
  * - Empty URL → remove the link (`extendMarkRange` + `unsetLink`), matching
- *   the old single-field "clear to remove" behavior.
+ *   the single-field "clear to remove" behavior.
  * - Collapsed caret outside a link → INSERT a new linked text node at the
  *   caret (`display text || url`). Never `setLink` on a collapsed
  *   selection: that sets a stored mark, so everything typed afterwards

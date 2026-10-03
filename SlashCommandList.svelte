@@ -12,7 +12,7 @@
 	let { state }: { state: SlashCommandPopupState } = $props();
 
 	// Per-instance id prefix for the row descriptions. Needed because the
-	// uploading row's message now lives on the row itself (see the live region's
+	// uploading row's message lives on the row itself (see the live region's
 	// comment) and is only announced if it is programmatically associated — a
 	// visually-present `<span>` inside a button is not part of that button's
 	// accessible description. Two editors on one page can both mount this popup,
@@ -176,9 +176,9 @@
 		   instead of four. It matters that it is here: this is a Svelte-scoped
 		   stylesheet, so it sits outside both fences that police the token's
 		   other uses — `placement.test.ts` reads `tokens.css` and
-		   `media-queries.test.ts` reads `editor-floating.css` — and the old
-		   four-literal form was exactly the kind of copy that rots unwatched.
-		   `placement.test.ts` now reads this file too. */
+		   `media-queries.test.ts` reads `editor-floating.css` — and a hand-written
+		   four-literal list is exactly the kind of copy that rots unwatched.
+		   `placement.test.ts` reads this file too. */
 		--ed-sc-gutter: var(--ed-viewport-margin, 8px);
 		position: relative;
 		width: 16rem;
@@ -196,8 +196,8 @@
 		/* Background, ink, border, radius, `overflow-y`, `overscroll-behavior` and
 		   the entrance animation are declared ONCE in `tokens.css`, paired with
 		   `.ed-panel` — this popup imports only tokens.css and cannot reuse the
-		   editor.css class, so the seven shared declarations used to be restated
-		   here. `padding` and the viewport clamp stay local: they are the two that
+		   editor.css class, so restating the seven shared declarations
+		   here is duplication. `padding` and the viewport clamp stay local: they are the two that
 		   genuinely differ from the panel's. */
 	}
 	@media (pointer: coarse) {

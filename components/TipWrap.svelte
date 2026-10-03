@@ -27,7 +27,7 @@
 	// hence the ignore comments in the template, not a missing role.
 	//
 	// ONE DOM TREE for both states, which is the whole point of the shape.
-	// This used to be `{#if disabled}` / `{:else}` over two sets of static
+	// NEVER `{#if disabled}` / `{:else}` over two sets of static
 	// attributes, so flipping `disabled` DESTROYED the wrapper and the button
 	// inside it and created the other pair — a focused control silently lost
 	// to `<body>` with no reclaim. Six sites flip it on a value the user can
@@ -104,9 +104,9 @@
 >
 	<!-- The wrapped control is `aria-hidden` in the DISABLED state only, and
 	     the reason is the difference between the tab order and the accessibility
-	     tree. The header used to argue the two were the same thing — "the inner
+	     tree. Do not argue the two are the same thing — "the inner
 	     button is disabled and out of the tab order, so nothing interactive is
-	     actually nested inside the proxy" — and for the tab order that is true.
+	     actually nested inside the proxy" — for the tab order that is true.
 	     `disabled` is a STATE, not `display:none`/`aria-hidden`, so the button
 	     stays fully exposed: in browse mode this control is announced twice
 	     ("Whole word, toggle button, pressed, unavailable" then the same again

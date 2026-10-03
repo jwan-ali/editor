@@ -200,7 +200,7 @@ describe('panel state', () => {
 		expect(onClose).not.toHaveBeenCalled();
 	});
 
-	it('displacing an open panel fires onClose for the old menu, then onOpen for the new', () => {
+	it('displacing an open panel fires onClose for the displaced menu, then onOpen for the new', () => {
 		const p = makePanel();
 		const order: string[] = [];
 		p.setPanelHooks({
@@ -278,7 +278,7 @@ describe('panel state', () => {
 		// land in the frame AFTER the slot changed hands. Both the Escape path
 		// and the roving path capture the owner and close only that one
 		// (`closeIfMenu`), instead of calling an unscoped `closeMenu()` that
-		// would shut whatever panel now owns the slot.
+		// would shut whatever panel owns the slot.
 		const p = makePanel();
 		const onClose = vi.fn();
 		p.setPanelHooks({ onClose });
@@ -353,10 +353,10 @@ describe('panel state', () => {
 			expect(panel.openMenu).toBe(null);
 			expect(panel.openTriggerEl).toBe(null);
 			expect(panel.getTrigger('find')).toBe(null);
-			// …and a DESTROYED state refuses to be re-opened at all. It used to
-			// still open (`openMenu` is plain state, and nothing consulted a
-			// teardown flag), which meant a rewiring host calling `destroy()`
-			// and then driving a trigger could repopulate `openMenu`,
+			// …and a DESTROYED state refuses to be re-opened at all. Without a
+			// teardown flag `openMenu` is plain state that opens regardless, so a
+			// rewiring host calling `destroy()`
+			// and then driving a trigger can repopulate `openMenu`,
 			// `openTriggerEl` and `openPanelEl` — with `openHooks`/`closeHooks`
 			// now empty, so find's `afterClosed`, the bubble's link-form reset
 			// and the host's mirror all stopped firing SILENTLY, and a real
@@ -390,10 +390,10 @@ describe('panel state', () => {
 		});
 
 		// The regression, and the reason `destroy()` routes through `closeMenu()`
-		// rather than resetting the three fields itself. It used to empty
-		// `closeHooks` FIRST and then null the fields by hand, so the close
-		// choreography never ran — and the shipped path was safe only because
-		// `state/shell.svelte.ts` happened to call `closeMenu()` before `destroy()`,
+		// rather than resetting the three fields itself. Emptying
+		// `closeHooks` FIRST and then nulling the fields by hand skips the close
+		// choreography entirely — and the shipped path is safe only because
+		// `state/shell.svelte.ts` happens to call `closeMenu()` before `destroy()`,
 		// an ordering enforced by prose across two files. `createPanelState` is on
 		// `internals`, so a rewiring host calling the documented teardown verb got
 		// no `onClose` at all: nothing threw and nothing failed.
@@ -446,7 +446,8 @@ describe('panel state', () => {
  * `PANEL_ROVE_SELECTOR` hand-copied `ROVE_BUTTON_SELECTOR`'s two tokens while
  * its own docstring cited that constant as the source of them. They agreed, so
  * nothing failed — and the failure mode on a future divergence is the silent
- * one this module keeps hitting: the panel's arrow keys keep the old token set,
+ * one this module keeps hitting: the panel's arrow keys keep a token set that
+ * no longer exists,
  * `handleMenuKeys` preventDefaults and reports the key handled, and focus does
  * not move. That is precisely the defect widening this list originally repaired
  * (every arrow key in the `link` and `find` panels was a dead key).
@@ -473,10 +474,10 @@ describe('PANEL_ROVE_SELECTOR stays composed from ROVE_BUTTON_SELECTOR', () => {
 });
 
 describe('setPanelHooks owns its disposers', () => {
-	// The claim `state/shell.svelte.ts` used to make and could not keep: "a
-	// registration that forgets its disposer fails loudly". It did not — the
-	// disposer was an anonymous arrow, so dropping it on the floor failed
-	// SILENTLY, and a sixth registration that forgot would have been exactly
+	// The claim `state/shell.svelte.ts` cannot keep: "a
+	// registration that forgets its disposer fails loudly" is false when the
+	// disposer is an anonymous arrow — dropping it on the floor then fails
+	// SILENTLY, and the next registration that forgets is exactly
 	// that. The shell held five by name, which is the enumeration the panel now
 	// does itself.
 	it('teardown releases a registration whose disposer was never kept', () => {
@@ -523,8 +524,8 @@ describe('setPanelHooks owns its disposers', () => {
 
 	it('a registration made after destroy() is refused, not silently dead', () => {
 		// The rewiring-host shape: a surface that registers a hook after the
-		// panel tore down used to push into registries nothing dispatches, and its
-		// disposer spliced from a dead array.
+		// panel has torn down otherwise pushes into registries nothing dispatches,
+		// and its disposer splices from a dead array.
 		const panel = makePanel();
 		panel.destroy();
 		const onOpen = vi.fn();

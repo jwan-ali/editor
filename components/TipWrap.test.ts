@@ -15,9 +15,9 @@ import { createPanelState } from '../state/panel.svelte';
  * inner control for a focusable proxy that mirrors its name and state, and the
  * two must not both reach the accessibility tree.
  *
- * The file's header used to argue the opposite — "the inner button is disabled
- * and out of the tab order, so nothing interactive is actually nested inside
- * the proxy" — which is true of the tab order and false of the a11y tree.
+ * Do NOT argue from the tab order that "nothing interactive is actually nested
+ * inside the proxy" — a `disabled` inner button is out of the tab order but
+ * still in the a11y tree.
  * `disabled` is a STATE, not `display:none`/`aria-hidden`, so the child stayed
  * fully exposed: browse mode announced every disabled control twice ("Whole
  * word, toggle button, pressed, unavailable", then the same again), Voice
@@ -272,7 +272,7 @@ describe('a control that merely disables keeps focus', () => {
 		replaceAll!.focus();
 		expect(document.activeElement, 'it holds focus').toBe(replaceAll);
 
-		// The command ran: the extension's result set is now empty.
+		// The command ran: the extension's result set is empty.
 		await setMatches(0);
 		expect(find.findTotal).toBe(0);
 		expect(proxy('Replace all matches'), 'the proxy took over').toBeTruthy();

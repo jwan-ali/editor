@@ -51,7 +51,7 @@ describe('uploadImageFile', () => {
 	});
 
 	it('rejects every image/* format outside the shared allow-list, without a POST', async () => {
-		// The gate used to be a deny-list of svg + gif, so these passed the
+		// A deny-list of svg + gif lets these pass the
 		// client, were POSTed, and came back as a generic 415 — while
 		// `safe-content.ts` and the server both used a png/jpeg/webp
 		// allow-list. Asserted against the same alternation those two share.
@@ -303,8 +303,8 @@ describe('uploadImageFile', () => {
 	});
 
 	it('keeps a host error result even when the object also carries a url key', async () => {
-		// `'url' in result` used to short-circuit, so the natural shape a host
-		// reaches for — `{ url: undefined, error: '…' }` — took the url branch,
+		// Short-circuiting on `'url' in result` means the natural shape a host
+		// reaches for — `{ url: undefined, error: '…' }` — takes the url branch,
 		// failed the string check, and was reported as
 		// `IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE`. The size-specific message the
 		// uploader produced was discarded and the user was told the server

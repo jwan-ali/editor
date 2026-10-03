@@ -176,7 +176,7 @@ export function createTooltipState(
 			const x = clampCenter(rectMidX(rect), width, getViewport().width);
 			// `REPOSITION_EPSILON_PX` (placement.ts): a re-clamp that lands within
 			// half a pixel of the current value must not replace the object, or
-			// every resize/scroll frame re-renders the pill for nothing.
+			// every resize/scroll frame re-rendering the pill for nothing.
 			if (Math.abs(x - current.x) > REPOSITION_EPSILON_PX) tip = { ...current, x };
 		});
 	}
@@ -188,7 +188,7 @@ export function createTooltipState(
 		// ancestors (pre-mount toolbar) never show tips.
 		if (!(el.dataset.tip ?? '').trim()) return;
 		if (typeof el.closest === 'function' && el.closest('[inert]')) return;
-		// Unlink the previous target when switching: otherwise it keeps
+		// Unlink the previous target when switching: otherwise it holds
 		// aria-describedby pointing at a gone/foreign tip.
 		if (tipTarget && tipTarget !== el) unlinkTarget(tipTarget);
 		tipTarget = el;
@@ -218,7 +218,7 @@ export function createTooltipState(
 	 * The composed `closest()` walk is the whole reason this is a function: inside
 	 * a shadow root the ambient read would return the shadow HOST, which carries no
 	 * `data-tip`, and both the hover and the focus path would silently stop finding
-	 * tips. It was written out in both, which is how one of them could gain a fix
+	 * tips. Written out in both, that is how one of them gains a fix
 	 * the other did not.
 	 */
 	function tipTargetFrom(e: Event): HTMLElement | null {
@@ -234,7 +234,7 @@ export function createTooltipState(
 	 * non-tip element stopped HIDING an open tip. The two genuinely differ —
 	 *
 	 *   - pointerover with no `[data-tip]` under it means the pointer left every
-	 *     tip-bearing element, so the tip must go. The old hover path got this for
+	 *     tip-bearing element, so the tip must go. The hover path gets this for
 	 *     free: `el === tipTarget` compares two nullables, so null-vs-target fell
 	 *     through to the hide.
 	 *   - focusin with no `[data-tip]` under it means focus moved to something
@@ -274,8 +274,9 @@ export function createTooltipState(
 		// the focus that follows, so focus inside the quiet window is silent.
 		if (Date.now() - lastTouchPointerDown < TOUCH_FOCUS_QUIET_MS) return;
 		// Keyboard focus shows immediately (hover keeps the delay): waiting 450ms
-		// after Tab leaves keyboard users without feedback, and the old path showed
-		// the previous target until the new delay elapsed.
+		// after Tab leaves keyboard users without feedback — and showing the
+		// previous target until the new delay elapsed reads as the tooltip being
+		// stuck.
 		retargetTip(tipTargetFrom(e), 0, false);
 	}
 

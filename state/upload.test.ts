@@ -113,8 +113,9 @@ describe('upload state', () => {
 		expect(state.canCancelUpload).toBe(state.imageUploading);
 		// PICK phase: both false — a Cancel must not be offered while the native
 		// dialog is open, because `pickImage` reports a second press rather than
-		// killing the dialog. This is the phase the old comment misdescribed as
-		// where the two names differed.
+		// killing the dialog. This is the phase where the two names differ; a
+		// comment that places the difference in the DIALOG phase describes a
+		// cancel path this state machine does not have.
 		const pending = state.pickImage();
 		const input = document.body.querySelector('input[type="file"]');
 		Object.defineProperty(input!, 'files', { configurable: true, value: [] });
@@ -182,10 +183,10 @@ describe('upload state', () => {
 
 	it('destroy aborts a pending pick (unmount with the dialog open releases the input)', async () => {
 		// A LIVE editor, not the suite default `() => null`: the subject here is
-		// the abort releasing the transient input. It used to run editorless and
-		// pass only because the editorless path was a bug — `pickImage` opened the
-		// native dialog anyway with a bare `AbortController` and then dropped the
-		// file, so "no upload" was true for the wrong reason. With that fixed the
+		// the abort releasing the transient input. Running it editorless
+		// passes for the wrong reason — `pickImage` opens the
+		// native dialog anyway with a bare `AbortController` and then drops the
+		// file, so "no upload" holds without the abort doing anything. With that fixed the
 		// editorless case bails before the dialog, which is the next test.
 		const editor = { isDestroyed: false };
 		const { state, upload } = makeState({ getEditor: () => editor });
@@ -229,7 +230,7 @@ describe('upload state', () => {
 		expect(state.canRetryUpload).toBe(true);
 		fail = false;
 		state.retryUpload();
-		// Retry clears the old error synchronously, then re-uploads.
+		// Retry clears the prior error synchronously, then re-uploads.
 		expect(state.imageStatus).toBe(null);
 		await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
 		expect(state.canRetryUpload).toBe(false);

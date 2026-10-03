@@ -140,9 +140,9 @@ export type EditorMenusConfig = {
  *
  * That list was invisible to every fence in the module and unreachable by a host:
  * `registerContextAction` is the documented extension point, so a host
- * registering its own toggle action got a button that rendered, dispatched, and
- * announced itself as a plain action — with no pressed state at all, and no
- * warning. So the two halves are the same shape of rule and one is now a record
+ * registering its own toggle action must not get a button that renders,
+ * dispatches, and announces itself as a plain action with no pressed state and
+ * no warning. So the two halves are the same shape of rule and one is a record
  * beside the other, which is what makes a fifth kind of action a one-line change
  * rather than a component edit.
  *
@@ -153,9 +153,9 @@ export type EditorMenusConfig = {
  *
  * A host that registers a toggle action adds its id here **and** to
  * `editorMenus.text.edit` — which SPREADS this array, so the second half of that
- * instruction cannot be forgotten. It used to be spelled a second time there as
- * four literals, which meant the documented extension step ("add its id here")
- * produced a toggle the selection bubble would never render.
+ * instruction cannot be forgotten. Spell it a second time there as four literals
+ * and the documented extension step ("add its id here") produces a toggle the
+ * selection bubble never renders.
  *
  * Declared ABOVE `editorMenus` for exactly that reason: a set the default config
  * depends on has to exist before it.
@@ -186,14 +186,16 @@ export function isToggleAction(id: string): boolean {
  *
  * The ids NOT in here are the point of the list as much as the ones that are.
  * `editLink` and `removeLink` are NOT href-gated — they are how a user fixes or
- * deletes an unsafe link, so they must stay live while one is selected. An
- * earlier version of the card computed one flag from `isActionDisabled('open')`
- * and applied it to every action in the loop, which disabled exactly those two.
+ * deletes an unsafe link, so they must stay live while one is selected. **The
+ * flag is per-action, never computed once from `isActionDisabled('open')` and
+ * applied to every action in the loop** — a loop-invariant expression
+ * over-gates everything, and here it disables exactly the two actions that
+ * recover.
  *
  * **Declared above `editorMenus` and SPREAD into it**, rather than sitting ~600
- * lines below as documentation the default config happens to agree with. It was
- * spelled a second time as `link.readonly` and `image.readonly`, and a
- * `readonly` bubble that rendered a live Open on an unsafe href is the exact
+ * lines below as documentation the default config happens to agree with. Spell it
+ * a second time as `link.readonly` and `image.readonly` and a
+ * `readonly` bubble renders a live Open on an unsafe href — the exact
  * defect this set documents — reached by editing one list and not the other.
  * `editor-menus.test.ts` now asserts the config and the set are the same array.
  */
@@ -304,10 +306,9 @@ export type ContextMenuAction = {
 	/**
 	 * Render this action as a trigger for one of the four palette panels.
 	 *
-	 * All FOUR, not the two the type used to allow. It said
-	 * `'color' | 'highlight'` while `PALETTE_IDS` — the tuple this module's own
-	 * vocabulary is built from — also contains `ctxColor`/`ctxHighlight`, and the
-	 * runtime check right below rejected anything but the first two. So a host
+	 * All FOUR, because `PALETTE_IDS` — the tuple this module's own
+	 * vocabulary is built from — also contains `ctxColor`/`ctxHighlight`, and a
+	 * runtime check right below rejects anything but the first two. So a host
 	 * registering a *bubble* palette action, which is the case a context action
 	 * most obviously is, was refused by both the type and the guard, and the
 	 * bubble's own render ladder only matched the two toolbar names. The pair is
@@ -622,11 +623,10 @@ const builtInActions = new Map(Object.entries(contextMenuRegistry));
  * surface, and the table-handle band's resolver — which is how the same lookup
  * ended up with two different miss behaviours.
  *
- * The counts and the shape here are the CURRENT tree, and both were stale: it
- * said five sites and named "the band's two resolvers", describing a tree from
- * before `resolveBandActions` and `bubbleButtons` were merged into one. A reader
- * auditing the claim hunts for a second resolver that does not exist, which is
- * the 16th pass's cost of a rotted count.
+ * No count is written beside this: one did, it was wrong within a few changes,
+ * and a reader auditing it hunted for a second resolver that does not exist. A
+ * count beside a "these are all of them" claim has to be re-derived every time a
+ * site moves. See docs/details/editor-audit-lessons.md.
  */
 export function lookupContextAction(id: string): ContextMenuAction | undefined {
 	return Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
@@ -816,8 +816,7 @@ export function registerContextAction(action: ContextMenuAction): () => void {
 	// edit rather than three, and the list cannot name one the tuple does not
 	// have (which is what made a `Extract<…, 'color' | 'highlight'>` type plus a
 	// two-value guard the wrong shape — `Extract` silently excluded a new id
-	// without erroring, which is the 12th pass's `GROUP_ORDER` finding one file
-	// over).
+	// without erroring while the predicate beside it still type-checked).
 	if (
 		action.palette !== undefined &&
 		!(PALETTE_IDS as readonly string[]).includes(action.palette)
@@ -826,16 +825,16 @@ export function registerContextAction(action: ContextMenuAction): () => void {
 	}
 	// ONE stack per id, and the registry entry is always its TOP.
 	//
-	// The single captured `previous` this replaced could be abandoned. Two
-	// registrations of one id, disposed in registration order — the normal
-	// teardown order for two hosts, or one host effect re-running:
-	//   A registers `open` → previous = builtIn, installs A1, disposer dA
-	//   B registers `open` → previous = A1,   installs B1, disposer dB
-	//   dA() → the entry is B1, not A1 → gave up SILENTLY, taking `builtIn` with it
-	//   dB() → restores its own `previous`, i.e. A1
+	// A single captured `previous` cannot be abandoned safely. Two registrations
+	// of one id, disposed in registration order — the normal teardown order for
+	// two hosts, or one host effect re-running:
+	// A registers `open` → previous = builtIn, installs A1, disposer dA
+	// B registers `open` → previous = A1,   installs B1, disposer dB
+	// dA() → the entry is B1, not A1 → must give up, or it clobbers B
+	// dB() → restores its own `previous`, i.e. A1
 	// After both hosts are gone the Open action is a dead callback, permanently
-	// overriding the built-in, with no error and no log. The guard that stopped
-	// A clobbering B is exactly what lost the built-in.
+	// overriding the built-in, with no error and no log. **The guard that stops A
+	// clobbering B is exactly what loses the built-in.**
 	//
 	// A stack fixes it in the same shape: removing a superseded registration
 	// leaves the top (still B) in place, and emptying the stack falls back to

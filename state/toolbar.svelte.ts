@@ -94,10 +94,10 @@ export function ariaShortcut(keys: readonly string[]): string {
 // (HEADING_PROBES below) rather than growing a six-deep picker. The slash
 // palette mirrors this (H1–H4 + paragraph).
 //
-// NO `keys` here, unlike the toolbar's own `SHORTCUTS` rows. These two lists
-// used to declare `['Alt','0'|'1'|'2'|'3'|'4']`, and `MenuPanel` renders a
-// row's `keys` as BOTH a visible `<kbd>` chip and `aria-keyshortcuts` — so all
-// five rows announced a binding the keymap never registered (and `Alt+1..9` is
+// NO `keys` here, unlike the toolbar's own `SHORTCUTS` rows. `MenuPanel` renders
+// a row's `keys` as BOTH a visible `<kbd>` chip and `aria-keyshortcuts`, so a
+// declared `['Alt','0'..'4']` makes all
+// five rows announce a binding the keymap never registered (and `Alt+1..9` is
 // the browser's own tab switch on Windows/Linux). Advertising is the whole
 // contract: a row may carry `keys` only once `mount-editor.ts` / `extensions.ts`
 // actually binds it. `ALIGN_OPTIONS` below has never had any, which is why it
@@ -175,9 +175,9 @@ type AlignKey = (typeof ALIGN_OPTIONS)[number]['key'];
 // Heading level probes for readToolbar — invariant, hoisted out of the
 // rAF-coalesced refresh path.
 //
-// The `isActive` ARGUMENT is part of the table, not built per probe. It used to
-// be `[key, level]` and `readToolbar` did `editor.isActive('heading', { level })`,
-// so the table was hoisted and the object literal was not — up to four
+// The `isActive` ARGUMENT is part of the table, not built per probe: a
+// `[key, level]` table with `readToolbar` doing `editor.isActive('heading', { level })`
+// hoists the table and leaves the object literal per probe — up to four
 // allocations on every keystroke, in the module's hottest loop. `ALIGN_PROBE_ORDER`
 // below was hoisted precisely to avoid this and its sibling was not; a hoisted
 // table whose rows allocate on read has moved the allocation, not removed it.
@@ -371,7 +371,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		const aligns = activeAligns(editor);
 		// ONE replacement, not seventeen assignments. The `getAttributes` pair
 		// and the align probe are read ABOVE it rather than in the middle of the
-		// assignments they used to interrupt: reads before writes, the ordering
+		// assignments they interrupt: reads before writes, the ordering
 		// `panel.svelte.ts` calls out by name for its own layout batch.
 		tb = {
 			...tb,
@@ -439,8 +439,8 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		get currentBlock() {
 			// The Map, not `BLOCK_TYPES.find(...)`: this getter is read by the
 			// template on every caret move, so it re-ran a linear scan of five
-			// entries per keystroke per read site. `ALIGN_PROBE_ORDER` below was
-			// hoisted for the same reason and this was not — a lookup table next to
+			// entries per keystroke per read site. `ALIGN_PROBE_ORDER` below is
+			// hoisted for the same reason — a lookup table next to
 			// the array it indexes, built once at module load.
 			return BLOCK_TYPE_BY_KEY.get(tb.blockType) ?? BLOCK_TYPES[0];
 		},

@@ -61,8 +61,8 @@ export function createViewportWatch() {
 		});
 	}
 
-	// The subscription, opened at CONSTRUCTION — and an earlier version of this
-	// file moved it into an `$effect.root`, with a `flushSync()` to keep
+	// The subscription, opened at CONSTRUCTION — do NOT move it into an
+	// `$effect.root` with a `flushSync()` to keep
 	// "constructed ⇒ subscribed" true. **Both halves of that were reverted**, and
 	// the reason is the most expensive lesson this file has:
 	//
@@ -108,7 +108,7 @@ export function createViewportWatch() {
 		get height() {
 			return viewportHeight;
 		},
-		// This used to carry a `readNow()` escape hatch — "re-read NOW, for a
+		// Do NOT add a `readNow()` escape hatch — "re-read NOW, for a
 		// caller that is about to position something and cannot wait for one" —
 		// under a docstring naming `tooltip.svelte.ts` as the consumer that needs
 		// it. That file never imports this module; it calls `getViewport()`

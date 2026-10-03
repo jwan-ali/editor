@@ -126,9 +126,9 @@ describe('createViewportWatch', () => {
 		// The fence that remains after the revert, and it is a SHAPE fence because
 		// that is all the honest options are.
 		//
-		// An earlier version of this file moved the subscription into an
-		// `$effect.root` and added a `flushSync()` to keep "constructed ⇒ subscribed"
-		// true. The `flushSync()` **crashed the app on mount** —
+		// Moving the subscription into an
+		// `$effect.root` and adding a `flushSync()` to keep "constructed ⇒ subscribed"
+		// true looks equivalent. The `flushSync()` **crashes the app on mount** —
 		// `RangeError: Maximum call stack size exceeded` from `get_adjustments`, on
 		// the KB page — because both surfaces construct this store during RENDER, so
 		// the factory runs inside the effect mounting them and `flushSync` re-enters
@@ -188,9 +188,8 @@ describe('createViewportWatch', () => {
 	});
 
 	it('two watches are independent', () => {
-		// Each surface owns its own snapshot and its own subscription — the
-		// module exists because two surfaces previously shared one copy by
-		// accident and diverged inside it.
+		// Each surface owns its own snapshot and its own subscription — sharing
+		// one copy across surfaces lets them diverge inside it.
 		const a = createViewportWatch();
 		const b = createViewportWatch();
 		try {

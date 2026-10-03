@@ -338,9 +338,8 @@ const ALSO_PINNED = [
 	'filterCommands',
 	'setSelectedIndex',
 	// Menu DOM helpers, and the count is asserted rather than the word "ALL" being
-	// trusted: this comment claimed all of them and the list was four short, which
-	// is the 12th/13th-pass lesson — a fence pins what IS there and cannot see
-	// what is missing.
+	// trusted: this comment claimed all of them and the list was four short. A
+	// fence pins what IS there and cannot see what is missing.
 	//
 	// The four that were absent are the four a rewiring host needs most and the
 	// four its own surface would silently re-implement: the hit-test AVAILABILITY
@@ -467,8 +466,8 @@ const ALSO_PINNED = [
  *
  * The pin list above can only fail when a name is REMOVED from it. It said "ALL
  * of them" over a list four short, and stayed green, because a fence that
- * enumerates cannot see an omission — the 12th pass's shape, and the reason this
- * check exists: it derives the expected set from the module and diffs it, so an
+ * enumerates cannot see an omission, which is the reason this check exists: it
+ * derives the expected set from the module and diffs it, so an
  * export that never reaches the barrel is the thing that fails.
  *
  * `DELIBERATELY_PRIVATE` is the exemption list, and it is checked to be exactly
@@ -611,9 +610,9 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 		// contain commas and identifier-shaped words — so a naive `split(',')`
 		// produced fragments like "…there is how a whole-table walk per pointer event
 		// got in.\n\tcaretTableEl", and three real names then read as absent. It is
-		// the 18th pass's shape one level down: a fence that reads an APPROXIMATION
-		// of the construct reports a false gap, and the natural response to a false
-		// gap is to trust the next one.
+		// the same defect one level down: a fence that reads an APPROXIMATION of the
+		// construct reports a false gap, and the natural response to a false gap is
+		// to trust the next one.
 		//
 		// `blankLineComments` is the module's own reader for exactly this, and it
 		// preserves newlines, so a name that shared a line with a comment would still
@@ -629,8 +628,8 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 		// the block is partitioned: a bare name must be a real value export, and a
 		// `type` name is asserted by `PinnedTypes` instead. Diffing the union against
 		// the values alone would report all six types as "carried but not exported" —
-		// a false gap produced by comparing two different vocabularies, which is the
-		// 18th pass's shape and is exactly what a reader should not do.
+		// a false gap produced by comparing two different vocabularies, which is
+		// exactly what a reader should not do.
 		const typeSpelled = new Set(
 			carried.filter((n) => /^type\s+/.test(n)).map((n) => n.replace(/^type\s+/, ''))
 		);
@@ -852,7 +851,7 @@ describe('pure entry point', () => {
 		// A consumer who lands on the wrong entry point should still succeed:
 		// everything on `pure` is either on the barrel, or one of the
 		// server-only helpers above. (This is NOT a strict subset relationship —
-		// an earlier version of this test asserted one and was wrong.)
+		// asserting one is wrong.)
 		for (const name of Object.keys(pure)) {
 			if (PURE_SERVER_ONLY.has(name)) continue;
 			expect(publicSurface, name).toHaveProperty(name);
@@ -891,8 +890,8 @@ describe('pure entry point', () => {
  * documented reason each is allowed it — and, importantly, whether it reaches
  * the EAGER host barrel (`index.ts`) or only the rewiring seam (`internals.ts`):
  *
- *   - `safe-link.ts` — a tiptap Mark. `SafeLink` used to be re-exported by
- *     `index.ts`, which made the barrel pull `@tiptap/extension-link` eagerly
+ *   - `safe-link.ts` — a tiptap Mark. Re-exporting `SafeLink` from
+ *   `index.ts` makes the barrel pull `@tiptap/extension-link` eagerly
  *     (a 305 kB `@tiptap/core` chunk, one hop from a 6 kB barrel). It moved to
  *     `internals.ts`, so it reaches only the rewiring seam, which documents
  *     that seam's eager cost; `pure` and the barrel are both clear of it.
@@ -1366,7 +1365,7 @@ describe('every teardown-owning store in state/ refuses work after destroy()', (
 		// invalidates nothing. There is no observable consequence to test; this is
 		// the module's own rule ("a rule with no observable consequence needs a
 		// fence on its SHAPE, or it should not be claimed"). The value of the
-		// guard is that the family's invariant is now uniform, so a future
+		// guard is that the family's invariant is uniform, so a future
 		// `clearHover` that gains a second field is guarded by construction rather
 		// than by a reader noticing the one member that was missing.
 		//
@@ -1453,9 +1452,8 @@ describe('FormShell hands both rows the same Escape handler', () => {
 	 * `.svelte` file's prose is mostly in HTML comments — and one of them quotes
 	 * the very expression this fence bans, because explaining WHY a form stopped
 	 * building the handler is worth a paragraph. A reader that counted prose would
-	 * report the fix as the offence, which is the 18th pass's shape: the
-	 * instrument has to read the construct, and prose about a construct is not the
-	 * construct.
+	 * report the fix as the offence, so the instrument has to read the construct:
+	 * prose about a construct is not the construct.
 	 */
 	const code = (source: string) =>
 		blankSourceComments(source).replace(/<!--[\s\S]*?-->/g, (b) => b.replace(/[^\n]/g, ' '));
@@ -1538,8 +1536,8 @@ describe('an epoch guard is bumped on teardown, not left to a flag someone else 
 		// place that may take one, and `openLinkForm` is the only other writer.
 		// Both SPELLINGS count: `++linkFormEpoch` (a ticket taken) and
 		// `linkFormEpoch++` (an invalidation), because a reader checking one
-		// form would miss the other, which is the composed-selector mistake the
-		// 18th pass recorded in `panel.svelte.ts`.
+		// form would miss the other, which is the composed-selector mistake
+		// `panel.svelte.ts`'s header records.
 		const writes = [...body.matchAll(/(?:\+\+linkFormEpoch\b|\blinkFormEpoch\+\+)/g)];
 		expect(writes, 'linkFormEpoch is written in exactly two places').toHaveLength(2);
 		expect(body, 'one bump is in openLinkForm, one in destroy').toMatch(

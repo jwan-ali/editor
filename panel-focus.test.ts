@@ -235,8 +235,8 @@ describe('deferDocumentRefocus', () => {
 		// Swapped: a remount (the load-failure Retry) builds a new Editor, and
 		// focusing the old one would act on a detached document.
 		//
-		// BOTH editors must be untouched, and that is the half this test used to
-		// miss: it asserted only that the OLD instance was not focused, which the
+		// BOTH editors must be untouched, and that is the half an assertion on the
+		// OLD instance alone misses: the check passes vacuously while the
 		// tautological `isSameLiveEditor(opts.getEditor, current)` satisfied
 		// vacuously while the code went on to focus the FRESH one. The guard is
 		// "skip the reclaim entirely", so the fresh instance is where the bug
@@ -383,13 +383,13 @@ describe('the liveness seam is the only way to read the instance', () => {
 	// `applyTextColor` / `applyHighlight` dispatch surface (`actions.ts`, which
 	// all route through `liveEditor`).
 	//
-	// `activeEditor` is in that list too, and for a DIFFERENT reason that used to
-	// be indistinguishable from the others: it is not a consumer of a raw instance
+	// `activeEditor` is in that list too, and for a DIFFERENT reason that is
+	// easy to confuse with the others: it is not a consumer of a raw instance
 	// but the surfaces' own alias for `resolveActiveEditor` — each is a one-line
 	// call to it, which is why this file's rule covers the shape once instead of
 	// two byte-identical copies each claiming they could not drift.
 	//
-	// **Why the two are now read as two rules, and not one exemption.** The list
+	// **Why these are two rules, and not one exemption.** The list
 	// was applied to the whole LINE, so it was satisfied by the CONSUMER rather
 	// than by the accessor's own name — and `focusEditor(getEditor())` matched it
 	// on both counts. That is `liveEditor(liveEditor(getEditor()))`, so the check
@@ -438,10 +438,10 @@ describe('the liveness seam is the only way to read the instance', () => {
 				// A raw getter, which is only an input where the accessor that
 				// folds it with the prop is defined.
 				//
-				// **The neighbourhood, not the line.** This rule used to test the
-				// line ALONE, which is the 18th pass's shape for the sixth time: the
+				// **The neighbourhood, not the line.** Testing the
+				// line ALONE is this module's most repeated fence defect: the
 				// value it exempts is invisible in the multi-line form prettier
-				// produces, and both floating surfaces now pass their inputs on
+				// produces, and both floating surfaces pass their inputs on
 				// their own lines — which they must, since a prop read at component
 				// top level is the value at mount and each one needs its own closure.
 				// The window is two lines either side: `resolveActiveEditor(editor,
@@ -483,8 +483,8 @@ describe('the liveness seam is the only way to read the instance', () => {
 	});
 
 	it('fences the raw getter even when the line also names a seam', () => {
-		// The regression, as an instrument. The old rule exempted the whole line on
-		// a seam name, so this line passed while doing the wrong thing; a fence
+		// The regression, as an instrument. Exempting the whole line on
+		// a seam name lets this line pass while doing the wrong thing; a fence
 		// whose exemption is satisfied by a word that happens to be present is not
 		// reading the construct, which is the same defect the `aria-haspopup` and
 		// `focusedChain` fences each had.

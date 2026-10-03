@@ -15,8 +15,8 @@ import {
 
 // This helper exists because the fences' comment blanker was silently eating
 // code, and a reader that stops reading does not announce itself. So the reader
-// gets tested the way the 18th pass insisted: each case below is an input that
-// broke one of the three implementations the blanker went through.
+// gets tested on its inputs instead: each case below is an input that broke one
+// of the three implementations the blanker went through.
 describe('blankComments', () => {
 	it('blanks a JSDoc block without shifting line numbers', () => {
 		// The blanking must preserve NEWLINES, not just length. `' '.repeat(n)` is
@@ -33,7 +33,7 @@ describe('blankComments', () => {
 
 	it('keeps a line number pointing at the line it named', () => {
 		// The property above, asserted the way a fence consumes it: find a banned
-		// construct's line in the ORIGINAL and check the same 1-based index in the
+		// construct's line in the source and check the same 1-based index in the
 		// blanked copy still holds it.
 		const lines = [
 			'/**',
@@ -175,7 +175,7 @@ describe('the module walker', () => {
 	});
 
 	it('names every fence that uses it, and nothing that does not', () => {
-		// The registry is the record the walkers used to lack, so it is checked in
+		// The registry is the record the walkers need, so it is checked in
 		// both directions: a listed caller that stopped walking is a stale claim,
 		// and — the half that matters — an UNLISTED caller is a fence whose
 		// `server/` policy nobody knows. The list is derived from the tree and

@@ -73,7 +73,7 @@ describe('withEditor', () => {
 	});
 
 	it('propagates a value type, not just the value (compile-time contract)', () => {
-		// `withEditor` used to be TWO overloads — `(fn) => void` → `boolean`
+		// `withEditor` must NOT be TWO overloads — `(fn) => void` → `boolean`
 		// first, generic `(fn) => T` → `T | boolean` second. TypeScript picks
 		// the first applicable signature, and a value-returning callback is
 		// assignable to a `void` parameter, so the value overload was DEAD:
@@ -82,7 +82,7 @@ describe('withEditor', () => {
 		//
 		// `IsExactlyBoolean` is the assertion: it resolves to `true` only when
 		// the type IS `boolean`, so the `= false` below is a compile error under
-		// the old overload pair. `pnpm check` is the runner for this case.
+		// overload pair. `pnpm check` is the runner for this case.
 		//
 		// Only the value case is asserted: a `() => {}` callback infers `T` as
 		// `void`, so the void form honestly types as `void | boolean` and
@@ -299,7 +299,7 @@ describe('runContextAction', () => {
 	it('gives the ledger a reset, and keeps it off both barrels', () => {
 		// The reset is test-only. A host holding a reference could clear the ledger
 		// and re-flood the console, which is harmless but means the "once" contract
-		// is no longer the module's to keep — the same reason
+		// stops being the module's to keep — the same reason
 		// `resetPlatformMemo` is unpinned from `internals.ts`, and `surface.test.ts`
 		// asserts that absence by name.
 		expect(typeof resetWarnOnceLedger).toBe('function');
@@ -323,7 +323,7 @@ describe('runContextAction', () => {
 
 	it('logs a REJECTED async action instead of folding it to a silent false', async () => {
 		// The fault that motivated `contextActionFailedMessage`. A host-registered
-		// async action — an upload, a copy — that rejects used to become `false`
+		// async action — an upload, a copy — that rejects becomes `false`
 		// with no log, which is the same value a DECLINED action returns, so the
 		// documented contract made the failure look deliberate. The synchronous
 		// throw on the same path was already logged; only the async arm was mute.

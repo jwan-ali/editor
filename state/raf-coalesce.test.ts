@@ -185,8 +185,8 @@ describe('no frame scheduler', () => {
 
 	it('degrades to an inline run when only requestAnimationFrame is present', () => {
 		// The half-present environment, and the reason `rafAvailable` probes BOTH.
-		// `schedule` used to gate on `requestAnimationFrame` alone while `cancel`
-		// gated on `cancelAnimationFrame` alone, so here `cancel()` nulled the
+		// `schedule` gated on `requestAnimationFrame` alone while `cancel`
+		// gated on `cancelAnimationFrame` alone, so here `cancel()` nulls the
 		// handle of a frame it could not remove: `pending` reported false with a
 		// frame live, the next `schedule()` queued a second one, and a bare
 		// `cancel()` still let the stale callback run — a document scroll one

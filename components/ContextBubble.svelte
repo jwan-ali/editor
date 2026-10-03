@@ -65,9 +65,9 @@
 
 	// The prop (the live instance) or the getter, through the shared seam — the
 	// same one `TableHandles` reads, so the two floating surfaces cannot drift on
-	// the liveness half. It USED to be spelled out in both files, byte-identical,
-	// under comments in each arguing they could not drift; a claim about a copy is
-	// not a seam. See `panel-focus.ts#resolveActiveEditor` for why the prop is the
+	// the liveness half. Spelling it out in both files, byte-identical, under
+	// comments in each arguing they could not drift is a claim ABOUT A COPY — and
+	// a claim about a copy is not a seam. See `panel-focus.ts#resolveActiveEditor` for why the prop is the
 	// reactive edge and the getter the fallback rather than the pair being
 	// redundant.
 	// The pair, from one call — `makeEditorSeam` composes `resolveActiveEditor`
@@ -77,15 +77,14 @@
 	// getEditor()` precedence is the half that could be resolved one way here and
 	// the other way there.
 	//
-	// `rawEditor` used to sit here as well — a `$derived(editor)` the file's own
-	// comment justified as "the value form, for the `$derived` dependency". It was
-	// unnecessary: `editor` is a PROP, so it is already the tracked edge and
-	// `resolveActiveEditor` reads it directly. Four other `$derived`s in this file
+	// Do NOT add a `rawEditor = $derived(editor)` here on the theory that a
+	// `$derived` needs the value form: `editor` is a PROP, so it is already the
+	// tracked edge and `resolveActiveEditor` reads it directly. Four other `$derived`s in this file
 	// call `activeEditor()` with no alias at all. The prop's docstring is still
 	// right about `getEditor` being the UNTRACKED fallback; it was only ever wrong
 	// about needing a second spelling of the tracked half.
 	//
-	// `focusDocument`'s ORDER is the policy and now lives with it in
+	// `focusDocument`'s ORDER is the policy and lives with it in
 	// `panel-focus.ts`: read liveness first (a `focusEditor` on a destroyed
 	// instance is a no-op, but passing one at all means the caller has to know
 	// that), then reclaim WITHOUT scrolling. A caller that wanted the caret
@@ -138,10 +137,10 @@
 	 * The action row as ONE list: the selection-driven actions, then the
 	 * caret-scoped table actions.
 	 *
-	 * This was two `{#each}` loops over `actions` and `tableActions` with the
-	 * ladder written out twice, and the second copy was quietly NARROWER — it
-	 * omitted the palette branch and the copy-confirmation hoist the first had.
-	 * Merging them fixed that, and introduced a second question the two loops
+	 * ONE loop, not an `{#each}` over `actions` plus one over `tableActions` with
+	 * the ladder written out twice: the second copy is quietly NARROWER by
+	 * omission — it drops the palette branch and the copy-confirmation hoist. That
+	 * duplication raises a second question the two loops
 	 * never had to answer: the merged `{#each}` is keyed on `action.id`, and
 	 * Svelte **throws** on a duplicate key — `each_key_duplicate`, in production
 	 * as well as in dev.
@@ -155,9 +154,9 @@
 	 *
 	 * `primaryRowCount` below is `actions.length` for the same reason and is
 	 * therefore correct: dedup keeps the text rows first, so the table block
-	 * still starts exactly there. An earlier version of this comment called the
-	 * overlap "harmless", which was a claim about a mechanism — Svelte's
-	 * duplicate-key throw — with nothing behind it.
+	 * starts exactly there. **The overlap is not "harmless"** — it is Svelte's
+	 * duplicate-key throw, so whether it fires is a fact about the mechanism,
+	 * not a matter of taste.
 	 *
 	 * `justCopied` is deliberately NOT folded in: it re-reads the editor
 	 * selection on every evaluation, and it stays an `{@const}` in the loop body
@@ -203,10 +202,10 @@
 	 * Which palette panel a `ContextMenuAction.palette` opens FROM THE BUBBLE,
 	 * and with which icon.
 	 *
-	 * This was two `{#if action.palette === '…'}` arms naming the TOOLBAR ids
-	 * (`color`/`highlight`) and opening the `ctx*` ones, so the mapping from
-	 * "what the host registered" to "what the bubble opens" lived in a render
-	 * ladder that could not be read as data. It is a record now, which is what
+	 * A record, not two `{#if action.palette === '…'}` arms naming the TOOLBAR ids
+	 * (`color`/`highlight`) and opening the `ctx*` ones: the mapping from
+	 * "what the host registered" to "what the bubble opens" belongs in something
+	 * readable as DATA, not in a render ladder. That is what
 	 * makes the type widening real rather than nominal: a host can register
 	 * `ctxColor` and this maps it. A `PaletteId` with no entry here is the
 	 * compile-time-visible half of a mistake, so the arms fall through to a
@@ -227,15 +226,16 @@
 	// registry would have allowed it). It is a `$derived` rather than a helper so
 	// all three read the same memoized value within a render.
 	//
-	// `hasTargetUrl` and `unsafeOpen` used to live here beside this, and both are
-	// GONE rather than kept for the reader: `bubble-actions.ts#disabled` re-derives
+	// `hasTargetUrl` and `unsafeOpen` are deliberately NOT here:
+	// `bubble-actions.ts#disabled` re-derives
 	// them from the one value they share, which is the value its `getTargetUrl`
 	// takes. Two deriveds computing the same pair in two files is the duplication
-	// this module exists to remove, and the copy here had no reader — the comment
+	// this module exists to remove, and a copy kept "for the reader" is how that
+	// duplication survives a refactor nobody notices — the comment
 	// claiming "the TEMPLATE reads them" was wrong, which is how it went unnoticed
 	// through the extraction.
 	//
-	// The pairing itself is preserved where it now lives: `isSafeHref('')` is
+	// The pairing itself is preserved at the pair's one home: `isSafeHref('')` is
 	// false, so the unsafe answer alone would be `true` for a target with no url at
 	// all, and "no url" and "an unsafe url" are different answers.
 	// The CARD's own answer, and it is a separate derived because it is a
@@ -251,7 +251,7 @@
 	// code are the same thing. It is NOT the same value as the bubble action row's
 	// `disabled`, which judges `liveTargetUrl`: see the note above.
 	const safeLiveHref = $derived(isSafeHref(liveHref));
-	// `editLink` now comes from the SAME registry as every other bubble action
+	// `editLink` comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
 	// that relabels it via `menus.link.edit` or overrides it through
 	// `registerContextAction` is honored. A hand-built literal outside the loop
@@ -298,10 +298,10 @@
 			}
 		});
 	}
-	// One content key instead of a hand-maintained `void` list: the old list
-	// missed any `menus` change that kept the action count identical, and every
-	// content swap tore down + rebuilt the ResizeObserver and cancelled the
-	// pending measure frame.
+	// ONE content key, because a hand-maintained `void` list misses any `menus`
+	// change that keeps the action count identical — and every content swap has
+	// to tear down + rebuild the ResizeObserver and cancel the pending measure
+	// frame.
 	//
 	// What it does and does not cover, stated exactly: it joins action IDS, so
 	// it catches a `menus` change that adds or removes an action, and it does
@@ -311,7 +311,7 @@
 	// `ResizeObserver` is undefined the effect returns early and a label-only
 	// swap would leave the cached `bubbleW` stale. Widening the key to the
 	// labels and icons is the fix if that ever matters; quoting it as "catches
-	// any `menus` change" is not true, and this comment used to.
+	// any `menus` change" is not true.
 	const contentKey = $derived(
 		[
 			isLink,
@@ -409,10 +409,10 @@
 		} catch {
 			active = false;
 		}
-		// `adoptLinkMirror`, not two property assignments. The store used to
-		// export a `linkHref` setter and a `contextLinkHasLink` setter, which
-		// made this the module's THIRD writer to a field whose own docstring
-		// claims "two sources, two named writers" — and it took the opposite
+		// `adoptLinkMirror`, not two property assignments. A `linkHref` setter and a
+		// `contextLinkHasLink` setter here make this the module's THIRD writer to a
+		// field whose own docstring claims "two sources, two named writers" — and
+		// it takes the opposite
 		// policy from one of them: `syncHrefFromAnchor` deliberately does not
 		// clear when the anchor cannot be read, while this site wants
 		// `markHref`'s `''` to land on a torn-down editor. The verb puts the
@@ -535,10 +535,9 @@
 		// `valueFor`, not a hand-rolled re-test of `live.key` + element + extra:
 		// the store owns the "does this flash still belong to what the reader is
 		// looking at" rule, and this surface contributes only the half only it
-		// knows — its anchor element and that anchor's "extra" identity. The rule
-		// used to be spelled here AND in `Editor.svelte`'s bar while the store's
-		// own structurally-drift-proof copy had no production caller, so a fix
-		// could land in the shipped copies and miss the shared one.
+		// knows — its anchor element and that anchor's "extra" identity. Spelling
+		// the rule here AND in `Editor.svelte`'s bar is how a fix lands in the
+		// shipped copies and misses the shared one, so it lives in the store.
 		return (
 			copiedFlash.valueFor(actionId, (live) => {
 				if (live.el !== anchor.el) return false;
@@ -582,8 +581,8 @@
 		// console entry and a DECLINE is what reaches the announce below — which
 		// is the distinction the two arms of that block were written to make.
 		const ok = await settleActionResult(action.id, result);
-		// BOTH outcomes are gated, and the failure half was the one that was
-		// not. The live region is always-mounted (see `Editor.svelte`), so an
+		// BOTH outcomes are gated, and **the failure half is the one that is easy
+		// to forget.** The live region is always-mounted (see `Editor.svelte`), so an
 		// ungated write is spoken even after the bubble has moved on — and the
 		// only async result producer is a clipboard action, whose rejection
 		// (permission prompt, non-secure context) is genuinely later than the
@@ -608,13 +607,15 @@
 	/**
 	 * `runBubbleAction` as the surfaces call it: floated WITH its handler.
 	 *
-	 * The seventeenth pass fixed the INNER promise — `settleActionResult` never
-	 * rejects, which is why the `.then` above can be a bare `await` — and left
-	 * the OUTER one raw. `runBubbleAction` is `async`, so any synchronous throw
-	 * inside it becomes a rejected promise, and both callers passed it as
-	 * `() => runBubbleAction(...)` with nothing downstream: the rejection left
-	 * the module as an unhandled one. A floating surface has no status row, so
-	 * the whole cost was a console error on a button press.
+	 * Fixing the INNER promise — `settleActionResult` never rejects, which is why
+	 * the `.then` above can be a bare `await` — left the OUTER one raw.
+	 * `runBubbleAction` is `async`, so any synchronous throw inside it becomes a
+	 * rejected promise, and both callers passed it as
+	 * `() => runBubbleAction(...)` with nothing downstream: the rejection left the
+	 * module as an unhandled one. A floating surface has no status row, so the
+	 * whole cost was a console error on a button press. **Fixing a rejection seam
+	 * at the inner promise leaves the outer one untouched, and the outer one is
+	 * the one the event handler actually calls.**
 	 *
 	 * The throw is not reachable through the module's own code — every editor read
 	 * below is guarded — but two of the values are host-injected on an `internals`
@@ -635,10 +636,10 @@
 	<!-- Group wrapper for both bubble forms — the image alt-text form and the
 	     link form. Both bubble forms use it, so the wrapper is written once.
 
-	     It carries NO pointer handler, which is the fix. It used to
-	     `onpointerdown={(e) => e.stopPropagation()}` with a comment saying it
-	     "keeps the bubble's pointerdown-preventDefault from stealing focus
-	     while typing in the shared form" — and that half was already covered:
+	     It carries NO pointer handler, which is the fix: a
+	     `onpointerdown={(e) => e.stopPropagation()}` here looks like it "keeps the
+	     bubble's pointerdown-preventDefault from stealing focus
+	     while typing in the shared form", and that half is already covered:
 	     `BubbleShell`'s own `onpointerdown` returns early for any target
 	     matching `TEXT_FIELD_SELECTOR` (`input, textarea`), which is exactly
 	     what both forms' fields are. So the handler bought nothing and cost
@@ -657,8 +658,8 @@
 
 	     Which is the module's own recurring shape: a rule stated once and
 	     implemented twice, where the copy was the one that broke it. The rule
-	     now lives only in `BubbleShell`, which is where the behaviour it
-	     describes already was. -->
+	     lives only in `BubbleShell`, which is where the behaviour it
+	     describes sits. -->
 	<div class="ed-bubble-form" role="group" aria-label={label}>
 		{@render form()}
 	</div>
@@ -783,8 +784,8 @@
 				{@render paletteTrigger(pal.id, entry.action.label, pal.icon)}
 			{:else}
 				<!-- `copied` hoisted: it re-reads the editor selection and
-				     builds a string, and the loop body used to ask for it
-				     twice per action. Named `justCopied` so it does not
+				     builds a string, and a loop body asking for it
+				     twice per action is what this hoist avoids. Named `justCopied` so it does not
 				     shadow the component-level `copied` flash state.
 
 				     The name passed as `tip` (which IS this button's

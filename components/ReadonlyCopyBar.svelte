@@ -45,8 +45,8 @@
      confirmation, and a sighted user sees the label flip to a check for a
      moment.
 
-     It used to be `copyStatus ? COPY_MARKDOWN_DONE : COPY_MARKDOWN_LABEL`, which
-     contradicted the policy above and is the shape `ContextBubble.svelte`
+     Writing `copyStatus ? COPY_MARKDOWN_DONE : COPY_MARKDOWN_LABEL` here
+     contradicts the policy above and is the shape `ContextBubble.svelte`
      documents as a bug it fixed: the name change is announced by the focused
      button, and then AGAIN by the live region below. `COPY_MARKDOWN_DONE` also
      does not contain `COPY_MARKDOWN_LABEL`, so for the whole 1.5s flash the

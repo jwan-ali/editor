@@ -167,8 +167,8 @@ describe('pointerToCell', () => {
 	});
 
 	it('does not scan every cell when a working hit test misses', () => {
-		// The scan used to run whenever the hit test failed to produce a
-		// top-level cell, which is the NORMAL case for a `border-spacing` gap,
+		// Running the scan whenever the hit test fails to produce a
+		// top-level cell fires it in the NORMAL case: a `border-spacing` gap,
 		// a `<caption>`, tiptap's `.tableWrapper`, or a NESTED table (the hit
 		// is the inner `td`, so `indexOf(tableEl.rows, rowEl)` is -1). Each of
 		// those is a forced layout plus rows×cells `getBoundingClientRect`
@@ -564,8 +564,8 @@ describe('mergeOrSplit', () => {
 	 * A real merged (colspan) cell in the DOM plus a `$from`/`view` that
 	 * resolve to it, so `caretCellInfo` can actually answer for a collapsed
 	 * caret. Without this the mock's lookup returns null and the split path
-	 * can never be reached — the old test passed only because a tautological
-	 * `from === to` returned `true` when the probe gave up.
+	 * can never be reached — an assertion that passes only because a tautological
+	 * `from === to` returned `true` when the probe gave up pins nothing.
 	 */
 	function mergedCellContext() {
 		const table = document.createElement('table');
@@ -739,7 +739,7 @@ describe('mergeOrSplitEnabled', () => {
 	it('is false for a collapsed caret that resolves to no cell', () => {
 		// A caret the probe cannot place must read as "nothing to do", not
 		// "available" — that inverted answer is what the tautological
-		// `from === to` used to return when `caretCellInfo` gave up.
+		// `from === to` returned when `caretCellInfo` gave up.
 		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 2, 2))).toBe(false);
 	});
 });
@@ -805,7 +805,7 @@ describe('headerPressedState', () => {
 		expect(headerPressedState(table, 0, 1).row).toBeUndefined();
 		expect(headerPressedState(table, 9, 1).row).toBeUndefined();
 		expect(headerPressedState(table, 1, 0).column).toBeUndefined();
-		// A column PAST the grid is the case the column half used to get wrong:
+		// A column PAST the grid is the case the column half gets wrong unless
 		// it resolved no cell, and the missing cell fell through the
 		// `cell?.tagName !== 'TH'` test as "not a header", so a non-existent
 		// column announced `aria-pressed="false"`. The row half has always
@@ -832,8 +832,8 @@ describe('headerPressedState', () => {
 		// pin exactly. The reads are: 4 from `hasSpans` (one `cells` per row), 1
 		// from `cellIndices`' unmerged path, 2 from the row half's
 		// `cells.length` + `cells[i]`, and 2 from the column half before it
-		// breaks on the first non-header row. The old shape added a SECOND
-		// `hasSpans` — 13, not 9 — which is the whole finding: the cost scales
+		// breaks on the first non-header row. A SECOND
+		// `hasSpans` makes it 13, not 9 — which is the whole finding: the cost scales
 		// with rows x cells on a per-keystroke path.
 		const table = makeTable(4, 4);
 		document.body.appendChild(table);

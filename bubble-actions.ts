@@ -8,8 +8,8 @@
 // plus a stub editor that answered whatever the case was about — and the three
 // answers are independent, so a single mount carried one assertion.
 //
-// This is the same boundary `table-handle-actions.svelte.ts` was cut on, and the
-// 22nd pass's own statement of it: **what moves is what has no browser in it.**
+// This is the same boundary `table-handle-actions.svelte.ts` was cut on:
+// **what moves is what has no browser in it.**
 // `rowActions`, `headerState`, `actions` and `tableActions` stay in the component
 // — they are `$derived`s over state the component owns, and a `$derived` that
 // reads state it does not own does not belong in another module (the rule

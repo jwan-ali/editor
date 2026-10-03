@@ -20,8 +20,8 @@
 	/**
 	 * Where the current swatch is, as ONE selector for both halves.
 	 *
-	 * It used to be a runtime `querySelector` for `'[aria-checked="true"]'`
-	 * followed by a conditional fallback — which is the same question
+	 * A runtime `querySelector` for `'[aria-checked="true"]'` followed by a
+	 * conditional fallback is the same question
 	 * `MenuPanel` answered by CLASS (`.ed-item.is-on`), in a pair whose
 	 * comments both called the behaviour "the same contract". Two answers, and
 	 * the divergence was invisible because both happened to work.

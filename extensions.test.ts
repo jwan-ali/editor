@@ -51,9 +51,9 @@ function names(exts: { name: string }[]): string[] {
 // number is deliberate: it is a bound on a transform-cache state, not on any
 // assertion in this file.
 //
-// It also removes the file's order-sensitivity. Previously `-t 'client with
-// slash'` run on its own paid the load inside the 5s test budget; now it pays it
-// here, under 30s.
+// It also removes the file's order-sensitivity: `-t 'client with
+// slash'` run on its own would otherwise pay the load inside the 5s test budget,
+// while here it pays it under 30s.
 beforeAll(async () => {
 	await createClientExtensions({ withSlash: true });
 }, 30_000);

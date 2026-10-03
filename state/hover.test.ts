@@ -105,8 +105,8 @@ describe('hover tracker', () => {
 	});
 
 	it('a pointer RESTING on a link does not re-fire openMenu', () => {
-		// The timer callback used to `clearHover()`, which also nulled
-		// `hoverTargetEl` — so the next pointermove over the same link armed a
+		// A timer callback that calls `clearHover()` also nulls
+		// `hoverTargetEl` — so the next pointermove over the same link arms a
 		// fresh timer and the bubble was re-opened (forced layout + a new
 		// setMenu identity = a full bubble re-render) every showDelay for as
 		// long as the pointer stayed put.
@@ -196,7 +196,7 @@ describe('hover tracker', () => {
 	});
 
 	it('hit-tests through the container shadow root, not the ambient document', () => {
-		// `hitTest` used to hard-code a `null` container, which made the
+		// A hard-coded `null` container in `hitTest` makes the
 		// shadow-root seam unreachable: the ambient document's
 		// `elementFromPoint` returns the shadow HOST, the host is not contained
 		// by the link, and `under !== el && !el.contains(under)` suppressed the

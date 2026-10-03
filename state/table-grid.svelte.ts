@@ -45,8 +45,8 @@ function clampCell(v: number): number {
  * non-finite guard already argues the address should not be spelled twice in one
  * function; the same argument applies one level down to the selector.
  *
- * Exported because `TableGrid.svelte` needs it for its first-cell focus, and
- * re-deriving it there is how the hard-coded pair got there in the first place.
+ * Exported because `TableGrid.svelte` needs it for its first-cell focus, and a
+ * selector re-derived there is a selector that can drift from this one.
  */
 export function gridCellSelector(rows: number, cols: number): string {
 	return `[data-row="${rows}"][data-col="${cols}"]`;
@@ -80,7 +80,7 @@ export function createTableGridState(
 	// document. Nothing throws, nothing warns; the symptom is a table that
 	// appeared after the editor went away.
 	//
-	// It was reachable rather than theoretical: `TableGrid`'s cells are buttons
+	// Reachable rather than theoretical: `TableGrid`'s cells are buttons
 	// and the panel slot tears down asynchronously, so a keydown in the frame
 	// after the unmount is ordinary. `surface.test.ts` fences the SHAPE, because
 	// a behavioural test would have to win a race to observe it.
@@ -97,9 +97,9 @@ export function createTableGridState(
 	 * synchronously by calling `.focus()`. Each wrote a FRESH literal with the
 	 * same values, so every arrow press invalidated twice.
 	 *
-	 * A THIRD writer was the cell's `onmouseenter`, and it is the one the
-	 * docstring used to miss: it assigned through the public setter two lines
-	 * above the `onfocus` that calls this. `onfocus` has to re-enter the guard
+	 * A THIRD writer is the cell's `onmouseenter`, and it is the one a
+	 * components-only reading misses: it assigns through the public setter two
+	 * lines above the `onfocus` that calls this. `onfocus` has to re-enter the guard
 	 * because `focusCell` fires it after the store already moved; `mouseenter`
 	 * has no such reason at all, so its only effect for a pointer that returns
 	 * to the cell it just left — across the `.ed-tgrid-lbl` strip, or within the
@@ -118,14 +118,13 @@ export function createTableGridState(
 	 * reset to null is not a cursor position, and routing it through the
 	 * compare would invite a caller to "clear" by passing a value.
 	 *
-	 * Latched like `setHover`, which makes this the only exported writer in the
-	 * file that was not. To be precise about the cost, because the claim is easy
-	 * to overstate: there is NO observable consequence today. The write is only
+	 * Latched like `setHover`, so the family's invariant is uniform rather than
+	 * "most members". To be precise about the cost, because the claim is easy
+	 * to overstate: there is NO observable consequence. The write is only
 	 * ever `null` and `tableHover` is `$state.raw`, so re-assigning `null` over
 	 * `null` invalidates nothing — a behavioural test for the missing guard
-	 * passes against the unguarded code. The guard is here so the family's
-	 * invariant is uniform rather than "most members", and `surface.test.ts`
-	 * fences it on SHAPE for that reason.
+	 * passes against the unguarded code, which is why `surface.test.ts` fences
+	 * this one on SHAPE.
 	 *
 	 * The ordering constraint `destroy()` documents is unaffected — the guard
 	 * reads the latch, and `destroy()` calls this BEFORE `latch.close()`, so its
@@ -140,7 +139,7 @@ export function createTableGridState(
 	 * Insert the table for `cursor`, or for the pointer preview when the caller
 	 * names no cell.
 	 *
-	 * The parameter is the fix for a question the two-cursor rule already
+	 * The parameter settles a question the two-cursor rule already
 	 * answers everywhere ELSE. `TableGrid.svelte`'s `onclick` sits inside the
 	 * cell's own loop, so it knows exactly which cell the user activated — and
 	 * for a keyboard user that is the FOCUSED cell, because Enter/Space is
@@ -175,13 +174,13 @@ export function createTableGridState(
 		// names the public `tableHover` setter as the one path that can hand
 		// this a non-number, and this is the no-cursor arm — reachable from the
 		// keydown handler below, where the event target is not a cell. Passing
-		// `NaN` straight through is what `clampCell` was written for, but there
-		// it cost a `[data-row="NaN"]` selector that matches nothing; here it
-		// reaches `insertTable` as the actual arguments.
+		// `NaN` straight through is what `clampCell` is for, but the other arm's
+		// cost of it is a `[data-row="NaN"]` selector that matches nothing; here
+		// it reaches `insertTable` as the actual arguments.
 		const rows = clampCell(hover.rows);
 		const cols = clampCell(hover.cols);
-		// The one editor-mutating `.run()` in the state layer that was not
-		// guarded; a throw here escaped through Svelte's event dispatch with
+		// The one editor-mutating `.run()` in the state layer, and it is guarded
+		// above: a throw here escapes through Svelte's event dispatch with
 		// the panel already open and the preview gone.
 		try {
 			if (focusedChain(editor).insertTable({ rows, cols, withHeaderRow: true }).run() === false)
@@ -288,10 +287,10 @@ export function createTableGridState(
 		tableGridKeys,
 		/**
 		 * Release the preview and the bound element, then REFUSE every entry
-		 * point above. The shell's `destroy()` fanned out to
-		 * toolbar/bubble/tooltip/find/panel but hand-wrote this member's reset
-		 * instead — so this was the one state in `state/` with no disposer, and
-		 * the moment it grew a timer the shell would have had no place to
+		 * point above. The shell's `destroy()` fans out to
+		 * toolbar/bubble/tooltip/find/panel, so a member with a hand-written reset
+		 * here is the one state in `state/` with no disposer, and
+		 * the moment it grows a timer the shell has no place to
 		 * release it with no compile-time signal.
 		 *
 		 * LAST is the latch, and the order is the same one `panel.svelte.ts`

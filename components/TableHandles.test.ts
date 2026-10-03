@@ -624,9 +624,9 @@ describe('TableHandles.svelte', () => {
 	});
 
 	it('reclaims document focus when the editor prop has outrun the getter', async () => {
-		// `focusDocument` used to read `getEditor()` while the rest of the file
-		// reads `activeEditor()` (the `editor` prop, with the getter as
-		// fallback). The prop is the reactive edge — a bare `getEditor()` does
+		// `focusDocument` reads `activeEditor()` like the rest of the file
+		// (the `editor` prop, with the getter as
+		// fallback); a bare `getEditor()` is the trap. The prop is the reactive edge — a bare `getEditor()` does
 		// not re-run the subscription effect when the async instance resolves —
 		// so any window where the prop has resolved and the getter has not left
 		// focus dropping to <body> after every bubble close and every Escape.
@@ -734,7 +734,7 @@ describe('TableHandles.svelte', () => {
 		// The polarity contract. `targetBandRect` returns null for a handle
 		// whose row is gone (deleted, or an index past the grid), and every
 		// writer must treat that as "clear the preview". The handle-focus
-		// writer used to SKIP a null band and keep painting the previous row's
+		// writer that SKIPS a null band keeps painting the previous row's
 		// rect, so a keyboard user who tabbed onto a handle and then deleted
 		// that row was left with a translucent band over nothing.
 		const m = await mountHandles();

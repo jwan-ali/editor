@@ -69,9 +69,9 @@
 		 * whose `isTypingTarget` guard does not cover a button — so without a
 		 * handler on the SUBMIT button, closing the form also closed the bubble,
 		 * and a user who dismissed a dialog lost the selection bubble with it.
-		 * The old code had `onkeydown={closeOnEscape}` on every button and the
-		 * submit button was the one that mattered, which is exactly the kind of
-		 * load-bearing line a copied skeleton loses.
+		 * Putting `onkeydown={closeOnEscape}` on every button is exactly the kind
+		 * of load-bearing line a copied skeleton loses — the submit button is the
+		 * one that matters.
 		 */
 		actions
 	}: {
@@ -106,9 +106,9 @@
 	// thunk form reads `onclose` at press time, so a parent that swaps the
 	// callback is honoured.
 	//
-	// ONE handler for both rows, so the identity shim this used to need is gone:
+	// ONE handler for both rows, so no identity shim is needed:
 	// `{@render children(closeOnEscape)}` and `{@render actions(closeOnEscape)}`
-	// can hand the same function to both.
+	// hand the same function to both.
 	const closeOnEscape = escapeToClose(() => onclose());
 </script>
 

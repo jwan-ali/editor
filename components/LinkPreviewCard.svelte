@@ -65,9 +65,9 @@
 	</div>
 	<div class="ed-linkcard-actions">
 		{#each actions as action (action.id)}
-			<!-- PER ACTION. This used to read `isActionDisabled('open')`, which does
-			     not reference `action` — so it was loop-invariant and every button on
-			     the card inherited it, disabling `editLink` and `removeLink` (the
+			<!-- PER ACTION. Reading `isActionDisabled('open')` here does not
+			     reference `action` at all — so it is loop-invariant and every button on
+			     the card inherits it, disabling `editLink` and `removeLink` (the
 			     only in-place ways to fix or delete an unsafe link) and giving all
 			     four the same tip. Same predicate as the click guard, so the
 			     attribute and the guard cannot disagree. -->

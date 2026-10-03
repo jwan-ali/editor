@@ -105,7 +105,7 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 		if (!handlesEnabled()) return [];
 		const actions: ContextMenuAction[] = [];
 		for (const id of config.table.edit) {
-			// `bandSideOf`, the ONE band answer. The old two-list form had to keep
+			// `bandSideOf`, the ONE band answer. A two-list form has to keep
 			// `ROW_BAND_IDS` and `COLUMN_BAND_IDS` in step with each other and with
 			// `menus.table.edit`; a new band id meant editing three files.
 			if (bandSideOf(id) !== handle.side) continue;

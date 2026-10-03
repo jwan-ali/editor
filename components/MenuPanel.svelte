@@ -52,7 +52,7 @@
 	// container is not a queue of tab stops being torn down in the same keydown.
 	//
 	// Focus-on-open is `PanelShell`'s now (`focusSelector` + `focusKey`), because
-	// the shell already owns the node as a `$bindable` — this file used to keep a
+	// the shell already owns the node as a `$bindable` — this file does NOT keep a
 	// second `rootEl` binding purely to hand it over, and queried the current row
 	// by CLASS where `PalettePanel` queried it by ATTRIBUTE.
 	//
@@ -61,21 +61,20 @@
 	// blockType↔align swap destroys this component and creates another. It is
 	// passed because a direct consumer keeping one instance mounted across a slot
 	// swap should get the refocus, and because `PalettePanel` IS one block whose
-	// palette changes in place, so there the key does real work. (The comment this
-	// replaces argued the opposite — that the element persisted — and was wrong;
-	// see docs/details/editor-audit-history.md.)
+	// palette changes in place, so there the key does real work. The comment this
+	// replaces argued the opposite — that the element persisted — and was wrong.
 	//
 	// The selector falls back to the roving tab stop when nothing is checked (an
 	// `activeKey` the item list does not contain). Both siblings have one.
 	const FOCUS_SELECTOR = '.ed-item.is-on, .ed-item[tabindex="0"]';
 </script>
 
-<!-- The role spread across popups is deliberate — see docs/editor.md,
-     "Accessibility conventions". A populated list is role="menu" (a pure
+<!-- The role spread across popups is deliberate — see
+     docs/details/editor-accessibility.md. A populated list is role="menu" (a pure
      command list); the empty state is role="dialog", because a menu may only
      contain menuitems and its empty state is a status. One shell, one role
-     expression: the two branches used to render the whole panel twice, so the
-     chrome (class, label, bind, positioning) had two homes.
+     expression: rendering the whole panel in each branch gives the
+     chrome (class, label, bind, positioning) two homes.
 
      The live region is a SIBLING of the panel, not a child of it, and both
      halves of that are load-bearing. Inside, it is an illegal direct child of

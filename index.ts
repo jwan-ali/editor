@@ -10,8 +10,8 @@
 // DOM-bearing import; everything else is a constant/helper/type or a
 // `helpers`-injected server conversion.
 //
-// **This barrel pulls no tiptap package at load time.** It used to, by two
-// routes, and both are gone: the extension factories now read
+// **This barrel pulls no tiptap package at load time.** Both routes that used
+// to break that are closed: the extension factories read
 // `@tiptap/core` through their own `import()` (`extensions.ts`'s `loadCore`),
 // and `SafeLink` moved to `internals.ts` — a host composing its OWN extension
 // set is rewiring the editor, which is what that seam is for, and every host
@@ -31,7 +31,7 @@ export type { EditorFns, HostProps } from './types';
 // `./constants` and every `@tiptap` import in it is `import type`.
 export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
 // Import `SAFE_PROTOCOLS` and `FILE_PROTOCOL` from here (or `./constants` for
-// new code), not via `safe-link`, which is tiptap-backed and now lives on
+// new code), not via `safe-link`, which is tiptap-backed and lives on
 // `internals` along with `SafeLink` itself.
 export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';
 export { safeFilenameBase, MAX_FILENAME_BYTES } from './filename';

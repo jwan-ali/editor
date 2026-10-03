@@ -136,10 +136,10 @@ describe('table-grid state', () => {
 	it('an arrow key with no cell under it is NOT consumed', () => {
 		// A handler that consumes a key it did not act on takes it from the
 		// browser and from every other listener for nothing. `preventDefault()`
-		// used to sit ABOVE the `if (!cell)` guard, so a keydown landing between
+		// above the `if (!cell)` guard swallows a keydown landing between
 		// cells (a displaced panel's unmount, a press on the panel's own chrome)
-		// was swallowed having moved nothing — the defect `handleMenuKeys` was
-		// fixed for one file over.
+		// having moved nothing — the defect `handleMenuKeys` is
+		// fixed for in one file over.
 		const s = createTableGridState(
 			() => null,
 			vi.fn(),
@@ -259,10 +259,10 @@ describe('table-grid state', () => {
 	});
 
 	it('destroy releases the preview and the bound element', () => {
-		// The shell's `destroy()` used to hand-write `tableGrid.tableHover = null`
-		// because this was the one state in `state/` with no disposer — so a
-		// future timer here would have had nowhere to be released, and nothing
-		// would have said so until it leaked at runtime.
+		// Hand-writing `tableGrid.tableHover = null` in the shell's `destroy()`
+		// gives this state no disposer of its own — so a
+		// timer here has nowhere to be released, and nothing
+		// says so until it leaks at runtime.
 		const s = createTableGridState(
 			() => null,
 			vi.fn(),

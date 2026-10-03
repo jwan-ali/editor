@@ -44,9 +44,8 @@
  * `editor.extensionManager.plugins[i].keymap.getHandler(key)`. It does not
  * work: no plugin in the assembled set exposes a `keymap` key at its top level,
  * so the loop registered nothing and only the "non-empty keymap" floor stood
- * between a green suite and a fence that had stopped reading — which is the
- * failure this module's 16th–18th passes are about. Replaced with something
- * that cannot have that failure mode.
+ * between a green suite and a fence that had stopped reading. Replaced with
+ * something that cannot have that failure mode.
  *
  * What is here presses the key on a REAL editor and asserts the DOCUMENT
  * changed in the way the button is labelled. That needs no private API, and it
@@ -385,8 +384,7 @@ describe('every advertised binding actually does something', () => {
 		// The closing balance, and the reason the file can be trusted when a row
 		// is added: a new shortcut is either pressed here, named in
 		// `DISPATCHED_ELSEWHERE`, or this fails. Without it the fence would
-		// quietly cover only the rows that existed when it was written — which is
-		// the 18th pass's shape for a fence.
+		// quietly cover only the rows that existed when it was written.
 		const covered = [...Object.keys(CANONICAL), ...DISPATCHED_ELSEWHERE];
 		expect([...Object.keys(SHORTCUTS)].sort()).toEqual(covered.sort());
 	});

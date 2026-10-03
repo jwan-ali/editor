@@ -35,8 +35,8 @@ describe('hasSafeContentAttributes', () => {
 		// `internals.ts` exports this as the supported seam for a host with a
 		// custom image path, which is exactly where it gets pointed at
 		// `JSON.parse(hostJson)` — so a malformed document has to come back as
-		// `false`. It used to throw: no shape guard, so `(node.content ?? [])
-		// .every(...)` blew up on a non-array `content` and on a null child.
+		// `false`. Without a shape guard `(node.content ?? [])
+		// .every(...)` blows up on a non-array `content` and on a null child.
 		//
 		// The sibling walker in the DOCX exporter (`isContentNode`) already
 		// answered these with `false`, and two walkers over the same trees must
@@ -144,7 +144,7 @@ describe('hasSafeContentAttributes', () => {
 		// The two are one call reading `isSafeHref` today, which quietly meant
 		// the audit rejected `data:` while the render side accepted it. The KB
 		// save validator's rejection of inline base64 images depends on that
-		// split (content.test.ts pins it), so it is now two named predicates.
+		// split (content.test.ts pins it), so it is two named predicates.
 		const dataUrl = 'data:image/png;base64,AAA';
 		// Render: allowed (inert, and the DOCX embedding path needs it).
 		expect(isSafeImageSource(dataUrl)).toBe(true);
@@ -292,7 +292,8 @@ describe('hasSafeContentAttributes', () => {
 		// past the cap, which is the only depth at which the two orderings differ.
 		// Burying it deeper would not do: the walk stops at the first node past the
 		// cap, so anything below that is never visited either way, and the test
-		// would pass against the OLD ordering while asserting nothing.
+		// would pass against an ordering that walks past the cap while asserting
+		// nothing.
 		//
 		// The pair is a CONTROLLED comparison — same depth, same node type, the only
 		// difference being whether the innermost node's `content` is a valid array.
@@ -357,9 +358,9 @@ describe('MAX_CONTENT_WALK_DEPTH', () => {
 		// Two depth-capped walkers over the same trees, and the comment in
 		// `safe-content.ts` says to keep the NUMBERS aligned (the policies
 		// differ deliberately: this one fails closed, the exporter truncates).
-		// The number used to be a private literal in the exporter, which this
-		// test scraped out of the source text — so the two could still drift,
-		// and the comparison operators could too. The exporter now imports the
+		// A number that lives as a private literal in the exporter, which a
+		// test can only scrape out of the source text, lets the two drift,
+		// and the comparison operators can drift too. So the exporter imports the
 		// constant, which makes drift impossible; what is left to pin is that
 		// it really does import it rather than re-deriving a local.
 		// Resolved against the repo root, not `import.meta.url` (which vitest
@@ -370,8 +371,8 @@ describe('MAX_CONTENT_WALK_DEPTH', () => {
 			'utf8'
 		);
 		expect(source).toMatch(/MAX_CONTENT_WALK_DEPTH/);
-		// It used to re-alias it to a local `MAX_CONTENT_DEPTH`, and this fence
-		// existed to make sure the alias stayed an alias rather than a second
+		// Re-aliasing it to a local `MAX_CONTENT_DEPTH` needs a fence to make
+		// sure the alias stayed an alias rather than a second
 		// number. A second NAME for a value the whole module shares is the same
 		// shape of hazard as a second number, so the alias is gone and the
 		// walkers read the imported one directly — three sites, all the same
@@ -429,10 +430,10 @@ describe('attribute TYPE is part of the gate', () => {
 });
 
 describe('the depth cap skips the whole attribute audit, not just URLs and colours', () => {
-	// The cap's docstring used to say it "only weakens the URL/colour audit".
-	// Alignment is audited too, and `textAlign` was the one audited attribute
-	// with no render-time backstop, so past the cap the walk really was the
-	// whole boundary. Both halves of that are now true, and each needs a test
+	// The cap's docstring must NOT say it "only weakens the URL/colour audit".
+	// Alignment is audited too, and `textAlign` is the one audited attribute
+	// with no render-time backstop, so past the cap the walk really is the
+	// whole boundary. Both halves of that are true, and each needs a test
 	// that would fail if it stopped being.
 	const nest = (depth: number, inner: unknown) => {
 		let n = inner;

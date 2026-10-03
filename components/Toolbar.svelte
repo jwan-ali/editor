@@ -17,8 +17,8 @@
 	// getters, passed as two separate positional arguments at 14 call sites.
 	// Nothing linked the two, so renaming a key in one was silent and the
 	// button then showed the wrong `kbd` next to a wrong `aria-keyshortcuts`.
-	// The paired shape the old comment claimed to mirror, `BLOCK_TYPES[].keys`,
-	// is itself gone: those rows advertised `Alt+0..4`, which nothing bound, so
+	// Do not mirror `BLOCK_TYPES[].keys` here: those rows advertised `Alt+0..4`,
+	// which nothing bound, so
 	// a row may carry `keys` only once the keymap actually registers it.
 	export const SHORTCUTS = {
 		UNDO: ['Z'],
@@ -178,16 +178,17 @@
 		// `isRovingNavKey`, the shared key-set + modifier exemption from
 		// `roving.ts` — this file already delegates the roving math itself
 		// (`focusEdge` + `roveFocus`), and hand-rolling the key list next to
-		// that is how the two drift. The old enumeration named the four arrows
+		// that is how the two drift. An enumeration naming the four arrows
 		// and both Home/End explicitly.
 		if (!isRovingNavKey(e)) return;
 		const root = e.currentTarget as HTMLElement | null;
 		if (!root) return;
 		e.preventDefault();
 		// `roveButtonsFromEvent`, which owns BOTH the item filter and the origin
-		// rule. This handler used to spell the origin itself —
-		// `(e.target as Element | null) ?? composedActiveElement()` — byte-identical
-		// to `handleMenuKeys` in `roving.ts`, under a comment citing that file. Two
+		// rule. Spelling the origin here —
+		// `(e.target as Element | null) ?? composedActiveElement()` — is
+		// byte-identical to `handleMenuKeys` in `roving.ts`, and a comment citing
+		// that file does not make them one. Two
 		// copies of the origin rule, and the comment described behaviour the
 		// operator did not have: at a shadow boundary `e.target` is the retargeted
 		// HOST (non-null), so the composed fallback never ran and every arrow press
@@ -244,8 +245,8 @@
 	busy?: boolean;
 	/**
 	 * The icon, when it is not a single Component. The Image button is the only
-	 * control that swaps its glyph (a spinner while uploading), and it used to be
-	 * a hand-copied `TipWrap` + `.ed-tbb` + `aria-label` block for that reason —
+	 * control that swaps its glyph (a spinner while uploading), and a hand-copied
+	 * `TipWrap` + `.ed-tbb` + `aria-label` block for it would be
 	 * a second home for the whole button contract, in the one file where that
 	 * contract is most worth having in one place. A snippet keeps the swap and
 	 * the sharing; the alternative (a `busy` prop on `toolButton` and a special

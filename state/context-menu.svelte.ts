@@ -57,10 +57,10 @@ type SelectionGeometry = {
  * `setMenu`'s `replacesTarget` (inverted), `runMenuAction`'s `finish`, the
  * editLink reseed, and `ContextBubble.runBubbleAction`'s flash guard — gating
  * two halves of a single invariant (reset the subordinate forms / keep the bubble
- * open). Three of the four once dropped the `type` half. That is safe today only
- * because a DOM element is either an `<a>` or an `<img>`, never both, so the
- * looser form happens to agree; a divergence is silent, with the bubble closing
- * or the flash not firing and no log line either way.
+ * open). **Drop the `type` half and nothing fails** — it happens to agree today
+ * only because a DOM element is either an `<a>` or an `<img>`, never both. That is
+ * not a safety margin: a divergence is silent, with the bubble closing or the
+ * flash not firing and no log line either way.
  *
  * Parameterized on the identity fields rather than the whole target, so a
  * caller holding only an anchor element — the editLink reseed, asking "is the
@@ -111,9 +111,9 @@ function sameContextMenu(current: ContextMenuTarget | null, next: ContextMenuTar
 
 export type ContextMenuTarget = {
 	/** The bubble only ever targets link/image (hover + readonly click) or
-	 * text (selection). The caret-triggered `'table'` bubble was replaced by the
-	 * Notion-style handles (TableHandles.svelte) — the widened
-	 * MenuTargetType survives only in the action registry's ctx shape. */
+	 * text (selection). There is no `'table'` target: the table UI is the
+	 * Notion-style row/column handles (TableHandles.svelte), so the widened
+	 * `MenuTargetType` survives only in the action registry's ctx shape. */
 	type: 'text' | 'link' | 'image';
 	x: number;
 	y: number;
@@ -206,8 +206,8 @@ export function createContextMenuState(opts: {
 	//
 	// It then grew a THIRD writer, outside this file — `ContextBubble` assigning
 	// through an exported setter, with the OPPOSITE clear-on-teardown policy — so
-	// the count was nine and "named writers" had stopped being checkable. That
-	// write, and the sibling `contextLinkHasLink` write beside it, are now one
+	// a count that lives only in a comment stops being checkable. That
+	// write, and the sibling `contextLinkHasLink` write beside it, are one
 	// verb: `adoptLinkMirror`, with the policy in the module.
 	//
 	// `linkHref` is deliberately NOT reset by the `setMenu` funnel, and that is
@@ -275,9 +275,8 @@ export function createContextMenuState(opts: {
 	// come from a keydown has to hand the caret back.
 	let bubbleFocused = false;
 	// Teardown latch, declared with the rest of the module state rather than
-	// next to the refresh coalescer below: `announce` reads it, and a reader
-	// hitting a TDZ-looking reference 200 lines above its declaration is a
-	// trap this file has already paid for once.
+	// next to the refresh coalescer below: `announce` reads it, and a
+	// TDZ-looking reference 200 lines above its declaration reads as one.
 	const latch = createLatch();
 	// Generation guard for the shared link form (same pattern as find's
 	// openEpoch): open A → quickly open B must not let A's tick reseed B.
@@ -421,12 +420,12 @@ export function createContextMenuState(opts: {
 		// prior bubble, which is the panel-slot toolbar link form sitting
 		// open behind it. Reads the pre-write `noPriorBubble` for the same
 		// reason `replacesTarget` does — after the `contextMenu = menu` below this
-		// is always false. (The old cross-reference here was a bare line number,
-		// and it had drifted by more than a hundred lines: a line number is not a
-		// reference that survives an edit, and this is the one a reader is most
-		// likely to trust, since it documents an ordering invariant.)
-		// `replacesTarget` IS in this condition, and it reads like the duplicate it
-		// used to be: the branch above already ran the full reset. It is here as a
+		// is always false. **Name the symbol, never a line number:** a line number
+		// is not a reference that survives an edit, and this is the reference a
+		// reader is most likely to trust, since it documents an ordering
+		// invariant.
+		// `replacesTarget` IS in this condition and reads like the duplicate it is:
+		// the branch above already ran the full reset. It is here as a
 		// RE-ASSERTION, and the one case it earns is a rewiring host — a close hook
 		// on the panel slot that calls this module's exported `openLinkForm` sets
 		// `contextLinkOpen = true` synchronously, between the two blocks, and this
@@ -738,8 +737,8 @@ export function createContextMenuState(opts: {
 	 *
 	 * `null` in either slot is a specific answer, not a default: a null
 	 * `textGeometry` (the view could not produce one) is a CLOSE for a text
-	 * bubble — the same answer the old `catch { return false }` gave, now named
-	 * at the read that failed — while a null `anchorRect` on the element path
+	 * bubble — named at the read that failed, rather than swallowed by a
+	 * `catch { return false }` at the call — while a null `anchorRect` on the element path
 	 * means the caller had nothing to measure and the answer is the permissive
 	 * one the tail returns.
 	 */
@@ -767,8 +766,8 @@ export function createContextMenuState(opts: {
 	 * allocate two arrays plus two `Set`s and re-run the registry lookup) and
 	 * `contentKey` (four `map`/`join` results). Sub-pixel scroll and resize
 	 * frames produce an identical shape, so they paid all of that for nothing.
-	 * The rendered position is unaffected: below the epsilon the old value was
-	 * already within a half-pixel of the new one. */
+	 * The rendered position is unaffected: below the epsilon the two values are
+	 * already within a half-pixel of each other. */
 	function movedTo(next: { x: number; y: number; below: boolean }): boolean {
 		return (
 			Math.abs(next.x - contextMenu!.x) > REPOSITION_EPSILON_PX ||
@@ -809,10 +808,9 @@ export function createContextMenuState(opts: {
 		// No anchor element for a non-text target. Unreachable from the shipped
 		// wiring — `openContextMenu` sets `activeContextEl` for both link and
 		// image, and a text target went to `repositionTextBubble` above — but the
-		// container check is NOT skipped for it. It used to run before this
-		// branch, so folding the rect read inward must not take the
-		// container-clipping test with it: a bubble whose container had gone away
-		// closed, and still does.
+		// container check is NOT skipped for it, and must not be: folding the rect
+		// read inward is only safe if the container-clipping test comes with it,
+		// or a bubble whose container has gone away stops closing.
 		if (!anchorIsVisible(null, null)) setMenu(null);
 	}
 
@@ -919,8 +917,8 @@ export function createContextMenuState(opts: {
 			if (opts.getReadonly()) return false;
 			if (action.hook === 'editLink') {
 				// Caret first, form second: the form seeds from the selection,
-				// so moving before opening makes the seed post-move correct
-				// (the old order opened first and re-seeded after).
+				// so moving before opening is what makes the seed post-move
+				// correct. Opening first means re-seeding after the move instead.
 				try {
 					const pos = editor.view.posAtDOM(menu.el, 0);
 					if (typeof pos !== 'number' || focusedChain(editor).setTextSelection(pos).run() === false)
@@ -1021,16 +1019,15 @@ export function createContextMenuState(opts: {
 			if (registered && action === registered) {
 				result = runContextAction(editor, action.id, ctx);
 			} else {
-				// Through `actionAllowedInReadonly`, not `!action.readonlySafe`. This
-				// was the FOURTH spelling of the readonly gate and the only one of
-				// the four that skipped the seam — its own docstring enumerates the
-				// other three and warns that "a fourth spelling is a fourth place to
-				// forget the flag". The difference is not cosmetic: the seam is a
-				// STRICT `=== true` and this was a truthiness test, so a host
-				// registering an action with `readonlySafe: 1` from plain JS had it
-				// dispatched HERE, refused by `runContextAction` on the registered
-				// path, and dropped at render by `resolveMenuActions` — three
-				// answers to one question, from one module.
+				// Through `actionAllowedInReadonly`, not `!action.readonlySafe`. The
+				// seam's docstring enumerates three other spellings of this gate and
+				// warns that "a fourth spelling is a fourth place to forget the flag".
+				// The difference is not cosmetic: the seam is a STRICT `=== true` and a
+				// truthiness test is not, so a host registering an action with
+				// `readonlySafe: 1` from plain JS has it dispatched HERE, refused by
+				// `runContextAction` on the registered path, and dropped at render by
+				// `resolveMenuActions` — three answers to one question, from one
+				// module.
 				if (editor.isEditable === false && !actionAllowedInReadonly(action)) return false;
 				result = action.run?.({ editor, ...ctx });
 			}
@@ -1047,9 +1044,10 @@ export function createContextMenuState(opts: {
 		// A REJECTION is a fault, not a decline, so it is logged — the same
 		// `settleActionResult` ladder `actions.ts`'s `runContextAction` uses, shared
 		// string and all, so both dispatch surfaces and both timings report in one
-		// dialect. It used to be spelled out here byte-for-byte, which is how four
-		// sites ended up in three dialects: two logged, one awaited raw with no
-		// handler at all, and one swallowed it in a bare `catch`. `finish` is the
+		// dialect. **Spelled out a second time here it drifts:** a rule applied at
+		// four sites is four chances to apply it three times, and the two
+		// spellings that matter most are a raw `await` with no handler at all and a
+		// bare `catch` that swallows it. `finish` is the
 		// `onOk` continuation, so it runs on the resolved path only — a rejection
 		// must not close the bubble.
 		return settleActionResult(action.id, result, finish);
@@ -1066,8 +1064,7 @@ export function createContextMenuState(opts: {
 	 * selection's text (bubble actions act on the target under the bubble);
 	 * `accumulate` keeps drafts already typed into the form, falling back to the
 	 * selection's own href/text (the toolbar form and the preview card's
-	 * Edit survive re-opens that way — the historical behavior of the
-	 * $effect this replaces).
+	 * Edit survive re-opens that way).
 	 *
 	 * **Resolves `true` only if THIS open won and the form is live.** The
 	 * supersede check is inside rather than left to a caller reading
@@ -1140,15 +1137,16 @@ export function createContextMenuState(opts: {
 		// The supersede check lives HERE, next to the `++linkFormEpoch` that
 		// took the ticket, and that placement is the whole fix.
 		//
-		// The `editLink` caller used to read the ticket back out of the mutable
-		// field right after the call — `const promise = openLinkForm(...); const
-		// epoch = linkFormEpoch;` — which is only the right ticket if the callee
-		// got past its own guards and reached the increment. It has TWO early
-		// returns above it (`destroyed`, `getReadonly()`), so on either the
-		// caller silently inherited the PREVIOUS open's ticket; if that earlier
-		// open was itself still awaiting its tick it had already set
-		// `contextLinkOpen`, so the caller's own `!contextLinkOpen` and
-		// `sameContextTarget` guards could both pass for the wrong open and A's
+		// A caller that reads the ticket back out of the mutable field
+		// right after the call — `const promise = openLinkForm(...); const
+		// epoch = linkFormEpoch;` — is only reading the right ticket if this
+		// callee got past its own guards and reached the increment. There are
+		// TWO early returns above it (`destroyed`, `getReadonly()`), so on
+		// either one the caller silently inherits the PREVIOUS open's ticket;
+		// if that earlier open is itself still awaiting its tick it has
+		// already set `contextLinkOpen`, so the caller's own
+		// `!contextLinkOpen` and
+		// `sameContextTarget` guards can both pass for the wrong open and A's
 		// href plus anchor text would land in B's form. The correctness of a
 		// guard rested on an ordering invariant that existed only in a comment
 		// and was one inserted `return` from breaking.
@@ -1313,11 +1311,10 @@ export function createContextMenuState(opts: {
 		 * The ONE external write to the link mirror, and it is a verb rather
 		 * than a setter for the reason the two writers above disagree.
 		 *
-		 * `ContextBubble.closeEditForm` used to assign `bubble.linkHref` and
-		 * `bubble.contextLinkHasLink` through exported setters — which made the
-		 * module's own "two sources, two named writers" claim three, with the
-		 * third living outside the file that documents them and taking the
-		 * OPPOSITE policy: `syncHrefFromAnchor` deliberately does not clear when
+		 * A bare property assignment would make the module's own "two sources,
+		 * two named writers" claim three, with the third living outside the
+		 * file that documents them and free to take the OPPOSITE policy:
+		 * `syncHrefFromAnchor` deliberately does not clear when
 		 * the anchor cannot be read, while this site WANTS `markHref`'s `''` to
 		 * land when the editor tore down. A bare property handed the caller a
 		 * policy question this module has already answered twice, in two
@@ -1399,13 +1396,15 @@ export function createContextMenuState(opts: {
 			// through `setMenu` means the subordinate resets cannot be bypassed
 			// here either.
 			//
-			// It did NOT, in fact: `destroy()` still reset `contextLinkOpen`,
-			// `contextImageAltOpen` and `contextLinkHasLink` by hand a few lines
-			// above, and `setMenu(null)` resets all three. The duplicate was
-			// invisible because `context-menu.test.ts` asserts those three are
-			// false after `destroy()` — an assertion the hand-written copy
-			// satisfied on its own, so deleting the funnel's subordinate reset
-			// would have kept the test green. That is the same vacuity the test's
+			// Writing the reset by hand here is not an option even though it
+			// looks available: `destroy()` can reset `contextLinkOpen`,
+			// `contextImageAltOpen` and `contextLinkHasLink` a few lines above,
+			// and `setMenu(null)` resets all three. **A hand-written copy is
+			// invisible to a test that asserts the flags are false**, which is
+			// exactly what `context-menu.test.ts` does after `destroy()` — so a
+			// duplicate satisfies the assertion on its own and the funnel's
+			// subordinate reset can be deleted with the suite green. That is the
+			// same vacuity the test's
 			// own comment records one field over, for `contextMenuEl`. The three
 			// are gone from here: the funnel is the only writer, and now the test
 			// actually pins that.
@@ -1430,9 +1429,9 @@ export function createContextMenuState(opts: {
 			// All FOUR, not three: `contextLinkTextInput` is bound too, in two
 			// places (`ContextBubble.svelte` and `Editor.svelte`, for the two
 			// surfaces that host the link form), and a fifth field added later would
-			// fail the same way — silently, since the test binds the same four. It
-			// was missed because the list was written from the components rather than
-			// from the `bind:` sites.
+			// fail the same way — silently, since the test binds the same four. A
+			// list written from the COMPONENTS rather than from the `bind:` sites
+			// is how one is missed.
 			contextMenuEl = null;
 			contextLinkInput = null;
 			contextLinkTextInput = null;
@@ -1468,9 +1467,9 @@ export function createContextMenuState(opts: {
 
 /** The store — `ContextMenuState` like every other `create*(…)` return in the
  * `state/` family, and `ContextMenuTarget` above is the bubble descriptor it
- * holds. The data shape used to own the `State` name, which forced this one to
- * be called `ContextMenuStore`; that collision then leaked into `internals.ts`,
- * which could re-export the return type but not the descriptor `createHoverTracker`
- * requires — so a rewiring host had to deep-import this module, the exact thing
- * the seam exists to prevent. Both names ship from `internals.ts` now. */
+ * holds. The name is `ContextMenuState` and NOT `ContextMenuStore` because the
+ * data shape above already owns `State`: a collision leaks into `internals.ts`,
+ * which can then re-export the return type but not the descriptor
+ * `createHoverTracker` requires — and a rewiring host deep-importing this
+ * module is the exact thing the seam exists to prevent. */
 export type ContextMenuState = ReturnType<typeof createContextMenuState>;

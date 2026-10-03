@@ -8,7 +8,7 @@
 	 *
 	 * `LinkForm` is rendered in two places — the toolbar's `link` panel in
 	 * `Editor.svelte` and the bubble's Edit form in `ContextBubble.svelte` — and
-	 * each used to write the same eight lines, including FOUR two-way `bind:`
+	 * each writing the same eight lines, including FOUR two-way `bind:`
 	 * targets that have to stay in step with `LinkForm`'s `$bindable`
 	 * destructuring. Only two things actually differ between them (`href`'s
 	 * expression and the bubble-only `variant`/`onclose`), so the six identical
@@ -17,10 +17,9 @@
 	 * permanently stale — no type error, because every one of the four defaults
 	 * to `''`/`null`.
 	 *
-	 * That is not hypothetical. `contextLinkTextInput` is bound in BOTH callers,
-	 * and it was missing from `createContextMenuState`'s teardown list — the
-	 * list was written from the components rather than from the `bind:` sites,
-	 * which is the axis that hid it. One wrapper makes the list one line, and
+	 * `contextLinkTextInput` is bound in BOTH callers, and a list written from
+	 * the COMPONENTS rather than from the `bind:` sites misses it — which is the
+	 * axis that hides one. One wrapper makes the list one line, and
 	 * the store's `destroy()` release is then in step with it by construction.
 	 */
 	let {

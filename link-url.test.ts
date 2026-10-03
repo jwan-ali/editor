@@ -42,9 +42,9 @@ describe('normalizeUrl', () => {
 
 	// ReDoS guards. `normalizeUrl` runs on every keystroke of the link form's
 	// URL field and once per link token of an imported markdown document, so
-	// both shape heuristics must stay linear. The mailto pattern used to allow
-	// ~2^k decompositions of a k-dot run (4.5s at 61 chars); the bare-domain
-	// pattern backtracks quadratically. The assertions are a wall-clock budget
+	// both shape heuristics must stay linear: a mailto pattern that allows
+	// ~2^k decompositions of a k-dot run takes 4.5s at 61 chars, and a
+	// bare-domain pattern that backtracks quadratically is no better. The assertions are a wall-clock budget
 	// rather than an exact time so they are not flaky on a loaded CI box — the
 	// old code blew past this by five orders of magnitude.
 	describe('pathological inputs stay fast', () => {
@@ -346,8 +346,8 @@ describe('isHttpOrRootRelativeUrl', () => {
 });
 
 describe('isSafeHref / normalizeUrl agreement', () => {
-	// The two used to disagree on values that `String.prototype.trim()` strips
-	// but the C0/DEL parser view does not: `isSafeHref('\uFEFF')` was true while
+	// The two must agree on values that `String.prototype.trim()` strips
+	// but the C0/DEL parser view does not: `isSafeHref('\uFEFF')` is true while
 	// `normalizeUrl('\uFEFF')` was '', so a value could clear the gate and still
 	// normalize to an empty destination (which is how the image renderer ended
 	// up emitting `![](<>)`). `isSafeHref` now rejects what trims away.
@@ -374,7 +374,7 @@ describe('safeHrefOrNull', () => {
 		expect(safeHrefOrNull('my notes/page')).toBe('my notes/page');
 	});
 	it('coerces non-string input the way the parsers already did', () => {
-		// The call sites used to write `String(token.href ?? '')` themselves, so
+		// Call sites that write `String(token.href ?? '')` themselves need this, so
 		// the coercion is preserved: a stored non-string attr becomes its
 		// string form and then faces the ordinary gate.
 		expect(safeHrefOrNull(undefined)).toBe(null);
@@ -549,7 +549,7 @@ describe('a spaced filename is left verbatim, not space-stripped', () => {
 	});
 
 	it('the unspaced filename and the relative path are unchanged', () => {
-		// The two cases the old tests fenced, so the fix is shown to be narrow.
+		// Two neighbouring cases that must not move, so the fix is shown to be narrow.
 		expect(normalizeUrl('notes.md')).toBe('notes.md');
 		expect(normalizeUrl('my notes/page')).toBe('my notes/page');
 		expect(normalizeUrl('example.com/a b')).toBe('https://example.com/ab');

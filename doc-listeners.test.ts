@@ -10,8 +10,8 @@ import { createPanelState } from './state/panel.svelte';
 import { createContextMenuState } from './state/context-menu.svelte';
 import { createTooltipState } from './state/tooltip.svelte';
 
-// The bundle previously lived as two hand-mirrored add/remove blocks in
-// Editor.svelte; these tests pin that what was attached is what gets removed
+// The bundle replaces the two hand-mirrored add/remove blocks that
+// Editor.svelte carried; these tests pin that what was attached is what gets removed
 // (fire → detach → fire again → no reaction).
 
 function makeDeps() {
@@ -240,7 +240,7 @@ describe('attachDocListeners', () => {
 });
 
 describe('no hand-mirrored listener pairs outside the abort-signal shape', () => {
-	// The module's 28 `addEventListener` calls are now five `AbortController`s
+	// The module's 28 `addEventListener` calls belong to five `AbortController`s
 	// (`doc-listeners`, `mount-editor`, the code-language menu,
 	// `ContextBubble`'s effect, `upload`'s picker) plus the one pair per
 	// `listenOnVisualViewport` call, which is the seam that owns its own
@@ -305,7 +305,7 @@ describe('no hand-mirrored listener pairs outside the abort-signal shape', () =>
 		// module that never registered anything, so the positive count is asserted
 		// here — and comments are blanked first, because
 		// `state/upload.svelte.ts` NAMES `new AbortController()` in a comment
-		// explaining a construction that no longer exists, which is precisely the
+		// explaining a construction the code does not have, which is precisely the
 		// kind of line a text count picks up as one.
 		//
 		// EIGHT runtime controllers, and the composition is the point.
@@ -323,7 +323,7 @@ describe('no hand-mirrored listener pairs outside the abort-signal shape', () =>
 		//
 		// The count is a NON-VACUITY FLOOR, and it is the only thing that stops this
 		// fence passing by absence — a `removeEventListener` fence whose walk
-		// returned nothing reports nothing, which is the 16th pass's shape. It has
+		// returns nothing reports nothing. It has
 		// now caught two real additions, which is the argument for keeping a
 		// number in a file about listener hygiene: both arrived as ordinary
 		// features and neither author would have thought to update it.

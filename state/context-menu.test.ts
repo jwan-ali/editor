@@ -44,8 +44,8 @@ describe('context-menu state', () => {
 	});
 
 	it('destroy releases the bubble, its anchor and both form flags', () => {
-		// `destroy()` used to hand-write the flags and stop there, leaving
-		// `contextMenu` (and the DOM node `activeContextEl` holds) live. The
+		// `destroy()` must clear `contextMenu` itself (and the DOM node
+		// `activeContextEl` holds), not only the two form flags. The
 		// returned handlers stay reachable — this is an `internals` seam — so a
 		// rewiring host could still drive a `$state` write after teardown.
 		const s = makeState();
@@ -124,8 +124,9 @@ describe('context-menu state', () => {
 	it('hands focus back to the document when a close strands it', async () => {
 		// The Escape path reclaims for itself (`handleBubbleKeys`); the wheel
 		// scroll, scrollbar drag, mobile-keyboard resize, Tab-off-the-last-button
-		// and outside-press paths all funnel through `setMenu(null)` and used to
-		// drop the caret on <body> with the bubble gone.
+		// and outside-press paths all funnel through `setMenu(null)`, which has to
+		// reclaim the caret: without it the caret lands on <body> with the bubble
+		// gone.
 		const focus = vi.fn();
 		const chain = vi.fn(() => ({ focus: () => ({ run: focus }) }));
 		const editor = { isDestroyed: false, chain } as never;
@@ -298,9 +299,9 @@ describe('context-menu state', () => {
 		}
 
 		it('leaves an open link bubble anchored when the selection placement fails', () => {
-			// The ordering this pins: both `text` openers used to null
+			// The ordering this pins: both `text` openers null
 			// `activeContextEl` BEFORE the fallible `placeAtSelection`, so a
-			// `coordsAtPos` throw left an OPEN link/image bubble with no anchor.
+			// `coordsAtPos` throw leaves an OPEN link/image bubble with no anchor.
 			// Two guards key on that field and both invert when it is null —
 			// `anchorIsVisible` skips its container-clipping check, and
 			// `repositionContextMenu` runs neither branch, so the bubble freezes
@@ -658,9 +659,9 @@ describe('context-menu state', () => {
 	it('an image bubble with NO prior bubble still clears the toolbar link form', () => {
 		// The panel-slot toolbar form owns `contextLinkOpen` while
 		// `contextMenu` is still null, so there is no target to "replace" —
-		// this is the one case `replacesTarget` cannot cover, and it used to be
-		// guarded by a predicate that read `contextMenu === null` AFTER the
-		// write, making it permanently false. A stale flag here gates
+		// this is the one case `replacesTarget` cannot cover, so the guard
+		// cannot read `contextMenu === null` AFTER the
+		// write: that predicate is permanently false. A stale flag here gates
 		// `refreshContextMenu`, so the image bubble would refuse to die on
 		// blur and would silence selection menus behind it.
 		const s = makeState();
@@ -764,7 +765,7 @@ describe('context-menu state', () => {
 		// returns above the `++linkFormEpoch` that takes its ticket
 		// (`destroyed`, `getReadonly()`), so "whatever the counter holds after
 		// the call" is not reliably this open's ticket — the `editLink` caller
-		// used to read it back that way and could inherit the PREVIOUS open's.
+		// reading it back that way inherits the PREVIOUS open's.
 		// `false` makes that unrepresentable rather than merely guarded.
 		const editor = {
 			getAttributes: () => ({}),
@@ -919,10 +920,11 @@ describe('context-menu state', () => {
 	it('keeps the image alt form open through a reposition (scroll/resize)', () => {
 		// `repositionContextMenu` runs on every capture-phase window scroll, so
 		// ANY scroller on the page reached it — and its write carries the same
-		// (type, el), which the form reset used to read as "an image target
-		// replaced the link one". One trackpad scroll closed the alt-text form
-		// the user was typing in. The reset is keyed on the TARGET changing
-		// now, so a geometry-only refresh is a no-op for the forms.
+		// (type, el), which a form reset reading only that pair mistakes for "an
+		// image target replaced the link one". One trackpad scroll then closes the
+		// alt-text form
+		// the user was typing in. The reset is keyed on the TARGET changing,
+		// so a geometry-only refresh is a no-op for the forms.
 		//
 		// Rect stubs are load-bearing: with jsdom's all-zero rects the anchor
 		// reads as scrolled away and `repositionContextMenu` closes the bubble
@@ -1223,7 +1225,7 @@ describe('the link mark has one reader', () => {
 });
 
 describe('the selection block carries a REASON, not a boolean', () => {
-	// Two booleans used to mean "no selection menu right now", in this module and
+	// A single boolean cannot mean "no selection menu right now" in this module and
 	// in `mount-editor.ts`, with different release events: `pointerup`/`pointercancel`
 	// for the drag, `selectionUpdate` for the outside press. A single boolean
 	// setter cannot express that, because each release has to clear exactly its own

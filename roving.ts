@@ -373,9 +373,8 @@ type MenuKeysOptions = {
  * was consumed (Escape, Tab, or arrow), so callers can early-out. Browser-only
  * in the ROVING paths: the Escape and Tab branches above act without touching a
  * document global, and the roving paths read their origin through
- * `composedActiveElement()`, which is itself SSR-guarded. This docstring used to
- * say the body "reads `document.activeElement`" while the docstring directly
- * above it recorded the opposite change — the body roves from `e.target` and
+ * `composedActiveElement()`, which is itself SSR-guarded. **The body does not
+ * read `document.activeElement`** — it roves from `e.target` and
  * only falls back to the composed read.
  *
  * Tab (including Shift+Tab) dismisses WITHOUT preventDefault: the browser moves
@@ -409,9 +408,9 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	//
 	// Checking up front also means the items are collected ONCE per keypress:
 	// the set below is what both the emptiness decision and the roving act on.
-	// It used to be collected here and then AGAIN inside `focusEdge`/`roveFocus`,
-	// so every arrow and Home/End press queried the DOM twice — while the
-	// comment right above claimed the opposite.
+	// Collecting here and AGAIN inside `focusEdge`/`roveFocus` queries the DOM
+	// twice on every arrow and Home/End press — while the
+	// comment right above claims the opposite.
 	//
 	// Escape and Tab are deliberately ABOVE this guard: both close the surface,
 	// and both still work with a null container, so they must not be refused.
@@ -429,8 +428,8 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	if (!isDown && !isUp) return false;
 	e.preventDefault();
 	// The origin is whichever candidate is actually one of the collected items —
-	// see `roveOrigin`. It used to be `e.target ?? composedActiveElement()`, whose
-	// comment described a composed-read fallback for a host bound at a shadow
+	// see `roveOrigin`. `e.target ?? composedActiveElement()` reads as a
+	// composed-read fallback for a host bound at a shadow
 	// boundary; `e.target` is non-null in exactly that case, so the fallback
 	// could never run and every arrow press restarted at the first item.
 	roveFocusItems(
@@ -541,9 +540,9 @@ export function bubbleFocusLatch(
 /**
  * The latch's OTHER half: the handler for a focus that landed ON the bubble.
  *
- * `bubbleFocusLatch` above is the half with the real logic, and both bubbles
- * had been sharing it — while the setting half was written out by hand at each
- * site (`onfocus={() => (bubble.bubbleFocused = true)}`,
+ * `bubbleFocusLatch` above is the half with the real logic, and sharing only
+ * that half is the split that lets the setting half be written out by hand at
+ * each site (`onfocus={() => (bubble.bubbleFocused = true)}`,
  * `onfocus={() => (bubbleFocused = true)}`). A latch with one half shared and
  * one half duplicated is the module's own recurring shape: the copy is the half
  * that cannot fail on its own, so a rename or a rule change reaches one surface

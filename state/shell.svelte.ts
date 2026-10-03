@@ -1,4 +1,4 @@
-// Editor shell state — the store graph Editor.svelte used to build inline
+// Editor shell state — the store graph Editor.svelte keeps out of itself
 // (panel + toolbar + find + bubble + tooltip + table grid), their cross-wiring
 // via panel hooks, and the palette config map. The component keeps only
 // props, DOM bindings, the mount lifecycle and the template; everything here
@@ -126,8 +126,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	);
 
 	// Re-opening the grid starts with a fresh hover: the hover survives the
-	// panel being closed (Escape mid-hover), and the old $effect used to
-	// reset it on open.
+	// panel being closed (Escape mid-hover), so the hook — not the state —
+	// is what resets it on open.
 	panel.setPanelHooks({
 		onOpen: (id) => {
 			if (id === 'table') tableGrid.tableHover = null;
@@ -183,15 +183,15 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		// panel or preview. `panel.destroy()` then drops the trigger map and both
 		// hook registries, so the fan-out below is the only teardown path.
 		//
-		// The five `unsub*()` calls this used to make are GONE, and not because
-		// the hooks are cheap to leave behind — `panel.setPanelHooks` now owns its
-		// own disposers and drains them, so a registration can no longer be
-		// forgotten because there is nothing for the caller to forget. This file
-		// had claimed the opposite ("a registration that forgets its disposer
+		// Do NOT keep `unsub*()` calls here, and not because the hooks are cheap
+		// to leave behind — `panel.setPanelHooks` owns its
+		// own disposers and drains them, so a registration cannot be
+		// forgotten because there is nothing for the caller to forget. The tempting
+		// opposite claim ("a registration that forgets its disposer
 		// fails loudly") while holding five disposers by name, which is the
 		// enumeration the panel now does itself.
 		//
-		// And `panel.closeMenu()` is no longer called first: `panel.destroy()` runs
+		// And do NOT call `panel.closeMenu()` first here: `panel.destroy()` runs
 		// `closeMenu()` itself, on the way out and BEFORE the registries are
 		// emptied, which is the ordering its own docstring argues is load-bearing.
 		// Calling it here as well ran the whole close choreography twice.

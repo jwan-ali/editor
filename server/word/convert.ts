@@ -157,7 +157,7 @@ export async function assertDocxArchiveSize(
  * builder (`constants.ts`).
  *
  * The `label` + `maxBytes` pair is the whole signature, and passing both is the
- * point: the three guards in `docxToPageContent` used to take a pre-built
+ * point: the three guards in `docxToPageContent` take a pre-built
  * message string and each spelled its own bare "is too large." sentence — which
  * quotes NO cap at all, so a user who trips the 10 MB content limit is told
  * only that it is too large with no indication of the threshold, and there is

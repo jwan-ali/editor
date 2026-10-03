@@ -54,7 +54,7 @@ export function safeFilenameBase(title: string | null | undefined): string {
 	)
 		.join('')
 		// Single trim pass (order-independent): leading dashes/dots and
-		// trailing dashes/dots/spaces in one sweep — the old sequential
+		// trailing dashes/dots/spaces in one sweep — a sequential
 		// strips left `-hello-` from `...-hello-...`.
 		.replace(/^[-.]+|[-.\s]+$/g, '');
 	if (!base) return 'untitled';

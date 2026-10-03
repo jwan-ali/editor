@@ -143,7 +143,7 @@ describe('the timeout idiom is not re-derived at a call site', () => {
 		// them being wrong about the count.
 		//
 		// `fireAndForget` makes the balance unrepresentable instead, so the
-		// enforceable rule is now a NAME: the raw spelling is banned outside the
+		// enforceable rule is a NAME: the raw spelling is banned outside the
 		// helper. That is strictly stronger than the count, and it is checkable —
 		// where the count could only be approximated.
 		//
@@ -171,7 +171,7 @@ describe('the timeout idiom is not re-derived at a call site', () => {
 				// hazard, and the previous identifier-only pattern did not match it.
 				//
 				// The line NUMBER is deliberately not reported. `code` has had its
-				// comment lines FILTERED rather than blanked, so its indices no longer
+				// comment lines FILTERED rather than blanked, so its indices do not
 				// correspond to the source — and a `file:line` that points at the wrong
 				// line is worse than no pointer at all, because the verdict is right and
 				// the reader lands elsewhere and concludes the fence is broken. That is

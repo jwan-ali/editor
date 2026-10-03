@@ -52,7 +52,7 @@
 
 	// Navigation/replace buttons share one disabled state (no results).
 	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
-	// The icon-button chrome, named once: it was written out four times.
+	// The icon-button chrome, named once: four copies is four chances to differ.
 	const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost';
 
 	function findInputKeys(e: KeyboardEvent, replace: boolean) {
@@ -145,9 +145,9 @@
 				oninput={(value) => {
 					// This handler and `bind:value` BOTH write `find.findTerm`;
 					// neither of them owns "state → DOM" on its own, and neither
-					// is `TextField`'s business to reconcile. The comment here
-					// used to call them "TWO writers, two directions" and that was
-					// wrong: `bind:value` is bidirectional, so it writes the
+					// is `TextField`'s business to reconcile. They are not "TWO
+					// writers, two directions": `bind:value` is bidirectional, so it
+					// writes the
 					// store on every keystroke as well as seeding the DOM from it.
 					//
 					// What this handler adds is the EXTENSION SYNC — dropping it
@@ -194,9 +194,9 @@
 		     min-width on .ed-count.
 
 		     `LiveRegion` with `srOnly={false}`: this region is VISIBLE (it is
-		     the match counter), and it used to hand-write
+		     the match counter). Hand-writing
 		     `aria-live="polite" aria-atomic="true"` because the component's
-		     `ed-sr-only` was unconditional. That copy sat outside
+		     `ed-sr-only` is unconditional puts that copy outside
 		     `a11y.test.ts`'s class fence — which covers the classes a SHARED
 		     component emits, so a hand-written sibling escapes it entirely —
 		     and the message had to move to a `message` prop, since a component

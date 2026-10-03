@@ -14,8 +14,8 @@
 // instance then takes a unique id. Co-mounted editors can never share one, and
 // there is no duplicate-id frame.
 //
-// The module had two other id mechanisms, and this is the third — so the
-// argument above is now applied at all three:
+// Every id mechanism in the module applies the argument above — all three of
+// them, including this one:
 //
 //   - `SlashCommandList.svelte` carries its own module counter, incremented at
 //     COMPONENT INIT, for `sc-desc-N`.
@@ -64,8 +64,8 @@ export function createFormIds(prefix: string) {
  * `onMount` to hang it on.
  *
  * `code-block-highlight.ts` builds its language menu element directly and needs
- * an id on it. It used to read a module counter and write `code-lang-list-N`,
- * which is the init-time shape this file's header explains is unsafe under SSR —
+ * an id on it, so it takes the id from the module that owns the sequence. A local
+ * counter is the init-time shape this file's header explains is unsafe under SSR —
  * safe there only because the menu is created imperatively from a tiptap
  * extension hook. This takes the id EXPLICITLY from the caller, so the decision
  * is visible at the site that makes it rather than hidden in a counter, and

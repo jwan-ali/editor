@@ -111,9 +111,9 @@ function asTableCell(dom: unknown): HTMLTableCellElement | null {
  * `rowIndex` is a parameter, not something to look up: both callers already
  * have it (the hot `pointerToCellByScan` loop, and `logicalColumnIndex`'s
  * caller `caretCellInfo`), and deriving it here meant the `[...table.rows]`
- * spread + `indexOf` on every call — the same allocation
- * `pointerToCellByScan`'s own comment says it was written to eliminate, left
- * behind in the one function both of them call.
+ * spread + `indexOf` on every call — the exact allocation
+ * `pointerToCellByScan`'s own comment says it exists to eliminate, and it is
+ * left behind in the one function both of them call.
  *
  * `table` is the CALLER's table, not `row.closest('table')`. That re-derivation
  * was a second, independent answer to "which table are we resolving columns
@@ -336,8 +336,8 @@ export function caretCellInfo(editor: Editor): {
 	const { cellEl, rowEl, tableEl } = context;
 	// Index loops over the LIVE collections. This runs on every rAF-coalesced
 	// bubble refresh (via mergeOrSplitEnabled) and from the handle hover path,
-	// so the previous version's three `[...rows]` / `[...cells]` spreads per
-	// call were pure garbage — the only allocations in the function.
+	// so it allocates nothing: no `[...rows]` / `[...cells]` spread per call,
+	// which is what copying the collections to index them would cost.
 	const rowIndex = Array.prototype.indexOf.call(tableEl.rows, rowEl);
 	// One `hasSpans` walk for the whole table, so the common unmerged case
 	// skips the per-row `Set` walk entirely. Read once and carried on the
@@ -366,13 +366,12 @@ export function caretCellInfo(editor: Editor): {
  * on" and "which axis is its pressed state" — are the same field read two ways.
  *
  * SINGLE home, beside `headerPressedState` (the thing it feeds) and `TABLE_BAND`
- * (the thing it reads). The module was answering it in three places: here, and a
- * hand-written `id → .row / .column` chain in each of `ContextBubble` and
- * `TableHandles`. That is the 20th pass's generalisation applied to the
- * neighbouring question — "a duplicated definition is a shared definition that
- * has not been written yet" — and it was invisible: a rename or a third
- * header-ish action landed `aria-pressed` on the wrong axis, or dropped it, in
- * one surface and not the other.
+ * (the thing it reads). The module was answering this in three places — here, and
+ * a hand-written `id → .row / .column` chain in each of `ContextBubble` and
+ * `TableHandles` — and the drift was invisible: a rename or a third header-ish
+ * action landed `aria-pressed` on the wrong axis, or dropped it, in one surface
+ * and not the other. A duplicated definition is a shared definition that has not
+ * been written yet.
  *
  * Narrower than {@link bandSideOf} on purpose: `deleteRow` is a row-band action
  * but it has no `aria-pressed` axis, so this returns `null` for it and the caller
@@ -529,7 +528,7 @@ export function computeHandles(
 
 /**
  * Row/column under the pointer — uses elementFromPoint so only the hit cell's
- * rect is read on every pointermove (the old loop touched every cell).
+ * rect is read on every pointermove; a scan instead would touch every cell.
  * Falls back to a rect scan ONLY when no hit test exists at all (jsdom, which
  * has no `elementFromPoint`); a hit test that runs and misses reports no cell.
  *
@@ -588,8 +587,8 @@ export function pointerToCell(
 	// honest answer anyway.
 	//
 	// Availability comes from the SEAM, resolved the same way the hit test
-	// above resolves one. This used to read `document.elementFromPoint`
-	// directly, which is the one root the seam does not prefer: a host
+	// above resolves one. Reading `document.elementFromPoint`
+	// directly is the one root the seam does not prefer: a host
 	// polyfilling `ShadowRoot.prototype.elementFromPoint` alone has a working
 	// hit test two lines up and still paid the whole rect scan per move.
 	if (canHitTestFromPoint(tableEl)) return null;
@@ -672,9 +671,10 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
 	const rowEl = tableEl.rows[row - 1];
 	const cell = rowEl ? cellAtLogicalColumn(rowEl, col, row - 1) : null;
 	if (!cell || isDetached(cell)) return false;
-	// `selectElement` owns the posAtDOM + doc-size-bounds + chain tail that
-	// this used to re-implement; `warn: false` because a band deleted under an
-	// open bubble is a normal outcome here, not a broken anchor.
+	// `selectElement` owns the posAtDOM + doc-size-bounds + chain tail, so this
+	// is one line rather than a second spelling of it; `warn: false` because a
+	// band deleted under an open bubble is a normal outcome here, not a broken
+	// anchor.
 	return selectElement(editor, cell, false);
 }
 
@@ -683,8 +683,8 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
  * caret-scoped. `focusRow`/`focusCol` may be `undefined`: they are read ONLY
  * on the band path, and the six row/column commands each pass their own
  * optional index straight through rather than duplicating this function's
- * caret-scoped branch. Each of those six used to open with a 7-line copy of
- * it, so the two could drift.
+ * caret-scoped branch. Each of those six opening with its own 7-line copy of
+ * it is how the two drift.
  */
 function bandCommand(
 	editor: Editor,
@@ -735,8 +735,8 @@ export const tableHandleCommands = {
 		// Band-aware: focus the handle's table first so a multi-table page
 		// deletes the handle's table, not the caret's. `focusCellAt` already
 		// handles the empty-table case (it re-reads `rows[row - 1]` and
-		// returns false for a missing cell), so there is no separate probe
-		// here — the old one existed only to feed a comment-only `if`.
+		// returns false for a missing cell), so a separate probe here would only
+		// feed a comment-only `if`.
 		try {
 			if (tableEl && !focusCellAt(editor, 1, 1, tableEl)) return false;
 			return focusedChain(editor).deleteTable().run();
@@ -754,13 +754,14 @@ export type TableBandSide = 'row' | 'column';
  * everything else in `menus.table.edit` (mergeOrSplit, etc.) stays reachable
  * through the selection-bubble path.
  *
- * It was four lists. `ROW_BAND_IDS` and `COLUMN_BAND_IDS` named the eight band
- * ids; `menus.table.edit.includes('deleteTable')` plus `resolveTableAction('deleteTable')`
- * named the ninth a third and fourth time inside the derived that resolves the
- * bubble; and `BAND_COMMANDS` named all nine again as its keys, beside a `Table2`
- * import and a lookup that no longer existed. `deleteTable` is in NO band, which
- * is the whole reason it needed its own arm — so the three spellings of it were
- * the visible symptom of the band question being answered in four places.
+ * ONE record, because the band question has one answer and a list per consumer
+ * is four chances to answer it three times: `ROW_BAND_IDS` and `COLUMN_BAND_IDS`
+ * name the eight band ids, `menus.table.edit.includes('deleteTable')` plus
+ * `resolveTableAction('deleteTable')` name the ninth twice more inside the
+ * derived that resolves the bubble, and `BAND_COMMANDS` names all nine again as
+ * its keys. `deleteTable` is in NO band, which is the whole reason it needs its
+ * own arm — so its three spellings are the visible symptom of the duplication,
+ * not of the special case.
  *
  * The `side` is what the band is, and `deleteTable` is the band-less one, which is
  * the shape the consumer wants: "give me the actions for this side, and separately
@@ -774,10 +775,11 @@ export type TableBandSide = 'row' | 'column';
  * the other surface that renders these actions and their `aria-pressed` — could not
  * read it. So the axis question got answered a second and third time as a
  * hand-written `id → .row / .column` chain in each component, beside
- * {@link headerAxisFor}, which is now derived from this record instead of naming
- * the two ids again. A rename or a third header action used to land `aria-pressed`
- * on the wrong axis, or drop it, in ONE surface: no compile error, no test, and
- * precisely the state `headerPressedState` exists to prevent.
+ * {@link headerAxisFor}, which is derived from this record rather than naming
+ * the two ids again. Answer the axis question per surface and a rename or a third
+ * header action lands `aria-pressed` on the wrong axis, or drops it, in ONE
+ * surface: no compile error, no test, and precisely the state
+ * `headerPressedState` exists to prevent.
  *
  * The keys are the same nine ids `tableHandleCommands` exports, so
  * `satisfies` below is what makes a command rename a COMPILE error rather than a
@@ -843,9 +845,9 @@ export function mergeOrSplitEnabled(editor: Editor): boolean {
 
 /** Merge if >1 cell selected, else split — the single smart action. */
 export function mergeOrSplit(editor: Editor): boolean {
-	// isActive walks the whole ancestor chain; the old node(1) probe only
-	// matched tables sitting directly under the doc and missed tables nested
-	// inside blockquotes or other wrappers.
+	// `isActive`, not a `node(1)` probe: a node probe only matches a table
+	// sitting directly under the doc and misses one nested inside a blockquote
+	// or any other wrapper, while `isActive` walks the whole ancestor chain.
 	if (!editor.isActive('table')) return false;
 	const { selection } = editor.state;
 	// Merge only on a multi-cell CellSelection (a text selection inside one

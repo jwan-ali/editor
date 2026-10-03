@@ -83,8 +83,7 @@ export function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
  * surface mounted with focus on `<body>` and no breadcrumb. The one that
  * awaited raw was worse still: it had no rejection handler anywhere, so the
  * same host action produced an UNHANDLED REJECTION. A rule applied in four
- * places is four chances to apply it three times, which is the 13th pass's
- * whole subject.
+ * places is four chances to apply it three times.
  *
  * `onOk` runs on the resolved path only — a rejection must not close a panel
  * or clear a form, because the action did not report success. It receives the
@@ -148,7 +147,7 @@ export function settleActionResult(
  * Dispatch a context-menu registry action by id. Returns the action's result
  * (`false` for unknown ids / missing editors / unsafe-URL rejects; `true`
  * for void dispatches; the Promise for async copy actions). Callers ignoring
- * the result keep the old fire-and-forget behavior.
+ * the result keep fire-and-forget behavior.
  * `ctx` supplies the menu anchor (el/href/src) when one exists. Caret-driven
  * dispatches (table handle header toggles, delete-table) pass none — callers
  * should be explicit about `type: 'table'` when no anchor is involved.
@@ -240,7 +239,7 @@ export function runContextAction(
 		// not a decline, so it is logged — the synchronous throw below is, and a
 		// host-registered async action (an upload, a copy) that rejects is exactly
 		// the case a silent `false` hides. One string covers both surfaces and
-		// both timings, and the four call sites can no longer disagree about
+		// both timings, and the four call sites cannot disagree about
 		// which half logs.
 		return settleActionResult(id, result);
 	} catch (error) {

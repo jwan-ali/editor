@@ -36,9 +36,9 @@
 	 * shape `panel.svelte.ts` already records a scar from. Here a missing entry is
 	 * a COMPILE error.
 	 *
-	 * The second half of that sentence used to claim that "an entry naming a
+	 * The second half of that sentence must NOT claim that "an entry naming a
 	 * component that does not take the props supplied is caught by the
-	 * `PanelProps` signature rather than by reading the component", and it was
+	 * `PanelProps` signature rather than by reading the component", because it is
 	 * FALSE: `Omit<PanelProps, 'panel' | 'withEditor'>` is `{}`, and excess-property
 	 * checking does not fire against a contextual `{}`. So `FindPanel` was being
 	 * rendered without its `find` prop and threw on first read. The props are now
@@ -80,14 +80,13 @@
 	 *
 	 * `component` is erased to `Component<PanelProps>` on purpose — the map holds
 	 * four DIFFERENT components with four different prop sets, so there is no one
-	 * component type to check against. That erasure is also what used to erase
+	 * component type to check against. The same erasure also erases
 	 * the PROPS: `props: () => Omit<PanelProps, 'panel' | 'withEditor'>` resolves
 	 * to `{}`, and excess-property checking does not fire against a contextual
 	 * `{}`, so returning `{ items, activeKey, label }` from a function typed that
-	 * way produced ZERO diagnostics. This file's own header claimed "an entry
-	 * naming a component that does not take the props supplied is caught by the
-	 * `PanelProps` signature rather than by reading the component", and that was
-	 * false.
+	 * way produces ZERO diagnostics, which is why this file's own header must not
+	 * claim "an entry naming a component that does not take the props supplied is
+	 * caught by the `PanelProps` signature rather than by reading the component"
 	 *
 	 * It cost something real: `FindPanel` declares `find: FindState` and reads it
 	 * throughout (`find.findTotal`, `bind:this={find.findInput}`, `find.stepFind`),
@@ -95,7 +94,7 @@
 	 * rendered with `find` undefined and threw on first read. No test referenced
 	 * this component at all, so nothing caught it.
 	 *
-	 * The fix is to type each `props` function's RETURN against the component it
+	 * Type each `props` function's RETURN against the component it
 	 * feeds (`Omit<ComponentProps<typeof FindPanel>, 'panel'>`), which puts the
 	 * check where the information is. A renamed prop is then TS2561, a missing
 	 * required prop is TS2739, and both fail `pnpm check`. `PanelProps` below is

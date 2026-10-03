@@ -29,7 +29,7 @@
 	 * ## `srOnly`
 	 *
 	 * A region can be VISIBLE and still live: the find bar's `.ed-count` and the
-	 * slash popup's `.sc-live` both announce a visible counter, and both used to
+	 * slash popup's `.sc-live` both announce a visible counter, and both have to
 	 * hand-write `aria-live="polite" aria-atomic="true"` because `ed-sr-only` was
 	 * unconditional here. Those two copies sat OUTSIDE the `a11y.test.ts` class
 	 * fence this component's whole argument rests on — the fence covers the class

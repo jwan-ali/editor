@@ -58,7 +58,7 @@ function isUploadResult(value: unknown): value is UploadResult {
 	const result = value as Record<string, unknown>;
 	// An ERROR result is a result, so it is checked FIRST and on its own value.
 	//
-	// This used to short-circuit on `'url' in result`, which threw a sibling
+	// Short-circuiting on `'url' in result` throws a sibling
 	// `error` away: a host whose uploader returns the natural
 	// `{ url: undefined, error: 'Image too large (6.0 MB — maximum 5 MB).' }`
 	// failed the `url` string check and was reported as
@@ -146,9 +146,9 @@ export function pickImageFile(
 	accept = 'image/*',
 	// Nullable, because the callers pass `lastResortMount`'s answer and that can
 	// be null on the server and in the window where `document.body` does not exist.
-	// The signature used to say `undefined` only, which made the honest return
-	// type of the mount seam unrepresentable at every call site — three of them
-	// reached for `?? document.body` and then a re-check, in two spellings.
+	// The signature says `null` as well, so the mount seam's honest return type
+	// is representable at every call site — without it, three of them
+	// reach for `?? document.body` and then a re-check, in two spellings.
 	container?: HTMLElement | DocumentFragment | null,
 	signal?: AbortSignal
 ): Promise<File | null> {
@@ -167,10 +167,10 @@ export function pickImageFile(
 		// never restyled after this.
 		//
 		// `pointer-events:none` is the load-bearing part, and its reason is NOT
-		// stated by the z-index (an earlier version of this comment claimed the
-		// top-layer `z-index` was there "so a host modal overlay cannot paint
-		// over the activatable box on hit-testing webviews" — but with
-		// `pointer-events: none` the box is never hit-tested at all, so that
+		// stated by the z-index: with
+		// `pointer-events: none` the box is never hit-tested at all, so no host
+		// overlay can block it on hit-testing. Do not attribute the z-index to
+		// that —
 		// z-index bought nothing for the stated reason). The real reason for
 		// `pointer-events: none` is that this box sits at (0,0) and would
 		// otherwise swallow the first click on the page. The `z-index` is kept
@@ -188,8 +188,8 @@ export function pickImageFile(
 		// Beyond removing the repeated clear-then-reassign, this dissolves the
 		// TDZ hazard the ids carried: `settle` and the handlers below close over
 		// these, and arming any of them in place would have read `settle` before
-		// its `const` initializer. The old comment said so and paid for it with
-		// an `eslint-disable prefer-const`; a handle has no initializer to
+		// its `const` initializer. A `let` here costs an `eslint-disable
+		// prefer-const`; a handle has no initializer to
 		// order, so the ordering constraint is simply gone.
 		const focusGraceTimer = createTimeout();
 		const fallbackTimer = createTimeout();
@@ -238,10 +238,10 @@ export function pickImageFile(
 		};
 		// Settles from whatever the input already holds, never from "there is
 		// no file yet". That distinction is the whole reason this path exists:
-		// the fallback used to settle `null` outright, so a webview that
-		// swallows `blur` while the native dialog is open cancelled the pick
-		// mid-browse — and because `settle` removes the input, the user's
-		// eventual `change` had nothing left to read. The ceiling (5 min)
+		// settling `null` outright here is what cancels the pick mid-browse on a
+		// webview that swallows `blur` while the native dialog is open — and
+		// because `settle` removes the input, the user's
+		// eventual `change` then has nothing left to read. The ceiling (5 min)
 		// remains the only path that settles null with no selection.
 		const onFallbackTimer = () => {
 			if (!settled) settle(input.files?.[0] ?? null);
@@ -441,9 +441,9 @@ export async function uploadImageFile(
 		timedOut = true;
 		requestController.abort();
 	}, UPLOAD_FETCH_TIMEOUT_MS);
-	// ONE release for both transports. The `finally` used to be written out twice
-	// in this function — once around the XHR arm and once around the fetch arm —
-	// byte-identical, and `state/defer.ts`'s header names that shape as the thing
+	// ONE release for both transports. A `finally` per arm is the same two
+	// statements written twice in one function, and `state/defer.ts`'s header
+	// names that shape as the thing
 	// its helper exists to remove: "they are the same code written twice in the
 	// same scope, so a fix to one is a silent miss on the other". The
 	// `removeEventListener` half is the one that leaks: a caller-supplied signal
@@ -456,12 +456,12 @@ export async function uploadImageFile(
 	try {
 		if (onProgress) {
 			// `requestController.signal`, NOT the caller's — and that distinction
-			// is the whole timeout. This arm used to receive `signal`, so the
-			// controller the ceiling aborts was one nothing was listening to:
-			// `UPLOAD_FETCH_TIMEOUT_MS` fired, `timedOut` flipped, and no transfer
-			// was ever cancelled. Since `onProgress` is what SELECTS this arm, and
-			// production always supplies one, the ceiling did not exist for the
-			// transport the app actually uses — a caller could wait indefinitely,
+			// is the whole timeout. Abort the caller's signal and the controller
+			// the ceiling aborts is one nothing is listening to:
+			// `UPLOAD_FETCH_TIMEOUT_MS` fires, `timedOut` flips, and no transfer
+			// is ever cancelled. Since `onProgress` is what SELECTS this arm, and
+			// production always supplies one, that would leave the transport the
+			// app actually uses with no ceiling — a caller could wait indefinitely,
 			// and the editor's outer race reported "timed out" over a POST still
 			// streaming (so a retry uploaded the same bytes twice).
 			//
@@ -469,8 +469,8 @@ export async function uploadImageFile(
 			// `outerSignalAborted` still closes over the caller's signal: an outer
 			// abort settles silent (`{error:''}`, the teardown owns the UI), while
 			// the ceiling reports a timeout. That is what makes the timeout arm of
-			// `onAbort`/`onabort` reachable — previously dead, since the only
-			// caller of `onAbort` was an outer abort.
+			// `onAbort`/`onabort` reachable at all: the only other caller of
+			// `onAbort` is an outer abort, which never reports a timeout.
 			return await uploadImageFileViaXhr(
 				file,
 				uploadUrl,

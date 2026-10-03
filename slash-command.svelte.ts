@@ -91,12 +91,10 @@ export type SlashCommandItem = {
 	/**
 	 * Stable identity for this row, used by {@link isImageUploadingRow}.
 	 *
-	 * A STRING, and that is the whole point — see that function's docstring. The
-	 * previous sentinel was object identity against the shipped Image entry, and
-	 * object identity cannot survive Svelte 5's `$state`: the popup state is a deep
+	 * A STRING, and that is the whole point — see that function's docstring.
+	 * Object identity cannot survive Svelte 5's `$state`: the popup state is a deep
 	 * proxy, so `state.items[i]` is a Proxy wrapping the catalog entry and never
-	 * `===` the raw object the sentinel held. A string survives the proxy
-	 * untouched.
+	 * `===` a raw object. A string survives the proxy untouched.
 	 *
 	 * Hosts should give their commands an `id` too, so the two can be told apart
 	 * by construction rather than by title. Optional rather than required: it is
@@ -175,9 +173,9 @@ const SLASH_TABLE_SIZE = 3;
  * reordering the catalog cannot silently unhook the sentinel.
  *
  * Declared ABOVE `slashCommands` because the catalog entry reads it at module
- * init; the old version derived its sentinel from the catalog with a `.find()`
- * cast, which is the same dependency spelled backwards (and could hold
- * `undefined` while its type said otherwise). */
+ * init; deriving it from the catalog instead is the same dependency spelled
+ * backwards, and a `.find()` cast can hold `undefined` while its type says
+ * otherwise. */
 const IMAGE_COMMAND_ID = 'ed.image';
 
 export const slashCommands: SlashCommandItem[] = [
@@ -289,8 +287,8 @@ export const slashCommands: SlashCommandItem[] = [
 		icon: ImageIcon,
 		// The sentinel `isImageUploadingRow` matches on. Declared HERE, on the
 		// row, rather than looked up from the catalog afterwards — which is what
-		// made the old version's `.find()` cast able to hold `undefined` while
-		// its type said otherwise.
+		// lets a `.find()` cast hold `undefined` while its type says
+		// otherwise.
 		id: IMAGE_COMMAND_ID,
 		command: ({ editor, range }) => {
 			if (!liveEditor(editor)) return;
@@ -370,12 +368,11 @@ export function filterCommands(items: SlashCommandItem[], query: string): SlashC
 	const index = catalogIndex(items);
 	const scored: { item: SlashCommandItem; score: number }[] = [];
 	for (const item of items) {
-		// ONE lookup, and ONE place that knows how to normalize. The title had a
-		// `?? normalizeFilterQuery(item.title)` fallback and the other two fields had
-		// none — so an item the cache had not seen matched on its RAW title (breaking
-		// the `cafe` → `Café` normalization this function's docstring promises) and
-		// not at all on description or keywords, because `?.description.includes(q)`
-		// short-circuits to `undefined`.
+		// ONE lookup, and ONE place that knows how to normalize. A per-field
+		// fallback splits the answer: an item the cache has not seen matches on its
+		// RAW title (breaking the `cafe` → `Café` normalization this function's
+		// docstring promises) and not at all on description or keywords, because
+		// `?.description.includes(q)` short-circuits to `undefined`.
 		//
 		// That is reachable rather than theoretical: the cache is a `WeakMap` keyed
 		// on the ARRAY, so a host that pushes onto the `slashCommands` it re-exported
@@ -503,8 +500,8 @@ export type SlashCommandPopupState = {
  * single-flight guard). Self-contained so the list component and the
  * keydown handler share one predicate.
  *
- * **A STRING `id`, not object identity — and the earlier version was object
- * identity, which could never have worked.** The popup state is a `$state`
+ * **A STRING `id`, not object identity — and object identity cannot work
+ * here.** The popup state is a `$state`
  * object, so `state.items` and every element read out of it go through Svelte's
  * deep-proxy `get` trap and come back wrapped. `state.items[i] === IMAGE_COMMAND_ITEM`
  * is therefore `false` for every row, always: not in a test, not in jsdom, and
@@ -518,8 +515,8 @@ export type SlashCommandPopupState = {
  * *error* where the design says the row should have been visibly unavailable.
  *
  * A string is immune to all of it: the proxy wraps the ITEM, never a primitive
- * property read off it. The earlier attempt also rejected title matching because
- * the catalog is a host extension point (`addOptions`, and `internals`
+ * property read off it. Title matching has to be rejected too, because the
+ * catalog is a host extension point (`addOptions`, and `internals`
  * re-exports `slashCommands`), so a host command titled `Image` matched too and
  * both rows went dead during an unrelated upload. An `id` the host must opt into
  * fixes that without reintroducing the collision. */
@@ -769,14 +766,13 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// three-way test. The module-wide rule is that a modified
 							// navigation key belongs to the browser or the OS —
 							// Shift+Arrow extends a text selection, Ctrl+Arrow moves by
-							// word, Alt+Arrow by line — and this was the one site that
-							// did not honour it, so Shift+Arrow / Shift+Home /
-							// Shift+End moved the highlighted row instead of extending
-							// the selection in the editor behind the palette.
+							// word, Alt+Arrow by line — so without the exemption,
+							// Shift+Arrow / Shift+Home / Shift+End move the highlighted row
+							// instead of extending the selection in the editor behind the
+							// palette.
 							//
-							// It used to be spelled locally and EXCLUDE shift, with a
-							// comment saying shift is load-bearing for the Tab branch.
-							// It is not: both `Tab` branches and `Enter` above already
+							// **Excluding shift locally is wrong, whatever the comment above
+							// it says.** Both `Tab` branches and `Enter` above already
 							// returned by the time this line runs, so the key reaching
 							// here IS necessarily an arrow / Home / End — which is the
 							// property the Enter arm depends on, and the reason moving

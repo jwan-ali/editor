@@ -17,7 +17,7 @@
 // All three sets are the SAME base (StarterKit with Link/CodeBlock disabled +
 // SafeLink + Image + a code block + the table node set + task list) plus per-surface
 // deltas. The base lives in `baseExtensions()` so a node-registration change
-// can no longer drift between the editor, the import parser and the exporter.
+// cannot drift between the editor, the import parser and the exporter.
 
 import type { Extensions, MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
@@ -132,9 +132,9 @@ function safeImage(image: AnyExtension): AnyExtension {
  * `HTMLAttributes` — so by the time this function runs, the alignment has
  * already become a `style` string and `HTMLAttributes.align` is `undefined`.
  *
- * The first version of this gate read `attrs.align`. That made `align` always
- * `''`, made the `TABLE_ALIGNMENTS` test always fail, and left
- * `delete attrs.style` as the only live statement — so it stripped the
+ * Reading `attrs.align` is the mistake this gate exists to prevent: tiptap never
+ * emits it, so the `TABLE_ALIGNMENTS` test can never match, `delete attrs.style`
+ * becomes the only live statement, and it strips the
  * injection AND every legitimate alignment, and `safe-content.ts`'s audit
  * (which accepts `align: 'center'` on the way IN) disagreed with the renderer
  * on the way OUT. Nothing caught it because `extensions.test.ts` asserted only
@@ -144,7 +144,7 @@ function safeImage(image: AnyExtension): AnyExtension {
  * produced, and re-derived from the allow-list: parse the declaration, and
  * emit a style ONLY when the parsed value is a member. `center; position:
  * fixed` parses to `center; position: fixed`, which is not a member, so it
- * fails closed — which is the behaviour the gate was written for and did not
+ * fails closed — which is the behaviour the gate is written for and must not
  * have.
  */
 function safeTableCell(cell: AnyExtension, tag: 'td' | 'th'): AnyExtension {
@@ -192,7 +192,7 @@ function readAlignFromStyle(style: unknown): string | null {
 }
 
 /**
- * The render-time backstop for `textAlign`, and the reason it exists as well as
+ * The render-time backstop for `textAlign`, and why it exists alongside
  * the audit in `safe-content.ts`.
  *
  * `@tiptap/extension-text-align` declares `textAlign` as a GLOBAL attribute
@@ -206,9 +206,9 @@ function readAlignFromStyle(style: unknown): string | null {
  * Every OTHER audited attribute has a second gate on the way out
  * (`isSafeImageSource` for an image `src`, `safeColor` for a colour, a
  * re-derivation from `TABLE_ALIGNMENTS` for a cell `align`, tiptap's own
- * `isAllowedUri` for a link `href`); this was the one that did not, which made
- * `hasSafeContentAttributes` the sole enforcement — and the walk is depth-capped,
- * so a document nested past `MAX_CONTENT_WALK_DEPTH` was never checked at all.
+ * `isAllowedUri` for a link `href`); without this one, `hasSafeContentAttributes`
+ * is the sole enforcement — and the walk is depth-capped,
+ * so a document nested past `MAX_CONTENT_WALK_DEPTH` is never checked at all.
  * Measured, at depth 0 vs depth 101 of the same payload: `isValidPageContent`
  * returned false and true respectively, and both rendered
  * `text-align: center; background: url("https://evil.example/beacon");` verbatim.

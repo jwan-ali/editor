@@ -391,9 +391,9 @@ describe('wireEditorInstance', () => {
 		const menu = document.createElement('div');
 		menu.className = 'code-lang-menu';
 		// Stamped the way `code-block-highlight.ts#createLanguageMenu` stamps it —
-		// from the trigger's own `.tiptap` ancestor. The double used to omit this,
-		// which meant it was asserting the FAIL-OPEN branch: with no owner
-		// attribute the old guard (`if (owner && owner !== editorOwnerId) return`)
+		// from the trigger's own `.tiptap` ancestor. Omitting it
+		// asserts the FAIL-OPEN branch: with no owner
+		// attribute a guard written `if (owner && owner !== editorOwnerId) return`
 		// let ANY mounted editor claim the key, so the test passed for the wrong
 		// reason and two editors on one page would both have opened a find bar.
 		menu.setAttribute('data-ed-editor-owner', editorOwnerId());
@@ -1020,7 +1020,7 @@ describe('wireEditorInstance', () => {
 	it('teardown unbinds keydown, clears the slash handler and destroys the editor', async () => {
 		const deps = makeDeps();
 		const inst = await trackedWireEditorInstance(deps);
-		// Escape no longer reaches ctx.close after teardown.
+		// Escape does not reach ctx.close after teardown.
 		inst!.teardown();
 		deps.containerEl.dispatchEvent(
 			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
@@ -1132,11 +1132,10 @@ describe('handlePaste / handleDrop', () => {
 	});
 
 	it('finds text anywhere in the payload, however deep', async () => {
-		// ONE case, because there is only one answer to pin. These were two tests
-		// at depth 2000 and depth 4000 asserting the identical pair, and since
-		// the walk they describe was replaced by a single `textContent` read
-		// (see `hasTextPayload`), neither the depth nor the cap can change the
-		// result — so the second was pure duplicated runtime.
+		// ONE case, because there is only one answer to pin. Two depths asserting
+		// the identical pair is duplicated runtime: the walk is a single
+		// `textContent` read (see `hasTextPayload`), so neither the depth nor the
+		// cap can change the result.
 		//
 		// That runtime was not small. jsdom's parse is superlinear in NESTING
 		// depth specifically (same node count, measured on this machine: 500 →
@@ -1176,7 +1175,7 @@ describe('handlePaste / handleDrop', () => {
 		// BREADTH (N shallow `<div><img></div>` reps), and that never approached
 		// any depth cap while costing N reads per image paste.
 		//
-		// So the property to pin is stronger than the old one: the read count is
+		// So the property to pin is the strong one: the read count is
 		// 1 — not merely depth-independent — and stays 1 for a payload that is
 		// both deep AND wide. A per-node walk fails this at both.
 		const original = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');

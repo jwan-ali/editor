@@ -23,7 +23,7 @@
  *
  * So the instrument has to be the OUTPUT — "is there an `<svg>` in this button"
  * — because every input-side property was already correct. This is the module's
- * own 18th-pass lesson: a fence that reads a property is not reading the thing
+ * own recurring lesson: a fence that reads a property is not reading the thing
  * that broke.
  */
 import { describe, expect, it, beforeEach, vi } from 'vitest';

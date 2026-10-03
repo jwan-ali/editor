@@ -72,8 +72,8 @@ describe('LiveRegion', () => {
 	it('srOnly={false} drops the clip class and keeps every ARIA attribute', () => {
 		// A region can be VISIBLE and still live: the find bar's `.ed-count` and
 		// the slash popup's `.sc-live` both announce a counter the user can read.
-		// Both used to hand-write `aria-live="polite" aria-atomic="true"`,
-		// because `ed-sr-only` was unconditional here — which put those two
+		// Hand-writing `aria-live="polite" aria-atomic="true"` in either place
+		// puts those two
 		// copies OUTSIDE this component and therefore outside the
 		// `components/a11y.test.ts` class fence that covers the five routed
 		// through it. The fence covers the classes a shared component emits; a

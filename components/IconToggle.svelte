@@ -10,7 +10,7 @@
 	 * The toolbar's `toolButton` and the find bar's `findToggle` are the same
 	 * contract in two shapes: a `TipWrap` proxy, a button whose class flips on
 	 * the pressed state, `aria-pressed` on BOTH, and a `kbd` chip derived from the
-	 * same row that produced the label. The find bar's version was written first
+	 * same row that produced the label. The find bar's version came first
 	 * and the toolbar's second, and the difference that mattered — MIRRORING
 	 * `pressed` onto the proxy — arrived in the toolbar's comment as a thing the
 	 * find bar's version had dropped:
@@ -22,8 +22,8 @@
 	 * > `ContextBubble` both pass it; this one computed it and dropped it."
 	 *
 	 * That is the module's own recurring shape: one surface learns a rule and the
-	 * other is left to remember it. The find bar's half is fixed here, and the fix
-	 * is a shared component rather than a patch, so a THIRD toggle surface cannot
+	 * other is left to remember it. The find bar's half belongs here, in a shared
+	 * component rather than a patch, so a THIRD toggle surface cannot
 	 * arrive already-missing it.
 	 *
 	 * ## Why the class is a parameter
@@ -101,7 +101,7 @@
 		 * Capitalising the binding is what makes Svelte compile the reference as a
 		 * component. The PROP name stays `icon`, so no caller changes; and
 		 * `IconToggle.test.ts` asserts an `<svg>` is actually in the DOM, which is
-		 * the positive half the old arrangement could not have satisfied.
+		 * the positive half a per-site arrangement could not have satisfied.
 		 */
 		icon: Icon = undefined,
 		/** A glyph swap or a text child, rendered INSTEAD of `icon`. */

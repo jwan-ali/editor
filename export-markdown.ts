@@ -25,7 +25,7 @@ export function markdownFilename(title: string | null | undefined): string {
  * Triggers a browser download of `markdown` as a .md file.
  *
  * **Returns whether the download was actually STARTED**, and every early exit is
- * `false`. This used to return `void` and discard `clickTransientAnchor`'s own
+ * `false`. Returning `void` would discard `clickTransientAnchor`'s own
  * boolean, so three genuinely different failures were indistinguishable from
  * success: a CSP that blocks the synthetic click, a missing `document.body` to
  * mount the anchor on, and a browser that refuses the download. The production

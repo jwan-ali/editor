@@ -197,8 +197,8 @@ describe('mountFromElement (shared transient-mount rule)', () => {
 		// The availability question and the lookup itself must resolve the same
 		// root, or a caller falls back to a rect scan for a hit test that works.
 		// The live case: a host polyfilling `ShadowRoot.prototype.elementFromPoint`
-		// alone. `table-handles.pointerToCell` used to read
-		// `document.elementFromPoint` directly and so missed it.
+		// alone. A `table-handles.pointerToCell` that reads
+		// `document.elementFromPoint` directly misses it.
 		const host = document.createElement('div');
 		document.body.appendChild(host);
 		const root = host.attachShadow({ mode: 'open' });
@@ -574,8 +574,8 @@ describe('clickTransientAnchor', () => {
 
 describe('captureVisualViewport (through the helper, which owns the pairing)', () => {
 	// The function is module-private now, so this cannot call it. What it CAN
-	// assert is the property the 12th pass found untestable: that the helper
-	// attaches to the object it read, and detaches from THAT one. The first case
+	// assert is the property that cannot be reached by importing it: that the
+	// helper attaches to the object it read, and detaches from THAT one. The first case
 	// is the leak itself — swapping `window.visualViewport` for a new object
 	// before the release, which is what a mobile engine does when the on-screen
 	// keyboard opens, and which a re-read-at-teardown implementation misses.
@@ -644,16 +644,16 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 		//
 		// The capture alone was not enough to prevent it: all four sites kept
 		// hand-writing the add and the remove as separate statements, which is
-		// the half that actually leaks. `listenOnVisualViewport` now owns both,
+		// the half that actually leaks. `listenOnVisualViewport` owns both,
 		// so the fence below is the CAPTURE plus the only-callers rule.
 		//
 		// The capture is MODULE-PRIVATE now, and this test reaches it through the
 		// helper's own observable behaviour rather than by importing it — the
 		// block below is asserted against the object the helper actually attached
-		// to, which is the property the 12th pass found untestable. The reason the
-		// export is gone lives on the function, where the next reader of this file
-		// will see it; it used to live HERE, which is the 16th pass's point about
-		// where a claim has to be to count.
+		// to, which is the property the private function cannot be tested for. The
+		// reason the export is gone lives on the function, where the next reader of
+		// this file will see it — a claim on the test is a claim nobody reads, which
+		// is the point about where a claim has to be to count.
 		//
 		// `placement.ts` is the one allowed reader: `getViewport()` takes a
 		// FRESH reading on every call by design (a stale width would clamp a
@@ -665,7 +665,7 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 			// Strip block comments wholesale and line comments, so a comment that
 			// NAMES the property (several do, explaining the capture) is not an
 			// offence while a real read still is.
-			// Blanked, not deleted: this fence used to `.replace(…, '')` the
+			// Blanked, not deleted: `.replace(…, '')` on the
 			// block comments, which is correct for a boolean match and wrong for
 			// the `rel`-only report it makes here — and it is the one spelling
 			// `blankSourceComments` exists to end.
@@ -682,8 +682,8 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 
 	it('is the only spelling of "is this node still in the document"', () => {
 		// `isDetached` is documented as "one home for the check", and three state
-		// sites had adopted it — which is what made the residue invisible, the
-		// 14th pass's whole finding. Six same-polarity sites still read
+		// sites had adopted it — which is what made the residue invisible: a
+		// convention is only a convention while it is universal. Six sites read
 		// `.isConnected` bare across the root helpers and `tooltip.svelte.ts`.
 		//
 		// The defensive half matters, not tidiness: `isDetached` tolerates a
@@ -734,7 +734,7 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 		// `chain().focus()` re-adopts the implicit `scrollIntoView: true`, which is
 		// the whole hazard.
 		//
-		// Exempt: `menu-dom.ts` (the seam and the third policy it now owns),
+		// Exempt: `menu-dom.ts` (the seam and the third policy it owns),
 		// `panel-focus.ts` (its one `false` caller, and the file that argues the
 		// policy), and `internals.ts` (the host barrel).
 		const EXEMPT = new Set(['menu-dom.ts', 'panel-focus.ts', 'internals.ts']);
@@ -904,7 +904,7 @@ describe('listenOnVisualViewport', () => {
 			const release = listenOnVisualViewport(first.handler, ['resize']);
 			setViewport(second.vv);
 			release();
-			// The OLD object is quiet (released) and the new one was never
+			// The released object is quiet and the fresh one was never
 			// touched — no listener stranded on either.
 			expect(first.fire('resize')).toBe(0);
 			expect(second.fire('resize')).toBe(0);

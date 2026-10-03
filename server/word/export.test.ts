@@ -166,7 +166,7 @@ describe('pageContentToDocx', () => {
 	});
 
 	it('survives a pathologically nested document instead of overflowing the stack', async () => {
-		// 3k nested blockquotes serializes fine but used to throw
+		// 3k nested blockquotes serializes fine but throws
 		// RangeError: Maximum call stack size exceeded inside the walkers,
 		// which escaped as a 500 rather than the documented empty-document
 		// fallback. The depth cap degrades it to a truncated (still valid) export.

@@ -40,8 +40,8 @@
 		withEditor: WithEditor;
 		/**
 		 * WHICH surface this form is on — and it selects behaviour, not layout.
-		 * That is why it was `compact: boolean` and why that was not a neutral
-		 * rename: the flag chose THREE branches at once (no Cancel button; a
+		 * So it is a string union and not `compact: boolean`: the flag chooses
+		 * THREE branches at once (no Cancel button; a
 		 * disabled "Open link" `TipWrap` button; and, by sitting in front of the
 		 * `{:else if href …}` arm, made the anchor below it UNREACHABLE). A reader
 		 * met `compact` where Cancel was being suppressed would reasonably take it
@@ -55,9 +55,9 @@
 		/**
 		 * REQUIRED, and there is no `panel.closeMenu()` fallback any more.
 		 *
-		 * `panel` used to be a pure pass-through: `LinkForm` read it for exactly one
-		 * thing — `const close = () => (onclose ? onclose() : panel.closeMenu())` —
-		 * which rode it three hops (`Editor.svelte` → `PanelSwitch` →
+		 * Do not re-thread `panel` for the close alone: the only thing `LinkForm`
+		 * read from it was `const close = () => (onclose ? onclose() : panel.closeMenu())`,
+		 * and that rode `panel` three hops (`Editor.svelte` → `PanelSwitch` →
 		 * `BubbleLinkForm` → `LinkForm`) to reach a method both callers already
 		 * hold. Making the callback required removes a prop from two components and
 		 * a hop from the panel's own close, and it makes the choice explicit: a
@@ -82,9 +82,9 @@
 	// `normalized` answers "did the user type anything at all" (the form needs
 	// to tell an empty field from a blocked scheme — they get different error
 	// copy and opposite behaviors), while `openHref` is the single two-step gate
-	// `safeHrefOrNull` owns: reject the scheme, THEN normalize. This component
-	// used to open-code that pair as `normalizeUrl` + `isSafeHref` on the
-	// normalized result, which is a THIRD spelling of the gate in the module
+	// `safeHrefOrNull` owns: reject the scheme, THEN normalize. Open-coding that
+	// pair here as `normalizeUrl` + `isSafeHref` on the
+	// normalized result is a THIRD spelling of the gate in the module
 	// (the others are `extensions.ts` and `safe-link.ts`) and the one that
 	// dropped the "and normalize to nothing" half — the check `extensions.ts`
 	// once forgot, which emitted `![](<>)`.
@@ -99,14 +99,13 @@
 	/** Clear the inline error on any keystroke. ONE handler for both fields —
 	 * it was spelled twice, which is the visible cost of the form skeleton being
 	 * copied rather than shared (see `FormShell`). */
-	// `TextField`'s `oninput` hands the NEW VALUE; the error clears on any
-	// keystroke, which is what the old inline `oninput={clearError}` (no argument)
-	// meant. The signature is the component's, not this form's — hence the wrapper.
+	// `TextField`'s `oninput` hands the NEW VALUE, so the error clears on any
+	// keystroke. The signature is the component's, not this form's — hence the wrapper.
 	const clearError = (_value: string) => (linkError = null);
 
-	/** Remove the link from the current selection. Its own function because the
-	 * inline `onclick` it used to carry was eleven lines nested three levels deep
-	 * in the action row, and the failure branch (the command declined) is a
+	/** Remove the link from the current selection. Its own function rather than an
+	inline `onclick` buried in the action row, because the failure branch (the
+	command declined) is a
 	 * POLICY — keep the form open with an error rather than closing on a write
 	 * that did not land — that is worth reading on its own. */
 	function removeLink() {
@@ -173,12 +172,12 @@
 	onsubmit={apply}
 	error={linkError}
 >
-	<!-- `onEscape` is `FormShell`'s, handed to both rows. This form used to
-	     build its own with a local `escapeToClose(() => close())` — the same
+	<!-- `onEscape` is `FormShell`'s, handed to both rows. Do NOT build a local
+	     `escapeToClose(() => close())` here — that is the same
 	     handler, the same `stopPropagation` half, re-derived — while the shell
-	     owned the identical one for the buttons below. Escape inside a field must
+	     owns the identical one for the buttons below. Escape inside a field must
 	     not ALSO reach `PanelShell`'s panel keydown and close the panel behind
-	     the form, and that guarantee now has one implementation. -->
+	     the form, and that guarantee has one implementation. -->
 	{#snippet children(onEscape)}
 		<TextField
 			id={textId}

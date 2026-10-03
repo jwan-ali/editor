@@ -135,8 +135,8 @@ describe('COPY_FLASH_MS', () => {
 		// it from `pure.ts` (which re-exports this one). One number, so the two
 		// surfaces cannot show different "Copied" windows.
 		//
-		// The negative half is the load-bearing part: `placement.ts` used to
-		// re-export it too, giving one value four import paths (owner, a
+		// The negative half is the load-bearing part: a re-export from
+		// `placement.ts` gives one value four import paths (owner, a
 		// placement re-export, `internals.ts`, `pure.ts`). This asserts the
 		// geometry module stays out of it.
 		expect(COPY_FLASH_MS).toBe(1500);

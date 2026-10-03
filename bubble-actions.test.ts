@@ -244,8 +244,8 @@ describe('anchorExtra — the copy-flash identity of an anchor', () => {
 	});
 
 	it('reads the anchor PAIR exactly once per call, whichever form it is called in', () => {
-		// The property `getAnchor`'s own docstring states and the implementation
-		// used to violate: *"the flash compares them as a PAIR, and a signature that
+		// The property `getAnchor`'s own docstring states and a two-read
+		// implementation violates: *"the flash compares them as a PAIR, and a signature that
 		// took them separately would let a caller read the href from one frame and
 		// the menu from another."* It took two separate reads — the default argument
 		// and the `link` branch — so with no argument it read the pair twice, and

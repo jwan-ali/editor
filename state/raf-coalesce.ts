@@ -57,7 +57,7 @@ export function createRafCoalescer(): RafCoalescer {
 	// mean for a global that can appear or disappear.
 	//
 	// BOTH halves are probed, and they have to agree: `schedule` gates on this,
-	// and `cancel` below used to gate on `cancelAnimationFrame` alone. A host
+	// and `cancel` below must BOTH gate on `cancelAnimationFrame`. A host
 	// with `requestAnimationFrame` but no `cancelAnimationFrame` — exactly the
 	// partial-polyfill case these guards exist for — therefore queued a frame
 	// `cancel()` could not remove, then nulled `handle` anyway: `pending` reported

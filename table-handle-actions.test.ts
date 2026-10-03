@@ -3,7 +3,7 @@
  *
  * The table handle band's action RESOLUTION, extracted from a 1000-line
  * component precisely so these questions could be asked without a table, a
- * pointer or a DOM. Every case here was previously reachable only by mounting
+ * pointer or a DOM. Every case here is otherwise reachable only by mounting
  * `TableHandles`, driving a pointer across a rendered table and reading the
  * resulting button set.
  */

@@ -58,8 +58,8 @@ describe('toolbar state', () => {
 	it('BLOCK_TYPES carries no shortcut keys', () => {
 		// No `keys` => `MenuPanel` renders neither a `<kbd>` chip nor an
 		// `aria-keyshortcuts`, which is correct: the keymap binds no Alt+0..4.
-		// These rows used to declare them and every one announced a binding
-		// that did nothing.
+		// Declaring them here makes every one announce a binding
+		// that does nothing.
 		for (const b of BLOCK_TYPES) {
 			expect('keys' in b).toBe(false);
 			expect('shortcut' in b).toBe(false);
@@ -142,9 +142,9 @@ describe('toolbar state', () => {
 	});
 
 	it('refreshToolbar resolves align', () => {
-		// The align no longer comes from `isActive({ textAlign })` — it comes
-		// from one walk of the selection's node attributes (see `activeAligns`),
-		// so the double is driven through `nodesBetween`. The behaviour matrix
+		// The align comes from one walk of the selection's node attributes
+		// (see `activeAligns`), not from `isActive({ textAlign })` — so
+		// the double is driven through `nodesBetween`. The behaviour matrix
 		// and the tiptap equivalence live in `toolbar.align.test.ts`, which
 		// needs a real editor to be meaningful.
 		const editor = mockEditor({

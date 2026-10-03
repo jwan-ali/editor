@@ -24,8 +24,8 @@
 	// `aria-describedby` and the paragraph's `id` have to come from one allocation,
 	// or a fifth field added to one form would describe an element that does not
 	// exist. The `<label>` + pre-mount `aria-label` fallback below is LinkForm's
-	// approach too, and is now the shared shape rather than two habits that
-	// happened to match.
+	// approach too, and is `TextField`'s shared shape rather than two habits that
+	// happen to match.
 	const formIds = createFormIds('ed-image-alt');
 	const inputId = $derived(formIds.id('input'));
 	const errorId = $derived(formIds.id('err'));
@@ -73,15 +73,15 @@
      second input and no `.ed-form-open` anchor, so it carries no `ed-form--link`
      — that class is the two-field link dialog's layout modifier (column
      direction, and the action-row normalization in `editor-floating.css`).
-     The compact width rules used to be written `.ed-form--link.ed-form--compact`,
-     which forced this form to wear the link modifier for no reason; they are
-     now keyed on `--compact`, the axis the width actually depends on. -->
+     The compact width rules are keyed on `--compact`, the axis the width
+     actually depends on; writing them `.ed-form--link.ed-form--compact`
+     forces this form to wear the link modifier for no reason. -->
 <FormShell errId={errorId} class="ed-form--compact" {onclose} onsubmit={apply} {error}>
 	<!-- `onEscape` is `FormShell`'s, handed to the field row — the same handler
-	     its buttons get. This form used to rebuild it inline from the
-	     `escapeToClose` import, so the shell owned the rule for one row and this
-	     file owned it for the other. Escape inside the field must not also reach
-	     `PanelShell`'s panel keydown, and that guarantee now has one
+	     its buttons get. Rebuilding it inline here from the
+	     `escapeToClose` import makes the shell own the rule for one row and this
+	     file own it for the other. Escape inside the field must not also reach
+	     `PanelShell`'s panel keydown, and that guarantee has one
 	     implementation. -->
 	{#snippet children(onEscape)}
 		<TextField

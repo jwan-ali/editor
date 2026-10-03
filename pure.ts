@@ -2,7 +2,7 @@
 // filenames / markdown-download helpers without pulling any of the editor's
 // component code.
 //
-// The main barrel (`index.ts`) re-exports these too and is now itself free of
+// The main barrel (`index.ts`) re-exports these too and is itself free of
 // tiptap at load time (see its header), but it still imports `Editor.svelte`
 // and the panel components, so it is the wrong entry point for a size-sensitive
 // or non-editor consumer — an SSR `load`, a download button, a
@@ -16,9 +16,8 @@
 // instead of a second inline spelling. `menu-dom` is itself free of runtime
 // imports (its only import is `import type`, erased at build), and ESM
 // tree-shaking means this path pulls that one function rather than the module,
-// so the dependency costs nothing at load. The import list above used to be a
-// closed set of three and said so; it is now those three plus that one, and the
-// sentence is what changed rather than the claim.
+// so the dependency costs nothing at load. Read the import list above as the
+// closed set it is — adding to it is fine, but do not describe it as exhaustive.
 //
 // This is the ONLY supported non-editor entry point. Deep-importing
 // `$lib/editor/filename` or `$lib/editor/export-markdown` directly is

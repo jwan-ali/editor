@@ -1,5 +1,5 @@
 // Shared viewport math for the editor's floating surfaces — the clamp /
-// flip / gap arithmetic five sites had been re-deriving by hand. Deliberately
+// flip / gap arithmetic five sites were each re-deriving by hand. Deliberately
 // a primitive, not a positioning engine: each surface keeps its own anchoring
 // and thresholds (they are per-surface UX decisions — see docs/editor.md);
 // only the arithmetic below is shared. All functions take plain rects so
@@ -96,13 +96,13 @@ export function rectMidY(top: number, bottom: number): number {
  * the selection bubble, the table-handle bubble: all three render the anchor
  * centered via `translate(-50%)`).
  *
- * A `clampLeft` round-trip in one expression, and it was written out at four
+ * A `clampLeft` round-trip in one expression, rather than the four
  * call sites across three files. `clampLeft` is a LEFT-edge clamp, so a centred
  * surface has to convert, clamp, and convert back, and doing the conversion here
  * means every surface gets the same answer for the same inputs.
  *
- * **The too-wide case PINS rather than centres, and this docstring used to claim
- * the opposite.** A surface wider than the viewport cannot fit with a margin at
+ * **The too-wide case PINS rather than centres.** A surface wider than the
+ * viewport cannot fit with a margin at
  * both edges, so something has to give. `clampLeft` puts the left edge on the
  * margin, the round-trip turns that into a centre of `margin + width / 2`, and
  * the rendered left edge is back on the margin — the surface hangs off the

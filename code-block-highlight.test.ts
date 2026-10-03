@@ -20,7 +20,7 @@ import {
 // language list comes from the module's real lowlight bundle (`common` +
 // powershell/dockerfile/nginx).
 // createCodeBlockNodeView is the ProseMirror NodeView itself (also
-// extracted) — the glue that was previously impossible to exercise outside
+// extracted) — the glue that is otherwise impossible to exercise outside
 // the editor runtime: update / stopEvent / ignoreMutation / destroy.
 
 function makeTrigger() {
@@ -425,7 +425,7 @@ describe('createCodeBlockNodeView', () => {
 				getPos
 			});
 			const label = view.dom.querySelector('.code-lang-lbl')!;
-			// Initially the label text is whatever rows resolve to (may be empty
+			// Before the update the label text is whatever rows resolve to (may be empty
 			// before any menu was built). Updating should set it to the label.
 			const ok = view.update({ type: { name: 'codeBlock' }, attrs: { language: 'python' } });
 			expect(ok).toBe(true);
@@ -633,7 +633,7 @@ describe('warmExtraGrammars step gate', () => {
 	//
 	// `resetGrammarMemo` is what makes these assertions possible at all: the
 	// grammar memo is a module singleton, so without it every case here would
-	// read `extrasRegistered === true` from an earlier test and short-circuit.
+	// read `extrasRegistered === true` from a previous test and short-circuit.
 	beforeEach(() => {
 		resetGrammarMemo();
 	});

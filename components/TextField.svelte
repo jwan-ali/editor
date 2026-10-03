@@ -15,7 +15,7 @@
 	 *  - a PRE-MOUNT `aria-label` fallback, because `createFormIds` allocates in
 	 *    `onMount` and therefore returns `undefined` during SSR — so the attribute
 	 *    is omitted and the field would ship with no accessible name at all. This
-	 *    one was written out three times, byte-identical:
+	 *    written out three times, byte-identical:
 	 *    `LinkForm:185`, `LinkForm:197`, `ImageForm:85`. A fourth form was free to
 	 *    get it wrong and nothing would fail — `Editor.ssr.test.ts` asserts no
 	 *    `id="undefined"` reaches the server HTML, but nothing asserts the NAME

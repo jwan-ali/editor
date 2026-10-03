@@ -376,7 +376,7 @@ describe('find state', () => {
 		// The order under test is the one in `withFindCommand`: flush FIRST, then
 		// read `editor.commands`. Read before the flush and the command acts on
 		// the PREVIOUS term's results — the caret steps to a match the counter
-		// no longer shows, and on the first search after opening the bar the
+		// does not show, and on the first search after opening the bar the
 		// stale result set is empty, so Enter does nothing at all.
 		let generation = 0;
 		const ranAt: Record<string, number[]> = {
@@ -523,14 +523,14 @@ describe('find state', () => {
 		// This test was named "forwards the regex mode on the FIRST commit even
 		// when it is off", and it asserted that a commit which found the
 		// extension ALREADY reporting `useRegex: false` would still push
-		// `false` at it. It passed only because `lastPushedRegex` used to start
-		// `null` — a stand-in for "this module does not know the extension's
+		// `false` at it. A fence asserting that passes only when `lastPushedRegex`
+		// starts `null` — a stand-in for "this module does not know the extension's
 		// initial value" — so the first commit pushed unconditionally.
 		//
-		// That ignorance was removable: `findStorage()` returns the extension's
+		// The ignorance is removable: `findStorage()` returns the extension's
 		// own `useRegex` through an accessor this file already has. So the rule
-		// is now the honest one — push iff the extension's reported mode
-		// DIFFERS — and the first commit is no longer special.
+		// is the honest one — push iff the extension's reported mode
+		// DIFFERS — and the first commit needs no special case.
 		//
 		// The case that still has to work is the one the `null` seed existed for:
 		// the bar is in a mode the extension is not in, and the user never
@@ -577,8 +577,8 @@ describe('find state', () => {
 	});
 
 	it('pushes on the first commit when the extension reports no storage at all', () => {
-		// The `?? null` case, and the one the old `lastPushedRegex = null` seed
-		// covered for real: an extension without `storage.findAndReplace`, or a
+		// The `?? null` case, and the one a `lastPushedRegex = null` seed
+		// would cover for real: an extension without `storage.findAndReplace`, or a
 		// torn-down editor. "We cannot read the mode" must mean "send ours", not
 		// "assume they match" — the failure would be a bar showing plain text
 		// while the document still searches as a regex.
@@ -609,7 +609,7 @@ describe('find state', () => {
 		// toggle, then the term that follows it.
 		//
 		// Why it matters: `setUseRegex` is a plugin-meta set, so it dispatches a
-		// transaction. It used to run on EVERY committed term, so one debounced
+		// transaction. Running it on EVERY committed term makes one debounced
 		// find keystroke cost 3 transactions instead of 1 — and each transaction
 		// re-enters the whole per-transaction path (the code-block grammar probe,
 		// find's own sync, a coalesced toolbar + bubble refresh).
@@ -682,11 +682,12 @@ describe('find state', () => {
 			getReadonly: () => false
 		});
 		s.toggleFindOption('regex');
-		// A genuinely unparseable pattern. This used to be `(?<=x)y`, which the
-		// removed syntax heuristic flagged as invalid — lookbehind is valid
-		// ES2018 (Safari 16.4+, so every webview Tauri ships), and the
-		// heuristic also rejected any backslash-digit, so a Windows path like
-		// `C:\Users\1photo` could not be searched in regex mode.
+		// A genuinely unparseable pattern. Any syntax heuristic is the wrong tool
+		// here: `(?<=x)y` is valid
+		// ES2018 (Safari 16.4+, so every webview Tauri ships), and a
+		// heuristic that rejects any backslash-digit makes a Windows path like
+		// `C:\Users\1photo` unsearchable in regex mode. The pattern here is one
+		// no heuristic should accept.
 		s.findTerm = '(unclosed';
 		s.applyFindTerm();
 		expect(s.findPatternError).toBe(true);
@@ -702,7 +703,7 @@ describe('find state', () => {
 		// The regression, and it is a window rather than a state: the error row
 		// describes the term as of the last COMMIT, so for the whole
 		// `FIND_DEBOUNCE_MS` after a fix the bar is showing an error for a
-		// pattern that is no longer the one in the box. `withFindCommand` read
+		// pattern that is not the one in the box. `withFindCommand` reading
 		// that stale value FIRST and returned, so Enter / Shift+Enter / both
 		// replace keys were dead for that window — the exact defect the
 		// `requireMatch` docstring says stepping must not have, one line earlier.
@@ -1179,7 +1180,7 @@ describe('find bar lifecycle', () => {
 
 	/**
 	 * An editor double whose match COUNT the test drives, so a replace-all can be
-	 * run against a term whose match total differs from the previously committed
+	 * run against a term whose match total differs from the last committed
 	 * one. `setSearchTerm` re-seeds `results` from `pendingTotal`, standing in for
 	 * the extension recomputing matches: that recompute is what `syncFindState`
 	 * reads back, and it is the step that makes the pre-flush and post-flush
@@ -1251,8 +1252,8 @@ describe('find bar lifecycle', () => {
 
 	it('clears the outcome when a single replace supersedes it', () => {
 		// Otherwise the bar would sit on "Replaced 38 matches" beside a counter
-		// that has since moved — a claim about a document state that no longer
-		// holds, and the exact failure the module's stale-copy rules exist for.
+		// that has since moved — a claim about a document state that does not
+		// hold, and the exact failure the module's stale-copy rules exist for.
 		const state = createFindState({
 			getEditor: () => null,
 			getContainerEl: () => null,
@@ -1434,7 +1435,7 @@ describe('find bar lifecycle', () => {
  *
  * Both cases below are POSITIVE — the error must be ABSENT afterwards, and the
  * command must have run — because the broken code also satisfied the negative
- * form ("the error is showing", which is what the old comment argued for).
+ * form ("the error is showing"), which is the form that lets a bug pass.
  */
 describe('a find option toggle does not resurrect a cleared pattern error', () => {
 	function harness() {

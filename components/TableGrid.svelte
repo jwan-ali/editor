@@ -45,8 +45,8 @@
 	// (`(roving ?? grid.tableHover)?.rows === rows && …?.cols === cols`) —
 	// roughly 400 proxy `get` traps per `mouseenter`, on a panel the module
 	// block above says re-renders all 100 cells per pointer move. The state
-	// module's own `tableHover` is already `raw` for the same reason; this was
-	// the same value as a component-local mirror and had drifted.
+	// module's own `tableHover` is already `raw` for the same reason; keeping a
+	// component-local mirror of the same value is how the two drift.
 	let roving: { rows: number; cols: number } | null = $state.raw(null);
 
 	/**
@@ -92,7 +92,7 @@
 	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow immediately
 	// (roving tabindex takes it from there) — the shared conditional contract via
 	// focusPanelOnOpen: a mouse open keeps focus on the trigger. Stated as "on
-	// open" this used to read as an unconditional promise the helper does not
+	// open" would read as an unconditional promise the helper does not
 	// keep.
 	//
 	// It is `PanelShell`'s `focusSelector` now, and the `onMount` it replaces is

@@ -181,7 +181,7 @@ function fillWith(
 		// `Node.fromJSON` rather than `type.create(attrs)`, and the difference is
 		// the whole bug this helper had: `create` with no content builds an EMPTY
 		// child, so probing a `bulletList` whose child is a `listItem` handed
-		// `createAndFill` a fragment that was already invalid one level down — and
+		// `createAndFill` a fragment that is already invalid one level down — and
 		// `createAndFill` only fills the level it is asked about, so it returned
 		// `{ type: 'listItem' }` with no content and the item failed as
 		// `Invalid content for node listItem: <>` all the same. The child carries
@@ -194,8 +194,8 @@ function fillWith(
 		// applying, and asking it precisely is what keeps the repair a no-op
 		// everywhere else: `createAndFill` also fills in each child's DEFAULT attrs,
 		// so applying its result whenever it merely DIFFERS put `width`/`height` on
-		// an image and `class`/`rel`/`target` on a link, and a document that was
-		// already valid came back in a new shape. A prefix shows up as more children
+		// an image and `class`/`rel`/`target` on a link, and an already-valid
+		// document comes back in a new shape. A prefix shows up as more children
 		// than were handed in, and nothing else counts.
 		if (filled.childCount === nodes.length) return null;
 		return filled.content.toJSON() as JSONContent[];
@@ -341,7 +341,7 @@ function normaliseMarks(
 		})
 	);
 
-	// A repair is a no-op on content that was already valid. This is not only
+	// A repair is a no-op on content that is already valid. This is not merely
 	// tidiness: rebuilding a Mark fills in its type's DEFAULT attrs, so a
 	// round-tripped `[link]` would grow `class: null, rel, target` the source
 	// never had, and every already-clean post would be re-stored in a new shape.

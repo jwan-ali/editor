@@ -26,10 +26,9 @@ export const TABLE_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', 
 /**
  * `textAlign` values a heading/paragraph may carry (cells cannot justify).
  *
- * Exported because the RENDER path needs it as much as the audit does. It was
- * module-private on the reasoning that the audit was its only consumer and that
- * exporting it beside the genuinely-shared `TABLE_ALIGNMENTS` implied a symmetry
- * that did not exist — which was correct then and is not now. The attribute is
+ * Exported because the RENDER path needs it as much as the audit does: keeping
+ * it module-private would imply a symmetry with the genuinely-shared
+ * `TABLE_ALIGNMENTS` that does not exist, and the attribute is
  * configured bare on `TextAlign` (`extensions.ts`), so
  * `@tiptap/extension-text-align` interpolated whatever the node carried straight
  * into a `style` attribute, and the depth-capped walk in this file was the only
@@ -73,10 +72,10 @@ export function isSafeImageSource(value: string | null | undefined): boolean {
  * audit and the `parseHTML` side (content arriving from a paste or an import)
  * both use.
  *
- * The two were one call reading `isSafeHref`, which quietly meant the audit
- * rejected `data:` while the render side accepted it — a split nobody had
- * written down, and the KB save validator's rejection of inline base64 images
- * depends on it. Splitting them names the policy instead of leaving it to the
+ * **Two gates, not one.** A single call reading `isSafeHref` means the audit
+ * rejects `data:` while the render side accepts it — a split nobody has to write
+ * down, and which the KB save validator's rejection of inline base64 images
+ * depends on. Splitting them names the policy instead of leaving it to the
  * accident of which predicate a given call site happened to reach for.
  *
  * Both build on `isHttpOrRootRelativeUrl`, NOT on `isSafeHref`. `isSafeHref`
@@ -101,13 +100,12 @@ export function isStorableImageSource(value: string | null | undefined): boolean
  * stacked blockquotes, still inside the 10 MB content budget) would overflow
  * the call stack. Past the cap the subtree is accepted without inspection.
  *
- * **What "uninspected" costs, stated exactly, because this docstring used to
- * get it wrong in the reassuring direction.** It weakens the whole ATTRIBUTE
+ * **What "uninspected" costs, stated exactly.** It weakens the whole ATTRIBUTE
  * audit — every URL, colour and alignment below the cap, not the URL/colour
- * subset. It does NOT weaken the SHAPE check, and that took an explicit ordering
- * change to make true: the cap's answer is "accept uninspected", so it has to be
- * evaluated AFTER `isContentShape` or it accepts the shape check too. (The two
- * lines were the other way round until this pass; see the note at the guard.)
+ * subset. It does NOT weaken the SHAPE check, and that is an ORDERING
+ * requirement rather than an accident: the cap's answer is "accept uninspected",
+ * so it has to be evaluated AFTER `isContentShape` or it accepts the shape check
+ * too. See the note at the guard.
  * But shape is not what carries the safety — the render-time gates below are —
  * and `isValidPageContent` schema-validates the document before calling in
  * regardless. The claim that
@@ -160,7 +158,8 @@ function isSafeStringAttr(value: unknown, isSafe: (candidate: string) => boolean
  * alignment in a document tree is safe to store.
  *
  * Shared by the markdown importer and the KB save validator, which audit the
- * same attributes on the same trees and used to carry near-identical walkers.
+ * same attributes on the same trees: near-identical walkers over one input are
+ * one divergence waiting.
  *
  * The SHAPE guard is not optional, and the DOCX exporter's `isContentNode` — its
  * sibling, walking the same trees — is the reason to believe it. Two walkers over
@@ -218,7 +217,7 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 		!isSafeCssColor(attrs.color)
 	)
 		return false;
-	// `String(attrs.align)` was a no-op in both directions — a non-string align
+	// `String(attrs.align)` is a no-op in both directions — a non-string align
 	// has no allowlist entry to coerce into one, and the image extension re-derives
 	// the rendered value from the allowlist anyway — but the audit should say what
 	// it means rather than rely on that.

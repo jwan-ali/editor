@@ -27,7 +27,7 @@ import { createRafCoalescer } from './state/raf-coalesce';
 import { fireAndForget } from './state/defer';
 // The menu's id comes from the module that owns the id sequence, so the
 // hydration-safety rule behind it is stated once (see `form-ids.svelte.ts`).
-// This used to be a local module counter assigned here, which is the same
+// A local module counter assigned here is the same
 // init-time shape that rule exists to end — safe only because a tiptap extension
 // hook builds this element imperatively, so it never exists during SSR.
 import { nextFormUid } from './state/form-ids.svelte';
@@ -136,7 +136,7 @@ type DocNode = Editor['state']['doc'];
  * no depth, so it cannot enforce a cap — and neither `Node.fromJSON` nor the
  * content validator does: a stored document nested past
  * `MAX_CONTENT_WALK_DEPTH` is accepted and loaded, then overflowed the stack
- * here. This was the module's only uncapped tree walker; the other seven
+ * here. Every other tree walker in the module is capped; the seven
  * (`hasSafeContentAttributes`, `isContentNode`, `sanitizeExportImages`,
  * `inlineLocalExportImages`, `fragmentHasCodeBlock`, `hasCodeBlock` and
  * `mount-editor.ts`'s clipboard `text/html` walk) all cap. Past the cap the
@@ -331,7 +331,7 @@ export function refreshCodeBlockDecorations(editor: Editor): void {
 
 // The only class these DOM-built icons carry. Named because
 // `components/a11y.test.ts`'s class-existence fence reads class names off the
-// code that builds DOM, and the name used to reach the page as a literal
+// code that builds DOM, and the name reaches the page as a literal
 // argument to `buildIcon` — a value two functions from the `setAttribute` that
 // consumed it, so no pattern reading the assignment could see it. Renaming it
 // left the check glyph in every code-block language menu unstyled with the
@@ -402,9 +402,9 @@ function markSelectedRow(rows: LanguageMenuRow[], language: string): void {
 // Build + alphabetize happens once per grammar-set SHAPE, not once per read
 // and not once per menu open. Keyed on `languageSetVersion`, which moves only
 // when `ensureExtraGrammars` registers — the single mutation point for the
-// grammar set. The previous key was a freshly derived
-// `listLanguages().slice().sort().join('|')` fingerprint, and deriving it was
-// the actual cost: this is reached from `labelForId` → `labelFor` → the node
+// grammar set. Deriving a fingerprint instead —
+// `listLanguages().slice().sort().join('|')` — puts the cost on the wrong path:
+// this is reached from `labelForId` → `labelFor` → the node
 // view's `update`, i.e. on EVERY code-block re-render, so before the menu had
 // ever been opened each one paid an array allocation, a second from `slice()`,
 // an O(n log n) sort and a ~400-char join — all to conclude the key was
@@ -476,7 +476,7 @@ export function buildLanguageMenu(opts: {
 	 * surfaces sharing that handler were disagreeing; this is the code-block
 	 * side catching up with the contract `handleMenuKeys` documents.
 	 *
-	 * Defaults to `onClose` so a host that does not care keeps the old shape.
+	 * Defaults to `onClose`, so a host that does not care passes nothing.
 	 */
 	onTabOut?: () => void;
 }): LanguageMenu {
@@ -692,8 +692,8 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// grammar id for a language lowlight does not know (a stale persisted
 		// `language` attr, or one whose grammar has not loaded yet).
 		//
-		// ONE source, not two. This used to consult a `rowLabels` snapshot taken
-		// at the last `buildMenu()` first, which duplicated the memoized
+		// ONE source, not two. A `rowLabels` snapshot taken at the last
+		// `buildMenu()` would duplicate the memoized
 		// catalog's own value→label map for the same question. The two are built
 		// from the same data, so they can only ever disagree in the direction that
 		// is WORSE: `buildLanguageMenu` adds a row for a stale persisted language
@@ -839,8 +839,8 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// The menu's own internal scroll (its overflow-y list, e.g. from
 		// focusing/arrowing to an out-of-view row) must not move it — only
 		// scrolls of the page or other ancestors reposition. Reposition
-		// instead of closing (panels/bubbles do the same): scrolling the doc
-		// with the picker open no longer dismisses it.
+		// instead of closing (panels/bubbles do the same), so scrolling the doc
+		// with the picker open does not dismiss it.
 		if (e.target === menu) return;
 		if (e.target instanceof Node && menu?.contains(e.target)) return;
 		schedulePosition();
@@ -856,9 +856,9 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// rejects (offline resolves silently), so no catch is needed — a
 		// failed load simply rebuilds nothing.
 		//
-		// One rebuild in flight per node view: a close→reopen before the
-		// chunks land used to leave two live `.then`s, both of which saw
-		// `open === true` and a non-null `menu` and so tore down and rebuilt
+		// One rebuild in flight per node view. Without it, a close→reopen before
+		// the chunks land leaves two live `.then`s, both of which see
+		// `open === true` and a non-null `menu` and so tear down and rebuild
 		// the same menu twice — two extra `listEl` ids and six forced layouts
 		// for one registration.
 		if (!rebuildPending) {
@@ -911,13 +911,12 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		positionMenu();
 		trigger.classList.add('is-open');
 		trigger.setAttribute('aria-expanded', 'true');
-		// ONE controller per open, aborted by `close()`. This is the surface the
-		// 14th pass found leaking two listeners per open→close cycle on a mobile
-		// engine, and the leak was never the capture (the helper owns that) — it
-		// was three hand-mirrored pairs whose removal options had to be repeated
-		// verbatim, `true` for the capture-phase two and nothing for the third. A
-		// per-open controller is right rather than a per-NODEVIEW one: this menu
-		// belongs to one open cycle.
+		// ONE controller per open, aborted by `close()`. This surface leaked two
+		// listeners per open→close cycle on a mobile engine, and the leak was never
+		// the capture (the helper owns that) — it was three hand-mirrored pairs
+		// whose removal options had to be repeated verbatim, `true` for the
+		// capture-phase two and nothing for the third. A per-open controller is
+		// right rather than a per-NODEVIEW one: this menu belongs to one open cycle.
 		menuListeners = new AbortController();
 		document.addEventListener('pointerdown', onDocPointerDown, {
 			capture: true,

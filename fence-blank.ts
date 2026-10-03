@@ -19,10 +19,11 @@
  * a file, so any future banned construct added there is unfenced, and a count
  * assertion that was supposed to notice reads low.
  *
- * That is the 16th pass's class — a fence that cannot fail because it does not
- * see the code — and it was already in the module, in `menu-dom.test.ts`. The
- * 19th pass copied the idiom into three more fences before noticing, which is
- * the 13th pass's class one level down.
+ * This module's most expensive fence defect, and the shape it generalises: **a
+ * fence that cannot fail because it does not see the code.** It was already here
+ * in `menu-dom.test.ts` before this file existed, and three further fences copied
+ * the idiom while fixing other things — which is the same failure one level down.
+ * See docs/details/editor-audit-lessons.md.
  *
  * ## The fix
  *
@@ -125,8 +126,7 @@ export function blankSourceComments(source: string): string {
  *    is wrong on its own (the `server/` subtree holds the Word import and the
  *    DOCX writers, which have their own reasons to be inside and outside a
  *    browser-facing rule), but a reader cannot tell which is which, and a fence
- *    that silently narrows its own input is the 16th pass's class one level up
- *    from the blanker that fixed the same thing.
+ *    that silently narrows its own input is the blanker's failure one level up.
  *  - **Are the test files themselves walked?** Every copy excluded `*.test.ts`,
  *    and every copy spelled that as a regex on the filename.
  *

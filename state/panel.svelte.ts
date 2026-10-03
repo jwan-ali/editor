@@ -117,21 +117,20 @@ export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
  *   `BUBBLE_ROVE_SELECTOR` already carry for the toolbar and the bubbles; the
  *   list is a comma union, so an element matching two selectors is still
  *   collected once. It is COMPOSED from `ROVE_BUTTON_SELECTOR` below rather
- *   than re-spelled: this list used to hand-copy that constant's two tokens,
- *   under a comment that cited the constant as its source — so if `roving.ts`
- *   ever widened its selector the panel's arrow keys would keep the old token
- *   set and report "handled" while moving no focus, which is exactly the defect
- *   widening the list was meant to repair. A duplicated selector list is a
- *   shared definition that has not been written yet.
+ *   than re-spelled: hand-copy that constant's two tokens and a widening in
+ *   `roving.ts` leaves the panel's arrow keys on the old token set, reporting
+ *   "handled" while moving no focus — which is exactly the defect widening the
+ *   list exists to repair. A duplicated selector list is a shared definition
+ *   that has not been written yet, and a comment CITING the original is not a
+ *   link to it.
  *
  * The alternative to widening this list is the empty-set guard in
- * `handleMenuKeys`, and that guard is deliberately NOT taken: an earlier pass
- * decided a MOUNTED panel with no rows yet still owns the key (swallowing Home
- * there would break the browser's document-end jump), and that decision is
- * sound for the transient case. The bug was never the guard — it was that the
- * `link` and `find` panels are empty PERMANENTLY under the old list, so every
- * arrow key in them was consumed having moved nothing. `button` closes that
- * without touching the transient contract. */
+ * `handleMenuKeys`, and that guard is deliberately NOT taken: a MOUNTED panel
+ * with no rows yet still owns the key (swallowing Home there would break the
+ * browser's document-end jump), and that is sound for the transient case. The
+ * defect is not the guard — it is a list under which `link` and `find` are
+ * empty PERMANENTLY, so every arrow key in them is consumed having moved
+ * nothing. `button` closes that without touching the transient contract. */
 const PANEL_ROVE_SELECTOR = `.ed-item, .ed-sw, .ed-clear, ${ROVE_BUTTON_SELECTOR}`;
 
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
@@ -154,8 +153,9 @@ export function createPanelState(opts: {
 }) {
 	// The function-or-number shape is RESOLVED once, here, rather than branched
 	// per read. `headerH` is called twice inside `positionPanel`, which runs on
-	// every reposition frame, so this was a `typeof` check and a call twice per
-	// frame to read one number. Resolving at construction keeps the call sites
+	// every reposition frame, so resolving per read is a `typeof` check and a
+	// call twice per frame to read one number. Resolving at construction keeps
+	// the call sites
 	// as one call each and still honours a GETTER — which is the whole reason the
 	// option is a union, since `headerHeight` is a host prop and a number
 	// captured here would freeze it.
@@ -180,13 +180,10 @@ export function createPanelState(opts: {
 	// outside the tree. Nothing threw; the symptom was a panel slot that came
 	// back with no choreography.
 	//
-	// (This comment used to read the other way round — it argued that this file
-	// LACKED a latch the others had, six store/line references down, on the line
-	// immediately above `let destroyed = false`. Every one of the six references
-	// was accurate, which is exactly why it survived a read: a reader who
-	// spot-checked `toolbar.svelte.ts:277`, found a latch, and concluded the
-	// comment's claim was itself verified. `surface.test.ts` now fences the
-	// family's shape, so the claim has something behind it.)
+	// `surface.test.ts` fences the family's shape, so this claim has something
+	// behind it. **A comment that cites other files is not a fence:** every one of
+	// six cross-references can be accurate while the claim they support is the
+	// opposite of the truth, and a reader who spot-checks one finds it correct.
 	const latch = createLatch();
 
 	// Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
@@ -289,11 +286,10 @@ export function createPanelState(opts: {
 		// harmless: `destroy()` empties both registries directly, so a registration
 		// whose disposer was dropped IS released by teardown.
 		//
-		// That was checked rather than assumed — an earlier version of this change
-		// had the panel own a `disposers` array precisely so a forgotten disposer
-		// could not leak, and a mutation that removed the drain still passed every
-		// test. The registry clear already covers it, so the array was a second
-		// mechanism guarding the same teardown, which is the shape
+		// A `disposers` array owned here is a SECOND mechanism guarding the same
+		// teardown, and it does not even fence itself: a mutation that removes the
+		// drain still passes every test, because the registry clear already covers
+		// it. That is the shape
 		// `state/shell.svelte.ts` is exempt from in `surface.test.ts`'s latch fence
 		// for exactly this reason.
 		//
@@ -458,7 +454,7 @@ export function createPanelState(opts: {
 			// Scoped, not a bare `closeMenu()`: a keydown can arrive in the
 			// frame after the slot changed hands (Svelte unmounts the displaced
 			// panel asynchronously), and an unscoped close would shut whatever
-			// panel now owns the slot.
+			// panel owns the slot.
 			if (closing) closeIfMenu(closing);
 			if (closing !== 'find' && closing !== 'link') trigger?.focus();
 			return;
@@ -517,12 +513,12 @@ export function createPanelState(opts: {
 		 * choreography. */
 		destroy() {
 			// Through `closeMenu`, not by hand, and BEFORE the registries are
-			// emptied — the three-field reset below used to be written out again
-			// here, which is the 16th pass's finding: `context-menu.test.ts`'s
-			// "destroy releases the bubble…" asserted three flags that `destroy()`
-			// also reset by hand three lines above the funnel, so deleting the
-			// funnel's subordinate reset left the test green. That was fixed in
-			// `context-menu.svelte.ts` and left here.
+			// emptied — a second three-field reset here is invisible to
+			// `context-menu.test.ts`, which asserts three flags that
+			// `destroy()` also resets by hand three lines above the funnel, so
+			// deleting the funnel's subordinate reset left the test green; that
+			// copy is gone, and this is the note explaining why the route through
+			// `closeMenu` is the only way to write it.
 			//
 			// It was not tidiness. `closeMenu()` dispatches `closeHooks`; the
 			// hand-written reset could not, because emptying the registry is what it

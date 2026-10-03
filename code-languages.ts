@@ -224,7 +224,8 @@ export interface LanguageOption {
  * to the `LangGroup` union and used in `GROUP_OF` but forgotten here is not an
  * error and not a missing row: its ids fall through to the `[...available]
  * .filter(id => !seen.has(id))` "Other" bucket at the end. That is precisely
- * the silent relocation the comment here used to claim was prevented, and the
+ * the silent relocation a "canonical" comment claims is prevented but is
+ * not, and the
  * existing two-way `LABELS ↔ GROUP_OF` fence could not see it — it checks
  * membership in the two maps, not in the render order. */
 export const GROUP_ORDER: readonly (LangGroup | 'Other')[] = [

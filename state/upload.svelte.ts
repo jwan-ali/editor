@@ -77,24 +77,21 @@ export function createUploadState(opts: {
 	// Canonical value lives in `../upload.ts` (MAX_STATUS_REARMS ≈ 60s).
 	let statusRearms = 0;
 	const latch = createLatch();
-	// ONE collection, not a Set + a parallel Map. Both were written and cleared
-	// in lockstep at four sites, and the invariant "a controller in the Set is
-	// also in the Map" was unenforced: an `abort()`-only path touching one
-	// would leave the other counting a live controller forever — which is
-	// exactly the "spinner pinned true for the editor's lifetime" state that
-	// `upload.ts`'s single-upload policy works to prevent. The editor is the
-	// map's VALUE, so there is nothing left to keep in sync.
+	// ONE collection, not a Set + a parallel Map. A Set and a Map written and
+	// cleared in lockstep leave the invariant "a controller in the Set is also in
+	// the Map" unenforced: an `abort()`-only path touching one leaves the other
+	// counting a live controller forever — which is exactly the "spinner pinned
+	// true for the editor's lifetime" state that `upload.ts`'s single-upload
+	// policy works to prevent. The editor is the map's VALUE, so there is nothing
+	// left to keep in sync.
 	//
-	// `pickAbort` is deliberately in neither, and the reason is no longer the one
-	// this comment used to give. It said it covered "the editorless
-	// `new AbortController()` below", which stopped being true when the pick began
-	// bailing BEFORE the dialog on a dead editor — there is no editorless
-	// construction left in this file, so `pickAbort` is always a live KEY of
-	// `leases` (the only assignment is the `pick`-phase `acquireUpload` below,
-	// which registers unconditionally). It is still not a member because it is
-	// not a distinct thing to count: it names the ONE lease currently in its pick
-	// phase, and `picking` below is now derived from it rather than paired with
-	// it by hand.
+	// `pickAbort` is deliberately in neither, and NOT because it covers some
+	// editorless construction: there is none, so `pickAbort` is always a live KEY
+	// of `leases` (the only assignment is the `pick`-phase `acquireUpload` below,
+	// which registers unconditionally). It is excluded because it is not a
+	// distinct thing to count — it names the ONE lease currently in its pick
+	// phase, and `picking` below is DERIVED from it rather than paired with it by
+	// hand.
 	const leases = new SvelteMap<AbortController, Editor>();
 	// The native picker's AbortController: unmounting with the dialog open
 	// releases its input + listeners instead of waiting out the ceiling timer.
@@ -102,22 +99,18 @@ export function createUploadState(opts: {
 	// Reactive on purpose, and NOT a read of `getUploadLockPhase` (that reads a
 	// plain WeakMap, so it is not a legal `$derived` input).
 	//
-	// This was `let picking = $state(false)` paired with `pickAbort` BY HAND at
-	// three sites, and the pairing already disagreed in its guards — the release
-	// test was `pickAbort === controller` while this was an unconditional
-	// `false`. They were only ever equal because `pickImage`'s `if (pickAbort)`
-	// guard means a second pick cannot start, and nothing said so. Relax that one
-	// guard (to allow two pickers, or if a host calls `uploadAndInsert`
-	// concurrently) and a second pick's `finally` clears `picking` while the
-	// FIRST dialog is still open, which reinstates exactly the defect the next
-	// paragraph describes.
-	//
-	// So it is DERIVED from the one thing it means: `pickAbort` is the single lease
-	// currently in its pick phase. `pickAbort` is `$state` rather than a plain
-	// `let` for exactly this — it is now an input to a `$derived`, which a plain
-	// `let` cannot legally be (same reason `getUploadLockPhase` is not read
-	// directly above). Nothing is paired by hand any more, so there is nothing left
-	// to drift.
+	// **Derived from the one thing it means, never paired by hand.** `pickAbort` is
+	// the single lease currently in its pick phase, so a hand-written companion
+	// flag is a second statement of a fact this already holds — and it is only
+	// ever correct because `pickImage`'s `if (pickAbort)` guard means a second
+	// pick cannot start, which nothing states. Relax that one guard (to allow two
+	// pickers, or if a host calls `uploadAndInsert` concurrently) and a second
+	// pick's `finally` clears `picking` while the FIRST dialog is still open,
+	// which reinstates exactly the defect the next paragraph describes.
+	// `pickAbort` is `$state` rather than a plain `let` for exactly this — it is
+	// an input to a `$derived`, which a plain `let` cannot legally be (same reason
+	// `getUploadLockPhase` is not read directly above). Nothing is paired by hand,
+	// so there is nothing left to drift.
 	let pickAbort = $state<AbortController | null>(null);
 	// Derived (not mirrored state): uploading is exactly "a lease is held AND
 	// we are past the pick".
@@ -292,7 +285,7 @@ export function createUploadState(opts: {
 	 * without disarming would be the same bug in the other order — a retryable
 	 * row has to survive its own focus cycle.
 	 *
-	 * It was written out verbatim at two failure sites and as a third variant
+	 * Spelled out verbatim at two failure sites it is a third variant
 	 * in `clearStaleStatus`, so a fourth retryable branch added one of the two
 	 * statements and nothing said so. */
 	function markStatusRetryable() {
@@ -303,7 +296,7 @@ export function createUploadState(opts: {
 	/** Clear a stale status when a new upload starts, without touching the
 	 * failure slot separately — the caller resets `failedFiles` explicitly. */
 	function clearStaleStatus() {
-		// A new upload starts a fresh re-arm budget; the old row's backstop
+		// A new upload starts a fresh re-arm budget; the previous row's backstop
 		// count must not carry over (it exists to stop a focused row from
 		// churning its timer forever).
 		markStatusRetryable();
@@ -387,16 +380,17 @@ export function createUploadState(opts: {
 		// lock stayed held for the editor's next lifetime.
 		//
 		// No live editor means there is nowhere to insert, so the whole pick is
-		// a no-op — and it has to bail BEFORE the dialog, not after it. It used
-		// to fall through with a bare `AbortController` and open the OS file
-		// browser anyway, then drop the chosen file on the floor at the
-		// `if (file && editor)` below: the user picked an image and got no
-		// status row, no upload, and no explanation. `UPLOAD_NOT_CONFIGURED_MESSAGE`
-		// would be the wrong report — that one tells the host to pass an
-		// `uploadUrl`, and the host plainly has one; what is missing is the
-		// editor. The shipped toolbar cannot reach this (it is `inert` before
-		// mount), so a DEV warning names the wiring fault rather than inventing
-		// a user-facing string for a path no user can take.
+		// a no-op — **and it has to bail BEFORE the dialog, not after it.**
+		// Opening the browser and dropping the chosen file on the floor at the
+		// `if (file && editor)` below leaves the user with a picked image, no
+		// status row, no upload and no explanation: a dialog that cannot do
+		// anything is worse than a refusal, because it looks like it worked.
+		// `UPLOAD_NOT_CONFIGURED_MESSAGE` would be the wrong report — that one
+		// tells the host to pass an `uploadUrl`, and the host plainly has one;
+		// what is missing is the editor. The shipped toolbar cannot reach this
+		// (it is `inert` before mount), so a DEV warning names the wiring fault
+		// rather than inventing a user-facing string for a path no user can
+		// take.
 		const editor = liveEditor(opts.getEditor());
 		if (!editor) {
 			if (import.meta.env.DEV)
@@ -427,9 +421,9 @@ export function createUploadState(opts: {
 		} catch {
 			// A THROW, not a rejection. `pickImageFile` constructs its promise with
 			// `resolve` only, so an abort, a cancel event and the focus/ceiling
-			// timers all settle `null` and arrive at the `file` check below, not
-			// here — the comment this replaces claimed otherwise, and described a
-			// teardown path that does not exist.
+			// timers all settle `null` and arrive at the `file` check below — not
+			// here. A `catch` claiming a teardown path through here is describing a
+			// route that does not exist.
 			//
 			// What IS reachable is a synchronous throw on the way in (the
 			// host-injected `getWrapEl`, or a `pickImageFile` that later gains a
@@ -440,11 +434,11 @@ export function createUploadState(opts: {
 			releaseUpload(controller, editor);
 			return;
 		} finally {
-			// Identity-guarded, and that guard is now the WHOLE release: `picking`
-			// is derived from this field, so clearing it disarms the phase. The old
-			// code also set `picking = false` here UNCONDITIONALLY, which a second
-			// overlapping pick would have used to clear while its own dialog was
-			// still open — reachable by relaxing the `if (pickAbort)` guard above.
+			// Identity-guarded, and that guard is the WHOLE release: `picking`
+			// is derived from this field, so clearing it disarms the phase. Writing
+			// `picking = false` here as well would be UNCONDITIONAL — and a second
+			// overlapping pick would clear it while its own dialog was
+			// still open, reachable by relaxing the `if (pickAbort)` guard above.
 			if (pickAbort === controller) pickAbort = null;
 		}
 		if (!latch.guard()) {
@@ -498,8 +492,8 @@ export function createUploadState(opts: {
 				signal,
 				progressChannel(signal)
 			);
-			// `liveEditor(editor)` where this used to read a raw
-			// `!editor.isDestroyed`: the await above can land after teardown, and
+			// `liveEditor(editor)`, not a raw `!editor.isDestroyed`: the await
+			// above can land after teardown, and
 			// this file already speaks the module's liveness vocabulary. Live is
 			// the positive case here — a failure on a still-usable editor is the
 			// user's problem, so it earns a retryable row; a torn-down one has
@@ -620,15 +614,15 @@ export function createUploadState(opts: {
 	 * an upload that resolves after unmount cannot re-arm a timer against
 	 * a destroyed component. Aborts the picker and any in-flight upload.
 	 *
-	 * The status fields are cleared too. The file header calls destroy "the
-	 * one place that owns the status invariant", and that was not true while
-	 * a destroyed store still reported a live message, a `success` kind, and
-	 * a populated `failedFiles` retry set. */
+	 * The status fields are cleared too, because the file header calls destroy
+	 * "the one place that owns the status invariant" — and a destroyed store
+	 * that still reports a live message, a `success` kind, and a populated
+	 * `failedFiles` retry set is the invariant unheld. */
 	function destroy() {
 		latch.close();
-		// `pickAbort = null` IS the `picking = false` this used to also write, and
-		// it is the only line needed: the flag is derived, so there is no second
-		// statement left that could disagree with the abort.
+		// `pickAbort = null` IS the `picking = false` — the whole of it, because
+		// the flag is derived, so there is no second
+		// statement that could disagree with the abort.
 		pickAbort?.abort();
 		pickAbort = null;
 		// One collection now, so one loop: abort the lease, release the

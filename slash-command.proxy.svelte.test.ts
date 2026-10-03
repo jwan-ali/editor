@@ -51,8 +51,8 @@ describe('isImageUploadingRow through a real $state proxy', () => {
 	}
 
 	it('the shipped catalog carries a sentinel id on exactly the Image row', () => {
-		// The old version derived the sentinel with an unchecked `.find()` cast,
-		// so a rename held `undefined` while its type said `SlashCommandItem`.
+		// Deriving the sentinel with an unchecked `.find()` cast leaves
+		// a rename holding `undefined` while its type says `SlashCommandItem`.
 		// Asserting the id EXISTS is what makes the predicate's answer mean
 		// something: with no id on the row, every case below would pass
 		// vacuously by matching nothing.
@@ -100,8 +100,8 @@ describe('isImageUploadingRow through a real $state proxy', () => {
 	it('is false for a host row that merely shares the Image title', () => {
 		// The catalog is a documented extension point (`addOptions`, and
 		// `internals` re-exports `slashCommands`), so a host command titled
-		// `Image` is not unusual. The old title-based sentinel matched it too,
-		// and both rows went dead for the duration of an unrelated upload.
+		// `Image` is not unusual. A title-based sentinel matches it too,
+		// and both rows go dead for the duration of an unrelated upload.
 		const hostLookalike = {
 			title: 'Image',
 			description: 'Insert an image from a URL',

@@ -84,8 +84,8 @@ describe('downloadMarkdownFile', () => {
 	});
 
 	it('REPORTS whether the download started, instead of returning void', () => {
-		// The function used to return `void` and discard `clickTransientAnchor`'s own
-		// boolean, so three genuinely different failures were indistinguishable from
+		// Returning `void` and discarding `clickTransientAnchor`'s own
+		// boolean makes three genuinely different failures indistinguishable from
 		// success: a CSP-blocked synthetic click, no `document.body` to mount on, and
 		// a browser refusing the download. The production caller had nothing to
 		// branch on, so "Export markdown" silently did nothing.

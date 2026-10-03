@@ -149,7 +149,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * name for a value the whole module shares is the exact shape of thing that
  * later drifts, even when it does not today.
  *
- * **Past the cap this returns TRUE, and that used to be the whole bug.** It is a
+ * **Past the cap this returns TRUE — returning `false` is the whole bug.** It is a
  * SHAPE check — "is this a document node tree at all" — and it is not where the
  * past-cap policy belongs, because a `false` here takes the WHOLE document down
  * with it: `safeParseContent` turns that into `emptyDoc()`, so the truncation
@@ -163,7 +163,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  *
  * The three structural lines are the SHARED shape check, and they are shared
  * rather than restated: `hasSafeContentAttributes` in `safe-content.ts` walks the
- * same trees with the same rules, and it used to carry NO shape guard at all —
+ * same trees with the same rules, and it carries a shape guard too —
  * so `{"type":"doc","content":"x"}` threw an uncaught `TypeError` out of one
  * walker and returned `false` out of the other. Two walkers over one JSON must
  * not disagree about malformed input; that is the whole reason this module has a

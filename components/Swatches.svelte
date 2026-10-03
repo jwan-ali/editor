@@ -43,7 +43,7 @@
 	// reach here (it must be an immediate child of a block, and the root is a
 	// plain element), and the two attributes are identical: the same string
 	// written twice is the shape that lets a rename leave one describing a
-	// control that no longer exists. The swatch row above has the same pairing
+	// control that is not there. The swatch row above has the same pairing
 	// and does it with `{@const}` inside its `{#each}`.
 	const CLEAR_LABEL = 'None';
 </script>

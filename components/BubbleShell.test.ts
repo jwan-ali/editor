@@ -188,7 +188,7 @@ describe('BubbleShell', () => {
 
 	it('routes Escape through the shared contract and hands focus back', () => {
 		// `handleBubbleKeys` is `roving.ts`'s; this asserts the shell is what calls
-		// it, since both surfaces used to own a wrapper that could stop calling it.
+		// it, since a wrapper either surface owns can stop calling it.
 		const close = vi.fn();
 		const focusDocument = vi.fn();
 		// The container is the element the shell renders, so it does not exist

@@ -109,9 +109,10 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 			const body = new DOMParser().parseFromString(html, 'text/html').body;
 			// ONE read, and the walk it replaced could not answer anything else.
 			//
-			// This used to be an iterative, depth-capped descent over
-			// `body.children`, re-checking `textContent?.trim()` at every node.
-			// The first node popped was `body` itself, and `textContent` is
+			// An iterative, depth-capped descent over
+			// `body.children`, re-checking `textContent?.trim()` at every node,
+			// cannot answer this at all: the first node popped is `body` itself,
+			// and `textContent` is
 			// TRANSITIVE — it is the aggregate of the whole subtree — so the very
 			// first read decides the question: any text anywhere returns `true`
 			// immediately, and a payload with no text anywhere leaves every
@@ -282,16 +283,16 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
  * and the ContextMenu key) plus the selection fallback. It reads the COMPOSED
  * target, not `event.target`: inside a shadow root the raw target is
  * retargeted to the shadow HOST, so `closest(...)` never matched and the whole
- * tiptap click path was inert in that topology. `hover.ts` had been audited
- * onto `composedElementFromEvent` for exactly this; these three had not, and
- * the divergence was visible inside one file.
+ * tiptap click path is inert in that topology. `hover.ts` is on
+ * `composedElementFromEvent` for exactly this, so reading raw `event.target`
+ * in these three is a divergence visible inside one file.
  *
  * `scoped` says whether to require the target to sit inside this editor's
  * container. It must be set for a listener bound to `document`/`window` (the
  * ContextMenu key in readonly), whose target can be anywhere on the page; it
  * is redundant for the two tiptap `editorProps` handlers, which only ever fire
- * for events inside the view — the old code checked containment on one of them
- * and not the other for that reason, and neither needed it.
+ * for events inside the view — checking containment on one of them
+ * and not the other buys nothing, and neither needs it.
  *
  * `requirePressSection` is the config gate, and it is deliberately OFF for the
  * keyboard path: a section a host restricted to `hover`/`click` is still
@@ -635,7 +636,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	/**
 	 * "Is this the Cmd/Ctrl chord for `key`, with no other modifier down?"
 	 *
-	 * The modifier half of the module's three bindings was written out three
+	 * The modifier half of the module's three bindings is written out three
 	 * times, and — this is the part that matters — in TWO POLARITIES: two sites
 	 * test it positively and the third tests its negation (`!(metaKey ||
 	 * ctrlKey) || shift || alt || key !== 'f'`). The two forms do not agree by
@@ -811,8 +812,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		signal: listeners.signal
 	});
 	// `const` inside the `if`, not a `let` outside it: the signal owns the
-	// removal, so the teardown no longer has to re-narrow this to null, which is
-	// what made the outer `let` and its initializer load-bearing.
+	// removal, so the teardown does not re-narrow this to null, and an outer
+	// `let` with its initializer has nothing to do.
 	if (readonly) {
 		const rememberReadonlyOwner = (event: Event) => {
 			if (closestEditorWrap(composedElementFromEvent(event)) === wrapEl) {

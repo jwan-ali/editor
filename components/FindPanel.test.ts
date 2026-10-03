@@ -55,9 +55,9 @@ describe('FindPanel mode split', () => {
 });
 
 describe('FindPanel field labelling', () => {
-	// The panel used to hand-write both its inputs, applying
-	// `{...PLAIN_TEXT_INPUT_ATTRS}` + `class="ed-in"` by hand and carrying NO
-	// `<label for>` at all — so both fields were named by `aria-label` alone,
+	// Hand-writing both inputs here — `{...PLAIN_TEXT_INPUT_ATTRS}` +
+	// `class="ed-in"` with NO
+	// `<label for>` at all — names both fields by `aria-label` alone,
 	// which is `TextField`'s PRE-MOUNT fallback. That fallback exists because
 	// `createFormIds` allocates in `onMount`, so before mount (and during SSR)
 	// the id does not exist and the attribute is omitted; after mount the

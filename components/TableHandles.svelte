@@ -49,9 +49,9 @@
 	} = $props();
 
 	// The `editor` prop (the live instance) or the getter, through the shared
-	// seam — the same one `ContextBubble` reads. This line was byte-identical in
-	// both files under a comment in each claiming they could not drift, which is
-	// the claim-about-a-copy shape the seventeenth pass found five of.
+	// seam — the same one `ContextBubble` reads. These two lines were
+	// byte-identical in both files under a comment in each claiming they could not
+	// drift: a prose claim about a copy is not a seam.
 	// `panel-focus.ts#resolveActiveEditor` owns the shape and the reasoning.
 	//
 	// `liveEditor` under it, not the bare pair: a `selectionUpdate` handler, a
@@ -76,15 +76,14 @@
 	// is replaced wholesale on every `pointermove` and never mutated in place,
 	// so there is no per-index source map to build — and its ELEMENTS are plain
 	// object literals, which `$state` does deep-proxy, so `handles.find(…)` and
-	// `handle.x` were each paying a `get` trap on a 60–120 Hz path.
+	// `handle.x` each pay a `get` trap on a 60–120 Hz path.
 	let handles = $state.raw<HandlePosition[]>([]);
 	// `$state.raw`, not `$state`: this is only ever REPLACED wholesale (on
 	// handle click and on close — never a field write), and the documented rule
-	// for that is `raw` (docs/editor.md § `$state` vs `$state.raw`). The
-	// previous comment justified `$state` by read FREQUENCY, which is the
-	// invalidation-granularity argument inverted: a `raw` write invalidates
-	// exactly the readers a field-wise write would have spared, and there are no
-	// field writes here to spare.
+	// for that is `raw` (docs/details/editor-shell.md). **Read FREQUENCY is not
+	// the argument here** — it is the invalidation-granularity argument inverted:
+	// a `raw` write invalidates exactly the readers a field-wise write would
+	// have spared, and there are no field writes here to spare.
 	let openHandle = $state.raw<HandlePosition | null>(null);
 	// True while a handle button holds DOM focus, so the hover/selection paths
 	// cannot unmount it. Tracked with the buttons' own focus/blur rather than an
@@ -98,11 +97,10 @@
 	// `createFormIds`): null until mount, so the attribute is omitted on the
 	// server and the first client render.
 	const ids = createFormIds('ed-tblbubble');
-	// The unwire for whichever handle currently owns the bubble. The trigger
-	// element itself is deliberately NOT kept: `setAriaControls` closes over it,
-	// so holding the release is all the state that was ever needed — the
-	// `openTriggerEl` field existed only so `closeBubble` had something to
-	// unwire, and a write-only field is a place for the two to drift.
+	// The unwire for whichever handle currently owns the bubble. **The trigger
+	// element is deliberately NOT a field:** `setAriaControls` closes over it, so
+	// the release is all the state this needs — and a write-only field is a
+	// place for the two to drift.
 	let releaseBubbleTrigger: () => void = () => {};
 	/** Point a handle button's `aria-controls` at the bubble id, and release
 	 * the PREVIOUS one.
@@ -146,23 +144,22 @@
 	//     path.
 	// It is NOT because these are prototype accessors — Svelte 5 does not proxy
 	// class instances at all (`proxy.js` returns non-plain prototypes as-is), so
-	// a DOMRect or a DOM node was never wrapped and there was no per-read `get`
-	// trap to avoid. `raw` is still the right call, for reason 1. (An earlier
-	// version of this comment claimed the trap reason, and docs/editor.md
-	// repeated it as the module-wide rationale — corrected in both.)
+	// a DOMRect or a DOM node is never wrapped and there is no per-read `get`
+	// trap to avoid. `raw` is still the right call, for reason 1.
 	let openRect = $state.raw<DOMRect | null>(null);
 	// Same shape and same reasoning as `openRect` above: a plain object literal
 	// written on every `pointermove`, read four ways per frame by
 	// `computeHandles`, the preview compare and the template key. Replaced
 	// wholesale, never mutated — and being a plain literal it IS proxied by
-	// `$state`, so this one genuinely did pay a `get` trap per read.
+	// `$state`, so this one genuinely pays a `get` trap per read.
 	//
-	// ONE writer — `setPreview` below. The four call sites (caret sync, pointer
-	// move, handle focus/hover, handle click) each used to carry their own
-	// four-field compare, and the two were not the same compare: the focus path
-	// skipped a `null` band and so kept painting the PREVIOUS row's rect after
-	// that row was deleted, while the other two cleared it. The click path had
-	// no compare at all.
+	// ONE writer — `setPreview` below. A compare per call site is a compare per
+	// bug: the four producers (caret sync, pointer move, handle focus/hover,
+	// handle click) spell that compare slightly differently, and the focus
+	// path's version SKIPS a `null` band, so it keeps painting the PREVIOUS
+	// row's rect after that row is deleted while the others clear it. A
+	// producer with no compare at all re-renders on every fresh
+	// `targetBandRect` object.
 	let preview = $state.raw<BandRect | null>(null);
 	let bubbleWidth = $state(0);
 	// The viewport, from the shared watcher `ContextBubble` also uses — the
@@ -191,15 +188,15 @@
 	// states the rule verbatim and is `raw` for exactly this reason.
 	let handlesTableEl = $state.raw<HTMLTableElement | null>(null);
 	// The table the open bubble acts on — captured on handle click, when the
-	// click target is the overlay button (not the table) and the source can
-	// no longer be re-derived from the event.
+	// click target is the overlay button (not the table), which is why it cannot
+	// be re-derived from the event.
 	// `$state.raw`, not a bare `let`: `headerPressedState` (below) is a
 	// `$derived` whose only source for WHICH table it probes is this field, and
-	// a plain `let` invalidates no reaction. It happened to recompute anyway
-	// because both writers (`onHandleClick`, `closeBubble`) touch the reactive
-	// `openHandle`/`openRect` in the same synchronous block — so the next
-	// writer that touched only this would render the PREVIOUS table's header
-	// state, with no error. `raw` because it is only ever replaced wholesale.
+	// a plain `let` invalidates no reaction. It would then recompute only while
+	// some other reactive field happens to move in the same synchronous block —
+	// which is not a contract, and the first writer that touches only this one
+	// renders the PREVIOUS table's header state with no error. `raw` because it
+	// is only ever replaced wholesale.
 	let openTableEl = $state.raw<HTMLTableElement | null>(null);
 
 	// Registry-driven (labels/icons/config all come from menus.table.edit via
@@ -211,21 +208,20 @@
 	//
 	// The ledger is `warnOnce`'s, in `editor-menus.ts`, and its KEY is
 	// `unknown-action:${id}` — the same key the dispatch surface and the render-time
-	// resolver use, which is the point of sharing it. This file's was keyed on the
-	// bare id and lived in three separate ledgers keyed three ways, so the same
-	// typo reported at three sites reported three times; the reader said "warn
-	// once" and the code disagreed about what once was across.
+	// resolver use, which is the point of sharing it. A ledger keyed on the bare
+	// id, duplicated per site, reports one typo once per site — and "warn once"
+	// has to mean once, or the three sites disagree about what the warning was.
 	//
 	// The band's ACTION RESOLUTION, out of this file and into
 	// `table-handle-actions.svelte.ts`.
 	//
-	// Nothing in the block it replaced touched a browser: `resolveTableAction`,
-	// `handlesEnabled`, `resolveBandActions` and the `bubbleButtons` derivation
-	// answer questions about `menus` and a handle POSITION, so all 70 of those
-	// lines were testable only by mounting this component, driving a pointer
-	// across a table and reading the rendered button set. `TableHandles.svelte` is
-	// the module's largest file and none of this is why a component should be
-	// large — it is why a component was the wrong home.
+	// None of this touches a browser: `resolveTableAction`, `handlesEnabled`,
+	// `resolveBandActions` and the `bubbleButtons` derivation answer questions
+	// about `menus` and a handle POSITION, so they are testable without mounting
+	// this component, driving a pointer across a table and reading the rendered
+	// button set. `TableHandles.svelte` is the module's largest file, and
+	// browser-free logic is not what makes a component small — it is what tells
+	// you when the logic does not belong in one.
 	//
 	// `menus` is a getter because it is a host PROP and this module must not
 	// capture the value it had at mount.
@@ -236,13 +232,13 @@
 	// `menus.table.edit` and redoes the registry lookups on every render.
 	//
 	// The `$derived` lives HERE rather than inside `table-handle-actions.svelte.ts`,
-	// and that is not a placement preference. A derived that read `openHandle`
-	// through a getter INTO that module went stale — the same getter, called from
-	// this file, returned the full row-band set while the derived kept the empty
-	// band it computed on first render, so the bubble rendered with its
-	// `deleteTable` button and none of its row actions. Nothing logged, and the
-	// symptom is indistinguishable from an unknown action id. The resolver stayed
-	// put; the reactivity came home to the state it derives from.
+	// and that is not a placement preference. **A `$derived` reading state it does
+	// not own, through a getter, goes stale:** the same getter called from this
+	// file returns the full row-band set while a derived declared over there keeps
+	// the empty band it computed on first render — so the bubble renders with its
+	// `deleteTable` button and none of its row actions, nothing logged, and a
+	// symptom indistinguishable from an unknown action id. The resolver stays put;
+	// the reactivity comes home to the state it derives from.
 	const bubbleButtons = $derived(resolveBubbleButtons(menus, openHandle));
 
 	/** Unconditional teardown — a real close, like `destroy()` on a coalescer.
@@ -270,9 +266,9 @@
 	 * `pointermove` path that is every frame. Second the `null` POLARITY: a
 	 * `null` band means "this band does not exist" (a deleted row, a column
 	 * past the grid) and the honest response is to CLEAR, not to keep the
-	 * previous rect. One of the three hand-written compares had the opposite
-	 * polarity, so a keyboard user who tabbed onto a handle and then deleted
-	 * its row kept a translucent band painted over nothing.
+	 * previous rect. The opposite polarity — skipping an unresolvable band —
+	 * paints a translucent overlay over nothing, so a keyboard user who tabs
+	 * onto a handle and then deletes its row is left staring at it.
 	 *
 	 * Clearing an already-clear preview is a no-op: the identity check covers
 	 * `null → null` explicitly rather than leaning on `$state.raw` internals
@@ -310,11 +306,10 @@
 				return;
 			}
 			// `info.cell` is already index-matched — no second row walk.
-			// One table-rect read, threaded into both consumers (this used to
-			// read it twice on a selection-update frame).
+			// One table-rect read, threaded into both consumers, so a
+			// selection-update frame forces one layout rather than two.
 			const tableRect = info.tableEl.getBoundingClientRect();
-			// Same two disciplines as the pointer path below, which is what
-			// `onPointerMove` was already doing and this was not:
+			// Same two disciplines as the pointer path below:
 			//  - `prev` is the EXISTING set, not `[]`. Passing `[]` makes
 			//    `computeHandles` take its no-previous branch and allocate a
 			//    fresh pair on every call, so a keystroke inside one cell
@@ -366,24 +361,22 @@
 	});
 
 	/** This component's own floating chrome — the handle buttons and the band
-	 * bubble. One selector, because the gate above and the early return below
-	 * have to agree about what counts as chrome, and two hand-spelled copies of
-	 * the pair is how the one that was skipped came to be skipped. */
+	bubble. ONE selector, because the gate above and the early return below
+	have to agree about what counts as chrome, and two hand-spelled copies of
+	the pair is how one of them comes to skip a member the other honours. */
 	const OVERLAY_CHROME_SELECTOR = '.tbl-handle, .tbl-bubble';
 
 	/**
 	 * Is this element the overlay's own chrome?
 	 *
-	 * Takes the ELEMENT rather than the event, and that is the fix: three sites
-	 * answer this question and two of them had already found a second way to ask.
-	 * The window-level gate below needs the cheap-then-composed fallback, because
+	 * Takes the ELEMENT rather than the event: three sites answer this question,
+	 * and a second way to ask it is a second answer to keep in step. The
+	 * window-level gate below needs the cheap-then-composed fallback, because
 	 * `e.target` is retargeted to the shadow HOST inside a shadow root; the other
 	 * two (the move handler and the document-capture press handler) already have
-	 * the composed element in hand from `composedElementFromEvent`, so they were
-	 * free to write their own walk — and the press handler spelled the selector as
-	 * TWO `closest()` calls rather than the one constant this file declares two
-	 * lines above it, next to a comment saying two hand-spelled copies is how the
-	 * one that got skipped got skipped.
+	 * the composed element in hand from `composedElementFromEvent`, so they read
+	 * the one constant declared two lines above rather than spelling the selector
+	 * out as TWO `closest()` calls.
 	 *
 	 * That is not a style objection. A fourth piece of chrome (a resize grip, say)
 	 * would be added to the selector, and the press handler would keep closing the
@@ -453,9 +446,10 @@
 			// whatever is underneath.
 			//
 			// `clearHandles()`, not `dropHandles()` — this arm is a LEAVE action,
-			// which is exactly what that guard is for, and all four other pointer
-			// teardown arms below route through it. It was the one that did not:
-			// handles materialise from `syncHandlesFromCaret`, so a keyboard user
+			// which is exactly what that guard is for, and every pointer teardown
+			// arm below routes through it for that reason. Routing around it
+			// breaks keyboard focus: handles materialise from
+			// `syncHandlesFromCaret`, so a keyboard user
 			// can Tab onto a row handle with no pointer involved, then move the
 			// mouse anywhere off `.tiptap-editor` and have the button they are
 			// standing on unmounted — focus to `<body>`, and the next Tab restarts
@@ -502,9 +496,9 @@
 			return;
 		}
 		pointerOverTable = true;
-		// One table-rect read per move, threaded into both consumers —
-		// `pointerToCell` used to re-read it itself, and `targetBandRect`
-		// reads it again, so a single pointermove cost three forced layouts.
+		// One table-rect read per move, threaded into BOTH consumers —
+		// `pointerToCell` and `targetBandRect` each need it, and letting either
+		// re-read its own is a forced layout per reader on every pointermove.
 		const rect = tableEl.getBoundingClientRect();
 		const info = pointerToCell(tableEl, e.clientX, e.clientY, rect);
 		if (!info) return;
@@ -538,9 +532,9 @@
 		// leaves the preview alone rather than clearing it, which is the one
 		// case where "I have nothing to say" is the right answer.
 		if (!tableEl) return;
-		// The `null` band goes straight through. This path used to SKIP it,
-		// which is how a keyboard user who tabbed onto a handle and then deleted
-		// that row kept a translucent band painted over nothing.
+		// The `null` band goes straight through: SKIPPING it is how a keyboard
+		// user who tabbed onto a handle and then deleted that row ends up with a
+		// translucent band painted over nothing.
 		setPreview(targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()));
 	}
 
@@ -598,20 +592,21 @@
 			// rather than throwing out of a keydown handler.
 			if (typeof requestAnimationFrame === 'function') {
 				// `focusEdge`, the shared "focus the first rovable item" seam, and
-				// not a bare `querySelector(BUBBLE_ROVE_SELECTOR)?.focus()`. That
-				// line was the one focus path in the module landing on a bubble row
-				// without consulting `rovingItems` — the filter that skips a row the
-				// user cannot land on — and this bubble is `inert` until it has been
-				// measured, so the two answers could disagree. `focusEdge` goes
-				// through `roveFocus`, which is what the toolbar's Home/End uses and
-				// what the sibling bubble does via `roveFocus` directly.
+				// not a bare `querySelector(BUBBLE_ROVE_SELECTOR)?.focus()`. A bare
+				// selector lands on a bubble row without consulting `rovingItems` —
+				// the filter that skips a row the user cannot land on — and this
+				// bubble is `inert` until it has been measured, so the two answers
+				// can disagree. `focusEdge` goes through `roveFocus`, which is what
+				// the toolbar's Home/End uses and what the sibling bubble does via
+				// `roveFocus` directly.
 				requestAnimationFrame(() => focusEdge(bubbleEl, BUBBLE_ROVE_SELECTOR, 'first'));
 			}
 		}
-		// The band stays visible under the open bubble. This was the one writer
-		// with NO value compare, so it re-rendered the overlay for geometry that
-		// had not moved — cheap here (a click, not a `pointermove`) but the same
-		// discipline the other three keep. `openTableEl`, not `handlesTableEl`:
+		// The band stays visible under the open bubble. Through `setPreview`, so
+		// this writer owns no compare of its own: a blind assignment re-renders
+		// the overlay for geometry that has not moved — cheap here (a click, not a
+		// `pointermove`) but the same discipline the other three keep.
+		// `openTableEl`, not `handlesTableEl`:
 		// the bubble acts on the table captured at click time.
 		const tableEl = openTableEl;
 		setPreview(tableEl ? targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()) : null);
@@ -625,7 +620,7 @@
 		// handle's row or column, not wherever the caret happens to sit.
 		//
 		// DERIVED from `TABLE_BAND` rather than a second record naming the same
-		// nine ids — and that record now lives in `table-handles.ts`, beside the
+		// nine ids — and that record lives in `table-handles.ts`, beside the
 		// commands it names, so `ContextBubble` can read its `side` too instead of
 		// re-spelling the header axis (see `headerAxisFor`). It was a `BAND_COMMANDS`
 		// map whose keys had to be kept in step
@@ -652,7 +647,7 @@
 				// action never returned, so there is no result to settle. Logged
 				// with the same shared string the other two dispatch surfaces use
 				// for their own sync arm, so a fault reads identically whichever
-				// surface dispatched it — and named, because the old bare `catch {
+				// surface dispatched it — and named, because a bare `catch {
 				// return; }` here had no cause at all and swallowed the one case
 				// (a host action throwing) that is never benign.
 				console.error(contextActionFailedMessage(id), error);
@@ -686,9 +681,10 @@
 	// table is gone.
 	/**
 	 * `aria-pressed` for the two header-toggle actions, computed ONCE per
-	 * open/handle change. `headerPressed(a.id)` used to re-walk the table DOM
-	 * (a `[...tableEl.rows]` copy plus `cellAtLogicalColumn` per row) for every
-	 * action on every render of the bubble. `undefined` means "don't render the
+	 * open/handle change. **Calling `headerPressed(a.id)` in the template
+	 * re-walks the table DOM** (a `[...tableEl.rows]` copy plus
+	 * `cellAtLogicalColumn` per row) for every action on every render of the
+	 * bubble. `undefined` means "don't render the
 	 * attribute" — the table went away, or this handle side has no such action.
 	 *
 	 * The walk itself lives in `table-handles.ts#headerPressedState`, shared
@@ -710,8 +706,8 @@
 
 	// Through `headerAxisFor`, shared with `ContextBubble`'s copy of this
 	// question — the same move as `TABLE_BAND.side` above, and the reason this is
-	// not another hand-written chain: the two used to disagree silently on a rename
-	// or a third header action.
+	// not another hand-written chain: two chains disagree SILENTLY on a rename or a
+	// third header action.
 	function headerPressedFor(id: string): boolean | undefined {
 		const axis = headerAxisFor(id);
 		return axis ? headerPressed[axis] : undefined;
@@ -719,9 +715,8 @@
 
 	// The keyboard contract moved to `BubbleShell`, which owns the `onkeydown`
 	// bridge for both floating surfaces. What stayed is the `keys` object above it
-	// takes, whose `container` is this file's module-scope `bubbleEl` — the sole
-	// call site used to pass `e.currentTarget`, which is that same element, as a
-	// redundant second argument.
+	// takes, whose `container` is this file's module-scope `bubbleEl` — so passing
+	// `e.currentTarget` at the call site is the same element a second time.
 	//
 	// Both bubbles rove: Escape closes and refocuses, Tab dismisses, both arrow
 	// axes move, Home/End jump to first/last. `focusDocument` is the reclaim
@@ -810,9 +805,9 @@
 	// Only the SCROLL path is here. `onresize` and the `visualViewport` pair are
 	// the shared watcher's, which this surface uses for the clamp — so a resize
 	// arrives twice by design: once to close the stale bubble, once to update the
-	// viewport the next bubble clamps against. That overlap was two hand-written
-	// subscriptions each re-reading `getViewport()`; the handler no longer reads
-	// it at all.
+	// viewport the next bubble clamps against. The overlap is deliberate and the
+	// handler reads no viewport of its own: two subscriptions each calling
+	// `getViewport()` would be two reads per event for one number.
 	//
 	// A scroll is NOT the watcher's concern — the bubble closes rather than
 	// re-anchoring — so it stays a `svelte:window` capture listener here.
@@ -825,8 +820,8 @@
      and it is absent on delete.
 
      The chrome itself is `BubbleButton`, shared with `ContextBubble`'s bubble —
-     it used to be a second hand-written copy of the same attributes, and the two
-     HAD already drifted: this one shipped `aria-pressed` with no `class:is-on`
+     a second hand-written copy of the same attributes is the shape that let the
+     two drift: one shipped `aria-pressed` with no `class:is-on`
      while the twin had it, which is what `a11y.test.ts` now fences. What stays
      here is the part the two genuinely disagree on: this surface puts
      `data-tip` straight on the button and does NOT wrap in `TipWrap`, because it
@@ -867,7 +862,7 @@
 	{#each handles as handle (handle.side + '-' + handle.index)}
 		<!-- One name, used for BOTH the accessible name and the tip, because
 		     they were the same string written twice: renaming one left the other
-		     describing a control that no longer existed. This is the pairing
+		     describing a control that is not there. This is the pairing
 		     `Toolbar`'s `SHORTCUTS` row and `MenuPanel`'s single `keys` field
 		     exist to make inexpressible, applied here at its smallest scale. -->
 		{@const handleName = `${handle.side === 'row' ? 'Row' : 'Column'} ${handle.index} actions`}

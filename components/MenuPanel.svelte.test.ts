@@ -20,9 +20,10 @@ import type { WithEditor } from '../actions';
 //     stops is one the browser is computing a Tab-out of while Svelte tears it
 //     down in the same keydown. Both sibling list surfaces already rove.
 //  2. Refocus across the slot SWAP. The panel element persists while the slot
-//     swaps blockType ↔ align, so the focus has to be re-driven. It used to be
-//     an `onMount` (which cannot re-run) while PalettePanel's colour ↔
-//     highlight swap used an `$effect` — the same event, two mechanisms.
+//     swaps blockType ↔ align, so the focus has to be re-driven. An `onMount`
+//     cannot re-run at all, and PalettePanel's colour ↔
+//     highlight swap re-drives focus from an `$effect` — the same event, two
+//     mechanisms, one of which cannot fire twice.
 //  3. `aria-controls` on the trigger, wired centrally by `panel.panelAction`.
 
 // `keys` is optional: a row only carries it once the keymap binds the combo,
@@ -124,20 +125,21 @@ describe('MenuPanel.svelte', () => {
 	});
 
 	it('renders the empty state as a dialog, and announces it from an ALWAYS-MOUNTED region', async () => {
-		// The empty state used to BE the `role="status"` element, inside the
-		// `{#if}` that renders it — so the live region and its text mounted in
+		// The `role="status"` element is separate from the empty-state text and is
+		// mounted regardless: inside the
+		// `{#if}` that renders the text, the live region and its text mount in
 		// the same frame, and a region that is not already in the accessibility
 		// tree when the text arrives announces nothing. A block-type or align
 		// menu configured with zero items opened as a silently-labelled dialog.
 		//
-		// The region is now always-mounted with only its BODY conditional, which
+		// The region is always-mounted with only its BODY conditional, which
 		// is the same pattern as `FindPanel`'s `.ed-count`, the slash popup's
 		// `.sc-live` and the editor's load status — the module states the rule
 		// three times after getting it wrong three times. It also has to sit
 		// BESIDE the panel rather than inside it, because the populated panel is
 		// a `role="menu"` and a menu may only contain menuitems; both properties
 		// are asserted, because each fix is the other one's regression.
-		// The region now lives BESIDE the panel, not inside it: `role="menu"`
+		// The region lives BESIDE the panel, not inside it: `role="menu"`
 		// owns only menuitems, so a live region is an illegal child of the
 		// populated panel — the rule `SlashCommandList.svelte` states and
 		// honours. Gating it on `items.length` instead would satisfy that and

@@ -164,11 +164,11 @@ export function createFindState(opts: {
 	}
 
 	/**
-	 * The one place a search term + regex mode reaches the extension. Both
-	 * entry points (typing via `applyFindTerm`, the regex toggle) used to carry
-	 * their own copy of this block, which is how they drifted: only one
-	 * forwarded an EMPTY term, only one rolled its own state back on a throw,
-	 * and only one ran the post-command housekeeping.
+	 * The one place a search term + regex mode reaches the extension. **Both
+	 * entry points (typing via `applyFindTerm`, the regex toggle) belong here** —
+	 * a second copy of this block drifts field by field: one forwards an EMPTY
+	 * term, another rolls its own state back on a throw, a third skips the
+	 * post-command housekeeping.
 	 *
 	 * `onReject` is the rollback for a caller that has already committed its own
 	 * state before calling (the regex toggle flips `findRegex` first). It runs
@@ -192,28 +192,26 @@ export function createFindState(opts: {
 		}
 		try {
 			// `setUseRegex` ONLY on the regex toggle, which is the one path that
-			// can have changed the flag. It used to run on every committed term,
-			// so each debounced find keystroke dispatched an extra transaction
-			// whose only job was to re-set a meta flag to the value it already
-			// had — and every transaction re-enters the whole per-transaction
-			// path (the code-block grammar probe, find's own sync, and a
-			// coalesced toolbar + bubble refresh), so a single find keystroke
-			// cost 3 refreshes instead of 1. `toggleFindOption` sets `findRegex`
-			// first and passes the new value in, so it still reaches the
-			// extension.
+			// can have changed the flag. **A transaction is not free:** every one
+			// re-enters the whole per-transaction path (the code-block grammar
+			// probe, find's own sync, and a coalesced toolbar + bubble refresh),
+			// so a debounced keystroke that dispatches one merely to re-set a
+			// meta flag to the value it already had costs 3 refreshes instead of
+			// 1. `toggleFindOption` sets `findRegex` first and passes the new
+			// value in, so it still reaches the extension.
 			//
-			// `findStorage()?.useRegex`, and NOT a `lastPushedRegex` memo. The
-			// memo was a hand-maintained THIRD copy of a fact the module can read
-			// through its own accessor: `findRegex` here, `lastPushedRegex` in a
-			// plain `let`, and `storage.findAndReplace.useRegex` — which
-			// `findStorage()` already returns typed, three lines above this call.
-			// Two copies of a boolean that must agree are one divergence waiting
-			// to happen; the memo's only saving was a property read.
+			// `findStorage()?.useRegex`, and NOT a `lastPushedRegex` memo: that
+			// would be a hand-maintained THIRD copy of a fact the module can read
+			// through its own accessor — `findRegex` here, the memo in a plain
+			// `let`, and `storage.findAndReplace.useRegex`, which `findStorage()`
+			// already returns typed three lines below this call. Two copies of a
+			// boolean that must agree are one divergence waiting to happen; the
+			// memo's only saving would be a property read.
 			//
-			// `?? null` is the "unknown" case the old memo's `null` start
-			// represented: a null storage (no live editor) compares unequal, so
-			// the first commit after a mount pushes — which is right, since the
-			// extension's own initial value is not this module's to assume.
+			// `?? null` is the UNKNOWN case: a null storage (no live editor)
+			// compares unequal, so the first commit after a mount pushes — which
+			// is right, since the extension's own initial value is not this
+			// module's to assume.
 			if (useRegex !== (findStorage()?.useRegex ?? null)) cmds.setUseRegex(useRegex);
 			if (findTerm || !opts.skipEmptyTerm) cmds.setSearchTerm(findTerm);
 		} catch {
@@ -236,8 +234,8 @@ export function createFindState(opts: {
 	// every close (and `destroy`) invalidates the outstanding ones, so a
 	// close → reopen race cannot let a stale frame focus or seed the new bar.
 	let openEpoch = 0;
-	// `createTimeout` — see `state/defer.ts`. `pending` replaces the
-	// `!== undefined` test this used to carry in three places.
+	// `createTimeout` — see `state/defer.ts`, and its `pending` flag rather
+	// than an `!== undefined` test spelled at each of the three readers.
 	const findDebounceTimer = createTimeout();
 
 	function cancelFindDebounce() {
@@ -302,47 +300,42 @@ export function createFindState(opts: {
 			return;
 		}
 		afterFindCommand();
-		// No re-assert of the pre-flush error here, which is where this used to
-		// end. `flushForCommand` above runs `flushFindTerm()`, and
-		// `commitFindTerm` sets `findPatternError` to the CURRENT term's verdict
-		// (`:226` on success). Snapshotting it before the flush and restoring it
-		// afterwards resurrected an error the same call had just disproved: fix
-		// an invalid regex, press Match case inside `FIND_DEBOUNCE_MS`, and the
-		// flush validates the term while this line puts `true` back — which
-		// disables every nav/replace control (`FindPanel`'s `navDisabled`) and
-		// makes Enter a dead key via `withFindCommand`'s `refuseIfStands`, for a
-		// search with results on screen.
-		//
-		// The old comment here argued the bar was "still showing an invalid
-		// TERM". That was the claim, and the flush disproves it: whatever the
-		// error row says, the term has just been validated. An error that
-		// genuinely stands is not cleared either — it simply survives the
-		// toggle, because nothing wrote to it.
+		// **Do not re-assert the pre-flush error, and do not justify this by what
+		// the error row says.** `flushForCommand` above runs `flushFindTerm()`,
+		// and `commitFindTerm` sets `findPatternError` to the CURRENT term's
+		// verdict (`commitFindTerm` clears it on success). Snapshotting the flag
+		// before the flush and restoring it afterwards resurrects an error the
+		// same call has just disproved: fix an invalid regex, press Match case
+		// inside `FIND_DEBOUNCE_MS`, and the flush validates the term while this
+		// line puts `true` back — which disables every nav/replace control
+		// (`FindPanel`'s `navDisabled`) and makes Enter a dead key via
+		// `withFindCommand`'s `refuseIfStands`, for a search with results on
+		// screen. Whatever the row reads, the term has just been validated. An
+		// error that genuinely stands is not cleared either — it simply survives
+		// the toggle, because nothing wrote to it.
 	}
 
 	/**
 	 * The prologue BOTH command paths share, and the one place its two policies
 	 * are written down.
 	 *
-	 * Five statements appeared in two places, in a different order, with one
-	 * clause REVERSED between them — and the difference is real, which is why it
-	 * is a parameter rather than erased:
+	 * Five statements belong to both command paths, and one clause is REVERSED
+	 * between them — which is why it is a parameter rather than erased:
 	 *
 	 *   - `withFindCommand` (step / replace / replace-all) refuses while a pattern
 	 *     error STANDS after the flush. It does NOT care whether the error was
 	 *     there before: a user who has just fixed the term must be able to step
 	 *     into the results they can now see, which is the whole point of flushing
 	 *     first.
-	 *   - `toggleFindOption` (the case / whole-word toggles) acts anyway, and
-	 *     declines only if the flush PRODUCED A NEW error — a term that was
-	 *     rejected right now. An error that was already on screen is no reason to
+	 *     - `toggleFindOption` (the case / whole-word toggles) acts anyway, and
+	 *     declines only if the flush PRODUCED A NEW error — a term rejected
+	 *     right now. An error already on screen is no reason to
 	 *     refuse: these act on a FLAG, which is valid input whatever the term is.
 	 *
-	 * Those are two different questions about the same flag, and the first version
-	 * of this function merged them into one `tolerateExistingError` boolean — and
-	 * shipped a regression on the way, refusing a step into results the user had
-	 * just fixed the term to reach. Hence two named policies rather than one
-	 * inverted flag.
+	 * Those are two different questions about the same flag, and **one inverted
+	 * boolean cannot express the difference** — collapsing them into a single
+	 * `tolerateExistingError` refuses a step into results the user has just
+	 * fixed the term to reach. Hence two named policies.
 	 *
 	 * Returns the command handle to act on, or `null` for "do nothing" — so
 	 * neither caller has to re-derive the three guards that make it `null`.
@@ -371,10 +364,11 @@ export function createFindState(opts: {
 
 	/**
 	 * Shared prologue + tail for the three result actions (step / replace /
-	 * replace-all): each had to remember the same guards — a bar showing a
-	 * pattern error does nothing, a disconnected extension does nothing, and
-	 * any pending debounced term is flushed before the command runs so the
-	 * action applies to what the user can see.
+	 * replace-all). Three guards apply to all of them, and re-deriving them per
+	 * action is how one of the three comes to drop one: a bar showing a pattern
+	 * error does nothing, a disconnected extension does nothing, and any pending
+	 * debounced term is flushed before the command runs so the action applies to
+	 * what the user can see.
 	 *
 	 * `requireMatch` is the one real difference: replacing needs a match
 	 * (`findTotal` is synced by the flush above), but stepping must NOT be
@@ -415,7 +409,7 @@ export function createFindState(opts: {
 		//
 		// The flush comes FIRST, and it is the only error check: the error row
 		// on screen describes the term as of the last COMMIT, so a pattern the
-		// user has already fixed in the input is still showing the old error for
+		// user has already fixed in the input is still showing a stale error for
 		// the whole `FIND_DEBOUNCE_MS` window. Gating on that stale value first
 		// made Enter/Shift+Enter/Replace dead keys for that window — the exact
 		// defect the `requireMatch` note below says stepping must not have. The
@@ -457,15 +451,16 @@ export function createFindState(opts: {
 
 	/** The outcome line, or `null` when there is nothing new to say.
 	 *
-	 * Cleared by the first `replaceCurrent` and by the close hook, so a stale
-	 * "replaced 38" cannot sit next to a counter that has since changed. */
+	 * Cleared by the first `replaceCurrent` and by the close hook: a stale
+	 * "replaced 38" beside a counter that has moved on is a claim about a
+	 * document state that no longer holds. */
 	const replaceOutcome = $derived(
 		lastReplaceCount === null ? null : replaceAllMessage(lastReplaceCount)
 	);
 
 	function replaceCurrent() {
 		// A single replace supersedes the bulk one: the bar's own count moves, and
-		// leaving "replaced 38" beside it would be a claim about a document state
+		// leaving "replaced 38" beside it is a claim about a document state
 		// that no longer holds.
 		lastReplaceCount = null;
 		withFindCommand((cmds) => cmds.replace(), { requireMatch: true });
@@ -474,17 +469,17 @@ export function createFindState(opts: {
 	function replaceAll() {
 		// The BEFORE count has to be read AFTER the pending debounce is flushed
 		// and BEFORE the command runs, and only `withFindCommand` can supply
-		// that window — its prologue is the flush. This used to read `findTotal`
-		// out here, BEFORE the call, which put the read on the wrong side of the
-		// flush: `flushForCommand` commits the pending term, the extension
-		// recomputes, and `afterFindCommand` → `syncFindState` rewrites
-		// `findTotal` to the NEW term's count. So the number reported was the
-		// PREVIOUS search's — search "alpha" (25), type "gamma" (19), hit
-		// Replace-All inside the 150ms window, and the bar announced "Replaced 25
-		// matches." It read as correct in every test that existed, because each
-		// ran with nothing pending, so the pre-flush and post-flush counts
-		// coincided. The `withFindCommand` docstring argues at length that this
-		// ordering is the whole contract; the read was on the other side of it.
+		// that window — its prologue is the flush. **Reading `findTotal` out here,
+		// before the call, puts the read on the wrong side of that flush:**
+		// `flushForCommand` commits the pending term, the extension recomputes,
+		// and `afterFindCommand` → `syncFindState` rewrites `findTotal` to the
+		// NEW term's count — so the number reported is the PREVIOUS search's.
+		// Search "alpha" (25), type "gamma" (19), hit Replace-All inside the
+		// 150 ms window, and the bar announces "Replaced 25 matches." A test that
+		// runs with nothing pending cannot see this at all, because the pre-flush
+		// and post-flush counts coincide. The `withFindCommand` docstring argues
+		// at length that this ordering is the whole contract; the read has to be
+		// on the same side of it.
 		//
 		// `lastReplaceCount` is cleared up FRONT, like `replaceCurrent`, so a
 		// REFUSED replace-all does not leave the previous run's sentence on
@@ -495,7 +490,7 @@ export function createFindState(opts: {
 		// replace that gets REFUSED (a pattern error committed by the flush, a
 		// disconnected extension, no matches) attempted nothing, so leaving the
 		// previous run's "Replaced 38 matches." on screen is a claim about a
-		// document state that no longer holds.
+		// document state that has moved on.
 		lastReplaceCount = null;
 		let before = 0;
 		const ran = withFindCommand(
@@ -541,15 +536,13 @@ export function createFindState(opts: {
 	/**
 	 * "Is there a current match to scroll to?", as ONE predicate.
 	 *
-	 * It was written out twice inside `scrollToCurrentMatch` — once before the
-	 * frame and once inside it, which is the correct shape (the re-read is
-	 * required and documented) — and the two copies were not the same question:
-	 * the outer asked "is there a storage with a current index and some results",
-	 * the inner added a THIRD clause the outer had, "is the indexed result
-	 * actually there" (a hole in `results`, which the frame's re-read can produce
-	 * and the outer cannot). The inner also needed an `as number` cast to index
-	 * with a `number | null`, which is the compiler saying the two shapes are not
-	 * the same. One function, and the cast goes with it.
+	 * `scrollToCurrentMatch` needs this BEFORE the frame and again inside it —
+	 * the correct shape, because the frame's re-read is required and documented.
+	 * The two calls must be the SAME question, though: the inner one adds a
+	 * THIRD clause, "is the indexed result actually there" (a hole in `results`,
+	 * which the frame's re-read can produce and the outer cannot), and needs an
+	 * `as number` cast to index with a `number | null` — the compiler saying the
+	 * two shapes differ. One function, and the cast goes with it.
 	 *
 	 * The return is the match itself, so the caller needs no second lookup.
 	 */
@@ -644,7 +637,7 @@ export function createFindState(opts: {
 		// `instance.teardown()` has destroyed the tiptap instance, and
 		// `editor.commands.*` on a destroyed editor throws. `safeCallHook`
 		// swallowed it as a console error on every unmount that had the find
-		// bar open. The check now lives in `findCommands` itself — see its
+		// bar open. The check belongs in `findCommands` itself — see its
 		// docstring — so every caller gets it rather than just this one.
 		findCommands()?.clearSearch();
 	}
@@ -852,9 +845,8 @@ export function createFindState(opts: {
 		// internal paths that must apply a pending debounced term BEFORE a
 		// programmatic option/step/replace read the extension (a keystroke
 		// followed immediately by Enter must step the match the user can see).
-		// It had no caller outside this module and no test, so the exposure was
-		// an unreachable, unfenced surface entry — a rewire host that reached for
-		// it would get a second, racing way to drive the term.
+		// **An unreachable surface entry is an unfenced one** — a rewire host that
+		// reached for it would get a second, racing way to drive the term.
 		setReplaceTerm,
 		toggleFindOption,
 		stepFind,

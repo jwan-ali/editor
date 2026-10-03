@@ -114,9 +114,9 @@ export function focusEditor(editor: Editor | null | undefined): boolean {
  * pointerdown's default focus (and Tab moves) land first. If focus ended up
  * on a live element, it stays exactly where it is; if it is about to be lost
  * to nowhere (body, or the just-unmounted panel's detached node), the
- * document is reclaimed. Previously every close path focused synchronously,
- * which yanked focus off a host field the user had just clicked (the
- * browser's default focus then had to fight it back, with a scroll jump).
+ * document is reclaimed. Focusing synchronously on every close yanks focus off
+ * a host field the user just clicked, and the browser's default focus then has
+ * to fight it back — with a scroll jump.
  *
  * The reclaim itself is {@link focusEditor}, so both halves share one policy
  * — in particular the same `scrollIntoView: false`. What this adds over it is
@@ -131,8 +131,8 @@ export function focusEditor(editor: Editor | null | undefined): boolean {
  * exists.
  *
  * The SSR guard is a real early return at the top of the body, matching
- * `focusPanelOnOpen`'s. It used to be described as one and not implemented as
- * one: the `typeof document` test wrapped only the "leave focus where it is"
+ * `focusPanelOnOpen`'s — and it has to WRAP the whole body, not just the "leave
+ * focus where it is"
  * block below, so with no document control fell straight through to
  * `focusEditor` and attempted the reclaim anyway. That is harmless in the
  * shipped host — `focusEditor` try/catches, and a real `Editor` has no view
@@ -173,7 +173,7 @@ export function deferDocumentRefocus(opts: {
 			// both claimed had nothing behind it: a remount (the load-failure
 			// Retry builds a new Editor) between the close and the tick read the
 			// NEW instance and focused it. That is the wrong answer twice over —
-			// the panel that closed belonged to the old document, and yanking the
+			// the panel that closed belonged to a document that is gone, and yanking the
 			// caret into a document the user is still looking at is a request
 			// nobody made. Skipping leaves focus wherever the tick finds it, which
 			// is where a user who just rebuilt the editor expects it to be.
@@ -234,7 +234,7 @@ export function escapeToClose(close: () => void): (e: KeyboardEvent) => void {
  * `deferDocumentRefocus` above, two of them in a different operand order. The
  * identity check matters as much as the destroyed check: a remount (the
  * load-failure Retry builds a new Editor) between scheduling a read and
- * running it would otherwise read or focus the OLD instance.
+ * running it would otherwise read or focus a stale instance.
  */
 export function isSameLiveEditor(getEditor: () => Editor | null, e: Editor | null): boolean {
 	return !!e && !e.isDestroyed && getEditor() === e;
@@ -273,9 +273,8 @@ export function liveEditor(editor: Editor | null | undefined): Editor | null {
  *
  * Both files' comments argue the shape is load-bearing and that the two
  * surfaces "cannot drift on the liveness half" — and then duplicate the code
- * that decides it. The prose was a claim about a copy, which is the module's
- * own recurring shape: the seventeenth pass's five contradictory pairs were all
- * a stated rule and a silent second implementation of it.
+ * that decides it. A prose claim about a copy is not a seam: a stated rule plus
+ * a silent second implementation of it is the shape this module keeps finding.
  *
  * ## Why the `editor` prop is not redundant with the getter
  *
@@ -302,13 +301,10 @@ export function resolveActiveEditor(
  * "Return the caret to the document from this surface" — the composition of
  * {@link resolveActiveEditor} and {@link focusEditor}, as one callable.
  *
- * Both floating surfaces wrote it out, and each file's comment says so:
- * `ContextBubble`'s reads "It USED to be spelled out in both files, byte-identical,
- * under comments in each arguing they could not drift; a claim about a copy is not
- * a seam", and `TableHandles`' names the duplication again two dozen lines later.
- * The 20th pass extracted the BODY — `resolveActiveEditor` — and left two call
- * sites, which is the one place a two-line composition can still drift: it is
- * where someone re-derives "the editor this surface was given".
+ * Both floating surfaces wrote it out, byte-identical, under comments in each
+ * arguing they could not drift. Extracting the BODY left two call sites, which is
+ * the one place a two-line composition can still drift: it is where someone
+ * re-derives "the editor this surface was given".
  *
  * It was not a live defect (both spellings were correct); it is here because the
  * whole argument of the module's duplication passes is that a correct copy is
@@ -325,12 +321,11 @@ export function makeFocusDocument(getEditor: () => Editor | null): () => void {
  *
  * `ContextBubble` and `TableHandles` each built the same two bindings — an
  * `activeEditor()` accessor from the `editor`-prop-or-getter pair, and the
- * `focusDocument` reclaim built on it — and both files carry a comment saying
- * that pair is the shared seam. The 20th pass extracted the two halves
- * (`resolveActiveEditor`, `makeFocusDocument`) and left the composition in each
- * file, which is the one place a pair can still drift: it is where someone
- * re-derives "the editor THIS surface was given" and can resolve the
- * `editor ?? getEditor()` precedence the wrong way for one surface.
+ * `focusDocument` reclaim built on it — and both files carried a comment saying
+ * that pair was the shared seam. This is the composition, so it is the one place
+ * a pair cannot drift: it is where someone re-derives "the editor THIS surface was
+ * given" and can resolve the `editor ?? getEditor()` precedence the wrong way for
+ * one surface.
  *
  * Returned as a record rather than a tuple because both names are meaningful at
  * every call site and a `const [activeEditor, focusDocument]` would trade the

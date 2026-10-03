@@ -293,7 +293,7 @@ describe('docxToPageContent', () => {
 });
 
 describe('DOCX export past-cap degradation', () => {
-	// `isContentNode` is a SHAPE check and used to answer `false` past the cap,
+	// `isContentNode` is a SHAPE check and must NOT answer `false` past the cap,
 	// which `safeParseContent` turned into `emptyDoc()` — so the truncation arms
 	// in `sanitizeExportImages` / `inlineLocalExportImages` could never run for
 	// the one case they exist for, and a document nested past the cap exported as

@@ -7,8 +7,8 @@ import PalettePanel from './PalettePanel.svelte';
 import { createPanelState } from '../state/panel.svelte';
 import { TEXT_COLORS } from '../constants';
 
-// Regression cover for the palette's roving-focus contract. `Swatches` used to
-// carry its own `swatchKeys` handler AND sit inside `PanelShell`, whose keydown
+// Regression cover for the palette's roving-focus contract. `Swatches` owning
+// its own `swatchKeys` handler AND sitting inside `PanelShell`, whose keydown
 // is the panel's `panelKeys` → `handleMenuKeys` with `PANEL_ROVE_SELECTOR`
 // (which includes `.ed-sw` and `.ed-clear`). Both moved focus, and the inner
 // one did not stopPropagation, so a single arrow press advanced TWO swatches.

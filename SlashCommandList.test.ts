@@ -147,7 +147,7 @@ describe('SlashCommandList', () => {
 		// The catalog is a documented extension point (`addOptions`, and
 		// `internals` re-exports `slashCommands` for exactly that), so a host
 		// adding a second command titled `Image` is not an unusual thing to do.
-		// Under an earlier title-based sentinel BOTH rows rendered disabled, both
+		// Under a title-based sentinel BOTH rows render disabled, both
 		// were skipped by arrow/Home/End, and both refused to run — a command
 		// the user could plainly see became unrunnable for the whole duration
 		// of an unrelated upload, with the only explanation a spinner on the other

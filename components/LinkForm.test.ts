@@ -71,7 +71,8 @@ describe('LinkForm', () => {
 
 	// The protocol gate. Two tests existed and one was named "accepts relative
 	// URLs", which made the gate look covered; it was not exercised at all.
-	// These three are the mutations that used to pass silently.
+	// These three are the mutations that pass silently against a gate that is
+	// only covered in name.
 	it('refuses a blocked scheme, keeps the form open, and announces the reason', async () => {
 		const { withEditor, close } = await mountForm('javascript:alert(1)', () => true);
 		await submit();

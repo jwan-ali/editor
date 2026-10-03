@@ -394,7 +394,7 @@ describe('the slash palette selects on Enter, ahead of the roving gate', () => {
 		);
 	});
 
-	it('places that arm BEFORE the roving gate that used to make it dead', () => {
+	it('places that arm BEFORE the roving gate that would make it dead', () => {
 		const body = onKeyDownBody();
 		const arm = body.indexOf("event.key === 'Enter' && !modified");
 		const gate = body.indexOf('if (!isRovingNavKey(event)) return false;');

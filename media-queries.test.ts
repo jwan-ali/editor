@@ -19,8 +19,9 @@
  * That last one is why this file reads `editor-chrome.css` and not only
  * `editor-floating.css`. A fence that names itself "the CSS media queries"
  * while opening one of the four stylesheets is a fence covering the majority of
- * the sources and calling itself covered — the 16th pass's whole subject, and
- * the shape `placement.test.ts` had before it asserted which extensions it
+ * the sources and calling itself covered — this module's most repeated fence
+ * defect, and the shape `placement.test.ts` had before it asserted which
+ * extensions it
  * reads. The 720px block is the one whose own comment records a shipped
  * regression: "An unscoped rule here stripped the group separators from all
  * three on every phone." `ContextBubble`, `TableHandles` and `FindPanel` all
@@ -69,7 +70,7 @@ describe('the fence reads every stylesheet, not one', () => {
 	// The discipline `placement.test.ts` applies to its own extension glob, and
 	// the reason this file exists at all. Without it, adding a stylesheet or
 	// dropping one narrows the fence silently: nothing fails, and the header goes
-	// on claiming coverage the reader no longer has.
+	// on claiming coverage the reader does not have.
 	const dir = readFileSync;
 	it('names every stylesheet in the module', () => {
 		expect(Object.keys(STYLESHEETS).sort()).toEqual([
@@ -147,8 +148,8 @@ describe('the toolbar wrap in editor-chrome.css', () => {
  * `.ed-tb` (the edit-mode toolbar) and `.ed-viewbar` (the readonly view page's
  * single affordance row) both stick to the top and both claim the same offset in
  * their comments. `.ed-viewbar` said `top: 0` while the comment above it said
- * "sits at the same sticky offset as the edit-mode toolbar", which is the 20th
- * pass's shape — a comment stating an invariant the code does not hold.
+ * "sits at the same sticky offset as the edit-mode toolbar" — a comment stating
+ * an invariant the code does not hold.
  *
  * The consequence was reachable on the only shipped consumer that renders the
  * viewbar: `kb/[slug]/+page.svelte` passes `headerHeight={56}` under a `sticky
@@ -257,7 +258,7 @@ describe('forced-colors', () => {
 		}
 	});
 
-	it('carries a focus-visible rule, which the block comment used to claim and did not have', () => {
+	it('carries a focus-visible rule, which the block comment claims and the block did not have', () => {
 		// The block's comment read "`.is-on` and `:focus-visible` were covered
 		// above" and no `:focus-visible` selector existed anywhere in it. A
 		// comment that describes a rule the file does not contain is the exact
@@ -321,11 +322,10 @@ describe('coarse pointer', () => {
 		for (const selector of ['button.ed-tcell', 'button.ed-sw', '.tbl-handle']) {
 			expect(wrapScoped, selector).toContain(selector);
 		}
-		// A real enlargement, not a restatement of the base values — the block's
-		// own comment records that the grid rules used to restate them verbatim,
-		// so under `pointer: coarse` nothing changed.
+		// A real enlargement, not a restatement of the base values: grid rules that
+		// restate them verbatim change nothing under `pointer: coarse`.
 		//
-		// Asserted as the TOKEN rather than the literal it used to spell, because
+		// Asserted as the TOKEN rather than a spelled literal, because
 		// a literal is exactly the thing that rots: the assertion passed while
 		// the two pitches were indistinguishable if a re-skin moved the base.
 		// The second half is the one that carries the meaning — a block reading
@@ -334,9 +334,9 @@ describe('coarse pointer', () => {
 		//
 		// `--ed-target` and `--ed-target-touch` cover the ICON boxes. The two
 		// CONTROL boxes at the coarse pitch are a THIRD pair: `--ed-ctl-h` in
-		// edit mode and `--ed-ctl-panel` here. All four used to be `2rem`
-		// literals at eight sites, so a re-skin had to find them one at a time —
-		// which is what the token names now exist to prevent.
+		// edit mode and `--ed-ctl-panel` here. Four `2rem`
+		// literals at eight sites make a re-skin hunt them one at a time —
+		// which is what the token names exist to prevent.
 		expect(wrapScoped).toMatch(/var\(--ed-target-touch\)/);
 		expect(wrapScoped).not.toMatch(/var\(--ed-target\)/);
 		const declared = (name: string) =>

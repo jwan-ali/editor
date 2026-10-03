@@ -15,7 +15,7 @@ export const MAX_IMAGE_MB = MAX_IMAGE_BYTES / 1024 / 1024;
  * editor explicitly; this constant is only the WebLARS default for backwards
  * compat (the portable default is "unconfigured" — the editor warns instead of
  * posting to a WebLARS path when no upload config is supplied). The deprecated
- * `IMAGE_UPLOAD_URL` alias was removed: the module's only consumer is WebLARS
+ * `IMAGE_UPLOAD_URL` alias is gone: the module's only consumer is WebLARS
  * itself, which passes `uploadUrl` explicitly. */
 export const DEFAULT_WEBLARS_UPLOAD_URL = '/api/kb/images';
 
@@ -89,10 +89,9 @@ export const PICKER_OPEN_MESSAGE =
 export const IMAGE_INSERTED_MESSAGE = 'Image inserted.';
 
 /** Label while an upload is in flight. The toolbar's Image button, its
- * tooltip, and the slash palette's Image row all name this fact, and the
- * toolbar used to carry THREE copies of the same ternary (tip, TipWrap
- * `label`, `aria-label`) plus a fourth in the slash popup. It is an announced
- * string, so the three surfaces must not drift. */
+ * tooltip, and the slash palette's Image row all name this fact. Spelling
+ * the same ternary four times (tip, TipWrap `label`, `aria-label`, the slash
+ * popup) is how the surfaces drift — and it is an announced string. */
 export const UPLOADING_IMAGE_MESSAGE = 'Uploading image…';
 
 /** `aria-label` for the slash palette's Image row while uploading — distinct
@@ -103,15 +102,15 @@ export const UPLOADING_IMAGE_ROW_LABEL = 'Image (uploading…)';
 
 /** The slash palette's Image row title.
  *
- * This is now PURELY the visible string. It used to double as the SENTINEL
- * `isImageUploadingRow` matched on, and the constant was introduced so the
- * visible title and that sentinel could not drift — which fixed half the
+ * This is PURELY the visible string, and it must not double as the SENTINEL
+ * `isImageUploadingRow` matches on. Binding the two fixed half the
  * problem and hid the other half. Matching on a display LABEL means any host
  * command that shares the label matches too, and the catalog is a documented
- * extension point: during an upload, a second row titled `Image` rendered
- * disabled, was skipped by the keyboard navigation, and refused to run. The
- * predicate now matches the catalog item by identity, so this constant is only
- * the label — and the identity is taken from the shipped catalog entry that
+ * extension point: during an upload, a second row titled `Image` renders
+ * disabled, is skipped by the keyboard navigation, and refuses to run. So the
+ * predicate matches the catalog item by a STRING `id` rather than by title, and
+ * this constant is only
+ * the label — the identity is taken from the shipped catalog entry that
  * carries it, so the two still cannot drift apart. */
 export const IMAGE_COMMAND_TITLE = 'Image';
 

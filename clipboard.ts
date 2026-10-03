@@ -3,8 +3,8 @@
 // markdown-download helpers.
 //
 // Extracted from `editor-menus.ts`, where the context-menu copy actions used a
-// module-private copy, and `KbPageForm.svelte`, which had grown a second
-// implementation that was missing every guard the first one had: the shadow
+// module-private copy, and `KbPageForm.svelte`, which grew a second
+// implementation missing every guard the first one has: the shadow
 // container seam (so the fallback textarea mounted outside the shadow root),
 // the SSR guard, the `readonly`/`aria-hidden`/`tabIndex` trio (iOS popped a
 // keyboard and AT could land on the transient field), and the `execCommand`
@@ -63,9 +63,9 @@ export async function copyText(
 		// Composed, NOT `document.activeElement`: inside a shadow root the
 		// ambient read is the shadow HOST, so this captured the host as
 		// "previous" and the `finally` restored focus to it — the caret the
-		// user was editing with was gone. This was the one focus read in the
-		// module outside the `composedActiveElement` seam every other site
-		// uses. `menu-dom`'s only import is `import type`, so taking the seam
+		// user was editing with was gone. A raw `document.activeElement` here is the
+		// one focus read in the module outside the `composedActiveElement` seam
+		// every other site uses. `menu-dom`'s only import is `import type`, so taking the seam
 		// here keeps this module tiptap-free and DOM-free at import time.
 		const previous = composedActiveElement() as HTMLElement | null;
 		target.appendChild(ta);

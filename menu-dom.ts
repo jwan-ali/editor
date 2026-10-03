@@ -65,18 +65,17 @@ export function mountFromElement(
  * Every transient node in the module — the clipboard's fallback textarea, the
  * file picker's `<input>`, the open-in-new-tab anchor, the slash popup, the
  * code-language menu — needs somewhere to live that is not the element it is
- * attached to, and every one of them answered "and if even that fails?" by
- * writing `?? document.body` and then re-checking the result. Five sites, in two
- * spellings: three took `mountFromElement`'s null, two took a host-supplied
- * container. Same rule, written out twice.
+ * attached to, and all of them answer "and if even that fails?" by writing
+ * `?? document.body` and then re-checking the result — five sites, in two
+ * spellings, which is the same rule written out twice.
  *
  * The rule is: **the document body is the last resort, and its ABSENCE is a
  * give-up, not a fallback.** `document.body` is `null` before the parser reaches
  * it and `undefined` when there is no document at all (SSR), so `?? document.body`
- * does not by itself produce a usable node — every one of those five sites had to
- * test the result afterwards and bail. Two of them bail by returning `false` or
- * `Promise.resolve(null)`, which is the same answer to "I could not mount this" in
- * two vocabularies.
+ * does not by itself produce a usable node — every such caller has to test the
+ * result afterwards and bail, and the two bail idioms are `false` and
+ * `Promise.resolve(null)`: the same answer to "I could not mount this" in two
+ * vocabularies.
  *
  * One function owns the whole ladder, so a caller passes what it has and gets
  * `null` — meaning "cannot mount" — or a real target. The `DocumentFragment` arm
@@ -119,10 +118,10 @@ export function editorMount(editor: Editor): HTMLElement | DocumentFragment | nu
  * anchor is attached rather than detached because older Safari/WebKit ignores
  * clicks on nodes outside the document, so the two halves cannot be separated.
  *
- * The removal goes in `finally` in BOTH, and that is the point of the seam. One
- * of the two had it and one did not, so a `click()` that threw left a live
+ * **The removal goes in `finally`, and that is the point of the seam.** A
+ * `click()` that throws before the release line leaves a live
  * `<a target="_blank">` — or a live `download` anchor — mounted in the caller's
- * container forever, with nothing to clean it up. Actions are documented as
+ * container with nothing to clean it up. Actions are documented as
  * throwable (`runContextAction` catches and logs them), so this is reachable
  * rather than theoretical.
  *
@@ -160,8 +159,8 @@ export function clickTransientAnchor(
  * cross shadow boundaries — so a realm is a supported kind of boundary, not a
  * theoretical one.
  *
- * Three sites paid for that with a silently-wrong answer rather than an
- * exception, which is what makes it worth one helper:
+ * Three sites answer a cross-realm node with a silently-wrong VALUE rather than
+ * an exception, which is what makes it worth one helper:
  *
  *  - `eventInsideContainer` returned **false for a move genuinely inside the
  *    container**, so the window-level pointer gate stopped tracking an editor
@@ -239,11 +238,10 @@ export function composedElementFromEvent(event: Event): Element | null {
  */
 export function eventInsideContainer(container: Element, event: Event): boolean {
 	// `asNode`, not `instanceof Node`: the guard that tells the checker the target
-	// is a node is also the thing that was false for a node from another
-	// document, which made this return FALSE for a move genuinely inside the
-	// container — a silently-wrong answer, not an exception. The `instanceof`
-	// claim it replaced ("a DOM event's target is always a Node or null") is true
-	// and silent about realm.
+	// is a node is the same test that is false for a node from another
+	// document, so it answers FALSE for a move genuinely inside the
+	// container — a silently-wrong value, not an exception. "A DOM event's target
+	// is always a Node or null" is true and silent about realm.
 	const raw = asNode(event.target);
 	if (raw && container.contains(raw)) return true;
 	// Cannot be wrong in the other direction either: a false accept needs
@@ -303,8 +301,8 @@ export function resolveBubbleTarget(
  * `deferDocumentRefocus` (it always early-returns, so the caret is never
  * reclaimed). Roving is NOT a third casualty — `handleMenuKeys` reads
  * `e.target` first and only falls back here, and `roveFocus` takes its origin
- * as a PARAMETER, so neither needs a document read of its own. (An earlier
- * version of this comment named it as one; it was wrong.)
+ * as a PARAMETER, so neither needs a document read of its own — do not add one
+ * here on the theory that this file already has one.
  *
  * The seam exists for the same reason `composedElementFromEvent` above does:
  * the module's portability contract is shadow-root-aware throughout, and these
@@ -394,11 +392,10 @@ function hitTestRoot(
 	return null;
 }
 
-/** Whether `el` is no longer in the document. One home for the check: two
- * sites spelled it `typeof el.isConnected === 'boolean' && !el.isConnected`
- * and two others the bare `!el.isConnected`, so the defensive form was not
- * uniform. Treat a missing property as "attached" — the safe default, since
- * every caller uses this to *skip* work. */
+/** Whether `el` is no longer in the document. One home for the check,
+because the two spellings differ on the case that matters: a missing
+`isConnected` (a test double, a partial host polyfill). Treat it as
+"attached" — the safe default, since every caller uses this to *skip* work. */
 export function isDetached(el: { isConnected?: boolean } | null | undefined): boolean {
 	return typeof el?.isConnected === 'boolean' && !el.isConnected;
 }
@@ -406,13 +403,13 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
 /**
  * Watch `el`'s size, and hand back the release. The one ResizeObserver idiom.
  *
- * Four sites each wrote the whole thing — `typeof ResizeObserver === 'undefined'`
- * guard, construct, `observe(el)`, `disconnect()` on teardown — and three of the
- * four ALSO carried the same identity re-check ("is this still the element I
- * own?"), because a `ResizeObserver` fires on a detached node too and an
+ * Four sites answer this — `typeof ResizeObserver === 'undefined'`
+ * guard, construct, `observe(el)`, `disconnect()` on teardown — and the identity
+ * re-check ("is this still the element I own?") has to travel with them, because a
+ * `ResizeObserver` fires on a detached node too and an
  * `$effect` cleanup can run after a re-init has already bound a new observer.
- * That pair is the whole hazard: the observer outlives the binding it was made
- * for, measures a node nothing reads, and in `ContextBubble`'s case cancels a
+ * **Guard and release are the pair:** the observer outliving the binding it was
+ * made for measures a node nothing reads, and in `ContextBubble`'s case cancels a
  * coalescer that belongs to the newer effect run.
  *
  * So the guard and the release are INEXPRESSIBLE to get wrong separately — a
@@ -471,15 +468,14 @@ export function observeSize<T extends Element>(
  * site that passes `false`, on the policy this module states at length — that
  * returning the caret is not the same request as showing the user where it is.
  *
- * The problem was never that one site was wrong. It was that the module spelled
- * the chain out 61 times and exactly one of those said `false`, so no reader
- * could tell which of the 61 were the intentional scroll and which were the
- * default nobody had thought about. `focusedChain(editor, false)` is the reclaim
+ * **A policy stated once and spelled 61 times is not a policy:** exactly one of
+ * those said `false`, and no reader can tell which was the intentional scroll and
+ * which are the default nobody thought about. `focusedChain(editor, false)` is the reclaim
  * and `focusedChain(editor)` is the command, so the difference is an argument at
  * the call site rather than a comment somebody has to go and find.
  *
- * Returns tiptap's chain, so the rest of the command sequence composes exactly
- * as before — the only change is that the focus command's options are no longer
+ * Returns tiptap's chain, so the rest of the command sequence composes as it
+ * always did; the focus command's options are the only thing no longer
  * implicit. `import type` only, so this costs the `pure.ts` path nothing.
  */
 export function focusedChain(editor: Editor, scrollIntoView = true): ReturnType<Editor['chain']> {
@@ -497,15 +493,16 @@ export function focusedChain(editor: Editor, scrollIntoView = true): ReturnType<
  * document they left. So the chain is focused only when the editor still holds
  * focus, and returned unfocused otherwise.
  *
- * It was `editor.isFocused !== false ? chain.focus() : chain`, hand-written
- * against a local `chain` — a spelling no amount of grepping `focusedChain` would
- * ever find, so the fence below was reporting zero offenders while the module had
- * three sites outside its seam. Modelling it as a NAMED policy is the only repair:
- * exempting the site would have left the fence honest and the module not.
+ * **A third policy written inline is invisible to a fence that greps for the
+ * first two:** `editor.isFocused !== false ? chain.focus() : chain`, hand-written
+ * against a local `chain`, reads as nothing to `focusedChain`, so the fence below
+ * reports zero offenders while three sites sit outside its seam. Modelling it as
+ * a NAMED policy is the only repair: exempting the site would leave the fence
+ * honest and the module not.
  *
  * The `!== false` is deliberate and is `upload.ts`'s: a test double with no
  * `isFocused` must be treated as focused, so the default (`true`) is the side
- * that preserves the previous behaviour. `focusedChain`'s `!== true` for
+ * that preserves the SHIPPED behaviour. `focusedChain`'s `!== true` for
  * `readonlySafe` is the opposite default, and both are load-bearing in their own
  * place.
  */
@@ -520,10 +517,9 @@ export function focusedChainIfFocused(editor: Editor): ReturnType<Editor['chain'
  * Mobile browsers REPLACE the `VisualViewport` object when the keyboard opens
  * or the URL bar collapses, so re-reading `window.visualViewport` at teardown
  * targets a different object than the one the listener went on and leaks it —
- * along with every handler it still holds. `doc-listeners.ts` and
- * `code-block-highlight.ts` each carried that reasoning as a local comment over
- * their own `const`, and two components implemented the same discipline with no
- * comment at all, so there was no one place to see the contract. The event
+ * along with every handler it still holds. Four sites attach a pair, so the
+ * contract needs ONE place to be seen — two carried the reasoning as a local
+ * comment over their own `const` and two had no comment at all. The event
  * `set` stays per-surface (one site wants `resize` alone, one wants `resize` +
  * `scroll`, one wants a `window.resize` bridge too) — what is shared is the
  * CAPTURE, and that is the half that leaks.
@@ -531,22 +527,17 @@ export function focusedChainIfFocused(editor: Editor): ReturnType<Editor['chain'
  * `null` is a real answer, not a failure: no `window` (SSR), or no
  * `visualViewport` (every engine outside the mobile set).
  *
- * **MODULE-PRIVATE, and the last sentence of the previous version of this
- * comment is what it cost.** It used to say "Callers add conditionally and
- * remove from the same captured value" and was exported, on the reasoning — held
- * in the TEST, not here — that it was worth keeping. But that instruction is
- * precisely what {@link listenOnVisualViewport} exists to make unnecessary: a
- * caller who follows it hand-writes the add and the remove as separate
- * statements, and the second one is the half that leaks. An export is a second
- * way in, and the reasoning for it lived one file away from the function, which
- * is the 16th pass's "the claim was where nobody reading the code would see it".
- * It is now `function`, not `export function`, and this is the place the
- * reasoning lives.
+ * **MODULE-PRIVATE, and that is a fence decision rather than a tidiness one.**
+ * Exporting it told callers to "add conditionally and remove from the same
+ * captured value" — an instruction {@link listenOnVisualViewport} exists to make
+ * unnecessary, because a caller who follows it hand-writes the add and the remove
+ * as separate statements and the second is the half that leaks. An export is a
+ * second way in, and this docstring is the place the reasoning has to live for
+ * the export to have been defensible.
  *
- * The 14th pass's own fence still bans the call outside this file by NAME, and
- * that is deliberate rather than incidental: the name is what a re-introducing
- * edit would write, so the fence still fires, and it now also proves the export
- * is not there. */
+ * `menu-dom.test.ts` bans the call outside this file BY NAME — deliberately, since
+ * the name is what a re-introducing edit writes — and also proves the export is
+ * not there. */
 function captureVisualViewport(): VisualViewport | null {
 	if (typeof window === 'undefined') return null;
 	return window.visualViewport ?? null;
@@ -555,11 +546,12 @@ function captureVisualViewport(): VisualViewport | null {
 /**
  * Attach `handler` to the visual viewport and hand back the release.
  *
- * {@link captureVisualViewport}'s capture, paired with its own removal. The
- * capture was extracted first and the PAIRING left behind, written out at all
- * four call sites — which is the half that actually leaks, because the object
- * it must remove from is the one it captured, and nothing about writing the two
- * halves far apart in the file forces them to agree. This makes the leak
+ * {@link captureVisualViewport}'s capture, paired with its own removal.
+ * **A capture without its pairing is half a fix:** the capture is extractable on
+ * its own, and then every call site writes the add and the remove as separate
+ * statements — which is the half that actually leaks, because the object it must
+ * remove from is the one it captured, and nothing about writing the two halves
+ * far apart in the file forces them to agree. This makes the leak
  * inexpressible rather than merely documented: there is no way to add here and
  * remove from a later `window.visualViewport`.
  *
@@ -583,10 +575,10 @@ export function listenOnVisualViewport(
 	 *
 	 * The pair is already safe against the leak this seam exists for — it closes
 	 * over the CAPTURED object, so add and remove cannot drift onto two different
-	 * `VisualViewport`s. What it could not do before is join the rest of a
-	 * surface's teardown: the caller held a `release` closure to call, and
-	 * forgetting it is exactly the failure the hand-mirrored pairs kept making.
-	 * With a signal, "and the rest" is one `abort()`.
+	 * `VisualViewport`s. What a bare `release` closure cannot do is join the rest
+	 * of a surface's teardown — and a closure the caller has to remember to call
+	 * is exactly the failure the hand-mirrored pairs keep making. With a signal,
+	 * "and the rest" is one `abort()`.
 	 *
 	 * The returned release stays, and stays idempotent, because a caller that
 	 * releases early (a menu closed by its own Escape, before the surface
@@ -612,9 +604,9 @@ export function listenOnVisualViewport(
  * is the one that carries the rule: it is ownership-checked, so it only
  * removes the token when this surface is still the one holding it. Without the
  * check, a surface tearing down asynchronously strips the value its
- * replacement just wrote — and in the table handles that stranded the row
+ * replacement just wrote — and in the table handles that strands the row
  * handle's token forever, pointing at an id no longer in the DOM (clicking the
- * row handle and then the column handle never closed the bubble in between).
+ * row handle and then the column handle never closes the bubble in between).
  *
  * A no-op (returning a no-op) for a missing trigger or id, so callers do not
  * each re-derive the two guards. Detached elements make `getAttribute` throw in
@@ -667,8 +659,8 @@ export function syncPortalTheme(
  * upper bound a resolved `pos` is checked against before it is handed to
  * `setTextSelection`/`setNodeSelection`. One home for the read AND for its
  * `as { content?: { size?: number } }` hole, since a minimal editor double in a
- * test has no `doc.content`; two of the three select helpers below carried their
- * own copy of the read before this did. */
+ * test has no `doc.content` — and each select helper below spelling its own copy
+ * of the read is three chances to leave one behind. */
 function docSize(editor: Editor): number | undefined {
 	try {
 		const size = (editor.state.doc as { content?: { size?: number } }).content?.size;
@@ -687,8 +679,8 @@ function docSize(editor: Editor): number | undefined {
  * `undefined` is `true` and that is the point, not an oversight: `docSize`
  * returns `undefined` when it cannot read a bound (a test double, an editor
  * mid-teardown), and every caller has always treated that as "no check" rather
- * than "refuse". Spelling the expression at each site meant each site could
- * re-decide that, and they did agree only by hand — the same line twice, once in
+ * than "refuse". Spelling the expression at each site lets each site
+ * re-decide that, and they agree only by hand — the same line twice, once in
  * each select helper.
  */
 function positionInDoc(size: number | undefined, pos: number): boolean {
@@ -730,9 +722,9 @@ export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boo
  * breadcrumb of its own, so a detached image anchor was a dead click with nothing
  * anywhere. The flag is here now for the same reason `selectElement` has it.
  *
- * The bounds check is `positionInDoc` below rather than the line it used to
- * re-type — it was the same expression, with the same `undefined`-means-no-check
- * semantics, in both functions, and only the two names differed.
+ * The bounds check is `positionInDoc` below rather than a re-typed
+ * expression: same expression, same `undefined`-means-no-check
+ * semantics, two functions, only the name differs.
  */
 export const selectImageElement = (editor: Editor, el: HTMLElement, warn = true): boolean => {
 	const pos0 = posOfElement(editor, el);

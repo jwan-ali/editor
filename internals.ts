@@ -183,8 +183,8 @@ export {
 // complete list, and they are the four a host rewiring a portal, a pointer
 // path or a focus path needs most — its own tooltip, its own hit test, its own
 // shadow-safe mount, and the focus read that is correct inside a shadow root.
-// A second round found four more missing, and `surface.test.ts` had been
-// claiming "ALL of them" the whole time.
+// `surface.test.ts` therefore derives this block and diffs it: a fence that
+// says "ALL of them" over a list is the shape that cannot see an omission.
 export {
 	editorMount,
 	mountFromElement,
@@ -325,8 +325,8 @@ export {
 } from './slash-command.svelte';
 
 // --- Link mark (for a host composing its own extension set) ---
-// `SafeLink` used to sit on the PUBLIC barrel, which meant every host — and
-// every editor page, through that barrel — statically pulled
+// `SafeLink` is a tiptap `Mark`, so on the PUBLIC barrel every host — and
+// every editor page, through that barrel — would statically pull
 // `@tiptap/extension-link` and with it `@tiptap/core`, defeating the deferred
 // graph `mount-editor.ts` exists to provide. It belongs here for the same
 // reason `SlashCommand` does: only a host building its OWN extension set needs
@@ -382,7 +382,7 @@ export {
 // A rewiring host had to deep-import `../panel-focus` for them —
 // the unsupported path this file exists to retire.
 //
-// "EVERY", not a number: the count was written when the set had six members
+// "EVERY", not a number: a count is only right on the day it is written, and
 // and the seventh (`resolveActiveEditor`) arrived without it, which is how the
 // omission survived. `surface.test.ts` derives the expected set from
 // `panel-focus.ts` and diffs it against this block — a fence that enumerates a

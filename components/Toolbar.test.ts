@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * The toolbar's shortcut table. This was the one piece of `Toolbar.svelte`
- * with no test at all, and it is exactly the piece that used to be able to
+ * with no test at all, and it is exactly the piece able to
  * drift: the display label and the `aria-keyshortcuts` value came from two
  * parallel structures (`KEYS` + `K`) passed as two positional arguments, with
  * nothing linking them.

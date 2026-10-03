@@ -65,8 +65,8 @@
 		/**
 		 * Hide until measured. `TableHandles` passes it because its first paint has
 		 * no width to clamp against; `ContextBubble` does not, and that difference is
-		 * a decision rather than an omission — but it is a decision that now lives
-		 * HERE, next to the class both of them share, instead of in one of two files.
+		 * a decision rather than an omission — but it is a decision that belongs
+		 * HERE, next to the class both of them share, not in one of two files.
 		 */
 		unmeasured = false,
 		/**
@@ -84,7 +84,7 @@
 		 * both window-level gates live on `window`, and the table bubble still stops
 		 * the hover tracker closing under a press inside itself.
 		 *
-		 * It was written as a bare `e.stopPropagation()` with no such note, which
+		 * A bare `e.stopPropagation()` with no such note is the failure mode, since
 		 * read as "nothing above this element sees the press" — stronger than what
 		 * the framework can deliver. `BubbleShell.test.ts` pins the real boundary.
 		 */
@@ -124,7 +124,7 @@
 		/**
 		 * `handleBubbleKeys`' options, read off the FUNCTION rather than re-spelled.
 		 *
-		 * This was a hand-copied structural type for a shape `roving.ts` already
+		 * A hand-copied structural type for a shape `roving.ts` already
 		 * declares, while the very function it describes was imported a few lines
 		 * up — so a rename or a new option on either side would leave the prop
 		 * silently out of date with the value it is passed straight to, and a

@@ -56,7 +56,7 @@ describe('the editable-selector lists are the only spelling of them', () => {
 	//    `[contenteditable="false"]` is precisely the form the comment below
 	//    names as the thing to catch ("the bare attribute is a SUPERSET of the
 	//    flavor list, so it throws nothing, fails no type check, and quietly
-	//    matches `[contenteditable="false"]` too"). The body is now anything up
+	//    matches `[contenteditable="false"]` too"). The body is anything up
 	//    to the closing quote.
 	//  - The call is not on one line. Prettier wraps at 100 columns, and a
 	//    wrapped `closest(` puts the selector on the next line with no call on
@@ -70,16 +70,16 @@ describe('the editable-selector lists are the only spelling of them', () => {
 	/** What a selector built FROM the exported lists may still add. ONLY `a` —
 	 * the bubble's pointerdown keeps native behavior for a press on a link.
 	 *
-	 * It used to be `['a', ...TEXT_FIELD_SELECTOR.split(','), ...CONTENTEDITABLE_SELECTOR.split(',')]`
-	 * — "plus any token the lists themselves already contain" — and that
-	 * allowance is what made this fence blind to a real violation:
+	 * It is NOT `['a', ...TEXT_FIELD_SELECTOR.split(','), ...CONTENTEDITABLE_SELECTOR.split(',')]`
+	 * — "plus any token the lists themselves already contain" — because that
+	 * allowance makes this fence blind to a real violation:
 	 * `ContextBubble`'s `a, input, textarea, ${CONTENTEDITABLE_SELECTOR}`
 	 * interpolates the contenteditable list, so it took the interpolating
 	 * branch, and its hand-written `input, textarea` were then "allowed extra"
 	 * because the lists happen to contain those same tokens. The drift the
 	 * fence was written for — a hand-written list that stops tracking the
-	 * exported one — passed by construction. If a list GAINS a flavor, a site
-	 * that spells the old set inline is exactly the thing that must fail, so
+	 * exported one — passes by construction. If a list GAINS a flavor, a site
+	 * that spells the set inline is exactly the thing that must fail, so
 	 * the editable tokens cannot be in the allowance at all. */
 	const ALLOWED_EXTRA = new Set(['a']);
 
@@ -288,7 +288,7 @@ describe('the navigation key set is spelled once', () => {
 		for (const key of ['Home', 'End', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
 			expect(isNavKey(ev(key)), key).toBe(true);
 			expect(isRovingNavKey(ev(key)), key).toBe(true);
-			// …and the modifier exemption, which is the half the callers used to
+			// …and the modifier exemption, which is the half callers otherwise
 			// re-implement by pre-guarding on the key set.
 			for (const mod of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey'] as const) {
 				expect(isRovingNavKey(ev(key, { [mod]: true })), `${key}+${mod}`).toBe(false);
@@ -474,8 +474,8 @@ describe('focusEdge (Home/End)', () => {
 describe('rove selectors', () => {
 	// The bubble's rove selector is used by THREE call sites (the bubble
 	// keydown, the state module's focus-on-open, and the table-handle bubble).
-	// It used to be re-typed verbatim in the state module, where adding a class
-	// to the bubble would have made arrows find it while initial focus did not.
+	// Re-typing it verbatim in the state module means adding a class
+	// to the bubble makes arrows find it while initial focus does not.
 	// Pin that it is a valid selector and that it covers every rovable bubble
 	// class the components render.
 	it('BUBBLE_ROVE_SELECTOR covers the bubble controls', () => {
@@ -653,8 +653,8 @@ describe('handleMenuKeys (shared floating-menu contract)', () => {
 		// Escape and Tab still close (above, in the tests that use a null
 		// container for them), but a roving key has nothing to rove: both
 		// `focusEdge` and `roveFocus` early-return on a null container, so the
-		// arrow/Home/End branches used to `preventDefault()` and report `true`
-		// having moved no focus at all. That swallows a keystroke the browser
+		// arrow/Home/End branches that `preventDefault()` and report `true`
+		// having moved no focus at all are the defect. That swallows a keystroke the browser
 		// still needed — the panel slot can name a menu whose `openPanelEl` is not
 		// bound (or has just been released by a displaced panel's unmount) while
 		// its keydown is still being dispatched. Reporting the truth (`false`,

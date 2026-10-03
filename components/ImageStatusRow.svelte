@@ -74,9 +74,9 @@
 			     and reporting 0% for an upload already under way would be a
 			     lie in the one place the user cannot see the sheen.
 
-			     This condition used to be `upload.uploadPercent !== null`,
-			     which is the answer to a DIFFERENT question — a computed
-			     percentage — while the comment above it named this one. The two
+			     This condition is NOT `upload.uploadPercent !== null`,
+			     which answers a DIFFERENT question — a computed
+			     percentage — while the comment above it names this one. The two
 			     agree today (`progressPercent` returns `null` exactly when
 			     `progressIsMeasurable` is false), so nothing was wrong; but the
 			     field that says what the two forms MEAN had zero production
