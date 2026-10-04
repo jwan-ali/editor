@@ -32,20 +32,6 @@ function rovingItems(container: HTMLElement | null, selector: string): HTMLEleme
 	});
 }
 
-/** Rove focus among buttons matching `selector` inside `container`.
- * Disabled / hidden items are skipped — landing on them looks like stuck focus.
- * Exception: TipWrap's disabled-action proxy (`span.ed-tbc[tabindex="0"]`,
- * a plain focusable span exposing the tip + label — see TipWrap.svelte)
- * stays rovable. It is the keyboard path to the tip + label of an action
- * whose inner button left tab order; every other aria-disabled item still
- * skips.
- *
- * Returns whether focus actually MOVED. "There was nothing to rove to" is a
- * distinct answer from "moved", and the caller has to be able to tell them
- * apart: `handleMenuKeys` reports a keystroke as consumed, so returning `true`
- * for a no-op swallows the key from both the page and the editor. Both falsy
- * states reach here — a null container, and a live one whose filter matched
- * nothing (every row momentarily disabled). */
 /** The rovable items of a container, together with the selector they were
  * collected with. A pair rather than a bare array because both consumers need
  * the selector: `roveOrigin` resolves an inner target (a lucide `<svg>` inside a
@@ -101,7 +87,6 @@ function roveOrigin(set: RoveSet, ...candidates: (Element | null)[]): Element | 
 	return null;
 }
 
-/** Rove focus among an already-collected set. */
 function roveFocusItems(set: RoveSet, current: Element | null, dir: 1 | -1): boolean {
 	const { items } = set;
 	if (!items.length) return false;
@@ -180,7 +165,6 @@ export function roveButtonsFromEvent(
 	);
 }
 
-/** Handle Escape inside a floating panel: close and refocus trigger. */
 export function handleEscape(
 	e: KeyboardEvent,
 	close: () => void,
@@ -389,32 +373,21 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	}
 	if (isNavKey(e) && !isRovingNavKey(e)) return false;
 	if (typeof document === 'undefined') return false;
-	// NOTHING TO ROVE TO, NOTHING CONSUMED.
+	// Nothing to rove to ⇒ nothing consumed. A handler that consumes a key must
+	// have consumed it, and a roving key is only consumed when there is
+	// something to rove to — so BOTH falsy states are checked here, and they are
+	// different: a null container (the panel slot can name a menu whose
+	// `openPanelEl` has not been bound yet, or was just released by a displaced
+	// panel's unmount mid-dispatch) and a LIVE container whose filter matched
+	// nothing (every row momentarily disabled). `preventDefault()` plus
+	// `return true` in the second case swallowed the keystroke from the page AND
+	// the editor.
 	//
-	// The contract is that a keydown handler which consumes a key has actually
-	// consumed it, and a roving key is only consumed when there is something to
-	// rove to. Both falsy states are checked here, and they are different: a
-	// null container (the panel slot can name a menu whose `openPanelEl` has not
-	// been bound yet, or has just been released by a displaced panel's unmount
-	// while the keydown that closed it is still dispatching) and a LIVE
-	// container whose filter matched nothing.
-	//
-	// The second is the one that kept arriving after the null guard was added:
-	// a menu whose rows are all momentarily disabled — a find-family panel
-	// mid-upload, the `Whole word` state that disables its neighbours, a host
-	// whose `menus` config resolves to no actions. `preventDefault()` plus
-	// `return true` there swallowed the keystroke from the page AND the editor:
-	// nothing scrolled, nothing focused, and the key never reached the document.
-	//
-	// Checking up front also means the items are collected ONCE per keypress:
-	// the set below is what both the emptiness decision and the roving act on.
-	// Collecting here and AGAIN inside `focusEdge`/`roveFocus` queries the DOM
-	// twice on every arrow and Home/End press — while the
-	// comment right above claims the opposite.
+	// Checking up front also collects the items ONCE per keypress: the set below
+	// is what both the emptiness decision and the roving act on.
 	//
 	// Escape and Tab are deliberately ABOVE this guard: both close the surface,
 	// and both still work with a null container, so they must not be refused.
-	// `handleBubbleKeys` has always carried the same guard for the same reason.
 	const set = collectRoveSet(opts.container ?? null, opts.itemSelector);
 	if (!set.items.length) return false;
 	if (e.key === 'Home' || e.key === 'End') {
@@ -482,36 +455,25 @@ export function handleBubbleKeys(
 
 /**
  * A `focusout` handler that clears a "focus is inside me" latch, and nothing
- * else.
- *
- * The two floating bubbles each carried a byte-identical copy of this (with the
- * same explanatory comment) — `ContextBubble.svelte` reading
- * `bubble.contextMenuEl`, `TableHandles.svelte` reading its local `bubbleEl`.
- * The keydown wrapper was extracted into `handleBubbleKeys` precisely so the
- * ten lines could not land in one file and not the other, but the LATCH was
- * left behind, and it is the higher-stakes half: both bubbles' `setMenu`
- * funnel and both `closeBubble`s gate their `deferDocumentRefocus` reclaim on
- * it, so a divergence means a closed bubble that either steals the caret back
- * or strands it on `<body>`.
+ * else. One implementation for both bubbles, whose close paths gate their
+ * `deferDocumentRefocus` reclaim on it — so a divergence means a closed bubble
+ * that either steals the caret back or strands it on `<body>`.
  *
  * `contains` is passed rather than an element because the two callers hold
  * different things: the selection bubble binds its container through the store
  * (a two-way `bind:`), the table handles hold a module-scope local.
  *
  * **The test is `relatedTarget`, and the event's own target cannot answer it.**
- * Roving between the bubble's own buttons fires `focusout` for the button being
- * LEFT, and this handler is bound ON the container — so the event only reaches
- * it by bubbling from a descendant, which makes the target a descendant by
- * construction. Any test on it is `true` for every event that can arrive here,
- * the early return always fired, and `setFocused(false)` was unreachable: a
- * latch that could be set but never cleared. `relatedTarget` is the element
- * focus moved TO, which is the one thing that distinguishes "roving to the next
- * button" from "focus genuinely left the bubble"; a `null` one (focus lost to
- * `<body>`, or the target was removed) is a real departure and clears, which is
- * why it is tested for containment rather than used as the value. Composed, not
- * `document.activeElement`, for the reason every other focus read in the module
- * is: inside a shadow root the ambient read is the shadow HOST, which the
- * container never contains — the same defect pointing the other way.
+ * This handler is bound ON the container, so a `focusout` only reaches it
+ * bubbling from a descendant — which makes the target a descendant by
+ * construction, so any test on it is `true` for every event that can arrive
+ * here and `setFocused(false)` is unreachable. `relatedTarget` is where focus
+ * moved TO, the one thing that distinguishes "roving to the next button" from
+ * "focus genuinely left the bubble"; a `null` one is a real departure and
+ * clears, which is why it is tested for containment rather than used as the
+ * value. Composed, not `document.activeElement`, for the reason every other
+ * focus read in the module is: inside a shadow root the ambient read is the
+ * shadow HOST, which the container never contains.
  *
  * Usage: `onfocusout={bubbleFocusLatch(() => bubble.contextMenuEl, (v) => (bubble.bubbleFocused = v))}`
  */
@@ -520,11 +482,6 @@ export function bubbleFocusLatch(
 	setFocused: (focused: boolean) => void
 ): (e: FocusEvent) => void {
 	return (e: FocusEvent) => {
-		// `relatedTarget`, NOT the event's own target — see the note above the
-		// signature. The handler is bound ON the container, so `focusout` only
-		// reaches it bubbling from a descendant, which makes the target a
-		// descendant by construction: any test on it is true for every event
-		// that can arrive here.
 		const next = e.relatedTarget;
 		// `asNode`, not `instanceof Node` — the reason `eventInsideContainer`
 		// gives, and here the cost of getting it wrong is concrete: a `relatedTarget`

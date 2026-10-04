@@ -107,27 +107,12 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 		if (!html || !html.trim()) return false;
 		if (typeof DOMParser !== 'undefined') {
 			const body = new DOMParser().parseFromString(html, 'text/html').body;
-			// ONE read, and the walk it replaced could not answer anything else.
-			//
-			// An iterative, depth-capped descent over
-			// `body.children`, re-checking `textContent?.trim()` at every node,
-			// cannot answer this at all: the first node popped is `body` itself,
-			// and `textContent` is
-			// TRANSITIVE — it is the aggregate of the whole subtree — so the very
-			// first read decides the question: any text anywhere returns `true`
-			// immediately, and a payload with no text anywhere leaves every
-			// descendant's `textContent` empty too, which makes `return true`
-			// unreachable and drops straight to `false`. The descent could only
-			// ever re-derive the answer it already had. (The per-node `<img>` skip
-			// was dead for the same reason: `textContent` never sees `alt`.)
-			//
-			// The `MAX_CONTENT_WALK_DEPTH` cap went with it, and it was defending
-			// the wrong axis anyway. The stated threat is a fully
-			// attacker-controlled `text/html` payload on EVERY image paste, and
-			// the cheap way to make that expensive is BREADTH, not depth: N
-			// shallow `<div><img></div>` reps never approach any depth cap while
-			// costing N `textContent` reads. A single `textContent` on the root
-			// is one O(n) string build with no per-node work at all.
+			// ONE read on the root. `textContent` is TRANSITIVE — the aggregate of
+			// the whole subtree — so a per-node descent could only ever re-derive
+			// the answer the first read already had, and a depth cap defends the
+			// wrong axis: the cheap way to make this payload expensive is BREADTH
+			// (N shallow reps, N reads), not depth. `mount-editor.test.ts` pins the
+			// read count at 1.
 			return Boolean(body.textContent?.trim());
 		}
 		return /\S/.test(html.replace(/<img\b[^>]*>/gi, '').replace(/<[^>]+>/g, ''));
@@ -319,8 +304,8 @@ function pressBubbleTarget(
 	return target;
 }
 
-/** A tiptap `editorProps` press (`pointerup` / `handleClick`): already scoped to
- * the view by tiptap, and the pointer config decides whether it opens. */
+/** A tiptap `editorProps` press: already scoped to the view by tiptap, so only
+ * the pointer config decides whether it opens. */
 const PRESS_IN_VIEW = { scoped: false, requirePressSection: true } as const;
 
 /** The ContextMenu key: bound to `document`, so its target can be anywhere on
@@ -636,21 +621,11 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	/**
 	 * "Is this the Cmd/Ctrl chord for `key`, with no other modifier down?"
 	 *
-	 * The modifier half of the module's three bindings is written out three
-	 * times, and — this is the part that matters — in TWO POLARITIES: two sites
-	 * test it positively and the third tests its negation (`!(metaKey ||
-	 * ctrlKey) || shift || alt || key !== 'f'`). The two forms do not agree by
-	 * construction: the negated one is a De Morgan rewrite, so `e.key` is compared
-	 * with `!== 'f'` while the positive ones use `=== 'f'`, and any future fourth
-	 * binding has to guess which shape this file wants.
-	 *
-	 * One function removes the guess and, more usefully, makes the POLICY legible:
-	 * a binding with `shiftKey` or `altKey` is a DIFFERENT shortcut and must be
-	 * registered as one. That is the whole reason these three guards exist — the
-	 * comment above the Ctrl+F arm spells it out for the browser (Ctrl+Shift+F and
-	 * Ctrl+Alt+F belong to other commands), and `Ctrl+Alt+T` is a host convention
-	 * on some systems. A chord test that reads as "meta or ctrl, and nothing else"
-	 * says that at a glance; four `&&` clauses do not.
+	 * One function for the modifier half of all three bindings, because the POLICY
+	 * is worth stating once in a form that reads at a glance: a binding with
+	 * `shiftKey` or `altKey` is a DIFFERENT shortcut and must be registered as one
+	 * (Ctrl+Shift+F and Ctrl+Alt+F belong to other commands; `Ctrl+Alt+T` is a
+	 * host convention on some systems).
 	 *
 	 * Both accepted modifiers are correct and neither is canonical: macOS binds
 	 * Cmd, everything else Ctrl, and browsers deliver whichever the platform uses.

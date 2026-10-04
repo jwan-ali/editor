@@ -280,19 +280,17 @@ export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
 				}
 			})
 			// Release the per-editor guard only once the grammars actually
-			// REGISTERED. Dropping it unconditionally meant a failed chunk load
-			// (offline, stale deploy) put the editor straight back on the
-			// transaction path: every keystroke and every caret move re-walked the
-			// document AND re-issued three dynamic imports, forever. The retry the
-			// header promises still happens — the language menu's open path calls
-			// `ensureExtraGrammars()` directly, which is not behind this guard, and
-			// that resets `extrasPromise` on failure.
+			// REGISTERED: dropping it unconditionally put the editor straight back
+			// on the transaction path after a failed chunk load, re-walking the
+			// document and re-issuing three dynamic imports on every keystroke.
+			// The retry the header promises still happens — the language menu's open
+			// path calls `ensureExtraGrammars()` directly, which is not behind this
+			// guard, and that resets `extrasPromise` on failure.
 			//
-			// `fireAndForget`'s handler is load-bearing and NOT redundant: the
-			// `ensureExtraGrammars` call itself never rejects, but the `.then`
-			// body above does real work that can (a torn-down node view, a missing
-			// mount target), and `ensureExtraGrammars` deliberately re-throws
-			// through `extrasPromise` for the language menu's own retry path — so a
+			// `fireAndForget`'s handler is NOT redundant: `ensureExtraGrammars` never
+			// rejects, but the `.then` body above does real work that can, and
+			// `ensureExtraGrammars` deliberately re-throws through `extrasPromise`
+			// for the language menu's own retry path — so a
 			// rejection of the CHAIN is reachable. `finally` does not absorb one, and
 			// an unhandled rejection is a console error on every failed chunk load.
 			// `ensureExtraGrammars` has already logged the underlying cause, so this
@@ -387,9 +385,8 @@ export type LanguageMenu = {
 	syncSelection: (language: string) => void;
 };
 
-/** Shared row-marking for the language menu: toggles .is-on + aria-selected
- * on the row matching `language`, clears the rest. Used by the menu factory
- * and by the node view's open-menu re-sync (which holds the same rows). */
+/** Used by the menu factory and by the node view's open-menu re-sync (which
+ * holds the same rows). */
 function markSelectedRow(rows: LanguageMenuRow[], language: string): void {
 	for (const { value, row } of rows) {
 		const on = value === language;
@@ -783,8 +780,6 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		const rect = trigger.getBoundingClientRect();
 		const width = menu.offsetWidth;
 		const height = menu.offsetHeight;
-		// Shared viewport math (placement.ts): below at 4px, flip above
-		// at the viewport edge; right-aligned, clamped.
 		const vp = getViewport();
 		const top = attachBelowOrFlipAbove(rect, height, vp.height, CODE_LANG_MENU_GAP_PX);
 		const left = clampLeft(rect.right - width, width, vp.width);

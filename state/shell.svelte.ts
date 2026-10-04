@@ -12,12 +12,11 @@
 // the host's onFindOpen mirror — with no $effect watching `openMenu`.
 //
 // Hook registrations are shell-lifetime: the panel is created inside the
-// shell and dies with it. The disposers are collected so a remounted host can
-// detach cleanly via `destroy()` — the shell owns the panel/toolbar/bubble/
-// find/tooltip deferreds and fans teardown out. Upload state is owned by the
-// component (Editor.svelte creates it with the live `doUpload` closure) and
-// destroyed there — not here — so swapping `uploadUrl` never recreates shell
-// state.
+// shell and dies with it, and `panel.destroy()` drains the registrations. The
+// shell owns the panel/toolbar/bubble/find/tooltip deferreds and fans teardown
+// out. Upload state is owned by the component (Editor.svelte creates it with
+// the live `doUpload` closure) and destroyed there — not here — so swapping
+// `uploadUrl` never recreates shell state.
 
 import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
@@ -102,11 +101,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// readonly (the view page blurs surrounding chrome while the bar is up;
 	// edit pages keep chrome interactive). `readonly` is read inside the
 	// closures so a prop change is honored, not just the initial value.
-	// The mirror's applicability, named. `id === 'find' && getReadonly()` was
-	// written in both halves of the one registration that has them, so a change to
-	// either condition had to be made twice in eight lines — and this is the only
-	// one of the five `setPanelHooks` calls with an `onClose` at all, so the two
-	// copies are also the only place the symmetry is visible.
+	// This is the only registration of the five with an `onClose`, so the
+	// applicability predicate is shared rather than spelled in both halves.
 	const findMirrorApplies = (id: MenuId) => id === 'find' && getReadonly();
 	panel.setPanelHooks({
 		onOpen: (id) => {
@@ -136,10 +132,9 @@ export function createEditorShellState(opts: EditorShellOpts) {
 
 	// A `ctx*` palette is opened from the selection bubble, and the bubble is
 	// never opened while menus are disabled — so with the config off, a
-	// displaced ctx palette has no owner left. Close it on the way in. It is a
-	// HOOK, not an `$effect` in Editor.svelte watching `panel.openMenu` and
-	// writing it, which docs/editor.md explicitly forbids (the slot is the
-	// single source of truth; a hook cannot be bypassed).
+	// displaced ctx palette has no owner left. A hook, not an `$effect` in
+	// Editor.svelte writing `panel.openMenu`: the slot is the single source of
+	// truth and a hook cannot be bypassed.
 	panel.setPanelHooks({
 		onOpen: (id) => {
 			if (isCtxPaletteMenu(id) && !getMenus().enabled) panel.closeMenu();
@@ -183,18 +178,13 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		// panel or preview. `panel.destroy()` then drops the trigger map and both
 		// hook registries, so the fan-out below is the only teardown path.
 		//
-		// Do NOT keep `unsub*()` calls here, and not because the hooks are cheap
-		// to leave behind — `panel.setPanelHooks` owns its
-		// own disposers and drains them, so a registration cannot be
-		// forgotten because there is nothing for the caller to forget. The tempting
-		// opposite claim ("a registration that forgets its disposer
-		// fails loudly") while holding five disposers by name, which is the
-		// enumeration the panel now does itself.
+		// No `unsub*()` calls here: `panel.setPanelHooks` owns its disposers and
+		// drains them, so there is nothing for this caller to forget.
 		//
-		// And do NOT call `panel.closeMenu()` first here: `panel.destroy()` runs
-		// `closeMenu()` itself, on the way out and BEFORE the registries are
-		// emptied, which is the ordering its own docstring argues is load-bearing.
-		// Calling it here as well ran the whole close choreography twice.
+		// And no `panel.closeMenu()` first: `panel.destroy()` runs `closeMenu()`
+		// itself, before it empties the registries — which is the ordering its own
+		// docstring argues is load-bearing. Calling it here too ran the whole close
+		// choreography twice.
 		tableGrid.destroy();
 		toolbar.destroy();
 		bubble.destroy();

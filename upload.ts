@@ -165,19 +165,12 @@ export function pickImageFile(
 		// keeps it activatable (same pattern as the clipboard fallback textarea).
 		// One assignment (not six property writes): the input is transient and
 		// never restyled after this.
-		//
-		// `pointer-events:none` is the load-bearing part, and its reason is NOT
-		// stated by the z-index: with
-		// `pointer-events: none` the box is never hit-tested at all, so no host
-		// overlay can block it on hit-testing. Do not attribute the z-index to
-		// that —
-		// z-index bought nothing for the stated reason). The real reason for
-		// `pointer-events: none` is that this box sits at (0,0) and would
-		// otherwise swallow the first click on the page. The `z-index` is kept
-		// anyway: it lifts the transient element above any host stacking
-		// context for the `click()` activation path and for forced-colors
-		// rendering, which is cheap insurance on a node that exists for a few
-		// hundred milliseconds.
+		// `pointer-events:none` is the load-bearing part: this box sits at (0,0)
+		// and would otherwise swallow the first click on the page. The `z-index`
+		// is separate insurance — it lifts the transient element above any host
+		// stacking context for the `click()` activation path and for
+		// forced-colors rendering, on a node that exists for a few hundred
+		// milliseconds.
 		input.style.cssText =
 			'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:2147483647;';
 		input.setAttribute('aria-hidden', 'true');

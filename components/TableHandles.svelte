@@ -48,24 +48,12 @@
 		getContainerEl?: () => HTMLElement | null | undefined;
 	} = $props();
 
-	// The `editor` prop (the live instance) or the getter, through the shared
-	// seam — the same one `ContextBubble` reads. These two lines were
-	// byte-identical in both files under a comment in each claiming they could not
-	// drift: a prose claim about a copy is not a seam.
-	// `panel-focus.ts#resolveActiveEditor` owns the shape and the reasoning.
-	//
-	// `liveEditor` under it, not the bare pair: a `selectionUpdate` handler, a
-	// `pointermove` and a dispatched action can all arrive after editor teardown
-	// but before shell teardown, and the instance is non-null then — just dead.
-	// Folding the check into the accessor fixes every consumer at once, and
-	// `focusEditor`/`deferDocumentRefocus` (the two reclaim paths below) apply
-	// the same check again, which is idempotent.
-	// `makeEditorSeam`, one call, and it also supplies the `focusDocument` below —
-	// so this surface and `ContextBubble` build the pair the same way and cannot
-	// resolve the `editor ?? getEditor()` precedence differently. Both props are
-	// wrapped: they are PROPS, and a prop read at component top level is the value
-	// at mount, which for `editor` means the instance that existed before the
-	// mount resolved.
+	// `makeEditorSeam` — one call, so this surface and `ContextBubble` build the
+	// pair identically and cannot resolve the `editor ?? getEditor()` precedence
+	// differently. Both arguments are wrapped because both are PROPS, and a prop
+	// read at component top level is the value at mount. `resolveActiveEditor`
+	// owns the shape and the reasoning (docs/details/editor-focus.md), including
+	// why `liveEditor` sits under the bare pair.
 	const { activeEditor, focusDocument } = makeEditorSeam(
 		() => getEditor(),
 		() => editor
@@ -133,19 +121,13 @@
 	// is what keeps that true — a `bind:` would have made this a reactive edge and
 	// cost a signal for a boolean nothing here renders.
 	let bubbleFocused = false;
-	// `$state.raw`, not `$state`, for TWO reasons, and the first one matters
-	// more than the trap count:
-	//  1. `openRect` is replaced wholesale and never mutated field-wise, so
-	//     `$state` would build a per-field source map and deep-compare on write
-	//     for nothing. `raw` invalidates the whole signal in one shot, which is
-	//     the granularity the reads below want (bubbleLeft, the template,
-	//     tableBubbleFlipsBelow all want "the rect changed").
-	//  2. It also keeps the object out of a deep proxy on the hot open/close
-	//     path.
-	// It is NOT because these are prototype accessors — Svelte 5 does not proxy
-	// class instances at all (`proxy.js` returns non-plain prototypes as-is), so
-	// a DOMRect or a DOM node is never wrapped and there is no per-read `get`
-	// trap to avoid. `raw` is still the right call, for reason 1.
+	// `$state.raw`, not `$state`: replaced wholesale and never mutated field-wise,
+	// so `$state` would build a per-field source map and deep-compare on write
+	// for nothing. `raw` invalidates the whole signal in one shot, which is the
+	// granularity the reads below want (bubbleLeft, the template,
+	// tableBubbleFlipsBelow all want "the rect changed"). Same rationale as
+	// `handles` above — and NOT the trap count, since Svelte 5 does not proxy
+	// class instances at all, so a DOMRect was never wrapped to begin with.
 	let openRect = $state.raw<DOMRect | null>(null);
 	// Same shape and same reasoning as `openRect` above: a plain object literal
 	// written on every `pointermove`, read four ways per frame by
@@ -176,8 +158,6 @@
 		if (!openRect || bubbleWidth <= 0) return openRect ? rectMidX(openRect) : 0;
 		return clampCenter(rectMidX(openRect), bubbleWidth, viewport.width);
 	});
-	// The hovered (or open) band, drawn as a translucent preview rectangle.
-	// Declared `$state.raw` up with `openRect` above (one rationale, one place).
 	// The table the handles (and their preview) currently belong to. Handles
 	// follow the hovered table, not just the caret's, so multi-table
 	// documents work: the pointer's own table wins, the caret's table is the
@@ -842,9 +822,9 @@
 	/>
 {/snippet}
 
-<!-- Declarative globals: capture-phase pointerdown (outside press closes the
-     bubble) + scroll/resize (geometry goes stale → close). Svelte tears them
-     down with the component; no manual add/remove pair to keep in sync. -->
+<!-- Capture-phase pointerdown (outside press closes the bubble) + scroll/resize
+     (stale geometry → close). Svelte tears them down with the component, so
+     there is no manual add/remove pair to keep in sync. -->
 <svelte:document onpointerdowncapture={onDocPointerDown} />
 <!-- `onpointerdown` shares the hover path on purpose: a touch tap fires
      pointerdown → pointerup → click with NO pointermove in between, so without

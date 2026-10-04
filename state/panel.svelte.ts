@@ -110,27 +110,20 @@ export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
  *   (PalettePanel / Swatches' radios, which are not `.ed-item`).
  * - `button` and `.ed-tbc[tabindex="0"]` — the two form panels, `link` and
  *   `find`, whose controls are `.ed-btn` / `.ed-in` / `.ed-ftgl` and the
- *   `TipWrap` proxy span a disabled control leaves behind. They matched NOTHING
- *   in the original list, so an Arrow key inside the link form was
- *   preventDefault'ed, reported as handled, and moved no focus at all.
- *   `.ed-tbc[tabindex="0"]` is the same token `ROVE_BUTTON_SELECTOR` and
- *   `BUBBLE_ROVE_SELECTOR` already carry for the toolbar and the bubbles; the
- *   list is a comma union, so an element matching two selectors is still
- *   collected once. It is COMPOSED from `ROVE_BUTTON_SELECTOR` below rather
- *   than re-spelled: hand-copy that constant's two tokens and a widening in
- *   `roving.ts` leaves the panel's arrow keys on the old token set, reporting
- *   "handled" while moving no focus — which is exactly the defect widening the
- *   list exists to repair. A duplicated selector list is a shared definition
- *   that has not been written yet, and a comment CITING the original is not a
- *   link to it.
+ *   `TipWrap` proxy span a disabled control leaves behind. `.ed-tbc[tabindex="0"]`
+ *   is the same token `ROVE_BUTTON_SELECTOR` and `BUBBLE_ROVE_SELECTOR` already
+ *   carry for the toolbar and the bubbles; the list is a comma union, so an
+ *   element matching two selectors is still collected once. It is COMPOSED from
+ *   `ROVE_BUTTON_SELECTOR` below rather than re-spelled: hand-copying that
+ *   constant's two tokens leaves the panel's arrow keys on the old token set,
+ *   reporting "handled" while moving no focus — which is exactly the defect
+ *   widening the list exists to repair.
  *
- * The alternative to widening this list is the empty-set guard in
- * `handleMenuKeys`, and that guard is deliberately NOT taken: a MOUNTED panel
- * with no rows yet still owns the key (swallowing Home there would break the
- * browser's document-end jump), and that is sound for the transient case. The
- * defect is not the guard — it is a list under which `link` and `find` are
- * empty PERMANENTLY, so every arrow key in them is consumed having moved
- * nothing. `button` closes that without touching the transient contract. */
+ * `button` is here rather than left to `handleMenuKeys`' empty-set guard
+ * because that guard is deliberately narrow: a MOUNTED panel with no rows yet
+ * still owns the key (swallowing Home there would break the browser's
+ * document-end jump). `link` and `find` are empty PERMANENTLY without
+ * `button`, so every arrow key in them is consumed having moved nothing. */
 const PANEL_ROVE_SELECTOR = `.ed-item, .ed-sw, .ed-clear, ${ROVE_BUTTON_SELECTOR}`;
 
 /** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
@@ -167,23 +160,15 @@ export function createPanelState(opts: {
 	let openPanelEl = $state<HTMLDivElement | null>(null);
 
 	// Teardown latch, the shared `createLatch` — every store in this family has
-	// one and now says so the same way.
-	//
-	// Without it, `destroy()` cleared the registries and left `setSlot` /
+	// one. Without it, `destroy()` cleared the registries but left `setSlot` /
 	// `toggleMenu` / `openMenuForced` / `panelAction` live, so a rewiring host
 	// calling the documented teardown verb and then driving a trigger could
-	// repopulate the slot AND `openPanelEl` (a real `HTMLDivElement`) with both
-	// hook arrays empty — so find's `afterClosed`, the bubble's link-form reset
-	// and the host's `onFindOpen` mirror all stopped firing SILENTLY, and
-	// `panelAction` could install a `ResizeObserver` nothing would ever release.
+	// repopulate the slot AND `openPanelEl` with both hook arrays empty — so
+	// find's `afterClosed`, the bubble's link-form reset and the host's
+	// `onFindOpen` mirror all stopped firing SILENTLY, and `panelAction` could
+	// install a `ResizeObserver` nothing would ever release.
 	// `createPanelState` is on the `internals` seam, so this is reachable from
-	// outside the tree. Nothing threw; the symptom was a panel slot that came
-	// back with no choreography.
-	//
-	// `surface.test.ts` fences the family's shape, so this claim has something
-	// behind it. **A comment that cites other files is not a fence:** every one of
-	// six cross-references can be accurate while the claim they support is the
-	// opposite of the truth, and a reader who spot-checks one finds it correct.
+	// outside the tree.
 	const latch = createLatch();
 
 	// Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
@@ -285,18 +270,6 @@ export function createPanelState(opts: {
 		// is deliberately no second list of disposers here to make "forgetting it"
 		// harmless: `destroy()` empties both registries directly, so a registration
 		// whose disposer was dropped IS released by teardown.
-		//
-		// A `disposers` array owned here is a SECOND mechanism guarding the same
-		// teardown, and it does not even fence itself: a mutation that removes the
-		// drain still passes every test, because the registry clear already covers
-		// it. That is the shape
-		// `state/shell.svelte.ts` is exempt from in `surface.test.ts`'s latch fence
-		// for exactly this reason.
-		//
-		// What `state/shell.svelte.ts` DID get from this is the removal of its own
-		// claim that "a registration that forgets its disposer fails loudly" — it
-		// did not, the disposer was an anonymous arrow, and the comment was simply
-		// wrong. The shell now stores nothing.
 		const dispose = () => {
 			if (hooks.onOpen) {
 				const i = openHooks.indexOf(hooks.onOpen);
@@ -503,46 +476,27 @@ export function createPanelState(opts: {
 		panelKeys,
 		/** The other states in this family all take a `destroy()`; the panel
 		 * holds the same kind of resources (the trigger map and both hook
-		 * registries, which five call sites register into) and should clear
-		 * them the same way. Nothing leaks today — `getTrigger` prunes
-		 * disconnected triggers lazily and the shell collects all five hook
-		 * disposers — but without this a future sixth registration that
-		 * forgets to store its disposer fails silently. Idempotent, and it
-		 * CLOSES the slot through `closeMenu()` on its way out, so a host that
-		 * tears down without a prior `closeMenu()` still gets its `onClose`
-		 * choreography. */
+		 * registries, which five call sites register into) and clears them the
+		 * same way. Idempotent, and it CLOSES the slot through `closeMenu()` on
+		 * its way out, so a host that tears down without a prior `closeMenu()`
+		 * still gets its `onClose` choreography. */
 		destroy() {
-			// Through `closeMenu`, not by hand, and BEFORE the registries are
-			// emptied — a second three-field reset here is invisible to
-			// `context-menu.test.ts`, which asserts three flags that
-			// `destroy()` also resets by hand three lines above the funnel, so
-			// deleting the funnel's subordinate reset left the test green; that
-			// copy is gone, and this is the note explaining why the route through
-			// `closeMenu` is the only way to write it.
+			// Through `closeMenu`, not by hand: the hand-written reset could not
+			// dispatch `closeHooks`, because emptying the registry is what it
+			// would have done first — so the shipped path was safe only because
+			// `state/shell.svelte.ts` happened to call `closeMenu()` first, an
+			// ordering enforced by prose across two files. Nothing throws and
+			// nothing fails when it is skipped: find's decorations outlive the bar,
+			// the bubble's link-form flag gates `refreshContextMenu` forever.
 			//
-			// It was not tidiness. `closeMenu()` dispatches `closeHooks`; the
-			// hand-written reset could not, because emptying the registry is what it
-			// did first. So the shipped path was safe only because
-			// `state/shell.svelte.ts` happens to call `closeMenu()` before
-			// `destroy()`, an ordering enforced by prose across two files. A
-			// rewiring host calling the documented teardown verb without that prior
-			// close got no `onClose` choreography at all: find's `afterClosed` never
-			// ran (so its search decorations outlived the bar), the bubble's link-form
-			// flag was never cleared (so it gated `refreshContextMenu` forever), and
-			// the host's mirror never fired. Nothing throws; nothing fails.
-			//
-			// The ORDER is the load-bearing half, and it is why this is not just
-			// "call the funnel at the end": clearing first would make the dispatch a
-			// no-op and reproduce the original bug through the new spelling.
+			// The ORDER is the load-bearing half: clearing the registries first
+			// would make the dispatch a no-op and reproduce the original bug
+			// through the new spelling.
 			closeMenu();
 			openHooks.length = 0;
 			closeHooks.length = 0;
 			triggerEls.clear();
-			// LAST, and through the same funnel as everything else: the flag is what
-			// makes every entry point above inert, so setting it earlier would make
-			// the `closeMenu()` this teardown depends on a no-op and the close
-			// choreography would never dispatch — which is precisely the ordering bug
-			// the comment above the registries records.
+			// Last, so the `closeMenu()` above still dispatches.
 			latch.close();
 		}
 	};

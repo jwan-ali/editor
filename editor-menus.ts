@@ -121,43 +121,20 @@ export type EditorMenusConfig = {
  * The action ids that render as a TOGGLE — the ones whose button carries
  * `aria-pressed` and whose pressed state the surface must track.
  *
- * ## Why this needs a home of its own
+ * The second member of the family {@link COPY_ACTION_IDS} opened: a rule spelled
+ * in two places fails SILENTLY, and `registerContextAction` is a documented
+ * extension point, so a host registering its own toggle must not get a button
+ * that renders and dispatches with no pressed state. This list decides WHICH
+ * controls are in that set; `a11y.test.ts` decides the attribute is visible by
+ * fencing that every `aria-pressed` also renders `class:is-on` (no stylesheet
+ * keys off the attribute).
  *
- * It is structurally the same question as {@link COPY_ACTION_IDS}, and it is the
- * reason that one exists: a rule spelled in two places fails SILENTLY, not
- * loudly. The copy half has two consumers that must agree
- * (`context-menu.svelte.ts#runMenuAction`'s `keepOpen` and `ContextBubble`'s
- * flash predicate), and when they disagree the bubble closes with no Check icon
- * while `announce('Copied')` still fires.
+ * A host adds its id here **and** to `editorMenus.text.edit` — which SPREADS
+ * this array, so the second half cannot be forgotten. Spell it a second time
+ * there as four literals and the documented extension step produces a toggle
+ * the selection bubble never renders.
  *
- * The toggle half had one consumer, `ContextBubble#bubblePressed`, which spelled
- * the set as a hand-written chain of string comparisons in the middle of a
- * component:
- *
- * ```ts
- * if (id !== 'bold' && id !== 'italic' && id !== 'strike' && id !== 'code') return undefined;
- * ```
- *
- * That list was invisible to every fence in the module and unreachable by a host:
- * `registerContextAction` is the documented extension point, so a host
- * registering its own toggle action must not get a button that renders,
- * dispatches, and announces itself as a plain action with no pressed state and
- * no warning. So the two halves are the same shape of rule and one is a record
- * beside the other, which is what makes a fifth kind of action a one-line change
- * rather than a component edit.
- *
- * `aria-pressed` is NOT how this is enforced at the DOM: `a11y.test.ts` fences
- * that every control rendering `aria-pressed` also renders `class:is-on`,
- * because no stylesheet keys off the attribute. This list decides WHICH controls
- * are in that set; the fence decides the attribute is visible.
- *
- * A host that registers a toggle action adds its id here **and** to
- * `editorMenus.text.edit` — which SPREADS this array, so the second half of that
- * instruction cannot be forgotten. Spell it a second time there as four literals
- * and the documented extension step ("add its id here") produces a toggle the
- * selection bubble never renders.
- *
- * Declared ABOVE `editorMenus` for exactly that reason: a set the default config
+ * Declared ABOVE `editorMenus` for that reason: a set the default config
  * depends on has to exist before it.
  */
 export const TOGGLE_ACTION_IDS: readonly string[] = ['bold', 'italic', 'strike', 'code'];
@@ -171,18 +148,12 @@ export function isToggleAction(id: string): boolean {
  * render disabled while the target's href/src is not `isSafeHref`.
  *
  * The third member of the family {@link COPY_ACTION_IDS} and
- * {@link TOGGLE_ACTION_IDS} opened, for the same reason: it is a set of ids
- * that THREE places must agree about (the bubble's `disabled` attribute, its
- * tip, and the click guard), and where disagreement is silent.
- *
- * It matters here because `copy` is the easy one to forget. `open` and `copy`
- * BOTH gate on `isSafeHref` in the registry — copying a `javascript:` or
- * `data:text/html` href to the clipboard executes nothing in-app but hands the
- * user something that will elsewhere — so the rendered `disabled` has to cover
- * both or the card shows a live button that silently refuses. The set existed
- * only inside `ContextBubble#isActionDisabled` as a bare `if (id === 'open')`,
- * which is how `copy` came to be missed: the guard refused, the attribute did
- * not, and nothing logged the difference.
+ * {@link TOGGLE_ACTION_IDS}: a set of ids that THREE places must agree about
+ * (the bubble's `disabled` attribute, its tip, and the click guard), where
+ * disagreement is silent — a guard that refuses while the attribute stays live
+ * is a live button that silently refuses. `copy` belongs here for the same
+ * reason as `open`: copying a `javascript:` href to the clipboard executes
+ * nothing in-app but hands the user something that will elsewhere.
  *
  * The ids NOT in here are the point of the list as much as the ones that are.
  * `editLink` and `removeLink` are NOT href-gated — they are how a user fixes or
@@ -192,12 +163,11 @@ export function isToggleAction(id: string): boolean {
  * over-gates everything, and here it disables exactly the two actions that
  * recover.
  *
- * **Declared above `editorMenus` and SPREAD into it**, rather than sitting ~600
- * lines below as documentation the default config happens to agree with. Spell it
- * a second time as `link.readonly` and `image.readonly` and a
- * `readonly` bubble renders a live Open on an unsafe href — the exact
- * defect this set documents — reached by editing one list and not the other.
- * `editor-menus.test.ts` now asserts the config and the set are the same array.
+ * **Declared above `editorMenus` and SPREAD into it**, rather than sitting far
+ * below as documentation the default config happens to agree with. Spell it a
+ * second time as `link.readonly` and `image.readonly` and a `readonly` bubble
+ * renders a live Open on an unsafe href. `editor-menus.test.ts` asserts the
+ * config and the set are the same array.
  */
 export const HREF_GATED_ACTION_IDS: readonly string[] = ['open', 'copy'];
 
@@ -351,13 +321,6 @@ export type ContextMenuAction = {
 export function actionAllowedInReadonly(action: Pick<ContextMenuAction, 'readonlySafe'>): boolean {
 	return action.readonlySafe === true;
 }
-
-// The copy actions dispatch through `copyText` (./clipboard) — the same helper
-// `$lib/editor/pure` exports for host copy buttons, so the async Clipboard API
-// + shadow-root-safe execCommand fallback lives in one place.
-
-// Link/image actions act on the hovered element via the DOM→caret helpers in
-// menu-dom.ts (selectElement / deleteImageAtElement + the shared editorMount).
 
 /**
  * The action registry. **Exported for this module's own tests, which need an
@@ -700,26 +663,16 @@ export function missingContextTypeWarning(id: string): string {
 /**
  * A DEV-only "say this once" ledger, keyed by whatever the caller passes.
  *
- * The module's own rule for a warning is "one resolution, one warning" — which is
- * a REQUIREMENT on any site reached more than once, not a nicety, and nothing
- * enforced it. `resolveMenuActions` runs inside a `$derived` on every
- * `contextMenu` write, so a host typo in `menus[type].edit` warned once per caret
- * move: hundreds of identical console lines for one fault, which trains a reader
- * to skip the warning that matters and buries the first occurrence under the
- * scrollback. Two of the three emitters had a ledger (`TableHandles`) or sat on a
- * once-per-click path (`runContextAction`); only the render-time one did not, and
- * it is the one with the multiplier.
+ * The module's rule for a warning is "one resolution, one warning", which is a
+ * REQUIREMENT on any site reached more than once: `resolveMenuActions` runs inside
+ * a `$derived` on every `contextMenu` write, so a host typo warned once per caret
+ * move — hundreds of identical lines for one fault, which trains a reader to skip
+ * the warning that matters. The key is the caller's own identity, because "once"
+ * has to mean once per FAULT.
  *
- * Three shapes of "warn in DEV, once" is three chances to disagree about whether
- * to latch, so this is the shape: `warnOnce(key, message)` — a plain `Set`, DEV
- * only, never in production. The key is the caller's own identity (an action id, a
- * prop name), because "once" has to mean once per FAULT and the fault is whatever
- * the site considers distinct.
- *
- * A plain `Set` rather than a Svelte-reactive one on purpose — this is read from
+ * A plain `Set` rather than a Svelte-reactive one on purpose: this is read from
  * `TableHandles`' `bubbleButtons` `$derived`, and a reactive collection read there
- * would make the derived self-invalidating on its own write. Same reasoning as
- * that file's `warnedTableActionIds`, which this replaces.
+ * would make the derived self-invalidating on its own write.
  */
 const warnedOnce = new Set<string>();
 

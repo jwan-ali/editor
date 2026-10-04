@@ -63,40 +63,21 @@
 		menus?: EditorMenusConfig;
 	} = $props();
 
-	// The prop (the live instance) or the getter, through the shared seam — the
-	// same one `TableHandles` reads, so the two floating surfaces cannot drift on
-	// the liveness half. Spelling it out in both files, byte-identical, under
-	// comments in each arguing they could not drift is a claim ABOUT A COPY — and
-	// a claim about a copy is not a seam. See `panel-focus.ts#resolveActiveEditor` for why the prop is the
-	// reactive edge and the getter the fallback rather than the pair being
-	// redundant.
-	// The pair, from one call — `makeEditorSeam` composes `resolveActiveEditor`
-	// with `makeFocusDocument`, and `TableHandles` builds the same two bindings
-	// separately. Two lines is not much, but it is not zero: this is where someone
-	// re-derives "the editor this surface was given", and the `editor ??
-	// getEditor()` precedence is the half that could be resolved one way here and
-	// the other way there.
+	// The pair, from one call: `makeEditorSeam` composes `resolveActiveEditor`
+	// with `makeFocusDocument`, and `TableHandles` calls the same helper — this is
+	// where someone re-derives "the editor this surface was given", and the
+	// `editor ?? getEditor()` precedence is the half that could resolve one way
+	// here and the other way there. `resolveActiveEditor` owns the shape and the
+	// reasoning (docs/details/editor-focus.md).
 	//
-	// Do NOT add a `rawEditor = $derived(editor)` here on the theory that a
-	// `$derived` needs the value form: `editor` is a PROP, so it is already the
-	// tracked edge and `resolveActiveEditor` reads it directly. Four other `$derived`s in this file
-	// call `activeEditor()` with no alias at all. The prop's docstring is still
-	// right about `getEditor` being the UNTRACKED fallback; it was only ever wrong
-	// about needing a second spelling of the tracked half.
+	// Do NOT add a `rawEditor = $derived(editor)` on the theory that a `$derived`
+	// needs the value form: `editor` is a PROP, so it is already the tracked edge
+	// and `resolveActiveEditor` reads it directly. Four other `$derived`s here
+	// call `activeEditor()` with no alias at all.
 	//
-	// `focusDocument`'s ORDER is the policy and lives with it in
-	// `panel-focus.ts`: read liveness first (a `focusEditor` on a destroyed
-	// instance is a no-op, but passing one at all means the caller has to know
-	// that), then reclaim WITHOUT scrolling. A caller that wanted the caret
-	// visible would call `focusedChain` itself.
-	//
-	// Both wrapped, not just `editor`. Svelte's `state_referenced_locally`
-	// diagnostic fires on EITHER prop read at component top level, and it is a
-	// heuristic that does not know a function prop is already a live accessor —
-	// so `() => getEditor()` costs one arrow call to satisfy a rule the
-	// alternative violates for the OTHER argument anyway. Wrapping both keeps the
-	// pair symmetrical and means a host that swaps either PROP is honoured, which
-	// is what the warning is protecting.
+	// Both wrapped, not just `editor`: Svelte's `state_referenced_locally`
+	// diagnostic fires on EITHER prop read at top level, and it is a heuristic
+	// that does not know a function prop is already a live accessor.
 	const { activeEditor, focusDocument } = makeEditorSeam(
 		() => getEditor(),
 		() => editor
@@ -191,13 +172,6 @@
 	const showCard = $derived(isLink && !bubble.contextLinkOpen);
 	const liveHref = $derived(bubble.linkHref || bubble.contextMenu?.href || '');
 	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
-	// ONE definition of "may this target be opened", because the answer is
-	// needed in three places — the click guard, the button's `disabled`, and the
-	// tip that explains WHY it is disabled — and the first two had to agree or
-	// the button would render enabled and then silently do nothing (or the
-	// reverse: disabled while the registry would have allowed it). It is a
-	// `$derived` rather than a helper so all three read the same memoized value
-	// within a render.
 	/**
 	 * Which palette panel a `ContextMenuAction.palette` opens FROM THE BUBBLE,
 	 * and with which icon.
@@ -219,37 +193,11 @@
 		ctxHighlight: { id: 'ctxHighlight', icon: Highlighter }
 	};
 
-	// "May this target be OPENED", because the answer is needed in three places —
-	// the click guard, the button's `disabled`, and the tip that explains WHY it
-	// is disabled — and the first two had to agree or the button would render
-	// enabled and then silently do nothing (or the reverse: disabled while the
-	// registry would have allowed it). It is a `$derived` rather than a helper so
-	// all three read the same memoized value within a render.
-	//
-	// `hasTargetUrl` and `unsafeOpen` are deliberately NOT here:
-	// `bubble-actions.ts#disabled` re-derives
-	// them from the one value they share, which is the value its `getTargetUrl`
-	// takes. Two deriveds computing the same pair in two files is the duplication
-	// this module exists to remove, and a copy kept "for the reader" is how that
-	// duplication survives a refactor nobody notices — the comment
-	// claiming "the TEMPLATE reads them" was wrong, which is how it went unnoticed
-	// through the extraction.
-	//
-	// The pairing itself is preserved at the pair's one home: `isSafeHref('')` is
-	// false, so the unsafe answer alone would be `true` for a target with no url at
-	// all, and "no url" and "an unsafe url" are different answers.
-	// The CARD's own answer, and it is a separate derived because it is a
-	// separate question: the preview card links to the LINK's href, while
-	// `liveTargetUrl` falls back to `src` for an image target (a card never
-	// shows for one, so the two coincide there — but "coincide" is not the same
-	// as "one derived").
-	//
-	// It exists because the template was calling `isSafeHref(liveHref)` directly,
-	// re-running the URL parser on every render of the card, and a neighbouring
-	// comment claimed all of its readers shared ONE memoized value within a render
-	// — a claim this fourth reader falsified. Memoized here so the claim and the
-	// code are the same thing. It is NOT the same value as the bubble action row's
-	// `disabled`, which judges `liveTargetUrl`: see the note above.
+	// The CARD's own answer, and deliberately a separate derived from the action
+	// row's `disabled`: the preview card links to the LINK's href, while
+	// `liveTargetUrl` falls back to `src` for an image target (a card never shows
+	// for one, so the two coincide there — but "coincide" is not "one derived").
+	// Memoized so the URL parser does not re-run on every render of the card.
 	const safeLiveHref = $derived(isSafeHref(liveHref));
 	// `editLink` comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
@@ -813,8 +761,6 @@
 		(bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') &&
 		bubble.contextLinkOpen}
 	{@const showImageForm = isImage && bubble.contextImageAltOpen}
-	<!-- One flag + one label for the three form-ish surfaces: the block below
-	     wrote `showCard || showForm || showImageForm` three times over. -->
 	{@const isFormSurface = showCard || showForm || showImageForm}
 	{@const surfaceLabel = showCard
 		? 'Link preview'

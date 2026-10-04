@@ -196,7 +196,6 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	if (!view) return '';
 	if (ALLOWED_URL_RE.test(view)) return view;
 	if (isRelativeRef(view)) return value;
-	// user@host → mailto (no scheme, contains @ before any slash).
 	// Dotless hosts (`user@localhost`, `user@intranet`) count too — without
 	// this they fall through as relative paths and resolve to a 404.
 	// The regex requires the literal `@` itself, so no second `includes('@')`
@@ -211,7 +210,6 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// dot, so without this they stay scheme-less and resolve as relative
 	// paths (404) even though `isSafeHref` accepts them. Normalize to http.
 	if (LOOPBACK_RE.test(view)) return `http://${view}`;
-	// bare domain: something-dot-something TLD-ish at the start, no spaces.
 	// The `{2,}` floor rejects single-char suffixes (`a.b`, filenames like
 	// `notes.c`) so only plausible TLDs gain `https://`. Filenames
 	// (`notes.md`, `report.pdf`) match the same shape — when there

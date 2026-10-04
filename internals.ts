@@ -480,11 +480,7 @@ export {
 	REPOSITION_EPSILON_PX
 } from './placement';
 // `COPY_FLASH_MS` is NOT in the `placement` block above: it is a copy-UI
-// duration, and that block is geometry. Its single home is `./clipboard`.
-// It has FOUR deliberate import paths — this file, `pure.ts`, `index.ts` and
-// the owner — all four named in the module's public-surface section, and
-// `surface.test.ts` pins the barrel and `pure` copies. This file is the rewire
-// seam: a host replacing the floating surfaces has ONE place to look. (The
-// step that removed the `placement` re-export is why the count is four and not
-// five; the placement block's comment says the same thing.)
+// duration, and that block is geometry. Its single home is `./clipboard`; this
+// file is the rewire seam, so a host replacing the floating surfaces has ONE
+// place to look.
 export { COPY_FLASH_MS } from './clipboard';

@@ -318,9 +318,6 @@ export function scrollItemIntoContainer(container: HTMLElement, item: HTMLElemen
 	}
 }
 
-// ── Named constants for the numeric UX contracts ───────────────────────────
-// (Numbers stay asserted in the tests that pin their behavior.)
-
 /** TableHandles: assumed bubble height used for the below-flip decision. */
 export const TABLE_BUBBLE_HEIGHT_PX = 210;
 /** Context menu bubble: flip threshold (per-surface UX decision). */
@@ -352,9 +349,9 @@ export const SLASH_POPUP_Z_INDEX = 'var(--ed-z-slash, 50)';
  * rAF — the loop also exits as soon as `ready`/`loadFailed` flips. */
 export const MOUNT_WAIT_FRAMES = 120;
 
-// ── Floating-surface geometry (single home for panel/tooltip/bubble gaps) ──
-// Per-surface thresholds stay local; only the shared arithmetic constants
-// live here so a gap tweak cannot drift between surfaces.
+// Floating-surface geometry: the single home for panel/tooltip/bubble gaps.
+// Per-surface thresholds stay local; only the shared arithmetic constants live
+// here so a gap tweak cannot drift between surfaces.
 
 /** Vertical gap between a toolbar panel and its trigger. */
 export const PANEL_GAP_PX = 12;
@@ -394,12 +391,8 @@ export const TOOLTIP_EST_KBD_PER_CHAR_PX = 6;
  * Half a pixel is the natural threshold: it is the coarsest movement the
  * compositor still rounds away. */
 export const REPOSITION_EPSILON_PX = 0.5;
-// `COPY_FLASH_MS` is NOT re-exported here. It is a copy-UI duration that lives
-// with the clipboard helper it belongs to, and this module is geometry — a
-// re-export here would add a fifth import path, so a host could pick a
-// different one after an edit to any of them. The four are the owner
-// (`./clipboard`), `pure.ts`, `internals.ts` and the public barrel
-// (`index.ts`); all four are deliberate, and `surface.test.ts` pins the barrel
-// and `pure` copies. `internals.ts` is there so a host rewiring the floating
-// surfaces has one place to look; `index.ts` is there because the module's
-// public-surface list names it there.
+// `COPY_FLASH_MS` is NOT re-exported here: it is a copy-UI duration that lives
+// with the clipboard helper it belongs to, and this module is geometry. The four
+// paths it does have — the owner, `pure.ts`, `internals.ts`, `index.ts` — are
+// each deliberate and named in docs/details/editor-public-surface.md; a fifth
+// would mean a host could pick a different one after an edit to any of them.

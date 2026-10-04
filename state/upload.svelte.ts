@@ -112,8 +112,7 @@ export function createUploadState(opts: {
 	// `getUploadLockPhase` is not read directly above). Nothing is paired by hand,
 	// so there is nothing left to drift.
 	let pickAbort = $state<AbortController | null>(null);
-	// Derived (not mirrored state): uploading is exactly "a lease is held AND
-	// we are past the pick".
+	// Derived, not mirrored state.
 	//
 	// The `picking` half is load-bearing, not a nicety. Counting the `pick`
 	// phase as uploading meant the toolbar showed a spinner and
@@ -125,9 +124,8 @@ export function createUploadState(opts: {
 	const picking = $derived(pickAbort !== null);
 	const imageUploading = $derived(leases.size > 0 && !picking);
 
-	// ── Progress and cancel ────────────────────────────────────────────────
-	//
-	// Both are about the ONE lease this store holds, so both live beside
+	// Progress and cancel. Both are about the ONE lease this store holds, so
+	// both live beside
 	// `leases` rather than in the component: the component cannot abort a
 	// controller it does not own, and a progress value parked in the component
 	// would be a second copy of the answer `leases.size` already gives.

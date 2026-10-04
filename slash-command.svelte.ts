@@ -536,7 +536,6 @@ export function setSelectedIndex(state: SlashCommandPopupState, index: number): 
 	state.announcedIndex = index;
 }
 
-/** Advance the selection skipping the uploading Image row (wraps). */
 function stepSelectable(state: SlashCommandPopupState, dir: 1 | -1): void {
 	if (!state.items.length) return;
 	let next = state.selectedIndex;
@@ -548,7 +547,6 @@ function stepSelectable(state: SlashCommandPopupState, dir: 1 | -1): void {
 	setSelectedIndex(state, next);
 }
 
-/** First selectable row (skips a leading uploading Image). */
 function firstSelectable(state: SlashCommandPopupState): number {
 	for (let i = 0; i < state.items.length; i++) {
 		if (!isImageUploadingRow(state, i)) return i;
@@ -556,7 +554,6 @@ function firstSelectable(state: SlashCommandPopupState): number {
 	return 0;
 }
 
-/** Last selectable row (skips a trailing uploading Image). */
 function lastSelectable(state: SlashCommandPopupState): number {
 	for (let i = state.items.length - 1; i >= 0; i--) {
 		if (!isImageUploadingRow(state, i)) return i;
@@ -766,22 +763,10 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// three-way test. The module-wide rule is that a modified
 							// navigation key belongs to the browser or the OS —
 							// Shift+Arrow extends a text selection, Ctrl+Arrow moves by
-							// word, Alt+Arrow by line — so without the exemption,
-							// Shift+Arrow / Shift+Home / Shift+End move the highlighted row
-							// instead of extending the selection in the editor behind the
-							// palette.
-							//
-							// **Excluding shift locally is wrong, whatever the comment above
-							// it says.** Both `Tab` branches and `Enter` above already
-							// returned by the time this line runs, so the key reaching
-							// here IS necessarily an arrow / Home / End — which is the
-							// property the Enter arm depends on, and the reason moving
-							// it up was safe. The exclusion bought the Tab branch
-							// nothing and cost every other navigation key its
-							// exemption. Both halves are shared now — key set AND
-							// modifier — so the module's one answer to "is this a
-							// navigation key we own?" cannot drift from the toolbar's,
-							// the table grid's, or a future panel's.
+							// word, Alt+Arrow by line. Both halves are shared so this
+							// module's one answer to "is this a navigation key we own?"
+							// cannot drift from the toolbar's, the table grid's, or a
+							// future panel's.
 							if (!isRovingNavKey(event)) return false;
 							if (event.key === 'ArrowDown') {
 								event.preventDefault();
