@@ -20,7 +20,6 @@ import { Extension, type Editor, type Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
 import Suggestion, { exitSuggestion, type SuggestionProps } from '@tiptap/suggestion';
 import { mount, unmount, type Component } from 'svelte';
-import { SvelteMap } from 'svelte/reactivity';
 import {
 	Heading1,
 	Heading2,
@@ -442,16 +441,24 @@ type NormalizedItem = {
  * to computing its fields — which is what `normalizedItem` does for ALL THREE,
  * not just the title, which is what kept an uncached entry from matching on its
  * description or keywords at all.
+ *
+ * A PLAIN `Map` inside, deliberately not a `SvelteMap` (hence the disable), and
+ * the reasoning `state/panel.svelte.ts`'s `triggerEls` and `state/toolbar.svelte.ts`'s
+ * `activeAligns` already give for scratch built and discarded inside one call: a
+ * reactive collection builds a source per key and routes writes through Svelte's
+ * rune-aware `set()`, which buys nothing here AND throws `state_unsafe_mutation`
+ * inside an active reaction — the site that learned that is
+ * `table-handle-actions.svelte.ts`. Nothing reads this from a template, a
+ * `$derived` or an effect; it is reached from `items()`, inside the suggestion
+ * plugin's own update, on the palette's per-keystroke path.
  */
-const catalogCache = new WeakMap<SlashCommandItem[], SvelteMap<SlashCommandItem, NormalizedItem>>();
+const catalogCache = new WeakMap<SlashCommandItem[], Map<SlashCommandItem, NormalizedItem>>();
 
 function catalogIndex(items: SlashCommandItem[]): Map<SlashCommandItem, NormalizedItem> {
 	const cached = catalogCache.get(items);
 	if (cached) return cached;
-	// `SvelteMap` because the project lint requires one for a mutable built-in. Nothing
-	// reads this reactively — it is a plain cache — but the rule is about the type,
-	// not the intent.
-	const built = new SvelteMap<SlashCommandItem, NormalizedItem>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const built = new Map<SlashCommandItem, NormalizedItem>();
 	for (const item of items) {
 		built.set(item, {
 			title: normalizeFilterQuery(item.title),
@@ -536,15 +543,31 @@ export function setSelectedIndex(state: SlashCommandPopupState, index: number): 
 	state.announcedIndex = index;
 }
 
+/** Advance the keyboard selection, skipping the uploading row.
+ *
+ *  **The final `setSelectedIndex` is inside the loop, not after it.** A loop that
+ *  sets unconditionally parks the highlight on whatever index the last iteration
+ *  landed on — which, when EVERY row is unavailable, is an uploading row that
+ *  `Enter`/`Tab` then refuse. Reachable from a host that narrows the catalog to
+ *  the image command alone (`slashCommands` is an `internals` re-export and
+ *  `addOptions` takes any list), with the popup open across the upload: the palette
+ *  would be keyboard-dead with the highlight visibly resting on the one row it
+ *  could not run.
+ *
+ *  `selectedIndex` starts on a selectable row (`onStart`/`onUpdate` both clamp to
+ *  `firstSelectable`), so leaving it untouched is a real answer — "nowhere to go"
+ *  — rather than a silent reset to something unusable. */
 function stepSelectable(state: SlashCommandPopupState, dir: 1 | -1): void {
 	if (!state.items.length) return;
 	let next = state.selectedIndex;
 	for (let i = 0; i < state.items.length; i++) {
 		next = wrapIndex(next, state.items.length, dir);
 		if (next < 0) return;
-		if (!isImageUploadingRow(state, next)) break;
+		if (!isImageUploadingRow(state, next)) {
+			setSelectedIndex(state, next);
+			return;
+		}
 	}
-	setSelectedIndex(state, next);
 }
 
 function firstSelectable(state: SlashCommandPopupState): number {

@@ -158,7 +158,14 @@
 			for (const cacheKey of Object.keys(labelCache)) delete labelCache[cacheKey];
 			cachedPlatformReady = ready;
 		}
-		if (!ready) return 'Ctrl+' + keys.join('+');
+		// NOT cached while the platform is unknown, and NOT answered here either:
+		// `kbShortcut`'s default formatter already reads `platformReady` and
+		// returns the neutral label until `markPlatformReady`, so a local
+		// `'Ctrl+' + keys.join('+')` was a SECOND answer to one question — and the
+		// worse one, because it ran before the formatter and so overrode the
+		// `formatter` seam `kbShortcut` documents for the whole pre-mount window.
+		// Delegating makes the formatter the only place a label is spelled.
+		if (!ready) return kbShortcut(keys);
 		return (labelCache[key] ??= kbShortcut(keys));
 	}
 	type ShortcutId = keyof typeof SHORTCUTS;

@@ -109,9 +109,13 @@ export { createTimeout } from './state/defer';
 // the reason `ViewportWatch` was a dead export until now.
 export { createViewportWatch, type ViewportWatch } from './state/viewport-watch.svelte';
 // The copy-flash timer, beside the other two "show it briefly, then retire it"
-// helpers. Both of its consumers are components (`Editor.svelte`'s readonly copy
-// bar, `ContextBubble`'s copy buttons), so a host replacing either reached past
-// this barrel — the one place a duplicated `setTimeout` + `$state` pair belongs.
+// helpers. `ContextBubble`'s copy buttons are its only in-tree caller today —
+// `Editor.svelte`'s readonly copy bar it was originally extracted from is gone —
+// but it is on THIS seam rather than left to a re-skinner, because a second copy
+// affordance is exactly the shape that got hand-written twice already, and
+// `clear()` / `value` (which have no in-tree caller) are the two members such a
+// surface needs: retire early without retiring the store, and read the envelope
+// without an identity test. See `state/copy-flash.svelte.ts`.
 export { createCopyFlash } from './state/copy-flash.svelte';
 // The tiptap wiring itself, for a host that replaces `Editor.svelte` wholesale
 // rather than restyling it. `index.ts`'s header calls a deep import of this

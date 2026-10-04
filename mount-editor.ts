@@ -724,14 +724,14 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// so the document handler must not double-close or fight focus.
 			if (e.defaultPrevented) return;
 			// Scoped in readonly, because THIS listener is on `document` there
-			// (`:738-740`) and so the key can arrive from anywhere on the page.
-			// The ContextMenu branch guards with `!containerEl?.contains(target)`
-			// (`:642`) and Ctrl+F with its own arbitration (`:719-728`); Escape
-			// had neither, so a knowledge-base page's own `<dialog>`, filter input
-			// or header link had its Escape silently tear down this editor's find
-			// bar, link bubble and panel slot. In EDIT mode the listener is the
-			// wrapper, so everything that reaches here IS ours and this is the
-			// inert no-op it looks like.
+			// (the `keydownTarget` arm below) and so the key can arrive from anywhere
+			// on the page. The ContextMenu branch guards with the same
+			// `!containerEl?.contains(target)` test, and Ctrl+F with its own
+			// two-arbitration block; Escape had neither, so a knowledge-base page's
+			// own `<dialog>`, filter input or header link had its Escape silently
+			// tear down this editor's find bar, link bubble and panel slot. In EDIT
+			// mode the listener is the wrapper, so everything that reaches here IS
+			// ours and this is the inert no-op it looks like.
 			if (readonly) {
 				const t = composedElementFromEvent(e);
 				if (t && !containerEl?.contains(t)) return;
@@ -765,10 +765,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			//
 			// NO `try` around this, which the module's rule about swallowed catches
 			// earns twice over. `closestEditorWrap` has its own internal catch and
-			// cannot throw (`menu-dom.ts:33-40`), so the wrapper was unreachable —
-			// and its body did the OPPOSITE of the two guarded lines above it: those
-			// only claim ownership for a chrome press (`!otherWrap`), while the catch
-			// claimed it unconditionally, so the one input that could not happen was
+			// cannot throw, and its body did the OPPOSITE of the two guarded lines
+			// above it: those only claim ownership for a chrome press
+			// (`!otherWrap`), while the catch claimed it unconditionally, so the one
+			// input that could not happen was
 			// also the one that would have let two editors both own the key.
 			if (readonly) {
 				const otherWrap = closestEditorWrap(t);

@@ -197,9 +197,12 @@ const REWIRING_SEAMS = [
 	'createTimeout',
 	// The two factories that had no route to a host at all. `createViewportWatch`
 	// is reactive state both of the module's own floating surfaces depend on, and
-	// `createCopyFlash` is the timer behind two components' copy affordances — a
-	// host replacing either surface had to hand-roll the subscription pair or the
-	// `setTimeout` + `$state` that the module already de-duplicated once.
+	// `createCopyFlash` is the timer behind the selection bubble's copy
+	// confirmation — with `clear()`/`value` on it for a host adding a second copy
+	// affordance, which is the shape that got hand-written twice before it was
+	// extracted. Neither had a supported route to a host, which meant a host
+	// replacing either surface had to hand-roll the subscription pair or the
+	// `setTimeout` + `$state` the module already de-duplicated once.
 	'createViewportWatch',
 	'createCopyFlash',
 	// The tiptap wiring and the window/document listener bundle: the two entry
@@ -1240,6 +1243,44 @@ describe('the focus reclaim uses the module seam, not a raw DOM focus', () => {
 		return blankSourceComments(body).replace(/<!--[\s\S]*?-->/g, (b) => b.replace(/[^\n]/g, ' '));
 	}
 
+	/** One client `.svelte` file's `<script>`, comments and markup stripped. */
+	function fileSource(rel: string): string {
+		const file = walkModule(['.svelte'], { includeServer: false }).find((f) => f.rel === rel);
+		expect(file, `${rel} is walked`).toBeTruthy();
+		const body = /<script[^>]*>([\s\S]*?)<\/script>/.exec(file!.source)?.[1] ?? '';
+		return blankSourceComments(body).replace(/<!--[\s\S]*?-->/g, (b) => b.replace(/[^\n]/g, ' '));
+	}
+
+	/**
+	 * The body of the first `$effect(` whose block mentions `needle`, brace-matched.
+	 *
+	 * Brace matching rather than a regex, because the body NESTS — an `if` arm with
+	 * its own braces — and a `[\s\S]*?` fence stops at the first `}`, which is the
+	 * approximation `docs/details/editor-audit-lessons.md` names: a fence that
+	 * reads a prefix of the construct cannot fail when the construct breaks.
+	 * Comments are blanked before this runs, so a brace inside prose is a space and
+	 * a brace inside a string is the only remaining hazard, which the sites that
+	 * use this do not have.
+	 */
+	function effectBodyMentioning(code: string, needle: string): string {
+		for (let from = 0; ;) {
+			const start = code.indexOf('$effect(', from);
+			if (start === -1) return '';
+			from = start + 1;
+			const open = code.indexOf('{', start);
+			if (open === -1) return '';
+			let depth = 0;
+			for (let i = open; i < code.length; i++) {
+				if (code[i] === '{') depth++;
+				else if (code[i] === '}' && --depth === 0) {
+					const body = code.slice(open + 1, i);
+					if (body.includes(needle)) return body;
+					break;
+				}
+			}
+		}
+	}
+
 	it('Editor.svelte has no raw .focus() call in its script', () => {
 		const offenders: string[] = [];
 		for (const [i, raw] of editorScript().split('\n').entries()) {
@@ -1250,7 +1291,7 @@ describe('the focus reclaim uses the module seam, not a raw DOM focus', () => {
 		expect(offenders).toEqual([]);
 	});
 
-	it("TableHandles' disabled arm does not read the state it tears down", () => {
+	it("TableHandles' teardown arm does not read the state it tears down", () => {
 		// The same class of claim as the one above: a call site using the wrong
 		// discipline, with no user-visible symptom, so the instrument has to read
 		// the call site. `TableHandles`' effect called `dropHandles()` bare, and
@@ -1259,20 +1300,135 @@ describe('the focus reclaim uses the module seam, not a raw DOM focus', () => {
 		// then mutated, and Svelte scheduled a second run to settle. The value
 		// converges, so nothing was observably wrong; it is fenced because it is
 		// the one place in the file that breaks the rule the module states.
-		const file = walkModule(['.svelte'], { includeServer: false }).find(
-			(f) => f.rel === 'components/TableHandles.svelte'
-		);
-		expect(file, 'TableHandles.svelte is walked').toBeTruthy();
-		const arm = /if \(!handlesEnabled\(\)\) \{([\s\S]*?)\n\t{2}\}/.exec(file!.source);
-		expect(arm, 'the disabled arm is located').toBeTruthy();
-		expect(arm![1]).toContain('untrack(dropHandles)');
-		expect(arm![1], 'the teardown is untracked, not bare').not.toMatch(/^\s*dropHandles\(\);/m);
+		//
+		// Brace-matched body, and the arm's CONDITION deliberately unnamed. The
+		// claim is about the TEARDOWN, and that condition has since gained a second
+		// clause (an open bubble whose band resolved to no buttons) — so a fence
+		// anchored on the literal `if (!handlesEnabled()) {` was a fence about a
+		// spelling rather than about the discipline, which is the thing it exists
+		// to catch, and it failed on a correct edit.
+		const body = effectBodyMentioning(fileSource('components/TableHandles.svelte'), 'dropHandles');
+		expect(body, 'the teardown lives in an $effect').not.toBe('');
+		expect(body).toContain('untrack(dropHandles)');
+		// Every remaining mention, after the untracked call is removed, must be
+		// gone: a bare `dropHandles();` anywhere in the effect is the defect.
+		expect(body.replace(/\buntrack\(\s*dropHandles\s*\)/g, '')).not.toContain('dropHandles');
+	});
+
+	it("TableHandles' effect closes an open bubble whose band has no buttons", () => {
+		// The same dangling `aria-expanded` reached the other way round: the click
+		// guard (`onHandleClick`) refuses a band that resolves to no buttons, but a
+		// host that SWAPS the `menus` prop under an already-open bubble unmounts it
+		// through the template gate while `openHandle` stays set. Behaviourally that
+		// needs a live prop swap, which `mount()` cannot express in a plain test
+		// file (`menus` is a host prop read as a value, so mutating its fields is
+		// invisible to a `$derived` — which is itself the answer to "why not test
+		// it here"), so this is a SHAPE fence and says so: it asserts the guard
+		// exists, which is what a behavioural test would have exercised.
+		const body = effectBodyMentioning(fileSource('components/TableHandles.svelte'), 'dropHandles');
+		expect(body, 'the teardown lives in an $effect').not.toBe('');
+		expect(body).toMatch(/openHandle\s*&&\s*!\s*bubbleButtons/);
 	});
 
 	it('Editor.svelte reclaims through focusEditor', () => {
 		// The positive half, so the fence above cannot be satisfied by deleting
 		// the reclaim instead of routing it.
 		expect(editorScript()).toMatch(/focusEditor\(\s*instance\?\.editor/);
+	});
+
+	it('every mount-read prop in Editor.svelte is dev-warned', () => {
+		// DERIVED from the snapshot's own keys, which is the point: the pair
+		// `ariaLabel`/`ariaLabelledby` is read once when `buildEditorOptions` writes
+		// `editorProps.attributes`, and it sat in neither the snapshot nor the
+		// warning effect — so a host resolving a label from async data got a
+		// surface still announcing the `'Rich text editor'` fallback with nothing
+		// anywhere saying so. A fence enumerating the four names would have been
+		// satisfied by the version that was missing two; reading the keys off the
+		// declaration cannot be.
+		//
+		// So the rule it states is the one the module actually holds: a prop the
+		// shell reads ONCE is snapshotted, and a snapshotted prop is dev-warned.
+		const code = editorScript();
+		const snapshot = /const\s+mountSnapshot\s*=\s*\{([\s\S]*?)\n\t\};/.exec(code)?.[1];
+		expect(snapshot, 'Editor.svelte has a mount snapshot').toBeTruthy();
+		const keys = [...snapshot!.matchAll(/^\s*([A-Za-z]\w*)\s*:/gm)].map((m) => m[1]!);
+		expect(keys.length, 'the snapshot names its props').toBeGreaterThan(0);
+		// The prop name is what the WARNING has to name, so a renamed snapshot key
+		// that no warning reads is the defect.
+		for (const key of keys) {
+			expect(code, `${key} is dev-warned when it changes after mount`).toContain(
+				`warned.${key} = true`
+			);
+		}
+		// …and the two halves are compared as EQUAL, so an `!==` that can never be
+		// true (a snapshot read eagerly from the same prop the effect reads) is
+		// caught: that is the shape a "warned" flag nobody reads looks like.
+		for (const key of keys) {
+			expect(code, `${key} is compared against its snapshot`).toMatch(
+				new RegExp(`!==\\s*mountSnapshot\\.${key}\\b`)
+			);
+		}
+	});
+});
+
+/**
+ * A reactive collection is a per-site decision, not a module-wide rule — but each
+ * site has to be a DECISION, and the two this fence names are the ones where the
+ * answer is "no", for the same documented reason.
+ */
+describe('scratch state uses a plain collection, with the disable that says so', () => {
+	it('the slash palette’s catalog cache is a plain Map', () => {
+		// A `SvelteMap` here was justified by "the lint rule is about the type, not
+		// the intent" — which is the reasoning `state/panel.svelte.ts` (on
+		// `triggerEls`) and `state/toolbar.svelte.ts` (on `activeAligns`) give for
+		// the OPPOSITE answer, and both of those took a plain `Map` plus an
+		// explicit `eslint-disable`. This cache is read from `items()` inside the
+		// suggestion plugin's update on the palette's PER-KEYSTROKE path, so the
+		// reactive version built a source per catalog row for nothing — and its
+		// writes go through Svelte's rune-aware `set()`, which throws
+		// `state_unsafe_mutation` inside an active reaction
+		// (`table-handle-actions.svelte.ts` is the site that learned that).
+		//
+		// Narrow on purpose: `state/upload.svelte.ts`'s lease map IS read by a
+		// `$derived` and is correctly a `SvelteMap`, so "no reactive collections"
+		// would be the wrong fence. This asserts the one site's answer.
+		const file = walkModule(['.ts'], { includeServer: false }).find(
+			(f) => f.rel === 'slash-command.svelte.ts'
+		);
+		expect(file, 'slash-command.svelte.ts is walked').toBeTruthy();
+		expect(file!.source, 'it imports no reactive collection').not.toContain(
+			"from 'svelte/reactivity'"
+		);
+		expect(file!.source, 'and the disable that documents the decision').toContain(
+			'// eslint-disable-next-line svelte/prefer-svelte-reactivity'
+		);
+	});
+
+	it('the neutral shortcut label is spelled in exactly one module', () => {
+		// `Toolbar`'s `memoShortcut` answered "what does a label look like before the
+		// platform is known" with a local `'Ctrl+' + keys.join('+')` — which
+		// `kbShortcut`'s default formatter already answers, and which sat BEFORE the
+		// call, so it also overrode the `formatter` seam `kbShortcut` documents for
+		// the whole pre-mount window. One question, two answers, and the copy was
+		// the one that ran first.
+		//
+		// Derived by scanning the module rather than listing the sites: a fence that
+		// enumerates cannot see the fourth, which is exactly how the copy arrived.
+		const offenders: string[] = [];
+		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: false })) {
+			if (rel === 'state/toolbar.svelte.ts') continue;
+			const code = blankSourceComments(source).replace(/<!--[\s\S]*?-->/g, (b) =>
+				b.replace(/[^\n]/g, ' ')
+			);
+			if (code.includes("'Ctrl+'")) offenders.push(rel);
+		}
+		expect(offenders).toEqual([]);
+		// …and the home still spells it, twice on one ternary.
+		const home = walkModule(['.ts'], { includeServer: false }).find(
+			(f) => f.rel === 'state/toolbar.svelte.ts'
+		);
+		expect(home, 'state/toolbar.svelte.ts is walked').toBeTruthy();
+		expect(blankSourceComments(home!.source)).toContain("'Ctrl+'");
 	});
 });
 

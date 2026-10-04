@@ -119,12 +119,25 @@ export function createFindState(opts: {
 		);
 	}
 
-	function syncFindState() {
-		// Hot path: wired to every editor transaction. Skip the storage read
-		// when the bar is closed — afterClosed clears the search, so there is
-		// nothing to sync. A null panel (tests) never skips.
-		const panel = getPanel();
-		if (panel && panel.openMenu !== 'find') return;
+	/** Publish the extension's storage into the bar's mirrors.
+	 *
+	 * The UNCONDITIONAL read, and the reason it is a separate function from
+	 * {@link syncFindState}: that one is gated on the panel owning the slot, which
+	 * is a statement about the HOT PATH (a transaction fires for every keystroke,
+	 * and a closed bar has nothing to sync because `afterClosed` cleared the
+	 * search). The gate is not a statement about the COMMAND path, and reading it
+	 * as one made every programmatic caller a silent no-op:
+	 *
+	 *  - `flushForCommand`'s `requireMatch && findTotal === 0` refusal, and
+	 *  - `replaceAll`'s `before = findTotal` count,
+	 *
+	 * both read mirrors that `afterClosed` had just zeroed, so `replaceAll()` and
+	 * `stepFind()` on a store whose bar is closed did nothing — on the `internals`
+	 * seam, which is documented as the route for "a host wiring its own find input
+	 * (a command palette, a shortcut-driven search)".
+	 *
+	 * So the gate stays where the hot path is and the commands read the truth. */
+	function readFindState() {
 		const s = findStorage();
 		if (!s) return;
 		findIndex = s.currentIndex ?? -1;
@@ -134,10 +147,20 @@ export function createFindState(opts: {
 		findRegex = s.useRegex;
 	}
 
+	function syncFindState() {
+		// Hot path: wired to every editor transaction. Skip the storage read
+		// when the bar is closed — afterClosed clears the search, so there is
+		// nothing to sync. A null panel (tests, a host driving the bar itself)
+		// never skips.
+		const panel = getPanel();
+		if (panel && panel.openMenu !== 'find') return;
+		readFindState();
+	}
+
 	/** Post-command housekeeping shared by every find action: re-read the
 	 * extension's storage, then scroll the current match into view. */
 	function afterFindCommand() {
-		syncFindState();
+		readFindState();
 		scrollToCurrentMatch();
 	}
 
@@ -351,6 +374,16 @@ export function createFindState(opts: {
 		// snapshot taken before the flush dispatches its `setPluginMeta` onto a
 		// transaction rooted in the pre-flush state — one transaction behind, and a
 		// throw if the document moved under it.
+		//
+		// UNCONDITIONAL, and not only when the flush actually committed. A caller
+		// with nothing pending — `replaceAll` straight after assigning
+		// `find.findTerm` programmatically — has exactly as stale a mirror as one
+		// inside the debounce window, and reading the mirrors only when
+		// `findDebounceTimer.pending` is what made the `requireMatch` refusal two
+		// lines below swallow it. On the flush path this is a second read of the
+		// same storage object in the same frame: `findStorage()` is one liveness
+		// check plus a property access.
+		readFindState();
 		if (
 			errorPolicy === 'refuseIfStands' ? findPatternError : !hadPatternError && findPatternError
 		) {

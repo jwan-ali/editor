@@ -187,6 +187,20 @@
 	});
 	/** Where the table block starts, so the group separator is rendered once. */
 	const primaryRowCount = $derived(actions.length);
+	/**
+	 * The merged row's action ids, as ONE string.
+	 *
+	 * Read off `rowActions` rather than rebuilt from `actions` + `tableActions`: the
+	 * merged list already holds the registry lookups and the cross-section dedupe,
+	 * and `contentKey` is re-evaluated on every `contextMenu` write — which for a
+	 * text selection is every keystroke, because the target's x/y and the
+	 * selection's range both move. Two `map().join()` per keystroke to re-derive a
+	 * list the loop two lines above had already walked is the same cost twice, and
+	 * the `actions`-ids-plus-`tableActions`-ids spelling was a SECOND source for one
+	 * fact: a table action shadowed by a text action appeared twice in that string
+	 * and once here.
+	 */
+	const rowActionIds = $derived(rowActions.map((entry) => entry.action.id).join(','));
 	// The link PREVIEW card: a link target whose edit form is not open. It was a
 	// template `{@const}` only, which meant `bubbleKeys` (script scope) could
 	// not ask which surface it was on — and the card needs a different roving
@@ -274,8 +288,9 @@
 	// to tear down + rebuild the ResizeObserver and cancel the pending measure
 	// frame.
 	//
-	// What it does and does not cover, stated exactly: it joins action IDS, so
-	// it catches a `menus` change that adds or removes an action, and it does
+	// What it does and does not cover, stated exactly: it joins the MERGED row's
+	// action ids, so it catches a `menus` change that adds or removes an action,
+	// and it does
 	// NOT catch one that keeps the same ids and swaps a label or an icon. That
 	// case self-heals through the ResizeObserver below (a wider label changes
 	// the measured width) in any environment that has one; where
@@ -284,14 +299,7 @@
 	// labels and icons is the fix if that ever matters; quoting it as "catches
 	// any `menus` change" is not true.
 	const contentKey = $derived(
-		[
-			isLink,
-			isImage,
-			bubble.contextLinkOpen,
-			bubble.contextImageAltOpen,
-			actions.map((a) => a.id).join(','),
-			tableActions.map((a) => a.id).join(',')
-		].join('|')
+		[isLink, isImage, bubble.contextLinkOpen, bubble.contextImageAltOpen, rowActionIds].join('|')
 	);
 	$effect(() => {
 		void contentKey;

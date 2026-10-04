@@ -25,8 +25,18 @@
 	let {
 		bubble,
 		withEditor,
-		/** The current href for the "test before applying" link — panel variant only. */
-		href = bubble.linkHref,
+		/**
+		 * The current href for the "test before applying" link — panel variant only.
+		 *
+		 * REQUIRED, and it was `= bubble.linkHref` until this audit: a prop default
+		 * is read once, at component init, so the panel-slot form resolved the
+		 * document's current link from a value frozen when the form mounted while
+		 * the bubble's form — which passes its own `liveHref` derived — tracked it.
+		 * Same store, same field, two answers, and nothing said which was which.
+		 * A required prop makes each caller name its own tracked expression, so the
+		 * divergence cannot be reintroduced by forgetting an argument.
+		 */
+		href,
 		/** Which surface this form is on; selects behaviour, not layout. See `LinkForm`. */
 		variant,
 		/** Collapse the edit form (bubble) or close the slot (panel). */
@@ -34,7 +44,7 @@
 	}: {
 		bubble: ContextMenuState;
 		withEditor: WithEditor;
-		href?: string;
+		href: string;
 		variant: 'panel' | 'bubble';
 		onclose: () => void;
 	} = $props();

@@ -219,6 +219,11 @@
 	// `deleteTable` button and none of its row actions, nothing logged, and a
 	// symptom indistinguishable from an unknown action id. The resolver stays put;
 	// the reactivity comes home to the state it derives from.
+	//
+	// `onHandleClick` deliberately does NOT read this before its own write — it
+	// calls `resolveBubbleButtons(menus, handle)` directly, because at that moment
+	// this derived still holds the PREVIOUS handle's answer. Same question, same
+	// inputs; only one of the two is asked at the right time.
 	const bubbleButtons = $derived(resolveBubbleButtons(menus, openHandle));
 
 	/** Unconditional teardown — a real close, like `destroy()` on a coalescer.
@@ -313,18 +318,25 @@
 	}
 
 	$effect(() => {
-		if (!handlesEnabled()) {
-			// `untrack`: `dropHandles` READS `openHandle` (`if (openHandle)
-			// closeBubble()`) and `closeBubble` WRITES it — along with
-			// `openRect`, `bubbleWidth` and `measuredBelow`. Read at the effect's
-			// top level, that made this effect a subscriber to state it then
-			// mutated, so Svelte scheduled a SECOND run to settle: the bubble
-			// tore down mid-flight and the teardown executed twice per flip. The
-			// value converges (run 2 finds `openHandle` already null), so nothing
-			// user-visible was wrong — but it is the one place in this file that
-			// violates the module's own effect discipline, and it is unobservable
-			// from outside, which is why `surface.test.ts` fences the shape rather
-			// than a behaviour.
+		// The band's own bubble must exist before a handle can own one, and the
+		// template gate (`{#if openHandle && openRect && bubbleButtons}`) is the
+		// RENDER half of that. This is the state half: a `menus` swap that empties
+		// the band while a bubble is open unmounts the bubble with `openHandle`
+		// still set, which is the dangling `aria-expanded` the click guard above
+		// prevents — reached the other way round. `dropHandles()` closes it, so
+		// both paths converge on one close.
+		//
+		// `untrack` for the same reason the `handlesEnabled` arm has always needed
+		// it: `dropHandles` READS `openHandle` (to decide whether to close the
+		// bubble) and `closeBubble` WRITES it, along with `openRect`, `bubbleWidth`
+		// and `measuredBelow`. Read at this effect's top level, that made the effect
+		// a subscriber to state it then mutated, so Svelte scheduled a SECOND run to
+		// settle. The value converges (run 2 finds `openHandle` already null), so
+		// nothing user-visible was wrong — but it is the one place in this file that
+		// violates the module's own effect discipline, and it is unobservable from
+		// outside, which is why `surface.test.ts` fences the shape rather than a
+		// behaviour.
+		if (!handlesEnabled() || (openHandle && !bubbleButtons)) {
 			untrack(dropHandles);
 			return;
 		}
@@ -553,6 +565,19 @@
 
 	function onHandleClick(e: MouseEvent, handle: HandlePosition) {
 		e.stopPropagation();
+		// REFUSE the open when this handle's band resolves to no buttons, BEFORE
+		// any state write. `bubbleButtons` cannot answer it here — it is a derived
+		// over the `openHandle` this line is about to set, so it still holds the
+		// PREVIOUS handle's answer (and `null` for the first click) — which is
+		// exactly why the resolver is called directly with the handle in hand.
+		//
+		// Without the guard, a configuration the resolver's own docstring names as
+		// legitimate (`menus.table.edit` narrowed to a band-LESS action, so neither
+		// band has a row) set `openHandle` with nothing to render for it: the handle
+		// announced `aria-expanded="true"` with no element for `aria-controls` to
+		// name, and — because `onPointerMove` returns early on `openHandle` — the
+		// whole overlay froze until an outside press or a scroll cleared it.
+		if (!resolveBubbleButtons(menus, handle)) return;
 		openHandle = handle;
 		openTableEl = handlesTableEl;
 		openRect = (e.currentTarget as HTMLElement).getBoundingClientRect();

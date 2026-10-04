@@ -373,8 +373,15 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		// and the align probe are read ABOVE it rather than in the middle of the
 		// assignments they interrupt: reads before writes, the ordering
 		// `panel.svelte.ts` calls out by name for its own layout batch.
+		//
+		// Seeded from `EMPTY_SNAPSHOT`, not spread from `tb`: every one of the
+		// seventeen fields is overwritten by the literal below, so `{ ...tb }`
+		// allocated an object and read seventeen proxied values to produce seventeen
+		// values that were about to be discarded — on the module's hottest write.
+		// `EMPTY_SNAPSHOT` is already the named "the pre-mount snapshot every probe
+		// starts from", and this makes it that for real rather than only in spirit.
 		tb = {
-			...tb,
+			...EMPTY_SNAPSHOT,
 			undo: can.undo(),
 			redo: can.redo(),
 			bold: editor.isActive('bold'),

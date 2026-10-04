@@ -51,6 +51,14 @@
 
 	const mountReadonly = untrack(() => readonly);
 	const mountInitialValue = untrack(() => initialValue);
+	// The same mount-only contract as the two props above, for the pair that
+	// NAMES the editor surface: `buildEditorOptions` reads both once, when it
+	// builds `editorProps.attributes`, so a post-mount change leaves the
+	// accessible name stale. `?? null` rather than `?? ''` so "passed as an empty
+	// string" and "not passed" stay distinguishable in the snapshot, exactly as
+	// `buildEditorOptions`' own `||` test treats them.
+	const mountAriaLabel = untrack(() => ariaLabel ?? null);
+	const mountAriaLabelledby = untrack(() => ariaLabelledby ?? null);
 
 	// Typed optional so the mount wiring's null path (`!containerEl`) is honest
 	// instead of hidden; `bind:this` fills them.
@@ -241,27 +249,60 @@
 
 	// Mount snapshot for the dev-only guard below: `readonly`/`initialValue` are
 	// read once at mount (editable flag, keydown target, edit-only wiring; initial
-	// document). The guard is dev-only — in production the prop change stays a
-	// silent no-op, documented on `HostProps`.
+	// document), and `ariaLabel`/`ariaLabelledby` are read once when
+	// `editorProps.attributes` is built (see `mount-editor.ts#buildEditorOptions`).
+	// The guard is dev-only — in production the prop change stays a silent no-op,
+	// documented on `HostProps`.
 	const mountSnapshot = {
 		readonly: mountReadonly,
-		initialValue: mountInitialValue
+		initialValue: mountInitialValue,
+		ariaLabel: mountAriaLabel,
+		ariaLabelledby: mountAriaLabelledby
 	};
-	const warned = { readonly: false, initial: false };
+	const warned = {
+		readonly: false,
+		initialValue: false,
+		ariaLabel: false,
+		ariaLabelledby: false
+	};
 	$effect(() => {
-		// Read the props so this effect re-runs when either changes.
+		// Read the props so this effect re-runs when any of them changes.
 		const curReadonly = readonly;
 		const curInitial = initialValue;
+		const curAriaLabel = ariaLabel ?? null;
+		const curAriaLabelledby = ariaLabelledby ?? null;
 		if (import.meta.env.DEV && curReadonly !== mountSnapshot.readonly && !warned.readonly) {
 			warned.readonly = true;
 			console.warn(
 				'Editor: `readonly` is read once at mount (instance, keydown target, shell state). Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/details/editor-public-surface.md.'
 			);
 		}
-		if (import.meta.env.DEV && curInitial !== mountSnapshot.initialValue && !warned.initial) {
-			warned.initial = true;
+		if (import.meta.env.DEV && curInitial !== mountSnapshot.initialValue && !warned.initialValue) {
+			warned.initialValue = true;
 			console.warn(
 				'Editor: `initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorFns.setJSON` instead.'
+			);
+		}
+		// The naming pair, warned for the reason the two above are: a host that
+		// resolves its label from async data (a fetched page title, a translated
+		// string) and hands it in after mount gets a surface still announcing the
+		// `'Rich text editor'` fallback, with no error anywhere. That is an
+		// accessibility regression rather than a cosmetic one, which is why it is
+		// worth a line in the console even though the surface still works.
+		if (import.meta.env.DEV && curAriaLabel !== mountSnapshot.ariaLabel && !warned.ariaLabel) {
+			warned.ariaLabel = true;
+			console.warn(
+				"Editor: `ariaLabel` is read once at mount (it becomes the surface's aria-label). Changing it after mount has no effect — remount, or set the attribute on the surface yourself."
+			);
+		}
+		if (
+			import.meta.env.DEV &&
+			curAriaLabelledby !== mountSnapshot.ariaLabelledby &&
+			!warned.ariaLabelledby
+		) {
+			warned.ariaLabelledby = true;
+			console.warn(
+				"Editor: `ariaLabelledby` is read once at mount (it becomes the surface's aria-labelledby). Changing it after mount has no effect — remount, or set the attribute on the surface yourself."
 			);
 		}
 	});

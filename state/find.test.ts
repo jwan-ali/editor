@@ -519,6 +519,61 @@ describe('find state', () => {
 		s.destroy();
 	});
 
+	it('replace/step run with the find bar CLOSED, off the extension storage', () => {
+		// `createFindState` is on the `internals` seam and `FindPanel` is only one
+		// of its callers, so the mirrors must not depend on the bar being open.
+		// They did: `syncFindState` is gated on the panel owning the slot (a
+		// correct HOT-PATH guard — it runs on every transaction), and every command
+		// read the mirrors through it, so `afterClosed`'s zeroing made
+		// `replaceAll()`/`replaceCurrent()` refuse outright and `stepFind` blind.
+		//
+		// So the command path reads the extension's storage UNCONDITIONALLY, which
+		// is the only place that can answer "does this term have matches right now"
+		// — and it is what `internals.ts` points a host with its own find input at.
+		const panel = createPanelState({ getReadonly: () => false });
+		const goToNextResult = vi.fn();
+		const storage = {
+			currentIndex: 0,
+			results: [
+				{ from: 1, to: 4 },
+				{ from: 9, to: 12 }
+			],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		// A real `replaceAll` COLLAPSES the result set; the double is the whole
+		// point of the count, which is reported as matches-before minus
+		// matches-after read off the extension's storage on either side of the
+		// command. A mock that left the results standing would make the count a
+		// permanent `0` and the assertion vacuous.
+		const replaceAll = vi.fn(() => {
+			storage.results = [];
+		});
+		const ed = mockEditor(storage, { replaceAll, goToNextResult });
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: makeContainer,
+			getReadonly: () => false,
+			getPanel: () => panel
+		});
+		// Nothing is open, and the transaction-driven mirror has never run: the
+		// mirrors are exactly what `afterClosed` left behind.
+		s.syncFindState();
+		expect(panel.openMenu).toBeNull();
+		expect(s.findTotal).toBe(0);
+		// …and the commands still reach the extension, off its own storage.
+		s.stepFind(1);
+		expect(goToNextResult).toHaveBeenCalledTimes(1);
+		s.replaceAll();
+		expect(replaceAll).toHaveBeenCalledTimes(1);
+		// The count it reports is the storage's, not the stale mirror's — which is
+		// the half of the same bug that reported a wrong "Replaced N matches."
+		expect(s.replaceOutcome).toBe('Replaced 2 matches.');
+		s.destroy();
+		panel.destroy();
+	});
+
 	it('forwards the regex mode when the extension does not already report it', () => {
 		// This test was named "forwards the regex mode on the FIRST commit even
 		// when it is off", and it asserted that a commit which found the

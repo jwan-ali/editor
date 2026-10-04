@@ -6,6 +6,7 @@ import { mount, unmount } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import TableHandles from './TableHandles.svelte';
 import { computeHandles, pointerToCell } from '../table-handles';
+import { editorMenus, type EditorMenusConfig } from '../editor-menus';
 
 // The component is thin glue over table-handles.ts (whose math is pinned in
 // table-handles.test.ts): pointermove → computeHandles → handle buttons, a
@@ -105,8 +106,10 @@ type Mount = {
  *
  * `propWins` mounts the shape where the `editor` prop has resolved but the
  * getter has not — the window the prop exists to cover, since a bare
- * `getEditor()` is not the reactive edge the subscription effect needs. */
-async function mountHandles(propWins = false): Promise<Mount> {
+ * `getEditor()` is not the reactive edge the subscription effect needs.
+ * `menus` overrides the menu config, for the arms that are about the CONFIG
+ * rather than the pointer. */
+async function mountHandles(propWins = false, menus?: EditorMenusConfig): Promise<Mount> {
 	const table = makeTable(2, 3);
 	document.body.append(table);
 	const restore = withRects(
@@ -129,7 +132,8 @@ async function mountHandles(propWins = false): Promise<Mount> {
 	const props = {
 		editor: propWins ? editor : null,
 		getEditor: () => (propWins ? null : editor),
-		runAction
+		runAction,
+		...(menus ? { menus } : {})
 	};
 	const instance = mount(TableHandles, { target: document.body, props });
 	return {
@@ -814,6 +818,40 @@ describe('TableHandles.svelte', () => {
 		await Promise.resolve();
 		expect(handle.hasAttribute('aria-controls')).toBe(false);
 		await m.unmount();
+	});
+
+	// A band whose config resolves to NO buttons is the one `resolveBubbleButtons`
+	// documents as a legitimate host narrowing (`menus.table.edit` carrying only a
+	// band-LESS action, so neither band has a row). The handle still renders —
+	// `menus.table.event` is still `handle` — so the click has to be REFUSED.
+	describe('a band with no configured actions', () => {
+		/** The default config narrowed to one band-less action, per
+		 * `table-handle-actions.svelte.ts`'s `resolveBubbleButtons` docstring. */
+		const NO_BAND_ACTIONS: EditorMenusConfig = {
+			...editorMenus,
+			table: { ...editorMenus.table, edit: ['mergeOrSplit'] }
+		};
+
+		it('refuses the click instead of announcing a bubble it will not render', async () => {
+			const m = await mountHandles(false, NO_BAND_ACTIONS);
+			pointerMove(60, 30);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(2);
+			const rowHandle = handleButtons()[0]!;
+			rowHandle.click();
+			await Promise.resolve();
+			// The whole point: no bubble, so nothing may claim to own one.
+			expect(bubble()).toBeNull();
+			expect(rowHandle.getAttribute('aria-expanded')).not.toBe('true');
+			expect(rowHandle.hasAttribute('aria-controls')).toBe(false);
+			// And no half-open overlay: the handles still follow the pointer, so a
+			// move to the other row re-renders them rather than being ignored by the
+			// `if (openHandle) return` gate an accepted-but-unrenderable open left.
+			pointerMove(60, 10);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(2);
+			await m.unmount();
+		});
 	});
 
 	it('hands focus back to the document when a scroll dismissal unmounts the bubble', async () => {

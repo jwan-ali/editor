@@ -282,6 +282,68 @@ describe('slash image single-upload guard', () => {
 	});
 });
 
+describe('the keyboard selection never lands on an unavailable row', () => {
+	/** `stepSelectable`'s body, brace-matched. */
+	function stepSelectableBody(): string {
+		const src = readFileSync(resolve(import.meta.dirname, 'slash-command.svelte.ts'), 'utf8');
+		const start = src.indexOf('function stepSelectable(');
+		expect(start, 'stepSelectable exists').toBeGreaterThan(-1);
+		const code = src
+			.slice(start)
+			.replace(/\/\*[\s\S]*?\*\//g, '')
+			.replace(/\/\/[^\n]*/g, '');
+		const open = code.indexOf('{', code.indexOf(')'));
+		let depth = 0;
+		for (let i = open; i < code.length; i++) {
+			if (code[i] === '{') depth++;
+			else if (code[i] === '}' && --depth === 0) return code.slice(open + 1, i);
+		}
+		throw new Error('unterminated stepSelectable body');
+	}
+
+	/**
+	 * The selection write must live INSIDE the selectable branch.
+	 *
+	 * `stepSelectable` walks the wrapped index and `break`s on the first row that
+	 * is not the uploading one. A `break` plus a `setSelectedIndex` AFTER the loop
+	 * — the shape it had — parks the highlight on whatever the last iteration
+	 * landed on when every row was unavailable, so `Enter`/`Tab` then refuse the
+	 * row the highlight is visibly resting on and the palette is keyboard-dead.
+	 * Reachable from a host that narrows the catalog to the image command alone
+	 * (`slashCommands` is an `internals` re-export, `addOptions` takes any list)
+	 * with the popup open across the upload.
+	 *
+	 * A SHAPE fence because `stepSelectable` is module-private and the only
+	 * reachable driver is the suggestion plugin's `onKeyDown`, which needs a
+	 * mounted `SlashCommandList` — and this suite deliberately stubs the lucide
+	 * leaves as plain objects, which a mount cannot render. What it does check is
+	 * the construct rather than a substring: the brace-matched GUARD block must
+	 * contain the write, so moving it back below the loop fails.
+	 */
+	it('writes the selection only from the selectable branch', () => {
+		const body = stepSelectableBody();
+		expect(body, 'the walk guards the uploading row').toContain('isImageUploadingRow(state, next)');
+		// ONE write. Two would be a second answer to the same question, and the
+		// one that matters is the one outside the guard.
+		expect(body.match(/setSelectedIndex\(/g)).toHaveLength(1);
+		const guard = body.indexOf('if (!isImageUploadingRow(state, next))');
+		expect(guard, 'the guard is present').toBeGreaterThan(-1);
+		const guardOpen = body.indexOf('{', guard);
+		let depth = 0;
+		let guardClose = -1;
+		for (let i = guardOpen; i < body.length; i++) {
+			if (body[i] === '{') depth++;
+			else if (body[i] === '}' && --depth === 0) {
+				guardClose = i;
+				break;
+			}
+		}
+		expect(guardClose, 'the guard block is closed').toBeGreaterThan(-1);
+		const inside = body.slice(guardOpen, guardClose);
+		expect(inside, 'the write is inside the guard').toContain('setSelectedIndex(');
+	});
+});
+
 describe('the block-type vocabulary agrees with the toolbar', () => {
 	// The one vocabulary in the module that lives in TWO files, and the only
 	// one with nothing stopping it from drifting: the toolbar's `BLOCK_TYPES`

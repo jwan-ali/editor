@@ -468,11 +468,17 @@ export function observeSize<T extends Element>(
  * site that passes `false`, on the policy this module states at length — that
  * returning the caret is not the same request as showing the user where it is.
  *
- * **A policy stated once and spelled 61 times is not a policy:** exactly one of
- * those said `false`, and no reader can tell which was the intentional scroll and
- * which are the default nobody thought about. `focusedChain(editor, false)` is the reclaim
+ * **A policy stated once and spelled out at every call site is not a policy:**
+ * exactly one of them said `false`, and no reader can tell which was the
+ * intentional scroll and which are the default nobody thought about.
+ * `focusedChain(editor, false)` is the reclaim
  * and `focusedChain(editor)` is the command, so the difference is an argument at
  * the call site rather than a comment somebody has to go and find.
+ *
+ * Deliberately NO count beside this, for the reason `editor-menus.ts` states about
+ * its own lookup list: a number has to be re-derived every time a site moves, and
+ * the one written here went stale the moment a call site was refactored — which is
+ * the fence's own subject, so a stale number beside the fence was doubly wrong.
  *
  * Returns tiptap's chain, so the rest of the command sequence composes as it
  * always did; the focus command's options are the only thing no longer

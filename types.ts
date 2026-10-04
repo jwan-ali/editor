@@ -38,7 +38,23 @@ export type HostProps = {
 	 * so a post-mount flip would leave UI and instance out of sync.
 	 */
 	readonly?: boolean;
+	/**
+	 * Read once at mount: it becomes the editor surface's `aria-label`, and
+	 * `mount-editor.ts#buildEditorOptions` writes `editorProps.attributes` when the
+	 * instance is constructed. Changing it afterwards leaves the surface announcing
+	 * the `'Rich text editor'` fallback with no error — remount, or write the
+	 * attribute on the surface yourself. DEV-warns on a post-mount change.
+	 *
+	 * An EMPTY string is not "no label": per the accessible-name computation it
+	 * contributes nothing AND suppresses the name the content would otherwise
+	 * supply, so the mount path treats it as absent and falls back.
+	 */
 	ariaLabel?: string;
+	/**
+	 * Read once at mount, like `ariaLabel`: it becomes the surface's
+	 * `aria-labelledby`, and when present it wins over `ariaLabel`. DEV-warns on a
+	 * post-mount change.
+	 */
 	ariaLabelledby?: string;
 	onReady?: (fns: EditorFns) => void;
 	/** Fires on every doc-change transaction (not selection-only — wired to

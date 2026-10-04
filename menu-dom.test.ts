@@ -724,10 +724,13 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 
 	it('is the only spelling of the focus chain, so the scroll policy is greppable', () => {
 		// The module stated the `scrollIntoView: false` policy at length in
-		// `panel-focus.ts` and then spelled `chain().focus()` out 61 times, exactly
-		// one of which passed `false`. So the policy was not a rule — it was a fact
-		// about one line, and no reader could tell which of the 61 were the
-		// intentional scroll from the command the user had just asked for.
+		// `panel-focus.ts` and then spelled `chain().focus()` out at every call
+		// site, exactly one of which passed `false`. So the policy was not a rule —
+		// it was a fact about one line, and no reader could tell which site was
+		// the intentional scroll from the command the user had just asked for.
+		// (No count is written here for the reason `menu-dom.ts` gives: it has to
+		// be re-derived on every refactor, and the one that was written went
+		// stale — beside the fence, which made it worse rather than better.)
 		//
 		// `focusedChain(editor)` vs `focusedChain(editor, false)` makes it a visible
 		// argument, and this fence is what stops the shorthand creeping back: a bare
