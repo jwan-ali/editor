@@ -309,12 +309,13 @@ export function isSafeHref(raw: string | null | undefined): boolean {
  *
  * "Document-relative" — not literally "root-relative" as the name's second
  * half suggests — because the shared `isRelativeRef` prefix set also admits
- * `#anchor`, `./x` and `../x`, and the callers rely on all three: a
- * `./icon.png` beside a stored page and a `#id` must keep working. Those
- * resolve same-origin, so the leak this predicate exists to stop (a
- * third-party host) is still stopped. The name is kept because it is the
- * name the public surface and the docs use; the accepted shape is spelled
- * out here so nobody tightens the prefix set by accident.
+ * `#anchor`, `./x` and `../x`. `./x` and `../x` resolve same-origin, so the
+ * leak this predicate exists to stop (a third-party host) is still stopped.
+ * `#anchor` is admitted HERE for the LINK path and rejected by
+ * {@link isFetchableImageUrl} for the image path — see its docstring for why
+ * the same prefix cannot serve both. The name is kept because it is the name
+ * the public surface and the docs use; the accepted shape is spelled out here
+ * so nobody tightens the prefix set by accident.
  *
  * Named for the *shape* it accepts, not an origin comparison: it deliberately
  * permits any `https` host (the server answers for a CDN, and rejecting
@@ -519,4 +520,34 @@ export function applyLink(
 	return focusedChain(editor).extendMarkRange('link').setLink({ href: url }).run() === false
 		? 'failed'
 		: 'applied';
+}
+
+/**
+ * `isHttpOrRootRelativeUrl`, MINUS the same-page anchor.
+ *
+ * The prefix set is shared with the link gate on purpose — one list, so the two
+ * cannot drift — but `#anchor` has to come back off for an image, and
+ * `isHttpOrRootRelativeUrl` is used by BOTH paths, so the exclusion lives here
+ * rather than in the shared predicate.
+ *
+ * `<img src="#x">` resolves against the document URL exactly as `<img src="">`
+ * does: the browser fetches the current page and tries to decode it as an
+ * image. `extensions.ts` already states the rule for the empty case — "Drop `src`
+ * rather than blanking it: `<img src="">` is NOT inert — the browser resolves it
+ * against the document URL and re-requests the current page as an image" — and a
+ * fragment is the same request with a different spelling. On the store side,
+ * `safe-content.ts#isStorableImageSource` inherits this predicate, so a stored
+ * `{"type":"image","attrs":{"src":"#x"}}` is rejected at validation rather than
+ * reaching a reader as a silent re-fetch of the page they are already on.
+ *
+ * `isSafeHref` KEEPS the `#` allowance: a fragment is the correct href for a
+ * jump link, which is a navigation the reader can see and back out of.
+ */
+export function isFetchableImageUrl(raw: string | null | undefined): boolean {
+	if (!isHttpOrRootRelativeUrl(raw)) return false;
+	// `isHttpOrRootRelativeUrl` has already trimmed and built the parser view, so
+	// re-deriving it here is a second pass over a short string, not a second parse
+	// of the document — and the alternative (exporting `parserView` to keep the
+	// single call) would widen the module's surface for a length check.
+	return !parserView((raw ?? '').trim()).startsWith('#');
 }

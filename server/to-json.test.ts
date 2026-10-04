@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { markdownToPageContent } from './to-json';
+import { MAX_MARKDOWN_BYTES, markdownToPageContent } from './to-json';
 
 describe('markdownToPageContent', () => {
 	it('parses into the editor schema: code fence, tasks, table, link', async () => {
@@ -56,7 +56,6 @@ describe('markdownToPageContent', () => {
 	});
 
 	it('rejects imports over MAX_MARKDOWN_BYTES instead of OOMing the parse', async () => {
-		const { MAX_MARKDOWN_BYTES } = await import('./to-json');
 		await expect(markdownToPageContent('x'.repeat(MAX_MARKDOWN_BYTES + 1))).rejects.toThrow(
 			/Import too large/
 		);
@@ -350,5 +349,56 @@ describe('a block hoisted out of a list item', () => {
 		const item = doc.content[0].content[0];
 		expect(item.content[0].content[0].text).toContain('caption');
 		expect(item.content[1].type).toBe('image');
+	});
+});
+
+/**
+ * A 3 KB import must not take the process down.
+ *
+ * `marked` is a recursive-descent lexer, so deeply nested blockquotes overflow the
+ * stack. Measured against the pinned `marked@17.0.6` (what `@tiptap/markdown`
+ * resolves to): `'>'.repeat(3114)` is **3,119 bytes** — roughly 3,300x under
+ * `MAX_MARKDOWN_BYTES` — and throws `RangeError: Maximum call stack size
+ * exceeded` out of `marked.lexer`.
+ *
+ * Two things had to change for that to be a typed import failure rather than an
+ * unclassified throw, and the test needs both: the byte cap does not fire at 3 KB,
+ * and `marked` trips BEFORE this module's own walker would have (which survives to
+ * depth 3,281).
+ */
+describe('markdownToPageContent refuses pathological nesting', () => {
+	it('rejects 3000 nested blockquotes instead of overflowing the stack', async () => {
+		// No `expect(...).rejects` shape that would also pass on ANY error: the
+		// message is the assertion, because "it threw" was already true before.
+		await expect(markdownToPageContent(`${'>'.repeat(3000)}hello`)).rejects.toThrow(
+			/nested too deeply/
+		);
+	});
+
+	it('rejects a deep nest that is only 3 KB — the byte cap does not cover this', async () => {
+		const input = `${'>'.repeat(3000)}hello`;
+		expect(Buffer.byteLength(input, 'utf8')).toBeLessThan(MAX_MARKDOWN_BYTES);
+		await expect(markdownToPageContent(input)).rejects.toThrow(/nested too deeply/);
+	});
+
+	it('preserves the cause, so a log can still say it was a stack overflow', async () => {
+		// The `cause` is the difference between "import failed" and "import failed
+		// because of a RangeError in a dependency" — which is the line a reader of the
+		// importer's `logger.warn` needs.
+		let caught: unknown;
+		try {
+			await markdownToPageContent(`${'>'.repeat(3000)}hello`);
+		} catch (error) {
+			caught = error;
+		}
+		expect(caught).toBeInstanceOf(Error);
+		expect((caught as Error).cause).toBeInstanceOf(RangeError);
+	});
+
+	it('still accepts ordinary nesting', async () => {
+		// The non-vacuity half: a blanket "reject anything deep" would satisfy the
+		// three above and break every real document with a quoted reply in it.
+		const json = await markdownToPageContent(`${'>'.repeat(8)}hello\n`);
+		expect(json).toContain('blockquote');
 	});
 });

@@ -4,10 +4,28 @@
    Not scoped. Tokens live in ./tokens.css. */
 
 /* ── Prose area ────────────────────────────────────────── */
-.tiptap-wrap .tiptap {
+.tiptap-wrap .tiptap:not(:focus-visible) {
 	/* The contenteditable is the `.tiptap` child, not `.tiptap-editor` —
 		   the parent's `outline: none` does not cascade to it, and the base
-		   layer paints every element's outline with the ring color. */
+		   layer paints every element's outline with the ring color.
+
+		   `:not(:focus-visible)`, and that guard is the whole rule rather than a
+		   nicety. This module's focus ring lives in `editor-chrome.css`
+		   (`.tiptap-wrap :where(button, input, select, a, [contenteditable])
+		   :focus-visible`), which loads EARLIER. Both selectors are specificity
+		   (0,2,0) — `:where()` contributes nothing — and they match the SAME
+		   element, because tiptap puts the `tiptap` class on `view.dom`
+		   (`@tiptap/core`: `this.view.dom.className = \`tiptap ${…}\``) and
+		   ProseMirror sets `contenteditable` on that same node. So an unguarded
+		   `outline: none` here won the tie on load order and the document surface
+		   rendered NO focus ring at all, in every theme — while
+		   `editor-floating.css`'s forced-colors twin, at (0,3,0), still supplied
+		   one. High-contrast users saw the ring; nobody else did.
+
+		   Scoping the suppression to the UNFOCUSED state makes the two rules
+		   mutually exclusive, which is the honest statement of the intent: there is
+		   nothing to suppress while the surface has focus, and the base layer's
+		   ring is what should be showing. `a11y.test.ts` fences it. */
 	outline: none;
 	font-family:
 		ui-sans-serif,

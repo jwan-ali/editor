@@ -278,17 +278,32 @@ export function liveEditor(editor: Editor | null | undefined): Editor | null {
  *
  * ## Why the `editor` prop is not redundant with the getter
  *
- * The prop is the REACTIVE EDGE and the getter is the fallback, and they answer
- * different questions. `getEditor` is a plain closure over the shell's
- * `$state.raw` instance, and a `$derived` that reads through a plain function
- * does not track the value behind it — so a surface given only the getter
- * evaluates its deriveds against `null` on first render and only recomputes when
- * some other dependency moves. It self-heals in practice, but only because every
- * caret move that could change the answer also rewrites `contextMenu`: an
- * accident of the dependency set, and "it happens to work" is not a contract.
+ * The prop is a real input and the getter is the fallback, and they answer
+ * different questions — but the reason is NOT the one this docstring used to give.
+ * It claimed that "`getEditor` is a plain closure over the shell's `$state.raw`
+ * instance, and a `$derived` that reads through a plain function does not track the
+ * value behind it." **That is false, and it was verified rather than assumed:** a
+ * `$derived` that calls a plain function which reads a `$state` DOES register the
+ * dependency, so `getEditor()` was always an edge. (Measured directly: a `$derived`
+ * returning `getState()?.n ?? -1` recomputed from `-1` to `7` on nothing but a
+ * write to the `$state.raw` behind the getter.)
  *
- * So the prop is a real input, not a convenience, and this seam takes it first
- * and keeps the getter as the fallback for a host that passes neither.
+ * What the prop actually buys is narrower, and it is about ORDERING rather than
+ * tracking. `Editor.svelte` binds `editor` on mount and again on the load-failure
+ * retry, so a surface that read `getEditor()` only would depend on the shell's
+ * `instance`; reading the prop makes the surface itself re-evaluate. Both are real
+ * edges, so a host passing neither still works — which is why the getter stays as
+ * the fallback rather than becoming an error.
+ *
+ * ## What this seam does NOT solve
+ *
+ * Neither input tracks the CARET. `editor.isActive('table')` and friends read
+ * ProseMirror, not Svelte, so no amount of prop plumbing makes a `$derived`
+ * containing one re-run when the selection changes. That gap is closed by
+ * `state/caret-tick.svelte.ts`, which `ContextBubble` reads in exactly the two
+ * deriveds that need it. An earlier version of this file implied the prop closed
+ * it, and a reader who believed that left a bubble whose `aria-pressed` described a
+ * row the caret had left.
  */
 export function resolveActiveEditor(
 	editor: Editor | null | undefined,

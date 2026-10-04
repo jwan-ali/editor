@@ -39,6 +39,24 @@ import { liveEditor } from '../panel-focus';
 import { createLatch, createTimeout } from './defer';
 import { composedActiveElement } from '../menu-dom';
 
+/** What one upload attempt did, as `retryUpload` needs to know it.
+ *
+ * `done` covers BOTH outcomes that reported something new — a success row
+ * and a fresh retryable row — because both replaced `failedFiles` with a
+ * value that is not the array the retry captured, so neither may be cleared
+ * by the caller. `refused` is the lease saying no: it REPORTS and leaves the
+ * retry set untouched. `abandoned` is giving up in silence (destroyed, no
+ * editor, empty batch).
+ *
+ * The question the caller needs answered is 'did this run leave a row
+ * standing', NOT 'did every file succeed'. An earlier version compared the
+ * captured array identity instead, which cannot answer that: a refusal
+ * reports and leaves `failedFiles` pointing at the SAME array, so the caller
+ * read it as 'finished' and cleared the row, the message AND the Retry button
+ * one microtask after writing them.
+ */
+export type UploadOutcome = 'done' | 'refused' | 'abandoned';
+
 export function createUploadState(opts: {
 	/** Lazily read: the instance only exists after the tiptap chunk loads. */
 	getEditor: () => Editor | null;
@@ -146,7 +164,7 @@ export function createUploadState(opts: {
 	 * reason both exist: a `null` percent means "the browser would not tell us",
 	 * which is what most engines report for a `FormData` body — so the row draws
 	 * an INDETERMINATE bar rather than dividing by a zero total. */
-	const uploadProgressKnown = $derived(Boolean(progress) && progressIsMeasurable(progress!));
+	const uploadProgressKnown = $derived(progressIsMeasurable(progress));
 
 	/**
 	 * Bind a progress channel to ONE attempt, and forget it when the attempt
@@ -458,7 +476,7 @@ export function createUploadState(opts: {
 		file: File,
 		knownEditor?: Editor,
 		existingController?: AbortController
-	) {
+	): Promise<UploadOutcome> {
 		if (!latch.guard()) {
 			// Symmetric with the `!editor` branch below: an abandoned lease must
 			// not keep the per-editor upload lock held or the spinner lit. Safe
@@ -466,20 +484,20 @@ export function createUploadState(opts: {
 			// collections, so this is a no-op in the shipped path and the
 			// release the branch would otherwise skip in a rewiring host.
 			if (existingController) releaseUpload(existingController, null);
-			return;
+			return 'abandoned';
 		}
 		const editor = liveEditor(knownEditor ?? opts.getEditor());
 		// No second latch read here: there is no `await` between the
 		// guard above and this check, so nothing could have set it.
 		if (!editor) {
 			if (existingController) releaseUpload(existingController, null);
-			return;
+			return 'abandoned';
 		}
 		// `acquireUpload` already registered the controller (both when it made
 		// it here and when the pick phase handed it over) and cleared the
 		// previous attempt's status — nothing to repeat.
 		const controller = existingController ?? acquireUpload(editor);
-		if (!controller) return;
+		if (!controller) return 'refused';
 		const signal = controller.signal;
 		try {
 			const ok = await uploadAndInsertImage(
@@ -496,18 +514,28 @@ export function createUploadState(opts: {
 			// the positive case here — a failure on a still-usable editor is the
 			// user's problem, so it earns a retryable row; a torn-down one has
 			// nowhere to show it.
-			if (!ok && latch.guard() && !signal.aborted && liveEditor(editor)) {
+			//
+			// The latch is checked ONCE, over the whole block, because the two arms
+			// write DIFFERENT state: the success arm's `failedFiles = []` sat
+			// unguarded one line above a `showImageStatus` that guarded itself, so an
+			// upload resolving after unmount wrote to a destroyed store. It happened
+			// to be a no-op — `destroy()` had already set `failedFiles = []` — which
+			// is exactly the kind of accident-as-invariant this file argues against
+			// everywhere else. Hoisted, the asymmetry is unrepresentable.
+			if (!latch.guard()) return 'abandoned';
+			if (!ok && !signal.aborted && liveEditor(editor)) {
 				failedFiles = [file];
 				// Retryable row: the fade never runs while a failed set is
 				// pending, and the budget it would have spent starts over.
 				markStatusRetryable();
 			} else if (ok) {
 				failedFiles = [];
-				if (latch.guard()) showImageStatus(IMAGE_INSERTED_MESSAGE, 'success');
+				showImageStatus(IMAGE_INSERTED_MESSAGE, 'success');
 			}
 		} finally {
 			releaseUpload(controller, editor);
 		}
+		return 'done';
 	}
 
 	/** Multi-image paste/drop batch: uploads sequentially under one lock so
@@ -516,13 +544,13 @@ export function createUploadState(opts: {
 	 * UPLOAD_IN_FLIGHT_MESSAGE. All-success announces a summary; any failure
 	 * surfaces the first error retryably (inserted images stay inserted) and
 	 * Retry re-attempts the whole failed subset, not just the first file. */
-	async function uploadAndInsertFiles(files: File[]) {
-		if (!latch.guard() || files.length === 0) return;
+	async function uploadAndInsertFiles(files: File[]): Promise<UploadOutcome> {
+		if (!latch.guard() || files.length === 0) return 'abandoned';
 		const editor = liveEditor(opts.getEditor());
-		if (!editor) return;
+		if (!editor) return 'abandoned';
 		if (files.length === 1) return uploadAndInsert(files[0]);
 		const controller = acquireUpload(editor, 'upload');
-		if (!controller) return;
+		if (!controller) return 'refused';
 		const signal = controller.signal;
 		try {
 			let inserted = 0;
@@ -556,7 +584,7 @@ export function createUploadState(opts: {
 				if (ok) inserted++;
 				else failed.push(file);
 			}
-			if (!latch.guard()) return;
+			if (!latch.guard()) return 'abandoned';
 			if (failed.length > 0) {
 				const error = firstError ?? IMAGE_INSERT_FAILED_MESSAGE;
 				failedFiles = failed;
@@ -576,20 +604,17 @@ export function createUploadState(opts: {
 		} finally {
 			releaseUpload(controller, editor);
 		}
+		return 'done';
 	}
 
 	function retryUpload() {
 		if (failedFiles.length === 0 || !latch.guard()) return;
 		const files = failedFiles;
-		// Clear on the arm, not before it. `uploadAndInsertFiles` has four ways
-		// to give up in silence (destroyed, no editor, lease refused, empty
-		// batch), and every one of them leaves the captured `files` as the last
-		// reference to a file the user asked us to try again — dropped on the
-		// floor with the Retry button already gone. The lease is the only one of
-		// the four that reports anything, and it reports about the lock rather
-		// than the retry. Clearing here instead means a refusal still shows the
-		// old row with a working Retry, which is the state the user was already
-		// in.
+		// Nothing is cleared on the arm: `uploadAndInsertFiles` has four ways to
+		// give up (destroyed, no editor, lease refused, empty batch) and the
+		// captured `files` is the last reference to a file the user asked us to
+		// try again. Clearing here instead drops it on the floor with the Retry
+		// button already gone. The arm below decides, from the OUTCOME.
 		// `fireAndForget`, which carries the handler for the same reason
 		// `Editor.svelte` does: `uploadAndInsertFiles` is `try { … } finally { … }`
 		// with no `catch`, so it cannot reject today — but that is an incidental
@@ -599,11 +624,23 @@ export function createUploadState(opts: {
 		// into a silent unhandled rejection with no status row — and the user has
 		// just clicked Retry, so "nothing happened" is the worst possible symptom.
 		fireAndForget(
-			uploadAndInsertFiles(files).then(() => {
-				// Armed, so the row has served its purpose — and a batch that
-				// failed again has already written a fresh retryable row, whose
-				// `failedFiles` this must not clear.
-				if (failedFiles === files) clearImageStatus();
+			uploadAndInsertFiles(files).then((outcome) => {
+				// ONLY `done` clears, and the two other outcomes must leave the
+				// row standing for OPPOSITE reasons. `refused` has just written
+				// a message saying why the retry could not run, and clearing
+				// removes the explanation; `abandoned` wrote nothing at all, and
+				// clearing leaves the user with the Retry button gone and no
+				// reason why. `done` covers a success AND a fresh retryable row,
+				// and both have already replaced the row this would have
+				// cleared.
+				//
+				// An earlier version compared the captured array identity
+				// (`failedFiles === files`) instead, which cannot answer that:
+				// a refusal REPORTS and leaves `failedFiles` pointing at the
+				// same array, so the caller read it as 'finished' and cleared
+				// the row, the message and the Retry button one microtask
+				// after writing them.
+				if (outcome === 'done') clearImageStatus();
 			})
 		);
 	}

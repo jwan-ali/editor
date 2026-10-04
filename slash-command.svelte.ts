@@ -605,10 +605,12 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 				items: ({ query }) => filterCommands(this.options.commands, query),
 				render: () => {
 					// Rendered once per editor; the object below runs per popup
-					// open/close, so the popup element and props must reset in
-					// onStart/onExit while the `$state` survives across opens.
+					// open/close, so the mounted component and props must reset in
+					// onStart/onExit while the `$state` survives across opens. The popup ELEMENT
+					// is not retained: `mountPopup` creates it, hands it to the plugin's own
+					// `mount` (which appends it) and to `mount()`, and `removeFloating` plus
+					// `component` are what `onExit` needs to put it back.
 					let props: SuggestionProps<SlashCommandItem> | undefined;
-					let popup: HTMLElement | undefined;
 					let component: ReturnType<typeof mount> | undefined;
 					let removeFloating: (() => void) | undefined;
 					let lastQuery = '';
@@ -626,6 +628,73 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 						}
 					});
 
+					/**
+					 * Create the floating element and mount the list — ONCE, and only once there
+					 * is something to show.
+					 *
+					 * `@tiptap/suggestion` builds every props object with
+					 * `items: initialItems ?? []`, and `minQueryLength` defaults to 0, so
+					 * `willFetch` is true and the lifecycle for a single keystroke is FOUR calls:
+					 * `onStart(items: [], loading: true)`, then `onUpdate(items: [],
+					 * loading: true)`, then — after the plugin's `await items(...)`, which defers
+					 * even a SYNCHRONOUS items function by a microtask — `onUpdate(items: real,
+					 * loading: false)`.
+					 *
+					 * Mounting on the first call painted `.sc-empty` ("No matching commands — press
+					 * Esc to dismiss") for a palette that has thirteen matches, and fed that same
+					 * false sentence to the always-mounted `aria-atomic` region, which then
+					 * announced the real count a moment later: two announcements per keystroke, the
+					 * first one wrong — the exact failure `docs/details/editor-accessibility.md`'s
+					 * "keep selection state out of an `aria-atomic` region" rule exists to prevent,
+					 * arriving through the one channel that rule cannot fence.
+					 *
+					 * The empty frame reaches the DOM rather than being coalesced away: Svelte
+					 * flushes on a real `queueMicrotask` and the suggestion continuation's
+					 * microtask is queued after that flush. Verified against the installed
+					 * `@tiptap/suggestion@3.30.1`, whose `abortController` starts `null` — so the
+					 * first `fetch` is NOT short-circuited as `aborted`, which is the door a
+					 * "the await resolves synchronously" reading would have gone through.
+					 *
+					 * Gating on `loading` is the EXACT question rather than a heuristic: `!loading`
+					 * is true exactly when the item list is settled, including the genuinely-empty
+					 * result (a query matching nothing, or an `items` function that threw) — where
+					 * `.sc-empty` is the CORRECT thing to paint. A delay or a microtask hop would
+					 * be a second answer to a question the plugin already answers.
+					 *
+					 * `props` is read at call time, so the deferred mount floats against the
+					 * settled props: `createMount` closes over `getReferenceRect`, and every props
+					 * object carries a fresh one.
+					 */
+					function mountPopup(): void {
+						if (component || !props) return;
+						// The plugin appends the element to document.body and floats it at
+						// the caret — mount the Svelte component after so its effects run
+						// against a connected element.
+						const el = document.createElement('div');
+						// The class is what puts the popup INSIDE the
+						// `tokens.css` custom-property scope: the z-index
+						// below is a `var(--ed-z-slash)`, and the token is
+						// declared on `.tiptap-wrap, .sc-pop, …` —
+						// the unclassed wrapper was the popup's PARENT of
+						// `.sc-pop`, so the var() never resolved and every
+						// host's own `--ed-z-slash` was silently ignored
+						// (the fallback 50 always won). A class beats an
+						// inline fallback here because the z-index stays
+						// inline: the wrapper is created before the Svelte
+						// component's scoped CSS is attached to the document.
+						el.className = 'sc-portal';
+						el.style.zIndex = SLASH_POPUP_Z_INDEX;
+						// Per-instance dark theme: the popup sits on body,
+						// outside the wrap's [data-ed-theme] subtree.
+						try {
+							syncPortalTheme(props.editor.view.dom as Element | null, el);
+						} catch {
+							// Detached view — light fallback.
+						}
+						removeFloating = props.mount(el);
+						component = mount(SlashCommandList, { target: el, props: { state } });
+					}
+
 					return {
 						onStart: (suggestionProps) => {
 							props = suggestionProps;
@@ -640,32 +709,10 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// which is why the two structures coexist.
 							popupStates.set(suggestionProps.editor, state);
 							lastQuery = suggestionProps.query;
-							// The plugin appends `popup` to document.body and floats
-							// it at the caret — mount the Svelte component after so
-							// its effects run against a connected element.
-							popup = document.createElement('div');
-							// The class is what puts the popup INSIDE the
-							// `tokens.css` custom-property scope: the z-index
-							// below is a `var(--ed-z-slash)`, and the token is
-							// declared on `.tiptap-wrap, .sc-pop, …` — the
-							// unclassed wrapper was the popup's PARENT of
-							// `.sc-pop`, so the var() never resolved and every
-							// host's own `--ed-z-slash` was silently ignored
-							// (the fallback 50 always won). A class beats an
-							// inline fallback here because the z-index stays
-							// inline: the wrapper is created before the Svelte
-							// component's scoped CSS is attached to the document.
-							popup.className = 'sc-portal';
-							popup.style.zIndex = SLASH_POPUP_Z_INDEX;
-							// Per-instance dark theme: the popup sits on body,
-							// outside the wrap's [data-ed-theme] subtree.
-							try {
-								syncPortalTheme(suggestionProps.editor.view.dom as Element | null, popup);
-							} catch {
-								// Detached view — light fallback.
-							}
-							removeFloating = suggestionProps.mount(popup);
-							component = mount(SlashCommandList, { target: popup, props: { state } });
+							// Deferred while the item list is still resolving — see
+							// `mountPopup`. Nothing is rendered in the meantime, so
+							// there is no frame in which the popup exists empty.
+							if (!suggestionProps.loading) mountPopup();
 						},
 						onUpdate: (suggestionProps) => {
 							props = suggestionProps;
@@ -684,6 +731,12 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							) {
 								setSelectedIndex(state, firstSelectable(state));
 							}
+							// The settling edge: `onStart` deferred the mount, and
+							// this is where the list becomes paintable. `items` is
+							// written ABOVE, so the first painted frame already
+							// holds the settled list rather than an empty one
+							// repainted a tick later.
+							if (!suggestionProps.loading) mountPopup();
 						},
 						onExit: () => {
 							if (props?.editor) popupStates.delete(props.editor);
@@ -698,7 +751,6 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								unmount(component);
 								component = undefined;
 							}
-							popup = undefined;
 							props = undefined;
 						},
 						onKeyDown: ({ event, view }) => {

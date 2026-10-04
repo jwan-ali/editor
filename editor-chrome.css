@@ -642,36 +642,6 @@ button.ed-linkcard-act.ed-danger {
    `role="progressbar"` on the element, so the shape is not the only thing a
    screen reader gets — see the markup's note on why the indeterminate form
    omits `aria-valuenow` rather than reporting 0. */
-/* The readonly view page's single affordance row. Sits at the same sticky
-   offset as the edit-mode toolbar and shares its shape, so a host that styles
-   one has the other to think about — and because the view page has NO toolbar,
-   this is the only chrome the reader sees.
-   `.ed-sr-only` inside it is the live region, which is why the row exists at
-   all rather than the status living on the button: the button's own
-   `aria-label` is the ACTION, and the outcome needs its own always-mounted
-   region (see `Editor.svelte`).
-
-   `top` reads `--ed-header-h`, like `.ed-tb` above. It was `0`, while the
-   comment here claimed parity with the toolbar — a comment stating an invariant
-   the code did not hold. The consequence was real and reachable on the only
-   shipped consumer that renders this row: `kb/[slug]/+page.svelte` passes
-   `headerHeight={56}` under a `sticky top-0 z-50` NavHeader, so the viewbar
-   stuck to the viewport top at `--ed-z-toolbar` (20) and slid UNDER the header
-   as the reader scrolled — the one affordance the view page has, disappearing
-   behind the chrome above it. */
-.ed-viewbar {
-	position: sticky;
-	top: var(--ed-header-h, 0px);
-	z-index: var(--ed-z-toolbar, 20);
-	display: flex;
-	align-items: center;
-	gap: var(--ed-gap);
-	padding: 0.375rem 0.5rem;
-	background: var(--ed-popover-bg, #ffffff);
-	border: 1px solid var(--ed-border);
-	border-radius: var(--ed-radius-lg);
-	box-shadow: var(--ed-shadow-sm);
-}
 .ed-imgbar {
 	/* 0.5rem: a bar thin enough to read as chrome beside 0.75rem text, and
 	   thick enough to have a visible fill at 1×. */

@@ -85,6 +85,67 @@ describe('computeHandles', () => {
 		expect(next[0].index).toBe(4);
 		expect(next[1].index).toBe(1);
 	});
+
+	it('recomputes when the CELL MOVES without changing row/column', () => {
+		// The hysteresis fast path used to test the indices alone, so it returned
+		// `prev` here — and the caller positions TWO surfaces from this array's
+		// inputs: the `.tbl-handle` buttons from these x/y, and the `.tbl-preview`
+		// band from `targetBandRect`, which re-reads the row's own rect on the next
+		// line. Same cell, moved 40px down (an image above the table finished
+		// loading): the band followed, the handles did not, and the handle no
+		// longer sat on the row it names.
+		const before = { row: 2, col: 3, rect: CELL_RECT(150, 120) };
+		const after = { row: 2, col: 3, rect: CELL_RECT(150, 160) };
+		const prev = computeHandles([], before, tableRect);
+		const next = computeHandles(prev, after, tableRect);
+		expect(next).not.toBe(prev);
+		expect(next[0].y).toBe(170); // the NEW cell vertical center
+		expect(next[1].x).toBe(175); // column midpoint moved with it
+	});
+
+	it('recomputes when the CELL RESIZES without changing row/column', () => {
+		// The keyboard-only twin of the case above, and the one with no pointer and
+		// no scroll/resize event anywhere in it: type inside the cell the caret is
+		// in, the row grows, every keystroke is a `selectionUpdate`, both rects are
+		// re-read (which is the only reason the caller pays for them) — and the
+		// index-only test passed.
+		const prev = computeHandles([], { row: 2, col: 3, rect: CELL_RECT(150, 120) }, tableRect);
+		const grown = {
+			row: 2,
+			col: 3,
+			rect: { ...CELL_RECT(150, 120), bottom: 220, height: 100 } as DOMRect
+		};
+		const next = computeHandles(prev, grown, tableRect);
+		expect(next).not.toBe(prev);
+		expect(next[0].y).toBe(170); // midpoint of 120…220
+	});
+
+	it('still reuses the array when NOTHING moved', () => {
+		// The non-vacuity half of the two cases above: a geometry test that always
+		// recomputes would satisfy both of them and reintroduce the re-render the
+		// identity optimisation exists to prevent (every pointermove within one cell
+		// allocating a fresh array, and the caller's compare-guarded writer seeing a
+		// new value for an unmoved handle).
+		const cell = { row: 2, col: 3, rect: CELL_RECT(150, 120) };
+		const prev = computeHandles([], cell, tableRect);
+		expect(computeHandles(prev, cell, tableRect)).toBe(prev);
+		expect(computeHandles(computeHandles(prev, cell, tableRect), cell, tableRect)).toBe(prev);
+	});
+
+	it('recomputes when only the TABLE rect changes', () => {
+		// The other half of the geometry. The four coordinates come from two
+		// different rects — `row.x` and `col.y` from `tableRect`, `row.y` and
+		// `col.x` from the cell — so a test that only ever varied the cell would
+		// pass against an implementation that consulted half of it. Holding the cell
+		// fixed and moving the table is the only way to reach those two.
+		const cell = { row: 2, col: 3, rect: CELL_RECT(150, 120) };
+		const prev = computeHandles([], cell, tableRect);
+		const next = computeHandles(prev, cell, CELL_RECT(100, 180));
+		expect(next).not.toBe(prev);
+		expect(next[0].x).toBe(100); // table left edge, unchanged here…
+		expect(next[0].y).toBe(130); // …but the cell midpoint is what moved it on
+		expect(next[1].y).toBe(180); // the TABLE top edge is the column's anchor
+	});
 });
 
 describe('pointerToCell', () => {

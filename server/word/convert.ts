@@ -129,6 +129,87 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
 	});
 }
 
+/**
+ * Reject an over-large archive from its TRAILER, before anything parses it.
+ *
+ * `MAX_DOCX_ENTRIES` used to be enforced by `assertDocxArchiveSize`, which runs on
+ * `Object.values(archive.files)` — i.e. AFTER `JSZip.loadAsync` has walked the whole
+ * central directory, allocated a `ZipEntry` per record and seeked a local header for
+ * each one. The guard was real and the ordering defeated it: a STORE-only archive
+ * needs 46 bytes of central-directory record plus a one-character name per entry, so
+ * roughly 1.15 M entries fit inside the 50 MB `MAX_DOCX_BYTES` this function's caller
+ * already accepts. Measured on the real `loadAsync`: 200 000 entries in a 16.3 MB zip
+ * cost 678 ms and **+244 MB of heap**, which extrapolates to ~1.3 GB for one request
+ * before a single module guard ran.
+ *
+ * The End-Of-Central-Directory record is the last 22 bytes of the file and carries the
+ * entry count at offset 10, so the answer costs three `readUInt16LE` calls and no
+ * allocation. That is the whole reason this is a separate pass rather than a stricter
+ * jszip option: jszip 3.10 has no `maxFiles`, and a streaming reader that could abort
+ * mid-parse is a much larger change than reading 22 bytes.
+ *
+ * **The zip64 branch is not optional.** A writer that exceeds either 16-bit field
+ * stores `0xFFFF` there and puts the real count in the zip64 EOCD64 record, which the
+ * locator (immediately before the EOCD, signature `0x07064b50`) points at. Reading the
+ * saturated value as if it were a count would accept an archive of exactly 65 535
+ * entries — which is under `MAX_DOCX_ENTRIES` anyway, so the safe reading of a
+ * saturated field is "ask the 64-bit record", and the safe reading of a MISSING zip64
+ * record is to reject rather than assume.
+ *
+ * `assertDocxArchiveSize` stays as the post-parse backstop: this reads what the
+ * trailer CLAIMS, and a lying trailer is exactly what the streamed re-count below it
+ * exists to catch.
+ */
+export function assertDocxEntryCountFromTrailer(
+	buffer: Buffer,
+	maxEntries = MAX_DOCX_ENTRIES
+): void {
+	// 22 is the fixed EOCD size; a zip64 EOCD64 record sits BEFORE it, so a buffer
+	// with no room for both cannot be one we can reason about.
+	const EOCD_SIZE = 22;
+	const EOCD_SIGNATURE = 0x06054b50;
+	const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
+	const ZIP64_EOCD_SIGNATURE = 0x06064b50;
+	const COUNT_16_MAX = 0xffff;
+
+	if (buffer.length < EOCD_SIZE) {
+		throw new Error('Word document is not a readable ZIP archive.');
+	}
+	const eocd = buffer.length - EOCD_SIZE;
+	if (buffer.readUInt32LE(eocd) !== EOCD_SIGNATURE) {
+		// No trailer: either not a ZIP at all, or one `loadAsync` will reject. Saying
+		// so here keeps the message about the ARCHIVE rather than surfacing a parser
+		// error from three lines down.
+		throw new Error('Word document is not a readable ZIP archive.');
+	}
+	const count = buffer.readUInt16LE(eocd + 10);
+	if (count < COUNT_16_MAX) {
+		if (count > maxEntries) throw new Error('Word document contains too many entries.');
+		return;
+	}
+	// Saturated (or genuinely 65535): the real count lives in the zip64 EOCD64.
+	const locator = eocd - 20;
+	if (locator < 0 || buffer.readUInt32LE(locator) !== ZIP64_LOCATOR_SIGNATURE) {
+		// 65535 is under any sane cap, but a saturated field with no zip64 record
+		// behind it is malformed — and accepting it would be accepting a trailer we
+		// cannot read.
+		throw new Error('Word document is not a readable ZIP archive.');
+	}
+	const zip64Offset = Number(buffer.readBigUInt64LE(locator + 8));
+	if (
+		!Number.isSafeInteger(zip64Offset) ||
+		zip64Offset < 0 ||
+		zip64Offset + 56 > buffer.length ||
+		buffer.readUInt32LE(zip64Offset) !== ZIP64_EOCD_SIGNATURE
+	) {
+		throw new Error('Word document is not a readable ZIP archive.');
+	}
+	// The 64-bit entry count is a BigInt: it can exceed Number.MAX_SAFE_INTEGER, and
+	// a lossy read is precisely the sort of value this pass must not act on.
+	const wide = buffer.readBigUInt64LE(zip64Offset + 32);
+	if (wide > BigInt(maxEntries)) throw new Error('Word document contains too many entries.');
+}
+
 /** Exported for the same reason as the caps above: this is the 40-line ZIP
  * guard, and its own ceiling argument is what makes each of its three failure
  * branches reachable in a test without building a 200 MB archive. */
@@ -216,6 +297,11 @@ export async function docxToPageContent(
 	if (buffer.length > MAX_DOCX_BYTES) {
 		throw new Error(oversizeMessage('Word document', buffer.length, MAX_DOCX_BYTES));
 	}
+	// BEFORE the parse — see `assertDocxEntryCountFromTrailer`. The 50 MB byte cap
+	// above is not a substitute: it bounds the COMPRESSED size, and a STORE-only
+	// archive gets ~1.15 M entries inside it, each of which costs a `ZipEntry`
+	// before any module guard has run.
+	assertDocxEntryCountFromTrailer(buffer);
 	const archive = await JSZip.loadAsync(buffer);
 	const entries = Object.values(archive.files);
 	await assertDocxArchiveSize(entries);

@@ -30,6 +30,7 @@ import {
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from '../roving';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { createHoverTracker } from './hover';
+import { createCaretTick } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
 import { fireAndForget } from './defer';
 import { createLatch, createTimeout } from './defer';
@@ -262,6 +263,15 @@ export function createContextMenuState(opts: {
 	// fails). The close funnel reads it to decide whether a close that did not
 	// come from a keydown has to hand the caret back.
 	let bubbleFocused = false;
+	/**
+	 * The per-transaction counter the floating surface's editor-reading deriveds
+	 * depend on — see `caret-tick.svelte.ts` for why an accident was not enough.
+	 * Owned here rather than in the shell because this store is its only consumer,
+	 * and `mount-editor.ts` already holds a `bubble` handle, so wiring it is one call
+	 * inside the refresh it already runs.
+	 */
+	const caretTick = createCaretTick();
+
 	// Teardown latch, declared with the rest of the module state rather than
 	// next to the refresh coalescer below: `announce` reads it, and a
 	// TDZ-looking reference 200 lines above its declaration reads as one.
@@ -1171,6 +1181,17 @@ export function createContextMenuState(opts: {
 		get liveMessage() {
 			return liveMessage;
 		},
+		/**
+		 * The per-transaction counter. Read inside a `$derived` to make that
+		 * derivation re-run when the caret moves — see `caret-tick.svelte.ts`.
+		 * `ContextBubble`'s `tableActions` and `headerState` both need it.
+		 */
+		get caretTick() {
+			return caretTick.tick;
+		},
+		bumpCaretTick() {
+			caretTick.bump();
+		},
 		announce,
 		get contextMenu() {
 			return contextMenu;
@@ -1324,6 +1345,7 @@ export function createContextMenuState(opts: {
 			// tracker is an `internals` seam, so the public entry point should
 			// be the exercised one).
 			hover.destroy();
+			caretTick.destroy();
 			// LAST, through the funnel: `setMenu(null)` is what clears
 			// `contextMenu`, `activeContextEl` (a retained DOM node), the
 			// context-form FLAGS and `keepOpenForKeyboardFocus`. A hand-written

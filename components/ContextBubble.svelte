@@ -75,6 +75,15 @@
 	// and `resolveActiveEditor` reads it directly. Four other `$derived`s here
 	// call `activeEditor()` with no alias at all.
 	//
+	// That is the WHOLE of what the reactive edge is for, and it is worth being
+	// exact about what it is not: the prop tracks the INSTANCE becoming available
+	// (the tiptap chunk resolving), not the caret moving inside it. Svelte tracks a
+	// `$state` read reached through a plain function call — indirection does not
+	// break tracking — so `getEditor()` over the shell's `$state.raw` instance was
+	// already an edge. What is NOT tracked is `editor.isActive(...)`, because that
+	// reads ProseMirror, not Svelte. `bubble.caretTick` is the edge for that, and it
+	// is read in `tableActions` / `headerState` below.
+	//
 	// Both wrapped, not just `editor`: Svelte's `state_referenced_locally`
 	// diagnostic fires on EITHER prop read at top level, and it is a heuristic
 	// that does not know a function prop is already a live accessor.
@@ -94,23 +103,37 @@
 	// editor" rather than as a state snapshot. `?.` alone does not cover it —
 	// the instance is non-null then, just dead.
 	//
-	// The reactivity, and it is the same argument `TableHandles.svelte` makes
-	// for its `editor` prop: `getEditor` is a plain closure over the shell's
-	// `$state.raw` instance (`Editor.svelte:130`), and a `$derived` that reads
-	// through a plain function is not tracking the value behind it. So these
-	// two deriveds evaluate against `null` on first render and only recompute
-	// when `bubble.contextMenu` / `readonly` / `menus` move. It self-heals
-	// today only because every caret move that could change the answer also
-	// rewrites `contextMenu` — an accident of the dependency set rather than a
-	// property of the code, and the panel-focus seam's whole argument is that
-	// "it happens to work" is not a contract. The reactive edge is the raw
-	// VALUE; the getter stays as the fallback for a host that passes neither,
-	// which is what `TableHandles.activeEditor` already models.
-	const tableActions = $derived(
-		!readonly && bubble.contextMenu?.type === 'text' && (activeEditor()?.isActive('table') ?? false)
+	// `bubble.caretTick` is read here, and discarded, and that is the point: it is
+	// the reactive edge for an editor read that no `$state` participates in.
+	// `editor.isActive('table')` is an IMPERATIVE read of ProseMirror state, so a
+	// `$derived` recomputes only when something it tracks changes — and nothing in
+	// Svelte's graph changes when the caret does.
+	//
+	// What carried it before was an accident: every caret move that could change
+	// the answer also rewrote `bubble.contextMenu`, dragging these along. That
+	// stopped being true in two reachable ways, both of which leave a stale answer
+	// here — the table section appears/disappears wrongly, and the header toggles
+	// below carry an `aria-pressed` describing a row the caret has left:
+	//
+	//  - `sameContextMenu` skips the `contextMenu` write whenever x/y/below/href/
+	//    src/selFrom/selTo are all unchanged, so a caret move inside one visual
+	//    line does not rewrite it;
+	//  - an anchor (link/image) bubble has no selection at all, so nothing about a
+	//    transaction touches its `contextMenu` while it is open.
+	//
+	// See `state/caret-tick.svelte.ts`, which is bumped from the editor's own
+	// per-transaction refresh so this cannot lag a frame behind the toolbar.
+	const tableActions = $derived.by(() => {
+		// Inside the body, deliberately: a `void bubble.caretTick` at component
+		// scope would be an EAGER read (which is what `state_referenced_locally`
+		// warns about), and an eager read registers no dependency.
+		void bubble.caretTick;
+		return !readonly &&
+			bubble.contextMenu?.type === 'text' &&
+			(activeEditor()?.isActive('table') ?? false)
 			? resolveMenuActions('table', false, menus)
-			: []
-	);
+			: [];
+	});
 	const isLink = $derived(bubble.contextMenu?.type === 'link');
 	const isImage = $derived(bubble.contextMenu?.type === 'image');
 
@@ -391,6 +414,10 @@
 	 * than a misleading `false`.
 	 */
 	const headerState = $derived.by(() => {
+		// Same edge, same reason as `tableActions` above — and this one walks the
+		// caret row's cells, so a stale read is a stale `aria-pressed` on every
+		// header toggle at once.
+		void bubble.caretTick;
 		if (!tableActions.length) return null;
 		const ed = activeEditor();
 		return ed ? caretHeaderPressedState(ed) : null;

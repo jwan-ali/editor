@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	applyLink,
+	isFetchableImageUrl,
 	isHttpOrRootRelativeUrl,
 	isSafeHref,
 	normalizeUrl,
@@ -553,5 +554,46 @@ describe('a spaced filename is left verbatim, not space-stripped', () => {
 		expect(normalizeUrl('notes.md')).toBe('notes.md');
 		expect(normalizeUrl('my notes/page')).toBe('my notes/page');
 		expect(normalizeUrl('example.com/a b')).toBe('https://example.com/ab');
+	});
+});
+
+/**
+ * An `<img>` may not carry a same-page anchor.
+ *
+ * `#anchor` is the right href for a jump link and the wrong `src` for an image:
+ * `<img src="#x">` resolves against the document URL exactly as `<img src="">`
+ * does, so the browser fetches the current page and tries to decode it as an image.
+ * `extensions.ts` states that rule for the empty case; a fragment is the same
+ * request spelled differently.
+ *
+ * Both image gates route through `isFetchableImageUrl`, and the LINK gate keeps the
+ * `#` — so this is the pair that pins the split rather than one side of it.
+ */
+describe('isFetchableImageUrl', () => {
+	it('accepts the relative shapes that resolve same-origin', () => {
+		for (const src of ['/uploads/a.png', './icon.png', '../icon.png', 'https://cdn/x.png']) {
+			expect(isFetchableImageUrl(src), src).toBe(true);
+		}
+	});
+
+	it('rejects a same-page anchor', () => {
+		expect(isFetchableImageUrl('#x')).toBe(false);
+		expect(isFetchableImageUrl('#')).toBe(false);
+		// …after the parser view, so the padded and control-character spellings the
+		// rest of this module works on are covered too.
+		expect(isFetchableImageUrl('  #x  ')).toBe(false);
+		expect(isFetchableImageUrl('#\tjavascript:alert(1)')).toBe(false);
+	});
+
+	it('still rejects the shapes the link gate also rejects', () => {
+		for (const src of ['javascript:alert(1)', '//evil.example/x', 'data:image/png;base64,AA']) {
+			expect(isFetchableImageUrl(src), src).toBe(false);
+		}
+	});
+
+	it('leaves the LINK gate with its anchor allowance', () => {
+		// The negative half, and the reason this is a separate predicate rather than
+		// a tightening of the shared prefix list: `#id` is correct for a jump link.
+		expect(isSafeHref('#section')).toBe(true);
 	});
 });

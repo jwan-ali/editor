@@ -143,25 +143,28 @@ describe('the toolbar wrap in editor-chrome.css', () => {
 });
 
 /**
- * The two STICKY chrome rows share one offset, and this is the fence for it.
+ * The one STICKY chrome row starts where the host's chrome ends, and this is the
+ * fence for it.
  *
- * `.ed-tb` (the edit-mode toolbar) and `.ed-viewbar` (the readonly view page's
- * single affordance row) both stick to the top and both claim the same offset in
- * their comments. `.ed-viewbar` said `top: 0` while the comment above it said
- * "sits at the same sticky offset as the edit-mode toolbar" — a comment stating
- * an invariant the code does not hold.
+ * `.ed-tb` (the edit-mode toolbar) is the module's only sticky row. It USED to
+ * have a twin — `.ed-viewbar`, the readonly view page's own affordance row — and
+ * the fence for that pair caught a real, shipped failure: `.ed-viewbar` said
+ * `top: 0` while the comment above it claimed "sits at the same sticky offset as
+ * the edit-mode toolbar", so on `kb/[slug]/+page.svelte` (which passes
+ * `headerHeight={56}` under a `sticky top-0 z-50` NavHeader) the row stuck to the
+ * viewport top and slid UNDER the header as the reader scrolled — the one
+ * affordance the view page had, disappearing behind the chrome above it.
  *
- * The consequence was reachable on the only shipped consumer that renders the
- * viewbar: `kb/[slug]/+page.svelte` passes `headerHeight={56}` under a `sticky
- * top-0 z-50` NavHeader, so the row stuck to the viewport top at
- * `--ed-z-toolbar` (20) and slid UNDER the header as the reader scrolled. The
- * one affordance the view page has, disappearing behind the chrome above it.
+ * The twin is gone (the view page's export control belongs to the HOST's chrome,
+ * which already owns one), so the pair has collapsed to a single row — but the
+ * defect class did not go with it: a bare `0` here is the same bug waiting for
+ * the next sticky surface, and the toolbar is still shipped and still sticky.
  *
- * Derived rather than pinned to a literal, because the invariant is "the same
- * expression", not "the value `var(--ed-header-h, 0px)`" — a host that stacks
- * three bars still wants all three rows to agree about where they start.
+ * Derived rather than pinned to a literal, because the invariant is "the header
+ * token", not "the value `var(--ed-header-h, 0px)`" — a host that stacks three
+ * bars still wants the row to start below all of them.
  */
-describe('the sticky chrome rows share one offset', () => {
+describe('the sticky chrome row starts below the host chrome', () => {
 	function stickyTop(selector: string): string | null {
 		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/editor-chrome.css'), 'utf8');
 		const rule = new RegExp(`\\.${selector}\\s*\\{([^}]*)\\}`).exec(css);
@@ -169,22 +172,22 @@ describe('the sticky chrome rows share one offset', () => {
 		return /\btop:\s*([^;]+);/.exec(rule[1])?.[1].trim() ?? null;
 	}
 
-	it('pins both rows to the same `top` expression', () => {
+	it('reads --ed-header-h rather than a bare 0', () => {
 		const toolbar = stickyTop('ed-tb');
-		const viewbar = stickyTop('ed-viewbar');
 		expect(toolbar).not.toBeNull();
-		expect(viewbar).not.toBeNull();
-		expect(viewbar).toBe(toolbar);
-		// …and it is the HEADER token rather than a bare `0`: a bare zero is what
-		// made the row disappear under a host's own sticky chrome.
-		expect(viewbar).toMatch(/--ed-header-h/);
+		// The `0px` FALLBACK is only the portable default: `--ed-header-h` is set by
+		// `Editor.svelte` from its `headerHeight` prop. Asserting the token is
+		// present is asserting the host still owns the number.
+		expect(toolbar).toMatch(/var\(--ed-header-h,\s*0px\)/);
 	});
 
-	it('keeps the host override reachable (the host decides the height)', () => {
-		// `--ed-header-h` is set by `Editor.svelte` from its `headerHeight` prop, so
-		// the `0px` fallback is only the portable default. Asserting the token is
-		// present is asserting the host still owns the number.
-		expect(stickyTop('ed-viewbar')).toMatch(/var\(--ed-header-h,\s*0px\)/);
+	it('is the ONLY sticky row, so the pair invariant cannot rot back in', () => {
+		// A second sticky surface is a legitimate addition — but it inherits this
+		// obligation, and the way it used to be missed was a sibling rule disagreeing
+		// with its own comment. Naming the count makes the next one a deliberate edit.
+		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/editor-chrome.css'), 'utf8');
+		const sticky = [...css.matchAll(/\.([\w-]+)\s*\{[^}]*position:\s*sticky/g)].map((m) => m[1]);
+		expect([...new Set(sticky)]).toEqual(['ed-tb']);
 	});
 });
 

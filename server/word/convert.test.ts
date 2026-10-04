@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
 	MAX_DOCX_BYTES,
 	MAX_DOCX_CONTENT_BYTES,
@@ -13,6 +14,7 @@ import {
 	MAX_DOCX_UNCOMPRESSED_BYTES,
 	WORD_TITLE_MAX,
 	assertDocxArchiveSize,
+	assertDocxEntryCountFromTrailer,
 	docxToPageContent,
 	sumDocxUncompressedBytes,
 	truncateWordTitle,
@@ -337,5 +339,122 @@ describe('DOCX export past-cap degradation', () => {
 			const buf = await pageContentToDocx(JSON.stringify(bad), 'T');
 			expect(buf.length).toBe(19782);
 		}
+	});
+});
+
+/**
+ * The trailer pre-check, which is the only guard that runs BEFORE anything parses.
+ *
+ * `assertDocxArchiveSize` enforces the same cap and is the more thorough guard (it
+ * re-counts through `internalStream`, so a lying header cannot slip past) — but it
+ * runs on `Object.values(archive.files)`, which means `JSZip.loadAsync` has already
+ * walked the central directory and allocated a `ZipEntry` per record. A STORE-only
+ * archive needs 46 bytes plus a one-character name per entry, so ~1.15 M of them fit
+ * inside the 50 MB compressed cap; measured, 200 000 entries cost +244 MB of heap.
+ *
+ * These are built by hand rather than with jszip, because jszip is the thing being
+ * kept off the path: an archive jszip would refuse to write is exactly the one worth
+ * asserting against.
+ */
+describe('assertDocxEntryCountFromTrailer', () => {
+	const EOCD_SIGNATURE = 0x06054b50;
+	const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
+	const ZIP64_EOCD_SIGNATURE = 0x06064b50;
+
+	/** A minimal trailer declaring `count` entries, no zip64. */
+	function trailer(count: number): Buffer {
+		const b = Buffer.alloc(22);
+		b.writeUInt32LE(EOCD_SIGNATURE, 0);
+		b.writeUInt16LE(count, 10);
+		return b;
+	}
+
+	/**
+	 * Trailer whose 16-bit field is saturated, backed by a real zip64 EOCD64.
+	 *
+	 * Laid out in FILE order, which is what the reader assumes: the zip64 EOCD64
+	 * record, then its locator, then the EOCD — and the EOCD must be the LAST 22
+	 * bytes, because that is where the reader looks for it. The first version of
+	 * this fixture put the EOCD at the front, which is a buffer the reader
+	 * correctly refuses.
+	 */
+	function zip64Trailer(wideCount: bigint, locatorTarget = 0): Buffer {
+		const ZIP64_EOCD_SIZE = 56;
+		const LOCATOR_SIZE = 20;
+		const EOCD_SIZE = 22;
+		const b = Buffer.alloc(ZIP64_EOCD_SIZE + LOCATOR_SIZE + EOCD_SIZE);
+		const zip64 = 0;
+		const locator = ZIP64_EOCD_SIZE;
+		const eocd = ZIP64_EOCD_SIZE + LOCATOR_SIZE;
+		b.writeUInt32LE(ZIP64_EOCD_SIGNATURE, zip64);
+		b.writeBigUInt64LE(wideCount, zip64 + 32);
+		b.writeUInt32LE(ZIP64_LOCATOR_SIGNATURE, locator);
+		b.writeBigUInt64LE(BigInt(locatorTarget), locator + 8);
+		b.writeUInt32LE(EOCD_SIGNATURE, eocd);
+		b.writeUInt16LE(0xffff, eocd + 10);
+		return b;
+	}
+
+	it('accepts a count under the cap and rejects one over it', () => {
+		expect(() => assertDocxEntryCountFromTrailer(trailer(9_999), 10_000)).not.toThrow();
+		expect(() => assertDocxEntryCountFromTrailer(trailer(10_001), 10_000)).toThrow(
+			/too many entries/
+		);
+	});
+
+	it('reads the zip64 record when the 16-bit field is saturated', () => {
+		// The trap: reading `0xffff` as a count would accept an archive of 65 535
+		// entries. Under the shipped cap that passes anyway, so the fence has to use
+		// a cap low enough for the two readings to disagree.
+		expect(() => assertDocxEntryCountFromTrailer(zip64Trailer(9_999n), 10_000)).not.toThrow();
+		expect(() => assertDocxEntryCountFromTrailer(zip64Trailer(50_000n), 10_000)).toThrow(
+			/too many entries/
+		);
+	});
+
+	it('rejects a saturated field with no zip64 record behind it', () => {
+		// Accepting this would mean acting on a trailer we cannot read.
+		const b = trailer(0xffff);
+		expect(() => assertDocxEntryCountFromTrailer(b, 10_000)).toThrow(/not a readable ZIP/);
+	});
+
+	it('rejects a buffer that is not a ZIP at all', () => {
+		expect(() => assertDocxEntryCountFromTrailer(Buffer.alloc(0), 10_000)).toThrow(
+			/not a readable ZIP/
+		);
+		expect(() => assertDocxEntryCountFromTrailer(Buffer.alloc(21), 10_000)).toThrow(
+			/not a readable ZIP/
+		);
+		expect(() => assertDocxEntryCountFromTrailer(Buffer.alloc(22, 0x41), 10_000)).toThrow(
+			/not a readable ZIP/
+		);
+	});
+
+	it('rejects a zip64 locator pointing outside the buffer', () => {
+		// A hostile trailer can claim any offset it likes; the bounds check is what
+		// stops `readBigUInt64LE` from running off the end. The record it points at
+		// is also given a WRONG SIGNATURE, so this pins the bounds check rather than
+		// the signature check.
+		expect(() => assertDocxEntryCountFromTrailer(zip64Trailer(1n, 999_999), 10_000)).toThrow(
+			/not a readable ZIP/
+		);
+	});
+
+	it('rejects a locator pointing at the right place with the wrong signature', () => {
+		// The other half of the same pair: in-bounds is not sufficient.
+		const b = zip64Trailer(1n);
+		b.writeUInt32LE(0xdeadbeef, 0);
+		expect(() => assertDocxEntryCountFromTrailer(b, 10_000)).toThrow(/not a readable ZIP/);
+	});
+
+	it('runs BEFORE the parse, not after it', () => {
+		// The ordering IS the fix. A guard that runs after `loadAsync` has done the
+		// allocating cannot bound the allocating, however correct its arithmetic.
+		const src = readFileSync(resolve(import.meta.dirname, 'convert.ts'), 'utf8');
+		const trailer_ = src.indexOf('assertDocxEntryCountFromTrailer(buffer);');
+		const load = src.indexOf('JSZip.loadAsync(buffer)');
+		expect(trailer_).toBeGreaterThan(-1);
+		expect(load).toBeGreaterThan(-1);
+		expect(trailer_, 'the trailer check precedes the parse').toBeLessThan(load);
 	});
 });

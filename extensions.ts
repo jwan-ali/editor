@@ -271,7 +271,22 @@ function safeTextAlign(align: AnyExtension): AnyExtension {
 function baseExtensions(
 	parts: {
 		StarterKit: {
-			configure: (opts: { link: false; codeBlock: false; trailingNode: false }) => AnyExtension;
+			/**
+			 * The options this function sets, and NOTHING else.
+			 *
+			 * `codeBlock` is `false | Partial<CodeBlockOptions>` in
+			 * `StarterKitOptions`, and there is no `true`: leaving StarterKit's own
+			 * code block ON means OMITTING the key, which is why the call site below
+			 * passes `undefined` rather than `true`. The declared shape is therefore
+			 * `codeBlock?: false` — optional, so `undefined` is assignable, and
+			 * narrow enough that passing options by mistake is still a type error.
+			 *
+			 * Written as optionals rather than the all-literal object this used to
+			 * declare, because that was a fence on WHICH options are configured, not
+			 * on their types — and a parameter type is contravariant, so an extra
+			 * literal is exactly what made it reject the legitimate caller.
+			 */
+			configure: (opts: { link?: false; codeBlock?: false; trailingNode?: false }) => AnyExtension;
 		};
 		SafeLink: AnyExtension;
 		Image: AnyExtension;
@@ -282,13 +297,35 @@ function baseExtensions(
 		TaskList: AnyExtension;
 		TaskItem: { configure: (opts: { nested: boolean }) => AnyExtension };
 	},
-	codeBlock: AnyExtension
+	/**
+	 * The highlighting code block, or `null` when the grammar chunk was declined.
+	 *
+	 * `null` is NOT "no code block". StarterKit's own is configured OFF below and
+	 * this slot is where the replacement goes, so passing `null` would drop the
+	 * `codeBlock` node from the schema entirely — and a stored document containing
+	 * one then fails to LOAD, which is a far worse outcome than rendering it
+	 * unhighlighted. So `null` means "ask StarterKit for the plain one instead", and
+	 * the degradation is exactly: correct node, correct schema, correct editing, no
+	 * syntax colours and no language menu.
+	 */
+	codeBlock: AnyExtension | null
 ): Extensions {
 	return [
-		parts.StarterKit.configure({ link: false, codeBlock: false, trailingNode: false }),
+		parts.StarterKit.configure({
+			link: false,
+			// `undefined` = leave StarterKit's own code block enabled. `false` = turn
+			// it off, because `codeBlockHighlight` replaces it. There is no `true`;
+			// `StarterKitOptions` types this as `false | Partial<CodeBlockOptions>`.
+			codeBlock: codeBlock === null ? undefined : false,
+			trailingNode: false
+		}),
 		parts.SafeLink,
 		safeImage(parts.Image),
-		codeBlock,
+		// The slot is conditional rather than filtered, so the array shape does not
+		// depend on which extensions loaded — a filter would make the returned
+		// length a function of a content probe, which is not a thing a reader of this
+		// function can check.
+		...(codeBlock === null ? [] : [codeBlock]),
 		parts.Table,
 		safeTableCell(parts.TableCell, 'td'),
 		safeTableCell(parts.TableHeader, 'th'),
@@ -469,10 +506,59 @@ function taskListKeymap(Extension: CoreExtension): AnyExtension {
 export type ClientExtensionOpts = {
 	/** Include / slash palette (edit mode only). */
 	withSlash?: boolean;
+	/**
+	 * The document about to be loaded, for `mayHaveCodeBlock`. Omitting it — or
+	 * passing anything falsy — answers YES, the expensive and safe direction.
+	 */
+	initialContent?: string | null;
 };
+
+/**
+ * Might this stored document contain a code block? CONSERVATIVE BY DESIGN.
+ *
+ * `createClientExtensions` used to `import('./code-block-highlight')`
+ * unconditionally, which put lowlight's whole `common` bundle — 37 grammars,
+ * measured at 389 KB raw / **124 KB gzip** — on the critical path of EVERY
+ * editor mount, including a readonly view of a document with no code block in
+ * it at all. The extension's own module boundary was the only gate, and a
+ * module boundary is not a question about the content.
+ *
+ * The asymmetry decides the shape. A false POSITIVE costs a wasted chunk fetch
+ * on a document that did not need it. A false NEGATIVE costs the reader a
+ * document whose code blocks render unhighlighted and whose language menu does
+ * not exist — a functional regression, far worse than bytes. So every shape
+ * this cannot cheaply rule out answers YES:
+ *
+ *  - not a string, or empty: unknown, and `mount-editor` falls back to
+ *    `emptyDoc()` when `initialValue` does not parse — neither is visible here
+ *  - a fence of either kind, or an INDENTED block: markdown's indented-code
+ *    form has no marker, so "no fence" is not "no code block"
+ *  - the stored-JSON node type (the shape `initialValue` actually has)
+ *  - anything this cannot decide cheaply
+ */
+export function mayHaveCodeBlock(content: string | null | undefined): boolean {
+	if (typeof content !== 'string') return true;
+	const trimmed = content.trim();
+	// Empty answers YES, not no: the reader can type a code block into an empty
+	// document, and an unhighlighted one is a worse outcome than a wasted fetch.
+	if (trimmed === '') return true;
+	// The stored JSON shape: `{"type":"codeBlock","attrs":{"language":…}}`.
+	if (/"type"\s*:\s*"codeBlock"/.test(trimmed)) return true;
+	// Markdown. Fenced (``` or ~~~) and indented both, because an indented
+	// block is indistinguishable from a continuation line without parsing.
+	if (/^\s*(?:```|~~~)/m.test(trimmed)) return true;
+	if (/^(?: {4}|\t)/m.test(trimmed)) return true;
+	// The only shape left is a single line with no marker of any kind, which
+	// cannot be a code block. Longer or multi-line is NOT confidently
+	// decidable from here, so it answers yes.
+	return !/^\s*\S[^\n]*$/.test(trimmed);
+}
 
 export async function createClientExtensions(opts: ClientExtensionOpts = {}): Promise<Extensions> {
 	const { withSlash = false } = opts;
+	// Decided BEFORE the `Promise.all` below, because the decision is what keeps
+	// the grammars out of the array — asking afterwards would have loaded them.
+	const withCodeBlocks = mayHaveCodeBlock(opts.initialContent);
 
 	const [
 		core,
@@ -484,7 +570,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		{ Color },
 		{ Highlight },
 		{ FindAndReplace },
-		{ CodeBlockHighlight },
+		codeBlockMod,
 		slashMod
 	] = await Promise.all([
 		loadCore(),
@@ -496,7 +582,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 		import('@tiptap/extension-color'),
 		import('@tiptap/extension-highlight'),
 		import('@tiptap/extension-find-and-replace'),
-		import('./code-block-highlight'),
+		withCodeBlocks ? import('./code-block-highlight') : Promise.resolve(null),
 		withSlash ? import('./slash-command.svelte') : Promise.resolve(null)
 	]);
 
@@ -508,8 +594,16 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 	// code-block-highlight.ts), so nothing stays stale. Best-effort: a failed
 	// chunk never rejects into the mount (the loader resolves silently and
 	// retries on the next call).
+	//
+	// `CodeBlockHighlight` is `AnyExtension | null` — the honest shape now that
+	// `mayHaveCodeBlock` can decline the chunk. `baseExtensions` asks StarterKit
+	// for its PLAIN `CodeBlock` in that case, so the node and the schema are
+	// unchanged either way; a document that turned out to have a code block after
+	// all still loads and edits correctly, it just renders unhighlighted and has
+	// no language menu. That is the deliberate cost of the cheap probe, and
+	// `mayHaveCodeBlock` is conservative precisely to make it rare.
 	const extensions: Extensions = [
-		...baseExtensions(shared, CodeBlockHighlight),
+		...baseExtensions(shared, codeBlockMod?.CodeBlockHighlight ?? null),
 		// Markdown stays registered for `getMarkdown()` only — the form's
 		// markdown tab is a read-only source view, see frontend-conventions.
 		Markdown,

@@ -440,7 +440,14 @@ export function handleBubbleKeys(
 	}
 ): boolean {
 	if (isTypingTarget(e.target)) return false;
-	if (!opts.container) return false;
+	// NO null-container guard here, deliberately. `handleMenuKeys` documents that
+	// Escape and Tab sit ABOVE its own container check because "both close the
+	// surface, and both still work with a null container, so they must not be
+	// refused" — and a guard at this level sits above the call, so it refused both.
+	// With a null container the user pressed Escape, the bubble did not close, and
+	// `focusDocument` never reclaimed the caret. The guard was also redundant:
+	// nothing below reads `container` except `handleMenuKeys`, which already
+	// returns false for the roving keys on a null container.
 	const wasEscape = e.key === 'Escape';
 	const consumed = handleMenuKeys(e, {
 		container: opts.container,

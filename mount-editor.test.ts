@@ -72,6 +72,10 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 	document.body.appendChild(containerEl);
 	const panel = createPanelState({ getReadonly: () => false });
 	const ctx = {
+		// `bumpCaretTick` is called inside the coalesced refresh frame, so a stub
+		// without it would throw there and take the rest of the frame — the two
+		// assertions below — with it. See `state/caret-tick.svelte.ts`.
+		bumpCaretTick: vi.fn(),
 		refreshContextMenu: vi.fn(),
 		blockSelectionMenu: vi.fn(),
 		clearSelectionBlock: vi.fn(),

@@ -413,3 +413,79 @@ describe('the slash palette selects on Enter, ahead of the roving gate', () => {
 		expect(onKeyDownBody()).toContain("event.key === 'Enter' && !modified && !event.shiftKey");
 	});
 });
+
+/**
+ * The popup is not mounted until the item list has SETTLED.
+ *
+ * `@tiptap/suggestion` fills `props.items` only after its async `items` fetch
+ * resolves, and `minQueryLength` defaults to 0 — so a keystroke produces
+ * `onStart(items: [], loading: true)` and then a settling `onUpdate(items: real,
+ * loading: false)` one microtask later. Mounting on the first call painted the
+ * `.sc-empty` state for a palette with thirteen matches, and — because
+ * `SlashCommandList`'s live region is ALWAYS MOUNTED and its body is derived from
+ * `items.length` — announced "No matching commands — press Esc to dismiss" to a
+ * screen reader before announcing the real count. Two announcements per keystroke,
+ * the first one false.
+ *
+ * ## Why this is a SHAPE fence
+ *
+ * The same constraint the Enter fence above records: activating a real suggestion
+ * MOUNTS `SlashCommandList`, which renders the `@lucide/svelte` leaves this suite
+ * stubs as plain objects, and a stub object is not a mountable component. So the
+ * consequence cannot be reached from here.
+ *
+ * What makes this more than a substring check is the SECOND assertion: the mount
+ * lives in ONE named function, so "both call sites are gated" is a statement about
+ * a single site existing rather than two independent guards that can drift — the
+ * shape the module calls a shared definition not yet written.
+ *
+ * Mutation that must fail it: deleting either `if (!suggestionProps.loading)
+ * mountPopup();`, or inlining the mount back into `onStart`.
+ */
+describe('the slash palette mounts only on a settled item list', () => {
+	function source(): string {
+		return readFileSync(resolve(import.meta.dirname, 'slash-command.svelte.ts'), 'utf8');
+	}
+
+	it('has exactly ONE mount site, and it is guarded by the loading flag', () => {
+		const code = source();
+		// Comments stripped, so the prose in `mountPopup`'s docstring — which
+		// necessarily NAMES `loading: true` — cannot satisfy or break the match.
+		const stripped = code.replace(/\/\*[\s\S]*?\*\//g, '');
+		const mounts = stripped.match(/mountPopup\(\)/g) ?? [];
+		// Three: the declaration, and one call from each of `onStart` / `onUpdate`.
+		expect(mounts, 'one declaration plus one call per lifecycle hook').toHaveLength(3);
+		const decl = stripped.indexOf('function mountPopup()');
+		expect(decl, 'the mount lives in one named function').toBeGreaterThan(-1);
+		// The guard, twice — and NOT inside the mount itself, which would be the
+		// wrong place: `mountPopup` is reached from both hooks and is called
+		// precisely when the caller has already decided.
+		expect(stripped.match(/if \(!suggestionProps\.loading\) mountPopup\(\);/g) ?? []).toHaveLength(
+			2
+		);
+		// Both call sites are AFTER the declaration (they are inside the returned
+		// object), and the body in between consults nothing: the mount takes no
+		// argument, so a `loading` read inside it would have to reach back out to
+		// `suggestionProps`, which is the second-answer shape this is avoiding.
+		const body = stripped.slice(decl, decl + 900);
+		expect(body.slice(0, body.indexOf('\n\t\t\t\t\treturn {'))).not.toMatch(/loading/);
+		// And the guard reads the PLUGIN's flag, not a locally computed one: a
+		// local "did we just start" boolean is the same bug with more steps.
+		expect(code).not.toMatch(/const\s+\w*loading\w*\s*=/);
+	});
+
+	it('mounts on the SETTLING update, after the items are written', () => {
+		// Order inside `onUpdate` is load-bearing for a different reason than the
+		// guard: the mount is what makes the list paintable, so if it ran BEFORE
+		// `state.items = suggestionProps.items` the first painted frame would hold
+		// the PREVIOUS query's items (or none) and be corrected a tick later — the
+		// same flash, reached from the other side.
+		const code = source().replace(/\/\*[\s\S]*?\*\//g, '');
+		const start = code.indexOf('onUpdate: (suggestionProps) => {');
+		expect(start).toBeGreaterThan(-1);
+		const items = code.indexOf('state.items = suggestionProps.items;', start);
+		const mount = code.indexOf('if (!suggestionProps.loading) mountPopup();', start);
+		expect(items, 'onUpdate writes the items').toBeGreaterThan(start);
+		expect(mount, 'onUpdate mounts').toBeGreaterThan(items);
+	});
+});

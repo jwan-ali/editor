@@ -16,7 +16,7 @@ import type { Extensions } from '@tiptap/core';
 import { createNodeFromContent, getSchema } from '@tiptap/core';
 import { Fragment, Node, type MarkType, type NodeType, type Schema } from '@tiptap/pm/model';
 import type { JSONContent } from '@tiptap/core';
-import { hasSafeContentAttributes } from '../safe-content';
+import { MAX_CONTENT_WALK_DEPTH, hasSafeContentAttributes } from '../safe-content';
 import { MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from '../constants';
 
 let managerPromise: Promise<MarkdownManager> | null = null;
@@ -107,7 +107,16 @@ export const MAX_MARKDOWN_BYTES = MAX_IMPORT_CONTENT_BYTES;
  * blanket accept: it fixes the two shapes and leaves every other rejection in
  * place.
  */
-function normaliseForSchema(node: JSONContent, schema: Schema): JSONContent[] {
+function normaliseForSchema(node: JSONContent, schema: Schema, depth = 0): JSONContent[] {
+	// `MAX_CONTENT_WALK_DEPTH`, imported from `safe-content.ts` rather than
+	// re-declared: this walker reads the SAME untrusted shape as that module's
+	// three, so a second number here is a second answer to one question. The
+	// check runs BEFORE the recursion, which is the whole point — a cap
+	// enforced on the way back out has already paid for the stack overflow it
+	// was meant to prevent.
+	if (depth > MAX_CONTENT_WALK_DEPTH) {
+		throw new Error('Imported markdown is nested too deeply.');
+	}
 	const nodeType = nodeTypeOf(node, schema);
 	if (node.marks?.length) node.marks = normaliseMarks(node.marks, schema);
 	// An unknown node type is left alone for the validator to name, rather than
@@ -120,7 +129,7 @@ function normaliseForSchema(node: JSONContent, schema: Schema): JSONContent[] {
 		// A child can itself split, so each PIECE is placed independently: what a
 		// grandchild hoisted out of the child has to be tested against THIS node,
 		// not against the child it left.
-		for (const piece of normaliseForSchema(raw, schema)) {
+		for (const piece of normaliseForSchema(raw, schema, depth + 1)) {
 			if (accepts(nodeType, nodeTypeOf(piece, schema))) kept.push(piece);
 			else hoisted.push(piece);
 		}
@@ -390,7 +399,31 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
 	// Normalise BEFORE validating, and always — not only on a failure — so the
 	// STORED shape is the repaired one and a re-import of the same input produces
 	// the same document.
-	const parsed = manager.parse(markdown);
+	// `marked`'s own nesting limit, and the reason this try exists. It is a
+	// RECURSIVE-descent lexer: `'>'.repeat(3114)` is 3,119 bytes — about 3,300x under
+	// `MAX_MARKDOWN_BYTES` — and overflows the stack inside `marked.lexer` with a raw
+	// `RangeError`. Measured against the pinned `marked@17.0.6`, which is what
+	// `@tiptap/markdown` resolves to. Two reasons the catch is here and not only
+	// around `normaliseForSchema`:
+	//
+	//  - `marked` trips FIRST (fails around depth 3,114 where the walker below
+	//    survives to 3,281), so a cap on the walker alone would never be reached by
+	//    this input.
+	//  - a `RangeError` is not one of this module's own import failures, so it
+	//    escapes as an unclassified throw: the WordPress importer catches per-post and
+	//    logs, the .docx route returns a 400, and neither can say why.
+	//
+	// It is a `catch` on a THIRD-PARTY parse rather than a swallowed error: the
+	// cause is named (`RangeError` from a stack overflow), the message is this
+	// module's own import-failure dialect, and the `cause` is preserved for the log.
+	let parsed: JSONContent;
+	try {
+		parsed = manager.parse(markdown) as JSONContent;
+	} catch (error) {
+		throw new Error('Imported markdown could not be parsed — it is nested too deeply.', {
+			cause: error
+		});
+	}
 	const doc = (
 		parsed.content?.length
 			? { ...parsed, content: parsed.content.flatMap((n) => normaliseForSchema(n, schema)) }

@@ -868,8 +868,8 @@ describe('rect midpoint arithmetic is reached through the shared helpers', () =>
  * dimensioned rule. **That check cannot be built here, and the reason belongs in
  * the record because it is a property of this module, not of the fence.**
  *
- * The module's three stylesheets are UNSCOPED. `.ed-in`, `.ed-tb` and
- * `.ed-viewbar` name no ancestor and rely on the DOM nesting instead — which is
+ * The module's stylesheets are UNSCOPED. `.ed-in` and `.ed-tb` name no ancestor and
+ * rely on the DOM nesting instead — which is
  * the portability contract `editor-chrome.css` states at the top ("keep it at a
  * single class and let source order decide"). So "is this element inside
  * `.tiptap-wrap`?" has no answer in the selector text at all, and a prefix test

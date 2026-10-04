@@ -294,13 +294,20 @@ function pressBubbleTarget(
 	// `enabled` belongs here rather than at each caller: all three press paths
 	// want it, and the touch path lost its own copy when the resolution was
 	// extracted — a disabled config would still have opened a bubble on tap.
-	if (!deps.getMenus().enabled) return null;
+	// ONE read, and the two decisions both read THAT. `getMenus` is a live
+	// swappable getter (`types.ts` documents the swap as taking effect without a
+	// remount), so two reads can see two different configs: a host that swaps
+	// between them passes the `enabled` gate on the old object and is then gated
+	// against the new one. `bubble-actions.ts` names this exact split as the defect
+	// its own single-getter seam exists to prevent.
+	const menus = deps.getMenus();
+	if (!menus.enabled) return null;
 	const target = resolveBubbleTarget(
 		composedElementFromEvent(event),
 		opts.scoped ? deps.containerEl : null
 	);
 	if (!target) return null;
-	if (opts.requirePressSection && !sectionOpensOnPress(deps.getMenus()[target.type])) return null;
+	if (opts.requirePressSection && !sectionOpensOnPress(menus[target.type])) return null;
 	return target;
 }
 
@@ -432,7 +439,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 
 	if (!deps.isAlive() || !containerEl) return null;
 
-	const extensions = await createClientExtensions({ withSlash: !readonly });
+	// `initialValue` goes in so `mayHaveCodeBlock` can decide whether the grammar
+	// chunk is needed at all — 124 KB gzip that a document with no code block in
+	// it should never download. See `extensions.ts`.
+	const extensions = await createClientExtensions({
+		withSlash: !readonly,
+		initialContent: deps.initialValue
+	});
 	if (!deps.isAlive()) return null;
 
 	const editorOptions = buildEditorOptions(deps, extensions);
@@ -526,6 +539,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	const refreshCoalescer = createRafCoalescer();
 	function scheduleUiRefresh() {
 		refreshCoalescer.schedule(() => {
+			// FIRST, so a consumer that depends on it re-reads against the frame the
+			// rest of this block is about to produce — see `caret-tick.svelte.ts`.
+			bubble.bumpCaretTick();
 			bubble.refreshContextMenu();
 			if (!readonly) toolbar.refreshToolbar();
 		});

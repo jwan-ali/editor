@@ -45,22 +45,6 @@ export const UPLOAD_IN_FLIGHT_MESSAGE = 'An image is already uploading — wait 
  * Cancel by accident. */
 export const UPLOAD_CANCELLED_MESSAGE = 'Image upload cancelled.';
 
-/** The readonly page's copy control's accessible name, and its success line.
- *
- * Two strings rather than one because the button is a toggle of STATE, not a
- * one-shot: the name says what pressing it will do and the confirmation says
- * what happened, and collapsing them into "Copied" makes the next press
- * ambiguous for anyone who did not see the first. Both are announced — the name
- * through the button, the outcome through the row's own live region — so a
- * screen-reader user learns both without the label flickering.
- *
- * Deliberately markdown and not plain text: this editor stores and exports
- * markdown (`getMarkdown` is on the public `EditorFns` surface), so a reader who
- * wants the document out of the page wants the format it is kept in, and a
- * knowledge-base article pasted into a ticket keeps its headings and links. */
-export const COPY_MARKDOWN_LABEL = 'Copy article as Markdown';
-export const COPY_MARKDOWN_DONE = 'Article copied as Markdown.';
-
 /** The find bar's report for a completed replace-all.
  *
  * A builder rather than a literal because the count is the whole message, and the

@@ -3,17 +3,14 @@
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
-	import { COPY_MARKDOWN_DONE, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
-	import { copyText } from './clipboard';
-	import { createCopyFlash } from './state/copy-flash.svelte';
+	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import { fireAndForget } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { markPlatformReady } from './state/toolbar.svelte';
 	import { MOUNT_WAIT_FRAMES } from './placement';
-	import { editorMount, observeSize } from './menu-dom';
+	import { observeSize } from './menu-dom';
 	import { focusEditor } from './panel-focus';
 	import { createUploadState } from './state/upload.svelte';
-	import type { EditorFns } from './types';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
@@ -22,7 +19,6 @@
 	import ContextBubble from './components/ContextBubble.svelte';
 	import TooltipOverlay from './components/TooltipOverlay.svelte';
 	import PanelSwitch from './components/PanelSwitch.svelte';
-	import ReadonlyCopyBar from './components/ReadonlyCopyBar.svelte';
 	import LiveRegion from './components/LiveRegion.svelte';
 	// `tokens.css` reaches this component through the `editor.css` barrel
 	// (first, so a module can never win a cascade against a token it reads).
@@ -82,47 +78,6 @@
 	);
 
 	let loadFailed = $state(false);
-	// The `EditorFns` handoff, retained so the readonly copy control can read
-	// the document. `getMarkdown` is a live read of the instance; re-deriving the
-	// markdown path here would be a second serialization route. `$state.raw`:
-	// replaced once, on `onReady`, and read imperatively by a click handler — a
-	// deep proxy over an object of closures buys nothing and the functions close
-	// over the ProseMirror view.
-	let editorFns: EditorFns | null = $state.raw(null);
-	// Owned here rather than in the upload status row because it is a DIFFERENT
-	// row with a different lifetime: this one appears in readonly, where there is
-	// no toolbar and no upload state at all. `valueFor('copy')` rather than
-	// reading the value and comparing nothing — the store owns the ownership
-	// test. See docs/details/editor-bubbles.md.
-	const copyFlash = createCopyFlash<string>();
-	const copyStatus = $derived(copyFlash.valueFor('copy'));
-	/**
-	 * Copy the article as markdown, and say so.
-	 *
-	 * The button's name is the ACTION and the row is the OUTCOME, so the two never
-	 * fight over one string.
-	 *
-	 * A failure is not reported here. `copyText` resolves false only for a denied
-	 * clipboard permission, for which readonly has no status row and no host
-	 * callback to route to — and naming a permission the reader may not know they
-	 * denied is worse than silence. The button simply does not confirm, which is
-	 * the honest signal that nothing was copied.
-	 */
-	async function copyArticleMarkdown() {
-		const fns = editorFns;
-		if (!fns) return;
-		const markdown = fns.getMarkdown();
-		if (!markdown) return;
-		copyFlash.clear();
-		// `editorMount(editor)`, never `document.body`: the second argument is
-		// where `copyText`'s off-screen fallback textarea mounts, and inside a
-		// shadow root the body fallback would sit outside the editor's root. Every
-		// `copyText` site passes the same seam. Null-safe — `editorMount` returns
-		// null on the server, and this only runs from a click.
-		const mount = instance ? editorMount(instance.editor) : null;
-		if (!(await copyText(markdown, mount ?? document.body))) return;
-		copyFlash.flash('copy', COPY_MARKDOWN_DONE);
-	}
 	// Retry seam: the template's Retry button re-runs the mount without a full
 	// page reload, which would lose unsaved host form state. Assigned inside
 	// onMount where `cancelled` lives; a no-op before mount.
@@ -359,7 +314,6 @@
 				isAlive: () => !cancelled && epoch === mountEpoch,
 				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
 				onReady: (fns) => {
-					editorFns = fns;
 					onReady?.(fns);
 				},
 				showImageStatus: (message) => showImageStatus(message),
@@ -399,7 +353,6 @@
 			instance = null;
 			uploadState.destroy();
 			shell.destroy();
-			copyFlash.destroy();
 		};
 	});
 </script>
@@ -437,17 +390,6 @@
 			onCancel={cancelImageUpload}
 			onDismiss={dismissImageStatus}
 		/>
-	{/if}
-
-	{#if mountReadonly && ready}
-		<!-- The READONLY affordance. A view page has no toolbar and no bubble
-	     unless the pointer is over a link, so "get the document out of this
-	     page" had no route at all. A single control rather than a set: every
-	     other action on a view page belongs to the HOST (print, share, related
-	     links) and the module cannot know what they are. Copying the document is
-	     the one action that is self-evidently the editor's — it holds the
-	     document and owns its markdown representation. -->
-		<ReadonlyCopyBar status={copyStatus} oncopy={() => fireAndForget(copyArticleMarkdown())} />
 	{/if}
 
 	{#if bubble.contextMenu && menus.enabled}

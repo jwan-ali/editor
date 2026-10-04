@@ -1093,6 +1093,85 @@ describe('visible toggle state', () => {
 	});
 });
 
+/**
+ * Nothing may suppress the focus ring on the DOCUMENT surface.
+ *
+ * The ring is one rule, in `editor-chrome.css`:
+ * `.tiptap-wrap :where(button, input, select, a, [contenteditable]):focus-visible`.
+ * The element it exists for is the editor's own contenteditable — which is
+ * simultaneously `.tiptap` (tiptap writes `view.dom.className = \`tiptap …\``) and
+ * `[contenteditable]` (ProseMirror sets that attribute on the same node). So
+ * `editor-prose.css` had a rule, `.tiptap-wrap .tiptap { outline: none }`, aimed at
+ * exactly that element.
+ *
+ * It won. Both selectors are (0,2,0) — `:where()` contributes zero, and
+ * `:focus-visible` is the only class on the ring rule — `editor.css` loads prose
+ * after chrome, and the document surface rendered **no focus ring at all, in every
+ * theme**. The forced-colors twin in `editor-floating.css` is (0,3,0) and still
+ * supplied one, so high-contrast users saw a ring that everyone else did not, which
+ * is what made it survive review: the chrome file's comment at that rule states the
+ * `[contenteditable]` entry was added to fix "the module's worst focus gap", and that
+ * claim was false for the one element it was added for.
+ *
+ * ## What this fence reads, and why not more
+ *
+ * A real cascade resolver is the thing that would have caught it, and it is not
+ * buildable from source text — the sheets are UNSCOPED, so "does this rule reach the
+ * focus ring" has no answer in selector text. So the fence states the narrower
+ * invariant that is answerable and that the fix satisfies structurally: **no rule may
+ * REMOVE the outline from the surface while the surface can be focused.**
+ * `:not(:focus-visible)` makes the suppression and the focus state mutually
+ * exclusive, which is stronger than any epsilon and cannot rot back by a reordering.
+ *
+ * Two scoping decisions, each of which would otherwise report the whole module:
+ *
+ *  - `\.tiptap(?![\w-])`, not `.includes('.tiptap')` — that substring is present in
+ *    `.tiptap-wrap` and `.tiptap-editor`, so the loose form reads every chrome rule
+ *    as an offender.
+ *  - REMOVAL, not "any `outline` declaration" — the module legitimately paints
+ *    several DIFFERENT rings (`.tiptap pre:focus-visible` uses `2px` rather than the
+ *    `-2px` every other site uses, because `pre` is a scroll container and an outset
+ *    ring would clip). A fence that flagged those would be crying wolf on the first
+ *    ring somebody designed on purpose.
+ *
+ * The mutation that must fail this: dropping `:not(:focus-visible)` from
+ * `editor-prose.css`'s prose-area rule.
+ */
+describe('the document surface keeps its focus ring', () => {
+	/** Selectors that target the editor's own contenteditable. */
+	const SURFACE = /\.tiptap(?![\w-])/;
+	/** An outline declaration that takes the outline AWAY. */
+	const REMOVES_OUTLINE = /\boutline(?:-style)?\s*:\s*(?:none|0)\b/;
+
+	it('no rule removes the outline from a surface that can be focused', () => {
+		const offenders: string[] = [];
+		for (const [i, css] of CSS_FILES.entries()) {
+			// Rules only, `@media` bodies INCLUDED — deliberately. The forced-colors
+			// block is a (0,3,0) SUPPLIER of the ring, so it is where a suppression
+			// would hide best: the one place the element still has a ring.
+			for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+				const [, selector, body] = m;
+				if (!SURFACE.test(selector)) continue;
+				if (!REMOVES_OUTLINE.test(body)) continue;
+				if (/:not\(\s*:focus-visible\s*\)/.test(selector)) continue;
+				offenders.push(`CSS_FILES[${i}]  ${selector.trim()}  →  ${body.trim()}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	it('the ring rule still exists, and still covers [contenteditable]', () => {
+		// Non-vacuity, and the guard against a reader that quietly stops matching.
+		// Without this, emptying the chrome rule — or a rename that moved it — would
+		// satisfy the test above vacuously, and the surface would lose its ring in
+		// the other direction: with nothing to suppress AND nothing to paint it.
+		const chrome = readFileSync(resolve(process.cwd(), 'src/lib/editor/editor-chrome.css'), 'utf8');
+		expect(chrome).toMatch(
+			/\.tiptap-wrap\s*:where\([^)]*\[contenteditable\][^)]*\)\s*:focus-visible\s*\{[^}]*outline\s*:/
+		);
+	});
+});
+
 describe('an accessible name and the tip that describes it are one value', () => {
 	// `docs/editor.md` states the rule: never write one string twice in a tag.
 	// The counter-example it records was the table handle buttons, where

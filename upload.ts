@@ -279,9 +279,21 @@ export function pickImageFile(
  */
 export type UploadProgress = { loaded: number; total: number };
 
-/** True when the pair describes a measurable fraction (0 < total). */
-export function progressIsMeasurable(p: UploadProgress): boolean {
-	return p.total > 0;
+/**
+ * True when the pair describes a measurable fraction (0 < total).
+ *
+ * `null` is accepted and answers `false`: "there is no progress" and "the progress
+ * has no measurable total" are the same answer for every caller — a status row draws
+ * an indeterminate bar in both cases — and accepting it here is what lets
+ * `state/upload.svelte.ts`'s `uploadProgressKnown` read this field directly instead
+ * of writing `Boolean(progress) &&` in front of a `progress!`. That combination was
+ * safe only through the short-circuit: the `!` asserted rather than narrowed, so the
+ * fact that the value was non-null lived in the operator that happened to precede it
+ * rather than in a type. The parameter is WIDENED, never narrowed, so every existing
+ * caller keeps compiling.
+ */
+export function progressIsMeasurable(p: UploadProgress | null): boolean {
+	return p !== null && p.total > 0;
 }
 
 /** The percentage, or `null` when the total is unknown. */

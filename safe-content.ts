@@ -16,7 +16,7 @@
 
 import type { JSONContent } from '@tiptap/core';
 import { isSafeCssColor } from './constants';
-import { isHttpOrRootRelativeUrl, isSafeHref } from './link-url';
+import { isFetchableImageUrl, isSafeHref } from './link-url';
 
 // --- Allowlists -------------------------------------------------------------
 
@@ -58,12 +58,18 @@ export const SAFE_IMAGE_MIME_RE = new RegExp(`^image/(?:${RASTER_FORMATS})$`, 'i
 
 /**
  * The RENDER gate: an image `src` that may reach `renderHTML` as a live
- * `<img>`. `isHttpOrRootRelativeUrl` plus an inert `data:` image, which makes
+ * `<img>`. `isFetchableImageUrl` plus an inert `data:` image, which makes
  * no network request and is what the DOCX embedding path needs.
+ *
+ * The same `#anchor` exclusion as the store gate below, and this is the half that
+ * MATTERS: this predicate is what stands between a stored `#x` and a live
+ * `<img src="#x">` re-requesting the current page. Both gates route through
+ * `isFetchableImageUrl` so the two cannot disagree about the anchor — a
+ * disagreement is silent in the direction that lets the fetch through.
  */
 export function isSafeImageSource(value: string | null | undefined): boolean {
 	if (!value) return false;
-	return isHttpOrRootRelativeUrl(value) || SAFE_DATA_IMAGE_RE.test(value);
+	return isFetchableImageUrl(value) || SAFE_DATA_IMAGE_RE.test(value);
 }
 
 /**
@@ -88,8 +94,12 @@ export function isSafeImageSource(value: string | null | undefined): boolean {
  * reaches a saved page untouched.
  */
 export function isStorableImageSource(value: string | null | undefined): boolean {
-	if (!value) return false;
-	return isHttpOrRootRelativeUrl(value);
+	// `isFetchableImageUrl`, not `isHttpOrRootRelativeUrl`: the two differ by
+	// exactly the same-page anchor, and an anchor is a LINK shape. `<img src="#x">`
+	// re-requests the current page as an image, which `extensions.ts` documents for
+	// the empty-`src` case — so the stricter of the two gates was admitting the shape
+	// the other one exists to drop.
+	return isFetchableImageUrl(value);
 }
 
 // --- The walk ---------------------------------------------------------------

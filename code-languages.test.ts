@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { common, createLowlight } from 'lowlight';
 import {
 	buildLanguageOptions,
 	compareLanguageLabels,
@@ -7,40 +8,37 @@ import {
 	type LangGroup
 } from './code-languages';
 
-// The `common` bundle ids (superset of what the editor actually loads)
-// plus the three ops-y grammars registered individually in
-// code-block-highlight.ts — enough to exercise every code path.
-const LOADED = [
-	'plaintext',
-	'c',
-	'cpp',
-	'csharp',
-	'java',
-	'python',
-	'javascript',
-	'typescript',
-	'css',
-	'xml',
-	'json',
-	'yaml',
-	'sql',
-	'bash',
-	'shell',
-	'dockerfile',
-	'powershell',
-	'nginx',
-	'diff',
-	'ini',
-	'makefile',
-	'markdown',
-	'graphql',
-	'protobuf',
-	'zig'
-];
+/**
+ * The REAL registered-grammar set, not a hand-typed fixture.
+ *
+ * This was a typed list of 26 ids, and it was a THIRD list: it drifted from
+ * `code-languages.ts`'s catalog in BOTH directions at once. It carried `protobuf` and
+ * `zig`, which `lowlight` cannot load and which the catalog therefore (wrongly)
+ * listed; and it omitted `arduino` and `python-repl`, which `lowlight` CAN load and
+ * which the catalog therefore (wrongly) did not. Nothing failed, because the only
+ * fences compared the catalog to ITSELF — `LABELS` against `GROUP_OF` — and a
+ * fixture that is never checked against reality cannot report a drift it is part of.
+ *
+ * Derived from `lowlight` plus the three grammars
+ * `code-block-highlight.ts` registers lazily, so adding a grammar without cataloguing
+ * it now fails a fence instead of shipping a raw id in the "Other" bucket.
+ */
+const LAZY_EXTRAS = ['powershell', 'dockerfile', 'nginx'] as const;
+
+const REGISTERED = registeredLanguageIds();
+
+function registeredLanguageIds(): string[] {
+	// A throwaway instance over the REAL `common` bundle, rather than the editor's
+	// module singleton: this suite must not depend on `code-block-highlight.ts`'s
+	// import side effects to know what the bundle contains, and reading the bundle
+	// directly is what makes this a fence on the CATALOG rather than on the order in
+	// which two modules happened to be imported.
+	return [...new Set([...createLowlight(common).listLanguages(), ...LAZY_EXTRAS])].sort();
+}
 
 describe('buildLanguageOptions', () => {
 	it('labels catalogued ids with friendly names', () => {
-		const options = buildLanguageOptions(LOADED);
+		const options = buildLanguageOptions(REGISTERED);
 		const cpp = options.find((o) => o.value === 'cpp');
 		const csharp = options.find((o) => o.value === 'csharp');
 		expect(cpp?.label).toBe('C++');
@@ -48,14 +46,14 @@ describe('buildLanguageOptions', () => {
 	});
 
 	it('includes every loaded grammar exactly once', () => {
-		const options = buildLanguageOptions(LOADED);
+		const options = buildLanguageOptions(REGISTERED);
 		const values = options.map((o) => o.value);
 		expect(new Set(values).size).toBe(values.length);
-		for (const id of LOADED) expect(values).toContain(id);
+		for (const id of REGISTERED) expect(values).toContain(id);
 	});
 
 	it('groups options under the curated headers', () => {
-		const options = buildLanguageOptions(LOADED);
+		const options = buildLanguageOptions(REGISTERED);
 		const groups = new Set(options.map((o) => o.group));
 		expect(groups).toContain('General');
 		expect(groups).toContain('Web');
@@ -68,7 +66,7 @@ describe('buildLanguageOptions', () => {
 	});
 
 	it('emits group members contiguously so optgroup building is a single pass', () => {
-		const options = buildLanguageOptions(LOADED);
+		const options = buildLanguageOptions(REGISTERED);
 		// each group's indices must be consecutive
 		const indices = new Map<string, number[]>();
 		options.forEach(({ group }, i) => indices.set(group, [...(indices.get(group) ?? []), i]));
@@ -79,7 +77,7 @@ describe('buildLanguageOptions', () => {
 
 	it('keeps unknown loaded grammars visible under Other, sorted', () => {
 		// 'aardvark'/'zzz-custom' are not in the catalog; 'zig' is (General).
-		const options = buildLanguageOptions([...LOADED, 'zzz-custom', 'aardvark']);
+		const options = buildLanguageOptions([...REGISTERED, 'zzz-custom', 'aardvark']);
 		const other = options.filter((o) => o.group === 'Other');
 		expect(other.map((o) => o.value)).toEqual(['aardvark', 'zzz-custom']);
 	});
@@ -182,5 +180,52 @@ describe('catalog lookups do not resolve through Object.prototype', () => {
 		// The ordinary path, so the fix is shown narrow.
 		const row = buildLanguageOptions(['javascript']).find((r) => r.value === 'javascript');
 		expect(row?.label).toBe('JavaScript');
+	});
+});
+
+/**
+ * The catalog and the registry are the SAME SET.
+ *
+ * Neither direction was true, and both halves were user-visible. 21 catalogued ids
+ * (`scala`, `dart`, `haskell`, `tex`, `nim`, `zig`, `protobuf`, …) are in neither
+ * `common` nor the three lazy extras, so picking one from the menu gave a row that
+ * silently rendered unhighlighted. Two loadable grammars — `arduino` and
+ * `python-repl` — were uncatalogued, so they landed in "Other" as raw lowercase ids,
+ * in the group that exists so that nothing disappears unlabelled.
+ *
+ * The fence that would have caught it is the one that was missing. `code-languages.ts`
+ * ships two DEV warnings, and both compare the catalog to ITSELF (`LABELS` against
+ * `GROUP_OF`) — which is why they passed: the two tables were mutually complete and
+ * both were wrong about the registry. This compares against the registry.
+ */
+describe('the language catalog matches what lowlight can actually highlight', () => {
+	it('registers nothing the catalog does not label and group', () => {
+		const other = buildLanguageOptions(REGISTERED).filter((o) => o.group === 'Other');
+		expect(
+			other.map((o) => o.value),
+			'loadable grammars with no catalog entry land in "Other" as raw ids'
+		).toEqual([]);
+	});
+
+	it('catalogues nothing lowlight cannot load', () => {
+		// The other direction, and the one with the worse symptom: a menu row that
+		// cannot do what it says. `GROUP_OF` is the catalog; a raw id in it is a row
+		// the picker offers and the highlighter cannot honour.
+		const loadable = new Set(REGISTERED);
+		expect(Object.keys(GROUP_OF).filter((id) => !loadable.has(id))).toEqual([]);
+	});
+
+	it('is not vacuous — the catalog is the size we think it is', () => {
+		// A reader that quietly stops matching — `REGISTERED` emptying, `GROUP_OF`
+		// being renamed out from under it — satisfies both assertions above with
+		// `[] === []`. Forty entries is the reconciled set: 37 in `common` plus the
+		// three lazy extras.
+		expect(REGISTERED).toHaveLength(40);
+		expect(Object.keys(GROUP_OF)).toHaveLength(40);
+		// The LABEL direction, read off the built options rather than off the table:
+		// a row whose label is its own id is a row the user reads as a raw grammar
+		// name, which is the symptom the "Other" bucket exists to prevent.
+		const raw = buildLanguageOptions(REGISTERED).filter((o) => o.label === o.value);
+		expect(raw.map((o) => o.value)).toEqual([]);
 	});
 });

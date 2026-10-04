@@ -2,13 +2,16 @@
  * @vitest-environment jsdom
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import { isSafeCssColor } from './constants';
 import {
 	createClientExtensions,
 	createExportExtensions,
-	createImportExtensions
+	createImportExtensions,
+	mayHaveCodeBlock
 } from './extensions';
 
 // Keep the real slash-command module (the factory's dynamic import is what we
@@ -618,5 +621,85 @@ describe('textAlign is re-gated on the render path', () => {
 		} finally {
 			editor.destroy();
 		}
+	});
+});
+
+/**
+ * The grammar chunk is loaded only when the document can contain a code block.
+ *
+ * `import('./code-block-highlight')` used to be unconditional, which put lowlight's
+ * whole `common` bundle — 37 grammars, 389 KB raw / **124 KB gzip** — on the critical
+ * path of every editor mount, including a readonly view of a document with no code
+ * block in it.
+ *
+ * The probe is deliberately one-sided, and these cases pin that asymmetry: the
+ * POSITIVE cases are the ones that must never regress into a false negative,
+ * because a false negative drops the syntax highlighting and the language menu. Only
+ * the clearly-single-line case answers no.
+ */
+describe('mayHaveCodeBlock', () => {
+	it('finds a stored-JSON code block', () => {
+		// The shape `initialValue` actually has (`types.ts`).
+		expect(mayHaveCodeBlock('{"type":"doc","content":[{"type":"codeBlock"}]}')).toBe(true);
+		expect(mayHaveCodeBlock('{"type":"codeBlock","attrs":{"language":"ts"}}')).toBe(true);
+	});
+
+	it('finds fenced markdown, either fence character', () => {
+		expect(mayHaveCodeBlock('intro\n\n```ts\nconst a = 1;\n```\n')).toBe(true);
+		expect(mayHaveCodeBlock('~~~\nplain\n~~~\n')).toBe(true);
+		// An INDENTED fence — the fence marker does not have to be in column 0 for
+		// a list item's fenced block, and the regex allows leading whitespace for
+		// exactly that.
+		expect(mayHaveCodeBlock('- item\n\n  ```ts\n  const a = 1;\n  ```\n')).toBe(true);
+	});
+
+	it('does NOT treat inline code as a code block', () => {
+		// The negative half, and it is a real distinction rather than a gap in the
+		// probe: `` `x` `` and even ``` ```x``` ``` mid-line are INLINE code, which
+		// markdown renders as a `code` MARK on a text node — not a `codeBlock` node.
+		// Answering yes for those would fetch 124 KB of grammars for every document
+		// that mentions a variable name.
+		expect(mayHaveCodeBlock('use `const a = 1;` here')).toBe(false);
+		expect(mayHaveCodeBlock('text ```inline``` more')).toBe(false);
+	});
+
+	it('finds an INDENTED markdown code block, which has no marker', () => {
+		// The case a fence-only probe gets wrong, and the reason "no fence" cannot
+		// mean "no code block".
+		expect(mayHaveCodeBlock('intro:\n\n    const a = 1;\n')).toBe(true);
+		expect(mayHaveCodeBlock('intro:\n\tconst a = 1;\n')).toBe(true);
+	});
+
+	it('answers yes for anything it cannot decide — the expensive direction', () => {
+		expect(mayHaveCodeBlock('')).toBe(true);
+		expect(mayHaveCodeBlock('   \n  ')).toBe(true);
+		expect(mayHaveCodeBlock(null)).toBe(true);
+		expect(mayHaveCodeBlock(undefined)).toBe(true);
+		// Multi-line prose is not confidently decidable from a cheap regex.
+		expect(mayHaveCodeBlock('one\ntwo\n')).toBe(true);
+		// A non-string is not something this can inspect at all.
+		expect(mayHaveCodeBlock(42 as unknown as string)).toBe(true);
+	});
+
+	it('answers no only for a single line with no marker of any kind', () => {
+		expect(mayHaveCodeBlock('just a sentence')).toBe(false);
+		expect(mayHaveCodeBlock('  padded  ')).toBe(false);
+	});
+
+	it('is what the extension factory actually consults', () => {
+		// Otherwise the probe could be perfect and unused — which is the shape the
+		// unconditional import had.
+		const src = readFileSync(resolve(import.meta.dirname, 'extensions.ts'), 'utf8');
+		expect(src).toMatch(/withCodeBlocks\s*\?\s*import\('\.\/code-block-highlight'\)/);
+		expect(src).not.toMatch(/^\t\timport\('\.\/code-block-highlight'\),$/m);
+	});
+
+	it('keeps the code block NODE when the chunk is declined', () => {
+		// The dangerous failure: StarterKit's code block is configured OFF and this
+		// slot is the replacement, so a `null` here would drop `codeBlock` from the
+		// schema and a stored document containing one would fail to LOAD — worse than
+		// unhighlighted by an order of magnitude.
+		const src = readFileSync(resolve(import.meta.dirname, 'extensions.ts'), 'utf8');
+		expect(src).toMatch(/codeBlock: codeBlock === null \? undefined : false/);
 	});
 });

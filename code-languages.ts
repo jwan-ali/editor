@@ -7,6 +7,28 @@
  * listing everything in registration order. Anything not catalogued
  * (custom-registered grammars, unknown languages persisted by documents)
  * falls into a trailing "Other" group so nothing ever disappears.
+ *
+ * ## The catalog and the registry are the SAME SET, and that is load-bearing
+ *
+ * Every id below is one `lowlight` can actually highlight, and every grammar
+ * `lowlight` can highlight is listed below. It was neither direction, and both
+ * halves were user-visible:
+ *
+ *  - **21 ids could never load.** `scala`, `dart`, `haskell`, `tex`, `nim`, `zig`,
+ *    `protobuf` and the rest are not in `lowlight`'s `common` bundle nor in the
+ *    three lazily-imported extras, so picking one gave a row that silently
+ *    rendered unhighlighted. They are REMOVED rather than relabelled: a menu row
+ *    that cannot do what it says is worse than a missing row, and nothing is lost
+ *    by removing them — a document persisted with `language: 'scala'` still renders
+ *    (through `labelFor`'s raw-id fallback), and the language menu re-adds the
+ *    block's current language as a pickable row.
+ *  - **2 loadable grammars were unlisted** — `arduino` and `python-repl` — so they
+ *    landed in "Other" as raw lowercase ids, in the group that exists precisely so
+ *    that nothing disappears unlabelled. They are now labelled and grouped.
+ *
+ * `code-languages.test.ts` fences the equality against the REAL registry rather
+ * than against a hand-typed fixture, which is what let the drift survive: the
+ * fixture was a THIRD list, and it disagreed with both.
  */
 
 export type LangGroup = 'General' | 'Web' | 'Data' | 'Ops';
@@ -15,7 +37,6 @@ export type LangGroup = 'General' | 'Web' | 'Data' | 'Ops';
 const LABELS: Record<string, string> = {
 	plaintext: 'Plain text',
 	c: 'C',
-	'c-like': 'C-like',
 	cpp: 'C++',
 	csharp: 'C#',
 	java: 'Java',
@@ -30,23 +51,15 @@ const LABELS: Record<string, string> = {
 	ruby: 'Ruby',
 	r: 'R',
 	vbnet: 'VB.NET',
-	dart: 'Dart',
 	javascript: 'JavaScript',
 	typescript: 'TypeScript',
-	coffeescript: 'CoffeeScript',
 	json: 'JSON',
 	yaml: 'YAML',
 	sql: 'SQL',
 	bash: 'Bash',
 	shell: 'Shell',
-	scala: 'Scala',
 	powershell: 'PowerShell',
 	python: 'Python',
-	clojure: 'Clojure',
-	elixir: 'Elixir',
-	haskell: 'Haskell',
-	latex: 'LaTeX',
-	tex: 'TeX',
 	css: 'CSS',
 	less: 'Less',
 	scss: 'SCSS',
@@ -61,19 +74,9 @@ const LABELS: Record<string, string> = {
 	dockerfile: 'Dockerfile',
 	nginx: 'Nginx',
 	wasm: 'WebAssembly',
-	brainfuck: 'Brainfuck',
-	delphi: 'Delphi',
-	fsharp: 'F#',
-	csp: 'CSP',
-	armasm: 'ARM Assembly',
-	avrasm: 'AVR Assembly',
-	gherkin: 'Gherkin',
-	nim: 'Nim',
-	nix: 'Nix',
-	zig: 'Zig',
-	glsl: 'GLSL',
-	protobuf: 'Protobuf',
-	'php-template': 'PHP (template)'
+	'php-template': 'PHP (template)',
+	arduino: 'Arduino',
+	'python-repl': 'Python console'
 };
 
 /** Canonical group per grammar — each id lives in exactly one group (ids
@@ -91,15 +94,12 @@ export const GROUP_OF: Record<string, LangGroup> = {
 	makefile: 'General',
 	ini: 'General',
 	c: 'General',
-	'c-like': 'General',
 	cpp: 'General',
 	csharp: 'General',
 	java: 'General',
 	kotlin: 'General',
-	scala: 'General',
 	objectivec: 'General',
 	swift: 'General',
-	dart: 'General',
 	go: 'General',
 	rust: 'General',
 	php: 'General',
@@ -110,24 +110,8 @@ export const GROUP_OF: Record<string, LangGroup> = {
 	r: 'General',
 	vbnet: 'General',
 	python: 'General',
-	clojure: 'General',
-	elixir: 'General',
-	haskell: 'General',
-	latex: 'General',
-	tex: 'General',
-	delphi: 'General',
-	fsharp: 'General',
-	gherkin: 'General',
-	nim: 'General',
-	nix: 'General',
-	zig: 'General',
-	glsl: 'General',
-	armasm: 'General',
-	avrasm: 'General',
-	brainfuck: 'General',
 	javascript: 'Web',
 	typescript: 'Web',
-	coffeescript: 'Web',
 	css: 'Web',
 	less: 'Web',
 	scss: 'Web',
@@ -136,14 +120,14 @@ export const GROUP_OF: Record<string, LangGroup> = {
 	json: 'Data',
 	yaml: 'Data',
 	graphql: 'Data',
-	protobuf: 'Data',
 	sql: 'Data',
 	bash: 'Ops',
 	powershell: 'Ops',
 	shell: 'Ops',
 	dockerfile: 'Ops',
 	nginx: 'Ops',
-	csp: 'Ops'
+	arduino: 'Ops',
+	'python-repl': 'Data'
 };
 
 const GROUPS: Partial<Record<LangGroup, readonly string[]>> = (() => {

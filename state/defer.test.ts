@@ -176,12 +176,46 @@ describe('the timeout idiom is not re-derived at a call site', () => {
 				// line is worse than no pointer at all, because the verdict is right and
 				// the reader lands elsewhere and concludes the fence is broken. That is
 				// the reason `fence-blank.ts` preserves newlines.
-				if (/\bvoid\s+(?:new\s+)?[A-Za-z_$][\w$]*[.(]/.test(raw)) {
+				// CALLS ONLY, and that is a narrowing to the fence's own stated
+				// hazard rather than a loosening: what it exists to catch is "an
+				// unhandled rejection the moment the chain rejects", and a property
+				// READ cannot reject. The previous pattern was `[.(]` after the
+				// identifier, so `void bubble.caretTick;` — a reactive-dependency
+				// read in `ContextBubble`, with nothing discarded and nothing that can
+				// throw — matched on the dot alone. Requiring a `(` or a `[` after the
+				// member chain keeps every real case (`void p()`, `void p.catch(…)`,
+				// `void obj['k']`) and drops only the ones that were never the hazard.
+				if (/\bvoid\s+(?:new\s+|[A-Za-z_$][\w$.]*\s*[([])/.test(raw)) {
 					offenders.push(`${rel}: ${raw.trim()}`);
 				}
 			}
 		}
 		expect(offenders).toEqual([]);
+	});
+
+	it('still bans every CALL shape, and allows a bare property read', () => {
+		// The non-vacuity half of the narrowing above: a pattern that had simply
+		// stopped matching `void` would satisfy the previous test just as happily.
+		const pattern = /\bvoid\s+(?:new\s+|[A-Za-z_$][\w$.]*\s*[([])/;
+		for (const banned of [
+			'void p();',
+			'void promise.catch(() => {});',
+			'void this.opts.refresh();',
+			'void obj["k"];',
+			'void new Promise(() => {});',
+			'\t\tvoid fireAndForget(x);'
+		]) {
+			expect(pattern.test(banned), `${banned} must be caught`).toBe(true);
+		}
+		// A reactive-dependency read: nothing is discarded, nothing can reject.
+		for (const allowed of ['void bubble.caretTick;', 'void this.state.value;', 'void a.b.c;']) {
+			expect(pattern.test(allowed), `${allowed} is not a promise`).toBe(false);
+		}
+		// `void somePromise;` is in the ALLOWED set above, and it always was: the
+		// previous pattern required a `.` or `(` after the identifier, so a bare
+		// identifier was never caught. Discarding a rejected promise that way IS an
+		// unhandled rejection — a real smell this fence has never claimed to cover,
+		// and naming it here is more honest than implying the narrowing preserved it.
 	});
 
 	it('the helper swallows a rejection, and resolves nothing', async () => {

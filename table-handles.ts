@@ -496,12 +496,7 @@ export function computeHandles(
 	cell: CellGeometry,
 	tableRect: DOMRect
 ): HandlePosition[] {
-	// Order-independent: look up by side so any prev order/length still
-	// hits the hysteresis fast path instead of thrashing.
-	const prevRow = prev.find((h) => h.side === 'row');
-	const prevCol = prev.find((h) => h.side === 'column');
-	if (prevRow?.index === cell.row && prevCol?.index === cell.col && prev.length === 2) return prev;
-	return [
+	const next: HandlePosition[] = [
 		{
 			side: 'row',
 			index: cell.row,
@@ -524,6 +519,45 @@ export function computeHandles(
 			horizontal: false
 		}
 	];
+	// Order-independent: look up by side so any prev order/length still
+	// hits the hysteresis fast path instead of thrashing.
+	const prevRow = prev.find((h) => h.side === 'row');
+	const prevCol = prev.find((h) => h.side === 'column');
+	// **Geometry is part of the identity test, not just the indices.** It was not,
+	// and the cost was a desync between two things that are supposed to name the
+	// same row: this array positions the `.tbl-handle` buttons, while
+	// `targetBandRect` — which the component calls on the very next line, with the
+	// SAME rects — positions the `.tbl-preview` band, and it re-reads the row's own
+	// `getBoundingClientRect()` rather than trusting anything computed here. So a
+	// row that MOVED or RESIZED with the cell's index unchanged left the band
+	// tracking it and the handles frozen at their old `position: fixed`
+	// coordinates: the handle no longer sat on the row it names, and
+	// `onHandleClick` read `openRect` off that stale button, so the bubble anchored
+	// to the wrong place.
+	//
+	// Reachable with no pointer involved and no scroll or resize event — the paths
+	// the caller already re-measures on. Type inside the cell the caret is in and
+	// the row grows: every keystroke is a `selectionUpdate`, both rects are re-read
+	// (which is the only reason the caller pays for them), and the index test
+	// passed. Same shape when an image ABOVE the table finishes loading and the
+	// whole table shifts down under a resting pointer.
+	//
+	// `!==` rather than an epsilon, deliberately: this is exact-rect comparison, not
+	// a reposition decision. `REPOSITION_EPSILON_PX` is a per-FRAME scroll
+	// threshold and this is a correctness invariant — a half-pixel drift still puts
+	// the button a half-pixel off its row, and the caller only pays for the array
+	// when something actually moved.
+	if (
+		prevRow?.index === cell.row &&
+		prevCol?.index === cell.col &&
+		prev.length === 2 &&
+		prevRow.x === next[0]!.x &&
+		prevRow.y === next[0]!.y &&
+		prevCol.x === next[1]!.x &&
+		prevCol.y === next[1]!.y
+	)
+		return prev;
+	return next;
 }
 
 /**

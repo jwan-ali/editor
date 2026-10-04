@@ -2,6 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createUploadState } from './upload.svelte';
 import { IMAGE_STATUS_MS, UPLOAD_CANCELLED_MESSAGE } from '../constants';
 import { acquireUploadLock, releaseUploadLock } from '../upload-lock';
@@ -327,6 +329,19 @@ describe('upload state', () => {
 		// The file is still retryable: the row the user was already looking at
 		// survived the refusal, so they can press Retry again.
 		expect(state.canRetryUpload).toBe(true);
+
+		// …and it is STILL there once the promise chain has fully settled. This
+		// assertion is the one that matters, and the two above could not see the
+		// defect: `vi.waitFor` runs its callback SYNCHRONOUSLY first, and
+		// `retryUpload`'s completion handler runs in the `.then` several microtask
+		// ticks later — after the test's own continuation. So the row was present
+		// for every assertion above and gone by the time the frame was painted,
+		// which is the only moment a user could see it.
+		await vi.advanceTimersByTimeAsync(0);
+		expect(state.imageStatus, 'the refusal survives the completion handler').toContain(
+			'picker is already open'
+		);
+		expect(state.canRetryUpload, 'and the file is still retryable afterwards').toBe(true);
 		releaseUploadLock(editor as never, controller);
 	});
 
@@ -491,5 +506,68 @@ describe('upload state', () => {
 		// cancel, so saying "cancelled" would be a lie about an upload that never
 		// started.
 		expect(state.imageStatus).toBe(null);
+	});
+});
+
+/**
+ * `uploadAndInsert`'s post-await writes are ALL under one latch guard.
+ *
+ * The success arm used to write `failedFiles = []` with no guard, one line below a
+ * `showImageStatus` that guarded itself — so a teardown landing across the upload's
+ * `await` put a live `$state` write on a destroyed store, while its neighbour in the
+ * same `if/else` did not.
+ *
+ * ## Why this is a SHAPE fence, and why that is the POINT
+ *
+ * The write is not observable. `destroy()` already sets `failedFiles = []`, so the
+ * unguarded assignment was a no-op through every public accessor — it could only ever
+ * have been caught by reading the source. A behavioural test here would pass against
+ * the broken code AND the fixed code, which is the instrument this module's own rules
+ * call worthless: `docs/details/editor-audit-lessons.md` §"a rule with no observable
+ * consequence needs a fence on its SHAPE".
+ *
+ * The mutation that must fail this: moving either write back below its own
+ * `latch.guard()` — i.e. the exact shape the fix removed.
+ */
+describe('uploadAndInsert guards its whole post-await block', () => {
+	function body(): string {
+		const src = readFileSync(resolve(import.meta.dirname, 'upload.svelte.ts'), 'utf8');
+		const start = src.indexOf('async function uploadAndInsert(');
+		expect(start, 'the single-file insert path exists').toBeGreaterThan(-1);
+		// Comments stripped first, so prose naming a write cannot satisfy the match.
+		const code = src.slice(start).replace(/\/\*[\s\S]*?\*\//g, '');
+		const bodyStart = code.indexOf('=> {');
+		let depth = 0;
+		for (let i = code.indexOf('{', bodyStart); i < code.length; i++) {
+			if (code[i] === '{') depth++;
+			else if (code[i] === '}' && --depth === 0) return code.slice(0, i + 1);
+		}
+		throw new Error('unterminated uploadAndInsert body');
+	}
+
+	it('hoists ONE latch guard above both arms', () => {
+		const b = body();
+		// ONE hoist, not two: a second `latch.guard()` deeper in is the asymmetry
+		// coming back, and it would satisfy a count of two just as happily. The
+		// `return 'abandoned'` spelling is the post-await one — the pre-await guard
+		// at the top of the function is a BLOCK (it also releases a handed-over
+		// controller), so the two cannot be confused.
+		const HOIST = "if (!latch.guard()) return 'abandoned';";
+		expect(b.match(/if \(!latch\.guard\(\)\) return 'abandoned';/g) ?? []).toHaveLength(1);
+		const guard = b.indexOf(HOIST);
+		expect(guard, 'the guard exists').toBeGreaterThan(-1);
+		// …and it sits above BOTH writes, which is the whole claim.
+		expect(b.indexOf('failedFiles = [file];'), 'the retry write').toBeGreaterThan(guard);
+		expect(b.indexOf('failedFiles = [];'), 'the success clear').toBeGreaterThan(guard);
+		expect(
+			b.indexOf('showImageStatus(IMAGE_INSERTED_MESSAGE'),
+			'the success status'
+		).toBeGreaterThan(guard);
+		// Non-vacuity: the guard must come AFTER the await it protects, or it would
+		// be the pre-await guard that already existed and the post-await writes
+		// would again be uncovered.
+		expect(guard, 'the guard is the post-await one').toBeGreaterThan(
+			b.indexOf('await uploadAndInsertImage')
+		);
 	});
 });
