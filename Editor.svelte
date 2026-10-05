@@ -56,7 +56,8 @@
 	// builds `editorProps.attributes`, so a post-mount change leaves the
 	// accessible name stale. `?? null` rather than `?? ''` so "passed as an empty
 	// string" and "not passed" stay distinguishable in the snapshot, exactly as
-	// `buildEditorOptions`' own `||` test treats them.
+	// `buildEditorOptions`' own `||` test treats them — and the wiring below maps
+	// the snapshot's `null` back to `undefined`, which is what that test reads.
 	const mountAriaLabel = untrack(() => ariaLabel ?? null);
 	const mountAriaLabelledby = untrack(() => ariaLabelledby ?? null);
 
@@ -329,8 +330,15 @@
 			wireEditorInstance({
 				initialValue: mountInitialValue,
 				readonly: mountReadonly,
-				ariaLabel,
-				ariaLabelledby,
+				// The MOUNT SNAPSHOTS, not the live props. `startMount` re-runs on
+				// retry (`retryEditorLoad`), so reading the props here made the retry path
+				// the one place the mount-only contract leaked: change `ariaLabel` after
+				// mount and a retry silently applied it, while the DEV warning two
+				// hundred lines up insists the prop is read once and a change is a no-op.
+				// `mountReadonly` and `mountInitialValue` above are already read this way,
+				// so the four are one decision rather than two.
+				ariaLabel: mountAriaLabel ?? undefined,
+				ariaLabelledby: mountAriaLabelledby ?? undefined,
 				getMenus: () => menus,
 				containerEl,
 				wrapEl,

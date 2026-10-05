@@ -6,11 +6,18 @@
 // is a reactive read, so neither recomputes when the caret moves. They used to lean
 // on an accident instead: every caret move that could change the answer also rewrote
 // `bubble.contextMenu`, so they were dragged along by a dependency that has nothing
-// to do with the question. `sameContextMenu` skips that write whenever the observable
-// fields are unchanged, so a caret move inside one visual line — or any transaction
-// at all while a bubble is open on an anchor element rather than a selection — left
-// the bubble's table section and its `aria-pressed` reading against a caret that had
-// moved.
+// to do with the question. Any transaction at all while a bubble is open on an
+// ANCHOR element (link/image) rather than a selection leaves the bubble's table
+// section and its `aria-pressed` reading against a caret that has moved, because an
+// anchor bubble carries no selection for the rewrite to be dragged along by.
+//
+// Note what is NOT in that list: a caret move inside one visual line. This file
+// used to claim `sameContextMenu` skips the `contextMenu` write whenever the
+// observable fields are unchanged, which would have covered it — but it compares
+// `selFrom`/`selTo`, so a selection change ALWAYS rewrites the target and the claim
+// was false. The `ContextBubble` comment recording the same correction explains why
+// that mattered: a reader who believed the write was skipped would treat this
+// counter as redundant for text bubbles and remove it.
 //
 // This is the reactive edge that was missing. It is a COUNTER rather than a version
 // object or a re-read of the editor because none of these consumers need the value —

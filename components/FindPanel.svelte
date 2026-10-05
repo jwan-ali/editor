@@ -295,6 +295,29 @@
 		/>
 	</div>
 	{#if !readonly && find.findReplaceOpen}
+		<!--
+			ONE `{@const}` per control, for THREE attributes each — the rule
+			`docs/details/editor-accessibility.md` states as "an accessible name
+			and the tip that describes it are ONE value, never two writes of one
+			string". Each sentence below used to be written out three times (`tip`,
+			TipWrap's `label`, and the button's own `aria-label`), and a rename that
+			missed one leaves a control whose announced name and description
+			describe something that is not there, with the suite green:
+			`a11y.test.ts` reads `<button>`/`<a>` tags, and when the button is
+			disabled the tip lives on the `<span class="ed-tbc">` wrapper, so the
+			fence cannot see the string at all.
+
+			It is worse than a rename hazard while DISABLED: `TipWrap` renders the
+			tip as `data-tip` and `aria-label={label ?? tip}` on the SAME element,
+			so a byte-identical name and description is what ships — exactly what
+			`IconToggle`'s and `PanelTrigger`'s WCAG 2.5.3 notes exist to avoid.
+
+			Declared here rather than beside the buttons because `{@const}` must be
+			the IMMEDIATE child of the block — inside the `.ed-row` div they are not,
+			and Svelte rejects the placement.
+		-->
+		{@const replaceOneLabel = 'Replace current match'}
+		{@const replaceAllLabel = 'Replace all matches'}
 		<div class="ed-row ed-gap">
 			<span class="ed-lead" aria-hidden="true"
 				><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span
@@ -313,28 +336,23 @@
 				oninput={(value) => find.setReplaceTerm(value)}
 				onkeydown={(e) => findInputKeys(e, true)}
 			/>
-			<TipWrap
-				tip="Replace current match"
-				kbd="Enter"
-				disabled={navDisabled}
-				label="Replace current match"
-			>
+			<TipWrap tip={replaceOneLabel} kbd="Enter" disabled={navDisabled} label={replaceOneLabel}>
 				<button
 					type="button"
 					class="ed-btn ed-btn--find"
 					disabled={navDisabled}
-					aria-label="Replace current match"
+					aria-label={replaceOneLabel}
 					onclick={() => find.replaceCurrent()}
 				>
 					Replace
 				</button>
 			</TipWrap>
-			<TipWrap tip="Replace all matches" disabled={navDisabled} label="Replace all matches">
+			<TipWrap tip={replaceAllLabel} disabled={navDisabled} label={replaceAllLabel}>
 				<button
 					type="button"
 					class="ed-btn ed-btn--find"
 					disabled={navDisabled}
-					aria-label="Replace all matches"
+					aria-label={replaceAllLabel}
 					onclick={() => find.replaceAll()}
 				>
 					Replace all

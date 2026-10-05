@@ -602,6 +602,35 @@ describe('settleActionResult', () => {
 		await settleActionResult('__asyncFalse', Promise.resolve(false), onOk);
 		expect(seen).toEqual([true, true, false, false]);
 	});
+
+	it('a THROWING onOk is a logged decline, sync and async alike', async () => {
+		// The other unguarded third-party call in the same function, and the one
+		// the "never rejects / never throws" guarantee did not cover. `onOk` runs
+		// inside `finish`, which is the FULFILLED handler of the `.then` pair —
+		// so a throw could not reach the rejection arm: it rejected the promise
+		// this function RETURNS (which two callers float, so an unhandled
+		// rejection, the exact failure the `isPromiseResult` guard exists to
+		// prevent), and on the sync path it escaped into an `onclick`.
+		// `onOk` is also on the `internals` seam, so a host continuation is an
+		// expected input rather than a theoretical one.
+		const boom = () => {
+			throw new Error('host continuation faulted');
+		};
+		const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		// Sync: returns a DECLINE rather than throwing.
+		expect(() => settleActionResult('__hostileOk', true, boom)).not.toThrow();
+		expect(settleActionResult('__hostileOk', true, boom)).toBe(false);
+
+		// Async: the returned promise RESOLVES to a decline rather than rejecting.
+		// The unhandled-rejection shape is the thing being fenced, so it has to be
+		// observed as a resolution.
+		await expect(settleActionResult('__hostileOk', Promise.resolve(true), boom)).resolves.toBe(
+			false
+		);
+		expect(err).toHaveBeenCalled();
+		err.mockRestore();
+	});
 });
 
 describe('applyTextColor / applyHighlight', () => {

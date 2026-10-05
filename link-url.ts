@@ -48,27 +48,29 @@ const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/
 //
 // The FIRST host label, `[^\s@/]+` after the `@`, deliberately still admits
 // dots, and the branch is therefore QUADRATIC in the dot count, not linear:
-// with the first label greedy, `a@a.a.a.a` splits several ways. That is
-// bounded and cheap in practice — three orders of magnitude under the budget
-// even at a 64,000-dot run, so the security conclusion holds. The DURABLE claim
-// is `link-url.test.ts`'s 250ms budget, not any figure quoted here: these are
-// single-machine samples and they drift with the engine, so a number in a
-// comment is context for the pin, not a substitute for it.
+// with the first label greedy, `a@a.a.a.a` splits several ways. Measured on
+// `'a@a' + '.a'.repeat(n) + '/x'` (the `/x` tail forces the failure that makes
+// it explore every decomposition): 35ms at 3200 dots, 561ms at 12800, and
+// 14.0s at 64000 — so the security conclusion did NOT hold at the length this
+// branch was reachable at. It is now length-gated like the bare-domain branch
+// below, sharing one ceiling.
+// The DURABLE claim is `link-url.test.ts`'s budget, and it pins TWO magnitudes
+// for exactly this reason: a single sample point cannot see growth. Sampling
+// one point on a quadratic curve is what let the "three orders of magnitude
+// under budget" reading survive next to a 56x over-budget measurement.
 // Excluding `.` from the first label too would make it linear AND change the
 // accept set (it would reject a bare `host`), so it is left alone
-// deliberately. The DIFFERENCE from the bare-domain branch below is why that
-// one is length-gated and this one is not: its worst case is quadratic on an
-// input bounded by the field, not double-exponential.
+// deliberately — the gate bounds the work instead, which is what the sibling
+// branch does and why the two now agree.
 const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/;
 
-// Ceiling for the bare-domain shape test only (see the call site). That regex
-// has two overlapping `[^\s/]` runs, so it backtracks quadratically in the dot
-// count: ~57ms at 3200 dots. Cheap to bound, because unlike the mailto branch
-// this one cannot be rewritten without risking the accept set — a value past
-// the ceiling simply skips the heuristic and is returned verbatim, which is
-// also the safest reading of a 2KB "domain". The mailto and loopback branches
-// are linear and stay ungated, so the loopback/`isSafeHref` parity holds at
-// any length.
+// Ceiling for the two SHAPE tests that backtrack quadratically: the mailto
+// pattern above and the bare-domain pattern below. Cheap to bound, because
+// neither can be rewritten without risking the accept set — a value past the
+// ceiling skips the heuristic and is returned verbatim, which is also the
+// safest reading of a 2KB "domain" or "local@host".
+// The loopback branch stays ungated (it is linear and has no overlapping
+// character-class runs), so the loopback/`isSafeHref` parity holds at any length.
 const MAX_SHAPE_TEST_LENGTH = 2048;
 
 // something-dot-something TLD-ish at the start, no spaces, with an optional
@@ -203,8 +205,9 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// prefix branch: `\s` does not match the C0 range below `\x0e` or DEL,
 	// so the raw value would carry a `\x00` through into the stored href and
 	// into a `mailto:` the browser reads as a different local part.
-	// (See `MAILTO_SHAPE_RE` for why the host labels exclude `.`.)
-	if (MAILTO_SHAPE_RE.test(view)) return `mailto:${view}`;
+	// (See `MAILTO_SHAPE_RE` for why the host labels exclude `.`, and why this
+	// branch is length-gated where the loopback one is not.)
+	if (view.length <= MAX_SHAPE_TEST_LENGTH && MAILTO_SHAPE_RE.test(view)) return `mailto:${view}`;
 	// Dev-server/loopback shapes without a scheme (`localhost:3000/x`,
 	// `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
 	// dot, so without this they stay scheme-less and resolve as relative
@@ -225,9 +228,8 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// matched this branch and came back as
 	// `https://x.com\x00/../../evil`, which the browser resolves to
 	// `https://evil/` — the exact "looks local, navigates off-origin" shape
-	// the view exists to prevent. Length-bounded because this pattern (unlike
-	// the mailto and loopback branches) backtracks quadratically — see
-	// `MAX_SHAPE_TEST_LENGTH`.
+	// the view exists to prevent. Length-bounded because this pattern backtracks
+	// quadratically, like the mailto one — see `MAX_SHAPE_TEST_LENGTH`.
 	//
 	// Only the DECISION runs on the view; the filename it returns does not.
 	// `view` has every space removed, so returning it silently RENAMED the
@@ -338,11 +340,23 @@ export function isHttpOrRootRelativeUrl(raw: string | null | undefined): boolean
  * text" — which covers both an unsafe scheme and a value that normalizes to
  * nothing, so callers cannot forget the second check (the image renderer in
  * `extensions.ts` did, and emitted `![](<>)` for it).
+ *
+ * **No coercion.** `String(raw ?? '')` used to sit in front of the gate, so this
+ * accepted `unknown` and turned a non-string into a destination: `applyLink`
+ * below and `SafeLink.parseMarkdown` are both reachable from `.docx` and markdown
+ * imports, and `safeHrefOrNull({a:1})` returned `'[object Object]'` — which
+ * `extensions.ts`'s image renderer then wrote into `markdownDestination(src)` as
+ * `![alt](<%5Bobject%20Object%5D>)`. It cannot produce an EXECUTABLE url (the
+ * scheme gate still runs, on the coerced string), so this was never a security
+ * hole; it was wrong destinations plus a compile hole, because an `unknown`
+ * parameter let `extensions.ts:109` pass `node.attrs?.src` — which tiptap types
+ * as `any` — with no error at all. `typeof raw !== 'string'` is the same answer
+ * `safe-content.ts#isSafeStringAttr` already gives, from one shared rule.
  */
 export function safeHrefOrNull(raw: unknown): string | null {
-	const value = String(raw ?? '');
-	if (!isSafeHref(value)) return null;
-	return normalizeUrl(value) || null;
+	if (typeof raw !== 'string') return null;
+	if (!isSafeHref(raw)) return null;
+	return normalizeUrl(raw) || null;
 }
 
 /** Collapse the line terminators a markdown consumer may treat as a break.

@@ -123,11 +123,32 @@ export function isStorableImageSource(value: string | null | undefined): boolean
  * cannot then escape the RENDER, and four of the five do not need it to. An
  * image `src` is re-gated by `isSafeImageSource` in `extensions.ts`, a colour
  * by `safeColor`, a cell `align` is re-derived from `TABLE_ALIGNMENTS`, and a
- * link `href` by tiptap's own `isAllowedUri` (which is also what turned a
- * non-string href into a crash — see `isSafeStringAttr`). `textAlign` had no
+ * link `href` by tiptap's own `isAllowedUri`. `textAlign` had no
  * second gate, so for that one attribute the cap really was the whole
  * boundary; `extensions.ts` now re-derives it from the same allowlist, which is
  * what makes the weaker claim true.
+ *
+ * **The `href` row of that claim needed a second repair, and this is the record
+ * of it.** `isAllowedUri` was named above as the render-time backstop for `href`,
+ * but it is a VALUE gate and not a TYPE gate: it ends in
+ * `uri.replace(UNICODE_WHITESPACE_REGEX_GLOBAL, "")`, so a non-string truthy
+ * href throws `TypeError: uri.replace is not a function` rather than being
+ * rejected. It only ever did not crash because ProseMirror normally guarantees
+ * the type — and it does not here, since the Link mark declares `href` with no
+ * attribute type, so `computeAttrs` runs no `validate` and nothing coerces it.
+ * With the walk depth-capped, a non-string href past `MAX_CONTENT_WALK_DEPTH`
+ * therefore survived `isValidPageContent` and then threw inside
+ * `Link.renderHTML` on every reader's mount. Verified boundary at the module's
+ * cap of 100: leaf depth 100 is REJECTED by the walk, leaf depth 101 is CAPPED
+ * and accepted.
+ *
+ * The render path now type-checks — `SafeLink` configures `isAllowedUri` with a
+ * `typeof url === 'string'` test in front of tiptap's own helper, so a
+ * non-string href takes tiptap's "rejected" branch (`<a href="">`, inert)
+ * instead of throwing. `isSafeStringAttr` below is therefore STILL load-bearing
+ * for `href` rather than redundant with the render gate: the walk is the
+ * cheaper, earlier rejection, and it is the only one that rejects rather than
+ * neutralises.
  *
  * The DOCX exporter (`server/word/export.ts`) imports this same number for a
  * deliberately *different* past-cap policy — it truncates the subtree so the

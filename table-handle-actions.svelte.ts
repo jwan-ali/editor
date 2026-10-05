@@ -14,10 +14,8 @@
 // this is a `.svelte.ts` for the same reason the store layer is.
 
 import {
-	lookupContextAction,
+	lookupOrWarn,
 	menusEnableTableHandles,
-	unknownContextActionWarning,
-	warnOnce,
 	type ContextMenuAction,
 	type EditorMenusConfig
 } from './editor-menus';
@@ -72,10 +70,14 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 	 * `state/upload.svelte.ts`, whose lease map IS read by a `$derived`.)
 	 */
 	function resolveTableAction(id: string): ContextMenuAction | null {
-		const action = lookupContextAction(id);
-		if (action) return action;
-		warnOnce(`unknown-action:${id}`, unknownContextActionWarning(id));
-		return null;
+		// `lookupOrWarn`, the shared resolver. This ladder — the lookup, the
+		// `unknown-action:${id}` ledger key and the `null` miss — was written out
+		// here, again in `actions.ts#runContextAction`, and again in
+		// `editor-menus.ts#resolveMenuActions`. The key had to agree across all
+		// three or "warn once" would mean once per site, and it did agree by hand;
+		// the miss value did not (`null` here, `false` there). One definition
+		// removes the question.
+		return lookupOrWarn(id);
 	}
 
 	/**

@@ -426,9 +426,6 @@ button.ed-linkcard-act.ed-danger {
 	   edge while the box scrolls. */
 	position: relative;
 }
-.tiptap-editor {
-	outline: none;
-}
 /* Hidden (not just transparent) while the editor JS loads — see the
    `class:is-loading` in Editor.svelte. This was `class:hidden`, the only
    Tailwind utility the module depended on: Svelte's `class:` directive

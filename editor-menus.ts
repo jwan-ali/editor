@@ -137,7 +137,7 @@ export type EditorMenusConfig = {
  * Declared ABOVE `editorMenus` for that reason: a set the default config
  * depends on has to exist before it.
  */
-export const TOGGLE_ACTION_IDS: readonly string[] = ['bold', 'italic', 'strike', 'code'];
+export const TOGGLE_ACTION_IDS = freezeIdList(['bold', 'italic', 'strike', 'code']);
 
 export function isToggleAction(id: string): boolean {
 	return TOGGLE_ACTION_IDS.includes(id);
@@ -169,7 +169,7 @@ export function isToggleAction(id: string): boolean {
  * renders a live Open on an unsafe href. `editor-menus.test.ts` asserts the
  * config and the set are the same array.
  */
-export const HREF_GATED_ACTION_IDS: readonly string[] = ['open', 'copy'];
+export const HREF_GATED_ACTION_IDS = freezeIdList(['open', 'copy']);
 
 export function isHrefGatedAction(id: string): boolean {
 	return HREF_GATED_ACTION_IDS.includes(id);
@@ -249,6 +249,47 @@ function deepFreeze<T>(value: T): T {
 }
 
 deepFreeze(editorMenus);
+
+/**
+ * The three id-list extension points, frozen EXPLICITLY and at their own
+ * declarations.
+ *
+ * `deepFreeze` reaches the lists by ALIASING, not by intent, and that is how it
+ * froze exactly one of three siblings. `editorMenus.link.readonly` and
+ * `editorMenus.image.readonly` are the `HREF_GATED_ACTION_IDS` array itself (a
+ * deliberate alias — its docstring argues for exactly that), so the recursive
+ * walk reaches and freezes it. `text.edit` is a SPREAD COPY, so
+ * `TOGGLE_ACTION_IDS` is never reached, and `COPY_ACTION_IDS` is declared after
+ * `deepFreeze` runs and referenced from nowhere in the config. Verified by
+ * replaying the aliasing:
+ *
+ * ```
+ * HREF_GATED frozen: true
+ * TOGGLE    frozen: false
+ * COPY      frozen: false
+ * ```
+ *
+ * All three are documented host extension points on the same surface — the
+ * barrel groups them as "the module's only 'a host adds its own id' lists", and
+ * `TOGGLE_ACTION_IDS`' own docstring instructs hosts to add ids to it. So a host
+ * following the documented step got `TypeError: Cannot add property` on one
+ * sibling and silent success on the other two, for no stated reason.
+ *
+ * The fix is `freezeIdList` at all three declarations, which makes the policy
+ * the same for all three and states it once, instead of leaving it to be an
+ * accident of which layout modifier the caller passed. Unconditional, like
+ * `deepFreeze`: the throw is the documented, desired outcome (a host that mutates
+ * one of these learns immediately rather than leaking the change across
+ * instances), and a list that threw only in DEV would be a third answer.
+ *
+ * `Object.freeze` and not `deepFreeze`: these are flat string arrays, so the
+ * recursive walk has nothing to add, and reaching for the deep version here is
+ * what made the policy invisible in the first place.
+ */
+function freezeIdList<T extends readonly string[]>(ids: T): T {
+	Object.freeze(ids);
+	return ids;
+}
 
 export type MenuTargetType = 'link' | 'image' | 'table' | 'text';
 
@@ -508,6 +549,56 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 };
 Object.setPrototypeOf(contextMenuRegistry, null);
 
+/**
+ * {@link resolveMenuActions}, memoised on the three things that can change its
+ * answer.
+ *
+ * Every caller derives this inside a `$derived` whose invalidation edge is a
+ * whole `ContextMenuTarget` OBJECT — `bubble.contextMenu` is one `$state.raw`
+ * signal, and for a text selection the caret rewrites it on every keystroke.
+ * Svelte cannot track a sub-field of a raw signal, so reading `.type` off it
+ * registers the whole object: the memo key differs every keystroke even though
+ * `('text', readonly, menus)` never do. The array plus the `Set` plus ~10
+ * registry lookups were therefore re-derived per keystroke to produce a
+ * byte-identical answer — on the one path the module documents as "the only
+ * things that run on every keystroke".
+ *
+ * A LAST-ONE cache rather than a `Map`, deliberately. The key space is
+ * `(type × isReadonly × menus)`, and every live surface uses ONE `menus` object
+ * for its lifetime, so a map would grow once per distinct config a host ever
+ * renders and never shrink. One slot is also the honest shape: the answer is a
+ * pure function of three inputs, so "the last answer" and "the answer" differ
+ * only for a config the surface has moved off.
+ *
+ * `menus` is compared by IDENTITY, which is the only correct comparison for a
+ * host config object and needs no deep compare.
+ *
+ * Not exported as a separate name for callers to remember: this is the function
+ * every surface should call, so the cache is part of it rather than an optional
+ * second thing to get right. `resolveMenuActions` below is the uncached spelling
+ * and is what this wraps.
+ */
+export function resolveMenuActionsMemo(
+	type: MenuTargetType,
+	isReadonly: boolean,
+	menus: EditorMenusConfig = editorMenus
+): readonly ContextMenuAction[] {
+	if (lastResolved && lastResolved.type === type && lastResolved.isReadonly === isReadonly) {
+		if (lastResolved.menus === menus) return lastResolved.actions;
+	}
+	const actions = resolveMenuActions(type, isReadonly, menus);
+	lastResolved = { type, isReadonly, menus, actions };
+	return actions;
+}
+let lastResolved:
+	| {
+			type: MenuTargetType;
+			isReadonly: boolean;
+			menus: EditorMenusConfig;
+			actions: readonly ContextMenuAction[];
+	  }
+	| undefined;
+
 export function resolveMenuActions(
 	type: MenuTargetType,
 	isReadonly: boolean,
@@ -593,6 +684,33 @@ const builtInActions = new Map(Object.entries(contextMenuRegistry));
  */
 export function lookupContextAction(id: string): ContextMenuAction | undefined {
 	return Object.hasOwn(contextMenuRegistry, id) ? contextMenuRegistry[id] : undefined;
+}
+
+/**
+ * The ONE "resolve an id, and if it is unknown warn once" ladder.
+ *
+ * It was written out three times — here in `resolveMenuActions`, again in
+ * `actions.ts#runContextAction`, and again in
+ * `table-handle-actions.svelte.ts` — and the two halves that MUST agree are the
+ * ledger key (`unknown-action:${id}`) and the miss value. The keys agreed by
+ * hand, deliberately: `TableHandles.svelte`'s own comment records that a ledger
+ * keyed on the bare id, duplicated per site, reports one typo once per site, and
+ * "'warn once' has to mean once, or the three sites disagree about what the
+ * warning was". But the LADDER carrying that key was the thing that was
+ * triplicated, and the three already disagreed on the miss value (`false` /
+ * no push at all / `null`). A change to the key or to
+ * `lookupContextAction`'s own-prototype rule reached one or two of them.
+ *
+ * {@link lookupContextAction} stays exported for callers that legitimately do
+ * not want the warning (the `resolveMenuActions` loop, which reports a
+ * readonly-unsafe action as well and so has its own branch). This is the
+ * warned form.
+ */
+export function lookupOrWarn(id: string): ContextMenuAction | null {
+	const action = lookupContextAction(id);
+	if (action) return action;
+	warnOnce(`unknown-action:${id}`, unknownContextActionWarning(id));
+	return null;
 }
 
 /**
@@ -712,6 +830,27 @@ export function contextActionFailedMessage(id: string): string {
 }
 
 /**
+ * The band arm's decline, which is a FAULT-shaped silence rather than a decline.
+ *
+ * `TableHandles.svelte#act` has two dispatch arms and only one of them reaches
+ * `settleActionResult`. The band arm returns `false` for "this band no longer
+ * exists" (`table-handles.ts`), which is the documented NORMAL answer on that
+ * path — so it short-circuited before the ladder, before any log, and before the
+ * bubble's own teardown. The result was a mounted bubble over a band the user can
+ * no longer act on, `aria-expanded` still true, focus not reclaimed, and nothing
+ * anywhere recording why.
+ *
+ * Separate from {@link contextActionFailedMessage} because that one reports an
+ * action that threw or rejected — third-party code misbehaving — while this
+ * reports the SURFACE's own band going stale underneath it. Collapsing them would
+ * make a host's broken action indistinguishable from the editor noticing a deleted
+ * row.
+ */
+export function bandActionDeclinedMessage(id: string): string {
+	return `Editor: table band action "${id}" declined — the band is stale; the bubble was torn down.`;
+}
+
+/**
  * The action ids that copy to the clipboard and flash a confirmation.
  *
  * SINGLE home, and it has to be: the bubble STAYS OPEN for exactly these ids
@@ -723,7 +862,7 @@ export function contextActionFailedMessage(id: string): string {
  *
  * A host that registers its own copy-ish action adds its id here.
  */
-export const COPY_ACTION_IDS: readonly string[] = ['copy', 'copyText'];
+export const COPY_ACTION_IDS = freezeIdList(['copy', 'copyText']);
 
 export function isCopyAction(id: string): boolean {
 	return COPY_ACTION_IDS.includes(id);

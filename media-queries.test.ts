@@ -269,6 +269,68 @@ describe('forced-colors', () => {
 		// the claim can be checked.
 		expect(block).toMatch(/:focus-visible/);
 	});
+
+	it('reaches the TipWrap PROXY, which is what a DISABLED control exposes', () => {
+		// The proxy is `<span role="button" tabindex={disabled ? 0 : undefined}>`
+		// (`components/TipWrap.svelte:98`), so it is matched by no element-shaped
+		// subject — not `button:focus-visible`, not the light-mode ring's list in
+		// `editor-chrome.css:102` (`button, input, select, a, [contenteditable]`).
+		// It kept its own rule there, whose `--ed-ring-outline` resolves to
+		// `CanvasText` under HCM: the ring painted, but not through `Highlight`,
+		// which is the system colour this block's own comment says HCM focus
+		// indication is built around.
+		//
+		// The population is the reason it matters: `tabindex="0"` exists on the
+		// proxy ONLY in the disabled state, so this is the focus ring for the
+		// toolbar's disabled actions, the find steppers and the form buttons —
+		// every control the proxy exists for.
+		// Comments blanked for the same reason as the `.tbl-preview` rule below.
+		expect(block.replace(/\/\*[\s\S]*?\*\//g, '')).toContain(".ed-tbc[tabindex='0']:focus-visible");
+	});
+
+	it('paints the upload progress FILL, which forced-colors makes identical to its track', () => {
+		// forced-colors forces `background-color` to `Canvas` for both, and the
+		// block had no `.ed-imgbar*` selector at all — so the 4rem x 0.5rem bar was
+		// a Canvas-on-Canvas rectangle: no visual progress for an in-flight image
+		// upload. Same defect class the block records for `.ed-clear` and
+		// `.sc-item.is-on`, applied to the one INFORMATIONAL fill in the module.
+		//
+		// `role="progressbar"` keeps the value available to AT, so this is a
+		// visual-only loss — and it is the upload's only visual indication.
+		const code = block.replace(/\/\*[\s\S]*?\*\//g, '');
+		expect(code).toContain('.ed-imgbar-fill');
+		expect(code).toMatch(/\.ed-imgbar-fill[\s\S]*?forced-color-adjust:\s*none/);
+		expect(code).toMatch(/\.ed-imgbar-fill[\s\S]*?background:\s*Highlight/);
+	});
+
+	it('ties .tbl-preview to the DARK rules specificity, or loses the outline in dark HCM', () => {
+		// The one selector in this block whose base is out-specified by a dark
+		// rule, and the only place both blocks write the SAME property. Its dark
+		// subject is (0,3,0) against this block's (0,2,0), and WebLARS puts `.dark`
+		// on `<html>` independently of the OS HCM setting — so under forced colors
+		// AND a dark theme the dark rule won outright and the band preview's outline
+		// became a 1px `color-mix()` that HCM rewrites to `CanvasText`.
+		//
+		// Every other pair in the block either beats its base on specificity or
+		// targets a property the dark block does not touch, which is what made this
+		// one easy to miss. The fence reads the RULE rather than the intent: it
+		// requires the dark subject to be present in the forced-colors block, which
+		// is the shape that survives a rename of the base selector.
+		//
+		// COMMENTS ARE BLANKED FIRST, and that is not belt-and-braces — it is the
+		// only reason this assertion is worth anything. The rule's own comment quotes
+		// the selector it is describing (wrapped across two lines, which `\s*`
+		// spans), so a fence reading the raw block matched its own prose and passed
+		// with the rule deleted. This module has been bitten by the same class three
+		// times — `editor-audit-lessons.md` records six source-walking fences blanking
+		// comments with a naive slash-star pair — so the reader is part of the fence.
+		const code = block.replace(/\/\*[\s\S]*?\*\//g, '');
+		const previewRule =
+			/:is\(\.dark[^)]*\)\s*\.tiptap-wrap\s*\.tbl-preview[\s\S]*?outline:\s*2px solid Highlight/.test(
+				code
+			);
+		expect(previewRule, 'the dark-scoped twin exists inside forced-colors').toBe(true);
+	});
 });
 
 describe('print', () => {
@@ -289,7 +351,10 @@ describe('print', () => {
 			'.tbl-handle',
 			'.tbl-preview',
 			'.ed-bubble',
-			'.tbl-bubble',
+			// `.tbl-bubble` is deliberately absent: every `.tbl-bubble` also
+			// carries `.ed-bubble`, which is in the list, so the entry could never
+			// have matched anything `.ed-bubble` does not. Asserted here so a
+			// re-add is a deliberate edit rather than an accident of alphabetising.
 			'.ed-panel',
 			'.ed-tip',
 			'.sc-pop',
@@ -460,5 +525,73 @@ describe('dynamic viewport units', () => {
 			literal.map((m) => FLOATING.slice(Math.max(0, m.index - 60), m.index + 20)),
 			'spell the clamp with var(--ed-clamp-*-vw / -dvw) instead'
 		).toEqual([]);
+	});
+});
+
+describe("the shared form skeleton's action row is styled for EVERY form", () => {
+	// `.ed-form-row` is emitted by `FormShell.svelte` for BOTH dialogs, while the
+	// rules that style it were scoped to `.ed-form--link` — a class only the
+	// two-field link form passes. `ImageForm` and the bubble's compact link form
+	// pass `ed-form--compact`, so their action rows matched NO rule: no
+	// `display: flex` (Cancel/Apply ran inline on a whitespace text node rather
+	// than in a gapped row), no `justify-content: flex-end` (a 16rem form's row
+	// sat left-aligned beside the link dialog's right-aligned one), and none of
+	// the three `--ed-ctl-h` normalizations — so 2rem buttons sat against a 1.7rem
+	// input.
+	//
+	// A SHAPE fence, because that is the only half that can be decided: the defect
+	// was a class being styled under a modifier the affected callers do not
+	// carry, and "which forms does this rule reach" is a question about two files
+	// that no browser-side assertion here can ask.
+	const css = STYLESHEETS['editor-floating.css'].replace(/\/\*[\s\S]*?\*\//g, '');
+
+	it('styles the action row on the shared class, not on the two-field modifier', () => {
+		// The positive half: the layout the skeleton needs exists.
+		expect(css).toMatch(/\.ed-form-row\s*\{[^}]*display:\s*flex/);
+		expect(css).toMatch(/\.ed-form-row\s*\{[^}]*justify-content:\s*flex-end/);
+		// The negative half, which is the actual fix: no `.ed-form-row` rule is
+		// reachable only through `.ed-form--link`.
+		expect(css).not.toContain('.ed-form--link .ed-form-row');
+		// …and the `--ed-ctl-h` normalization travels with it, since that is what
+		// keeps the buttons on the input's height line.
+		expect(css).toMatch(/\.ed-form-row\s*>\s*\.ed-btn--icon/);
+		expect(css).toMatch(/\.ed-form-row\s*>\s*\.ed-btn--sm[^{]*\{[^}]*var\(--ed-ctl-h/);
+	});
+
+	it('the compact form is a WIDTH variant, not a way to skip the row rules', () => {
+		// The reason the old scoping looked defensible: `.ed-form--compact` does
+		// exist and does carry real rules. What it must not be is the thing that
+		// decides whether a shared skeleton is styled — `ImageForm.svelte` and its own
+		// comment records `.ed-form--compact` as "the axis the width actually
+		// depends on", so the row's flex layout belongs to neither modifier.
+		const compact = /\.ed-form--compact\s*\{[^}]*\}/.exec(css)?.[0] ?? '';
+		expect(compact, 'the compact rule exists').not.toBe('');
+		expect(compact).not.toContain('ed-form-row');
+	});
+});
+
+describe('a size literal that restates a token', () => {
+	// `.code-lang-opt` carried `min-height: 1.5rem` at desktop while its coarse
+	// arm re-declared the same height at a larger value. `tokens.css:126-128`
+	// records having fixed exactly this class of duplication on the COARSE half —
+	// "a bare `1.5rem` in that same coarse block, where every sibling read
+	// `--ed-target-touch` — a restatement of the desktop value wearing no token" —
+	// and left the desktop half behind. So the value still had two homes, and a
+	// re-skin that moved `--ed-target` left these rows at the old height while
+	// every sibling moved with it.
+	//
+	// The fence is a LITERAL-vs-TOKEN test rather than an equality check, because
+	// the coarse arm's larger value has no token and must not be forced into one.
+	const prose = STYLESHEETS['editor-prose.css'].replace(/\/\*[\s\S]*?\*\//g, '');
+
+	it('the code-language row reads --ed-target rather than restating it', () => {
+		const tokenValue = /--ed-target:\s*([0-9.]+rem)/.exec(
+			STYLESHEETS['tokens.css'].replace(/\/\*[\s\S]*?\*\//g, '')
+		)?.[1];
+		expect(tokenValue, '--ed-target is declared in rem').toBe('1.5rem');
+		expect(prose).toMatch(/\.code-lang-opt\s*\{[^}]*min-height:\s*var\(--ed-target\)/);
+		// And the bare literal is gone from that rule, which is what a re-skin
+		// would otherwise leave behind the token.
+		expect(prose).not.toMatch(/\.code-lang-opt\s*\{[^}]*min-height:\s*1\.5rem/);
 	});
 });

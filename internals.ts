@@ -488,3 +488,51 @@ export {
 // file is the rewire seam, so a host replacing the floating surfaces has ONE
 // place to look.
 export { COPY_FLASH_MS } from './clipboard';
+
+/**
+ * `editor-menus.ts`' predicate vocabulary, which was on NO rewire surface at all
+ * while this barrel re-exported the modules that CONSUME it.
+ *
+ * The gap was invisible because `internals.ts` re-exports `wireEditorInstance`
+ * precisely so a host can replace `Editor.svelte` wholesale, and
+ * `wireEditorInstance`'s contract includes the press gate
+ * (`sectionOpensOnPress(menus[target.type])`). Such a host therefore had to
+ * deep-import `../editor-menus` — the path this file's own header calls out to
+ * retire ("`index.ts`'s header calls a deep import of this module unsupported
+ * while `internals.ts` is where a rewiring host is pointed, so a host had no
+ * supported route to either"). The same applied to `menusEnableTableHandles`,
+ * which `editor-menus.ts` documents as existing BECAUSE "`TableHandles` and
+ * `Editor.svelte` each asked this as two conjuncts", and which
+ * `table-handle-actions.svelte.ts` depends on.
+ *
+ * `panel-focus.ts` and `menu-dom.ts` are fenced as complete by CHECK
+ * (`surface.test.ts` derives their expected sets and diffs); this block is the
+ * third such derivation, added for the same reason.
+ *
+ * `warnOnce` / `resetWarnOnceLedger` are deliberately NOT here, for the reason
+ * `resetPlatformMemo` is withheld: `resetWarnOnceLedger` is a test seam that
+ * exists so a test asserting "warns exactly once" can clear the ledger between
+ * cases, and exposing it lets a host suppress every config-typo warning. The
+ * fence below names both so the omission is a checked decision rather than an
+ * accident.
+ *
+ * Deliberately NOT re-listed here either: `editorMenus`, `registerContextAction`,
+ * `unregisterContextAction`, the three id lists and their `is*Action` predicates.
+ * All of those are on the PUBLIC barrel already, and this file's job is the
+ * names a host cannot get there — duplicating the supported API onto the seam is
+ * how a host ends up with two import paths to check a surface against one.
+ */
+export {
+	actionAllowedInReadonly,
+	bandActionDeclinedMessage,
+	contextActionFailedMessage,
+	lookupContextAction,
+	lookupOrWarn,
+	menusEnableTableHandles,
+	missingContextTypeWarning,
+	resolveMenuActionsMemo,
+	sectionOpensOnHandle,
+	sectionOpensOnHover,
+	sectionOpensOnPress,
+	unknownContextActionWarning
+} from './editor-menus';

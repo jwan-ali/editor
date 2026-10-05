@@ -156,9 +156,22 @@
 	/* Control pitch and glyph boxes. The three sizes below are read at
 	   `width`/`height`/`padding` sites across all three consumer files, and the
 	   coarse-pointer block re-declares two of them at a LARGER value, so a
-	   re-skin that moved only the desktop pitch left touch on the old one. The
-	   counts: `--ed-target` 6 sites, `--ed-target-touch` 8, `--ed-icon` 2 rules
-	   and `--ed-icon-sm` 3. */
+	   re-skin that moved only the desktop pitch left touch on the old one.
+
+	   No per-token site counts here, and that is the fix rather than a
+	   simplification. This paragraph carried them — "`--ed-target` 6 sites,
+	   `--ed-target-touch` 8" — in the present tense, and they were wrong by about
+	   half (`--ed-target` is read at 11 sites, `--ed-target-touch` at 13). It also
+	   mixed units: the two it quantified in "sites" were wrong while the two it
+	   counted in "rules" (`--ed-icon`, `--ed-icon-sm`) were right, so a reader could
+	   not tell which numbers were load-bearing.
+
+	   `docs/details/editor-styling.md` records this exact shape of tally being
+	   wrong twice already ("20 claimed, with chrome at 8 rather than 5") and states
+	   the remedy: "the fix is the removal rather than a corrected number". A count
+	   beside a token is a claim about fan-out that goes stale on the next edit and
+	   is never checked; the structural argument — one name per control pitch — does
+	   not need it. */
 	--ed-target: 1.5rem;
 	--ed-target-touch: 1.75rem;
 	/* The panel-pitch control box, and the one coarse-pointer block overrides.
@@ -187,11 +200,18 @@
 	--ed-viewport-margin: 8px;
 	--ed-viewport-margin-lg: 16px;
 	/* The CLAMP built from those margins — and it was the single most-repeated
-	   expression in the module: twelve `max-width`/`min-width`/`width`
-	   declarations, twenty-four lines, spelling
+	   expression in the module: twenty `max-width`/`min-width`/`width` declarations
+	   in ten pairs, spelling
 	   `calc(100{d,}vw - (var(--ed-viewport-margin, 8px) * 2))` or its `-lg` twin.
 	   Tokenizing the margin (above) and not the clamp composed from it left the
 	   expensive half duplicated.
+
+	   It said "twelve … twenty-four lines", which counted `.ed-panel`'s and
+	   `.ed-bubble`'s `max-height` pairs as well — those are `dvh`-based, cannot read
+	   a `vw` clamp token, and are governed by a different policy
+	   (`editor-floating.css:59/61` and `:530/531`). `docs/details/editor-styling.md`
+	   said "ten `vw`/`dvw` pairs", so the doc and this comment disagreed and the doc
+	   was right.
 
 	   **Two tokens per margin, not one, and the duplication is load-bearing.**
 	   Every use site is a progressive-enhancement PAIR — a `vw` line then a `dvw`

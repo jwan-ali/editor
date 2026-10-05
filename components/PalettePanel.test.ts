@@ -163,6 +163,40 @@ describe('PalettePanel roving focus', () => {
 		await unmount(instance);
 	});
 
+	it('roves on BOTH axes, because the strip is horizontal', async () => {
+		// The deferral to the panel's own key handling was correct about WHO owns
+		// the arrows and wrong about WHICH arrows those are. `panelKeys` →
+		// `handleMenuKeys` defaulted to `'vertical'`, and this surface is a
+		// `flex-wrap` ROW of `role="radiogroup"` — so ArrowLeft/ArrowRight were
+		// neither consumed nor acted on, while Up/Down stepped sideways along the
+		// strip. That inverts the spatial mapping ARIA expects and leaves a
+		// radiogroup a keyboard user cannot traverse in its own orientation.
+		//
+		// Asserted as focus MOVES, not only as the key is consumed: the previous
+		// code consumed the vertical arrows here (so `defaultPrevented` was true
+		// and the defect was invisible to a consumption-only fence).
+		const { instance, root } = await mountPalette(TEXT_COLORS[3]);
+		const swatches = [...root.querySelectorAll<HTMLElement>('.ed-sw')];
+		const focusName = () => {
+			const at = swatches.indexOf(document.activeElement as HTMLElement);
+			return at === -1 ? (document.activeElement as HTMLElement).className : `swatch#${at}`;
+		};
+		swatches[3].focus();
+		expect(focusName()).toBe('swatch#3');
+
+		// The horizontal axis — the one this surface actually has.
+		press(root, 'ArrowRight');
+		expect(focusName()).toBe('swatch#4');
+		press(root, 'ArrowLeft');
+		expect(focusName()).toBe('swatch#3');
+		// And the vertical, which ARIA also requires of a radiogroup.
+		press(root, 'ArrowDown');
+		expect(focusName()).toBe('swatch#4');
+		press(root, 'ArrowUp');
+		expect(focusName()).toBe('swatch#3');
+		await unmount(instance);
+	});
+
 	it('the radiogroup container itself is not a tab stop', async () => {
 		// It carried `tabindex="-1"`, which nothing could ever reach: `focusPanelOnOpen`
 		// targets a child swatch and `panelKeys` roves `.ed-sw`/`.ed-clear`. Per

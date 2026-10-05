@@ -10,6 +10,7 @@ import {
 	uploadImageFile
 } from './upload';
 import {
+	IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE,
 	NON_IMAGE_MESSAGE,
 	SVG_NOT_SUPPORTED_MESSAGE,
 	UNSUPPORTED_IMAGE_MESSAGE
@@ -38,6 +39,33 @@ describe('uploadImageFile', () => {
 			.fn()
 			.mockResolvedValue({ ok: true, json: async () => ({ url: '/uploads/x.png' }) } as Response);
 		const file = new File([new Uint8Array(1)], 'x.png', { type: 'IMAGE/PNG' });
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			url: '/uploads/x.png'
+		});
+	});
+
+	it('refuses a same-page fragment as an image url, on both transports', async () => {
+		// `#x` satisfies the LOOSER `isHttpOrRootRelativeUrl` (a `#` prefix is one
+		// of the four shapes `isRelativeRef` accepts, because it is the correct
+		// href for a jump link) but is the wrong answer for an image `src`: the
+		// browser resolves it against the document URL exactly as `<img src="">`
+		// does and re-requests the page the reader is on. Asserted on BOTH
+		// transports because the gate is spelled at three sites and a fence that
+		// reads one of them is what let the two siblings drift in the first place.
+		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
+
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue({ ok: true, json: async () => ({ url: '#x' }) } as Response);
+		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
+			error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE
+		});
+
+		// And the positive control on the same predicate, so the pair cannot be
+		// satisfied by refusing everything: a root-relative path still lands.
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue({ ok: true, json: async () => ({ url: '/uploads/x.png' }) } as Response);
 		await expect(uploadImageFile(file, '/api/kb/images')).resolves.toEqual({
 			url: '/uploads/x.png'
 		});
@@ -477,6 +505,26 @@ describe('uploadImageFile (XHR transport)', () => {
 	}
 
 	const png = () => new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+
+	it('refuses a same-page fragment from the XHR transport too', async () => {
+		// The sibling of the fetch-transport case above, and the one that
+		// mattered more: XHR is the transport PRODUCTION takes. This arm spells
+		// its own copy of the gate, which is exactly why the gate is asserted at
+		// both.
+		const xhr = installXhrDouble();
+		try {
+			const pending = uploadImageFile(png(), '/api/kb/images', undefined, () => {});
+			const req = xhr.last();
+			req.status = 200;
+			req.response = { url: '#x' };
+			req.onload?.();
+			await expect(pending).resolves.toEqual({
+				error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE
+			});
+		} finally {
+			xhr.restore();
+		}
+	});
 
 	it('aborts the in-flight request when the upload ceiling fires', async () => {
 		// The regression. `uploadImageFile` created a `requestController` and

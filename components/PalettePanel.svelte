@@ -37,7 +37,11 @@
 	const FOCUS_SELECTOR = '[aria-checked="true"], .ed-sw[tabindex="0"], .ed-clear[tabindex="0"]';
 </script>
 
-<!-- `focusKey` is the panel identity, and here it is load-bearing rather than
+<!-- `arrows="both"`: a `flex-wrap` ROW of radiogroup swatches, so the roving
+     axis is horizontal and must be navigable on BOTH axes — the vertical default
+     left Left/Right inert while Up/Down stepped sideways along the strip. See
+     `PanelShell`'s `arrows`.
+     `focusKey` is the panel identity, and here it is load-bearing rather than
      insurance: `ctxColor` ↔ `ctxHighlight` swap in place on the SAME slot, so
      the element persists across the swap and the focus has to be re-driven. This
      component is the reason `focusKey` is a prop at all. -->
@@ -46,6 +50,7 @@
 	role="dialog"
 	{label}
 	extraClass="ed-panel--pal"
+	arrows="both"
 	focusSelector={FOCUS_SELECTOR}
 	focusKey={label}
 >

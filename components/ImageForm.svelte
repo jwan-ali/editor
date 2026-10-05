@@ -97,10 +97,17 @@
 			onkeydown={onEscape}
 		/>
 		<!-- `aria-describedby` joins the error id, so the hint and the failure are
-	     read as one description rather than the hint replacing it. A `role="note"`
-	     rather than `role="status"`: it is the state of a field the user is
-	     already editing, not an event, and an `aria-live` region would re-announce
-	     it on every keystroke as the field empties and refills. -->
+	     read as one description rather than the hint replacing it.
+
+	     Deliberately NO role, and the reasoning is what that buys: this is the state
+	     of a field the user is already editing, not an event. A `<p>` reached
+	     through `aria-describedby` on the input is announced when focus lands and
+	     re-read on demand; an `aria-live` region here would re-announce the hint on
+	     every keystroke as the field empties and refills. (This comment used to
+	     argue for `role="note"` over `role="status"` on an element that carried
+	     neither — a claim about a construct that did not exist, which is the kind of
+	     comment that makes a later reader think the role is missing on purpose.
+	     It is missing on purpose, for the reason above.) -->
 		{#if altIsEmpty}
 			<p id={hintId} class="ed-form-hint">
 				No alt text — a screen reader will skip this image. Leave it empty only if the image is

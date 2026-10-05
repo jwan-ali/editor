@@ -260,6 +260,130 @@ describe('upload state', () => {
 		expect(state.canRetryUpload).toBe(false);
 	});
 
+	it('a retry that fails again keeps its fresh error row and stays retryable', async () => {
+		// The regression this closes: `retryUpload`'s completion handler cleared on
+		// `done`, and `done` covers a success AND a fresh retryable row — both of
+		// which have already REPLACED the row the clear removed. So a retry into a
+		// second failure lost the error message and the Retry button with no
+		// explanation and no announcement, and a retry into a success lost "Image
+		// inserted." instantly. Retry was the only upload path with no feedback.
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		let attempt = 0;
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: () => {
+				attempt += 1;
+				return Promise.resolve({ error: `failure ${attempt}` });
+			}
+		});
+		await state.uploadAndInsert(new File([new Uint8Array(1)], 'a.png', { type: 'image/png' }));
+		expect(state.imageStatus).toBe('failure 1');
+		expect(state.canRetryUpload).toBe(true);
+
+		state.retryUpload();
+		await vi.waitFor(() => expect(state.imageStatus).toBe('failure 2'));
+		// Let the completion handler's microtasks land. `vi.waitFor` runs its
+		// callback synchronously first, so without this the row is present for
+		// every assertion above and gone by the time the frame is painted.
+		await vi.advanceTimersByTimeAsync(0);
+		expect(state.imageStatus, 'the second failure survives the completion handler').toBe(
+			'failure 2'
+		);
+		expect(state.canRetryUpload, 'and Retry is still offered').toBe(true);
+	});
+
+	it('a successful retry keeps its own success row', async () => {
+		// The other direction of the same defect, and the reason the fix is to
+		// remove the clear rather than to gate it on the outcome: `acquireUpload`
+		// already cleared the stale row at the START of the attempt, so there is
+		// nothing left for a caller to clear on ANY outcome.
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		let fail = true;
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: () => Promise.resolve(fail ? { error: 'too big' } : { url: '/u.png' })
+		});
+		await state.uploadAndInsert(new File([new Uint8Array(1)], 'a.png', { type: 'image/png' }));
+		expect(state.imageStatus).toBe('too big');
+		fail = false;
+		state.retryUpload();
+		await vi.waitFor(() => expect(state.canRetryUpload).toBe(false));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(state.imageStatus, 'the confirmation is not cleared instantly').toBeTruthy();
+	});
+
+	it('a SILENT failure arms no retry, because there is no row to arm it on', async () => {
+		// `uploadAndInsertImage` has exactly one unreported failure — the
+		// `{ error: '' }` abort sentinel — and it returns the same `false` a
+		// reported failure does. The old `!ok` arm could not tell them apart, so it
+		// wrote `failedFiles` with `imageStatus` still null: `canRetryUpload` was
+		// true in a state `ImageStatusRow` cannot render (it gates its whole body on
+		// `{#if upload.imageStatus}`), silently retaining the file with no message
+		// and no Retry. Reachable through the public `uploadImage` host prop.
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: () => Promise.resolve({ error: '' })
+		});
+		await state.uploadAndInsert(new File([new Uint8Array(1)], 'a.png', { type: 'image/png' }));
+		expect(state.imageStatus, 'nothing was reported').toBe(null);
+		expect(state.canRetryUpload, 'so nothing is retryable').toBe(false);
+	});
+
+	it('cancelUpload cannot cancel the PICK phase, even called directly', async () => {
+		// `pickAbort` is registered in `leases` unconditionally, so `leases.size > 0`
+		// is true while the native dialog is open and the view's `disabled` was the
+		// only thing stopping this. `createUploadState` is on the `internals` seam,
+		// so a caller reaching `cancelUpload` directly would abort the pick lease —
+		// settling the pick `null` and swallowing the selection the user is still
+		// browsing for — then write a cancellation message for an upload that never
+		// began.
+		//
+		// A LIVE editor, so the dialog actually opens and the store takes a REAL
+		// pick lease. `acquireUploadLock(editor,'pick')` would not do: that is the
+		// per-editor lock `acquireUpload` consults, a different structure from the
+		// store's own `leases` map, so a lease taken that way leaves
+		// `leases.size === 0` and `cancelUpload` returns early whatever the
+		// `picking` guard says — the mutation would pass for the wrong reason.
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state } = makeState({ getEditor: () => editor });
+		const pending = state.pickImage();
+		expect(document.body.querySelector('input[type="file"]'), 'the dialog is open').not.toBeNull();
+
+		// The view's own guard, first: this is the state the button is disabled by.
+		expect(state.canCancelUpload, 'the view offers no Cancel').toBe(false);
+
+		state.cancelUpload();
+
+		// The observable half of the mutation. Flush the pick's microtasks rather
+		// than AWAITING the pick promise: under the correct code the dialog is
+		// still open and the promise legitimately never settles, so awaiting it
+		// would hang on the passing case and only resolve on the broken one.
+		// Aborting the lease settles the pick `null` AND releases the transient
+		// input, so the input's survival is the assertion that separates them.
+		await vi.advanceTimersByTimeAsync(0);
+		expect(
+			document.body.querySelector('input[type="file"]'),
+			'the dialog the user is still browsing survived'
+		).not.toBeNull();
+		// …and nothing claimed an upload had been cancelled, for one that never began.
+		expect(state.imageStatus).toBe(null);
+		state.destroy();
+		await pending;
+	});
+
 	it('clearImageStatus dismisses the error and disarms Retry', async () => {
 		const { state } = makeState();
 		state.showImageStatus('boom');
@@ -535,10 +659,34 @@ describe('uploadAndInsert guards its whole post-await block', () => {
 		const start = src.indexOf('async function uploadAndInsert(');
 		expect(start, 'the single-file insert path exists').toBeGreaterThan(-1);
 		// Comments stripped first, so prose naming a write cannot satisfy the match.
-		const code = src.slice(start).replace(/\/\*[\s\S]*?\*\//g, '');
-		const bodyStart = code.indexOf('=> {');
+		// BOTH comment forms, and note why the line form is here: this reader used
+		// to anchor the body on the first `=> {` in the sliced source, which is
+		// not the body opener — it is whatever arrow function appears first. Adding
+		// a `const report = (m: string) => { … }` inside the function therefore
+		// truncated the extracted body at that arrow's closing brace and the fence
+		// reported zero guards for a function that has one. A reader that reads an
+		// approximation is a fence that can fail without a mutation.
+		const code = src
+			.slice(start)
+			.replace(/\/\*[\s\S]*?\*\//g, '')
+			.replace(/^\s*\/\/.*$/gm, '');
+		// Paren-match the signature to find the body opener for real: the `)` that
+		// closes the parameter list, then the first `{` after it. This is
+		// independent of the return type, of any arrow function in the body, and
+		// of a brace appearing inside a comment.
+		const params = code.indexOf('(');
+		let paren = 0;
+		let close = -1;
+		for (let i = params; i < code.length; i++) {
+			if (code[i] === '(') paren++;
+			else if (code[i] === ')' && --paren === 0) {
+				close = i;
+				break;
+			}
+		}
+		expect(close, 'the signature closes').toBeGreaterThan(-1);
 		let depth = 0;
-		for (let i = code.indexOf('{', bodyStart); i < code.length; i++) {
+		for (let i = code.indexOf('{', close); i < code.length; i++) {
 			if (code[i] === '{') depth++;
 			else if (code[i] === '}' && --depth === 0) return code.slice(0, i + 1);
 		}

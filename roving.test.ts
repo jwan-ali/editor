@@ -13,6 +13,7 @@ import {
 	wrapIndex,
 	roveFocus,
 	focusEdge,
+	arrowAxis,
 	handleEscape,
 	handleMenuKeys,
 	isNavKey,
@@ -210,6 +211,47 @@ describe('the editable-selector lists are the only spelling of them', () => {
 });
 
 describe('the navigation key set is spelled once', () => {
+	// `arrowAxis` is the shared answer to "which way does this key rove, for the
+	// axis THIS surface declares?", and it exists because the axis a surface
+	// CONSUMES and the axis it DECLARES had drifted apart in both directions:
+	//
+	//  - `Toolbar.svelte` declared `aria-orientation="horizontal"`, consumed all
+	//    four arrows, and stepped ±1 in DOM order — so Up/Down moved horizontally
+	//    and, being `preventDefault`ed, took page scrolling away from a keyboard
+	//    user with focus in the bar.
+	//  - `Swatches.svelte` is a `radiogroup` on a `flex-wrap` ROW (so horizontal
+	//    by layout) but inherited the `'vertical'` default, so Left/Right were
+	//    neither consumed nor acted on.
+	//
+	// The fence is the SURFACE side, because that is where the declaration and
+	// the consumption can be compared: `aria-orientation` is in the markup and
+	// the `arrows` argument is in the source, and neither can see the other from
+	// inside its own file.
+	it('arrowAxis answers each axis, and refuses the keys outside it', () => {
+		const key = (k: string) => ({ key: k }) as KeyboardEvent;
+		// vertical (the default): Down/Up only.
+		expect(arrowAxis(key('ArrowDown'))).toBe(1);
+		expect(arrowAxis(key('ArrowUp'))).toBe(-1);
+		expect(arrowAxis(key('ArrowRight'))).toBeNull();
+		expect(arrowAxis(key('ArrowLeft'))).toBeNull();
+		// horizontal: Left/Right only — the toolbar's rail.
+		expect(arrowAxis(key('ArrowRight'), 'horizontal')).toBe(1);
+		expect(arrowAxis(key('ArrowLeft'), 'horizontal')).toBe(-1);
+		expect(arrowAxis(key('ArrowDown'), 'horizontal')).toBeNull();
+		expect(arrowAxis(key('ArrowUp'), 'horizontal')).toBeNull();
+		// both: the bubble / two-dimensional case, where Left/Right mirror Up/Down.
+		expect(arrowAxis(key('ArrowDown'), 'both')).toBe(1);
+		expect(arrowAxis(key('ArrowUp'), 'both')).toBe(-1);
+		expect(arrowAxis(key('ArrowRight'), 'both')).toBe(1);
+		expect(arrowAxis(key('ArrowLeft'), 'both')).toBe(-1);
+		// A non-arrow is never a roving arrow on any axis, and never `0` — the
+		// `null` return is what tells the caller not to consume it.
+		for (const axis of ['vertical', 'both', 'horizontal'] as const) {
+			expect(arrowAxis(key('Home'), axis)).toBeNull();
+			expect(arrowAxis(key('Enter'), axis)).toBeNull();
+		}
+	});
+
 	// `isRovingNavKey` is documented as the single answer to "is this a
 	// navigation key we own?", but only the MODIFIER half was shared: two of its
 	// three consumers pre-guarded with the key test and then called the

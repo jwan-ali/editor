@@ -125,12 +125,15 @@ function normaliseForSchema(node: JSONContent, schema: Schema, depth = 0): JSONC
 
 	const kept: JSONContent[] = [];
 	const hoisted: JSONContent[] = [];
+	// Built ONCE, not per child: `nodeType` is fixed for the whole loop, so the
+	// minimal valid content is too. See `minimalContentOf`.
+	const minimal = minimalContentOf(nodeType);
 	for (const raw of node.content) {
 		// A child can itself split, so each PIECE is placed independently: what a
 		// grandchild hoisted out of the child has to be tested against THIS node,
 		// not against the child it left.
 		for (const piece of normaliseForSchema(raw, schema, depth + 1)) {
-			if (accepts(nodeType, nodeTypeOf(piece, schema))) kept.push(piece);
+			if (accepts(minimal, nodeTypeOf(piece, schema))) kept.push(piece);
 			else hoisted.push(piece);
 		}
 	}
@@ -253,14 +256,32 @@ function nodeTypeOf(node: JSONContent, schema: Schema): NodeType | undefined {
  * are public API, and the answers are the ones that matter — `listItem <- image`
  * fits, `paragraph <- image` does not.
  */
-function accepts(parent: NodeType, child: NodeType | undefined): boolean {
+function accepts(minimal: Node | null, child: NodeType | undefined): boolean {
 	if (!child) return true;
 	// A type that cannot be built at all (no minimal form) is left to the
 	// validator; treating it as "holds anything" keeps the repair a no-op there
 	// rather than guessing a placement.
-	const minimal = parent.createAndFill();
 	if (!minimal) return true;
 	return minimal.contentMatchAt(minimal.childCount).matchType(child) !== null;
+}
+
+/**
+ * The minimal valid content for a node type, built ONCE per node rather than once
+ * per CHILD.
+ *
+ * `accepts` took a `NodeType` and called `createAndFill()` itself, which is
+ * loop-invariant: `normaliseForSchema` resolves `nodeType` once and then asks the
+ * same question about every piece of every child. `createAndFill()` allocates a
+ * `Node` plus a `Fragment` — and for a `listItem`, a whole `paragraph` — so the
+ * original spelling spent hundreds of thousands of throwaway node constructions on
+ * a 10 MB `MAX_MARKDOWN_BYTES` import, on an AUTHENTICATED route.
+ *
+ * Splitting construction from the question is what makes the hoist possible, and
+ * the accept set is unchanged because `minimal` was already invariant across the
+ * loop: same object, same `contentMatchAt` state, same answers.
+ */
+function minimalContentOf(nodeType: NodeType): Node | null {
+	return nodeType.createAndFill();
 }
 
 /**

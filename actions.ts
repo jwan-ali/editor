@@ -14,9 +14,8 @@ import { liveEditor } from './panel-focus';
 import {
 	actionAllowedInReadonly,
 	contextActionFailedMessage,
-	lookupContextAction,
+	lookupOrWarn,
 	missingContextTypeWarning,
-	unknownContextActionWarning,
 	warnOnce,
 	type MenuTargetType
 } from './editor-menus';
@@ -105,12 +104,26 @@ export function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
  *
  * **And it never throws, which the four callers also depend on** — three of them
  * float it from an `onclick` with no handler anywhere, and a host-registered
- * action is third-party code by definition. The `isPromiseResult` read below
- * inspects a value the module does not own: it dereferences `value.then`, and a
- * thenable with a THROWING `then` getter escapes a bare read. `runContextAction`
- * already wraps the identical read for exactly this reason (see its note), so
- * the same value was hardened on one path and left open on the three that call
- * this seam directly. An uninspectable value is a DECLINE here, and says so.
+ * action is third-party code by definition. There are TWO unguarded
+ * third-party invocations to defend, and both are guarded here:
+ *
+ *  1. The `isPromiseResult` read below inspects a value the module does not own:
+ *     it dereferences `value.then`, and a thenable with a THROWING `then` getter
+ *     escapes a bare read. `runContextAction` already wraps the identical read
+ *     for exactly this reason (see its note), so the same value was hardened on
+ *     one path and left open on the three that call this seam directly. An
+ *     uninspectable value is a DECLINE here, and says so.
+ *  2. `onOk`, which runs inside `finish` — and `finish` is the FULFILLED
+ *     handler of the `.then` pair below, so a throw from `onOk` does not reach
+ *     the rejection arm; it rejects the promise this function RETURNS. Two of
+ *     the callers float that promise, so a throwing continuation became an
+ *     unhandled rejection — the precise failure (1) was hardened to remove — and
+ *     on the synchronous path it threw straight out of an `onclick`. `onOk` is
+ *     also on the `internals` seam, so a host continuation is an expected input.
+ *     It is wrapped for the same reason and reported through the same string,
+ *     folded to `false` for the same reason: this function's contract is that
+ *     it cannot fault its caller, and every caller is an event handler with no
+ *     status row to route to.
  */
 export function settleActionResult(
 	id: string,
@@ -119,26 +132,37 @@ export function settleActionResult(
 ): boolean | Promise<boolean> {
 	const finish = (raw: unknown): boolean => {
 		const ok = raw !== false;
-		return onOk ? onOk(ok) : ok;
+		if (!onOk) return ok;
+		try {
+			return onOk(ok);
+		} catch (error) {
+			console.error(contextActionFailedMessage(id), error);
+			return false;
+		}
 	};
 	let pending: boolean;
 	try {
 		pending = isPromiseResult(result);
 	} catch (error) {
-		// A value whose `then` getter throws cannot be settled, so it cannot be
-		// reported as done — but it is a fault about the ACTION, not about the
-		// caller, and it is logged through the same shared string the rejection
-		// arm uses. Folded to `false` (a DECLINE) rather than rethrown: this
-		// function's contract is that it cannot fault its caller, and every
-		// caller is an event handler with no status row to route to.
+		// See (1) above: an uninspectable value cannot be settled, so it cannot
+		// be reported as done — but it is a fault about the ACTION, not about the
+		// caller.
 		console.error(contextActionFailedMessage(id), error);
 		return false;
 	}
 	if (pending) {
-		return Promise.resolve(result).then(finish, (error: unknown) => {
-			console.error(contextActionFailedMessage(id), error);
-			return false;
-		});
+		// The trailing `.catch` is NOT redundant with the rejection arm: `finish`
+		// is the fulfilled handler, so a throw from `onOk` lands here and nowhere
+		// else. Without it the promise this returns rejects.
+		return Promise.resolve(result)
+			.then(finish, (error: unknown) => {
+				console.error(contextActionFailedMessage(id), error);
+				return false;
+			})
+			.catch((error: unknown) => {
+				console.error(contextActionFailedMessage(id), error);
+				return false;
+			});
 	}
 	return finish(result);
 }
@@ -163,23 +187,18 @@ export function runContextAction(
 	id: string,
 	ctx: RunContextActionCtx = {}
 ): boolean | Promise<boolean> {
-	const action = lookupContextAction(id);
-	if (!action) {
-		// A registry typo must not silently render a dead button: dev-warn so
-		// the missing action is found, while production keeps rendering.
-		//
-		// `unknownContextActionWarning`, the SHARED string. A literal spelled
-		// here would have the dispatch surface and the menu resolver report the
-		// same mistake in two dialects — and a `stringContaining` assertion in
-		// `actions.test.ts` would defend the divergence. The test pins the id.
-		//
-		// `warnOnce`, keyed by id: this is reachable from a host action that runs on
-		// every dispatch, and the same identity was reported three separate ways —
-		// latched here, latched in `TableHandles`, and bare at the render-time
-		// resolver, which is the one that floods.
-		warnOnce(`unknown-action:${id}`, unknownContextActionWarning(id));
-		return false;
-	}
+	// `lookupOrWarn`, the ONE "resolve an id, and if it is unknown warn once"
+	// ladder. This one was previously spelled here, in
+	// `editor-menus.ts#resolveMenuActions`, and in
+	// `table-handle-actions.svelte.ts`. The two halves that MUST agree are the
+	// ledger key (`unknown-action:${id}` — one typo has to be reported once, not
+	// once per site) and the miss value; the keys agreed by hand and the miss
+	// values did not (`false` here, no push there, `null` in the handle resolver).
+	//
+	// A registry typo must not silently render a dead button: the miss is
+	// dev-warned through the shared ledger, while production keeps rendering.
+	const action = lookupOrWarn(id);
+	if (!action) return false;
 	if (!action.run) return false;
 	const live = liveEditor(editor);
 	if (!live) return false;

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { WithEditor } from '../actions';
-	import { applyLink, isSafeHref, normalizeUrl, openInNewTab, safeHrefOrNull } from '../link-url';
+	import { applyLink, isSafeHref, openInNewTab, safeHrefOrNull } from '../link-url';
 	import { lastResortMount, mountFromElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
@@ -79,7 +79,7 @@
 	const textId = $derived(formIds.id('text'));
 	const errId = $derived(formIds.id('err'));
 	// TWO derived values, deliberately, and not two spellings of one rule:
-	// `normalized` answers "did the user type anything at all" (the form needs
+	// `typed` answers "did the user type anything at all" (the form needs
 	// to tell an empty field from a blocked scheme — they get different error
 	// copy and opposite behaviors), while `openHref` is the single two-step gate
 	// `safeHrefOrNull` owns: reject the scheme, THEN normalize. Open-coding that
@@ -92,7 +92,16 @@
 	// `openHref` is a `$derived` and `normalizeUrl` runs on every keystroke of
 	// this field, so it is deliberately not memoized: it is a short bounded
 	// computation (see the ReDoS budget on `MAX_SHAPE_TEST_LENGTH`).
-	const normalized = $derived(normalizeUrl(linkUrl));
+	//
+	// "Did the user type anything that normalizes" is asked WITHOUT normalizing.
+	// It used to be a second `$derived(normalizeUrl(linkUrl))`, and
+	// `safeHrefOrNull` calls `normalizeUrl` internally — so every keystroke AND
+	// every paste ran the full normalization TWICE. That was not a rounding error:
+	// the shape heuristics backtrack quadratically in the dot count, so a 51 KB
+	// paste cost 2.3s + 2.3s and a 128 KB one ~29s of blocked main thread. The
+	// two `$derived`s above are still two (they answer different questions and the
+	// form needs both); the second normalization is what is gone.
+	const typed = $derived(linkUrl.trim() !== '');
 	const openHref = $derived(safeHrefOrNull(linkUrl));
 	const canOpen = $derived(openHref !== null);
 
@@ -124,12 +133,12 @@
 		// Blocked: the user typed something that normalizes, and the gate
 		// rejected it. Refuse with an inline error and keep the form open —
 		// closing as if applied would silently drop the selection's link.
-		if (normalized && !canOpen) {
+		if (typed && !canOpen) {
 			linkError = 'That URL scheme is blocked — try http(s)://, mailto:, or a relative link.';
 			linkInput?.focus();
 			return;
 		}
-		if (!normalized) {
+		if (!typed) {
 			// Empty URL clears an existing link; with no link to clear it is
 			// a missing input, not a remove — keep the form open.
 			if (!hasLink) {

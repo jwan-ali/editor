@@ -1,4 +1,4 @@
-import { Link } from '@tiptap/extension-link';
+import { Link, isAllowedUri } from '@tiptap/extension-link';
 import type {
 	JSONContent,
 	MarkdownParseHelpers,
@@ -41,7 +41,39 @@ import { isSafeHref, markdownDestination, markdownTitle, safeHrefOrNull } from '
  */
 export const SafeLink = Link.configure({
 	openOnClick: 'whenNotEditable',
-	protocols: [FILE_PROTOCOL]
+	protocols: [FILE_PROTOCOL],
+	/**
+	 * The href gate the RENDER path runs, and the one that has to type-check.
+	 *
+	 * `@tiptap/extension-link`'s own `renderHTML` calls
+	 * `this.options.isAllowedUri(HTMLAttributes.href, …)`, whose default is
+	 * `isAllowedUri(url, ctx.protocols)` — and that helper ends in
+	 * `uri.replace(UNICODE_WHITESPACE_REGEX_GLOBAL, "")`, which THROWS
+	 * `TypeError: uri.replace is not a function` on a non-string truthy `href`.
+	 * So tiptap's gate is a VALUE gate, not a TYPE gate, and the default is only
+	 * safe because ProseMirror normally guarantees the type.
+	 *
+	 * It does not, here. The Link mark declares `href` with no attribute type, so
+	 * `computeAttrs` runs no `validate` and nothing coerces it — and
+	 * `hasSafeContentAttributes`'s `isSafeStringAttr` check is depth-capped: a
+	 * document nested one level past `MAX_CONTENT_WALK_DEPTH` is accepted
+	 * UNINSPECTED, so a non-string href survives validation and then throws inside
+	 * `Link.renderHTML` on every reader's mount (the permanent "The editor failed
+	 * to load." panel, whose Retry re-runs the same failing mount).
+	 *
+	 * Verified boundary, with the module's own cap of 100: leaf depth 100 is
+	 * REJECTED by the walk, leaf depth 101 is CAPPED and accepted.
+	 *
+	 * So the type test belongs HERE, at the render gate, exactly as
+	 * `renderMarkdown` below already treats `attrs.title` with `String()` for the
+	 * same reason. A non-string href is not allowed, which is tiptap's own
+	 * "rejected" branch — it renders `<a href="">`, inert — rather than a crash.
+	 *
+	 * tiptap's own `isAllowedUri` is called with `ctx.protocols` rather than
+	 * reimplemented, so the protocol semantics are byte-identical to the default
+	 * this replaces: the only difference is the `typeof` test in front of it.
+	 */
+	isAllowedUri: (url, ctx) => typeof url === 'string' && !!isAllowedUri(url, ctx.protocols)
 }).extend({
 	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
 		// Reject the scheme, then normalize — `safeHrefOrNull` is both steps,

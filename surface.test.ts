@@ -340,6 +340,35 @@ const ALSO_PINNED = [
 	'slashCommands',
 	'filterCommands',
 	'setSelectedIndex',
+	// `editor-menus.ts`' predicate vocabulary, which reached NO rewire surface
+	// while this barrel re-exported every module that CONSUMES it. The gap was
+	// invisible because `wireEditorInstance` — re-exported here precisely so a host
+	// can replace `Editor.svelte` wholesale — takes the press gate as part of its
+	// contract, so such a host had to deep-import `../editor-menus`: the path this
+	// file's own header calls out to retire. `menusEnableTableHandles` is the
+	// clearest case, since `editor-menus.ts` documents it as existing BECAUSE
+	// "`TableHandles` and `Editor.svelte` each asked this as two conjuncts".
+	//
+	// Only the names the PUBLIC barrel does not already carry are re-exported onto
+	// this seam, so this list is the same set: `editorMenus`, the three id lists,
+	// their `is*Action` predicates and `registerContextAction` are deliberately
+	// left on `index.ts` alone.
+	'actionAllowedInReadonly',
+	'bandActionDeclinedMessage',
+	'contextActionFailedMessage',
+	'lookupContextAction',
+	'lookupOrWarn',
+	'menusEnableTableHandles',
+	'missingContextTypeWarning',
+	// The MEMOIZED resolver, over the public `resolveMenuActions`: a rewiring host's
+	// own bubble derives inside a `$derived` whose invalidation edge is a whole
+	// `ContextMenuTarget` object, so it pays the same per-keystroke registry walk
+	// this one exists to remove.
+	'resolveMenuActionsMemo',
+	'sectionOpensOnHandle',
+	'sectionOpensOnHover',
+	'sectionOpensOnPress',
+	'unknownContextActionWarning',
 	// Menu DOM helpers, and the count is asserted rather than the word "ALL" being
 	// trusted: this comment claimed all of them and the list was four short. A
 	// fence pins what IS there and cannot see what is missing.
@@ -572,6 +601,86 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 		// …and the block carries nothing extra, so a rename on one side cannot
 		// leave a stale name behind that merely looks like coverage.
 		expect(carried.filter((name) => !values.includes(name))).toEqual([]);
+	});
+
+	/**
+	 * The fourth derivation, for `editor-menus.ts` — and the one that mattered
+	 * most, because its absence is invisible from every other module.
+	 *
+	 * `menu-dom.ts` and `panel-focus.ts` are fenced above, each by deriving its
+	 * expected set from the module and diffing. `editor-menus.ts` had no such
+	 * derivation, and the gap it was hiding is the whole finding: THIRTEEN of the
+	 * module's twenty-four value exports reached NO rewire surface at all, while
+	 * this barrel re-exported every module that CONSUMES them — including
+	 * `wireEditorInstance`, re-exported precisely so a host can replace
+	 * `Editor.svelte` wholesale, whose contract takes the press gate
+	 * (`sectionOpensOnPress(menus[target.type])`) as an input.
+	 *
+	 * So such a host had to deep-import `../editor-menus`: the path this file's
+	 * own header calls out to retire ("`index.ts`'s header calls a deep import of
+	 * this module unsupported while `internals.ts` is where a rewiring host is
+	 * pointed, so a host had no supported route to either"). Nothing could see it,
+	 * because a fence that enumerates cannot see an omission — which is the
+	 * reason the other two are derived rather than listed.
+	 *
+	 * The omission list is DERIVED rather than listed: a name is off the seam for
+	 * exactly TWO reasons, and a third reason arriving is the thing to catch. The
+	 * complement has to be exactly their union.
+	 */
+	it('re-exports the editor-menus predicates, minus the deliberate omissions', () => {
+		const LEDGER_SEAMS = ['warnOnce', 'resetWarnOnceLedger', 'contextMenuRegistry'];
+		const source = readFileSync(join(__dirname, 'editor-menus.ts'), 'utf8');
+		const values = [
+			...source.matchAll(/^export (?:const|function|async function|type) (\w+)/gm)
+		].map((m) => m[1]);
+		const valueOnly = values.filter(
+			(name) => !new RegExp(`^export type ${name}\\b`, 'm').test(source)
+		);
+		expect(valueOnly.length).toBeGreaterThan(20);
+		const barrel = readFileSync(join(__dirname, 'internals.ts'), 'utf8');
+		// The block is located by its SPECIFIER and then walked back to the `export
+		// {` that opens it — not by a single non-greedy `export { … } from` match,
+		// which on a barrel with thirty such statements spans from the FIRST one to
+		// the last and reads as though every name between them were carried.
+		const SPECIFIER = "} from './editor-menus';";
+		const specifierAt = barrel.indexOf(SPECIFIER);
+		expect(specifierAt, 'the editor-menus block exists').toBeGreaterThan(-1);
+		// Comment lines are dropped before the comma split: these blocks are
+		// heavily commented, and a comment's own commas would otherwise parse as
+		// names — which then fail the `valueOnly` membership test and make a
+		// correct barrel look like it carries entries that do not exist.
+		const namesIn = (text: string): string[] =>
+			text
+				.split('\n')
+				.filter((line) => !line.trim().startsWith('//'))
+				.join('\n')
+				.replace('export {', '')
+				.split(',')
+				.map((n) => n.trim())
+				.filter(Boolean);
+		const carried = namesIn(barrel.slice(barrel.lastIndexOf('export {', specifierAt), specifierAt));
+		// …and the block carries nothing extra, so a rename on one side cannot leave
+		// a stale name behind that merely looks like coverage.
+		expect(carried.filter((name) => !valueOnly.includes(name))).toEqual([]);
+		const publicNames = (() => {
+			// Specifier-anchored for the same reason as above — `index.ts` has the
+			// same many-statement shape, and a non-greedy match from the first
+			// `export {` to this specifier would read as though every name in
+			// between were carried.
+			const pub = readFileSync(join(__dirname, 'index.ts'), 'utf8');
+			const at = pub.indexOf(SPECIFIER);
+			expect(at, 'index.ts re-exports editor-menus').toBeGreaterThan(-1);
+			return namesIn(pub.slice(pub.lastIndexOf('export {', at), at));
+		})();
+		expect(valueOnly.filter((name) => !carried.includes(name)).sort()).toEqual(
+			// Intersected with `valueOnly` because the public block also carries the
+			// TYPE re-exports on a neighbouring statement, and a name outside this
+			// module's value surface cannot be an omission from it.
+			[...new Set([...LEDGER_SEAMS, ...publicNames.filter((n) => valueOnly.includes(n))])].sort()
+		);
+		// The three ledger names are named here so a reader does not have to open
+		// `internals.ts` to learn what was withheld and why.
+		for (const name of LEDGER_SEAMS) expect(valueOnly).toContain(name);
 	});
 
 	/**
@@ -1307,12 +1416,23 @@ describe('the focus reclaim uses the module seam, not a raw DOM focus', () => {
 		// anchored on the literal `if (!handlesEnabled()) {` was a fence about a
 		// spelling rather than about the discipline, which is the thing it exists
 		// to catch, and it failed on a correct edit.
-		const body = effectBodyMentioning(fileSource('components/TableHandles.svelte'), 'dropHandles');
+		//
+		// The verb is `clearHandles`, not `dropHandles`: the audit found this arm
+		// and `onPointerMove`'s disabled branch were the two pointer-teardown arms
+		// bypassing the `handleFocused` guard, so they could unmount a handle
+		// button that was holding focus. The DISCIPLINE this fence exists for is
+		// unchanged by that — `clearHandles` reads state and calls `dropHandles`,
+		// so it still must not be tracked — which is why the assertion names the
+		// verb actually called rather than a shape either edit could satisfy.
+		const body = effectBodyMentioning(fileSource('components/TableHandles.svelte'), 'clearHandles');
 		expect(body, 'the teardown lives in an $effect').not.toBe('');
-		expect(body).toContain('untrack(dropHandles)');
+		expect(body).toContain('untrack(clearHandles)');
 		// Every remaining mention, after the untracked call is removed, must be
-		// gone: a bare `dropHandles();` anywhere in the effect is the defect.
-		expect(body.replace(/\buntrack\(\s*dropHandles\s*\)/g, '')).not.toContain('dropHandles');
+		// gone: a bare `clearHandles();` or `dropHandles();` anywhere in the effect
+		// is the defect.
+		const stripped = body.replace(/\buntrack\(\s*clearHandles\s*\)/g, '');
+		expect(stripped).not.toContain('clearHandles');
+		expect(stripped).not.toContain('dropHandles');
 	});
 
 	it("TableHandles' effect closes an open bubble whose band has no buttons", () => {
@@ -1325,7 +1445,7 @@ describe('the focus reclaim uses the module seam, not a raw DOM focus', () => {
 		// invisible to a `$derived` — which is itself the answer to "why not test
 		// it here"), so this is a SHAPE fence and says so: it asserts the guard
 		// exists, which is what a behavioural test would have exercised.
-		const body = effectBodyMentioning(fileSource('components/TableHandles.svelte'), 'dropHandles');
+		const body = effectBodyMentioning(fileSource('components/TableHandles.svelte'), 'clearHandles');
 		expect(body, 'the teardown lives in an $effect').not.toBe('');
 		expect(body).toMatch(/openHandle\s*&&\s*!\s*bubbleButtons/);
 	});

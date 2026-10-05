@@ -72,9 +72,11 @@ export function createFindState(opts: {
 	let findTerm = $state('');
 	let findReplaceTerm = $state('');
 	// COMPONENT-OWNED: nothing in this factory writes it — see the note at the
-	// accessor below. It stays exposed here rather than moving to `FindPanel`
-	// because the panel reads every other field from `find`, and splitting one out
-	// would give the bar two sources for its state.
+	// accessor below, which also records that the field is NOT reset when the
+	// panel remounts (it cannot be: it outlives every mount of the panel). It
+	// stays exposed here rather than moving to `FindPanel` because the panel
+	// reads every other field from `find`, and splitting one out would give the
+	// bar two sources for its state.
 	let findReplaceOpen = $state(false);
 	let findIndex = $state(0);
 	let findTotal = $state(0);
@@ -451,7 +453,19 @@ export function createFindState(opts: {
 		const cmds = flushForCommand(requireMatch, 'refuseIfStands');
 		if (!cmds) return false;
 		run(cmds);
-		findPatternError = false;
+		// NO `findPatternError = false` here, and its absence is deliberate.
+		// `flushForCommand`'s `refuseIfStands` branch returns null WHENEVER the flag
+		// is truthy, so reaching this line requires it to be falsy, and nothing
+		// between that check and here writes it: `findCommands()` reads storage,
+		// the count test reads `findTotal`, and `run(cmds)` only reaches the three
+		// closures in this file, none of which touch it. The clear this line LOOKED
+		// load-bearing for actually happens inside `commitFindTerm` during the
+		// flush.
+		//
+		// It was not harmless. It reads as if the clear were this function's
+		// responsibility, and a reader who believed that could move it ABOVE
+		// `run(cmds)` — where it would erase the very error the flush just refused
+		// on — or delete `commitFindTerm`'s clear believing this line covers it.
 		afterFindCommand();
 		return true;
 	}
@@ -464,18 +478,32 @@ export function createFindState(opts: {
 	}
 
 	/**
-	 * How many replacements the LAST `replaceAll` made, or `null` when none has
+	 * How many matches the LAST `replaceAll` replaced, or `null` when none has
 	 * run in this bar's lifetime.
 	 *
 	 * Replace-all is the one find action whose OUTCOME the user cannot see
 	 * afterwards: the bar still reads "1/38" afterwards and the document simply
 	 * has fewer matches, so "replaced 38", "replaced 3 of 38" and "replaced
-	 * nothing" are indistinguishable without counting. The extension's command
-	 * reports neither, so the count is taken from the bar's own `findTotal`
-	 * immediately before the command and compared after — which is the number of
-	 * matches that existed, not the number that were replaced (a `replaceAll` that
-	 * rewrites identical text changes nothing the count can see), and is the
-	 * honest framing: the copy says "replaced N matches", not "N edits".
+	 * nothing" are indistinguishable without counting.
+	 *
+	 * The count is therefore `findTotal` read INSIDE the command, before the run —
+	 * which is the number the extension replaces, because `replaceAll` rewrites
+	 * every entry of the plugin's current `results`. It was previously computed as
+	 * `Math.max(0, before - findTotal)`, a delta of two match COUNTS, on the
+	 * theory that the difference was the number of edits. It is not, and it is
+	 * wrong in exactly the case a replace-all is most often used for: the
+	 * extension re-runs `searchDocument` over the NEW document as part of the
+	 * same transaction (`replaceAllResults` makes it docChanged, so
+	 * `refreshDocumentState` re-searches), so a replacement that itself contains
+	 * the search term leaves the count unchanged. `cat` → `catalog` replaced 2 and
+	 * reported "Replaced 0 matches."; so do `cat` → `cats` and `a` → `and`. The
+	 * `Math.max(0, …)` also made a negative delta indistinguishable from a real
+	 * zero, so the field could only ever say two things — the exact ambiguity it
+	 * was introduced to remove.
+	 *
+	 * The tests could not see it because every case modelled `replaceAll` as
+	 * collapsing `results` to `[]` — the shrink-only world where the delta
+	 * happens to be correct.
 	 *
 	 * `$state` and not `$derived`, because it is a fact about a PAST action, not
 	 * a function of current state.
@@ -525,17 +553,22 @@ export function createFindState(opts: {
 		// previous run's "Replaced 38 matches." on screen is a claim about a
 		// document state that has moved on.
 		lastReplaceCount = null;
-		let before = 0;
+		let replaced = 0;
 		const ran = withFindCommand(
 			(cmds) => {
 				// Inside the command, so AFTER the flush and BEFORE the run.
-				before = findTotal;
+				// This is the number the extension replaces: `replaceAll` rewrites
+				// every entry of the plugin's current result set.
+				replaced = findTotal;
 				cmds.replaceAll();
 			},
 			{ requireMatch: true }
 		);
+		// Gated on `ran`, and `replaced` would be 0 for every refusal anyway:
+		// assigning unconditionally would turn a refusal into "Replaced 0
+		// matches.", which is the sentence the up-front clear exists to avoid.
 		if (!ran) return;
-		lastReplaceCount = Math.max(0, before - findTotal);
+		lastReplaceCount = replaced;
 	}
 
 	// One pending frame for `scrollToCurrentMatch`, through the module's shared
@@ -718,6 +751,24 @@ export function createFindState(opts: {
 		if (!editor) return;
 		const { from, to, empty } = editor.state.selection;
 		if (empty) return;
+		// Bound the WORK before doing it, not just the RESULT. The cap is
+		// documented as the guard against "a multi-paragraph selection is a
+		// navigation accident, not a query", but it was applied to the string
+		// `textBetween` had already materialised — and that walk plus `.trim()`'s
+		// second copy are the two most expensive steps on the open path, which this
+		// function exists to keep responsive (it is called synchronously from
+		// `afterOpened` before its first `await`, on every open AND every
+		// `openMenuForced` re-open). `Ctrl+A` then `Ctrl/Cmd+F` in a large document
+		// built and discarded two multi-megabyte strings to be rejected by a length
+		// test on the result.
+		//
+		// The pre-bound is a RANGE, not a character count, so it needs a conversion
+		// factor: positions are ProseMirror offsets and a single character can span
+		// several (an emoji is 2; a block separator or a node boundary is 1 apiece).
+		// Four is generous enough that no selection of `FIND_SEED_MAX_CHARS`
+		// characters can be rejected by the estimate, and it still refuses the
+		// pathological case without reading it.
+		if (to - from > FIND_SEED_MAX_CHARS * 4) return;
 		const text = editor.state.doc.textBetween(from, to, ' ').trim();
 		if (text && text.length <= FIND_SEED_MAX_CHARS) findTerm = text;
 	}
@@ -810,10 +861,32 @@ export function createFindState(opts: {
 		 * It is labelled because the uniform accessor shape is otherwise
 		 * indistinguishable from the seven fields beside it that ARE written here,
 		 * and a reader auditing "which of these can this store actually answer for"
-		 * gets no signal. Nothing derives it and nothing closes it: `FindPanel`
-		 * toggles it, and it resets only when the panel remounts, which is the
-		 * behaviour the toggle implies (a fold you re-open should still be folded
-		 * the way you left it within a session).
+		 * gets no signal.
+		 *
+		 * Nothing derives it. `FindPanel` toggles it, and that is the only writer.
+		 *
+		 * **The reset claim was wrong and is corrected here.** The docstring used to
+		 * say it "resets only when the panel remounts, which is the behaviour the
+		 * toggle implies (a fold you re-open should still be folded the way you left
+		 * it within a session)". The mechanism could not do that: `findReplaceOpen`
+		 * is declared inside `createFindState`, which `state/shell.svelte.ts` calls
+		 * once and `Editor.svelte` calls once at component init. `FindPanel` is
+		 * mounted and destroyed by `PanelSwitch.svelte`'s `{#if resolved}` on EVERY
+		 * open and close — but the flag belongs to the store, which is never
+		 * recreated (not on close, not on displacement, not on the load-failure
+		 * retry path, where `wireEditorInstance` is re-run against the same `find`
+		 * object), and `destroy()` does not reset it either.
+		 *
+		 * So the observable behaviour was the OPPOSITE of the claim: the fold
+		 * persisted for the lifetime of the editor mount, across every close and
+		 * reopen — while `afterClosed` deliberately resets `findPatternError`,
+		 * `lastReplaceCount`, `findIndex` and `findTotal` "so a reopened bar never
+		 * flashes stale counts", and silently left this one field live. The
+		 * persistence was never a decision, only an accident of where the field
+		 * lives; it is now stated as what it is, here and at the declaration, so a
+		 * reader can tell it apart from the four fields `afterClosed` deliberately
+		 * forgets. Changing it is a one-line edit to `afterClosed` — a deliberate
+		 * one, which is the point of naming it.
 		 *
 		 * It stays here rather than moving into the component so the bar has one
 		 * source for its state; a field that lives in the store but is written by

@@ -957,6 +957,54 @@ describe('headerPressedState', () => {
 		expect(cellAtLogicalColumn(second, 2, 1)).toBe(dHeader);
 	});
 
+	it('keeps the column answer when a row is fully covered by a rowspan', () => {
+		// The two `null`s from `cellAtLogicalColumn` were conflated. It returns
+		// null both for a logical column PAST the grid (real evidence the column
+		// does not exist) and for a row that is FULLY covered by rowspans from
+		// above — its `while (occupied.has(currentColumn))` walk runs off the end
+		// of the row. Breaking on the second kind dropped the whole `column`
+		// answer on any table with a vertical merge, so the column toggle
+		// rendered NO `aria-pressed` at all: the attribute is omitted, not set
+		// false, and AT says nothing about a column that is both addressable and
+		// entirely header.
+		//
+		// The shape is chosen so "skip" and "stop" DISAGREE: the covered row sits
+		// BETWEEN a header row and a `td` row, so stopping at it would answer
+		// `true` and skipping it reaches the `td` that makes the answer `false`.
+		const table = document.createElement('table');
+		//   row 1:  A(rowSpan 2)  B          → logical 1, 2
+		//   row 2:       D                    → logical 2      (column 1 COVERED)
+		//   row 3:  E          F             → logical 1, 2
+		const first = table.insertRow();
+		const second = table.insertRow();
+		const third = table.insertRow();
+		const th1 = document.createElement('th');
+		th1.rowSpan = 2;
+		first.appendChild(th1);
+		first.insertCell();
+		second.insertCell();
+		const e = third.insertCell();
+		third.insertCell();
+
+		// The covered row is the precondition, asserted directly: this is the
+		// `null` that is evidence of nothing.
+		expect(cellAtLogicalColumn(second, 1, 1)).toBeNull();
+		expect(cellAtLogicalColumn(third, 1, 2)).toBe(e);
+
+		// E is a `td`, so the column is NOT all-header even though row 1 is a
+		// header. Stopping at the covered row 2 would answer `true`.
+		expect(headerPressedState(table, 1, 1).column).toBe(false);
+
+		// …and with E promoted, the same table answers `true`: the covered row
+		// contributes nothing in either direction, it just does not end the walk.
+		e.replaceWith(document.createElement('th'));
+		expect(headerPressedState(table, 1, 1).column).toBe(true);
+
+		// The genuinely-absent column is still omitted, so the fix is not
+		// "always answer".
+		expect(headerPressedState(table, 1, 99).column).toBeUndefined();
+	});
+
 	it('omits the attribute for an unaddressable column on a SPANNED table too', () => {
 		// The fast path and the `cellAtLogicalColumn` walk resolve a missing cell
 		// by two different expressions, so "unaddressable" has to hold on both —

@@ -82,6 +82,49 @@ afterEach(() => {
 	resetPlatformMemo();
 });
 
+describe('the toolbar consumes only the axis it declares', () => {
+	// The invariant: the axis the bar CONSUMES and the axis it DECLARES are the
+	// same one. It used to declare `aria-orientation="horizontal"`,
+	// `preventDefault()` all four arrows, and step ±1 in DOM order — so
+	// ArrowUp/ArrowDown moved horizontally and, being consumed, took page
+	// scrolling away from a keyboard user with focus in the bar. That matters
+	// here because the editor sits inside a tall scrollable card, and it also
+	// told assistive tech the axis was horizontal while the vertical one was
+	// being swallowed.
+	//
+	// Asserted on the MOUNTED component rather than on a seam, because the failure
+	// is a disagreement between the markup's declaration and the handler's
+	// behaviour, and neither can see the other from its own file.
+	it('leaves the vertical arrows to the page and keeps the horizontal ones', () => {
+		const instance = mountToolbar(makeDeps());
+		try {
+			const bar = document.querySelector('.ed-tb') as HTMLElement;
+			expect(bar, 'the bar is mounted').not.toBeNull();
+			expect(bar.getAttribute('aria-orientation'), 'the axis this fence reasons about').toBe(
+				'horizontal'
+			);
+
+			const press = (key: string) => {
+				const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+				bar.dispatchEvent(e);
+				return e.defaultPrevented;
+			};
+
+			// The vertical axes belong to the page, not the bar.
+			expect(press('ArrowDown'), 'ArrowDown is not consumed').toBe(false);
+			expect(press('ArrowUp'), 'ArrowUp is not consumed').toBe(false);
+			// The horizontal one is the bar's, and it is consumed.
+			expect(press('ArrowRight'), 'ArrowRight is consumed').toBe(true);
+			expect(press('ArrowLeft'), 'ArrowLeft is consumed').toBe(true);
+			// Home/End are axis-independent and stay ours.
+			expect(press('Home')).toBe(true);
+			expect(press('End')).toBe(true);
+		} finally {
+			unmount(instance);
+		}
+	});
+});
+
 describe('Toolbar shortcut pairing', () => {
 	it('derives every announced shortcut from the same row as its visible label', () => {
 		markPlatformReady();

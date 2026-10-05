@@ -2,7 +2,7 @@
 // paste, drop and the slash palette.
 
 import type { Editor } from '@tiptap/core';
-import { isHttpOrRootRelativeUrl } from './link-url';
+import { isFetchableImageUrl } from './link-url';
 import {
 	MAX_IMAGE_BYTES,
 	IMAGE_INSERT_FAILED_MESSAGE,
@@ -22,9 +22,23 @@ import { focusedChainIfFocused, lastResortMount } from './menu-dom';
 import { callHostCallback, createTimeout } from './state/defer';
 
 /**
- * Upload outcome: `{ url }` on success, `{ error }` on failure. An empty
- * `error` string means "silent reject" (non-image file) — callers must not
- * show UI for it (see `uploadAndInsertImage`).
+ * Upload outcome: `{ url }` on success, `{ error }` on failure.
+ *
+ * The empty `error` is the ABORT/TEARDOWN sentinel, not the non-image path. The
+ * docstring said otherwise ("an empty `error` string means 'silent reject'
+ * (non-image file)"), and the code does the opposite: a non-image file is
+ * REJECTED UP FRONT by `pickImageFile`/the picker with the non-empty
+ * `NON_IMAGE_MESSAGE`, and `''` is produced only by the four abort paths — a
+ * caller-cancelled transfer, a torn-down editor, or the `signal?.aborted` guards
+ * in both transports.
+ *
+ * The distinction is load-bearing rather than cosmetic, because a host reading
+ * this type takes "silent reject (non-image file)" at face value and writes a
+ * branch the module never takes. `state/upload.svelte.ts` did exactly that: it
+ * could not tell a reported failure from an unreported one through the boolean
+ * `uploadAndInsertImage` returns, so it armed a retry set with no status row
+ * behind it — a state the view cannot render. It now records whether its own
+ * `onError` fired instead. See `state/upload.svelte.ts#uploadAndInsert`.
  */
 export type UploadResult = { url: string } | { error: string };
 
@@ -71,7 +85,17 @@ function isUploadResult(value: unknown): value is UploadResult {
 	// built on an object with an inherited `url` took the url branch.
 	if (typeof result.error === 'string') return true;
 	if (!Object.hasOwn(result, 'url')) return false;
-	return typeof result.url === 'string' && isHttpOrRootRelativeUrl(result.url);
+	// `isFetchableImageUrl`, NOT the looser `isHttpOrRootRelativeUrl` this used
+	// to call: that predicate admits a same-page `#fragment`, and an image `src`
+	// of `#x` resolves against the document URL exactly as `<img src="">` does —
+	// the browser re-requests the page the reader is on and tries to decode it as
+	// an image. This is the only path that WRITES a server-returned string into
+	// an image node, and it was the one image path using the looser gate:
+	// `safe-content.ts`'s `isStorableImageSource`/`isSafeImageSource` already
+	// use the strict one, so `{url:'#x'}` used to insert a broken image whose src
+	// the renderer strips AND which then failed `hasSafeContentAttributes` at
+	// save time — two unrelated-looking symptoms with nothing connecting them.
+	return typeof result.url === 'string' && isFetchableImageUrl(result.url);
 }
 
 /** Max alt-text length for inserted images (file names can be 255 chars). */
@@ -363,7 +387,7 @@ function uploadImageFileViaXhr(
 			signal?.removeEventListener('abort', onAbort);
 			if (xhr.status >= 200 && xhr.status < 300) {
 				const body = xhr.response as { url?: unknown } | null;
-				if (!body || typeof body.url !== 'string' || !isHttpOrRootRelativeUrl(body.url)) {
+				if (!body || typeof body.url !== 'string' || !isFetchableImageUrl(body.url)) {
 					finish({ error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE });
 					return;
 				}
@@ -504,7 +528,7 @@ export async function uploadImageFile(
 			return { error: imageUploadHttpMessage(res.status) };
 		}
 		const body = (await res.json().catch(() => null)) as { url?: unknown } | null;
-		if (!body || typeof body.url !== 'string' || !isHttpOrRootRelativeUrl(body.url)) {
+		if (!body || typeof body.url !== 'string' || !isFetchableImageUrl(body.url)) {
 			return { error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE };
 		}
 		return { url: body.url };
@@ -530,7 +554,9 @@ export async function uploadImageFile(
  * Upload `file` and insert the resulting image at the caret. Shared core of
  * the editor's toolbar/paste/drop path and the slash palette's Image item —
  * both wrap it with their own status/spinner glue. Upload failures are routed
- * to `onError`; a rejected non-image file (empty message) stays silent.
+ * to `onError`; an ABORTED or torn-down attempt returns `{ error: '' }` and
+ * stays silent — a non-image file never reaches here, because the picker rejects
+ * it with the non-empty `NON_IMAGE_MESSAGE` before an upload starts.
  *
  * The contract for `upload` is a resolved `UploadResult`, but a host-supplied
  * `uploadImage` that *throws* must not escape as an unhandled rejection (the

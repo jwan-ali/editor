@@ -348,10 +348,42 @@ type MenuKeysOptions = {
 	close: () => void;
 	/** Trigger to refocus on Escape-close. */
 	trigger: HTMLElement | null | undefined;
-	/** Arrow axes: `vertical` (default) for menus, `both` for toolbar-style
-	 * rows (bubbles) where Left/Right mirror Up/Down. */
-	arrows?: 'vertical' | 'both';
+	/** Arrow axes: `vertical` (default) for menus, `both` for a row that is
+	 * genuinely two-dimensional (bubbles), `horizontal` for a single horizontal
+	 * rail — a `role="toolbar"` with `aria-orientation="horizontal"`.
+	 *
+	 * `horizontal` exists because the axis a surface CONSUMES and the axis it
+	 * DECLARES have to be the same one. A horizontal toolbar that consumed
+	 * ArrowUp/ArrowDown would take page scrolling away from a keyboard user with
+	 * focus inside it — and would be lying to assistive tech, which was told the
+	 * movement axis is horizontal. */
+	arrows?: 'vertical' | 'both' | 'horizontal';
 };
+
+/**
+ * The ONE place a key is mapped to a roving direction, so the axis a surface
+ * declares and the arrows it consumes cannot drift apart — and so a fourth
+ * surface cannot hand-roll the mapping a third time (`Toolbar.svelte` did,
+ * with `e.preventDefault()` covering all four arrows regardless of what the
+ * roving then did with them).
+ *
+ * `null` means "this key is not a roving arrow for that axis" and the caller
+ * must NOT consume it — that is the whole point of the return type.
+ */
+export function arrowAxis(
+	e: KeyboardEvent,
+	arrows: 'vertical' | 'both' | 'horizontal' = 'vertical'
+): 1 | -1 | null {
+	const both = arrows === 'both';
+	if (arrows === 'horizontal') {
+		if (e.key === 'ArrowRight') return 1;
+		if (e.key === 'ArrowLeft') return -1;
+		return null;
+	}
+	if (e.key === 'ArrowDown' || (both && e.key === 'ArrowRight')) return 1;
+	if (e.key === 'ArrowUp' || (both && e.key === 'ArrowLeft')) return -1;
+	return null;
+}
 
 /** Shared keydown handler for floating menus. Returns true when the event
  * was consumed (Escape, Tab, or arrow), so callers can early-out. Browser-only
@@ -395,21 +427,15 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 		roveFocusItems(set, null, e.key === 'Home' ? 1 : -1);
 		return true;
 	}
-	const both = opts.arrows === 'both';
-	const isDown = e.key === 'ArrowDown' || (both && e.key === 'ArrowRight');
-	const isUp = e.key === 'ArrowUp' || (both && e.key === 'ArrowLeft');
-	if (!isDown && !isUp) return false;
+	const dir = arrowAxis(e, opts.arrows);
+	if (dir === null) return false;
 	e.preventDefault();
 	// The origin is whichever candidate is actually one of the collected items —
 	// see `roveOrigin`. `e.target ?? composedActiveElement()` reads as a
 	// composed-read fallback for a host bound at a shadow
 	// boundary; `e.target` is non-null in exactly that case, so the fallback
 	// could never run and every arrow press restarted at the first item.
-	roveFocusItems(
-		set,
-		roveOrigin(set, e.target as Element | null, composedActiveElement()),
-		isDown ? 1 : -1
-	);
+	roveFocusItems(set, roveOrigin(set, e.target as Element | null, composedActiveElement()), dir);
 	return true;
 }
 

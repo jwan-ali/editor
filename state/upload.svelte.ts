@@ -199,7 +199,16 @@ export function createUploadState(opts: {
 	 * `uploadAndInsertImage` treats as silent, so nothing overwrites this.
 	 */
 	function cancelUpload() {
-		if (!latch.guard() || leases.size === 0) return;
+		// `picking` here, not only in `canCancelUpload`: the pick phase is
+		// registered in `leases` unconditionally, so `leases.size > 0` is TRUE
+		// while the native dialog is open and the view's `disabled` is the only
+		// thing stopping this. `createUploadState` is on the `internals` seam, so
+		// any caller reaching `cancelUpload` directly would abort the pick lease —
+		// settling the pick `null` and swallowing the selection the user is still
+		// browsing for — then write `UPLOAD_CANCELLED_MESSAGE` for an upload that
+		// never began. The invariant belongs with the state machine, not with one
+		// caller of it.
+		if (!latch.guard() || picking || leases.size === 0) return;
 		for (const [controller, editor] of leases) {
 			abortUploadLock(editor, controller);
 			controller.abort();
@@ -499,12 +508,26 @@ export function createUploadState(opts: {
 		const controller = existingController ?? acquireUpload(editor);
 		if (!controller) return 'refused';
 		const signal = controller.signal;
+		// Did the attempt REPORT anything? `uploadAndInsertImage` has exactly one
+		// silent failure — the `{ error: '' }` abort sentinel — and it returns the
+		// same `false` a reported failure returns, so `ok` alone cannot tell a
+		// retryable row from an unreported one. The store already OWNS the
+		// callback it hands in, so it records the call here rather than growing
+		// the uploader's return type: the pair this guards is "a file is in
+		// `failedFiles` but `imageStatus` is null", which `ImageStatusRow` gates
+		// its whole render on — so `canRetryUpload` was true in a state the view
+		// cannot show, silently retaining the file with no message and no Retry.
+		let reported = false;
+		const report = (message: string) => {
+			reported = true;
+			showImageStatus(message);
+		};
 		try {
 			const ok = await uploadAndInsertImage(
 				editor,
 				file,
 				opts.doUpload,
-				showImageStatus,
+				report,
 				signal,
 				progressChannel(signal)
 			);
@@ -523,7 +546,7 @@ export function createUploadState(opts: {
 			// is exactly the kind of accident-as-invariant this file argues against
 			// everywhere else. Hoisted, the asymmetry is unrepresentable.
 			if (!latch.guard()) return 'abandoned';
-			if (!ok && !signal.aborted && liveEditor(editor)) {
+			if (!ok && reported && !signal.aborted && liveEditor(editor)) {
 				failedFiles = [file];
 				// Retryable row: the fade never runs while a failed set is
 				// pending, and the budget it would have spent starts over.
@@ -532,6 +555,11 @@ export function createUploadState(opts: {
 				failedFiles = [];
 				showImageStatus(IMAGE_INSERTED_MESSAGE, 'success');
 			}
+			// The `else` is the silent arm and it is deliberately EMPTY: an
+			// unreported failure has no row to make retryable, so there is nothing
+			// to keep and nothing to show. Recording it would manufacture the
+			// impossible state above; reporting it would double-report a message
+			// `uploadAndInsertImage` chose to withhold.
 		} finally {
 			releaseUpload(controller, editor);
 		}
@@ -564,11 +592,23 @@ export function createUploadState(opts: {
 			const collectError = (message: string) => {
 				firstError ??= message;
 			};
-			// One channel for the whole BATCH, bound to the batch's signal: a
-			// per-file channel would reset the bar to 0% on every file, and a
-			// reader cannot tell that from one large upload restarting. The bar
-			// therefore tracks "this batch", which is what the row's cancel
-			// actually aborts.
+			// One channel for the whole BATCH, bound to the batch's signal, so the bar
+			// tracks "this batch" — which is what the row's cancel actually aborts.
+			//
+			// The justification this replaced claimed sharing the channel PREVENTS the
+			// bar resetting to 0% per file ("a per-file channel would reset the bar to
+			// 0% on every file"). It does not: `progressChannel` closes over the
+			// module-scope `progress` and nothing else, so a per-file channel would
+			// write the same field and behave identically — and the bar DOES restart
+			// at 0% for file 2 of a batch, because that XHR's first `upload.onprogress`
+			// reports `loaded: 0`. The comment described a benefit the code does not
+			// have, which is worse than having none: a reader who believed the bar
+			// was monotonic across a batch would not investigate the restart.
+			//
+			// What sharing actually buys is one closure and one abort check. Making the
+			// bar genuinely batch-monotonic is a different change (accumulate `loaded`,
+			// or reset `progress` between files so the restart is honest), and it is
+			// not this comment's job to imply it happened.
 			const report = progressChannel(signal);
 			for (const file of files) {
 				if (!latch.guard() || signal.aborted) break;
@@ -623,26 +663,22 @@ export function createUploadState(opts: {
 		// on. Without the handler, a `throw` added inside that `try` turns Retry
 		// into a silent unhandled rejection with no status row — and the user has
 		// just clicked Retry, so "nothing happened" is the worst possible symptom.
-		fireAndForget(
-			uploadAndInsertFiles(files).then((outcome) => {
-				// ONLY `done` clears, and the two other outcomes must leave the
-				// row standing for OPPOSITE reasons. `refused` has just written
-				// a message saying why the retry could not run, and clearing
-				// removes the explanation; `abandoned` wrote nothing at all, and
-				// clearing leaves the user with the Retry button gone and no
-				// reason why. `done` covers a success AND a fresh retryable row,
-				// and both have already replaced the row this would have
-				// cleared.
-				//
-				// An earlier version compared the captured array identity
-				// (`failedFiles === files`) instead, which cannot answer that:
-				// a refusal REPORTS and leaves `failedFiles` pointing at the
-				// same array, so the caller read it as 'finished' and cleared
-				// the row, the message and the Retry button one microtask
-				// after writing them.
-				if (outcome === 'done') clearImageStatus();
-			})
-		);
+		// NOTHING is done with the outcome, and that is the whole point of this
+		// arm: `uploadAndInsertFiles` owns the row from here. `acquireUpload`
+		// cleared the stale one at the START of the attempt, so there is nothing
+		// left for a caller to clear, and clearing on `done` was actively wrong:
+		// `done` covers a success AND a fresh retryable row, and both have already
+		// REPLACED the row a clear would remove. A retry that failed again lost its
+		// error message and its Retry button with no explanation — the exact
+		// symptom the paragraph above was written about — and a retry that
+		// succeeded lost "Image inserted." instantly, making Retry the only upload
+		// path with no feedback at all.
+		//
+		// (`refused` and `abandoned` need no handling for the same reason: both
+		// either wrote their own explanation or wrote nothing, and neither leaves
+		// `failedFiles` pointing at this capture — the retry set is re-derived
+		// inside the attempt.)
+		fireAndForget(uploadAndInsertFiles(files));
 	}
 
 	/** Component teardown: clear the timer and ignore late status writes so

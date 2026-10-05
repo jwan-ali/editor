@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { mount, unmount } from 'svelte';
 import type { Editor } from '@tiptap/core';
@@ -600,6 +602,62 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
+	it('a DECLINED band action still tears the bubble down, and says why', async () => {
+		// The regression. `act` had two dispatch arms and both `return`ed on a
+		// decline BEFORE `closeBubble()` / `clearHandles()` / `focusDocument()`,
+		// while the comment above the ladder claimed the opposite ("this `if` is a
+		// decline and the teardown still runs").
+		//
+		// The band arm was the worse of the two, because `false` is that path's
+		// DOCUMENTED NORMAL answer — "false = stale band". So pressing a row action
+		// on a band deleted under the open bubble left the bubble mounted,
+		// `aria-expanded="true"` on the trigger, `aria-controls` still pointing at
+		// it, `focusDocument()` skipped, and — the band path never reaches
+		// `settleActionResult` — no log and no failure message at all. Only an
+		// outside press, a scroll or a `selectionUpdate` recovered it.
+		//
+		// The stale band is produced the same way the sibling tests produce a stale
+		// caret: delete the row out from under the open bubble between the click
+		// that opens it and the click that acts on it.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const rowHandle = handleButtons()[0]!;
+		rowHandle.click();
+		await Promise.resolve();
+		expect(bubble()).not.toBeNull();
+		expect(rowHandle.getAttribute('aria-expanded')).toBe('true');
+
+		// The band goes stale: the row the handle addressed is gone.
+		const table = document.querySelector('table')!;
+		table.deleteRow(1);
+
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const buttons = bubbleButtons();
+			const delRow = buttons.find((b) => b.getAttribute('aria-label') === 'Delete row')!;
+			expect(delRow, 'the delete-row action is offered').toBeTruthy();
+			delRow.click();
+			// The command runs, then reports that the band is stale.
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+
+			// The teardown ran: no stranded bubble…
+			expect(bubble(), 'the bubble is gone').toBeNull();
+			// …and no stranded handle bar. Asserted on the LIVE document rather
+			// than on `rowHandle`'s attributes, because `clearHandles()` unmounts
+			// these buttons — reading an attribute off the detached node would
+			// report whatever it last had, which is true of the broken code too.
+			expect(handleButtons(), 'the handles are gone').toHaveLength(0);
+			// And it is discoverable — the one thing the old shape could not offer.
+			expect(warn, 'the decline is logged').toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+			await m.unmount();
+		}
+	});
+
 	it('a pointerdown on a HANDLE is not treated as an outside press', async () => {
 		// The document-level capture listener must go through
 		// `composedElementFromEvent`. A raw `e.target` is retargeted to the
@@ -952,5 +1010,101 @@ describe('TableHandles.svelte', () => {
 				await done();
 			}
 		});
+	});
+});
+
+describe('the focus latch cannot outlive the buttons it describes', () => {
+	// `handleFocused` was reset by exactly ONE event — `onblur` on a handle button
+	// — and `blur` does not reliably fire when the focused element is REMOVED. Any
+	// route that emptied `handles` while a handle held focus therefore left the
+	// latch true for the rest of the component's life: `clearHandles()` became a
+	// permanent no-op, stale handles stayed mounted at frozen `position: fixed`
+	// coordinates, and every later pointer teardown was refused. The audit found
+	// two such routes (`!handlesEnabled()` in the pointer handler, and the
+	// `openHandle && !bubbleButtons` effect arm), both calling `dropHandles`
+	// directly instead of the focus-aware `clearHandles`.
+	//
+	// This is a SHAPE fence, and that is the point rather than a compromise. The
+	// behavioural consequence is only reachable THROUGH the defect: once every
+	// removal route is focus-aware, the focused button is never removed, so no
+	// test can drive the component into the latched state and then observe the
+	// latch release. A behavioural test here would either pass against the broken
+	// code or be unreachable against the fixed code — the module's own rule is
+	// that a rule with no observable consequence needs a fence on its SHAPE.
+	//
+	// The mutation that must fail this: reintroducing a `dropHandles()` call on
+	// either teardown arm, or deleting the release from `dropHandles`.
+	const source = readFileSync(resolve(import.meta.dirname, 'TableHandles.svelte'), 'utf8');
+	// Comments stripped first, so prose naming a call cannot satisfy the match.
+	const code = source
+		.replace(/\/\*[\s\S]*?\*\//g, '')
+		.replace(/^\s*\/\/.*$/gm, '')
+		.replace(/<!--[\s\S]*?-->/g, '');
+
+	function bodyOf(name: string): string {
+		const start = code.indexOf(`function ${name}(`);
+		expect(start, `${name} exists`).toBeGreaterThan(-1);
+		const params = code.indexOf('(', start);
+		let depth = 0;
+		let close = -1;
+		for (let i = params; i < code.length; i++) {
+			if (code[i] === '(') depth++;
+			else if (code[i] === ')' && --depth === 0) {
+				close = i;
+				break;
+			}
+		}
+		expect(close, `${name}'s signature closes`).toBeGreaterThan(-1);
+		let braces = 0;
+		// Sliced FROM the declaration, not from 0: a slice that includes
+		// everything before the function makes every `indexOf` inside it able
+		// to match an earlier occurrence elsewhere in the file, which is how a
+		// position assertion ends up comparing two unrelated lines.
+		for (let i = code.indexOf('{', close); i < code.length; i++) {
+			if (code[i] === '{') braces++;
+			else if (code[i] === '}' && --braces === 0) return code.slice(start, i + 1);
+		}
+		throw new Error(`unterminated ${name} body`);
+	}
+
+	it('drops the latch inside dropHandles, where the buttons actually go away', () => {
+		const drop = bodyOf('dropHandles');
+		// After the handles are cleared there is by construction no button to be
+		// focused, so the latch must not survive. Paren-matched on `handles = []`
+		// rather than merely present: a release written BEFORE the clear would be
+		// re-set by nothing but would also be the wrong order conceptually, and
+		// the ordering is what a reader has to be able to trust.
+		const cleared = drop.indexOf('handles = [];');
+		expect(cleared, 'the handles are cleared').toBeGreaterThan(-1);
+		const released = drop.indexOf('handleFocused = false;');
+		expect(released, 'the latch is released').toBeGreaterThan(cleared);
+	});
+
+	it('routes EVERY teardown arm through the focus-aware clearHandles', () => {
+		// The direct `dropHandles()` calls are what stranded the latch; `dropHandles`
+		// is the low-level verb and `clearHandles` is the guarded one. Every arm
+		// that removes handles on a pointer/effect path must name the guarded one.
+		//
+		// Counted rather than pattern-matched per arm, because the count IS the
+		// claim: the direct calls that remain must all be inside `clearHandles`
+		// itself or inside `onHandleBlur` (which has just been told focus left, so
+		// the guard would refuse anyway).
+		//
+		// The DECLARATION matches the same pattern; excluding it keeps the number an
+		// assertion about the discipline rather than about the spelling.
+		const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
+		expect(direct.length, 'only the two intended call sites remain').toBe(2);
+		expect(bodyOf('onHandleBlur')).toContain('dropHandles();');
+		const clear = bodyOf('clearHandles');
+		expect(clear).toContain('if (handleFocused) return;');
+		expect(clear).toContain('dropHandles();');
+	});
+
+	it('never calls dropHandles from a handler that could strand a focused button', () => {
+		// Belt to the count above: the two arms the audit named, by name.
+		// `onPointerMove`'s disabled branch and the handles/bubble effect arm.
+		expect(bodyOf('onPointerMove')).not.toContain('dropHandles()');
+		expect(code).not.toContain('untrack(dropHandles)');
+		expect(code).toContain('untrack(clearHandles)');
 	});
 });

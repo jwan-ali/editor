@@ -12,7 +12,7 @@
 		editorMenus,
 		isCopyAction,
 		isHrefGatedAction,
-		resolveMenuActions,
+		resolveMenuActionsMemo,
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
@@ -92,10 +92,25 @@
 		() => editor
 	);
 
+	// One shared empty answer for both deriveds below. A fresh `[]` per evaluation
+	// would give the downstream `rowActions`/`rowActionIds` derivations a new
+	// identity on every keystroke for a value that never changes, which is the
+	// churn the memo below exists to stop.
+	const EMPTY: readonly ContextMenuAction[] = [];
+
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
+	//
+	// `resolveMenuActionsMemo`, not `resolveMenuActions`. The edge that invalidates
+	// this `$derived` is the whole `contextMenu` OBJECT — it is one `$state.raw`
+	// signal and the caret rewrites it per keystroke — while the three inputs to the
+	// resolution never change. Svelte cannot track a sub-field of a raw signal, so
+	// without the memo this re-ran the whole registry walk per keystroke to
+	// re-derive a byte-identical array. The memo lives in `editor-menus.ts` so
+	// `TableHandles`' band resolver gets it too rather than this being a local fix
+	// at one of the call sites.
 	const actions = $derived(
-		bubble.contextMenu ? resolveMenuActions(bubble.contextMenu.type, readonly, menus) : []
+		bubble.contextMenu ? resolveMenuActionsMemo(bubble.contextMenu.type, readonly, menus) : EMPTY
 	);
 	// The liveness seam on every read of the instance in this file, per the module's
 	// liveness vocabulary: a transaction or rAF can land after editor teardown
@@ -115,11 +130,21 @@
 	// here — the table section appears/disappears wrongly, and the header toggles
 	// below carry an `aria-pressed` describing a row the caret has left:
 	//
-	//  - `sameContextMenu` skips the `contextMenu` write whenever x/y/below/href/
-	//    src/selFrom/selTo are all unchanged, so a caret move inside one visual
-	//    line does not rewrite it;
 	//  - an anchor (link/image) bubble has no selection at all, so nothing about a
 	//    transaction touches its `contextMenu` while it is open.
+	//
+	// The first clause that used to sit here — "`sameContextMenu` skips the write
+	// whenever … selFrom/selTo are unchanged, so a caret move inside one visual
+	// line does not rewrite it" — could not be true and was not. A caret move
+	// changes `editor.state.selection.{from,to}`, `readSelectionGeometry` carries
+	// those into `selFrom`/`selTo`, and `sameContextMenu` compares both, so EVERY
+	// caret move through a text bubble rewrites `contextMenu`. That is precisely why
+	// the mark toggles below used to work by accident.
+	//
+	// It mattered to leave wrong, because a reader who believed the write was
+	// skipped would reasonably treat the `caretTick` edge above as redundant for
+	// text bubbles and remove it — which is the one edge that carries them for
+	// exactly the case the anchor bullet describes.
 	//
 	// See `state/caret-tick.svelte.ts`, which is bumped from the editor's own
 	// per-transaction refresh so this cannot lag a frame behind the toolbar.
@@ -131,8 +156,8 @@
 		return !readonly &&
 			bubble.contextMenu?.type === 'text' &&
 			(activeEditor()?.isActive('table') ?? false)
-			? resolveMenuActions('table', false, menus)
-			: [];
+			? resolveMenuActionsMemo('table', false, menus)
+			: EMPTY;
 	});
 	const isLink = $derived(bubble.contextMenu?.type === 'link');
 	const isImage = $derived(bubble.contextMenu?.type === 'image');
@@ -185,8 +210,22 @@
 		}
 		return rows;
 	});
-	/** Where the table block starts, so the group separator is rendered once. */
-	const primaryRowCount = $derived(actions.length);
+	/**
+	 * Where the table block starts, so the group separator is rendered once.
+	 *
+	 * `-1`, not `0`, when the primary block is empty: `actions.length` is the
+	 * BOUNDARY between the two groups, not the start of the second one, so `0`
+	 * made the separator the first child of the row when `actions` resolved to
+	 * nothing and `tableActions` did not — a host config with `text.edit: []`, or
+	 * a text section whose list is missing or non-array, since `resolveMenuActions`
+	 * returns `[]` for both. A leading divider before the very first action reads
+	 * as a rendering fault.
+	 *
+	 * The same function's docstring treats this exact class of edge as
+	 * load-bearing — the duplicate-key throw that made the bubble outright dead —
+	 * so the guard has to model it rather than assume the first block is non-empty.
+	 */
+	const primaryRowCount = $derived(actions.length ? actions.length : -1);
 	/**
 	 * The merged row's action ids, as ONE string.
 	 *

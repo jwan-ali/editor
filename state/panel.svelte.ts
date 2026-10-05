@@ -408,7 +408,7 @@ export function createPanelState(opts: {
 		if (openMenu && openPanelEl) positionPanel(openPanelEl);
 	}
 
-	function panelKeys(e: KeyboardEvent) {
+	function panelKeys(e: KeyboardEvent, arrows: 'vertical' | 'both' | 'horizontal' = 'vertical') {
 		// Escape always closes (even from inputs — the find bar's own inputs
 		// stopPropagation their own Escape first, so this is the fallback for
 		// every other panel input). All other keys skip while typing.
@@ -443,6 +443,15 @@ export function createPanelState(opts: {
 		handleMenuKeys(e, {
 			container: openPanelEl,
 			itemSelector: PANEL_ROVE_SELECTOR,
+			// The surface's own axis, declared next to its `role` in the markup
+			// (`PanelShell`'s `arrows` prop) and threaded here. `'vertical'` is
+			// right for a list-shaped panel; it is WRONG for the swatch palettes,
+			// which are a `flex-wrap` ROW carrying `role="radiogroup"` — so
+			// ArrowLeft/ArrowRight were neither consumed nor acted on there while
+			// ArrowUp/ArrowDown stepped along a horizontal strip, inverting the
+			// spatial mapping ARIA expects. A radiogroup must be navigable on all
+			// four arrows in its orientation.
+			arrows,
 			close: () => {
 				if (owner) closeIfMenu(owner);
 			},

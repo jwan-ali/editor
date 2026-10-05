@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+	COPY_ACTION_IDS,
 	contextMenuRegistry,
 	editorMenus,
 	HREF_GATED_ACTION_IDS,
@@ -7,6 +8,7 @@ import {
 	isHrefGatedAction,
 	registerContextAction,
 	resolveMenuActions,
+	resolveMenuActionsMemo,
 	unregisterContextAction
 } from './editor-menus';
 
@@ -152,6 +154,32 @@ describe('editorMenus config', () => {
 			expect(Object.isFrozen(editorMenus[type].readonly)).toBe(true);
 		}
 		expect(() => (editorMenus.text.edit as unknown as string[]).push('x')).toThrow();
+	});
+
+	it('freezes ALL THREE id-list extension points, not the one deepFreeze reaches', () => {
+		// The regression. `deepFreeze(editorMenus)` reached the id lists by
+		// ALIASING rather than by intent: `link.readonly` and `image.readonly` ARE
+		// the `HREF_GATED_ACTION_IDS` array, so the recursive walk froze it, while
+		// `text.edit` is a SPREAD COPY (so `TOGGLE_ACTION_IDS` was never reached) and
+		// `COPY_ACTION_IDS` is declared after the walk runs and referenced from
+		// nowhere in the config. Exactly one of three siblings came out frozen.
+		//
+		// All three are documented extension points on the same surface — the barrel
+		// groups them as "the module's only 'a host adds its own id' lists" — so a
+		// host following the documented step got `TypeError: Cannot add property` on
+		// one and silent success on the others, for no stated reason.
+		//
+		// Asserted over the LISTS rather than over the config's own arrays, because
+		// the config's arrays are reachable only where they are aliased; a host
+		// imports the constants themselves.
+		for (const [name, ids] of [
+			['HREF_GATED_ACTION_IDS', HREF_GATED_ACTION_IDS],
+			['TOGGLE_ACTION_IDS', TOGGLE_ACTION_IDS],
+			['COPY_ACTION_IDS', COPY_ACTION_IDS]
+		] as const) {
+			expect(Object.isFrozen(ids), `${name} is frozen`).toBe(true);
+			expect(() => (ids as unknown as string[]).push('host-action'), name).toThrow();
+		}
 	});
 
 	it('drops unknown action ids with a dev warning instead of crashing', () => {
@@ -332,5 +360,75 @@ describe('HREF_GATED_ACTION_IDS agrees with the registry that gates on isSafeHre
 		// fixes or deletes an unsafe link.
 		expect(isHrefGatedAction('editLink')).toBe(false);
 		expect(isHrefGatedAction('removeLink')).toBe(false);
+	});
+});
+
+describe('resolveMenuActionsMemo', () => {
+	// Every caller derives this inside a `$derived` whose invalidation edge is a
+	// whole `ContextMenuTarget` OBJECT — `bubble.contextMenu` is one `$state.raw`
+	// signal and the caret rewrites it per keystroke. Svelte cannot track a
+	// sub-field of a raw signal, so reading `.type` off it registers the whole
+	// object: without a memo, the array + the dedupe `Set` + ~10 registry lookups
+	// were re-derived on every keystroke to produce a byte-identical answer, on
+	// the path the module documents as "the only things that run on every
+	// keystroke".
+	//
+	// The fence is IDENTITY, not a timing budget: a wall-clock assertion would be
+	// flaky and would not fail on a memo that "works". A caller that derives from
+	// this is invalidated by a new OBJECT; the answer must not be.
+	it('returns the SAME array for the same (type, readonly, menus) triple', () => {
+		const first = resolveMenuActionsMemo('text', false);
+		const second = resolveMenuActionsMemo('text', false);
+		expect(second).toBe(first);
+		// A different target type is a different question, and must re-derive.
+		expect(resolveMenuActionsMemo('link', false)).not.toBe(first);
+		// …as must the readonly half.
+		expect(resolveMenuActionsMemo('text', true)).not.toBe(first);
+	});
+
+	it('re-derives when the menus CONFIG changes', () => {
+		const a = resolveMenuActionsMemo('text', false, editorMenus);
+		expect(resolveMenuActionsMemo('text', false, editorMenus)).toBe(a);
+		// A distinct config object is compared by identity — the only correct
+		// comparison for a host config, and no deep compare is needed.
+		const other = { ...editorMenus, text: { ...editorMenus.text, edit: ['bold'] } };
+		const b = resolveMenuActionsMemo('text', false, other);
+		expect(b).not.toBe(a);
+		expect(b.map((x) => x.id)).toEqual(['bold']);
+	});
+
+	it('is ONE slot, so a cycled-away config re-derives on the way back', () => {
+		// A `Map` keyed on the triple would grow once per distinct host config the
+		// page ever rendered and never shrink. One slot cannot: only the LAST answer
+		// is retained, which is the honest shape — the answer is a pure function of
+		// three inputs, so "the last answer" and "the answer" differ only for a
+		// config the surface has moved OFF.
+		//
+		// Asserted as the eviction it is: after walking fifty configs, the first one
+		// is no longer cached. A map would return the SAME array here, which is why
+		// the assertion is `not.toBe` rather than a timing budget — it fails on the
+		// plausible alternative implementation, not on a slow machine.
+		const first = resolveMenuActionsMemo('text', false, editorMenus);
+		for (let i = 0; i < 50; i++) {
+			resolveMenuActionsMemo('text', false, { ...editorMenus, showDelay: i });
+		}
+		expect(resolveMenuActionsMemo('text', false, editorMenus)).not.toBe(first);
+		// …and the repeated same-input path, which is the one that runs per
+		// keystroke, is still served from the slot.
+		const now = resolveMenuActionsMemo('text', false, editorMenus);
+		expect(resolveMenuActionsMemo('text', false, editorMenus)).toBe(now);
+	});
+
+	it('agrees with the uncached resolver it wraps', () => {
+		// The memo is an optimisation, not a second implementation: for every type
+		// and both readonly halves, the two must produce the same ids. A divergence
+		// here is the failure mode a cache-only fix always risks.
+		for (const type of ['link', 'image', 'table', 'text'] as const) {
+			for (const isReadonly of [false, true]) {
+				expect(resolveMenuActionsMemo(type, isReadonly).map((a) => a.id)).toEqual(
+					resolveMenuActions(type, isReadonly).map((a) => a.id)
+				);
+			}
+		}
 	});
 });

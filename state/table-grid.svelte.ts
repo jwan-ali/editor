@@ -28,9 +28,22 @@ const NO_STEP: [number, number] = [0, 0];
 // ("`-1` on empty/non-finite, never a bogus `0`"), and without it `clampCell(NaN)`
 // is `NaN` — `Math.min(10, NaN)` is `NaN` and the `Math.max` does not save it —
 // so the two `querySelector` calls below become `[data-row="NaN"]` and match
-// nothing. `Home`/`End` feed it `tableHover?.rows` through the public setter,
-// which is the one path that can hand this a non-number; the focused-cell path
-// is already guarded by its own `Number.isFinite` test.
+// nothing.
+//
+// **This docstring used to name the wrong writer.** It said `Home`/`End` feed this
+// "through the public setter, which is the one path that can hand this a
+// non-number", and `insertTableFromGrid` repeated the claim. Both are false:
+// `tableGridKeys`' `Home`/`End` arm reads the GETTER
+// (`clampCell(tableHover?.rows ?? 1)`), and the public setter's only production
+// writer is the shell's `onOpen` hook writing `null`. So no shipped path can hand
+// this a non-number today.
+//
+// The guard stays, and it stays for the two reasons that are actually load-bearing:
+// `createTableGridState` is on the `internals` seam, so a rewiring host's own
+// cursor driver can pass anything; and matching `wrapIndex`'s rule is what keeps the
+// two clamps one rule rather than two that agree by hand. What is removed is the
+// claim about which code path reaches it — a false claim about a reachable path is
+// the part that misleads.
 function clampCell(v: number): number {
 	if (!Number.isFinite(v)) return 1;
 	return Math.max(1, Math.min(TABLE_GRID_SIZE, v));
@@ -170,13 +183,13 @@ export function createTableGridState(
 		clearHover();
 		const editor = liveEditor(getEditor());
 		if (!editor || !hover) return;
-		// Clamped, like both arms in `tableGridKeys`. `clampCell`'s docstring
-		// names the public `tableHover` setter as the one path that can hand
-		// this a non-number, and this is the no-cursor arm — reachable from the
-		// keydown handler below, where the event target is not a cell. Passing
-		// `NaN` straight through is what `clampCell` is for, but the other arm's
-		// cost of it is a `[data-row="NaN"]` selector that matches nothing; here
-		// it reaches `insertTable` as the actual arguments.
+		// Clamped, like both arms in `tableGridKeys`, and this is the no-cursor
+		// arm — reachable from the keydown handler below, where the event target is
+		// not a cell. Passing `NaN` straight through is what `clampCell` is for,
+		// because the other arm's cost of it is a `[data-row="NaN"]` selector that
+		// matches nothing, whereas here it would reach `insertTable` as the actual
+		// ARGUMENTS. (`clampCell`'s docstring records why that guard is kept now
+		// that no shipped writer can produce a non-number.)
 		const rows = clampCell(hover.rows);
 		const cols = clampCell(hover.cols);
 		// The one editor-mutating `.run()` in the state layer, and it is guarded

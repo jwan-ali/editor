@@ -1318,6 +1318,67 @@ describe('find bar lifecycle', () => {
 		expect(state.replaceOutcome).toBe(null);
 	});
 
+	it('reports the matches it replaced even when the replacement re-matches the term', () => {
+		// The case every other replace-all case modelled away. They all made
+		// `replaceAll` collapse `results` to `[]` — the shrink-only world in which
+		// a delta of two match COUNTS happens to be the right answer.
+		//
+		// The extension does not shrink: `replaceAllResults` makes the transaction
+		// docChanged, so `refreshDocumentState` re-runs `searchDocument` over the
+		// NEW document. Replace `cat` with `catalog` and the two matches are still
+		// there, so `Math.max(0, before - findTotal)` was `2 - 2` and the bar said
+		// "Replaced 0 matches." — for the single most common reason to run a
+		// replace-all. Same for `cat` → `cats`, `a` → `and`.
+		//
+		// The count is `findTotal` read inside the command, before the run,
+		// because that is what the extension replaces.
+		const panel = createPanelState({ getReadonly: () => false });
+		const storage = { results: [{}, {}], currentIndex: 0, searchTerm: 'cat' };
+		let total = 2;
+		const editor = {
+			storage: { findAndReplace: storage },
+			commands: {
+				setSearchTerm: vi.fn(),
+				setReplaceTerm: vi.fn(),
+				setCaseSensitive: vi.fn(),
+				setWholeWord: vi.fn(),
+				setUseRegex: vi.fn(),
+				goToNextResult: vi.fn(),
+				goToPreviousResult: vi.fn(),
+				replace: vi.fn(),
+				// The real post-condition: the term still matches, at the same
+				// count. Nothing shrank.
+				replaceAll: vi.fn(() => {
+					total = 2;
+					storage.results = [{}, {}];
+					return true;
+				}),
+				clearSearch: vi.fn()
+			},
+			state: { doc: { content: { size: 50 } } },
+			isDestroyed: false
+		} as never;
+		const state = createFindState({
+			getEditor: () => editor,
+			getContainerEl: () => null,
+			getReadonly: () => false,
+			getPanel: () => panel
+		});
+		panel.setPanelHooks(state.panelHooks);
+		state.open();
+		state.syncFindState();
+		expect(state.findTotal).toBe(2);
+		expect(total).toBe(2);
+
+		state.replaceAll();
+
+		expect(state.replaceOutcome).toBe('Replaced 2 matches.');
+		// And the delta it must NOT be computing is pinned too, so a future
+		// "optimisation" back to a difference is visibly wrong on this fixture
+		// rather than silently right on every shrink-only one.
+		expect(total - state.findTotal, 'the count is not a delta').toBe(0);
+	});
+
 	it('counts the matches a replace-all removed, and forgets it when the bar closes', () => {
 		// A reopened bar must not open showing a count from the previous session.
 		//

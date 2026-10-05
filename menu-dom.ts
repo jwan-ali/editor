@@ -403,7 +403,7 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
 /**
  * Watch `el`'s size, and hand back the release. The one ResizeObserver idiom.
  *
- * Four sites answer this — `typeof ResizeObserver === 'undefined'`
+ * Three sites answer this — `typeof ResizeObserver === 'undefined'`
  * guard, construct, `observe(el)`, `disconnect()` on teardown — and the identity
  * re-check ("is this still the element I own?") has to travel with them, because a
  * `ResizeObserver` fires on a detached node too and an
@@ -523,12 +523,20 @@ export function focusedChainIfFocused(editor: Editor): ReturnType<Editor['chain'
  * Mobile browsers REPLACE the `VisualViewport` object when the keyboard opens
  * or the URL bar collapses, so re-reading `window.visualViewport` at teardown
  * targets a different object than the one the listener went on and leaks it —
- * along with every handler it still holds. Four sites attach a pair, so the
+ * along with every handler it still holds. Three sites attach a pair, so the
  * contract needs ONE place to be seen — two carried the reasoning as a local
- * comment over their own `const` and two had no comment at all. The event
- * `set` stays per-surface (one site wants `resize` alone, one wants `resize` +
- * `scroll`, one wants a `window.resize` bridge too) — what is shared is the
- * CAPTURE, and that is the half that leaks.
+ * comment over their own `const` and one had no comment at all. What is shared
+ * is the CAPTURE, and that is the half that leaks.
+ *
+ * No count is written beside this on purpose. It used to say "Four sites", name a
+ * per-site breakdown of event sets and handler shapes, and describe a
+ * `resize`-only caller that does not exist: all three sites take the default
+ * event set, so `listenOnVisualViewport`'s `events` parameter has no live consumer
+ * at all. A stale count beside a "these are all of them" claim is worse than no
+ * count — `editor-menus.ts` records the same hazard on its own side ("no count is
+ * written beside this: one did, it was wrong within a few changes"), and
+ * `docs/details/editor-focus.md` already said "Three sites", so the code and the
+ * doc disagreed while this read as the authority.
  *
  * `null` is a real answer, not a failure: no `window` (SSR), or no
  * `visualViewport` (every engine outside the mobile set).
@@ -561,15 +569,21 @@ function captureVisualViewport(): VisualViewport | null {
  * inexpressible rather than merely documented: there is no way to add here and
  * remove from a later `window.visualViewport`.
  *
- * `events` stays per-surface because that part is a real UX decision — one site
- * wants `resize` alone, the others want `resize` + `scroll`, and one also wants a
- * `window.resize` bridge (which stays that surface's own listener; this only
- * owns the viewport half, because the window is not replaced on mobile).
+ * `events` is per-surface because that part is a real UX decision — but NO caller
+ * narrows it today. All three take the default `resize` + `scroll`, so the
+ * parameter is currently a seam with no consumer. It is kept because narrowing it
+ * is a plausible future edit (a code-block highlight that only cares about `resize`
+ * is the obvious one) and because removing it would make that edit a signature
+ * change at three sites rather than an argument. What is NOT kept is a docstring
+ * claiming a narrowing caller exists today.
  *
- * Typed `EventListener` rather than `() => void` because two of the four sites
- * share ONE handler between this and a plain `window` listener, and that handler
- * reads the event. A `() => void` parameter would reject them; TypeScript
- * accepts the parameterless handlers the other two pass in the other direction.
+ * Two of the three sites ALSO register a plain `window.resize` bridge, which stays
+ * that surface's own listener: this only owns the viewport half, because the window
+ * is not replaced on mobile. That is also why the handler is typed `EventListener`
+ * rather than `() => void` — those two share ONE handler between this and the
+ * window listener, and it reads the event. A `() => void` parameter would reject
+ * them; TypeScript accepts the parameterless handler the third site passes in the
+ * other direction.
  *
  * The returned release is idempotent and safe when there was no viewport, so a
  * teardown path needs no guard of its own.
@@ -761,13 +775,29 @@ export const selectImageElement = (editor: Editor, el: HTMLElement, warn = true)
 // step after their start, hence the +1 retry), then the selection is removed.
 // Returns whether a node was deleted — stale anchors no-op.
 export const deleteImageAtElement = (editor: Editor, el: HTMLElement): boolean => {
-	if (!selectImageElement(editor, el)) {
+	// `false` on the select, i.e. the anchor was stale. `selectImageElement`'s own
+	// `warn` flag is passed as `false` so ONE fault produces ONE line: the default
+	// logs "context-menu image anchor detached" and this site used to add a second,
+	// vaguer line for the same event — and `context-menu.svelte.ts` dispatches
+	// `editImage` through here, so a scroll-away between bubble-open and click put
+	// two console lines per attempt. The `warn` flag exists precisely because this
+	// caller wanted its own wording; the specific one is the better of the two.
+	if (!selectImageElement(editor, el, false)) {
 		if (import.meta.env.DEV) console.warn('Editor: image anchor unavailable — action skipped.');
 		return false;
 	}
 	try {
 		return editor.chain().deleteSelection().run() !== false;
-	} catch {
+	} catch (error) {
+		// The delete THREW after the selection was placed. Named cause: a command
+		// chain can fault on a schema or mark problem, which is DEGRADES-SILENTLY-
+		// AND-FOREVER — the node stays selected, nothing is deleted, and the user has
+		// no breadcrumb. So this one earns a DEV log rather than a bare decline.
+		//
+		// A torn-down editor between the select and the delete is the other cause and
+		// IS recoverable by design; it cannot be told apart here, and logging for it
+		// is the cheaper mistake.
+		if (import.meta.env.DEV) console.warn('Editor: image deletion failed.', error);
 		return false;
 	}
 };

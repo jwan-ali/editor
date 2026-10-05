@@ -89,6 +89,40 @@ describe('normalizeUrl', () => {
 				'https://a.b.c.d.example.com/deep/path?q=1#f'
 			);
 		});
+
+		// TWO magnitudes, because a single sample point cannot see growth. This
+		// block's whole defect was a 250ms budget measured at 400 dots (4ms)
+		// sitting next to a claim of "three orders of magnitude under budget"
+		// while 64,000 dots took 14 SECONDS — 56x over. Deleting the length gate
+		// at the mailto call site leaves both of these green, so the fence has to
+		// read the shape of the curve, not one coordinate on it.
+		it('stays under budget across two magnitudes of dot count, not one', () => {
+			for (const dots of [400, 12_800]) {
+				// The `/x` tail is the FAILING shape: it is what forces the engine
+				// to explore every decomposition rather than accept on the first.
+				const attack = `a@a${'.a'.repeat(dots)}/x`;
+				const started = performance.now();
+				const out = normalizeUrl(attack);
+				const elapsed = performance.now() - started;
+				expect(out, `${dots} dots`).not.toMatch(/^mailto:/);
+				expect(elapsed, `${dots} dots took ${elapsed.toFixed(1)}ms`).toBeLessThan(250);
+			}
+		});
+
+		it('skips the mailto heuristic past its ceiling rather than running it', () => {
+			// The observable consequence of the gate, so the mutation that removes
+			// the gate fails HERE and not only in a wall-clock number: a
+			// mailto-shaped value long enough to be skipped comes back verbatim
+			// instead of gaining the `mailto:` prefix, exactly as the bare-domain
+			// branch already documented for its own ceiling.
+			const attack = `a@a${'.a'.repeat(2000)}`; // > MAX_SHAPE_TEST_LENGTH
+			expect(attack.length).toBeGreaterThan(2048);
+			expect(normalizeUrl(attack)).toBe(attack);
+			// And one comfortably under the ceiling still gets the prefix, so this
+			// cannot be satisfied by dropping the branch altogether.
+			const short = `a@a${'.a'.repeat(200)}`;
+			expect(normalizeUrl(short)).toBe(`mailto:${short}`);
+		});
 	});
 
 	it('prepends http:// to schemeless loopback shapes', () => {
@@ -374,14 +408,29 @@ describe('safeHrefOrNull', () => {
 		// encodes on click) — the gate must not strip them.
 		expect(safeHrefOrNull('my notes/page')).toBe('my notes/page');
 	});
-	it('coerces non-string input the way the parsers already did', () => {
-		// Call sites that write `String(token.href ?? '')` themselves need this, so
-		// the coercion is preserved: a stored non-string attr becomes its
-		// string form and then faces the ordinary gate.
+	it('rejects non-string input instead of coercing it', () => {
+		// The regression: `safeHrefOrNull` took `unknown` and ran
+		// `String(raw ?? '')` in front of the gate, so a non-string became a
+		// DESTINATION. It could never be an executable one (the scheme gate still
+		// runs, on the coerced string), so this was never a security hole — it was
+		// wrong destinations plus a compile hole, because the `unknown` parameter
+		// let `extensions.ts:109` pass `node.attrs?.src` (typed `any` by tiptap)
+		// with no error. Concretely `safeHrefOrNull({a:1})` returned
+		// `'[object Object]'`, which the image renderer wrote into
+		// `markdownDestination(src)` as `![alt](<%5Bobject%20Object%5D>)`.
+		//
+		// `undefined`/`null` are `null` for the same reason they always were, and
+		// the object whose `toString` is `javascript:` is still refused — now
+		// because it is not a string, which is a stronger reason than the gate
+		// declining its coercion.
 		expect(safeHrefOrNull(undefined)).toBe(null);
 		expect(safeHrefOrNull(null)).toBe(null);
-		expect(safeHrefOrNull(42)).toBe('42');
+		expect(safeHrefOrNull(42)).toBe(null);
+		expect(safeHrefOrNull({})).toBe(null);
 		expect(safeHrefOrNull({ toString: () => 'javascript:alert(1)' })).toBe(null);
+		expect(safeHrefOrNull(['https://example.com'])).toBe(null);
+		// And the positive control: a string is unaffected.
+		expect(safeHrefOrNull('https://example.com')).toBe('https://example.com');
 	});
 });
 

@@ -645,14 +645,35 @@ describe('context-menu state', () => {
 		expect(s.contextImageAlt).toBe('Network diagram');
 	});
 
-	it('openContextMenu on text/link keeps the link form; table/image target resets it', () => {
+	it('a LIVE subordinate form is reset by any bubble opening behind it', () => {
+		// The type-agnostic half of the rule. A geometry-only refresh rebuilds the
+		// menu from the same anchor, so keying the reset on the incoming TYPE is
+		// what used to make every such write dismiss the form being typed in — and
+		// it is `replacesTarget` (the target actually changing) that must drive
+		// those, not this arm.
+		//
+		// What this arm is for is the case `replacesTarget` cannot cover: a bubble
+		// opening with NO prior bubble, so there is no target to replace, while the
+		// panel-slot toolbar link form is sitting open behind it. Asking whether a
+		// form is LIVE covers every target type, which the `menu.type === 'image'`
+		// spelling this replaced did not.
+		for (const type of ['link', 'image'] as const) {
+			const s = makeState();
+			s.contextLinkOpen = true;
+			const el = type === 'link' ? document.createElement('a') : document.createElement('img');
+			s.openContextMenu(type, el);
+			expect(s.contextLinkOpen, `${type} bubble behind a live form`).toBe(false);
+		}
+	});
+
+	it('no bubble at all leaves the flags alone, and only a real form-live blocks the reset', () => {
+		// The negative control for the arm above: with no form open, `noPriorBubble`
+		// is true and nothing is live, so the reset must NOT fire. This is what keeps
+		// the predicate from degrading into "the first bubble always clears".
 		const s = makeState();
-		s.contextLinkOpen = true;
-		const linkEl = document.createElement('a');
-		s.openContextMenu('link', linkEl);
-		expect(s.contextLinkOpen).toBe(true);
-		const img = document.createElement('img');
-		s.openContextMenu('image', img);
+		s.openContextMenu('link', document.createElement('a'));
+		expect(s.contextMenu?.type).toBe('link');
+		// Still open, and no form was fabricated by the reset path.
 		expect(s.contextLinkOpen).toBe(false);
 	});
 
@@ -674,14 +695,32 @@ describe('context-menu state', () => {
 		expect(s.contextMenu?.type).toBe('image');
 	});
 
-	it('a link bubble with no prior bubble does NOT clear the link form flags', () => {
-		// The reset is specific to an image taking over: a link bubble opening
-		// behind the toolbar form is a legitimate continuation, not a takeover.
+	it('a link bubble with no prior bubble CLEARS the link form flags it would double-bind', () => {
+		// This test asserted the OPPOSITE, and its name recorded the defect as
+		// intent: "a link bubble opening behind the toolbar form is a legitimate
+		// continuation, not a takeover". It is not a continuation — the panel-slot
+		// `BubbleLinkForm` and the bubble's own `LinkForm` are both `LinkForm`s with
+		// `bind:linkUrl` / `bind:linkInput` / `bind:linkText` / `bind:linkTextInput`
+		// wired to the SAME four store fields, so both mount with two forms editing
+		// one URL.
+		//
+		// That is verbatim the state `docs/details/editor-shell.md` declares
+		// IMPOSSIBLE: two visible "Edit link" dialogs, four `bind:`/`bind:this`
+		// targets bound twice, and whichever unmounted first writing `null` over the
+		// survivor's node — with `openLinkForm`'s post-tick focus landing in an
+		// arbitrary one, or nowhere, leaving the caret on `<body>`.
+		//
+		// Reachable through the `internals` rewire seam (`createContextMenuState` is
+		// a documented seam, and `setMenu`'s own comment justifies the neighbouring
+		// re-assertion arm on exactly those grounds) and from `openTableMenu` with no
+		// pointer involved at all — `Alt+Shift+T` / `Shift+F10` reach a `text` target
+		// whose `showForm` is also true.
 		const s = makeState();
 		s.contextLinkOpen = true;
-		const linkEl = document.createElement('a');
-		s.openContextMenu('link', linkEl);
-		expect(s.contextLinkOpen).toBe(true);
+		s.openContextMenu('link', document.createElement('a'));
+		expect(s.contextLinkOpen, 'no second form binds to the same fields').toBe(false);
+		// The bubble itself is live, so the reset did not take the menu with it.
+		expect(s.contextMenu?.type).toBe('link');
 	});
 
 	it('openLinkForm refuses in readonly mode', async () => {

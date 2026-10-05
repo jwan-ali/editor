@@ -341,7 +341,23 @@ button.ed-clear.is-on {
 	flex-direction: column;
 	align-items: stretch;
 }
-.ed-form--link .ed-form-row {
+/* Scoped to `.ed-form-row` and NOT to `.ed-form--link .ed-form-row`, which is
+   the whole fix. `FormShell.svelte` emits that class for BOTH dialogs, while the
+   two-field link form is the only one that passes `ed-form--link` — the alt-text
+   dialog and the bubble's compact link form pass `ed-form--compact`. So under the
+   `.ed-form--link` spelling the action row matched NO rule at all for two of the
+   three forms: no `display: flex` (so the Cancel/Apply children ran inline on a
+   whitespace text node rather than in a gapped row), no `justify-content:
+   flex-end` (so a 16rem form's row sat left-aligned beside the right-aligned link
+   dialog's), and none of the three `--ed-ctl-h` normalizations below — leaving
+   2rem buttons against a 1.7rem input.
+
+   The class is module-private and emitted only by `FormShell.svelte`, so
+   un-scoping it cannot reach anything else. If the compact form is later meant to
+   differ, that belongs in a `.ed-form--compact .ed-form-row` arm here rather than
+   in which layout modifier the caller happens to pass — the difference was an
+   accident of that, and both callers' comments record the accident as intent. */
+.ed-form-row {
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
@@ -356,18 +372,18 @@ button.ed-clear.is-on {
 /* The two ICON-SIZED children share the height line, so it is written once: the
    `.ed-btn--icon` and `.ed-form-open` rules were byte-identical three lines
    apart, and the pair below differed only by its `flex-shrink`. */
-.ed-form--link .ed-form-row > .ed-btn--icon,
-.ed-form--link .ed-form-row > .ed-form-open {
+.ed-form-row > .ed-btn--icon,
+.ed-form-row > .ed-form-open {
 	width: var(--ed-ctl-h, 1.7rem);
 	height: var(--ed-ctl-h, 1.7rem);
 }
-.ed-form--link .ed-form-row > .ed-btn--icon {
+.ed-form-row > .ed-btn--icon {
 	flex-shrink: 0;
 }
 /* Apply/Cancel keep the same height and restore the text buttons' min-width,
    which the old `.ed-form > .ed-btn` rule no longer reaches now that the
    buttons live inside `.ed-form-row`. */
-.ed-form--link .ed-form-row > .ed-btn--sm {
+.ed-form-row > .ed-btn--sm {
 	height: var(--ed-ctl-h, 1.7rem);
 	min-width: 3.25rem;
 	flex-shrink: 0;
@@ -1046,7 +1062,22 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap input:focus-visible,
 	.tiptap-wrap [contenteditable]:focus-visible,
 	.code-lang-opt:focus-visible,
-	.sc-item:focus-visible {
+	.sc-item:focus-visible,
+	/* The `TipWrap` PROXY — `components/TipWrap.svelte` renders it as a
+	   `<span role="button" tabindex={disabled ? 0 : undefined}>`, matched by none of
+	   the five above (and by none of the light-mode ring's subjects in
+	   `editor-chrome.css:102` either, which lists `button, input, select, a,
+	   [contenteditable]`). It kept its own rule at `editor-chrome.css:165`, whose
+	   `--ed-ring-outline` resolves to `CanvasText` under HCM — so the ring does
+	   paint, but not through `Highlight`, the system colour this block's own comment
+	   says HCM focus indication is designed around.
+
+	   It matters more than the ring's absence would suggest, because the proxy is
+	   what a DISABLED control exposes to a keyboard: `tabindex="0"` exists only in
+	   that state, so this is the focus ring for the toolbar's disabled actions, the
+	   find steppers and the form buttons — the whole population the proxy exists
+	   for. It ties the rest of the group at (0,3,0). */
+	.tiptap-wrap .ed-tbc[tabindex='0']:focus-visible {
 		outline: 2px solid Highlight;
 		outline-offset: 1px;
 	}
@@ -1098,7 +1129,42 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap .find-and-replace-result-current {
 		outline: 2px solid Highlight;
 	}
-	.tiptap-wrap .tbl-preview {
+	/* The upload progress FILL. Forced colors forces `background-color` to `Canvas`
+	   for both the track and the fill, and this block had no `.ed-imgbar*` selector
+	   at all — so in Windows HCM the 4rem x 0.5rem bar was a Canvas-on-Canvas
+	   rectangle: no visual progress at all for an in-flight image upload.
+
+	   `forced-color-adjust: none` plus `Highlight` is the same treatment `.ed-clear`
+	   and `.sc-item.is-on` get above, and for the same reason the block records:
+	   under HCM a fill that renders identically to its track communicates nothing.
+	   `role="progressbar"` keeps the value available to AT regardless, so this is a
+	   visual-only loss — but it is the upload's only visual indication.
+
+	   The track stays on `Canvas` (forced, and correct: it is the absence of
+	   progress), and the transition is left alone because `tokens.css`'s
+	   reduced-motion block already neutralises it. */
+	.tiptap-wrap .ed-imgbar-fill {
+		forced-color-adjust: none;
+		background: Highlight;
+	}
+	/* `.tbl-preview` is the ONE selector in this block that the dark rules out-
+	   specify, and the reason is worth keeping rather than papering over. Its dark
+	   block (`:685`) carries subject (0,3,0) — `:is(.dark, [data-ed-theme='dark'])
+	   .tiptap-wrap .tbl-preview` — against this block's (0,2,0), and both write the
+	   SAME property. So under forced colors AND a dark theme (`.dark` on `<html>`,
+	   which WebLARS owns independently of the OS HCM setting, or `data-ed-theme`
+	   from a ported host) the dark rule wins outright and the band preview's outline
+	   becomes a 1px `color-mix()` that forced-colors rewrites to `CanvasText` — the
+	   `2px solid Highlight` this rule exists to supply never applies.
+
+	   Every OTHER pair in this block either beats its base on specificity
+	   (`button.ed-item.is-on`, `.sc-item.is-on`) or targets a property the dark
+	   block does not touch (`.ed-tip`, `.ed-panel`/`.ed-bubble`,
+	   `find-and-replace-result*`), which is what made this one easy to miss.
+	   Matching the dark block's subject is the fix; raising it further would
+	   override a dark theme's own intent in normal rendering too. */
+	:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tbl-preview,
+	.tiptap-wrap[data-ed-theme='dark'] .tbl-preview {
 		outline: 2px solid Highlight;
 	}
 	/* `.ed-clear` is the palette's "None" row, and it was the one `is-on`
@@ -1168,7 +1234,12 @@ button.ed-linkcard-act:hover {
 	.tbl-handle,
 	.tbl-preview,
 	.ed-bubble,
-	.tbl-bubble,
+	/* `.tbl-bubble` is NOT listed here, and it used to be. Every `.tbl-bubble`
+	   also carries `.ed-bubble` (`components/BubbleShell.svelte:162` plus
+	   `TableHandles.svelte`), and `.ed-bubble` is already in this list two lines
+	   above — so the entry could never have matched anything the other does not,
+	   and a redundant selector in a `display: none !important` list is the kind
+	   that survives refactors and quietly implies a coverage that is not there. */
 	.ed-panel,
 	.ed-tip,
 	.sc-pop,

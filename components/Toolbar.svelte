@@ -70,7 +70,18 @@
 	import { menuPanelHasPopup, type MenuId, type PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
 	import { ariaShortcut, isPlatformReady, kbShortcut } from '../state/toolbar.svelte';
-	import { ROVE_BUTTON_SELECTOR, focusEdge, isRovingNavKey, roveButtonsFromEvent } from '../roving';
+	import {
+		ROVE_BUTTON_SELECTOR,
+		arrowAxis,
+		focusEdge,
+		isRovingNavKey,
+		roveButtonsFromEvent
+	} from '../roving';
+
+	// The bar's axis, named once so `toolbarKeys` and the container's
+	// `aria-orientation` below are visibly the same decision rather than two that
+	// happen to agree today.
+	const TOOLBAR_ARROWS = 'horizontal' as const;
 	import { UPLOADING_IMAGE_MESSAGE } from '../constants';
 	import IconToggle from './IconToggle.svelte';
 	import PanelTrigger from './PanelTrigger.svelte';
@@ -181,15 +192,34 @@
 	// proxy spans (ROVE_BUTTON_SELECTOR) so their tips stay discoverable.
 	// Home/End jump to first/last; other keys (Enter /
 	// Space activate natively) pass through.
+	//
+	// LEFT/RIGHT only, matching the `aria-orientation="horizontal"` the container
+	// declares. It used to `preventDefault()` all four arrows and step ±1 in DOM
+	// order, which made ArrowUp/ArrowDown move HORIZONTALLY and — being consumed
+	// — took page scrolling away from a keyboard user with focus in the bar. That
+	// matters here because the editor sits inside a tall scrollable card. The
+	// axis is not spelled here: `arrowAxis` is the one mapping, so the axis this
+	// consumes and the axis the container declares cannot drift apart.
 	function toolbarKeys(e: KeyboardEvent) {
 		// `isRovingNavKey`, the shared key-set + modifier exemption from
 		// `roving.ts` — this file already delegates the roving math itself
 		// (`focusEdge` + `roveFocus`), and hand-rolling the key list next to
-		// that is how the two drift. An enumeration naming the four arrows
+		// that is how the two drift. An enumeration naming the arrows
 		// and both Home/End explicitly.
 		if (!isRovingNavKey(e)) return;
 		const root = e.currentTarget as HTMLElement | null;
 		if (!root) return;
+		// Home/End are axis-independent, so they are answered before the axis
+		// test; the arrow mapping itself comes from the shared seam.
+		if (e.key === 'Home' || e.key === 'End') {
+			e.preventDefault();
+			focusEdge(root, ROVE_BUTTON_SELECTOR, e.key === 'Home' ? 'first' : 'last');
+			return;
+		}
+		const dir = arrowAxis(e, TOOLBAR_ARROWS);
+		// Not a roving arrow FOR THIS AXIS: consumed by nobody, so the page keeps
+		// its own response. `preventDefault()` used to sit ABOVE this test.
+		if (dir === null) return;
 		e.preventDefault();
 		// `roveButtonsFromEvent`, which owns BOTH the item filter and the origin
 		// rule. Spelling the origin here —
@@ -200,12 +230,7 @@
 		// operator did not have: at a shadow boundary `e.target` is the retargeted
 		// HOST (non-null), so the composed fallback never ran and every arrow press
 		// landed first/last instead of advancing. One call, one rule.
-		if (e.key === 'Home' || e.key === 'End') {
-			focusEdge(root, ROVE_BUTTON_SELECTOR, e.key === 'Home' ? 'first' : 'last');
-			return;
-		}
-		const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
-		roveButtonsFromEvent(root, ROVE_BUTTON_SELECTOR, e, dir as 1 | -1);
+		roveButtonsFromEvent(root, ROVE_BUTTON_SELECTOR, e, dir);
 	}
 </script>
 

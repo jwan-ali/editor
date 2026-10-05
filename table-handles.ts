@@ -440,26 +440,42 @@ export function headerPressedState(
 			// question is one `tagName` read per row: O(rows), no allocation.
 			let allHeader = true;
 			// "Unaddressable" is a third answer, not `false` — see the docstring.
-			// A `col` past the grid width resolves no cell on the first row, and
+			// A `col` past the grid width resolves no cell on ANY row, and
 			// treating that as "this column is not a header" rendered
 			// `aria-pressed="false"` on a column that does not exist, announcing
 			// the opposite of the truth to a screen reader. The row half above
 			// has always got this right; this is where it was missing.
-			let addressable = true;
+			//
+			// "Resolves no cell" is NOT evidence of that on its own, and conflating
+			// the two `null`s was a second, quieter version of the same defect:
+			// `cellAtLogicalColumn` ALSO returns null when a row is FULLY COVERED by
+			// rowspans from above — its `while (occupied.has(currentColumn))` walk
+			// runs off the end of the row. That row says nothing about whether the
+			// column exists, so breaking on it dropped the whole `column` answer on
+			// any table with a vertical merge: a 2x2 whose first cell spans two rows
+			// lost `aria-pressed` entirely from the column toggle (the attribute is
+			// omitted, not set to false), so AT announced nothing about a column
+			// that is both addressable and entirely header.
+			//
+			// So the discriminator is "did ANY row resolve a cell", counted from
+			// the SAME walk rather than from a second one: `tableLogicalCols` would
+			// answer it directly but is a full rows×cells pass, and the walk above
+			// is the cost this function's own comment records having cut from
+			// O(rows² × cells) to one pass. A row that resolves nothing — covered
+			// from above, or short — is skipped rather than disqualifying.
+			let resolved = 0;
 			for (let i = 0; i < tableEl.rows.length; i++) {
 				const cell = spanned
 					? cellAtLogicalColumn(tableEl.rows[i], col, i)
 					: (tableEl.rows[i].cells[col - 1] ?? null);
-				if (!cell) {
-					addressable = false;
-					break;
-				}
+				if (!cell) continue;
+				resolved++;
 				if (cell.tagName !== 'TH') {
 					allHeader = false;
 					break;
 				}
 			}
-			if (addressable) none.column = allHeader;
+			if (resolved > 0) none.column = allHeader;
 		}
 	} catch {
 		// Table gone mid-read — leave the entries off.

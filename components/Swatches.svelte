@@ -49,11 +49,19 @@
 </script>
 
 <!--
-	Roving arrows/Home/End are NOT handled here. This component only ever
-	renders inside PalettePanel's PanelShell, whose keydown is the panel's
-	own `panelKeys` — and `PANEL_ROVE_SELECTOR` already covers `.ed-sw` and
-	`.ed-clear` alongside `.ed-item`. A local handler would run first and the
-	event would still bubble, so every arrow press would move focus twice.
+	Roving arrows/Home/End are NOT handled here, and that is now CORRECT rather
+	than merely delegated. This component only ever renders inside PalettePanel's
+	PanelShell, whose keydown is the panel's own `panelKeys` — and
+	`PANEL_ROVE_SELECTOR` already covers `.ed-sw` and `.ed-clear` alongside
+	`.ed-item`. A local handler would run first and the event would still bubble,
+	so every arrow press would move focus twice.
+
+	True while leaving the axis to `PanelShell`'s default was wrong, though: this
+	is a `role="radiogroup"` on a `flex-wrap` row, so it is horizontal by layout,
+	and under the `'vertical'` default ArrowLeft/ArrowRight were neither consumed
+	nor acted on while Up/Down stepped sideways along the strip. The deferral is
+	now paired with `arrows="both"` on the `PanelShell` call, so the axis this
+	comment defers is the axis the surface actually has.
 	Enter/Space activate natively.
 -->
 <!-- No `tabindex` on the radiogroup: nothing ever focuses the container

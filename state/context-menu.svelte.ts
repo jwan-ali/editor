@@ -423,8 +423,35 @@ export function createContextMenuState(opts: {
 		// `contextLinkOpen` synchronously between the two blocks. In the shipped
 		// wiring nothing sets the flag there, so the arm is a no-op; deleting it
 		// would trade a silent host-wiring bug for a documented one.
-		const imageTakesOver = menu !== null && noPriorBubble && menu.type === 'image';
-		if (!menu || replacesTarget || imageTakesOver) {
+		// Keyed on "is a subordinate form LIVE", not on the incoming type. The rule
+		// this comment states is type-agnostic — a bubble opening with NO prior
+		// bubble, with the panel-slot toolbar link form sitting open behind it — but
+		// the predicate it used to spell was `menu.type === 'image'`, which is
+		// narrower than the rule in both directions.
+		//
+		// For a `text` or `link` target the forms were NOT reset, and
+		// `ContextBubble`'s `showForm` is true for exactly those two types — so the
+		// bubble rendered its own `LinkForm` while `PanelSwitch` still rendered the
+		// panel-slot `BubbleLinkForm`. Both are `LinkForm`s with `bind:linkUrl` /
+		// `bind:linkInput` / `bind:linkText` / `bind:linkTextInput` wired to the
+		// same four store fields, which is precisely the state
+		// `docs/details/editor-shell.md` declares IMPOSSIBLE: two visible "Edit
+		// link" dialogs editing one URL, four `bind:`/`bind:this` targets bound
+		// twice, and `openLinkForm`'s post-tick focus landing in an arbitrary one —
+		// or nowhere, leaving the caret on `<body>`.
+		//
+		// Reachable through the `internals` rewire seam (where `setMenu`'s own
+		// comment justifies the sibling re-assertion arm on precisely those grounds)
+		// and through any host config where `openLinkForm`'s focus call lands on
+		// nothing.
+		//
+		// Asking "is a form live" instead of "what type is this" also retires the
+		// special case: the `image` arm was only correct by accident, since
+		// `contextImageAltOpen` cannot be true without a prior menu — which is an
+		// argument this comment never made and a reader could not have supplied.
+		const formTakesOver =
+			menu !== null && noPriorBubble && (contextLinkOpen || contextImageAltOpen);
+		if (!menu || replacesTarget || formTakesOver) {
 			closeSubordinateForms();
 		}
 	}

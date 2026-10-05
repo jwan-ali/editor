@@ -185,7 +185,9 @@
 .tiptap-wrap .tiptap .code-lang-btn:focus-visible,
 .tiptap-wrap .tiptap .code-lang-btn.is-open {
 	opacity: 1;
-	visibility: visible;
+	/* `visibility` and `pointer-events` only — the base already sets
+	   `visibility: visible`, so re-declaring it here had no effect and read as
+	   though the hover/focus/open state restored something the base withheld. */
 	pointer-events: auto;
 }
 .tiptap-wrap .tiptap .code-lang-btn:hover {
@@ -224,8 +226,19 @@
 	   .tiptap-wrap, so the wrap's `button { font: inherit }` reset
 	   does not reach it. */
 	font: inherit;
-	/* Tight vertical rhythm for a compact, scrollable language list. */
-	min-height: 1.5rem;
+	/* Tight vertical rhythm for a compact, scrollable language list. `--ed-target`
+	   rather than a bare `1.5rem`: the coarse-pointer arm below re-declares this
+	   height at a LARGER value, and `tokens.css:126-128` records having fixed exactly
+	   this class of duplication on the coarse half — "a bare `1.5rem` in that same
+	   coarse block, where every sibling read `--ed-target-touch` — a restatement of
+	   the desktop value wearing no token". The desktop half was left behind, so the
+	   value still had two homes and a re-skin that moved `--ed-target` would leave
+	   these rows at the old height while every sibling moved with it.
+
+	   (`--ed-target` is the DESKTOP pitch; the coarse arm's larger value is a
+	   different number with no token, which is why only this side is a
+	   duplication.) */
+	min-height: var(--ed-target);
 	padding: 0.25rem 0.5rem;
 	font-size: var(--ed-fs-xs);
 	line-height: var(--ed-lh-sm);

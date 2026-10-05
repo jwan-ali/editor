@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import Editor from './Editor.svelte';
@@ -250,5 +252,48 @@ describe('Editor.svelte mount soundness after the focus reclaim was rewired', ()
 		} finally {
 			await m.unmount();
 		}
+	});
+});
+
+describe('the four mount-only props are read the SAME way', () => {
+	// The inconsistency: `initialValue` and `readonly` were passed to
+	// `wireEditorInstance` as their `untrack`ed mount snapshots, while `ariaLabel`
+	// and `ariaLabelledby` were passed as the LIVE props — even though all four
+	// are documented mount-only and each has a DEV warning saying a later change is
+	// a no-op. `startMount` re-runs on retry, so the two naming props were the
+	// retry path's way of silently honouring a post-mount change.
+	//
+	// A SHAPE fence, and necessarily so: the props are read inside `onMount`, and
+	// this file's harness cannot change a prop after mount and observe the
+	// attributes tiptap built from them. What it CAN check is that the wiring
+	// passes the snapshots for all four rather than the props, which is the defect.
+	const src = readFileSync(resolve(import.meta.dirname, 'Editor.svelte'), 'utf8');
+	const wiring = src.slice(
+		src.indexOf('wireEditorInstance({'),
+		src.indexOf('}).then(', src.indexOf('wireEditorInstance({'))
+	);
+
+	it('passes every mount-only prop as its snapshot, never as the prop', () => {
+		for (const [prop, snapshot] of [
+			['initialValue', 'mountInitialValue'],
+			['readonly', 'mountReadonly'],
+			['ariaLabel', 'mountAriaLabel'],
+			['ariaLabelledby', 'mountAriaLabelledby']
+		] as const) {
+			expect(wiring, prop).toContain(`${prop}: ${snapshot}`);
+			// The bare prop would satisfy the check above on its own, so the negative
+			// is what makes it load-bearing: `readonly: mountReadonly` must not also
+			// permit `readonly,`.
+			expect(wiring, prop).not.toMatch(new RegExp(`${prop},|${prop}: ${prop}\\b`));
+		}
+	});
+
+	it('maps the snapshots back to undefined, which is what buildEditorOptions reads', () => {
+		// The snapshots are `?? null` so "passed as an empty string" and "not passed"
+		// stay distinguishable, and `buildEditorOptions`' own `||` test reads that as
+		// a falsy value. `undefined` is the prop type's own absent spelling, so the
+		// two must not meet as `null` and rely on the optional param accepting it.
+		expect(wiring).toContain('ariaLabel: mountAriaLabel ?? undefined');
+		expect(wiring).toContain('ariaLabelledby: mountAriaLabelledby ?? undefined');
 	});
 });

@@ -287,14 +287,24 @@ export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
 			// path calls `ensureExtraGrammars()` directly, which is not behind this
 			// guard, and that resets `extrasPromise` on failure.
 			//
-			// `fireAndForget`'s handler is NOT redundant: `ensureExtraGrammars` never
-			// rejects, but the `.then` body above does real work that can, and
-			// `ensureExtraGrammars` deliberately re-throws through `extrasPromise`
-			// for the language menu's own retry path — so a
-			// rejection of the CHAIN is reachable. `finally` does not absorb one, and
-			// an unhandled rejection is a console error on every failed chunk load.
-			// `ensureExtraGrammars` has already logged the underlying cause, so this
-			// arm only keeps the chain quiet.
+			// `fireAndForget`'s handler is NOT redundant — but not for the reason the
+			// comment here used to give. It claimed `ensureExtraGrammars` "deliberately
+			// re-throws through `extrasPromise` for the language menu's own retry
+			// path", which is the opposite of what that function does: it ends in
+			// `.catch(() => { extrasPromise = null; })`, so `extrasPromise` FULFILS on
+			// failure and the function cannot reject at all. Its own docstring says so
+			// ("resolves silently and retries on the next call instead of rejecting
+			// into the caller"), which made this comment self-contradictory two
+			// sentences apart — and "never rejects … and deliberately re-throws" is
+			// worse than no comment, because a reader who believed the re-throw would
+			// try to RESTORE it and break the retry path the comment names.
+			//
+			// The real reason, and it is enough: `liveEditor()`, `hasCodeBlock()` and
+			// `codeBlockPositions()` in the `.then` body are outside any `try`, and they
+			// run against a view that may be half torn down. `finally` does not absorb
+			// a throw, and an unhandled rejection is a console error on every failed
+			// chunk load. `ensureExtraGrammars` has already logged the underlying
+			// cause, so this arm only keeps the chain quiet.
 			.finally(() => {
 				if (extrasRegistered) warmingEditors.delete(editor);
 			})

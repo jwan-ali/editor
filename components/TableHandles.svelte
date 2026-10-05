@@ -7,7 +7,7 @@
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
-	import { contextActionFailedMessage } from '../editor-menus';
+	import { bandActionDeclinedMessage, contextActionFailedMessage } from '../editor-menus';
 	import { BUBBLE_ROVE_SELECTOR, bubbleFocusIn, bubbleFocusLatch, focusEdge } from '../roving';
 	import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
@@ -241,6 +241,18 @@
 		handles = [];
 		setPreview(null);
 		handlesTableEl = null;
+		// Release the focus latch HERE, where the handles it describes actually go
+		// away, and not only in `onHandleBlur`.
+		//
+		// `handleFocused` is reset by exactly one event — `onblur` on a handle
+		// button — and `blur` does not reliably fire when the focused element is
+		// REMOVED. So any path that empties `handles` while a handle holds focus
+		// left the latch true forever, and `clearHandles` became a permanent no-op
+		// for the rest of the component's life: stale handles stayed mounted at
+		// frozen `position: fixed` coordinates and every later pointer teardown
+		// was refused. After this line, by construction, no handle button exists —
+		// so `handleFocused` cannot honestly be true.
+		handleFocused = false;
 	}
 
 	/** The ONE writer of `preview`, for all four producers.
@@ -337,7 +349,14 @@
 		// outside, which is why `surface.test.ts` fences the shape rather than a
 		// behaviour.
 		if (!handlesEnabled() || (openHandle && !bubbleButtons)) {
-			untrack(dropHandles);
+			// `clearHandles`, not `dropHandles`: this is the sixth pointer-teardown
+			// arm and it was the remaining one skipping the `handleFocused` guard
+			// the other five route through — with a `menus` swap emptying the band
+			// while a handle held focus, it unmounted the focused button and left
+			// the caret on `<body>` with no breadcrumb, which is the exact bug
+			// `clearHandles` exists to prevent. `untrack` for the same reason as
+			// the surrounding reads: this is inside an `$effect`.
+			untrack(clearHandles);
 			return;
 		}
 		const ed = activeEditor();
@@ -406,7 +425,11 @@
 			// Plain call, no `untrack`: this is an EVENT handler, not an effect, so
 			// there is no tracking context for the read to register against. Only
 			// the `$effect` arm needs it.
-			dropHandles();
+			//
+			// `clearHandles`, not `dropHandles`, for the same reason as the other
+			// five teardown arms: `menus.enabled` flipping to false with a handle
+			// focused must not unmount the element holding the caret.
+			clearHandles();
 			return;
 		}
 		const ed = activeEditor();
@@ -639,10 +662,39 @@
 		//
 		// An id `TABLE_BAND` does not name falls through to the shared registry
 		// below, so a host-registered action still dispatches.
+		// One teardown, run on EVERY exit that leaves the bubble mounted over a
+		// band that can no longer be acted on — which is what a decline is.
+		//
+		// Both dispatch arms used to `return` BEFORE the teardown on a decline,
+		// while the comment above the ladder claimed the opposite ("this `if` is a
+		// decline and the teardown still runs"). The band arm was the worse of the
+		// two, because `false` is that path's DOCUMENTED NORMAL answer — "false =
+		// stale band" (`table-handles.ts`) — so pressing a row action on a band
+		// deleted under the open bubble left the bubble mounted, `aria-expanded`
+		// still true on the trigger, `aria-controls` still pointing at it,
+		// `focusDocument()` skipped, and (the band path never reaches
+		// `settleActionResult`) no log and no failure message, so nothing was
+		// findable. Only an outside press, a scroll or a `selectionUpdate`
+		// recovered it.
+		//
+		// The band decline is ALSO logged, which the old shape could not do: it
+		// returns before the shared ladder exists, so a stale band was the one
+		// decline in the module with no breadcrumb at all.
+		const decline = () => {
+			if (import.meta.env.DEV) {
+				console.warn(bandActionDeclinedMessage(id));
+			}
+			closeBubble();
+			clearHandles();
+			focusDocument();
+		};
 		const bandCommand = (TABLE_BAND as Record<string, { command?: BandCommand } | undefined>)[id]
 			?.command;
 		if (ed && tableEl && bandCommand) {
-			if (bandCommand(ed, handle?.index, tableEl) === false) return;
+			if (bandCommand(ed, handle?.index, tableEl) === false) {
+				decline();
+				return;
+			}
 		} else {
 			let result: void | boolean | Promise<boolean>;
 			try {
@@ -656,6 +708,10 @@
 				// return; }` here had no cause at all and swallowed the one case
 				// (a host action throwing) that is never benign.
 				console.error(contextActionFailedMessage(id), error);
+				// The teardown still runs: the action faulted, so the bubble is
+				// over, and leaving it mounted over a band the user can no longer
+				// act on is the stranded state above.
+				decline();
 				return;
 			}
 			// `settleActionResult`, and the reason it is worth a seam is the arm
@@ -664,9 +720,12 @@
 			// `closeBubble()`, `clearHandles()` and `focusDocument()` below —
 			// stranding a mounted handle bar with focus on `<body>` and no
 			// breadcrumb. The shared ladder logs the rejection and folds it to
-			// `false`, so this `if` is a decline and the teardown still runs.
+			// `false`; a decline is a decline, so the teardown runs either way.
 			const ok = await settleActionResult(id, result);
-			if (!ok) return;
+			if (!ok) {
+				decline();
+				return;
+			}
 		}
 		closeBubble();
 		clearHandles();

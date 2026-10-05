@@ -1227,7 +1227,27 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// through a prop boundary. Refusing to list it would mean re-inlining the
 		// two attributes in each caller, which is the duplication this component
 		// exists to remove.
-		'BubbleButton.svelte: label / dataTip'
+		'BubbleButton.svelte: label / dataTip',
+		// The `TipWrap` tip/label pairs that are NOT one value at the call site —
+		// the same prop-boundary blindness as `BubbleButton` above, and the reason
+		// the tip/label rule reuses this list rather than opening a second one.
+		//
+		// `IconToggle` takes `tip` and `label` as two props that both default to
+		// the control's own text, and every caller passes ONE value to both; the
+		// pairing lives inside the shared component, which is where the module puts
+		// chrome both surfaces would otherwise each re-spell. Same control, two
+		// surfaces, one value by construction.
+		'IconToggle.svelte: TipWrap tip="tipText" / label="label"',
+		// `LinkForm`'s open anchor: the documented WCAG 2.5.3 split in the other
+		// direction — a plain name with a deliberately LONGER description that
+		// names why the control is unavailable. Two different values on purpose, so
+		// the tip/label rule cannot ask them to match. (The tag-to-tag rule above
+		// already accepts the same pair for the same reason.)
+		'LinkForm.svelte: TipWrap tip="canOpen ? openLinkLabel : \'Open link — unavailable until the URL is valid\'" / label="openLinkLabel"',
+		// `LinkPreviewCard` names the action and describes the outcome from two
+		// different props, so the text-level rule cannot see through either
+		// boundary; the shared component is where the pairing is expressed.
+		'LinkPreviewCard.svelte: TipWrap tip="cardTip" / label="action.label"'
 	]);
 
 	it('no tag writes one string into aria-label and data-tip twice', () => {
@@ -1371,6 +1391,70 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// OWN `TipWrap` is one of these six, so the proxy/child pairing is
 		// still compared for every toggle the module renders, in one place.
 		expect(compared, 'every TipWrap label is paired with its child').toBeGreaterThanOrEqual(6);
+	});
+
+	it('a TipWrap does not write ONE string into its own tip and label', () => {
+		// The THIRD spelling of the same value, and the one neither rule above can
+		// see — because they both compare ACROSS tags, while this pair lives inside
+		// one.
+		//
+		// `FindPanel`'s Replace and Replace-all buttons each wrote their sentence
+		// three times: the `TipWrap`'s `tip`, the same wrapper's `label`, and the
+		// child's own `aria-label`. The two rules above read `label` against the
+		// child (so they saw the label/child pair, which agreed) and `aria-label`
+		// against `data-tip` on the SAME tag (so they never saw either, because when
+		// the button is disabled `TipWrap` suppresses pointer events and the tip
+		// lands on the `<span class="ed-tbc">` wrapper). A rename that missed one of
+		// the three therefore left a control whose announced name and description
+		// describe something that is not there, with the suite green.
+		//
+		// It is worse than a rename hazard while DISABLED: `TipWrap` renders the tip
+		// as `data-tip` and `aria-label={disabled ? (label ?? tip) : undefined}` on
+		// the SAME element, so a byte-identical name and description is what ships —
+		// which is exactly what the WCAG 2.5.3 rationale recorded at
+		// `IconToggle.svelte:80-87` and `PanelTrigger.svelte` exists to avoid.
+		//
+		// Same polarity as the proxy/child rule above and for the same reason: here
+		// the two props are THE SAME VALUE by contract (unlike a name and its
+		// description, which WCAG wants to differ), so equal expressions are the
+		// good case and two different ones are the drift.
+		const offenders: string[] = [];
+		let compared = 0;
+		for (const path of moduleFiles('.svelte')) {
+			const source = stripComments(readFileSync(path, 'utf8'));
+			const base = path.slice(path.lastIndexOf('/') + 1);
+			for (const tag of startTags(source, 'TipWrap')) {
+				const tip = attributeValue(tag.tag, 'tip');
+				const label = attributeValue(tag.tag, 'label');
+				// Either prop alone is legitimate: a `TipWrap` with no `label` falls
+				// back to its tip, and that is one value read twice INSIDE the
+				// component rather than written twice here.
+				if (tip === undefined || label === undefined) continue;
+				compared++;
+				// Keyed the SAME shape as the entries above — the filename, then the
+				// two values — so one list serves both rules and a reader does not
+				// have to know which rule an exemption belongs to.
+				const described = `${base}: TipWrap tip="${tip.value}" / label="${label.value}"`;
+				// The exemption list is SHARED with the tag-to-tag rule above rather
+				// than duplicated: all three entries added for this rule are the same
+				// prop-boundary blindness that list already documents (`IconToggle`
+				// and `LinkPreviewCard`) or the WCAG 2.5.3 split it already accepts
+				// (`LinkForm`). Two lists would drift, and a reader would have to
+				// check both to learn what is deliberately exempt.
+				if (DELIBERATE_SPLITS.has(described)) continue;
+				// Mixed is undecidable textually and is the drift: one side is a
+				// literal the other has to be maintained beside.
+				if (tip.form !== label.form) {
+					offenders.push(`${described}  (mixed spellings)`);
+					continue;
+				}
+				if (tip.value !== label.value) offenders.push(described);
+			}
+		}
+		expect(offenders).toEqual([]);
+		// Non-vacuity: a fence that compares nothing passes. The find bar's two
+		// replace buttons are the pair this was written for, so the floor is 2.
+		expect(compared, 'TipWraps carrying both a tip and a label').toBeGreaterThanOrEqual(2);
 	});
 });
 

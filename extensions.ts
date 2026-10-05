@@ -489,7 +489,25 @@ function taskListKeymap(Extension: CoreExtension): AnyExtension {
 				'Mod-Shift-9': () => {
 					try {
 						return this.editor.commands.toggleTaskList();
-					} catch {
+					} catch (error) {
+						// Named cause, because `docs/editor.md` requires one for every
+						// swallowed catch and "it threw" is not one.
+						//
+						// The likeliest cause is a teardown race — the editor destroyed
+						// between the keydown dispatch and the command running — which is
+						// RECOVERABLE-BY-DESIGN: `false` is the keymap's own decline
+						// signal, tiptap's chaining turns it into a no-op rather than a
+						// propagated error, and there is no status row on a keyboard
+						// shortcut for it to report through.
+						//
+						// The cause that would NOT be benign is a schema/mark problem, and
+						// it cannot be told apart here without threading the error. Since
+						// the surrounding docstring exists BECAUSE "without this the
+						// toolbar's shortcut label would promise a key that does nothing",
+						// a silent dead binding is the failure this whole function is
+						// about — so the DEV log is on the path where the distinction
+						// cannot be made, and production stays silent.
+						if (import.meta.env.DEV) console.warn('Editor: task-list shortcut threw.', error);
 						return false;
 					}
 				}
