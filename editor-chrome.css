@@ -49,57 +49,25 @@
 	padding: 0;
 	cursor: pointer;
 }
-/* Shared focus ring. `:where` on the SUBJECT list keeps this at (0,2,0)
-   instead of (0,3,1): `:focus-visible` is a pseudo-CLASS, so an un-`:where`d
-   subject tied exactly with `button.ed-item:focus-visible` and
-   `button.ed-tcell:focus-visible` in editor-floating.css (both (0,2,1)) — they
-   set a different `outline-offset` and carry comments saying they are "the same
-   2px ring". They won only because floating loads after chrome, so re-ordering
-   the barrel silently flipped every menu row's and grid cell's focus ring from
-   inset to outset. (0,2,0) still loses to both.
+/* Shared focus ring for chrome controls (toolbar, inputs, links). `:where` on
+   the SUBJECT list keeps this at (0,2,0) so the inset-ring sites in
+   editor-floating.css (`button.ed-item`, `button.ed-tcell`) still win without
+   a specificity ladder. One `outline` token (`--ed-ring-outline`), three
+   offsets — `1px` here, `-2px` inset on bordered surfaces, `2px` on `.tiptap
+   pre` (a scroll container). See docs/details/editor-styling.md.
 
-   ON THE OFFSETS. There is ONE `outline` token (`--ed-ring-outline`) and three
-   offsets across its six sites, and "the same 2px ring" means the same
-   *outline*, not the same offset: `1px` here, on the TipWrap proxy, and on the
-   toolbar triggers; `-2px` (inset) on the bordered surfaces that must not grow
-   — menu rows, grid cells, the code-language options, the slash popup; and
-   `2px` on exactly one site, `.tiptap pre`, because `pre` is a scroll container
-   and an outset ring is drawn half outside the visible box. The offsets are a
-   per-surface rendering decision, not drift, and the reason each is where it
-   is is recorded at the site. The 1px pair is worth naming because it is the one
-   a future edit is most likely to desynchronise: `editor-chrome.css` states it
-   twice, here and at the `.ed-tbc` proxy. The inset ring appears verbatim at
-   TWO sites in two module stylesheets (`editor-prose.css`, `editor-floating.css`)
-   plus a third reader in `SlashCommandList.svelte` whose copy carries nested
-   fallbacks and so is not verbatim.
+   The document surface itself is NOT in this list: `.tiptap` paints no ring
+   by design (the caret is the indication), so focusing the document never
+   draws an outline around it. Forced colors keeps its own Highlight ring.
 
-   (A fourth reader, `.tbl-preview`'s band outline, is deliberately NOT one of
-   these: a large translucent rectangle wearing a 2px focus ring reads as a
-   focus state it is not, so it uses the separate `--ed-hairline-outline`.)
-
-   **`[contenteditable]` is in this list, and its absence was the module's worst
-   focus gap.** The document surface is the single most important focusable thing
-   in an editor, and `editor-prose.css` sets `.tiptap { outline: none }` on it —
-   the ring was suppressed there and nothing supplied one back, because
-   `contenteditable` was in no list: not this one (`button, input, select, a`), not
-   the HCM block in `editor-floating.css`, and not `keydown`'s own handling. A
-   keyboard user tabbing into a KB article got no focus indication from the module
-   at all, in every theme and under forced colors.
-
-   It is spelled as an attribute selector rather than a class because
-   `roving.ts` already keys its typing guard on `CONTENTEDITABLE_SELECTOR`, and
-   tiptap's `.tiptap` class is not the contract — a host swapping extensions can
-   rename it, and `[contenteditable]` cannot be renamed away.
-
-   The wrap stays a real class for the reason above — `:where(.tiptap-wrap)`
-   here matched every control in the host document, and `--ed-ring-outline` is
-   declared only on `.tiptap-wrap, .sc-portal, .sc-pop, .code-lang-menu`
-   (tokens.css), so the shorthand was invalid-at-computed-value-time out there
-   and resolved to `outline-style: none`: the editor's stylesheet ERASED focus
-   rings across the host app. The body-portalled families carry their own rings
+   The wrap stays a real class — `:where(.tiptap-wrap)` matched every control
+   in the host document, and `--ed-ring-outline` is declared only on
+   `.tiptap-wrap, .sc-portal, .sc-pop, .code-lang-menu` (tokens.css), so the
+   shorthand was invalid out there and ERASED focus rings across the host app.
+   The body-portalled families carry their own rings
    (`.code-lang-opt:focus-visible` in editor-prose.css, `.sc-item:focus-visible`
    in SlashCommandList.svelte). */
-.tiptap-wrap :where(button, input, select, a, [contenteditable]):focus-visible {
+.tiptap-wrap :where(button, input, select, a):focus-visible {
 	outline: var(--ed-ring-outline);
 	outline-offset: 1px;
 }

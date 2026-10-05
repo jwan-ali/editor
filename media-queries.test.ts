@@ -274,7 +274,7 @@ describe('forced-colors', () => {
 		// The proxy is `<span role="button" tabindex={disabled ? 0 : undefined}>`
 		// (`components/TipWrap.svelte:98`), so it is matched by no element-shaped
 		// subject — not `button:focus-visible`, not the light-mode ring's list in
-		// `editor-chrome.css:102` (`button, input, select, a, [contenteditable]`).
+		// `editor-chrome.css` (`button, input, select, a` — the document surface paints no ring).
 		// It kept its own rule there, whose `--ed-ring-outline` resolves to
 		// `CanvasText` under HCM: the ring painted, but not through `Highlight`,
 		// which is the system colour this block's own comment says HCM focus

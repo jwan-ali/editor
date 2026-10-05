@@ -1053,11 +1053,10 @@ button.ed-linkcard-act:hover {
 	   whose fallback path is least predictable. Stated here so the claim and the
 	   block agree.
 
-	   `[contenteditable]` is here for the same reason it is in the light-mode
-	   ring: the document surface suppresses its own outline in `editor-prose.css`
-	   and was in no HCM block either, so under forced colors it had NO focus
-	   indicator at all — the one environment where a suppressed indicator is most
-	   likely to be load-bearing. */
+	   `[contenteditable]` is here even though the light-mode ring no longer covers
+	   the document surface: the surface paints no ring by design there, but under
+	   forced colors a suppressed indicator is most likely to be load-bearing, so
+	   HCM keeps a `Highlight` ring for it. */
 	.tiptap-wrap button:focus-visible,
 	.tiptap-wrap input:focus-visible,
 	.tiptap-wrap [contenteditable]:focus-visible,
@@ -1066,8 +1065,7 @@ button.ed-linkcard-act:hover {
 	/* The `TipWrap` PROXY — `components/TipWrap.svelte` renders it as a
 	   `<span role="button" tabindex={disabled ? 0 : undefined}>`, matched by none of
 	   the five above (and by none of the light-mode ring's subjects in
-	   `editor-chrome.css:102` either, which lists `button, input, select, a,
-	   [contenteditable]`). It kept its own rule at `editor-chrome.css:165`, whose
+	   `editor-chrome.css` either, which lists `button, input, select, a`). It kept its own rule at `editor-chrome.css:165`, whose
 	   `--ed-ring-outline` resolves to `CanvasText` under HCM — so the ring does
 	   paint, but not through `Highlight`, the system colour this block's own comment
 	   says HCM focus indication is designed around.
