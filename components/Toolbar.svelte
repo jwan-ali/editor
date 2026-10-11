@@ -67,9 +67,9 @@
 		RemoveFormatting,
 		Undo2
 	} from '@lucide/svelte';
-	import { menuPanelHasPopup, type MenuId, type PanelState } from '../state/panel.svelte';
+	import { ARIA_HASPOPUP, type MenuId, type PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
-	import { ariaShortcut, isPlatformReady, kbShortcut } from '../state/toolbar.svelte';
+	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
 	import {
 		ROVE_BUTTON_SELECTOR,
 		arrowAxis,
@@ -164,13 +164,15 @@
 	const labelCache: Record<string, string> = {};
 	let cachedPlatformReady = false;
 	function memoShortcut(key: string, keys: readonly string[]): string {
-		const ready = isPlatformReady();
+		// THIS editor's flag, not a page-level one: with the signal at module scope
+		// a second editor on the page invalidated this toolbar's cached labels.
+		const ready = toolbar.platformReady;
 		if (ready !== cachedPlatformReady) {
 			for (const cacheKey of Object.keys(labelCache)) delete labelCache[cacheKey];
 			cachedPlatformReady = ready;
 		}
 		// NOT cached while the platform is unknown, and NOT answered here either:
-		// `kbShortcut`'s default formatter already reads `platformReady` and
+		// `kbShortcut`'s default formatter already reads the platform flag and
 		// returns the neutral label until `markPlatformReady`, so a local
 		// `'Ctrl+' + keys.join('+')` was a SECOND answer to one question — and the
 		// worse one, because it ran before the formatter and so overrode the
@@ -356,7 +358,7 @@
 	     (TableGrid root) all render role="dialog" — the table's inner grid is
 	     a group, but the popup root carrying the label is the dialog. Those two
 	     pass the default, and the two `MenuPanel` triggers below pass
-	     `menuPanelHasPopup(<its own item count>)`, so the promise and the panel
+	     `ARIA_HASPOPUP(<its own item count>)`, so the promise and the panel
 	     cannot disagree. -->
 	<PanelTrigger
 		{panel}
@@ -446,7 +448,7 @@
 		extraClass: 'ed-trig--lbl',
 		shortcut: undefined,
 		accessibleLabel: `Block type: ${toolbar.currentBlock.label}`,
-		haspopup: menuPanelHasPopup(toolbar.blockTypeItems.length)
+		haspopup: ARIA_HASPOPUP(toolbar.blockTypeItems.length)
 	})}
 	{@render toolButton({
 		Icon: Bold,
@@ -536,7 +538,7 @@
 		extraClass: 'ed-trig--lbl',
 		shortcut: undefined,
 		accessibleLabel: `Align text: ${toolbar.currentAlign.label}`,
-		haspopup: menuPanelHasPopup(toolbar.alignItems.length)
+		haspopup: ARIA_HASPOPUP(toolbar.alignItems.length)
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton({

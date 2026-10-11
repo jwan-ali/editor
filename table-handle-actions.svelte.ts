@@ -16,6 +16,7 @@
 import {
 	lookupOrWarn,
 	menusEnableTableHandles,
+	sectionActionIds,
 	type ContextMenuAction,
 	type EditorMenusConfig
 } from './editor-menus';
@@ -31,7 +32,7 @@ export type TableBubbleButtons = {
 
 /**
  * Which buttons the bubble over `handle` should carry, as PURE functions of
- * `(menus, handle)`.
+ * `(config, handle)`.
  *
  * `menus` arrives as a getter because it is a host prop and this file must not
  * capture it — the same argument `panel-focus.ts#makeEditorSeam` makes for its
@@ -95,8 +96,25 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 	 * the whole `table` section answers `false` here rather than throwing, which is
 	 * what lets this be a bare predicate instead of a call with a fallback.
 	 */
-	function handlesEnabled(): boolean {
-		return menusEnableTableHandles(menus());
+	function handlesEnabled(config: EditorMenusConfig = menus()): boolean {
+		return menusEnableTableHandles(config);
+	}
+
+	/**
+	 * The `table` section's edit ids, or `null` for a config that carries none.
+	 *
+	 * `sectionActionIds` rather than reading `config.table.edit` here. This file
+	 * iterated it directly, and `{ enabled: true, table: { event: 'handle' } }` —
+	 * which passes `handlesEnabled` — then threw `TypeError: undefined is not
+	 * iterable` from inside `TableHandles`'s own `$derived`. The error surfaced as a
+	 * console line, the `{#if … bubbleButtons}` gate evaluated false, and the band
+	 * bubble silently never opened; the same throw came out of a click handler too.
+	 * `editor-menus.ts#resolveMenuActions` guards the identical question with the
+	 * identical `Array.isArray` + `warnOnce`, so this asks it there rather than
+	 * keeping the second answer.
+	 */
+	function tableEditIds(config: EditorMenusConfig): readonly string[] | null {
+		return sectionActionIds(config.table, 'edit', 'table');
 	}
 
 	function resolveBandActions(
@@ -104,9 +122,11 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 		config: EditorMenusConfig = menus()
 	): ContextMenuAction[] {
 		if (!handle) return [];
-		if (!handlesEnabled()) return [];
+		if (!handlesEnabled(config)) return [];
+		const editIds = tableEditIds(config);
+		if (!editIds) return [];
 		const actions: ContextMenuAction[] = [];
-		for (const id of config.table.edit) {
+		for (const id of editIds) {
 			// `bandSideOf`, the ONE band answer. A two-list form has to keep
 			// `ROW_BAND_IDS` and `COLUMN_BAND_IDS` in step with each other and with
 			// `menus.table.edit`; a new band id meant editing three files.
@@ -119,7 +139,17 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 
 	/**
 	 * Which buttons the bubble over `handle` carries — a PLAIN function of
-	 * `(menus, handle)`, not a `$derived`.
+	 * `(config, handle)`, not a `$derived`.
+	 *
+	 * **It is a plain function of `config` because the gates below read `config`,
+	 * not the injected getter.** They used to read `menus()` instead, which made
+	 * the signature a lie: `resolveBubbleButtons(configA, handle)` decided
+	 * enablement from `configB` while iterating `configA.table.edit`. Both in-tree
+	 * callers pass the same object, so it was latent — and invisible, because the
+	 * whole justification for extracting this file was that it could be exercised
+	 * in isolation, and it could not. `handlesEnabled()` still defaults to the
+	 * getter for the component's own arms; inside these three, the config that
+	 * arrived is the config that is read.
 	 *
 	 * **A plain function is deliberate, and the first version was a `$derived`.**
 	 * The derivation had to read `openHandle` through a getter into this module,
@@ -151,17 +181,16 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 		config: EditorMenusConfig,
 		handle: HandlePosition | null
 	): TableBubbleButtons | null {
-		if (!handlesEnabled()) return null;
+		if (!handlesEnabled(config)) return null;
 		const band = resolveBandActions(handle, config);
 		// `deleteTable` is the one band-LESS id, so it gets its own arm — and the
 		// id is named once, from `TABLE_BAND`'s own key set, rather than spelled
 		// here a second time next to the record that already carries it.
 		const bandless = Object.keys(TABLE_BAND).filter((id) => bandSideOf(id) === null);
-		const deleteTable = bandless.length
-			? config.table.edit.includes(bandless[0])
+		const deleteTable =
+			bandless.length && tableEditIds(config)?.includes(bandless[0])
 				? resolveTableAction(bandless[0])
-				: null
-			: null;
+				: null;
 		if (band.length === 0 && !deleteTable) return null;
 		return { band, deleteTable };
 	}

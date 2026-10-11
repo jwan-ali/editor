@@ -4,6 +4,7 @@ import {
 	ariaShortcut,
 	BLOCK_TYPES,
 	createToolbarState,
+	isPlatformReady,
 	kbShortcut,
 	markPlatformReady,
 	resetPlatformMemo
@@ -246,5 +247,61 @@ describe('toolbar state', () => {
 		tb.destroy();
 		tb.refreshToolbar();
 		expect(isActive).not.toHaveBeenCalled();
+	});
+});
+
+/**
+ * `platformReady` is per-INSTANCE.
+ *
+ * It was a `$state` at module scope in a library that hosts N editors, which made
+ * "the platform is knowable" a property of the PAGE. Two consequences, both
+ * invisible in a single-editor test: mounting editor B invalidated editor A's
+ * toolbar, and `markPlatformReady` — on the `internals` rewire seam — flipped
+ * every editor's labels mid-hydration, which is the exact mismatch the flag
+ * exists to prevent.
+ *
+ * The browser-wide half (a plain boolean, not `$state`) stays at module scope
+ * because `navigator` availability IS browser-wide. Only the reactive edge moved.
+ */
+describe('platform readiness is per-instance', () => {
+	it('each store starts neutral and flips only when IT is marked', () => {
+		const a = createToolbarState(() => null);
+		const b = createToolbarState(() => null);
+		expect(a.platformReady).toBe(false);
+		expect(b.platformReady).toBe(false);
+
+		a.markPlatformReady();
+		// The instance that mounted knows its platform…
+		expect(a.platformReady).toBe(true);
+		// …and the other one on the page still has not, so its toolbar still
+		// renders the SSR-safe neutral labels rather than invalidating here.
+		expect(b.platformReady).toBe(false);
+
+		b.markPlatformReady();
+		expect(b.platformReady).toBe(true);
+		a.destroy();
+		b.destroy();
+	});
+
+	it('the module flag is not reactive state, so marking it cannot invalidate a render', () => {
+		// Non-vacuity: this is the property that makes the cross-instance write
+		// harmless. `isPlatformReady` is a plain read of a plain boolean, which is
+		// why calling `markPlatformReady` — even from the rewire seam, even early —
+		// can no longer dirty another editor's toolbar. It is read here rather than
+		// asserted through `$state` internals because the observable contract is
+		// "a call has no reactive effect", and a reader of the source is what keeps
+		// a `$state` from creeping back in.
+		const before = isPlatformReady();
+		markPlatformReady();
+		expect(isPlatformReady()).toBe(true);
+		// A second call is a no-op rather than a second invalidation.
+		expect(() => markPlatformReady()).not.toThrow();
+		expect(before).toBe(false);
+
+		const state = createToolbarState(() => null);
+		// The module-level flip does NOT leak into a fresh store's own edge: the
+		// instance learns about the platform from its OWN mount.
+		expect(state.platformReady).toBe(false);
+		state.destroy();
 	});
 });

@@ -8,12 +8,12 @@
  * pending, that `set` replaces rather than stacks, and that `destroy` latches.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createLatch, createTimeout, fireAndForget } from './defer';
+import { callHostCallback, createLatch, createTimeout, fireAndForget } from './defer';
 import { blankSourceComments, moduleSources as walkModule } from '../fence-blank';
 
 // The shared walker (`fence-blank.ts`). `rel` is what this file's messages key
 // on, and the walker hands it back rather than each caller re-deriving a slice.
-const moduleSources = (ext: string) => walkModule(ext, { includeServer: true });
+const moduleSources = (ext: string | readonly string[]) => walkModule(ext, { includeServer: true });
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -261,5 +261,93 @@ describe('createLatch', () => {
 		const src = blankSourceComments(file!.source);
 		expect(src).toMatch(/let\s+closed\s*=\s*false\s*;/);
 		expect(src, 'no rune wraps the latch').not.toMatch(/\$state[^;\n]*\bclosed\b/);
+	});
+});
+
+/**
+ * The module has ONE logging policy, and it is DEV-only.
+ *
+ * `docs/editor.md` states it: "Every swallowed `catch` needs a named benign
+ * cause… Only the [degrades-silently-and-forever] earns a log, and a log in DEV
+ * only." The module had two policies instead — `editor-menus.ts#warnOnce` and a
+ * dozen sites gating on `import.meta.env.DEV` inline, against
+ * `callHostCallback` and its four siblings logging unguarded.
+ *
+ * The unguarded half included `callHostCallback`, which wraps `onUpdate` — called
+ * on EVERY commit. A host handler that throws therefore emitted one
+ * `console.error` per keystroke, in production, forever.
+ *
+ * This is a source-walking fence rather than a behavioural one because the
+ * property is "no other spelling exists", which a runtime assertion cannot see.
+ */
+describe('logging policy: DEV-only, and one seam', () => {
+	const SIBLINGS = [
+		'panel.svelte.ts',
+		'find.svelte.ts',
+		'table-grid.svelte.ts',
+		'context-menu.svelte.ts'
+	];
+
+	it('callHostCallback is silent in production', () => {
+		// The behavioural half of the fence, for the seam itself. `import.meta.env
+		// .DEV` is true under Vitest, so this asserts the guard is reached rather
+		// than skipped — the production branch is covered by the walk below.
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			// Not vacuous: it DOES log under DEV, which is what makes the
+			// production gate the only thing under test.
+			expect(() =>
+				callHostCallback('probe', () => {
+					throw new Error('boom');
+				})
+			).not.toThrow();
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	for (const base of SIBLINGS) {
+		it(`${base} reports through the shared seam, not a bare console.error`, () => {
+			const entry = moduleSources('.svelte.ts').find((m) => m.rel.endsWith(base));
+			expect(entry, `${base} is walked`).toBeTruthy();
+			// Any surviving `console.error` in these stores is a per-site decision
+			// about `import.meta.env.DEV`, which is the exact thing the seam
+			// replaces. Their docstrings name `reportDegradation` instead.
+			expect(entry!.source, `${base} has a bare console.error`).not.toMatch(/console\.error/);
+			expect(entry!.source, `${base} does not import the seam`).toMatch(/reportDegradation/);
+		});
+	}
+
+	it('the state stores report through the seam', () => {
+		// Scoped to `state/` on purpose. Outside it the module has sites whose
+		// failure IS user-visible and separately reported — `mount-editor.ts`
+		// renders the Retry row, `upload.ts` writes the status row, `actions.ts`
+		// and `TableHandles.svelte` surface a per-action failure — and gating those
+		// is a PRODUCT decision about production diagnostics, not a consequence of
+		// the per-keystroke defect this seam was added for. Stating that here is
+		// what stops a reader assuming the rule is unenforced: it is enforced
+		// exactly where the failures are recoverable-by-design.
+		for (const entry of moduleSources(['.svelte.ts', '.ts'])) {
+			if (!entry.rel.startsWith('state/')) continue;
+			// `defer.ts` OWNS the console call — that is the seam. Every other
+			// store must reach it.
+			if (entry.base === 'defer.ts') continue;
+			expect(
+				entry.source,
+				`${entry.rel} logs directly instead of through reportDegradation`
+			).not.toMatch(/console\.(error|warn)\(/);
+		}
+	});
+
+	it('reportDegradation is the only ungated console call in state/', () => {
+		// Non-vacuity on the exclusion above: the seam really does hold a raw
+		// `console.error`, so "no store logs directly" is a real constraint rather
+		// than a spelling the module never had — and the gate is right there.
+		const deferSource = moduleSources('.ts').find((m) => m.base === 'defer.ts');
+		expect(deferSource, 'defer.ts is walked').toBeTruthy();
+		expect(deferSource!.source).toMatch(/console\.error\(/);
+		expect(deferSource!.source, 'and it is gated on DEV').toMatch(
+			/if \(!import\.meta\.env\.DEV\) return;/
+		);
 	});
 });

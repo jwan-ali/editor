@@ -550,28 +550,38 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 Object.setPrototypeOf(contextMenuRegistry, null);
 
 /**
- * {@link resolveMenuActions}, memoised on the three things that can change its
- * answer.
+ * {@link resolveMenuActions}, memoised on everything that can change its answer.
  *
  * Every caller derives this inside a `$derived` whose invalidation edge is a
  * whole `ContextMenuTarget` OBJECT — `bubble.contextMenu` is one `$state.raw`
  * signal, and for a text selection the caret rewrites it on every keystroke.
  * Svelte cannot track a sub-field of a raw signal, so reading `.type` off it
  * registers the whole object: the memo key differs every keystroke even though
- * `('text', readonly, menus)` never do. The array plus the `Set` plus ~10
- * registry lookups were therefore re-derived per keystroke to produce a
- * byte-identical answer — on the one path the module documents as "the only
- * things that run on every keystroke".
+ * the real inputs never do. The array plus the `Set` plus ~10 registry lookups
+ * were therefore re-derived per keystroke to produce a byte-identical answer —
+ * on the one path the module documents as "the only things that run on every
+ * keystroke".
  *
- * A LAST-ONE cache rather than a `Map`, deliberately. The key space is
- * `(type × isReadonly × menus)`, and every live surface uses ONE `menus` object
- * for its lifetime, so a map would grow once per distinct config a host ever
- * renders and never shrink. One slot is also the honest shape: the answer is a
- * pure function of three inputs, so "the last answer" and "the answer" differ
- * only for a config the surface has moved off.
+ * There are THREE inputs, and the third is the one a key built from arguments
+ * misses: the answer is read out of `contextMenuRegistry`, which
+ * `registerContextAction` mutates at RUNTIME. A host that overrides `editLink`
+ * or `open` after a bubble has already rendered once got the pre-registration
+ * array back from this cache — and then `runMenuAction`'s identity check failed
+ * and ran the STALE `action.run`, so the override was not merely not rendered,
+ * it was unreachable. Hence {@link registryVersion} in the key and
+ * {@link writeRegistryEntry} as the only writer.
  *
- * `menus` is compared by IDENTITY, which is the only correct comparison for a
- * host config object and needs no deep compare.
+ * `menus` is the outer key, compared by IDENTITY — the only correct comparison
+ * for a host config object, and no deep compare. A `WeakMap` rather than a flat
+ * `Map` so a host's config is collectable the moment the surface drops it; the
+ * previous single slot retained a config + its actions for the module's
+ * lifetime. It was ALSO one slot shared by every instance, so a page with two
+ * editors on different `menus` objects missed on every call and got none of the
+ * saving — a cache that only helps when there is exactly one caller.
+ *
+ * The inner map is bounded by the `(type × isReadonly)` pair count, not by
+ * version count: a stale entry is OVERWRITTEN rather than left beside a new key,
+ * so a host that registers and unregisters in a loop cannot grow it.
  *
  * Not exported as a separate name for callers to remember: this is the function
  * every surface should call, so the cache is part of it rather than an optional
@@ -583,21 +593,71 @@ export function resolveMenuActionsMemo(
 	isReadonly: boolean,
 	menus: EditorMenusConfig = editorMenus
 ): readonly ContextMenuAction[] {
-	if (lastResolved && lastResolved.type === type && lastResolved.isReadonly === isReadonly) {
-		if (lastResolved.menus === menus) return lastResolved.actions;
+	let byTarget = memoByMenus.get(menus);
+	if (!byTarget) {
+		byTarget = new Map();
+		memoByMenus.set(menus, byTarget);
 	}
+	const key = `${type}:${isReadonly}`;
+	const hit = byTarget.get(key);
+	if (hit && hit.version === registryVersion) return hit.actions;
 	const actions = resolveMenuActions(type, isReadonly, menus);
-	lastResolved = { type, isReadonly, menus, actions };
+	byTarget.set(key, { version: registryVersion, actions });
 	return actions;
 }
-let lastResolved:
-	| {
-			type: MenuTargetType;
-			isReadonly: boolean;
-			menus: EditorMenusConfig;
-			actions: readonly ContextMenuAction[];
-	  }
-	| undefined;
+type RegistryMemoEntry = { version: number; actions: readonly ContextMenuAction[] };
+const memoByMenus = new WeakMap<EditorMenusConfig, Map<string, RegistryMemoEntry>>();
+
+/** Bumped by every {@link writeRegistryEntry}, so {@link resolveMenuActionsMemo}
+ * cannot serve a resolution built against a superseded registry entry. */
+let registryVersion = 0;
+
+/** The ONLY writer to `contextMenuRegistry` after the built-in table is sealed.
+ *
+ * Funnelling the six assignments and deletes that registration, its disposer and
+ * `unregisterContextAction` used to spell through this ONE function is what
+ * makes `registryVersion` a fact rather than a promise: a new write site is a
+ * new call here, not a cache that silently forgets to invalidate. */
+function writeRegistryEntry(id: string, action: ContextMenuAction | undefined): void {
+	if (action) contextMenuRegistry[id] = action;
+	else delete contextMenuRegistry[id];
+	registryVersion++;
+}
+
+/**
+ * A section's action-id list for `mode`, or `null` when the config does not
+ * carry a usable one.
+ *
+ * `Array.isArray`, not `!ids`. The `!ids` guard covered a MISSING list and
+ * nothing else, and the two ways it misses are both reachable from a plain-JS
+ * host config (which nothing type-checks): `edit: 'copy'` iterated CHARACTERS,
+ * emitting four bogus `unknown-action:` warnings for 'c'/'o'/'p'/'y' and an empty
+ * menu, and `edit: {}` threw a `TypeError` from inside the caller's `$derived` —
+ * blanking the menu, which is exactly what these guards exist to prevent. The
+ * existing comment already claimed the behaviour ("a host config missing a
+ * whole section (or a list) degrades to an empty menu instead of throwing"), so
+ * the cast was the gap rather than the claim.
+ *
+ * Exported because the table band's resolver asks the identical question of the
+ * identical config and had NO guard: `{ enabled: true, table: { event: 'handle' } }`
+ * passed its enablement check and then threw `TypeError: undefined is not
+ * iterable` from inside `TableHandles`' own `$derived`, which blanked the bubble
+ * and took the click handler down with it. Two resolvers of one config, two
+ * answers; this is the one answer.
+ */
+export function sectionActionIds(
+	section: MenuSectionConfig | undefined,
+	mode: 'edit' | 'readonly',
+	type: MenuTargetType
+): readonly string[] | null {
+	if (!section) return null;
+	const ids = section[mode] as readonly string[] | undefined;
+	if (!Array.isArray(ids)) {
+		warnOnce(`missing-list:${type}.${mode}`, missingContextMenuWarning('list', type, mode));
+		return null;
+	}
+	return ids;
+}
 
 export function resolveMenuActions(
 	type: MenuTargetType,
@@ -635,11 +695,8 @@ export function resolveMenuActions(
 	// existing comment already claimed the behaviour ("a host config missing a
 	// whole section (or a list) degrades to an empty menu instead of throwing"), so
 	// the cast was the gap rather than the claim.
-	const ids = section[mode] as readonly string[] | undefined;
-	if (!Array.isArray(ids)) {
-		warnOnce(`missing-list:${type}.${mode}`, missingContextMenuWarning('list', type, mode));
-		return actions;
-	}
+	const ids = sectionActionIds(section, mode, type);
+	if (!ids) return actions;
 	for (const id of ids) {
 		if (seen.has(id)) continue;
 		seen.add(id);
@@ -936,7 +993,7 @@ export function registerContextAction(action: ContextMenuAction): () => void {
 	const stack = registrationStack(action.id);
 	const installed = Object.freeze({ ...action });
 	stack.push(installed);
-	contextMenuRegistry[action.id] = installed;
+	writeRegistryEntry(action.id, installed);
 	return () => {
 		// Re-read the stack from the map rather than closing over the array. A
 		// captured reference survives `unregisterContextAction` deleting the
@@ -952,13 +1009,11 @@ export function registerContextAction(action: ContextMenuAction): () => void {
 		// last removal see an empty stack and reach the built-in.
 		const top = live[live.length - 1];
 		if (top) {
-			contextMenuRegistry[action.id] = top;
+			writeRegistryEntry(action.id, top);
 			return;
 		}
 		registrationStacks.delete(action.id);
-		const builtIn = builtInActions.get(action.id);
-		if (builtIn) contextMenuRegistry[action.id] = builtIn;
-		else delete contextMenuRegistry[action.id];
+		writeRegistryEntry(action.id, builtInActions.get(action.id));
 	};
 }
 
@@ -984,7 +1039,5 @@ function registrationStack(id: string): ContextMenuAction[] {
  * and restore a top that this call was asked to remove. */
 export function unregisterContextAction(id: string): void {
 	registrationStacks.delete(id);
-	const builtIn = builtInActions.get(id);
-	if (builtIn) contextMenuRegistry[id] = builtIn;
-	else delete contextMenuRegistry[id];
+	writeRegistryEntry(id, builtInActions.get(id));
 }

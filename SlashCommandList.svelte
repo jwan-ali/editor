@@ -214,6 +214,17 @@
 		border-radius: var(--ed-radius-md, 0.375rem);
 		padding: 0.375rem 0.5rem;
 		text-align: left;
+		/* `font` reset FIRST: the shorthand would otherwise re-reset font-size
+		   after the line below. The popup mounts on `document.body` under
+		   `.sc-portal`, OUTSIDE `.tiptap-wrap`, so the wrap's
+		   `:where(button) { font: inherit }` preflight
+		   (`editor-chrome.css`) never reaches these rows — and `tokens.css` sets
+		   no `font-family` on `.sc-pop` / `.sc-portal` either. Without this every
+		   command row renders in the UA default `<button>` typeface while the rest
+		   of the editor renders in the host's, which is visible as a one-typeface-
+		   off popup. Same fix, same reason, as `editor-prose.css`'s
+		   `.code-lang-opt`, the sibling body-portalled menu. */
+		font: inherit;
 		font-size: var(--ed-fs-sm);
 		color: inherit;
 		background: transparent;

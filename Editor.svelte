@@ -6,7 +6,6 @@
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import { fireAndForget } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
-	import { markPlatformReady } from './state/toolbar.svelte';
 	import { MOUNT_WAIT_FRAMES } from './placement';
 	import { observeSize } from './menu-dom';
 	import { focusEditor } from './panel-focus';
@@ -243,9 +242,16 @@
 		reclaimFocus();
 	}
 
-	async function retryEditorLoad() {
+	function retryEditorLoad() {
 		retryMount();
-		await focusEditorSurface(true);
+		// Floated with its handler, like every sibling below. This one is
+		// `async` rather than a `reclaimFocus()` wrapper and so was the only
+		// focus path that could reject: `focusEditorSurface` awaits `tick()`,
+		// which rejects when any `$effect` throws — the reason `reclaimFocus`
+		// documents itself twenty lines up. Clicking Retry on the `role="alert"`
+		// load-failure row is precisely the situation where effects are churning,
+		// and the surface has no status row to report a failed focus reclaim.
+		fireAndForget(focusEditorSurface(true));
 	}
 
 	// Mount snapshot for the dev-only guard below: `readonly`/`initialValue` are
@@ -309,7 +315,11 @@
 	});
 
 	onMount(() => {
-		markPlatformReady();
+		// Per-INSTANCE: `platformReady` is this editor's own `$state`, so mounting a
+		// second editor no longer invalidates this one's toolbar. It also sets the
+		// module-level browser-wide flag the `kbShortcut`/`ariaShortcut` defaults
+		// read, in the same call.
+		toolbar.markPlatformReady();
 		// Synchronous part first: the pointer handlers must be live even while
 		// the editor's dynamic imports are still loading (teardown unmounts them).
 		const detachListeners = attachDocListeners({ panel, bubble, tooltip });

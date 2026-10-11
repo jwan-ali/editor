@@ -28,6 +28,10 @@ import {
 	TABLE_ALIGNMENTS,
 	TEXT_ALIGNMENTS
 } from './safe-content';
+// NOT `editor-menus#warnOnce`: that module pulls the whole lucide icon set in,
+// and `editor-menus` itself reaches `table-handles` → this file, so importing it
+// here is a cycle. `defer.ts` is dependency-free and owns the DEV-only gate.
+import { reportDegradation } from './state/defer';
 
 type AnyExtension = Extensions[number];
 
@@ -213,6 +217,11 @@ function readAlignFromStyle(style: unknown): string | null {
  * returned false and true respectively, and both rendered
  * `text-align: center; background: url("https://evil.example/beacon");` verbatim.
  *
+ * Exported for `extensions.test.ts` only: the parity case below has to configure
+ * `TextAlign` itself, and `createClientExtensions` hard-codes the shipped
+ * `{ types: ['heading','paragraph'] }` with the default alignment list, which is
+ * exactly the configuration that cannot observe the bug.
+ *
  * This therefore REIMPLEMENTS the base's `addGlobalAttributes` rather than
  * patching it — the only public way to reach the base's field is through
  * `this.parent`, which is tiptap internals. `types`, `default` and `parseHTML`
@@ -221,7 +230,7 @@ function readAlignFromStyle(style: unknown): string | null {
  * `extensions.test.ts` pins all three halves, so a tiptap change to this
  * option shape fails here rather than silently reverting the gate.
  */
-function safeTextAlign(align: AnyExtension): AnyExtension {
+export function safeTextAlign(align: AnyExtension): AnyExtension {
 	return align.extend({
 		addGlobalAttributes() {
 			const options = this.options as {
@@ -229,6 +238,29 @@ function safeTextAlign(align: AnyExtension): AnyExtension {
 				alignments: string[];
 				defaultAlignment: string | null;
 			};
+			// ONE list for both halves. `renderHTML` must consult the module's
+			// `TEXT_ALIGNMENTS` — that set is the stored-content security gate
+			// (`safe-content.ts` walks stored documents against it, and the walk is
+			// depth-capped) — while `parseHTML` reads `options.alignments`, the base's
+			// own behaviour. For the shipped `TextAlign.configure({ types: […] })`
+			// they are equal, so nothing observed the gap. A host configuring
+			// `alignments: ['start']` got a mark set that PARSED `start` and then
+			// silently DROPPED it at render — fail-closed and therefore safe, but
+			// lossy with no signal anywhere.
+			//
+			// Intersecting here makes the two halves agree by construction and
+			// keeps the base's behaviour for every value the module can render, so
+			// "reproduces the base line for line" still holds where it can be
+			// observed. The dropped values are named rather than swallowed: a
+			// silent config fault is the kind this module's own rules exist to
+			// prevent, and DEV-only reporting is the documented answer for one.
+			const allowed = options.alignments.filter((value) => TEXT_ALIGNMENTS.has(value));
+			for (const dropped of options.alignments) {
+				if (TEXT_ALIGNMENTS.has(dropped)) continue;
+				if (reportedDropped.has(dropped)) continue;
+				reportedDropped.add(dropped);
+				reportDegradation(droppedTextAlignWarning(dropped));
+			}
 			return [
 				{
 					types: options.types,
@@ -237,7 +269,7 @@ function safeTextAlign(align: AnyExtension): AnyExtension {
 							default: options.defaultAlignment,
 							parseHTML: (element: { style?: { textAlign?: string } }) => {
 								const alignment = element.style?.textAlign;
-								return alignment && options.alignments.includes(alignment)
+								return alignment && allowed.includes(alignment)
 									? alignment
 									: options.defaultAlignment;
 							},
@@ -252,6 +284,22 @@ function safeTextAlign(align: AnyExtension): AnyExtension {
 			];
 		}
 	});
+}
+
+/** One report per value. `addGlobalAttributes` runs on every schema build and a
+ * bare `console` call here would repeat for every editor on the page, which is the
+ * flood `editor-menus.ts#warnOnce` exists to prevent. A plain `Set` for the same
+ * reason that module's ledger is one: this is module-private scratch state, read
+ * by no `$derived`. */
+const reportedDropped = new Set<string>();
+
+/** Named, DEV-only, once per value. */
+function droppedTextAlignWarning(value: string): string {
+	return (
+		`Editor: TextAlign alignments includes "${value}", which this module cannot render. ` +
+		`It is dropped at parse time and never reaches the document. ` +
+		`The renderable set is TEXT_ALIGNMENTS — see docs/details/editor-content-safety.md.`
+	);
 }
 
 // ---------------------------------------------------------------------------

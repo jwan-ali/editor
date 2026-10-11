@@ -11,6 +11,7 @@
 	import { BUBBLE_ROVE_SELECTOR, bubbleFocusIn, bubbleFocusLatch, focusEdge } from '../roving';
 	import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
+	import { fireAndForget } from '../state/defer';
 	import {
 		caretCellInfo,
 		caretTableEl,
@@ -640,6 +641,19 @@
 		setPreview(tableEl ? targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()) : null);
 	}
 
+	/**
+	 * `act` is `async`, so a synchronous throw inside it becomes a REJECTED
+	 * promise. `ContextBubble.svelte` states the rule verbatim for this identical
+	 * construct — "fixing a rejection seam at the inner promise leaves the outer
+	 * one untouched, and the outer one is the one the event handler actually
+	 * calls" — and the handler below therefore floats it with `fireAndForget`.
+	 *
+	 * The inner throws are guarded (`runAction` has a try/catch and
+	 * `settleActionResult` never rejects), which is why this is quiet today. The
+	 * one that is not: `bandCommand(ed, handle?.index, tableEl)` against a table
+	 * deleted between the click and the dispatch. This surface has no status row,
+	 * so the cost of a miss is an orphaned console error and a bubble left mounted.
+	 */
 	async function act(id: string) {
 		const handle = openHandle;
 		const ed = activeEditor();
@@ -902,7 +916,7 @@
 		{pressed}
 		{fallbackIcon}
 		dataTip={action.label}
-		onclick={() => act(action.id)}
+		onclick={() => fireAndForget(act(action.id))}
 	/>
 {/snippet}
 

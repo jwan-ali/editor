@@ -35,7 +35,7 @@
 		label,
 		/** The role this trigger PROMISES. Defaults to `dialog`, which every
 		 * non-`MenuPanel` popup renders. Pass `'menu'` only where the panel's own
-		 * role is computed — see `Toolbar.svelte`'s `menuPanelHasPopup`. */
+		 * role is computed — see `Toolbar.svelte`'s `ARIA_HASPOPUP`. */
 		haspopup = 'dialog',
 		class: className,
 		/** Extra state beyond "the slot holds this id" — the toolbar's own

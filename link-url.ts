@@ -140,7 +140,42 @@ const FILE_LIKE_EXTENSIONS = new Set([
 ]);
 
 /**
- * What the URL parser actually sees for `raw`: C0/DEL/space removed
+ * Every code point stripped before the scheme test, as ONE class.
+ *
+ * A STRICT SUPERSET of `@tiptap/extension-link`'s own
+ * `UNICODE_WHITESPACE_PATTERN` (`[\0- \xA0\u1680\u180E\u2000-\u2029\u205F\u3000]`),
+ * which is the set the RENDER path applies before writing the attribute. That
+ * direction matters: this module decides what gets STORED, tiptap's decides what
+ * gets rendered, and a store gate narrower than the render gate means a value can
+ * be accepted here that a different reader would reject there — two answers to
+ * "is this URL safe", which is the disagreement the extra coverage is buying.
+ *
+ * It used to be `[\x00-\x20\x7F]` — C0 and space only — while `parserView`'s own
+ * docstring below claimed "whitespace is stripped everywhere". The gap was real
+ * and reachable from the STORE path: `javascript\u200B:alert(1)` fails the
+ * `^[a-z][a-z0-9+.-]*:` scheme test (ZWSP is not in `[a-z0-9+.-]`), so
+ * `isSafeHref` read it as "scheme-less, therefore a relative path" and returned
+ * `true`. `SafeLink`'s `isAllowedUri` strips U+200B and rejects the same string.
+ * `applyLink` stored it.
+ *
+ * Not exploitable today — ProseMirror's `setAttribute` and `generateHTML`'s
+ * `&`-escaping both keep the entity literal, so the reader got
+ * `href="&amp;#106;avascript:alert(1)"` — but that is a property of two other
+ * libraries' serialisers, not of this gate, and the failure mode of a future
+ * change in either is silent acceptance rather than a caught rejection.
+ *
+ * `\s` is NOT the answer here: JavaScript's `\s` covers BOM and NNBSP but
+ * **excludes** U+200B, U+200C and U+180E (removed from the class in ES5), which
+ * is why the list is spelled out rather than delegated.
+ *
+ * DEL is kept from the previous class even though tiptap's omits it: it is a C0
+ * control, browsers drop it from URLs, and stripping it on the store side costs
+ * nothing.
+ */
+const URL_IGNORED_RE = /[\0- \x7F\u00A0\u1680\u180E\u2000-\u202F\u205F\u3000\uFEFF]/g;
+
+/**
+ * What the URL parser actually sees for `raw`: {@link URL_IGNORED_RE} removed
  * everywhere (the parser drops tab/LF/CR mid-string and trims leading and
  * trailing C0+space), then `\` folded to `/` — the parser treats a
  * backslash as a path separator for every *special* scheme, which is every
@@ -155,8 +190,7 @@ const FILE_LIKE_EXTENSIONS = new Set([
  * while navigating off-origin.
  */
 function parserView(raw: string): string {
-	// eslint-disable-next-line no-control-regex
-	return raw.replace(/[\x00-\x20\x7F]/g, '').replace(/\\/g, '/');
+	return raw.replace(URL_IGNORED_RE, '').replace(/\\/g, '/');
 }
 
 /**

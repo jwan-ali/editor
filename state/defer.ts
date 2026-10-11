@@ -124,6 +124,40 @@ export function fireAndForget(promise: Promise<unknown>): void {
 }
 
 /**
+ * The module's ONE logging policy, from `docs/editor.md`'s "Repairs and
+ * degradation":
+ *
+ * > Every swallowed `catch` needs a named benign cause, and "it threw" is not
+ * > one. The judgement each time is whether the failure is RECOVERABLE-BY-DESIGN
+ * > (the module's default) or DEGRADES-SILENTLY-AND-FOREVER (a panel that never
+ * > focuses, a node stranded in the DOM, a listener never released). **Only the
+ * > second earns a log, and a log in DEV only.**
+ *
+ * So this is DEV-only, always. Two reasons the two halves are load-bearing:
+ *
+ * - **DEV only**, because a failure on a hot path is a failure per keystroke.
+ *   `callHostCallback` wraps `onUpdate`, "which is called on every commit", so a
+ *   host handler that throws used to emit one unguarded `console.error` per
+ *   keystroke in production, forever. That is not diagnostics; it is console spam
+ *   that trains every reader to ignore the console, and it buries the first
+ *   occurrence of the config mistake that caused it.
+ * - **Only the second kind**, because the first is documented as best-effort and
+ *   already reported through a surface the user can see: a failed mount renders
+ *   the `role="alert"` Retry row, a failed upload writes the status row, a
+ *   rejected document goes out through `onContentError`. Logging those again here
+ *   would be a SECOND report of a thing that was reported.
+ *
+ * The `warnOnce` family in `editor-menus.ts` is the third answer to "how should
+ * this module log", and it is DEV-gated too — hence this seam rather than a
+ * fourth spelling.
+ */
+export function reportDegradation(label: string, error?: unknown): void {
+	if (!import.meta.env.DEV) return;
+	if (error === undefined) console.error(`Editor: ${label}`);
+	else console.error(`Editor: ${label}`, error);
+}
+
+/**
  * Call a HOST callback, containing whatever it throws.
  *
  * A host-supplied handler is the one place the module calls out of its own
@@ -140,13 +174,15 @@ export function fireAndForget(promise: Promise<unknown>): void {
  * to see in the log rather than infer.
  *
  * Not `fireAndForget`: that is for a PROMISE whose rejection is dropped, and its
- * contract is that the failure is never reported. This one reports.
+ * contract is that the failure is never reported. This one reports — through
+ * {@link reportDegradation}, so the module has ONE logging policy rather than a
+ * per-site decision about `import.meta.env.DEV`.
  */
 export function callHostCallback(label: string, callback: () => void): void {
 	try {
 		callback();
 	} catch (error) {
-		console.error(`Editor: ${label} failed.`, error);
+		reportDegradation(`${label} failed.`, error);
 	}
 }
 

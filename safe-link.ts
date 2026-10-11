@@ -29,11 +29,25 @@ import { isSafeHref, markdownDestination, markdownTitle, safeHrefOrNull } from '
 // not be stripped here.
 
 /**
- * `SafeLink` guards markdown-parse only (WordPress/Word imports server-side):
- * a rejected link keeps its text but loses the mark. Pasted/typed URLs in the
- * visual editor are guarded upstream by the Link extension itself. Hosts must
- * not `register()` extra protocols directly — keep `SAFE_PROTOCOLS` and
- * `link-url.ts` aligned instead.
+ * The Link mark extension, with the RENDER-path href gate installed.
+ *
+ * "Guards markdown-parse only" was this header's claim until this rewrite, and
+ * it was the more dangerous of the two things a reader could take from this
+ * file — a security reviewer reading the header would conclude the visual
+ * editor's hrefs are ungated. `isAllowedUri` two dozen lines below says the
+ * opposite: "The href gate the RENDER path runs, and the one that has to
+ * type-check." **Both were true only of different code.** `SafeLink` IS the Link
+ * extension — `Link.configure(...)`, installed into the editor — so this is the
+ * render-path boundary, and the version it replaced was tiptap's own
+ * `isAllowedUri`, which does the same protocol allow-listing.
+ *
+ * So: this file gates what the READER is handed. `link-url.ts` gates what may be
+ * STORED, and the two are deliberately one policy expressed at the two ends of
+ * the pipe — they must be kept aligned, and `link-url.test.ts` asserts the store
+ * gate is never narrower than the gate below.
+ *
+ * Hosts must not `register()` extra protocols directly — keep `SAFE_PROTOCOLS`
+ * and `link-url.ts` aligned instead.
  *
  * `file:` is allowed here (not executable) so a typed `file:` link
  * round-trips through markdown export → import instead of silently losing

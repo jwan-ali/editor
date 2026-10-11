@@ -177,6 +177,40 @@ export function handleEscape(
 	return true;
 }
 
+/**
+ * Escape and Tab — the two keys that close a floating surface no matter what has
+ * focus INSIDE it. Split out of {@link handleMenuKeys} because every caller put
+ * something above them, and the two things callers put there both swallowed them:
+ *
+ * - `handleBubbleKeys` and the panel slot both open with an `isTypingTarget`
+ *   guard, because arrows must not be hijacked inside a text field. That guard
+ *   also sat above Tab, so tabbing out of a bubble's link form left focus
+ *   somewhere unknown on the page with the `role="dialog"` bubble still mounted
+ *   — the blur-close is exempted while `contextLinkOpen` is true, so nothing
+ *   closed it and nothing reclaimed the caret.
+ * - Neither guard is about DISMISSAL. The arrows are what they were protecting;
+ *   Escape and Tab were collateral.
+ *
+ * Extracted rather than reordered at each site because "these two keys always
+ * act" is a POLICY, and a policy spelled at three sites is one site away from
+ * disagreeing with the other two — which is what happened.
+ */
+export function handleDismissKeys(
+	e: KeyboardEvent,
+	close: () => void,
+	trigger: HTMLElement | null | undefined = null
+): boolean {
+	if (handleEscape(e, close, trigger)) return true;
+	// Tab (including Shift+Tab) dismisses WITHOUT preventDefault: the browser
+	// moves focus out naturally (trapping Tab would break keyboard flow). The slot
+	// is already cleared, so no return-focus is needed — unlike Escape.
+	if (e.key === 'Tab') {
+		close();
+		return true;
+	}
+	return false;
+}
+
 /** Focus the first/last rovable item (Home/End). Shared so every floating
  * surface jumps identically; skips disabled/hidden via `roveFocus`.
  * Returns whether focus moved — see `roveFocus`. */
@@ -398,11 +432,7 @@ export function arrowAxis(
  * cleared, so no return-focus is needed — unlike Escape, which refocuses
  * the trigger. */
 export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean {
-	if (handleEscape(e, opts.close, opts.trigger)) return true;
-	if (e.key === 'Tab') {
-		opts.close();
-		return true;
-	}
+	if (handleDismissKeys(e, opts.close, opts.trigger)) return true;
 	if (isNavKey(e) && !isRovingNavKey(e)) return false;
 	if (typeof document === 'undefined') return false;
 	// Nothing to rove to ⇒ nothing consumed. A handler that consumes a key must
@@ -465,6 +495,17 @@ export function handleBubbleKeys(
 		itemSelector?: string;
 	}
 ): boolean {
+	// Dismissal FIRST, above the typing guard. The guard is about ARROWS — they
+	// must not be hijacked inside a text field — and it used to sit above this too,
+	// which meant Tab out of the bubble's link form (URL, display text, alt) was
+	// consumed by nothing at all: focus left the `role="dialog"` with no dismiss
+	// and no reclaim, and the blur-close is exempted while the form is open, so
+	// the bubble stayed up describing a selection the user had left.
+	const wasEscape = e.key === 'Escape';
+	if (handleDismissKeys(e, opts.close, null)) {
+		if (wasEscape) opts.focusDocument();
+		return true;
+	}
 	if (isTypingTarget(e.target)) return false;
 	// NO null-container guard here, deliberately. `handleMenuKeys` documents that
 	// Escape and Tab sit ABOVE its own container check because "both close the
@@ -474,7 +515,6 @@ export function handleBubbleKeys(
 	// `focusDocument` never reclaimed the caret. The guard was also redundant:
 	// nothing below reads `container` except `handleMenuKeys`, which already
 	// returns false for the roving keys on a null container.
-	const wasEscape = e.key === 'Escape';
 	const consumed = handleMenuKeys(e, {
 		container: opts.container,
 		itemSelector: opts.itemSelector ?? BUBBLE_ROVE_SELECTOR,

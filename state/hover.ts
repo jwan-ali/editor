@@ -25,6 +25,7 @@ import {
 } from '../menu-dom';
 import { HOVER_CLOSE_GRACE_MS } from '../placement';
 import { createLatch, createTimeout } from './defer';
+import { createRafCoalescer } from './raf-coalesce';
 import type { ContextMenuTarget } from './context-menu.svelte';
 
 export function createHoverTracker(opts: {
@@ -50,6 +51,12 @@ export function createHoverTracker(opts: {
 	// are the only callers of `.clear()` in the file.
 	const hoverTimer = createTimeout();
 	const closeGraceTimer = createTimeout();
+	/** Collapses the grace-close's layout-flushing hit test to one per frame. The
+	 * window pointermove is deliberately uncoalesced (`doc-listeners.ts`), and this
+	 * is the probe that made that a per-frame layout read. Cancelled by
+	 * `clearTimers` and by `destroy`, so a deferred probe cannot arm a timer
+	 * against a menu that has already closed. */
+	const graceProbe = createRafCoalescer();
 	/** The element the open timer is armed against. OUTLIVES the timer on
 	 * purpose — see the comment at the arming site. */
 	let hoverTargetEl: HTMLElement | null = null;
@@ -175,6 +182,15 @@ export function createHoverTracker(opts: {
 	// pointer is over the menu, its anchor or an open panel — with a grace
 	// period for the gap between them.
 	function graceCloseHoverMenu(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
+		// The two cheap questions first, both answered WITHOUT touching layout.
+		// `hitTest` below is a `document.elementFromPoint` — a layout-flushing
+		// read — and this listener is on `window`, so it saw one per pointermove
+		// anywhere on the page for as long as a link/image bubble was open (the
+		// state you are in whenever the pointer is resting on a link, which is
+		// exactly when this runs). `doc-listeners.ts` asserts the window
+		// pointermove is deliberately uncoalesced because "their own guards
+		// already make them cheap" — this guard was the one that was not, and it
+		// was the module's only per-frame layout read outside `createRafCoalescer`.
 		const menu = opts.getMenu();
 		if (!menu || (menu.type !== 'link' && menu.type !== 'image')) return;
 		// The link form opening cancels any pending grace-close: the timer
@@ -189,12 +205,42 @@ export function createHoverTracker(opts: {
 			opts.closeMenu();
 			return;
 		}
+		// ONE decision per frame. `clearTimers` (called whenever a menu closes)
+		// and the teardown both cancel the pending frame, so a deferred probe
+		// cannot arm a timer against a closed or destroyed store.
+		//
+		// The coordinates are read at SCHEDULE time and the `composedPath()`
+		// fallback is taken at schedule time too, because the event object does
+		// not survive — but the layout-flushing probe, which is the expensive
+		// half and is a pure function of the coordinates, runs in the frame.
+		//
+		// A frame of latency is free here: this decision exists to start a
+		// `HOVER_CLOSE_GRACE_MS` (120 ms) timer, so moving the probe ~16 ms
+		// later cannot outrun the thing it is protecting.
+		graceProbe.schedule(() => probeGraceClose(e.clientX, e.clientY, e, openPanelEl));
+	}
+
+	function probeGraceClose(
+		x: number,
+		y: number,
+		e: PointerEvent,
+		openPanelEl: HTMLDivElement | null
+	) {
+		if (!latch.guard()) return;
+		// Re-read the menu: the frame may have landed after it closed, and this
+		// arm must not call `closeMenu` for a bubble that is already gone.
+		const menu = opts.getMenu();
+		if (!menu || (menu.type !== 'link' && menu.type !== 'image')) return;
+		if (isFormOpen()) {
+			clearGrace();
+			return;
+		}
 		// One probe, one decision: prefer a real hit test, and fall back to the
 		// event target when there is no layout to test with (SSR/jsdom) — a null
 		// hit must not stick the bubble open forever. Either way the answer is
 		// the same 3-way containment check, and both branches arm the same
 		// timer, so the arming is written once.
-		const under = hitTest(e.clientX, e.clientY) ?? composedElementFromEvent(e);
+		const under = hitTest(x, y) ?? composedElementFromEvent(e);
 		const menuEl = opts.getMenuEl();
 		const inside = Boolean(
 			under && (menuEl?.contains(under) || menu.el.contains(under) || openPanelEl?.contains(under))
@@ -253,6 +299,9 @@ export function createHoverTracker(opts: {
 	function clearTimers() {
 		clearHover();
 		clearGrace();
+		// A probe queued by a pointermove that arrived before the close would
+		// otherwise arm a fresh grace timer for a menu that is already gone.
+		graceProbe.cancel();
 	}
 
 	// `createHoverTracker` is a supported rewire seam (see `internals.ts`), so
@@ -277,6 +326,7 @@ export function createHoverTracker(opts: {
 		// callback already queued when teardown ran cannot fire either.
 		hoverTimer.destroy();
 		closeGraceTimer.destroy();
+		graceProbe.destroy();
 	}
 
 	return { onWindowPointerMove, clearTimers, destroy };

@@ -174,6 +174,57 @@ describe('panel state', () => {
 		expect(p.openMenu).toBe(null);
 	});
 
+	it('panelKeys: Tab from an INPUT inside the panel DISMISSES it', () => {
+		// The same guard, the same defect: `isTypingTarget` sat above the dismissal
+		// handling, so tabbing out of the panel-slot LINK form (URL / display text)
+		// left focus somewhere unknown with the panel still open. Escape never had
+		// this problem because it is handled above the guard explicitly; Tab was
+		// left to the generic path and so was swallowed with the arrows.
+		const p = makePanel();
+		const trg = document.createElement('button');
+		p.toggleMenu('color', trg);
+		const input = document.createElement('input');
+		const e = new KeyboardEvent('keydown', {
+			key: 'Tab',
+			cancelable: true
+		}) as unknown as KeyboardEvent;
+		Object.defineProperty(e, 'target', { value: input });
+		p.panelKeys(e);
+		expect(p.openMenu).toBe(null);
+		// NOT preventDefault'd and NOT refocusing the trigger: the browser is
+		// already moving focus forward, and pulling it back to the toolbar button
+		// would undo the Tab the user just pressed.
+		expect(e.defaultPrevented).toBe(false);
+		expect(document.activeElement).not.toBe(trg);
+	});
+
+	it('panelKeys: Tab closes only the panel that HELD the slot', () => {
+		// A keydown can arrive a frame after the slot changed hands (Svelte unmounts
+		// the displaced panel asynchronously), so the close is scoped to the owner
+		// captured at press time rather than whatever owns the slot by then.
+		const p = makePanel();
+		p.toggleMenu('color', document.createElement('button'));
+		expect(p.openMenu).toBe('color');
+		p.panelKeys(new KeyboardEvent('keydown', { key: 'Tab' }) as unknown as KeyboardEvent);
+		expect(p.openMenu).toBe(null);
+	});
+
+	it('panelKeys: still ignores INPUT targets for ARROWS after the Tab fix', () => {
+		// The guard's actual job. If this regresses the dismissal fix is taking
+		// roving out of the panel's text fields too.
+		const p = makePanel();
+		p.toggleMenu('color', document.createElement('button'));
+		const input = document.createElement('input');
+		const e = new KeyboardEvent('keydown', {
+			key: 'ArrowDown',
+			cancelable: true
+		}) as unknown as KeyboardEvent;
+		Object.defineProperty(e, 'target', { value: input });
+		p.panelKeys(e);
+		expect(p.openMenu).toBe('color');
+		expect(e.defaultPrevented).toBe(false);
+	});
+
 	it('headerHeight param is accepted', () => {
 		const p = makePanel({ headerHeight: 80, readonly: true });
 		expect(p.openMenu).toBe(null);

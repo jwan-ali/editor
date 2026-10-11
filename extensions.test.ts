@@ -9,6 +9,7 @@ import { MarkdownManager } from '@tiptap/markdown';
 import { isSafeCssColor } from './constants';
 import {
 	createClientExtensions,
+	safeTextAlign,
 	createExportExtensions,
 	createImportExtensions,
 	mayHaveCodeBlock
@@ -597,6 +598,73 @@ describe('textAlign is re-gated on the render path', () => {
 			null
 		);
 		expect(await renderStyle('center', 101)).toBe('text-align: center;');
+	});
+
+	it('parse and render consult the SAME alignment set, whatever the host configures', async () => {
+		// The two halves disagreed. `renderHTML` consults the module's
+		// `TEXT_ALIGNMENTS` — it is the stored-content security gate — while
+		// `parseHTML` consulted `options.alignments`, the base's own option. Equal for
+		// the shipped `TextAlign.configure({ types: [...] })`, so nothing observed it.
+		//
+		// A host configuring `alignments: ['start']` got a mark set that PARSED
+		// `start` and then silently DROPPED it at render. Fail-closed, so it is a
+		// data-loss bug rather than a security one — and invisible, because there is
+		// no style, no warning and no error, just alignment that silently vanishes.
+		// `safeTextAlign` is reached directly because `createClientExtensions`
+		// hard-codes the shipped config — the one configuration that cannot observe
+		// the bug. `StarterKit` supplies the rest of the schema.
+		const [{ TextAlign }, { StarterKit }] = await Promise.all([
+			import('@tiptap/extension-text-align'),
+			import('@tiptap/starter-kit')
+		]);
+		const build = (alignments: string[]) =>
+			new Editor({
+				extensions: [
+					StarterKit,
+					safeTextAlign(TextAlign.configure({ types: ['paragraph'], alignments }))
+				],
+				content: '<p>a</p>'
+			});
+
+		/**
+		 * The PARSED attribute, not the rendered style.
+		 *
+		 * Asserting on the rendered `style` cannot see this bug at all: `start` is
+		 * dropped by `renderHTML` either way, so the old code produced the same null
+		 * as the new one. The difference is one layer down — whether the value is
+		 * CARRIED INTO THE DOCUMENT — and that is also where it matters, because a
+		 * node holding an unrenderable alignment re-renders to nothing, serialises
+		 * an attribute no reader can honour, and survives round-trips through the
+		 * markdown and DOCX paths as a value nothing will ever show.
+		 */
+		function parseAlign(editor: Editor, align: string): unknown {
+			editor.commands.setContent(`<p style="text-align: ${align}">x</p>`);
+			return editor.state.doc.firstChild?.attrs.textAlign;
+		}
+
+		const editor = build(['start', 'center']);
+		try {
+			// Never enters the document, so there is nothing for the render gate to
+			// have to drop.
+			expect(parseAlign(editor, 'start')).toBe(null);
+			// …and `center`, which IS renderable, still round-trips — so the
+			// intersection is not simply "reject everything the host configured".
+			expect(parseAlign(editor, 'center')).toBe('center');
+			expect(editor.view.dom.querySelector('p')!.getAttribute('style')).toBe('text-align: center;');
+		} finally {
+			editor.destroy();
+		}
+
+		// Non-vacuity on the intersection: the shipped list parses every value the
+		// render gate allows, so the fix did not narrow the working case.
+		const shipped = build(['left', 'center', 'right', 'justify']);
+		try {
+			for (const align of ['left', 'center', 'right', 'justify']) {
+				expect(parseAlign(shipped, align)).toBe(align);
+			}
+		} finally {
+			shipped.destroy();
+		}
 	});
 
 	it('keeps the base extension’s own parseHTML behaviour', async () => {

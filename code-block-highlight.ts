@@ -46,8 +46,16 @@ import { MAX_CONTENT_WALK_DEPTH } from './safe-content';
 // grammars register asynchronously; `buildLanguageMenu` reads whichever are
 // available at open time, unknown languages still fall back to auto/ plaintext.
 //
-// Portable note: `lowlight` is a module-singleton — hosts must not
-// `register()` grammars directly (use `ensureExtraGrammars()`); the check
+// Portable note: `lowlight` is a module-singleton. A host that wants to add a
+// grammar calls {@link registerLanguageGrammar} — NOT `lowlight.register()`
+// directly. `lowlight` is not on any rewire surface, so a direct call is
+// invisible here and never reaches `languageSetVersion`, which is the memo key
+// for the language menu: the grammar would register and then never appear in
+// `getGroupedLanguageRows` or resolve in `labelForId`, permanently. That gap is
+// why the module had two contradictory policies — `code-languages.ts` documents
+// grammar registration as a SUPPORTED extension point and builds its
+// `Object.hasOwn` defence around a host doing it, while this header forbade it.
+// Both are now true: registration is supported, through one function. The check
 // icon carries the `code-lang-ic` class, the chevron is decorative.
 export const lowlight = createLowlight(common);
 
@@ -83,6 +91,44 @@ let languageSetVersion = 0;
 export function resetGrammarMemo(): void {
 	extrasRegistered = false;
 	extrasPromise = null;
+	languageSetVersion++;
+}
+
+/**
+ * Register a grammar a host ships, as the SUPPORTED alternative to reaching for
+ * `lowlight` directly.
+ *
+ * `lowlight` is a module singleton and is deliberately not on any rewire
+ * surface, so a host has exactly one supported way to add a language — and the
+ * point of this function is the two lines a direct `register()` would skip:
+ *
+ *  - **the invalidation.** `languageSetVersion` is the memo key for
+ *    `getGroupedLanguageRows` (the language menu) and the gate `labelForId`
+ *    reads. Without the bump, a host grammar highlights correctly in a document
+ *    but never appears in the menu and never resolves a label — the worst kind
+ *    of half-working, because the feature looks present.
+ *  - **the named argument.** `lowlight.register` takes a record keyed by name;
+ *    this takes the name and the grammar separately, which is the shape a host
+ *    has them in, and it makes the version bump impossible to omit.
+ *
+ * `name` is a highlight.js language name — the id the document stores and the
+ * menu selects. `labelForId` in `code-languages.ts` falls back to the id when
+ * the catalog has no entry, so an uncatalogued grammar lands in the trailing
+ * "Other" group with its own name as the label rather than disappearing.
+ *
+ * Safe to call before or after a menu has been built, and safe to call twice:
+ * `lowlight.register` replaces, and the version bump is a counter.
+ *
+ * On the `internals` seam only. This is an extension point, but a small one:
+ * a host that wants a different LABELLING or GROUPING for its grammar wants the
+ * catalog (`code-languages.ts`), not this.
+ */
+export function registerLanguageGrammar(name: string, grammar: unknown): void {
+	if (!name || typeof name !== 'string') {
+		throw new Error('Editor: registerLanguageGrammar needs a grammar name.');
+	}
+	if (!grammar) throw new Error(`Editor: registerLanguageGrammar needs a grammar for "${name}".`);
+	lowlight.register({ [name]: grammar as never });
 	languageSetVersion++;
 }
 

@@ -1712,11 +1712,11 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
 		// filtered a catalog to nothing would get a trigger promising
 		// `aria-haspopup="menu"` over a `role="dialog"` — the same
 		// silently-labelled popup the empty state was fixed for. Both sides now
-		// read `menuPanelHasPopup` / `menuPanelRole`.
+		// read `ARIA_HASPOPUP` / `menuPanelRole`.
 		//
 		// The rule is about the COMPUTATION, not the markup: a literal cannot
 		// disagree with itself, and a computed value is a second source of truth
-		// for a fact the panel derives from its own data. `menuPanelHasPopup(…)`
+		// for a fact the panel derives from its own data. `ARIA_HASPOPUP(…)`
 		// is the one permitted computed form.
 		//
 		// This version reads the ATTRIBUTE, not the line. The first one split the
@@ -1741,7 +1741,7 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
 			// route through, which is why the exemption below is what the module
 			// would have failed to: the bubble's own trigger carrying a
 			// literal here passes only because a register entry explains it.
-			if (/^(haspopup|menuPanelHasPopup\(.+\))$/.test(expr)) {
+			if (/^(haspopup|ARIA_HASPOPUP\(.+\))$/.test(expr)) {
 				seen.add(site.file);
 				continue;
 			}
@@ -1750,10 +1750,10 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
 		expect(offenders).toEqual([]);
 		// Non-vacuity: the extractor has to actually be seeing the parameter
 		// form, or a narrowing of the `aria-haspopup` match would pass silently.
-		// (The two `menuPanelHasPopup` call sites are pinned by count and by
+		// (The two `ARIA_HASPOPUP` call sites are pinned by count and by
 		// argument in the last test — `seen` here is a set of FILES, so it
 		// cannot see them apart.)
-		expect(seen.size, 'no aria-haspopup is derived from menuPanelHasPopup').toBeGreaterThan(0);
+		expect(seen.size, 'no aria-haspopup is derived from ARIA_HASPOPUP').toBeGreaterThan(0);
 	});
 
 	it('every literal aria-haspopup is on the register, and the register is current', () => {
@@ -1829,15 +1829,15 @@ describe("a trigger's aria-haspopup is the role its panel renders", () => {
 				offenders.push(`MenuPanel.svelte:${line}  role={${role.value}}`);
 		}
 		// Comments stripped, or the prose that explains this rule quotes
-		// `menuPanelHasPopup(<its own item count>)` and the fence reads its own
+		// `ARIA_HASPOPUP(<its own item count>)` and the fence reads its own
 		// documentation as a third call site.
 		const toolbar = stripComments(
 			readFileSync(resolve(process.cwd(), 'src/lib/editor/components/Toolbar.svelte'), 'utf8')
 		);
 		// Every `toolDropdown` call site that promises a popup kind must pass it
-		// from `menuPanelHasPopup(<its own item count>)`, and a count of zero or
+		// from `ARIA_HASPOPUP(<its own item count>)`, and a count of zero or
 		// an empty argument is the failure the two share.
-		const counts = [...toolbar.matchAll(/menuPanelHasPopup\(([^)]*)\)/g)].map((m) => m[1].trim());
+		const counts = [...toolbar.matchAll(/ARIA_HASPOPUP\(([^)]*)\)/g)].map((m) => m[1].trim());
 		expect(counts.sort(), 'each MenuPanel trigger passes its own item count').toEqual([
 			'toolbar.alignItems.length',
 			'toolbar.blockTypeItems.length'

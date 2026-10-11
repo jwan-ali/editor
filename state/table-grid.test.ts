@@ -383,6 +383,30 @@ describe('table-grid refuses every entry point after destroy()', () => {
 		expect(run, 'no editor mutation after teardown').not.toHaveBeenCalled();
 	});
 
+	it('a `bind:this` write after destroy() does not re-adopt the element', () => {
+		// The one entry point that was missing the guard. `set tableGridEl` wrote
+		// straight through, and `destroy()` nulls the field BEFORE closing the latch
+		// — so Svelte's unmount write, which lands in that window, handed the store
+		// a DETACHED node it then believed it owned: `tableGridKeys` and `focusCell`
+		// both operate on `tableGridEl`, and the keydown path above reaches them.
+		const { state } = makeLiveState();
+		const grid = document.createElement('div');
+		state.tableGridEl = grid;
+		expect(state.tableGridEl).toBe(grid);
+
+		state.destroy();
+		const unmountWrite = document.createElement('div');
+		state.tableGridEl = unmountWrite;
+		expect(state.tableGridEl, 'the bound element stays released after teardown').toBeNull();
+
+		// Non-vacuity in the other direction: the setter is not simply inert, it
+		// refuses only AFTER teardown.
+		const live = makeLiveState().state;
+		live.tableGridEl = unmountWrite;
+		expect(live.tableGridEl).toBe(unmountWrite);
+		live.destroy();
+	});
+
 	it('a keydown after destroy() moves no cursor and inserts nothing', () => {
 		const { state, run, insertTable } = makeLiveState();
 		const grid = document.createElement('div');

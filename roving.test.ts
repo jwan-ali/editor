@@ -3,7 +3,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { moduleSources as walkModule } from './fence-blank';
 import {
 	BUBBLE_ROVE_SELECTOR,
@@ -16,6 +16,8 @@ import {
 	arrowAxis,
 	handleEscape,
 	handleMenuKeys,
+	handleBubbleKeys,
+	handleDismissKeys,
 	isNavKey,
 	isRovingNavKey,
 	isTypingTarget,
@@ -1037,5 +1039,97 @@ describe('the bubble focus latch is shared in both directions', () => {
 		const set = vi.fn();
 		bubbleFocusIn(set)();
 		expect(set).toHaveBeenCalledWith(true);
+	});
+});
+
+/**
+ * Dismissal is not a typing-target question.
+ *
+ * `handleBubbleKeys` and the panel slot both open with `isTypingTarget`, because
+ * arrows must not be hijacked inside a text field. That guard sat ABOVE the
+ * Escape/Tab handling too, so it swallowed both keys — which is fine for Escape
+ * (the bubble's own forms handle it) and wrong for Tab, whose entire contract is
+ * "dismiss and let the browser move focus on". The concrete failure: open the
+ * link form on a bubble, Tab out of the URL field, and focus lands somewhere
+ * unknown on the page with the `role="dialog"` still mounted — the blur-close is
+ * exempted while the form is open, so nothing closed it and nothing reclaimed the
+ * caret.
+ */
+describe('handleDismissKeys / handleBubbleKeys ignore the typing guard for DISMISSAL', () => {
+	function bubbleWithField(): {
+		container: HTMLElement;
+		field: HTMLInputElement;
+		close: Mock<() => void>;
+		focusDocument: Mock<() => void>;
+	} {
+		const container = document.createElement('div');
+		const field = document.createElement('input');
+		container.append(field, document.createElement('button'));
+		document.body.append(container);
+		field.focus();
+		return {
+			container,
+			field,
+			close: vi.fn<() => void>(),
+			focusDocument: vi.fn<() => void>()
+		};
+	}
+
+	it('Tab from a text field inside the bubble dismisses it', () => {
+		const { container, field, close } = bubbleWithField();
+		// Precondition, stated rather than assumed: the guard under test only bites
+		// when the key genuinely came from a typing target.
+		expect(isTypingTarget(field)).toBe(true);
+		const e = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+		expect(handleBubbleKeys(e, { container, close, focusDocument: vi.fn<() => void>() })).toBe(
+			true
+		);
+		expect(close).toHaveBeenCalledOnce();
+		// Not preventDefault'd: the browser is already moving focus, and trapping
+		// it would break the keyboard flow the contract exists to protect.
+		expect(e.defaultPrevented).toBe(false);
+		container.remove();
+	});
+
+	it('Shift+Tab from a text field inside the bubble dismisses it too', () => {
+		const { container, close } = bubbleWithField();
+		const e = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true });
+		expect(handleBubbleKeys(e, { container, close, focusDocument: vi.fn<() => void>() })).toBe(
+			true
+		);
+		expect(close).toHaveBeenCalledOnce();
+		container.remove();
+	});
+
+	it('Escape from a text field dismisses AND reclaims the caret', () => {
+		const { container, close, focusDocument } = bubbleWithField();
+		const e = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+		expect(handleBubbleKeys(e, { container, close, focusDocument })).toBe(true);
+		expect(close).toHaveBeenCalledOnce();
+		// A bubble has no trigger, so the document reclaim is the only thing that
+		// returns the user to where they were.
+		expect(focusDocument).toHaveBeenCalledOnce();
+		container.remove();
+	});
+
+	it('still does NOT rove arrows inside a text field', () => {
+		// The guard's actual job, and the reason it exists at all. If this fails the
+		// dismissal fix swallowed more than it should.
+		const { container, close } = bubbleWithField();
+		const e = new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true });
+		expect(handleBubbleKeys(e, { container, close, focusDocument: vi.fn<() => void>() })).toBe(
+			false
+		);
+		expect(close).not.toHaveBeenCalled();
+		expect(e.defaultPrevented).toBe(false);
+		container.remove();
+	});
+
+	it('handleDismissKeys reports the three non-dismiss keys as not consumed', () => {
+		const close = vi.fn();
+		for (const key of ['ArrowDown', 'Enter', 'a', 'Shift']) {
+			expect(handleDismissKeys(new KeyboardEvent('keydown', { key }), close)).toBe(false);
+		}
+		expect(close).not.toHaveBeenCalled();
 	});
 });

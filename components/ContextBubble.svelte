@@ -2,7 +2,7 @@
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
 	import { Check, Highlighter, Palette } from '@lucide/svelte';
-	import { onDestroy, type Component, type Snippet } from 'svelte';
+	import { onDestroy, type Snippet } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -756,7 +756,7 @@
 {/snippet}
 
 {#snippet bubbleButton(
-	action: { id: string; label: string; danger?: boolean; icon?: Component },
+	action: Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>,
 	tip: string,
 	pressed: boolean | undefined,
 	actionType?: 'text' | 'link' | 'image' | 'table',

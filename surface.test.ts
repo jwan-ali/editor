@@ -337,6 +337,7 @@ const ALSO_PINNED = [
 	'createCodeBlockNodeView',
 	'ensureExtraGrammars',
 	'refreshCodeBlockDecorations',
+	'registerLanguageGrammar',
 	'slashCommands',
 	'filterCommands',
 	'setSelectedIndex',
@@ -367,6 +368,7 @@ const ALSO_PINNED = [
 	'resolveMenuActionsMemo',
 	'sectionOpensOnHandle',
 	'sectionOpensOnHover',
+	'sectionActionIds',
 	'sectionOpensOnPress',
 	'unknownContextActionWarning',
 	// Menu DOM helpers, and the count is asserted rather than the word "ALL" being

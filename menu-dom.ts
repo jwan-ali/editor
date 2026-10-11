@@ -54,9 +54,17 @@ export function mountFromElement(
 		const rootNode = el.getRootNode?.() as ShadowRoot | Document | null;
 		if (rootNode instanceof ShadowRoot) return rootNode;
 	} catch {
-		// Detached element — fall through to body.
+		// Detached element — fall through to the last-resort ladder.
 	}
-	return document.body;
+	// `lastResortMount`, NOT a bare `document.body`: this function returned the
+	// body directly while `editorMount`'s own `catch` two dozen lines below did
+	// the same thing, and `lastResortMount`'s docstring enumerates exactly these
+	// sites as the reason it exists. Both were written out by hand and both were
+	// missing the ladder's one rule — that the ABSENCE of a body is a give-up
+	// (`null`), not a fallback — so both returned a `HTMLElement` the type says
+	// cannot be null while the SSR branch above can. Value-identical today;
+	// this is the drift the seam was written for.
+	return lastResortMount(null);
 }
 
 /**
@@ -105,8 +113,10 @@ export function editorMount(editor: Editor): HTMLElement | DocumentFragment | nu
 		const viewDom = editor.view.dom;
 		return mountFromElement(viewDom);
 	} catch {
-		// Detached view — fall through to body.
-		return document.body;
+		// Detached view — fall through to the last-resort ladder. See
+		// `mountFromElement` for why this is `lastResortMount(null)` and not a
+		// bare `document.body`.
+		return lastResortMount(null);
 	}
 }
 

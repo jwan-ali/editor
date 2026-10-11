@@ -5,7 +5,7 @@ import { handleEscape, isNavKey, isRovingNavKey } from '../roving';
 import { liveEditor } from '../panel-focus';
 
 import { focusedChain } from '../menu-dom';
-import { createLatch } from './defer';
+import { createLatch, reportDegradation } from './defer';
 export const TABLE_GRID_SIZE = 10;
 export const TABLE_GRID_CELLS = Array.from({ length: TABLE_GRID_SIZE }, (_, i) => i);
 
@@ -199,7 +199,7 @@ export function createTableGridState(
 			if (focusedChain(editor).insertTable({ rows, cols, withHeaderRow: true }).run() === false)
 				return;
 		} catch (error) {
-			console.error('Editor: table insert failed.', error);
+			reportDegradation('table insert failed.', error);
 			return;
 		}
 		closeMenu();
@@ -285,6 +285,14 @@ export function createTableGridState(
 			return tableGridEl;
 		},
 		set tableGridEl(v: HTMLDivElement | null) {
+			// The teardown guard every sibling entry point carries. This setter was
+			// the one omission, and `destroy()` orders it to matter: it nulls the
+			// field and THEN closes the latch, so a `bind:this` unmount write landing
+			// between those two statements was accepted while `set tableHover`,
+			// `setHover` and `clearHover` all refused. A bound element surviving
+			// teardown is a detached node the store still believes it owns — which
+			// `tableGridKeys` and `focusCell` then operate on.
+			if (!latch.guard()) return;
 			tableGridEl = v;
 		},
 		get tableHover() {

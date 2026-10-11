@@ -180,9 +180,19 @@ export function moduleSources(
 				walk(full);
 				continue;
 			}
-			// The tests are module source too — a fence that skipped them would
-			// stop noticing a banned construct the moment someone wrote a
-			// helper that spelled it.
+			// Test files are EXCLUDED, deliberately, and the reason is that a fence
+			// asserts a property of the MODULE's own source — not of its tests. The
+			// fences here ban constructs that are legitimate in a test: `no-control-
+			// regex` next to a literal control character, a bare `console.*` in a
+			// case asserting a report, a `!` assertion next to a shape the test is
+			// proving. Walking them would either fail on the harness or force every
+			// fence to carry an exemption list, and the second outcome is how a
+			// fence stops meaning anything.
+			//
+			// So this line and the comment above it once said the OPPOSITE things —
+			// the comment argued for including them, the line excluded them — and a
+			// reader auditing the module could not tell which was the decision. This
+			// is the decision.
 			if (/\.test\.ts$/.test(entry.name)) continue;
 			if (!exts.some((e) => entry.name.endsWith(e))) continue;
 			out.push({

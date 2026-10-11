@@ -142,11 +142,19 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
  * cost 678 ms and **+244 MB of heap**, which extrapolates to ~1.3 GB for one request
  * before a single module guard ran.
  *
- * The End-Of-Central-Directory record is the last 22 bytes of the file and carries the
- * entry count at offset 10, so the answer costs three `readUInt16LE` calls and no
- * allocation. That is the whole reason this is a separate pass rather than a stricter
- * jszip option: jszip 3.10 has no `maxFiles`, and a streaming reader that could abort
- * mid-parse is a much larger change than reading 22 bytes.
+ * The End-Of-Central-Directory record carries the entry count at offset 10, so
+ * the answer costs three `readUInt16LE` calls and no allocation. That is the
+ * whole reason this is a separate pass rather than a stricter jszip option:
+ * jszip 3.10 has no `maxFiles`, and a streaming reader that could abort mid-parse
+ * is a much larger change than reading 22 bytes.
+ *
+ * **It is not at `length - 22`.** APPNOTE 4.3.16 allows an archive COMMENT of up
+ * to 65535 bytes AFTER the EOCD, so a perfectly valid .docx that carries one put
+ * its final 22 bytes inside that comment. The signature check then failed and
+ * this guard threw `'Word document is not a readable ZIP archive.'` — the
+ * module's own "your file is not a ZIP" message, blaming the user's file for the
+ * offset assumption. `JSZip.loadAsync` parsed the same buffer without complaint.
+ * {@link findEocdOffset} does the backward scan instead.
  *
  * **The zip64 branch is not optional.** A writer that exceeds either 16-bit field
  * stores `0xFFFF` there and puts the real count in the zip64 EOCD64 record, which the
@@ -160,23 +168,52 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
  * trailer CLAIMS, and a lying trailer is exactly what the streamed re-count below it
  * exists to catch.
  */
+
+// 22 is the fixed EOCD size; a zip64 EOCD64 record sits BEFORE it, so a buffer
+// with no room for both cannot be one we can reason about.
+const EOCD_SIZE = 22;
+const EOCD_SIGNATURE = 0x06054b50;
+const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
+const ZIP64_EOCD_SIGNATURE = 0x06064b50;
+const COUNT_16_MAX = 0xffff;
+/** The comment length field is the last two bytes of the fixed record. */
+const EOCD_COMMENT_LENGTH_OFFSET = 20;
+/** APPNOTE 4.3.16 caps the trailing archive comment at 65535 bytes. */
+const MAX_EOCD_COMMENT_BYTES = 0xffff;
+
+/**
+ * Byte offset of the End-Of-Central-Directory record, or `-1`.
+ *
+ * Bounded backward scan over the only window a legal EOCD can occupy — the last
+ * `EOCD_SIZE + MAX_EOCD_COMMENT_BYTES` bytes — so the cost is a memchr-shaped
+ * walk, not a re-parse of the file.
+ *
+ * A signature match is NOT sufficient on its own: `PK\x05\x06` occurs inside
+ * compressed entry data all the time, and the real record is always the LAST one
+ * whose comment-length field exactly accounts for the rest of the buffer
+ * (`at + EOCD_SIZE + commentLength === length`). That equality is what makes this
+ * a scan rather than a guess — it is the same relation the spec defines, so a
+ * false positive would require a byte sequence that also satisfies it.
+ */
+function findEocdOffset(buffer: Buffer): number {
+	const floor = Math.max(0, buffer.length - EOCD_SIZE - MAX_EOCD_COMMENT_BYTES);
+	for (let at = buffer.length - EOCD_SIZE; at >= floor; at--) {
+		if (buffer.readUInt32LE(at) !== EOCD_SIGNATURE) continue;
+		const commentLength = buffer.readUInt16LE(at + EOCD_COMMENT_LENGTH_OFFSET);
+		if (at + EOCD_SIZE + commentLength === buffer.length) return at;
+	}
+	return -1;
+}
+
 export function assertDocxEntryCountFromTrailer(
 	buffer: Buffer,
 	maxEntries = MAX_DOCX_ENTRIES
 ): void {
-	// 22 is the fixed EOCD size; a zip64 EOCD64 record sits BEFORE it, so a buffer
-	// with no room for both cannot be one we can reason about.
-	const EOCD_SIZE = 22;
-	const EOCD_SIGNATURE = 0x06054b50;
-	const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
-	const ZIP64_EOCD_SIGNATURE = 0x06064b50;
-	const COUNT_16_MAX = 0xffff;
-
 	if (buffer.length < EOCD_SIZE) {
 		throw new Error('Word document is not a readable ZIP archive.');
 	}
-	const eocd = buffer.length - EOCD_SIZE;
-	if (buffer.readUInt32LE(eocd) !== EOCD_SIGNATURE) {
+	const eocd = findEocdOffset(buffer);
+	if (eocd < 0) {
 		// No trailer: either not a ZIP at all, or one `loadAsync` will reject. Saying
 		// so here keeps the message about the ARCHIVE rather than surfacing a parser
 		// error from three lines down.

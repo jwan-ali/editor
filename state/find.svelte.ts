@@ -11,7 +11,7 @@ import { replaceAllMessage } from '../constants';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { createRafCoalescer } from './raf-coalesce';
 import { fireAndForget } from './defer';
-import { createTimeout } from './defer';
+import { createTimeout, reportDegradation } from './defer';
 import type { MenuId, PanelState } from './panel.svelte';
 
 /** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
@@ -55,7 +55,11 @@ export function createFindState(opts: {
 	getContainerEl: () => HTMLElement | null | undefined;
 	getReadonly: () => boolean;
 	/** The panel slot, for the open/close hooks. Optional: a host that drives
-	 * the bar itself (tests, a custom shell) has no panel to register with. */
+	 * the bar itself (tests, a custom shell) has no panel to register with — so
+	 * this must be consulted as "may this host tell me the slot moved?", never
+	 * as "which panel owns the slot?". The second question has no answer here,
+	 * and reading it as though it did meant such a host could never focus the
+	 * input. */
 	getPanel?: () => PanelState | null;
 	/** Stacked sticky chrome above the document, for the readonly window-scroll
 	 * fallback. Clamped by the caller (Editor.svelte normalizes `headerHeight`),
@@ -321,7 +325,7 @@ export function createFindState(opts: {
 				findWholeWord = !findWholeWord;
 			}
 		} catch (error) {
-			console.error('Editor: find option toggle failed.', error);
+			reportDegradation('find option toggle failed.', error);
 			return;
 		}
 		afterFindCommand();
@@ -783,7 +787,15 @@ export function createFindState(opts: {
 		applyFindTerm();
 		await tick();
 		if (epoch !== openEpoch) return;
-		if (getPanel()?.openMenu !== 'find') return;
+		// The DISPLACEMENT gate: skip focusing when another panel has taken the
+		// slot. Tested as two facts rather than one, because the single
+		// `getPanel()?.openMenu !== 'find'` test also refused the no-panel host —
+		// `getPanel` defaults to `() => null`, and `null?.openMenu` is `undefined`,
+		// which is not `'find'`. So for exactly the configuration `getPanel` is
+		// optional FOR ("a host that drives the bar itself: tests, a custom shell")
+		// the input could never be focused at all.
+		const panel = getPanel();
+		if (panel && panel.openMenu !== 'find') return;
 		findInput?.focus();
 	}
 

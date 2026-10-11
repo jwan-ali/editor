@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	applyLink,
@@ -11,6 +13,7 @@ import {
 	openInNewTab,
 	safeHrefOrNull
 } from './link-url';
+import { isAllowedUri } from '@tiptap/extension-link';
 
 describe('normalizeUrl', () => {
 	it('leaves absolute http/https URLs untouched', () => {
@@ -644,5 +647,117 @@ describe('isFetchableImageUrl', () => {
 		// The negative half, and the reason this is a separate predicate rather than
 		// a tightening of the shared prefix list: `#id` is correct for a jump link.
 		expect(isSafeHref('#section')).toBe(true);
+	});
+});
+
+/**
+ * The STORE gate must never be narrower than the RENDER gate.
+ *
+ * `isSafeHref` decides what may be persisted into the document;
+ * `@tiptap/extension-link`'s `UNICODE_WHITESPACE_PATTERN` decides what reaches the
+ * attribute at render. Two answers to "is this URL safe" is a real defect even
+ * when nothing executes today, because today's safety rests on ProseMirror's
+ * `setAttribute` and `generateHTML`'s `&`-escaping rather than on this module.
+ *
+ * The concrete gap was U+200B: `javascript\u200B:alert(1)` fails this module's
+ * `^[a-z][a-z0-9+.-]*:` scheme test, so it read as "scheme-less, therefore a
+ * relative path" and was ACCEPTED, while `SafeLink.isAllowedUri` (which strips
+ * U+200B) rejected the identical string.
+ */
+describe('every code point tiptap strips is stripped here too', () => {
+	// Read from the installed package rather than transcribed, so a tiptap bump that
+	// widens the set is caught by this test instead of by a reader. Both build
+	// outputs are tried because the class is INTERNAL — it cannot be imported, only
+	// read — and only one of the two carries the named declaration verbatim. The
+	// search starts at the resolved entry (already inside `dist/`, because the
+	// package's `exports` map rejects a deeper subpath specifier).
+	const distDir = dirname(require.resolve('@tiptap/extension-link'));
+	const tiptapClass = ['index.js', 'index.cjs']
+		.map((file) => {
+			const path = join(distDir, file);
+			if (!existsSync(path)) return undefined;
+			const source = readFileSync(path, 'utf8') as string;
+			return /UNICODE_WHITESPACE_PATTERN\s*=\s*("|')(\[[^\]]*\])\1/.exec(source)?.[2];
+		})
+		.find(Boolean);
+	expect(tiptapClass, 'tiptap still declares its whitespace class').toBeTruthy();
+
+	/** What a browser reading `href` would see after tiptap's own stripping. */
+	const tiptapView = (raw: string): string => raw.replace(new RegExp(tiptapClass!, 'g'), '');
+
+	// Cases tiptap's OWN class strips, so its render gate resolves them to a live
+	// scheme. Both gates must refuse.
+	const OBFUSCATED_SCHEMES = [
+		'javascript\u200B:alert(1)', // ZWSP
+		'java\u200Bscript:alert(1)', // interior ZWSP — the reported gap
+		'java\u000Bscript:alert(1)', // LINE TAB
+		'java\u180Escript:alert(1)', // MONGOLIAN VOWEL SEPARATOR
+		'java\u00A0script:alert(1)', // NBSP
+		'java\u3000script:alert(1)', // IDEOGRAPHIC SPACE
+		'\u200Bjavascript:alert(1)', // leading ZWSP
+		'java\u2028script:alert(1)' // LINE SEPARATOR
+	];
+
+	// Cases this module strips and tiptap does NOT. The store gate is STRICTER
+	// here, which is the safe direction and the reason the class is a superset —
+	// but it means the two gates legitimately disagree, so the invariant below is
+	// one-directional and this list is what records why.
+	const EXTRA_STRIPPED = ['java\uFEFFscript:alert(1)', 'java\u202Fscript:alert(1)'];
+
+	for (const raw of OBFUSCATED_SCHEMES) {
+		it(`refuses ${JSON.stringify(raw).slice(1, -1)}`, () => {
+			// Non-vacuity on the premise: tiptap's strip really does turn this into
+			// an executable scheme. Without that the test would pass on a gate that
+			// strips nothing at all.
+			expect(tiptapView(raw)).toMatch(/^javascript:/i);
+			expect(isSafeHref(raw), 'store gate refuses what the render gate resolves').toBe(false);
+			expect(safeHrefOrNull(raw), 'and nothing gets persisted').toBe(null);
+		});
+	}
+
+	for (const raw of EXTRA_STRIPPED) {
+		it(`refuses ${JSON.stringify(raw).slice(1, -1)}, which the render gate still allows`, () => {
+			// Stated rather than asserted as agreement: tiptap keeps the code point,
+			// so its `isAllowedUri` accepts the string as scheme-less. This module
+			// refuses it anyway. The disagreement is deliberate and in the safe
+			// direction, so the test's job is to keep it deliberate — if the class is
+			// ever narrowed to match tiptap exactly, this fails rather than quietly
+			// re-widening the store gate's exposure.
+			expect(tiptapView(raw)).not.toMatch(/^javascript:/i);
+			expect(isSafeHref(raw)).toBe(false);
+			expect(safeHrefOrNull(raw)).toBe(null);
+		});
+	}
+
+	it('agrees with the RENDER gate on every shape both can be asked about', () => {
+		// Two independent implementations of one policy: this module decides what is
+		// STORED, `isAllowedUri` decides what is RENDERED (it is the helper
+		// `SafeLink` wraps and `Link.renderHTML` calls). Where both can be asked the
+		// same question they must answer alike — so the table is deliberately wider
+		// than the scheme cases, including the relative and file-like shapes this
+		// module allows for reasons the protocol gate has no opinion about.
+		const probe = (url: string) => !!isAllowedUri(url, []);
+		for (const raw of [
+			...OBFUSCATED_SCHEMES,
+			'https://example.com',
+			'/rel',
+			'notes.md',
+			'//host/x',
+			'#anchor',
+			'mailto:a@b.c'
+		]) {
+			expect(isSafeHref(raw), `disagreement on ${JSON.stringify(raw)}`).toBe(probe(raw));
+		}
+	});
+
+	it('leaves the legitimate shapes the widened class could have caught', () => {
+		// The widened class is a superset; non-vacuity in the other direction. A
+		// space, a non-breaking space in prose and a normal URL must all survive.
+		expect(normalizeUrl('my notes.md')).toBe('my notes.md');
+		expect(isSafeHref('https://example.com/a b')).toBe(true);
+		expect(normalizeUrl('https://example.com/x?y=1#z')).toBe('https://example.com/x?y=1#z');
+		// A path that legitimately contains a U+00A0 between segments is unusual but
+		// legal; the gate must not reject the SCHEME-LESS form on that account.
+		expect(isSafeHref('/docs/a\u00A0b')).toBe(true);
 	});
 });

@@ -144,10 +144,10 @@ const GROUPS: Partial<Record<LangGroup, readonly string[]>> = (() => {
  * `??` presumes one reads as `undefined`. It does not — `LABELS['constructor']`
  * is `Object`'s constructor FUNCTION and `LABELS['__proto__']` is
  * `Object.prototype`, so a host that registers a grammar under a
- * prototype-colliding id (the docstring above calls `lowlight` registration a
- * supported extension point) got a `LanguageOption.label` that is not a string,
- * which then reached `compareLanguageLabels`' `localeCompare` and the rendered
- * row. `upload.ts` picked `Object.hasOwn` for the same reason.
+ * prototype-colliding id (see `code-block-highlight.ts#registerLanguageGrammar`
+ * — the SUPPORTED way to add one) got a `LanguageOption.label` that is not a
+ * string, which then reached `compareLanguageLabels`' `localeCompare` and the
+ * rendered row. `upload.ts` picked `Object.hasOwn` for the same reason.
  *
  * One helper for both call sites below, so a fourth cannot re-spell it.
  */

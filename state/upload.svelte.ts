@@ -36,7 +36,7 @@ import {
 	imagesInsertedMessage
 } from '../constants';
 import { liveEditor } from '../panel-focus';
-import { createLatch, createTimeout } from './defer';
+import { createLatch, createTimeout, reportDegradation } from './defer';
 import { composedActiveElement } from '../menu-dom';
 
 /** What one upload attempt did, as `retryUpload` needs to know it.
@@ -418,10 +418,12 @@ export function createUploadState(opts: {
 		// take.
 		const editor = liveEditor(opts.getEditor());
 		if (!editor) {
-			if (import.meta.env.DEV)
-				console.warn(
-					'Editor: image picker pressed with no live editor — the file could not be inserted.'
-				);
+			// A WIRING fault rather than a swallowed catch, so there is no error to
+			// report — but it lands in the same bucket: nothing here is recoverable,
+			// it should be impossible, and it is invisible in production either way.
+			reportDegradation(
+				'image picker pressed with no live editor — the file could not be inserted.'
+			);
 			return;
 		}
 		const lock = acquireUpload(editor, 'pick');

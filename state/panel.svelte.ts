@@ -39,7 +39,7 @@ import {
 // lives in `constants.ts`; this is the same binding, so the two files cannot
 // disagree and `internals.ts` needs no change.
 import { PALETTE_IDS, type PaletteId } from '../constants';
-import { createLatch } from './defer';
+import { createLatch, reportDegradation } from './defer';
 export { PALETTE_IDS, type PaletteId };
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
@@ -78,15 +78,23 @@ export function menuPanelRole(itemCount: number): 'dialog' | 'menu' {
 }
 
 /**
- * The `aria-haspopup` a trigger must promise for a panel of this size. Same
- * value as the role, kept as a separate name because a trigger promising a
- * "popup kind" is a distinct statement from a container declaring a role, and
- * reading `aria-haspopup={menuPanelRole(n)}` invites exactly the question this
- * pair exists to answer.
+ * The `aria-haspopup` a trigger must promise for a panel of this size — the SAME
+ * answer as {@link menuPanelRole}, under the name the trigger site reads it by.
+ *
+ * The pair existed because "a trigger promising a popup kind is a distinct
+ * statement from a container declaring a role", which is true of the ATTRIBUTE
+ * but not of the value: the function returned `menuPanelRole` verbatim, so the
+ * module carried two spellings of one answer — and the module's own rule is "one
+ * answer per question … a second spelling of an answer is a defect, not a
+ * variation". It is on the `internals` seam, so a host could call either and get
+ * the same value from two names.
+ *
+ * `ARIA_HASPOPUP` / `ROLE` are the ARIA attribute and role tokens themselves, so
+ * the two sites read `ARIA_HASPOPUP` and `ROLE` and the relationship is stated
+ * once, here, rather than restated per call site.
  */
-export function menuPanelHasPopup(itemCount: number): 'dialog' | 'menu' {
-	return menuPanelRole(itemCount);
-}
+export const ARIA_HASPOPUP = menuPanelRole;
+export const ROLE = menuPanelRole;
 
 /**
  * Whether `id` is a palette subordinate to the selection bubble. Prefix-
@@ -218,7 +226,7 @@ export function createPanelState(opts: {
 		try {
 			h(id);
 		} catch (err) {
-			console.error('Editor: panel hook failed.', err);
+			reportDegradation('panel hook failed.', err);
 		}
 	}
 
@@ -409,6 +417,22 @@ export function createPanelState(opts: {
 	}
 
 	function panelKeys(e: KeyboardEvent, arrows: 'vertical' | 'both' | 'horizontal' = 'vertical') {
+		// Tab, above the typing guard for the same reason Escape is handled
+		// separately below: the guard is about ARROWS, and it used to swallow Tab
+		// too, so tabbing out of the panel-slot LINK form left focus somewhere
+		// unknown with the panel still open. Dismissing is the contract
+		// (`roving.ts#handleDismissKeys`), so this is that policy, not a second
+		// spelling of it.
+		//
+		// NO trigger refocus, unlike the Escape arm: the browser is already moving
+		// focus forward, and pulling it back to the toolbar button would undo the
+		// Tab. NO preventDefault for the same reason. The scoped close is kept —
+		// a keydown can arrive a frame after the slot changed hands.
+		if (e.key === 'Tab') {
+			const owner = openMenu;
+			if (owner) closeIfMenu(owner);
+			return;
+		}
 		// Escape always closes (even from inputs — the find bar's own inputs
 		// stopPropagation their own Escape first, so this is the fallback for
 		// every other panel input). All other keys skip while typing.

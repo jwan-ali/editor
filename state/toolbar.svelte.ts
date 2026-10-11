@@ -29,20 +29,60 @@ import { focusedChain } from '../menu-dom';
 // `userAgentData.platform` is preferred (`navigator.platform` is deprecated
 // but still the fallback — jsdom and older browsers lack the newer API).
 let isMacMemo: boolean | null = null;
-let platformReady = $state(false);
+
+/**
+ * Whether `navigator` is readable YET — i.e. whether a platform-specific label
+ * is safe to emit. A PLAIN boolean, deliberately not `$state`.
+ *
+ * It was `$state`, at module scope, which is two defects in three lines:
+ *
+ * - A module `$state` in a library that hosts N editors is a cross-instance
+ *   write. Mounting editor B invalidated editor A's toolbar, so "ready" was a
+ *   property of the PAGE rather than of an instance.
+ * - `markPlatformReady` is on the `internals` rewire seam, so a host calling it
+ *   flipped the labels of every editor on the page mid-hydration — which is the
+ *   exact mismatch this flag exists to prevent.
+ *
+ * The REACTIVE edge is per-instance: `createToolbarState` owns a `$state` of the
+ * same name and `markPlatformReady` sets both in one function, so they cannot
+ * drift. The value below is what the module-level `kbShortcut` / `ariaShortcut`
+ * defaults read — the non-reactive view of a browser-wide fact, which is what it
+ * is. `MenuPanel` is the only caller that does not thread an instance formatter,
+ * and it is sound: a dropdown panel cannot be OPEN before the editor mounts,
+ * because opening one needs a toolbar press or a keyboard shortcut.
+ */
+let platformKnown = false;
 export function isPlatformReady(): boolean {
-	return platformReady;
+	return platformKnown;
 }
+/** The BROWSER-WIDE half: reset the memoized sniff so the next read
+ * re-evaluates, and record that `navigator` is readable.
+ *
+ * On the `internals` seam for a host whose re-skinned toolbar calls `kbShortcut`
+ * / `ariaShortcut` directly rather than through a `ToolbarState`. Prefer a
+ * store's own `markPlatformReady`, which sets this AND the instance's reactive
+ * edge in one call; this alone leaves the instance flag false, so that toolbar
+ * keeps rendering the neutral label.
+ *
+ * Calling it early is a host contract violation and defeats the hydration gate
+ * this flag exists for — but it is now a PLAIN boolean, so the worst case is
+ * wrong labels rather than a page-wide render invalidation. */
 export function markPlatformReady(): void {
+	markPlatformKnown();
+}
+
+/** The shared write behind both flag-setting paths. One function so the memoized
+ * sniff and the "is the platform knowable yet" flag can never disagree. */
+function markPlatformKnown(): void {
 	isMacMemo = null;
-	platformReady = true;
+	platformKnown = true;
 }
 /** Test seam: drop the memoized platform so a test can re-sniff after
  * mocking `navigator`. Production never calls this (the platform cannot
  * change without a reload). */
 export function resetPlatformMemo(): void {
 	isMacMemo = null;
-	platformReady = false;
+	platformKnown = false;
 }
 function isMac(): boolean {
 	if (isMacMemo !== null) return isMacMemo;
@@ -58,7 +98,7 @@ function isMac(): boolean {
 
 // Default platform-aware formatter (synchronous, reads the lazy sniff).
 function defaultShortcutFormatter(keys: readonly string[]): string {
-	if (!platformReady) return 'Ctrl+' + keys.join('+');
+	if (!platformKnown) return 'Ctrl+' + keys.join('+');
 	return isMac()
 		? '⌘' + keys.map((k) => (k === 'Shift' ? '⇧' : k === 'Alt' ? '⌥' : k)).join('')
 		: 'Ctrl+' + keys.join('+');
@@ -84,7 +124,7 @@ export function kbShortcut(
  * entries pass through, anything else lowercases to the key name.
  */
 export function ariaShortcut(keys: readonly string[]): string {
-	const mod = !platformReady || !isMac() ? 'Control' : 'Meta';
+	const mod = !platformKnown || !isMac() ? 'Control' : 'Meta';
 	const parts = keys.map((k) => (k === 'Shift' || k === 'Alt' ? k : k.toLowerCase()));
 	return [mod, ...parts].join('+');
 }
@@ -345,6 +385,19 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	// becomes reachable when someone adds a synchronous reader.
 	let tb = $state.raw<ToolbarSnapshot>({ ...EMPTY_SNAPSHOT });
 
+	// The PER-INSTANCE half of the platform gate. The reactive edge that decides
+	// when `Toolbar.svelte` may show `⌘` instead of `Ctrl+` belongs to one editor,
+	// so it is one editor's `$state`: with the flag at module scope, mounting a
+	// second editor invalidated the first one's toolbar and `markPlatformReady` —
+	// which is on the `internals` seam — flipped every editor on the page.
+	//
+	// Set in ONE function together with the module-level browser-wide flag, so the
+	// two views of "is the platform knowable yet" cannot drift.
+	let platformReady = $state(false);
+	function markPlatformReady(): void {
+		platformReady = true;
+		markPlatformKnown();
+	}
 	const latch = createLatch();
 	const coalescer = createRafCoalescer();
 
@@ -440,6 +493,10 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		get tb() {
 			return tb;
 		},
+		get platformReady() {
+			return platformReady;
+		},
+		markPlatformReady,
 		refreshToolbar,
 		refreshToolbarDeferred,
 		destroy,

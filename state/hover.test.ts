@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHoverTracker } from './hover';
 import type { ContextMenuTarget } from './context-menu.svelte';
 import { editorMenus } from '../editor-menus';
@@ -77,13 +77,74 @@ function dispatchPointerMove(node: Node, handle: (e: PointerEvent) => void, x = 
 	window.removeEventListener('pointermove', capture);
 }
 
+/**
+ * Deterministic rAF harness, the same shape `find.test.ts` uses and for the same
+ * reason. The grace-close's hit test is coalesced through `createRafCoalescer`,
+ * so those cases need a frame to run before they can assert anything — and jsdom's
+ * REAL `requestAnimationFrame` never fires under `vi.useFakeTimers()`, so the
+ * frame was silently pending and the assertions measured the wrong thing.
+ */
+let frames: Array<{ cb: FrameRequestCallback; id: number }> = [];
+let cancelledFrames: number[] = [];
+let nextFrameId = 1;
+
+beforeEach(() => {
+	frames = [];
+	cancelledFrames = [];
+	nextFrameId = 1;
+	vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+		frames.push({ cb, id: nextFrameId++ });
+		return nextFrameId - 1;
+	});
+	vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+		cancelledFrames.push(id);
+	});
+});
+
+/**
+ * `vi.useFakeTimers()` with `requestAnimationFrame` left ALONE.
+ *
+ * The default `toFake` set includes rAF, and sinon's fake rAF never fires under
+ * `advanceTimersByTime` — so it silently replaced the harness above with a queue
+ * that stayed empty, and every grace-close assertion measured a probe that had
+ * not run. Naming the faked globals is what keeps the harness and the timers
+ * cooperating.
+ */
+function useFakeTimers() {
+	vi.useFakeTimers({
+		toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
+	});
+}
+
+/**
+ * Run every queued frame, including frames a frame schedules — EXCEPT the ones
+ * `cancelAnimationFrame` was called for.
+ *
+ * The cancellation half is load-bearing, not bookkeeping: recording the id
+ * without dropping the callback would make `flushFrames()` run work the
+ * coalescer believes it cancelled, which is precisely the leak the
+ * `clearTimers`/`destroy` cases below exist to catch.
+ */
+function flushFrames() {
+	let guard = 0;
+	while (frames.length > 0 && guard++ < 10) {
+		const batch = frames;
+		frames = [];
+		for (const frame of batch) {
+			if (!cancelledFrames.includes(frame.id)) frame.cb(0);
+		}
+	}
+}
+
 afterEach(() => {
 	document.body.innerHTML = '';
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
 });
 
 describe('hover tracker', () => {
 	it('opens the link bubble after the config showDelay', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link));
@@ -93,7 +154,7 @@ describe('hover tracker', () => {
 	});
 
 	it('re-arming the same target does not restart the timer', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link));
@@ -110,7 +171,7 @@ describe('hover tracker', () => {
 		// fresh timer and the bubble was re-opened (forced layout + a new
 		// setMenu identity = a full bubble re-render) every showDelay for as
 		// long as the pointer stayed put.
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link));
@@ -135,7 +196,7 @@ describe('hover tracker', () => {
 		//
 		// The `isFormOpen` arm is the reachable one: press a link, close its
 		// form, hover the same link again.
-		vi.useFakeTimers();
+		useFakeTimers();
 		let formOpen = false;
 		const { t, opened } = makeTracker({ isFormOpen: () => formOpen });
 		const link = anchorEl('link');
@@ -161,7 +222,7 @@ describe('hover tracker', () => {
 		// fire-time hit test resolves elsewhere — release the target the same
 		// way, so a link that was transiently unserviceable is not permanently
 		// un-hoverable.
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link));
@@ -179,7 +240,7 @@ describe('hover tracker', () => {
 	it('leaving the link and coming back re-arms the timer', () => {
 		// The guard above must not pin the handle forever: a pointer that
 		// leaves releases it via clearHover, so returning re-opens.
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const first = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(first));
@@ -201,7 +262,7 @@ describe('hover tracker', () => {
 		// `elementFromPoint` returns the shadow HOST, the host is not contained
 		// by the link, and `under !== el && !el.contains(under)` suppressed the
 		// hover-open entirely.
-		vi.useFakeTimers();
+		useFakeTimers();
 		const host = document.createElement('div');
 		document.body.appendChild(host);
 		const root = host.attachShadow({ mode: 'open' });
@@ -239,7 +300,7 @@ describe('hover tracker', () => {
 		// The stubbed `pointerMove` helper could never see this: it defines
 		// `target` to the in-shadow link, which is a value the browser only
 		// delivers to a listener bound INSIDE the tree.
-		vi.useFakeTimers();
+		useFakeTimers();
 		const host = document.createElement('div');
 		document.body.appendChild(host);
 		const root = host.attachShadow({ mode: 'open' });
@@ -279,7 +340,7 @@ describe('hover tracker', () => {
 		// `containerEl.contains(target)` is always true and the gate never
 		// fires. This is the only case that gives the tracker a real container
 		// it can actually reject, which is why it is written this way.
-		vi.useFakeTimers();
+		useFakeTimers();
 		const container = document.createElement('div');
 		const outside = document.createElement('div');
 		document.body.append(container, outside);
@@ -292,8 +353,10 @@ describe('hover tracker', () => {
 		vi.advanceTimersByTime(editorMenus.showDelay);
 		expect(closeMenu).not.toHaveBeenCalled();
 
-		// Pointer leaves the container: the gate fires…
+		// Pointer leaves the container: the gate fires. The grace-close's hit
+		// test is frame-coalesced, so the probe runs first…
 		t.onWindowPointerMove(pointerMove(outside, 500, 500));
+		flushFrames();
 		vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS - 1);
 		expect(closeMenu).not.toHaveBeenCalled();
 		vi.advanceTimersByTime(1);
@@ -304,7 +367,7 @@ describe('hover tracker', () => {
 	it('the container gate still drops the armed open timer for an abandoned target', () => {
 		// The other half of the same gate: a pointer that left the container
 		// must not let a pending open timer fire for a target it abandoned.
-		vi.useFakeTimers();
+		useFakeTimers();
 		const container = document.createElement('div');
 		const outside = document.createElement('div');
 		document.body.append(container, outside);
@@ -321,7 +384,7 @@ describe('hover tracker', () => {
 	});
 
 	it('a drag (e.buttons) suppresses hover-open', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link, 0, 0, 1));
@@ -331,7 +394,7 @@ describe('hover tracker', () => {
 	});
 
 	it('a touch pointer never arms hover-open (no hover on touch)', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
 		const e = pointerMove(link);
@@ -343,7 +406,7 @@ describe('hover tracker', () => {
 	});
 
 	it('the open link form suppresses hover-open', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker({ isFormOpen: () => true });
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link));
@@ -353,7 +416,7 @@ describe('hover tracker', () => {
 	});
 
 	it('a pending timer is cancelled when the pointer moves off the anchor', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link));
@@ -364,7 +427,7 @@ describe('hover tracker', () => {
 	});
 
 	it('grace-closes an open link bubble when the pointer leaves menu + anchor', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, closeMenu } = makeTracker();
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link));
@@ -379,10 +442,12 @@ describe('hover tracker', () => {
 		try {
 			// Pointer over the anchor: no close.
 			t.onWindowPointerMove(pointerMove(link));
+			flushFrames();
 			expect(closeMenu).not.toHaveBeenCalled();
 			// Pointer far away (elementFromPoint misses the anchor): grace timer arms.
 			hit = far;
 			t.onWindowPointerMove(pointerMove(far, 999, 999));
+			flushFrames();
 			vi.advanceTimersByTime(120 - 1); // HOVER_CLOSE_GRACE_MS - 1
 			expect(closeMenu).not.toHaveBeenCalled();
 			vi.advanceTimersByTime(1);
@@ -394,7 +459,7 @@ describe('hover tracker', () => {
 	});
 
 	it('does not grace-close a text-selection bubble', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const menu: ContextMenuTarget = {
 			type: 'text',
 			x: 0,
@@ -420,7 +485,7 @@ describe('hover tracker', () => {
 	});
 
 	it('grace-closes via target containment when elementFromPoint is unavailable', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, closeMenu } = makeTracker();
 		const link = anchorEl('link');
 		t.onWindowPointerMove(pointerMove(link));
@@ -430,12 +495,14 @@ describe('hover tracker', () => {
 		try {
 			// Pointer still over the anchor (target containment): no close.
 			t.onWindowPointerMove(pointerMove(link));
+			flushFrames();
 			vi.advanceTimersByTime(1000);
 			expect(closeMenu).not.toHaveBeenCalled();
 			// Pointer far away: grace timer arms without layout.
 			const far = document.createElement('div');
 			document.body.appendChild(far);
 			t.onWindowPointerMove(pointerMove(far, 999, 999));
+			flushFrames();
 			vi.advanceTimersByTime(120);
 			expect(closeMenu).toHaveBeenCalledTimes(1);
 		} finally {
@@ -446,7 +513,7 @@ describe('hover tracker', () => {
 	});
 
 	it('stays quiet after destroy() — a later pointermove must not re-arm the timers', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
 		document.body.appendChild(link);
@@ -461,7 +528,7 @@ describe('hover tracker', () => {
 	});
 
 	it('ignores pointer targets without element geometry instead of throwing', () => {
-		vi.useFakeTimers();
+		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
 		// Text-node target (no `closest`): must not throw, must clear pending.
@@ -479,5 +546,110 @@ describe('hover tracker', () => {
 		vi.advanceTimersByTime(editorMenus.showDelay + 100);
 		expect(opened).toHaveLength(0);
 		vi.useRealTimers();
+	});
+});
+
+/**
+ * The grace-close's hit test is coalesced to one probe per frame.
+ *
+ * It was a `document.elementFromPoint` — a layout-flushing read — run for EVERY
+ * `pointermove` on the page for as long as a link or image bubble was open.
+ * That is the common state while the pointer rests on a link, and
+ * `doc-listeners.ts` deliberately leaves the window pointermove uncoalesced on
+ * the stated grounds that "their own guards already make them cheap". This guard
+ * was the one that was not.
+ */
+describe('the grace-close hit test is coalesced', () => {
+	function openLinkBubble() {
+		const link = anchorEl('link');
+		const tracker = makeTracker();
+		tracker.t.onWindowPointerMove(pointerMove(link));
+		vi.advanceTimersByTime(editorMenus.showDelay);
+		const far = document.createElement('div');
+		document.body.append(far);
+		let probes = 0;
+		(document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () => {
+			probes++;
+			return far;
+		};
+		return { ...tracker, far, link, probes: () => probes };
+	}
+
+	it('a burst of pointermoves costs ONE hit test, not one per event', () => {
+		useFakeTimers();
+		try {
+			const { t, link, probes } = openLinkBubble();
+			for (let i = 0; i < 40; i++) t.onWindowPointerMove(pointerMove(link, i, i));
+			// Nothing has run yet: the probe is queued, not inline.
+			expect(probes()).toBe(0);
+			flushFrames();
+			expect(probes(), '40 moves, one layout read').toBe(1);
+		} finally {
+			delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+		}
+	});
+
+	it('still arms the grace close, and on the LAST pointer position', () => {
+		useFakeTimers();
+		try {
+			const { t, closeMenu, far } = openLinkBubble();
+			t.onWindowPointerMove(pointerMove(far, 999, 999));
+			flushFrames();
+			vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS - 1);
+			expect(closeMenu).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(1);
+			expect(closeMenu).toHaveBeenCalledTimes(1);
+		} finally {
+			delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+		}
+	});
+
+	it('clearTimers() cancels a queued probe, so a closing menu cannot re-arm', () => {
+		// The ordering hazard the coalescer introduces, stated as a test: a probe
+		// queued by a move that arrived BEFORE the close would otherwise arm a
+		// fresh grace timer for a menu that is already gone, and
+		// `closeMenu()` would then fire on a target nobody is looking at.
+		useFakeTimers();
+		try {
+			const { t, closeMenu, far } = openLinkBubble();
+			t.onWindowPointerMove(pointerMove(far, 999, 999));
+			expect(frames.length, 'a frame is queued').toBeGreaterThan(0);
+			t.clearTimers();
+			expect(cancelledFrames.length, 'and clearTimers cancels it').toBeGreaterThan(0);
+			flushFrames();
+			vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS * 4);
+			expect(closeMenu, 'no close armed for a cleared menu').not.toHaveBeenCalled();
+		} finally {
+			delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+		}
+	});
+
+	it('destroy() drops a queued probe as well', () => {
+		useFakeTimers();
+		try {
+			const { t, closeMenu, far } = openLinkBubble();
+			t.onWindowPointerMove(pointerMove(far, 999, 999));
+			t.destroy();
+			flushFrames();
+			vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS * 4);
+			expect(closeMenu, 'teardown leaves the tracker inert').not.toHaveBeenCalled();
+		} finally {
+			delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+		}
+	});
+
+	it('the per-frame decision is free when no link/image bubble is open', () => {
+		// The cheap gate that was already there, kept: a burst with no bubble open
+		// must not queue a frame at all, so the coalescer costs nothing on the
+		// common idle path.
+		useFakeTimers();
+		try {
+			const { t } = makeTracker();
+			const link = anchorEl('link');
+			for (let i = 0; i < 10; i++) t.onWindowPointerMove(pointerMove(link, i, i));
+			expect(frames, 'nothing queued with no bubble open').toHaveLength(0);
+		} finally {
+			delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+		}
 	});
 });

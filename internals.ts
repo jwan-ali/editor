@@ -242,13 +242,15 @@ export {
 
 // --- Code-block language menu (for a host that re-skins the picker) ---
 // The grouped-rows memo is self-invalidating: its change key is the registered
-// grammar set, so a late `lowlight.register` (the background powershell /
-// dockerfile / nginx grammars) recomputes the rows on the next read. No manual
-// invalidation seam is needed — and none is exported.
+// grammar set, so a late registration — the background powershell / dockerfile /
+// nginx grammars, or a host's own via `registerLanguageGrammar` — recomputes the
+// rows on the next read. That is why the ONE manual seam, `resetGrammarMemo`,
+// is test-only: production has nothing to invalidate by hand.
 export {
 	buildLanguageMenu,
 	createCodeBlockNodeView,
 	ensureExtraGrammars,
+	registerLanguageGrammar,
 	refreshCodeBlockDecorations,
 	// Test-only, like `resetPlatformMemo` above and for the same reason: the
 	// grammar memo is a module singleton, so a host has no way to make a
@@ -531,6 +533,11 @@ export {
 	menusEnableTableHandles,
 	missingContextTypeWarning,
 	resolveMenuActionsMemo,
+	// The guarded "which ids does this section carry" answer. Carried because
+	// `table-handle-actions.svelte.ts` had NO shape guard of its own and asked
+	// this question directly, so a partial host config threw inside a `$derived`.
+	// Anything re-deriving a menu from a host config reads it here instead.
+	sectionActionIds,
 	sectionOpensOnHandle,
 	sectionOpensOnHover,
 	sectionOpensOnPress,

@@ -210,3 +210,93 @@ describe('resolveBubbleButtons — the band buttons plus the band-LESS one', () 
 		expect(resolveBubbleButtons(narrow(editorMenus), null)).toBeNull();
 	});
 });
+
+describe('partial host configs degrade instead of throwing', () => {
+	// `TableHandles`' own template gates on `bubbleButtons`, and a `$derived` that
+	// throws resolves to `undefined` — so a `TypeError` here was not a stack trace
+	// in isolation, it was a band bubble that silently never opened, plus the same
+	// throw escaping `onHandleClick` into a click handler. The failure mode looks
+	// exactly like "the host configured nothing", which is why it needs a test that
+	// names the config rather than a guard that happens to prevent it.
+	const partial = { enabled: true, table: { event: 'handle' } } as unknown as EditorMenusConfig;
+
+	it('resolveBubbleButtons answers null for a `table` section with no edit list', () => {
+		const { resolveBubbleButtons } = createTableHandleActions(() => editorMenus);
+		expect(resolveBubbleButtons(partial, ROW)).toBeNull();
+		expect(resolveBubbleButtons(partial, COL)).toBeNull();
+		expect(resolveBubbleButtons(partial, null)).toBeNull();
+	});
+
+	it('resolveBandActions answers empty, not a throw, for the same config', () => {
+		const { resolveBandActions } = createTableHandleActions(() => editorMenus);
+		expect(resolveBandActions(ROW, partial)).toEqual([]);
+	});
+
+	it('survives a list that is a STRING (iterating its characters)', () => {
+		// The other miss the `!ids` guard never caught: `edit: 'copy'` used to emit
+		// four bogus unknown-action warnings for 'c'/'o'/'p'/'y'.
+		const stringy = {
+			...editorMenus,
+			table: { ...editorMenus.table, edit: 'copy' as unknown as string[] }
+		};
+		const { resolveBubbleButtons } = createTableHandleActions(() => stringy);
+		expect(resolveBubbleButtons(stringy, ROW)).toBeNull();
+	});
+});
+
+describe('resolveBubbleButtons reads the config it is GIVEN', () => {
+	// The signature claimed `(menus, handle)`; the gates read the injected getter
+	// instead. Both in-tree callers pass one object so nothing was observably wrong
+	// — which is precisely why it survived: the extraction's whole purpose was
+	// testability, and the one property that made it testable in isolation was false.
+	const handlesOff: EditorMenusConfig = {
+		...editorMenus,
+		table: { ...editorMenus.table, event: 'click' }
+	};
+	const enabled: EditorMenusConfig = {
+		...editorMenus,
+		table: { ...editorMenus.table, event: 'handle' }
+	};
+
+	it('a config that disables handles is judged by itself, not by the getter', () => {
+		// Getter says "on", argument says "off" → the argument wins, because the
+		// caller is about to render THIS config's rows.
+		const { resolveBubbleButtons } = createTableHandleActions(() => enabled);
+		expect(resolveBubbleButtons(handlesOff, ROW)).toBeNull();
+	});
+
+	it('a config that enables handles is judged by itself, not by the getter', () => {
+		// The mirror: getter says "off", argument says "on". Previously this
+		// returned null and the bubble stayed closed while the surface had already
+		// rendered handles for this very config.
+		const { resolveBubbleButtons } = createTableHandleActions(() => handlesOff);
+		expect(resolveBubbleButtons(enabled, ROW)).not.toBeNull();
+	});
+
+	it('reads its action list from the same config as its gates', () => {
+		// Enablement AND the row set have to come from one object. Here the getter's
+		// config carries a different band and the argument's does not, so a resolver
+		// that mixed them would answer with rows the argument never asked for.
+		const getterConfig: EditorMenusConfig = {
+			...enabled,
+			table: { ...editorMenus.table, event: 'handle', edit: ['deleteRow'] }
+		};
+		const argConfig: EditorMenusConfig = {
+			...enabled,
+			table: { ...editorMenus.table, event: 'handle', edit: ['addRowAfter'] }
+		};
+		const { resolveBubbleButtons } = createTableHandleActions(() => getterConfig);
+		const resolved = resolveBubbleButtons(argConfig, ROW);
+		expect(resolved?.band.map((a) => a.id)).toEqual(['addRowAfter']);
+	});
+
+	it('the zero-arg arms still read the getter', () => {
+		// `handlesEnabled()` is the component's own predicate, and its contract is
+		// "the current host config" — that behaviour must survive the parameter.
+		const on = createTableHandleActions(() => enabled);
+		const off = createTableHandleActions(() => handlesOff);
+		expect(on.handlesEnabled()).toBe(true);
+		expect(off.handlesEnabled()).toBe(false);
+		expect(on.handlesEnabled(handlesOff)).toBe(false);
+	});
+});

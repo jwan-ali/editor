@@ -52,6 +52,34 @@
 
 	// Navigation/replace buttons share one disabled state (no results).
 	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
+	/**
+	 * ONE expression for the counter's text AND its styling.
+	 *
+	 * These were separate derivations of the same question — "is there anything to
+	 * say?" — and they disagreed. The text distinguished four states (hits /
+	 * no-results-for-what-you-typed / idle / pattern-error) while the class knew
+	 * only `findTotal === 0`, so the empty counter carried `.ed-miss` — amber,
+	 * medium weight — in exactly the two states the text expression had gone to
+	 * the trouble of leaving silent.
+	 *
+	 * Invisible today only because the span happens to be EMPTY in both, and it
+	 * was invisible precisely because the rendering agrees today: a future
+	 * non-empty idle state would ship amber styling on a counter that reports
+	 * nothing. One expression makes that unreachable rather than merely absent,
+	 * and `countIsMiss` below reads it rather than re-deriving "which state".
+	 */
+	const countLabel = $derived(
+		find.findPatternError
+			? ''
+			: find.findTotal > 0
+				? `${find.findIndex + 1}/${find.findTotal}`
+				: find.findTerm
+					? 'No results'
+					: ''
+	);
+	// Reads the label rather than the state, so the two answers cannot diverge:
+	// if the message changes, the styling follows it in the same expression.
+	const countIsMiss = $derived(countLabel === 'No results');
 	// The icon-button chrome, named once: four copies is four chances to differ.
 	const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost';
 
@@ -204,14 +232,8 @@
 		     string rather than a `class:ed-miss` directive on this tag. -->
 		<LiveRegion
 			srOnly={false}
-			class="ed-count{find.findTotal === 0 ? ' ed-miss' : ''}"
-			message={find.findPatternError
-				? ''
-				: find.findTotal > 0
-					? `${find.findIndex + 1}/${find.findTotal}`
-					: find.findTerm
-						? 'No results'
-						: ''}
+			class="ed-count{countIsMiss ? ' ed-miss' : ''}"
+			message={countLabel}
 		/>
 	</div>
 	<!-- No id (two editors on one page could co-mount): announced via its own

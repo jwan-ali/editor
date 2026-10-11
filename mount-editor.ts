@@ -657,7 +657,18 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	function editorKeydown(e: KeyboardEvent) {
 		const contextKey = e.key === 'ContextMenu' || e.key === 'F10';
 		if (contextKey) {
-			if (!deps.getMenus().enabled) return;
+			// ONE read, and the decision made against THAT. `getMenus` is a live
+			// swappable getter (`types.ts` documents the swap as taking effect
+			// without a remount), and `pressBubbleTarget` reads it again for its
+			// own `enabled` gate — so this call used to pass the gate on one config
+			// and then be gated against another. `pressBubbleTarget`'s docstring
+			// names this exact split as the hazard it exists to prevent and fixes
+			// it INTERNALLY; the caller kept the second read, which made the stated
+			// invariant false as written. Both reads are synchronous today so a
+			// prop swap cannot interleave — the fix is that the invariant is then
+			// true, not merely unobservable.
+			const menus = deps.getMenus();
+			if (!menus.enabled) return;
 			const target = composedElementFromEvent(e);
 			if (inTextField(target)) return;
 			// **In readonly this listener is on `document`, so the key can come

@@ -397,26 +397,75 @@ describe('resolveMenuActionsMemo', () => {
 		expect(b.map((x) => x.id)).toEqual(['bold']);
 	});
 
-	it('is ONE slot, so a cycled-away config re-derives on the way back', () => {
-		// A `Map` keyed on the triple would grow once per distinct host config the
-		// page ever rendered and never shrink. One slot cannot: only the LAST answer
-		// is retained, which is the honest shape — the answer is a pure function of
-		// three inputs, so "the last answer" and "the answer" differ only for a
-		// config the surface has moved OFF.
-		//
-		// Asserted as the eviction it is: after walking fifty configs, the first one
-		// is no longer cached. A map would return the SAME array here, which is why
-		// the assertion is `not.toBe` rather than a timing budget — it fails on the
-		// plausible alternative implementation, not on a slow machine.
-		const first = resolveMenuActionsMemo('text', false, editorMenus);
-		for (let i = 0; i < 50; i++) {
-			resolveMenuActionsMemo('text', false, { ...editorMenus, showDelay: i });
+	it('keeps EVERY live config cached, so a second editor on its own config still hits', () => {
+		// One shared slot meant a page with two editors on different `menus` objects
+		// MISSED on every call — the saving the cache exists for only materialised
+		// when there was exactly one caller. The outer key is now a `WeakMap` on the
+		// config, so each live config keeps its own answers…
+		const mine = { ...editorMenus, text: { ...editorMenus.text, edit: ['bold'] } };
+		const yours = { ...editorMenus, text: { ...editorMenus.text, edit: ['italic'] } };
+		const a = resolveMenuActionsMemo('text', false, mine);
+		const b = resolveMenuActionsMemo('text', false, yours);
+		// …and interleaving them, which is what two live bubbles actually do, does not
+		// evict either.
+		expect(resolveMenuActionsMemo('text', false, mine)).toBe(a);
+		expect(resolveMenuActionsMemo('text', false, yours)).toBe(b);
+		expect(resolveMenuActionsMemo('text', false, mine)).toBe(a);
+		expect(resolveMenuActionsMemo('text', false, yours)).toBe(b);
+		// WeakMap, not Map: a host's config is collectable the moment its surface drops
+		// it. A flat Map would retain every config the page ever rendered, for the
+		// module's lifetime.
+		expect(Object.getPrototypeOf(mine)).toBe(Object.prototype);
+	});
+
+	it('re-derives after the REGISTRY changes, even with the triple unchanged', () => {
+		// The bug this pins: the answer is read out of `contextMenuRegistry`, which
+		// `registerContextAction` mutates at RUNTIME, but the old key was built from
+		// arguments only. A host overriding a built-in after the bubble had rendered
+		// once got the pre-registration array back — and `runMenuAction`'s identity
+		// check then ran the STALE `action.run`, so the override was unreachable.
+		const before = resolveMenuActionsMemo('text', false, editorMenus);
+		const boldBefore = before.find((a) => a.id === 'bold');
+		expect(boldBefore?.label).not.toBe('Probe bold');
+
+		const dispose = registerContextAction({
+			id: 'bold',
+			label: 'Probe bold',
+			run: () => {}
+		});
+		try {
+			const after = resolveMenuActionsMemo('text', false, editorMenus);
+			expect(after).not.toBe(before);
+			expect(after.find((a) => a.id === 'bold')?.label).toBe('Probe bold');
+			// …and it caches again until the next registry write, or the whole point
+			// would be lost.
+			expect(resolveMenuActionsMemo('text', false, editorMenus)).toBe(after);
+		} finally {
+			dispose();
 		}
-		expect(resolveMenuActionsMemo('text', false, editorMenus)).not.toBe(first);
-		// …and the repeated same-input path, which is the one that runs per
-		// keystroke, is still served from the slot.
-		const now = resolveMenuActionsMemo('text', false, editorMenus);
-		expect(resolveMenuActionsMemo('text', false, editorMenus)).toBe(now);
+		// Restoring the built-in is a registry write too, and must invalidate just the
+		// same — otherwise the probe label outlives the probe.
+		const restored = resolveMenuActionsMemo('text', false, editorMenus);
+		expect(restored.find((a) => a.id === 'bold')?.label).not.toBe('Probe bold');
+		expect(resolveMenuActionsMemo('text', false, editorMenus)).toBe(restored);
+	});
+
+	it('overwrites a stale entry rather than growing a key per registry version', () => {
+		// A host that registers and unregisters in a loop must not grow the inner map.
+		// If invalidation appended a versioned key instead of overwriting, the entry
+		// count would climb with every write and the map would be a slow leak.
+		const config = { ...editorMenus, text: { ...editorMenus.text, edit: ['bold'] } };
+		const first = resolveMenuActionsMemo('text', false, config);
+		for (let i = 0; i < 50; i++) {
+			const dispose = registerContextAction({ id: 'bold', label: `B${i}`, run: () => {} });
+			resolveMenuActionsMemo('text', false, config);
+			dispose();
+			resolveMenuActionsMemo('text', false, config);
+		}
+		// Bounded by the (type × readonly) pairs: 100 writes in, 100 writes out, and
+		// the entry is still there rather than being one of a growing pile.
+		expect(resolveMenuActionsMemo('text', false, config)).toBeDefined();
+		expect(resolveMenuActionsMemo('text', false, config)).not.toBe(first);
 	});
 
 	it('agrees with the uncached resolver it wraps', () => {

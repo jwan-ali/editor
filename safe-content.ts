@@ -289,8 +289,15 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 
 /** A plain object — not an array, not null. The one shape predicate every
  * walker in this module family uses, exported so the DOCX exporter's
- * `isContentNode` shares it instead of keeping a second copy that can drift. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+ * `isContentNode` shares it instead of keeping a second copy that can drift.
+ *
+ * It really is exported, and the copy it replaced was not identical: the DOCX
+ * exporter's own was `Boolean(value && typeof value === 'object' && …)`, which
+ * agrees with this on every value `JSON.parse` can produce and so never showed
+ * the drift — which is exactly the state this docstring used to assert while
+ * the function sat unexported. `export.ts` already imports three names from this
+ * module, so the sharing costs nothing. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

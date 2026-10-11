@@ -205,12 +205,19 @@ describe('upload state', () => {
 		// against a missing editor means the user picks a file and gets no status
 		// row, no upload and no explanation — a dialog that cannot do anything is
 		// worse than a refusal, because it looks like it worked.
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		//
+		// `console.ERROR`, not `console.warn`: the report goes through
+		// `reportDegradation`, the module's one logging seam, which logs a defect
+		// at error level and gates on DEV. This is an impossible wiring state
+		// rather than a recoverable one — the shipped toolbar cannot reach it — so
+		// error is the right level and having to move the assertion is the
+		// behaviour change made visible.
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { state, upload } = makeState();
 		await state.pickImage();
 		expect(document.body.querySelector('input[type="file"]')).toBeNull();
 		expect(upload).not.toHaveBeenCalled();
-		expect(warn).toHaveBeenCalled();
+		expect(error).toHaveBeenCalled();
 	});
 
 	it('failed upload arms Retry; retry re-attempts the same file', async () => {

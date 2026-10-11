@@ -101,42 +101,71 @@
 	 * kept for the `component` slot, where a single type is all the map can hold.
 	 */
 	type PanelProps = { panel: PanelState; withEditor: WithEditor };
-	type PanelSpec = {
-		component: Component<PanelProps>;
-		/** Reactive, because every one of these reads caret-tracked state. */
-		props: () => Record<string, unknown>;
-	};
+
+	/**
+	 * One entry, with the component and its props factory inferred from the SAME
+	 * `C` — so they cannot describe different components.
+	 *
+	 * The four `X as unknown as Component<PanelProps>` casts this replaces were
+	 * each erasing the link between `component` and `props`. Typing the `props`
+	 * RETURN against its component (the fix this file's header already prescribes)
+	 * checks the FACTORY, but nothing stopped an entry from pairing
+	 * `component: TableGrid` with a factory typed against `FindPanel`: both halves
+	 * were individually well-typed and jointly wrong. `PanelSwitch.test.ts` covers
+	 * "a well-typed wrong VALUE", but the type layer could not, and the casts are
+	 * what made it so.
+	 *
+	 * Passing the component through a generic ties them: `props` is checked
+	 * against `ComponentProps<C>` where `C` is the very component stored beside it,
+	 * so a swap is TS2345 at the `panel(` call rather than a runtime panel missing
+	 * a prop it reads on first render.
+	 *
+	 * `satisfies` below then checks the map as a whole — every `MenuId` that is not
+	 * a palette and not `link` has an entry — which is the invariant the
+	 * subtraction in `StaticPanelId` cannot express.
+	 */
+	// `panelEntry`, not `panel`: this file has a `panel` PROP (the state store)
+	// that the template reads twenty times, and shadowing it with a local function
+	// silently retargeted every one of those reads at the helper.
+	// The constraint is `Component<any>`, not `Component<PanelProps>`: Svelte's
+	// `Component<P>` is contravariant in `P`, so a `PanelProps` bound would reject
+	// every real component (each takes MORE than `panel` + `withEditor`). `any` here
+	// admits the component; the CHECK that matters is the `props` return, which is
+	// resolved from the same `C` — so the two halves cannot describe different
+	// components.
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	function panelEntry<C extends Component<any>>(
+		component: C,
+		props: () => Omit<ComponentProps<C>, keyof PanelProps>
+	) {
+		return { component, props };
+	}
 
 	const STATIC_PANELS = {
-		blockType: {
-			component: MenuPanel as unknown as Component<PanelProps>,
-			props: (): Omit<ComponentProps<typeof MenuPanel>, 'panel' | 'withEditor'> => ({
-				items: toolbar.blockTypeItems,
-				activeKey: toolbar.tb.blockType,
-				label: 'Block type'
-			})
-		},
-		align: {
-			component: MenuPanel as unknown as Component<PanelProps>,
-			props: (): Omit<ComponentProps<typeof MenuPanel>, 'panel' | 'withEditor'> => ({
-				items: toolbar.alignItems,
-				activeKey: toolbar.tb.align,
-				label: 'Align'
-			})
-		},
-		find: {
-			component: FindPanel as unknown as Component<PanelProps>,
-			props: (): Omit<ComponentProps<typeof FindPanel>, 'panel'> => ({
-				find,
-				readonly,
-				closeFindBar: find.close
-			})
-		},
-		table: {
-			component: TableGrid as unknown as Component<PanelProps>,
-			props: (): Omit<ComponentProps<typeof TableGrid>, 'panel'> => ({ grid: tableGrid })
-		}
-	} satisfies Record<Exclude<MenuId, PaletteId | 'link'>, PanelSpec>;
+		blockType: panelEntry(MenuPanel, () => ({
+			items: toolbar.blockTypeItems,
+			activeKey: toolbar.tb.blockType,
+			label: 'Block type'
+		})),
+		align: panelEntry(MenuPanel, () => ({
+			items: toolbar.alignItems,
+			activeKey: toolbar.tb.align,
+			label: 'Align'
+		})),
+		find: panelEntry(FindPanel, () => ({
+			find,
+			readonly,
+			closeFindBar: find.close
+		})),
+		table: panelEntry(TableGrid, () => ({ grid: tableGrid }))
+		// `unknown` as the value type, deliberately: Svelte's `Component<P>` is
+		// CONTRAVARIANT in `P`, so a constraint naming `Component<PanelProps>` would
+		// reject every entry (each takes MORE than `panel` + `withEditor`) and put the
+		// erasure back where it started. What `Record` contributes here is KEY
+		// completeness — "a `MenuId` with no entry is a compile error", which is the
+		// invariant `StaticPanelId`'s subtraction cannot express. Each entry's own
+		// shape is checked by `panelEntry`'s signature, where the component is known.
+	} satisfies Record<Exclude<MenuId, PaletteId | 'link'>, unknown>;
 
 	/**
 	 * The `MenuId` this component can dispatch, derived from the MAP rather than
@@ -158,10 +187,35 @@
 	// One `$derived` for the whole map, so dispatching a panel does not
 	// invalidate four unrelated records, and a caret move re-reads the props of
 	// the open panel only.
+	//
+	// The cast is at the DISPATCH, not at the entries. `STATIC_PANELS` holds four
+	// different components with four different prop sets, so rendering
+	// `resolved.spec.component` means handing Svelte a union — and it demands the
+	// intersection of their props, which no single one of them satisfies. That is a
+	// real limit of a dynamic component, not something the entry types can fix, and
+	// it is the ONE place in this file where the component and its props are no
+	// longer linked by the compiler. Putting it here rather than four times inside
+	// the map is the difference between one documented erasure and four invisible
+	// ones: the entries above stay exactly as checked as `PanelProps` allows.
+	type DispatchedPanel = {
+		component: Component<PanelProps>;
+		props: () => Record<string, unknown>;
+	};
+
 	const resolved = $derived.by(() => {
 		const id = panel.openMenu;
 		const key = staticPanelFor(id);
-		return key ? { id: key, spec: STATIC_PANELS[key], props: STATIC_PANELS[key].props() } : null;
+		if (!key) return null;
+		const entry = STATIC_PANELS[key];
+		return {
+			id: key,
+			// `unknown` first, because the two sides are provably incomparable: a
+			// component taking `{ panel, grid, … }` is not a `Component<{ panel }>`
+			// under contravariance. That incomparability IS the reason the erasure is
+			// needed, so it is asserted rather than silenced.
+			spec: entry as unknown as DispatchedPanel,
+			props: entry.props()
+		};
 	});
 </script>
 

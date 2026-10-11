@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
+	import type { ContextMenuAction } from '../editor-menus';
 
 	// The `.ed-cmb` toggle button shared by BOTH floating surfaces — the
 	// selection/link/image bubble (`ContextBubble`) and the table handle bubble
@@ -41,7 +42,7 @@
 		class: className = 'ed-cmb',
 		onclick
 	}: {
-		action: { id: string; label: string; danger?: boolean; icon?: Component };
+		action: Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>;
 		/**
 		 * Accessible name. Both callers pass `action.label`, but it stays a
 		 * separate prop because the copy-confirmation contract needs the name to

@@ -373,10 +373,10 @@ describe('assertDocxEntryCountFromTrailer', () => {
 	 * Trailer whose 16-bit field is saturated, backed by a real zip64 EOCD64.
 	 *
 	 * Laid out in FILE order, which is what the reader assumes: the zip64 EOCD64
-	 * record, then its locator, then the EOCD — and the EOCD must be the LAST 22
-	 * bytes, because that is where the reader looks for it. The first version of
-	 * this fixture put the EOCD at the front, which is a buffer the reader
-	 * correctly refuses.
+	 * record, then its locator, then the EOCD. The EOCD here sits at the very end
+	 * because this fixture declares no archive comment; with a comment the reader
+	 * still finds it, one `findEocdOffset` scan earlier — see the comment fixture
+	 * below.
 	 */
 	function zip64Trailer(wideCount: bigint, locatorTarget = 0): Buffer {
 		const ZIP64_EOCD_SIZE = 56;
@@ -394,6 +394,70 @@ describe('assertDocxEntryCountFromTrailer', () => {
 		b.writeUInt16LE(0xffff, eocd + 10);
 		return b;
 	}
+
+	/** `trailer(count)` followed by an APPNOTE 4.3.16 archive COMMENT of
+	 * `comment.length` bytes. Every field that makes a record real is preserved:
+	 * the comment length is written into the record's own last two bytes, which is
+	 * exactly the relation `findEocdOffset` verifies. */
+	function trailerWithComment(count: number, comment: string): Buffer {
+		const b = Buffer.concat([trailer(count), Buffer.from(comment, 'utf8')]);
+		b.writeUInt16LE(Buffer.byteLength(comment, 'utf8'), 20);
+		return b;
+	}
+
+	it('finds the EOCD behind an archive COMMENT', () => {
+		// APPNOTE 4.3.16 permits up to 65535 bytes of comment AFTER the EOCD, so a
+		// valid .docx that carries one does not have its EOCD in the last 22 bytes.
+		// Reading `length - 22` there hit comment bytes, the signature check failed,
+		// and the guard rejected the file with its own "not a readable ZIP archive"
+		// message — blaming the user's document for the offset assumption.
+		expect(() =>
+			assertDocxEntryCountFromTrailer(trailerWithComment(9_999, 'made by Word'), 10_000)
+		).not.toThrow();
+		expect(() =>
+			assertDocxEntryCountFromTrailer(trailerWithComment(10_001, 'made by Word'), 10_000)
+		).toThrow(/too many entries/);
+		// The extreme the spec allows, and a multi-byte comment so the length field
+		// is exercised as BYTES rather than characters.
+		expect(() =>
+			assertDocxEntryCountFromTrailer(trailerWithComment(1, 'é'.repeat(32_767)), 10_000)
+		).not.toThrow();
+		// A record beyond the window the spec allows is not something the scan can
+		// reach, and its 16-bit length field cannot account for the bytes after it —
+		// so it stays rejected rather than being read as a trailer the guard cannot
+		// vouch for. Built directly: the helper cannot express it, because writing a
+		// 70000-byte comment length into a 16-bit field is itself the error.
+		const unreachable = Buffer.concat([trailer(1), Buffer.alloc(70_000, 0x78)]);
+		expect(() => assertDocxEntryCountFromTrailer(unreachable, 10_000)).toThrow(
+			/not a readable ZIP/
+		);
+	});
+
+	it('does not mistake an EOCD SIGNATURE inside comment bytes for the record', () => {
+		// `PK\x05\x06` occurs in compressed entry data and in arbitrary comments all
+		// the time. A signature-only scan, first match wins, would read a forged
+		// record; a last-match-wins scan would too. The comment-length equality is
+		// what disambiguates: only the real record's length field accounts for the
+		// rest of the buffer exactly.
+		const decoy = Buffer.from([0x50, 0x4b, 0x05, 0x06, 0x00, 0x00]);
+		const comment = `${decoy.toString('latin1')}decoy`;
+		expect(() =>
+			assertDocxEntryCountFromTrailer(trailerWithComment(9_999, comment), 10_000)
+		).not.toThrow();
+		// A decoy that also over-counts must not be reachable, and the real count
+		// must still decide.
+		const overCounting = Buffer.concat([
+			Buffer.from([0x50, 0x4b, 0x05, 0x06]),
+			Buffer.from([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
+			Buffer.from([0x9f, 0x27]) // 10 000 + 1, little-endian
+		]);
+		expect(() =>
+			assertDocxEntryCountFromTrailer(
+				trailerWithComment(9_999, overCounting.toString('latin1')),
+				10_000
+			)
+		).not.toThrow();
+	});
 
 	it('accepts a count under the cap and rejects one over it', () => {
 		expect(() => assertDocxEntryCountFromTrailer(trailer(9_999), 10_000)).not.toThrow();

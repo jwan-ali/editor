@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
+import { tick } from 'svelte';
 import { createFindState, FIND_DEBOUNCE_MS } from './find.svelte';
 import { createPanelState } from './panel.svelte';
 import { replaceAllMessage } from '../constants';
@@ -1060,6 +1061,69 @@ describe('find bar lifecycle', () => {
 		panel.toggleMenu('color', el);
 		expect(panel.openMenu).toBe('color');
 		expect(s.findTerm).toBe('');
+	});
+
+	it('a host with NO panel still gets the input focused', async () => {
+		// `getPanel` is OPTIONAL — "a host that drives the bar itself (tests, a
+		// custom shell)" — and defaults to `() => null`. The focus gate read
+		// `getPanel()?.openMenu !== 'find'`, so for exactly that configuration
+		// `null?.openMenu` is `undefined`, `undefined !== 'find'`, and the input was
+		// never focused. The gate exists to suppress focus after a DISPLACEMENT, so
+		// it should ask "did anything take the slot?", not "does something own it?".
+		const ed = mockSelectableEditor('hello world');
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		const input = document.createElement('input');
+		document.body.append(input);
+		s.findInput = input;
+		try {
+			// The host drives the bar itself, so it fires the hook itself rather
+			// than going through a `PanelState`. It has no slot to report, which is
+			// exactly what the default says.
+			s.panelHooks.onOpen('find');
+			// Two flushes: `onOpen` fires the hook FORGET, and the hook's own
+			// `await tick()` has to resolve before the focus it guards lands.
+			await tick();
+			await tick();
+			expect(document.activeElement).toBe(input);
+		} finally {
+			input.remove();
+			s.destroy();
+		}
+	});
+
+	it('still refuses focus when the slot moved to another panel', async () => {
+		// The half that must keep working: this is the DISPLACEMENT the gate was
+		// written for, and dropping it would focus an input the user has already
+		// navigated away from.
+		const ed = mockSelectableEditor('hello world');
+		const panel = createPanelState({ getReadonly: () => false });
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false,
+			getPanel: () => panel
+		});
+		panel.setPanelHooks(s.panelHooks);
+		const input = document.createElement('input');
+		document.body.append(input);
+		s.findInput = input;
+		try {
+			panel.toggleMenu('find', document.createElement('button'));
+			// Something else takes the slot in the frame `afterOpened` is awaiting.
+			panel.toggleMenu('color', document.createElement('button'));
+			await tick();
+			await tick();
+			expect(panel.openMenu).toBe('color');
+			expect(document.activeElement).not.toBe(input);
+		} finally {
+			input.remove();
+			s.destroy();
+			panel.destroy();
+		}
 	});
 
 	it('open() seeds the selection into the term and searches immediately', () => {

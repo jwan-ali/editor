@@ -14,7 +14,7 @@ import type { JSONContent } from '@tiptap/core';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { MAX_IMAGE_BYTES, oversizeMessage } from '../../constants';
-import { MAX_CONTENT_WALK_DEPTH, SAFE_DATA_IMAGE_RE, emptyDoc } from '../../safe-content';
+import { MAX_CONTENT_WALK_DEPTH, SAFE_DATA_IMAGE_RE, emptyDoc, isRecord } from '../../safe-content';
 import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from './convert';
 import { DEFAULT_UPLOADS_DIR, LOCAL_UPLOAD_PREFIX } from './uploads';
 
@@ -72,12 +72,28 @@ async function inlineLocalExportImages(
 		if (!name) {
 			attrs.src = '';
 		} else {
+			// `undefined` means "not looked at yet"; `null` is a CACHED negative
+			// (missing, wrong magic bytes, or over the per-image cap). One `get`
+			// distinguishes the two by identity — the `has()` + `get()` pair it
+			// replaces could only ever agree.
 			let cached = budget.cache.get(name);
-			if (!budget.cache.has(name)) {
-				if (budget.count >= MAX_DOCX_IMAGES || budget.bytes >= MAX_DOCX_IMAGE_BYTES) {
+			if (cached === undefined) {
+				// The probe budget, NOT `budget.count`. `count` counts EMBEDDED
+				// images, so it only advances on success: a document whose local
+				// uploads are all missing — exactly the "host rewires `uploadsDir`"
+				// case `uploads.ts` documents — advanced it zero times, and this
+				// guard degenerated to one sequential `open()` per distinct name.
+				// Against `MAX_PAGE_CONTENT_BYTES` that is ~125k syscalls for one
+				// export, and `cache` grew one entry per name besides.
+				//
+				// Past the cap the name is not cached at all: caching a negative we
+				// will never read is the unbounded half of the same bug, and a
+				// second reference to the name re-takes this branch and returns
+				// `null` without touching the disk.
+				if (budget.probes >= MAX_DOCX_IMAGES || budget.bytes >= MAX_DOCX_IMAGE_BYTES) {
 					cached = null;
-					budget.cache.set(name, null);
 				} else {
+					budget.probes++;
 					try {
 						const bytes = await readFile(resolve(uploadsDir, name));
 						const actualMime = exportImageMime(name, bytes);
@@ -132,10 +148,6 @@ async function inlineLocalExportImages(
 		...(Object.keys(attrs).length ? { attrs } : {}),
 		...(content.length ? { content } : {})
 	} as JSONContent;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
 /**
@@ -251,7 +263,13 @@ export const MAX_DOCX_EXPORT_BYTES = 100 * 1024 * 1024;
 type CachedExportImage = { src: string; bytes: number };
 
 type ExportImageBudget = {
+	/** Resolved or known-unavailable, keyed by upload name. Bounded by
+	 * `MAX_DOCX_IMAGES` — a name past the probe cap is never added. */
 	cache: Map<string, CachedExportImage | null>;
+	/** Distinct names READ from disk this export. Advances on ATTEMPT, which is
+	 * what bounds the I/O; `count` below advances on SUCCESS, which is what
+	 * bounds the embedded bytes. Two counters because those are two questions. */
+	probes: number;
 	count: number;
 	bytes: number;
 };
@@ -264,7 +282,7 @@ export async function pageContentToDocx(
 	const doc = await inlineLocalExportImages(
 		sanitizeExportImages(safeParseContent(content)),
 		uploadsDir,
-		{ cache: new Map(), count: 0, bytes: 0 }
+		{ cache: new Map(), probes: 0, count: 0, bytes: 0 }
 	);
 
 	const html = await docToHtml(doc);

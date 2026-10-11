@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
-	import type { Component } from 'svelte';
+	import type { ContextMenuAction } from '../editor-menus';
 	import TipWrap from './TipWrap.svelte';
 
 	/**
@@ -40,10 +40,14 @@
 	}: {
 		href: string;
 		safe: boolean;
-		actions: readonly { id: string; label: string; danger?: boolean; icon?: Component }[];
+		actions: readonly Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>[];
 		disabled: (id: string) => boolean;
 		copied: (id: string) => boolean;
-		onaction: (action: { id: string; label: string; danger?: boolean }) => void;
+		/** The full action, not a narrowed copy: this callback feeds `ContextBubble`'s
+		 * dispatch, and narrowing here dropped `icon` from a parameter whose only job
+		 * is to hand the action back.
+		 */
+		onaction: (action: ContextMenuAction) => void;
 	} = $props();
 </script>
 
@@ -65,12 +69,16 @@
 	</div>
 	<div class="ed-linkcard-actions">
 		{#each actions as action (action.id)}
-			<!-- PER ACTION. Reading `isActionDisabled('open')` here does not
-			     reference `action` at all — so it is loop-invariant and every button on
-			     the card inherits it, disabling `editLink` and `removeLink` (the
-			     only in-place ways to fix or delete an unsafe link) and giving all
-			     four the same tip. Same predicate as the click guard, so the
-			     attribute and the guard cannot disagree. -->
+			<!-- PER ACTION, and the id is what makes it so: `disabled(action.id)` reads
+			     `action`, where a bare `isActionDisabled('open')` would be
+			     loop-invariant — every button on the card inheriting one predicate,
+			     which disabled `editLink` and `removeLink` (the only in-place ways
+			     to fix or delete an unsafe link) and gave all four the same tip.
+			     `docs/details/editor-audit-lessons.md` §3 records that defect; this
+			     comment is here so the expression is not "simplified" back into it.
+
+			     Same predicate as the click guard below, so the attribute and the
+			     guard cannot disagree. -->
 			{@const actionDisabled = disabled(action.id)}
 			{@const cardTip = actionDisabled ? 'Unsafe link — not opened' : action.label}
 			<TipWrap tip={cardTip} disabled={actionDisabled} label={action.label}>

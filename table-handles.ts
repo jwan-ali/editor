@@ -210,8 +210,16 @@ export function cellAtLogicalColumn(
 	column: number,
 	rowIndex?: number
 ): HTMLTableCellElement | null {
-	const index = rowIndex ?? Array.prototype.indexOf.call(row.closest('table')?.rows ?? [], row);
-	const occupied = occupiedColumnsBeforeRow(row.closest('table'), row, index);
+	// ONE `closest('table')`, and one "no table" answer. These were two calls,
+	// and they disagreed: the first fell back to `[]`, the second to `null`. That
+	// is the exact shape `occupiedColumnsBeforeRow`'s own docstring argues
+	// against — "a re-derived table is a second, independent answer to which table
+	// are we resolving columns against" — so the local is not tidiness, it is the
+	// invariant. `row.closest` walks ancestors, so calling it twice for one
+	// question is also the more expensive spelling.
+	const table = row.closest('table');
+	const index = rowIndex ?? Array.prototype.indexOf.call(table?.rows ?? [], row);
+	const occupied = occupiedColumnsBeforeRow(table, row, index);
 	let currentColumn = 0;
 	for (const cell of row.cells) {
 		while (occupied.has(currentColumn)) currentColumn++;
@@ -512,29 +520,34 @@ export function computeHandles(
 	cell: CellGeometry,
 	tableRect: DOMRect
 ): HandlePosition[] {
-	const next: HandlePosition[] = [
-		{
-			side: 'row',
-			index: cell.row,
-			x: tableRect.left,
-			// `rectMidY`, not `cell.rect.top + cell.rect.height / 2` inlined: the
-			// module-wide fence for "what is this rect's midpoint" bans three
-			// spellings and its own non-vacuity test asserts those three — so the
-			// fourth shape, `top + height / 2`, matched none of the arms, the fence
-			// walked this file, and reported zero offenders while this line was
-			// live. `rectMidY` takes the EDGE pair, and a `CellGeometry.rect` is a
-			// full `DOMRect`, so `top`/`bottom` are both present.
-			y: rectMidY(cell.rect.top, cell.rect.bottom),
-			horizontal: true
-		},
-		{
-			side: 'column',
-			index: cell.col,
-			x: rectMidX(cell.rect),
-			y: tableRect.top,
-			horizontal: false
-		}
-	];
+	// Destructured, not indexed. The four `next[0]!` / `next[1]!` assertions below
+	// stood in for structure — they silenced a real narrowing question ("is a
+	// third handle possible?") with a non-null assertion rather than an answer,
+	// against an array literal that was built three lines above and could not
+	// change length. Naming the two halves answers the question by construction:
+	// the row handle and the column handle are the two, and the type says so.
+	const rowHandle: HandlePosition = {
+		side: 'row',
+		index: cell.row,
+		x: tableRect.left,
+		// `rectMidY`, not `cell.rect.top + cell.rect.height / 2` inlined: the
+		// module-wide fence for "what is this rect's midpoint" bans three
+		// spellings and its own non-vacuity test asserts those three — so the
+		// fourth shape, `top + height / 2`, matched none of the arms, the fence
+		// walked this file, and reported zero offenders while this line was
+		// live. `rectMidY` takes the EDGE pair, and a `CellGeometry.rect` is a
+		// full `DOMRect`, so `top`/`bottom` are both present.
+		y: rectMidY(cell.rect.top, cell.rect.bottom),
+		horizontal: true
+	};
+	const colHandle: HandlePosition = {
+		side: 'column',
+		index: cell.col,
+		x: rectMidX(cell.rect),
+		y: tableRect.top,
+		horizontal: false
+	};
+	const next: HandlePosition[] = [rowHandle, colHandle];
 	// Order-independent: look up by side so any prev order/length still
 	// hits the hysteresis fast path instead of thrashing.
 	const prevRow = prev.find((h) => h.side === 'row');
@@ -567,10 +580,10 @@ export function computeHandles(
 		prevRow?.index === cell.row &&
 		prevCol?.index === cell.col &&
 		prev.length === 2 &&
-		prevRow.x === next[0]!.x &&
-		prevRow.y === next[0]!.y &&
-		prevCol.x === next[1]!.x &&
-		prevCol.y === next[1]!.y
+		prevRow.x === rowHandle.x &&
+		prevRow.y === rowHandle.y &&
+		prevCol.x === colHandle.x &&
+		prevCol.y === colHandle.y
 	)
 		return prev;
 	return next;

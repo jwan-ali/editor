@@ -33,7 +33,7 @@ import { createHoverTracker } from './hover';
 import { createCaretTick } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
 import { fireAndForget } from './defer';
-import { createLatch, createTimeout } from './defer';
+import { createLatch, createTimeout, reportDegradation } from './defer';
 
 /** The identity half of a {@link ContextMenuTarget} — the fields that decide
  * whether two targets are the SAME bubble. Exported because the selection
@@ -248,9 +248,7 @@ export function createContextMenuState(opts: {
 			// Recoverable by design — the seeds stay as they were opened and the
 			// form still opens — but named, because the alternative is a form whose
 			// URL silently differs from the mark it was seeded from.
-			if (import.meta.env.DEV) {
-				console.warn('Editor: link mark read failed — link form seeds unchanged.', error);
-			}
+			reportDegradation('link mark read failed — link form seeds unchanged.', error);
 			return '';
 		}
 	}
@@ -350,6 +348,34 @@ export function createContextMenuState(opts: {
 	// reset below is what clears the stale flag that would otherwise gate
 	// refreshContextMenu forever.
 	//
+	/**
+	 * The funnel's THREE before-the-write predicates, read together and in one
+	 * place.
+	 *
+	 * `setMenu` reads `noPriorBubble` and `replacesTarget` before `contextMenu =
+	 * menu` and needs both afterwards, sixty lines down. `repositionTextBubble`
+	 * needed the same capture for the same reason and wrote it out a second time.
+	 * Statement ORDER is the only thing enforcing the rule, so the failure mode is
+	 * a silently inverted boolean rather than a type error — the predicates invert
+	 * cleanly, so nothing would ever complain.
+	 *
+	 * One function makes the rule unrepresentable instead of remembered, and the
+	 * name says what the block of values IS, so a caller reads `funnel.` rather
+	 * than re-deriving the conditions from the module's current state.
+	 */
+	function captureFunnelState(next: ContextMenuTarget | null): {
+		noPriorBubble: boolean;
+		replacesTarget: boolean;
+		formTakesOver: boolean;
+	} {
+		const noPriorBubble = contextMenu === null;
+		return {
+			noPriorBubble,
+			replacesTarget: next !== null && !noPriorBubble && !sameContextTarget(next, contextMenu!),
+			formTakesOver: next !== null && noPriorBubble && (contextLinkOpen || contextImageAltOpen)
+		};
+	}
+
 	function setMenu(menu: ContextMenuTarget | null) {
 		// Teardown latch, and it belongs on the FUNNEL rather than on each
 		// opener: `announce` and `focusContextMenu` already carry one, but every
@@ -366,10 +392,8 @@ export function createContextMenuState(opts: {
 		// Both predicates are read BEFORE the write below, or they are
 		// unreachable: `contextMenu = menu` a few lines on makes
 		// `contextMenu === null` false for every non-null `menu`.
-		const noPriorBubble = contextMenu === null;
-		const replacesTarget =
-			menu !== null && contextMenu !== null && !sameContextTarget(menu, contextMenu);
-		if (replacesTarget) {
+		const funnel = captureFunnelState(menu);
+		if (funnel.replacesTarget) {
 			hover.clearTimers();
 			keepOpenForKeyboardFocus = false;
 			closeSubordinateForms();
@@ -449,9 +473,8 @@ export function createContextMenuState(opts: {
 		// special case: the `image` arm was only correct by accident, since
 		// `contextImageAltOpen` cannot be true without a prior menu — which is an
 		// argument this comment never made and a reader could not have supplied.
-		const formTakesOver =
-			menu !== null && noPriorBubble && (contextLinkOpen || contextImageAltOpen);
-		if (!menu || replacesTarget || formTakesOver) {
+		const formTakesOver = menu !== null && funnel.formTakesOver;
+		if (!menu || funnel.replacesTarget || formTakesOver) {
 			closeSubordinateForms();
 		}
 	}
@@ -767,11 +790,14 @@ export function createContextMenuState(opts: {
 	 * frames produce an identical shape, so they paid all of that for nothing.
 	 * The rendered position is unaffected: below the epsilon the two values are
 	 * already within a half-pixel of each other. */
-	function movedTo(next: { x: number; y: number; below: boolean }): boolean {
+	function movedTo(
+		prev: { x: number; y: number; below: boolean },
+		next: { x: number; y: number; below: boolean }
+	): boolean {
 		return (
-			Math.abs(next.x - contextMenu!.x) > REPOSITION_EPSILON_PX ||
-			Math.abs(next.y - contextMenu!.y) > REPOSITION_EPSILON_PX ||
-			next.below !== contextMenu!.below
+			Math.abs(next.x - prev.x) > REPOSITION_EPSILON_PX ||
+			Math.abs(next.y - prev.y) > REPOSITION_EPSILON_PX ||
+			next.below !== prev.below
 		);
 	}
 
@@ -799,8 +825,9 @@ export function createContextMenuState(opts: {
 			// was opened with, and re-reading a detached anchor is the case the
 			// `isDetached` guard two lines above already excluded.
 			const href = syncHrefFromAnchor(activeContextEl, contextMenu.href);
-			const next = { ...placeAtAnchor(rect, contextMenu), href };
-			if (!movedTo(next)) return;
+			const prev = contextMenu;
+			const next = { ...placeAtAnchor(rect, prev), href };
+			if (!movedTo(prev, next)) return;
 			setMenu(next);
 			return;
 		}
@@ -835,10 +862,21 @@ export function createContextMenuState(opts: {
 			setMenu(null);
 			return;
 		}
-		const next = placeAtSelectionGeometry(geometry, contextMenu!);
 		// Capture the OLD identity before the funnel write, same ordering
-		// rule `setMenu` documents for its own predicates.
-		if (!movedTo(next)) return;
+		// rule `setMenu` documents for its own predicates. `movedTo` takes both
+		// sides as arguments rather than reading `contextMenu` itself: it used to
+		// close over module state and assert `contextMenu!` three times, which
+		// meant the comparison's second operand was invisible at the call site and
+		// the function could only be exercised with a live menu mounted.
+		//
+		// The guard replaces that assertion. `repositionContextMenu` has already
+		// returned on a null menu, so this is unreachable — but "unreachable" was
+		// exactly what the `!` asserted, and a checked read costs nothing next to
+		// `readSelectionGeometry`'s `nodesBetween` walk above.
+		const prev = contextMenu;
+		if (!prev) return;
+		const next = placeAtSelectionGeometry(geometry, prev);
+		if (!movedTo(prev, next)) return;
 		setMenu(next);
 	}
 
@@ -1030,7 +1068,7 @@ export function createContextMenuState(opts: {
 				result = action.run?.({ editor, ...ctx });
 			}
 		} catch (error) {
-			console.error(contextActionFailedMessage(action.id), error);
+			reportDegradation(contextActionFailedMessage(action.id), error);
 			return false;
 		}
 		const finish = (ok: boolean) => {

@@ -1,11 +1,14 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import SlashCommandList from './SlashCommandList.svelte';
 import { slashCommands } from './slash-command.svelte';
 import type { SlashCommandPopupState } from './slash-command.svelte';
+import { blankSourceComments } from './fence-blank';
 
 function mountList(items: SlashCommandPopupState['items']) {
 	// Plain object (not $state — runes don't transform in .test.ts): the
@@ -221,5 +224,56 @@ describe('SlashCommandList', () => {
 			await unmount(instance);
 			document.body.replaceChildren();
 		}
+	});
+});
+
+/**
+ * The portalled slash popup must render in the HOST's typeface.
+ *
+ * `slash-command.svelte.ts` mounts the popup on `document.body` under
+ * `.sc-portal` — deliberately, so the chrome does not have to cross the portal
+ * boundary. That also puts it outside `.tiptap-wrap`, which is where the
+ * module's button preflight reset lives
+ * (`.tiptap-wrap :where(button) { font: inherit }`, `editor-chrome.css`), and
+ * `tokens.css` sets no `font-family` on `.sc-pop` / `.sc-portal`.
+ *
+ * So without an explicit reset on the row itself, every command in the `/`
+ * palette rendered in the UA default `<button>` typeface (Arial/Helvetica) while
+ * `.ed-item`, `.ed-tbb`, `.ed-ftgl` and `.ed-cmb` — and the host page — rendered
+ * in the host's. The sibling body-portalled menu documents the identical fix and
+ * the ordering requirement; this is the second site that needed it.
+ */
+describe('the portalled rows carry their own font reset', () => {
+	// Comments are BLANKED first, not stripped around: the module's own rule is
+	// that a fence's reader is a fence, and a prose comment that happens to
+	// contain a brace (`{ font: inherit }`) silently truncates any regex reading
+	// the stylesheet below it. `blankSourceComments` is the shared helper for
+	// exactly this; see `fence-blank.ts`.
+	function rowStyleRules(): string {
+		return blankSourceComments(
+			readFileSync(resolve(process.cwd(), 'src/lib/editor/SlashCommandList.svelte'), 'utf8')
+		);
+	}
+
+	it('declares `font: inherit` on .sc-item, BEFORE the font-size that would undo it', () => {
+		const source = rowStyleRules();
+		// `.sc-item` has more than one rule — the `@media (pointer: coarse)`
+		// override is a second. The BASE rule is the one carrying the layout, so
+		// the test names it rather than taking whichever the regex finds first.
+		const base = [...source.matchAll(/\.sc-item\s*\{([^}]*)\}/g)]
+			.map((m) => m[1])
+			.find((body) => body.includes('display: flex'));
+		expect(base, 'the base .sc-item rule exists').toBeTruthy();
+		const block = base!;
+		expect(block, 'the row inherits the host typeface').toMatch(/font:\s*inherit/);
+
+		// The `font` SHORTHAND resets font-size to the inherited value, so it has
+		// to be declared first or the `--ed-fs-sm` line below it is dead. This is
+		// the ordering `editor-prose.css`'s `.code-lang-opt` calls out by name.
+		const fontAt = block!.indexOf('font: inherit');
+		const sizeAt = block!.indexOf('font-size:');
+		expect(fontAt, 'font: inherit precedes font-size').toBeGreaterThan(-1);
+		expect(sizeAt, 'font-size is declared at all').toBeGreaterThan(-1);
+		expect(fontAt, 'font: inherit comes FIRST').toBeLessThan(sizeAt);
 	});
 });
