@@ -601,7 +601,17 @@ export function resolveMenuActionsMemo(
 	const key = `${type}:${isReadonly}`;
 	const hit = byTarget.get(key);
 	if (hit && hit.version === registryVersion) return hit.actions;
-	const actions = resolveMenuActions(type, isReadonly, menus);
+	// FROZEN before it enters the cache. The memo hands the SAME array to every
+	// caller for a given `(menus, type, isReadonly)`, and `ContextBubble.svelte`
+	// binds the result straight into a `$derived` — so a consumer that sorted or
+	// pushed into it corrupted the cache for every other surface on the page, with
+	// no error and no way to trace it back here. `Object.freeze` is the cheap
+	// containment: a mutating consumer now throws in strict mode (every module in
+	// this repo) rather than silently rewriting another surface's menu, and the
+	// entries are frozen too because an action OBJECT was equally shareable.
+	const actions = Object.freeze(
+		resolveMenuActions(type, isReadonly, menus).map((a) => Object.freeze(a))
+	);
 	byTarget.set(key, { version: registryVersion, actions });
 	return actions;
 }
@@ -686,15 +696,13 @@ export function resolveMenuActions(
 		return actions;
 	}
 	const mode = isReadonly ? 'readonly' : 'edit';
-	// `Array.isArray`, not `!ids`. The `!ids` guard covered a MISSING list and
-	// nothing else, and the two ways it misses are both reachable from a plain-JS
-	// host config (which nothing type-checks): `edit: 'copy'` iterated CHARACTERS,
-	// emitting four bogus `unknown-action:` warnings for 'c'/'o'/'p'/'y' and an empty
-	// menu, and `edit: {}` threw a `TypeError` from inside the caller's `$derived` —
-	// blanking the menu, which is exactly what these guards exist to prevent. The
-	// existing comment already claimed the behaviour ("a host config missing a
-	// whole section (or a list) degrades to an empty menu instead of throwing"), so
-	// the cast was the gap rather than the claim.
+	// The `Array.isArray` guard — and the whole reason for it — lives in
+	// `sectionActionIds` above, which owns the answer for both resolvers of this
+	// config. This paragraph used to be a verbatim copy of that function's, which
+	// is the module's own doctrine applied to prose: a rule stated once in a
+	// comment and a second time at the call site is a rule that can drift, and a
+	// reader auditing `resolveMenuActions` was pointed at a guard that was not in
+	// it.
 	const ids = sectionActionIds(section, mode, type);
 	if (!ids) return actions;
 	for (const id of ids) {

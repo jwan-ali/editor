@@ -48,7 +48,11 @@ describe('hasSafeContentAttributes', () => {
 			{ type: 'doc', content: [{ type: 'paragraph', attrs: 'nope' }] },
 			{ type: 'doc', content: [{ type: 'text', text: 'x', marks: 'nope' }] },
 			{ type: 'doc', content: [{ type: 'text', text: 'x', marks: [null] }] },
-			{ type: 'doc', content: [{ type: 'text', text: 'x', marks: [{ type: 'link' }] }] },
+			// `{ type: 'link' }` with no `attrs` was in this list and is NOT
+			// malformed: `markAttrs` is `undefined`, `markAttrs?.href` is
+			// `undefined`, and an absent href is exactly what ProseMirror's
+			// `computeAttrs` materialises for a mark created without one. It is
+			// asserted as a benign shape below, next to the reason.
 			null,
 			undefined,
 			'not a document',
@@ -75,6 +79,25 @@ describe('hasSafeContentAttributes', () => {
 				content: [{ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: '/a' } }] }]
 			} as never)
 		).toBe(true);
+		// A link mark with no href at all — no `attrs` key, or an explicit
+		// `null`, which is the value `computeAttrs` writes for a mark created
+		// without one. Inert at every consumer (`SafeLink#isAllowedUri`
+		// type-checks it to tiptap's rejected branch; `renderMarkdown` coerces to
+		// `''` and returns the bare text), so the audit has nothing to add and
+		// rejecting the document over one would be the defect.
+		for (const mark of [
+			{ type: 'link' },
+			{ type: 'link', attrs: {} },
+			{ type: 'link', attrs: { href: null } }
+		]) {
+			expect(
+				hasSafeContentAttributes({
+					type: 'doc',
+					content: [{ type: 'text', text: 'x', marks: [mark] }]
+				} as never),
+				JSON.stringify(mark)
+			).toBe(true);
+		}
 	});
 
 	it('rejects an unsafe link destination at any depth', () => {
@@ -410,14 +433,38 @@ describe('attribute TYPE is part of the gate', () => {
 		}
 	});
 
+	it('rejects an empty or blank href, which absence does not license', () => {
+		// The half of the absent-href rule that is a GATE rather than an absence:
+		// `markAttrs?.href != null` short-circuits only on `null`/`undefined`, so
+		// every PRESENT value still has to survive both the type test and the
+		// scheme allowlist. Without these the fix would read as "an href is
+		// optional", which is the opposite of what it is.
+		for (const href of ['', '   ', ' ', '﻿']) {
+			expect(hasSafeContentAttributes(linkDoc(href))).toBe(false);
+		}
+		// The executable schemes. `//evil.com` is deliberately NOT here:
+		// `link-url.ts` allows protocol-relative destinations for LINKS (they
+		// navigate, they do not execute) and is stricter only for `<img src>`,
+		// where the same string would be a fetch against an attacker host.
+		for (const href of ['javascript:alert(1)', 'data:text/html,<script>', 'vbscript:x']) {
+			expect(hasSafeContentAttributes(linkDoc(href))).toBe(false);
+		}
+	});
+
 	it('still accepts the string hrefs that were always accepted', () => {
 		for (const href of ['https://example.com', '/kb/page', '#anchor', './x', 'mailto:a@b.co']) {
 			expect(hasSafeContentAttributes(linkDoc(href))).toBe(true);
 		}
-		// A link with no href at all: `String(undefined ?? '')` made this
-		// `''`, which `isSafeHref` rejects — so tightening the type changes
-		// nothing here, which is why it was safe to tighten.
-		expect(hasSafeContentAttributes(linkDoc(undefined))).toBe(false);
+		// A link mark with NO href is ABSENT, not malformed, and the two spellings
+		// of it are one answer: ProseMirror's `computeAttrs` materialises
+		// `href: null` for a mark whose href was never set — which is what a bare
+		// `toggleLink()` produces, and `toggleLink` is reachable from a host
+		// through the `internals` seam. So the editor could produce content that
+		// its own save validator rejected, for the whole document, over one
+		// inert mark. (`safe-content.test.ts`'s malformed-tree case below
+		// asserts the same for a mark with no `attrs` key at all.)
+		expect(hasSafeContentAttributes(linkDoc(undefined))).toBe(true);
+		expect(hasSafeContentAttributes(linkDoc(null))).toBe(true);
 	});
 
 	it('rejects non-string image src / align / textAlign', () => {

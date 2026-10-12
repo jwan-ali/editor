@@ -69,7 +69,14 @@
      and per ARIA a radiogroup's tab stop belongs to the checked radio, which
      each swatch already provides. The old `tabindex="-1"` was unreachable. -->
 <div class="ed-pal" role="radiogroup" aria-label={groupLabel}>
-	<div class="ed-pal-grid">
+	<!-- `role="none"`, which is what this element is FOR. A radiogroup owns
+	     `radio` (or nested `radiogroup`) elements, and this plain wrapper sat
+	     between the two — browsers resolve it by descending, so the practical
+	     impact was small, but it is the one ARIA-shape hole in the module and
+	     the reason `a11y.test.ts` (which pins roles, names and tip pairings) does
+	     not catch it: the roles themselves were all correct, only their NESTING
+	     was not. No CSS change — the attribute has no box of its own. -->
+	<div class="ed-pal-grid" role="none">
 		{#each colors as c, idx (c)}
 			<!-- `colorName` was evaluated twice per swatch per render (once for
 			     `aria-label`, once for `data-tip`), so 14 swatches allocated 28

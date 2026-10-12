@@ -401,6 +401,47 @@ describe('upload state', () => {
 		expect(state.imageStatus).toBe(null);
 	});
 
+	it('a cancel landing mid-batch does not report the files that DID insert', async () => {
+		// The regression: a cancel can arrive BETWEEN two files, so the batch
+		// loop `break`s on `signal.aborted` with `inserted > 0` and an empty
+		// `failed` — which fell into the success arm and overwrote the
+		// "Upload cancelled." row `cancelUpload` had just written with
+		// "Inserted 1 image." The user asked to stop and was told their half-
+		// finished paste succeeded, which is both wrong and unactionable: the
+		// files that never ran are not in the retry set, so there was nothing to
+		// press.
+		//
+		// The single-file arm has always got this right (`!ok && reported &&
+		// !signal.aborted`), so "a cancel is not a result" was a rule stated once
+		// and implemented twice — and the batch copy was the one that missed it.
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => {} }) }) })
+		};
+		const { state } = makeState({
+			getEditor: () => editor,
+			doUpload: (file: File) => {
+				// Cancel during the SECOND file, so the abort lands AFTER the
+				// first has been counted — which is the only timing that reaches
+				// the success arm. Cancelling during the first aborts it before
+				// it counts, leaving `inserted === 0`, and the arm is never taken.
+				if (file.name === 'b.png') state.cancelUpload();
+				return Promise.resolve({ url: `/${file.name}` });
+			}
+		});
+		const files = ['a.png', 'b.png'].map(
+			(name) => new File([new Uint8Array(1)], name, { type: 'image/png' })
+		);
+		await state.uploadAndInsertFiles(files);
+		await vi.advanceTimersByTimeAsync(0);
+		// The cancellation row survives the batch's completion, rather than being
+		// replaced by a success message about the subset that finished first.
+		expect(state.imageStatus).toBe(UPLOAD_CANCELLED_MESSAGE);
+		expect(state.imageStatus).not.toContain('nserted');
+		// And nothing became retryable: the user did not ask to try again.
+		expect(state.canRetryUpload).toBe(false);
+	});
+
 	it('batch retry re-attempts every failed file, not just the first', async () => {
 		const editor = {
 			isDestroyed: false,

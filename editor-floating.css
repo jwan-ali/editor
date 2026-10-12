@@ -233,7 +233,16 @@ button.ed-item.is-on {
 }
 .ed-kbd {
 	margin-left: auto;
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-family: var(
+		--ed-font-mono,
+		ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		Monaco,
+		Consolas,
+		'Courier New',
+		monospace
+	);
 	font-size: var(--ed-fs-xs);
 	letter-spacing: 0.1em;
 	opacity: 0.75;
@@ -372,12 +381,23 @@ button.ed-clear.is-on {
 /* The two ICON-SIZED children share the height line, so it is written once: the
    `.ed-btn--icon` and `.ed-form-open` rules were byte-identical three lines
    apart, and the pair below differed only by its `flex-shrink`. */
-.ed-form-row > .ed-btn--icon,
-.ed-form-row > .ed-form-open {
+/* DESCENDANT, not child — and the wrapper is why. `LinkForm`'s bubble variant
+   wraps its open-link button in `TipWrap`, which renders
+   `span.ed-tbc > span.ed-tbc-inner > button`, so a `>` combinator missed it:
+   the rule's own comment names "the open/remove icon buttons" as targets, and
+   one of the two it names could never match. It kept `--ed-ctl-panel` (2rem)
+   while every sibling in the row normalized to `--ed-ctl-h` (1.7rem). The
+   descendant form reaches it, and `.ed-tbc-inner` is `display: contents`
+   (`TipWrap.svelte` documents this), so nothing shifts visually for the
+   controls that WERE matching — the box is the same one either way.
+   Widening the combinator is safe here because `.ed-form-row` holds only the
+   form's own action snippet. */
+.ed-form-row .ed-btn--icon,
+.ed-form-row .ed-form-open {
 	width: var(--ed-ctl-h, 1.7rem);
 	height: var(--ed-ctl-h, 1.7rem);
 }
-.ed-form-row > .ed-btn--icon {
+.ed-form-row .ed-btn--icon {
 	flex-shrink: 0;
 }
 /* Apply/Cancel keep the same height and restore the text buttons' min-width,
@@ -823,7 +843,16 @@ button.ed-linkcard-act:hover {
 	margin-left: 0.375rem;
 	border-radius: var(--ed-radius-sm);
 	padding: 0 0.25rem;
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-family: var(
+		--ed-font-mono,
+		ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		Monaco,
+		Consolas,
+		'Courier New',
+		monospace
+	);
 	font-size: var(--ed-fs-xxxs);
 }
 .ed-tip.is-below {
@@ -1247,7 +1276,15 @@ button.ed-linkcard-act:hover {
 	.code-lang-btn,
 	.ed-imgstatus,
 	.ed-loadfail,
-	.ed-skel {
+	.ed-skel,
+	/* `.ed-scrollmore` is a VIEW affordance, not chrome, but it is the one that
+	   prints worst: an `absolute; bottom: 0` gradient over the card with the
+	   literal words "More below" across the last line of the document. It
+	   renders whenever `hasMoreBelow` (`Editor.svelte:156`), which is true for
+	   any document taller than the clamp — i.e. every document worth printing.
+	   `media-queries.test.ts` asserts this list IS the contract, and the list
+	   omitted it, so the fence passed on a gap rather than covering one. */
+	.ed-scrollmore {
 		display: none !important;
 	}
 	.tiptap-edit .tiptap-editor {

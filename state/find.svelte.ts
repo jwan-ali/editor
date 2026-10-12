@@ -817,6 +817,26 @@ export function createFindState(opts: {
 		// The bar is closing, so its outcome line goes with it — a reopened bar must
 		// not open showing a count from the previous session.
 		lastReplaceCount = null;
+		// …and the REPLACEMENT text goes with it too, which it did not. Every
+		// other session-scoped field above is reset here, and this one was
+		// omitted — so it was the single field that survived a close, and a
+		// reopened bar arrived pre-filled with the previous document's
+		// replacement while its search term was empty. That is a
+		// "Replace all" one keypress away against text the user never saw
+		// typed.
+		//
+		// It also closes the gap on the load-failure retry path: `Editor.svelte`'s
+		// `retryEditorLoad` re-runs `wireEditorInstance` against THIS SAME `find`
+		// object, so the extension's four flags reset to the new document's while
+		// the store's replace term kept the old one's. `afterClosed` is the one
+		// place that owns this field, and nothing else writes it.
+		//
+		// Deliberately NOT pushed to the extension: `FindStorage` has no
+		// `replaceTerm` field (the extension declares only `currentIndex`,
+		// `results`, `caseSensitive`, `wholeWord`, `useRegex`), so there is
+		// nothing to read back and the store is the only home for it. The
+		// extension's own copy is overwritten by the next `setReplaceTerm`.
+		findReplaceTerm = '';
 		clearSearch();
 		findIndex = 0;
 		findTotal = 0;
@@ -876,6 +896,13 @@ export function createFindState(opts: {
 		 * gets no signal.
 		 *
 		 * Nothing derives it. `FindPanel` toggles it, and that is the only writer.
+		 *
+		 * `afterClosed` forgets it deliberately, along with `findPatternError`,
+		 * `lastReplaceCount`, `findIndex` and `findTotal` — the four fields a
+		 * reopened bar must not show stale values for. `findReplaceTerm` joins that
+		 * set (see its docstring at the declaration): it used to be the one
+		 * session field that survived a close, which meant a reopened bar arrived
+		 * pre-filled with the previous document's replacement.
 		 *
 		 * **The reset claim was wrong and is corrected here.** The docstring used to
 		 * say it "resets only when the panel remounts, which is the behaviour the

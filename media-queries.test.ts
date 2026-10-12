@@ -336,35 +336,84 @@ describe('forced-colors', () => {
 describe('print', () => {
 	const block = mediaBlock('print');
 
+	/** The selectors the `display: none !important` rule is written with,
+	 * comments and whitespace stripped. Read from the CSS rather than asserted
+	 * one way, because the fence that only checks CSS ⊇ list lets BOTH sides
+	 * omit the same selector and pass — which is exactly how `.ed-scrollmore`
+	 * shipped printing "More below" across the last line of every document. The
+	 * comparison below is set EQUALITY, so the list and the stylesheet have to
+	 * agree about what chrome is. */
+	function hiddenSelectors(): string[] {
+		// Comments FIRST: a comment in the selector list may itself contain a
+		// brace, and slicing on braces before stripping would cut mid-comment.
+		const list = block.replace(/\/\*[\s\S]*?\*\//g, '');
+		// `mediaBlock` returns the whole `@media print { … }`, so the selector
+		// list is what sits between the query's own brace and the rule's.
+		const open = list.indexOf('{');
+		return list
+			.slice(open + 1, list.indexOf('{', open + 1))
+			.split(',')
+			.map((s) => s.trim())
+			.filter(Boolean)
+			.sort();
+	}
+
 	it('exists and hides the chrome with display: none', () => {
 		expect(block).toMatch(/display:\s*none\s*!important/);
 	});
 
 	it('hides every floating surface and control, not just some', () => {
-		// The contract is "only the document prints", so the list is the assertion.
-		// The actual list, including the body-portalled families (`.sc-pop`,
-		// `.sc-portal`, `.code-lang-menu`) which live outside `.tiptap-wrap` and
-		// so cannot be reached by a wrap-scoped rule, and the transient
-		// load-failure line (a reload prompt, not content).
-		for (const selector of [
+		// The contract is "only the document prints", so the list IS the
+		// assertion — and it is compared for EQUALITY against the selectors the
+		// rule actually names, because the containment direction this used to
+		// assert could not see a selector missing from BOTH. That gap shipped:
+		// `.ed-scrollmore` was in neither list, so an `absolute; bottom: 0`
+		// gradient and the words "More below" printed over the document.
+		//
+		// The body-portalled families (`.sc-pop`, `.sc-portal`, `.code-lang-menu`)
+		// live outside `.tiptap-wrap` and so cannot be reached by a wrap-scoped
+		// rule, and `.ed-loadfail` is a reload prompt rather than content.
+		const expected = [
 			'.ed-tb',
 			'.tbl-handle',
 			'.tbl-preview',
 			'.ed-bubble',
 			// `.tbl-bubble` is deliberately absent: every `.tbl-bubble` also
 			// carries `.ed-bubble`, which is in the list, so the entry could never
-			// have matched anything `.ed-bubble` does not. Asserted here so a
-			// re-add is a deliberate edit rather than an accident of alphabetising.
+			// have matched anything `.ed-bubble` does not. Asserted by the
+			// equality below so a re-add is a deliberate edit.
 			'.ed-panel',
 			'.ed-tip',
 			'.sc-pop',
+			'.sc-pop-wrap',
 			'.sc-portal',
 			'.code-lang-menu',
+			'.code-lang-btn',
 			'.ed-imgstatus',
 			'.ed-loadfail',
-			'.ed-skel'
-		]) {
-			expect(block, selector).toContain(selector);
+			'.ed-skel',
+			// A view affordance rather than chrome, and the one that prints
+			// worst: it renders whenever the document is taller than the clamp,
+			// which is every document worth printing.
+			'.ed-scrollmore'
+		].sort();
+		expect(hiddenSelectors()).toEqual(expected);
+	});
+
+	it('hides nothing the module does not define a class for', () => {
+		// The other half of the equality: a selector can be "right" in the list
+		// and still match nothing, which is a rule that reads as coverage and is
+		// not. `a11y.test.ts` fences the reverse direction (a class in markup that
+		// no stylesheet defines); this closes this one.
+		for (const selector of hiddenSelectors()) {
+			expect(selector.startsWith('.'), `${selector} is not a class selector`).toBe(true);
+			const bare = selector.slice(1);
+			expect(
+				[CHROME, PROSE, FLOATING, TOKENS].some((sheet) =>
+					new RegExp(`\\.${bare.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`).test(sheet)
+				),
+				`${selector} is in the print list but no stylesheet defines it`
+			).toBe(true);
 		}
 	});
 });
@@ -554,8 +603,34 @@ describe("the shared form skeleton's action row is styled for EVERY form", () =>
 		expect(css).not.toContain('.ed-form--link .ed-form-row');
 		// …and the `--ed-ctl-h` normalization travels with it, since that is what
 		// keeps the buttons on the input's height line.
-		expect(css).toMatch(/\.ed-form-row\s*>\s*\.ed-btn--icon/);
+		//
+		// DESCENDANT, and the negative half is the one that matters: a `>` here
+		// shipped a mis-sized button. `LinkForm`'s bubble variant wraps its
+		// open-link button in `TipWrap`, which renders
+		// `span.ed-tbc > span.ed-tbc-inner > button`, so the child combinator
+		// could not match it and it kept `--ed-ctl-panel` (2rem) while every
+		// sibling in the row normalized to `--ed-ctl-h` (1.7rem). The rule's own
+		// comment named "the open/remove icon buttons" as its targets, so the
+		// assertion has to be that the rule REACHES an icon button however deeply
+		// the row nests one — not that it spells a particular combinator.
+		expect(css).toMatch(/\.ed-form-row\s+\.ed-btn--icon[^{]*\{[^}]*var\(--ed-ctl-h/);
+		expect(css).not.toMatch(/\.ed-form-row\s*>\s*\.ed-btn--icon/);
 		expect(css).toMatch(/\.ed-form-row\s*>\s*\.ed-btn--sm[^{]*\{[^}]*var\(--ed-ctl-h/);
+	});
+
+	it('the icon-button rule reaches a button wrapped in TipWrap', () => {
+		// The reachability half, stated as the shape that caused it: `TipWrap`
+		// inserts two elements between the row and the button it wraps, and
+		// `ed-tbc-inner` is `display: contents` so the button's BOX is unchanged
+		// — which is what makes a descendant rule the correct repair rather than
+		// a visual regression. Asserted against the wrapper's own markup so a
+		// future `TipWrap` that adds a third level is caught here rather than as
+		// a button that is quietly 2rem again.
+		const tipWrap = readFileSync(`${EDITOR_DIR}/components/TipWrap.svelte`, 'utf8');
+		const depth =
+			(tipWrap.match(/class="ed-tbc"/) ? 1 : 0) + (tipWrap.match(/class="ed-tbc-inner"/) ? 1 : 0);
+		expect(depth, 'TipWrap wraps its child in exactly these two elements').toBe(2);
+		expect(css).not.toMatch(/\.ed-form-row\s*>\s*\.ed-btn--icon/);
 	});
 
 	it('the compact form is a WIDTH variant, not a way to skip the row rules', () => {
@@ -567,6 +642,66 @@ describe("the shared form skeleton's action row is styled for EVERY form", () =>
 		const compact = /\.ed-form--compact\s*\{[^}]*\}/.exec(css)?.[0] ?? '';
 		expect(compact, 'the compact rule exists').not.toBe('');
 		expect(compact).not.toContain('ed-form-row');
+	});
+});
+
+describe('the monospace stack is one token, not four copies', () => {
+	// It was written out four times — twice in `editor-prose.css` (`pre code`,
+	// `kbd`) and twice in `editor-floating.css` — and had already DRIFTED: the
+	// two prose copies carried `'Courier New'` and neither floating copy did. On a
+	// host with no `Consolas` (any Linux, most Android webviews) prose fell
+	// through to `'Courier New'` and floating fell straight to `monospace`, so a
+	// `kbd` chip in a tooltip and one in a code block rendered in different
+	// typefaces on the same screen.
+	//
+	// Fenced as a SHAPE property ("no rule spells the stack out"), because the
+	// defect is the presence of a fourth copy — an output comparison cannot see a
+	// value that is currently correct. The mutation is re-typing the stack at one
+	// site, which this catches.
+	const sheets: Array<[string, string]> = [
+		['editor-prose.css', PROSE],
+		['editor-floating.css', FLOATING],
+		['editor-chrome.css', CHROME]
+	];
+
+	it('no stylesheet spells the stack out at a use site', () => {
+		for (const [name, src] of sheets) {
+			// `font-family` DECLARATIONS, not lines: Prettier wraps a long `var()`
+			// across several, so a line-based read saw the continuation
+			// `--ed-font-mono,` alone on its line and failed a site that was correct.
+			// Read each declaration from `font-family:` to its terminating `;`.
+			const bare = src.replace(/\/\*[\s\S]*?\*\//g, '');
+			for (const m of bare.matchAll(/font-family:\s*([\s\S]*?);/g)) {
+				const decl = m[1]!;
+				// The DOCUMENT's own proportional stack is not this token's business —
+				// only the mono sites are, and the mono one is the one four copies of
+				// drifted. A site is a mono site if it names a mono family or the token.
+				if (
+					!/(--ed-font-mono|ui-monospace|monospace|SFMono|Consolas|Menlo|Monaco|Courier New)/.test(
+						decl
+					)
+				)
+					continue;
+				expect(
+					/--ed-font-mono/.test(decl),
+					`${name} spells the monospace stack out instead of reading the token:\n${m[0].trim()}`
+				).toBe(true);
+			}
+		}
+	});
+
+	it('the token declares the stack exactly once, with the fallback intact', () => {
+		expect(TOKENS).toMatch(/--ed-font-mono:\s*ui-monospace,/);
+		// `'Courier New'` is the half that drifted, so it is the half that has to
+		// be pinned — the two "fixed" copies dropped it and looked correct.
+		expect(TOKENS).toMatch(/--ed-font-mono:[^;]*'Courier New'/);
+		// Every use site keeps a fallback, so a host rendering the editor outside
+		// the four token roots does not lose the stack entirely.
+		for (const [name, src] of sheets) {
+			for (const m of src.matchAll(/font-family:\s*var\(--ed-font-mono,\s*([^)]*\))/g)) {
+				expect(m[1], `${name} reads --ed-font-mono with no fallback value`).toContain('monospace');
+			}
+		}
 	});
 });
 

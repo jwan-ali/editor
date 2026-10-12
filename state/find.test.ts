@@ -520,6 +520,44 @@ describe('find state', () => {
 		s.destroy();
 	});
 
+	it('a reopened bar has no replacement text, because a closed one forgets it', () => {
+		// The regression. `afterClosed` resets every session-scoped field a
+		// reopened bar must not show stale — `findPatternError`,
+		// `lastReplaceCount`, `findIndex`, `findTotal` — and `findReplaceTerm` was
+		// the one omission. So a closed-then-reopened bar arrived EMPTY on the
+		// search input and PRE-FILLED on the replacement one, which is a
+		// "Replace all" one keypress away against text the user never typed.
+		//
+		// It also closed the load-failure retry gap: `Editor.svelte`'s
+		// `retryEditorLoad` re-runs `wireEditorInstance` against THIS SAME `find`
+		// object, so the extension's four flags reset to the new document while
+		// the store's replace term kept the old one.
+		const panel = createPanelState({ getReadonly: () => false });
+		const s = createFindState({
+			getEditor: () => mockEditor(),
+			getContainerEl: makeContainer,
+			getReadonly: () => false,
+			getPanel: () => panel
+		});
+		// Registered the way `shell.svelte.ts` does, so the close below really is
+		// the path Escape and the ✕ button take rather than a direct call.
+		panel.setPanelHooks(s.panelHooks);
+		s.setReplaceTerm('stale replacement');
+		expect(s.findReplaceTerm).toBe('stale replacement');
+
+		// Close the way the panel hook does — the same path Escape and the ✕
+		// button take.
+		panel.openMenuForced('find', null);
+		panel.closeMenu();
+		expect(panel.openMenu, 'the bar is closed').toBeNull();
+		expect(s.findReplaceTerm, 'the replacement text did not survive the close').toBe('');
+
+		// Reopen, and the bar is genuinely empty rather than pre-armed.
+		panel.openMenuForced('find', null);
+		expect(s.findReplaceTerm).toBe('');
+		s.destroy();
+	});
+
 	it('replace/step run with the find bar CLOSED, off the extension storage', () => {
 		// `createFindState` is on the `internals` seam and `FindPanel` is only one
 		// of its callers, so the mirrors must not depend on the bar being open.

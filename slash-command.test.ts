@@ -344,6 +344,58 @@ describe('the keyboard selection never lands on an unavailable row', () => {
 	});
 });
 
+describe('every block command runs only after a successful query delete', () => {
+	// Paragraph, Table and Divider each spelled the guard inline
+	// (`if (!deleteSlashQuery(editor, range)) return;` + a `try`/`catch`) while
+	// `ensureHeading`/`ensureToggle` had already encapsulated it — so the rule
+	// had five implementations and three of them were copies. A change reached
+	// three of six block commands and missed the rest with no compile error.
+	//
+	// The image row is the deliberate exception and is asserted separately below:
+	// its delete happens inside a picker continuation, after the file dialog has
+	// closed, and it carries live-editor and abort guards the others do not.
+	function source(): string {
+		return readFileSync(resolve(process.cwd(), 'src/lib/editor/slash-command.svelte.ts'), 'utf8');
+	}
+
+	it('the shared helper exists and guards before running', () => {
+		const src = source();
+		expect(src, 'the shared helper exists').toMatch(
+			/function runBlockCommand\([\s\S]*?\{[\s\S]*?if \(!deleteSlashQuery\(editor, range\)\) return;[\s\S]*?try \{[\s\S]*?run\(\);/
+		);
+		// …and it contains the containment, so a throw from the block command is
+		// still swallowed rather than rejecting the popup's handler.
+		expect(src).toMatch(/function runBlockCommand[\s\S]*?catch \{[\s\S]*?Stale doc/);
+	});
+
+	it('no block command re-spells the guard inline', () => {
+		const src = source();
+		// One raw call left is the helper's own; one more is the image row's
+		// picker continuation; one more is `ensureToggle`'s already-active arm,
+		// which must NOT run a block command at all. Anything beyond that is a
+		// fourth copy.
+		const calls = src.match(/deleteSlashQuery\(editor, range\)/g) ?? [];
+		expect(calls.length, 'deleteSlashQuery has no uncounted callers').toBeLessThanOrEqual(5);
+		// The specific shape that was triplicated: a bare guard immediately
+		// followed by its own try/catch inside a `command:` body.
+		const inline =
+			src.match(
+				/command:[\s\S]{0,200}?if \(!deleteSlashQuery\(editor, range\)\) return;\s*try \{/g
+			) ?? [];
+		expect(inline, 'no command body re-spells guard + try').toHaveLength(0);
+	});
+
+	it('the image row is the one documented exception', () => {
+		const src = source();
+		// Its delete is guarded by liveness + abort FIRST, which is the shape the
+		// block commands do not need — the assertion exists so that if this row
+		// is ever rewritten to the shared helper, the missing guards are noticed.
+		expect(src).toMatch(
+			/if \(!file \|\| !liveEditor\(editor\) \|\| controller\.signal\.aborted\) return;\s*if \(!deleteSlashQuery\(editor, range\)\) return;/
+		);
+	});
+});
+
 describe('the block-type vocabulary agrees with the toolbar', () => {
 	// The one vocabulary in the module that lives in TWO files, and the only
 	// one with nothing stopping it from drifting: the toolbar's `BLOCK_TYPES`

@@ -98,6 +98,27 @@ function isUploadResult(value: unknown): value is UploadResult {
 	return typeof result.url === 'string' && isFetchableImageUrl(result.url);
 }
 
+/** The one server-RESPONSE gate, shared by both transports.
+ *
+ * `uploadImageFile`'s header claims "what the two paths SHARE is every gate
+ * above the transport … so the choice of transport cannot change which files are
+ * accepted" — true, and it hid that the response gate sat BELOW the transport
+ * split and was written out twice. The header's claim is about ACCEPTED FILES;
+ * this is about what counts as a good RESPONSE, and it was a duplicated
+ * three-line rule where the two transports could disagree about what "good"
+ * means (a change to the predicate usage, the `typeof` test, or the message
+ * would land in one and miss the other).
+ *
+ * Returns the accepted URL, or `null` when the body is not a usable image
+ * destination — so the caller owns the one message it settles with.
+ */
+function acceptedUploadUrl(body: unknown): string | null {
+	if (!body || typeof body !== 'object') return null;
+	const url = (body as { url?: unknown }).url;
+	if (typeof url !== 'string' || !isFetchableImageUrl(url)) return null;
+	return url;
+}
+
 /** Max alt-text length for inserted images (file names can be 255 chars). */
 export const MAX_ALT_LENGTH = 100;
 
@@ -386,12 +407,12 @@ function uploadImageFileViaXhr(
 		xhr.onload = () => {
 			signal?.removeEventListener('abort', onAbort);
 			if (xhr.status >= 200 && xhr.status < 300) {
-				const body = xhr.response as { url?: unknown } | null;
-				if (!body || typeof body.url !== 'string' || !isFetchableImageUrl(body.url)) {
+				const url = acceptedUploadUrl(xhr.response);
+				if (url === null) {
 					finish({ error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE });
 					return;
 				}
-				finish({ url: body.url });
+				finish({ url });
 				return;
 			}
 			// `0` is the network-failure status XHR reports, and `onload` still
@@ -527,11 +548,9 @@ export async function uploadImageFile(
 			await res.json().catch(() => null);
 			return { error: imageUploadHttpMessage(res.status) };
 		}
-		const body = (await res.json().catch(() => null)) as { url?: unknown } | null;
-		if (!body || typeof body.url !== 'string' || !isFetchableImageUrl(body.url)) {
-			return { error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE };
-		}
-		return { url: body.url };
+		const url = acceptedUploadUrl(await res.json().catch(() => null));
+		if (url === null) return { error: IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE };
+		return { url };
 	} catch (err) {
 		const isAbortError = Boolean(
 			err && typeof err === 'object' && 'name' in err && err.name === 'AbortError'

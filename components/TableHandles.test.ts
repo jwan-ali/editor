@@ -98,6 +98,8 @@ const TABLE_RECT = {
 type Mount = {
 	unmount: () => Promise<void>;
 	runAction: ReturnType<typeof vi.fn>;
+	/** The live-region seam `Editor.svelte` wires to `bubble.announce`. */
+	announce: ReturnType<typeof vi.fn>;
 	editor: Editor;
 	chain: Record<string, ReturnType<typeof vi.fn>> & { run: ReturnType<typeof vi.fn> };
 	/** Set `.el = null` to simulate the caret leaving the table. */
@@ -129,12 +131,14 @@ async function mountHandles(propWins = false, menus?: EditorMenusConfig): Promis
 		]
 	);
 	const runAction = vi.fn();
+	const announce = vi.fn();
 	const cellRef: Mount['cellRef'] = { el: table };
 	const { editor, chain } = makeEditor(cellRef);
 	const props = {
 		editor: propWins ? editor : null,
 		getEditor: () => (propWins ? null : editor),
 		runAction,
+		announce,
 		...(menus ? { menus } : {})
 	};
 	const instance = mount(TableHandles, { target: document.body, props });
@@ -145,6 +149,7 @@ async function mountHandles(propWins = false, menus?: EditorMenusConfig): Promis
 			table.remove();
 		},
 		runAction,
+		announce,
 		editor,
 		chain,
 		cellRef
@@ -652,6 +657,15 @@ describe('TableHandles.svelte', () => {
 			expect(handleButtons(), 'the handles are gone').toHaveLength(0);
 			// And it is discoverable — the one thing the old shape could not offer.
 			expect(warn, 'the decline is logged').toHaveBeenCalled();
+			// …and ANNOUNCED, which is the half the DEV log cannot do. The log is a
+			// breadcrumb for a developer; in production the user got a bubble that
+			// vanished with no word at all, on a path whose `false` is the DOCUMENTED
+			// NORMAL answer for a stale band. `ContextBubble#runBubbleAction` has
+			// always announced its declines, and this is the one dispatch path that
+			// could not reach that ladder.
+			expect(m.announce, 'the decline reached the polite live region').toHaveBeenCalledWith(
+				'Action could not be completed'
+			);
 		} finally {
 			warn.mockRestore();
 			await m.unmount();

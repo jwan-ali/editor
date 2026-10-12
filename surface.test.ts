@@ -1677,9 +1677,19 @@ describe('every teardown-owning store in state/ refuses work after destroy()', (
 			expect(fnBody, `${name} consults the latch`).toMatch(/latch\.guard\(\)/);
 		}
 
-		// The public setter is a writer too, and it is not a `function`.
-		expect(body, 'the tableHover setter consults the latch').toMatch(
-			/set\s+tableHover\s*\([^)]*\)\s*\{[^}]*latch\.guard\(\)/
+		// The public setter is a writer too, and it is not a `function`. It now
+		// DELEGATES to `setHover`/`clearHover` rather than assigning directly,
+		// because the equality compare is part of the VALUE rather than of the
+		// writer — `$state.raw` compares with `===`, so an equal-valued
+		// assignment through the setter still invalidated every one of the grid's
+		// 100 cells. Asserting the delegation is what keeps the compare from
+		// drifting out of the setter a second time; the latch is then inherited
+		// from both callees rather than spelled a fourth time.
+		expect(body, 'the tableHover setter delegates rather than assigning').toMatch(
+			/set\s+tableHover\s*\([^)]*\)\s*\{[^}]*clearHover\(\)[^}]*setHover\(/
+		);
+		expect(body, 'and never assigns the raw field directly from the setter').not.toMatch(
+			/set\s+tableHover\s*\([^)]*\)\s*\{\s*if\s*\(!latch\.guard\(\)\)\s*return;\s*tableHover\s*=/
 		);
 
 		// …and `destroy()` releases through `clearHover` while still live.

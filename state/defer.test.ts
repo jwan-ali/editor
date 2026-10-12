@@ -280,6 +280,38 @@ describe('createLatch', () => {
  * This is a source-walking fence rather than a behavioural one because the
  * property is "no other spelling exists", which a runtime assertion cannot see.
  */
+describe('every swallowed catch names its benign cause', () => {
+	// The other half of the same policy: "Every swallowed `catch` needs a named
+	// benign cause, and 'it threw' is not one." Logging is fenced above; whether
+	// a swallow was the RIGHT judgement is not, because that is a per-site call.
+	// What is mechanical is the absence of the reason — a bare `catch { return … }`
+	// with no comment at all is a swallow whose justification nobody recorded, and
+	// the next reader cannot tell a deliberate recovery from an oversight.
+	//
+	// Fenced on SHAPE for the same reason the logging walk is: the property is
+	// "every site carries a comment", which no runtime assertion can see. The
+	// mutation is deleting the comment — which is exactly what this catches.
+	for (const rel of ['state/tooltip.svelte.ts', 'state/upload.svelte.ts']) {
+		it(`${rel} documents each bare catch`, () => {
+			const entry = moduleSources('.svelte.ts').find((m) => m.rel.endsWith(rel));
+			expect(entry, `${rel} is walked`).toBeTruthy();
+			// The RAW source, not `blankSourceComments`: this fence reads the
+			// comments, which is the one thing that helper removes.
+			const lines = entry!.source.split('\n');
+			lines.forEach((line, i) => {
+				if (!/\}\s*catch\s*\{/.test(line)) return;
+				// The next non-blank line is the body; the comment that names the
+				// cause sits inside the block, so look at the following two.
+				const block = lines.slice(i + 1, i + 3).join('\n');
+				expect(
+					/\/\//.test(block) || /\/\*/.test(block),
+					`${rel}:${i + 2} swallows without naming a cause:\n${block.trim()}`
+				).toBe(true);
+			});
+		});
+	}
+});
+
 describe('logging policy: DEV-only, and one seam', () => {
 	const SIBLINGS = [
 		'panel.svelte.ts',
@@ -314,7 +346,14 @@ describe('logging policy: DEV-only, and one seam', () => {
 			// about `import.meta.env.DEV`, which is the exact thing the seam
 			// replaces. Their docstrings name `reportDegradation` instead.
 			expect(entry!.source, `${base} has a bare console.error`).not.toMatch(/console\.error/);
-			expect(entry!.source, `${base} does not import the seam`).toMatch(/reportDegradation/);
+			// Either the seam itself or the function that routes to it. `panel`
+			// used to name `reportDegradation` directly with its own try/catch —
+			// a fourth copy of `callHostCallback` — and now calls the latter, so
+			// accepting only the former would forbid the consolidation this fence
+			// exists to encourage.
+			expect(entry!.source, `${base} does not route through the seam`).toMatch(
+				/reportDegradation|callHostCallback/
+			);
 		});
 	}
 

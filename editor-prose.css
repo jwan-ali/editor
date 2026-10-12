@@ -104,7 +104,16 @@
 	background: var(--ed-muted-bg);
 	border-radius: var(--ed-radius-md);
 	padding: 0.125rem 0.375rem;
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
+	font-family: var(
+		--ed-font-mono,
+		ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		Monaco,
+		Consolas,
+		'Courier New',
+		monospace
+	);
 	font-size: 0.85em;
 }
 .tiptap-wrap .tiptap pre {
@@ -154,7 +163,16 @@
 	align-items: center;
 	gap: 0.25rem;
 	cursor: pointer;
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
+	font-family: var(
+		--ed-font-mono,
+		ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		Monaco,
+		Consolas,
+		'Courier New',
+		monospace
+	);
 	font-size: var(--ed-fs-xs);
 	line-height: 1.25rem;
 	color: var(--ed-muted-fg);

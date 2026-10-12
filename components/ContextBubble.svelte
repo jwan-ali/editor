@@ -98,6 +98,11 @@
 	// churn the memo below exists to stop.
 	const EMPTY: readonly ContextMenuAction[] = [];
 
+	/** The same shared empty answer for the MERGED row list — one constant per
+	 * shape, because the identity-churn argument above applies to the merge
+	 * exactly as it does to its two inputs. */
+	const EMPTY_ROWS: readonly { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];
+
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
 	//
@@ -192,6 +197,14 @@
 	 * so it is read per action rather than once per list.
 	 */
 	const rowActions = $derived.by(() => {
+		// The EMPTY short-circuit `actions`/`tableActions` get above, which
+		// `rowActions` did not — so the identity churn the comment there describes
+		// stopped for the two inputs but not for the merge built from them. With
+		// the bubble CLOSED this still ran per caret tick: the `$effect` that
+		// reads `rowActionIds` sits at component top level, so it evaluates on
+		// every transaction whether or not anything is rendered, and the merge
+		// allocated a `Set` plus an array each time for a value that is empty.
+		if (actions === EMPTY && tableActions === EMPTY) return EMPTY_ROWS;
 		const rows: { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];
 		// A PLAIN `Set`, not a `SvelteSet`: this is function-local scratch built
 		// and discarded inside one evaluation, read by no template, no `$derived`
@@ -246,6 +259,31 @@
 	// selector from the action row. Hoisted so both the template and the key
 	// handler read one definition.
 	const showCard = $derived(isLink && !bubble.contextLinkOpen);
+	/**
+	 * Whether the bubble is currently showing one of the three NON-ROW surfaces
+	 * (the link preview card, the link form, the alt-text form).
+	 *
+	 * Component scope rather than `{@const}`s in the block, because the RENDER
+	 * GATE reads it — and the gate used to consider only the two action lists.
+	 * That is the same shape of miss `roving.ts` already records as fixed for
+	 * `TableHandles` (`resolveBubbleButtons` returning a truthy empty object):
+	 * with a host config narrowing a section to an empty list
+	 * (`menus.link.edit: []`) the gate was false, so nothing rendered, while
+	 * `runMenuAction`, `openLinkForm` and the document-press gate all still
+	 * considered a bubble live and `focusEdge(null, …)` was a silent no-op. The
+	 * store was live and the surface was not.
+	 *
+	 * The two halves read `bubble.contextMenu?.type` with an optional chain
+	 * rather than the narrowed `.type` an `{@const}` could use — the cost of
+	 * moving them out, paid for by the gate short-circuiting on
+	 * `bubble.contextMenu` anyway, so both are `false` with no menu.
+	 */
+	const showFormActive = $derived(
+		(bubble.contextMenu?.type === 'text' || bubble.contextMenu?.type === 'link') &&
+			bubble.contextLinkOpen
+	);
+	const imageFormActive = $derived(isImage && bubble.contextImageAltOpen);
+	const isFormSurface = $derived(showCard || showFormActive || imageFormActive);
 	const liveHref = $derived(bubble.linkHref || bubble.contextMenu?.href || '');
 	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
 	/**
@@ -515,10 +553,18 @@
 	// each had a byte-identical copy of this handler, and both `setMenu` and
 	// `closeBubble` gate their `deferDocumentRefocus` reclaim on the value it
 	// writes, so a divergence strands the caret on <body> or steals it back.
-	const onBubbleFocusOut = bubbleFocusLatch(
-		() => bubble.contextMenuEl,
-		(v) => (bubble.bubbleFocused = v)
-	);
+	//
+	// The setter is a NAMED function, and `onBubbleFocusIn` is its `bubbleFocusIn`
+	// wrapper, because `bubbleFocusIn` RETURNS A NEW FUNCTION on every call. The
+	// inline `onfocus={bubbleFocusIn((v) => …)}` this replaces therefore gave
+	// `BubbleShell`'s `onfocus` prop a fresh identity on every render — including
+	// the caret-driven re-renders this bubble does while open — so Svelte rewrapped
+	// the DOM listener each time. `PanelShell.svelte` states the same rule for its
+	// own bindings ("an inline closure is a new identity on every render … is
+	// exactly the churn the shell's DOM bindings are written to avoid").
+	const setBubbleFocused = (v: boolean) => (bubble.bubbleFocused = v);
+	const onBubbleFocusIn = bubbleFocusIn(setBubbleFocused);
+	const onBubbleFocusOut = bubbleFocusLatch(() => bubble.contextMenuEl, setBubbleFocused);
 
 	// Inline copy confirmation: the registry keeps the bubble open for
 	// copy/copyText so this can flash without a toast system. Single object
@@ -794,11 +840,21 @@
 		{#each rowActions as entry, i (entry.action.id)}
 			<!-- The separator BETWEEN the two groups, keyed on the index the
 			     table block starts at rather than written out before its own
-			     `{#each}`. Same output as the two-loop version. -->
+			     `{#each}`. Same output as the two-loop version. The `-1`
+			     sentinel is what keeps it off the first row. -->
 			{#if i === primaryRowCount}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
-			{#if entry.action.danger}
+			<!-- The danger divider obeys the SAME `i > 0` rule the sentinel
+			     encodes above, for the same reason — a leading divider reads as
+			     a rendering fault. `removeLink`/`removeImage` both carry
+			     `danger: true`, so a host config ordering one first
+			     (`menus.link.edit: ['removeLink', 'open']`) painted one as the
+			     row's first flex child. The guard is spelled here rather than
+			     folded into `primaryRowCount` because the two dividers answer
+			     different questions: one separates GROUPS, this one separates a
+			     destructive tail, and only the second is allowed to be absent. -->
+			{#if entry.action.danger && i > 0}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
 			{@const pal = entry.action.palette ? ctxPalette[entry.action.palette] : undefined}
@@ -830,12 +886,9 @@
 	</div>
 {/snippet}
 
-{#if bubble.contextMenu && (actions.length > 0 || tableActions.length > 0)}
-	{@const showForm =
-		(bubble.contextMenu.type === 'text' || bubble.contextMenu.type === 'link') &&
-		bubble.contextLinkOpen}
-	{@const showImageForm = isImage && bubble.contextImageAltOpen}
-	{@const isFormSurface = showCard || showForm || showImageForm}
+{#if bubble.contextMenu && (actions.length > 0 || tableActions.length > 0 || isFormSurface)}
+	{@const showForm = showFormActive}
+	{@const showImageForm = imageFormActive}
 	{@const surfaceLabel = showCard
 		? 'Link preview'
 		: showImageForm
@@ -852,7 +905,7 @@
 		below={bubble.contextMenu.below}
 		left={clampedX}
 		top={clampedY}
-		onfocus={bubbleFocusIn((v) => (bubble.bubbleFocused = v))}
+		onfocus={onBubbleFocusIn}
 		onfocusout={onBubbleFocusOut}
 		keys={{
 			container: bubble.contextMenuEl,

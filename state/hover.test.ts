@@ -426,6 +426,49 @@ describe('hover tracker', () => {
 		vi.useRealTimers();
 	});
 
+	it('does not grace-close a bubble in a shadow root the pointer is still on', () => {
+		// The regression. The grace-close probe is frame-coalesced, so it reads
+		// the event ONE FRAME LATER than it was dispatched — and `composedPath()`
+		// is only populated while an event is IN FLIGHT. Capturing the event and
+		// walking it in the frame therefore got an empty path and fell through to
+		// `e.target`, which for a `window` listener inside a shadow root is the
+		// RETARGETED shadow HOST. `menuEl.contains(host)` is false, so `inside` was
+		// false and the bubble closed 120 ms later with the pointer still on it.
+		//
+		// The file's own comment claimed the fallback was taken at SCHEDULE time
+		// "because the event object does not survive" — which is precisely what the
+		// code violated, and why nothing caught it: `elementFromPoint` is stubbed
+		// in the neighbouring cases, so the fallback arm was never the one under
+		// test. Here it has to be the ONLY arm, which is also the SSR/jsdom shape
+		// `composedElementFromEvent` exists to serve.
+		useFakeTimers();
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const root = host.attachShadow({ mode: 'open' });
+		const container = document.createElement('div');
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		container.appendChild(link);
+		root.appendChild(container);
+
+		// The premise, asserted rather than assumed: the fallback can only be
+		// exercised with no layout to hit-test against.
+		delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+
+		const { t, closeMenu } = makeTracker({ getContainerEl: () => container });
+		// Real dispatch inside the root, so the event carries a populated
+		// composedPath and a retargeted target — both browser behaviours the
+		// hand-built `pointerMove` helper cannot produce.
+		dispatchPointerMove(link, (e) => t.onWindowPointerMove(e));
+		vi.advanceTimersByTime(editorMenus.showDelay);
+		// The bubble is open, and the pointer is still on its anchor.
+		dispatchPointerMove(link, (e) => t.onWindowPointerMove(e));
+		flushFrames();
+		vi.advanceTimersByTime(500);
+		expect(closeMenu, 'the bubble stayed open while the pointer was on it').not.toHaveBeenCalled();
+		vi.useRealTimers();
+	});
+
 	it('grace-closes an open link bubble when the pointer leaves menu + anchor', () => {
 		useFakeTimers();
 		const { t, closeMenu } = makeTracker();

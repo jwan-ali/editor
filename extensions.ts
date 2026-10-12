@@ -46,11 +46,23 @@ function loadCore() {
  * synchronous helpers instead of reading a module-level mutable binding. */
 type CoreExtension = Awaited<ReturnType<typeof loadCore>>['Extension'];
 
+/** `mergeAttributes` as an injected value — the second read in this module, and
+ * for the same reason as {@link CoreExtension}: a static value import would put
+ * `@tiptap/core` in the eager host barrel. `safeImage`/`safeTableCell` are
+ * synchronous helpers holding already-built extensions, so they cannot await;
+ * the caller resolves this once and hands it in. */
+type CoreMergeAttributes = Awaited<ReturnType<typeof loadCore>>['mergeAttributes'];
+
 /** `getStyleProperty` as an injected value — the one read in `stylingExtensions`,
  * inside `parseHTML`, i.e. long after the factory resolved. */
 type CoreGetStyleProperty = Awaited<ReturnType<typeof loadCore>>['getStyleProperty'];
 
-function safeImage(image: AnyExtension): AnyExtension {
+function safeImage(image: AnyExtension, mergeAttributes: CoreMergeAttributes): AnyExtension {
+	// The extension context tiptap binds onto every config method (see
+	// `getExtensionField`: `.bind({ name, options, storage, parent })`). `this` is
+	// untyped on the `Partial<...>` the config object infers to, so the one shape
+	// used is declared here rather than reached for with a cast at each site.
+	type Ctx = { options: { HTMLAttributes?: Record<string, unknown> } };
 	return image.extend({
 		parseHTML() {
 			return [
@@ -65,20 +77,28 @@ function safeImage(image: AnyExtension): AnyExtension {
 				}
 			];
 		},
-		renderHTML({
-			node,
-			HTMLAttributes
-		}: {
-			node: { attrs?: Record<string, unknown> };
-			HTMLAttributes: Record<string, unknown>;
-		}) {
+		renderHTML(
+			this: Ctx,
+			{
+				node,
+				HTMLAttributes
+			}: {
+				node: { attrs?: Record<string, unknown> };
+				HTMLAttributes: Record<string, unknown>;
+			}
+		) {
 			const src = typeof node.attrs?.src === 'string' ? node.attrs.src : '';
-			if (isSafeImageSource(src)) return ['img', HTMLAttributes];
+			if (isSafeImageSource(src))
+				return ['img', mergeAttributes(this.options.HTMLAttributes ?? {}, HTMLAttributes)];
 			// Drop `src` rather than blanking it: `<img src="">` is NOT inert —
 			// the browser resolves it against the document URL and re-requests
-			// the current page as an image.
+			// the current page as an image. The merge has to happen on BOTH
+			// branches: overriding `renderHTML` replaces upstream's
+			// `mergeAttributes(this.options.HTMLAttributes, …)` wholesale, so a
+			// host-configured node attribute set was silently discarded on every
+			// render while the extension still advertised it.
 			const { src: _dropped, ...safeAttrs } = HTMLAttributes;
-			return ['img', safeAttrs];
+			return ['img', mergeAttributes(this.options.HTMLAttributes ?? {}, safeAttrs)];
 		},
 		parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
 			// Reject unsafe schemes, then normalize — one gate so the image and
@@ -110,9 +130,12 @@ function safeImage(image: AnyExtension): AnyExtension {
 			// `safeHrefOrNull` also rejects the values that normalize to empty
 			// (whitespace-only, Unicode-space-only), which would otherwise emit
 			// a broken `![](<>)` destination that re-imports with no source.
+			// The degraded branch below still ESCAPES: returning the alt raw
+			// emitted `](x) ![y` verbatim, which re-parses as inline markdown on
+			// the way back in. The escape is not optional on either branch.
 			const src = safeHrefOrNull(node.attrs?.src);
-			if (!src) return String(node.attrs?.alt ?? '');
 			const alt = markdownAlt(String(node.attrs?.alt ?? ''));
+			if (!src) return alt;
 			const title = String(node.attrs?.title ?? '');
 			const destination = markdownDestination(src);
 			return title
@@ -151,15 +174,28 @@ function safeImage(image: AnyExtension): AnyExtension {
  * fails closed — which is the behaviour the gate is written for and must not
  * have.
  */
-function safeTableCell(cell: AnyExtension, tag: 'td' | 'th'): AnyExtension {
+function safeTableCell(
+	cell: AnyExtension,
+	tag: 'td' | 'th',
+	mergeAttributes: CoreMergeAttributes
+): AnyExtension {
 	return cell.extend({
-		renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) {
+		renderHTML(
+			this: { options: { HTMLAttributes?: Record<string, unknown> } },
+			{ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }
+		) {
 			const attrs = { ...HTMLAttributes };
 			const align = readAlignFromStyle(attrs.style);
 			delete attrs.align;
 			delete attrs.style;
 			if (align && TABLE_ALIGNMENTS.has(align)) attrs.style = `text-align: ${align}`;
-			return [tag, attrs, 0];
+			// `mergeAttributes` on the way OUT, for the reason the image override
+			// above records: replacing `renderHTML` replaces upstream's
+			// `mergeAttributes(this.options.HTMLAttributes, …)` wholesale, so the
+			// host's configured cell attributes were discarded on every render.
+			// The gate's own deletes above run first, so a host cannot reintroduce
+			// the unvetted `align`/`style` this exists to remove.
+			return [tag, mergeAttributes(this.options.HTMLAttributes ?? {}, attrs), 0];
 		}
 	});
 }
@@ -356,7 +392,8 @@ function baseExtensions(
 	 * the degradation is exactly: correct node, correct schema, correct editing, no
 	 * syntax colours and no language menu.
 	 */
-	codeBlock: AnyExtension | null
+	codeBlock: AnyExtension | null,
+	mergeAttributes: CoreMergeAttributes
 ): Extensions {
 	return [
 		parts.StarterKit.configure({
@@ -368,15 +405,15 @@ function baseExtensions(
 			trailingNode: false
 		}),
 		parts.SafeLink,
-		safeImage(parts.Image),
+		safeImage(parts.Image, mergeAttributes),
 		// The slot is conditional rather than filtered, so the array shape does not
 		// depend on which extensions loaded — a filter would make the returned
 		// length a function of a content probe, which is not a thing a reader of this
 		// function can check.
 		...(codeBlock === null ? [] : [codeBlock]),
 		parts.Table,
-		safeTableCell(parts.TableCell, 'td'),
-		safeTableCell(parts.TableHeader, 'th'),
+		safeTableCell(parts.TableCell, 'td', mergeAttributes),
+		safeTableCell(parts.TableHeader, 'th', mergeAttributes),
 		parts.TableRow,
 		parts.TaskList,
 		parts.TaskItem.configure({ nested: true })
@@ -669,7 +706,7 @@ export async function createClientExtensions(opts: ClientExtensionOpts = {}): Pr
 	// no language menu. That is the deliberate cost of the cheap probe, and
 	// `mayHaveCodeBlock` is conservative precisely to make it rare.
 	const extensions: Extensions = [
-		...baseExtensions(shared, codeBlockMod?.CodeBlockHighlight ?? null),
+		...baseExtensions(shared, codeBlockMod?.CodeBlockHighlight ?? null, core.mergeAttributes),
 		// Markdown stays registered for `getMarkdown()` only — the form's
 		// markdown tab is a read-only source view, see frontend-conventions.
 		Markdown,
@@ -721,7 +758,7 @@ async function createServerExtensions(): Promise<Extensions> {
 	// align would silently lose formatting the editor can represent — the
 	// server set mirrors the client schema minus interactive-only nodes.
 	return [
-		...baseExtensions(shared, CodeBlock),
+		...baseExtensions(shared, CodeBlock, core.mergeAttributes),
 		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }, core.getStyleProperty)
 	];
 }

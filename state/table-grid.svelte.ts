@@ -100,7 +100,7 @@ export function createTableGridState(
 	const latch = createLatch();
 
 	/**
-	 * The ONE writer of `tableHover`, and the compare is load-bearing.
+	 * The cursor writer for `tableHover`, and the compare is load-bearing.
 	 *
 	 * `$state.raw` compares with `===`, so replacing the object with an equal
 	 * one still invalidates the signal — and `TableGrid.svelte` reads
@@ -110,13 +110,18 @@ export function createTableGridState(
 	 * synchronously by calling `.focus()`. Each wrote a FRESH literal with the
 	 * same values, so every arrow press invalidated twice.
 	 *
-	 * A THIRD writer is the cell's `onmouseenter`, and it is the one a
-	 * components-only reading misses: it assigns through the public setter two
-	 * lines above the `onfocus` that calls this. `onfocus` has to re-enter the guard
-	 * because `focusCell` fires it after the store already moved; `mouseenter`
-	 * has no such reason at all, so its only effect for a pointer that returns
-	 * to the cell it just left — across the `.ed-tgrid-lbl` strip, or within the
-	 * cell's own box — was to re-invalidate all 100 cells for an equal value.
+	 * The CELL is also a writer, and a components-only reading misses it:
+	 * `TableGrid.svelte` calls `grid.setHover(rows, cols)` from the cell's
+	 * `onmouseenter`. `onfocus` has to re-enter the guard because `focusCell`
+	 * fires it after the store already moved; `mouseenter` has no such reason
+	 * at all, so its only effect for a pointer that returns to the cell it just
+	 * left — across the `.ed-tgrid-lbl` strip, or within the cell's own box —
+	 * was to re-invalidate all 100 cells for an equal value.
+	 *
+	 * The exported `set tableHover` setter is a THIRD writer and used to be the
+	 * omission: it carried the teardown latch but not this compare. It now
+	 * delegates to `setHover`/`clearHover` so the compare lives in one place and
+	 * a future caller of the setter cannot bypass it.
 	 *
 	 * `TableHandles#setPreview` owns the same compare for the sibling
 	 * `$state.raw` field, which is why this is that shape and not a new idea.
@@ -299,8 +304,16 @@ export function createTableGridState(
 			return tableHover;
 		},
 		set tableHover(v: { rows: number; cols: number } | null) {
-			if (!latch.guard()) return;
-			tableHover = v;
+			// Routed through the two verbs rather than assigned, because the
+			// EQUALITY COMPARE is part of the value, not part of the writer. A
+			// direct `tableHover = v` accepted an equal-valued replacement, and
+			// `$state.raw` compares with `===`, so the write still invalidated the
+			// signal and re-evaluated `highlighted`/`isActive`/`tabindex` across
+			// every one of the grid's 100 cells for a value that had not changed.
+			// `setHover`'s docstring calls that compare load-bearing; this setter
+			// was the one writer of the same field without it.
+			if (v === null) clearHover();
+			else setHover(v.rows, v.cols);
 		},
 		setHover,
 		clearHover,

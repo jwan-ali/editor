@@ -234,6 +234,19 @@ export function createUploadState(opts: {
 			const active = composedActiveElement() as HTMLElement | null;
 			return Boolean(active?.closest?.('.ed-imgstatus'));
 		} catch {
+			// Benign by design, and the note is about which way the FAILURE goes.
+			// This is the focus guard for the status timer, so `false` is the
+			// DANGEROUS answer: the caller then clears the row, and the row holds
+			// Retry/Dismiss — clearing it under a keyboard user drops focus to
+			// `<body>`. `true` is the safe failure (the row survives a little
+			// longer than it should). A throw here would also escape the timer's
+			// own fired callback with nowhere to report it, and the row would
+			// never clear at all.
+			//
+			// So this is recoverable-by-design, not a degrade-forever case, which
+			// is why it earns no log — but the shape is worth recording, because
+			// "the safe one" is not the one a reader would guess from `return
+			// false` in a function named `isStatusFocused`.
 			return false;
 		}
 	}
@@ -627,6 +640,19 @@ export function createUploadState(opts: {
 				else failed.push(file);
 			}
 			if (!latch.guard()) return 'abandoned';
+			// A CANCEL IS NOT A RESULT — the same rule the single-file arm states
+			// at `!ok && reported && !signal.aborted` above, and the reason it was
+			// wrong here is the shape of the batch loop: a cancel can land between
+			// two files, so the loop `break`s with `inserted > 0` and an empty
+			// `failed`, which fell straight into the success arm below and
+			// overwrote the "Upload cancelled." row `cancelUpload` had just
+			// written with "Inserted N images." The loop's own `signal.aborted`
+			// checks cannot carry it — they run BEFORE the post-loop decision.
+			//
+			// `cancelUpload` already reported, so the correct move is to leave its
+			// row alone and add nothing to the retry set: offering "Retry" for
+			// work the user deliberately abandoned is a second question.
+			if (signal.aborted) return 'done';
 			if (failed.length > 0) {
 				const error = firstError ?? IMAGE_INSERT_FAILED_MESSAGE;
 				failedFiles = failed;
@@ -639,8 +665,8 @@ export function createUploadState(opts: {
 				// No separate `inserted === files.length` branch:
 				// `imagesInsertedMessage` interpolates the count, so both
 				// cases produced a byte-identical string. Reaching here with
-				// `inserted === 0` and no failures means the loop broke on a
-				// `destroyed`/aborted check, which returned above.
+				// `inserted === 0` and no failures means the loop ran out of
+				// files — every abort/destroy exit returns above.
 				showImageStatus(imagesInsertedMessage(inserted), 'success');
 			}
 		} finally {

@@ -209,21 +209,27 @@ export function createHoverTracker(opts: {
 		// and the teardown both cancel the pending frame, so a deferred probe
 		// cannot arm a timer against a closed or destroyed store.
 		//
-		// The coordinates are read at SCHEDULE time and the `composedPath()`
-		// fallback is taken at schedule time too, because the event object does
-		// not survive — but the layout-flushing probe, which is the expensive
-		// half and is a pure function of the coordinates, runs in the frame.
-		//
 		// A frame of latency is free here: this decision exists to start a
 		// `HOVER_CLOSE_GRACE_MS` (120 ms) timer, so moving the probe ~16 ms
-		// later cannot outrun the thing it is protecting.
-		graceProbe.schedule(() => probeGraceClose(e.clientX, e.clientY, e, openPanelEl));
+		// later cannot outrun the thing it is protecting. What is NOT free is
+		// the event, and `composedPath()` is the reason: it is only populated
+		// while the event is IN FLIGHT, so a probe that captured `e` and walked
+		// it a frame later got an empty path and fell through to `e.target` —
+		// which a window-bound listener sees RETARGETED to the shadow HOST. On
+		// the shadow-root topology `elementFromPointFor` above exists to
+		// support, `menuEl.contains(host)` is false, and the bubble closed 120 ms
+		// later with the pointer still resting on it. So the composed element is
+		// RESOLVED HERE, while the event is still live, and only the coordinates
+		// and the layout probe (the expensive half, and a pure function of the
+		// coordinates) are deferred to the frame.
+		const under = composedElementFromEvent(e);
+		graceProbe.schedule(() => probeGraceClose(e.clientX, e.clientY, under, openPanelEl));
 	}
 
 	function probeGraceClose(
 		x: number,
 		y: number,
-		e: PointerEvent,
+		eventUnder: Element | null,
 		openPanelEl: HTMLDivElement | null
 	) {
 		if (!latch.guard()) return;
@@ -236,11 +242,11 @@ export function createHoverTracker(opts: {
 			return;
 		}
 		// One probe, one decision: prefer a real hit test, and fall back to the
-		// event target when there is no layout to test with (SSR/jsdom) — a null
-		// hit must not stick the bubble open forever. Either way the answer is
-		// the same 3-way containment check, and both branches arm the same
-		// timer, so the arming is written once.
-		const under = hitTest(x, y) ?? composedElementFromEvent(e);
+		// composed element RESOLVED AT SCHEDULE TIME when there is no layout to
+		// test with (SSR/jsdom) — a null hit must not stick the bubble open
+		// forever. Either way the answer is the same 3-way containment check,
+		// and both branches arm the same timer, so the arming is written once.
+		const under = hitTest(x, y) ?? eventUnder;
 		const menuEl = opts.getMenuEl();
 		const inside = Boolean(
 			under && (menuEl?.contains(under) || menu.el.contains(under) || openPanelEl?.contains(under))

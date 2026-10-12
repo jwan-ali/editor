@@ -544,6 +544,87 @@ describe('extensions factories', () => {
 		// terminate the destination early and change the parsed src.
 		expect(rendered).toContain('![a\\]b](</uploads/a%28b%29.png> "a \\"b\\"")');
 	});
+
+	it('escapes alt text on the no-source branch too, not only the sourced one', async () => {
+		// The regression: `renderMarkdown` escaped the alt on the normal branch
+		// and returned it RAW on the degraded one (`if (!src) return String(alt)`),
+		// so an image whose source fails the gate emitted `](x) ![y` verbatim —
+		// which re-parses as INLINE MARKDOWN on the way back in, turning an
+		// untrusted alt into structure. One rule, two spellings, and the two
+		// disagreed exactly where the value is already known to be hostile
+		// enough to have failed the source gate.
+		//
+		// Reachable without a hostile host: `EditorFns.setJSON` only checks
+		// `type === 'doc'` (`mount-editor.ts`), so any document that did not come
+		// through `hasSafeContentAttributes` — a Word import, an `internals` seam
+		// caller — serializes through here.
+		const extensions = await createImportExtensions();
+		const manager = new MarkdownManager({ extensions });
+		const escape = (alt: string) => alt.replace(/\\/g, '\\\\').replace(/[[\]]/g, '\\$&');
+		for (const alt of ['](x) ![y', 'a]b', '](javascript:alert(1))']) {
+			const rendered = manager.serialize({
+				type: 'doc',
+				content: [
+					{
+						type: 'image',
+						attrs: { src: 'javascript:alert(1)', alt }
+					}
+				]
+			});
+			// The degraded branch drops the source, so all that is left to emit is
+			// the alt — and it has to be the SAME escaped string the sourced branch
+			// interpolates, not the raw attribute. (A naive `not.toContain('](')`
+			// would be wrong here: the escaped `\](x)` still contains `](` as a
+			// substring. Equality against `markdownAlt`'s own transform is the
+			// assertion that actually distinguishes the two implementations.)
+			expect(rendered, `unescaped alt leaked: ${alt}`).toBe(escape(alt));
+		}
+		// And the round trip is what makes it structural: re-parsing the escaped
+		// output must NOT produce a link or an image node out of the alt text.
+		const reparsed = manager.parse(
+			manager.serialize({
+				type: 'doc',
+				content: [{ type: 'image', attrs: { src: 'javascript:alert(1)', alt: '](x) ![y' } }]
+			})
+		);
+		expect(JSON.stringify(reparsed)).not.toContain('javascript:');
+	});
+});
+
+describe('a renderHTML override must keep the extension HTMLAttributes merge', () => {
+	// Overriding `renderHTML` REPLACES upstream's whole implementation, and
+	// upstream's is `['img', mergeAttributes(this.options.HTMLAttributes,
+	// HTMLAttributes)]`. Both overrides here returned the attrs bare, so a host
+	// that configured a node's `HTMLAttributes` lost them on every render while
+	// the extension still advertised the extension point. Latent today (the
+	// shipped set configures neither), which is exactly why it needs a fence: a
+	// behavioural test over the default config cannot see it.
+	//
+	// Fenced on SHAPE, because the defect is the ABSENCE of a call and no
+	// rendered output can distinguish it at the default configuration.
+	function source(): string {
+		return readFileSync(resolve(process.cwd(), 'src/lib/editor/extensions.ts'), 'utf8');
+	}
+
+	it('both overrides merge rather than return attrs bare', () => {
+		const src = source();
+		const renderBodies = [...src.matchAll(/renderHTML\([\s\S]*?\n\t\t\}\)?,?\n/g)].map((m) => m[0]);
+		expect(renderBodies.length, 'the two overrides are both present').toBeGreaterThanOrEqual(2);
+		for (const body of renderBodies) {
+			if (!body.includes("return ['img'") && !body.includes('return [tag')) continue;
+			expect(body, 'an override returns attrs without the merge').toMatch(
+				/return \[(?:'img'|tag),\s*mergeAttributes\(/
+			);
+		}
+	});
+
+	it('no renderHTML override returns a bare attrs object', () => {
+		const src = source();
+		// The exact shapes that shipped the defect.
+		expect(src).not.toMatch(/return \['img', HTMLAttributes\]/);
+		expect(src).not.toMatch(/return \['img', safeAttrs\]/);
+		expect(src).not.toMatch(/return \[tag, attrs, 0\]/);
+	});
 });
 
 describe('textAlign is re-gated on the render path', () => {

@@ -35,7 +35,8 @@
 		editor = null,
 		runAction,
 		menus = editorMenus,
-		getContainerEl
+		getContainerEl,
+		announce
 	}: {
 		getEditor: () => Editor | null;
 		editor?: Editor | null;
@@ -47,6 +48,15 @@
 		 * skip the caret/geometry work entirely (the handles only matter over the
 		 * document); omitted — as in tests — no gating happens. */
 		getContainerEl?: () => HTMLElement | null | undefined;
+		/** Announce through the editor's one polite live region.
+		 *
+		 * A CALLBACK, not the `bubble` store, for the same reason the rest of this
+		 * surface takes seams: the only thing this surface needs from the bubble is
+		 * the ability to say something, and handing over the whole store to say it
+		 * would be a prop-drilling step for one method. Omitted — as in tests — and
+		 * the decline stays silent, which is the pre-existing behaviour.
+		 */
+		announce?: (message: string) => void;
 	} = $props();
 
 	// `makeEditorSeam` — one call, so this surface and `ContextBubble` build the
@@ -571,10 +581,15 @@
 	// `ContextBubble`, which had a byte-identical copy of this handler
 	// (comment included). Both `closeBubble` paths gate their
 	// `deferDocumentRefocus` reclaim on the value this writes.
-	const onBubbleFocusOut = bubbleFocusLatch(
-		() => bubbleEl,
-		(v) => (bubbleFocused = v)
-	);
+	//
+	// Named setter + a `bubbleFocusIn` wrapper rather than the inline
+	// `onfocus={bubbleFocusIn((v) => …)}` this replaces: `bubbleFocusIn` RETURNS A
+	// NEW FUNCTION per call, so the inline form gave `BubbleShell`'s `onfocus` prop
+	// a fresh identity on every render and Svelte rewrapped the DOM listener each
+	// time. Same rule `PanelShell.svelte` states for its own bindings.
+	const setBubbleFocused = (v: boolean) => (bubbleFocused = v);
+	const onBubbleFocusIn = bubbleFocusIn(setBubbleFocused);
+	const onBubbleFocusOut = bubbleFocusLatch(() => bubbleEl, setBubbleFocused);
 
 	function onHandleBlur() {
 		handleFocused = false;
@@ -654,6 +669,30 @@
 	 * deleted between the click and the dispatch. This surface has no status row,
 	 * so the cost of a miss is an orphaned console error and a bubble left mounted.
 	 */
+	/**
+	 * The band bubble's teardown, in the order both dispatch outcomes need:
+	 * unmount the bubble, drop the handle band, return focus.
+	 *
+	 * One function because the DECLINE and the SUCCESS spelled the same three
+	 * calls out at two sites, and the failure mode of that is the one the module
+	 * documents everywhere else — a fourth step added to one site silently misses
+	 * the other, and the step that would be added is almost always the focus
+	 * reclaim (the stranded-on-`<body>` shape this file's own comment above
+	 * `decline` describes).
+	 *
+	 * The synchronous `focusDocument` is not redundant with `closeBubble`'s
+	 * DEFERRED reclaim: that one queues only when the BUBBLE held focus, and this
+	 * action is dispatched from a handle button, so `bubbleFocused` is false and
+	 * this is the only reclaim. Both go through `focusEditor`, so there is one
+	 * policy and the deferred one is a no-op safety net rather than a second
+	 * differently-behaving implementation.
+	 */
+	function teardownBandBubble() {
+		closeBubble();
+		clearHandles();
+		focusDocument();
+	}
+
 	async function act(id: string) {
 		const handle = openHandle;
 		const ed = activeEditor();
@@ -698,9 +737,17 @@
 			if (import.meta.env.DEV) {
 				console.warn(bandActionDeclinedMessage(id));
 			}
-			closeBubble();
-			clearHandles();
-			focusDocument();
+			// Announced as well as logged, because the DEV log is a breadcrumb for a
+			// developer and the user gets nothing from it. `bandCommand(...) ===
+			// false` is this path's DOCUMENTED NORMAL answer for a stale band (a row
+			// deleted under an open bubble), so this is not an exceptional failure
+			// — it is an ordinary one that used to close the bubble with no word and
+			// no trace in production. The wording is `ContextBubble#runBubbleAction`'s
+			// own user-facing decline string, shared so the two dispatch surfaces do
+			// not each invent a phrasing for one failure — the DEV-diagnostic
+			// `contextActionFailedMessage` is for the console, not the live region.
+			announce?.('Action could not be completed');
+			teardownBandBubble();
 		};
 		const bandCommand = (TABLE_BAND as Record<string, { command?: BandCommand } | undefined>)[id]
 			?.command;
@@ -741,16 +788,7 @@
 				return;
 			}
 		}
-		closeBubble();
-		clearHandles();
-		// Focus returns to the document: the bubble unmounts on act and focus
-		// must not be dropped on body. `closeBubble` queues the DEFERRED reclaim
-		// only when the BUBBLE held focus; this action is dispatched from a
-		// handle button, so `bubbleFocused` is false and this synchronous call is
-		// the only reclaim. Both now go through `focusEditor`, so there is one
-		// policy and the deferred one is a no-op safety net rather than a second
-		// differently-behaving implementation.
-		focusDocument();
+		teardownBandBubble();
 	}
 
 	// Header toggles are band-scoped (not caret-scoped): pressed state comes
@@ -1001,7 +1039,7 @@
 				: openRect.top - TABLE_BUBBLE_OFFSET_PX}
 			{unmeasured}
 			pointer="stop"
-			onfocus={bubbleFocusIn((v) => (bubbleFocused = v))}
+			onfocus={onBubbleFocusIn}
 			onfocusout={onBubbleFocusOut}
 			keys={{ container: bubbleEl, close: () => closeBubble(), focusDocument }}
 		>

@@ -474,6 +474,7 @@
 			runAction={runContextAction}
 			{menus}
 			{getContainerEl}
+			announce={bubble.announce}
 		/>
 	{/if}
 

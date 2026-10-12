@@ -55,6 +55,11 @@ export function createTooltipState(
 		try {
 			return root === el || root.contains(el);
 		} catch {
+			// Benign by construction: `contains` on a node from a torn-down tree
+			// (or a different realm, which this module supports) throws. Failing
+			// to prove ownership means NOT owning it, which is the answer the
+			// caller acts on safely — and a throw here would escape a
+			// pointerover handler with nothing to report it.
 			return false;
 		}
 	}
@@ -70,6 +75,12 @@ export function createTooltipState(
 			if (!ids.includes(TIP_ID)) ids.push(TIP_ID);
 			el.setAttribute('aria-describedby', ids.join(' '));
 		} catch {
+			// Benign by design: the target was detached between the event and
+			// this write (a tooltip racing its own teardown, or a host removing a
+			// toolbar button). Recoverable-by-design — the tip still shows for the
+			// next hover — so no log; what it costs is only the describedby link
+			// for an element nobody is looking at any more. A failure here would
+			// otherwise escape a `pointerover`/`focusin` handler.
 			return;
 		}
 	}
@@ -83,6 +94,13 @@ export function createTooltipState(
 			else el.removeAttribute('aria-describedby');
 			originalDescribedBy.delete(el);
 		} catch {
+			// Benign by design, and the same cause as the set above: the element
+			// went away under a stale reference. DEGRADES-SILENTLY-AND-FOREVER
+			// is the case that earns a log, and this is not it — the `WeakMap`
+			// entry dies with the key, so nothing is stranded and no focus is
+			// stranded with it. Leaving it would leave a detached node's
+			// `aria-describedby` unrestored, which costs nothing because nothing
+			// will ever read it again.
 			return;
 		}
 	}

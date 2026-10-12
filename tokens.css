@@ -76,6 +76,19 @@
 	   flush against the fold. Was a hand-edited `0.25rem` pair in the clamp
 	   itself, duplicated across its vh/dvh twin. */
 	--ed-editor-daylight: 0.25rem;
+	/* The MONOSPACE stack, one home. It was written out four times — twice in
+	   editor-prose.css (`pre code`, `kbd`) and twice in editor-floating.css
+	   (`code`, a `kbd` chip) — and had already DRIFTED: the two prose copies
+	   carried `'Courier New'` and neither floating copy did. On a host with no
+	   `Consolas` (any Linux, most Android webviews) prose therefore fell through
+	   to `'Courier New'` and floating fell straight to `monospace`, so a `kbd`
+	   chip in a tooltip and one in a code block rendered in different
+	   typefaces on the same screen. `'Courier New'` is the odd one out and is
+	   the one kept: the generic `monospace` at the end already covers hosts
+	   without it, and `Courier New` exists here to improve Windows, where
+	   `Consolas` is present anyway — so the fix is to make the four sites
+	   AGREE, not to settle which was right. */
+	--ed-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
 	/* Shape + motion primitives — single home so hover/focus/disabled states
 	   cannot drift between surfaces. Consumed in editor-chrome.css (radius on
 	   buttons/inputs, the toolbar's quick transition on icon buttons) and

@@ -638,6 +638,27 @@ describe('the bubble action row is one loop over one list', () => {
 		expect(row, 'the boundary is the primary count').toMatch(/\{#if\s+i\s*===\s*primaryRowCount\}/);
 		expect(row.match(/ed-sep ed-sep--tight/g) ?? []).toHaveLength(2);
 	});
+
+	it('the danger separator is guarded against being the first child', () => {
+		// The regression. `primaryRowCount` is `-1` for exactly this reason — so
+		// the GROUP divider is never a row's first flex child, which its own
+		// docstring calls "a rendering fault". The danger divider three lines
+		// below had no such guard, and `removeLink`/`removeImage` both carry
+		// `danger: true` — so a host config that ordered one first
+		// (`menus.link.edit: ['removeLink', 'open']`) painted a leading divider.
+		// One rule, two spellings, and the second was missing the rule.
+		const row = actionRowSource();
+		expect(row, 'the danger arm tests the index').toMatch(
+			/\{#if\s+entry\.action\.danger\s*&&\s*i\s*>\s*0\}/
+		);
+		// …and no separator arm is emitted WITHOUT a guard, so a future third
+		// divider cannot land without the check. (The group's own arm is
+		// guarded by the `-1` sentinel rather than an inline test, so the shape
+		// this looks for is a bare `{#if entry.action.danger}` / `{#if danger}`
+		// with nothing else in it.)
+		const bareArm = /\{#if\s+(?:entry\.)?(?:action\.)?danger\s*\}\s*<span[^>]*ed-sep/;
+		expect(row, 'no separator arm is unguarded').not.toMatch(bareArm);
+	});
 });
 
 /**

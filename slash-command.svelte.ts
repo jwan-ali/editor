@@ -124,6 +124,32 @@ function deleteSlashQuery(editor: Editor, range: Range): boolean {
 	}
 }
 
+/**
+ * The one shape every non-toggling block command shares: delete the `/query`
+ * text, and only run the block command if that actually happened.
+ *
+ * The guard is load-bearing — a stale range means the document moved under the
+ * popup, and running the block command anyway edits whatever text now occupies
+ * those coordinates. Paragraph, Table and Divider each spelled the same four
+ * lines inline while `ensureHeading`/`ensureToggle` encapsulated them, so a
+ * change to the rule would have reached three of the five block commands and
+ * missed the other two with no compile error and no test. Three of six is the
+ * exact asymmetry the two helpers above exist to prevent.
+ *
+ * The `try`/`catch` is part of the same unit: "the command threw because the doc
+ * is stale" and "the query delete failed because the doc is stale" are one
+ * recoverable condition, and the popup is already closing by then, so there is
+ * nowhere to report either.
+ */
+function runBlockCommand(editor: Editor, range: Range, run: () => void): void {
+	if (!deleteSlashQuery(editor, range)) return;
+	try {
+		run();
+	} catch {
+		// Stale doc — nothing to do.
+	}
+}
+
 /** Explicit block insert (not a toggle): re-invoking the same slash item
  * must ensure the block, never remove it. Headings use `setHeading`;
  * list/quote/code have toggle-only APIs, so an already-active node keeps
@@ -184,12 +210,7 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['text', 'normal', 'body'],
 		icon: Text,
 		command: ({ editor, range }) => {
-			if (!deleteSlashQuery(editor, range)) return;
-			try {
-				focusedChain(editor).setParagraph().run();
-			} catch {
-				return;
-			}
+			runBlockCommand(editor, range, () => focusedChain(editor).setParagraph().run());
 		}
 	},
 	{
@@ -269,14 +290,11 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['grid', 'cells'],
 		icon: Table2,
 		command: ({ editor, range }) => {
-			if (!deleteSlashQuery(editor, range)) return;
-			try {
+			runBlockCommand(editor, range, () =>
 				focusedChain(editor)
 					.insertTable({ rows: SLASH_TABLE_SIZE, cols: SLASH_TABLE_SIZE, withHeaderRow: true })
-					.run();
-			} catch {
-				return;
-			}
+					.run()
+			);
 		}
 	},
 	{
@@ -343,12 +361,7 @@ export const slashCommands: SlashCommandItem[] = [
 		keywords: ['hr', 'line', 'separator'],
 		icon: Minus,
 		command: ({ editor, range }) => {
-			if (!deleteSlashQuery(editor, range)) return;
-			try {
-				focusedChain(editor).setHorizontalRule().run();
-			} catch {
-				return;
-			}
+			runBlockCommand(editor, range, () => focusedChain(editor).setHorizontalRule().run());
 		}
 	}
 ];

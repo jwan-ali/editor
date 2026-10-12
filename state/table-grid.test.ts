@@ -501,6 +501,30 @@ describe('the table-grid cursor', () => {
 		expect(s.tableHover, 'the preview was released').toBeNull();
 	});
 
+	it('an equal-valued write through the public setter is a no-op, like setHover', () => {
+		// The setter was the one writer of `tableHover` without the equality
+		// compare, and `$state.raw` compares with `===`, so an equal-valued
+		// replacement still invalidated the signal — re-evaluating
+		// `highlighted`/`isActive`/`tabindex` across all 100 cells for a value
+		// that had not moved. The observable consequence is object IDENTITY, so
+		// this is behavioural: `surface.test.ts` fences the delegation on shape
+		// and cannot see the value.
+		const { s } = harness();
+		s.setHover(3, 4);
+		const before = s.tableHover;
+		// A fresh literal with the same rows and cols — exactly what a caller
+		// writing `state.tableHover = { rows: t.rowIndex, cols: t.colIndex }`
+		// produces on every pointer move.
+		s.tableHover = { rows: 3, cols: 4 };
+		expect(s.tableHover, 'the signal was invalidated for an equal value').toBe(before);
+
+		// A genuinely different value still lands, and `null` still clears.
+		s.tableHover = { rows: 3, cols: 5 };
+		expect(s.tableHover).toEqual({ rows: 3, cols: 5 });
+		s.tableHover = null;
+		expect(s.tableHover).toBeNull();
+	});
+
 	it('insertTableFromGrid clamps a non-finite cursor before ProseMirror sees it', () => {
 		// `clampCell`'s docstring names the public `tableHover` setter as the one
 		// path that can hand this a non-number, and `tableGridKeys` clamps both of

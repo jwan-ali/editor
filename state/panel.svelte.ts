@@ -39,7 +39,7 @@ import {
 // lives in `constants.ts`; this is the same binding, so the two files cannot
 // disagree and `internals.ts` needs no change.
 import { PALETTE_IDS, type PaletteId } from '../constants';
-import { createLatch, reportDegradation } from './defer';
+import { callHostCallback, createLatch } from './defer';
 export { PALETTE_IDS, type PaletteId };
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
@@ -89,12 +89,17 @@ export function menuPanelRole(itemCount: number): 'dialog' | 'menu' {
  * variation". It is on the `internals` seam, so a host could call either and get
  * the same value from two names.
  *
- * `ARIA_HASPOPUP` / `ROLE` are the ARIA attribute and role tokens themselves, so
- * the two sites read `ARIA_HASPOPUP` and `ROLE` and the relationship is stated
- * once, here, rather than restated per call site.
+ * `ARIA_HASPOPUP` is the ARIA ATTRIBUTE TOKEN itself, so the site that writes
+ * `aria-haspopup={…}` reads it by that name and the relationship is stated once,
+ * here, rather than restated per call site.
+ *
+ * There was a THIRD spelling here — `export const ROLE = menuPanelRole` — with
+ * zero callers in the module, zero in the tests, and no place on the `internals`
+ * export list. Under this file's own rule it was not a variation either: it was
+ * a name that existed only to be a second answer, so it is gone rather than
+ * documented.
  */
 export const ARIA_HASPOPUP = menuPanelRole;
-export const ROLE = menuPanelRole;
 
 /**
  * Whether `id` is a palette subordinate to the selection bubble. Prefix-
@@ -219,14 +224,8 @@ export function createPanelState(opts: {
 	 * find hook that throws costs the bubble's own close choreography.
 	 */
 	function dispatchHooks(hooks: ((id: MenuId) => void)[], id: MenuId) {
-		for (const h of [...hooks]) safeCallHook(h, id);
-	}
-
-	function safeCallHook(h: (id: MenuId) => void, id: MenuId) {
-		try {
-			h(id);
-		} catch (err) {
-			reportDegradation('panel hook failed.', err);
+		for (const h of [...hooks]) {
+			callHostCallback('panel hook', () => h(id));
 		}
 	}
 

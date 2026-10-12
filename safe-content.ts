@@ -276,7 +276,29 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 	for (const mark of Array.isArray(node.marks) ? node.marks : []) {
 		if (!isRecord(mark)) return false;
 		const markAttrs = isRecord(mark.attrs) ? mark.attrs : undefined;
-		if (mark.type === 'link' && !isSafeStringAttr(markAttrs?.href, isSafeHref)) return false;
+		// `!= null` first, for the reason the two colour arms below state: an
+		// ABSENT href is not a malformed one. `@tiptap/extension-link` declares
+		// `href: { default: null }` and declares it with no attribute type, so
+		// `computeAttrs` runs no `validate` and materialises `href: null` on any
+		// link mark whose href was never set — `setLink({})`, a bare
+		// `toggleLink()`, or host JSON on the `internals` seam. Routing that
+		// through `isSafeStringAttr` tested `typeof null === 'object'` and so
+		// failed `isValidPageContent` for the WHOLE document over one inert mark.
+		//
+		// Accepting absence is not a loosening, and both ends of the pipe are the
+		// reason: `SafeLink#isAllowedUri` type-checks (`safe-link.ts:90`) and
+		// renders tiptap's own rejected branch, `<a href="">`, inert; and
+		// `SafeLink#renderMarkdown` coerces to `''` and returns the bare text
+		// (`safe-link.ts:109-111`). An absent href is already handled safely at
+		// every consumer, so the audit has nothing to add — and every PRESENT
+		// value, string or not, still goes through the type test and the scheme
+		// allowlist below it.
+		if (
+			mark.type === 'link' &&
+			markAttrs?.href != null &&
+			!isSafeStringAttr(markAttrs.href, isSafeHref)
+		)
+			return false;
 		if (
 			(mark.type === 'textStyle' || mark.type === 'highlight') &&
 			markAttrs?.color != null &&

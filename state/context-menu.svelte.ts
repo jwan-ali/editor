@@ -204,6 +204,23 @@ export function createContextMenuState(opts: {
 	let linkHref = $state('');
 
 	/**
+	 * The ONE place both mirror fields are written together. A verb rather than
+	 * two setters, because they are one datum: a caller holding the href and the
+	 * "the mark is actually there" answer has to set both or it has answered half
+	 * a question, and `closeSubordinateForms` did exactly that until it routed
+	 * through here.
+	 *
+	 * Deliberately not a `$derived` — the mirror is last-writer-wins ACROSS two
+	 * sources that can legitimately disagree (`syncHrefFromAnchor` below
+	 * deliberately does not clear; the exported verb WANTS `markHref`'s `''` to
+	 * land), which is the opposite of what a derivation can express.
+	 */
+	function adoptLinkMirror(href: string, hasLink: boolean): void {
+		linkHref = href;
+		contextLinkHasLink = hasLink;
+	}
+
+	/**
 	 * The ANCHOR side: read the element's own `href` and make it the field. The
 	 * element is authoritative, so the chain is element → `menuHref` (the menu's
 	 * own copy, which was itself seeded from the element) → the caller's tail.
@@ -488,11 +505,18 @@ export function createContextMenuState(opts: {
 	 * a link" answer, and `linkHref` is re-seeded per open by every path that can
 	 * open a link surface (see its two writers above), so a stale one is
 	 * unreachable rather than merely unlikely.
+	 *
+	 * The `linkHref` half goes through `adoptLinkMirror` rather than being set
+	 * here, because this function used to clear ONLY the flag while the verb's
+	 * docstring claimed both fields "move together in every in-module site". It
+	 * is the one site that did not, so the mirror had two shapes at three sites
+	 * and a future field added to it would have been added to the verb and to
+	 * this — and the docstring would still have read as though it were one.
 	 */
 	function closeSubordinateForms(): void {
 		contextLinkOpen = false;
 		contextImageAltOpen = false;
-		contextLinkHasLink = false;
+		adoptLinkMirror('', false);
 	}
 
 	/** Close the menu (releasing its anchor and subordinates). */
@@ -1297,6 +1321,16 @@ export function createContextMenuState(opts: {
 			return contextLinkInput;
 		},
 		set contextLinkInput(v: HTMLInputElement | null) {
+			// The teardown guard `table-grid.svelte.ts`'s `set tableGridEl`
+			// documents at length, applied to every `bind:this` in this family.
+			// `destroy()` nulls these four nodes and THEN closes the latch, so a
+			// `bind:this` unmount write landing between those two statements was
+			// accepted, leaving the store believing it owns a node that is no
+			// longer in the document — the same stranded-anchor shape the
+			// explicit nulling above exists to prevent, arriving through the
+			// other door. The fix landed in that one sibling and not here, which
+			// is exactly the drift the guard was added to stop.
+			if (!latch.guard()) return;
 			contextLinkInput = v;
 		},
 		get contextLinkText() {
@@ -1309,6 +1343,11 @@ export function createContextMenuState(opts: {
 			return contextLinkTextInput;
 		},
 		set contextLinkTextInput(v: HTMLInputElement | null) {
+			// Guarded for the reason `contextLinkInput` above states, and this one
+			// is the binding that reaches the store from TWO components
+			// (`ContextBubble.svelte` and `Editor.svelte`) — so it has the most
+			// unmount writes to refuse of the four.
+			if (!latch.guard()) return;
 			contextLinkTextInput = v;
 		},
 		get contextImageAltOpen() {
@@ -1327,6 +1366,8 @@ export function createContextMenuState(opts: {
 			return contextImageAltInput;
 		},
 		set contextImageAltInput(v: HTMLInputElement | null) {
+			// Guarded for the reason `contextLinkInput` above states.
+			if (!latch.guard()) return;
 			contextImageAltInput = v;
 		},
 		get linkHref() {
@@ -1345,20 +1386,20 @@ export function createContextMenuState(opts: {
 		 * policy question this module has already answered twice, in two
 		 * directions.
 		 *
-		 * Both fields move together in every in-module site too — `openLinkForm`,
+		 * Both fields move together in every in-module site — `openLinkForm`,
 		 * `closeSubordinateForms`, the close hook — so one verb for both is the
 		 * shape the data actually has, and a future field added to the mirror has
-		 * to be added here once.
+		 * to be added here once. `closeSubordinateForms` was the site that did
+		 * not hold to this; it now routes through the same file-local function
+		 * this delegates to.
 		 *
-		 * Deliberately not a `$derived`. The mirror is last-writer-wins ACROSS
-		 * two sources that can legitimately disagree (the comment above its
-		 * declaration says so, and `syncHrefFromAnchor` is where the policy
-		 * lives), which is the opposite of what a derivation can express.
+		 * Deliberately not a `$derived` — see the file-local `adoptLinkMirror`,
+		 * which carries that reasoning and the writes. This is a thin delegate:
+		 * the returned object is built inside the factory, so `closeSubordinateForms`
+		 * cannot reach a method literal and both have to go through the same
+		 * local function for "one verb for both" to be true rather than claimed.
 		 */
-		adoptLinkMirror(href: string, hasLink: boolean) {
-			linkHref = href;
-			contextLinkHasLink = hasLink;
-		},
+		adoptLinkMirror: (href: string, hasLink: boolean) => adoptLinkMirror(href, hasLink),
 		markHref,
 		get contextLinkHasLink() {
 			return contextLinkHasLink;
@@ -1367,6 +1408,11 @@ export function createContextMenuState(opts: {
 			return contextMenuEl;
 		},
 		set contextMenuEl(v: HTMLDivElement | null) {
+			// Guarded for the reason `contextLinkInput` below states. This is the
+			// one that mattered most: the anchor node every close path releases,
+			// and a value accepted during teardown is a detached node the store
+			// still believes it owns.
+			if (!latch.guard()) return;
 			contextMenuEl = v;
 		},
 		/**
