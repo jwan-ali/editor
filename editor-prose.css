@@ -29,11 +29,18 @@
 	color: var(--ed-fg);
 	color: color-mix(in srgb, var(--ed-authored-color) 90%, #000);
 }
-.tiptap-wrap .tiptap [data-ed-highlight] {
-	/* Dark ink on an authored pastel — constant across themes, so it is a
-	   single token rather than a branch (see tokens.css). */
-	color: var(--ed-on-tint);
-}
+/* `[data-ed-highlight]`'s ink is set INLINE by the extension (`extensions.ts`), not
+   here. The rule that used to live at this spot could never take effect: an
+   inline `color` beats any stylesheet rule, and that extension is the only
+   producer of the attribute. Keeping it would have been a second, silently-dead
+   home for `--ed-on-tint` — and the module had already deleted a byte-identical
+   no-op at `editor-chrome.css`'s `.ed-imgok` block for the same reason.
+
+   The inline style carries its own `var(--ed-on-tint, #171717)` fallback because
+   `generateHTML()` output also reaches the server DOCX export and any host
+   rendering a bare fragment with no stylesheet, where the token is undeclared.
+   Dark mode therefore needs no branch here: the ink over an authored pastel is
+   constant across themes, which is why it is one token and not two. */
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tiptap [data-ed-color],
 .tiptap-wrap[data-ed-theme='dark'] .tiptap [data-ed-color] {
 	/* Plain fallback first: without it a color-mix-less webview drops the
@@ -153,12 +160,20 @@
 	position: absolute;
 	top: 0.375rem;
 	right: 0.5rem;
+	/* Hidden, and hidden by `opacity` + `pointer-events` ONLY.
+
+	   Three `visibility` declarations were removed from here. Each set the
+	   INITIAL value (`visible`), so none of them did anything, and the
+	   `visibility` entry in the transition could never fire because nothing in
+	   the module or the UA sheet ever sets `visibility: hidden` on this element.
+	   Worse than dead: they read as a visibility MECHANISM, so the next reader
+	   assumed the base withheld the element from AT and from the tab order —
+	   when in fact `opacity: 0` leaves it fully focusable and fully exposed.
+	   `.ed-tip`'s focus handling would be the place that actually needs a
+	   decision here; this is not it. */
 	opacity: 0;
-	visibility: visible;
 	pointer-events: none;
-	transition:
-		opacity var(--ed-dur-quick),
-		visibility var(--ed-dur-quick);
+	transition: opacity var(--ed-dur-quick);
 	display: inline-flex;
 	align-items: center;
 	gap: 0.25rem;
@@ -187,9 +202,6 @@
 .tiptap-wrap .tiptap .code-lang-btn:focus-visible,
 .tiptap-wrap .tiptap .code-lang-btn.is-open {
 	opacity: 1;
-	/* `visibility` and `pointer-events` only — the base already sets
-	   `visibility: visible`, so re-declaring it here had no effect and read as
-	   though the hover/focus/open state restored something the base withheld. */
 	pointer-events: auto;
 }
 .tiptap-wrap .tiptap .code-lang-btn:hover {
@@ -230,7 +242,7 @@
 	font: inherit;
 	/* Tight vertical rhythm for a compact, scrollable language list. `--ed-target`
 	   rather than a bare `1.5rem`: the coarse-pointer arm below re-declares this
-	   height at a LARGER value, and `tokens.css:126-128` records having fixed exactly
+	   height at a LARGER value, and `tokens.css`'s type-scale note records having fixed exactly
 	   this class of duplication on the coarse half — "a bare `1.5rem` in that same
 	   coarse block, where every sibling read `--ed-target-touch` — a restatement of
 	   the desktop value wearing no token". The desktop half was left behind, so the

@@ -123,6 +123,32 @@ export function oversizeMessage(label: string, bytes: number, maxBytes: number):
  * oversize sentence and had each hard-coded the same `10 * 1024 * 1024`. */
 export const MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024;
 
+/**
+ * Ceiling for a SHAPE test that backtracks superlinearly, past which the caller
+ * skips the heuristic and answers from the cheap signal instead.
+ *
+ * **One value for every module that needs one, because a ceiling re-declared in
+ * a second file is a second ceiling that drifts.** `link-url.ts` owns two such
+ * patterns (a mailto and a bare-domain shape, both quadratic in an overlapping
+ * character-class run — its own comments carry the measurements) and
+ * `extensions.ts#mayHaveCodeBlock` a third (a `m`-flagged fence probe that is
+ * quadratic in the length of a blank-line run). Each measured its own way to
+ * decide the answer was safe past the ceiling, and each would otherwise have
+ * hard-coded `2048`.
+ *
+ * **Why bound rather than rewrite the pattern.** For the URL shapes, the
+ * obvious "linear" spelling changes the ACCEPT set — tightening a character class
+ * is how you turn a hostile input into a 404 for a legitimate one. For the
+ * markdown fence probe, a linear rewrite is not obvious at all. So all three gate
+ * instead, and all three answer "yes, there might be a code block" / "return the
+ * value verbatim" past the line — the cheap side of their asymmetry.
+ *
+ * The lesson this encodes is `editor-audit-lessons.md` §15: a sample is not a
+ * bound. Each of these was measured at a length that looked fine in isolation,
+ * and one point on a quadratic curve says nothing about the curve.
+ */
+export const MAX_SHAPE_TEST_LENGTH = 2048;
+
 /** Non-2xx from the upload endpoint. `status` only — the response body is
  * server-controlled and unbounded, and this string lands in a polite live
  * region, so an arbitrary server message must not be concatenated into an

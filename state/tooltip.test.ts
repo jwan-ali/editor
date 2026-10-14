@@ -79,6 +79,45 @@ describe('tooltip state', () => {
 		expect(el.getAttribute('aria-describedby')).toBe('host-help');
 		el.remove();
 	});
+
+	it('does NOT describe an element whose tip IS its accessible name', () => {
+		// THE MUTATION THIS GUARDS: deleting the `label === tip` early return in
+		// `setDescribedBy` makes `describedBy` become the tip id here.
+		//
+		// WCAG 2.5.3 requires a description to AT LEAST INCLUDE the visible label;
+		// a description identical to the accessible name adds nothing and costs a
+		// screen-reader user a second reading of the same words.
+		//
+		// `TipWrap`'s disabled proxy carries both `aria-label={label ?? tip}` and
+		// `data-tip={tip}`, and `IconToggle` defaults `tip` to its `label`. With no
+		// `reason` — the common case — the two were the same string, so every
+		// disabled toolbar button, every find stepper, the find toggles and the
+		// replace chevron announced their name twice. The module had already fixed
+		// this twice by hand (`LinkForm.svelte`'s distinct 'Open link — unavailable
+		// until the URL is valid'), and `a11y.test.ts`'s `DELIBERATE_SPLITS`
+		// registers the prop pair as intentional, so no fence could see it.
+		const t = createTooltipState();
+		const el = tipEl('Undo');
+		el.setAttribute('aria-label', 'Undo');
+		t.showTipFor(el, 0);
+		expect(el.getAttribute('aria-describedby')).toBe(null);
+		// The VISUAL tip still fires — the label is still the best thing to show
+		// on hover for an icon-only button, and suppressing it would trade an a11y
+		// win for a UX loss. Only the DESCRIPTION link is dropped.
+		expect(t.tip?.label).toBe('Undo');
+
+		// …and the additive case still links, or the guard would be "never
+		// describe anything". This is the `reason` shape: a NAME and a distinct
+		// DESCRIPTION, which is what the rule actually asks for.
+		const described = tipEl('Open link — unavailable until the URL is valid');
+		described.setAttribute('aria-label', 'Open link');
+		t.showTipFor(described, 0);
+		expect(described.getAttribute('aria-describedby')).toBe(t.tipId);
+
+		t.destroy();
+		el.remove();
+		described.remove();
+	});
 	it('touch pointerover never schedules a tip; touch-tap focus stays silent', () => {
 		const t = createTooltipState();
 		vi.useFakeTimers();

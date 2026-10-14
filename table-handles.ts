@@ -49,6 +49,10 @@ export type BandRect = { x: number; y: number; w: number; h: number };
 /** Shared empty set for tables with no merged cells — `hasSpans` lets the
  * hot scan path skip the span walk entirely in the common case. */
 const EMPTY_OCCUPIED: ReadonlySet<number> = new Set<number>();
+/** The empty row-list form of {@link EMPTY_OCCUPIED}, for the unspanned branch of
+ * `headerPressedState` — which reads no set at all, so the sentinel only has to
+ * be right, not cheap. */
+const EMPTY_OCCUPIED_ROWS: readonly ReadonlySet<number>[] = [];
 
 /** Whether any cell in the table spans, i.e. whether the logical-column walk
  * can differ from the DOM index at all. Cheap pre-check over the live
@@ -148,6 +152,63 @@ function occupiedColumnsBeforeRow(
 	return occupied;
 }
 
+/**
+ * EVERY row's occupied-column set, in one walk.
+ *
+ * `occupiedColumnsBeforeRow` is correct but answers from scratch: each call
+ * replays every row above the one asked about. Calling it per row — as
+ * `headerPressedState` did on its spanned path — is therefore O(rows² × cells),
+ * which is the cost that function's own comment claims to have cut. The
+ * numbers quoted there (7,200 cell visits on a 30×8 table, "now 270 and 450")
+ * were measured on a table with NO merged cells anywhere, so they describe the
+ * unspanned branch only; the branch the comment was written about still paid
+ * the quadratic, per keystroke, because the bubble's `headerState` derived
+ * re-runs on every selection refresh.
+ *
+ * **Incremental, and the increment is what makes it equivalent.** A row `index`
+ * is covered from above when `index + rowSpan - 1 >= rowIndex`, which is the
+ * `rowSpan > rowIndex - index` test the per-row version spells. Carrying each
+ * contributing row as a `{ columns, lastRow }` pair and expiring the ones whose
+ * `lastRow` has passed reproduces that exactly, in one pass.
+ *
+ * The cursor walk uses the set as of the row being read, not a set that grows
+ * as that row contributes — and the two are equivalent, because a row's own
+ * contributions are always added at columns BELOW the cursor it has already
+ * passed, so they can never trigger the `while (occupied.has(column))` skip.
+ *
+ * **Exported for its equivalence test, not for a host.** `headerPressedState`'s
+ * optimisation is only safe if this agrees with `occupiedColumnsBeforeRow` on
+ * every layout, and that claim is not checkable from the outside unless both are
+ * reachable — so the test walks real rowspan/colspan tables through both and
+ * asserts the same cell comes back. Same trade `resetGrammarMemo` makes.
+ */
+export function occupiedColumnsByRow(table: HTMLTableElement | null): Set<number>[] {
+	if (!table) return [];
+	const rows = table.rows;
+	const out: Set<number>[] = [];
+	// Rows above the current one whose rowspan reaches into it.
+	let pending: { columns: number[]; lastRow: number }[] = [];
+	for (let index = 0; index < rows.length; index++) {
+		pending = pending.filter((entry) => entry.lastRow >= index);
+		const occupied = new Set<number>();
+		for (const entry of pending) for (const column of entry.columns) occupied.add(column);
+		out.push(occupied);
+		let column = 0;
+		for (const cell of rows[index].cells) {
+			while (occupied.has(column)) column++;
+			const rowSpan = cell.rowSpan || 1;
+			const colSpan = cell.colSpan || 1;
+			if (rowSpan > 1) {
+				const columns: number[] = [];
+				for (let offset = 0; offset < colSpan; offset++) columns.push(column + offset);
+				pending.push({ columns, lastRow: index + rowSpan - 1 });
+			}
+			column += colSpan;
+		}
+	}
+	return out;
+}
+
 function logicalColumnIndexWith(
 	occupied: ReadonlySet<number>,
 	row: HTMLTableRowElement,
@@ -208,7 +269,12 @@ function cellIndices(
 export function cellAtLogicalColumn(
 	row: HTMLTableRowElement,
 	column: number,
-	rowIndex?: number
+	rowIndex?: number,
+	/** Pre-built by {@link occupiedColumnsByRow}. Supplied by a caller that is
+	 * already looping over a table's rows, so it pays for the sets once rather
+	 * than once per lookup — which is the difference between O(rows × cells) and
+	 * O(rows² × cells) on a table with merged cells. */
+	occupied?: ReadonlySet<number>
 ): HTMLTableCellElement | null {
 	// ONE `closest('table')`, and one "no table" answer. These were two calls,
 	// and they disagreed: the first fell back to `[]`, the second to `null`. That
@@ -219,10 +285,10 @@ export function cellAtLogicalColumn(
 	// question is also the more expensive spelling.
 	const table = row.closest('table');
 	const index = rowIndex ?? Array.prototype.indexOf.call(table?.rows ?? [], row);
-	const occupied = occupiedColumnsBeforeRow(table, row, index);
+	const occupiedColumns = occupied ?? occupiedColumnsBeforeRow(table, row, index);
 	let currentColumn = 0;
 	for (const cell of row.cells) {
-		while (occupied.has(currentColumn)) currentColumn++;
+		while (occupiedColumns.has(currentColumn)) currentColumn++;
 		const span = cell.colSpan || 1;
 		if (column > currentColumn && column <= currentColumn + span) return cell;
 		currentColumn += span;
@@ -472,9 +538,16 @@ export function headerPressedState(
 			// O(rows² × cells) to one pass. A row that resolves nothing — covered
 			// from above, or short — is skipped rather than disqualifying.
 			let resolved = 0;
+			// The SPANNED branch's per-row `occupied` sets, built ONCE for the whole
+			// column rather than one lookup at a time. `pointerToCellByScan` already
+			// hoisted its own; this is the same hoist for the other per-row caller,
+			// and the comment above's O(rows × cells) claim describes the unspanned
+			// branch only — the one this replaces was O(rows² × cells) and ran on
+			// every keystroke.
+			const occupiedByRow = spanned ? occupiedColumnsByRow(tableEl) : EMPTY_OCCUPIED_ROWS;
 			for (let i = 0; i < tableEl.rows.length; i++) {
 				const cell = spanned
-					? cellAtLogicalColumn(tableEl.rows[i], col, i)
+					? cellAtLogicalColumn(tableEl.rows[i], col, i, occupiedByRow[i])
 					: (tableEl.rows[i].cells[col - 1] ?? null);
 				if (!cell) continue;
 				resolved++;

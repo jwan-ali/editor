@@ -268,6 +268,65 @@ describe('hasSafeContentAttributes', () => {
 		expect(hasSafeContentAttributes(doc([{ type: 'paragraph' }]))).toBe(true);
 	});
 
+	it('rejects a codeBlock language that changes the DOCUMENT rather than naming a grammar', () => {
+		// THE MUTATION THIS GUARDS: deleting the `codeBlock` arm from
+		// `hasSafeContentAttributes` makes every row below return `true`.
+		//
+		// `@tiptap/extension-code-block` declares `language` with `default: null` and
+		// NO `validate`, so both stored-content gates
+		// (`src/lib/server/kb/content.ts`, `server/to-json.ts:460`) ran
+		// `createNodeFromContent(…, { errorOnInvalidContent: true })` over a value
+		// nothing had checked, and the audit had no arm for it — the one audited
+		// attribute with two live sinks.
+		//
+		// Sink 1, a class attribute: `code-block-highlight.ts` (and the extension's
+		// own `renderHTML`) render `language-${attrs.language}`. A space splits the
+		// class list, and `.ed-panel` is a BARE `position: fixed; z-index: 70`
+		// selector — a fixed overlay planted inside the document.
+		const block = (language: unknown) =>
+			hasSafeContentAttributes(doc([{ type: 'codeBlock', attrs: { language } }]));
+
+		expect(block('x ed-panel')).toBe(false);
+		expect(block('ts ed-tb')).toBe(false);
+		expect(block('a ed-tb b')).toBe(false);
+		// Sink 2, a markdown fence delimiter: `renderMarkdown` emits
+		// ` ```${language} `, so a newline closes the fence in `getMarkdown()`.
+		expect(block('ts\n```\n')).toBe(false);
+		expect(block('\nts')).toBe(false);
+		// Any quote or attribute delimiter is a class-string injection.
+		expect(block('ts"onclick="alert(1)')).toBe(false);
+		expect(block("ts'")).toBe(false);
+		// And the shape gate is part of the gate: a non-string cannot be a language.
+		expect(block(5)).toBe(false);
+		expect(block({})).toBe(false);
+		expect(block(['ts'])).toBe(false);
+
+		// The accept direction, or the gate could be "reject everything". Real
+		// grammar ids — including the punctuation ones, which is why the class
+		// carries `+` and `#` — round-trip.
+		for (const language of [
+			'ts',
+			'js',
+			'python',
+			'c++',
+			'f#',
+			'objective-c',
+			'shell-session',
+			'c#'
+		]) {
+			expect(block(language), language).toBe(true);
+		}
+		// An ABSENT language is not a malformed one. `@tiptap` materialises
+		// `language: null` on any code block that never had one, so `!= null`
+		// rather than a bare presence test — the same reasoning the link `href`
+		// arm gives.
+		expect(block(null)).toBe(true);
+		expect(block(undefined)).toBe(true);
+		expect(hasSafeContentAttributes(doc([{ type: 'codeBlock' }]))).toBe(true);
+		// `class: highlightAuto` — the sentinel tiptap renders as no language class.
+		expect(block('highlightAuto')).toBe(true);
+	});
+
 	it('stops descending past the depth cap instead of overflowing the stack', () => {
 		// Build a document deeper than the cap, with an unsafe href just past it.
 		// Past the cap the subtree is accepted uninspected (the callers

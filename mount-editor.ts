@@ -25,6 +25,7 @@ import { emptyDoc } from './safe-content';
 import { CONTENTEDITABLE_SELECTOR, TEXT_FIELD_SELECTOR } from './roving';
 import { liveEditor } from './panel-focus';
 import {
+	asElement,
 	closestEditorWrap,
 	composedElementFromEvent,
 	resolveBubbleTarget,
@@ -600,7 +601,11 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	function contextTargetAtSelection(ed: Editor): BubbleTarget | null {
 		try {
 			const node = ed.view.domAtPos(ed.state.selection.from).node;
-			const element = node instanceof Element ? node : node.parentElement;
+			// `asElement`, not `instanceof Element` — see `menu-dom.ts`'s note on
+			// realms. In a cross-document editor the test was false for an
+			// ordinary image node, so the fallback resolved the context target to
+			// the PARAGRAPH and the ContextMenu key over an image opened nothing.
+			const element = asElement(node) ?? node.parentElement;
 			return resolveBubbleTarget(element, containerEl);
 		} catch (error) {
 			if (import.meta.env.DEV) {

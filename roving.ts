@@ -477,9 +477,18 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
  * `trigger: null` and the caller has to reclaim the caret itself. Both bubbles
  * (the selection bubble in `ContextBubble.svelte` and the table-handle bubble
  * in `TableHandles.svelte`) carried that same ten-line wrapper — the Escape
- * capture, the `BUBBLE_ROVE_SELECTOR`/`arrows: 'both'` pair, the
- * `consumed && wasEscape` refocus — so a change to the contract had to land in
- * two files and could land in one.
+ * capture, the `BUBBLE_ROVE_SELECTOR`/`arrows: 'both'` pair — so a change to
+ * the contract had to land in two files and could land in one.
+ *
+ * The Escape reclaim lives in the DISMISS arm below and nowhere else. This
+ * function used to also carry a second `if (consumed && wasEscape)
+ * focusDocument()` after the roving dispatch, which could not run:
+ * `handleDismissKeys` returns true for Escape OR Tab, and the arm above returns
+ * on either, so reaching the roving dispatch already means the key was neither.
+ * `wasEscape` was provably `false` there. It was not a behaviour change to
+ * remove it — it was dead code that read as the second of two refocus sites, so
+ * a reader auditing where focus goes on Escape had two candidates and one
+ * answer.
  */
 export function handleBubbleKeys(
 	e: KeyboardEvent,
@@ -503,6 +512,10 @@ export function handleBubbleKeys(
 	// the bubble stayed up describing a selection the user had left.
 	const wasEscape = e.key === 'Escape';
 	if (handleDismissKeys(e, opts.close, null)) {
+		// Escape reclaims the caret; Tab does not, because the browser is already
+		// moving focus somewhere else and yanking it back would trap the user. That
+		// asymmetry is the whole reason this arm reads `wasEscape` rather than
+		// just refocusing on every dismissal.
 		if (wasEscape) opts.focusDocument();
 		return true;
 	}
@@ -522,7 +535,9 @@ export function handleBubbleKeys(
 		trigger: null,
 		arrows: 'both'
 	});
-	if (consumed && wasEscape) opts.focusDocument();
+	// No Escape refocus here — see the docstring. Reaching this line means
+	// `handleDismissKeys` said no, which means the key was neither Escape nor
+	// Tab, so there is nothing to reclaim and nothing to ask about.
 	return consumed;
 }
 

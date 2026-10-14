@@ -62,8 +62,17 @@
 
 	// Typed optional so the mount wiring's null path (`!containerEl`) is honest
 	// instead of hidden; `bind:this` fills them.
-	let wrapEl: HTMLDivElement | undefined;
-	let containerEl: HTMLDivElement | undefined;
+	//
+	// `$state`, and that is load-bearing rather than stylistic. A `bind:this`
+	// assignment is NOT a Svelte signal write, so on a plain `let` the compiler
+	// emits `non_reactive_update` and any `$effect` that reads one of these has
+	// no dependency on it — it runs once on mount and never again. That is
+	// currently correct by accident: the two divs are unconditional, so the
+	// bindings never change. `toolbarEl` below has always been `$state`, so the
+	// three element bindings in this component now use one model rather than two,
+	// and making either div conditional stops being a silent re-measure bug.
+	let wrapEl = $state<HTMLDivElement | undefined>();
+	let containerEl = $state<HTMLDivElement | undefined>();
 
 	// Portable upload: no baked-in endpoint. A host supplies `uploadUrl` or
 	// `uploadImage`, and the third argument selects the XHR transport (fetch
@@ -153,6 +162,11 @@
 	// bar's scroll or a user dragging the scrollbar. jsdom reports every
 	// dimension as 0, which is why the guard is `> 1` rather than `> 0`. See
 	// docs/details/editor-placement.md.
+	// Set by the `onMount` teardown and read by the mount-wait loop in
+	// `focusEditorSurface`. A plain `let` on purpose — it is liveness, not state,
+	// and nothing renders from it.
+	let unmounted = false;
+
 	let hasMoreBelow = $state(false);
 	$effect(() => {
 		const el = containerEl;
@@ -175,6 +189,14 @@
 		// `contentMaxHeight` depends on the content. `observeSize` takes the list
 		// so the second `observe` cannot be forgotten at a site that watched two
 		// nodes for one reason.
+		//
+		// Reading `containerEl` at the TOP is what makes this effect re-arm when
+		// the element changes, and that only works because the binding is
+		// `$state` — on a plain `let` this effect tracked `ready` alone and ran
+		// once. The `firstElementChild` read below is therefore not a snapshot
+		// taken before ProseMirror has populated the container: the effect
+		// re-runs, and the only remaining way to register zero extra targets is
+		// an editor that never populated at all, which `ready` already excludes.
 		const releaseSize = observeSize(
 			el,
 			measure,
@@ -206,9 +228,22 @@
 			// (MOUNT_WAIT_FRAMES) rather than a wall-clock deadline, and bail the
 			// instant `ready`/`loadFailed` flips — a failed chunk load then hands
 			// focus back immediately instead of burning the whole budget.
-			for (let frame = 0; frame < MOUNT_WAIT_FRAMES && !ready && !loadFailed; frame++) {
+			//
+			// `unmounted` is the third exit, and it is the one that was missing.
+			// `ready`/`loadFailed` only ever flip on a path the unmount has already
+			// abandoned, so an unmount during the spin kept the loop running for its
+			// full 120-frame budget (≈2s) and then called `focusEditor(null)` against a
+			// destroyed component. The `onMount` teardown owns the flag because that is
+			// where the `cancelled` half of the same question already lives; this
+			// reads it rather than re-deriving liveness a second way.
+			for (
+				let frame = 0;
+				frame < MOUNT_WAIT_FRAMES && !ready && !loadFailed && !unmounted;
+				frame++
+			) {
 				await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 			}
+			if (unmounted) return;
 		}
 		await tick();
 		// `focusEditor(instance?.editor)`, NOT a raw `surface.focus()`: a DOM
@@ -404,6 +439,9 @@
 		startMount();
 
 		return () => {
+			// Component-scope, not a local: `focusEditorSurface`'s mount-wait loop
+			// lives outside `onMount` and has to see this. See its comment.
+			unmounted = true;
 			cancelled = true;
 			mountEpoch++;
 			retryMount = () => {};
@@ -513,7 +551,13 @@
 		class="tiptap-editor"
 		class:is-loading={!ready && !mountReadonly}
 		style:--ed-editor-min-height={contentMaxHeight && contentMaxHeight !== 'none'
-			? `min(var(--ed-doc-min-h, 400px), ${contentMaxHeight})`
+			? // No `, 400px` fallback. This inline style lands on a node INSIDE
+				// `.tiptap-wrap`, and `tokens.css` declares `--ed-doc-min-h` on that
+				// class — so the token is always in scope and the fallback can only
+				// ever disagree with it. It was the third copy of the same fallback
+				// in the module (the other two are the `min-height` rules), which is
+				// how changing the token's default starts requiring a find.
+				`min(var(--ed-doc-min-h), ${contentMaxHeight})`
 			: undefined}
 		style:max-height={mountReadonly || contentMaxHeight === undefined
 			? undefined

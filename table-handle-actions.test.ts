@@ -88,6 +88,33 @@ describe('resolveBandActions — the band filter', () => {
 		expect(resolveBandActions(null)).toEqual([]);
 	});
 
+	it('drops a repeated id, because the bubble keys its band by it', () => {
+		// THE MUTATION THIS GUARDS. Deleting the `uniqueActionIds` call inside
+		// `sectionActionIds` makes this fail.
+		//
+		// `TableHandles.svelte` renders `{#each bubbleButtons.band as a (a.id)}`, and
+		// Svelte THROWS `each_key_duplicate` on a repeated key — which unmounts the
+		// WHOLE component rather than skipping one list item, and does so in
+		// production as well as in dev. The sibling resolver
+		// (`editor-menus.ts#resolveMenuActions`) deduplicated this answer inline; this
+		// one did not, so a host config naming `deleteRow` twice blanked the table
+		// handle bubble and took the rest of the surface with it.
+		//
+		// `menus` is a plain-JS host prop that nothing type-checks, so a repeated
+		// entry is an ordinary authoring slip rather than a malformed type — which
+		// is why the guard belongs in the shared `sectionActionIds` answer and not
+		// in this resolver.
+		const config: EditorMenusConfig = {
+			...editorMenus,
+			table: { ...editorMenus.table, edit: ['deleteRow', 'deleteRow'] }
+		};
+		const { resolveBandActions, resolveBubbleButtons } = createTableHandleActions(() => config);
+		expect(resolveBandActions(ROW).map((a) => a.id)).toEqual(['deleteRow']);
+		// And the derivation the component actually renders from agrees, because a
+		// dedupe in one resolver and not the other is not a dedupe.
+		expect(resolveBubbleButtons(config, ROW)?.band.map((a) => a.id)).toEqual(['deleteRow']);
+	});
+
 	it('is empty when the handles are disabled, WITHOUT consulting the band', () => {
 		// The `handlesEnabled()` half is here so `table.edit` is not walked for a
 		// surface that will render nothing.

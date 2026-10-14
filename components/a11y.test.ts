@@ -1100,7 +1100,7 @@ describe('visible toggle state', () => {
  * state: the caret is the focus indication (standard for rich-text editors),
  * so a 2px outline around the whole document on every click reads as a border.
  * The focus ring lives in `editor-chrome.css` for chrome controls only
- * (`button, input, select, a`) — `[contenteditable]` must NOT be in that list,
+ * (`button, input, a`) — `[contenteditable]` must NOT be in that list,
  * or the border returns. Under forced colors the surface keeps a `Highlight`
  * ring (`editor-floating.css`), where a suppressed indicator is load-bearing.
  * See docs/details/editor-styling.md.

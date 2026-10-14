@@ -64,8 +64,7 @@
 	   on-screen instead of overflowing right. Gutter is the shared viewport
 	   margin on both sides (see --ed-viewport-margin in tokens.css and
 	   VIEWPORT_MARGIN_PX in placement.ts). */
-	max-width: var(--ed-clamp-vw);
-	max-width: var(--ed-clamp-dvw);
+	max-width: var(--ed-clamp);
 	padding: 0.5rem;
 	/* Background, ink, border, radius, `overflow-y`, `overscroll-behavior` and the
 	   entrance animation are now declared ONCE in `tokens.css`, paired with the
@@ -77,11 +76,16 @@
 }
 /* Compact command list: `MenuPanel`'s rows and the code-language menu. Placed
    after the generic panel rules so the bare class wins ties by order.
-   Keep this position when re-skinning. */
+   Keep this position when re-skinning.
+
+   `max-width` is NOT repeated here, and that is the same correction the
+   `.code-lang-menu` block below records for ITSELF: the pair was written out
+   byte-for-byte at equal specificity, twenty lines apart, so the copy won by
+   order and editing the shared value silently stopped reaching this rule — the
+   exact failure `.code-lang-menu` had and had just fixed, one level up. The two
+   survivors here are the two real differences: narrower, and less padding. */
 .ed-panel--menu {
 	min-width: 11rem;
-	max-width: var(--ed-clamp-vw);
-	max-width: var(--ed-clamp-dvw);
 	padding: 0.25rem;
 }
 /* `.code-lang-menu` is the SAME element as `.ed-panel--menu`
@@ -98,8 +102,7 @@
 }
 .ed-panel--link {
 	width: 22rem;
-	max-width: var(--ed-clamp-lg-vw);
-	max-width: var(--ed-clamp-lg-dvw);
+	max-width: var(--ed-clamp-lg);
 }
 /* Find & replace bar. A flex column owns *all* vertical rhythm: every row
 	   is spaced by this one gap (matching `.ed-gap` horizontally), so folding
@@ -107,8 +110,7 @@
 	   not have. Nothing inside the panel sets its own margin. */
 .ed-panel--find {
 	display: flex;
-	width: min(27rem, var(--ed-clamp-lg-vw));
-	width: min(27rem, var(--ed-clamp-lg-dvw));
+	width: min(27rem, var(--ed-clamp-lg));
 	flex-direction: column;
 	gap: var(--ed-gap);
 	padding: 0.5rem 0.625rem;
@@ -133,8 +135,7 @@
 .ed-panel--pal,
 .ed-panel--table {
 	width: fit-content;
-	max-width: var(--ed-clamp-lg-vw);
-	max-width: var(--ed-clamp-lg-dvw);
+	max-width: var(--ed-clamp-lg);
 }
 .ed-tgrid {
 	display: grid;
@@ -148,8 +149,8 @@
 	   also sets it inline, which shadows this either way. Same treatment as
 	   `--ed-ctl-h`, and the fallback fence checks the value. */
 	grid-template-columns: repeat(var(--ed-tgrid-size, 10), var(--ed-target));
-	gap: 2px;
-	padding: 2px;
+	gap: var(--ed-gap-xs);
+	padding: var(--ed-gap-xs);
 }
 /* Static row wrapper for the ARIA grid pattern (was inline
    `style="display: contents"` — no dynamic need, belongs in CSS). */
@@ -439,7 +440,7 @@ button.ed-clear.is-on {
 .ed-row {
 	display: flex;
 	align-items: center;
-	gap: 2px;
+	gap: var(--ed-gap-xs);
 }
 /* An unscoped UTILITY-shaped class, and the only one in the module.
    Every other `ed-*` utility is prefixed or scoped — `.tiptap-wrap .ed-w-40` and
@@ -488,7 +489,7 @@ button.ed-clear.is-on {
 	position: absolute;
 	top: 50%;
 	right: 0.375rem;
-	gap: 2px;
+	gap: var(--ed-gap-xs);
 	transform: translateY(-50%);
 }
 /* Left rail of the find bar: search icon, fold toggle and replace
@@ -561,8 +562,7 @@ button.ed-ftgl:disabled {
 	   form near the viewport edge must shrink instead of overflowing. The
 	   JS Y-clamp keeps the anchor; this keeps the whole pill on-screen.
 	   Gutter is the shared viewport margin on both sides. */
-	max-width: var(--ed-clamp-vw);
-	max-width: var(--ed-clamp-dvw);
+	max-width: var(--ed-clamp);
 	max-height: calc(100vh - (var(--ed-viewport-margin, 8px) * 2));
 	max-height: calc(100dvh - (var(--ed-viewport-margin, 8px) * 2));
 }
@@ -578,10 +578,8 @@ button.ed-ftgl:disabled {
 .ed-linkcard {
 	display: flex;
 	flex-direction: column;
-	min-width: min(16rem, var(--ed-clamp-lg-vw));
-	min-width: min(16rem, var(--ed-clamp-lg-dvw));
-	max-width: min(24rem, var(--ed-clamp-vw));
-	max-width: min(24rem, var(--ed-clamp-dvw));
+	min-width: min(16rem, var(--ed-clamp-lg));
+	max-width: min(24rem, var(--ed-clamp));
 }
 .ed-linkcard-url {
 	padding: 0.375rem 0.625rem;
@@ -637,8 +635,7 @@ button.ed-linkcard-act:hover {
    it. `--compact` is the axis the width actually depends on. */
 .ed-form--compact {
 	width: 16rem;
-	max-width: var(--ed-clamp-lg-vw);
-	max-width: var(--ed-clamp-lg-dvw);
+	max-width: var(--ed-clamp-lg);
 }
 .ed-form--compact .ed-in {
 	width: 100%;
@@ -822,8 +819,7 @@ button.ed-linkcard-act:hover {
 	/* Wrap (not nowrap): clamped x still overflows on narrow viewports with
 	   long labels — max-width keeps the pill on-screen. */
 	white-space: normal;
-	max-width: min(20rem, var(--ed-clamp-lg-vw));
-	max-width: min(20rem, var(--ed-clamp-lg-dvw));
+	max-width: min(20rem, var(--ed-clamp-lg));
 	text-align: center;
 	pointer-events: none;
 	/* Same geometry as --ed-shadow-pop but darker alphas: the tooltip
@@ -951,7 +947,6 @@ button.ed-linkcard-act:hover {
 	/* No hover on touch — the code-language picker would stay invisible. */
 	.tiptap-wrap .tiptap .code-lang-btn {
 		opacity: 1;
-		visibility: visible;
 		pointer-events: auto;
 	}
 }
@@ -1094,7 +1089,7 @@ button.ed-linkcard-act:hover {
 	/* The `TipWrap` PROXY — `components/TipWrap.svelte` renders it as a
 	   `<span role="button" tabindex={disabled ? 0 : undefined}>`, matched by none of
 	   the five above (and by none of the light-mode ring's subjects in
-	   `editor-chrome.css` either, which lists `button, input, select, a`). It kept its own rule at `editor-chrome.css:165`, whose
+	   `editor-chrome.css` either, which lists `button, input, a`). It kept its own rule there, whose
 	   `--ed-ring-outline` resolves to `CanvasText` under HCM — so the ring does
 	   paint, but not through `Highlight`, the system colour this block's own comment
 	   says HCM focus indication is designed around.
@@ -1319,9 +1314,15 @@ button.ed-linkcard-act:hover {
 	   those only compete with same-or-lower-specificity, earlier-in-file rules,
 	   so they already win on order. It IS needed on the `pre code *` pair and
 	   the find-highlight pair, which lose to the `:is(.dark, …)` dark branches
-	   in editor-prose.css regardless of position. The `[data-ed-color]` /
-	   `a` / `blockquote` / `[data-ed-highlight]` block at the end needs it for
-	   the same reason — they lose to the dark `:is(.dark, …)` branches too. */
+	   in editor-prose.css regardless of position. The `[data-ed-color]` and `a`
+	   / `blockquote` arms below need it for that same reason.
+
+	   `[data-ed-highlight]` needs it for a DIFFERENT and stronger reason, and the
+	   comment used to get this wrong: it has no dark branch at all (its ink is
+	   set INLINE by `extensions.ts`, and is constant across themes). What beats
+	   it is the INLINE `color`, which no stylesheet declaration can outrank
+	   without `!important` — so this arm is the only thing that puts a highlight
+	   back to paper ink when the reader prints a dark-mode document. */
 	.tiptap-wrap .tiptap pre,
 	.tiptap-wrap .tiptap th {
 		background: var(--ed-print-surface);

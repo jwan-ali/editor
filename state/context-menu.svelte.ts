@@ -311,13 +311,23 @@ export function createContextMenuState(opts: {
 		}, 0);
 	}
 
-	function currentLinkDraftTarget(): LinkDraftTarget {
+	/**
+	 * `editor` is PASSED rather than resolved here.
+	 *
+	 * Its only caller is `openLinkForm`, which has already resolved the live
+	 * instance one line above — and the two resolutions can disagree, because
+	 * `opts.getEditor()` is a getter a host can swap between them. The swap is
+	 * exactly what this file reasons about everywhere else (`isSameLiveEditor`),
+	 * so a second read here could build a draft target from a DIFFERENT editor
+	 * than the mark it will commit to.
+	 */
+	function currentLinkDraftTarget(editor: Editor | null): LinkDraftTarget {
 		if (contextMenu?.type === 'link') return { anchor: contextMenu.el, from: null, to: null };
 		try {
 			// `liveEditor`, like every decision point in this file: a destroyed
 			// editor's `state` is a teardown artefact, and the alternative is a
 			// draft target built from positions that no longer exist.
-			const selection = liveEditor(opts.getEditor())?.state.selection;
+			const selection = editor?.state.selection;
 			return {
 				anchor: null,
 				from: typeof selection?.from === 'number' ? selection.from : null,
@@ -369,7 +379,7 @@ export function createContextMenuState(opts: {
 	 * The funnel's THREE before-the-write predicates, read together and in one
 	 * place.
 	 *
-	 * `setMenu` reads `noPriorBubble` and `replacesTarget` before `contextMenu =
+	 * `setMenu` reads `replacesTarget` and `formTakesOver` before `contextMenu =
 	 * menu` and needs both afterwards, sixty lines down. `repositionTextBubble`
 	 * needed the same capture for the same reason and wrote it out a second time.
 	 * Statement ORDER is the only thing enforcing the rule, so the failure mode is
@@ -379,15 +389,19 @@ export function createContextMenuState(opts: {
 	 * One function makes the rule unrepresentable instead of remembered, and the
 	 * name says what the block of values IS, so a caller reads `funnel.` rather
 	 * than re-deriving the conditions from the module's current state.
+	 *
+	 * `noPriorBubble` is a LOCAL and is not returned. It was a field once, and
+	 * this paragraph claimed `setMenu` read it — which is how a dead field came to
+	 * look load-bearing, and how a reader auditing the funnel had to check three
+	 * call sites to discover nothing consumed it. `formTakesOver` absorbed the
+	 * condition when the predicate moved.
 	 */
 	function captureFunnelState(next: ContextMenuTarget | null): {
-		noPriorBubble: boolean;
 		replacesTarget: boolean;
 		formTakesOver: boolean;
 	} {
 		const noPriorBubble = contextMenu === null;
 		return {
-			noPriorBubble,
 			replacesTarget: next !== null && !noPriorBubble && !sameContextTarget(next, contextMenu!),
 			formTakesOver: next !== null && noPriorBubble && (contextLinkOpen || contextImageAltOpen)
 		};
@@ -490,7 +504,10 @@ export function createContextMenuState(opts: {
 		// special case: the `image` arm was only correct by accident, since
 		// `contextImageAltOpen` cannot be true without a prior menu — which is an
 		// argument this comment never made and a reader could not have supplied.
-		const formTakesOver = menu !== null && funnel.formTakesOver;
+		// `funnel.formTakesOver` alone — the `menu !== null &&` this used to carry
+		// is already inside the predicate, and restating it here meant the call site
+		// and the capture could disagree about the same condition.
+		const formTakesOver = funnel.formTakesOver;
 		if (!menu || funnel.replacesTarget || formTakesOver) {
 			closeSubordinateForms();
 		}
@@ -700,7 +717,12 @@ export function createContextMenuState(opts: {
 			if (!editor.state.selection.empty) {
 				const containerEl = opts.getContainerEl();
 				if (!containerEl) return;
-				// Destroyed view: coordsAtPos fails inside rAF — drop the bubble.
+				// Destroyed view: `coordsAtPos` fails inside rAF, so the
+				// placement cannot produce a target — and an ALREADY-OPEN bubble is
+				// left alone rather than closed. That is deliberate and is the safe
+				// direction: this method is a REFRESH, and a refresh that cannot
+				// compute a position should not destroy the surface it was trying to
+				// update.
 				//
 				// The anchor is cleared AFTER the placement. `placeAtSelection` can
 				// return null, and clearing first left an OPEN link/image bubble with a
@@ -708,7 +730,8 @@ export function createContextMenuState(opts: {
 				// field: `anchorIsVisible` skips its container-clipping check, and
 				// `repositionContextMenu` runs neither branch, so the bubble freezes and
 				// never closes on a detached anchor. A write that has to be paired with
-				// a fallible call belongs after it.
+				// a fallible call belongs after it — which is the half of this note that
+				// `openTableMenu` below cites as its authority for the same ordering.
 				const menu = placeAtSelection(editor, {
 					type: 'text',
 					el: containerEl
@@ -1144,7 +1167,7 @@ export function createContextMenuState(opts: {
 		// destroy that lands between the latch and here, where the form would
 		// otherwise seed itself from a destroyed editor's attributes.
 		const editor = liveEditor(opts.getEditor());
-		const target = currentLinkDraftTarget();
+		const target = currentLinkDraftTarget(editor);
 		const keepDraft = mode === 'accumulate' && sameLinkDraftTarget(linkDraftTarget, target);
 		// The MARK reader, and this site's write policy is UNCONDITIONAL: a fresh
 		// form takes `seedHref` when the mark is empty, which is why the two
@@ -1158,6 +1181,12 @@ export function createContextMenuState(opts: {
 				(typeof editor?.isActive === 'function' && editor.isActive('link'))
 			);
 		} catch {
+			// Benign by design: the mark read raced a teardown between the
+			// `liveEditor` above and this call, so `editor.isActive` threw on a
+			// half-destroyed view. Recoverable — the seed is the fallback the form
+			// uses for a selection that has no mark yet, which is exactly the state
+			// a torn-down editor is indistinguishable from. No log: the panel it
+			// would open against is the one being torn down.
 			hasLink = Boolean(seedHref);
 		}
 		contextLinkOpen = true;
@@ -1201,6 +1230,17 @@ export function createContextMenuState(opts: {
 		// re-deriving any of them.
 		if (epoch !== linkFormEpoch) return false;
 		if (!contextLinkOpen) return false;
+		// The SAME re-check the `editLink` continuation above carries, and for the
+		// same stated reason: when the editor behind this form was replaced — the
+		// load-failure Retry builds a new instance — the selection and the mark
+		// read below belong to the OLD one. Without it the only protection is the
+		// `catch`, which fires only because a replaced editor's `state` throws, and
+		// focuses the URL field rather than the text field. That is a benign
+		// outcome reached by accident, and the sibling arm already does it on
+		// purpose; two continuations reading the same state across the same tick
+		// should not differ on whether the instance behind it is still the one this
+		// open seeded.
+		if (!isSameLiveEditor(opts.getEditor, editor)) return false;
 		try {
 			const sel = editor?.state.selection;
 			const empty = sel?.empty ?? true;
@@ -1209,6 +1249,10 @@ export function createContextMenuState(opts: {
 			if (empty && !inLink && !contextLinkText) contextLinkTextInput?.focus();
 			else contextLinkInput?.focus();
 		} catch {
+			// Benign by construction: the selection read raced a detach between the
+			// check above and here. Recoverable — the URL field is a valid focus
+			// target for every state this form can be in, so the user loses nothing
+			// but the intended default.
 			contextLinkInput?.focus();
 		}
 		return true;

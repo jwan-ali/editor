@@ -11,7 +11,7 @@ import { replaceAllMessage } from '../constants';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { createRafCoalescer } from './raf-coalesce';
 import { fireAndForget } from './defer';
-import { createTimeout, reportDegradation } from './defer';
+import { createLatch, createTimeout, reportDegradation } from './defer';
 import type { MenuId, PanelState } from './panel.svelte';
 
 /** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
@@ -73,6 +73,18 @@ export function createFindState(opts: {
 		getPanel = () => null,
 		getHeaderHeight = () => 0
 	} = opts;
+	// The teardown latch every sibling store in this directory owns. `find` had
+	// `openEpoch` instead, which guards ONE continuation (`afterOpened`) rather
+	// than the entry points — so after `destroy()` every exported handler still
+	// ran and still reached `findCommands()`, i.e. the document.
+	//
+	// It is not observable in the shipped path, and the reason is an accident of
+	// ORDER rather than a guard: `Editor.svelte` runs `instance?.teardown()` and
+	// only then `shell.destroy()`, so the editor is already dead by the time this
+	// store's teardown lands. A rewiring host using the `internals` seam OWNS the
+	// tiptap instance itself, calls `shell.destroy()` against a LIVE editor, and
+	// gets a find store that still searches and still replaces.
+	const latch = createLatch();
 	let findTerm = $state('');
 	let findReplaceTerm = $state('');
 	// COMPONENT-OWNED: nothing in this factory writes it — see the note at the
@@ -154,6 +166,7 @@ export function createFindState(opts: {
 	}
 
 	function syncFindState() {
+		if (!latch.guard()) return;
 		// Hot path: wired to every editor transaction. Skip the storage read
 		// when the bar is closed — afterClosed clears the search, so there is
 		// nothing to sync. A null panel (tests, a host driving the bar itself)
@@ -188,6 +201,12 @@ export function createFindState(opts: {
 			new RegExp(term);
 			return false;
 		} catch {
+			// Not a swallow at all — it is the ANSWER. `new RegExp` throwing is the
+			// syntax check the module runs instead of hand-rolling one, so this catch
+			// is the detection mechanism rather than a recovery from an unexpected
+			// failure, and there is nothing to log or recover. The paragraph above
+			// records why the hand-rolled alternative was removed: it produced false
+			// positives on patterns the engine accepts.
 			return true;
 		}
 	}
@@ -256,6 +275,7 @@ export function createFindState(opts: {
 	}
 
 	function applyFindTerm() {
+		if (!latch.guard()) return;
 		commitFindTerm(findRegex);
 	}
 
@@ -275,16 +295,19 @@ export function createFindState(opts: {
 	 * Rapid keystrokes collapse into one search; a pending search is dropped
 	 * on close/destroy so a torn-down bar never searches into a dead editor. */
 	function applyFindTermDebounced() {
+		if (!latch.guard()) return;
 		findDebounceTimer.set(applyFindTerm, FIND_DEBOUNCE_MS);
 	}
 
 	function flushFindTerm() {
+		if (!latch.guard()) return;
 		if (!findDebounceTimer.pending) return;
 		cancelFindDebounce();
 		applyFindTerm();
 	}
 
 	function setReplaceTerm(term: string) {
+		if (!latch.guard()) return;
 		// Symmetric with `findTerm` state: keep the bound input and the
 		// extension in sync (FindPanel binds `findReplaceTerm` and calls this
 		// on input).
@@ -293,6 +316,7 @@ export function createFindState(opts: {
 	}
 
 	function toggleFindOption(option: 'case' | 'word' | 'regex') {
+		if (!latch.guard()) return;
 		if (option === 'regex') {
 			// No snapshot is taken on this path: `commitFindTerm` reads
 			// `findCommands()` itself, after the cancel.
@@ -475,6 +499,7 @@ export function createFindState(opts: {
 	}
 
 	function stepFind(dir: 1 | -1) {
+		if (!latch.guard()) return;
 		withFindCommand((cmds) => {
 			if (dir === 1) cmds.goToNextResult();
 			else cmds.goToPreviousResult();
@@ -524,6 +549,7 @@ export function createFindState(opts: {
 	);
 
 	function replaceCurrent() {
+		if (!latch.guard()) return;
 		// A single replace supersedes the bulk one: the bar's own count moves, and
 		// leaving "replaced 38" beside it is a claim about a document state
 		// that no longer holds.
@@ -532,6 +558,7 @@ export function createFindState(opts: {
 	}
 
 	function replaceAll() {
+		if (!latch.guard()) return;
 		// The BEFORE count has to be read AFTER the pending debounce is flushed
 		// and BEFORE the command runs, and only `withFindCommand` can supply
 		// that window — its prologue is the flush. **Reading `findTotal` out here,
@@ -629,6 +656,7 @@ export function createFindState(opts: {
 	}
 
 	function scrollToCurrentMatch() {
+		if (!latch.guard()) return;
 		const containerEl = getContainerEl();
 		// `liveEditor` even though this instance is only ever used after an
 		// `isSameLiveEditor` check below: the identity check needs a CAPTURE to
@@ -666,6 +694,13 @@ export function createFindState(opts: {
 				const from = Math.max(0, Math.min(fresh.from, maxPos));
 				({ top, bottom } = editor.view.coordsAtPos(from));
 			} catch {
+				// Benign by design: `coordsAtPos` reads layout, and a match at a
+				// position the document no longer has throws. Recoverable —
+				// scrolling is a VIEW convenience and the match is still selected
+				// and still announced, so the user loses the scroll nudge and
+				// nothing else. No log: this is the expected result of a race
+				// between typing and the rAF that follows it, which is the path
+				// every keystroke takes.
 				return;
 			}
 			// Single-point highlight is one line; using this thin anchor's
@@ -703,6 +738,7 @@ export function createFindState(opts: {
 	}
 
 	function clearSearch() {
+		if (!latch.guard()) return;
 		// Guarded: `afterClosed` reaches this from `shell.destroy()` AFTER
 		// `instance.teardown()` has destroyed the tiptap instance, and
 		// `editor.commands.*` on a destroyed editor throws. `safeCallHook`
@@ -713,10 +749,17 @@ export function createFindState(opts: {
 	}
 
 	function destroy() {
-		// Bump the epoch first: an `afterOpened` awaiting `tick()` must not
-		// reach its `findInput?.focus()` after teardown. `afterClosed` does the
-		// same, and the other timer-owning states latch on destroy for the same
-		// reason.
+		// The latch closes FIRST, and that is the whole point of adding it. Every
+		// entry point above now refuses, so a `findInput` unmount write landing
+		// between this line and the end cannot resurrect the store — the same
+		// ordering argument `table-grid.svelte.ts#destroy` makes, and the reason
+		// it nulls the bound element BEFORE `latch.close()`. Here the element is
+		// released after, and the latch is what covers the window.
+		if (!latch.close()) return;
+		// Bump the epoch too: it is not the latch's job. `openEpoch` guards the
+		// ONE continuation that survives the turn (`afterOpened`, which awaits
+		// `tick()` and then focuses), and `afterClosed` invalidates the same
+		// tickets on a close that is not a teardown.
 		openEpoch++;
 		scrollCoalescer.destroy();
 		cancelFindDebounce();
@@ -733,6 +776,30 @@ export function createFindState(opts: {
 		// `bind:this` node already do this (`tableGridEl`, `contextMenuEl`); find
 		// was the last one holding out.
 		findInput = null;
+		// …and the session fields. A store reporting a live confirmation with
+		// nothing left to retire it is the one shape a teardown must not leave
+		// behind: `upload.svelte.ts#clearImageStatus` and
+		// `copy-flash.svelte.ts#destroy` both release their reported state
+		// explicitly, and find is the third store that reports one — a match
+		// count, an index and a replace outcome for a bar that cannot be
+		// reopened. `afterClosed` forgets five of these on a CLOSE (the bar is
+		// merely displaced and can come back); `destroy` is the one that ends
+		// the store, so it forgets all of them.
+		//
+		// `findReplaceOpen` is deliberately NOT reset. It is COMPONENT-owned —
+		// nothing in this factory writes it, `FindPanel` is its only writer — and
+		// its accessor docstring already records that it outlives every mount of
+		// the panel by accident. Widening `destroy`'s reach into a field this
+		// factory does not own would make that worse, not better.
+		findTerm = '';
+		findReplaceTerm = '';
+		findIndex = 0;
+		findTotal = 0;
+		findCaseSensitive = false;
+		findWholeWord = false;
+		findRegex = false;
+		findPatternError = false;
+		lastReplaceCount = null;
 	}
 
 	// -------------------------------------------------------------------------
@@ -746,6 +813,7 @@ export function createFindState(opts: {
 	/** Copy the current selection into the find input (whitespace-trimmed,
 	 * capped at FIND_SEED_MAX_CHARS). */
 	function seedFromSelection() {
+		if (!latch.guard()) return;
 		// `liveEditor`, and this is the SAME reachability `findCommands` documents
 		// above: `afterOpened` calls this synchronously before its first `await`,
 		// so a find re-open after `instance.teardown()` walks straight in, and
@@ -808,6 +876,10 @@ export function createFindState(opts: {
 	// the editor never yanks focus off a host control. Counters
 	// reset so a reopened bar never flashes stale counts.
 	function afterClosed() {
+		// Not latch-guarded, and that is correct: `afterClosed` is what a CLOSE
+		// runs, and `destroy()` calls into the same cleanup from inside the
+		// latch's own `close()`. `openEpoch` is the guard for this function, and
+		// the entry points above already refuse.
 		openEpoch++;
 		// `cancel`, not `destroy`: the bar can be reopened, and the coalescer
 		// must survive that (see the note at its declaration).
@@ -878,12 +950,14 @@ export function createFindState(opts: {
 			return findTerm;
 		},
 		set findTerm(v: string) {
+			if (!latch.guard()) return;
 			findTerm = v;
 		},
 		get findReplaceTerm() {
 			return findReplaceTerm;
 		},
 		set findReplaceTerm(v: string) {
+			if (!latch.guard()) return;
 			findReplaceTerm = v;
 		},
 		/**
@@ -936,6 +1010,11 @@ export function createFindState(opts: {
 			return findReplaceOpen;
 		},
 		set findReplaceOpen(v: boolean) {
+			// Guarded for the same reason as its siblings, and worth the extra line
+			// because this is the one field this factory does NOT own: without it,
+			// a rewiring host's component could still write component-owned state
+			// into a torn-down store.
+			if (!latch.guard()) return;
 			findReplaceOpen = v;
 		},
 		get findIndex() {
@@ -971,6 +1050,12 @@ export function createFindState(opts: {
 			return findInput;
 		},
 		set findInput(v: HTMLInputElement | null) {
+			// `table-grid.svelte.ts`'s setter carries the same guard and the same
+			// reason: `destroy()` nulls this field and THEN closes its latch, so a
+			// `bind:this` unmount write landing between the two was accepted while
+			// every method refused — leaving a detached node the store still
+			// believes it owns, which `scrollToCurrentMatch` then operates on.
+			if (!latch.guard()) return;
 			findInput = v;
 		},
 		syncFindState,

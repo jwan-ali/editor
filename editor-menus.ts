@@ -648,6 +648,9 @@ function writeRegistryEntry(id: string, action: ContextMenuAction | undefined): 
  * whole section (or a list) degrades to an empty menu instead of throwing"), so
  * the cast was the gap rather than the claim.
  *
+ * The returned list is DE-DUPLICATED by `uniqueActionIds` below, for the same
+ * reason this function exists at all rather than being written out per resolver.
+ *
  * Exported because the table band's resolver asks the identical question of the
  * identical config and had NO guard: `{ enabled: true, table: { event: 'handle' } }`
  * passed its enablement check and then threw `TypeError: undefined is not
@@ -666,7 +669,39 @@ export function sectionActionIds(
 		warnOnce(`missing-list:${type}.${mode}`, missingContextMenuWarning('list', type, mode));
 		return null;
 	}
-	return ids;
+	return uniqueActionIds(ids);
+}
+
+/**
+ * `ids` with repeats removed, first occurrence winning.
+ *
+ * **A duplicate id is not a cosmetic defect, so the dedupe lives here rather
+ * than in each resolver.** `TableHandles.svelte` renders the handle bubble's
+ * band as `{#each … as a (a.id)}`, and Svelte THROWS `each_key_duplicate` on a
+ * repeated key — which takes down the whole component, in production as well as
+ * in dev, not just the bubble. The `Array.isArray` guard above exists because
+ * `menus` is a plain-JS host config that nothing type-checks; a repeated entry
+ * is the SAME class of input, reached by a typo rather than by a missing field,
+ * and it arrives at two resolvers. So this is the one place the list is
+ * normalised, for both of them.
+ *
+ * **Why `unique.length === ids.length ? ids : unique` and not a bare map.** The
+ * un-duplicated case is the only one that ever ships, and this function runs at
+ * RENDER time inside `$derived`s that re-evaluate on every caret write. Returning
+ * the ORIGINAL array keeps the config object referentially intact on that path,
+ * so a caller memoising on it does not miss. The `Set` is allocated either way —
+ * which is not a regression, it is the same `Set` `resolveMenuActions` used to
+ * build on every call before this moved here.
+ */
+export function uniqueActionIds(ids: readonly string[]): readonly string[] {
+	const seen = new Set<string>();
+	const unique: string[] = [];
+	for (const id of ids) {
+		if (seen.has(id)) continue;
+		seen.add(id);
+		unique.push(id);
+	}
+	return unique.length === ids.length ? ids : unique;
 }
 
 export function resolveMenuActions(
@@ -675,7 +710,6 @@ export function resolveMenuActions(
 	menus: EditorMenusConfig = editorMenus
 ): ContextMenuAction[] {
 	const actions: ContextMenuAction[] = [];
-	const seen = new Set<string>();
 	// A host config missing a whole section (or a list) degrades to an empty
 	// menu instead of throwing on `undefined[mode]` — DEV-warned so the gap
 	// is findable.
@@ -702,12 +736,12 @@ export function resolveMenuActions(
 	// is the module's own doctrine applied to prose: a rule stated once in a
 	// comment and a second time at the call site is a rule that can drift, and a
 	// reader auditing `resolveMenuActions` was pointed at a guard that was not in
-	// it.
+	// it. The repeat-removal is there too now, for the same reason and for the
+	// same reason it was a one-line `seen` here rather than the `each_key_duplicate`
+	// throw it prevented.
 	const ids = sectionActionIds(section, mode, type);
 	if (!ids) return actions;
 	for (const id of ids) {
-		if (seen.has(id)) continue;
-		seen.add(id);
 		const action = lookupContextAction(id);
 		if (action && isReadonly && !actionAllowedInReadonly(action)) {
 			warnOnce(`readonly-unsafe:${id}`, readonlyUnsafeActionWarning(id));

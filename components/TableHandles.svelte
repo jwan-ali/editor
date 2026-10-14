@@ -3,7 +3,12 @@
 	import type { Editor } from '@tiptap/core';
 	import { onDestroy, untrack, type Component } from 'svelte';
 	import { editorMenus, type ContextMenuAction, type EditorMenusConfig } from '../editor-menus';
-	import { composedElementFromEvent, eventInsideContainer, setAriaControls } from '../menu-dom';
+	import {
+		asElement,
+		composedElementFromEvent,
+		eventInsideContainer,
+		setAriaControls
+	} from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
@@ -424,10 +429,11 @@
 	 * page-wide path, which is the cost the gate exists to avoid.
 	 */
 	function overOverlayChrome(e: Event): boolean {
-		const raw = e.target;
-		if (typeof Element !== 'undefined' && raw instanceof Element) {
-			if (raw.closest(OVERLAY_CHROME_SELECTOR)) return true;
-		}
+		// `asElement`, not `instanceof Element` — see `menu-dom.ts`'s note on
+		// realms. The cheap path was simply absent for a cross-document editor,
+		// so the gate fell through to the composed walk on every pointer move.
+		const raw = asElement(e.target);
+		if (raw?.closest(OVERLAY_CHROME_SELECTOR)) return true;
 		return isOverlayChrome(composedElementFromEvent(e));
 	}
 
@@ -494,8 +500,10 @@
 		// The hovered table wins; the caret's table is the fallback for moves
 		// whose target carries no table (a synthetic window-target dispatch,
 		// or the pointer resting on non-table content).
-		const hovered =
-			target instanceof Element ? (target.closest('table') as HTMLTableElement | null) : null;
+		// `asElement`, not `instanceof Element` — see `menu-dom.ts`'s note on
+		// realms. A cross-document table is an ordinary element, so this was
+		// always null there and every move fell through to the caret fallback.
+		const hovered = asElement(target)?.closest('table') as HTMLTableElement | null;
 		// LIVENESS, asked on every move that has no hovered table — and asked
 		// before the cached element, not after. "The caret left the table" is the
 		// one signal that owns the handle reset, so it cannot be answered from a

@@ -79,6 +79,14 @@ export function createCopyFlash<T>() {
 	}
 
 	function clear() {
+		// Same guard as `flash()`, and for the same uniformity argument
+		// `table-grid.svelte.ts` records: this write has no observable consequence
+		// after teardown (`destroy()` already set `live` to `null`, and `$state.raw`
+		// compares with `===`, so re-assigning `null` invalidates nothing) — which is
+		// exactly why it would have survived without a behavioural test. Breaking
+		// that uniformity here would mean one store in the family where the
+		// post-destroy path is quietly different.
+		if (!latch.guard()) return;
 		timer.clear();
 		live = null;
 	}

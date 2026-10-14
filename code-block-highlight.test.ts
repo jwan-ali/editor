@@ -337,6 +337,40 @@ describe('createCodeBlockNodeView', () => {
 		expect(view.dom.querySelector('.code-lang-btn')).not.toBeNull();
 	});
 
+	it('the RENDER gate drops a language that would split the class list', () => {
+		// THE MUTATION THIS GUARDS: restoring the bare
+		// `code.className = \`language-${language}\`` at either sink makes the two
+		// `toBe('')` rows fail.
+		//
+		// `hasSafeContentAttributes` is the STORED gate; this is the render-side
+		// re-gate, which every other audited attribute in that walk also has. What
+		// it covers is what the audit does not see — a paste, a drag-in, an
+		// `internals` host's hand-built JSON, a document that predates the audit
+		// arm. `.ed-panel` is a BARE `position: fixed; z-index: 70` selector in
+		// `editor-floating.css`, so `language-x ed-panel` is a fixed overlay
+		// inside the document.
+		const { editor, getPos } = makeEditor();
+		const render = (language: string) =>
+			createCodeBlockNodeView({
+				node: { type: { name: 'codeBlock' }, attrs: { language } },
+				editor: editor as never,
+				getPos
+			});
+
+		expect(render('x ed-panel').contentDOM.className).toBe('');
+		expect(render('ts ed-tb').contentDOM.className).toBe('');
+		// The sink the `update` handler owns, which the constructor sink does not
+		// reach — a document that loads clean and is then edited into this shape.
+		const view = render('javascript');
+		expect(view.update({ type: { name: 'codeBlock' }, attrs: { language: 'a ed-panel' } })).toBe(
+			true
+		);
+		expect(view.contentDOM.className).toBe('');
+		// A real grammar id still gets its class, so the gate is not "drop
+		// everything" — which would silently flatten every saved code block.
+		expect(render('c++').contentDOM.className).toBe('language-c++');
+	});
+
 	it('the trigger label is resolved from the same catalog the menu lists', () => {
 		// `labelForId` reads a `Map` built in the same pass as the grouped rows
 		// rather than scanning them — it runs on the node view's `update`, i.e. on

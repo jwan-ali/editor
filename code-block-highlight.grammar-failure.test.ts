@@ -52,6 +52,34 @@ afterEach(() => {
 	resetGrammarMemo();
 });
 
+/** A ProseMirror-shaped node: the walkers recurse through `node.forEach`, which
+ * hands each child its `offset` — `codeBlockPositions` needs it to build a real
+ * position, so a stub whose `forEach` passes no offset cannot observe a repaint. */
+function pmNode(name: string, children: unknown[] = []) {
+	return {
+		type: { name },
+		forEach: (fn: (child: unknown, offset: number) => void) =>
+			children.forEach((child, i) => fn(child, i))
+	};
+}
+
+/** A `warmExtraGrammars` step whose slice carries a code block — the step gate. */
+function codeBlockStep() {
+	return {
+		docChanged: true,
+		steps: [
+			{
+				slice: {
+					content: {
+						childCount: 1,
+						forEach: (fn: (n: never) => void) => fn(pmNode('codeBlock') as never)
+					}
+				}
+			}
+		]
+	} as never;
+}
+
 describe('extra grammar load failure', () => {
 	it('resolves rather than rejecting into the caller', async () => {
 		// The contract that keeps a failed best-effort chunk off the mount path:
@@ -80,6 +108,54 @@ describe('extra grammar load failure', () => {
 		await ensureExtraGrammars();
 		expect(attempts).toBeGreaterThan(first);
 		expect(lowlight.listLanguages()).toContain('nginx');
+	});
+
+	it('an editor waiting on the grammars is REPAINTED when they register', async () => {
+		// THE MUTATION THIS GUARDS: emptying `dischargeRepaints`' body — or
+		// hanging the repaint back off a single caller's `.then` — makes
+		// `dispatch` stay uncalled.
+		//
+		// The test above asserts that the retry REGISTERS `nginx` and stops there,
+		// which is precisely how the defect survived: registration was never the
+		// broken half. What was broken is that the repaint hung off
+		// `warmExtraGrammars`' own `.then`, and that caller is unreachable once its
+		// own guards fire — `.finally` releases the editor only on success, and
+		// `extrasRegistered` then short-circuits the entry — so after a failed load
+		// the editor was pinned twice over, and the only successful retry is the
+		// language menu's direct `ensureExtraGrammars()`, a DIFFERENT caller that
+		// rebuilt only the MENU. A saved powershell/nginx block sat on
+		// `highlightAuto` for the editor's lifetime, against this file's own header
+		// promise.
+		//
+		// It lives here, not in a fail-then-succeed test further down, because the
+		// grammar `vi.mock`s are module-cached: once any import has resolved, a
+		// later `shouldFail = true` does not re-run the factory. By this test the
+		// module cache is warm, so the register happens deterministically — which is
+		// the only way to observe a registration without also depending on which
+		// test ran first.
+		//
+		// `setNodeMarkup` + `dispatch` = the node view was rebuilt, which is what
+		// re-runs the highlighter against the now-registered grammar.
+		const dispatch = vi.fn();
+		const setNodeMarkup = vi.fn();
+		// `setMeta` must return the SAME transaction: the repaint calls it twice and
+		// then `tr.setNodeMarkup`, so a stub returning a fresh object per call
+		// leaves `tr.setNodeMarkup` undefined and the repaint throws into its own
+		// `catch` — indistinguishable, from here, from no repaint at all.
+		const tr: Record<string, unknown> = { setMeta: () => tr, setNodeMarkup };
+		// `refreshCodeBlockDecorations` re-reads each position off the DOC
+		// (`state.doc.nodeAt(pos)`), so the stub needs it there.
+		const doc = { ...pmNode('doc', [pmNode('codeBlock')]), nodeAt: () => ({ attrs: {} }) };
+		const editor = { isDestroyed: false, state: { tr, doc }, view: { dispatch } } as never;
+
+		shouldFail = false;
+		// `resetGrammarMemo` in `beforeEach` cleared `extrasRegistered`, so this
+		// warm re-issues the imports and registers.
+		warmExtraGrammars(editor, codeBlockStep());
+		await ensureExtraGrammars();
+
+		expect(setNodeMarkup).toHaveBeenCalled();
+		expect(dispatch).toHaveBeenCalled();
 	});
 
 	it('is a no-op once registered', async () => {
@@ -192,11 +268,15 @@ describe('extra grammar load failure', () => {
 		shouldFail = true;
 		warmExtraGrammars(editor, step);
 		await ensureExtraGrammars();
-		// No absence assertion here: `lowlight` is a module singleton whose
-		// registration is one-way (`resetGrammarMemo` resets the memo, not
-		// lowlight), so after the first successful register in this file nginx
-		// stays. The "registers nothing" case is asserted in the first test,
-		// before anything has succeeded.
+		// No absence assertion on the language set here: the grammar `vi.mock`s are
+		// module-cached, so `shouldFail = false` above has already warmed the cache
+		// and this "failure" actually registers. `lowlight` is a one-way singleton
+		// besides — `resetGrammarMemo` resets the memo, not lowlight. The
+		// "registers nothing" case is asserted in the second test, before anything
+		// has succeeded.
+		//
+		// Which means this test's `shouldFail = true` is decorative from here down,
+		// and the file says so rather than pretending otherwise.
 
 		shouldFail = false;
 		// The guard is still held (the load failed), so `warmExtraGrammars` would

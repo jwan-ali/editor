@@ -105,6 +105,88 @@ describe('find state', () => {
 		expect(() => s.destroy()).not.toThrow();
 	});
 
+	it('refuses every entry point after destroy, so a rewiring host cannot mutate the document', () => {
+		// THE MUTATION THIS GUARDS: deleting `if (!latch.guard()) return` from any
+		// one of these arms makes that row fail.
+		//
+		// `find` used `openEpoch` where its seven siblings have `createLatch()`.
+		// An epoch guards ONE continuation — `afterOpened`, which awaits `tick()`
+		// and then focuses — so every exported HANDLER still ran after teardown
+		// and still reached `findCommands()`, i.e. the document. `replaceAll` on a
+		// destroyed store rewrote the user's text.
+		//
+		// Invisible in-repo only because of an accident of ORDER in `Editor.svelte`:
+		// `instance?.teardown()` runs before `shell.destroy()`, so the editor is
+		// already dead by the time this store's teardown lands and the swallowed
+		// throw looks like the guard working. A host using the `internals` seam
+		// OWNS the tiptap instance, calls `shell.destroy()` against a LIVE editor,
+		// and gets none of that.
+		const ed = mockEditor({ results: [], currentIndex: -1 });
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.findTerm = 'needle';
+		s.findReplaceTerm = 'replacement';
+		s.syncFindState();
+
+		s.destroy();
+
+		// EVERY command the bar can reach, not a representative few: the claim is
+		// "this store no longer touches the document", and a three-command sample
+		// would leave `replace` — the one that rewrites text — unasserted.
+		const cmds = ed.commands as unknown as Record<string, ReturnType<typeof vi.fn>>;
+		const commands = [
+			'setSearchTerm',
+			'setReplaceTerm',
+			'setCaseSensitive',
+			'setWholeWord',
+			'setUseRegex',
+			'goToNextResult',
+			'goToPreviousResult',
+			'replace',
+			'replaceAll',
+			'clearSearch'
+		];
+		for (const name of commands) expect(cmds[name], name).toBeDefined();
+		for (const name of commands) cmds[name].mockClear();
+
+		// The methods.
+		s.applyFindTerm();
+		s.applyFindTermDebounced();
+		s.setReplaceTerm('other');
+		s.toggleFindOption('case');
+		s.stepFind(1);
+		s.replaceCurrent();
+		s.replaceAll();
+		s.clearSearch();
+		s.scrollToCurrentMatch();
+		s.syncFindState();
+		// …and the accessors, because a component unmounting writes through these
+		// last and `findInput` is a retained DOM node.
+		s.findTerm = 'later';
+		s.findReplaceTerm = 'later';
+		s.findInput = document.createElement('input');
+
+		for (const name of commands) {
+			expect(cmds[name], `${name} must not run after destroy`).not.toHaveBeenCalled();
+		}
+		expect(s.findInput, 'no retained node after destroy').toBeNull();
+
+		// And the reported session state is released, so a store that outlived its
+		// component cannot render a match count for a bar that cannot be reopened.
+		// `upload.svelte.ts` and `copy-flash.svelte.ts` both release theirs for the
+		// same reason; find is the third store that reports one.
+		expect(s.findTerm).toBe('');
+		expect(s.findReplaceTerm).toBe('');
+		expect(s.findIndex).toBe(0);
+		expect(s.findTotal).toBe(0);
+		expect(s.findCaseSensitive).toBe(false);
+		expect(s.findRegex).toBe(false);
+		expect(s.findPatternError).toBe(false);
+	});
+
 	it('syncFindState reads extension storage', () => {
 		const ed = mockEditor({
 			currentIndex: 2,

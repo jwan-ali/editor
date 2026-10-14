@@ -20,7 +20,7 @@
 // cannot drift between the editor, the import parser and the exporter.
 
 import type { Extensions, MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
-import { isSafeCssColor } from './constants';
+import { isSafeCssColor, MAX_SHAPE_TEST_LENGTH } from './constants';
 import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from './link-url';
 import {
 	isSafeImageSource,
@@ -649,6 +649,24 @@ export function mayHaveCodeBlock(content: string | null | undefined): boolean {
 	if (/"type"\s*:\s*"codeBlock"/.test(trimmed)) return true;
 	// Markdown. Fenced (``` or ~~~) and indented both, because an indented
 	// block is indistinguishable from a continuation line without parsing.
+	//
+	// LENGTH-GATED, and the reason is the `m` flag. `\s` matches `\n`, and `^`
+	// restarts at every line start, so each of the *k* line-starts inside a
+	// blank-line run re-scans the rest of that run: 2 000 newlines took 7 ms,
+	// 32 000 took 1 680 ms, and the ratio is a clean x4 per doubling — quadratic,
+	// measured on Node 24. `initialContent` is a host-facing argument on the
+	// PUBLIC barrel (`index.ts`), so a host passing a markdown document with a
+	// long blank-line run blocked the main thread at mount. Nothing in WebLARS
+	// hits it (all three in-repo callers pass single-line `JSON.stringify`), which
+	// is exactly why it shipped.
+	//
+	// The gate answers YES past the ceiling, which is this function's documented
+	// direction for anything it cannot cheaply decide — a document over 2 KB
+	// without a fence is vanishingly rare to get wrong, and a wasted chunk fetch
+	// is the cheap side of the asymmetry stated above. This is the same
+	// `MAX_SHAPE_TEST_LENGTH` argument `link-url.ts` makes for its two
+	// backtracking shape tests, for the same reason: a sample is not a bound.
+	if (trimmed.length > MAX_SHAPE_TEST_LENGTH) return true;
 	if (/^\s*(?:```|~~~)/m.test(trimmed)) return true;
 	if (/^(?: {4}|\t)/m.test(trimmed)) return true;
 	// The only shape left is a single line with no marker of any kind, which

@@ -39,6 +39,25 @@ export const TABLE_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', 
  */
 export const TEXT_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', 'right', 'justify']);
 
+/**
+ * A `codeBlock` language that may reach `renderHTML` as a class suffix.
+ *
+ * **An allowlist of SHAPE, not of catalog entries.** `code-languages.ts` is the
+ * menu; it is not the gate, because a page saved with a language a given build
+ * does not bundle must still load and still round-trip. What must not survive is
+ * a value that changes the DOCUMENT rather than naming a grammar: a space splits
+ * a class list, and a newline closes a markdown fence.
+ *
+ * So the class is what a lowlight grammar id is allowed to be — letters, digits,
+ * and the punctuation real grammar ids carry (`c++`, `f#`, `objective-c`,
+ * `c#`, `.net`, `sh`+`ell` variants). No space, no newline, no quote, no `:` or
+ * `/` that could start a URL. Bounded at 64 so the value cannot be a megabyte
+ * of class text, and `*` anchors it — the regex is applied to an attribute that
+ * reached the walk through `JSON.parse`, so an unanchored shape test would accept
+ * a valid id anywhere inside a hostile string.
+ */
+export const SAFE_CODE_LANGUAGE_RE = /^[A-Za-z0-9][A-Za-z0-9+#._-]{0,63}$/;
+
 // The raster formats the WebLARS pipeline serves and embeds. Single spelling so
 // the `data:` URL gate and the MIME gate cannot accept different sets — they
 // were `/^data:image\/(?:png|jpeg|jpg|webp);/i` and `/^image\/(?:png|jpe?g|webp)$/i`
@@ -271,6 +290,32 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 		(node.type === 'heading' || node.type === 'paragraph') &&
 		attrs.textAlign != null &&
 		!(typeof attrs.textAlign === 'string' && TEXT_ALIGNMENTS.has(attrs.textAlign))
+	)
+		return false;
+	// `codeBlock.language` reaches a `class` ATTRIBUTE and a markdown fence
+	// delimiter, so it is audited like one. `@tiptap/extension-code-block` declares
+	// it with `default: null` and NO `validate`, so `computeAttrs` runs nothing and
+	// `createNodeFromContent(…, { errorOnInvalidContent: true })` — which both
+	// callers use — accepts any string.
+	//
+	// Two sinks, both live:
+	//  - `code-block-highlight.ts` does ``code.className = `language-${language}` ``,
+	//    and so does the extension's own `renderHTML` via `languageClassPrefix`. A
+	//    stored `"x ed-panel"` renders `<code class="language-x ed-panel">`, and
+	//    `.ed-panel` is a BARE, unscoped `position: fixed; z-index: 70` selector
+	//    (`editor-floating.css`) — a fixed overlay planted inside the document.
+	//  - `renderMarkdown` emits `````${language}`` ``, so a value containing a
+	//    newline closes the fence in `getMarkdown()` output (the read-only markdown
+	//    tab and the `.md` download).
+	//
+	// The character class is the lowlight grammar-id shape (`code-languages.ts`'s
+	// catalog) — it is deliberately WIDER than that catalog, because a document
+	// saved with a language this build does not bundle must still load. It is
+	// `re`-based so an authored `c++`/`f#` keeps working.
+	if (
+		node.type === 'codeBlock' &&
+		attrs.language != null &&
+		!(typeof attrs.language === 'string' && SAFE_CODE_LANGUAGE_RE.test(attrs.language))
 	)
 		return false;
 	for (const mark of Array.isArray(node.marks) ? node.marks : []) {

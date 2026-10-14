@@ -813,10 +813,23 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// is left to the browser (reverse tab-out) — hijacking
 							// it would trap keyboard users in the palette.
 							if (event.key === 'Tab' && !event.shiftKey && !modified) {
-								event.preventDefault();
-								if (!isImageUploadingRow(state, state.selectedIndex)) {
-									state.onSelect(state.selectedIndex);
+								// Dismiss rather than consume when there is nothing to select.
+								// `firstSelectable`/`lastSelectable` answer `0`/`length - 1`
+								// when EVERY row is uploading, so `selectedIndex` rests on a row
+								// this arm refuses to run. Consuming the key there is worse than
+								// the arrow case `stepSelectable` fixed above — Tab is what
+								// MOVES FOCUS, so `preventDefault` with no selection trapped
+								// the keyboard in the palette, which is the one thing this
+								// branch's own comment says it exists to prevent. Enter has
+								// the same shape (`@tiptap/suggestion` forwards it and does
+								// nothing with a `false`, so returning true without selecting
+								// is a silent no-op).
+								if (isImageUploadingRow(state, state.selectedIndex)) {
+									exitSuggestion(view, slashCommandKey);
+									return true;
 								}
+								event.preventDefault();
+								state.onSelect(state.selectedIndex);
 								return true;
 							}
 							if (event.key === 'Tab' && (event.shiftKey || modified)) {
@@ -841,10 +854,17 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// selection, so it falls through to the editor as a plain
 							// newline.
 							if (event.key === 'Enter' && !modified && !event.shiftKey) {
-								event.preventDefault();
-								if (!isImageUploadingRow(state, state.selectedIndex)) {
-									state.onSelect(state.selectedIndex);
+								// Same "dismiss rather than consume" rule as the Tab arm
+								// above, and for the same reason: every row unavailable means
+								// there is nothing to run, and returning `true` without
+								// selecting is a silent no-op because `@tiptap/suggestion`
+								// forwards Enter and ignores a `false`.
+								if (isImageUploadingRow(state, state.selectedIndex)) {
+									exitSuggestion(view, slashCommandKey);
+									return true;
 								}
+								event.preventDefault();
+								state.onSelect(state.selectedIndex);
 								return true;
 							}
 							// `isRovingNavKey`, the SHARED modifier exemption, not a local

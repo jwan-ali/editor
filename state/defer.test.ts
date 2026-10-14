@@ -291,7 +291,22 @@ describe('every swallowed catch names its benign cause', () => {
 	// Fenced on SHAPE for the same reason the logging walk is: the property is
 	// "every site carries a comment", which no runtime assertion can see. The
 	// mutation is deleting the comment — which is exactly what this catches.
-	for (const rel of ['state/tooltip.svelte.ts', 'state/upload.svelte.ts']) {
+	//
+	// EVERY file in `state/`, derived from the walker rather than listed — and the
+	// list is what let two unjustified swallows through. This read exactly two
+	// files, both of which happened to be clean; `find.svelte.ts` and
+	// `context-menu.svelte.ts` carry eleven bare `catch`es between them, nine
+	// justified and two not, and neither file was in scope. §7 again: a fence
+	// that checks "this set ⊇ list" has not checked the list's complement, and a
+	// hand-maintained list is exactly that shape.
+	//
+	// The mutation is deleting a justifying comment from ANY store, including one
+	// added after this was written — which an enumerated list could not catch
+	// without being edited in the same change.
+	const STATE_SOURCES = moduleSources('.svelte.ts').filter((m) => m.rel.startsWith('state/'));
+	expect(STATE_SOURCES.length, 'the state stores are walked').toBeGreaterThan(10);
+
+	for (const { rel } of STATE_SOURCES) {
 		it(`${rel} documents each bare catch`, () => {
 			const entry = moduleSources('.svelte.ts').find((m) => m.rel.endsWith(rel));
 			expect(entry, `${rel} is walked`).toBeTruthy();

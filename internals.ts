@@ -34,7 +34,15 @@ export { createFormIds } from './state/form-ids.svelte';
 // shell. Its return type rides along so the seam is nameable without
 // instantiating it — the same `XState = ReturnType<typeof createXState>`
 // convention every other state module here follows.
-export { createEditorShellState, type EditorShellState } from './state/shell.svelte';
+export {
+	createEditorShellState,
+	type EditorShellState,
+	// The value type of `shell.palettes`. A host building its own palette panel
+	// has to describe one to type its own prop — and `PanelSwitch.svelte:8`
+	// deep-imports this file for it today, which is the exact deep import this
+	// barrel exists to retire.
+	type PaletteConfig
+} from './state/shell.svelte';
 export {
 	createPanelState,
 	// The palette VOCABULARY, not just the factory. `PALETTE_IDS` is the single
@@ -92,7 +100,15 @@ export {
 	TABLE_GRID_CELLS,
 	type TableGridState
 } from './state/table-grid.svelte';
-export { createUploadState, type UploadState } from './state/upload.svelte';
+export {
+	createUploadState,
+	type UploadState,
+	// The return type of `uploadAndInsertFiles` / `uploadAndInsert`. A host
+	// calling either needs to name the outcome to type its own handler, and the
+	// three values ('done' | 'refused' | 'abandoned') are a contract, not an
+	// implementation detail — so they belong beside the factory.
+	type UploadOutcome
+} from './state/upload.svelte';
 export { createHoverTracker, type HoverTracker } from './state/hover';
 // The per-frame and per-timer helpers, for a host replacing the shell with its
 // own surfaces: both are the module's single answer to "collapse a burst" and
@@ -175,6 +191,11 @@ export {
 	TABLE_BAND,
 	bandSideOf,
 	headerAxisFor,
+	// The whole-table form of `cellAtLogicalColumn`'s per-row `occupied` set.
+	// A host re-deriving logical-column geometry across a table's rows needs
+	// the batched answer, not the per-row replay — and the batched answer is
+	// what makes that O(rows × cells) rather than O(rows² × cells).
+	occupiedColumnsByRow,
 	type BandCommand,
 	type BandRect,
 	type HandlePosition,
@@ -372,6 +393,11 @@ export {
 	isStorableImageSource,
 	hasSafeContentAttributes,
 	MAX_CONTENT_WALK_DEPTH,
+	// Carried because a host rendering stored JSON itself needs to know what the
+	// audit will accept for `codeBlock.language` — the value reaches a class
+	// attribute and a markdown fence delimiter, so a host that skips the gate is
+	// making the choice this predicate makes.
+	SAFE_CODE_LANGUAGE_RE,
 	emptyDoc
 } from './safe-content';
 
@@ -537,9 +563,16 @@ export {
 	// `table-handle-actions.svelte.ts` had NO shape guard of its own and asked
 	// this question directly, so a partial host config threw inside a `$derived`.
 	// Anything re-deriving a menu from a host config reads it here instead.
+	//
+	// `sectionActionIds` de-duplicates through `uniqueActionIds`, which is
+	// exported for the same reason: a rewiring host that walks a config list itself
+	// needs the repeat-removal, because a repeated id is an `each_key_duplicate`
+	// throw in any keyed list it renders — the table handle bubble, which is why
+	// this pair exists at all.
 	sectionActionIds,
 	sectionOpensOnHandle,
 	sectionOpensOnHover,
 	sectionOpensOnPress,
+	uniqueActionIds,
 	unknownContextActionWarning
 } from './editor-menus';

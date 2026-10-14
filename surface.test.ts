@@ -39,6 +39,7 @@ import type {
 	LanguageOption,
 	MenuId,
 	PaletteId,
+	PaletteConfig,
 	PanelState,
 	RunContextActionCtx,
 	SlashCommandItem,
@@ -48,6 +49,7 @@ import type {
 	ToolbarState,
 	TooltipState,
 	UploadLockPhase,
+	UploadOutcome,
 	UploadState,
 	ViewportWatch,
 	WithEditor
@@ -105,6 +107,11 @@ const PUBLIC_SURFACE = [
 	// --- Constants / palette ---
 	'MAX_IMAGE_BYTES',
 	'MAX_IMAGE_MB',
+	// The shared superlinear-shape ceiling. On the barrel because two modules
+	// bound a regex with it (`link-url.ts`'s two URL shapes, `extensions.ts`'s
+	// markdown fence probe) and a host writing its own content probe needs the
+	// same number, not a third copy of it.
+	'MAX_SHAPE_TEST_LENGTH',
 	'DEFAULT_WEBLARS_UPLOAD_URL',
 	'UPLOAD_NOT_CONFIGURED_MESSAGE',
 	'UPLOAD_IN_FLIGHT_MESSAGE',
@@ -369,6 +376,10 @@ const ALSO_PINNED = [
 	'sectionOpensOnHandle',
 	'sectionOpensOnHover',
 	'sectionActionIds',
+	// With `sectionActionIds`, because it is what `sectionActionIds` calls: a
+	// rewiring host that walks a config list itself needs the repeat-removal, and
+	// a repeated id is an `each_key_duplicate` throw in any keyed list it renders.
+	'uniqueActionIds',
 	'sectionOpensOnPress',
 	'unknownContextActionWarning',
 	// Menu DOM helpers, and the count is asserted rather than the word "ALL" being
@@ -391,6 +402,10 @@ const ALSO_PINNED = [
 	'listenOnVisualViewport',
 	'clickTransientAnchor',
 	'observeSize',
+	// Pairs with 'cellAtLogicalColumn': the batched form of the per-row `occupied`
+	// set it otherwise rebuilds from scratch, and the difference between
+	// O(rows x cells) and O(rows^2 x cells) for a host re-deriving geometry.
+	'occupiedColumnsByRow',
 	'lastResortMount',
 	'closestEditorWrap',
 	'syncPortalTheme',
@@ -471,6 +486,7 @@ const ALSO_PINNED = [
 	'markdownTitle',
 	'markdownAlt',
 	'hasSafeContentAttributes',
+	'SAFE_CODE_LANGUAGE_RE',
 	'isSafeHref',
 	'normalizeUrl',
 	'openInNewTab',
@@ -564,6 +580,48 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 		for (const name of DELIBERATELY_PRIVATE) {
 			expect(source).toContain(`function ${name}(`);
 		}
+	});
+
+	/**
+	 * No bare `instanceof` against a DOM constructor outside `menu-dom.ts`.
+	 *
+	 * `asElement`/`asNode` exist for one reason, and `menu-dom.ts`'s docstring
+	 * names three bugs it already prevented: `instanceof` compares against ONE
+	 * realm's constructor, so for a node in an `<iframe>` (or a second `window`
+	 * in a test) it is false for a perfectly ordinary element. The module
+	 * supports that topology — `table-handles.ts` calls a cross-realm table cell
+	 * a supported case.
+	 *
+	 * The failure is always SILENT rather than a throw, which is what makes it
+	 * worth a fence: three sites had drifted (`code-block-highlight.ts`'s
+	 * `onWindowChange` and `stopEvent`, `mount-editor.ts`'s
+	 * `contextTargetAtSelection`), each answering with a wrong value — a menu
+	 * repositioned while its own list scrolled, a trigger press swallowed as
+	 * editor input, a context target resolved to the paragraph. `roving.ts` even
+	 * carried a comment saying `asNode` while a sibling in the same file used
+	 * `instanceof`.
+	 *
+	 * THE MUTATION: reintroducing `event.target instanceof Node` in
+	 * `code-block-highlight.ts` fails this. Comments are stripped, so the two
+	 * sites that NAME `instanceof` in prose (`roving.ts`, and `menu-dom.ts`'s
+	 * own docstring) do not trip it.
+	 */
+	it('routes DOM identity checks through the realm-safe accessors', () => {
+		// `menu-dom.ts` is the DEFINITION of the accessors, so it necessarily
+		// contains the pattern it teaches against — and its docstring quotes it
+		// as the anti-pattern.
+		const offenders = walkModule(['.ts', '.svelte'])
+			.filter((entry) => !entry.rel.endsWith('menu-dom.ts'))
+			.flatMap((entry) =>
+				blankSourceComments(entry.source)
+					.split('\n')
+					.map((line, i) => ({ rel: entry.rel, line: i + 1, text: line }))
+					.filter((row) =>
+						/instanceof\s+(Node|Element|HTMLElement|HTMLInputElement)\b/.test(row.text)
+					)
+					.map((row) => `${row.rel}:${row.line}`)
+			);
+		expect(offenders).toEqual([]);
 	});
 
 	/**
@@ -782,6 +840,7 @@ type PinnedTypes = [
 	LanguageOption,
 	MenuId,
 	PaletteId,
+	PaletteConfig,
 	PanelState,
 	RunContextActionCtx,
 	SlashCommandItem,
@@ -791,6 +850,7 @@ type PinnedTypes = [
 	ToolbarState,
 	TooltipState,
 	UploadLockPhase,
+	UploadOutcome,
 	UploadState,
 	ViewportWatch,
 	WithEditor
@@ -860,7 +920,7 @@ describe('internals rewiring seam', () => {
 		// if the barrel drops or renames any of them. The length assertion is
 		// the runtime half — it catches a name being deleted from the tuple
 		// itself, which is the only edit that would otherwise make this vacuous.
-		expectTypeOf<PinnedTypes['length']>().toEqualTypeOf<33>();
+		expectTypeOf<PinnedTypes['length']>().toEqualTypeOf<35>();
 	});
 
 	it('keeps every seam defined (a rename cannot leave a hole behind)', () => {
@@ -1170,6 +1230,40 @@ function tiptapValueClauses(source: string): string[] {
  * static rule, and a fence that skipped them would stop noticing the moment
  * someone wrote a helper that spelled it.
  */
+describe('every bind:this target in Editor.svelte is $state', () => {
+	// THE MUTATION: `let containerEl: HTMLDivElement | undefined;` (dropping the
+	// `$state`) fails the `containerEl` row.
+	//
+	// A `bind:this` assignment is NOT a Svelte signal write, so on a plain `let`
+	// the compiler emits `non_reactive_update` and any `$effect` that READS one of
+	// these has no dependency on it — it runs once on mount and never again.
+	// `Editor.svelte` has an effect that measures the scroll container and wires
+	// `scroll` + `observeSize` against it, keyed on `ready`; if the container were
+	// ever made conditional the effect would never re-arm, the listeners would
+	// point at a detached node, and `observeSize`'s `extraTargets` — the argument
+	// the surrounding comment calls "load-bearing" — would register zero.
+	//
+	// It is currently correct by ACCIDENT: the two divs are unconditional, so the
+	// bindings never change. `toolbarEl` has always been `$state`, so the three
+	// element bindings in this component use one model rather than two; the fence
+	// is what keeps it that way, because the accidental correctness is invisible
+	// and the regression would be too.
+	//
+	// A SHAPE fence because the failure is a compiler warning the module
+	// deliberately suppresses elsewhere (`SlashCommandList.svelte:47` for the one
+	// site where it is safe), and "no warning appeared" is not something a
+	// behavioural test can read.
+	const src = readFileSync(join(__dirname, 'Editor.svelte'), 'utf8');
+
+	for (const name of ['wrapEl', 'containerEl', 'toolbarEl']) {
+		it(`${name} is reactive`, () => {
+			const decl = new RegExp(`\\blet\\s+${name}\\b[^;]*;`).exec(src);
+			expect(decl, `${name} is declared`).toBeTruthy();
+			expect(decl![0], `${name} must be $state`).toMatch(/\$state/);
+		});
+	}
+});
+
 describe('no relative import escapes the module', () => {
 	const ROOT = resolve(process.cwd(), 'src/lib/editor');
 
@@ -1709,7 +1803,20 @@ describe('every teardown-owning store in state/ refuses work after destroy()', (
 			'state/tooltip.svelte.ts',
 			'state/panel.svelte.ts',
 			'state/copy-flash.svelte.ts',
-			'state/hover.ts'
+			'state/hover.ts',
+			// Was MISSING from this list while the latch's own docstring named
+			// find as one of the three defects it was introduced for — the list
+			// asserted "these seven are clean" and said nothing about the eight
+			// others, which is §7's fence-cannot-see-an-omission.
+			//
+			// The defect it let through: `find.svelte.ts` used `openEpoch` in the
+			// latch's place, which guards ONE continuation (`afterOpened`) rather
+			// than the entry points. Every exported handler still ran after
+			// `destroy()` and still reached the editor through `findCommands()`.
+			// Invisible in-repo only because `Editor.svelte` happens to tear the
+			// instance down before the shell; a rewiring host using the
+			// `internals` seam owns the instance and gets a live find store.
+			'state/find.svelte.ts'
 		]) {
 			storeRequiresLatch(rel, { withLatch: true });
 		}

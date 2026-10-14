@@ -56,6 +56,13 @@
    offsets — `1px` here, `-2px` inset on bordered surfaces, `2px` on `.tiptap
    pre` (a scroll container). See docs/details/editor-styling.md.
 
+   `select` was in this list and matched NOTHING: the module renders no
+   `<select>` (the language and align pickers are both `role="menu"` surfaces).
+   A dead subject in the rule the whole module's focus ring hangs off is worse
+   than no subject — the first person to add one gets the ring by accident and
+   nobody reviews it. If a `select` ever lands here, add it back WITH a
+   deliberate decision about its ring rather than inheriting this.
+
    The document surface itself is NOT in this list: `.tiptap` paints no ring
    by design (the caret is the indication), so focusing the document never
    draws an outline around it. Forced colors keeps its own Highlight ring.
@@ -67,7 +74,7 @@
    The body-portalled families carry their own rings
    (`.code-lang-opt:focus-visible` in editor-prose.css, `.sc-item:focus-visible`
    in SlashCommandList.svelte). */
-.tiptap-wrap :where(button, input, select, a):focus-visible {
+.tiptap-wrap :where(button, input, a):focus-visible {
 	outline: var(--ed-ring-outline);
 	outline-offset: 1px;
 }
@@ -266,7 +273,7 @@ button.ed-btn--sm {
 	font-size: var(--ed-fs-md);
 }
 button.ed-btn--xs {
-	height: 1.625rem;
+	height: var(--ed-ctl-xs);
 	padding: 0 0.5rem;
 	font-size: var(--ed-fs-xs);
 }
@@ -505,7 +512,7 @@ button.ed-linkcard-act.ed-danger {
 	z-index: var(--ed-z-toolbar, 20);
 	display: flex;
 	align-items: center;
-	gap: 2px;
+	gap: var(--ed-gap-xs);
 	overflow-x: auto;
 	scroll-padding-inline: 0.5rem;
 	/* Twenty-plus controls overflow on narrow viewports: keep the scrollbar
@@ -632,7 +639,7 @@ button.ed-linkcard-act.ed-danger {
 .ed-imgbar--indeterminate .ed-imgbar-fill {
 	width: 40%;
 	transition: none;
-	animation: ed-imgbar-slide 1.4s ease-in-out infinite;
+	animation: ed-imgbar-slide var(--ed-dur-sheen) ease-in-out infinite;
 }
 @keyframes ed-imgbar-slide {
 	from {

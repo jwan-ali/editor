@@ -274,7 +274,7 @@ describe('forced-colors', () => {
 		// The proxy is `<span role="button" tabindex={disabled ? 0 : undefined}>`
 		// (`components/TipWrap.svelte:98`), so it is matched by no element-shaped
 		// subject — not `button:focus-visible`, not the light-mode ring's list in
-		// `editor-chrome.css` (`button, input, select, a` — the document surface paints no ring).
+		// `editor-chrome.css` (`button, input, a` — the document surface paints no ring).
 		// It kept its own rule there, whose `--ed-ring-outline` resolves to
 		// `CanvasText` under HCM: the ring painted, but not through `Highlight`,
 		// which is the system colour this block's own comment says HCM focus
@@ -498,69 +498,196 @@ function braceBody(start: number): string {
 	return '';
 }
 
+/** The body of the `@supports (width: 1dvw)` block, brace-matched rather
+ * than regexed: the block nests a second selector list, so a `[^}]*` scan stops
+ * at the first inner brace and a non-greedy `\n\}` match depends on formatting.
+ * A fence whose READER is approximate is the lesson this file keeps re-learning,
+ * and the reader here would silently report an empty block if the CSS were
+ * reformatted. */
+function supportsBlock(src: string): string {
+	const at = src.indexOf('@supports (width: 1dvw)');
+	if (at < 0) return '';
+	let depth = 0;
+	for (let i = src.indexOf('{', at); i < src.length; i++) {
+		if (src[i] === '{') depth++;
+		else if (src[i] === '}' && --depth === 0) return src.slice(src.indexOf('{', at) + 1, i);
+	}
+	return '';
+}
+
+describe('no stylesheet sets a property an inline style already owns', () => {
+	// THE MUTATION: restoring `.tiptap-wrap .tiptap [data-ed-highlight] { color: … }`
+	// in `editor-prose.css` fails the `data-ed-highlight` row.
+	//
+	// `extensions.ts` emits `style: "background-color: …; color: var(--ed-on-tint, …)"`
+	// on every rendered highlight node, and its own comment records that
+	// "the stylesheet's `[data-ed-highlight]` rule is DEAD for these nodes — an inline
+	// `color` beats any stylesheet rule". The rule was there anyway, so `--ed-on-tint`
+	// had two homes and the second could never apply. It was the shape of the
+	// byte-identical `.ed-imgok` no-op deleted from `editor-chrome.css`.
+	//
+	// **No fence can tell a live rule from a dead one by reading the stylesheet**, so
+	// this one reads the INVARIANT instead: where the extension sets a property
+	// INLINE on a node, no stylesheet may declare it. That is checkable, it survives
+	// a reformat, and it names the reason.
+	//
+	// The list is EXACTLY one entry, and writing a second one is how this fence
+	// earns its keep. `[data-ed-color]` looks like the same shape and is not: the
+	// extension sets a CUSTOM PROPERTY inline (`--ed-authored-color`) and the
+	// stylesheet's `color: color-mix(…)` is the only rule that ever applies it. Adding
+	// it here would have encoded a false invariant, and a fence asserting a false
+	// invariant is worse than no fence — it makes the next pass skip the area.
+	//
+	// Comments are blanked first: this very file's explanation of the rule mentions
+	// `color`, and a reader is the one thing this scan must not mistake for a
+	// declaration.
+	const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+	const printAt = PROSE.indexOf('@media print');
+	const screen = stripComments(printAt < 0 ? PROSE : PROSE.slice(0, printAt));
+
+	it('no plain (non-print) rule sets `color` on [data-ed-highlight]', () => {
+		// PRINT is excluded on purpose: `@media print` overriding the inline ink
+		// with `!important` is the one place it IS correct, because the whole point
+		// is to put paper ink under a screen-oriented highlight.
+		for (const m of screen.matchAll(/[^}]*\[data-ed-highlight\][^}]*\}/g)) {
+			expect(
+				m[0],
+				'[data-ed-highlight]: extensions.ts sets `color` INLINE on the node, so a stylesheet rule cannot reach it'
+			).not.toMatch(/(^|[;{\s])color\s*:/);
+		}
+		// `editor-prose.css` has no `@media print` block at all, so after the
+		// deletion the selector appears in it not at all. That IS the outcome, and
+		// asserting it is what stops the rule creeping back with a new justification.
+		expect(stripComments(PROSE), 'editor-prose.css styles it nowhere').not.toContain(
+			'[data-ed-highlight]'
+		);
+		// The one place it legitimately appears is the print override, in
+		// `editor-floating.css` — a different file, under a media query, with
+		// `!important`, which is the only thing that CAN outrank an inline style.
+		const floatingPrint = stripComments(FLOATING.slice(FLOATING.indexOf('@media print')));
+		expect(floatingPrint, 'print still overrides the inline ink').toContain('[data-ed-highlight]');
+		expect(
+			/\[data-ed-highlight\][^}]*color\s*:[^;]*!important/s.test(floatingPrint),
+			'and does it with !important'
+		).toBe(true);
+	});
+});
+
 describe('dynamic viewport units', () => {
-	// Every clamp is a TOKEN pair now (`tokens.css` holds `--ed-clamp-vw` /
-	// `--ed-clamp-dvw` and their `-lg` twins), so the pairing rule is asserted
-	// against the tokens rather than against a literal `100vw` that no use site
-	// spells any more. The rule itself is unchanged and still load-bearing: a
-	// surface sized in `vw` can exceed the VISUAL viewport on a phone with
-	// collapsed browser chrome, which is exactly where the floating surfaces live.
+	// Every clamp is a TOKEN now (`tokens.css` holds `--ed-clamp` and
+	// `--ed-clamp-lg`), redefined to `dvw` inside an `@supports` block. The rule
+	// is unchanged and still load-bearing: a surface sized in `vw` can exceed the
+	// VISUAL viewport on a phone with collapsed browser chrome, which is exactly
+	// where the floating surfaces live.
 	const TOKENS_SRC = TOKENS;
 
-	it('the token set declares a dvw twin for every vw clamp', () => {
-		const vw = [...TOKENS_SRC.matchAll(/--(ed-clamp[\w-]*)-vw:\s*calc\(100vw/g)];
-		expect(vw.length, 'the module tokenizes its viewport clamps').toBeGreaterThan(0);
-		for (const m of vw) {
-			const twin = new RegExp(`--${m[1]}-dvw:\\s*calc\\(100dvw`).test(TOKENS_SRC);
-			expect(twin, `--${m[1]}-vw has no -dvw twin`).toBe(true);
+	/**
+	 * THE MUTATION: moving either `@supports` body out of its block, or renaming a
+	 * token so a use site reads a name the `@supports` never redefines, fails the
+	 * rows below.
+	 *
+	 * **This block replaces a pair-per-use-site scheme whose stated fallback did
+	 * not work, and the reason it did not is the thing worth keeping.** It used
+	 * to be `--ed-clamp-vw` + `--ed-clamp-dvw` with every use site writing
+	 *
+	 *     max-width: var(--ed-clamp-vw);
+	 *     max-width: var(--ed-clamp-dvw);
+	 *
+	 * and both the token comment and a version of THIS fence asserted the earlier
+	 * line survived on a browser lacking `dvw`, because "a custom property
+	 * referencing `dvw` is invalid at computed-value time, so the earlier
+	 * declaration stands".
+	 *
+	 * The cascade runs first. Within one rule the later declaration wins outright
+	 * and the `vw` line is discarded — it is never a candidate. Only then is the
+	 * winner's value computed, and a `var()` substituting an unsupported unit
+	 * makes the DECLARATION invalid at computed-value time, which resolves to
+	 * `unset` → `initial` → `none`. The un-enhanced browser dropped the clamp
+	 * rather than falling back to it.
+	 *
+	 * The un-tokenized `vh`/`dvh` pairs beside it really do work, and that is what
+	 * gave the reading its plausibility: a BARE `calc(100dvh …)` is a parse-time
+	 * error, so the declaration is dropped and the earlier one stands — a
+	 * different mechanism, which the tokens do not get for free.
+	 *
+	 * So the gate has to be `@supports`, which is a PARSE-TIME question: a browser
+	 * that cannot parse the block never sees a `dvw` value at all.
+	 */
+	it('the -dvw value is gated on @supports, which is the only mechanism that works', () => {
+		// The tokens exist unconditionally, holding `vw`.
+		expect(TOKENS_SRC).toMatch(/--ed-clamp:\s*calc\(100vw/);
+		expect(TOKENS_SRC).toMatch(/--ed-clamp-lg:\s*calc\(100vw/);
+		// …and NO unconditional `dvw` declaration of them. This is the row the old
+		// scheme passes and the defect lives in: a bare
+		// `--ed-clamp: calc(100dvw …)` OUTSIDE the block is exactly the thing that
+		// cannot fall back, because an unsupported unit only fails at
+		// computed-value time — long after the cascade has already chosen it.
+		const outside = TOKENS_SRC.replace(supportsBlock(TOKENS_SRC), '');
+		expect(
+			outside.match(/--(ed-clamp[\w-]*):\s*calc\(100dvw/g) ?? [],
+			'no unconditional dvw clamp'
+		).toEqual([]);
+		// The block exists, on all four token roots, and redefines BOTH clamps.
+		const block = supportsBlock(TOKENS_SRC);
+		for (const root of ['.tiptap-wrap', '.sc-portal', '.sc-pop', '.code-lang-menu']) {
+			expect(block, `${root} carries the dvw clamp`).toContain(root);
+		}
+		for (const name of ['--ed-clamp', '--ed-clamp-lg']) {
+			expect(block, `${name} is redefined to dvw`).toMatch(new RegExp(`${name}:\\s*calc\\(100dvw`));
 		}
 	});
 
-	it('every clamp use site is a vw-then-dvw PAIR, in that order', () => {
-		// The fallback is the whole reason the pair exists: a custom property whose
-		// value references `dvw` is invalid at computed-value time in a browser
-		// lacking it, so the EARLIER declaration stands. A `-dvw`-first pair — or a
-		// lone `-dvw` — silently drops the fallback for exactly the older webviews
-		// the module says it targets, and nothing else in the suite would see it.
-		const uses = [...FLOATING.matchAll(/var\(--(ed-clamp[\w-]*)-(d?vw)\)/g)];
-		expect(uses.length, 'use sites reference the clamp tokens').toBeGreaterThan(0);
+	it('the dark token block does not re-declare the clamp with a vw value', () => {
+		// An earlier version of this fence claimed the `@supports` block had to
+		// come AFTER the dark token block, because the dark block "re-declares the
+		// light token set" and a later equal-specificity cascade would win. Checking
+		// it showed the dark block re-declares NONE of the clamp tokens — so the
+		// ordering was never load-bearing, and a fence asserting it would have been
+		// a claim about code that does not exist.
+		//
+		// The hazard is real but it is narrower: if the dark block ever adds
+		// `--ed-clamp: calc(100vw …)`, it wins over the `@supports` override and
+		// every DARK surface silently drops back to the layout viewport — invisible
+		// in the light theme, which is where a clamp is least likely to be checked.
+		// So the invariant is about what the dark block must NOT say, not about
+		// where the two blocks sit.
+		// The dark ROOT list also appears inside the `@supports` block, which this
+		// block deliberately repeats — so search the remainder, or the slice picks
+		// up the override it is trying to prove independent of.
+		const outsideGate = TOKENS_SRC.replace(supportsBlock(TOKENS_SRC), '');
+		const darkAt = outsideGate.indexOf('.dark .tiptap-wrap,');
+		expect(darkAt, 'the dark token block exists').toBeGreaterThan(-1);
+		const darkEnd = outsideGate.indexOf('\n}', darkAt);
+		const dark = outsideGate.slice(darkAt, darkEnd);
+		expect(dark, 'the dark block must not restate the clamp').not.toMatch(/--ed-clamp/);
+		// …and the `@supports` block covers the dark roots explicitly anyway, so
+		// the override does not depend on the dark block declining to mention it.
+		const block = supportsBlock(TOKENS_SRC);
+		expect(block, 'the dark roots are inside the gate too').toContain('.dark .tiptap-wrap');
+		expect(block).toContain("[data-ed-theme='dark'] .sc-portal");
+	});
 
-		// Direction one: every `-vw` is followed by its own `-dvw`.
-		for (let i = 0; i < uses.length; i++) {
-			if (uses[i][2] === 'dvw') continue; // checked by the pass below
-			const next = uses[i + 1];
-			expect(next, `a -vw clamp at ${uses[i].index} is not followed by its twin`).toBeTruthy();
-			expect(next![1], 'the twin is the same clamp').toBe(uses[i][1]);
-			expect(next![2], 'and it is the dvw half').toBe('dvw');
-			// Between the pair there is only the declaration terminator
-			// and the second declaration's property name and value opening. Anything
-			// else — a comment, a third declaration, a second rule — means the
-			// fallback is not what it looks. A few sites wrap the clamp in
-			// `min(<width>, …)`, so the value half is not required to be empty.
-			const between = FLOATING.slice(uses[i].index + uses[i][0].length, next!.index).trim();
-			expect(between, 'the pair must be adjacent declarations').toMatch(
-				/^[\s);]*;\s*[a-z-]+\s*:\s*[^;]*$/
-			);
-		}
+	it('no use site spends two declarations or names a retired token', () => {
+		// Direction one: nothing reads `-vw`/`-dvw` any more. Those token names are
+		// gone from `tokens.css`, so a surviving `var(--ed-clamp-vw)` is invalid at
+		// computed-value time and the declaration it is in drops to `unset` —
+		// silent, and exactly what the retokenisation was supposed to remove.
+		const retired = [...FLOATING.matchAll(/var\(--ed-clamp(?:-lg)?-(?:d?vw)\)/g)];
+		expect(
+			retired.map((m) => FLOATING.slice(Math.max(0, m.index - 40), m.index + 20)),
+			'use the single --ed-clamp / --ed-clamp-lg token'
+		).toEqual([]);
 
-		// Direction two: every `-dvw` is PRECEDED by its own `-vw`. Without this the
-		// loop above is satisfied by a lone `-dvw` — it has no `-vw` to be the first
-		// half of, so nothing checks it, and the whole fallback silently disappears
-		// while both assertions stay green. That is the fence failing to see its own
-		// subject, which is the failure mode this module keeps re-learning.
-		const dvwUses = uses.filter((u) => u[2] === 'dvw');
-		expect(dvwUses.length, 'there are dvw halves to check').toBeGreaterThan(0);
-		for (const use of dvwUses) {
-			const before = FLOATING.slice(0, use.index);
-			const prev = [...before.matchAll(/var\(--(ed-clamp[\w-]*)-(d?vw)\)/g)].pop();
-			expect(prev, `a lone -dvw clamp at ${use.index} has no fallback`).toBeTruthy();
-			expect(prev![1], 'the fallback is the same clamp').toBe(use[1]);
-			expect(prev![2], 'and it is the vw half').toBe('vw');
-			const between = FLOATING.slice(prev!.index + prev![0].length, use.index).trim();
-			expect(between, 'the fallback must be the immediately preceding declaration').toMatch(
-				/^[\s);]*;\s*[a-z-]+\s*:\s*[^;]*$/
-			);
-		}
+		// Direction two: no use site spends a second declaration on the clamp. The
+		// `min(<width>, …)` shapes are the trap — they look like one declaration
+		// each until you notice the property repeats on the next line.
+		const decls = [...FLOATING.matchAll(/^\s*(width|min-width|max-width):[^;]*ed-clamp[^;]*;/gm)];
+		const lines = decls.map((m) => FLOATING.slice(0, m.index).split('\n').length);
+		expect(new Set(lines).size, 'no two clamp declarations share a line').toBe(lines.length);
+
+		// And the references still exist at all, or this suite would pass on a
+		// stylesheet that had stopped clamping anything.
+		expect(decls.length, 'use sites still reference the clamp').toBeGreaterThan(5);
 	});
 
 	it('no use site spells the clamp as a bare calc() any more', () => {
@@ -572,7 +699,7 @@ describe('dynamic viewport units', () => {
 		const literal = [...FLOATING.matchAll(/calc\(100d?vw\s*-\s*\(\s*var\(--ed-viewport-margin/g)];
 		expect(
 			literal.map((m) => FLOATING.slice(Math.max(0, m.index - 60), m.index + 20)),
-			'spell the clamp with var(--ed-clamp-*-vw / -dvw) instead'
+			'spell the clamp with var(--ed-clamp / --ed-clamp-lg) instead'
 		).toEqual([]);
 	});
 });
@@ -707,7 +834,7 @@ describe('the monospace stack is one token, not four copies', () => {
 
 describe('a size literal that restates a token', () => {
 	// `.code-lang-opt` carried `min-height: 1.5rem` at desktop while its coarse
-	// arm re-declared the same height at a larger value. `tokens.css:126-128`
+	// arm re-declared the same height at a larger value. the type-scale note in `tokens.css`
 	// records having fixed exactly this class of duplication on the COARSE half —
 	// "a bare `1.5rem` in that same coarse block, where every sibling read
 	// `--ed-target-touch` — a restatement of the desktop value wearing no token" —

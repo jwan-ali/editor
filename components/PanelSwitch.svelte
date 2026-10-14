@@ -100,7 +100,21 @@
 	 * required prop is TS2739, and both fail `pnpm check`. `PanelProps` below is
 	 * kept for the `component` slot, where a single type is all the map can hold.
 	 */
-	type PanelProps = { panel: PanelState; withEditor: WithEditor };
+	//
+	// `withEditor` is DELIBERATELY ABSENT, and the absence is the check. Only
+	// `MenuPanel` declares it; `FindPanel`, `TableGrid` and `PalettePanel` do
+	// not. It used to be part of this type AND spread unconditionally onto
+	// every dispatched component in the template, which meant the type layer
+	// advertised a prop three of the four panels do not accept — and, worse,
+	// bypassed the one guarantee this file exists for. `panelEntry` types its
+	// `props` return as `Omit<ComponentProps<C>, keyof PanelProps>`, so naming
+	// `withEditor` in `PanelProps` meant an entry could NOT pass it explicitly;
+	// the blanket spread was the only route to it, and therefore the only route
+	// by which a panel could receive a prop its type says it takes.
+	//
+	// `MenuPanel`'s two entries now pass it through `panelEntry` like any other
+	// prop, where `C` is known and the `Omit` no longer excludes it.
+	type PanelProps = { panel: PanelState };
 
 	/**
 	 * One entry, with the component and its props factory inferred from the SAME
@@ -142,15 +156,20 @@
 	}
 
 	const STATIC_PANELS = {
+		// `withEditor` is named HERE rather than spread onto every dispatched
+		// component below, so the prop list beside it stays the complete, checked
+		// list. See `PanelProps`.
 		blockType: panelEntry(MenuPanel, () => ({
 			items: toolbar.blockTypeItems,
 			activeKey: toolbar.tb.blockType,
-			label: 'Block type'
+			label: 'Block type',
+			withEditor
 		})),
 		align: panelEntry(MenuPanel, () => ({
 			items: toolbar.alignItems,
 			activeKey: toolbar.tb.align,
-			label: 'Align'
+			label: 'Align',
+			withEditor
 		})),
 		find: panelEntry(FindPanel, () => ({
 			find,
@@ -221,7 +240,7 @@
 
 {#if resolved}
 	{@const Panel = resolved.spec.component}
-	<Panel {panel} {withEditor} {...resolved.props} />
+	<Panel {panel} {...resolved.props} />
 {:else if isPaletteMenu(panel.openMenu)}
 	{@const palette = palettes[panel.openMenu]!}
 	<PalettePanel

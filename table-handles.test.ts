@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	caretCellInfo,
@@ -11,6 +13,7 @@ import {
 	headerPressedState,
 	mergeOrSplit,
 	mergeOrSplitEnabled,
+	occupiedColumnsByRow,
 	pointerToCell,
 	tableBubbleFlipsBelow,
 	tableHandleCommands,
@@ -1034,6 +1037,104 @@ describe('headerPressedState', () => {
 		expect(() => headerPressedState(table, 1, 1)).not.toThrow();
 		table.remove();
 		expect(() => headerPressedState(table, 1, 1)).not.toThrow();
+	});
+
+	/**
+	 * The hoisted `occupied` sets must equal the per-row replay, everywhere.
+	 *
+	 * `headerPressedState`'s spanned branch used to call `cellAtLogicalColumn`
+	 * once per row, and that helper rebuilds its `occupied` set from scratch —
+	 * replaying every row above — so the branch was O(rows² × cells) on a table
+	 * WITH merged cells, per keystroke. The numbers quoted in that function's own
+	 * comment ("7,200 cell visits on a 30×8 table … now 270 and 450") were
+	 * measured on a table with no spans anywhere, so they described the other
+	 * branch and the comment read as a claim the code did not make.
+	 *
+	 * The optimisation replaces a replay with an incremental walk, which is only
+	 * safe if the two agree on every layout — and "it looks equivalent" is not a
+	 * claim a test file can hold. So this walks real span tables through BOTH and
+	 * asserts the same cell comes back for every row and every logical column.
+	 *
+	 * THE MUTATION: changing the expiry test in `occupiedColumnsByRow` (or
+	 * advancing the cursor against the growing set rather than the row's own)
+	 * makes the deep table's row 3+ answers differ.
+	 */
+	it('the hoisted occupied sets agree with the per-row replay on every layout', () => {
+		// A ladder of the shapes that make the two walks diverge: a leading
+		// rowspan, a trailing one (whose last row is therefore fully covered),
+		// a colspan, and both together.
+		const layouts: (() => HTMLTableElement)[] = [
+			() => makeTable(3, 3),
+			() => {
+				// row 1: A(rowspan 2) B C → row 2 shifts right by one
+				const table = document.createElement('table');
+				const r1 = table.insertRow();
+				r1.insertCell().rowSpan = 2;
+				r1.insertCell();
+				r1.insertCell();
+				table.insertRow().insertCell();
+				table.insertRow().insertCell();
+				return table;
+			},
+			() => {
+				// A rowspan that reaches the LAST row, so the deep rows are the
+				// ones whose sets the incremental version has to expire correctly.
+				const table = document.createElement('table');
+				const r1 = table.insertRow();
+				r1.insertCell().rowSpan = 3;
+				r1.insertCell();
+				table.insertRow().insertCell();
+				table.insertRow().insertCell();
+				return table;
+			},
+			() => {
+				// A colspan changes the cursor arithmetic, not just the set.
+				const table = document.createElement('table');
+				const r1 = table.insertRow();
+				const wide = r1.insertCell();
+				wide.colSpan = 2;
+				r1.insertCell();
+				const r2 = table.insertRow();
+				r2.insertCell().rowSpan = 2;
+				r2.insertCell();
+				table.insertRow().insertCell();
+				return table;
+			}
+		];
+
+		for (const build of layouts) {
+			const table = build();
+			const hoisted = occupiedColumnsByRow(table);
+			expect(hoisted.length, 'one set per row').toBe(table.rows.length);
+			for (let i = 0; i < table.rows.length; i++) {
+				for (let col = 1; col <= table.rows[i].cells.length + 3; col++) {
+					// The 3-arg form replays from scratch — the behaviour the hoist
+					// replaced — so this pair is the whole claim.
+					expect(
+						cellAtLogicalColumn(table.rows[i], col, i, hoisted[i]),
+						`row ${i + 1} col ${col} (hoisted)`
+					).toBe(cellAtLogicalColumn(table.rows[i], col, i));
+				}
+			}
+		}
+	});
+
+	it('the spanned column walk is not quadratic in rows', () => {
+		// A CONSTRUCT fence rather than a timing one, because jsdom's own DOM
+		// cost dominates a wall-clock measurement and would make the number
+		// meaningless. What matters is that the per-row `occupied` sets are built
+		// ONCE for the column, not once per row.
+		//
+		// THE MUTATION: dropping the 4th argument from the `cellAtLogicalColumn`
+		// call on the spanned branch fails this.
+		const src = readFileSync(resolve(import.meta.dirname, 'table-handles.ts'), 'utf8');
+		const fnStart = src.indexOf('function headerPressedState(');
+		expect(fnStart, 'headerPressedState exists').toBeGreaterThan(-1);
+		const body = src.slice(fnStart, src.indexOf('\nexport ', fnStart + 10));
+		expect(body).toContain('occupiedColumnsByRow(tableEl)');
+		expect(body, 'the hoisted set is passed through').toMatch(
+			/cellAtLogicalColumn\(tableEl\.rows\[i\], col, i, occupiedByRow\[i\]\)/
+		);
 	});
 
 	it('caretHeaderPressedState reads null outside a table', () => {

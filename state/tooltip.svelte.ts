@@ -66,6 +66,32 @@ export function createTooltipState(
 
 	function setDescribedBy(el: HTMLElement) {
 		try {
+			// **A description that RESTATES the name is not a description.** This is
+			// the inverse half of the rule `editor-accessibility.md` states: WCAG
+			// 2.5.3 requires a description to AT LEAST INCLUDE the visible label,
+			// and a description identical to the accessible name adds nothing while
+			// costing a screen-reader user a second reading of the same words.
+			//
+			// It happened here because `TipWrap` renders a disabled proxy that
+			// carries BOTH `aria-label={label ?? tip}` and `data-tip={tip}`, and
+			// `IconToggle` defaults `tip` to its `label`. With no `reason` — the
+			// common case — the two were the same string, so every disabled toolbar
+			// button, every find stepper, the find toggles and the replace chevron
+			// announced its name twice. The module had already fixed this twice
+			// elsewhere (`LinkForm.svelte` supplies a deliberately distinct
+			// 'Open link — unavailable until the URL is valid'), but the no-`reason`
+			// default path still shipped the duplicate, and
+			// `components/a11y.test.ts`'s `DELIBERATE_SPLITS` registers the prop
+			// pair as intentional, so the fence could not see the runtime result.
+			//
+			// The check is HERE rather than in `TipWrap` because it is a property of
+			// the ELEMENT, not of the component: any surface that pairs a `data-tip`
+			// with an equal accessible name gets the same fix, and a caller that
+			// genuinely needs the same string in both is describing nothing either.
+			const label = el.getAttribute('aria-label');
+			const tip = el.getAttribute('data-tip');
+			if (label !== null && label === tip) return;
+
 			if (!originalDescribedBy.has(el))
 				originalDescribedBy.set(el, el.getAttribute('aria-describedby'));
 			// Array, not a Set: this runs inside a DOM helper called from

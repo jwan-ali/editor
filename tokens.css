@@ -154,6 +154,10 @@
 	--ed-lh-sm: 1rem;
 	--ed-fw-medium: 500;
 	--ed-gap: 0.375rem;
+	/* The sub-floor step. `gap: 2px` appeared at four rules across two files and
+	   `padding: 2px` at a fifth, with nothing in the scale below `--ed-gap` to
+	   point at — the same shape this axis had before it was tokenized at all. */
+	--ed-gap-xs: 2px;
 	/* Durations. 120ms is the module-wide rhythm, 130ms the popup rhythm, 1s
 	   the spinner and 2s the skeleton pulse — all four were restated as bare
 	   literals at their use sites, so a re-skin that wanted a different feel had
@@ -165,6 +169,11 @@
 	--ed-dur-spin: 1s;
 	--ed-dur-spin-reduced: 1.8s;
 	--ed-dur-pulse: 2s;
+	/* The upload progress sheen. The comment above said "all four were restated
+	   as bare literals at their use sites" and then a fifth (`1.4s`, the
+	   indeterminate image-upload bar) kept arriving — so the claim is now the
+	   shape rather than the count: every duration in the module reads this block. */
+	--ed-dur-sheen: 1.4s;
 	--ed-transition-quick: background-color var(--ed-dur-quick), color var(--ed-dur-quick);
 	/* Control pitch and glyph boxes. The three sizes below are read at
 	   `width`/`height`/`padding` sites across all three consumer files, and the
@@ -199,6 +208,10 @@
 	   A coarse-pointer block that wants 2rem instead of 1.75rem overrides this,
 	   which is why it is a separate name rather than a bump to `--ed-ctl-h`. */
 	--ed-ctl-panel: 2rem;
+	/* The extra-small control box. `--ed-ctl-panel` above was introduced to
+	   finish this axis, and `button.ed-btn--xs`'s `1.625rem` was the one literal
+	   left when it landed — a pitch a notch under the panel box, with no name. */
+	--ed-ctl-xs: 1.625rem;
 	--ed-icon: 0.875rem;
 	--ed-icon-sm: 0.75rem;
 	/* `--ed-gap-lg`, for the same reason `--ed-gap` exists: six rules restated
@@ -214,38 +227,45 @@
 	--ed-viewport-margin-lg: 16px;
 	/* The CLAMP built from those margins — and it was the single most-repeated
 	   expression in the module: twenty `max-width`/`min-width`/`width` declarations
-	   in ten pairs, spelling
-	   `calc(100{d,}vw - (var(--ed-viewport-margin, 8px) * 2))` or its `-lg` twin.
-	   Tokenizing the margin (above) and not the clamp composed from it left the
-	   expensive half duplicated.
+	   spelling `calc(100{d,}vw - (var(--ed-viewport-margin, 8px) * 2))` or its `-lg`
+	   twin. Tokenizing the margin (above) and not the clamp composed from it left
+	   the expensive half duplicated.
 
 	   It said "twelve … twenty-four lines", which counted `.ed-panel`'s and
 	   `.ed-bubble`'s `max-height` pairs as well — those are `dvh`-based, cannot read
 	   a `vw` clamp token, and are governed by a different policy
-	   (`editor-floating.css:59/61` and `:530/531`). `docs/details/editor-styling.md`
+	   (`editor-floating.css:59/61` and `:566/567`). `docs/details/editor-styling.md`
 	   said "ten `vw`/`dvw` pairs", so the doc and this comment disagreed and the doc
 	   was right.
 
-	   **Two tokens per margin, not one, and the duplication is load-bearing.**
-	   Every use site is a progressive-enhancement PAIR — a `vw` line then a `dvw`
-	   line over it — because a browser without `dvw` support must fall back to
-	   `vw` rather than dropping the clamp. Collapsing each pair into one token
-	   would delete the fallback, so the pair moves into the tokens intact and a
-	   use site still spends two lines:
+	   **ONE token per margin, and `@supports` is what makes the fallback real.**
+	   This used to be TWO per margin (`--ed-clamp-vw` + `--ed-clamp-dvw`) with
+	   every use site spending two lines, `max-width: var(--ed-clamp-vw)` followed
+	   by `max-width: var(--ed-clamp-dvw)`. The comment here and a fence in
+	   `media-queries.test.ts` both claimed the earlier line survived on a browser
+	   without `dvw`, because "a custom property referencing `dvw` is invalid at
+	   computed-value time so the earlier declaration stands".
 
-	   ```css
-	   max-width: var(--ed-clamp-vw);
-	   max-width: var(--ed-clamp-dvw);
-	   ```
+	   It does not, and the claim was wrong in a way worth recording. The CASCADE
+	   runs first: within one rule, the later `max-width` declaration wins outright
+	   and the `vw` line is discarded outright — it never becomes a candidate.
+	   Only then is the winner's value computed, and a `var()` whose substitution
+	   contains an unsupported `dvw` makes the DECLARATION invalid at
+	   computed-value time, which resolves to `unset` → `initial` → `none`. So the
+	   un-enhanced browser dropped the clamp entirely rather than falling back to
+	   it. The un-tokenized `vh`/`dvh` pairs beside it (`editor-floating.css:59-61`)
+	   really do work, and the asymmetry is what gave the reading its plausibility:
+	   a BARE `calc(100dvh …)` is a parse-time error, so the declaration is dropped
+	   and the earlier one stands — which is a different mechanism from the one the
+	   tokens rely on, and the tokens do not get it.
 
-	   The fallback survives because a custom property referencing `dvw` is
-	   invalid at computed-value time in a browser that lacks it, so the earlier
-	   declaration stands — the same mechanism the pairs relied on before they had
-	   names. */
-	--ed-clamp-vw: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
-	--ed-clamp-dvw: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
-	--ed-clamp-lg-vw: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
-	--ed-clamp-lg-dvw: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	   So the gate moves to where it can work. `--ed-clamp` holds `vw`
+	   unconditionally and is redefined to `dvw` inside `@supports` below, and a
+	   use site spends ONE declaration that resolves correctly in both worlds. The
+	   `-lg` twin likewise. `media-queries.test.ts` asserts the `@supports` block
+	   redefines both, and that no use site still spells the two-token pair. */
+	--ed-clamp: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
+	--ed-clamp-lg: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
 	/* Stacking order — single home (placement.ts documents the same scale
 	   for JS-positioned surfaces): toolbar 20 < table preview 40
 	   < bubble/slash 50 < handles 60 < panels 70 < tooltip 90. */
@@ -290,6 +310,56 @@
 	   HCM rule exists to prevent. Deliberately a third value rather than either
 	   theme branch, so a `.dark`-less HCM page and a `.dark` one stay legible. */
 	--ed-sw-hairline-hcm: rgb(0 0 0 / 0.45);
+}
+
+/* The dynamic-viewport half of the viewport CLAMP, and the ONLY mechanism in
+   this file that can produce a working fallback for it.
+
+   `100vw` is the LAYOUT viewport, which on a phone with collapsed browser
+   chrome is wider than what the reader can actually see — so a panel sized in
+   `vw` can hang off the right edge exactly where these surfaces live. `100dvw`
+   is the fix, and it is not universally supported.
+
+   The reason this is an `@supports` block rather than a second token + a second
+   declaration at each use site is written out at the tokens' own declaration
+   above: within one rule the cascade picks the later declaration outright, so
+   the `vw` line is not a fallback candidate, and the winner's value only fails
+   AT COMPUTED-VALUE TIME — which resolves to `unset`, not to the earlier line.
+   Redefining the token inside a feature query means the un-enhanced browser
+   simply never sees a `dvw` value, and the single use-site declaration reads
+   the `vw` one.
+
+   Spelled on the same four roots as the light token block, for the same reason
+   those exist: the floating surfaces float at document level, and a token
+   declared on one root set and overridden on another would leave the popup and
+   the code-language menu on the un-enhanced value while the editor moved. */
+@supports (width: 1dvw) {
+	.tiptap-wrap,
+	.sc-portal,
+	.sc-pop,
+	.code-lang-menu {
+		--ed-clamp: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
+		--ed-clamp-lg: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	}
+	/* The dark block re-declares the light token set, and a cascade that is
+	   LOWER in this file would win over the light `@supports` block above on a
+	   dark surface — putting the dark roots back on `vw`. The override has to
+	   follow the dark block, not precede it. */
+	.dark .tiptap-wrap,
+	.dark .sc-pop,
+	.dark .code-lang-menu,
+	.dark .sc-portal,
+	[data-ed-theme='dark'] .tiptap-wrap,
+	[data-ed-theme='dark'] .sc-pop,
+	[data-ed-theme='dark'] .code-lang-menu,
+	[data-ed-theme='dark'] .sc-portal,
+	.tiptap-wrap[data-ed-theme='dark'],
+	.sc-pop[data-ed-theme='dark'],
+	.sc-portal[data-ed-theme='dark'],
+	.code-lang-menu[data-ed-theme='dark'] {
+		--ed-clamp: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
+		--ed-clamp-lg: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	}
 }
 
 /* Dark mode. Two triggers, OR'd together:

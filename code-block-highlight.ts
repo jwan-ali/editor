@@ -13,6 +13,7 @@ import {
 	type GroupedLanguageRow
 } from './code-languages';
 import {
+	asNode,
 	composedActiveElement,
 	composedElementFromEvent,
 	lastResortMount,
@@ -38,7 +39,7 @@ import {
 	getViewport,
 	scrollItemIntoContainer
 } from './placement';
-import { MAX_CONTENT_WALK_DEPTH } from './safe-content';
+import { MAX_CONTENT_WALK_DEPTH, SAFE_CODE_LANGUAGE_RE } from './safe-content';
 
 // highlight.js grammars — `common` (~35 grammars) ships synchronously with
 // the code-block chunk; the few ops-y grammars missing from it are loaded
@@ -62,6 +63,37 @@ export const lowlight = createLowlight(common);
 let extrasRegistered = false;
 let extrasPromise: Promise<void> | null = null;
 const warmingEditors = new WeakSet<Editor>();
+/**
+ * Editors that asked for the extra grammars and are owed a repaint.
+ *
+ * **Why a set, when `warmingEditors` right above is a `WeakSet`.** `warmingEditors`
+ * answers "is an import in flight for this editor" — a question about the FUTURE,
+ * and a `WeakSet` is right because the answer stops mattering the moment the
+ * editor dies. This one answers "is this editor's DOCUMENT currently
+ * under-highlighted", which is true of every editor that asked until the grammars
+ * actually land, so it has to outlive the request.
+ *
+ * That is the whole defect it exists to fix. The repaint used to hang off one
+ * particular caller's `.then` — `warmExtraGrammars`'s — and that caller is
+ * unreachable once its own guards fire: `.finally` releases the editor only on
+ * success, and `extrasRegistered` short-circuits the entry. So after a failed
+ * chunk load the editor was pinned twice over and the only successful retry is
+ * the language menu's direct `ensureExtraGrammars()` call, which is a DIFFERENT
+ * caller that repainted only the menu. A saved powershell/nginx block sat on
+ * `highlightAuto` for the editor's lifetime. Making registration itself discharge
+ * the debt means every retry path gets it — including a rewiring host calling
+ * `ensureExtraGrammars` through `internals`, which has no node view at all.
+ *
+ * **Strong refs, pruned on every add.** The set is only non-empty while the
+ * grammars are unregistered, and `awaitGrammarRegistration` drops destroyed
+ * editors before adding, so what it holds is bounded by the live editors that
+ * have a code block plus any destroyed since the last transaction — which is
+ * what a `WeakSet` would have pruned for free. The cost of that bound is one
+ * dead editor held until the next transaction on a surface that is already
+ * failing to load its chunks; the alternative, a `WeakSet`, is not iterable, so
+ * it cannot be drained at registration.
+ */
+const repaintOwed = new Set<Editor>();
 /** Bumped ONLY when the registered-grammar set actually changes — i.e. in
  * `ensureExtraGrammars`'s `register()` success. This is the memo key for
  * `getGroupedLanguageRows`: the set has exactly one mutation point in the whole
@@ -156,6 +188,10 @@ export function ensureExtraGrammars(): Promise<void> {
 				lowlight.register({ powershell, dockerfile, nginx });
 				extrasRegistered = true;
 				languageSetVersion++;
+				// Repaint HERE rather than in a caller's `.then`, because this is the
+				// one moment every waiting editor's document is stale and the one moment
+				// all of them are stale for the same reason. See `repaintOwed`.
+				dischargeRepaints();
 			})
 			.catch(() => {
 				// Offline/stale chunk: drop the cached promise so the next
@@ -309,22 +345,22 @@ export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
 	// and exact: a `codeBlock` can only appear by a step that carries one.
 	if (tr ? !mayIntroduceCodeBlock(tr) : !hasCodeBlock(editor)) return;
 	warmingEditors.add(editor);
+	// The debt is recorded BEFORE the import, so a load that resolves in the same
+	// tick still has someone to discharge. Registration repaints, not this
+	// caller — see `repaintOwed` for why a per-caller `.then` is the wrong shape.
+	awaitGrammarRegistration(editor);
+	// No repaint here: `ensureExtraGrammars`'s success arm discharges every
+	// waiting editor, and this caller's continuation runs AFTER that. Keeping a
+	// second repaint would dispatch the same transaction twice — a full
+	// `setNodeMarkup` walk over every code block, per document, per grammar load.
+	//
+	// `fireAndForget` is still the right wrapper even though
+	// `ensureExtraGrammars` cannot reject (it ends in `.catch(() => { extrasPromise
+	// = null })`, so `extrasPromise` FULFILS on failure): the handler is what
+	// reports a genuinely unexpected throw to the host in DEV, rather than letting
+	// it vanish as an unhandled rejection.
 	fireAndForget(
 		ensureExtraGrammars()
-			.then(() => {
-				// `liveEditor`, not a raw `isDestroyed` — the module's own liveness
-				// vocabulary. The IDENTITY half of `isSameLiveEditor` is
-				// deliberately absent: this module is reached only from tiptap
-				// extension hooks (`onCreate`/`onTransaction`, which hand it
-				// `this.editor`) and a node view, so there is no owner getter to
-				// compare a captured instance against. It is also not needed — a
-				// tiptap remount always destroys the previous instance, so a
-				// chunk load that lands after the host swapped `{#key readonly}`
-				// sees `isDestroyed` and stops here.
-				if (liveEditor(editor) && extrasRegistered && hasCodeBlock(editor)) {
-					refreshCodeBlockDecorations(editor);
-				}
-			})
 			// Release the per-editor guard only once the grammars actually
 			// REGISTERED: dropping it unconditionally put the editor straight back
 			// on the transaction path after a failed chunk load, re-walking the
@@ -333,28 +369,59 @@ export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
 			// path calls `ensureExtraGrammars()` directly, which is not behind this
 			// guard, and that resets `extrasPromise` on failure.
 			//
-			// `fireAndForget`'s handler is NOT redundant — but not for the reason the
-			// comment here used to give. It claimed `ensureExtraGrammars` "deliberately
-			// re-throws through `extrasPromise` for the language menu's own retry
-			// path", which is the opposite of what that function does: it ends in
-			// `.catch(() => { extrasPromise = null; })`, so `extrasPromise` FULFILS on
-			// failure and the function cannot reject at all. Its own docstring says so
-			// ("resolves silently and retries on the next call instead of rejecting
-			// into the caller"), which made this comment self-contradictory two
-			// sentences apart — and "never rejects … and deliberately re-throws" is
-			// worse than no comment, because a reader who believed the re-throw would
-			// try to RESTORE it and break the retry path the comment names.
-			//
-			// The real reason, and it is enough: `liveEditor()`, `hasCodeBlock()` and
-			// `codeBlockPositions()` in the `.then` body are outside any `try`, and they
-			// run against a view that may be half torn down. `finally` does not absorb
-			// a throw, and an unhandled rejection is a console error on every failed
-			// chunk load. `ensureExtraGrammars` has already logged the underlying
-			// cause, so this arm only keeps the chain quiet.
+			// Holding the guard on failure does NOT hold the repaint: `repaintOwed` is
+			// what survives a failed load, and it is discharged by registration rather
+			// than by re-entry here. That split is the fix — this `.finally` is
+			// about not re-walking, and it is deliberately allowed to be the reason
+			// the repaint could never come back through this path.
 			.finally(() => {
 				if (extrasRegistered) warmingEditors.delete(editor);
 			})
 	);
+}
+
+/**
+ * Repaint every editor in `repaintOwed`, then empty the set.
+ *
+ * The `extrasRegistered` test is what keeps a FAILED load from spending a
+ * dispatch over the document: `ensureExtraGrammars` resolves on failure (it
+ * cannot reject), so the `.catch` arm never reaches here — but the guard states
+ * the invariant rather than leaving it to the call graph, and the set is drained
+ * only from `register()`'s success, which is already past it.
+ *
+ * `liveEditor` is the guard and also the prune: a destroyed instance is dropped
+ * rather than repainted, which is why the set needs no teardown hook to stay
+ * bounded. `hasCodeBlock` is the cost gate — `refreshCodeBlockDecorations`
+ * walks the document twice on its own.
+ *
+ * Swap-then-clear, so a repaint that synchronously adds a new obligation (it
+ * cannot today, but the order that costs nothing should be the safe one) lands
+ * in the NEXT drain rather than being dropped.
+ */
+function dischargeRepaints(): void {
+	if (!extrasRegistered || repaintOwed.size === 0) return;
+	const due = [...repaintOwed];
+	repaintOwed.clear();
+	for (const editor of due) {
+		if (liveEditor(editor) && hasCodeBlock(editor)) refreshCodeBlockDecorations(editor);
+	}
+}
+
+/**
+ * Record that `editor`'s document is waiting on the extra grammars, pruning
+ * destroyed editors on the way in.
+ *
+ * **The cap that `warmExtraGrammars` applies on every transaction is what keeps
+ * this set from growing per keystroke** — the entry is added once, and the
+ * `.finally` that releases `warmingEditors` on success is what lets the next
+ * call add it again. On failure neither happens, which is the point: the debt
+ * persists until registration discharges it.
+ */
+function awaitGrammarRegistration(editor: Editor): void {
+	for (const owed of repaintOwed) {
+		if (!liveEditor(owed)) repaintOwed.delete(owed);
+	}
+	repaintOwed.add(editor);
 }
 
 export function refreshCodeBlockDecorations(editor: Editor): void {
@@ -666,6 +733,28 @@ export type CodeBlockNodeView = {
 	stopEvent: (event: Event) => boolean;
 };
 
+/**
+ * The `language-*` class for `code`, or `''` when there is no language — the ONE
+ * place this file builds it.
+ *
+ * **The audit is not this gate's backstop, and this is not the audit's backstop
+ * either.** `hasSafeContentAttributes` (`safe-content.ts`) is what rejects a
+ * hostile `language` at the two STORED-content gates. This is the RENDER-side
+ * re-gate, which every other audited attribute in that walk also has — image src
+ * through `isSafeImageSource`, colours through `safeColor`, cell align through a
+ * re-derivation from `TABLE_ALIGNMENTS` — and which matters for the inputs the
+ * audit does not see: a paste, a drag-in, an `internals` host handing this editor
+ * hand-built JSON, or a document that predates the audit arm.
+ *
+ * A rejected value renders as `''`, not as a sanitised guess: the code block is
+ * still a code block, `highlightAuto` still colours it, and the language menu
+ * still opens on "auto". Dropping the attribute loses the label on the trigger,
+ * which is the right price for not letting a stored string choose a class.
+ */
+function languageClass(language: string): string {
+	return language && SAFE_CODE_LANGUAGE_RE.test(language) ? `language-${language}` : '';
+}
+
 export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNodeView {
 	let node = props.node;
 	const editor = props.editor;
@@ -720,7 +809,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		trigger.prepend(labelEl);
 		const initialLanguage = (node.attrs.language as string) ?? '';
 		const initialLang = labelForId(initialLanguage) ?? initialLanguage;
-		code.className = initialLanguage ? `language-${initialLanguage}` : '';
+		code.className = languageClass(initialLanguage);
 		labelEl.textContent = initialLang;
 		trigger.setAttribute('aria-label', `Code language: ${initialLang || 'auto'}`);
 
@@ -893,14 +982,18 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// instead of closing (panels/bubbles do the same), so scrolling the doc
 		// with the picker open does not dismiss it.
 		if (e.target === menu) return;
-		if (e.target instanceof Node && menu?.contains(e.target)) return;
+		// `asNode`, not `instanceof Node` — see `menu-dom.ts`'s note on realms.
+		// In a cross-document editor this returned false for a press INSIDE the
+		// menu, so `onWindowChange` repositioned the menu out from under the user
+		// while they were scrolling its list.
+		const target = asNode(e.target);
+		if (target && menu?.contains(target)) return;
 		schedulePosition();
 	}
 
 	function openMenu() {
 		if (open || !trigger) return;
 		open = true;
-		const knownAtOpen = lowlight.listLanguages().length;
 		// Late grammars (powershell/dockerfile/nginx) arrive async: rebuild the
 		// open menu once so a first open made before the chunks land still
 		// lists them, preserving scroll + focus. `ensureExtraGrammars` never
@@ -911,8 +1004,12 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// the chunks land leaves two live `.then`s, both of which see
 		// `open === true` and a non-null `menu` and so tear down and rebuild
 		// the same menu twice — two extra `listEl` ids and six forced layouts
-		// for one registration.
+		// for one registration. `knownAtOpen` is read INSIDE this guard for the
+		// same reason: a reopen while a rebuild is in flight does not start
+		// another one, so snapshotting the language count there built a ~40-entry
+		// array for a comparison that was never made.
 		if (!rebuildPending) {
+			const knownAtOpen = lowlight.listLanguages().length;
 			rebuildPending = true;
 			fireAndForget(
 				ensureExtraGrammars()
@@ -1030,7 +1127,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			if (updatedNode.type.name !== 'codeBlock') return false;
 			node = updatedNode;
 			const language = (node.attrs.language as string) ?? '';
-			code.className = language ? `language-${language}` : '';
+			code.className = languageClass(language);
 			const label = labelFor(language);
 			if (labelEl) labelEl.textContent = label;
 			trigger?.setAttribute('aria-label', `Code language: ${label || 'auto'}`);
@@ -1047,10 +1144,16 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			close(false);
 		},
 		ignoreMutation: (mutation) => mutation.type === 'attributes',
-		stopEvent: (event) =>
-			event.target instanceof Node &&
-			((trigger !== null && trigger.contains(event.target)) ||
-				(menu !== null && menu.contains(event.target)))
+		// `asNode`, not `instanceof Node` — see `menu-dom.ts`'s note on realms. In
+		// a cross-document editor this returned false for a press on the language
+		// trigger, so ProseMirror processed it as editor input instead.
+		stopEvent: (event) => {
+			const target = asNode(event.target);
+			return (
+				target !== null &&
+				((trigger !== null && trigger.contains(target)) || (menu !== null && menu.contains(target)))
+			);
+		}
 	};
 }
 

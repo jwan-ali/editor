@@ -835,6 +835,62 @@ describe('mayHaveCodeBlock', () => {
 		expect(mayHaveCodeBlock('  padded  ')).toBe(false);
 	});
 
+	it('bounds the superlinear fence probe, so host content cannot block the mount', () => {
+		// THE MUTATION THIS GUARDS: deleting the `trimmed.length >
+		// MAX_SHAPE_TEST_LENGTH` line makes the TIMING assertion below fail.
+		//
+		// `/^\s*(?:```|~~~)/m` is quadratic in the length of a blank-line run: `\s`
+		// matches `\n`, and `^` restarts at every line start, so each of the *k*
+		// line-starts re-scans the rest of the run. Measured on Node 24 — 2 000
+		// newlines 7 ms, 4 000 26 ms, 8 000 105 ms, 16 000 421 ms, 32 000
+		// 1 680 ms. A clean x4 per doubling. `initialContent` is a host-facing
+		// argument on the PUBLIC barrel (`index.ts`), so a host passing markdown
+		// with a long blank-line run blocked the main thread at mount. Nothing in
+		// WebLARS reaches it (all three in-repo callers pass single-line
+		// `JSON.stringify`), which is exactly why it shipped.
+		//
+		// TWO magnitudes, because one sample point cannot see growth — the same
+		// argument `link-url.test.ts`'s budget makes, and §15 of
+		// `editor-audit-lessons.md`. The doubling below IS the curve test: an
+		// absolute ceiling would pass on a regression that is merely slow.
+		//
+		// The leading `x` is load-bearing and was the first version's bug: a pure
+		// newline run is caught by the `trimmed === ''` short-circuit two lines
+		// above the regex, so the "ungated" measurement reads fast and the fence
+		// passes whether or not the gate exists. One character of content is what
+		// gets the probe past `trim()`.
+		const blankRun = (n: number) => `x${'\n'.repeat(n)}y`;
+		const time = (n: number) => {
+			const input = blankRun(n);
+			const started = performance.now();
+			mayHaveCodeBlock(input);
+			return performance.now() - started;
+		};
+
+		time(2_000); // warm the JIT so the small sample is not measuring compilation
+		const small = time(8_000);
+		const large = time(32_000);
+		expect(large).toBeLessThan(250);
+		// The CURVE, not the value: quadrupling the input must not cost 16x the
+		// time. A linear function would give ~4x; quadratic gives ~16x.
+		expect(large / Math.max(small, 0.5)).toBeLessThan(8);
+	});
+
+	it('answers YES past the shape-test ceiling, which is the cheap side here', () => {
+		// The gate must not become a way to answer `false` for a document that
+		// really does carry a fence — the asymmetry this function's own docstring
+		// states. A false positive costs a wasted chunk fetch; a false negative
+		// costs an unhighlighted document with no language menu.
+		const longProse = 'lorem ipsum dolor sit amet '.repeat(200);
+		expect(longProse.length).toBeGreaterThan(2048);
+		expect(mayHaveCodeBlock(longProse)).toBe(true);
+		expect(mayHaveCodeBlock(`${longProse}\n\`\`\`ts\nx\n\`\`\``)).toBe(true);
+		// And just under the ceiling, the probe still answers honestly — the gate
+		// is a ceiling, not a switch.
+		const justUnder = 'a'.repeat(2047);
+		expect(mayHaveCodeBlock(justUnder)).toBe(false);
+	});
+
 	it('is what the extension factory actually consults', () => {
 		// Otherwise the probe could be perfect and unused — which is the shape the
 		// unconditional import had.

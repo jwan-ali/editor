@@ -342,6 +342,48 @@ describe('the keyboard selection never lands on an unavailable row', () => {
 		const inside = body.slice(guardOpen, guardClose);
 		expect(inside, 'the write is inside the guard').toContain('setSelectedIndex(');
 	});
+
+	/**
+	 * Tab and Enter must DISMISS, not consume, when every row is unavailable.
+	 *
+	 * `firstSelectable` answers `0` and `lastSelectable` answers `length - 1` when
+	 * no row is runnable, so `selectedIndex` rests on an uploading row — and both
+	 * arms used to `preventDefault()` and return `true` without selecting. That is
+	 * a silent no-op for Enter (`@tiptap/suggestion` forwards it and ignores a
+	 * `false`) and a FOCUS TRAP for Tab, whose entire job is to move focus: the
+	 * one thing that branch's own comment says it exists to prevent.
+	 *
+	 * Reachable from a host that narrows the catalog to the image command alone
+	 * (`slashCommands` is an `internals` re-export and `addOptions` takes any
+	 * list) with the popup open across the upload. The test above fixed the
+	 * sibling defect for the ARROW keys; these two arms were left holding the
+	 * highlight on the same row and had nothing to do with it.
+	 *
+	 * A SHAPE fence for the same reason as the one above: `onKeyDown` is only
+	 * reachable through a mounted `SlashCommandList`, and this suite stubs the
+	 * lucide leaves as plain objects, which a mount cannot render.
+	 */
+	it('dismisses on Tab and Enter rather than consuming the key', () => {
+		const src = readFileSync(resolve(import.meta.dirname, 'slash-command.svelte.ts'), 'utf8');
+		const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+
+		// The construct, not a substring: in each arm the `exitSuggestion` call
+		// must come BEFORE the `preventDefault`, because consuming first is the
+		// defect. Moving them back into their original order fails both rows.
+		for (const key of ['Tab', 'Enter']) {
+			const arm = code.indexOf(`event.key === '${key}'`);
+			expect(arm, `${key} arm exists`).toBeGreaterThan(-1);
+			const slice = code.slice(arm, arm + 600);
+			const dismiss = slice.indexOf('exitSuggestion(view, slashCommandKey)');
+			const consume = slice.indexOf('event.preventDefault()');
+			expect(dismiss, `${key} dismisses`).toBeGreaterThan(-1);
+			expect(consume, `${key} still consumes when there IS a selection`).toBeGreaterThan(-1);
+			expect(dismiss, `${key} dismisses BEFORE it consumes`).toBeLessThan(consume);
+			// And the dismissal is itself gated on the row being unrunnable, or it
+			// would close the palette on every ordinary Enter.
+			expect(slice.slice(0, dismiss)).toContain('isImageUploadingRow(state, state.selectedIndex)');
+		}
+	});
 });
 
 describe('every block command runs only after a successful query delete', () => {

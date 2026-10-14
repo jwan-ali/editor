@@ -83,7 +83,12 @@ export {
 	// surface needs the same no-autocorrect contract the module's own inputs
 	// use; `PROSE_INPUT_ATTRS` is the alt-text variant (spellcheck on).
 	PLAIN_TEXT_INPUT_ATTRS,
-	PROSE_INPUT_ATTRS
+	PROSE_INPUT_ATTRS,
+	// The shared superlinear-shape ceiling — see its docstring. On the barrel
+	// because a host gating its own content probe against host-supplied text
+	// needs the same bound this module uses, and a third copy of `2048` is the
+	// thing the constant's own comment is about.
+	MAX_SHAPE_TEST_LENGTH
 } from './constants';
 export type { SwatchHex } from './constants';
 

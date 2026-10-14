@@ -2,7 +2,7 @@
 // hover-bubble edit form). Keeps the page's own relative URLs intact while
 // making bare domains usable.
 
-import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './constants';
+import { FILE_PROTOCOL, MAX_SHAPE_TEST_LENGTH, SAFE_PROTOCOLS } from './constants';
 import { clickTransientAnchor } from './menu-dom';
 import type { Editor, JSONContent } from '@tiptap/core';
 
@@ -64,14 +64,12 @@ const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/
 // branch does and why the two now agree.
 const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/;
 
-// Ceiling for the two SHAPE tests that backtrack quadratically: the mailto
-// pattern above and the bare-domain pattern below. Cheap to bound, because
-// neither can be rewritten without risking the accept set — a value past the
-// ceiling skips the heuristic and is returned verbatim, which is also the
-// safest reading of a 2KB "domain" or "local@host".
+// The ceiling these two share is `MAX_SHAPE_TEST_LENGTH` in `./constants` —
+// it is there rather than here because `extensions.ts#mayHaveCodeBlock` bounds a
+// third superlinear shape test with it, and a ceiling written twice is two
+// ceilings that drift. The full argument is the constant's own.
 // The loopback branch stays ungated (it is linear and has no overlapping
 // character-class runs), so the loopback/`isSafeHref` parity holds at any length.
-const MAX_SHAPE_TEST_LENGTH = 2048;
 
 // something-dot-something TLD-ish at the start, no spaces, with an optional
 // path/query/fragment tail. Hoisted beside the other shape patterns so all

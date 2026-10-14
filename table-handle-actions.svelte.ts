@@ -112,6 +112,14 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 	 * `editor-menus.ts#resolveMenuActions` guards the identical question with the
 	 * identical `Array.isArray` + `warnOnce`, so this asks it there rather than
 	 * keeping the second answer.
+	 *
+	 * **The repeat-removal it also owns is load-bearing here and this file is where
+	 * it bites.** `TableHandles.svelte` keys the band as `{#each … as a (a.id)}`,
+	 * so a config naming `deleteRow` twice reached Svelte's `each_key_duplicate`
+	 * throw — which unmounts the whole component, not just the bubble, and does so
+	 * in production as well as in dev. That is why this function cannot also be a
+	 * second answer to "which ids does this section carry": the two resolvers would
+	 * not agree on whether a repeat is legal.
 	 */
 	function tableEditIds(config: EditorMenusConfig): readonly string[] | null {
 		return sectionActionIds(config.table, 'edit', 'table');
