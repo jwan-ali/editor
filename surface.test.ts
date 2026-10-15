@@ -4,6 +4,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
 	blankLineComments,
 	blankSourceComments,
@@ -625,6 +626,73 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 	});
 
 	/**
+	 * A doc path in a comment is a CLAIM that the file exists — §14's class,
+	 * caught the day after its principle was written down.
+	 *
+	 * `extensions.ts`'s DEV-only `droppedTextAlignWarning` pointed a host
+	 * developer at `docs/details/editor-content-safety.md`, which has never
+	 * existed; the content-safety doc is `editor-urls-and-content.md`. It is
+	 * invisible to every other fence because it is prose about a path, and it is
+	 * a STRING a runtime warning hands to a user, not a comment.
+	 *
+	 * **The fence reads comments too, and that is the point** — §17 is a fence
+	 * reading prose passing against its own comment, so a reader that skipped
+	 * comments would let the fix re-introduce the defect through the paragraph
+	 * explaining it.
+	 */
+	it('every docs/ path a source comment names exists on disk', () => {
+		// `src/lib/editor` → the repo's `docs/` directory, which is the only
+		// place a module comment points at. Derived from this file's own
+		// location rather than `process.cwd()`, which depends on where the
+		// runner was invoked.
+		const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+		const offenders = walkModule(['.ts', '.svelte'])
+			.flatMap((entry) =>
+				[...entry.source.matchAll(/docs\/[A-Za-z0-9/._-]+\.md/g)].map((m) => ({
+					rel: entry.rel,
+					index: m.index,
+					path: m[0]
+				}))
+			)
+			.filter((row) => !existsSync(join(repoRoot, row.path)))
+			.map((row) => `${row.rel} → ${row.path}`);
+		expect(offenders).toEqual([]);
+	});
+
+	/**
+	 * The other half of §14, in the one place it is most expensive: **fences**.
+	 *
+	 * `mount-editor.test.ts` carried four `:NNN` coordinates in the comment above
+	 * its readonly-Escape case, every one already wrong — the source had moved
+	 * and said "the `keydownTarget` arm below" instead. §14's prescribed repair
+	 * is "delete the number and the coordinate, name the SYMBOL instead", and it
+	 * had been applied to the source while the TEST kept them.
+	 *
+	 * **The reader must NOT blank comments** — the coordinate IS in a comment, so
+	 * blanking them first makes the reader unable to see its own subject (§4, and
+	 * the same shape §17 fixed in the opposite direction). §17's rule is "blank
+	 * comments before matching a REGULE, because a rule's own comment quotes it";
+	 * here the thing under test is prose itself, so prose is the input.
+	 *
+	 * Only the `:NNN` shorthand that names a LINE rather than a symbol is
+	 * forbidden: a `file.ts:12` form is the legitimate "and the change is over
+	 * there", which this audit did not find to be stale.
+	 */
+	it('no source or test COMMENT points at a bare line number', () => {
+		const offenders = walkModule(['.ts', '.svelte']).flatMap((entry) =>
+			entry.source
+				.split('\n')
+				.map((line, i) => ({ rel: entry.rel, line: i + 1, text: line }))
+				.filter((row) => /['"`(]\s*:\d{2,4}\b/.test(row.text))
+				// A `file.ext:NNN` in the same line is the legitimate form; this
+				// reader keys on the BARE shorthand only.
+				.filter((row) => !/\.[A-Za-z0-9]+\s*:\d+/.test(row.text))
+				.map((row) => `${row.rel}:${row.line} → ${row.text.trim()}`)
+		);
+		expect(offenders).toEqual([]);
+	});
+
+	/**
 	 * The same derivation for `panel-focus.ts`, which the check above did not
 	 * cover.
 	 *
@@ -1060,7 +1128,7 @@ describe('pure entry point', () => {
  * *value* imports. Textual, by design: the failure it guards is a bundler-graph
  * property, and a graph-level test would need the built output.
  *
- * The three files that MUST keep a static value import are named, with the
+ * The FOUR files that MUST keep a static value import are named, with the
  * documented reason each is allowed it — and, importantly, whether it reaches
  * the EAGER host barrel (`index.ts`) or only the rewiring seam (`internals.ts`):
  *
@@ -1076,6 +1144,14 @@ describe('pure entry point', () => {
  *     `extensions.ts` imports it dynamically. It is however re-exported
  *     statically by `internals.ts` (whose header documents that seam's eager
  *     cost), which is why `internals` is not a light entry point and `pure` is.
+ *   - `code-block-language.ts` — `mergeAttributes`, the render-side re-gate for
+ *     `codeBlock.language` (its header enumerates the three sinks). A FOURTH
+ *     entry because the gate has to be importable by `extensions.ts`, whose
+ *     server/DOCX extension set installs PLAIN `CodeBlock` and therefore has no
+ *     node view to gate through. It is its own module precisely so that
+ *     dependency does not drag `code-block-highlight.ts` — and with it the whole
+ *     `lowlight` grammar set — into the export path for one predicate, and it
+ *     is on NO barrel: not `index.ts`, not `internals.ts`, not `pure`.
  */
 describe('eager tiptap graph', () => {
 	// MODULE-RELATIVE, not a bare basename. A basename allow-list exempts any
@@ -1085,7 +1161,8 @@ describe('eager tiptap graph', () => {
 	const ALLOWED_STATIC_VALUE_IMPORTS = new Set([
 		'safe-link.ts',
 		'slash-command.svelte.ts',
-		'code-block-highlight.ts'
+		'code-block-highlight.ts',
+		'code-block-language.ts'
 	]);
 
 	it('has no static value import of @tiptap/* outside the three documented files', () => {
@@ -1793,6 +1870,127 @@ describe('every teardown-owning store in state/ refuses work after destroy()', (
 			destroyBody.indexOf('clearHover()'),
 			'clearHover runs before latch.close(), or destroy() releases nothing'
 		).toBeLessThan(destroyBody.indexOf('latch.close()'));
+	});
+
+	it('context-menu guards EVERY public accessor, not the bindable ones', () => {
+		// `editor-shell.md` states the rule flatly — "every public accessor latches,
+		// including the bindable ones" — and `context-menu.svelte.ts` had exactly
+		// that shape for HALF the class: the four `bind:this` setters consulted the
+		// latch, and `contextLinkOpen`, `contextLinkUrl`, `contextLinkText`,
+		// `contextImageAltOpen`, `contextImageAlt`, `bubbleFocused`,
+		// `blockSelectionMenu`, `clearSelectionBlock` and `adoptLinkMirror` did
+		// not. The omission was invisible precisely BECAUSE its siblings refused —
+		// which is the only reason a reader could notice it at all.
+		//
+		// A SHAPE fence, for the reason the `table-grid` one above is: the writes
+		// are `$state` values already sitting at their post-teardown values, so
+		// re-assigning them invalidates nothing observable. The value is that the
+		// family's invariant is UNIFORM, so the next accessor added is guarded by
+		// construction rather than by a reader noticing the member that was missed.
+		//
+		// The set is DERIVED from the accessors themselves, never enumerated (§21):
+		// an enumeration is satisfied by the members that happen to be on it today,
+		// which is how this defect survived next to four correct neighbours.
+		const file = walkModule(['.ts'], { includeServer: false }).find(
+			(f) => f.rel === 'state/context-menu.svelte.ts'
+		);
+		const body = blankSourceComments(file!.source);
+
+		const setters = [
+			...body.matchAll(/\n\t\tset\s+(\w+)\s*\([^)]*\)\s*\{([\s\S]*?)\n\t\t\},/g)
+		].map(([, name, fnBody]) => ({ name: name as string, fnBody: fnBody as string }));
+		expect(setters.length, 'the setter accessors this fence reads').toBeGreaterThan(4);
+		for (const { name, fnBody } of setters) {
+			expect(fnBody, `set ${name} consults the latch`).toMatch(/latch\.guard\(\)/);
+		}
+
+		// The three public WRITERS, which are not setters. Same claim, same shape:
+		// each is driven from outside the store (`mount-editor.ts`'s selection
+		// listener, and a rewiring host through the `internals` seam) and both
+		// outlive it.
+		for (const name of ['blockSelectionMenu', 'clearSelectionBlock']) {
+			const fnBody = new RegExp(
+				`\\n\\t\\t${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\t\\t\\},`
+			).exec(body)?.[1];
+			expect(fnBody, `${name} is a writer this fence reads`).toBeDefined();
+			expect(fnBody, `${name} consults the latch`).toMatch(/latch\.guard\(\)/);
+		}
+		// `adoptLinkMirror` is exposed as an arrow delegating to the file-local
+		// function, so its guard has to be IN the delegate — asserting the local
+		// one's absence would pass on a delegate that calls it unguarded.
+		const delegate = /\n\t\tadoptLinkMirror:\s*\([^)]*\)\s*=>\s*\{([\s\S]*?)\n\t\t\},/.exec(
+			body
+		)?.[1];
+		expect(delegate, 'the adoptLinkMirror delegate this fence reads').toBeDefined();
+		expect(delegate, 'the adoptLinkMirror delegate consults the latch').toMatch(/latch\.guard\(\)/);
+
+		// …and `destroy()` closes the latch, LAST, after the funnel's own final
+		// write — asserted here because this fence is what makes the guards
+		// load-bearing, and a reader who "tidied" the ordering would strand
+		// `contextMenu` and the anchor node the call exists to release.
+		const destroyBody = /destroy\s*\(\s*\)\s*\{([\s\S]*?)\n\t{1,2}\}/.exec(body)?.[1] ?? '';
+		expect(destroyBody, 'destroy() closes the latch').toMatch(/latch\.close\(\)/);
+		expect(
+			destroyBody.indexOf('latch.close()'),
+			'latch.close() runs last, or destroy() strands the funnel writes'
+		).toBeGreaterThan(destroyBody.indexOf('setMenu(null)'));
+	});
+
+	/**
+	 * The shared action ladder reports through the one DEV-gated seam.
+	 *
+	 * `settleActionResult` is what every dispatch surface delegates to — the
+	 * bubble's store does so deliberately, "shared string and all, so both
+	 * dispatch surfaces and both timings report in one dialect" — and all five of
+	 * its call sites wrote `console.error` directly. Meanwhile
+	 * `state/context-menu.svelte.ts#runMenuAction` routes its own SYNCHRONOUS
+	 * catch through `reportDegradation`. So one fault was DEV-only on one path
+	 * and always-on on the other, and `defer.ts`'s header names the production
+	 * cost: "a host handler that throws used to emit one unguarded `console.error`
+	 * per keystroke in production … that is not diagnostics but noise that trains
+	 * every reader to ignore the console".
+	 *
+	 * **Scoped to this function deliberately.** A blanket "no `console` in a
+	 * `catch`" fence was written first and found seventeen hits across
+	 * `menu-dom.ts`, `mount-editor.ts`, `upload.ts` and `server/word/export.ts` —
+	 * every one of which is either already `import.meta.env.DEV`-gated, or a
+	 * server-side report, or a fault the module's policy explicitly says earns a
+	 * log ("DEGRADES-SILENTLY-AND-FOREVER … only the second earns a log"). That
+	 * is §12 exactly: a reader that fires on correct code is grounds for
+	 * distrusting the next one, and §13 — the thing a fence names is usually the
+	 * thing a later correct edit changes. The module's real rule is a judgement
+	 * per site, and a mechanical fence cannot make that judgement, so it must not
+	 * pretend to. This one names the construct that actually had the defect.
+	 *
+	 * The composed string is pinned behaviourally in `actions.test.ts`, which
+	 * asserts `Editor: ` + `contextActionFailedMessage(id)` rather than the bare
+	 * builder — so dropping either half fails there.
+	 */
+	it('settleActionResult never logs a fault directly', () => {
+		const file = walkModule(['.ts'], { includeServer: false }).find((f) => f.rel === 'actions.ts');
+		const body = blankSourceComments(file!.source);
+		const fn = /export function settleActionResult\([\s\S]*?\n\}/.exec(body)?.[0];
+		expect(fn, 'the shared ladder this fence reads').toBeDefined();
+		// Every report inside it goes through the seam…
+		expect(fn!.match(/reportDegradation\(/g) ?? [], 'reports through the seam').toHaveLength(4);
+		// …and not one through a bare console call.
+		expect(fn, 'no direct console call in the ladder').not.toMatch(/\bconsole\.\w+\(/);
+	});
+
+	it('the fault-message builder carries no prefix, because the seam adds it', () => {
+		// The other half of the same change, and the half a rename would undo: the
+		// prefix is `reportDegradation`'s contract. The builder used to supply it,
+		// because every caller wrote `console.error` itself.
+		const file = walkModule(['.ts'], { includeServer: false }).find(
+			(f) => f.rel === 'editor-menus.ts'
+		);
+		const body = blankSourceComments(file!.source);
+		const fn =
+			/export function contextActionFailedMessage\([^)]*\)[^{]*\{\s*\n?\s*return ([^;]+);/.exec(
+				body
+			)?.[1];
+		expect(fn, 'the message builder this fence reads').toBeDefined();
+		expect(fn, 'the seam owns the Editor: prefix, not the message').not.toMatch(/Editor:/);
 	});
 
 	it('the stores that hold their own resources all use the one latch', () => {

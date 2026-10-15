@@ -22,6 +22,7 @@
 import type { Extensions, MarkdownParseHelpers, MarkdownToken } from '@tiptap/core';
 import { isSafeCssColor, MAX_SHAPE_TEST_LENGTH } from './constants';
 import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from './link-url';
+import { withGatedCodeLanguage } from './code-block-language';
 import {
 	isSafeImageSource,
 	isStorableImageSource,
@@ -334,7 +335,7 @@ function droppedTextAlignWarning(value: string): string {
 	return (
 		`Editor: TextAlign alignments includes "${value}", which this module cannot render. ` +
 		`It is dropped at parse time and never reaches the document. ` +
-		`The renderable set is TEXT_ALIGNMENTS — see docs/details/editor-content-safety.md.`
+		`The renderable set is TEXT_ALIGNMENTS — see docs/details/editor-urls-and-content.md.`
 	);
 }
 
@@ -776,7 +777,24 @@ async function createServerExtensions(): Promise<Extensions> {
 	// align would silently lose formatting the editor can represent — the
 	// server set mirrors the client schema minus interactive-only nodes.
 	return [
-		...baseExtensions(shared, CodeBlock, core.mergeAttributes),
+		// The server set gets PLAIN `CodeBlock` — no lowlight, no node view — and
+		// that is where the `language` gate was missing entirely.
+		//
+		// The audit names two sinks for `codeBlock.language`: the `class`
+		// attribute and the markdown fence delimiter. The client path re-gated the
+		// class through the node view; the server path has no node view, so
+		// `generateHTML` here ran upstream's `renderHTML` and interpolated the
+		// stored string straight into a class attribute — where a space splits the
+		// class list and `.ed-panel` is a bare, unscoped `position: fixed;
+		// z-index: 70` selector. `pageContentToDocx` never calls
+		// `hasSafeContentAttributes`, so nothing else on this path audits the
+		// attribute either.
+		//
+		// Same `withGatedCodeLanguage` wrapper the client extension uses, so the
+		// two are one answer rather than two spellings — and `safeCodeLanguage`
+		// lives in `safe-content.ts` beside the regex, so this file is not a third
+		// place the predicate is written.
+		...baseExtensions(shared, withGatedCodeLanguage(CodeBlock), core.mergeAttributes),
 		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }, core.getStyleProperty)
 	];
 }

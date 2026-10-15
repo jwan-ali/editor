@@ -22,6 +22,7 @@ import {
 import type { ContextMenuActionCtx } from './editor-menus';
 
 import { focusedChain } from './menu-dom';
+import { reportDegradation } from './state/defer';
 /** Dispatch + read seam as a bound prop: void callbacks report `true`/`false`,
  * value callbacks propagate their value (`false` when no editor was ready).
  * One type for the five components that take it as a prop, and for
@@ -124,6 +125,21 @@ export function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
  *     folded to `false` for the same reason: this function's contract is that
  *     it cannot fault its caller, and every caller is an event handler with no
  *     status row to route to.
+ *
+ * **Every report goes through `reportDegradation` (`state/defer.ts`), which is
+ * DEV-only.** All five call sites below wrote `console.error` directly, so a host
+ * action that threw logged in PRODUCTION — and the store that delegates here on
+ * purpose (`state/context-menu.svelte.ts#runMenuAction`, to keep both dispatch
+ * surfaces in one dialect) has the same fault DEV-only on its own synchronous
+ * path. So one fault was loud in dev and silent in production on one path, and
+ * loud in both on the other.
+ *
+ * `defer.ts` names the cost itself: a host handler that throws used to emit one
+ * unguarded `console.error` per keystroke in production, "which is not
+ * diagnostics but noise that trains every reader to ignore the console". It also
+ * says `settleActionResult` was the reason a fourth logging dialect existed, so
+ * routing through the seam is the fix its own docstring asks for rather than a
+ * new preference.
  */
 export function settleActionResult(
 	id: string,
@@ -136,7 +152,7 @@ export function settleActionResult(
 		try {
 			return onOk(ok);
 		} catch (error) {
-			console.error(contextActionFailedMessage(id), error);
+			reportDegradation(contextActionFailedMessage(id), error);
 			return false;
 		}
 	};
@@ -147,7 +163,7 @@ export function settleActionResult(
 		// See (1) above: an uninspectable value cannot be settled, so it cannot
 		// be reported as done — but it is a fault about the ACTION, not about the
 		// caller.
-		console.error(contextActionFailedMessage(id), error);
+		reportDegradation(contextActionFailedMessage(id), error);
 		return false;
 	}
 	if (pending) {
@@ -156,11 +172,11 @@ export function settleActionResult(
 		// else. Without it the promise this returns rejects.
 		return Promise.resolve(result)
 			.then(finish, (error: unknown) => {
-				console.error(contextActionFailedMessage(id), error);
+				reportDegradation(contextActionFailedMessage(id), error);
 				return false;
 			})
 			.catch((error: unknown) => {
-				console.error(contextActionFailedMessage(id), error);
+				reportDegradation(contextActionFailedMessage(id), error);
 				return false;
 			});
 	}
@@ -262,7 +278,7 @@ export function runContextAction(
 		// which half logs.
 		return settleActionResult(id, result);
 	} catch (error) {
-		console.error(contextActionFailedMessage(id), error);
+		reportDegradation(contextActionFailedMessage(id), error);
 		return false;
 	}
 }

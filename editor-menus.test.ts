@@ -397,6 +397,41 @@ describe('resolveMenuActionsMemo', () => {
 		expect(b.map((x) => x.id)).toEqual(['bold']);
 	});
 
+	it('re-derives when the config is mutated IN PLACE', () => {
+		// Audit lesson §18, reached from the other direction: the outer key
+		// compared the container by IDENTITY, so a host whose config object is
+		// stable while it swaps a section's list in place — `push` an action when
+		// a feature is enabled, the ordinary thing to do from plain JS — got a
+		// permanently stale array. `types.ts` documents `menus` as a live
+		// swappable prop, not an immutable one, and the built-in config is only
+		// safe because `deepFreeze` seals its arrays by aliasing.
+		//
+		// The stale array is not cosmetic: `runMenuAction`'s
+		// `action === registered` identity check fails against it, so an
+		// overridden action is not merely unrendered, it is unreachable.
+		const mine = { ...editorMenus, text: { ...editorMenus.text, edit: ['bold'] } };
+		const before = resolveMenuActionsMemo('text', false, mine);
+		expect(before.map((x) => x.id)).toEqual(['bold']);
+
+		// Same container identity — the property the old key was built from.
+		(mine.text.edit as string[]).push('italic');
+		expect(mine).toHaveProperty('text');
+		const after = resolveMenuActionsMemo('text', false, mine);
+		expect(after).not.toBe(before);
+		expect(after.map((x) => x.id)).toEqual(['bold', 'italic']);
+
+		// …and the non-mutated question on the SAME config still hits its own
+		// entry, so the added coverage did not cost the cache its purpose.
+		const link = resolveMenuActionsMemo('link', false, mine);
+		expect(resolveMenuActionsMemo('link', false, mine)).toBe(link);
+
+		// Popping back returns the original answer (contents are the key, not a
+		// monotonically rising counter).
+		(mine.text.edit as string[]).pop();
+		expect(resolveMenuActionsMemo('text', false, mine)).not.toBe(after);
+		expect(resolveMenuActionsMemo('text', false, mine).map((x) => x.id)).toEqual(['bold']);
+	});
+
 	it('keeps EVERY live config cached, so a second editor on its own config still hits', () => {
 		// One shared slot meant a page with two editors on different `menus` objects
 		// MISSED on every call — the saving the cache exists for only materialised

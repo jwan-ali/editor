@@ -796,3 +796,83 @@ describe('warmExtraGrammars step gate', () => {
 		}
 	});
 });
+
+/**
+ * `codeBlock.language` reaches THREE sinks, and the gate has to cover all three.
+ *
+ * The audit in `safe-content.ts` names two of them and calls the store gate the
+ * backstop; the render-side re-gate it referred to was `languageClass()`, whose
+ * only two call sites are inside `createCodeBlockNodeView`. So the node view's
+ * `class` was re-gated and the other two were not:
+ *
+ *  1. the node view's `code.className` — GATED before this audit, and still is.
+ *  2. `renderHTML`'s `class` attribute — inherited raw from
+ *     `@tiptap/extension-code-block`, on the client extension AND on the DOCX
+ *     export (which installs PLAIN `CodeBlock` and has no node view at all).
+ *  3. `renderMarkdown`'s ```` ``` ```` delimiter — inherited raw on the client
+ *     extension, so `getMarkdown()` wrote the stored string into the fence.
+ *
+ * This is §24's general form: an audit that lists the attributes it checks has
+ * not checked the ones it does not. Here the list was RIGHT — it named two live
+ * sinks — and the gate still covered one, because the gate lived in the file
+ * that could only reach one.
+ */
+describe('the render-side gate covers every codeBlock.language sink', () => {
+	// The non-vacuity inputs: both values change the DOCUMENT rather than naming
+	// a grammar. A space splits a class list — and `.ed-panel` is a bare, unscoped
+	// `position: fixed; z-index: 70` selector. A newline closes a markdown fence.
+	const CLASS_INJECTION = 'x ed-panel';
+	const FENCE_BREAKOUT = 'ts\n```\nraw <img src=x onerror=alert(1)>';
+
+	function node(language: unknown) {
+		return { type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text: 'x' }] };
+	}
+
+	it('renderHTML drops a hostile class, on the server/DOCX extension set', async () => {
+		// The path that had NO gate of any kind: `createExportExtensions` installs
+		// plain `CodeBlock`, `pageContentToDocx` never calls
+		// `hasSafeContentAttributes`, and there is no node view to fall back on.
+		const { createExportExtensions } = await import('./extensions');
+		const { generateHTML } = await import('@tiptap/html');
+		const extensions = await createExportExtensions();
+		const html = generateHTML({ type: 'doc', content: [node(CLASS_INJECTION)] }, extensions);
+		expect(html, 'no ed-panel class reaches the exported HTML').not.toContain('ed-panel');
+		expect(html).toContain('<code>');
+	});
+
+	it('renderMarkdown drops a fence-breaking language', async () => {
+		// The editor's `getMarkdown()` is the `Markdown` extension's storage field,
+		// so the manager is built here exactly as `server/to-json.ts` builds it —
+		// headless, same extensions, no editor instance.
+		const { MarkdownManager } = await import('@tiptap/markdown');
+		const { createExportExtensions } = await import('./extensions');
+		const extensions = await createExportExtensions();
+		const manager = new MarkdownManager({ extensions });
+		const md = manager.serialize({ type: 'doc', content: [node(FENCE_BREAKOUT)] });
+		// The fence must still be closed, and the injected markup must not be a
+		// bare line of its own.
+		const fences = md.match(/^```/gm)?.length ?? 0;
+		expect(fences % 2, `an unterminated fence in: ${md}`).toBe(0);
+		expect(md).not.toContain('<img src=x');
+	});
+
+	it('the client extension applies the same gate', async () => {
+		const { CodeBlockHighlight } = await import('./code-block-highlight');
+		const renderHTML = (CodeBlockHighlight.config.renderHTML as (ctx: unknown) => unknown).call(
+			{ options: { HTMLAttributes: {}, languageClassPrefix: 'language-' } },
+			{ node: node(CLASS_INJECTION), HTMLAttributes: {} }
+		);
+		expect(JSON.stringify(renderHTML)).not.toContain('ed-panel');
+	});
+
+	it('a REAL grammar id survives all three — the accept direction', async () => {
+		// §3: a gate needs a test that a SAFE value PASSES, or "reject
+		// everything" satisfies it.
+		const { CodeBlockHighlight } = await import('./code-block-highlight');
+		const renderHTML = (CodeBlockHighlight.config.renderHTML as (ctx: unknown) => unknown).call(
+			{ options: { HTMLAttributes: {}, languageClassPrefix: 'language-' } },
+			{ node: node('objective-c'), HTMLAttributes: {} }
+		);
+		expect(JSON.stringify(renderHTML)).toContain('language-objective-c');
+	});
+});

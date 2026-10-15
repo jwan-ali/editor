@@ -165,12 +165,36 @@ export function roveButtonsFromEvent(
 	);
 }
 
+/**
+ * Is this keystroke part of an IME composition rather than a command?
+ *
+ * During composition the browser reports `keydown` for every keystroke the
+ * user makes, and two of the keys this module acts on belong to the input
+ * method, not to it: `Escape` cancels the candidate window in most IMEs, and
+ * `Tab` cycles candidates in several. Treating either as "dismiss the surface"
+ * throws away a half-typed word — and `handleEscape`'s `preventDefault` is
+ * worse still, because it cancels the composition in the field being typed in.
+ *
+ * ProseMirror is not a net for this: its own `editHandlers.keydown` opens with
+ * `inOrNearComposition(view)`, which is why the slash palette is already safe.
+ * These are raw DOM listeners, so the module needs its own answer — one, here,
+ * rather than a copy per handler (the file's own rule: "a seam its own callers
+ * duplicate is not a seam").
+ */
+export function isComposing(e: KeyboardEvent): boolean {
+	return e.isComposing === true;
+}
+
 export function handleEscape(
 	e: KeyboardEvent,
 	close: () => void,
 	trigger: HTMLElement | null | undefined
 ): boolean {
 	if (e.key !== 'Escape') return false;
+	// The IME owns Escape while it is composing (see {@link isComposing}), and
+	// swallowing it here would both close the surface AND cancel the user's
+	// composition.
+	if (isComposing(e)) return false;
 	e.preventDefault();
 	close();
 	trigger?.focus();
@@ -204,7 +228,10 @@ export function handleDismissKeys(
 	// Tab (including Shift+Tab) dismisses WITHOUT preventDefault: the browser
 	// moves focus out naturally (trapping Tab would break keyboard flow). The slot
 	// is already cleared, so no return-focus is needed — unlike Escape.
-	if (e.key === 'Tab') {
+	// Composition is exempt for the same reason Escape is: Tab cycles IME
+	// candidates in several input methods, and closing the surface abandons the
+	// word being typed.
+	if (e.key === 'Tab' && !isComposing(e)) {
 		close();
 		return true;
 	}

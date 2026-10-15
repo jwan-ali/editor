@@ -100,8 +100,8 @@
 		 *
 		 * Capitalising the binding is what makes Svelte compile the reference as a
 		 * component. The PROP name stays `icon`, so no caller changes; and
-		 * `IconToggle.test.ts` asserts an `<svg>` is actually in the DOM, which is
-		 * the positive half a per-site arrangement could not have satisfied.
+		 * `glyph-renders.test.ts` asserts an `<svg>` is actually in the DOM, which
+		 * is the positive half a per-site arrangement could not have satisfied.
 		 */
 		icon: Icon = undefined,
 		/** A glyph swap or a text child, rendered INSTEAD of `icon`. */

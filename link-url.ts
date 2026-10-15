@@ -381,7 +381,7 @@ export function isHttpOrRootRelativeUrl(raw: string | null | undefined): boolean
  * `![alt](<%5Bobject%20Object%5D>)`. It cannot produce an EXECUTABLE url (the
  * scheme gate still runs, on the coerced string), so this was never a security
  * hole; it was wrong destinations plus a compile hole, because an `unknown`
- * parameter let `extensions.ts:109` pass `node.attrs?.src` — which tiptap types
+ * parameter let `extensions.ts`'s image renderer pass `node.attrs?.src` — which tiptap types
  * as `any` — with no error at all. `typeof raw !== 'string'` is the same answer
  * `safe-content.ts#isSafeStringAttr` already gives, from one shared rule.
  */

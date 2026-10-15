@@ -9,6 +9,8 @@ import { mount } from 'svelte';
 import { createFormIds } from '../state/form-ids.svelte';
 import { PLAIN_TEXT_INPUT_ATTRS, PROSE_INPUT_ATTRS } from '../constants';
 import type { Component } from 'svelte';
+import Swatches from './Swatches.svelte';
+import { a11yNestingIsExercised, a11yNestingOffenders } from '../a11y-nesting';
 
 /**
  * Two module-wide invariants that are cheap to break and invisible when broken.
@@ -1485,6 +1487,88 @@ describe('every emitted class is styled by the module', () => {
 				'.ts'
 			)
 		).toContain('code-lang-ic');
+	});
+});
+
+describe('the ARIA-NESTING reader', () => {
+	// The reader itself is in `a11y-nesting.ts` because `ContextBubble.test.ts`
+	// and `TableHandles.test.ts` ask the same question about trees only THEY can
+	// mount, and a copy per file is a reader that will disagree between copies.
+	//
+	// What is here is the reader's own evidence, which is the part a second copy
+	// would get wrong: that it fires, that it stays quiet on the repaired shape,
+	// and that it sees a real component rather than only hand-built markup.
+	it('FIRES on a generic box between a composite and its widgets', () => {
+		// §7 / §13: the mutation that must break the fence. Dropping the
+		// `role="none"` below is exactly the defect this reader exists to name —
+		// it is what `ContextBubble`'s action row had while `TableHandles`, using
+		// the same `BubbleShell` and the same `BubbleButton`s, had it right.
+		const bad = document.createElement('div');
+		bad.innerHTML =
+			'<div role="toolbar" aria-label="Editor actions">' +
+			'<div class="ed-row">' +
+			'<button class="ed-cmb">Bold</button>' +
+			'<span role="button" class="ed-tbc">Link</span>' +
+			'</div></div>';
+		expect(a11yNestingOffenders(bad)).toEqual([
+			'toolbar → generic → button.ed-cmb',
+			'toolbar → generic → span.ed-tbc'
+		]);
+	});
+
+	it('stays quiet on the repaired shape', () => {
+		// §12: a reader that reports everything is a fence nobody keeps, and one
+		// trusted once stops being checked. If the fix did not satisfy this, the
+		// repair and the fence would disagree — and the fence would win.
+		const good = document.createElement('div');
+		good.innerHTML =
+			'<div role="toolbar" aria-label="Editor actions">' +
+			'<div class="ed-row" role="none">' +
+			'<button class="ed-cmb">Bold</button>' +
+			'<span role="button" class="ed-tbc">Link</span>' +
+			'</div></div>';
+		expect(a11yNestingOffenders(good)).toEqual([]);
+	});
+
+	it('reads a REAL rendered component, not only hand-built markup', () => {
+		// `Swatches` is the case `editor-accessibility.md` records as fixed, and
+		// it needs no store. Mounting it proves the reader works on a tree Svelte
+		// built — a reader exercised only on `innerHTML` could be blind to
+		// whatever a real render does.
+		const target = document.createElement('div');
+		document.body.appendChild(target);
+		mount(Swatches, {
+			target,
+			props: {
+				colors: ['#ff0000', '#00ff00'],
+				current: '#ff0000',
+				pick: () => {},
+				groupLabel: 'Text colour'
+			}
+		});
+		try {
+			expect(
+				a11yNestingIsExercised(target),
+				'the probe really rendered a composite that owns widgets'
+			).toBe(true);
+			expect(a11yNestingOffenders(target)).toEqual([]);
+		} finally {
+			target.remove();
+		}
+	});
+
+	it('does not flag a role="group" bridge, which is what a group is FOR', () => {
+		// The false-positive guard. `role="group"` is a legitimate labelled
+		// wrapper between a toolbar and its buttons; treating it as a composite
+		// (or as an unnamed box) is how a reader ends up reporting correct code,
+		// and a fence that fires on correct code is grounds for distrusting the
+		// next one (§12).
+		const ok = document.createElement('div');
+		ok.innerHTML =
+			'<div role="toolbar" aria-label="Editor actions">' +
+			'<div role="group" aria-label="danger"><button class="ed-cmb">Bold</button></div>' +
+			'</div>';
+		expect(a11yNestingOffenders(ok)).toEqual([]);
 	});
 });
 

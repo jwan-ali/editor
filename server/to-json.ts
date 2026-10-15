@@ -409,6 +409,16 @@ function sameShape(present: { type: string }[], input: { type?: string }[]): boo
  * Convert imported markdown to the stored JSON document. Empty documents
  * serialize to '' to match the editor's `getJSON()` convention.
  */
+/** The constructor name of a thrown value, for a message that must not
+ * guess. `Error` instances name themselves; anything thrown by a third-party
+ * parser that is not an `Error` at all gets a stable stand-in rather than
+ * `String(value)`, which for a plain object is `[object Object]` and for a
+ * string is the message with no indication of what threw. */
+function describe(error: unknown): string {
+	if (error instanceof Error) return error.name;
+	return typeof error;
+}
+
 export async function markdownToPageContent(markdown: string): Promise<string> {
 	const bytes =
 		typeof Buffer !== 'undefined' ? Buffer.byteLength(markdown, 'utf8') : markdown.length * 3;
@@ -441,9 +451,24 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
 	try {
 		parsed = manager.parse(markdown) as JSONContent;
 	} catch (error) {
-		throw new Error('Imported markdown could not be parsed — it is nested too deeply.', {
-			cause: error
-		});
+		// **The message names the cause only when it knows it.** This used to
+		// assert "it is nested too deeply" for EVERY failure out of `manager.parse`,
+		// which is the wrong-but-plausible default: `marked`'s recursion is one of
+		// several things that throws here — a `@tiptap/markdown` parser fault, an
+		// extension's `parseMarkdown` throwing, a plain `TypeError` — and both
+		// callers (the WordPress importer's per-post log and the `.docx` route's
+		// 400) then reported a false root cause.
+		//
+		// `RangeError` is the signature of a stack overflow and is what the note
+		// above measured, so it keeps its specific message; anything else keeps its
+		// OWN, because relabelling it would be the guess this arm exists to stop.
+		// `cause` is preserved either way, so the original is never lost.
+		throw new Error(
+			error instanceof RangeError
+				? 'Imported markdown could not be parsed — it is nested too deeply.'
+				: `Imported markdown could not be parsed (${describe(error)}).`,
+			{ cause: error }
+		);
 	}
 	const doc = (
 		parsed.content?.length

@@ -46,6 +46,55 @@ describe('table-grid state', () => {
 		expect(insertTable).toHaveBeenCalledWith({ rows: 3, cols: 2, withHeaderRow: true });
 	});
 
+	it('a stale Escape refocuses NOTHING, because the trigger getter is scoped', () => {
+		// The defect: `handleEscape` closes and then focuses the trigger it is given,
+		// unconditionally, while `getOpenTriggerEl` answered for the CURRENT slot.
+		// A keydown landing in the frame after the slot changed hands therefore
+		// closed nothing (correctly — the scoped closer refused) and then yanked
+		// focus onto the panel that had REPLACED this grid.
+		//
+		// Invisible in-repo because no shipped path opens the table grid from a
+		// trigger AND lets another panel take the slot in the same frame. It is a
+		// `.ts` seam on the `internals` barrel, so a rewiring host owns both ends.
+		//
+		// The scoping lives at the WIRING site (`shell.svelte.ts`), which is the only
+		// place that knows which menu id this grid is — the same reason `panelKeys`
+		// captures its owner inside `panel.svelte.ts` rather than asking its caller.
+		// This test therefore drives the wiring's own expression.
+		let openMenu: string | null = 'find'; // the grid no longer owns the slot
+		let openTriggerEl: HTMLElement | null = null;
+		const foreign = document.createElement('button');
+		openTriggerEl = foreign;
+		const scopedTrigger = () => (openMenu === 'table' ? openTriggerEl : null);
+
+		const close = vi.fn(() => {
+			// `closeIfMenu('table')` refuses while the grid does not own the slot.
+			if (openMenu !== 'table') return;
+			openMenu = null;
+		});
+		const s = createTableGridState(() => null, close, scopedTrigger);
+		s.tableGridKeys(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+		expect(close, 'the scoped closer refused').toHaveBeenCalled();
+		expect(openMenu, 'and left the other panel alone').toBe('find');
+		expect(
+			document.activeElement,
+			'focus must not land on the panel that replaced this one'
+		).not.toBe(foreign);
+
+		// …and the accept direction: while the grid DOES own the slot, Escape closes
+		// it and returns focus to its own trigger (audit lesson §3).
+		const own = document.createElement('button');
+		document.body.appendChild(own);
+		openMenu = 'table';
+		openTriggerEl = own;
+		const s2 = createTableGridState(() => null, close, scopedTrigger);
+		s2.tableGridKeys(new KeyboardEvent('keydown', { key: 'Escape' }));
+		expect(openMenu).toBe(null);
+		expect(document.activeElement).toBe(own);
+		own.remove();
+	});
+
 	it('tableGridKeys Escape closes and refocuses trigger', () => {
 		const close = vi.fn();
 		const focus = vi.fn();

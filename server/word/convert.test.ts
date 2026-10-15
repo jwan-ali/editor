@@ -332,6 +332,40 @@ describe('DOCX export past-cap degradation', () => {
 		expect((await pageContentToDocx(content, 'T')).toString('latin1')).toContain(TOKEN);
 	});
 
+	it('REJECTS a render failure rather than degrading to an empty document', async () => {
+		// The third degradation path, and the only undocumented one.
+		//
+		// `docToHtml` used to catch `generateHTML`'s throw and return `'<p></p>'`,
+		// justified by a comment saying it fires "only for a genuine render error
+		// on a valid tree". **That distinction is not available at that point** —
+		// the catch cannot know the tree was valid, because failing to render IS
+		// the evidence that it was not, and `hasSafeContentAttributes` is never
+		// called on the export path at all.
+		//
+		// So it swallowed a chunk-load failure, a `renderHTML` override's throw and
+		// a corrupt document alike, each as a valid, CONTENT-FREE `.docx` at HTTP
+		// 200 — which is the exact outcome the function's own header says it
+		// exists to prevent, and which this module has now been bitten by three
+		// times (§11).
+		//
+		// An unknown node type reaches `generateHTML` intact (the shape check
+		// accepts any `{type}`), which is what makes this a BEHAVIOURAL fence
+		// rather than a shape one.
+		await expect(
+			pageContentToDocx(
+				JSON.stringify({ type: 'doc', content: [{ type: 'totallyUnknownNode' }] }),
+				'T'
+			)
+		).rejects.toThrow();
+	});
+
+	it('an EMPTY page still exports, so the fence above cannot be satisfied by refusing everything', async () => {
+		// The accept direction (audit lesson §3). `html-to-docx`'s parser crashes on
+		// an empty body, and an empty KB page is not a failure.
+		const buf = await pageContentToDocx(JSON.stringify({ type: 'doc' }), 'T');
+		expect(buf.length).toBeGreaterThan(0);
+	});
+
 	it('still rejects a tree that is not a document at all', async () => {
 		// The shape check has to keep doing its job — the cap is the only place
 		// it was relaxed, and only for DEPTH, never for shape.

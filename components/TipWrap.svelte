@@ -90,13 +90,29 @@
      enabled state every one of them is `undefined`, so the attributes are
      omitted and the inner button owns the semantics. The warnings are about
      static markup; these are computed, which is the same reason `svelte-ignore`
-     appears beside `matches(':focus-visible')` in `panel-focus.ts`. -->
+     appears beside `matches(':focus-visible')` in `panel-focus.ts`.
+
+     **…except `role`, which is `'none'` when enabled, and that is load-bearing.**
+     A `TipWrap` is on nearly every control in the module, including the ones a
+     `role="toolbar"` owns, and this span is a real box in the accessibility tree
+     (`inline-flex`) — so an enabled control shipped as
+     `toolbar` → `ed-row` → `ed-tbc` → `ed-tbc-inner` → `button`, with two
+     unnamed boxes in the path. Composite-widget navigation (TalkBack/VoiceOver
+     toolbar mode, the JAWS virtual cursor) enumerates a container's OWNED
+     widgets, and a generic box in the path stops that enumeration — the same
+     hole `Swatches.svelte` was fixed for with `role="none"`, and the same hole
+     `ContextBubble`'s action row had.
+
+     `role="none"` rather than an omitted attribute is the point: an element with
+     NO role is `generic`, which is precisely the thing being removed. And it
+     cannot disturb the disabled state, where this span IS the control and takes
+     `role="button"` instead. -->
 <span
 	class="ed-tbc"
 	data-tip={tip}
 	data-kbd={kbd}
 	tabindex={disabled ? 0 : undefined}
-	role={disabled ? 'button' : undefined}
+	role={disabled ? 'button' : 'none'}
 	aria-disabled={disabled ? 'true' : undefined}
 	aria-label={disabled ? (label ?? tip) : undefined}
 	aria-pressed={disabled ? pressed : undefined}
@@ -123,19 +139,34 @@
 	     in BOTH states free: it is not a box, so the enabled markup is
 	     unchanged apart from the element.
 
-	     The attribute is on THIS wrapper, not on the proxy above it: hiding
-	     the proxy would take `role="button"`, the name and the mirrored state
-	     out of the tree with it, which is worse than the double announcement.
-	     `TipWrap.test.ts` asserts both directions, because a fence that only
-	     bans the double-exposure also bans this fix.
+The attribute is on THIS wrapper, not on the proxy above it: hiding
+   	     the proxy would take `role="button"`, the name and the mirrored state
+   	     out of the tree with it, which is worse than the double announcement.
+   	     `TipWrap.test.ts` asserts both directions, because a fence that only
+   	     bans the double-exposure also bans this fix.
 
-	     Safe against the roving/panel machinery, both of which already treat
+   	     `role="none"` on THIS wrapper too, for the same reason the proxy carries
+   	     it when enabled: this element is a `display: contents` passthrough, so it
+   	     contributes no box, and saying so in ARIA as well as in CSS is what keeps
+   	     `toolbar → ed-tbc → ed-tbc-inner → button` from reading as two unnamed
+   	     boxes. It is COMPUTED, not a literal, because in the disabled state this
+   	     element is `aria-hidden="true"` — removed from the accessibility tree
+   	     outright, so its role is moot, and `role="none"` does not support
+   	     `aria-hidden` (Svelte's compiler says so, and the warning is correct:
+   	     an `aria-hidden` subtree is excluded either way, so the two would be
+   	     redundant at best).
+
+   	     Safe against the roving/panel machinery, both of which already treat
 	     the inner button as absent: `roving.ts` skips it via
 	     `hasAttribute('disabled')` (and `isTipProxy` selects the SPAN), and
 	     the panel keydown's roving selector is matched against the proxy. The
 	     ENABLED state is the case where the inner button IS the control: it
 	     carries no `aria-hidden` here and must stay exposed. -->
-	<span class="ed-tbc-inner" aria-hidden={disabled ? 'true' : undefined}>
+	<span
+		class="ed-tbc-inner"
+		role={disabled ? undefined : 'none'}
+		aria-hidden={disabled ? 'true' : undefined}
+	>
 		{@render children()}
 	</span>
 </span>

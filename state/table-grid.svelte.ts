@@ -77,6 +77,20 @@ export function createTableGridState(
 	 * displaced panel asynchronously), and an unscoped `closeMenu` would shut
 	 * whatever panel took the slot. The shell wires `() => panel.closeIfMenu('table')`. */
 	closeMenu: () => void,
+	/**
+	 * **Scoped to THIS grid's panel, and the shell has to wire it that way.**
+	 *
+	 * `handleEscape` closes and then focuses the trigger it is given,
+	 * unconditionally. A getter answering for the CURRENT slot would therefore
+	 * yank focus onto the panel that just REPLACED this grid, in exactly the
+	 * frame the scoped closer exists to protect against: the close is refused
+	 * (rightly) and the focus lands on the wrong panel's button anyway.
+	 *
+	 * `panelKeys` already solves the same race at its own end by capturing the
+	 * owner before acting; this is the other half of that answer. Both closers
+	 * and both triggers now agree on WHO is closing, which is the only way the
+	 * two halves cannot disagree.
+	 */
 	getOpenTriggerEl: () => HTMLElement | null
 ) {
 	let tableGridEl = $state<HTMLDivElement | null>(null);
@@ -212,6 +226,9 @@ export function createTableGridState(
 
 	function tableGridKeys(e: KeyboardEvent) {
 		if (!latch.guard()) return;
+		// `getOpenTriggerEl` is SCOPED to this panel (see its parameter note), so a
+		// keydown landing after the slot changed hands gets `null` and
+		// `handleEscape`'s unconditional `trigger?.focus()` focuses nothing.
 		if (handleEscape(e, closeMenu, getOpenTriggerEl())) return;
 		if (e.key === 'Tab') {
 			closeMenu();

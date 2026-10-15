@@ -58,6 +58,41 @@ export const TEXT_ALIGNMENTS: ReadonlySet<string> = new Set(['left', 'center', '
  */
 export const SAFE_CODE_LANGUAGE_RE = /^[A-Za-z0-9][A-Za-z0-9+#._-]{0,63}$/;
 
+/**
+ * `value` as a `codeBlock` language, or `''` when it is not one.
+ *
+ * **The RENDER-side re-gate for both of the sinks {@link SAFE_CODE_LANGUAGE_RE}
+ * exists for, and it lives here so no sink can be left ungated.**
+ *
+ * The audit's own paragraph below names two of them — the `class` attribute and
+ * the markdown fence delimiter — and the render-side re-gate covered ONE. It was
+ * `languageClass()` in `code-block-highlight.ts`, whose only two call sites are
+ * inside `createCodeBlockNodeView`, so it re-gated the node view's class and
+ * nothing else:
+ *
+ *  - `renderMarkdown` is inherited from `@tiptap/extension-code-block`, which
+ *    emits `` ```${language} `` raw. Neither it nor
+ *    `@tiptap/extension-code-block-lowlight` overrides it, and `CodeBlockHighlight`
+ *    extends only `onCreate` / `onTransaction` / `addNodeView`. So `getMarkdown()`
+ *    — the read-only markdown tab and the `.md` download — wrote the stored string
+ *    straight into a fence delimiter.
+ *  - `renderHTML` is likewise inherited, and the DOCX export deliberately installs
+ *    PLAIN `CodeBlock` (`createExportExtensions` → `createServerExtensions`), so
+ *    that path has no node view at all and no re-gate anywhere.
+ *
+ * Reachable without a malformed host config: a `codeBlock` nested one level past
+ * {@link MAX_CONTENT_WALK_DEPTH}, which the audit returns `true` for uninspected;
+ * an `internals` host handing this editor hand-built JSON; or a document stored
+ * before the audit arm existed.
+ *
+ * A rejected value becomes `''`, which is what "no language" already means to
+ * every one of the three sinks — so the degradation is the code block without a
+ * grammar label, never a mangled one.
+ */
+export function safeCodeLanguage(value: unknown): string {
+	return typeof value === 'string' && SAFE_CODE_LANGUAGE_RE.test(value) ? value : '';
+}
+
 // The raster formats the WebLARS pipeline serves and embeds. Single spelling so
 // the `data:` URL gate and the MIME gate cannot accept different sets — they
 // were `/^data:image\/(?:png|jpeg|jpg|webp);/i` and `/^image\/(?:png|jpe?g|webp)$/i`
@@ -312,11 +347,7 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 	// catalog) — it is deliberately WIDER than that catalog, because a document
 	// saved with a language this build does not bundle must still load. It is
 	// `re`-based so an authored `c++`/`f#` keeps working.
-	if (
-		node.type === 'codeBlock' &&
-		attrs.language != null &&
-		!(typeof attrs.language === 'string' && SAFE_CODE_LANGUAGE_RE.test(attrs.language))
-	)
+	if (node.type === 'codeBlock' && attrs.language != null && !safeCodeLanguage(attrs.language))
 		return false;
 	for (const mark of Array.isArray(node.marks) ? node.marks : []) {
 		if (!isRecord(mark)) return false;

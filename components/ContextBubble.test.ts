@@ -10,6 +10,7 @@ import ContextBubble from './ContextBubble.svelte';
 import { createContextMenuState } from '../state/context-menu.svelte';
 import { createPanelState } from '../state/panel.svelte';
 import { registerContextAction, type EditorMenusConfig } from '../editor-menus';
+import { a11yNestingIsExercised, a11yNestingOffenders } from '../a11y-nesting';
 
 // The keyboard table section: a text selection inside a table also lists the
 // configured table actions (they are caret-scoped, needing no handle anchor).
@@ -603,6 +604,51 @@ describe('the bubble form wrapper does not swallow pointerdown', () => {
  *
  * The danger separator and the group separator were each written twice as well.
  */
+describe('the bubble action row is directly owned by its toolbar role', () => {
+	// The NESTING half of the ARIA contract, on the rendered tree.
+	//
+	// `BubbleShell` renders `role="toolbar"`, and `.ed-row` is `display: flex` —
+	// a real box in the accessibility tree, not `display: contents` the way
+	// `.ed-tgrid-row` is. Without `role="none"` on it, the shipped shape was
+	// `toolbar` → `generic` → `button`, and composite-widget navigation
+	// (TalkBack/VoiceOver toolbar mode, the JAWS virtual cursor) enumerates a
+	// container's OWNED widgets — a generic box in the path stops that.
+	//
+	// `TableHandles.svelte` renders the SAME `BubbleButton`s as direct children of
+	// the same `BubbleShell`, so the two bubbles had diverged on exactly the
+	// property `BubbleShell` was extracted to unify. That divergence is invisible
+	// to every role/name/tip fence in `a11y.test.ts`, because the roles were all
+	// correct — only their NESTING was not. The reader is shared with the other
+	// bubble's test file for the reason a copy per file is a reader that will
+	// disagree between copies.
+	afterEach(() => {
+		document.body.replaceChildren();
+	});
+
+	it('renders a toolbar whose widgets are not behind an unnamed box', async () => {
+		await mountBubble({
+			inTable: false,
+			readonly: false,
+			menus: { text: { edit: ['bold', 'italic'] } }
+		});
+		expect(
+			a11yNestingIsExercised(document.body),
+			'the probe really rendered a toolbar that owns buttons'
+		).toBe(true);
+		expect(a11yNestingOffenders(document.body)).toEqual([]);
+	});
+
+	it('…and the table section, which renders through the same row', async () => {
+		await mountBubble({
+			inTable: true,
+			readonly: false,
+			menus: { table: { edit: ['addRowAfter'] } }
+		});
+		expect(a11yNestingIsExercised(document.body)).toBe(true);
+		expect(a11yNestingOffenders(document.body)).toEqual([]);
+	});
+});
+
 describe('the bubble action row is one loop over one list', () => {
 	function actionRowSource(): string {
 		const src = readFileSync(

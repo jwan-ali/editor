@@ -187,6 +187,61 @@ describe('find state', () => {
 		expect(s.findPatternError).toBe(false);
 	});
 
+	it('the close hook refuses after destroy, so teardown schedules no caret reclaim', async () => {
+		// `afterClosed` is the panel's close HOOK — an entry point, which is what
+		// §27 says a LATCH is for. It was unguarded, and its docstring claimed the
+		// reason was that `destroy()` "calls into the same cleanup from inside the
+		// latch's own `close()`". It does not: `destroy()` hand-writes a larger
+		// reset and never calls `refocusIfSlotFree`, so the two paths had drifted
+		// and the justification was false.
+		//
+		// Reachable in production by ORDER alone: `shell.destroy()` runs `find`'s
+		// teardown before `panel`'s, so `panel.destroy()` fires this hook against a
+		// dead store. The field writes are inert (they re-set what destroy just
+		// set), which is why a green suite saw nothing — the caret reclaim, reached
+		// through `refocusIfSlotFree` → `deferDocumentRefocus`, is the observable.
+		const clearSearch = vi.fn();
+		const run = vi.fn();
+		const ed = {
+			storage: {},
+			commands: { clearSearch },
+			chain: () => ({ focus: () => ({ run }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+
+		s.destroy();
+		s.close();
+
+		// The reclaim is deferred a microtask, so give it the turn it would take.
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(run, 'no caret reclaim scheduled during teardown').not.toHaveBeenCalled();
+		expect(clearSearch).not.toHaveBeenCalled();
+	});
+
+	it('a CLOSE still reclaims the caret (the non-vacuity half)', async () => {
+		// Without this, "afterClosed never focuses" would satisfy the test above —
+		// audit lesson §3: a gate needs a test that a SAFE value PASSES.
+		const clearSearch = vi.fn();
+		const run = vi.fn();
+		const ed = {
+			storage: {},
+			commands: { clearSearch },
+			chain: () => ({ focus: () => ({ run }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.close();
+		await vi.waitFor(() => expect(run).toHaveBeenCalled());
+	});
+
 	it('syncFindState reads extension storage', () => {
 		const ed = mockEditor({
 			currentIndex: 2,

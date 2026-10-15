@@ -23,6 +23,23 @@ import {
 	warnOnce
 } from './editor-menus';
 
+/**
+ * The string a report actually reaches the console as.
+ *
+ * **The prefix is `reportDegradation`'s, not `contextActionFailedMessage`'s** —
+ * and that split is the thing worth pinning, because it is what routing the five
+ * reports through `state/defer.ts` changed. The message builder used to carry the
+ * prefix itself, because every caller wrote `console.error` directly; moving them
+ * to the DEV-gated seam left the builder carrying a prefix the seam also supplies,
+ * and every report became `Editor: Editor: …`.
+ *
+ * So the expectations name the COMPOSED string rather than the bare builder. A
+ * regression that drops either half — the seam stops prefixing, or the builder
+ * starts again — fails here, where a test asserting the builder alone would have
+ * passed on both.
+ */
+const loggedFailure = (id: string) => `Editor: ${contextActionFailedMessage(id)}`;
+
 function stubEditor(runResult: boolean | undefined = undefined) {
 	const calls: string[] = [];
 	const chainObj: Record<string, unknown> = new Proxy(
@@ -337,7 +354,7 @@ describe('runContextAction', () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			await expect(runContextAction(editor, '__rejecting')).resolves.toBe(false);
-			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__rejecting'), boom);
+			expect(error).toHaveBeenCalledWith(loggedFailure('__rejecting'), boom);
 		} finally {
 			error.mockRestore();
 			unregisterContextAction('__rejecting');
@@ -377,7 +394,7 @@ describe('runContextAction', () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			expect(runContextAction(editor, '__throwing')).toBe(false);
-			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__throwing'), boom);
+			expect(error).toHaveBeenCalledWith(loggedFailure('__throwing'), boom);
 		} finally {
 			error.mockRestore();
 			unregisterContextAction('__throwing');
@@ -457,7 +474,7 @@ describe('settleActionResult', () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			await expect(settleActionResult('__reject', Promise.reject(boom))).resolves.toBe(false);
-			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__reject'), boom);
+			expect(error).toHaveBeenCalledWith(loggedFailure('__reject'), boom);
 		} finally {
 			error.mockRestore();
 		}
@@ -500,7 +517,7 @@ describe('settleActionResult', () => {
 			// run, or a hostile value could close a panel or clear a form.
 			expect(settled).toBe(false);
 			expect(onOk).not.toHaveBeenCalled();
-			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__hostile'), boom);
+			expect(error).toHaveBeenCalledWith(loggedFailure('__hostile'), boom);
 		} finally {
 			error.mockRestore();
 		}
@@ -520,7 +537,7 @@ describe('settleActionResult', () => {
 		};
 		try {
 			await expect(settleActionResult('__thenable', conforming as never)).resolves.toBe(false);
-			expect(error).toHaveBeenCalledWith(contextActionFailedMessage('__thenable'), boom);
+			expect(error).toHaveBeenCalledWith(loggedFailure('__thenable'), boom);
 		} finally {
 			error.mockRestore();
 		}

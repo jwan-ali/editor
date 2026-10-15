@@ -341,10 +341,24 @@
 		--ed-clamp: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 		--ed-clamp-lg: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
 	}
-	/* The dark block re-declares the light token set, and a cascade that is
-	   LOWER in this file would win over the light `@supports` block above on a
-	   dark surface — putting the dark roots back on `vw`. The override has to
-	   follow the dark block, not precede it. */
+	/* Belt and braces, and the comment has to say so, because the obvious
+	   reading of it is wrong.
+
+	   An earlier version of this comment argued that the dark roots' override
+	   "has to FOLLOW the dark block, not precede it" — and it is placed
+	   BEFORE, which reads like the code violating its own rule.
+	   `media-queries.test.ts` checked, and the dark block re-declares NONE of
+	   the clamp tokens, so nothing below competes with the light `@supports`
+	   arm: `.tiptap-wrap` at the top of this file already wins on source order
+	   and the clamp tokens are inherited into the dark roots untouched. The
+	   ordering was never load-bearing.
+
+	   Which is the better outcome, not a licence to delete this. The pair costs
+	   24 declarations and buys one thing: if a future dark block DID declare
+	   `--ed-clamp`, these would still win. That is a property of the STYLE SHEET
+	   as it will be, not of the code as it is — so the honest comment is the one
+	   that says the rule is currently unnecessary and the block is kept as a
+	   guard, rather than the one that invents a dependency to justify it. */
 	.dark .tiptap-wrap,
 	.dark .sc-pop,
 	.dark .code-lang-menu,

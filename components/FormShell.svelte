@@ -39,8 +39,16 @@
 	 * made, so the announcement and the action belong to the same interaction. The
 	 * rule exists for regions whose content arrives on someone else's schedule — a
 	 * keystroke, a scroll frame — not for one the user just triggered.
-	 * `FindPanel`'s pattern error is the counter-example and keeps its own
-	 * always-mounted region.
+	 *
+	 * `FindPanel`'s pattern error is the SAME exception, not a counter-example: it is
+	 * its own `role="alert"` paragraph, which also mounts with its message. An
+	 * earlier version of this paragraph called it the counter-example that "keeps its
+	 * own always-mounted region", which was never true of the code and contradicted
+	 * `docs/details/editor-accessibility.md`, which lists both paragraphs among the
+	 * mount-with-message cases. A reader auditing against this file would have
+	 * "corrected" `FindPanel` into a permanently-mounted live region — which either
+	 * announces unreliably or double-announces against the count region the error row
+	 * deliberately does not share.
 	 */
 	let {
 		/** The id of the error paragraph, from the CALLER's `createFormIds` — the

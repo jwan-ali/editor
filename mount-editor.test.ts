@@ -200,17 +200,57 @@ describe('wireEditorInstance', () => {
 
 	// The Escape branch of `editorKeydown` is the only one of its five with no
 	// scoping, and in readonly that matters because the listener is on
-	// `document` (`:738-740`) — so the key can arrive from ANYWHERE on the page.
-	// The ContextMenu branch guards with `!containerEl?.contains(target)`
-	// (`:642`) and Ctrl+F with its own multi-editor arbitration (`:719-728`);
-	// Escape had neither, and could not get one because
-	// `composedElementFromEvent(e)` is only computed INSIDE each branch
-	// (628, 665, 678, 710, 786), never once at the top.
+	// `document` — so the key can arrive from ANYWHERE on the page. The
+	// ContextMenu branch guards with `!containerEl?.contains(target)` and
+	// Ctrl+F with its own multi-editor arbitration; Escape had neither, and
+	// could not get one because `composedElementFromEvent(e)` is only computed
+	// INSIDE each branch, never once at the top.
+	//
+	// **Named by arm, never by coordinate.** This comment carried `:NNN`
+	// references once and every one of them had gone stale by the next edit
+	// that moved code — which is audit lesson §14, and a fence is the worst
+	// possible place for a coordinate to survive: it is the thing a reader
+	// trusts without re-deriving.
 	//
 	// So a knowledge-base page's own `<dialog>`, filter input or header link
 	// had its Escape silently tear down this editor's find bar, link bubble and
 	// panel slot. The non-vacuity half follows: an Escape from INSIDE the editor
 	// must still work, or the guard would be "Escape does nothing".
+	it('a composing keystroke does not reach any of the editor keydown arms', async () => {
+		// `editorKeydown` is bound to `document` (readonly) or the wrapper — NOT to
+		// the ProseMirror view — so the `inOrNearComposition` early return upstream
+		// does not apply. `inTextField()` is no substitute: the editor's own
+		// `contenteditable` is deliberately exempt from it, which is exactly where
+		// a user composes Japanese, Chinese or Vietnamese text.
+		//
+		// Escape, Ctrl+K and the ContextMenu key all `preventDefault()` below, so
+		// without the guard they eat the keystroke mid-word.
+		const deps = makeDeps({ readonly: true });
+		await trackedWireEditorInstance(deps);
+		deps.panel.openMenuForced('find', null);
+
+		const editable = document.createElement('div');
+		editable.setAttribute('contenteditable', 'true');
+		deps.containerEl?.appendChild(editable);
+		for (const init of [{ key: 'Escape' }, { key: 'k', ctrlKey: true }, { key: 'ContextMenu' }]) {
+			const e = new KeyboardEvent('keydown', {
+				...init,
+				bubbles: true,
+				cancelable: true,
+				isComposing: true
+			});
+			editable.dispatchEvent(e);
+			// Every one of these arms calls `preventDefault()`, so an unprevented
+			// event IS the proof the arm never ran — and it is also the property
+			// that matters, since a swallowed keystroke is what breaks the IME.
+			expect(e.defaultPrevented, `${init.key} reached the IME`).toBe(false);
+		}
+
+		expect(deps.panel.openMenu, 'a composing key closes nothing').toBe('find');
+		expect((deps.bubble as { close: ReturnType<typeof vi.fn> }).close).not.toHaveBeenCalled();
+		editable.remove();
+	});
+
 	it('readonly ignores Escape arriving from outside the editor', async () => {
 		const deps = makeDeps({ readonly: true });
 		await trackedWireEditorInstance(deps);
@@ -730,10 +770,19 @@ describe('wireEditorInstance', () => {
 		// any `detail !== 0` — which a tap has. Without the one-shot guard a tap
 		// would open the bubble AND navigate away with unsaved edits, the exact
 		// outcome `openOnClick: 'whenNotEditable'` exists to prevent.
+		//
+		// **The `await` between the two handler calls is the assertion.** The
+		// guard used to be cleared by a `queueMicrotask` in `pointerup`, and this
+		// test passed while the guard was dead in every browser, because calling
+		// both handlers in one synchronous block skips the microtask checkpoint a
+		// browser always performs between the two dispatches (audit lesson §2: a
+		// fixture that omits the distinguishing input makes a test unfailable).
+		// Restoring the `queueMicrotask` makes the click assertion below fail.
 		const deps = makeDeps();
 		await trackedWireEditorInstance(deps);
 		const props = editorStub.opts.editorProps as {
 			handleDOMEvents: {
+				pointerdown: (view: unknown, event: Event) => boolean;
 				pointerup: (view: unknown, event: Event) => boolean;
 			};
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
@@ -743,15 +792,23 @@ describe('wireEditorInstance', () => {
 		link.setAttribute('href', 'https://example.com');
 		deps.containerEl?.appendChild(link);
 
-		const pointerUp = {
-			pointerType: 'touch',
-			target: link,
-			preventDefault: vi.fn()
-		} as unknown as Event;
-		expect(props.handleDOMEvents.pointerup({}, pointerUp)).toBe(true);
+		const tap = () => {
+			props.handleDOMEvents.pointerdown({}, {} as Event);
+			const pointerUp = {
+				pointerType: 'touch',
+				target: link,
+				preventDefault: vi.fn()
+			} as unknown as Event;
+			expect(props.handleDOMEvents.pointerup({}, pointerUp)).toBe(true);
+		};
+
+		tap();
 		expect(ctx.openContextMenu).toHaveBeenCalledWith('link', link);
 
-		// The synthesized click that follows the tap is swallowed.
+		// The microtask checkpoint a browser performs between the pointerup
+		// dispatch and the compatibility click. The guard must survive it.
+		await Promise.resolve();
+
 		const click = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
 		expect(props.handleClick({}, {}, click)).toBe(true);
 		expect(ctx.openContextMenu).toHaveBeenCalledTimes(1);
@@ -759,6 +816,50 @@ describe('wireEditorInstance', () => {
 		// The guard is one-shot: a later real click still dispatches.
 		const later = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
 		expect(props.handleClick({}, {}, later)).toBe(false);
+	});
+
+	it('a new gesture clears a one-shot guard whose click never arrived', async () => {
+		// The other reason the slot has to be cleared by hand: `pointercancel`, a
+		// removed element, or a browser that sends no compat click all leave it
+		// set. A `pointerdown` is the one signal guaranteed to precede the click
+		// it invalidates, which is why it — and not a timer — is the reset. A
+		// `setTimeout` here would pass while the guard still outlived the click
+		// it exists to suppress.
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleDOMEvents: {
+				pointerdown: (view: unknown, event: Event) => boolean;
+				pointerup: (view: unknown, event: Event) => boolean;
+			};
+			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
+		};
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		deps.containerEl?.appendChild(link);
+
+		props.handleDOMEvents.pointerdown({}, {} as Event);
+		props.handleDOMEvents.pointerup({}, {
+			pointerType: 'touch',
+			target: link,
+			preventDefault: vi.fn()
+		} as unknown as Event);
+		// No click follows (cancelled gesture). The next tap starts a new gesture…
+		props.handleDOMEvents.pointerdown({}, {} as Event);
+		props.handleDOMEvents.pointerup({}, {
+			pointerType: 'touch',
+			target: link,
+			preventDefault: vi.fn()
+		} as unknown as Event);
+		// …so its click is still swallowed: the slot was cleared, then re-armed
+		// by the new `pointerup`, not consumed twice.
+		expect(
+			props.handleClick({}, {}, {
+				target: link,
+				detail: 1,
+				preventDefault: vi.fn()
+			} as unknown as MouseEvent)
+		).toBe(true);
 	});
 
 	it('a disabled menu config opens nothing on any press path', async () => {
@@ -933,22 +1034,43 @@ describe('wireEditorInstance', () => {
 	});
 
 	it('a tap that never produces a click does not leave the guard armed', async () => {
+		// Some webviews send no compat click at all (pointercancel, an element
+		// removed mid-gesture), so the slot has to be releasable without one.
+		//
+		// **This fence used to assert the opposite mechanism, and confirming the
+		// wrong one is audit lesson §5.** It read `await Promise.resolve()` and
+		// expected the guard to be gone — which is precisely what the dead
+		// `queueMicrotask` reset did, and precisely what it did in EVERY browser
+		// between the tap and the click the guard exists to suppress. A test
+		// cannot both pass against the defect and protect the behaviour; what it
+		// protected was the reset, so the reset stayed.
+		//
+		// The release is now the next gesture, which is the one signal guaranteed
+		// to precede the click it invalidates. Dropping the `pointerdown` arm
+		// fails this; so would restoring the microtask.
 		const deps = makeDeps();
 		await trackedWireEditorInstance(deps);
 		const props = editorStub.opts.editorProps as {
-			handleDOMEvents: { pointerup: (view: unknown, event: Event) => boolean };
+			handleDOMEvents: {
+				pointerdown: (view: unknown, event: Event) => boolean;
+				pointerup: (view: unknown, event: Event) => boolean;
+			};
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
 		const link = document.createElement('a');
 		link.setAttribute('href', 'https://example.com');
 		deps.containerEl?.appendChild(link);
+		props.handleDOMEvents.pointerdown({}, {} as Event);
 		props.handleDOMEvents.pointerup({}, {
 			pointerType: 'touch',
 			target: link,
 			preventDefault: vi.fn()
 		} as unknown as Event);
-		// Microtask fallback: some webviews send no click at all.
 		await Promise.resolve();
+		// A mouse click on the SAME link later: its own `pointerdown` is what
+		// releases the stale slot, so the click dispatches normally instead of
+		// being swallowed by a guard that outlived its gesture.
+		props.handleDOMEvents.pointerdown({}, {} as Event);
 		const later = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
 		expect(props.handleClick({}, {}, later)).toBe(false);
 	});

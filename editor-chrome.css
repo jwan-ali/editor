@@ -576,8 +576,7 @@ button.ed-linkcard-act.ed-danger {
 		flex-wrap: wrap;
 		overflow-x: visible;
 	}
-	.tiptap-wrap .ed-tb .ed-sep,
-	.tiptap-wrap .ed-tb .ed-sep--tight {
+	.tiptap-wrap .ed-tb .ed-sep {
 		display: none;
 	}
 }

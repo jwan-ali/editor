@@ -562,14 +562,16 @@ Object.setPrototypeOf(contextMenuRegistry, null);
  * on the one path the module documents as "the only things that run on every
  * keystroke".
  *
- * There are THREE inputs, and the third is the one a key built from arguments
- * misses: the answer is read out of `contextMenuRegistry`, which
- * `registerContextAction` mutates at RUNTIME. A host that overrides `editLink`
- * or `open` after a bubble has already rendered once got the pre-registration
- * array back from this cache — and then `runMenuAction`'s identity check failed
- * and ran the STALE `action.run`, so the override was not merely not rendered,
- * it was unreachable. Hence {@link registryVersion} in the key and
- * {@link writeRegistryEntry} as the only writer.
+ * There are FOUR inputs, and two of them are the ones a key built from
+ * arguments misses. The third: the answer is read out of `contextMenuRegistry`,
+ * which `registerContextAction` mutates at RUNTIME. A host that overrides
+ * `editLink` or `open` after a bubble has already rendered once got the
+ * pre-registration array back from this cache — and then `runMenuAction`'s
+ * identity check failed and ran the STALE `action.run`, so the override was not
+ * merely not rendered, it was unreachable. Hence {@link registryVersion} in the
+ * key and {@link writeRegistryEntry} as the only writer. The fourth:
+ * `menus[type][mode]`, whose CONTENTS the outer key covered only by identity.
+ * Hence {@link sameIdList} against a stored copy.
  *
  * `menus` is the outer key, compared by IDENTITY — the only correct comparison
  * for a host config object, and no deep compare. A `WeakMap` rather than a flat
@@ -599,8 +601,29 @@ export function resolveMenuActionsMemo(
 		memoByMenus.set(menus, byTarget);
 	}
 	const key = `${type}:${isReadonly}`;
+	// **The key covers the list's CONTENTS, not just the container's identity.**
+	// `resolveMenuActions` reads `menus[type][mode]`, and a host config whose
+	// object is stable while that array is mutated in place — `push` an action
+	// when a feature is enabled, the ordinary way to do it from plain JS — got
+	// a permanently stale array back. That is the §18 shape again: the key
+	// covered every input the function took as a parameter and missed the one it
+	// read out of the object behind them. `editorMenus` itself is safe only
+	// because `deepFreeze` seals the arrays by aliasing; a host config gets no
+	// such treatment and `types.ts` documents `menus` as a live swappable prop.
+	//
+	// Compared element-wise against a stored COPY rather than by identity,
+	// because an in-place mutation keeps the identity — and rather than by a
+	// string fingerprint, because joining allocates on the keystroke path this
+	// cache exists to protect. The list is a handful of ids, so the walk is
+	// cheaper than the ~10 registry lookups it guards.
+	const sourceIds = configuredIdList(
+		menus[type] as MenuSectionConfig | undefined,
+		isReadonly ? 'readonly' : 'edit'
+	);
 	const hit = byTarget.get(key);
-	if (hit && hit.version === registryVersion) return hit.actions;
+	if (hit && hit.version === registryVersion && sameIdList(hit.sourceIds, sourceIds)) {
+		return hit.actions;
+	}
 	// FROZEN before it enters the cache. The memo hands the SAME array to every
 	// caller for a given `(menus, type, isReadonly)`, and `ContextBubble.svelte`
 	// binds the result straight into a `$derived` — so a consumer that sorted or
@@ -612,10 +635,31 @@ export function resolveMenuActionsMemo(
 	const actions = Object.freeze(
 		resolveMenuActions(type, isReadonly, menus).map((a) => Object.freeze(a))
 	);
-	byTarget.set(key, { version: registryVersion, actions });
+	byTarget.set(key, {
+		version: registryVersion,
+		sourceIds: sourceIds ? [...sourceIds] : null,
+		actions
+	});
 	return actions;
 }
-type RegistryMemoEntry = { version: number; actions: readonly ContextMenuAction[] };
+
+/** Element-wise equality over two id lists, with `null` meaning "no list
+ * configured". Short-circuits on identity first, which is the only case the
+ * built-in frozen config can take. */
+function sameIdList(a: readonly string[] | null, b: readonly string[] | null): boolean {
+	if (a === b) return true;
+	if (!a || !b || a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
+type RegistryMemoEntry = {
+	version: number;
+	/** A COPY of the configured list this entry was resolved from — the host
+	 * keeps mutating the original, so the entry cannot hold a reference to it. */
+	sourceIds: readonly string[] | null;
+	actions: readonly ContextMenuAction[];
+};
 const memoByMenus = new WeakMap<EditorMenusConfig, Map<string, RegistryMemoEntry>>();
 
 /** Bumped by every {@link writeRegistryEntry}, so {@link resolveMenuActionsMemo}
@@ -664,12 +708,37 @@ export function sectionActionIds(
 	type: MenuTargetType
 ): readonly string[] | null {
 	if (!section) return null;
-	const ids = section[mode] as readonly string[] | undefined;
-	if (!Array.isArray(ids)) {
+	const ids = configuredIdList(section, mode);
+	if (!ids) {
 		warnOnce(`missing-list:${type}.${mode}`, missingContextMenuWarning('list', type, mode));
 		return null;
 	}
 	return uniqueActionIds(ids);
+}
+
+/**
+ * The RAW configured id list for `mode`, or `null` when `section` is absent or
+ * the list is not an array.
+ *
+ * **This is the ONE place that knows which key holds the list**, and it exists
+ * because {@link resolveMenuActionsMemo} has to read that key to build its cache
+ * key. `resolveMenuActions` reads it too, indirectly through
+ * {@link sectionActionIds}. A second spelling of "where do the ids live" is how
+ * the memo's key came to cover the container's IDENTITY and not the container's
+ * CONTENTS — the defect this audit lesson §18 records for this very function's
+ * predecessor, reached from the other direction.
+ *
+ * Raw, not deduplicated: the memo fingerprints what the HOST can mutate, which
+ * is the list itself. `uniqueActionIds` normalises it for the resolvers. Both
+ * readers are in this file, so it is NOT exported — a name on the barrel is a
+ * second way to spell an answer, and `sectionActionIds` is the public one.
+ */
+function configuredIdList(
+	section: MenuSectionConfig | undefined,
+	mode: 'edit' | 'readonly'
+): readonly string[] | null {
+	const ids = section?.[mode] as readonly string[] | undefined;
+	return Array.isArray(ids) ? ids : null;
 }
 
 /**
@@ -925,7 +994,17 @@ export function resetWarnOnceLedger(): void {
  * decline, and only a fault should be logged.
  */
 export function contextActionFailedMessage(id: string): string {
-	return `Editor: context action "${id}" failed.`;
+	// **NO `Editor:` prefix**, and that is load-bearing since the reports moved to
+	// `state/defer.ts`'s `reportDegradation`, which adds it. The prefix used to be
+	// here because every caller wrote `console.error(contextActionFailedMessage(id),
+	// error)` directly; routing them through the seam left the string carrying a
+	// prefix the seam supplies, and every report became "Editor: Editor: …".
+	//
+	// **The prefix is part of the SEAM's contract, not this message's.** It is the
+	// `defer.ts` header's job ("Every swallowed `catch` needs a named benign
+	// cause"), and a future fourth reporter that forgets to add it is a different
+	// bug from this one; `surface.test.ts`'s swallow fence reads the seam.
+	return `context action "${id}" failed.`;
 }
 
 /**

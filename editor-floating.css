@@ -927,7 +927,15 @@ button.ed-linkcard-act:hover {
 	/* Sub-24px chrome that stays small on desktop: meet the 24px target on touch.
 	   `button.ed-clear` (the palette's "None" row) and `.ed-form-open` (the link
 	   form's Open control) were both missing from this list, so those two stayed
-	   under 24px on a phone while every sibling around them grew.
+	   under 24px on a phone while every sibling around them grew — the "two sites
+	   did not move together" shape, twice.
+	   The two `ed-btn--*` entries are the FIND BAR's six buttons (stepper, close,
+	   replace, replace-all, and the two flag toggles). They were missing too, and
+	   the visible symptom is narrower than a target-size failure: `.ed-in` below
+	   grows the bar's INPUTS to 2rem while these stayed at 1.7rem, in the one panel
+	   whose entire layout premise is "all three rows are the same height" (see
+	   `.ed-findbox`'s row rules above). Both still clear 24px, so this is a
+	   consistency repair rather than an a11y one — which is exactly why it survived.
 	   `.ed-form-open` is listed BARE: it is the one control here that is not a
 	   <button> — LinkForm.svelte renders it as an <a> — so a `button.` prefix
 	   would make the rule inert. It already clears the bar via the shared
@@ -937,6 +945,8 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap button.ed-cmb,
 	.tiptap-wrap button.ed-linkcard-act,
 	.tiptap-wrap button.ed-clear,
+	.tiptap-wrap button.ed-btn--icon,
+	.tiptap-wrap button.ed-btn--find,
 	.tiptap-wrap .ed-form-open {
 		min-width: var(--ed-ctl-panel);
 		min-height: var(--ed-ctl-panel);

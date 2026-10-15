@@ -786,6 +786,15 @@ export function createFindState(opts: {
 		// merely displaced and can come back); `destroy` is the one that ends
 		// the store, so it forgets all of them.
 		//
+		// It deliberately does NOT delegate to `afterClosed`, and the two being
+		// different is now load-bearing rather than incidental: `afterClosed` is
+		// latch-guarded, so calling it from inside `latch.close()` would refuse
+		// and skip the reset entirely. The wider set below IS the superset, and
+		// the fields `afterClosed` also touches are a strict subset of it — so
+		// nothing is lost by writing them out, and the one thing `afterClosed`
+		// does that this does not is `refocusIfSlotFree`, which is exactly what a
+		// teardown must not schedule.
+		//
 		// `findReplaceOpen` is deliberately NOT reset. It is COMPONENT-owned —
 		// nothing in this factory writes it, `FindPanel` is its only writer — and
 		// its accessor docstring already records that it outlives every mount of
@@ -876,10 +885,27 @@ export function createFindState(opts: {
 	// the editor never yanks focus off a host control. Counters
 	// reset so a reopened bar never flashes stale counts.
 	function afterClosed() {
-		// Not latch-guarded, and that is correct: `afterClosed` is what a CLOSE
-		// runs, and `destroy()` calls into the same cleanup from inside the
-		// latch's own `close()`. `openEpoch` is the guard for this function, and
-		// the entry points above already refuse.
+		// **LATCH-guarded, and the latch is the right instrument here.** This is
+		// the panel's close HOOK — an entry point — not a continuation, so an
+		// epoch (which invalidates outstanding tickets and does nothing to the
+		// methods) would be the wrong tool; that distinction is §27.
+		//
+		// It needs the guard because `destroy()` does NOT call into this cleanup.
+		// It hand-writes a LARGER reset instead, and it never calls
+		// `refocusIfSlotFree` — so the two teardown paths are genuinely different,
+		// which is also why the version of this comment that claimed `destroy()`
+		// "calls into the same cleanup from inside the latch's own `close()`" was
+		// simply false.
+		//
+		// Reachable in production: `Editor.svelte`'s shell destroys `find` BEFORE
+		// `panel`, so `panel.destroy()` runs this hook against an already-dead
+		// store — rewriting five fields that `destroy()` had just set (inert,
+		// which is why no test saw it) and queueing a caret reclaim mid-teardown.
+		// Invisible in-repo by an accident of ORDER, because the editor is
+		// destroyed before the shell and the reclaim finds nothing live. A host
+		// owning the tiptap instance through the `internals` seam and calling
+		// `shell.destroy()` against a live editor does not get that accident.
+		if (!latch.guard()) return;
 		openEpoch++;
 		// `cancel`, not `destroy`: the bar can be reopened, and the coalescer
 		// must survive that (see the note at its declaration).

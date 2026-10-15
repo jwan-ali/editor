@@ -843,3 +843,77 @@ describe('upload failure logging', () => {
 		if (!import.meta.env.DEV) expect(warn).not.toHaveBeenCalled();
 	});
 });
+
+describe('the upload ceiling covers the HOST transport, not only the built-in one', () => {
+	// `uploadAndInsertImage` takes an ARBITRARY host callback, and
+	// `Editor.svelte` PREFERS a host `uploadImage` over `uploadImageFile` whenever
+	// one is passed. The MIME and size checks lived inside `uploadImageFile`, so a
+	// host using the documented extension point silently opted out of both — and
+	// the result URL is still validated, which is why the defect reads as harmless:
+	// what was unbounded was the REQUEST.
+	// Enough of an editor that `uploadAndInsertImage` runs to the transport: the
+	// caret read, the transaction listener pair and the chain. What happens after
+	// the upload is not what these cases assert.
+	const editor = () =>
+		({
+			isDestroyed: false,
+			state: { selection: { from: 1 }, doc: { content: { size: 10 } } },
+			on: vi.fn(),
+			off: vi.fn(),
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => true }) }) })
+		}) as never;
+	const file = (type: string, size: number) => ({ type, size }) as File;
+	const ok = () => ({ url: 'https://example.test/x.png' });
+
+	it('refuses an over-ceiling file before the host callback is reached', async () => {
+		const upload = vi.fn(async () => ok());
+		const onError = vi.fn();
+		await expect(
+			uploadAndInsertImage(editor(), file('image/png', 8 * 1024 * 1024), upload, onError)
+		).resolves.toBe(false);
+		expect(upload, 'the host transport must not be called').not.toHaveBeenCalled();
+		expect(onError).toHaveBeenCalledWith(expect.stringContaining('5 MB'));
+	});
+
+	it('refuses a type outside the shared allow-list', async () => {
+		// `image/gif` and `image/svg+xml` are the two the original deny-list named;
+		// `image/avif` is the one it let through to a generic 415 from the server.
+		for (const type of ['image/gif', 'image/svg+xml', 'image/avif', 'text/plain']) {
+			const upload = vi.fn(async () => ok());
+			const onError = vi.fn();
+			await expect(uploadAndInsertImage(editor(), file(type, 1024), upload, onError)).resolves.toBe(
+				false
+			);
+			expect(upload, type).not.toHaveBeenCalled();
+			expect(onError, type).toHaveBeenCalled();
+		}
+	});
+
+	it('passes an acceptable file through to the host callback', async () => {
+		// The accept direction (§3): a real png under the ceiling still uploads, so
+		// the gate cannot be satisfied by refusing everything.
+		//
+		// Asserted on the CALLBACK running and nothing being refused, not on the
+		// return value: that depends on the insert succeeding, which is a different
+		// question with its own tests, and a bare double has no `state.selection`
+		// for the caret read. §16 — assert what the property under test is.
+		const upload = vi.fn(async () => ok());
+		const onError = vi.fn();
+		await uploadAndInsertImage(editor(), file('image/png', 1024), upload, onError);
+		expect(upload, 'the host transport ran').toHaveBeenCalledTimes(1);
+		// The refusal messages are the GATE's output, so asserting none of them is
+		// the gate passing — without claiming the whole upload succeeded, which
+		// depends on an insert this bare double does not model (§16).
+		const refusals = onError.mock.calls.map(([m]) => String(m));
+		expect(
+			refusals.some((m) => /too large|5 MB|unsupported|not an image|SVG/i.test(m)),
+			`no ceiling refusal, got: ${refusals.join(' | ')}`
+		).toBe(false);
+	});
+
+	it('accepts an empty MIME, which some OS/browser combos send for real images', async () => {
+		const upload = vi.fn(async () => ok());
+		await uploadAndInsertImage(editor(), file('', 1024), upload, vi.fn());
+		expect(upload, 'an empty type still defers to the server, as before').toHaveBeenCalledTimes(1);
+	});
+});

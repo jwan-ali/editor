@@ -6,6 +6,9 @@ import type { Fragment, Slice } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
+// The shared render-side gate for `codeBlock.language` — its own module because
+// the DOCX export needs it too and must not pull `lowlight` in to get it.
+import { withGatedCodeLanguage } from './code-block-language';
 import {
 	buildLanguageOptions,
 	compareLanguageLabels,
@@ -39,7 +42,7 @@ import {
 	getViewport,
 	scrollItemIntoContainer
 } from './placement';
-import { MAX_CONTENT_WALK_DEPTH, SAFE_CODE_LANGUAGE_RE } from './safe-content';
+import { MAX_CONTENT_WALK_DEPTH, safeCodeLanguage } from './safe-content';
 
 // highlight.js grammars — `common` (~35 grammars) ships synchronously with
 // the code-block chunk; the few ops-y grammars missing from it are loaded
@@ -62,11 +65,31 @@ export const lowlight = createLowlight(common);
 
 let extrasRegistered = false;
 let extrasPromise: Promise<void> | null = null;
-const warmingEditors = new WeakSet<Editor>();
+/**
+ * Editors with an extra-grammar load in flight, stamped with the {@link
+ * grammarEpoch} they were pinned at.
+ *
+ * **A `WeakMap` of epochs rather than a `WeakSet` of presence**, and the reason is
+ * `resetGrammarMemo`. A `WeakSet` cannot be cleared, so a reset could not release
+ * an editor left behind by a FAILED load — and because the entry guard's first
+ * term (`extrasRegistered`) becomes false after a reset, it fell through to the
+ * second and stayed pinned for the editor's lifetime. Stamping each entry with
+ * the epoch makes "pinned" a comparison the reset invalidates precisely, and it
+ * self-heals: the next attempt stamps the new epoch and the stale entry is
+ * unreachable.
+ *
+ * A side-channel boolean ("a reset happened") was the first shape and it was
+ * wrong in the other direction — it can only be set, never cleared, so it
+ * disabled the guard for good rather than for one reset.
+ */
+const warmingEditors = new WeakMap<Editor, number>();
+
+/** Bumped only by {@link resetGrammarMemo}. See `warmingEditors`. */
+let grammarEpoch = 0;
 /**
  * Editors that asked for the extra grammars and are owed a repaint.
  *
- * **Why a set, when `warmingEditors` right above is a `WeakSet`.** `warmingEditors`
+ * **Why a set, when `warmingEditors` right above is a `WeakMap`.** `warmingEditors`
  * answers "is an import in flight for this editor" — a question about the FUTURE,
  * and a `WeakSet` is right because the answer stops mattering the moment the
  * editor dies. This one answers "is this editor's DOCUMENT currently
@@ -119,10 +142,25 @@ let languageSetVersion = 0;
  * Deliberately NOT re-exported from `index.ts`: a host calling it would
  * un-register the module's grammars and re-issue three dynamic imports on the
  * next code block, with no production reason to want that.
+ *
+ * **It resets ALL FIVE module singletons, not the three it started with.**
+ * `warmingEditors` and `repaintOwed` are the same kind of thing: module-level
+ * state with one writer each, whose value is only ever "the load has not
+ * succeeded yet". Leaving them out meant a reset left an editor from a FAILED
+ * load permanently pinned at `warmingEditors.has(editor)` — the entry guard's
+ * first term is false after a reset, so it falls to the second, which is still
+ * true — and an editor still in `repaintOwed` whose repaint nobody would drain.
+ * The three that were reset were the three that had been observed; a partial
+ * reset is worse than none, because it looks like it worked.
  */
 export function resetGrammarMemo(): void {
 	extrasRegistered = false;
 	extrasPromise = null;
+	// No iteration and no clearing: bumping the epoch invalidates every existing
+	// stamp at once, which is the one thing a per-editor collection cannot do for
+	// itself and is strictly less error-prone than a side-channel flag.
+	grammarEpoch++;
+	repaintOwed.clear();
 	languageSetVersion++;
 }
 
@@ -335,7 +373,10 @@ function fragmentHasCodeBlock(content: Fragment, depth: number): boolean {
  * is a seam; one that exists because nobody checked is not.
  */
 export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
-	if (extrasRegistered || warmingEditors.has(editor)) return;
+	// The epoch comparison, not a membership test: a reset must be able to
+	// release an editor left behind by a FAILED load, and a `WeakSet` of presence
+	// cannot express "pinned before the last reset". See `warmingEditors`.
+	if (extrasRegistered || warmingEditors.get(editor) === grammarEpoch) return;
 	// WHY THE STEP GATE. Without a `tr` this is the one-shot `onCreate` probe,
 	// and the full walk is right. From `onTransaction` it runs on EVERY
 	// keystroke, and the walk's early exit only fires for a document that HAS a
@@ -344,7 +385,7 @@ export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
 	// the transaction path. `appendTransaction` + a step inspection is O(steps)
 	// and exact: a `codeBlock` can only appear by a step that carries one.
 	if (tr ? !mayIntroduceCodeBlock(tr) : !hasCodeBlock(editor)) return;
-	warmingEditors.add(editor);
+	warmingEditors.set(editor, grammarEpoch);
 	// The debt is recorded BEFORE the import, so a load that resolves in the same
 	// tick still has someone to discharge. Registration repaints, not this
 	// caller — see `repaintOwed` for why a per-caller `.then` is the wrong shape.
@@ -750,9 +791,18 @@ export type CodeBlockNodeView = {
  * still a code block, `highlightAuto` still colours it, and the language menu
  * still opens on "auto". Dropping the attribute loses the label on the trigger,
  * which is the right price for not letting a stored string choose a class.
+ *
+ * **The gate itself lives in `safeCodeLanguage` (`safe-content.ts`) beside
+ * {@link SAFE_CODE_LANGUAGE_RE}**, because this class is only ONE of the three
+ * sinks that attribute reaches and the other two cannot call into this file: the
+ * markdown fence and the DOCX export's HTML both render without a node view. A
+ * predicate written here and consulted here is a predicate one sink uses and two
+ * do not, which is exactly how the two inherited `renderHTML` /
+ * `renderMarkdown` fields stayed ungated.
  */
 function languageClass(language: string): string {
-	return language && SAFE_CODE_LANGUAGE_RE.test(language) ? `language-${language}` : '';
+	const safe = safeCodeLanguage(language);
+	return safe ? `language-${safe}` : '';
 }
 
 export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNodeView {
@@ -1157,11 +1207,13 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	};
 }
 
-export const CodeBlockHighlight = CodeBlockLowlight.configure({
-	lowlight,
-	enableTabIndentation: true,
-	tabSize: 4
-}).extend({
+export const CodeBlockHighlight = withGatedCodeLanguage(
+	CodeBlockLowlight.configure({
+		lowlight,
+		enableTabIndentation: true,
+		tabSize: 4
+	})
+).extend({
 	onCreate() {
 		warmExtraGrammars(this.editor);
 	},

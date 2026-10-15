@@ -587,6 +587,28 @@ describe('context-menu state', () => {
 		expect(s.contextMenu?.type).toBe('link');
 	});
 
+	it('an action with no implementation declines instead of reporting success', () => {
+		// `run` is OPTIONAL in `ContextMenuAction`, and `registerContextAction`
+		// rejects a registry entry with no run/hook/palette — but a host `menus`
+		// config is plain JS that nothing type-checks, so this store is where the
+		// two meet.
+		//
+		// `action.run?.()` yielded `undefined`, and `settleActionResult` folds
+		// that as `raw !== false`, i.e. SUCCESS: the bubble closed as if the
+		// command had run, and `ContextBubble.runBubbleAction` took its `ok` arm.
+		const s = makeState({ getEditor: () => ({ chain: () => ({}) }) as never });
+		const el = document.createElement('a');
+		el.setAttribute('href', 'https://example.com');
+		s.openContextMenu('link', el);
+		expect(s.contextMenu).not.toBe(null);
+
+		const result = s.runMenuAction({ id: 'no-implementation', label: 'Does nothing' });
+		expect(result).toBe(false);
+		// Load-bearing: a "success" closes the bubble, so the assertion above
+		// alone could pass on a decline that still tore the menu down.
+		expect(s.contextMenu, 'a decline must not close the bubble').not.toBe(null);
+	});
+
 	it('closing the menu fires closeOrphanPalettes and resets the link form', () => {
 		const closeOrphanPalettes = vi.fn();
 		const s = makeState({ closeOrphanPalettes });

@@ -11,7 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import type { JSONContent } from '@tiptap/core';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { MAX_IMAGE_BYTES, oversizeMessage } from '../../constants';
 import { MAX_CONTENT_WALK_DEPTH, SAFE_DATA_IMAGE_RE, emptyDoc, isRecord } from '../../safe-content';
@@ -95,15 +95,44 @@ async function inlineLocalExportImages(
 				} else {
 					budget.probes++;
 					try {
-						const bytes = await readFile(resolve(uploadsDir, name));
-						const actualMime = exportImageMime(name, bytes);
-						cached =
-							actualMime && bytes.length <= MAX_IMAGE_BYTES
-								? {
-										src: `data:${actualMime};base64,${bytes.toString('base64')}`,
-										bytes: bytes.length
-									}
-								: null;
+						// `stat` BEFORE the read, for the same reason the probe
+						// budget above counts ATTEMPTS rather than embeddings (§19:
+						// when the property is "how much work did you do", count the
+						// work). `readFile` buffers the WHOLE file, so the
+						// `bytes.length <= MAX_IMAGE_BYTES` check that used to sit
+						// after it meant a multi-GB file in `static/uploads` — an
+						// operator-planted one, or one left over from before the
+						// upload endpoint capped writes — was fully resident before
+						// it could be rejected. It also gives the CACHE its bound,
+						// below.
+						const path = resolve(uploadsDir, name);
+						const { size } = await stat(path);
+						if (size > MAX_IMAGE_BYTES) {
+							cached = null;
+						} else if (budget.cacheBytes + size > MAX_DOCX_IMAGE_BYTES) {
+							// The cache is bounded in BYTES, not only in entries.
+							// `budget.bytes` advances only when an image is
+							// EMBEDDED, so it cannot bound what the cache HOLDS:
+							// a document that references 100 distinct names embeds
+							// at most 50 MB of them while all 100 stayed resident as
+							// base64 — about 667 MB with the current constants, and
+							// reachable from ~3 KB of JSON. Past the cap the name is
+							// not cached, which is the "caching a negative we will
+							// never read is the unbounded half" rule above applied
+							// to the POSITIVE half.
+							cached = null;
+						} else {
+							const bytes = await readFile(path);
+							const actualMime = exportImageMime(name, bytes);
+							cached =
+								actualMime && bytes.length <= MAX_IMAGE_BYTES
+									? {
+											src: `data:${actualMime};base64,${bytes.toString('base64')}`,
+											bytes: bytes.length
+										}
+									: null;
+							if (cached) budget.cacheBytes += cached.bytes;
+						}
 					} catch {
 						cached = null;
 					}
@@ -263,9 +292,15 @@ export const MAX_DOCX_EXPORT_BYTES = 100 * 1024 * 1024;
 type CachedExportImage = { src: string; bytes: number };
 
 type ExportImageBudget = {
-	/** Resolved or known-unavailable, keyed by upload name. Bounded by
-	 * `MAX_DOCX_IMAGES` — a name past the probe cap is never added. */
+	/** Resolved or known-unavailable, keyed by upload name. Bounded TWICE — by
+	 * `MAX_DOCX_IMAGES` entries and by `MAX_DOCX_IMAGE_BYTES` of resident bytes.
+	 * The entry bound alone is not a bound: the values are base64 strings, so
+	 * 100 of them at the per-image ceiling is several times the export's own
+	 * byte budget, held for the whole export. `cacheBytes` is the second half,
+	 * because `bytes` counts only what was EMBEDDED. */
 	cache: Map<string, CachedExportImage | null>;
+	/** Bytes of base64 held by `cache`, charged when an entry is added. */
+	cacheBytes: number;
 	/** Distinct names READ from disk this export. Advances on ATTEMPT, which is
 	 * what bounds the I/O; `count` below advances on SUCCESS, which is what
 	 * bounds the embedded bytes. Two counters because those are two questions. */
@@ -282,7 +317,7 @@ export async function pageContentToDocx(
 	const doc = await inlineLocalExportImages(
 		sanitizeExportImages(safeParseContent(content)),
 		uploadsDir,
-		{ cache: new Map(), probes: 0, count: 0, bytes: 0 }
+		{ cache: new Map(), cacheBytes: 0, probes: 0, count: 0, bytes: 0 }
 	);
 
 	const html = await docToHtml(doc);
@@ -321,28 +356,32 @@ export async function pageContentToDocx(
 }
 
 async function docToHtml(doc: JSONContent): Promise<string> {
-	// The renderer and the extension set are loaded OUTSIDE the try on
-	// purpose. A chunk-load failure here (stale deploy, offline CDN, version
-	// skew) is not "malformed content" — swallowing it would return a valid,
-	// empty-looking .docx with a 200 and lose the whole page silently. Let it
-	// reject so the route surfaces a real failure; only a genuine render error
-	// on a valid tree degrades to an empty paragraph.
+	// **Nothing here is caught.** This used to degrade a render failure to
+	// `'<p></p>'`, and the comment above that catch argued it was safe because
+	// it fires only for "a genuine render error on a valid tree".
+	//
+	// **That distinction is not available at this point** — the catch has no way
+	// to know the tree was valid, because failing to render IS the evidence that
+	// it was not, and `hasSafeContentAttributes` (the module's stored-content
+	// gate) is never called on this path at all. So the catch could swallow a
+	// chunk-load failure from `@tiptap/html` or from the ~9 dynamic imports
+	// `createExportExtensions()` performs, a `renderHTML` override's throw, and a
+	// genuinely corrupt document, all as "<p></p>".
+	//
+	// Every one of those produced a VALID, CONTENT-FREE `.docx` at HTTP 200 and
+	// lost a whole article without a word — which is the outcome this function's
+	// own header says it exists to prevent, and which this module has now been
+	// bitten by three times (see docs/details/editor-audit-lessons.md §11). The
+	// cost of letting it reject is that one bad document cannot be exported at
+	// all, which is visible, retryable and reported; the cost of swallowing it is
+	// an admin downloading a file with nothing in it and never knowing.
+	//
+	// An EMPTY page is still exported as an empty paragraph — that is the
+	// caller's `html || '<p></p>'`, below, and it is not a failure.
 	const [{ generateHTML }, { createExportExtensions }] = await Promise.all([
 		import('@tiptap/html'),
 		import('../../extensions')
 	]);
-	// …and the extension SET with them. `createExportExtensions()` performs ~9
-	// more dynamic imports of its own, so awaiting it inside the try made the
-	// hoisting above a half-measure: a chunk-load failure there was caught by
-	// the "genuine render error on a valid tree" handler and degraded to
-	// `<p></p>` — a valid, empty .docx with a 200, for a whole page, with the
-	// log line blaming the stored content. The comment's stated intent is only
-	// true once BOTH loads are out; this is that line.
 	const extensions = await createExportExtensions();
-	try {
-		return generateHTML(doc, extensions);
-	} catch (error) {
-		console.warn('Editor: stored content could not be rendered for DOCX export.', error);
-		return '<p></p>';
-	}
+	return generateHTML(doc, extensions);
 }

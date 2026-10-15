@@ -353,6 +353,24 @@ describe('escapeToClose', () => {
 		expect(close).not.toHaveBeenCalled();
 	});
 
+	it('does not close mid-composition, and does not stop the key reaching the IME', () => {
+		// Every control this is bound to is a real `<input>` (the find bar's
+		// term field, the link form's text and URL fields). Escape is the IME's
+		// cancel-candidate key, so closing here discards a half-typed word —
+		// and `stopPropagation` would stop the composition being cancelled too.
+		const close = vi.fn();
+		const handler = escapeToClose(close);
+		const e = new KeyboardEvent('keydown', {
+			key: 'Escape',
+			cancelable: true,
+			bubbles: true,
+			isComposing: true
+		});
+		handler(e);
+		expect(close).not.toHaveBeenCalled();
+		expect(e.cancelBubble).toBe(false);
+	});
+
 	it('reads the thunk at press time, so a swapped callback is honoured', () => {
 		let current = vi.fn();
 		const handler = escapeToClose(() => current());

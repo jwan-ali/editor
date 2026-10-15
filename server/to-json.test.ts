@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MAX_MARKDOWN_BYTES, markdownToPageContent } from './to-json';
 
 describe('markdownToPageContent', () => {
@@ -367,6 +367,46 @@ describe('a block hoisted out of a list item', () => {
  * depth 3,281).
  */
 describe('markdownToPageContent refuses pathological nesting', () => {
+	it('does not blame DEPTH for a failure that is not a stack overflow', async () => {
+		// The catch around `manager.parse` asserted "it is nested too deeply" for
+		// EVERY failure. `marked`'s recursion is one of several things that throws
+		// there — a `@tiptap/markdown` parser fault, an extension's
+		// `parseMarkdown` throwing, a plain `TypeError` — so the WordPress
+		// importer's per-post log and the `.docx` route's 400 both reported a
+		// false root cause. `cause` was preserved, so the original was never lost;
+		// the MESSAGE was the guess.
+		//
+		// An extension whose `parseMarkdown` throws is the realistic non-`RangeError`
+		// case, and the only way to produce one here without a hand-built parser
+		// stub. The dynamic import is load-bearing: `to-json.ts` memoizes its
+		// `MarkdownManager`, and the top-of-file static import means a `vi.doMock`
+		// applied afterwards would be ignored (§2 — the fixture has to build the
+		// shape production has).
+		vi.resetModules();
+		vi.doMock('@tiptap/markdown', async (importOriginal) => {
+			const actual = await importOriginal<typeof import('@tiptap/markdown')>();
+			// Subclass, so registration and the lexer are the REAL ones and the only
+			// difference is the throw. A stub class would drop `registerExtension`,
+			// every node type would fail to resolve, and the test would pass on the
+			// wrong error — §16: ask what the production dependency does.
+			class ParseExplodes extends actual.MarkdownManager {
+				override parse(): never {
+					throw new TypeError('extension hook exploded');
+				}
+			}
+			return { ...actual, MarkdownManager: ParseExplodes };
+		});
+		try {
+			const { markdownToPageContent: mocked } = await import('./to-json');
+			await expect(mocked('# hello')).rejects.toThrow(/could not be parsed \(TypeError\)/i);
+			// The specific claim is only for the case it is true of.
+			await expect(mocked('# hello')).rejects.not.toThrow(/nested too deeply/);
+		} finally {
+			vi.doUnmock('@tiptap/markdown');
+			vi.resetModules();
+		}
+	});
+
 	it('rejects 3000 nested blockquotes instead of overflowing the stack', async () => {
 		// No `expect(...).rejects` shape that would also pass on ANY error: the
 		// message is the assertion, because "it threw" was already true before.

@@ -114,11 +114,15 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	});
 
 	const tooltip = createTooltipState({ getRootEl: opts.getWrapEl });
-	// Scoped closer — see `createTableGridState`'s parameter note.
+	// Scoped closer AND a scoped trigger — see `createTableGridState`'s parameter
+	// notes. The trigger's scope is the half that is easy to miss: the closer
+	// refuses when the slot has moved on, but `handleEscape` focuses the trigger
+	// it is handed unconditionally, so an unscoped getter would move focus onto
+	// whichever panel replaced this one.
 	const tableGrid = createTableGridState(
 		getEditor,
 		() => panel.closeIfMenu('table'),
-		() => panel.openTriggerEl
+		() => (panel.openMenu === 'table' ? panel.openTriggerEl : null)
 	);
 
 	// Re-opening the grid starts with a fresh hover: the hover survives the

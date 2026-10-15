@@ -735,10 +735,12 @@ export function pointerToCell(
  * environment with no `elementFromPoint` (jsdom, where tests stub per-cell
  * rects rather than layout; internal, use `pointerToCell`).
  *
- * The per-row `occupied` set is computed ONCE per row and threaded through
- * every cell in it. Calling `logicalColumnIndex` per cell instead made this
- * O(rows² × cells²) — each call re-walked every prior row and re-copied
- * `table.rows` — and this runs on every window `pointermove` over the table. */
+ * Both quadratic factors are out. The per-row `occupied` set is computed ONCE
+ * per row and threaded through every cell in it, and the logical column is
+ * accumulated in the same walk rather than re-derived per candidate cell — so
+ * calling `logicalColumnIndex` per cell (which re-walked every prior row,
+ * re-copied `table.rows`, AND re-walked `row.cells` from index 0) made this
+ * O(rows² × cells²) on every window `pointermove` over the table. */
 function pointerToCellByScan(
 	tableEl: HTMLTableElement,
 	clientX: number,
@@ -756,11 +758,21 @@ function pointerToCellByScan(
 		if (clientY < r.top || clientY > r.bottom) continue;
 		// Also out of the cell loop — the expensive part of the span math.
 		const occupied = spanned ? occupiedColumnsBeforeRow(tableEl, tr, rowIdx) : EMPTY_OCCUPIED;
+		// The logical column is ACCUMULATED as the loop goes, not asked for per
+		// hit. `logicalColumnIndexWith(occupied, tr, cell)` re-walked `row.cells`
+		// from index 0 looking for the cell the loop had just handed it, so the
+		// LAST cell of a thirty-column row cost 465 iterations where 30 would do.
+		// Hoisting `occupied` above removed the `rows²`; this removes the
+		// `cells²`, which is the half that was left.
+		let column = 0;
 		for (const cell of tr.cells) {
+			while (occupied.has(column)) column++;
+			const logicalColumn = column + 1; // 1-BASED, as `logicalColumnIndex` is
 			const c = cell.getBoundingClientRect();
 			if (clientX >= c.left && clientX <= c.right) {
-				return { row: rowIdx + 1, col: logicalColumnIndexWith(occupied, tr, cell), rect: c };
+				return { row: rowIdx + 1, col: logicalColumn, rect: c };
 			}
+			column += cell.colSpan || 1;
 		}
 	}
 	return null;

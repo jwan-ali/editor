@@ -447,6 +447,53 @@ function uploadImageFileViaXhr(
 	});
 }
 
+/**
+ * The client-side upload ceiling: the refusal message for `file`, or `null` when
+ * it is acceptable.
+ *
+ * **ONE gate, above the transport split, so it covers every transport.**
+ *
+ * These checks used to live inside `uploadImageFile`, which is the built-in
+ * `fetch`/XHR path — so they covered that path and nothing else.
+ * `uploadAndInsertImage` takes an ARBITRARY host callback, and `Editor.svelte`
+ * prefers the host's `uploadImage` over the built-in one whenever it is supplied:
+ * a host using the documented extension point therefore got no `MAX_IMAGE_BYTES`
+ * and no `SAFE_IMAGE_MIME_RE` check at all, and a 500 MB GIF went straight to
+ * their callback. The RESULT is still validated (`acceptedUploadUrl`), so this is
+ * not a hole in what the editor renders — it is an unbounded REQUEST.
+ *
+ * The result URL being validated is not a substitute: the request has already
+ * been made by then, which is the part that costs the host bandwidth, their
+ * storage and their quota.
+ *
+ * The checks themselves are unchanged:
+ *
+ * - Empty `file.type` is common on some OS/browser combos for legitimate images,
+ *   so it is accepted and the server sniffs; the client MIME check is UX-only
+ *   either way (MIME is attacker-controlled).
+ * - The allow-list is the SHARED one (`SAFE_IMAGE_MIME_RE`, the same
+ *   `png|jpe?g|webp` alternation `safe-content.ts` uses for stored inline images
+ *   and that `content.test.ts` pins against the server's `ACCEPTED_IMAGE_MIMES`),
+ *   not a local deny-list. It was a deny-list of svg + gif, which let
+ *   `image/bmp`, `image/avif`, `image/tiff` and `image/heic` past the client,
+ *   through a POST, and back as a generic 415 — three spellings of one allow-list
+ *   with the client's the odd one out.
+ * - `SVG_NOT_SUPPORTED_MESSAGE` stays reserved for SVG, which has its own
+ *   explanation to give the user.
+ *
+ * A host that genuinely needs a different ceiling overrides `MAX_IMAGE_BYTES` at
+ * their own transport; what they cannot do is bypass the check by accident,
+ * which is what a seam that only covered one of two paths made the default.
+ */
+export function uploadRefusalFor(file: File): string | null {
+	const mime = file.type.toLowerCase();
+	if (mime === 'image/svg+xml') return SVG_NOT_SUPPORTED_MESSAGE;
+	if (mime && !mime.startsWith('image/')) return NON_IMAGE_MESSAGE;
+	if (mime && !SAFE_IMAGE_MIME_RE.test(mime)) return UNSUPPORTED_IMAGE_MESSAGE;
+	if (file.size > MAX_IMAGE_BYTES) return imageTooLargeMessage(file.size);
+	return null;
+}
+
 /** Upload an image file and return the inserted URL or an error message.
  * `url` must be supplied by the host (no portable default). Passing an
  * empty string is treated as "not configured" by the editor's wrapper — this
@@ -464,24 +511,8 @@ export async function uploadImageFile(
 ): Promise<UploadResult> {
 	if (signal?.aborted) return { error: '' };
 	if (!uploadUrl) return { error: UPLOAD_NOT_CONFIGURED_MESSAGE };
-	// Empty `file.type` is common on some OS/browser combos for legitimate
-	// images — accept it and let the server sniff; the client check is UX-only
-	// (MIME is attacker-controlled either way).
-	//
-	// The gate is the SHARED allow-list (`SAFE_IMAGE_MIME_RE`, the same
-	// `png|jpe?g|webp` alternation `safe-content.ts` uses for stored inline
-	// images and that `content.test.ts` pins against the server's
-	// `ACCEPTED_IMAGE_MIMES`), not a local deny-list. It was a deny-list of
-	// svg + gif, which let `image/bmp`, `image/avif`, `image/tiff` and
-	// `image/heic` past the client, through a POST, and back as a generic 415
-	// — three spellings of one allow-list, with the client's the odd one out.
-	// `SVG_NOT_SUPPORTED_MESSAGE` stays reserved for SVG, which has its own
-	// explanation to give the user.
-	const mime = file.type.toLowerCase();
-	if (mime === 'image/svg+xml') return { error: SVG_NOT_SUPPORTED_MESSAGE };
-	if (mime && !mime.startsWith('image/')) return { error: NON_IMAGE_MESSAGE };
-	if (mime && !SAFE_IMAGE_MIME_RE.test(mime)) return { error: UNSUPPORTED_IMAGE_MESSAGE };
-	if (file.size > MAX_IMAGE_BYTES) return { error: imageTooLargeMessage(file.size) };
+	const refused = uploadRefusalFor(file);
+	if (refused) return { error: refused };
 	const requestController = new AbortController();
 	let timedOut = false;
 	const abortRequest = () => requestController.abort();
@@ -614,6 +645,19 @@ export async function uploadAndInsertImage(
 	onProgress?: (p: UploadProgress) => void
 ): Promise<boolean> {
 	if (signal?.aborted) return false;
+	// The ceiling, applied to the HOST's transport too. This is the half
+	// `uploadImageFile` could never cover: `upload` here is whatever the host
+	// supplied, and `Editor.svelte` PREFERS a host `uploadImage` over the
+	// built-in uploader whenever one is passed — so without this, using the
+	// documented extension point silently opted out of the size cap and the MIME
+	// allow-list entirely, and a 500 MB GIF went straight out. The result URL is
+	// still validated below; this bounds the REQUEST, which is the part that costs
+	// the host bandwidth, storage and quota.
+	const refused = uploadRefusalFor(file);
+	if (refused) {
+		onError(refused);
+		return false;
+	}
 	let insertAt: number | null = null;
 	try {
 		const from = editor.state.selection.from;

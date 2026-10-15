@@ -1133,3 +1133,50 @@ describe('handleDismissKeys / handleBubbleKeys ignore the typing guard for DISMI
 		expect(close).not.toHaveBeenCalled();
 	});
 });
+
+describe('IME composition owns the dismissal keys', () => {
+	// Escape cancels the candidate window in most input methods and Tab cycles
+	// candidates in several, so during a composition neither key means "close
+	// this". Every surface in the module closes on one or both, and every
+	// control `escapeToClose` is bound to is a real `<input>`.
+	//
+	// ProseMirror is no net here — its `editHandlers.keydown` opens with
+	// `inOrNearComposition(view)`, which is why the slash palette was always
+	// safe — so these are raw DOM listeners with the module's own guard.
+	function composing(key: string) {
+		return new KeyboardEvent('keydown', { key, cancelable: true, isComposing: true });
+	}
+
+	it('handleEscape declines and does not preventDefault', () => {
+		const close = vi.fn();
+		const trigger = document.createElement('button');
+		const e = composing('Escape');
+		expect(handleEscape(e, close, trigger)).toBe(false);
+		expect(close).not.toHaveBeenCalled();
+		expect(e.defaultPrevented).toBe(false);
+	});
+
+	it('handleDismissKeys declines Escape AND Tab mid-composition', () => {
+		const close = vi.fn();
+		for (const key of ['Escape', 'Tab']) {
+			expect(handleDismissKeys(composing(key), close)).toBe(false);
+		}
+		expect(close).not.toHaveBeenCalled();
+	});
+
+	it('the same keys still dismiss outside a composition', () => {
+		// The accept direction, or the guard could be "never dismiss" — audit
+		// lesson §3: a gate needs a test that a SAFE value PASSES.
+		const close = vi.fn();
+		expect(handleDismissKeys(new KeyboardEvent('keydown', { key: 'Escape' }), close)).toBe(true);
+		expect(handleDismissKeys(new KeyboardEvent('keydown', { key: 'Tab' }), close)).toBe(true);
+		expect(close).toHaveBeenCalledTimes(2);
+	});
+
+	it('handleMenuKeys declines Tab mid-composition', () => {
+		const close = vi.fn();
+		const opts = { close, container: null, trigger: null };
+		expect(handleMenuKeys(composing('Tab'), opts as never)).toBe(false);
+		expect(close).not.toHaveBeenCalled();
+	});
+});

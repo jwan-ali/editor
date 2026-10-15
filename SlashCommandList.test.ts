@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import SlashCommandList from './SlashCommandList.svelte';
+import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from './constants';
 import { slashCommands } from './slash-command.svelte';
 import type { SlashCommandPopupState } from './slash-command.svelte';
 import { blankSourceComments } from './fence-blank';
@@ -275,5 +276,74 @@ describe('the portalled rows carry their own font reset', () => {
 		expect(fontAt, 'font: inherit precedes font-size').toBeGreaterThan(-1);
 		expect(sizeAt, 'font-size is declared at all').toBeGreaterThan(-1);
 		expect(fontAt, 'font: inherit comes FIRST').toBeLessThan(sizeAt);
+	});
+});
+
+describe('a command description is not announced twice', () => {
+	// `role="menuitem"` on a `<button>` takes its accessible NAME from its
+	// contents — so the in-button `.sc-desc` span is already inside the name,
+	// and `aria-describedby` pointing at that same span announces it AGAIN. Every
+	// ordinary row spoke its description twice, on every visit.
+	//
+	// The uploading row was correct only because its explicit `aria-label`
+	// REPLACES name-from-content, which is the shape of the claim that made the
+	// duplication easy to miss: the one row the mechanism was needed for is the
+	// one that opted out of it.
+	//
+	// This reads the REAL rendered attributes rather than the source, so it also
+	// covers `class={…}` and any later change of spelling.
+	function mountUploading(uploading: boolean) {
+		const state = {
+			items: [
+				{ id: 'ed.text', title: 'Paragraph', description: 'Plain text block', command() {} },
+				{
+					id: 'ed.image',
+					title: 'Image',
+					description: 'Insert an image',
+					command() {}
+				}
+			],
+			selectedIndex: 0,
+			uploading,
+			onSelect: vi.fn()
+		} as unknown as SlashCommandPopupState;
+		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		return { instance, items: [...document.querySelectorAll<HTMLElement>('.sc-item')] };
+	}
+
+	it('hides the description span on ordinary rows', () => {
+		const { instance, items } = mountUploading(false);
+		try {
+			expect(items).toHaveLength(2);
+			for (const item of items) {
+				const desc = item.querySelector('.sc-desc');
+				expect(desc, 'every row renders a description span').not.toBeNull();
+				// The id the button points at MUST still resolve — that pairing is
+				// what the uploading row depends on.
+				expect(desc?.id).toBe(item.getAttribute('aria-describedby'));
+				expect(desc?.getAttribute('aria-hidden')).toBe('true');
+			}
+		} finally {
+			unmount(instance);
+		}
+	});
+
+	it('the uploading row keeps its description announced', () => {
+		// The non-vacuity half: hiding every row unconditionally would pass the
+		// test above and drop the upload progress message.
+		const { instance, items } = mountUploading(true);
+		try {
+			const image = items.find((el) =>
+				el.querySelector('.sc-desc')?.textContent?.includes('Uploading image')
+			);
+			expect(image, 'the Image row is the uploading one').toBeTruthy();
+			expect(image?.getAttribute('aria-label'), 'label replaces name-from-content').toBe(
+				UPLOADING_IMAGE_ROW_LABEL
+			);
+			expect(image?.querySelector('.sc-desc')?.getAttribute('aria-hidden')).toBeNull();
+			expect(image?.querySelector('.sc-desc')?.textContent).toBe(UPLOADING_IMAGE_MESSAGE);
+		} finally {
+			unmount(instance);
+		}
 	});
 });

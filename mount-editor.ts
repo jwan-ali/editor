@@ -22,7 +22,7 @@ import type { FindState } from './state/find.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
 import { callHostCallback, fireAndForget } from './state/defer';
 import { emptyDoc } from './safe-content';
-import { CONTENTEDITABLE_SELECTOR, TEXT_FIELD_SELECTOR } from './roving';
+import { CONTENTEDITABLE_SELECTOR, isComposing, TEXT_FIELD_SELECTOR } from './roving';
 import { liveEditor } from './panel-focus';
 import {
 	asElement,
@@ -351,8 +351,18 @@ function buildEditorOptions(
 	// tap would open the bubble AND follow the link, discarding unsaved
 	// edits (the exact outcome `openOnClick: 'whenNotEditable'` prevents).
 	// Set on the pointerup that opens the bubble, consumed by the click.
-	// The microtask is the safety net for a browser that never sends the
-	// click; if it lands first the behavior is no worse than before.
+	//
+	// **The slot is cleared by a NEW GESTURE, never by a timer.** An earlier
+	// shape reset it from a `queueMicrotask` in the `pointerup` listener, on
+	// the reasoning that a microtask is "soon enough". It is not: HTML
+	// performs a microtask checkpoint whenever the JS stack empties after a
+	// listener callback returns, and the compatibility `click` is a SEPARATE
+	// dispatch, so the reset always ran BEFORE `handleClick` and the guard was
+	// dead in every browser — the tap followed the link, which is the exact
+	// outcome the comment above claims to prevent. A `pointerdown` is the one
+	// signal that is (a) guaranteed to precede the click it invalidates and
+	// (b) independent of whether the browser puts the two dispatches in one
+	// task or two, which is not specified.
 	let touchBubbleEl: HTMLElement | null = null;
 	return {
 		element: containerEl,
@@ -368,6 +378,15 @@ function buildEditorOptions(
 		editorProps: {
 			attributes: editorAttributes,
 			handleDOMEvents: {
+				pointerdown: () => {
+					// A new gesture invalidates the previous tap's one-shot guard
+					// (see the `touchBubbleEl` declaration). This is also the ONLY
+					// thing that clears a guard whose click never arrived, so it
+					// doubles as the teardown for the pointercancel / element-removed
+					// cases a timer would otherwise have covered.
+					touchBubbleEl = null;
+					return false;
+				},
 				pointerup: (_view: unknown, event: Event) => {
 					if (readonly || (event as PointerEvent).pointerType !== 'touch') return false;
 					const target = pressBubbleTarget(event, deps, PRESS_IN_VIEW);
@@ -376,9 +395,6 @@ function buildEditorOptions(
 					// stops the navigation.
 					event.preventDefault();
 					touchBubbleEl = target.el;
-					queueMicrotask(() => {
-						if (touchBubbleEl === target.el) touchBubbleEl = null;
-					});
 					bubble.openContextMenu(target.type, target.el);
 					return true;
 				}
@@ -660,6 +676,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	}
 
 	function editorKeydown(e: KeyboardEvent) {
+		// An IME owns every keystroke while it is composing, including the ones
+		// below that call `preventDefault()`. This listener is on `document` (in
+		// readonly) or the wrapper, NOT on the ProseMirror view, so the
+		// `inOrNearComposition` early return upstream does not apply — and
+		// `inTextField()` is no substitute, because the editor's own
+		// `contenteditable` is deliberately exempt from it.
+		if (isComposing(e)) return;
 		const contextKey = e.key === 'ContextMenu' || e.key === 'F10';
 		if (contextKey) {
 			// ONE read, and the decision made against THAT. `getMenus` is a live

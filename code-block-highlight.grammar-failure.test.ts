@@ -2,6 +2,9 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { blankSourceComments } from './fence-blank';
 
 /**
  * The grammar-load FAILURE path, in its own file because it needs the three
@@ -284,5 +287,51 @@ describe('extra grammar load failure', () => {
 		// direct `ensureExtraGrammars`, which is deliberately not behind it.
 		await ensureExtraGrammars();
 		expect(lowlight.listLanguages()).toContain('nginx');
+	});
+});
+
+// The reset's own contract is a SHAPE claim, and this is the shape fence for it.
+//
+// A behavioural fence is not available, and saying why is part of the claim:
+// `warmExtraGrammars`' document work is reached through `awaitGrammarRegistration`
+// AND through `ensureExtraGrammars`, so the post-reset call count moves for
+// reasons a reset does not control — measured, not reasoned: with the epoch bump
+// removed the counter still advanced, because the fresh `ensureExtraGrammars()`
+// this test awaits walks on its own path. That is lesson §9's shape (an
+// unobservable property is better left unfenced than fenced wrongly) and §2's
+// (a fixture that cannot distinguish the two branches).
+//
+// So: assert the CONSTRUCT. `warmingEditors` is a `WeakMap` of epochs rather than
+// a `WeakSet` of presence because a `WeakSet` cannot be cleared — which is the
+// whole defect, stated as the thing a reader can check.
+describe('resetGrammarMemo releases a pinned editor, which a WeakSet cannot express', () => {
+	it('stamps each pin with the epoch rather than testing membership', async () => {
+		const source = blankSourceComments(
+			readFileSync(resolve(process.cwd(), 'src/lib/editor/code-block-highlight.ts'), 'utf8')
+		);
+		// A `WeakSet` of presence is unreleasable: `resetGrammarMemo` bumps
+		// nothing, so an editor left behind by a failed load stays pinned and,
+		// because `extrasRegistered` becomes false, the entry guard falls through
+		// to the membership term and pins it for the editor's lifetime.
+		expect(source).toMatch(/WeakMap<Editor, number>/);
+		expect(source).toMatch(/warmingEditors\.get\(editor\) === grammarEpoch/);
+		expect(source).toMatch(/warmingEditors\.set\(editor, grammarEpoch\)/);
+		// …and the reset is the one thing that moves the epoch.
+		expect(source).toMatch(/export function resetGrammarMemo[\s\S]*?grammarEpoch\+\+;/);
+		// The membership spelling must be gone: it is what a later edit would
+		// reach for without knowing a `WeakSet` cannot express "pinned before the
+		// last reset".
+		expect(source).not.toMatch(/warmingEditors\.has\(/);
+	});
+
+	it('clears the repaint debt too, so registration drains it rather than stranding it', async () => {
+		// `repaintOwed` is a strong `Set` precisely because it must outlive the
+		// request that created it; a reset that left an editor in it left a
+		// reference alive across the reset with no path to drain it.
+		const source = blankSourceComments(
+			readFileSync(resolve(process.cwd(), 'src/lib/editor/code-block-highlight.ts'), 'utf8')
+		);
+		const reset = /export function resetGrammarMemo\(\)[\s\S]*?\n\}/.exec(source)?.[0] ?? '';
+		expect(reset).toMatch(/repaintOwed\.clear\(\)/);
 	});
 });

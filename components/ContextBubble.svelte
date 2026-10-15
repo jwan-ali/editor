@@ -836,7 +836,22 @@
 	     the selection sits inside a table the configured table actions render
 	     here too. They are caret-scoped (act on the caret's row/column), so the
 	     registry dispatch needs no handle anchor. Edit mode only. -->
-	<div class="ed-row">
+	<!-- `role="none"`, and it is load-bearing rather than decorative.
+	     `BubbleShell` above is a `role="toolbar"`, and `.ed-row` is `display: flex`
+	     — a real box in the accessibility tree, not `display: contents` the way
+	     `.ed-tgrid-row` and `.ed-tbc-inner` are. Without `role="none"` the shape
+	     is `toolbar` → `generic` → `button`, and a generic element between a
+	     composite widget and its widgets interrupts composite-widget navigation:
+	     the row's buttons stop being enumerated as toolbar members, which is what
+	     TalkBack/VoiceOver toolbar mode and the JAWS virtual cursor rely on.
+
+	     `TableHandles.svelte` renders the SAME `BubbleButton`s as direct children
+	     of the same `BubbleShell`, so the two bubbles diverged on exactly the
+	     property `BubbleShell` was extracted to unify — the identical defect
+	     `Swatches.svelte` was found and fixed for, with `role="none"` at
+	     `editor-accessibility.md`'s "a fence that asserts each role is right is
+	     not a fence that the roles are correctly NESTED". -->
+	<div class="ed-row" role="none">
 		{#each rowActions as entry, i (entry.action.id)}
 			<!-- The separator BETWEEN the two groups, keyed on the index the
 			     table block starts at rather than written out before its own

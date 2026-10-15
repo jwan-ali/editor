@@ -9,6 +9,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { composedActiveElement, focusedChain, isDetached } from './menu-dom';
+import { isComposing } from './roving';
 import { fireAndForget } from './state/defer';
 
 export function focusPanelOnOpen(
@@ -221,6 +222,10 @@ export function deferDocumentRefocus(opts: {
 export function escapeToClose(close: () => void): (e: KeyboardEvent) => void {
 	return (e) => {
 		if (e.key !== 'Escape') return;
+		// Escape is the IME's cancel-candidate key, and every control this is
+		// bound to is a real `<input>`. Closing the form mid-composition throws
+		// away the word being typed — see `isComposing`.
+		if (isComposing(e)) return;
 		e.stopPropagation();
 		close();
 	};
