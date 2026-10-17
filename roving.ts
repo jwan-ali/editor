@@ -477,6 +477,20 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	//
 	// Escape and Tab are deliberately ABOVE this guard: both close the surface,
 	// and both still work with a null container, so they must not be refused.
+	// The AXIS test first, and the ordering is the point: on a `'vertical'`
+	// surface, ArrowLeft/ArrowRight are not this widget's keys, and collecting the
+	// whole rovable set for them — a `querySelectorAll`, an a4-predicate `filter`
+	// and an array spread, per keystroke — pays for a set that is then discarded
+	// three lines below. The mirror of the guard `handleMenuKeys` already has for
+	// the null container: "a keydown handler that swallows a key it did not act on
+	// takes it away from the browser", and a keydown that pays for work it never
+	// uses is the same waste from the other side.
+	//
+	// `Home`/`End` stay BELOW the collection because they genuinely act on the set
+	// (and on its emptiness — an empty surface must not preventDefault them).
+	const isArrow = e.key.startsWith('Arrow');
+	const dir = isArrow ? arrowAxis(e, opts.arrows) : null;
+	if (isArrow && dir === null) return false;
 	const set = collectRoveSet(opts.container ?? null, opts.itemSelector);
 	if (!set.items.length) return false;
 	if (e.key === 'Home' || e.key === 'End') {
@@ -484,7 +498,6 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 		roveFocusItems(set, null, e.key === 'Home' ? 1 : -1);
 		return true;
 	}
-	const dir = arrowAxis(e, opts.arrows);
 	if (dir === null) return false;
 	e.preventDefault();
 	// The origin is whichever candidate is actually one of the collected items —
@@ -529,6 +542,27 @@ export function handleBubbleKeys(
 		 * so arrows reach the URL it leads with; the action row takes the default.
 		 */
 		itemSelector?: string;
+		/**
+		 * Which arrows this surface CONSUMES. `docs/details/editor-keyboard.md`
+		 * states the rule as a section heading — "the axis a surface CONSUMES is
+		 * the axis it DECLARES" — and records the toolbar shipping exactly this
+		 * defect (all four arrows consumed, `aria-orientation="horizontal"`
+		 * declared) as the worked example that produced the fix there.
+		 *
+		 * It was HARDCODED to `'both'` here, so both bubbles repeated it: with
+		 * focus inside a `role="toolbar" aria-orientation="horizontal"` pill,
+		 * ArrowUp/ArrowDown were consumed and roved SIDEWAYS along a single-row
+		 * flex row — the inverse of the spatial mapping ARIA expects — and, being
+		 * consumed, took page scrolling away from a keyboard user. That the editor
+		 * sits inside a tall scrollable card is what made it worth fixing.
+		 *
+		 * **Callers should derive it rather than pass it.** `BubbleShell` computes
+		 * it from its own `orientation` prop, so the markup and the handler cannot
+		 * disagree; `Toolbar.svelte` does the same with `TOOLBAR_ARROWS`. A
+		 * hand-passed literal is a second spelling of a fact the surface already
+		 * states in its ARIA.
+		 */
+		arrows?: 'vertical' | 'both' | 'horizontal';
 	}
 ): boolean {
 	// Dismissal FIRST, above the typing guard. The guard is about ARROWS — they
@@ -560,7 +594,14 @@ export function handleBubbleKeys(
 		itemSelector: opts.itemSelector ?? BUBBLE_ROVE_SELECTOR,
 		close: opts.close,
 		trigger: null,
-		arrows: 'both'
+		// `both` remains the DEFAULT, because a bubble caller that does not think
+		// about its axis is more likely to be a two-dimensional surface than a
+		// strictly-horizontal one. What stops the mistake is that no shipped caller
+		// passes nothing on purpose: `BubbleShell` derives it from `orientation`
+		// (see the option's docstring), and `ContextBubble` states `'both'
+		// explicitly for the link preview card, the one bubble surface that really
+		// stacks.
+		arrows: opts.arrows ?? 'both'
 	});
 	// No Escape refocus here — see the docstring. Reaching this line means
 	// `handleDismissKeys` said no, which means the key was neither Escape nor
@@ -628,4 +669,34 @@ export function bubbleFocusLatch(
  */
 export function bubbleFocusIn(setFocused: (focused: boolean) => void): () => void {
 	return () => setFocused(true);
+}
+
+/**
+ * BOTH halves, as the pair a caller actually wants.
+ *
+ * `bubbleFocusIn` and `bubbleFocusLatch` above were shared as two independent
+ * halves, and every bubble then composed them by hand in three lines — so
+ * `getContainer` was spelled two ways (a store field vs a component-local
+ * `$state`) and nothing stopped a third surface writing the inline
+ * `onfocus={bubbleFocusIn((v) => (bubbleFocused = v))}` that both callers'
+ * comments name as the thing this replaced. A seam its callers duplicate is not
+ * a seam; this is the composition.
+ *
+ * Returned as a stable pair so the two identities survive a re-render: both
+ * bubbles bind them as `BubbleShell`'s `onfocus`/`onfocusout` props, and
+ * `ContextBubble.svelte` documents at length why an inline closure there is a new
+ * identity on every render and re-wraps the DOM listener each time.
+ *
+ * `getContainer` is a GETTER because the two callers hold different things —
+ * `ContextBubble` reads the store field, `TableHandles` a local `$state` — and
+ * taking the element would freeze whichever was read first.
+ */
+export function bubbleFocusLatchPair(
+	getContainer: () => HTMLElement | null,
+	setFocused: (focused: boolean) => void
+): { onFocusIn: () => void; onFocusOut: (e: FocusEvent) => void } {
+	return {
+		onFocusIn: bubbleFocusIn(setFocused),
+		onFocusOut: bubbleFocusLatch(getContainer, setFocused)
+	};
 }

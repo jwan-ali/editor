@@ -252,9 +252,16 @@ export function assertDocxEntryCountFromTrailer(
  * branches reachable in a test without building a 200 MB archive. */
 export async function assertDocxArchiveSize(
 	entries: readonly unknown[],
-	maxBytes = MAX_DOCX_UNCOMPRESSED_BYTES
+	maxBytes = MAX_DOCX_UNCOMPRESSED_BYTES,
+	// BOTH ceilings as parameters, for the reason the block above gives for
+	// exporting them: the tests cross-check them against each other and against
+	// `cap + 1`. Parameterising one and hard-coding the other meant moving
+	// `MAX_DOCX_ENTRIES` silently changed this function while
+	// `assertDocxEntryCountFromTrailer` kept the old number — the "one value, two
+	// spellings" shape the exported-constant decision exists to prevent.
+	maxEntries = MAX_DOCX_ENTRIES
 ): Promise<number> {
-	if (entries.length > MAX_DOCX_ENTRIES) {
+	if (entries.length > maxEntries) {
 		throw new Error('Word document contains too many entries.');
 	}
 	if (sumDocxUncompressedBytes(entries) > maxBytes) {
@@ -371,6 +378,19 @@ export async function docxToPageContent(
 					) {
 						return { src: '' };
 					}
+					// `readAsBuffer` materialises the whole part before either ceiling
+					// can look at it, and `mammoth`'s `Image` exposes no size — only
+					// `readAsArrayBuffer`/`readAsBase64String`/`readAsBuffer`, all of
+					// which allocate. So `MAX_IMAGE_BYTES` is a POLICY cap ("do not keep
+					// this image"), NOT a memory cap, and the module used to read as
+					// though it were one. The MEMORY bound is
+					// `MAX_DOCX_UNCOMPRESSED_BYTES`: `assertDocxArchiveSize` above
+					// streams every entry and aborts at the cap, so no single part can
+					// exceed it, and the cumulative `MAX_DOCX_IMAGE_BYTES` check above
+					// stops the writes well before the archive total is spent. What is
+					// NOT bounded here is the peak for one oversized part — and that is
+					// the archive cap's job, stated here so the next reader does not
+					// move the ceiling here and assume the peak moved with it.
 					const raw = Buffer.from(await image.readAsBuffer());
 					if (raw.length > MAX_IMAGE_BYTES || imageBytes + raw.length > MAX_DOCX_IMAGE_BYTES) {
 						return { src: '' };
@@ -397,6 +417,7 @@ export async function docxToPageContent(
 	}
 
 	let content: string;
+	let title: string | null;
 	try {
 		// ORDER IS LOAD-BEARING, and the HTML cap is the one that protects
 		// memory rather than merely bounding output: it is turndown's INPUT
@@ -411,16 +432,19 @@ export async function docxToPageContent(
 		assertByteLimit(markdown, MAX_DOCX_CONTENT_BYTES, 'Converted Word document');
 		content = await markdownToPageContent(markdown);
 		assertByteLimit(content, MAX_DOCX_CONTENT_BYTES, 'Converted Word document');
+		// `extractTitle` is INSIDE the guarded block, and that is the whole point
+		// of its position. It calls the HOST-INJECTED `helpers.decodeEntities`, so a
+		// throw rejects `docxToPageContent` after `writtenFiles` were written and
+		// BEFORE the caller ever receives them — which makes `cleanupWritten`'s
+		// list unreachable and strands every image from the run in
+		// `static/uploads`. Computing the title into a local first is what keeps the
+		// cleanup list reachable for every failure after the images land.
+		title = extractTitle(result.value, helpers.decodeEntities);
 	} catch (error) {
 		await cleanupWritten();
 		throw error;
 	}
-	return {
-		content,
-		title: extractTitle(result.value, helpers.decodeEntities),
-		imagesSaved: saved,
-		writtenFiles
-	};
+	return { content, title, imagesSaved: saved, writtenFiles };
 }
 
 /** Title truncation for Word import/export (headings + core-properties):

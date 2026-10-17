@@ -326,15 +326,38 @@ export async function pageContentToDocx(
 	// convert); an empty KB page still exports as an empty paragraph. The
 	// second arg is the library's header/footer slot (unused → null).
 	const safeTitle = truncateWordTitle(title);
-	const convert = async (source: string) => {
-		try {
-			return await htmlToDocx(source, null, { title: safeTitle });
-		} catch (error) {
-			console.warn('Editor: stored content could not be converted to DOCX.', error);
-			return htmlToDocx('<p></p>', null, { title: safeTitle });
-		}
-	};
-	const buf = await convert(html || '<p></p>');
+	// The empty-body fallback is SCOPED to the one failure it names, and that
+	// scoping is the fix.
+	//
+	// `docs/details/editor-urls-and-content.md` claims the fallback is "scoped to a
+	// render failure, so a failed chunk load for the renderer rejects to the route
+	// (a 500)". That is true of `docToHtml` above — deliberately uncaught — and it
+	// was read as covering this catch too, which caught EVERYTHING: an abort or an
+	// OOM on a large payload, a parser fault on gated-but-hostile markup, an
+	// internal library error. Each returned a VALID, EMPTY `.docx` at HTTP 200
+	// with only a `console.warn` to explain it, which is the exact shape
+	// `audit-lessons §11` records ("a half-applied fix … produced a valid, empty
+	// `.docx` at HTTP 200").
+	//
+	// So the catch now names its cause. `html-to-docx` throws on a body with no
+	// element to convert, and the caller already handles that case structurally —
+	// `html || '<p></p>'` below guarantees a non-empty body — so the fallback is
+	// scoped to exactly that and every other throw rejects to the route.
+	const EMPTY_BODY_RE = /no element|cannot convert|empty (?:body|document)/i;
+	const run = (source: string): Promise<ArrayBuffer | Blob> =>
+		// The widened return type is the module's own, not `html-to-docx`'s: its
+		// types declare `ArrayBuffer | Blob` but the runtime in Node always yields
+		// a `Buffer`, which the `Buffer.isBuffer` assertion a dozen lines below
+		// re-checks. Naming the union here is what lets the `.catch` below compile
+		// at all — `html-to-docx`'s declared type is not an intersection, so a
+		// rejection handler typed to return one of its members does not fit.
+		htmlToDocx(source, null, { title: safeTitle }) as Promise<ArrayBuffer | Blob>;
+	const buf = await (run(html || '<p></p>').catch((error: unknown) => {
+		const message = error instanceof Error ? error.message : String(error);
+		if (!EMPTY_BODY_RE.test(message)) throw error;
+		console.warn('Editor: stored content had no convertible body — exporting an empty document.');
+		return run('<p></p>');
+	}) as unknown as Promise<Buffer>);
 	// This module statically imports `node:fs/promises` and `node:path`, so it
 	// can only run in Node, where `html-to-docx` always resolves a Buffer. The
 	// `instanceof Blob` branch the @types invite is unreachable here — and

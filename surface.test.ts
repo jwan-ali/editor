@@ -462,6 +462,7 @@ const ALSO_PINNED = [
 	'TOOLTIP_DELAY_MS',
 	'TOUCH_FOCUS_QUIET_MS',
 	'COPY_FLASH_MS',
+	'DELETE_TABLE_BAND_ID',
 	'FIND_DEBOUNCE_MS',
 	'FIND_SEED_MAX_CHARS',
 	'FALLBACK_CANCEL_MS',
@@ -1971,10 +1972,19 @@ describe('every teardown-owning store in state/ refuses work after destroy()', (
 		const body = blankSourceComments(file!.source);
 		const fn = /export function settleActionResult\([\s\S]*?\n\}/.exec(body)?.[0];
 		expect(fn, 'the shared ladder this fence reads').toBeDefined();
-		// Every report inside it goes through the seam…
-		expect(fn!.match(/reportDegradation\(/g) ?? [], 'reports through the seam').toHaveLength(4);
+		// Every report inside it goes through the seam — three arms: the `onOk`
+		// wrap, the uninspectable-value guard, and the rejection handler. There
+		// was a FOURTH, a trailing `.catch` on the `.then` chain, justified in the
+		// docstring as "not redundant with the rejection arm" — which is backwards:
+		// `finish` wraps `onOk`, so it cannot throw, and the arm was unreachable.
+		// Had it ever fired it would have logged the same fault a second time with
+		// the same string, inside the module's one reporting seam. The count is the
+		// fence; the mutation that breaks it is re-adding that arm.
+		expect(fn!.match(/reportDegradation\(/g) ?? [], 'reports through the seam').toHaveLength(3);
 		// …and not one through a bare console call.
 		expect(fn, 'no direct console call in the ladder').not.toMatch(/\bconsole\.\w+\(/);
+		// The unreachable arm itself, so a "helpful" restore of it fails here.
+		expect(fn, 'no trailing catch on the settled chain').not.toMatch(/\)\s*\.catch\(/);
 	});
 
 	it('the fault-message builder carries no prefix, because the seam adds it', () => {

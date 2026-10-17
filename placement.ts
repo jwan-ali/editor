@@ -127,21 +127,26 @@ export function clampCenter(centerX: number, width: number, viewportWidth: numbe
 	// ONLY `width` is load-bearing, and the other two terms were not carrying
 	// their weight. Worked through:
 	//
-	//   - `centerX` non-finite: `clampLeft(NaN, …)` already returns the margin, so
-	//     the round trip gives `margin + width / 2` — the same answer the guard
-	//     returns.
+	//   - `centerX` non-finite: `clampLeft(NaN, …)` returns the MARGIN, and the
+	//     round trip then yields `margin + width / 2` — a DIFFERENT number from the
+	//     `margin` this guard returns, for every non-zero width.
 	//   - `viewportWidth` non-finite: `clampLeft(…, NaN)` likewise returns the
-	//     margin, for the same reason.
-	//   - `width` non-finite: the guard returns `margin`, and WITHOUT it the
-	//     round trip computes `margin + NaN / 2` = `NaN`. Different.
+	//     margin, same round trip, same difference.
+	//   - `width` non-finite: without the guard the round trip computes
+	//     `margin + NaN / 2` = `NaN`, which is not a position at all.
 	//
-	// So the two redundant terms agreed with the guard only because `clampLeft`
-	// carries the SAME fallback — the answers are coupled by a repeated condition
-	// rather than by the single `clampLeft` call the note above credits, which
-	// means changing `clampLeft`'s fallback silently changes this one too. Narrowing
-	// the guard to the term that decides it is what makes that coupling visible
-	// rather than incidental; the parity is a property of `clampLeft`, not of a
-	// duplicated list.
+	// So the first two are NOT parity with the guard, and they are not meant to
+	// be: pinning the LEFT edge to the margin is the correct degradation for a
+	// surface too wide to place, and it is the same left-edge pin the too-wide
+	// branch of `clampLeft` produces. `width` is the only term whose non-finite
+	// value changes the ANSWER rather than the pin.
+	//
+	// The reason the other two were dropped is not parity — it is that they were
+	// coupled by a REPEATED condition rather than by the single `clampLeft` call
+	// the note above credits, so changing `clampLeft`'s fallback would have
+	// silently changed this guard too. Narrowing it to the term that decides the
+	// answer removes the coupling; it does not change what the function does in
+	// either case.
 	if (!allFinite(width)) return VIEWPORT_MARGIN_PX;
 	return clampLeft(centerX - width / 2, width, viewportWidth) + width / 2;
 }
@@ -250,7 +255,7 @@ export function bubbleFlipFor(
 		const below = viewportHeight - VIEWPORT_MARGIN_PX - openRect.bottom;
 		if (above >= bubbleHeight) return false;
 		if (below >= bubbleHeight) return true;
-		return above >= below ? false : true;
+		return above < below;
 	}
 	return openRect.bottom + bubbleHeight > viewportHeight;
 }

@@ -20,12 +20,17 @@ import {
 	type ContextMenuAction,
 	type EditorMenusConfig
 } from './editor-menus';
-import { bandSideOf, TABLE_BAND, type HandlePosition } from './table-handles';
+import { bandSideOf, DELETE_TABLE_BAND_ID, type HandlePosition } from './table-handles';
 
 /** The band buttons plus the one band-LESS action, or `null` when there is
  * nothing to show. `null` rather than an empty object because the template gates
  * the bubble on it — see `resolveBubbleButtons`. */
-export type TableBubbleButtons = {
+// NOT exported: nothing outside this module reads it, and `surface.test.ts`
+// fences the `internals` barrel's VALUE surface, so an exported type here is
+// either dead weight or a name a rewire host reaches for a shape they did not ask
+// for. `ReturnType<typeof createTableHandleActions>` covered the same need and
+// was equally unread, so it is gone too.
+type TableBubbleButtons = {
 	band: ContextMenuAction[];
 	deleteTable: ContextMenuAction | null;
 };
@@ -183,7 +188,9 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 	 * container whose rows match nothing. Both are reachable from a host that
 	 * narrows `menus.table.edit` to an action in no band: `editorMenus.table.edit`
 	 * carries `mergeOrSplit`, which is reachable only through the selection bubble,
-	 * so a host may legitimately leave it as the sole edit action.
+	 * so a host may legitimately leave it as the sole edit action — and it is the
+	 * second `side: null` entry in `TABLE_BAND`, which is why the delete slot names
+	 * its id rather than deriving it.
 	 */
 	function resolveBubbleButtons(
 		config: EditorMenusConfig,
@@ -191,19 +198,23 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 	): TableBubbleButtons | null {
 		if (!handlesEnabled(config)) return null;
 		const band = resolveBandActions(handle, config);
-		// `deleteTable` is the one band-LESS id, so it gets its own arm — and the
-		// id is named once, from `TABLE_BAND`'s own key set, rather than spelled
-		// here a second time next to the record that already carries it.
-		const bandless = Object.keys(TABLE_BAND).filter((id) => bandSideOf(id) === null);
-		const deleteTable =
-			bandless.length && tableEditIds(config)?.includes(bandless[0])
-				? resolveTableAction(bandless[0])
-				: null;
+		// `deleteTable` gets its own arm — and the id comes from
+		// `DELETE_TABLE_BAND_ID`, which is typed against `TABLE_BAND`'s key set
+		// so a rename fails to COMPILE.
+		//
+		// It used to read "the first `side: null` key in `TABLE_BAND`", which was
+		// correct while `deleteTable` was the only band-less entry and became
+		// wrong the moment `mergeOrSplit` joined it: key order put
+		// `mergeOrSplit` first (the menu wants it before `deleteTable`), so this
+		// resolved the caret's merge/split into the Delete-table slot. The menu
+		// order and this filter were two answers to one question, and only one of
+		// them was asked out loud.
+		const deleteTable = tableEditIds(config)?.includes(DELETE_TABLE_BAND_ID)
+			? resolveTableAction(DELETE_TABLE_BAND_ID)
+			: null;
 		if (band.length === 0 && !deleteTable) return null;
 		return { band, deleteTable };
 	}
 
 	return { handlesEnabled, resolveBandActions, resolveTableAction, resolveBubbleButtons };
 }
-
-export type TableHandleActions = ReturnType<typeof createTableHandleActions>;

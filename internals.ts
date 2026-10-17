@@ -188,6 +188,7 @@ export {
 	// `BandRect` and `TableBandSide` travel with them because `bandSideOf` and
 	// `headerAxisFor` return the latter and `targetBandRect` accepts the former:
 	// a host that cannot name those cannot type its own wrappers around them.
+	DELETE_TABLE_BAND_ID,
 	TABLE_BAND,
 	bandSideOf,
 	headerAxisFor,

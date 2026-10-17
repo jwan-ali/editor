@@ -30,6 +30,36 @@ describe('context-menu state', () => {
 		expect(s.contextMenu?.el).toBe(el);
 	});
 
+	it('openTableMenu declines a host config with no `edit` list instead of throwing', () => {
+		// The defect: the guard optional-chained `menus.table?.event` and then read
+		// `menus.table.edit.length` unguarded, three lines apart, so the ONE host
+		// config `sectionActionIds` was created to survive —
+		// `{ enabled: true, table: { event: 'handle' } }` — threw
+		// `TypeError: Cannot read properties of undefined (reading 'length')`.
+		// Reachable from `mount-editor.ts`'s ContextMenu key, which has already
+		// called `e.preventDefault()` by then: the browser's own menu is eaten and
+		// nothing opens.
+		const s = makeState({
+			getMenus: () => ({ enabled: true, table: { event: 'handle' } })
+		});
+		expect(() => s.openTableMenu()).not.toThrow();
+		expect(s.openTableMenu()).toBe(false);
+		expect(s.contextMenu).toBeNull();
+	});
+
+	it('openTableMenu declines a non-array `edit` list too', () => {
+		// The sibling shape of the same fault. `configuredIdList` is the ONE place
+		// that knows the list must be an array; the old inline `.length` test was a
+		// second, unguarded spelling of it.
+		for (const edit of [null, undefined, 'deleteRow', 7, {}]) {
+			const s = makeState({
+				getMenus: () => ({ enabled: true, table: { event: 'handle', edit } })
+			});
+			expect(() => s.openTableMenu(), String(edit)).not.toThrow();
+			expect(s.openTableMenu(), String(edit)).toBe(false);
+		}
+	});
+
 	it('openContextMenu captures image src', () => {
 		const s = makeState();
 		const el = document.createElement('img');
@@ -113,6 +143,29 @@ describe('context-menu state', () => {
 		expect(s.contextMenu).toBeNull();
 
 		expect(s.openTableMenu()).toBe(false);
+
+		// The four entry points that used to rely on reaching an EMPTY `$state`
+		// rather than asking the latch. They are not neutralised by it the way
+		// `runMenuAction` is: `refreshContextMenu` / `repositionContextMenu` write
+		// `activeContextEl` and `linkHref` before the funnel refuses,
+		// `onDocPointerDown` writes `selectionBlock` on two arms, and the two
+		// reposition paths each pay two `coordsAtPos` layout reads per keystroke
+		// against a destroyed store. Fenced only by `Editor.svelte`'s teardown
+		// ORDER (listeners detached, then `instance.teardown()`, then
+		// `shell.destroy()`), which is exactly what
+		// `editor-audit-lessons.md` §27 says not to rely on — and reachable
+		// through the `internals` rewire seam, where a host owns the tiptap
+		// instance and calls `shell.destroy()` against a live editor.
+		const anchor = document.createElement('a');
+		anchor.setAttribute('href', 'https://example.com');
+		s.openContextMenu('link', anchor);
+		expect(() => {
+			s.refreshContextMenu();
+			s.repositionContextMenu();
+			s.onDocPointerDown(new PointerEvent('pointerdown', { bubbles: true }), null, null, () => {});
+			s.onDocPointerUp();
+		}).not.toThrow();
+		expect(s.contextMenu, 'the funnel never re-opened it').toBeNull();
 
 		// The form flags are written directly, not through the funnel.
 		s.openLinkForm('https://example.com');

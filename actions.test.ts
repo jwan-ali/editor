@@ -402,6 +402,47 @@ describe('runContextAction', () => {
 	});
 });
 
+/** A `focusedChain` stub: `focus()` returns the chain, each command returns a
+ * terminal `{ run }`. Typed as `Record<string, Mock>` so the tests can assert on
+ * the individual calls without an `unknown` at every property read. */
+function makeChainStub() {
+	const chain = {
+		focus: vi.fn(),
+		setColor: vi.fn(),
+		unsetColor: vi.fn()
+	} as Record<string, ReturnType<typeof vi.fn>>;
+	chain.focus.mockReturnValue(chain);
+	chain.setColor.mockReturnValue({ run: () => true });
+	chain.unsetColor.mockReturnValue({ run: () => true });
+	return chain;
+}
+
+describe('applyMark normalises an empty colour to unset', () => {
+	// THE MUTATION THIS GUARDS: dropping the `hex === '' ? null : hex` line.
+	// Without it `isSafeCssColor('')` is `false` (length guard) and `applyMark`
+	// returns `false` — "the colour was rejected" — for the very value the next
+	// line, `hex ? set : unset`, reads as a request to REMOVE the colour. The two
+	// halves of one function answered different questions about one input, and
+	// `applyTextColor`/`applyHighlight` are on the `internals` seam where `null`
+	// is the documented unset value.
+	it("applyTextColor('') unsets rather than reporting a rejection", () => {
+		const chain = makeChainStub();
+		const editor = { isEditable: true, chain: () => chain } as never;
+		expect(applyTextColor(editor, '')).toBe(true);
+		expect(chain.setColor).not.toHaveBeenCalled();
+		expect(chain.unsetColor).toHaveBeenCalled();
+	});
+
+	it('a non-empty invalid colour is still a rejection', () => {
+		// The other direction, so the normalisation is not a widening.
+		const chain = makeChainStub();
+		const editor = { isEditable: true, chain: () => chain } as never;
+		expect(applyTextColor(editor, 'red; position: fixed')).toBe(false);
+		expect(chain.setColor).not.toHaveBeenCalled();
+		expect(chain.unsetColor).not.toHaveBeenCalled();
+	});
+});
+
 describe('settleActionResult', () => {
 	// The seam the four dispatch surfaces now share. Its tests are the module's
 	// first coverage of the RULE rather than of one caller's copy of it: the

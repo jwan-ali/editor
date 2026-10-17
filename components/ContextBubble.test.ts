@@ -293,22 +293,48 @@ describe('ContextBubble table section', () => {
 		}
 	});
 
-	it('Escape on a form button closes only the form', async () => {
+	// EVERY button inside the form's action row, not just the submit one.
+	//
+	// `FormShell`'s `actions` docstring calls `onkeydown={onEscape}` load-bearing:
+	// Escape on a control inside a bubble reaches the bubble's own keydown, whose
+	// `isTypingTarget` guard does not cover a button — so a button without the
+	// handler turns "dismiss the form" into "dismiss the bubble AND reclaim the
+	// caret". The submit button was the one that mattered when the note was
+	// written, and it was the only one tested, so `LinkForm`'s "Open link" icon
+	// button shipped without it: reachable exactly when the URL is valid, i.e. the
+	// user tested the link and pressed Escape to back out.
+	//
+	// Enumerating the row rather than naming buttons is the point — a new control
+	// added to the row inherits the property without being added here.
+	const escapeClosesOnlyTheForm = async (label: string) => {
 		const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
 		try {
-			await bubble.openLinkForm('', 'replace');
+			await bubble.openLinkForm('https://example.com', 'replace');
 			await tick();
-			const apply = document.body.querySelector('button[type="submit"]') as HTMLButtonElement;
-			apply.dispatchEvent(
+			const buttons = [
+				...(document.body.querySelectorAll('.ed-bubble button') as NodeListOf<HTMLButtonElement>)
+			].filter((b) => !b.disabled);
+			expect(buttons.length, 'the form rendered buttons').toBeGreaterThan(1);
+			// The LAST enabled button is the one that shipped unhandled.
+			const target = buttons.at(-1)!;
+			expect(target.getAttribute('aria-label') ?? target.textContent, label).toBeTruthy();
+			target.focus();
+			target.dispatchEvent(
 				new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
 			);
 			await tick();
-			expect(bubble.contextLinkOpen).toBe(false);
-			expect(bubble.contextMenu).not.toBeNull();
+			expect(bubble.contextLinkOpen, `${label}: the form closed`).toBe(false);
+			expect(bubble.contextMenu, `${label}: the bubble survived`).not.toBeNull();
 		} finally {
 			await unmount(instance);
 		}
-	});
+	};
+
+	it('Escape on the form SUBMIT button closes only the form', () =>
+		escapeClosesOnlyTheForm('submit'));
+
+	it('Escape on the LAST action-row control closes only the form', () =>
+		escapeClosesOnlyTheForm('last action-row control'));
 
 	it('re-clamps the bubble when the viewport resizes while it is open', async () => {
 		// jsdom has no layout (rect = 0), so stub a 600px bubble surface to

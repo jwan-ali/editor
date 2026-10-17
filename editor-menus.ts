@@ -1,6 +1,6 @@
 import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
-import { mergeOrSplit } from './table-handles';
+import { mergeOrSplit, TABLE_BAND } from './table-handles';
 import { isSafeHref, openInNewTab } from './link-url';
 import { copyText } from './clipboard';
 import { PALETTE_IDS, type PaletteId } from './constants';
@@ -202,18 +202,23 @@ export const editorMenus = {
 		// therefore the reason `mergeOrSplit` appears in this `edit` list but
 		// never in a row/column band, lives entirely in the handles file.
 		event: 'handle',
-		edit: [
-			'addRowBefore',
-			'addRowAfter',
-			'toggleHeaderRow',
-			'deleteRow',
-			'addColumnBefore',
-			'addColumnAfter',
-			'toggleHeaderColumn',
-			'deleteColumn',
-			'mergeOrSplit',
-			'deleteTable'
-		],
+		// The table action ids, DERIVED from `TABLE_BAND` rather than written out.
+		// They were two lists that had to agree: `resolveBandActions`
+		// (`table-handle-actions.svelte.ts`) INTERSECTS this list with
+		// `TABLE_BAND`, so a new band key that never reached here renders nothing
+		// — and reports nothing either, because `resolveMenuActions`' `warnOnce`
+		// never fires for an id that IS in the registry and merely absent from
+		// this configuration. The `satisfies` on `TABLE_BAND` fences it against
+		// `tableHandleCommands`, and nothing fenced it against this list; there
+		// was no test on `TABLE_BAND` at all.
+		//
+		// The two band-less ids are IN `TABLE_BAND` too (`deleteTable`,
+		// `mergeOrSplit`, both `side: null`), so the derivation has no literal left
+		// to keep in step — which is what let this list drift in the first place.
+		//
+		// The SPREAD is the same idiom the four text toggles below use, and for the
+		// same reason: adding to the set adds it here.
+		edit: [...Object.keys(TABLE_BAND)],
 		readonly: []
 	},
 	text: {
@@ -630,11 +635,16 @@ export function resolveMenuActionsMemo(
 	// pushed into it corrupted the cache for every other surface on the page, with
 	// no error and no way to trace it back here. `Object.freeze` is the cheap
 	// containment: a mutating consumer now throws in strict mode (every module in
-	// this repo) rather than silently rewriting another surface's menu, and the
-	// entries are frozen too because an action OBJECT was equally shareable.
-	const actions = Object.freeze(
-		resolveMenuActions(type, isReadonly, menus).map((a) => Object.freeze(a))
-	);
+	// this repo) rather than silently rewriting another surface's menu.
+	//
+	// The `.map((a) => Object.freeze(a))` this used to carry is gone, because
+	// every value reachable from here is ALREADY frozen: built-ins are frozen at
+	// registration (`deepFreeze` at the built-in table), host-registered ones at
+	// `registerContextAction`, and
+	// the disposer path restores `builtInActions.get(id)`. The extra map
+	// described a risk the module had already closed, at a cost paid on every
+	// cache miss.
+	const actions = Object.freeze(resolveMenuActions(type, isReadonly, menus));
 	byTarget.set(key, {
 		version: registryVersion,
 		sourceIds: sourceIds ? [...sourceIds] : null,
@@ -1023,9 +1033,16 @@ export function contextActionFailedMessage(id: string): string {
  * reports the SURFACE's own band going stale underneath it. Collapsing them would
  * make a host's broken action indistinguishable from the editor noticing a deleted
  * row.
+ *
+ * **No `Editor:` prefix, for the reason {@link contextActionFailedMessage} dropped
+ * its own:** `state/defer.ts#reportDegradation` adds it, and it is the seam every
+ * report is supposed to go through. This string still reached a bare
+ * `console.warn` at its one DEV-guarded call site, so the prefix happened to be
+ * right — which is exactly how it would have survived the obvious follow-up
+ * ("route this through the seam too") and started printing `Editor: Editor: …`.
  */
 export function bandActionDeclinedMessage(id: string): string {
-	return `Editor: table band action "${id}" declined — the band is stale; the bubble was torn down.`;
+	return `table band action "${id}" declined — the band is stale; the bubble was torn down.`;
 }
 
 /**

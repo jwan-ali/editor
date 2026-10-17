@@ -221,6 +221,53 @@ describe('pageContentToDocx', () => {
  * buffer: nothing about the returned file says "the chunk failed", which is
  * what makes this a silent-data-loss bug rather than a visible one.
  */
+describe('the DOCX converter catch is scoped to the failure it names', () => {
+	// The defect: `convert()` caught EVERY `html-to-docx` throw and returned a
+	// valid, EMPTY `.docx` at HTTP 200 — an abort or OOM on a large payload, a
+	// parser fault on gated-but-hostile markup, an internal library error. The
+	// docs claimed the fallback was scoped to the empty-body crash, and the code
+	// said "any throw".
+	it('propagates a fault that is not the named empty-body one', async () => {
+		vi.resetModules();
+		vi.doMock('html-to-docx', () => ({
+			default: () => Promise.reject(new Error('RangeError: Invalid string length'))
+		}));
+		try {
+			const { pageContentToDocx: fresh } = await import('./export');
+			await expect(
+				fresh(JSON.stringify(doc), 'Install Guide'),
+				'the caller sees a real failure, not a one-paragraph .docx'
+			).rejects.toThrow(/Invalid string length/);
+		} finally {
+			vi.doUnmock('html-to-docx');
+			vi.resetModules();
+		}
+	});
+
+	it('still degrades on the named empty-body failure', async () => {
+		// The other half: the fallback must remain reachable for the one cause it
+		// exists for, so a future reader cannot "simplify" it away.
+		let calls = 0;
+		vi.resetModules();
+		vi.doMock('html-to-docx', () => ({
+			default: () => {
+				calls++;
+				return calls === 1
+					? Promise.reject(new Error('No element found'))
+					: Promise.resolve(Buffer.from('PK\u0005\u0006', 'binary'));
+			}
+		}));
+		try {
+			const { pageContentToDocx: fresh } = await import('./export');
+			await expect(fresh(JSON.stringify(doc), 'Install Guide')).resolves.toBeTruthy();
+			expect(calls).toBe(2);
+		} finally {
+			vi.doUnmock('html-to-docx');
+			vi.resetModules();
+		}
+	});
+});
+
 describe('a failed extension-set load rejects instead of exporting an empty page', () => {
 	it('pageContentToDocx propagates the failure', async () => {
 		// Fail the extension set's own dynamic imports, which is the arm that was

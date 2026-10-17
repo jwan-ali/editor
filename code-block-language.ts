@@ -72,7 +72,7 @@ export function withGatedCodeLanguage<T extends AnyExtension>(extension: T): T {
 			return [
 				'pre',
 				mergeAttributes(this.options.HTMLAttributes ?? {}, HTMLAttributes),
-				['code', { class: language ? `language-${language}` : null }, 0]
+				['code', { class: language ? codeLanguageClass(language) : null }, 0]
 			];
 		},
 		renderMarkdown(node: JSONContent, h: MarkdownRendererHelpers) {
@@ -84,4 +84,20 @@ export function withGatedCodeLanguage<T extends AnyExtension>(extension: T): T {
 			return [`\`\`\`${language}`, h.renderChildren(node), '```'].join('\n');
 		}
 	}) as T;
+}
+
+/**
+ * The `language-<id>` class a code block's node view paints, or `''`.
+ *
+ * The SECOND sink (`code-block-language.ts`'s table names three: this node view's
+ * `className`, `renderHTML`'s class attribute, and the markdown fence delimiter)
+ * built the string itself, from the same `safeCodeLanguage` the other two use.
+ * Two constructions of one class name is two places to change when the prefix
+ * moves — and a real decision is pending about whether the node view should also
+ * carry the highlighting token class, which is exactly the kind of change that
+ * lands in one of the two.
+ */
+export function codeLanguageClass(language: string): string {
+	const safe = safeCodeLanguage(language);
+	return safe ? `language-${safe}` : '';
 }

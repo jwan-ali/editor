@@ -11,6 +11,7 @@ import {
 	editorMenus,
 	isCopyAction,
 	lookupContextAction,
+	sectionActionIds,
 	warnOnce,
 	contextActionFailedMessage
 } from '../editor-menus';
@@ -30,6 +31,12 @@ import {
 } from '../menu-dom';
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from '../roving';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
+// The find bar's seed cap, imported rather than restated: the two sites seed a
+// text field from a SELECTION and the ceiling is one policy ("how much selected
+// text may become a field's initial value"), so a second literal here would be a
+// second spelling of it. A named-constant import across two stores, not a
+// second copy — and no cycle, because `find.svelte.ts` does not import this one.
+import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from './find.svelte';
 import { createHoverTracker } from './hover';
 import { createCaretTick } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
@@ -434,7 +441,14 @@ export function createContextMenuState(opts: {
 		contextMenu = menu;
 		if (!menu) {
 			keepOpenForKeyboardFocus = false;
-			contextLinkHasLink = false;
+			// NOT `contextLinkHasLink = false` here. That line was a second,
+			// unguarded spelling of a write the same function already makes 76
+			// lines later: `!menu` satisfies the `closeSubordinateForms()` condition
+			// at the tail of this function, and that verb routes the pair through
+			// `adoptLinkMirror('', false)`. Two writers for one field is how a third
+			// mirror field added later gets wired into the verb and missed at this
+			// site — and both docstrings claim a single writer, so the code was the
+			// bug.
 			activeContextEl = null;
 			opts.closeOrphanPalettes?.();
 			// A close that walks away from live focus drops the caret on
@@ -508,8 +522,11 @@ export function createContextMenuState(opts: {
 		// `funnel.formTakesOver` alone — the `menu !== null &&` this used to carry
 		// is already inside the predicate, and restating it here meant the call site
 		// and the capture could disagree about the same condition.
-		const formTakesOver = funnel.formTakesOver;
-		if (!menu || funnel.replacesTarget || formTakesOver) {
+		// `funnel.formTakesOver` inline, like `funnel.replacesTarget` two words
+		// earlier. It had a local alias 85 lines below the capture that made it,
+		// with a 60-line comment about the ORDER between them in between — so a
+		// reader auditing the ordering could not see the condition it was guarding.
+		if (!menu || funnel.replacesTarget || funnel.formTakesOver) {
 			closeSubordinateForms();
 		}
 	}
@@ -596,8 +613,12 @@ export function createContextMenuState(opts: {
 		// An image bubble is NOT the toolbar form's owner, so nothing needs
 		// `linkHref` preserved for it — and leaving a previous link's href in
 		// place made `ContextBubble`'s `liveHref`/`liveTargetUrl` resolve the
-		// OLD link's URL for the image's Open/Copy safety gate. Cleared, not
-		// blanked wholesale: the toolbar form reads this field directly.
+		// OLD link's URL for the image's Open/Copy safety gate. **Unconditionally
+		// cleared here** — the paragraph used to read "Cleared, not blanked
+		// wholesale: the toolbar form reads this field directly", which is a
+		// description of the `panelHooks.onClose` path three hundred lines down
+		// (that one leaves `linkHref` alone) and the OPPOSITE of what this arm
+		// does. One path's comment was standing in for two.
 		else if (type === 'image') linkHref = '';
 	}
 
@@ -666,11 +687,20 @@ export function createContextMenuState(opts: {
 		// callers dispatch on, so a destroyed store reports "did not open".
 		if (!latch.guard()) return false;
 		const menus = opts.getMenus?.() ?? editorMenus;
+		// `sectionActionIds`, not `menus.table.edit.length`. The old inline length
+		// test optional-chained `menus.table?.event` and then dereferenced
+		// `menus.table.edit` unguarded, three lines apart — so the one host config
+		// the resolver exists to survive, `{ enabled: true, table: { event: 'handle' } }`,
+		// threw `TypeError: Cannot read properties of undefined (reading 'length')`.
+		// Reachable from two raw DOM keydown paths in `mount-editor.ts`, one of
+		// which has already called `e.preventDefault()` — so the browser's own menu
+		// was eaten and nothing opened. The resolver also carries the `warnOnce`
+		// breadcrumb the inline test had none of.
 		if (
 			opts.getReadonly() ||
 			!menus.enabled ||
 			menus.table?.event !== 'handle' ||
-			menus.table.edit.length === 0
+			!sectionActionIds(menus.table, 'edit', 'table')?.length
 		)
 			return false;
 		const editor = liveEditor(opts.getEditor());
@@ -695,7 +725,36 @@ export function createContextMenuState(opts: {
 		return true;
 	}
 
+	/**
+	 * The teardown latch, on the four entry points that used to rely on reaching
+	 * an empty `$state` instead.
+	 *
+	 * `setMenu` (421), `openContextMenu` (580), `openTableMenu` (667),
+	 * `openLinkForm` (1203) and `blockSelectionMenu` (1387) all guard, each with
+	 * the reason that applies to it. These four did not, and they are NOT
+	 * neutralised the way `runMenuAction` is:
+	 *
+	 *  - `refreshContextMenu` and `repositionContextMenu` write `activeContextEl`
+	 *    and `linkHref` BEFORE the funnel refuses;
+	 *  - `onDocPointerDown` writes `selectionBlock` on two arms — which the
+	 *    `blockSelectionMenu` docstring calls out as a latch `destroy()` already
+	 *    cleared;
+	 *  - and the two reposition paths each pay two `coordsAtPos` layout reads per
+	 *    keystroke, which is work against a destroyed store.
+	 *
+	 * **What this was actually fenced by.** `Editor.svelte`'s teardown order —
+	 * `detachListeners()`, then `instance.teardown()`, then `shell.destroy()` —
+	 * means the listeners are already gone and the editor already dead by the
+	 * time the latch closes, so nothing reaches these in-repo. That is an accident
+	 * of ORDER, and the module's own `editor-audit-lessons.md` §27 is the case
+	 * record for the mistake (`find.svelte.ts` used an epoch where a latch was
+	 * needed and every exported handler kept running after `destroy()`). It is
+	 * reachable through the `internals` rewire seam, where a host owns the tiptap
+	 * instance and calls `shell.destroy()` against a live editor. `surface.test.ts`
+	 * fences ACCESSORS, not methods, so nothing caught it either.
+	 */
 	function refreshContextMenu() {
+		if (!latch.guard()) return;
 		const menus = opts.getMenus?.() ?? editorMenus;
 		const editor = liveEditor(opts.getEditor());
 		if (!editor) return;
@@ -800,10 +859,19 @@ export function createContextMenuState(opts: {
 	 * the bubble read and the toolbar read land in the same frame. It is kept
 	 * for the host that replaces the shell, and it is pinned as a name by
 	 * `surface.test.ts`.
-	 * Same shared `createRafCoalescer` as the toolbar. No latch check
-	 * inside: the coalescer's own latch already refuses to run a queued frame
-	 * after teardown. The store's own latch still guards the immediate
-	 * `announce` path. */
+	 * Same shared `createRafCoalescer` as the toolbar — and, like it, ALLOCATED
+	 * PER MOUNT whether or not anything calls it. That is one rAF handle and one
+	 * closure per editor instance for a seam nothing in this repo drives, which is
+	 * worth stating plainly: every OTHER store's coalescer backs a live path, so
+	 * "allocated per mount" reads as a cost this one also pays rather than as an
+	 * idle allocation. It is kept because it is a real seam (`internals`), it is
+	 * unit-tested, and it is pinned as a name by `surface.test.ts` — but nobody
+	 * should add a SECOND coalescing layer on top of it, which is the one mistake
+	 * its existence invites.
+	 *
+	 * No latch check inside: the coalescer's own latch already refuses to run a
+	 * queued frame after teardown, and `refreshContextMenu` guards its own entry.
+	 * The store's latch still guards the immediate `announce` path. */
 	function refreshContextMenuDeferred() {
 		refreshCoalescer.schedule(refreshContextMenu);
 	}
@@ -868,6 +936,7 @@ export function createContextMenuState(opts: {
 	}
 
 	function repositionContextMenu() {
+		if (!latch.guard()) return;
 		if (!contextMenu) return;
 		if (contextMenu.type === 'text') {
 			repositionTextBubble();
@@ -952,6 +1021,7 @@ export function createContextMenuState(opts: {
 		openTriggerEl: HTMLElement | null,
 		closeMenu: () => void
 	) {
+		if (!latch.guard()) return;
 		const t = composedElementFromEvent(e);
 		if (openPanelEl) {
 			if (openPanelEl.contains(t)) return;
@@ -972,6 +1042,7 @@ export function createContextMenuState(opts: {
 	}
 
 	function onDocPointerUp() {
+		if (!latch.guard()) return;
 		// Releases ONLY the drag. An `outside` press is released by the next
 		// `selectionUpdate` instead, because a press outside the editor is cleared
 		// by the caret moving, not by the finger lifting — the two were separate
@@ -1168,12 +1239,16 @@ export function createContextMenuState(opts: {
 		// A REJECTION is a fault, not a decline, so it is logged — the same
 		// `settleActionResult` ladder `actions.ts`'s `runContextAction` uses, shared
 		// string and all, so both dispatch surfaces and both timings report in one
-		// dialect. **Spelled out a second time here it drifts:** a rule applied at
-		// four sites is four chances to apply it three times, and the two
-		// spellings that matter most are a raw `await` with no handler at all and a
-		// bare `catch` that swallows it. `finish` is the
-		// `onOk` continuation, so it runs on the resolved path only — a rejection
-		// must not close the bubble.
+		// dialect. `finish` is the `onOk` continuation, so it runs on the resolved
+		// path only — a rejection must not close the bubble.
+		//
+		// **This is the ONE application of the ladder for this dispatch.** It
+		// returned an already-settled `boolean | Promise<boolean>`, and
+		// `ContextBubble` fed that value back through `settleActionResult` a second
+		// time — so the "did it work" contract was applied twice per click, the
+		// outer application was the one that produced the announce, and the outer
+		// one could never log (the inner had already folded the rejection to
+		// `false`). One ladder, applied once, at the surface that owns the outcome.
 		return settleActionResult(action.id, result, finish);
 	}
 
@@ -1231,7 +1306,11 @@ export function createContextMenuState(opts: {
 			hasLink = Boolean(seedHref);
 		}
 		contextLinkOpen = true;
-		contextLinkHasLink = hasLink;
+		// `adoptLinkMirror('', hasLink)`, not a bare field write: this is the one
+		// site that knows BOTH halves at once, and it is what the verb exists for.
+		// `linkHref` is deliberately left alone — it is set from `resolvedUrl`
+		// further down, and the file's own note says it is not reset by the funnel.
+		adoptLinkMirror(linkHref, hasLink);
 		linkDraftTarget = target;
 		// ONE resolver for both fields. They describe the same thing — "the URL
 		// this link has" — and they used OPPOSITE precedence on the same two
@@ -1252,7 +1331,18 @@ export function createContextMenuState(opts: {
 		let selText = '';
 		try {
 			const sel = editor?.state.selection;
-			if (sel && !sel.empty && typeof editor.state.doc?.textBetween === 'function')
+			// The pre-bound, and it is the same shape `find.svelte.ts#seedFromSelection`
+			// uses after this defect was fixed there: the cap has to bound the WORK
+			// `textBetween` does, not only the string it returns, so the range is
+			// rejected before the read rather than truncated after it. `Ctrl+A` then
+			// `Cmd+K` on a large document is the shape — the read walks the whole
+			// doc, and the result is assigned into a `$state` that a bound `<input>`
+			// holds. Four is generous enough that no selection of
+			// `FIND_SEED_MAX_CHARS` is ever rejected, because ProseMirror positions
+			// are not characters — which is what `SEED_POSITIONS_PER_CHAR` is for, and
+			// it is imported rather than re-derived here.
+			const tooWide = sel && sel.to - sel.from > FIND_SEED_MAX_CHARS * SEED_POSITIONS_PER_CHAR;
+			if (sel && !sel.empty && !tooWide && typeof editor.state.doc?.textBetween === 'function')
 				selText = editor.state.doc.textBetween(sel.from, sel.to, ' ') ?? '';
 		} catch {
 			// Range read failed (detached doc): keep the empty seed, so the form

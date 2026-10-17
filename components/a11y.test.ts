@@ -924,11 +924,19 @@ function propagatedToggleClasses(): { token: string; from: string; line: number 
 	// first version reported an empty set and every assertion below still passed,
 	// which is the reader-cannot-see-the-construct failure this module keeps
 	// recording, arriving here from a third direction.
+	// …and, for each, whether its `is-on` is GATED ON A `pressed` PROP. Only those
+	// have a per-call-site "is this a toggle?" question; `PanelTrigger`'s is
+	// `active || expanded`, so every one of its call sites is a toggle whatever it
+	// passes.
 	const propagators = new Set<string>();
+	const pressedGated = new Set<string>();
 	for (const { rel, source } of sources) {
 		const src = stripComments(source);
 		for (const { tag } of startTags(src, 'button')) {
-			if (attributeValue(tag, 'class:is-on') === undefined) continue;
+			const isOn = attributeValue(tag, 'class:is-on');
+			if (isOn === undefined) continue;
+			const name = rel.slice(rel.lastIndexOf('/') + 1).replace(/\.svelte$/, '');
+			if (/\bpressed\b/.test(isOn.value)) pressedGated.add(name);
 			// `attributeValue` returns the value BETWEEN its delimiters — a
 			// literal without its quotes, a braced expression without its braces —
 			// so this is the bare name, not `{name}`. The first version of this
@@ -943,7 +951,7 @@ function propagatedToggleClasses(): { token: string; from: string; line: number 
 			// `GHOST_BTN` case the literal scan above already documents as
 			// undiscoverable, and a module constant is not reachable through a prop.
 			if (!new RegExp(`class:\\s*${alias[0]}\\b`).test(src)) continue;
-			propagators.add(rel.slice(rel.lastIndexOf('/') + 1).replace(/\.svelte$/, ''));
+			propagators.add(name);
 		}
 	}
 	// Half 2: the call sites.
@@ -953,6 +961,34 @@ function propagatedToggleClasses(): { token: string; from: string; line: number 
 		for (const component of propagators) {
 			if (!new RegExp(`import\\s+${component}\\s+from`).test(src)) continue;
 			for (const { tag, line } of startTags(src, component)) {
+				// **A `pressed` that resolves to `undefined` is not a toggle**, and
+				// `IconToggle`'s contract says so in as many words ("`undefined`
+				// means 'not a toggle': no `aria-pressed`, no `is-on`"). So a call
+				// site that passes NO `pressed` renders a plain button, and
+				// demanding an `.is-on` rule for its class is demanding a rule for a
+				// state the class is never in.
+				//
+				// The fence used to count every call site, and it stayed green only
+				// because every class then reaching it happened to be a toolbar
+				// toggle. Find's Replace / Replace all are the first `IconToggle`
+				// sites with no `pressed` at all (`Toolbar`'s one passes
+				// `pressed={toggle ? active : undefined}`), and `.ed-btn--find` has no
+				// `.is-on` rule because it does not need one. That is the same class
+				// of blindness as a fence that cannot see the construct: here it saw
+				// the COMPONENT and not the one prop that decides the question.
+				//
+				// The cost, stated so a future reader can weigh it: a call site that
+				// FORGOT `pressed` is no longer caught here. That is a different
+				// defect with a different fence — `IconToggle` itself renders
+				// `class:is-on` unconditionally and omits it only when the value is
+				// `undefined`, so a missing prop produces a non-toggle button, and
+				// the "aria-pressed implies is-on" arm above is the one that catches
+				// a button that renders the ATTRIBUTE without the class.
+				//
+				// Only for propagators whose `is-on` READS `pressed` — a component
+				// that is always a toggle (`PanelTrigger`, `active || expanded`) has
+				// no per-call-site question to ask.
+				if (pressedGated.has(component) && attributeValue(tag, 'pressed') === undefined) continue;
 				for (const token of (attributeValue(tag, 'class')?.value ?? '').split(/\s+/)) {
 					if (!token || token === 'is-on' || !/^ed-/.test(token)) continue;
 					out.push({ token, from: rel.slice(rel.lastIndexOf('/') + 1), line });
@@ -1345,16 +1381,19 @@ describe('an accessible name and the tip that describes it are one value', () =>
 			}
 		}
 		expect(offenders).toEqual([]);
-		// Non-vacuity: six `TipWrap` call sites across three components, and each
-		// must have been paired. A `startTags`/`elementBody` regression that
-		// returned nothing would otherwise pass with `offenders` empty.
+		// Non-vacuity: four `TipWrap` call sites, and each must have been paired. A
+		// `startTags`/`elementBody` regression that returned nothing would
+		// otherwise pass with `offenders` empty.
 		//
-		// Was eight across four. Two call sites moved onto `IconToggle` when it
-		// absorbed the find bar's stepper and the toolbar's `toolButton` — the same
-		// consolidation that took the count above from ten to nine. `IconToggle`'s
-		// OWN `TipWrap` is one of these six, so the proxy/child pairing is
-		// still compared for every toggle the module renders, in one place.
-		expect(compared, 'every TipWrap label is paired with its child').toBeGreaterThanOrEqual(6);
+		// Was six, then eight. Two call sites moved onto `IconToggle` when it
+		// absorbed the find bar's stepper and the toolbar's `toolButton`; two more
+		// moved when it absorbed find's Replace / Replace all, which is the same
+		// consolidation its docstring's "What it does NOT absorb" section now
+		// argues for. **Nothing was lost by the move:** `IconToggle` renders its OWN
+		// `TipWrap`, and that is one of these four, so the proxy/child pairing is
+		// still compared for every control the component makes — once, in one
+		// place, rather than once per caller that hand-rolled it.
+		expect(compared, 'every TipWrap label is paired with its child').toBeGreaterThanOrEqual(4);
 	});
 
 	it('a TipWrap does not write ONE string into its own tip and label', () => {

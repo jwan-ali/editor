@@ -14,9 +14,11 @@ import { describe, expect, it } from 'vitest';
 import type { JSONContent } from '@tiptap/core';
 import { isSafeHref } from './link-url';
 import {
+	clampTableSpans,
 	hasSafeContentAttributes,
 	isSafeImageSource,
 	MAX_CONTENT_WALK_DEPTH,
+	MAX_TABLE_SPAN,
 	SAFE_DATA_IMAGE_RE,
 	SAFE_IMAGE_MIME_RE,
 	isStorableImageSource,
@@ -557,5 +559,128 @@ describe('the depth cap skips the whole attribute audit, not just URLs and colou
 		expect(hasSafeContentAttributes(shallow)).toBe(false);
 		// Premise for the next test: past the cap the walk really does stop.
 		expect(hasSafeContentAttributes(deep)).toBe(true);
+	});
+});
+
+describe('link mark attributes beyond `href`', () => {
+	// `@tiptap/extension-link` declares `href`, `target`, `rel`, `class` and
+	// `title`, and NONE of the five declares `validate` — so nothing coerces a
+	// stored value on the way in and every one of them reaches the rendered
+	// `<a>` verbatim. The `href` arm existed; the other four were ungated, and
+	// `class` was the one with teeth (its sink is a bare, unscoped
+	// `position: fixed` selector). See `safe-link.ts` for the render-side half.
+	const link = (attrs: Record<string, unknown>) =>
+		doc([
+			{
+				type: 'paragraph',
+				content: [{ type: 'text', text: 'x', marks: [{ type: 'link', attrs }] }]
+			} as JSONContent
+		]);
+
+	it('accepts the shapes the render gate passes on', () => {
+		expect(hasSafeContentAttributes(link({ href: '/ok', class: 'kb-link' }))).toBe(true);
+		expect(hasSafeContentAttributes(link({ href: '/ok', target: '_blank' }))).toBe(true);
+		expect(
+			hasSafeContentAttributes(link({ href: '/ok', target: '_blank', rel: 'noopener noreferrer' }))
+		).toBe(true);
+		expect(hasSafeContentAttributes(link({ href: '/ok', target: '_self', rel: 'nofollow' }))).toBe(
+			true
+		);
+		// An ABSENT attribute is the extension's own default, not a malformed one —
+		// the same `!= null` first rule every colour arm in this file states.
+		expect(hasSafeContentAttributes(link({ href: '/ok' }))).toBe(true);
+	});
+
+	it('rejects a malformed `class`', () => {
+		// A shape test, and NOT the render gate — see SAFE_LINK_CLASS_RE. What it
+		// buys is boundedness: a megabyte of class text, a quote that breaks out of
+		// the attribute, a space that splits the list.
+		for (const hostile of ['a b', 'a"b', 'a>b', 'a\nb', 'x'.repeat(65), 'a/b', 7, {}]) {
+			expect(hasSafeContentAttributes(link({ href: '/ok', class: hostile })), String(hostile)).toBe(
+				false
+			);
+		}
+	});
+
+	it('rejects a non-allowlisted `target`', () => {
+		for (const hostile of ['evilframe', '_parent', '_top', '_BLANK', 7]) {
+			expect(
+				hasSafeContentAttributes(link({ href: '/ok', target: hostile })),
+				String(hostile)
+			).toBe(false);
+		}
+	});
+
+	it('rejects a `rel` that would re-enable `window.opener` on a `_blank` link', () => {
+		// `mergeAttributes` gives the stored attribute priority over tiptap's
+		// `noopener noreferrer nofollow` default, so `rel: "opener"` wins — and it
+		// is the one spelling that explicitly re-enables the opener. `target` and
+		// `rel` are therefore checked TOGETHER: neither half means anything
+		// checked alone.
+		expect(hasSafeContentAttributes(link({ href: '/ok', target: '_blank', rel: 'opener' }))).toBe(
+			false
+		);
+		expect(
+			hasSafeContentAttributes(link({ href: '/ok', target: '_blank', rel: 'noreferrer' }))
+		).toBe(false);
+		// The same `rel` on a `_self` link is fine — there is no opener to sever.
+		expect(hasSafeContentAttributes(link({ href: '/ok', target: '_self', rel: 'opener' }))).toBe(
+			true
+		);
+	});
+
+	it('rejects a non-string `title` and accepts a string one', () => {
+		// `renderMarkdown` already coerces `title` with `String()` and
+		// `setAttribute` stringifies it, so a non-string is inert rather than
+		// dangerous. The audit says so instead of implying otherwise.
+		expect(hasSafeContentAttributes(link({ href: '/ok', title: 'A "quoted" title' }))).toBe(true);
+		expect(hasSafeContentAttributes(link({ href: '/ok', title: 123 }))).toBe(false);
+		expect(hasSafeContentAttributes(link({ href: '/ok', title: { evil: true } }))).toBe(false);
+	});
+});
+
+describe('table cell spans', () => {
+	// A WORK bound, not a style one. `@tiptap/extension-table`'s
+	// `TableView.updateColumns` runs `for (let j = 0; j < colspan; j++)`
+	// reading `node.attrs.colspan` DIRECTLY — not the rendered attributes — so
+	// no `renderHTML` can gate it, and a stored `colspan: 5000000` is about
+	// 10 kB of JSON that allocates five million `<col>` nodes on every mount.
+	const cell = (attrs: Record<string, unknown>) =>
+		doc([
+			{
+				type: 'table',
+				content: [{ type: 'tableRow', content: [{ type: 'tableCell', attrs }] }]
+			} as JSONContent
+		]);
+
+	it('accepts in-range spans and an absent one', () => {
+		expect(hasSafeContentAttributes(cell({}))).toBe(true);
+		expect(hasSafeContentAttributes(cell({ colspan: 1, rowspan: 1 }))).toBe(true);
+		expect(hasSafeContentAttributes(cell({ colspan: MAX_TABLE_SPAN, rowspan: 4 }))).toBe(true);
+	});
+
+	it('rejects a span that makes the renderer loop', () => {
+		for (const hostile of [MAX_TABLE_SPAN + 1, 5_000_000, 0, -1, 1.5, '4', NaN, Infinity]) {
+			expect(hasSafeContentAttributes(cell({ colspan: hostile })), String(hostile)).toBe(false);
+		}
+		expect(hasSafeContentAttributes(cell({ rowspan: 5_000_000 }))).toBe(false);
+	});
+
+	it('clamps rather than rejects, on the render side', () => {
+		// The repair, deliberately not the rejection: the walk above rejects a new
+		// STORE, and this runs where the walk cannot reach — the render path, for
+		// documents saved before the arm existed, handed over by an `internals`
+		// host, or (the real gap) nested past the depth cap.
+		const doc_ = cell({ colspan: 5_000_000, rowspan: '7' });
+		expect(hasSafeContentAttributes(doc_)).toBe(false);
+		clampTableSpans(doc_);
+		expect(hasSafeContentAttributes(doc_)).toBe(true);
+		const table = (doc_.content as JSONContent[])[0];
+		const row = (table.content as JSONContent[])[0];
+		const attrs = (row.content as JSONContent[])[0].attrs as Record<string, number>;
+		expect(attrs.colspan).toBe(MAX_TABLE_SPAN);
+		// A non-numeric span coerces in `updateColumns`'s `j < value` comparison, so
+		// the safe answer for that shape is `1`, not the ceiling.
+		expect(attrs.rowspan).toBe(1);
 	});
 });

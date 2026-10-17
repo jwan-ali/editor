@@ -93,6 +93,200 @@ export function safeCodeLanguage(value: unknown): string {
 	return typeof value === 'string' && SAFE_CODE_LANGUAGE_RE.test(value) ? value : '';
 }
 
+// --- Link mark attributes ---------------------------------------------------
+//
+// `@tiptap/extension-link` declares FIVE mark attributes — `href`, `target`,
+// `rel`, `class`, `title` — and NONE of them declares `validate`. So
+// `computeAttrs` substitutes nothing: an explicit stored string reaches
+// `getRenderedAttributes`, which (because none of the five declares a
+// per-attribute `renderHTML`) passes the value through VERBATIM into the
+// rendered `<a>`. The audit below used to inspect `href` only, which made the
+// other four ungated — and `class` is not cosmetic: `.ed-panel` is a bare,
+// unscoped `position: fixed; z-index: 70` selector in `editor-floating.css`, so
+// a stored `{"class":"ed-panel"}` plants a full-screen overlay inside the
+// document. Same defect class `codeBlock.language` already paid for, on the
+// sibling attribute of the same mark.
+//
+// The predicates below are the ONE definition of each rule; the walk in
+// `hasSafeContentAttributes` rejects a bad STORED value and `safe-link.ts`'s
+// per-attribute `renderHTML` re-gates the RENDERED one, which is the pair
+// `code-block-language.ts` exists for. They live here rather than in
+// `safe-link.ts` because this file is tiptap-free (type-only `JSONContent`
+// import) and is therefore free for the server set to pull.
+
+/** The only link `target` that may be stored or rendered.
+ *
+ * `_self` is what "no target" already means, and it is also the one value that
+ * cannot be combined with an attacker-chosen `rel` — a new browsing context is
+ * the only case where `window.opener` and reverse-tabnabbing are in play at
+ * all. `_blank` is kept because it is tiptap's own default and every link the
+ * module has ever written carries it. */
+const SAFE_LINK_TARGETS: ReadonlySet<string> = new Set(['_blank', '_self']);
+
+/** A link `class` may only be a single well-shaped token.
+ *
+ * **A SHAPE test, and deliberately not the render gate.** A shape test cannot do
+ * the job the render gate has to do here: `'ed-panel'` PASSES
+ * {@link SAFE_LINK_CLASS_RE} — it is letters and a hyphen — and it is precisely
+ * the class that makes the difference, because `.ed-panel` is a bare, unscoped
+ * `position: fixed; z-index: 70` selector in `editor-floating.css`. Any shape
+ * test that admits `ed-panel` admits every one of the module's own utility class
+ * names, and those are exactly the rules a stored attribute must not be able to
+ * reach.
+ *
+ * So the two ends of the pipe answer different questions and say so:
+ * {@link hasSafeContentAttributes} uses this to reject a `class` that is not even
+ * well-formed (a megabyte of class text, a quote, a newline), and
+ * `safe-link.ts` drops a well-formed one at render because a well-formed one can
+ * still name module CSS.
+ *
+ * `*`-anchored, because the value reaches the walk through `JSON.parse`. */
+export const SAFE_LINK_CLASS_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A `rel` token list, or `null`. Bounded and whitespace-separated; the empty
+ * list is `null` because "no `rel`" and "a `rel` that grants nothing" render
+ * identically and only the first is worth storing. */
+const SAFE_LINK_REL_RE = /^[A-Za-z][A-Za-z0-9-]{0,31}(?: [A-Za-z][A-Za-z0-9-]{0,31}){0,7}$/;
+
+/** The RENDER-side answer for a stored link `class`: `null`, always.
+ *
+ * Always, and not because of a shape test — see {@link SAFE_LINK_CLASS_RE} for
+ * why a shape test cannot be the gate. `null` is what ProseMirror's DOM
+ * serializer needs in order to DROP the attribute rather than emit `class=""`,
+ * and it is the same idiom `code-block-language.ts` uses.
+ *
+ * **What is deliberately NOT lost.** `mergeAttributes` gives
+ * `options.HTMLAttributes` priority over a falsy stored value, so a host that
+ * configured `Link.configure({ HTMLAttributes: { class: 'kb-link' } })` still
+ * gets its class on every anchor. What is lost is only the STORED one — and a
+ * stored class is never a legitimate value in this module: `class` on the Link
+ * mark is a HOST-CONFIGURED attribute (tiptap's `setLink`/`toggleLink` write
+ * `href` alone), so a `class` in the document is either an artefact of an import
+ * or something a caller handed the editor directly, and neither is a reason to
+ * let it name the module's own unscoped selectors.
+ *
+ * The asymmetry is the security property: a host chooses its own CSS, a document
+ * chooses nothing.
+ */
+export function safeLinkClass(): null {
+	return null;
+}
+
+/** A link `target` as `null` or the value itself, from {@link SAFE_LINK_TARGETS}. */
+export function safeLinkTarget(value: unknown): string | null {
+	return typeof value === 'string' && SAFE_LINK_TARGETS.has(value) ? value : null;
+}
+
+/**
+ * A link `rel` as `null` or the value itself, and the `target`-coupled half of
+ * the gate that makes `rel` safe to store at all.
+ *
+ * `rel` is not cosmetic the way `target` is, because the values are NOT equal:
+ * `rel="noopener noreferrer nofollow"` severs `window.opener`, and
+ * `rel="opener"` is the single spelling that explicitly re-enables it. tiptap's
+ * default is the safe list, but `mergeAttributes` gives the STORED attribute
+ * priority over `options.HTMLAttributes`, so a stored `rel` wins — and nothing
+ * audited it.
+ *
+ * So `target` and `rel` are validated TOGETHER, which is the only way either is
+ * checkable: a `_blank` link with a `rel` that does not name `noopener` is not a
+ * `rel` we will pass on. `noopener` is implied by every current browser for
+ * `_blank`, which is exactly why a stored `rel="opener"` still defeats it — the
+ * value is an instruction to NOT imply it.
+ *
+ * `null` for `rel` is returned rather than a default, so the render-side gate
+ * leaves `this.options.HTMLAttributes` (which carries tiptap's safe default)
+ * to supply the value, and the store-side gate accepts the absence rather than
+ * inventing a policy the document never asked for.
+ */
+export function safeLinkRel(value: unknown, target: unknown): string | null {
+	if (value == null) return null;
+	if (typeof value !== 'string' || !SAFE_LINK_REL_RE.test(value)) return null;
+	// A `_self` link navigates the same tab, so there is no opener to sever and
+	// no `rel` worth auditing beyond its own shape.
+	if (safeLinkTarget(target) !== '_blank') return value;
+	return /(^| )noopener( |$)/.test(value) ? value : null;
+}
+
+// --- Table cell spans --------------------------------------------------------
+
+/**
+ * The largest `colspan` / `rowspan` a table cell may carry.
+ *
+ * NOT a style preference — a work bound. `@tiptap/extension-table`'s
+ * `TableView.updateColumns` runs `for (let j = 0; j < colspan; j++) { … createElement('col') }`
+ * once per spanned column, reading `node.attrs.colspan` DIRECTLY rather than the
+ * rendered attributes. So a stored `colspan: 5000000` — about 10 kB of JSON,
+ * comfortably inside the 10 MB `MAX_PAGE_CONTENT_BYTES` cap, on a
+ * `tableCell` whose `content` is the schema-valid `block+` — allocates five
+ * million `<col>` nodes on every reader's mount and on every DOCX export of the
+ * page. The DOCX exporter's `createColGroup` runs the same loop.
+ *
+ * 256 is well past any table a person edits by hand (browsers themselves begin
+ * degrading around a thousand columns) and far below anything the loop can be
+ * made to do. Exported because the ceiling is a shared answer, not a literal:
+ * the stored-content walk rejects above it, {@link clampTableSpans} degrades to
+ * it, and `extensions.ts` clamps on the way out.
+ */
+export const MAX_TABLE_SPAN = 256;
+
+/** A `colspan` / `rowspan` value, or `null`. `true` means "in range and the right
+ * type" — the caller keeps the stored value. Deliberately NOT a coercion: a
+ * string `"4"` that reaches `updateColumns` as `"4"` is looped `j < "4"` (JS
+ * coerces, so it happens to work) but `parseInt` is nowhere in that loop, so the
+ * only safe reader is one that refuses the value rather than reinterprets it. */
+export function isSafeTableSpan(value: unknown): boolean {
+	return (
+		typeof value === 'number' &&
+		Number.isSafeInteger(value) &&
+		value >= 1 &&
+		value <= MAX_TABLE_SPAN
+	);
+}
+
+/**
+ * Clamp every out-of-range `colspan` / `rowspan` in a document tree to
+ * {@link MAX_TABLE_SPAN}, in place, and report whether anything changed.
+ *
+ * **The repair, deliberately not the rejection.** {@link hasSafeContentAttributes}
+ * rejects a bad span at the STORE gate, so nothing new can be written — this is
+ * for the documents that got there anyway: saved before the arm existed, handed
+ * to the editor by an `internals` host, or (the real gap) nested one level past
+ * `MAX_CONTENT_WALK_DEPTH`, which the walk accepts UNINSPECTED by design.
+ *
+ * Rejecting the whole document would throw away a page's every other paragraph
+ * over one cell's span. Clamping costs that cell its absurd span and nothing
+ * else, which is the same degradation `safeCodeLanguage` makes.
+ *
+ * Tiptap-free and side-effecting on its argument, because the caller needs the
+ * corrected tree: the render side is where this runs, since the walk that stores
+ * the document cannot reach `TableView.updateColumns` — it reads node attrs, and
+ * no `renderHTML` sits on that path.
+ */
+export function clampTableSpans(node: unknown, depth = 0): boolean {
+	if (depth > MAX_CONTENT_WALK_DEPTH) return false;
+	if (isRecord(node)) {
+		const attrs = node.attrs;
+		if (isRecord(attrs) && (node.type === 'tableCell' || node.type === 'tableHeader')) {
+			for (const key of ['colspan', 'rowspan'] as const) {
+				const value = attrs[key];
+				if (value == null) continue;
+				if (isSafeTableSpan(value)) continue;
+				// A non-numeric span reaches `updateColumns` as `j < value`, which
+				// is `false` for NaN and `0` and `true` only for a number that
+				// compares — so a hostile string that coerces to a big number is
+				// the live case, and the safe answer for either shape is `1`.
+				attrs[key] = typeof value === 'number' ? MAX_TABLE_SPAN : 1;
+			}
+		}
+		const content = node.content;
+		if (Array.isArray(content)) {
+			for (const child of content) clampTableSpans(child, depth + 1);
+		}
+	}
+	return true;
+}
+
 // The raster formats the WebLARS pipeline serves and embeds. Single spelling so
 // the `data:` URL gate and the MIME gate cannot accept different sets — they
 // were `/^data:image\/(?:png|jpeg|jpg|webp);/i` and `/^image\/(?:png|jpe?g|webp)$/i`
@@ -312,6 +506,18 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 		!(typeof attrs.align === 'string' && TABLE_ALIGNMENTS.has(attrs.align))
 	)
 		return false;
+	// The span arms, which are a WORK bound and not a style one — see
+	// {@link MAX_TABLE_SPAN}. `!= null` for the same reason as every colour arm:
+	// an ABSENT span is the extension's own `default: 1` and is not a malformed
+	// one, while a PRESENT value of any other shape is either an unbounded loop
+	// on `TableView.updateColumns` or a silently-ignored cell. The ceiling is low
+	// enough that a real table never trips it.
+	if (
+		(node.type === 'tableCell' || node.type === 'tableHeader') &&
+		(attrs.colspan != null || attrs.rowspan != null) &&
+		!(isSafeTableSpan(attrs.colspan ?? 1) && isSafeTableSpan(attrs.rowspan ?? 1))
+	)
+		return false;
 	// The one audited attribute with NO render-time backstop, and the reason this
 	// walk is a security boundary rather than a convenience: `@tiptap/
 	// extension-text-align` is configured bare and interpolates
@@ -375,6 +581,30 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 			!isSafeStringAttr(markAttrs.href, isSafeHref)
 		)
 			return false;
+		// The other four link attributes, audited because none of the five
+		// declares a `validate` and therefore none is coerced on the way in. The
+		// `class` arm is the one with teeth: its sink is a bare, unscoped
+		// `.ed-panel` selector, so a stored class plants a `position: fixed`
+		// overlay. `rel` and `target` are checked TOGETHER because a `_blank`
+		// target with a `rel` that omits `noopener` is the reverse-tabnabbing
+		// spelling, and neither half means anything checked alone. `title` needs
+		// only the type test — `renderMarkdown` already coerces it with `String()`
+		// and `setAttribute` stringifies it, so a non-string is inert rather than
+		// dangerous, and the audit says so instead of implying otherwise.
+		if (mark.type === 'link' && markAttrs) {
+			// `typeof` first, for the reason every other arm in this file states:
+			// `String(x)` before the predicate would accept the stringification of a
+			// value the predicate was written to refuse.
+			if (
+				markAttrs.class != null &&
+				!(typeof markAttrs.class === 'string' && SAFE_LINK_CLASS_RE.test(markAttrs.class))
+			)
+				return false;
+			if (markAttrs.target != null && safeLinkTarget(markAttrs.target) === null) return false;
+			if (markAttrs.rel != null && safeLinkRel(markAttrs.rel, markAttrs.target) === null)
+				return false;
+			if (markAttrs.title != null && typeof markAttrs.title !== 'string') return false;
+		}
 		if (
 			(mark.type === 'textStyle' || mark.type === 'highlight') &&
 			markAttrs?.color != null &&

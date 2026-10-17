@@ -55,6 +55,14 @@
 		invalid = false,
 		/** `aria-describedby`, from the same `createFormIds` as `id`. */
 		describedBy = undefined,
+		/** Forwarded to the `<input>`'s `maxlength`.
+		 *
+		 * Exists so a field with a CEILING can express it at the input rather than
+		 * only in its submit handler. `ImageForm`'s alt text is the case: every
+		 * INSERT path clamps it through `sanitizeImageAlt`/`MAX_ALT_LENGTH`, and the
+		 * one write path that does not — a human typing into this field — could not,
+		 * because the attribute had nowhere to be written. */
+		maxlength = undefined,
 		oninput = undefined,
 		onkeydown = undefined
 	}: {
@@ -69,6 +77,7 @@
 		class?: string;
 		invalid?: boolean;
 		describedBy?: string | undefined;
+		maxlength?: number | undefined;
 		oninput?: (value: string) => void;
 		onkeydown?: (e: KeyboardEvent) => void;
 	} = $props();
@@ -88,6 +97,7 @@
 	{type}
 	{inputmode}
 	placeholder={placeholder ?? label}
+	{maxlength}
 	{...attrs}
 	class={className}
 	aria-invalid={invalid ? true : undefined}

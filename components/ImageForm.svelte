@@ -3,7 +3,9 @@
 	import { Check, X } from '@lucide/svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { PROSE_INPUT_ATTRS } from '../constants';
+	import { MAX_ALT_LENGTH } from '../upload';
 	import FormShell from './FormShell.svelte';
+	import IconToggle from './IconToggle.svelte';
 	import TextField from './TextField.svelte';
 
 	let {
@@ -53,9 +55,27 @@
 		[error ? errorId : null, altIsEmpty ? hintId : null].filter(Boolean).join(' ') || undefined
 	);
 
+	/**
+	 * Trim to `MAX_ALT_LENGTH`, surrogate-safe.
+	 *
+	 * Every INSERT path clamps through `sanitizeImageAlt` (`upload.ts`) — picker,
+	 * paste, drop, slash — and this was the one write path that did not, so a user
+	 * pasting a long string into the alt field wrote it verbatim into the image
+	 * node and from there into the stored document JSON, the rendered HTML and the
+	 * KB save validator. `Array.from` rather than `slice` because `slice` can split
+	 * a surrogate pair and leave a lone surrogate in the document — the exact hazard
+	 * `sanitizeImageAlt`'s own docstring is about.
+	 */
+	function clampedAlt(): string {
+		const chars = Array.from(alt.trim());
+		return chars.length <= MAX_ALT_LENGTH
+			? chars.join('')
+			: chars.slice(0, MAX_ALT_LENGTH).join('').trimEnd();
+	}
+
 	function apply() {
 		const result = withEditor((editor) =>
-			editor.commands.updateAttributes('image', { alt: alt.trim() })
+			editor.commands.updateAttributes('image', { alt: clampedAlt() })
 		);
 		if (result === false) {
 			// A FAILED apply keeps the form open — same policy as LinkForm's, and
@@ -91,6 +111,7 @@
 			bind:value={alt}
 			placeholder="Describe the image"
 			attrs={PROSE_INPUT_ATTRS}
+			maxlength={MAX_ALT_LENGTH}
 			invalid={!!error}
 			{describedBy}
 			oninput={(_value: string) => (error = null)}
@@ -116,15 +137,24 @@
 		{/if}
 	{/snippet}
 	{#snippet actions(onEscape)}
-		<button
-			type="button"
+		<!-- `IconToggle`, like its twin in `LinkForm`. This button was the module's
+		     only named icon control with NO `data-tip`, against a pairing rule the
+		     module states as universal ("`data-tip` defaults to the label — the
+		     tooltip text and the accessible name are the same string in every
+		     current trigger"). `LinkForm`'s Remove link, the exact twin of this
+		     button two files away, carried `data-tip`; this one carried none, so
+		     hovering it showed nothing. The name/tip fence could not see it: it
+		     looks for ONE string written TWICE, and a button with only
+		     `aria-label` and no `data-tip` at all is the complementary case.
+		     `IconToggle` gives the tip for free from the `label`, which is what
+		     makes the pairing unfalsifiable rather than merely correct. -->
+		<IconToggle
 			class="ed-btn ed-btn--icon"
-			aria-label="Cancel"
-			onkeydown={onEscape}
+			label="Cancel"
+			icon={X}
 			onclick={onclose}
-		>
-			<X class="ed-ic" aria-hidden="true"></X>
-		</button>
+			onkeydown={onEscape}
+		/>
 		<button type="submit" class="ed-btn ed-btn--sm" onkeydown={onEscape}>
 			<Check class="ed-ic" aria-hidden="true"></Check>
 			Save

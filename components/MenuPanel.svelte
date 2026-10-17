@@ -96,7 +96,20 @@
      conditional, and it moves out of the element that carries the role. Being a
      sibling costs nothing: `.ed-sr-only` is a 1px `position: absolute` box, and
      `PanelShell` positions and sizes off its own `use:panel.panelAction` box,
-     which is unchanged. -->
+     which is unchanged.
+
+     **What the always-mounted rule does NOT cover here, stated so the next reader
+     does not credit it with more.** This region lives and dies with the PANEL, so
+     an empty catalog opened by KEYBOARD — the case the rule is most often cited
+     for — still announces nothing, because the region and its text enter the tree
+     together. Closing that means hoisting the region to the editor shell, which is
+     a different decision (one shared region for every panel) rather than a repair
+     of this one. What IS repaired here, and fenced by
+     `MenuPanel.svelte.test.ts`, is the swap: `items` CAN go populated -> empty
+     while the panel stays mounted, and that is the case this structure exists
+     for. Reachability of the un-hoisted case is low — `blockTypeItems` and
+     `alignItems` are module constants — so the gap is documented rather than
+     restructured. -->
 <LiveRegion message={items.length === 0 ? 'No options' : ''} />
 <PanelShell
 	{panel}

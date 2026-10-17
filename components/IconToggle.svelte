@@ -56,13 +56,30 @@
 	 *
 	 * So this widened to take `iconContent` (a glyph swap, or a text child), an
 	 * `ariaKeyShortcuts`, and an optional `icon` — the three things the callers
-	 * needed that the original four did not model. It is deliberately NOT widened
-	 * to absorb every `TipWrap`-wrapped button in the module: a component that
-	 * takes eleven optional props to cover six call sites is the
-	 * "component with eleven boolean props" trap `BubbleShell` documents, and
-	 * the sites that carry a TEXT CHILD and no pressed state (the link card's
-	 * actions, find's Replace / Replace all) are a different contract rather than
-	 * a variant of this one. Those keep their bespoke markup.
+	 * needed that the original four did not model.
+	 *
+	 * ## What it does NOT absorb, and why the line moved
+	 *
+	 * It is deliberately NOT widened to absorb every `TipWrap`-wrapped button in
+	 * the module: a component that takes eleven optional props to cover six call
+	 * sites is the "component with eleven boolean props" trap `BubbleShell`
+	 * documents. The boundary is `onkeydown` and a bespoke `class`, not "has a
+	 * text child".
+	 *
+	 * This paragraph used to exclude "the sites that carry a TEXT CHILD and no
+	 * pressed state (the link card's actions, find's Replace / Replace all) as a
+	 * different contract rather than a variant of this one", and BOTH halves of
+	 * that were already false **inside the same file**: `FindPanel`'s `stepper`
+	 * uses this with no `pressed` at all — which is the documented "not a toggle"
+	 * mode — and `FindPanel`'s Close button uses its `iconContent` snippet, which
+	 * is exactly how a text child is supplied. The exclusion had been overtaken by
+	 * the component it was describing. Find's Replace / Replace all now come
+	 * through here too.
+	 *
+	 * The link card's actions stay bespoke for the real reason: they need the
+	 * per-action `disabled(action.id)` predicate and the `copied(action.id)` flash
+	 * glyph INSIDE the button, which is per-row data this component has no channel
+	 * for.
 	 */
 	let {
 		/** The button's own class, which owns its size and hover treatment. */
@@ -126,7 +143,8 @@
 		busy = undefined,
 		/** The glyph's own class — `.ed-ic-s` for the small toggles. */
 		iconClass = 'ed-ic',
-		onclick
+		onclick,
+		onkeydown = undefined
 	}: {
 		class: string;
 		label: string;
@@ -141,6 +159,17 @@
 		busy?: boolean | undefined;
 		iconClass?: string;
 		onclick: () => void;
+		/**
+		 * Forwarded to the inner button.
+		 *
+		 * Exists for `FindPanel`'s Replace / Replace all, which are the module's
+		 * only text-child buttons with a load-bearing key handler: Enter inside the
+		 * REPLACE FIELD is a replace, and `findInputKeys` handles it — but the
+		 * button has to carry it too, or focusing the button and pressing Enter
+		 * fires a `click` with no `preventDefault` to keep the field's handler out
+		 * of it.
+		 */
+		onkeydown?: (e: KeyboardEvent) => void;
 	} = $props();
 
 	const tipText = $derived(reason ?? tip ?? label);
@@ -156,6 +185,7 @@
 		aria-pressed={pressed}
 		aria-keyshortcuts={ariaKeyShortcuts}
 		{onclick}
+		{onkeydown}
 	>
 		{#if iconContent}{@render iconContent()}{:else if Icon}<Icon
 				class={iconClass}

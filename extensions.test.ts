@@ -905,6 +905,18 @@ describe('mayHaveCodeBlock', () => {
 		// schema and a stored document containing one would fail to LOAD — worse than
 		// unhighlighted by an order of magnitude.
 		const src = readFileSync(resolve(import.meta.dirname, 'extensions.ts'), 'utf8');
-		expect(src).toMatch(/codeBlock: codeBlock === null \? undefined : false/);
+		// `codeBlock: false` UNCONDITIONALLY. It used to read
+		// `codeBlock === null ? undefined : false`, on the reasoning that
+		// `undefined` keeps the node in the schema — which `false` + the gated
+		// plain extension in the slot below also does. `undefined` additionally left
+		// StarterKit's OWN `@tiptap/extension-code-block` installed, whose
+		// `renderHTML` interpolates `node.attrs.language` into a class attribute and
+		// whose `renderMarkdown` interpolates it into a fence delimiter with NO
+		// gate: a FOURTH sink for the attribute `code-block-language.ts` exists to
+		// cover, live whenever this probe declines.
+		expect(src).toMatch(/codeBlock: false/);
+		expect(src).not.toMatch(/codeBlock: codeBlock === null \? undefined/);
+		// …and the `null` branch installs the GATED plain one, not nothing.
+		expect(src).toMatch(/withGatedCodeLanguage\(parts\.CodeBlock\)/);
 	});
 });

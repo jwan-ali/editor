@@ -1774,6 +1774,80 @@ describe('find bar lifecycle', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it('clears the outcome when the TERM changes, and keeps it across a step', () => {
+		// The shipped defect this list grew to answer. `lastReplaceCount` had
+		// exactly five writers — both replace verbs and the close/teardown pair —
+		// and nothing cleared it when the SEARCH changed. So: search `cat`,
+		// Replace all, type one more character, and `FindPanel` renders
+		// role="status" "Replaced 38 matches." directly beneath a counter that has
+		// moved to 3/12. The field's own docstring names that as the reason it
+		// exists.
+		vi.useFakeTimers();
+		try {
+			const editor = makeReplaceAllEditor();
+			const state = createFindState({
+				getEditor: () => editor,
+				getContainerEl: () => null,
+				getReadonly: () => false
+			});
+			state.open();
+			state.syncFindState();
+
+			editor.seed(3);
+			state.findTerm = 'alpha';
+			state.applyFindTermDebounced();
+			vi.advanceTimersByTime(FIND_DEBOUNCE_MS);
+			state.syncFindState();
+			state.replaceAll();
+			expect(state.replaceOutcome).toBe('Replaced 3 matches.');
+
+			// One more keystroke in the term: a new result set. Re-seed because
+			// `replaceAll` zeroed the match count, as the extension does.
+			editor.seed(3);
+			state.findTerm = 'alphaX';
+			state.applyFindTermDebounced();
+			vi.advanceTimersByTime(FIND_DEBOUNCE_MS);
+			state.syncFindState();
+			expect(state.findTotal).toBe(3);
+			expect(
+				state.replaceOutcome,
+				'a stale "replaced 3" beside a counter that has moved on is a false claim'
+			).toBe(null);
+
+			// …and the sentence is still true across a STEP, which moves the cursor
+			// without changing the document. Collapsing that into the same list
+			// would over-clear, and the docstring now says so.
+			editor.seed(3);
+			state.replaceAll();
+			expect(state.replaceOutcome).toBe('Replaced 3 matches.');
+			state.stepFind(1);
+			expect(state.replaceOutcome).toBe('Replaced 3 matches.');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('clears the outcome when an option changes the result set', () => {
+		// `case` / `word` change which results the extension holds, so a sentence
+		// about the previous result set is equally stale. `regex` goes through
+		// `commitFindTerm`, which clears for the term reason.
+		const editor = makeReplaceAllEditor();
+		const state = createFindState({
+			getEditor: () => editor,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		state.open();
+		state.syncFindState();
+		editor.seed(2);
+		state.findTerm = 'alpha';
+		state.applyFindTerm();
+		state.replaceAll();
+		expect(state.replaceOutcome).toBe('Replaced 2 matches.');
+		state.toggleFindOption('case');
+		expect(state.replaceOutcome).toBe(null);
+	});
 });
 
 /**

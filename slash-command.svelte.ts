@@ -376,8 +376,74 @@ export const slashCommands: SlashCommandItem[] = [
  * commands with no scroll affordance. */
 export function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
 	const q = normalizeFilterQuery(query);
-	if (!q) return items;
-	const index = catalogIndex(items);
+	// The de-duplication runs BEFORE the blank-query shortcut, so the blank path
+	// cannot hand the template a list the keyed `{#each}` would refuse.
+	//
+	// **Why here and not in the template.** `SlashCommandList.svelte` keys rows
+	// `(item)` — by object identity, because filtering returns the same catalog
+	// objects every keystroke and identity reuses rows as well as a title does.
+	// Its comment claimed that "cannot throw", and the claim covers duplicate
+	// TITLES but not the case that actually reaches it: a host that pushes the
+	// same object twice (`slashCommands` is re-exported from `internals.ts`, and
+	// `addOptions` takes any list, so neither input is type-checked) produces two
+	// rows with the same key, and Svelte throws `each_key_duplicate` in PRODUCTION
+	// as well as in dev — unmounting the whole popup.
+	//
+	// This is audit-lessons §23, and the module has already paid for it three
+	// times at three resolvers (`resolveMenuActions`' `seen` set,
+	// `resolveBandActions` via `sectionActionIds`, `ContextBubble`'s merge). The
+	// slash palette was the one resolver left, and the lesson is that the fix
+	// belongs at the resolver rather than next to the assertion that broke.
+	//
+	// Two DISTINCT objects with the same title are NOT collapsed: they are two
+	// commands a host chose to offer and both keep their row. Only an exact
+	// repeat of one object is, because rendering it twice is indistinguishable
+	// from rendering it once and it is the shape that throws.
+	//
+	// The original array is returned UNCHANGED when nothing repeats, and that is
+	// load-bearing twice over: `catalogIndex` below is a `WeakMap` keyed on the
+	// array identity, so allocating a fresh copy per keystroke would miss the
+	// cache on every keystroke and redo the normalisation it exists to avoid.
+	if (!hasRepeatedObject(items)) {
+		if (!q) return items;
+		return scoreCommands(items, q, catalogIndex(items));
+	}
+	// A plain `Set`, and deliberately so: both `Set`s here are LOCAL to one
+	// synchronous call, nothing renders from them, and no reactive collection
+	// builds a source per key and routes writes through Svelte's rune-aware
+	// `set()`. The sibling site that learned this the hard way is
+	// `table-handle-actions.svelte.ts` — a reactive collection inside an active
+	// reaction throws `state_unsafe_mutation` there. Hence the disable, and
+	// hence this paragraph: the rule is right and this is the case that is not
+	// its subject.
+	const unique: SlashCommandItem[] = [];
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const seen = new Set<SlashCommandItem>();
+	for (const item of items) {
+		if (seen.has(item)) continue;
+		seen.add(item);
+		unique.push(item);
+	}
+	return scoreCommands(unique, q, catalogIndex(unique));
+}
+
+/** Whether `items` repeats an object. One pass, no allocation, and the reason
+ * `filterCommands` can hand back the caller's own array on the common path. */
+function hasRepeatedObject(items: SlashCommandItem[]): boolean {
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, non-reactive, see above
+	const seen = new Set<SlashCommandItem>();
+	for (const item of items) {
+		if (seen.has(item)) return true;
+		seen.add(item);
+	}
+	return false;
+}
+
+function scoreCommands(
+	items: SlashCommandItem[],
+	q: string,
+	index: Map<SlashCommandItem, NormalizedItem>
+): SlashCommandItem[] {
 	const scored: { item: SlashCommandItem; score: number }[] = [];
 	for (const item of items) {
 		// ONE lookup, and ONE place that knows how to normalize. A per-field

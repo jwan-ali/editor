@@ -569,6 +569,23 @@ button.ed-ftgl:disabled {
 .ed-bubble.is-below {
 	transform: translate(-50%, 0);
 }
+/* The table bubble hides until its first measurement settles, so the first frame
+   does not flash at a width it has not got yet and then jump. This was an INLINE
+   style string assembled in `BubbleShell.svelte`, and it was the one piece of
+   presentation in the module no fence could see: `a11y.test.ts`'s "every emitted
+   class is styled by the module" reads class attributes, and this was a JS
+   string. It was also unoverridable without `!important`, and it stated the same
+   logical state a SECOND way — `aria-hidden` + `inert` as attributes, and
+   `visibility` + `pointer-events` as CSS — while everything else about the bubble
+   lived here. A host that wants a fade instead now has a class to override.
+
+   Deliberately NOT a `:not(.is-below)` combination or a sibling rule: it is its
+   own class so the token is greppable, and so a surface that is unmeasured and
+   below-the-anchor still gets it. */
+.ed-bubble--unmeasured {
+	visibility: hidden;
+	pointer-events: none;
+}
 /* Link preview card: URL first (the information you hover for), then
    labeled actions — replaces the unlabeled icon row for links. (Inherits
    the base translate; only the padding differs.) */

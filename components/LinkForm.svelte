@@ -236,11 +236,24 @@
 				disabled={!canOpen}
 				label={openLinkLabel}
 			>
+				<!-- `onkeydown={onEscape}` is LOAD-BEARING, for the reason
+				     `FormShell`'s `actions` docstring gives: Escape on a control
+				     inside a bubble reaches the bubble's own keydown, whose
+				     `isTypingTarget` guard does not cover a button — so without a
+				     handler here, dismissing the form also closed the WHOLE
+				     selection bubble and `focusDocument()` reclaimed the caret.
+				     Cancel, Remove link and Apply all carried it and this one did
+				     not, and `ContextBubble.test.ts`'s "Escape on a form button
+				     closes only the form" drives the SUBMIT button, so the suite
+				     was green. Reachable exactly when the URL is valid — i.e. the
+				     user tested the link and pressed Escape to back out, which is
+				     the path the control exists to serve. -->
 				<button
 					type="button"
 					class="ed-btn ed-btn--icon"
 					aria-label={openLinkLabel}
 					disabled={!canOpen}
+					onkeydown={onEscape}
 					onclick={() => openInNewTab(openHref, formMount())}
 				>
 					<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>

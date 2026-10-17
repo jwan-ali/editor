@@ -25,6 +25,7 @@ import { markdownAlt, markdownDestination, markdownTitle, safeHrefOrNull } from 
 import { withGatedCodeLanguage } from './code-block-language';
 import {
 	isSafeImageSource,
+	isSafeTableSpan,
 	isStorableImageSource,
 	TABLE_ALIGNMENTS,
 	TEXT_ALIGNMENTS
@@ -190,6 +191,19 @@ function safeTableCell(
 			delete attrs.align;
 			delete attrs.style;
 			if (align && TABLE_ALIGNMENTS.has(align)) attrs.style = `text-align: ${align}`;
+			// The span clamp, the THIRD sink of `MAX_TABLE_SPAN` and the only one
+			// that lives here. `safe-content.ts` rejects an out-of-range span at the
+			// store gate and `mount-editor.ts` clamps the tree on the way in; this is
+			// the render backstop for a value that arrived another way (an HTML paste
+			// or an import that bypassed both). A `colspan` reaching the rendered
+			// `colspan` attribute is what a browser and the DOCX exporter's
+			// `createColGroup` both loop over, so dropping the attribute is what
+			// actually stops the work — and dropping beats clamping to the ceiling,
+			// which would still render a two-hundred-column cell.
+			for (const span of ['colspan', 'rowspan'] as const) {
+				const value = attrs[span];
+				if (value != null && !isSafeTableSpan(value)) delete attrs[span];
+			}
 			// `mergeAttributes` on the way OUT, for the reason the image override
 			// above records: replacing `renderHTML` replaces upstream's
 			// `mergeAttributes(this.options.HTMLAttributes, …)` wholesale, so the
@@ -381,6 +395,8 @@ function baseExtensions(
 		TableRow: AnyExtension;
 		TaskList: AnyExtension;
 		TaskItem: { configure: (opts: { nested: boolean }) => AnyExtension };
+		/** StarterKit's own plain code block, for the `codeBlock === null` fallback. */
+		CodeBlock: AnyExtension;
 	},
 	/**
 	 * The highlighting code block, or `null` when the grammar chunk was declined.
@@ -399,10 +415,20 @@ function baseExtensions(
 	return [
 		parts.StarterKit.configure({
 			link: false,
-			// `undefined` = leave StarterKit's own code block enabled. `false` = turn
-			// it off, because `codeBlockHighlight` replaces it. There is no `true`;
-			// `StarterKitOptions` types this as `false | Partial<CodeBlockOptions>`.
-			codeBlock: codeBlock === null ? undefined : false,
+			// `false` UNCONDITIONALLY. It used to be `codeBlock === null ? undefined
+			// : false`, on the reasoning that `undefined` means "keep the node in the
+			// schema" — which is true, and was also true of `false` plus the plain
+			// extension in the slot below. `undefined` left StarterKit's OWN
+			// `@tiptap/extension-code-block` installed, and that extension's
+			// `renderHTML` interpolates `node.attrs.language` into a class attribute
+			// and its `renderMarkdown` into a fence delimiter, with NO language gate —
+			// `withGatedCodeLanguage` was applied to the server set and to
+			// `CodeBlockHighlight`, never here. That is a FOURTH sink for the
+			// attribute whose other three `code-block-language.ts` was created to
+			// cover, reachable whenever the content probe declines the grammar chunk.
+			// There is no `true`; `StarterKitOptions` types this as
+			// `false | Partial<CodeBlockOptions>`.
+			codeBlock: false,
 			trailingNode: false
 		}),
 		parts.SafeLink,
@@ -410,8 +436,10 @@ function baseExtensions(
 		// The slot is conditional rather than filtered, so the array shape does not
 		// depend on which extensions loaded — a filter would make the returned
 		// length a function of a content probe, which is not a thing a reader of this
-		// function can check.
-		...(codeBlock === null ? [] : [codeBlock]),
+		// function can check. `null` resolves to StarterKit's plain code block,
+		// GATED — the degradation is correct node, correct schema, correct editing
+		// and no syntax colours, and it is not a hole in the language audit.
+		...(codeBlock === null ? [withGatedCodeLanguage(parts.CodeBlock)] : [codeBlock]),
 		parts.Table,
 		safeTableCell(parts.TableCell, 'td', mergeAttributes),
 		safeTableCell(parts.TableHeader, 'th', mergeAttributes),
@@ -429,14 +457,21 @@ async function loadSharedParts() {
 		{ Image },
 		{ Table, TableCell, TableHeader, TableRow },
 		{ TaskList },
-		{ TaskItem }
+		{ TaskItem },
+		{ CodeBlock }
 	] = await Promise.all([
 		import('@tiptap/starter-kit'),
 		import('./safe-link'),
 		import('@tiptap/extension-image'),
 		import('@tiptap/extension-table'),
 		import('@tiptap/extension-task-list'),
-		import('@tiptap/extension-task-item')
+		import('@tiptap/extension-task-item'),
+		// The ungated plain code block, for the `codeBlock === null` fallback in
+		// `baseExtensions`. Free in bundle terms: `@tiptap/starter-kit` depends on
+		// this exact module, so the dynamic import resolves to the chunk already in
+		// the graph rather than adding one — and without it the fallback branch had
+		// no ungated-free way to obtain the extension at all.
+		import('@tiptap/extension-code-block')
 	]);
 	return {
 		StarterKit,
@@ -447,7 +482,8 @@ async function loadSharedParts() {
 		TableHeader,
 		TableRow,
 		TaskList,
-		TaskItem
+		TaskItem,
+		CodeBlock
 	};
 }
 

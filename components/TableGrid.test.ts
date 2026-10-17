@@ -78,6 +78,43 @@ function press(key: string, init: KeyboardEventInit = {}) {
 	return e;
 }
 
+describe('TableGrid cell handlers are hoisted, not per-cell closures', () => {
+	// THE MUTATION THIS GUARDS: putting the three handlers back inline as arrows
+	// over `{rows, cols}`.
+	//
+	// `mouseenter` is NOT in Svelte 5's `DELEGATED_EVENTS` (excluded alongside
+	// `mouseleave`), so each of the 100 cells got a real listener attached through
+	// an effect keyed on the inline closure — and one hover re-renders all 100
+	// cells, which is 100 effect teardowns and 100 re-binds per pointer move, on a
+	// path the file's own header calls 60–120 Hz. `roving` and `tableHover` had
+	// already been hardened for exactly this cost (`$state.raw`, `setHover`'s value
+	// compare); the handlers had not.
+	//
+	// A shape fence, because the cost is not observable from a test: counting
+	// listener attaches would need jsdom instrumentation for a claim the source
+	// already makes directly.
+	const src = readFileSync(resolve(import.meta.dirname, 'TableGrid.svelte'), 'utf8');
+	it('binds the three hoisted handlers by name', () => {
+		expect(src).toMatch(/onmouseenter=\{onCellEnter\}/);
+		expect(src).toMatch(/onfocus=\{onCellFocus\}/);
+		expect(src).toMatch(/onclick=\{onCellClick\}/);
+	});
+	it('declares none of them inline on a cell', () => {
+		expect(src).not.toMatch(/onmouseenter=\{\(\)/);
+		expect(src).not.toMatch(/onfocus=\{\(\)/);
+		expect(src).not.toMatch(/onclick=\{\(\)/);
+	});
+	it('reads the coordinates off the element the markup already carries', () => {
+		// `data-row`/`data-col` are on the cell for the CSS grid's own hit
+		// testing, so this is not a new channel — and the mutation that breaks
+		// the hoisting is going back to closing over `{rows, cols}`.
+		expect(src).toMatch(/data-row=\{rows\}/);
+		expect(src).toMatch(/data-col=\{cols\}/);
+		expect(src).toMatch(/dataset\.row/);
+		expect(src).toMatch(/dataset\.col/);
+	});
+});
+
 describe('TableGrid', () => {
 	it('renders a full grid with a verb in every cell name', async () => {
 		await mountGrid();

@@ -582,6 +582,9 @@ describe('wireEditorInstance', () => {
 		fns.setJSON('{"type":"doc"}');
 		expect(editorStub.commands.setContent).toHaveBeenCalledTimes(1);
 		expect(onContentError).not.toHaveBeenCalled();
+		// Through `reportDegradation`, so the `Editor: ` prefix is the SEAM's to add
+		// (the rule `contextActionFailedMessage` is fenced on) and the whole report
+		// is DEV-only — it used to print on every production mount.
 		expect(consoleError).toHaveBeenCalledWith(
 			'Editor: failed to apply valid stored content.',
 			expect.any(Error)

@@ -7,16 +7,17 @@
 		asElement,
 		composedElementFromEvent,
 		eventInsideContainer,
+		observeSize,
 		setAriaControls
 	} from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
 	import { bandActionDeclinedMessage, contextActionFailedMessage } from '../editor-menus';
-	import { BUBBLE_ROVE_SELECTOR, bubbleFocusIn, bubbleFocusLatch, focusEdge } from '../roving';
+	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge } from '../roving';
 	import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
-	import { fireAndForget } from '../state/defer';
+	import { fireAndForget, reportDegradation } from '../state/defer';
 	import {
 		caretCellInfo,
 		caretTableEl,
@@ -450,7 +451,24 @@
 			return;
 		}
 		const ed = activeEditor();
-		if (!ed || openHandle) return;
+		// Two exits, not one, and the split is the fix: the `openHandle` half is a
+		// deliberate FREEZE (a handle row/column band is open, so the hover
+		// preview must not be re-derived under it), while the `!ed` half is a
+		// teardown like every other arm on this path — `!handlesEnabled()` above,
+		// off-container below, no hovered or caret table further down. It used to
+		// share one `return` and so was the only arm with NO teardown, which left
+		// `handles` and `preview` mounted at frozen `position: fixed` coordinates
+		// over arbitrary content with nothing left to remove them: the
+		// `selectionUpdate` subscription returns early on `!ed` as well, a window
+		// scroll or resize is not guaranteed, and the `$effect` guard is about
+		// `menus`, not the editor. Reachable through the `internals` seam, where a
+		// host owns the tiptap instance, tears it down and rebuilds it while the
+		// pointer rests on a table.
+		if (!ed) {
+			clearHandles();
+			return;
+		}
+		if (openHandle) return;
 		// The cheap container gate FIRST — this is a window-level listener, so
 		// without it every pointermove anywhere on the page paid a
 		// `composedPath()` allocation plus a `closest('.tbl-handle, .tbl-bubble')`
@@ -585,19 +603,26 @@
 		previewHandleBand(handle);
 	}
 
-	// The focus latch is `bubbleFocusLatch`'s (see roving.ts) — shared with
-	// `ContextBubble`, which had a byte-identical copy of this handler
-	// (comment included). Both `closeBubble` paths gate their
-	// `deferDocumentRefocus` reclaim on the value this writes.
+	// The focus latch, as ONE call. Both halves used to be composed here by hand
+	// and `ContextBubble` held a byte-identical copy of the three lines (comment
+	// included); the halves were shared and the composition was not, so
+	// `getContainer` was spelled two ways — a local `$state` here, a store field
+	// there — and nothing stopped a third surface writing the inline
+	// `onfocus={bubbleFocusIn((v) => (bubbleFocused = v))}` both comments name as
+	// the thing to avoid. `bubbleFocusLatchPair` is that composition.
 	//
-	// Named setter + a `bubbleFocusIn` wrapper rather than the inline
-	// `onfocus={bubbleFocusIn((v) => …)}` this replaces: `bubbleFocusIn` RETURNS A
-	// NEW FUNCTION per call, so the inline form gave `BubbleShell`'s `onfocus` prop
-	// a fresh identity on every render and Svelte rewrapped the DOM listener each
-	// time. Same rule `PanelShell.svelte` states for its own bindings.
-	const setBubbleFocused = (v: boolean) => (bubbleFocused = v);
-	const onBubbleFocusIn = bubbleFocusIn(setBubbleFocused);
-	const onBubbleFocusOut = bubbleFocusLatch(() => bubbleEl, setBubbleFocused);
+	// Destructure to NAMED locals rather than spreading into the props, because
+	// both identities must survive a re-render: `bubbleFocusIn` RETURNS A NEW
+	// FUNCTION per call, so an inline call here gave `BubbleShell`'s `onfocus` a
+	// fresh identity every render and Svelte rewrapped the DOM listener each time.
+	// Same rule `PanelShell.svelte` states for its own bindings.
+	//
+	// Both `closeBubble` paths gate their `deferDocumentRefocus` reclaim on the
+	// value this writes.
+	const { onFocusIn: onBubbleFocusIn, onFocusOut: onBubbleFocusOut } = bubbleFocusLatchPair(
+		() => bubbleEl,
+		(v: boolean) => (bubbleFocused = v)
+	);
 
 	function onHandleBlur() {
 		handleFocused = false;
@@ -665,19 +690,6 @@
 	}
 
 	/**
-	 * `act` is `async`, so a synchronous throw inside it becomes a REJECTED
-	 * promise. `ContextBubble.svelte` states the rule verbatim for this identical
-	 * construct — "fixing a rejection seam at the inner promise leaves the outer
-	 * one untouched, and the outer one is the one the event handler actually
-	 * calls" — and the handler below therefore floats it with `fireAndForget`.
-	 *
-	 * The inner throws are guarded (`runAction` has a try/catch and
-	 * `settleActionResult` never rejects), which is why this is quiet today. The
-	 * one that is not: `bandCommand(ed, handle?.index, tableEl)` against a table
-	 * deleted between the click and the dispatch. This surface has no status row,
-	 * so the cost of a miss is an orphaned console error and a bubble left mounted.
-	 */
-	/**
 	 * The band bubble's teardown, in the order both dispatch outcomes need:
 	 * unmount the bubble, drop the handle band, return focus.
 	 *
@@ -701,6 +713,19 @@
 		focusDocument();
 	}
 
+	/**
+	 * `act` is `async`, so a synchronous throw inside it becomes a REJECTED
+	 * promise. `ContextBubble.svelte` states the rule verbatim for this identical
+	 * construct — "fixing a rejection seam at the inner promise leaves the outer
+	 * one untouched, and the outer one is the one the event handler actually
+	 * calls" — and the handler below therefore floats it with `fireAndForget`.
+	 *
+	 * The inner throws are guarded (`runAction` has a try/catch and
+	 * `settleActionResult` never rejects), which is why this is quiet today. The
+	 * one that is not: `bandCommand(ed, handle?.index, tableEl)` against a table
+	 * deleted between the click and the dispatch. This surface has no status row,
+	 * so the cost of a miss is an orphaned console error and a bubble left mounted.
+	 */
 	async function act(id: string) {
 		const handle = openHandle;
 		const ed = activeEditor();
@@ -742,8 +767,13 @@
 		// returns before the shared ladder exists, so a stale band was the one
 		// decline in the module with no breadcrumb at all.
 		const decline = () => {
+			// `reportDegradation` is the module's one reporting seam and this was the
+			// other site outside it — a bare DEV-guarded `console.warn`, which is
+			// `warnOnce` spelled a seventh way. The message carries no `Editor:`
+			// prefix (see `bandActionDeclinedMessage`), because the seam adds it;
+			// routing it here is what keeps that true.
 			if (import.meta.env.DEV) {
-				console.warn(bandActionDeclinedMessage(id));
+				reportDegradation(bandActionDeclinedMessage(id));
 			}
 			// Announced as well as logged, because the DEV log is a breadcrumb for a
 			// developer and the user gets nothing from it. `bandCommand(...) ===
@@ -770,13 +800,21 @@
 				result = runAction(id);
 			} catch (error) {
 				// The SYNCHRONOUS throw, which cannot reach the ladder below: the
-				// action never returned, so there is no result to settle. Logged
+				// action never returned, so there is no result to settle. Reported
 				// with the same shared string the other two dispatch surfaces use
 				// for their own sync arm, so a fault reads identically whichever
 				// surface dispatched it — and named, because a bare `catch {
 				// return; }` here had no cause at all and swallowed the one case
 				// (a host action throwing) that is never benign.
-				console.error(contextActionFailedMessage(id), error);
+				//
+				// **`reportDegradation`, not `console.error`.** This was the only
+				// reporter in the module outside the seam, and it was wrong twice
+				// over: a host-registered action that throws printed on EVERY press
+				// in PRODUCTION (the "noise that trains every reader to ignore the
+				// console" `defer.ts` names), and the shared message carries no
+				// `Editor:` prefix BECAUSE the seam adds it — so this one report read
+				// with no module prefix at all.
+				reportDegradation(contextActionFailedMessage(id), error);
 				// The teardown still runs: the action faulted, so the bubble is
 				// over, and leaving it mounted over a band the user can no longer
 				// act on is the stranded state above.
@@ -908,17 +946,52 @@
 	// settles so the first frame does not flash in the wrong place and jump.
 	let bubbleEl: HTMLDivElement | null = $state(null);
 	let measuredBelow: boolean | null = $state(null);
-	$effect(() => {
-		if (!openHandle || !openRect || !bubbleEl) {
-			measuredBelow = null;
-			return;
-		}
-		const rect = bubbleEl.getBoundingClientRect();
+	/**
+	 * Re-measure, hoisted so the `$effect` and the `ResizeObserver` share it.
+	 *
+	 * Called with no arguments by the effect and with the element by the observer,
+	 * which is why the element is a parameter and not read from the closure: a
+	 * single body cannot serve both without one of them re-reading `bubbleEl` and
+	 * re-registering its own dependency.
+	 */
+	//
+	// `openRect` is a PARAMETER, not a read from the component state: the effect
+	// below narrows it before calling, and the `ResizeObserver` callback cannot —
+	// which is the same reason `el` is a parameter, and it is why neither is read
+	// from the closure where the two call sites would disagree about when.
+	function measureBubble(el: HTMLDivElement, anchorRect: DOMRect) {
+		const rect = el.getBoundingClientRect();
 		bubbleWidth = rect.width;
 		const h = rect.height;
 		// Zero height (jsdom/no layout): settle on the constant flip so the
 		// bubble still renders instead of staying hidden.
-		measuredBelow = tableBubbleFlipsBelow(openRect, h > 0 ? h : undefined);
+		measuredBelow = tableBubbleFlipsBelow(anchorRect, h > 0 ? h : undefined);
+	}
+	$effect(() => {
+		const el = bubbleEl;
+		if (!openHandle || !openRect || !el) {
+			measuredBelow = null;
+			return;
+		}
+		// Read `bubbleButtons` so the effect re-runs when the button SET changes.
+		// Without it the deps are `{openHandle, openRect, bubbleEl}` and none of
+		// those move when a host swaps `menus.table.edit` — `menus` is a live
+		// swappable prop (`types.ts`) and `bubbleButtons` is a `$derived` over it —
+		// so `bubbleWidth` kept the OLD width and `clampCenter(rectMidX(openRect),
+		// bubbleWidth, viewport.width)` clamped against a pill the bubble no longer
+		// had, while `measuredBelow` kept a flip decision made for the old height.
+		// `ContextBubble` already solves exactly this with `observeSize` plus a
+		// `contentKey`; the observer below is the same seam.
+		void bubbleButtons;
+		measureBubble(el, openRect);
+		// The observer, not just the dependency: a label or an icon swap can change
+		// the pill's size without changing its ids, which no dependency list can see.
+		// `openRect` is read at CALL time rather than captured, because the observer
+		// outlives the frame that armed it and the anchor can move under it.
+		return observeSize(el, () => {
+			if (!openRect) return;
+			measureBubble(el, openRect);
+		});
 	});
 
 	function onWindowScrollOrResize() {
@@ -926,15 +999,23 @@
 		clearHandles();
 	}
 
-	// Only the SCROLL path is here. `onresize` and the `visualViewport` pair are
-	// the shared watcher's, which this surface uses for the clamp — so a resize
-	// arrives twice by design: once to close the stale bubble, once to update the
-	// viewport the next bubble clamps against. The overlap is deliberate and the
-	// handler reads no viewport of its own: two subscriptions each calling
-	// `getViewport()` would be two reads per event for one number.
+	// SCROLL **and** RESIZE are both here, and both are ALSO the shared
+	// watcher's — `createViewportWatch` registers its own `resize` and
+	// `visualViewport` pair, which this surface uses for the clamp. So a resize
+	// genuinely does arrive twice by design: once to close the stale bubble, once
+	// to update the viewport the next bubble clamps against.
 	//
-	// A scroll is NOT the watcher's concern — the bubble closes rather than
-	// re-anchoring — so it stays a `svelte:window` capture listener here.
+	// The first sentence of this comment used to say only the SCROLL path was
+	// here, which contradicted the `onresize` binding in this component's own
+	// markup below — and the second sentence ("a resize arrives twice by
+	// design") only makes sense BECAUSE the first was false. A reader auditing
+	// whether a resize is double-handled was told it was single-subscribed.
+	//
+	// The overlap is deliberate and the handler reads no viewport of its own: two
+	// subscriptions each calling `getViewport()` would be two reads per event for
+	// one number. A scroll is NOT the watcher's concern — the bubble closes
+	// rather than re-anchoring — so the `scrollcapture` listener is a separate
+	// reason this is one handler with two names.
 	onDestroy(viewport.destroy);
 </script>
 

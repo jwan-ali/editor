@@ -85,6 +85,86 @@ describe('BubbleShell', () => {
 		expect(dialog.hasAttribute('aria-orientation')).toBe(false);
 	});
 
+	it('consumes only the axis it DECLARES', () => {
+		// The invariant, and the same one `Toolbar.test.ts` fences for the bar: the
+		// axis a surface CONSUMES is the axis it DECLARES. `handleBubbleKeys` used
+		// to hardcode `arrows: 'both'`, so both bubbles repeated it — ArrowUp/ArrowDown
+		// were consumed and roved SIDEWAYS along a single-row flex pill (the inverse
+		// of the spatial mapping ARIA expects) and, being consumed, took page
+		// scrolling away from a keyboard user. That matters here because the editor
+		// sits inside a tall scrollable card.
+		//
+		// Asserted on the MOUNTED shell and its declared `aria-orientation`, because
+		// the failure is a disagreement between the markup and the handler and
+		// neither can see the other. `BubbleShell` now DERIVES the axis from
+		// `orientation`, which is what makes the pair unfalsifiable by a caller.
+		const press = (el: HTMLElement, key: string) => {
+			const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+			el.dispatchEvent(e);
+			return e.defaultPrevented;
+		};
+
+		// A rovable set, and the shell as its own container: `handleMenuKeys`
+		// collects against `opts.container` first and returns false on an empty
+		// set, so without real buttons nothing is consumed and the axis could not
+		// be observed at all.
+		const withButtons = (props: Record<string, unknown>) => {
+			const { el } = render({
+				...props,
+				keys: {
+					container: null,
+					close: vi.fn(),
+					focusDocument: vi.fn(),
+					...(props.keys as object)
+				}
+			});
+			for (let i = 0; i < 3; i++) {
+				const b = document.createElement('button');
+				b.type = 'button';
+				b.className = 'ed-cmb';
+				el.appendChild(b);
+			}
+			// Re-point the container at the now-populated element.
+			return render({
+				...props,
+				keys: {
+					container: el,
+					close: vi.fn(),
+					focusDocument: vi.fn(),
+					...(props.keys as object)
+				}
+			}).el;
+		};
+
+		const horizontal = withButtons({ role: 'toolbar' });
+		expect(horizontal.getAttribute('aria-orientation')).toBe('horizontal');
+		expect(press(horizontal, 'ArrowRight'), 'ArrowRight is the pill axis').toBe(true);
+		expect(press(horizontal, 'ArrowLeft'), 'ArrowLeft is the pill axis').toBe(true);
+		expect(press(horizontal, 'ArrowDown'), 'ArrowDown belongs to the page').toBe(false);
+		expect(press(horizontal, 'ArrowUp'), 'ArrowUp belongs to the page').toBe(false);
+		// Home/End are axis-independent and stay ours.
+		expect(press(horizontal, 'Home')).toBe(true);
+		expect(press(horizontal, 'End')).toBe(true);
+
+		// A FORM surface stacks its controls, so all four arrows are its own — the
+		// one case where `both` is the honest answer, and it is reached by the
+		// absence of an orientation rather than by a second literal.
+		const dialog = withButtons({ role: 'dialog', orientation: undefined });
+		expect(dialog.hasAttribute('aria-orientation')).toBe(false);
+		expect(press(dialog, 'ArrowDown')).toBe(true);
+		expect(press(dialog, 'ArrowUp')).toBe(true);
+
+		// …and an explicit `arrows` still wins, which is the link preview card's
+		// exception: it stacks a URL above a row of actions, so it is genuinely
+		// two-dimensional while its shell still declares `horizontal`.
+		const card = withButtons({
+			role: 'toolbar',
+			keys: { arrows: 'both' }
+		});
+		expect(press(card, 'ArrowDown'), 'the card states its own axis').toBe(true);
+		expect(press(card, 'ArrowRight'), 'the card states its own axis').toBe(true);
+	});
+
 	it('hides an unmeasured surface from focus AND from assistive tech', () => {
 		// The half that had already diverged. `inert` is what removes the controls
 		// from the tab order; `aria-hidden` alone does not, and `visibility: hidden`
@@ -97,12 +177,19 @@ describe('BubbleShell', () => {
 		// `inert=''` (a FALSY value that does nothing) pass as a working guard.
 		expect((el as unknown as { inert?: boolean }).inert).toBe(true);
 		expect(el.getAttribute('aria-hidden')).toBe('true');
-		expect(el.style.visibility).toBe('hidden');
-		expect(el.style.pointerEvents).toBe('none');
+		// As a CLASS, not an inline style. The hiding used to be a JS string
+		// assembled in the `style` attribute, which put it beyond
+		// `a11y.test.ts`'s "every emitted class is styled by the module" fence —
+		// the one piece of presentation in the module nothing could check — and
+		// made it unoverridable without `!important`. The class is now
+		// fence-visible and host-overridable.
+		expect(el.classList.contains('ed-bubble--unmeasured')).toBe(true);
+		expect(el.style.visibility).toBe('');
 
 		const measured = render({ unmeasured: false }).el;
 		expect((measured as unknown as { inert?: boolean }).inert).toBeFalsy();
 		expect(measured.hasAttribute('aria-hidden')).toBe(false);
+		expect(measured.classList.contains('ed-bubble--unmeasured')).toBe(false);
 		expect(measured.style.visibility).toBe('');
 	});
 

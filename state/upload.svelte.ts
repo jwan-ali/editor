@@ -209,10 +209,7 @@ export function createUploadState(opts: {
 		// never began. The invariant belongs with the state machine, not with one
 		// caller of it.
 		if (!latch.guard() || picking || leases.size === 0) return;
-		for (const [controller, editor] of leases) {
-			abortUploadLock(editor, controller);
-			controller.abort();
-		}
+		for (const [controller, editor] of leases) abortUploadLock(editor, controller);
 		// Drop the leases HERE rather than waiting for each attempt's `finally`.
 		// Without it the Cancel button stayed on screen for as long as the aborted
 		// request took to settle — which for a slow connection is seconds — and a
@@ -234,19 +231,23 @@ export function createUploadState(opts: {
 			const active = composedActiveElement() as HTMLElement | null;
 			return Boolean(active?.closest?.('.ed-imgstatus'));
 		} catch {
-			// Benign by design, and the note is about which way the FAILURE goes.
-			// This is the focus guard for the status timer, so `false` is the
-			// DANGEROUS answer: the caller then clears the row, and the row holds
-			// Retry/Dismiss — clearing it under a keyboard user drops focus to
-			// `<body>`. `true` is the safe failure (the row survives a little
-			// longer than it should). A throw here would also escape the timer's
-			// own fired callback with nowhere to report it, and the row would
-			// never clear at all.
+			// Benign by design, and the note is about WHICH WAY the failure goes
+			// rather than that it is caught.
 			//
-			// So this is recoverable-by-design, not a degrade-forever case, which
-			// is why it earns no log — but the shape is worth recording, because
-			// "the safe one" is not the one a reader would guess from `return
-			// false` in a function named `isStatusFocused`.
+			// **Chosen answer: `false`** — the row does NOT hold focus as far as the
+			// caller can tell. It is the less safe of the two (the caller clears the
+			// row, and the row holds Retry/Dismiss, so clearing it under a keyboard
+			// user drops focus to `<body>`), and it is chosen because the other two
+			// readings are worse: `true` would pin the row open indefinitely if the
+			// document is what broke, because the "still focused" branch is the one
+			// that re-arms; and letting the throw escape the timer's own fired
+			// callback has nowhere to report it, so the row would never clear at
+			// all. Recoverable-by-design rather than degrade-forever — the row is a
+			// transient status surface with no state behind it — which is why it
+			// earns no log.
+			//
+			// Recorded because `return false` in a function named `isStatusFocused`
+			// reads as the answer rather than as a choice.
 			return false;
 		}
 	}
@@ -323,9 +324,20 @@ export function createUploadState(opts: {
 	 * without disarming would be the same bug in the other order — a retryable
 	 * row has to survive its own focus cycle.
 	 *
-	 * Spelled out verbatim at two failure sites it is a third variant
-	 * in `clearStaleStatus`, so a fourth retryable branch added one of the two
-	 * statements and nothing said so. */
+	 * **The reset is written here and nowhere else**, on purpose. It used to be
+	 * spelled out verbatim at two failure sites as well as here, and the three
+	 * copies had already diverged in effect: `showImageStatus` returns EARLY when
+	 * `failedFiles.length > 0` — the retryable case — so its `armStatusTimer()` is
+	 * skipped and the `statusRearms = 0` beside it does the work anyway, while
+	 * `uploadAndInsert` / `uploadAndInsertFiles` then call `markStatusRetryable()`
+	 * on top. The redundancy was load-bearing by accident, and nobody could tell
+	 * which of the three was load-bearing.
+	 *
+	 * `showImageStatus` keeps its own reset rather than calling this verb: it is
+	 * reached for a NON-retryable row too, where no verb should be needed, and
+	 * routing it through `markStatusRetryable` would pause a timer the function is
+	 * about to arm anyway. That is a real difference, and it is why the shape is
+	 * stated rather than unified. */
 	function markStatusRetryable() {
 		pauseStatusExpiry();
 		statusRearms = 0;
@@ -718,7 +730,14 @@ export function createUploadState(opts: {
 	 * that still reports a live message, a `success` kind, and a populated
 	 * `failedFiles` retry set is the invariant unheld. */
 	function destroy() {
-		latch.close();
+		// `if (!latch.close()) return;`, the conditional form `find.destroy()` uses
+		// so a caller can "release conditionally on being first". Without it this
+		// body re-runs on a second call — the abort loop, `clearImageStatus()`,
+		// `progress = null` — which makes upload the only NON-IDEMPOTENT teardown
+		// in the family, and one of the three divergences `createLatch`'s own
+		// docstring says it was introduced to remove. Every resource released below
+		// happens to be idempotent, which is exactly why nothing noticed.
+		if (!latch.close()) return;
 		// `pickAbort = null` IS the `picking = false` — the whole of it, because
 		// the flag is derived, so there is no second
 		// statement that could disagree with the abort.
@@ -729,10 +748,12 @@ export function createUploadState(opts: {
 		// two-collection version could leave the Map cleared while a controller
 		// was still counted in the Set (nothing made the pair atomic), which is
 		// the shape of a permanently-lit spinner.
-		for (const [controller, editor] of leases) {
-			abortUploadLock(editor, controller);
-			controller.abort();
-		}
+		// `abortUploadLock` OWNS the abort: it calls `controller.abort()` and then
+		// deletes the lock (`upload-lock.ts`). The explicit `controller.abort()`
+		// this loop used to carry was a second spelling of the same release rule,
+		// no-op except on the lock-map mismatch branch — which the `leases`
+		// docstring says cannot happen. One release, one owner.
+		for (const [controller, editor] of leases) abortUploadLock(editor, controller);
 		leases.clear();
 		// `destroy`, not `clear`: a callback that re-arms itself (the focus
 		// guard) would otherwise re-arm after teardown and pin the status row

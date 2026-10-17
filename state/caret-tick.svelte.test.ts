@@ -34,6 +34,20 @@ describe('caretTick', () => {
 		// The property the counter exists for, as a real derivation rather than a
 		// claim. An implementation that returned a constant, or a non-reactive `let`,
 		// would pass every assertion above and fail here.
+		//
+		// **This test emits a `state_referenced_locally` warning, deliberately.**
+		// The obvious "fix" — hold the DERIVATION and call it, `seen()` — is not
+		// available in the pinned Svelte: `$derived` is not a callable here, so
+		// that form throws `seen(...) is not a function`. The warning is accurate
+		// about the construct and wrong about the CONSEQUENCE: nothing mutates
+		// between construction and the first assertion, so the captured value and
+		// the live one are the same at every point this test reads it, and the
+		// second read is what proves the derived invalidated at all.
+		//
+		// Restructuring to a module-scope `$derived` over a module-scope
+		// `$state` would silence it and couple four independent cases to one
+		// shared mutable holder — a worse trade than a known-benign warning, and
+		// the accounting is recorded here rather than left as a mystery.
 		const tick = createCaretTick();
 		const seen = $derived.by(() => {
 			void tick.tick;
@@ -49,6 +63,8 @@ describe('caretTick', () => {
 		// editor through a plain function DOES track the `$state` behind it — so
 		// `getEditor()` was always an edge, and the docstring that said otherwise was
 		// wrong. What it cannot track is the caret, because that is not `$state`.
+		// Same deliberate warning, and the same reason — see the note in
+		// "invalidates a $derived that reads it" above.
 		let instance = $state.raw<{ id: number } | null>({ id: 1 });
 		const getEditor = () => instance;
 		const viaGetter = $derived.by(() => getEditor()?.id ?? -1);

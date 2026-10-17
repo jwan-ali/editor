@@ -8,7 +8,7 @@ import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 // The shared render-side gate for `codeBlock.language` — its own module because
 // the DOCX export needs it too and must not pull `lowlight` in to get it.
-import { withGatedCodeLanguage } from './code-block-language';
+import { codeLanguageClass, withGatedCodeLanguage } from './code-block-language';
 import {
 	buildLanguageOptions,
 	compareLanguageLabels,
@@ -42,7 +42,7 @@ import {
 	getViewport,
 	scrollItemIntoContainer
 } from './placement';
-import { MAX_CONTENT_WALK_DEPTH, safeCodeLanguage } from './safe-content';
+import { MAX_CONTENT_WALK_DEPTH } from './safe-content';
 
 // highlight.js grammars — `common` (~35 grammars) ships synchronously with
 // the code-block chunk; the few ops-y grammars missing from it are loaded
@@ -800,10 +800,6 @@ export type CodeBlockNodeView = {
  * do not, which is exactly how the two inherited `renderHTML` /
  * `renderMarkdown` fields stayed ungated.
  */
-function languageClass(language: string): string {
-	const safe = safeCodeLanguage(language);
-	return safe ? `language-${safe}` : '';
-}
 
 export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNodeView {
 	let node = props.node;
@@ -859,7 +855,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		trigger.prepend(labelEl);
 		const initialLanguage = (node.attrs.language as string) ?? '';
 		const initialLang = labelForId(initialLanguage) ?? initialLanguage;
-		code.className = languageClass(initialLanguage);
+		code.className = codeLanguageClass(initialLanguage);
 		labelEl.textContent = initialLang;
 		trigger.setAttribute('aria-label', `Code language: ${initialLang || 'auto'}`);
 
@@ -1177,7 +1173,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 			if (updatedNode.type.name !== 'codeBlock') return false;
 			node = updatedNode;
 			const language = (node.attrs.language as string) ?? '';
-			code.className = languageClass(language);
+			code.className = codeLanguageClass(language);
 			const label = labelFor(language);
 			if (labelEl) labelEl.textContent = label;
 			trigger?.setAttribute('aria-label', `Code language: ${label || 'auto'}`);

@@ -114,6 +114,45 @@ describe('filterCommands', () => {
 		expect(filterCommands(items, 'zzz')).toEqual([]);
 	});
 
+	it('collapses a repeated OBJECT so a keyed `{#each}` cannot throw', () => {
+		// The defect: `SlashCommandList.svelte` keys rows `(item)`, and a host that
+		// pushes the same object twice — `slashCommands` is re-exported from
+		// `internals.ts` and `addOptions` takes any list, so neither input is
+		// type-checked — produces two rows with one key. Svelte throws
+		// `each_key_duplicate` in PRODUCTION as well as in dev, unmounting the
+		// whole popup. Audit-lessons §23: the fix belongs at the resolver, which is
+		// the one place that knows a repeated object is ONE command.
+		const once = items[0];
+		const repeated = [once, items[1], once, items[1], once];
+		expect(filterCommands(repeated, '')).toEqual([once, items[1]]);
+		expect(filterCommands(repeated, 'head')).toEqual([once]);
+		// …on BOTH the blank and the filtered path. The blank path used to return
+		// the caller's array unchanged, which is where the de-duplication would
+		// have been easiest to forget.
+		expect(new Set(filterCommands(repeated, '')).size).toBe(filterCommands(repeated, '').length);
+	});
+
+	it('keeps two DISTINCT objects sharing a title', () => {
+		// The negative control: a host offering two rows with one label is offering
+		// two commands, and collapsing them would silently drop one. Identity keys
+		// them apart, which is why the de-duplication above is by object and not by
+		// title.
+		const twin = { ...items[0] };
+		expect(filterCommands([items[0], twin], '')).toEqual([items[0], twin]);
+		expect(filterCommands([items[0], twin], items[0].title)).toEqual([items[0], twin]);
+	});
+
+	it('hands back the catalog array itself when nothing repeats', () => {
+		// `catalogIndex` is a `WeakMap` keyed on the array identity, so allocating a
+		// copy per keystroke would miss the cache on every keystroke and redo the
+		// normalisation the cache exists to avoid. The test above counts exactly
+		// that work, so this is the invariant it rests on.
+		expect(filterCommands(items, '')).toBe(items);
+		// The filtered path always allocates (it sorts and maps), so what it must
+		// preserve is the CACHE KEY: it indexes `items` itself, not a copy.
+		expect(filterCommands(items, items[0].title)).toEqual([items[0]]);
+	});
+
 	it('normalises each catalog entry once, not once per keystroke', () => {
 		// The cache is keyed on the ARRAY (the catalog is host-overridable, so a
 		// module-level constant would be wrong), and the point of it is that the

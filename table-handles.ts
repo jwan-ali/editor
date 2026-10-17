@@ -942,11 +942,44 @@ export const TABLE_BAND = {
 	addColumnAfter: { side: 'column', command: tableHandleCommands.addColumnAfter },
 	toggleHeaderColumn: { side: 'column', command: tableHandleCommands.toggleHeaderColumn },
 	deleteColumn: { side: 'column', command: tableHandleCommands.deleteColumn },
+	// Also band-less, and reachable only through the selection bubble: it acts on
+	// the CARET's table (merge two cells, or split one), so there is no row or
+	// column a handle could name.
+	//
+	// It was the one id `menus.table.edit` spelled as a LITERAL beside the spread,
+	// because it had no `TABLE_BAND` entry to derive from. Giving it one removes
+	// the literal and the drift it invited: a rename of the command or the id now
+	// fails the `satisfies` below, and `menus.table.edit` is `Object.keys` of this
+	// record and nothing else.
+	//
+	// **KEY ORDER IS THE MENU ORDER.** `editorMenus.table.edit` is
+	// `Object.keys(TABLE_BAND)`, and the resolved list is what the bubble renders
+	// top to bottom — so this record, not a list elsewhere, is where a row is
+	// inserted. `mergeOrSplit` sits before `deleteTable` because that is where the
+	// menu has always put it (merge/split the caret's cells, then delete the
+	// table); moving it changes the UI, and `editor-menus.test.ts` pins the order
+	// precisely so that is a visible decision rather than an accident.
+	mergeOrSplit: { side: null, command: mergeOrSplit },
 	// Band-aware too (it focuses the handle's table first so a multi-table
 	// page deletes the right one) but in no band, so it never appears in
 	// `resolveBandActions`' answer.
 	deleteTable: { side: null, command: tableHandleCommands.deleteTable }
 } as const satisfies Record<string, { side: TableBandSide | null; command: BandCommand }>;
+
+/**
+ * The ONE band-less action the band bubble gives its own button slot.
+ *
+ * `TABLE_BAND` has more than one `side: null` entry now — `deleteTable` and
+ * `mergeOrSplit` — so "the first band-less id in key order" is not an answer, and
+ * `resolveBubbleButtons` used exactly that. It resolved `mergeOrSplit` into the
+ * Delete-table slot, which is the wrong control for a different command: it acts
+ * on the caret's table, and the band bubble has no caret.
+ *
+ * Typed as `keyof typeof TABLE_BAND`, so deleting or renaming the key fails to
+ * COMPILE here rather than silently resolving to `undefined` at runtime — which is
+ * the same trade the `satisfies` on `TABLE_BAND` makes for the command side.
+ */
+export const DELETE_TABLE_BAND_ID: keyof typeof TABLE_BAND = 'deleteTable';
 
 /**
  * One band's command signature, named so {@link TABLE_BAND} can be

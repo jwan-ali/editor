@@ -140,8 +140,24 @@
 		children?: import('svelte').Snippet;
 	} = $props();
 
+	/**
+	 * The roving axis, DERIVED from the same `orientation` the markup renders.
+	 *
+	 * `docs/details/editor-keyboard.md`'s rule is that the axis a surface consumes
+	 * is the axis it declares, and both halves live in different files — so nothing
+	 * in a single-file fence can assert the pair. Deriving is what closes it: with
+	 * `orientation` as the only input, a bubble cannot declare `horizontal` and
+	 * consume all four arrows.
+	 *
+	 * `undefined` orientation is the FORM surface (`role="dialog"`), where the row
+	 * wraps and the buttons genuinely stack, so all four arrows are its own.
+	 */
+	const roveArrows = $derived<Parameters<typeof handleBubbleKeys>[1]['arrows']>(
+		orientation === undefined ? 'both' : 'horizontal'
+	);
+
 	function onKeydown(e: KeyboardEvent) {
-		handleBubbleKeys(e, keys);
+		handleBubbleKeys(e, { ...keys, arrows: keys.arrows ?? roveArrows });
 	}
 </script>
 
@@ -161,9 +177,8 @@
 	bind:this={element}
 	class="ed-bubble {extraClass}"
 	class:is-below={below}
-	style="{`left:${left}px;top:${top}px;`}{unmeasured
-		? 'visibility: hidden; pointer-events: none;'
-		: ''}"
+	class:ed-bubble--unmeasured={unmeasured}
+	style={`left:${left}px;top:${top}px;`}
 	{id}
 	{tabindex}
 	{role}

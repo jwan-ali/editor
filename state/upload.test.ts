@@ -73,6 +73,22 @@ describe('upload state', () => {
 		expect(state.canRetryUpload).toBe(false);
 	});
 
+	it("destroy is IDEMPOTENT, like every sibling store's", () => {
+		// THE MUTATION THIS GUARDS: replacing `if (!latch.close()) return;` with a
+		// bare `latch.close()` re-runs the whole body on a second call — the abort
+		// loop, `clearImageStatus()`, `progress = null`. Every resource released
+		// below happens to be idempotent, which is exactly why nothing noticed, and
+		// why this makes upload the only non-idempotent teardown in the family:
+		// one of the three divergences `createLatch`'s docstring says it was
+		// introduced to remove.
+		const { state } = makeState();
+		state.destroy();
+		expect(() => state.destroy()).not.toThrow();
+		expect(() => state.destroy()).not.toThrow();
+		expect(state.imageStatus).toBe(null);
+		expect(state.uploadPercent).toBe(null);
+	});
+
 	it('uploadAndInsert sets the spinner while running and routes errors to the status line', async () => {
 		let resolveUpload: (r: { error: string }) => void = () => {};
 		const { state } = makeState({

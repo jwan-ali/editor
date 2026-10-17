@@ -219,6 +219,136 @@ describe('SafeLink.parseMarkdown', () => {
 		);
 		expect(html).toContain('href="https://example.com/a"');
 	});
+	it('drops a hostile stored `class` from the rendered anchor', async () => {
+		// The defect this gate exists for. `.ed-panel` is a bare, unscoped
+		// `position: fixed; z-index: 70` selector in `editor-floating.css`, so a
+		// stored `{"class":"ed-panel"}` is not a cosmetic attribute: it plants an
+		// overlay inside the document. Nothing declared `validate` on the Link
+		// mark's attributes, so the stored value reached `getRenderedAttributes`
+		// verbatim before this gate.
+		for (const hostile of ['ed-panel', 'a b', 'a"b', 'x'.repeat(65), '']) {
+			const html = generateHTML(
+				{
+					type: 'doc',
+					content: [
+						{
+							type: 'paragraph',
+							content: [
+								{
+									type: 'text',
+									text: 'planted',
+									marks: [{ type: 'link', attrs: { href: '/ok', class: hostile } }]
+								}
+							]
+						}
+					]
+				} as never,
+				await createImportExtensions()
+			);
+			expect(html, hostile).not.toContain('ed-panel');
+			expect(html, hostile).not.toContain('class=');
+			// The link itself is untouched — the gate is per attribute.
+			expect(html).toContain('href="/ok"');
+		}
+	});
+
+	it("drops a WELL-FORMED stored `class` too, and keeps the host's", async () => {
+		// The negative control, and the reason the render gate is not a shape test:
+		// `kb-link` is as well-formed as `ed-panel` and would pass any shape test.
+		// What separates them is that one names the host's CSS and the other names
+		// the module's own unscoped utility selectors — a stored attribute cannot be
+		// trusted to make that distinction, so a stored class is dropped whatever it
+		// says. A HOST-configured class is a different value entirely and survives.
+		const html = generateHTML(
+			{
+				type: 'doc',
+				content: [
+					{
+						type: 'paragraph',
+						content: [
+							{
+								type: 'text',
+								text: 'ok',
+								marks: [{ type: 'link', attrs: { href: '/ok', class: 'kb-link' } }]
+							}
+						]
+					}
+				]
+			} as never,
+			await createImportExtensions()
+		);
+		expect(html).not.toContain('kb-link');
+		expect(html).toContain('href="/ok"');
+	});
+
+	it('never lets a stored `rel` re-enable `window.opener`', async () => {
+		// `mergeAttributes` gives the stored attribute priority over
+		// `options.HTMLAttributes`, so `rel: "opener"` replaces tiptap's
+		// `noopener noreferrer nofollow` default. A `rel` naming no `noopener` on
+		// a `_blank` target is dropped; the safe list survives.
+		const render = async (attrs: Record<string, unknown>) =>
+			generateHTML(
+				{
+					type: 'doc',
+					content: [
+						{
+							type: 'paragraph',
+							content: [{ type: 'text', text: 'x', marks: [{ type: 'link', attrs }] }]
+						}
+					]
+				} as never,
+				await createImportExtensions()
+			);
+		expect(await render({ href: '/ok', target: '_blank', rel: 'opener' })).not.toContain('opener');
+		expect(await render({ href: '/ok', target: '_blank', rel: 'noopener' })).toContain('noopener');
+		// A `_self` link has no opener to sever, so its `rel` is only shape-audited.
+		expect(await render({ href: '/ok', target: '_self', rel: 'nofollow' })).toContain('nofollow');
+		// And a `_blank` link with no stored `rel` at all still gets tiptap's
+		// default, because the gate returns `null` rather than inventing one.
+		expect(await render({ href: '/ok', target: '_blank' })).toContain('noopener');
+	});
+
+	it('rejects a non-allowlisted stored `target`', async () => {
+		const html = generateHTML(
+			{
+				type: 'doc',
+				content: [
+					{
+						type: 'paragraph',
+						content: [
+							{
+								type: 'text',
+								text: 'x',
+								marks: [{ type: 'link', attrs: { href: '/ok', target: 'evilframe' } }]
+							}
+						]
+					}
+				]
+			} as never,
+			await createImportExtensions()
+		);
+		expect(html).not.toContain('evilframe');
+	});
+
+	it('escapes link text that would close the markdown span', () => {
+		// `@tiptap/markdown`'s `encodeTextForMarkdown` returns text RAW inside a
+		// `code` context, so an unescaped `]` reaches the renderer and the exported
+		// `.md` re-parses into a link the editor never created.
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const render = (SafeLink as any).config.renderMarkdown;
+		const out = render(
+			{ attrs: { href: 'https://example.com' } },
+			{ renderChildren: () => 'a](javascript:alert(1))' }
+		);
+		expect(out).toContain('\\]');
+		expect(out).not.toContain('a](javascript');
+		// The negative control: ordinary text is untouched, so the escape is not
+		// rewriting every exported link.
+		expect(
+			render({ attrs: { href: 'https://example.com' } }, { renderChildren: () => 'Docs' })
+		).toBe('[Docs](<https://example.com>)');
+	});
+
 	it('disables click-to-open while editing (selects instead of navigating)', () => {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		expect((SafeLink as any).options.openOnClick).toBe('whenNotEditable');

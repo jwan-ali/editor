@@ -89,6 +89,57 @@
 		hoverAnnouncement = { rows, cols };
 	}
 
+	/**
+	 * The three cell handlers, HOISTED and reading `data-row`/`data-col`.
+	 *
+	 * They were inline arrows closing over `{rows, cols}`, and `mouseenter` is
+	 * **not** in Svelte 5's `DELEGATED_EVENTS` (it is excluded alongside
+	 * `mouseleave`), so each of the 100 cells got a real listener attached through
+	 * an effect keyed on the inline closure — and one hover re-renders **all 100
+	 * cells**, which is 100 effect teardowns and 100 re-binds per pointer move, on
+	 * a path this file's own header acknowledges is 60–120 Hz. `roving` and
+	 * `tableHover` had already been hardened for exactly this class of cost
+	 * (`$state.raw`, `setHover`'s value compare); the handlers had not.
+	 *
+	 * The cell's coordinates are already on the element as `data-row`/`data-col`
+	 * for the CSS grid's own hit-testing, so reading them back is not a new
+	 * channel — it is the one already in the DOM.
+	 */
+	function cellCoords(e: Event): { rows: number; cols: number } {
+		const el = (e.currentTarget ?? e.target) as HTMLElement | null;
+		return { rows: Number(el?.dataset.row) || 1, cols: Number(el?.dataset.col) || 1 };
+	}
+
+	function onCellEnter(e: Event) {
+		// `setHover`, like the focus arm below: the compare is what keeps an
+		// equal-valued re-entry from re-evaluating all 100 cells. Nothing forces
+		// this arm the way it forces `onfocus` (which `focusCell` fires after the
+		// store already moved), so assigning through the raw setter was pure cost —
+		// and the pointer leaves and re-enters the same cell constantly, across the
+		// `.ed-tgrid-lbl` strip below the grid and within the cell's own box.
+		const { rows, cols } = cellCoords(e);
+		grid.setHover(rows, cols);
+		announceHover(rows, cols);
+	}
+
+	function onCellFocus(e: Event) {
+		const { rows, cols } = cellCoords(e);
+		roving = { rows, cols };
+		// `setHover`, not the raw setter: `focusCell` focuses the target cell,
+		// which fires this handler, so the store's keydown arm has ALREADY moved
+		// the cursor to here. Assigning through the setter would write a second,
+		// equal-but-distinct literal — and `tableHover` is `$state.raw`, so it would
+		// invalidate again and re-evaluate every cell's
+		// `highlighted`/`isActive`/`tabindex`. `setHover` is the same compare
+		// `TableHandles#setPreview` uses for its sibling field.
+		grid.setHover(rows, cols);
+	}
+
+	function onCellClick(e: Event) {
+		const { rows, cols } = cellCoords(e);
+		grid.insertTableFromGrid({ rows, cols });
+	}
+
 	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow immediately
 	// (roving tabindex takes it from there) — the shared conditional contract via
 	// focusPanelOnOpen: a mouse open keeps focus on the trigger. Stated as "on
@@ -158,33 +209,9 @@
 								? 0
 								: -1}
 						aria-label={TABLE_GRID_LABELS[r][c]}
-						onmouseenter={() => {
-							// `setHover`, like the `onfocus` below: the compare is
-							// what keeps an equal-valued re-entry from
-							// re-evaluating all 100 cells. Nothing forces this
-							// arm the way it forces `onfocus` (which
-							// `focusCell` fires after the store already
-							// moved), so assigning through the raw setter was
-							// pure cost — and the pointer leaves and re-enters
-							// the same cell constantly, across the
-							// `.ed-tgrid-lbl` strip below the grid and within
-							// the cell's own box.
-							grid.setHover(rows, cols);
-							announceHover(rows, cols);
-						}}
-						onfocus={() => {
-							roving = { rows, cols };
-							// `setHover`, not the raw setter: `focusCell` focuses the
-							// target cell, which fires this handler, so the store's keydown
-							// arm has ALREADY moved the cursor to here. Assigning through
-							// the setter would write a second, equal-but-distinct literal —
-							// and `tableHover` is `$state.raw`, so it would invalidate again
-							// and re-evaluate every cell's `highlighted`/`isActive`/`tabindex`.
-							// `setHover` is the same compare `TableHandles#setPreview` uses
-							// for its sibling field.
-							grid.setHover(rows, cols);
-						}}
-						onclick={() => grid.insertTableFromGrid({ rows, cols })}
+						onmouseenter={onCellEnter}
+						onfocus={onCellFocus}
+						onclick={onCellClick}
 					></button>
 				{/each}
 			</div>

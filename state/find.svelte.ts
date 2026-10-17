@@ -50,6 +50,29 @@ export const FIND_DEBOUNCE_MS = 150;
  * Named (like FIND_DEBOUNCE_MS) so hosts and tests pin it, not the literal. */
 export const FIND_SEED_MAX_CHARS = 100;
 
+/** ProseMirror positions per seeded character, for the range pre-bound.
+ *
+ * A seed is capped in CHARACTERS; the range check runs in POSITIONS, and the two
+ * are not the same unit — a position counts node boundaries, block separators
+ * and marks, so a 100-character selection can easily span 400 positions. Four is
+ * generous enough that no real selection of {@link FIND_SEED_MAX_CHARS} is ever
+ * rejected, while still refusing `Ctrl+A` on a large document before
+ * `textBetween` walks it.
+ *
+ * Exported because the same ceiling governs `openLinkForm`'s selection seed in
+ * `context-menu.svelte.ts`, which imports it rather than carrying a second copy.
+ */
+export const SEED_POSITIONS_PER_CHAR = 4;
+
+/** Sub-pixel slack for a scroll comparison, in px.
+ *
+ * Layout rounds, so `scrollHeight > clientHeight` is true for a box that is not
+ * actually scrollable. One px is the smallest slack that still absorbs the
+ * rounding on a fractional-zoom surface without hiding a one-pixel overflow the
+ * user could not scroll anyway.
+ */
+const SCROLL_EPSILON_PX = 1;
+
 export function createFindState(opts: {
 	getEditor: () => Editor | null;
 	getContainerEl: () => HTMLElement | null | undefined;
@@ -270,6 +293,10 @@ export function createFindState(opts: {
 			return false;
 		}
 		findPatternError = false;
+		// A committed term is a new RESULT SET, so any "Replaced N matches." from
+		// the previous one is no longer a claim about this document. See
+		// `replaceOutcome`'s list of clearing paths.
+		lastReplaceCount = null;
 		afterFindCommand();
 		return true;
 	}
@@ -352,6 +379,11 @@ export function createFindState(opts: {
 			reportDegradation('find option toggle failed.', error);
 			return;
 		}
+		// `case` / `word` change which results the extension holds, so a replace-all
+		// sentence about the previous result set stops being true of the document.
+		// `regex` takes the `commitFindTerm` path above, which clears it for the same
+		// reason.
+		lastReplaceCount = null;
 		afterFindCommand();
 		// **Do not re-assert the pre-flush error, and do not justify this by what
 		// the error row says.** `flushForCommand` above runs `flushFindTerm()`,
@@ -541,9 +573,22 @@ export function createFindState(opts: {
 
 	/** The outcome line, or `null` when there is nothing new to say.
 	 *
-	 * Cleared by the first `replaceCurrent` and by the close hook: a stale
-	 * "replaced 38" beside a counter that has moved on is a claim about a
-	 * document state that no longer holds. */
+	 * Cleared by every path that makes the sentence FALSE, and the list is the
+	 * contract:
+	 *
+	 *  - the first `replaceCurrent` and `replaceAll`, which supersede it;
+	 *  - `commitFindTerm`'s success tail and `toggleFindOption` — a new TERM or a
+	 *    new RESULT SET, which is the shipped defect this list grew to answer. The
+	 *    bar used to keep "Replaced 38 matches." mounted while the counter above it
+	 *    moved to `3/12`, because the only clearing paths were the replace verbs
+	 *    and the close hook: search `cat`, Replace all, type one more character.
+	 *    A stale count beside a counter that has moved on is a claim about a
+	 *    document state that no longer holds, and the docstring said so;
+	 *  - the close hook and `destroy`, which end the sentence's context entirely.
+	 *
+	 * **What deliberately does NOT clear it: `stepFind`.** Stepping moves the
+	 * cursor without changing the document or the result set, so the sentence
+	 * about the last replace-all is still true of the document. */
 	const replaceOutcome = $derived(
 		lastReplaceCount === null ? null : replaceAllMessage(lastReplaceCount)
 	);
@@ -712,7 +757,17 @@ export function createFindState(opts: {
 			// container scroll for edit, and for readonly whenever the
 			// container actually scrolls. Only the fallback below (a readonly
 			// editor inside a non-scrolling container) has to move the window.
-			if (!getReadonly() || containerEl.scrollHeight > containerEl.clientHeight + 1) {
+			// `+ 1` and not `> 0`: jsdom (and a sub-pixel box) report every
+			// dimension as 0, so a strict comparison reads "the panel scrolls" for a
+			// panel that does not. Named because every sibling threshold in this
+			// file is (`FIND_DEBOUNCE_MS`, `FIND_SEED_MAX_CHARS`,
+			// `REPOSITION_EPSILON_PX`) and this pair were the only two bare literals
+			// in it — a reader could not tell which were policy and which were
+			// arithmetic.
+			if (
+				!getReadonly() ||
+				containerEl.scrollHeight > containerEl.clientHeight + SCROLL_EPSILON_PX
+			) {
 				// One rect read, one midpoint formula. Writing this block
 				// twice — once inside the readonly branch, once after it — is
 				// how a fix to the centring math lands in one mode only.
@@ -849,7 +904,7 @@ export function createFindState(opts: {
 		// Four is generous enough that no selection of `FIND_SEED_MAX_CHARS`
 		// characters can be rejected by the estimate, and it still refuses the
 		// pathological case without reading it.
-		if (to - from > FIND_SEED_MAX_CHARS * 4) return;
+		if (to - from > FIND_SEED_MAX_CHARS * SEED_POSITIONS_PER_CHAR) return;
 		const text = editor.state.doc.textBetween(from, to, ' ').trim();
 		if (text && text.length <= FIND_SEED_MAX_CHARS) findTerm = text;
 	}
@@ -897,14 +952,21 @@ export function createFindState(opts: {
 		// "calls into the same cleanup from inside the latch's own `close()`" was
 		// simply false.
 		//
-		// Reachable in production: `Editor.svelte`'s shell destroys `find` BEFORE
-		// `panel`, so `panel.destroy()` runs this hook against an already-dead
-		// store — rewriting five fields that `destroy()` had just set (inert,
-		// which is why no test saw it) and queueing a caret reclaim mid-teardown.
-		// Invisible in-repo by an accident of ORDER, because the editor is
-		// destroyed before the shell and the reclaim finds nothing live. A host
-		// owning the tiptap instance through the `internals` seam and calling
-		// `shell.destroy()` against a live editor does not get that accident.
+		// **The paragraph that used to follow this guard is gone, and its removal
+		// is the fix.** It claimed `panel.destroy()` runs this hook against an
+		// already-dead store — true of `Editor.svelte`'s fan-out order, where
+		// `find.destroy()` precedes `panel.destroy()` — and used it to justify the
+		// guard's absence. With the guard, that path returns at the line below and
+		// nothing is rewritten and no reclaim is queued, so the paragraph described
+		// behaviour the function can no longer perform. A diagnostic that reads as
+		// live sends the next reader hunting for a bug the line above already
+		// removed.
+		//
+		// What is still true, and is why the guard is load-bearing rather than
+		// defensive: a host owning the tiptap instance through the `internals` seam
+		// and calling `shell.destroy()` against a LIVE editor reaches this with a
+		// live `getPanel()`, and without the guard the reclaim below would yank the
+		// caret out from under it.
 		if (!latch.guard()) return;
 		openEpoch++;
 		// `cancel`, not `destroy`: the bar can be reopened, and the coalescer
@@ -1097,12 +1159,14 @@ export function createFindState(opts: {
 		 */
 		applyFindTerm,
 		applyFindTermDebounced,
-		// `flushFindTerm` is deliberately NOT exposed: it exists for the two
-		// internal paths that must apply a pending debounced term BEFORE a
-		// programmatic option/step/replace read the extension (a keystroke
-		// followed immediately by Enter must step the match the user can see).
-		// **An unreachable surface entry is an unfenced one** — a rewire host that
-		// reached for it would get a second, racing way to drive the term.
+		// `flushFindTerm` is deliberately NOT exposed, and there is exactly ONE
+		// reason: exposing it would give a rewire host a second, racing way to
+		// drive the term alongside `applyFindTerm`. It exists for the two INTERNAL
+		// paths that must apply a pending debounced term before a programmatic
+		// option/step/replace reads the extension — a keystroke followed
+		// immediately by Enter must step the match the user can see — and the seam
+		// that owns both is `flushForCommand`, which is itself internal. The pair is
+		// one decision, not two.
 		setReplaceTerm,
 		toggleFindOption,
 		stepFind,

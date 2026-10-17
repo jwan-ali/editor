@@ -212,6 +212,68 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
+	it('clears the overlay when the editor goes away under a resting pointer', async () => {
+		// The defect: `onPointerMove` had ONE exit for two conditions —
+		// `if (!ed || openHandle) return;` — and the `!ed` half was the only
+		// teardown-free arm on the path. `handles` and `preview` stayed mounted at
+		// frozen `position: fixed` coordinates over arbitrary content, and nothing
+		// left removed them: the `selectionUpdate` subscription returns early on
+		// `!ed` too, and a scroll or resize is not guaranteed.
+		//
+		// Reachable through the `internals` seam, where a host owns the tiptap
+		// instance, tears it down and rebuilds it while the pointer rests on a
+		// table. `openHandle` keeps its own exit: freezing while a band is open is
+		// deliberate, and the two must not be collapsed back into one `return`.
+		const table = makeTable(2, 3);
+		document.body.append(table);
+		const restore = withRects(
+			[table, ...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+			[
+				TABLE_RECT,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				CELL_RECT(0, 0),
+				CELL_RECT(50, 0),
+				CELL_RECT(100, 0),
+				CELL_RECT(0, 20),
+				CELL_RECT(50, 20),
+				CELL_RECT(100, 20)
+			]
+		);
+		const cellRef: Mount['cellRef'] = { el: table };
+		const { editor } = makeEditor(cellRef);
+		let live: Editor | null = editor;
+		const instance = mount(TableHandles, {
+			target: document.body,
+			props: {
+				editor: null,
+				getEditor: () => live,
+				runAction: vi.fn()
+			}
+		});
+		try {
+			// `<svelte:window>` registers its listeners in an effect, so the window
+			// the handler is live in is the one after a flush — the same reason
+			// `mountHandles` is `async` and every caller awaits it.
+			await Promise.resolve();
+			pointerMove(60, 30);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(2);
+			expect(document.body.querySelector('.tbl-preview')).not.toBeNull();
+
+			// The host tears the instance down and rebuilds it under a resting pointer.
+			live = null;
+			pointerMove(61, 30);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(0);
+			expect(document.body.querySelector('.tbl-preview')).toBeNull();
+		} finally {
+			await unmount(instance);
+			restore();
+			table.remove();
+		}
+	});
+
 	it('renders handles for a move whose target is RETARGETED to the shadow host', async () => {
 		// The container gate is a `window`-bound listener, so inside a shadow
 		// root `e.target` arrives as the shadow HOST. The container is inside
@@ -637,7 +699,12 @@ describe('TableHandles.svelte', () => {
 		const table = document.querySelector('table')!;
 		table.deleteRow(1);
 
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		// `console.error`, not `warn`: the decline goes through
+		// `reportDegradation`, the module's ONE reporting seam, which prefixes
+		// `Editor: ` and DEV-gates. It was a bare DEV-guarded `console.warn` — the
+		// seventh spelling of "how should this module log" — and the message it
+		// carries deliberately has no prefix of its own, because the seam adds it.
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			const buttons = bubbleButtons();
 			const delRow = buttons.find((b) => b.getAttribute('aria-label') === 'Delete row')!;
@@ -1009,6 +1076,28 @@ describe('TableHandles.svelte', () => {
 			} finally {
 				await done();
 			}
+		});
+
+		it('the measure effect re-runs when the button SET changes, not only on open', () => {
+			// The defect: the effect's dependencies were `{openHandle, openRect,
+			// bubbleEl}`, and none of those move when `menus` — a live swappable
+			// prop (`types.ts`) — resolves to a different button set through the
+			// `bubbleButtons` `$derived`. So `bubbleWidth` kept the OLD width
+			// (`clampCenter` then clamps a pill the bubble no longer has) and
+			// `measuredBelow` kept a flip decision made for the old height.
+			// `ContextBubble` already solves this with `observeSize` + `contentKey`.
+			//
+			// **A shape fence, deliberately.** The behavioural version needs a
+			// `$state`-backed `menus` in the harness, and a plain accessor prop is
+			// not reactive in the way a host's computed config is — so a test written
+			// that way would fence the stub rather than the component, which is the
+			// trap `audit-lessons §16` names. The construct here is readable from the
+			// source and is what the rule is actually about; the mutation that breaks
+			// it is deleting `void bubbleButtons;` or the `observeSize` wrapper.
+			const src = readFileSync(resolve(import.meta.dirname, 'TableHandles.svelte'), 'utf8');
+			expect(src).toMatch(/void bubbleButtons;/);
+			expect(src).toMatch(/observeSize\(el, \(\) => \{/);
+			expect(src).toMatch(/measureBubble\(el, openRect\)/);
 		});
 
 		it('places the bubble BELOW the handle when there is no room above', async () => {

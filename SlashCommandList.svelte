@@ -119,6 +119,17 @@
 	{:else}
 		<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
 			{#each state.items as item, i (item)}
+				<!-- Rows key by OBJECT IDENTITY, not title: filtering returns the same
+				     catalog objects every keystroke (`filterCommands` sorts and maps, it
+				     does not clone), so identity reuses rows exactly as well — and it
+				     cannot throw. Keying by title made the popup a hard Svelte
+				     `each_key_duplicate` crash for a host whose catalog carries two rows
+				     with one label. That case is now handled at the RESOLVER
+				     (`filterCommands` de-duplicates repeated objects), because a keyed
+				     template can only crash on what it is handed and the resolver is the
+				     one place that knows a repeated object is ONE command rather than
+				     two. Two DISTINCT objects sharing a title are both kept — they are
+				     two commands the host chose to offer, and identity keys them apart. -->
 				<!-- `isImageUploadingRow` is the single guard, already used by every
 				     keyboard path in `slash-command.svelte.ts`. Re-deriving it here
 				     matched the human-facing catalog LABEL, so relabelling that

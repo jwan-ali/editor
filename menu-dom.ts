@@ -141,13 +141,21 @@ export function editorMount(editor: Editor): HTMLElement | DocumentFragment | nu
  * that asked for it. `false` is returned only when there is no body at all —
  * the head-phase SSR case, where there is nowhere to mount to.
  *
+ * That default is `lastResortMount`'s to decide, not this function's. It used to
+ * re-spell it as `container ?? (typeof document === 'undefined' ? null :
+ * document.body)`, which is the hand-written `?? document.body` that
+ * `lastResortMount`'s own docstring enumerates as the thing it replaced —
+ * `mountFromElement` was migrated off that spelling and this one was left, so the
+ * module had two answers to "where does a transient anchor go when there is no
+ * container" and a third edit to either could change one and not the other.
+ *
  * Returns whether the click was dispatched.
  */
 export function clickTransientAnchor(
 	anchor: HTMLAnchorElement,
 	container: HTMLElement | DocumentFragment | null | undefined
 ): boolean {
-	const target = container ?? (typeof document === 'undefined' ? null : document.body);
+	const target = lastResortMount(container);
 	if (!target) return false;
 	target.appendChild(anchor);
 	try {

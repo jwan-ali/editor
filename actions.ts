@@ -114,17 +114,25 @@ export function isPromiseResult(value: unknown): value is PromiseLike<unknown> {
  *     for exactly this reason (see its note), so the same value was hardened on
  *     one path and left open on the three that call this seam directly. An
  *     uninspectable value is a DECLINE here, and says so.
- *  2. `onOk`, which runs inside `finish` — and `finish` is the FULFILLED
- *     handler of the `.then` pair below, so a throw from `onOk` does not reach
- *     the rejection arm; it rejects the promise this function RETURNS. Two of
- *     the callers float that promise, so a throwing continuation became an
- *     unhandled rejection — the precise failure (1) was hardened to remove — and
- *     on the synchronous path it threw straight out of an `onclick`. `onOk` is
- *     also on the `internals` seam, so a host continuation is an expected input.
- *     It is wrapped for the same reason and reported through the same string,
- *     folded to `false` for the same reason: this function's contract is that
- *     it cannot fault its caller, and every caller is an event handler with no
- *     status row to route to.
+ *  2. `onOk`, which runs inside `finish`. `finish` is itself wrapped, so a throw
+ *     from the continuation cannot escape: it used to reject the promise this
+ *     function RETURNS, and two callers float that promise, so a throwing
+ *     continuation became an unhandled rejection — the precise failure (1) was
+ *     hardened to remove — while on the synchronous path it threw straight out of
+ *     an `onclick`. `onOk` is also on the `internals` seam, so a host continuation
+ *     is an expected input. It is wrapped for the same reason and reported through
+ *     the same string, folded to `false` for the same reason: this function's
+ *     contract is that it cannot fault its caller, and every caller is an event
+ *     handler with no status row to route to.
+ *
+ * **The `.then` pair below therefore needs no trailing `.catch`, and one was
+ * removed.** There used to be one, justified here as "not redundant with the
+ * rejection arm" — which is backwards, because `finish` wraps `onOk` and so
+ * cannot throw. It was unreachable, and had it ever fired (only if
+ * `reportDegradation` itself threw) it would have logged the SAME fault a second
+ * time with the same string: a duplicate-report path inside the module's one
+ * reporting seam. This docstring is the fence: a reader who believes the comment
+ * has to put it back.
  *
  * **Every report goes through `reportDegradation` (`state/defer.ts`), which is
  * DEV-only.** All five call sites below wrote `console.error` directly, so a host
@@ -167,18 +175,13 @@ export function settleActionResult(
 		return false;
 	}
 	if (pending) {
-		// The trailing `.catch` is NOT redundant with the rejection arm: `finish`
-		// is the fulfilled handler, so a throw from `onOk` lands here and nowhere
-		// else. Without it the promise this returns rejects.
-		return Promise.resolve(result)
-			.then(finish, (error: unknown) => {
-				reportDegradation(contextActionFailedMessage(id), error);
-				return false;
-			})
-			.catch((error: unknown) => {
-				reportDegradation(contextActionFailedMessage(id), error);
-				return false;
-			});
+		// Two arms, not three. `finish` wraps `onOk`, so the fulfilled handler
+		// cannot throw and a trailing `.catch` would be unreachable — see the
+		// docstring, which is the fence that keeps it from being "restored".
+		return Promise.resolve(result).then(finish, (error: unknown) => {
+			reportDegradation(contextActionFailedMessage(id), error);
+			return false;
+		});
 	}
 	return finish(result);
 }
@@ -285,18 +288,29 @@ export function runContextAction(
 
 /** Shared body of the two mark appliers below. They were byte-identical apart
  * from the tiptap command, so the readonly guard and the `isSafeCssColor`
- * validation existed twice and a change to one could miss the other. */
+ * validation existed twice and a change to one could miss the other.
+ *
+ * **`hex === ''` is `null`, not a colour.** The `hex ? set : unset` below
+ * already treats an empty string as "unset" — but the VALIDATION above reached it
+ * first and refused it, because `isSafeCssColor('')` is `false` on its length
+ * guard. So the two halves disagreed about the same value: `applyMark` returned
+ * `false` (an error, "your colour was rejected") for what the next line reads as
+ * a perfectly good "remove the colour". `applyTextColor` and `applyHighlight` are
+ * on the `internals` seam, where `null` is the documented unset value and a host
+ * building the value from a form field can easily produce `''`. Normalising here
+ * is one line and makes the two halves answer the same question. */
 function applyMark(
 	editor: Editor | null | undefined,
 	hex: string | null,
 	set: (chain: ReturnType<Editor['chain']>, hex: string) => boolean,
 	unset: (chain: ReturnType<Editor['chain']>) => boolean
 ): boolean {
-	if (editor?.isEditable === false || (hex !== null && !isSafeCssColor(hex))) return false;
+	const color = hex === '' ? null : hex;
+	if (editor?.isEditable === false || (color !== null && !isSafeCssColor(color))) return false;
 	return (
 		withEditor(editor, (e) => {
 			const chain = focusedChain(e);
-			return hex ? set(chain, hex) : unset(chain);
+			return color ? set(chain, color) : unset(chain);
 		}) !== false
 	);
 }

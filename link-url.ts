@@ -357,13 +357,32 @@ export function isSafeHref(raw: string | null | undefined): boolean {
  * scheme-less and protocol-relative shapes, which is the whole point.
  */
 export function isHttpOrRootRelativeUrl(raw: string | null | undefined): boolean {
-	if (!raw) return false;
+	return relativeUrlView(raw) !== null;
+}
+
+/**
+ * The normalised parser VIEW for a relative-or-http(s) URL, or `null`.
+ *
+ * Split out of {@link isHttpOrRootRelativeUrl} because two of its three callers
+ * need the view itself and were rebuilding it: `isFetchableImageUrl` called
+ * `parserView(raw.trim())` a second time to test for a `#` fragment, which on a
+ * document with many stored image `src`s walks every one of them twice with two
+ * extra whole-string allocations. The predicate is not long enough to justify
+ * that, and its own docstring claims the module "decides on the `parserView`
+ * … rather than the raw string" — so the view is now returned by the one
+ * function that already built it.
+ *
+ * Not exported on the module barrel: it is an internal seam between two
+ * predicates in this file, and `surface.test.ts` fences the barrel's surface.
+ */
+function relativeUrlView(raw: string | null | undefined): string | null {
+	if (!raw) return null;
 	const view = parserView(raw.trim());
-	if (!view) return false;
-	if (/^https?:\/\//i.test(view)) return true;
+	if (!view) return null;
+	if (/^https?:\/\//i.test(view)) return view;
 	// Same prefix set as `isSafeHref`, minus the protocol-relative allowance —
 	// that exclusion is the entire point of this predicate.
-	return isRelativeRef(view) && !view.startsWith('//');
+	return isRelativeRef(view) && !view.startsWith('//') ? view : null;
 }
 
 /**
@@ -428,6 +447,29 @@ export function markdownTitle(value: string): string {
  * label, so `![a[x](<d>)](<d2>)` does not re-parse to the same alt text.
  */
 export function markdownAlt(value: string): string {
+	return value
+		.replace(/\\/g, '\\\\')
+		.replace(/([[\]])/g, '\\$1')
+		.replace(LINE_END_RE, ' ');
+}
+
+/**
+ * Escape markdown LINK TEXT.
+ *
+ * The same shape as {@link markdownAlt} because both are the one bracketed
+ * position in a link/image span and an unescaped `]` closes it — but named
+ * separately, so the two call sites read as the two positions they are and a
+ * change to one cannot silently change the other.
+ *
+ * It exists because the escaping that reaches link text is upstream's, not
+ * ours, and it has a hole: `@tiptap/markdown`'s `encodeTextForMarkdown` returns
+ * the text RAW inside a `code` context. A link whose text carries a code mark
+ * therefore emits its `](` unescaped, and the exported `.md` re-parses into a
+ * link the editor never created. Re-import is gated (`SafeLink#parseMarkdown`
+ * runs `safeHrefOrNull`), so the blast radius is a third-party consumer of the
+ * download — which is exactly the audience an `.md` export has.
+ */
+export function markdownLinkText(value: string): string {
 	return value
 		.replace(/\\/g, '\\\\')
 		.replace(/([[\]])/g, '\\$1')
@@ -590,10 +632,12 @@ export function applyLink(
  * jump link, which is a navigation the reader can see and back out of.
  */
 export function isFetchableImageUrl(raw: string | null | undefined): boolean {
-	if (!isHttpOrRootRelativeUrl(raw)) return false;
-	// `isHttpOrRootRelativeUrl` has already trimmed and built the parser view, so
-	// re-deriving it here is a second pass over a short string, not a second parse
-	// of the document — and the alternative (exporting `parserView` to keep the
-	// single call) would widen the module's surface for a length check.
-	return !parserView((raw ?? '').trim()).startsWith('#');
+	// ONE pass: `relativeUrlView` is the function that builds the parser view, and
+	// this used to be the second place in the module that built one from the same
+	// string. The old comment called the extra work "a length check", which it is
+	// not — it is a second normalisation of untrusted input on a path the
+	// stored-content audit walks once per image.
+	const view = relativeUrlView(raw);
+	if (view === null) return false;
+	return !view.startsWith('#');
 }

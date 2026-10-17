@@ -1023,13 +1023,18 @@ describe('the bubble focus latch is shared in both directions', () => {
 			const code = readFileSync(resolve(process.cwd(), rel), 'utf8')
 				.replace(/\/\*[\s\S]*?\*\//g, '')
 				.replace(/<!--[\s\S]*?-->/g, '');
-			expect(code, `${rel} takes the shared focus-in handler`).toMatch(/onfocus=\{bubbleFocusIn\(/);
+			// One call, not two halves composed by hand. The composition was the
+			// duplicated part — `getContainer` was spelled two ways and nothing
+			// stopped a third surface writing the inline form this replaced.
+			expect(code, `${rel} composes the latch once`).toMatch(/bubbleFocusLatchPair\(/);
+			expect(code, `${rel} does not compose it by hand`).not.toMatch(
+				/bubbleFocusIn\([\s\S]{0,120}bubbleFocusLatch\(/
+			);
 			expect(code, `${rel} does not assign the latch by hand`).not.toMatch(
 				/bubbleFocused\s*=\s*true/
 			);
-			expect(code, `${rel} still shares the focus-OUT half`).toMatch(
-				/onfocusout=\{onBubbleFocusOut\}/
-			);
+			expect(code, `${rel} binds both halves`).toMatch(/onfocus=\{onBubbleFocusIn\}/);
+			expect(code, `${rel} binds both halves`).toMatch(/onfocusout=\{onBubbleFocusOut\}/);
 		}
 	});
 

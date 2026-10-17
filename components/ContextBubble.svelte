@@ -17,7 +17,7 @@
 		type EditorMenusConfig
 	} from '../editor-menus';
 	import { isSafeHref } from '../link-url';
-	import { bubbleFocusIn, bubbleFocusLatch, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
+	import { bubbleFocusLatchPair, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
 	import { makeEditorSeam } from '../panel-focus';
 	import { observeSize } from '../menu-dom';
 	import { createCopyFlash } from '../state/copy-flash.svelte';
@@ -31,7 +31,6 @@
 	import BubbleButton from './BubbleButton.svelte';
 	import BubbleShell from './BubbleShell.svelte';
 	import { caretHeaderPressedState } from '../table-handles';
-	import { settleActionResult } from '../actions';
 	import { createBubbleActionPredicates } from '../bubble-actions';
 	import { fireAndForget } from '../state/defer';
 
@@ -549,22 +548,27 @@
 	//    unmounts asynchronously, so the deferred check runs too early and the
 	//    caret would land on `<body>`. See `focusEditor`.
 
-	// The focus latch is `bubbleFocusLatch`'s (see roving.ts) — the two bubbles
-	// each had a byte-identical copy of this handler, and both `setMenu` and
-	// `closeBubble` gate their `deferDocumentRefocus` reclaim on the value it
-	// writes, so a divergence strands the caret on <body> or steals it back.
+	// The focus latch, as ONE call. `bubbleFocusLatch` (the focus-OUT half, with
+	// the real logic) was already shared; the focus-IN half and the three-line
+	// composition were written out here and, byte-identically, in
+	// `TableHandles.svelte`. Both `setMenu` and `closeBubble` gate their
+	// `deferDocumentRefocus` reclaim on the value this writes, so a divergence
+	// strands the caret on `<body>` or steals it back.
 	//
-	// The setter is a NAMED function, and `onBubbleFocusIn` is its `bubbleFocusIn`
-	// wrapper, because `bubbleFocusIn` RETURNS A NEW FUNCTION on every call. The
-	// inline `onfocus={bubbleFocusIn((v) => …)}` this replaces therefore gave
+	// Destructure to NAMED locals rather than calling inline, because
+	// `bubbleFocusIn` RETURNS A NEW FUNCTION per call: the inline form gave
 	// `BubbleShell`'s `onfocus` prop a fresh identity on every render — including
 	// the caret-driven re-renders this bubble does while open — so Svelte rewrapped
 	// the DOM listener each time. `PanelShell.svelte` states the same rule for its
 	// own bindings ("an inline closure is a new identity on every render … is
 	// exactly the churn the shell's DOM bindings are written to avoid").
-	const setBubbleFocused = (v: boolean) => (bubble.bubbleFocused = v);
-	const onBubbleFocusIn = bubbleFocusIn(setBubbleFocused);
-	const onBubbleFocusOut = bubbleFocusLatch(() => bubble.contextMenuEl, setBubbleFocused);
+	//
+	// The getter reads the STORE field where `TableHandles` holds a local
+	// `$state`; see the seam's docstring for why it takes a getter at all.
+	const { onFocusIn: onBubbleFocusIn, onFocusOut: onBubbleFocusOut } = bubbleFocusLatchPair(
+		() => bubble.contextMenuEl,
+		(v: boolean) => (bubble.bubbleFocused = v)
+	);
 
 	// Inline copy confirmation: the registry keeps the bubble open for
 	// copy/copyText so this can flash without a toast system. Single object
@@ -593,6 +597,21 @@
 		// component-scope rather than inside an `$effect` precisely so teardown
 		// releases exactly the instance this component created.
 		viewport.destroy();
+		// …and the focus LATCH, which the previous three lines left live. This
+		// component is mounted from `Editor.svelte` behind
+		// `{#if bubble.contextMenu && menus.enabled}`, and `menus` is a live
+		// swappable prop — so a host setting `menus.enabled = false` while the
+		// link form is open unmounts this bubble with `bubbleFocused` still `true`,
+		// and the next close then takes the `refocusIfSlotFree` branch and yanks
+		// the caret into a host control the user just clicked. That is the exact
+		// failure `refocusIfSlotFree` exists to prevent, so the component that can
+		// strand the latch has to be the one that clears it.
+		//
+		// `bubble.close()` is NOT the right verb here: it is the store's teardown,
+		// it ends in `setMenu(null)`, and this component must not end the store's
+		// life — `Editor.svelte`'s `shell.destroy()` owns that and may be running
+		// the other way round.
+		bubble.bubbleFocused = false;
 	});
 	function flashCopied(actionId: string, anchor = bubble.contextMenu, extra = anchorExtra(anchor)) {
 		copiedFlash.flash(actionId, { el: anchor?.el ?? null, extra });
@@ -639,16 +658,22 @@
 		// value has moved on, which is the whole point of the check.
 		const stillOnTarget = () =>
 			sameContextTarget(bubble.contextMenu, target) && anchorExtra(target) === targetExtra;
-		const result = bubble.runMenuAction(action, actionType);
-		// `settleActionResult`, not a bare `await`. It never rejects, so this line
-		// cannot produce the unhandled rejection the raw await did: this function
-		// is floated from two `onclick` handlers with no rejection handler
-		// anywhere in this file, so a host-registered async action that rejected
-		// (a clipboard permission prompt is the built-in case) took the rejection
-		// out of the module entirely. The ladder also logs it, so a fault is a
-		// console entry and a DECLINE is what reaches the announce below — which
-		// is the distinction the two arms of that block were written to make.
-		const ok = await settleActionResult(action.id, result);
+		// `runMenuAction` returns the ALREADY-SETTLED `boolean | Promise<boolean>`:
+		// the store applies `settleActionResult` once, with its own `finish`, and a
+		// rejection is logged there. This surface used to feed that value back
+		// through `settleActionResult` a SECOND time, which meant the "did it work"
+		// contract ran twice per click and the outer application — the one whose
+		// result the announce below reads — could never log, because the inner one
+		// had already folded a rejection to `false`. One ladder, applied once.
+		//
+		// The `await` is still not bare, and that is the other half of the same
+		// rule: `settleActionResult` never rejects, so awaiting its result cannot
+		// produce the unhandled rejection a bare `await` did. This function is
+		// floated from two `onclick` handlers with no rejection handler anywhere in
+		// this file, so a host-registered async action that rejected (a clipboard
+		// permission prompt is the built-in case) used to take the rejection out of
+		// the module entirely.
+		const ok = await bubble.runMenuAction(action, actionType);
 		// BOTH outcomes are gated, and **the failure half is the one that is easy
 		// to forget.** The live region is always-mounted (see `Editor.svelte`), so an
 		// ungated write is spoken even after the bubble has moved on — and the
@@ -733,10 +758,11 @@
 	</div>
 {/snippet}
 
-{#snippet imageForm()}
-	{@render bubbleForm('Edit image alt text', imageFormInner)}
-{/snippet}
-
+<!-- No `imageForm()` / `editForm()` wrappers: they only forwarded to
+     `bubbleForm(<label>, <inner>)`, so the `{:else if}` chain two hundred lines
+     below could call that directly. Two extra names in the module's most-read
+     component, each of which a reader had to resolve to learn which surface the
+     branch rendered. -->
 {#snippet imageFormInner()}
 	<ImageForm
 		bind:alt={bubble.contextImageAlt}
@@ -744,10 +770,6 @@
 		{withEditor}
 		onclose={closeImageForm}
 	/>
-{/snippet}
-
-{#snippet editForm()}
-	{@render bubbleForm('Edit link', editFormInner)}
 {/snippet}
 
 {#snippet editFormInner()}
@@ -929,13 +951,23 @@
 			// The card is not the action row: it leads with the link, and the
 			// default selector has no `a` in it, so arrows walked the action
 			// buttons and skipped the URL the card exists to show.
-			itemSelector: showCard ? BUBBLE_CARD_ROVE_SELECTOR : undefined
+			itemSelector: showCard ? BUBBLE_CARD_ROVE_SELECTOR : undefined,
+			// …and it is the one bubble surface that is genuinely TWO-DIMENSIONAL:
+			// `LinkPreviewCard` stacks the URL above a row of action buttons, so
+			// left/right moves among the actions and up/down moves between the rows.
+			// `BubbleShell` otherwise DERIVES the axis from its `orientation` prop
+			// (which is what stops the action rows from declaring `horizontal` and
+			// consuming all four arrows — see `editor-keyboard.md`'s rule and
+			// `roving.ts#handleBubbleKeys`), so this is the one place that has to
+			// state the exception. A card whose markup is reflowed to a single row
+			// must drop this to `'horizontal'` with it.
+			arrows: showCard ? 'both' : undefined
 		}}
 	>
 		{#if showImageForm}
-			{@render imageForm()}
+			{@render bubbleForm('Edit image alt text', imageFormInner)}
 		{:else if showForm}
-			{@render editForm()}
+			{@render bubbleForm('Edit link', editFormInner)}
 		{:else if showCard}
 			{@render linkPreviewCard()}
 		{:else}

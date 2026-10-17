@@ -6,7 +6,14 @@ import type {
 	MarkdownToken
 } from '@tiptap/core';
 import { FILE_PROTOCOL } from './constants';
-import { isSafeHref, markdownDestination, markdownTitle, safeHrefOrNull } from './link-url';
+import {
+	isSafeHref,
+	markdownDestination,
+	markdownLinkText,
+	markdownTitle,
+	safeHrefOrNull
+} from './link-url';
+import { safeLinkClass, safeLinkRel, safeLinkTarget } from './safe-content';
 
 // The @tiptap/markdown parser copies markdown link destinations into the
 // `link` mark without the protocol filter the Link extension applies to
@@ -89,6 +96,56 @@ export const SafeLink = Link.configure({
 	 */
 	isAllowedUri: (url, ctx) => typeof url === 'string' && !!isAllowedUri(url, ctx.protocols)
 }).extend({
+	/**
+	 * The RENDER-side re-gate for the link mark's other four attributes — the
+	 * counterpart of the stored-content audit's `link` arm in `safe-content.ts`,
+	 * and the reason this override exists at all.
+	 *
+	 * `@tiptap/extension-link` declares `href`, `target`, `rel`, `class` and
+	 * `title` with NO `validate`, so nothing coerces a stored value on the way in,
+	 * and none of the five declares a per-attribute `renderHTML` — which is what
+	 * `getRenderedAttributes` (`@tiptap/core`) keys on, so every one of the five
+	 * is copied into the rendered `<a>` VERBATIM. `href` was gated here already,
+	 * at the node level, in `isAllowedUri`. The other four had no gate anywhere:
+	 *
+	 * - `class` is the one with teeth. Its sink is `editor-floating.css`'s bare,
+	 *   unscoped `.ed-panel { position: fixed; z-index: … }`, so a stored
+	 *   `{"class":"ed-panel"}` plants a fixed overlay inside the document, on the
+	 *   client mount AND on the DOCX export (`pageContentToDocx` →
+	 *   `generateHTML`, which never calls `hasSafeContentAttributes`).
+	 * - `rel`/`target` are the reverse-tabnabbing pair: `mergeAttributes` gives
+	 *   the stored attribute priority over `options.HTMLAttributes`, so a stored
+	 *   `rel: "opener"` replaces tiptap's `noopener noreferrer nofollow` and
+	 *   `window.opener` is live again. They are validated together because a
+	 *   `_blank` target with a `rel` naming no `noopener` is the only dangerous
+	 *   combination, and neither half is checkable alone.
+	 *
+	 * **Why a per-attribute `renderHTML` and not a node-level `renderHTML`
+	 * override.** A node-level override replaces `Link.renderHTML` wholesale, and
+	 * that function is where `isAllowedUri` — the href gate — runs. Re-implementing
+	 * it here would be a second copy of a security decision on the file whose whole
+	 * reason for existing is that it holds exactly one. A per-attribute
+	 * `renderHTML` is upstream's own documented extension point and composes with
+	 * it. Returning `null` for a rejected value is deliberate and is what
+	 * `code-block-language.ts` does for the same case: ProseMirror's
+	 * `renderSpec` skips `null` attributes, so a rejected value DROPS the
+	 * attribute rather than rendering `class=""`.
+	 */
+	addAttributes() {
+		const parent = (this.parent?.() ?? {}) as Record<string, Record<string, unknown>>;
+		const gate = (name: string, project: (attrs: Record<string, unknown>) => string | null) => ({
+			...parent[name],
+			// `parent[name]` is spread rather than replaced so `default`, `parseHTML`
+			// and anything a future tiptap adds survive; only `renderHTML` is ours.
+			renderHTML: (attrs: Record<string, unknown>) => ({ [name]: project(attrs) })
+		});
+		return {
+			...parent,
+			class: gate('class', () => safeLinkClass()),
+			target: gate('target', (attrs) => safeLinkTarget(attrs.target)),
+			rel: gate('rel', (attrs) => safeLinkRel(attrs.rel, attrs.target))
+		};
+	},
 	parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) => {
 		// Reject the scheme, then normalize — `safeHrefOrNull` is both steps,
 		// shared with the image renderer in `extensions.ts` so the two markdown
@@ -107,7 +164,11 @@ export const SafeLink = Link.configure({
 		// `as never` on `renderChildren`, disabling its checking entirely).
 		const attrs = (node.attrs ?? {}) as { href?: unknown; title?: unknown };
 		const href = String(attrs.href ?? '');
-		const text = helpers.renderChildren(node);
+		// `markdownLinkText`, not the raw `renderChildren` output: `@tiptap/markdown`
+		// returns text RAW inside a `code` context, so an unescaped `]` in the link
+		// text closes the span and the exported `.md` re-parses into a link the
+		// editor never created. See `link-url.ts#markdownLinkText`.
+		const text = markdownLinkText(helpers.renderChildren(node));
 		if (!isSafeHref(href)) return text;
 		// `String()` is load-bearing: the Link mark declares `title` with no
 		// attribute type, so ProseMirror does not coerce it, and the stored-

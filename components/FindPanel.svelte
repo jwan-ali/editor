@@ -19,7 +19,6 @@
 	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
-	import TipWrap from './TipWrap.svelte';
 	import IconToggle from './IconToggle.svelte';
 
 	let {
@@ -53,7 +52,7 @@
 	// Navigation/replace buttons share one disabled state (no results).
 	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
 	/**
-	 * ONE expression for the counter's text AND its styling.
+	 * ONE derivation for the counter's text AND its styling.
 	 *
 	 * These were separate derivations of the same question — "is there anything to
 	 * say?" — and they disagreed. The text distinguished four states (hits /
@@ -68,18 +67,28 @@
 	 * nothing. One expression makes that unreachable rather than merely absent,
 	 * and `countIsMiss` below reads it rather than re-deriving "which state".
 	 */
-	const countLabel = $derived(
-		find.findPatternError
-			? ''
-			: find.findTotal > 0
-				? `${find.findIndex + 1}/${find.findTotal}`
-				: find.findTerm
-					? 'No results'
-					: ''
+	//
+	// **The STATE is the source, and the label is rendered from it.** This used to
+	// derive `countIsMiss` by comparing the rendered LABEL to the string
+	// `'No results'` — which re-introduced, in a worse place, the coupling the
+	// single expression above exists to remove: a user-facing English string was
+	// load-bearing for a CSS class. Rewording the counter ("0 results", "Not
+	// found"), adding an ellipsis, or a host localising it drops the `.ed-miss`
+	// styling with no compile error and no test failure — and invisibly, because
+	// the `ed-count` span is EMPTY in both the styling states today, which is why
+	// the coupling went unnoticed in the first place.
+	type CountState = 'hits' | 'miss' | 'idle' | 'error';
+	const countState = $derived<CountState>(
+		find.findPatternError ? 'error' : find.findTotal > 0 ? 'hits' : find.findTerm ? 'miss' : 'idle'
 	);
-	// Reads the label rather than the state, so the two answers cannot diverge:
-	// if the message changes, the styling follows it in the same expression.
-	const countIsMiss = $derived(countLabel === 'No results');
+	const countLabel = $derived(
+		countState === 'hits'
+			? `${find.findIndex + 1}/${find.findTotal}`
+			: countState === 'miss'
+				? 'No results'
+				: ''
+	);
+	const countIsMiss = $derived(countState === 'miss');
 	// The icon-button chrome, named once: four copies is four chances to differ.
 	const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost';
 
@@ -135,7 +144,7 @@
 <!-- The two match steppers: identical chrome, differing only in icon, label,
      kbd and direction. They are wrapped in TipWrap (not bare buttons) so a
      disabled stepper still exposes its tip and label to the keyboard. -->
-{#snippet stepper(label: string, kbd: string, Icon: Component, action: () => void)}
+{#snippet stepper(label: string, kbd: string | undefined, Icon: Component, action: () => void)}
 	<!-- `IconToggle` with NO `pressed`, which is how it says "not a toggle" —
 	     no `aria-pressed`, no `is-on`, per the component's contract. The bare
 	     `TipWrap` + button this replaces carried the same pair by hand, and a
@@ -287,11 +296,17 @@
 			</span>
 		{/if}
 		<span class="ed-grow" aria-hidden="true"></span>
-		<!-- No aria-keyshortcuts here: Enter/Shift+Enter step only while focus
-		     is in the find inputs (findInputKeys) — advertising them as button
-		     shortcuts would imply they work globally. -->
-		{@render stepper('Previous match', 'Shift+Enter', ArrowUp, () => find.stepFind(-1))}
-		{@render stepper('Next match', 'Enter', ArrowDown, () => find.stepFind(1))}
+		<!-- Neither `aria-keyshortcuts` NOR the `kbd` chip, and the second is the
+		     one this comment originally missed. Enter/Shift+Enter step only while
+		     focus is in the find inputs (`findInputKeys`), so advertising them as
+		     button shortcuts would imply they work globally — true, but it is the
+		     same implication the chip makes through `TipWrap` → `data-kbd` → the
+		     visible tooltip, so withholding only the attribute left the channel
+		     that was NOT fenced doing the advertising. Contrast the Close button
+		     below, which declares both, correctly: Escape really does work from
+		     anywhere in the panel. -->
+		{@render stepper('Previous match', undefined, ArrowUp, () => find.stepFind(-1))}
+		{@render stepper('Next match', undefined, ArrowDown, () => find.stepFind(1))}
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 		<!-- The close control, on `IconToggle` like every other tipped icon button in
 		     this bar. It was a hand-written button carrying `GHOST_BTN`,
@@ -358,28 +373,40 @@
 				oninput={(value) => find.setReplaceTerm(value)}
 				onkeydown={(e) => findInputKeys(e, true)}
 			/>
-			<TipWrap tip={replaceOneLabel} kbd="Enter" disabled={navDisabled} label={replaceOneLabel}>
-				<button
-					type="button"
-					class="ed-btn ed-btn--find"
-					disabled={navDisabled}
-					aria-label={replaceOneLabel}
-					onclick={() => find.replaceCurrent()}
-				>
-					Replace
-				</button>
-			</TipWrap>
-			<TipWrap tip={replaceAllLabel} disabled={navDisabled} label={replaceAllLabel}>
-				<button
-					type="button"
-					class="ed-btn ed-btn--find"
-					disabled={navDisabled}
-					aria-label={replaceAllLabel}
-					onclick={() => find.replaceAll()}
-				>
-					Replace all
-				</button>
-			</TipWrap>
+			<!-- `IconToggle` with an `iconContent` snippet and NO `pressed` — the
+			     component's documented "not a toggle" mode, so `aria-pressed` and
+			     `class:is-on` are both correctly absent. This was a hand-written
+			     `TipWrap` + button that spelled the label, the tip and the `kbd`
+			     chip out itself; `IconToggle`'s docstring used to exclude exactly
+			     this site ("a text child and no pressed state") while the same file
+			     already used the component for the steppers with no `pressed` and for
+			     the Close button with an `iconContent`. See that docstring's "What
+			     it does NOT absorb" section. -->
+			<IconToggle
+				class="ed-btn ed-btn--find"
+				label={replaceOneLabel}
+				kbd="Enter"
+				disabled={navDisabled}
+				onclick={() => find.replaceCurrent()}
+				onkeydown={(e) => {
+					if (e.key === 'Enter') e.preventDefault();
+				}}
+			>
+				{#snippet iconContent()}Replace{/snippet}
+			</IconToggle>
+			<!-- The twin of the Replace button above, and for the same reason. It
+			     declares NO `kbd` chip: this one has no single-key binding to
+			     advertise, where the other two steppers above deliberately withheld
+			     theirs for the opposite reason (their binding is scoped to the
+				 inputs, so a chip would imply it is global). -->
+			<IconToggle
+				class="ed-btn ed-btn--find"
+				label={replaceAllLabel}
+				disabled={navDisabled}
+				onclick={() => find.replaceAll()}
+			>
+				{#snippet iconContent()}Replace all{/snippet}
+			</IconToggle>
 		</div>
 	{/if}
 </PanelShell>

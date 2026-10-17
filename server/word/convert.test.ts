@@ -260,6 +260,35 @@ describe('docxToPageContent', () => {
 		}
 	});
 
+	it('removes extracted images when the TITLE extraction fails after they were written', async () => {
+		// The defect this fences: `extractTitle` sat OUTSIDE the guarded block and
+		// calls the HOST-INJECTED `helpers.decodeEntities`. A throw there rejected
+		// `docxToPageContent` after `writtenFiles` were written and before the
+		// caller received them — so `cleanupWritten`'s list was unreachable and every
+		// image from the run was stranded in `uploads/`. The test above covers the
+		// markdown half; this covers the title half, which is a different host
+		// callback and therefore a different failure.
+		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-title-cleanup-'));
+		try {
+			const buf = await buildDocx(documentXml(heading1('Cleanup') + drawingXml('rIdImg1')), 1);
+			await expect(
+				docxToPageContent(
+					buf,
+					{
+						...WORD_HELPERS,
+						decodeEntities: () => {
+							throw new Error('host decoder blew up');
+						}
+					},
+					dir
+				)
+			).rejects.toThrow('host decoder blew up');
+			expect(await readdir(dir)).toHaveLength(0);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
 	it('rejects a buffer that is not a docx', async () => {
 		await expect(
 			docxToPageContent(Buffer.from('not a zip at all'), WORD_HELPERS)
@@ -290,6 +319,36 @@ describe('docxToPageContent', () => {
 			// never sees.
 			expect(MAX_DOCX_UNCOMPRESSED_BYTES).toBe(200 * 1024 * 1024);
 			expect(MAX_DOCX_UNCOMPRESSED_BYTES).toBeGreaterThan(MAX_DOCX_BYTES);
+		});
+
+		it('takes BOTH archive ceilings as parameters', async () => {
+			// `assertDocxArchiveSize` parameterised `maxBytes` and hard-coded
+			// `MAX_DOCX_ENTRIES`, so moving the entry cap silently changed this
+			// function while `assertDocxEntryCountFromTrailer` kept the old number —
+			// the "one value, two spellings" shape the exported-constant decision
+			// exists to prevent. Without the parameter this test cannot be written
+			// at `cap ± 1` at all.
+			const streamEntry = (uncompressedSize: number) => {
+				const listeners = new Map<string, (chunk?: Uint8Array) => void>();
+				const stream = {
+					on(event: string, callback: (chunk?: Uint8Array) => void) {
+						listeners.set(event, callback);
+						return stream;
+					},
+					resume() {
+						listeners.get('data')?.(new Uint8Array([1, 2, 3, 4, 5]));
+						listeners.get('end')?.();
+						return stream;
+					},
+					pause: () => stream
+				};
+				return { _data: { uncompressedSize }, internalStream: () => stream };
+			};
+			const many = [streamEntry(1), streamEntry(1), streamEntry(1)];
+			// Under the ceiling: resolves.
+			await expect(assertDocxArchiveSize(many, 1024, 10)).resolves.toBeGreaterThan(0);
+			// One over: rejects. Only reachable because the cap is a parameter.
+			await expect(assertDocxArchiveSize(many, 1024, 2)).rejects.toThrow('too many entries');
 		});
 	});
 });

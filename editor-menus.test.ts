@@ -11,6 +11,7 @@ import {
 	resolveMenuActionsMemo,
 	unregisterContextAction
 } from './editor-menus';
+import { DELETE_TABLE_BAND_ID, TABLE_BAND } from './table-handles';
 
 describe('editorMenus config', () => {
 	it('every configured action id resolves in the registry', () => {
@@ -127,6 +128,43 @@ describe('editorMenus config', () => {
 			'mergeOrSplit',
 			'deleteTable'
 		]);
+		// …and that list IS `TABLE_BAND`'s key set, in order, because
+		// `menus.table.edit` is `[...Object.keys(TABLE_BAND)]`.
+		//
+		// THE MUTATION THIS GUARDS: re-spelling the ten literals in
+		// `editorMenus.table.edit`. The two lists have to agree —
+		// `resolveBandActions` INTERSECTS them, so a band key that never reached
+		// the config list renders NOTHING — and nothing reported the divergence:
+		// `resolveMenuActions`' `warnOnce` never fires for an id that IS in the
+		// registry and merely absent from the configuration, the `satisfies` on
+		// `TABLE_BAND` only fences it against `tableHandleCommands`, and there was
+		// no test on `TABLE_BAND` at all.
+		expect([...Object.keys(TABLE_BAND)]).toEqual([
+			'addRowBefore',
+			'addRowAfter',
+			'toggleHeaderRow',
+			'deleteRow',
+			'addColumnBefore',
+			'addColumnAfter',
+			'toggleHeaderColumn',
+			'deleteColumn',
+			// Key order IS the menu order, which is why this list is spelled out
+			// rather than compared as a set: reordering `TABLE_BAND` changes the
+			// bubble the user sees.
+			'mergeOrSplit',
+			'deleteTable'
+		]);
+		// The delete-table slot is typed against that key set, so a rename fails to
+		// COMPILE there. Asserted because "it typechecks" is not a test.
+		expect(Object.keys(TABLE_BAND)).toContain(DELETE_TABLE_BAND_ID);
+		// And the slot is not "whichever band-less key comes first" — there are two
+		// `side: null` entries now, and key order puts `mergeOrSplit` ahead of
+		// `deleteTable`.
+		expect(
+			Object.keys(TABLE_BAND).filter(
+				(id) => TABLE_BAND[id as keyof typeof TABLE_BAND].side === null
+			)
+		).toHaveLength(2);
 		expect(resolveMenuActions('text', false).map((a) => a.id)).toEqual([
 			'bold',
 			'italic',

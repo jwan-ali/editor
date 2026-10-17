@@ -20,8 +20,8 @@ import type { ContextMenuState } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
-import { callHostCallback, fireAndForget } from './state/defer';
-import { emptyDoc } from './safe-content';
+import { callHostCallback, fireAndForget, reportDegradation } from './state/defer';
+import { clampTableSpans, emptyDoc } from './safe-content';
 import { CONTENTEDITABLE_SELECTOR, isComposing, TEXT_FIELD_SELECTOR } from './roving';
 import { liveEditor } from './panel-focus';
 import {
@@ -233,6 +233,23 @@ function parseJsonContent(json: string, onError?: (message: string) => void): JS
 		);
 		return emptyDoc();
 	}
+	// The `MAX_TABLE_SPAN` clamp, and this is where it has to live.
+	//
+	// `hasSafeContentAttributes` REJECTS an out-of-range cell span at the store
+	// gate, so nothing new can be written — but `@tiptap/extension-table`'s
+	// `TableView.updateColumns` runs `for (let j = 0; j < colspan; j++)` reading
+	// `node.attrs.colspan` DIRECTLY, so it is reached on the very first paint,
+	// before any transaction, and no `renderHTML` sits on that path. A
+	// ProseMirror plugin cannot help either: `appendTransaction` fires only on a
+	// TRANSACTION, and the constructor's content is not one.
+	//
+	// So this is the ingest point for both paths — the `new Editor()` content and
+	// `setJSON` both land here — and it is the only place a clamp can land
+	// before the first render. Clamping rather than rejecting on purpose: an
+	// absurd span on one cell costs that cell its span, and rejecting would throw
+	// away every other paragraph of the page. The walk above is the rejection; this
+	// is the repair.
+	clampTableSpans(parsed);
 	return parsed as JSONContent;
 }
 
@@ -243,7 +260,11 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 		return;
 	} catch (err) {
 		if (!isContentValidationError(err)) {
-			console.error('Editor: failed to apply valid stored content.', err);
+			// Through the seam, because nothing else reports this one: the promise
+			// this runs inside has already resolved, so `Editor.svelte`'s `.catch`
+			// will never see it. A bare `console.error` here was one of the
+			// production-loud dialects the DEV-gated seam exists to remove.
+			reportDegradation('failed to apply valid stored content.', err);
 			return;
 		}
 		// The host renders this string verbatim, so it must be a stable,
@@ -256,7 +277,7 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 		try {
 			editor.commands.setContent(emptyDoc(), { emitUpdate: false, errorOnInvalidContent: true });
 		} catch (fallbackError) {
-			console.error('Editor: failed to render the empty fallback document.', fallbackError);
+			reportDegradation('failed to render the empty fallback document.', fallbackError);
 		}
 		return;
 	}
@@ -290,18 +311,28 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
 function pressBubbleTarget(
 	event: Event,
 	deps: EditorInstanceDeps,
-	opts: { scoped: boolean; requirePressSection: boolean }
+	opts: { scoped: boolean; requirePressSection: boolean },
+	/** The config the caller ALREADY read, when it read one.
+	 *
+	 * Optional because two of the three press paths have no config in hand; the
+	 * ContextMenu key does, because it has to check `menus.enabled` itself before
+	 * it is willing to swallow the browser's own menu with `preventDefault()`.
+	 *
+	 * It exists because that caller used to let this function re-read the getter,
+	 * so the key passed the `enabled` gate on one config and was then gated against
+	 * another. "Both reads are synchronous today so a swap cannot interleave" was
+	 * the justification, and it is the wrong shape: the hazard is not a race but
+	 * a DISAGREEMENT, and the natural Svelte implementation of a computed config —
+	 * `getMenus: () => menus` over a `$derived` — is exactly the case where they
+	 * would disagree. A seam its own callers re-read is not a seam.
+	 */
+	menusConfig?: EditorMenusConfig
 ): BubbleTarget | null {
 	// `enabled` belongs here rather than at each caller: all three press paths
 	// want it, and the touch path lost its own copy when the resolution was
 	// extracted — a disabled config would still have opened a bubble on tap.
-	// ONE read, and the two decisions both read THAT. `getMenus` is a live
-	// swappable getter (`types.ts` documents the swap as taking effect without a
-	// remount), so two reads can see two different configs: a host that swaps
-	// between them passes the `enabled` gate on the old object and is then gated
-	// against the new one. `bubble-actions.ts` names this exact split as the defect
-	// its own single-getter seam exists to prevent.
-	const menus = deps.getMenus();
+	// ONE read when the caller has none, and the two decisions both read THAT.
+	const menus = menusConfig ?? deps.getMenus();
 	if (!menus.enabled) return null;
 	const target = resolveBubbleTarget(
 		composedElementFromEvent(event),
@@ -471,7 +502,14 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		editor = new Editor(editorOptions);
 	} catch (error) {
 		if (!isContentValidationError(error)) {
-			console.error('Editor: failed to create the editor instance.', error);
+			// NO log here, and its removal is the point. `wireEditorInstance`
+			// rethrows, `Editor.svelte`'s `.catch` catches it and reports
+			// "failed to load the editor bundle" — so one constructor failure used
+			// to print TWO differently-worded lines at HTTP-console level, with no
+			// de-duplication. `state/defer.ts` names the shape it forbids ("a
+			// SECOND report of a thing that was reported") and gives the reason: a
+			// failed mount renders the `role="alert"` Retry row, so the console
+			// already has one.
 			throw error;
 		}
 		// Same reasoning as the constructor-time `setContent` failure below:
@@ -479,7 +517,28 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		// user-facing sentence.
 		console.error('Editor: initial content failed schema validation.', error);
 		reportContentError(schemaValidationMessage(), currentContentErrorHandler(deps));
-		editor = new Editor({ ...editorOptions, content: emptyDoc() });
+		// The retry is guarded because a second failure is a DIFFERENT fault from
+		// the first, and the caller's single report for this function ("failed to
+		// load the editor bundle") would otherwise be the only description of it —
+		// the same "one fault, one sentence" rule the constructor arm above follows.
+		//
+		// What the guard does NOT do is release anything, and it should not be
+		// read as doing so: the first constructor may already have appended its
+		// ProseMirror view to the container before it threw, and there is no handle
+		// to it here — the assignment never completed. That leftover is a property
+		// of the throw, not of the retry, and it is equally present when the retry
+		// succeeds.
+		try {
+			editor = new Editor({ ...editorOptions, content: emptyDoc() });
+		} catch (retryError) {
+			// Two reports, and both are wanted here: this throw REJECTS
+			// `wireEditorInstance`, so the caller logs it, and this is the more
+			// specific description of a fault that caller's generic sentence cannot
+			// carry. They are different faults, not one fault seen twice — the
+			// constructor arm above is the case that was one fault seen twice.
+			reportDegradation('failed to render the empty fallback document.', retryError);
+			throw retryError;
+		}
 	}
 	const editorOwnerId = `ed-editor-${++editorOwnerUid}`;
 	const viewDom = editor.view.dom as HTMLElement | undefined;
@@ -683,7 +742,15 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		// `inTextField()` is no substitute, because the editor's own
 		// `contenteditable` is deliberately exempt from it.
 		if (isComposing(e)) return;
-		const contextKey = e.key === 'ContextMenu' || e.key === 'F10';
+		// `e.shiftKey` on the `F10` half, because `Shift+F10` is the
+		// Windows/Linux convention for this menu and is what a keyboard user on
+		// those platforms actually presses. The bare-`F10` test excluded it only
+		// because it never looked at the modifier — not because the binding was
+		// deliberately narrow. The dedicated `ContextMenu` key covers macOS and
+		// the numeric keypad's contextual-menu key on Windows, which is a
+		// different key with a different `key` value.
+		const contextKey =
+			e.key === 'ContextMenu' || (e.key === 'F10' && (e.shiftKey || e.location === 3));
 		if (contextKey) {
 			// ONE read, and the decision made against THAT. `getMenus` is a live
 			// swappable getter (`types.ts` documents the swap as taking effect
@@ -717,7 +784,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// No press-section gate here — see `pressBubbleTarget`: the keyboard
 			// route to a bubble must not be closed off by the pointer config.
 			const contextTarget =
-				pressBubbleTarget(e, deps, PRESS_ANYWHERE) ?? contextTargetAtSelection(editor);
+				pressBubbleTarget(e, deps, PRESS_ANYWHERE, menus) ?? contextTargetAtSelection(editor);
 			e.preventDefault();
 			if (contextTarget) bubble.openContextMenu(contextTarget.type, contextTarget.el);
 			else if (typeof editor.isActive === 'function' && editor.isActive('table'))
