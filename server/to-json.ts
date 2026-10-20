@@ -16,7 +16,7 @@ import type { Extensions } from '@tiptap/core';
 import { createNodeFromContent, getSchema } from '@tiptap/core';
 import { Fragment, Node, type MarkType, type NodeType, type Schema } from '@tiptap/pm/model';
 import type { JSONContent } from '@tiptap/core';
-import { MAX_CONTENT_WALK_DEPTH, hasSafeContentAttributes } from '../safe-content';
+import { MAX_CONTENT_WALK_DEPTH, hasSafeContentAttributes, isContentShape } from '../safe-content';
 import { MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from '../constants';
 
 let managerPromise: Promise<MarkdownManager> | null = null;
@@ -106,8 +106,23 @@ export const MAX_MARKDOWN_BYTES = MAX_IMPORT_CONTENT_BYTES;
  * Anything the repair cannot make valid still throws below, so this is not a
  * blanket accept: it fixes the two shapes and leaves every other rejection in
  * place.
+ *
+ * **The shape gate is the first line, and it runs before this function touches
+ * the node.** `node.content` is dereferenced in the `for…of` below, so a
+ * third-party parser emitting `{"type":"paragraph","content":42}` threw a raw
+ * `TypeError: n.content is not iterable` — from inside the repair, ahead of the
+ * `hasSafeContentAttributes` call that opens with `if (!isContentShape(node))`,
+ * and outside the `try` in `markdownToPageContent` that exists to convert
+ * third-party parse faults into this module's own dialect. `isContentShape` is
+ * imported from `safe-content.ts` rather than re-spelled here for the reason its
+ * own docstring gives: the audit's guard and this one must be the same answer.
  */
-function normaliseForSchema(node: JSONContent, schema: Schema, depth = 0): JSONContent[] {
+function normaliseForSchema(node: unknown, schema: Schema, depth = 0): JSONContent[] {
+	// Shape FIRST, before the depth cap and before any dereference. Ordering
+	// against the cap does not matter here (both throw), but ordering against the
+	// dereference is the whole fix: `isContentShape` is a shallow O(1) property
+	// test, and past the cap the depth arm below throws before recursing anyway.
+	if (!isContentShape(node)) throw malformedImport(node);
 	// `MAX_CONTENT_WALK_DEPTH`, imported from `safe-content.ts` rather than
 	// re-declared: this walker reads the SAME untrusted shape as that module's
 	// three, so a second number here is a second answer to one question. The
@@ -419,6 +434,25 @@ function describe(error: unknown): string {
 	return typeof error;
 }
 
+/**
+ * The module's import failure for a tree the walker cannot read, in the same
+ * dialect as the parse arm below: what failed, the kind of thing that failed, and
+ * the offending value as `cause` so a log can see it.
+ *
+ * ONE constructor for both the root gate in {@link markdownToPageContent} and the
+ * per-node gate at the head of {@link normaliseForSchema}, because two spellings
+ * of "the parser handed us a tree we cannot walk" is two answers to one question —
+ * and a caller that matched on the root's message would silently miss the child's.
+ * The `cause` is the NODE rather than a message we invented: it is the actual
+ * evidence, and it is bounded because the input was already capped at
+ * {@link MAX_MARKDOWN_BYTES} before anything parsed it.
+ */
+function malformedImport(node: unknown): Error {
+	return new Error(`Imported markdown produced a malformed node (${describe(node)}).`, {
+		cause: node
+	});
+}
+
 export async function markdownToPageContent(markdown: string): Promise<string> {
 	const bytes =
 		typeof Buffer !== 'undefined' ? Buffer.byteLength(markdown, 'utf8') : markdown.length * 3;
@@ -470,6 +504,16 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
 			{ cause: error }
 		);
 	}
+	// The shape gate on the PARSED tree, BEFORE the repair and before the audit.
+	// `hasSafeContentAttributes` eight lines below opens with the same
+	// `isContentShape` guard, but by then `normaliseForSchema` has already run
+	// `for (const raw of node.content)` — and this line, `parsed.content?.length`,
+	// is itself a dereference, which is why the ROOT is gated too rather than
+	// relying on the children's. Same dialect as the parse arm above, for the same
+	// reason it has one: a third-party fault must leave as an import failure both
+	// callers can report, not as `TypeError: n.content is not iterable` from
+	// somewhere they have no message for.
+	if (!isContentShape(parsed)) throw malformedImport(parsed);
 	const doc = (
 		parsed.content?.length
 			? { ...parsed, content: parsed.content.flatMap((n) => normaliseForSchema(n, schema)) }

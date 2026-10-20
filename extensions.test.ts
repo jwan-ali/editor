@@ -917,6 +917,11 @@ describe('mayHaveCodeBlock', () => {
 		expect(src).toMatch(/codeBlock: false/);
 		expect(src).not.toMatch(/codeBlock: codeBlock === null \? undefined/);
 		// …and the `null` branch installs the GATED plain one, not nothing.
-		expect(src).toMatch(/withGatedCodeLanguage\(parts\.CodeBlock\)/);
+		// The `mergeAttributes` argument is load-bearing for the BUNDLE, not for
+		// the gate: `code-block-language.ts` used to import it as a value, which
+		// put a static `@tiptap/core` value import into a file the public barrel
+		// reaches statically. See `code-block-language.ts`'s header and
+		// `surface.test.ts`'s eager-barrel fence.
+		expect(src).toMatch(/withGatedCodeLanguage\(parts\.CodeBlock, mergeAttributes\)/);
 	});
 });

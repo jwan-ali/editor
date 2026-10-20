@@ -296,6 +296,47 @@ describe('magic numbers are pinned, not drifted', () => {
 		// by the module deleting every reference.
 		expect(uses).toBeGreaterThan(0);
 	});
+
+	it('every --ed-vh read carries a fallback, like every --ed-clamp read', () => {
+		// The height axis had NO fallback at any of its four read sites, while
+		// the width axis had one at all nine of its — and the asymmetry is a
+		// defect rather than a difference, because the two axes fail the SAME
+		// way.
+		//
+		// A use site outside the four token roots resolves an undeclared custom
+		// property to nothing, and a `max-` property whose value is invalid at
+		// computed-value time hands back its initial: `none`. So the guard
+		// DISAPPEARS rather than clamping — which is precisely what the width
+		// axis's fallback prevents and what the height axis's absence allowed.
+		//
+		// The slash popup is where it bites hardest: it mounts on `document.body`
+		// outside the wrapper, so it is the surface a host is most likely to
+		// render without `tokens.css`, and a host that did got a working width
+		// cap and NO height cap — a ~45-row list rendering at full height,
+		// off-screen.
+		//
+		// The existing fence above checks that a fallback QUOTES the token's
+		// value; it cannot see a fallback that is ABSENT, which is the half that
+		// was missing. This is the other half.
+		const offenders: string[] = [];
+		let reads = 0;
+		for (const file of moduleStylesheets()) {
+			const rel = file.slice(resolve(process.cwd(), 'src/lib/editor').length + 1);
+			// Comments blanked, for the same reason the fence above blanks them:
+			// a docstring that writes out a fallback deliberately would otherwise
+			// be read as a use site.
+			const source = blankSourceComments(readFileSync(file, 'utf8'));
+			for (const m of source.matchAll(/var\(\s*--ed-vh\s*([,)])/g)) {
+				reads += 1;
+				// `,` is a fallback; `)` is a bare read.
+				if (m[1] !== ',') offenders.push(`${rel}: ${m[0]}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+		// …and the token is still read, so this cannot pass by the module
+		// deleting every reference.
+		expect(reads).toBeGreaterThan(0);
+	});
 });
 
 /**

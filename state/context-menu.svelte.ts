@@ -207,8 +207,21 @@ export function createContextMenuState(opts: {
 	// already lost — so the field is last-writer-wins WITHIN a source and free
 	// to disagree ACROSS them.
 	//
-	// `linkHref` is deliberately NOT reset by the `setMenu` funnel; that is a
-	// property of its writers, not a coincidence.
+	// **The `setMenu` funnel DOES clear this field, through
+	// `closeSubordinateForms` → `adoptLinkMirror('', false)` — but only on its three
+	// arms** (`!menu`, `replacesTarget`, `formTakesOver`). This comment used to
+	// claim the opposite flatly ("`linkHref` is deliberately NOT reset by the
+	// `setMenu` funnel"), and four call sites were written against that claim.
+	//
+	// The claim was false in exactly those three cases and true everywhere else:
+	// a GEOMETRY-IDENTICAL refresh is deliberately not one of the arms (keying
+	// the reset on the incoming target is what stopped every scroll frame
+	// dismissing the form being typed in), and neither is a bubble opening with no
+	// prior bubble and no live form. So the invariant is the narrower true one —
+	// every path that opens a NON-LINK surface clears the field by hand, and
+	// every path that opens a link surface re-seeds it — and the four hand-written
+	// `linkHref = …` writes below are that re-seeding, not a second spelling of a
+	// clear the funnel already performs.
 	let linkHref = $state('');
 
 	/**
@@ -537,9 +550,21 @@ export function createContextMenuState(opts: {
 	 *
 	 * `contextLinkHasLink` is in here but the re-assertion above re-clears the
 	 * whole set: a replacement target must not inherit the outgoing anchor's "has
-	 * a link" answer, and `linkHref` is re-seeded per open by every path that can
-	 * open a link surface (see its two writers above), so a stale one is
-	 * unreachable rather than merely unlikely.
+	 * a link" answer, and `linkHref` is re-seeded by every path that can open a
+	 * link surface — see its two writers above — so a stale one is unreachable
+	 * rather than merely unlikely.
+	 *
+	 * **This verb is also how the `setMenu` funnel clears `linkHref`, and saying
+	 * otherwise was a false claim this comment's neighbourhood repeated.** `setMenu`
+	 * calls it on three arms — `!menu`, `replacesTarget`, `formTakesOver` — and
+	 * `adoptLinkMirror('', false)` assigns `linkHref = ''`, so a close, a target
+	 * replacement and a form takeover all clear the mirror without anyone writing
+	 * the field. What the funnel does NOT cover is every case: a
+	 * geometry-identical refresh reaches none of those arms by design, and neither
+	 * does a bubble opening with no prior bubble and no live form — which is why
+	 * the four hand-written `linkHref = …` writes (`openContextMenu`'s image arm,
+	 * `openTableMenu`, `refreshContextMenu`, `openLinkForm`) are load-bearing
+	 * re-seeds rather than a duplicate of a clear that happens elsewhere.
 	 *
 	 * The `linkHref` half goes through `adoptLinkMirror` rather than being set
 	 * here, because this function used to clear ONLY the flag while the verb's
@@ -613,12 +638,19 @@ export function createContextMenuState(opts: {
 		// An image bubble is NOT the toolbar form's owner, so nothing needs
 		// `linkHref` preserved for it — and leaving a previous link's href in
 		// place made `ContextBubble`'s `liveHref`/`liveTargetUrl` resolve the
-		// OLD link's URL for the image's Open/Copy safety gate. **Unconditionally
-		// cleared here** — the paragraph used to read "Cleared, not blanked
-		// wholesale: the toolbar form reads this field directly", which is a
-		// description of the `panelHooks.onClose` path three hundred lines down
-		// (that one leaves `linkHref` alone) and the OPPOSITE of what this arm
-		// does. One path's comment was standing in for two.
+		// OLD link's URL for the image's Open/Copy safety gate.
+		//
+		// **Arm-independent, and that is the only property this claim can honestly
+		// make.** When a prior bubble existed, the funnel's `replacesTarget` arm
+		// has already cleared the mirror through `closeSubordinateForms`; when the
+		// toolbar form was sitting open behind it, `formTakesOver` has. Neither
+		// arm fires for a bubble opening with NO prior bubble and no live form — so
+		// this write is what covers that gap, and it is a re-seed of a field the
+		// funnel does not reliably reach rather than a second spelling of a clear
+		// it does. (The paragraph that used to stand here justified the write by
+		// claiming the `panelHooks.onClose` path "leaves `linkHref` alone", which
+		// is about a different function entirely — one path's comment standing in
+		// for two.)
 		else if (type === 'image') linkHref = '';
 	}
 
@@ -714,12 +746,17 @@ export function createContextMenuState(opts: {
 		if (!menu) return false;
 		activeContextEl = null;
 		// A text target carries no link URL, so the previous link's must not
-		// survive into it — the same reason `openContextMenu` clears the field
+		// survive into it — the same reason `openContextMenu` re-seeds the field
 		// for an `image` target. `ContextBubble`'s `liveHref` is
 		// `linkHref || contextMenu.href`, and a text menu has no `href`, so a
 		// leftover value made the text bubble's Open/Copy safety gate evaluate
 		// the PREVIOUS link's URL. Latent only because the shipped `text.edit`
 		// omits `open`, and `'open'` is the first entry of `link.edit`.
+		//
+		// Written BEFORE `setMenu` on purpose, so it lands on the arm the funnel
+		// does not cover: a table menu opening with no prior bubble and no live
+		// form triggers neither `replacesTarget` nor `formTakesOver`, and that is
+		// precisely the case the leftover survives.
 		linkHref = '';
 		setMenu(menu);
 		return true;
@@ -838,8 +875,15 @@ export function createContextMenuState(opts: {
 				// text menu carries no link URL, so a leftover one would feed
 				// `ContextBubble`'s `liveHref` / `unsafeOpen` — the bubble's Open
 				// and Copy actions would then be gated on the PREVIOUS link's
-				// address. The funnel cannot do it, because the toolbar-opened
-				// form reads this field directly across the panel slot.
+				// address.
+				//
+				// **The comment that used to stand here claimed the funnel "cannot
+				// do it", and that was false:** `setMenu` clears the mirror on its
+				// `replacesTarget` arm, which a link → text bubble switch does fire.
+				// What the funnel does not reach is the arm this write exists for —
+				// a text bubble opening with NO prior bubble and no live form,
+				// which triggers none of the three — so it is a re-seed for the
+				// gap, not a duplicate of a clear that already happened.
 				linkHref = '';
 				setMenu(menu);
 				return;
@@ -1306,10 +1350,14 @@ export function createContextMenuState(opts: {
 			hasLink = Boolean(seedHref);
 		}
 		contextLinkOpen = true;
-		// `adoptLinkMirror('', hasLink)`, not a bare field write: this is the one
-		// site that knows BOTH halves at once, and it is what the verb exists for.
-		// `linkHref` is deliberately left alone — it is set from `resolvedUrl`
-		// further down, and the file's own note says it is not reset by the funnel.
+		// `adoptLinkMirror(linkHref, hasLink)`, not a bare field write: this is the
+		// one site that knows BOTH halves at once, and it is what the verb exists
+		// for. The href handed in is the CURRENT `linkHref`, deliberately
+		// unchanged — the resolved value the form will commit is assigned to it
+		// four lines below, so this call is a re-seed of the pair, not a write
+		// that could disagree with what the bound `<input>` is about to show.
+		// (The comment here used to name a different call, `adoptLinkMirror('',
+		// hasLink)`, which is not what the next line does.)
 		adoptLinkMirror(linkHref, hasLink);
 		linkDraftTarget = target;
 		// ONE resolver for both fields. They describe the same thing — "the URL
@@ -1683,6 +1731,21 @@ export function createContextMenuState(opts: {
 			contextLinkInput = null;
 			contextLinkTextInput = null;
 			contextImageAltInput = null;
+			// …and the three user-entered DRAFTS, which no close clears on purpose and
+			// which therefore survived teardown. `closeSubordinateForms` owns the form
+			// FLAGS and the link mirror and deliberately leaves what the user TYPED
+			// alone — `accumulate` mode depends on a draft surviving a re-open, so a
+			// close must keep it. That is a correct answer for a close and the wrong
+			// one for a TEARDOWN: there is nothing left to re-open into, and the
+			// returned handlers stay reachable on an `internals` seam, so
+			// `contextLinkUrl` / `contextLinkText` / `contextImageAlt` would hold a
+			// URL, a label and an alt-text the user had typed into a component that no
+			// longer exists. The asymmetry is the one `find.svelte.ts` had and no
+			// longer does — a reported field nothing retires — so this is the same fix
+			// in the sibling store.
+			contextLinkUrl = '';
+			contextLinkText = '';
+			contextImageAlt = '';
 			setMenu(null);
 			// The teardown latch goes LAST, after the funnel's own final write:
 			// it is what makes the funnel refuse, so closing it any earlier

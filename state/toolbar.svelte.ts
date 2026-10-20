@@ -385,6 +385,13 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	// becomes reachable when someone adds a synchronous reader.
 	let tb = $state.raw<ToolbarSnapshot>({ ...EMPTY_SNAPSHOT });
 
+	// Declared here rather than beside the refresh helpers below, because
+	// `markPlatformReady` reads the latch and a TDZ-looking reference above its
+	// own declaration reads as one — the same reason
+	// `context-menu.svelte.ts` puts its latch next to the module state.
+	const latch = createLatch();
+	const coalescer = createRafCoalescer();
+
 	// The PER-INSTANCE half of the platform gate. The reactive edge that decides
 	// when `Toolbar.svelte` may show `⌘` instead of `Ctrl+` belongs to one editor,
 	// so it is one editor's `$state`: with the flag at module scope, mounting a
@@ -392,14 +399,17 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	// which is on the `internals` seam — flipped every editor on the page.
 	//
 	// Set in ONE function together with the module-level browser-wide flag, so the
-	// two views of "is the platform knowable yet" cannot drift.
+	// two views of "is the platform knowable yet" are written from a single call.
+	// The latch refuses the INSTANCE half only — `markPlatformKnown` belongs to
+	// every editor on the page, so one destroyed toolbar must not veto what the
+	// others still need — and what is left is the benign asymmetry the SSR path
+	// already has by design: the module flag known, this instance not mounted.
 	let platformReady = $state(false);
 	function markPlatformReady(): void {
-		platformReady = true;
 		markPlatformKnown();
+		if (!latch.guard()) return;
+		platformReady = true;
 	}
-	const latch = createLatch();
-	const coalescer = createRafCoalescer();
 
 	function readToolbar() {
 		// A trailing transaction/rAF between editor destroy and shell destroy
@@ -487,6 +497,26 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	function destroy() {
 		latch.close();
 		coalescer.destroy();
+		// The reported snapshot goes back to the pre-mount shape, and this store is
+		// the one in the family that NEEDS the line rather than the one that
+		// happens to have nothing to reset: `tb` IS this store's output — the
+		// seventeen fields `Toolbar.svelte` renders and `state/shell.svelte.ts`
+		// reads (`current: () => toolbar.tb.color` is what marks the palette's
+		// active swatch). The latch closed FIRST, so no refresh can ever republish
+		// it, and without this the last live read stayed frozen for the life of the
+		// store: a destroyed shell still reported a colour as current, still
+		// reported undo as available, and still reported the caret's block type.
+		//
+		// The siblings that need no equivalent are the ones whose reported state is
+		// already empty when nothing can write it again (`panel`, `hover`,
+		// `copy-flash`), not a family-wide exemption — `find.svelte.ts`,
+		// `upload.svelte.ts` and `context-menu.svelte.ts` all release theirs.
+		tb = { ...EMPTY_SNAPSHOT };
+		// `platformReady` for the same reason, and for the same honesty: it answers
+		// "has THIS store's toolbar mounted", and there is no toolbar left. Leaving
+		// it `true` is the frozen-read bug with a boolean instead of seventeen
+		// fields.
+		platformReady = false;
 	}
 
 	return {

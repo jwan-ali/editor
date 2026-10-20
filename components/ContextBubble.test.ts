@@ -452,6 +452,47 @@ describe('ContextBubble link card: per-action disabled state', () => {
 		return [...document.body.querySelectorAll<HTMLButtonElement>('.ed-linkcard-act')];
 	}
 
+	/**
+	 * Mount the bubble over an IMAGE, which is the surface that renders the
+	 * ACTION ROW with the href-gated actions (`menus.image.edit` carries `open`
+	 * and `copy`). A link target renders the preview CARD instead, so the card
+	 * and the row are two different surfaces — which is exactly why the row
+	 * needed its own reason channel.
+	 */
+	async function mountImageRow(src: string) {
+		const chain = makeChain();
+		const editor = makeEditor(false, chain);
+		const panel = createPanelState({ getReadonly: () => false });
+		const bubble = createContextMenuState({
+			getEditor: () => editor,
+			getContainerEl: () => document.body,
+			getReadonly: () => false,
+			getOpenMenu: () => panel.openMenu
+		});
+		const img = document.createElement('img');
+		img.setAttribute('src', src);
+		img.getBoundingClientRect = () =>
+			({ left: 100, top: 200, right: 150, bottom: 220, width: 50, height: 20 }) as DOMRect;
+		document.body.append(img);
+		bubble.openContextMenu('image', img);
+
+		const instance = mount(ContextBubble, {
+			target: document.body,
+			props: {
+				bubble,
+				panel,
+				readonly: false,
+				withEditor: (fn: (e: Editor) => void) => {
+					fn(editor);
+					return true;
+				},
+				getEditor: () => editor
+			}
+		});
+		await tick();
+		return { instance, bubble };
+	}
+
 	it('disables ONLY the href-gated actions when the href is unsafe', async () => {
 		// `open` and `copy` are BOTH href-gated — `copy` puts the URL on the
 		// clipboard, and the registry refuses an unsafe one for exactly that
@@ -494,6 +535,39 @@ describe('ContextBubble link card: per-action disabled state', () => {
 			expect(tips.filter((t) => t === 'Unsafe link — not opened')).toHaveLength(2);
 			expect(tips).toContain('Edit');
 			expect(tips).toContain('Remove');
+		} finally {
+			await unmount(instance);
+		}
+	});
+
+	it('gives the ACTION ROW the same reason the card does', async () => {
+		// The gap this closes: the CARD had a reason channel and the ACTION ROW
+		// did not, so a disabled `Open` on an unsafe target announced "Open,
+		// unavailable" with no explanation — while the card a few pixels away
+		// said exactly why. One surface learned the rule and the other was left
+		// to remember it.
+		//
+		// The IMAGE bubble is the reachable case: `menus.image.edit` carries
+		// `open` and `copy`, both href-gated, and an image whose `src` fails
+		// `isSafeHref` (a `data:` URI, say) renders the action ROW — the link
+		// target renders the card instead, so the row is where the gap showed.
+		const { instance } = await mountImageRow('data:image/png;base64,AAAA');
+		try {
+			const byLabel = new Map(
+				[...document.body.querySelectorAll<HTMLButtonElement>('.ed-cmb')].map((b) => [
+					b.getAttribute('aria-label'),
+					b
+				])
+			);
+			// The row's Open button is disabled…
+			const open = byLabel.get('Open');
+			expect(open, 'the action row renders an Open button').toBeTruthy();
+			expect(open!.disabled).toBe(true);
+			// …and its tip carries the reason, while the NAME stays the label
+			// (WCAG 2.5.3).
+			const tip = open!.closest('.ed-tbc');
+			expect(tip?.getAttribute('data-tip')).toBe('Unsafe link — not opened');
+			expect(open!.getAttribute('aria-label')).toBe('Open');
 		} finally {
 			await unmount(instance);
 		}
@@ -777,5 +851,101 @@ describe('the bubble action dispatch carries its rejection handler', () => {
 		expect(script, 'and it is not handed out as a handler either').not.toMatch(
 			/on(?:click|action)=\{runBubbleAction\}/
 		);
+	});
+});
+
+/**
+ * One row, one implementation of "is this action unavailable".
+ *
+ * The `{#each}` over the merged action list has TWO branches. The ordinary one
+ * renders a `TipWrap` + `BubbleButton` disabled by `isActionDisabled(action.id)`;
+ * the PALETTE one — taken whenever a registry action declares a `palette` —
+ * rendered a bare `PanelTrigger` with no guard at all. Two shapes of row, two
+ * states: one computed and one assumed.
+ *
+ * It was safe only because `bubble-actions.ts`'s `disabled()` answers `false` for
+ * every palette id, which is a fact about TODAY'S ids and not a rule: `menus` is
+ * a host prop, so registering an action that both declares a palette and carries
+ * an href-gated id is a supported configuration that rendered a live trigger for
+ * an action the dispatch refuses. The panel id here is `'open'`, which is
+ * href-gated for exactly the reason `copy` is: an unsafe href on the clipboard
+ * executes somewhere else.
+ */
+describe('the bubble palette row goes through the disabled predicate too', () => {
+	/**
+	 * A palette-only action (the registry demands exactly one of run/hook/
+	 * palette), listed alongside one ordinary row so the two shapes can be read in
+	 * the SAME mount: the refused palette row and a neighbour that is not refused.
+	 */
+	function paletteActionOnAnHrefGatedId() {
+		return {
+			menus: { text: { edit: ['open', 'bold'] } },
+			release: registerContextAction({ id: 'open', label: 'Open link', palette: 'color' })
+		};
+	}
+
+	function rowFor(label: string) {
+		const el = [...document.body.querySelectorAll<HTMLButtonElement>('.ed-row button')].find(
+			(b) => b.getAttribute('aria-label') === label
+		);
+		expect(el, `the "${label}" row rendered`).toBeTruthy();
+		return el!;
+	}
+
+	beforeEach(() => {
+		document.body.replaceChildren();
+	});
+
+	it('disables a palette row whose action id the predicate refuses', async () => {
+		const { menus, release } = paletteActionOnAnHrefGatedId();
+		try {
+			const { instance, bubble } = await mountBubble({ inTable: false, readonly: false, menus });
+			// The target's URL is what the predicate reads, and it is unsafe —
+			// `isSafeHref('javascript:…')` is false, which is the state an editor's
+			// own href gate also refuses. `adoptLinkMirror`, the store's one writer
+			// for the mirror field, rather than an assignment the public shape does
+			// not offer.
+			bubble.adoptLinkMirror('javascript:alert(1)', true);
+			await tick();
+
+			expect(rowFor('Open link').disabled, 'the refused palette row is disabled').toBe(true);
+			// Non-vacuity, and the point of the fix: the SAME predicate, called with
+			// the same shape of id, leaves its ordinary neighbour alone — so the row
+			// is not "everything on the row is disabled".
+			expect(rowFor('Bold').disabled, 'its neighbour still is not').toBe(false);
+			await unmount(instance);
+		} finally {
+			release();
+		}
+	});
+
+	it('leaves the same palette row live for a safe target url', async () => {
+		// The other direction, without which the test above would pass for a
+		// trigger that renders disabled unconditionally.
+		const { menus, release } = paletteActionOnAnHrefGatedId();
+		try {
+			const { instance, bubble } = await mountBubble({ inTable: false, readonly: false, menus });
+			bubble.adoptLinkMirror('https://example.com/page', true);
+			await tick();
+			expect(rowFor('Open link').disabled, 'a safe target opens its palette').toBe(false);
+			await unmount(instance);
+		} finally {
+			release();
+		}
+	});
+
+	it('still renders the built-in palette rows enabled on the default config', async () => {
+		// The config that ships: `color` and `highlight` declare palettes and
+		// nothing refuses them, so the predicate has to leave them alone. This is
+		// what would catch a fix that reads `isActionDisabled` for every action
+		// rather than the palette branch's own ids.
+		const { instance } = await mountBubble({ inTable: false, readonly: false });
+		try {
+			const palettes = [...document.body.querySelectorAll<HTMLButtonElement>('.ed-cmb')];
+			expect(palettes.length, 'the default text menu renders palette rows').toBeGreaterThan(0);
+			for (const p of palettes) expect(p.disabled, p.getAttribute('aria-label') ?? '').toBe(false);
+		} finally {
+			await unmount(instance);
+		}
 	});
 });

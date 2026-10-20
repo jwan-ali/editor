@@ -101,6 +101,21 @@ describe('context-menu state', () => {
 		s.contextLinkInput = document.createElement('input');
 		s.contextLinkTextInput = document.createElement('input');
 		s.contextImageAltInput = document.createElement('input');
+		// …and the three user-entered drafts, bound and NON-default for the same
+		// reason the four nodes above were: `closeSubordinateForms` clears the form
+		// FLAGS and the link mirror and deliberately leaves what the user TYPED
+		// alone, because `accumulate` mode depends on a draft surviving a re-open.
+		// Correct for a close, wrong for a TEARDOWN — there is nothing left to
+		// re-open into, and the returned handlers stay reachable on an `internals`
+		// seam, so a URL, a label and an alt-text outlived the component that
+		// owned them.
+		//
+		// This is the asymmetry `find.svelte.ts` had and no longer does: a reported
+		// field nothing retires. Asserting only the empty strings would be vacuous,
+		// so each is written first.
+		s.contextLinkUrl = 'https://draft.example';
+		s.contextLinkText = 'Draft label';
+		s.contextImageAlt = 'Draft alt text';
 		s.destroy();
 		expect(s.contextMenu).toBeNull();
 		expect(s.contextMenuEl).toBeNull();
@@ -110,9 +125,29 @@ describe('context-menu state', () => {
 		expect(s.contextLinkOpen).toBe(false);
 		expect(s.contextImageAltOpen).toBe(false);
 		expect(s.contextLinkHasLink).toBe(false);
+		expect(s.contextLinkUrl, 'a typed URL does not outlive the form').toBe('');
+		expect(s.contextLinkText, 'nor does a typed label').toBe('');
+		expect(s.contextImageAlt, 'nor does a typed alt text').toBe('');
 		// A late geometry refresh must be inert, not a live write.
 		expect(() => s.repositionContextMenu()).not.toThrow();
 		expect(s.contextMenu).toBeNull();
+	});
+
+	it('a CLOSE keeps the drafts (the non-vacuity half of destroy releasing them)', () => {
+		// The other half of the fence in the destroy test above. `close()` must NOT
+		// clear the drafts: `openLinkForm(…, 'accumulate')` exists precisely to keep
+		// what the user typed across a re-open, so clearing them here would open an
+		// empty form after an Escape. Only a TEARDOWN releases them, because only a
+		// teardown ends the component that owns them.
+		const s = makeState();
+		s.contextLinkUrl = 'https://draft.example';
+		s.contextLinkText = 'Draft label';
+		s.contextImageAlt = 'Draft alt text';
+		s.close();
+		expect(s.contextLinkUrl, 'a close keeps what the user typed').toBe('https://draft.example');
+		expect(s.contextLinkText).toBe('Draft label');
+		expect(s.contextImageAlt).toBe('Draft alt text');
+		s.destroy();
 	});
 
 	it('refuses to open after destroy — the funnel and the openers latch', () => {

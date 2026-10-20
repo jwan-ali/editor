@@ -459,10 +459,21 @@ describe('MAX_CONTENT_WALK_DEPTH', () => {
 		// sure the alias stayed an alias rather than a second
 		// number. A second NAME for a value the whole module shares is the same
 		// shape of hazard as a second number, so the alias is gone and the
-		// walkers read the imported one directly — three sites, all the same
-		// `depth > cap` comparison.
-		const comparisons = source.match(/depth > MAX_CONTENT_WALK_DEPTH/g) ?? [];
-		expect(comparisons).toHaveLength(3);
+		// walkers read the imported one directly.
+		//
+		// Comment lines are stripped before counting, which this fence needed: the
+		// file's own docstring now QUOTES the comparison to explain which walker
+		// owns the cap, and the count was measuring the prose. A fence that answers
+		// to how carefully the surrounding comment is worded is a fence measuring
+		// the writer, not the code. Two sites remain — `isContentNode` and
+		// `sanitizeExportImages` — which is the number the deletion of the
+		// unreachable guard in `inlineLocalExportImages` produced.
+		const code = source
+			.split('\n')
+			.filter((line) => !line.trim().startsWith('//'))
+			.join('\n');
+		const comparisons = code.match(/depth > MAX_CONTENT_WALK_DEPTH/g) ?? [];
+		expect(comparisons).toHaveLength(2);
 		// No local alias, and no hard-coded number of any name.
 		expect(source).not.toMatch(/const MAX_CONTENT_DEPTH/);
 		expect(source).not.toMatch(/depth > \d+/);
@@ -629,6 +640,29 @@ describe('link mark attributes beyond `href`', () => {
 		);
 	});
 
+	it('rejects a hostile `rel` on a link with NO stored `target`', () => {
+		// **The store/render parity case, and it is the one that was broken.**
+		//
+		// The store gate read the RAW stored attributes, where an absent `target`
+		// is `undefined`; the render gate read the COMPUTED ones, where tiptap's
+		// `default: this.options.HTMLAttributes.target` has already made it
+		// `_blank`. So the two ends answered different questions about the same
+		// attribute in the same document: this gate said "no `_blank`, so no
+		// opener to sever" and ACCEPTED the document, and the render gate then
+		// computed `_blank` and ERASED the `rel` — taking tiptap's safe default
+		// with it, so the anchor rendered as `<a target="_blank">` with no `rel`
+		// at all.
+		//
+		// The effective target is the resolution both ends now share, so a stored
+		// `rel` that would re-enable the opener is refused here too.
+		expect(hasSafeContentAttributes(link({ href: '/ok', rel: 'opener' }))).toBe(false);
+		expect(hasSafeContentAttributes(link({ href: '/ok', rel: 'noreferrer' }))).toBe(false);
+		// A safe `rel` is still fine, and so is a document that names no `rel`
+		// at all — the absence is the document's, and tiptap's default covers it.
+		expect(hasSafeContentAttributes(link({ href: '/ok', rel: 'noopener' }))).toBe(true);
+		expect(hasSafeContentAttributes(link({ href: '/ok' }))).toBe(true);
+	});
+
 	it('rejects a non-string `title` and accepts a string one', () => {
 		// `renderMarkdown` already coerces `title` with `String()` and
 		// `setAttribute` stringifies it, so a non-string is inert rather than
@@ -682,5 +716,57 @@ describe('table cell spans', () => {
 		// A non-numeric span coerces in `updateColumns`'s `j < value` comparison, so
 		// the safe answer for that shape is `1`, not the ceiling.
 		expect(attrs.rowspan).toBe(1);
+	});
+
+	// The return value. The body answered `true` unconditionally and `false` only
+	// past the depth cap, so "nothing was clamped" and "every cell was" had the
+	// same answer — which is not an answer. The callers do not read it today
+	// (`mount-editor.ts` calls `clampTableSpans(parsed)` for its side effect), so
+	// nothing pinned the drift; a caller that started reading it would have been
+	// reading a constant.
+	it('reports WHETHER it wrote, so an unclamped tree is distinguishable', () => {
+		expect(clampTableSpans(cell({ colspan: 5_000_000 }))).toBe(true);
+		expect(clampTableSpans(cell({}))).toBe(false);
+		expect(clampTableSpans(cell({ colspan: 1, rowspan: 2 }))).toBe(false);
+	});
+
+	it('reports a clamp found DEEP in the tree, from the root it was handed', () => {
+		// The recursion's answer was discarded, so a clamp inside a table cell was
+		// invisible to the caller holding the document — and the document root is
+		// where both in-repo callers call in from.
+		const nested = doc([
+			{ type: 'blockquote' },
+			{ type: 'blockquote', content: [(cell({ rowspan: '7' }).content ?? [])[0]] }
+		]);
+		expect(clampTableSpans(nested)).toBe(true);
+		const blockquote = (nested.content as JSONContent[])[1];
+		const row = (blockquote.content as JSONContent[])[0].content as JSONContent[];
+		expect((row[0].content as JSONContent[])[0].attrs).toMatchObject({ rowspan: 1 });
+	});
+
+	it('reports FALSE past the depth cap — nothing below was reached, so nothing below was written', () => {
+		// The one honest `false`, and the whole subtree below it is unrepaired: a
+		// caller that believes the clamp covered a document has been told otherwise.
+		const deep = cell({ colspan: 5_000_000 });
+		const cellAttrs = () => {
+			const table = (deep.content as JSONContent[])[0];
+			const row = (table.content as JSONContent[])[0];
+			return (row.content as JSONContent[])[0].attrs as Record<string, number>;
+		};
+		expect(clampTableSpans(deep, MAX_CONTENT_WALK_DEPTH + 1)).toBe(false);
+		expect(cellAttrs().colspan, 'the capped call repaired nothing').toBe(5_000_000);
+		// Non-vacuity: the same tree, one level inside the cap, IS repaired — so the
+		// `false` above is the cap and not "the fixture was never hostile".
+		expect(clampTableSpans(deep)).toBe(true);
+		expect(cellAttrs().colspan).toBe(MAX_TABLE_SPAN);
+	});
+
+	it('leaves a document it did not repair byte-identical', () => {
+		// A "repair" that rewrote a clean document would be a repair nobody asked
+		// for, and the in-range arm is the one that must be a genuine no-op.
+		const clean = cell({ colspan: 2, rowspan: 2 });
+		const before = JSON.stringify(clean);
+		expect(clampTableSpans(clean)).toBe(false);
+		expect(JSON.stringify(clean)).toBe(before);
 	});
 });

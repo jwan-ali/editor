@@ -4,7 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { moduleSources as walkModule } from '../fence-blank';
+import {
+	moduleSources as walkModule,
+	stripMediaBlocks as sharedStripMediaBlocks
+} from '../fence-blank';
 import { mount } from 'svelte';
 import { createFormIds } from '../state/form-ids.svelte';
 import { PLAIN_TEXT_INPUT_ATTRS, PROSE_INPUT_ATTRS } from '../constants';
@@ -69,30 +72,21 @@ function stripCssComments(css: string): string {
  * openers, and it is silent: the reader stops seeing what it meant to stop
  * seeing, and the fence keeps passing.
  */
-function stripMediaBlocks(css: string): string {
-	let out = '';
-	for (let i = 0; i < css.length;) {
-		if (css.startsWith('@media', i)) {
-			let depth = 0;
-			let j = css.indexOf('{', i);
-			if (j === -1) break;
-			for (; j < css.length; j++) {
-				if (css[j] === '{') depth++;
-				else if (css[j] === '}' && --depth === 0) break;
-			}
-			out += css.slice(i, j + 1).replace(/[^\n]/g, ' ');
-			i = j + 1;
-			continue;
-		}
-		out += css[i];
-		i++;
-	}
-	return out;
-}
+/**
+ * Blank every `@media` block, keeping the text in place.
+ *
+ * The implementation lives in `fence-blank.ts` now — it is the SECOND fence to
+ * need it (`media-queries.test.ts` reads the base rules, and the forced-colors
+ * block's own rules must not count as the base rule a toggle needs), and two
+ * copies of one scanner is two answers to one question.
+ */
+const stripMediaBlocks = sharedStripMediaBlocks;
 
 /** Every stylesheet the module can style its own markup with — the same set,
- * joined, for the fence that only needs "does any rule mention this class". */
-const ALL_STYLESHEETS = CSS_FILES.join('\n');
+ * joined with every `@media` block removed, because the question this string
+ * answers is "does an UNCONDITIONAL rule style this?", not "does any rule
+ * mention this class somewhere". See {@link definesClass}. */
+const ALL_STYLESHEETS = CSS_FILES.map(stripMediaBlocks).join('\n');
 
 /**
  * Does any rule in these stylesheets SELECT this class?
@@ -108,6 +102,24 @@ const ALL_STYLESHEETS = CSS_FILES.join('\n');
  * the substring `.token` is present, so it could only ever push a duplicate of
  * the offender two lines above. A guard that cannot fail is worse than no
  * guard — it reads like coverage and is not.
+ *
+ * **Media blocks are stripped, and that is a fix rather than tidiness.** The
+ * check ran against the raw joined CSS, so a class whose ONLY rule lived
+ * inside `@media print` or `@media (forced-colors: active)` counted as styled
+ * and the fence stayed green. This is not hypothetical: `editor-styling.md`
+ * records the identical blindness letting `button.ed-ftgl.is-on` be emptied to
+ * `{}` with the suite green, because the forced-colors block carries one rule
+ * for every one of the eight derived toggle classes — delete the base rule and
+ * the fallback satisfied the check. This reader already owns
+ * {@link stripMediaBlocks}, used thirty lines below for the `.is-on` pairing;
+ * the class-existence half was simply reading a different string.
+ *
+ * The direction of the fix is worth stating, because it is not the obvious one.
+ * Stripping makes the fence STRICTER — more classes report as unstyled — and
+ * that is correct: a class no unconditional rule styles is a class a user on a
+ * reduced-capability renderer sees unstyled. The forced-colors and print
+ * blocks are then additions on top of a real base rule, not substitutes for
+ * one, which is exactly the relationship their own comments claim.
  */
 function definesClass(token: string): boolean {
 	return new RegExp(`\\.${token}(?![a-zA-Z0-9_-])`).test(ALL_STYLESHEETS);
@@ -304,7 +316,28 @@ function emittedClasses(source: string): Set<string> {
 	// to pass a class through. That is recorded as the reason the set of names is
 	// not derived, because a derived list would accept a shape the module does
 	// not emit and nothing would say so.
-	for (const [, value] of source.matchAll(/\bextraClass=\{?['"]([^'"]*)['"]\}?/g)) add(value);
+	// The pattern is `{?` on the RIGHT of the closing quote, so it accepts the
+	// bare and braced-LITERAL forms and nothing else — which is why
+	// `ContextBubble`'s `extraClass={showCard ? 'ed-bubble--card' : ''}` was the
+	// one `ed-bubble*` modifier the fence could not see, carrying the
+	// load-bearing `padding: 0` that hides the card's chrome. The expression arm
+	// is the same blindness this reader has already been bitten by twice, in
+	// this same comment, for `class={compact ? … }` — so it is matched
+	// STRUCTURALLY: every quoted string inside the `{…}` is collected, and the
+	// empty branch contributes nothing rather than a false positive.
+	//
+	// Routed through `addExprLiterals` rather than a second, raw quote scan —
+	// which is the mistake this file already documents finding the first time it
+	// wrote one. An unfiltered scan of `extraClass={surface.kind === 'card' ?
+	// 'ed-bubble--card' : ''}` reports `card` as an emitted class, because `card`
+	// happens to satisfy `CLASS_SHAPED` on the `is`-less tail of that pattern.
+	// It arrived the moment the reader became able to see this attribute, so the
+	// filter is not decoration on a new arm; it is the arm.
+	for (const m of source.matchAll(/\bextraClass=\{([^{}]*)\}/g)) addExprLiterals(m[1]);
+	// Two capture groups — the quote and the value — so the VALUE is the THIRD.
+	// Reading the second yields the quote character itself, which is how a fence
+	// reports a class named `"` and is confident it is right.
+	for (const [, , value] of source.matchAll(/\bextraClass=(['"])([^'"]*)\1/g)) add(value);
 	// #2 is shape-matched, NOT position-matched. The first attempt took the first
 	// quoted argument of a `toolDropdown(` call and reported `'blockType'` and
 	// `'Block type'` as unstyled classes — the menu id and the label, which reach
@@ -560,8 +593,16 @@ function assignedClasses(source: string, ext: '.svelte' | '.ts'): Set<string> {
 	};
 	// A value carrying a template hole (`className = lang ? `language-${lang}` :
 	// ''`) is composed at runtime and is not a checkable class name, so it is
-	// skipped rather than reported as an unstyled `.language-${lang}`. The
-	// branches of such a ternary are separate matches and ARE checked.
+	// skipped rather than reported as an unstyled `.language-${lang}`.
+	//
+	// The next sentence used to claim "the branches of such a ternary are separate
+	// matches and ARE checked", and the pattern could not do it: it requires a
+	// quote DIRECTLY after `=`, so `className = cond ? 'a' : 'b'` never matched and
+	// the `.ts` half silently lost a documented emission form. Same blindness as
+	// `extraClass` above and `class={compact ? … }` before it — the reader has now
+	// been extended to all three. Corrected here rather than kept, because a
+	// comment claiming coverage the pattern does not provide is worse than no
+	// comment: it is the thing a reader trusts when they extend the fence next.
 	for (const [, , value] of source.matchAll(/\bclassName\s*=\s*(['"`])([^'"`]*)\1/g)) {
 		if (value.includes('${')) continue;
 		add(value);
@@ -722,6 +763,21 @@ describe('the readers these fences are built on', () => {
 			'ed-panel--find'
 		);
 		expect([...emittedClasses('<PanelShell extraClass={x} />')]).not.toContain('ed-panel--find');
+
+		// The TERNARY, which is the shape `ContextBubble` ships
+		// (`extraClass={showCard ? 'ed-bubble--card' : ''}`) and which the reader
+		// above structurally could not reach: `{?` sat AFTER the closing quote, so
+		// it accepted a bare literal and a braced literal and nothing else. One
+		// `ed-bubble*` modifier was therefore outside the fence, and it carries the
+		// `padding: 0` that suppresses the link card's chrome — an unstyled class
+		// that would have looked like a styling regression in review.
+		expect([
+			...emittedClasses("<BubbleShell extraClass={showCard ? 'ed-bubble--card' : ''} />")
+		]).toContain('ed-bubble--card');
+		// …and the empty branch contributes nothing rather than a false positive.
+		expect([
+			...emittedClasses("<BubbleShell extraClass={a ? 'ed-bubble--card' : ''} />")
+		]).not.toContain('');
 
 		// 2. A module-scope `const` read at the use site. The `.ts` half of this
 		//    reader already resolved identifier values; the `.svelte` half returned
@@ -1247,7 +1303,19 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// `LinkPreviewCard` names the action and describes the outcome from two
 		// different props, so the text-level rule cannot see through either
 		// boundary; the shared component is where the pairing is expressed.
-		'LinkPreviewCard.svelte: TipWrap tip="cardTip" / label="action.label"'
+		'LinkPreviewCard.svelte: TipWrap tip="cardTip" / label="action.label"',
+		// `ContextBubble`'s action row, the same shape for the same reason: the
+		// NAME is the action's own label and the TIP is the REASON it is
+		// unavailable, and the two are different values on purpose. The reason
+		// rides in the tip (and so in `aria-describedby`) rather than in the
+		// name, because WCAG 2.5.3 wants the name to CONTAIN the visible label
+		// and the tip to add what the name does not say.
+		//
+		// The row had no reason channel at all before this: a disabled `Open` on an
+		// unsafe href announced "Open, unavailable" with no explanation, while the
+		// link card a few pixels away said exactly why. The shared
+		// `disabledReason` predicate is what makes the two surfaces agree.
+		'ContextBubble.svelte: TipWrap tip="tip" / label="action.label"'
 	]);
 
 	it('no tag writes one string into aria-label and data-tip twice', () => {

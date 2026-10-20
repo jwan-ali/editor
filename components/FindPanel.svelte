@@ -48,6 +48,10 @@
 	const inputId = $derived(formIds.id('input'));
 	const replaceInputId = $derived(formIds.id('replace-input'));
 	const errorId = $derived(formIds.id('error'));
+	// The disclosure's TARGET, from the same allocator as the two fields and the
+	// error row — so the chevron's `aria-controls` cannot point at an id another
+	// generator owns, and two co-mounted find bars cannot share one.
+	const replaceRowId = $derived(formIds.id('replace-row'));
 
 	// Navigation/replace buttons share one disabled state (no results).
 	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
@@ -141,17 +145,24 @@
 	/>
 {/snippet}
 
-<!-- The two match steppers: identical chrome, differing only in icon, label,
-     kbd and direction. They are wrapped in TipWrap (not bare buttons) so a
-     disabled stepper still exposes its tip and label to the keyboard. -->
-{#snippet stepper(label: string, kbd: string | undefined, Icon: Component, action: () => void)}
+<!-- The two match steppers: identical chrome, differing only in icon, label
+     and direction. They are wrapped in TipWrap (not bare buttons) so a
+     disabled stepper still exposes its tip and label to the keyboard.
+
+     The `kbd` parameter was REMOVED rather than left in: both call sites
+     passed `undefined` for it, so the channel was unreachable, and an
+     unreachable parameter is a second spelling of "this control has no
+     shortcut chip" that a reader has to check. The steppers genuinely have no
+     shortcut — the find input owns Enter and Shift+Enter — so the honest
+     snippet is one without the parameter. -->
+{#snippet stepper(label: string, Icon: Component, action: () => void)}
 	<!-- `IconToggle` with NO `pressed`, which is how it says "not a toggle" —
 	     no `aria-pressed`, no `is-on`, per the component's contract. The bare
 	     `TipWrap` + button this replaces carried the same pair by hand, and a
 	     stepper is not a toggle, so the pair had to be *omitted* correctly at
 	     every site rather than mirrored. The wrapper stays (not a bare button) so
 	     a disabled stepper still exposes its tip and label to the keyboard. -->
-	<IconToggle class={GHOST_BTN} {label} {kbd} icon={Icon} onclick={action} disabled={navDisabled} />
+	<IconToggle class={GHOST_BTN} {label} icon={Icon} onclick={action} disabled={navDisabled} />
 {/snippet}
 
 <PanelShell {panel} role="dialog" label="Find and replace" extraClass="ed-panel--find">
@@ -274,15 +285,30 @@
 		{#if !readonly}
 			{@const replaceLabel = 'Toggle replace'}
 			<span class="ed-lead">
-				<!-- `IconToggle` with the glyph as an `iconContent` swap, so the
-				     mirror (`class:is-on` ↔ `aria-pressed`) stays structural. This
-				     button was one of the three that shipped `aria-pressed` with no
-				     `is-on` at all — the pairing fence in `a11y.test.ts` now covers
-				     it because the pair is written once, here. -->
+				<!-- `IconToggle` as a DISCLOSURE: `expanded` renders `aria-expanded`
+				     INSTEAD of `aria-pressed` and takes `is-on` with it, so the pixel
+				     state and the promise are one value. It was `pressed={…}`, which
+				     announces "toggle button, pressed" about a control that shows and
+				     hides the replace row — and neither side carried an id, so a reader
+				     was told there was something behind it and given no way to get
+				     there. Every other popup in the module wires the pair centrally
+				     through `PanelShell`/`setAriaControls`; this one is not a panel
+				     slot, so the id is written here, from this panel's own allocator.
+
+				     The glyph is an `iconContent` swap, and it is what makes the fold
+				     readable without the tooltip: up when open, down when closed.
+
+				     `aria-controls` is UNCONDITIONAL, and it resolves at every
+				     moment: the region it names is mounted whether the fold is open
+				     or closed (see the wrapper further down), so there is no
+				     dangling IDREF and the id is stable across the toggle — which
+				     is what makes the pairing meaningful rather than a value that
+				     appears and disappears. -->
 				<IconToggle
 					class={GHOST_BTN}
 					label={replaceLabel}
-					pressed={find.findReplaceOpen}
+					expanded={find.findReplaceOpen}
+					ariaControls={replaceRowId}
 					onclick={() => (find.findReplaceOpen = !find.findReplaceOpen)}
 				>
 					{#snippet iconContent()}
@@ -305,8 +331,8 @@
 		     that was NOT fenced doing the advertising. Contrast the Close button
 		     below, which declares both, correctly: Escape really does work from
 		     anywhere in the panel. -->
-		{@render stepper('Previous match', undefined, ArrowUp, () => find.stepFind(-1))}
-		{@render stepper('Next match', undefined, ArrowDown, () => find.stepFind(1))}
+		{@render stepper('Previous match', ArrowUp, () => find.stepFind(-1))}
+		{@render stepper('Next match', ArrowDown, () => find.stepFind(1))}
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 		<!-- The close control, on `IconToggle` like every other tipped icon button in
 		     this bar. It was a hand-written button carrying `GHOST_BTN`,
@@ -331,8 +357,34 @@
 			onclick={closeFindBar}
 		/>
 	</div>
-	{#if !readonly && find.findReplaceOpen}
+	{#if !readonly}
 		<!--
+			The CONTROLLED REGION, and it is mounted whether the fold is open or
+			closed — which is what makes the chevron's `aria-controls` a valid
+			IDREF at every moment rather than only while the fold is open.
+
+			Before this, the row itself carried the id and the whole row was
+			inside an `{#if find.findReplaceOpen}`, so a COLLAPSED fold named an
+			id that was not in the DOM. The disclosure pairing is the pattern the
+			module's own test asserts ("the fold names what it controls"), and
+			half of it is worse than none.
+
+			**The inputs stay CONDITIONAL**, and that is why the region is a
+			wrapper rather than the row itself: a mounted input is a SUBMITTED
+			input, and the find bar lives inside the host's own form — so a
+			mounted-but-hidden replace field would put the user's replace term in
+			the host's POST body. The wrapper is always there (so the IDREF
+			resolves) and the row, with its fields, only exists while the fold is
+			open.
+
+			`hidden` rather than a class, and on a plain `div` rather than on
+			`.ed-row`: the row's own rule is `display: flex`, and an author
+			`display` beats the UA's `[hidden] { display: none }` — so `hidden`
+			there would hide nothing at all.
+		-->
+		<div id={replaceRowId} hidden={!find.findReplaceOpen}>
+			{#if find.findReplaceOpen}
+				<!--
 			ONE `{@const}` per control, for THREE attributes each — the rule
 			`docs/details/editor-accessibility.md` states as "an accessible name
 			and the tip that describes it are ONE value, never two writes of one
@@ -353,27 +405,29 @@
 			the IMMEDIATE child of the block — inside the `.ed-row` div they are not,
 			and Svelte rejects the placement.
 		-->
-		{@const replaceOneLabel = 'Replace current match'}
-		{@const replaceAllLabel = 'Replace all matches'}
-		<div class="ed-row ed-gap">
-			<span class="ed-lead" aria-hidden="true"
-				><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span
-			>
-			<!-- The replace half, same component and the same two-writer split:
+				{@const replaceOneLabel = 'Replace current match'}
+				{@const replaceAllLabel = 'Replace all matches'}
+				<!-- The ROW. The id rides on the wrapper above, which is what the
+		     chevron's `aria-controls` names. -->
+				<div class="ed-row ed-gap">
+					<span class="ed-lead" aria-hidden="true"
+						><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span
+					>
+					<!-- The replace half, same component and the same two-writer split:
 			     `bind:value` owns state → DOM, `oninput` owns DOM → state. `ed-grow`
 			     rides on the `class` prop because the field is the flexible one in
 			     this row, and `TextField`'s default is `ed-in` alone. -->
-			<TextField
-				id={replaceInputId}
-				label="Replace with"
-				bind:value={find.findReplaceTerm}
-				placeholder="Replace…"
-				attrs={PLAIN_TEXT_INPUT_ATTRS}
-				class="ed-in ed-grow"
-				oninput={(value) => find.setReplaceTerm(value)}
-				onkeydown={(e) => findInputKeys(e, true)}
-			/>
-			<!-- `IconToggle` with an `iconContent` snippet and NO `pressed` — the
+					<TextField
+						id={replaceInputId}
+						label="Replace with"
+						bind:value={find.findReplaceTerm}
+						placeholder="Replace…"
+						attrs={PLAIN_TEXT_INPUT_ATTRS}
+						class="ed-in ed-grow"
+						oninput={(value) => find.setReplaceTerm(value)}
+						onkeydown={(e) => findInputKeys(e, true)}
+					/>
+					<!-- `IconToggle` with an `iconContent` snippet and NO `pressed` — the
 			     component's documented "not a toggle" mode, so `aria-pressed` and
 			     `class:is-on` are both correctly absent. This was a hand-written
 			     `TipWrap` + button that spelled the label, the tip and the `kbd`
@@ -381,32 +435,43 @@
 			     this site ("a text child and no pressed state") while the same file
 			     already used the component for the steppers with no `pressed` and for
 			     the Close button with an `iconContent`. See that docstring's "What
-			     it does NOT absorb" section. -->
-			<IconToggle
-				class="ed-btn ed-btn--find"
-				label={replaceOneLabel}
-				kbd="Enter"
-				disabled={navDisabled}
-				onclick={() => find.replaceCurrent()}
-				onkeydown={(e) => {
-					if (e.key === 'Enter') e.preventDefault();
-				}}
-			>
-				{#snippet iconContent()}Replace{/snippet}
-			</IconToggle>
-			<!-- The twin of the Replace button above, and for the same reason. It
+			     it does NOT absorb" section.
+
+			     **NO `onkeydown`, and that is the invariant the `kbd="Enter"` chip
+			     above depends on.** Enter's activation of a `<button>` is the DEFAULT
+			     ACTION of the keydown, so cancelling the keydown cancels the click —
+			     and this button carried `onkeydown={(e) => e.key === 'Enter' &&
+			     e.preventDefault()}`, whose stated purpose was to keep
+			     `findInputKeys` out of it. The replace FIELD is a SIBLING: its
+			     handler could never have seen this keydown, so the handler guarded
+			     nothing while making the advertised shortcut the one way to reach a
+			     control that Space still activated. The rule for every button in the
+			     module: to take Enter away from a button, take it out of the tab
+			     order — `disabled`, which this button already models. -->
+					<IconToggle
+						class="ed-btn ed-btn--find"
+						label={replaceOneLabel}
+						kbd="Enter"
+						disabled={navDisabled}
+						onclick={() => find.replaceCurrent()}
+					>
+						{#snippet iconContent()}Replace{/snippet}
+					</IconToggle>
+					<!-- The twin of the Replace button above, and for the same reason. It
 			     declares NO `kbd` chip: this one has no single-key binding to
 			     advertise, where the other two steppers above deliberately withheld
 			     theirs for the opposite reason (their binding is scoped to the
 				 inputs, so a chip would imply it is global). -->
-			<IconToggle
-				class="ed-btn ed-btn--find"
-				label={replaceAllLabel}
-				disabled={navDisabled}
-				onclick={() => find.replaceAll()}
-			>
-				{#snippet iconContent()}Replace all{/snippet}
-			</IconToggle>
+					<IconToggle
+						class="ed-btn ed-btn--find"
+						label={replaceAllLabel}
+						disabled={navDisabled}
+						onclick={() => find.replaceAll()}
+					>
+						{#snippet iconContent()}Replace all{/snippet}
+					</IconToggle>
+				</div>
+			{/if}
 		</div>
 	{/if}
 </PanelShell>

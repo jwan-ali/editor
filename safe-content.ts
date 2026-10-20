@@ -123,6 +123,47 @@ export function safeCodeLanguage(value: unknown): string {
  * module has ever written carries it. */
 const SAFE_LINK_TARGETS: ReadonlySet<string> = new Set(['_blank', '_self']);
 
+/**
+ * The `target` a link carries when the DOCUMENT names none.
+ *
+ * `@tiptap/extension-link` declares `target` with
+ * `default: this.options.HTMLAttributes.target`, which is `_blank`. So a
+ * stored document that names no target renders — and is audited — as a
+ * `_blank` link, and the two ends of the pipe have to agree about that.
+ *
+ * This constant is the module's own copy of that default, and it is why
+ * {@link effectiveLinkTarget} exists: the store gate reads the RAW stored
+ * attributes, where an absent `target` is `undefined`, and the render gate
+ * reads the COMPUTED ones, where it is `_blank`. Answering the `rel` question
+ * from the raw value at one end and the computed value at the other is how the
+ * two came to disagree about the same attribute in the same document — the
+ * store accepted `{rel: 'opener'}` (no target, so "no opener to sever") and
+ * the renderer then computed `_blank` and DROPPED the `rel` entirely, taking
+ * the safe default with it.
+ *
+ * A host that configures `HTMLAttributes.target` to something else moves the
+ * RENDER end, not this one: the store gate is a strict allowlist and stays on
+ * the conservative reading, which is the direction a rejection can be wrong in
+ * safely.
+ */
+export const DEFAULT_LINK_TARGET = '_blank';
+
+/**
+ * The `rel` a link carries when the document's own is not acceptable.
+ *
+ * The module's own safe list, and the same string tiptap's `HTMLAttributes.rel`
+ * default carries — so on the common path (a document that names no `rel`)
+ * the repair is a no-op and the rendered attribute is unchanged.
+ *
+ * It is a constant here rather than a read of `this.options.HTMLAttributes.rel`
+ * because this file is tiptap-free (a type-only `JSONContent` import), and
+ * because the RENDER gate must not be able to be weakened by a host's
+ * configuration: this is the value that severs `window.opener`, so a host that
+ * configured `rel: 'opener'` must not have that configuration become the
+ * repair for a hostile stored value.
+ */
+export const SAFE_LINK_REL = 'noopener noreferrer nofollow';
+
 /** A link `class` may only be a single well-shaped token.
  *
  * **A SHAPE test, and deliberately not the render gate.** A shape test cannot do
@@ -178,6 +219,39 @@ export function safeLinkTarget(value: unknown): string | null {
 }
 
 /**
+ * The target a link ACTUALLY opens in, given the STORED one.
+ *
+ * The two ends of the pipe see different values for the same attribute, and
+ * that is the whole of the disagreement this function exists to end:
+ *
+ *  - The STORE gate reads the raw stored attributes, where an absent `target`
+ *    is `undefined`.
+ *  - The RENDER gate reads the COMPUTED attributes, where tiptap has already
+ *    applied its `default: this.options.HTMLAttributes.target` — `_blank`.
+ *
+ * So a stored `{href: '/ok', rel: 'opener'}` is a `_blank` link at render time
+ * and an "untargeted" link at store time, and the two gates answered different
+ * questions about the same attribute in the same document. The store gate
+ * accepted it (no `_blank`, so no opener to sever); the render gate then
+ * computed `_blank` and DROPPED the `rel` — which, because `mergeAttributes`
+ * OVERWRITES `rel` rather than merging it, took tiptap's safe default with it
+ * and rendered `<a target="_blank">` with NO `rel` at all.
+ *
+ * This resolves the question once, for both ends: an absent target means
+ * {@link DEFAULT_LINK_TARGET}, and an absent-or-unknown target means the same
+ * thing. The one value both gates then agree on.
+ */
+export function effectiveLinkTarget(storedTarget: unknown): string {
+	if (storedTarget == null) return DEFAULT_LINK_TARGET;
+	// A target outside the allowlist is not a target at all: the render gate
+	// drops it (a link with no `target` attribute navigates in the same tab, so
+	// there is no opener to sever) and the store gate rejects the document.
+	// Answering "_self" here is the same-tab reading, which is what such a
+	// link actually does.
+	return safeLinkTarget(storedTarget) ?? '_self';
+}
+
+/**
  * A link `rel` as `null` or the value itself, and the `target`-coupled half of
  * the gate that makes `rel` safe to store at all.
  *
@@ -193,6 +267,11 @@ export function safeLinkTarget(value: unknown): string | null {
  * `rel` we will pass on. `noopener` is implied by every current browser for
  * `_blank`, which is exactly why a stored `rel="opener"` still defeats it — the
  * value is an instruction to NOT imply it.
+ *
+ * **`target` is the EFFECTIVE target, from {@link effectiveLinkTarget}.** Passing
+ * the raw stored value here is what let the two gates disagree; the render gate
+ * must therefore call this with the computed target and the store gate with
+ * {@link effectiveLinkTarget}'s answer, and the two must be the same number.
  *
  * `null` for `rel` is returned rather than a default, so the render-side gate
  * leaves `this.options.HTMLAttributes` (which carries tiptap's safe default)
@@ -262,29 +341,47 @@ export function isSafeTableSpan(value: unknown): boolean {
  * corrected tree: the render side is where this runs, since the walk that stores
  * the document cannot reach `TableView.updateColumns` — it reads node attrs, and
  * no `renderHTML` sits on that path.
+ *
+ * **The return value is the whole question this docstring used to get wrong, so
+ * it is spelled out.** It answered `true` unconditionally, which is the same
+ * answer for a tree with nothing clamped and for one where every cell was, and
+ * so was not an answer at all. `false` past {@link MAX_CONTENT_WALK_DEPTH} is the
+ * one honest `false` the function can give: nothing below was reached, so nothing
+ * below was written — a subtree the caller believes was inspected has not been.
+ * Every child contributes, so a clamp anywhere in the tree reports `true` from the
+ * root; the sibling walkers here all report the WHOLE tree for the same reason.
  */
 export function clampTableSpans(node: unknown, depth = 0): boolean {
 	if (depth > MAX_CONTENT_WALK_DEPTH) return false;
-	if (isRecord(node)) {
-		const attrs = node.attrs;
-		if (isRecord(attrs) && (node.type === 'tableCell' || node.type === 'tableHeader')) {
-			for (const key of ['colspan', 'rowspan'] as const) {
-				const value = attrs[key];
-				if (value == null) continue;
-				if (isSafeTableSpan(value)) continue;
-				// A non-numeric span reaches `updateColumns` as `j < value`, which
-				// is `false` for NaN and `0` and `true` only for a number that
-				// compares — so a hostile string that coerces to a big number is
-				// the live case, and the safe answer for either shape is `1`.
-				attrs[key] = typeof value === 'number' ? MAX_TABLE_SPAN : 1;
-			}
-		}
-		const content = node.content;
-		if (Array.isArray(content)) {
-			for (const child of content) clampTableSpans(child, depth + 1);
+	if (!isRecord(node)) return false;
+	const attrs = node.attrs;
+	// Written, not "found": a span that is already in range is deliberately NOT a
+	// change, so reporting one would make a caller that re-runs the clamp (a retry,
+	// a second ingest point) believe it repaired something it did not.
+	let changed = false;
+	if (isRecord(attrs) && (node.type === 'tableCell' || node.type === 'tableHeader')) {
+		for (const key of ['colspan', 'rowspan'] as const) {
+			const value = attrs[key];
+			if (value == null) continue;
+			if (isSafeTableSpan(value)) continue;
+			// A non-numeric span reaches `updateColumns` as `j < value`, which
+			// is `false` for NaN and `0` and `true` only for a number that
+			// compares — so a hostile string that coerces to a big number is
+			// the live case, and the safe answer for either shape is `1`.
+			attrs[key] = typeof value === 'number' ? MAX_TABLE_SPAN : 1;
+			changed = true;
 		}
 	}
-	return true;
+	const content = node.content;
+	if (Array.isArray(content)) {
+		// The recursive answer is OR-ed in rather than discarded — the discarded one
+		// is what made a clamp inside a table cell invisible to the caller holding
+		// the document root, which is where both in-repo callers call in from.
+		for (const child of content) {
+			if (clampTableSpans(child, depth + 1)) changed = true;
+		}
+	}
+	return changed;
 }
 
 // The raster formats the WebLARS pipeline serves and embeds. Single spelling so
@@ -570,8 +667,10 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 		// Accepting absence is not a loosening, and both ends of the pipe are the
 		// reason: `SafeLink#isAllowedUri` type-checks (`safe-link.ts:90`) and
 		// renders tiptap's own rejected branch, `<a href="">`, inert; and
-		// `SafeLink#renderMarkdown` coerces to `''` and returns the bare text
-		// (`safe-link.ts:109-111`). An absent href is already handled safely at
+		// `SafeLink#renderMarkdown` returns the bare text — one `safeHrefOrNull`
+		// call, the SAME gate `parseMarkdown` runs, so a link mark with no `href`
+		// cannot be stored by one end of the pipe and exported as a destination by
+		// the other. An absent href is already handled safely at
 		// every consumer, so the audit has nothing to add — and every PRESENT
 		// value, string or not, still goes through the type test and the scheme
 		// allowlist below it.
@@ -601,7 +700,23 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 			)
 				return false;
 			if (markAttrs.target != null && safeLinkTarget(markAttrs.target) === null) return false;
-			if (markAttrs.rel != null && safeLinkRel(markAttrs.rel, markAttrs.target) === null)
+			// **The EFFECTIVE target, not the stored one.** This is the store half
+			// of the disagreement the render gate's `rel` arm used to have with it:
+			// the store read the RAW stored attributes (an absent `target` is
+			// `undefined`) and the render read the COMPUTED ones (tiptap's default
+			// has already made it `_blank`), so a stored `{href: '/ok', rel:
+			// 'opener'}` passed here — "no `_blank`, so no opener to sever" — and
+			// was then ERASED at render, which took tiptap's safe default with it
+			// and left `<a target="_blank">` with no `rel` at all.
+			//
+			// `effectiveLinkTarget` is the one resolution of "what target does this
+			// link open in", and the render gate calls the same function, so the
+			// two ends cannot answer different questions about the same attribute
+			// in the same document.
+			if (
+				markAttrs.rel != null &&
+				safeLinkRel(markAttrs.rel, effectiveLinkTarget(markAttrs.target)) === null
+			)
 				return false;
 			if (markAttrs.title != null && typeof markAttrs.title !== 'string') return false;
 		}
@@ -630,13 +745,60 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The structural minimum a `JSONContent` node must have for the audit to walk
- * it. Mirrors the DOCX exporter's `isContentNode`: a record with a string `type`,
- * an array-or-absent `content`, and a record-or-absent `attrs`. */
-function isContentShape(node: unknown): node is JSONContent {
+ * it. A record with a string `type`, an array-or-absent `content`, a
+ * record-or-absent `attrs`, and an array-or-absent `marks` whose entries are
+ * records.
+ *
+ * **SHALLOW, and one predicate for every walker that dereferences.** It answers
+ * about `node` and nothing below it — the walk applies it per node, which is why
+ * the depth cap's "accept uninspected" answer can never skip it. It is exported
+ * for the same reason {@link isRecord} is: the markdown importer
+ * (`server/to-json.ts`) has a walker of its own that runs `for (const raw of
+ * node.content)` on a third-party parse result, and before this was reachable it
+ * did so EIGHT LINES BEFORE the audit that opens with `if (!isContentShape(node))`
+ * — so a paragraph node whose `content` is the NUMBER 42 escaped as a raw
+ * `TypeError: n.content is not iterable` from outside the `try` that exists to
+ * convert third-party faults into the module's own dialect. A second spelling of
+ * the structural minimum written there would be two answers to one question, and this
+ * is the one the audit's own docstring points at when it explains why the shape
+ * guard has to run first.
+ *
+ * **The `marks` ENTRIES, not just the array — and that is the third walker
+ * this closes.** The array check was here and the entries were not, so a node
+ * carrying `marks: [null]` passed every shape check in the module:
+ *
+ *  - The DOCX exporter's `isContentNode` RESTATED these three structural lines
+ *    rather than calling this function, and its copy omitted the `marks` line
+ *    altogether — so a stored document with a malformed mark passed the
+ *    exporter's gate and then threw `RangeError: Invalid input for
+ *    Mark.fromJSON` inside ProseMirror, uncaught, on a route whose own
+ *    contract is "every degradation on this path is a repair".
+ *  - The markdown importer's `normaliseMarks` dereferenced `m.type` on the
+ *    assumption that a mark is a record — an assumption `isContentShape` did
+ *    not carry, so the same input escaped as a raw `TypeError` from OUTSIDE
+ *    the `try` that exists to convert third-party faults into the module's
+ *    dialect.
+ *  - The audit itself checked the entries (`isRecord(mark)`), so the two
+ *    walkers disagreed about the same malformed input — which is the drift the
+ *    shared gate was created to remove.
+ *
+ * One check, three answers. The cost is O(marks) per node rather than O(1),
+ * which is bounded by the document size and by the per-node mark count, and it
+ * replaces three separate walks that each had to make the same judgement.
+ */
+export function isContentShape(node: unknown): node is JSONContent {
 	if (!isRecord(node) || typeof node.type !== 'string') return false;
 	if (node.content !== undefined && !Array.isArray(node.content)) return false;
 	if (node.attrs !== undefined && !isRecord(node.attrs)) return false;
-	if (node.marks !== undefined && !Array.isArray(node.marks)) return false;
+	if (node.marks !== undefined) {
+		if (!Array.isArray(node.marks)) return false;
+		// The ENTRIES. A `null` or a string in the array is a malformed mark, and
+		// every consumer of `marks` — the audit, the importer's repair, and
+		// ProseMirror's own `Mark.fromJSON` — assumes a record.
+		for (const mark of node.marks) {
+			if (!isRecord(mark)) return false;
+		}
+	}
 	return true;
 }
 

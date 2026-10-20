@@ -442,11 +442,23 @@ export function markdownTitle(value: string): string {
 }
 
 /**
- * Escape markdown link/image alt text: backslashes and both brackets.
- * `[` matters as much as `]`: an unescaped opening bracket starts a link
- * label, so `![a[x](<d>)](<d2>)` does not re-parse to the same alt text.
+ * Escape a value for a BRACKETED markdown position — a link/image ALT and a
+ * link's TEXT are the same position, so they are the same answer.
+ *
+ * One implementation, and the reason is the module's own rule: two byte-identical
+ * bodies under two names is a second spelling of an answer, and the pair was
+ * defended by a comment arguing the opposite ("named separately … so a change to
+ * one cannot silently change the other"). Two identical escapers can drift apart
+ * silently — which is precisely what the comment promised they could not. One
+ * implementation and two names cannot: `markdownAlt` and `markdownLinkText` are
+ * aliases of this function, so each call site still reads as the position it is
+ * writing to, and there is nothing left to drift.
+ *
+ * `[` matters as much as `]`: an unescaped opening bracket starts a link label,
+ * so `![a[x](<d>)](<d2>)` does not re-parse to the same alt text — and an
+ * unescaped `]` closes the position outright.
  */
-export function markdownAlt(value: string): string {
+function escapeMarkdownBracketed(value: string): string {
 	return value
 		.replace(/\\/g, '\\\\')
 		.replace(/([[\]])/g, '\\$1')
@@ -454,14 +466,20 @@ export function markdownAlt(value: string): string {
 }
 
 /**
- * Escape markdown LINK TEXT.
+ * Escape markdown link/image alt text — an ALIAS of the one bracketed escaper,
+ * named for the ALT position so the `extensions.ts` image renderer reads as the
+ * thing it writes.
+ */
+export const markdownAlt = escapeMarkdownBracketed;
+
+/**
+ * Escape markdown LINK TEXT — the SAME implementation as {@link markdownAlt},
+ * aliased rather than copied, and deliberately: the two names survive so each
+ * call site names its own position, while the single body is what makes "a
+ * change to one silently changes the other" impossible rather than merely
+ * discouraged in a comment.
  *
- * The same shape as {@link markdownAlt} because both are the one bracketed
- * position in a link/image span and an unescaped `]` closes it — but named
- * separately, so the two call sites read as the two positions they are and a
- * change to one cannot silently change the other.
- *
- * It exists because the escaping that reaches link text is upstream's, not
+ * It exists at all because the escaping that reaches link text is upstream's, not
  * ours, and it has a hole: `@tiptap/markdown`'s `encodeTextForMarkdown` returns
  * the text RAW inside a `code` context. A link whose text carries a code mark
  * therefore emits its `](` unescaped, and the exported `.md` re-parses into a
@@ -469,12 +487,7 @@ export function markdownAlt(value: string): string {
  * runs `safeHrefOrNull`), so the blast radius is a third-party consumer of the
  * download — which is exactly the audience an `.md` export has.
  */
-export function markdownLinkText(value: string): string {
-	return value
-		.replace(/\\/g, '\\\\')
-		.replace(/([[\]])/g, '\\$1')
-		.replace(LINE_END_RE, ' ');
-}
+export const markdownLinkText = escapeMarkdownBracketed;
 
 /** Open `url` in a new tab via a transient anchor (noopener+noreferrer). No-op when
  * `url` is empty or uses a non-allowlisted protocol (e.g. `javascript:` from

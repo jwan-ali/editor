@@ -220,10 +220,23 @@ describe('find state', () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(run, 'no caret reclaim scheduled during teardown').not.toHaveBeenCalled();
-		expect(clearSearch).not.toHaveBeenCalled();
+		// …and the half teardown DOES own. This assertion used to read
+		// `expect(clearSearch).not.toHaveBeenCalled()`, which recorded the leak as
+		// the contract: `destroy()` hand-wrote nine fields and never retired the
+		// extension's search, and nothing downstream could do it for it either —
+		// `destroy` closes the latch FIRST, so the `afterClosed` that
+		// `shell.destroy()`'s later `panel.destroy()` → `closeMenu()` dispatches
+		// is refused, and `clearSearch`'s own guard refuses it too. On the
+		// `internals` seam, where a host owns the tiptap instance and tears the
+		// shell down against a LIVE editor, the decorations then outlived the store
+		// that owned them.
+		//
+		// EXACTLY once, which is the non-trivial half: one call from `destroy()`
+		// itself, and none from the refused `close()` above.
+		expect(clearSearch, 'destroy retires the extension search itself').toHaveBeenCalledTimes(1);
 	});
 
-	it('a CLOSE still reclaims the caret (the non-vacuity half)', async () => {
+	it('a CLOSE still reclaims the caret and clears the extension search (non-vacuity)', async () => {
 		// Without this, "afterClosed never focuses" would satisfy the test above —
 		// audit lesson §3: a gate needs a test that a SAFE value PASSES.
 		const clearSearch = vi.fn();
@@ -240,6 +253,11 @@ describe('find state', () => {
 		});
 		s.close();
 		await vi.waitFor(() => expect(run).toHaveBeenCalled());
+		// …and the second half of that fence: with the latch still open, a plain
+		// CLOSE is what retires the extension-side search. If the assertion in the
+		// test above were satisfied by some other route to the command, or if
+		// `clearSearch` had been deleted outright, this is where it shows.
+		expect(clearSearch, 'a plain close still clears the extension search').toHaveBeenCalledTimes(1);
 	});
 
 	it('syncFindState reads extension storage', () => {
@@ -1201,9 +1219,24 @@ describe('find bar lifecycle', () => {
 					useRegex: false
 				}
 			},
-			// Full command surface (see `mockEditor`): the term path forwards
-			// the regex mode on every commit.
-			commands: { setUseRegex: vi.fn(), setSearchTerm: vi.fn(), ...cmds },
+			// Full command surface (see `mockEditor`), because it now has to be one:
+			// `destroy()` retires the extension-side search through the real
+			// extension verb, so a double that carries only the two commands these
+			// tests assert on makes teardown throw — which is the double's
+			// incompleteness, not the store's behaviour.
+			commands: {
+				setSearchTerm: vi.fn(),
+				setReplaceTerm: vi.fn(),
+				setCaseSensitive: vi.fn(),
+				setWholeWord: vi.fn(),
+				setUseRegex: vi.fn(),
+				goToNextResult: vi.fn(),
+				goToPreviousResult: vi.fn(),
+				replace: vi.fn(),
+				replaceAll: vi.fn(),
+				clearSearch: vi.fn(),
+				...cmds
+			},
 			state: {
 				selection: { from: 0, to: 5, empty: false },
 				doc: { textBetween: () => text }
@@ -1261,6 +1294,45 @@ describe('find bar lifecycle', () => {
 			s.panelHooks.onOpen('find');
 			// Two flushes: `onOpen` fires the hook FORGET, and the hook's own
 			// `await tick()` has to resolve before the focus it guards lands.
+			await tick();
+			await tick();
+			expect(document.activeElement).toBe(input);
+		} finally {
+			input.remove();
+			s.destroy();
+		}
+	});
+
+	it('open() with NO panel still seeds, searches and focuses (the documented host)', async () => {
+		// `getPanel` is OPTIONAL precisely for "a host that drives the bar itself
+		// (tests, a custom shell)", and `open()` was `getPanel()?.openMenuForced(
+		// 'find', …)` and nothing else — the optional chain WAS the whole body. So
+		// for exactly that configuration Ctrl/Cmd+F did nothing at all: no seed, no
+		// `applyFindTerm`, no focus, and a host that had to wire `panelHooks.onOpen`
+		// by hand to get an open. `close()` already carried the matching no-panel
+		// arm (`if (!panel) { afterClosed(); return; }`), so open and close
+		// disagreed about whether such a host exists.
+		//
+		// The fix reuses `afterOpened` — which is what the panel path runs through
+		// `panelHooks.onOpen` — so the seed → apply → `tick` → focus order and the
+		// epoch ticket stay one implementation rather than a second spelling.
+		const setSearchTerm = vi.fn();
+		const ed = mockSelectableEditor('hello world', { setSearchTerm });
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		const input = document.createElement('input');
+		document.body.append(input);
+		s.findInput = input;
+		try {
+			s.open();
+			// The synchronous half, matching the panel path exactly: `afterOpened`
+			// seeds and commits the term before its first `await`.
+			expect(s.findTerm).toBe('hello world');
+			expect(setSearchTerm).toHaveBeenCalledWith('hello world');
+			// …and the focus half, which lands a tick later.
 			await tick();
 			await tick();
 			expect(document.activeElement).toBe(input);

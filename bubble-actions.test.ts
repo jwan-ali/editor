@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
-import { createBubbleActionPredicates } from './bubble-actions';
+import {
+	createBubbleActionPredicates,
+	MERGE_SPLIT_REASON,
+	UNSAFE_TARGET_REASON
+} from './bubble-actions';
 import type { ContextMenuTarget } from './state/context-menu.svelte';
 
 /**
@@ -174,6 +178,57 @@ describe('disabled — the href gate and the merge/split gate', () => {
 		// …while a gated id still answers from the URL, because that half needs
 		// no editor.
 		expect(disabled('open')).toBe(false);
+	});
+});
+
+describe('disabledReason — WHY a control is unavailable', () => {
+	it('explains an href-gated action on an unsafe target', () => {
+		// The reason is a DESCRIPTION, and it rides in the tip — never in the
+		// accessible name (WCAG 2.5.3, Label in Name). Without it a disabled
+		// `Open` announced "Open, unavailable" and nothing more, so a screen
+		// reader user was left guessing what would make it available.
+		const { disabledReason } = makePredicates({ targetUrl: 'javascript:alert(1)' });
+		expect(disabledReason('open')).toBe(UNSAFE_TARGET_REASON);
+		expect(disabledReason('copy')).toBe(UNSAFE_TARGET_REASON);
+	});
+
+	it('has no reason for a live action', () => {
+		// `null` rather than a string: the caller falls back to the action's own
+		// label, which is the tip of an available control.
+		const { disabledReason } = makePredicates({ targetUrl: 'https://example.com/x' });
+		expect(disabledReason('open')).toBe(null);
+		expect(disabledReason('bold')).toBe(null);
+	});
+
+	it('has no reason for a gated action with no url at all', () => {
+		// "No url" is not "an unsafe url" — the same distinction `disabled` makes.
+		// The control is live, so it has no reason to give.
+		const { disabledReason } = makePredicates({ targetUrl: '' });
+		expect(disabledReason('open')).toBe(null);
+	});
+
+	it('explains merge/split outside a multi-cell selection', () => {
+		const { disabledReason } = makePredicates({ editor: stubEditor({ isActive: () => false }) });
+		expect(disabledReason('mergeOrSplit')).toBe(MERGE_SPLIT_REASON);
+	});
+
+	it('agrees with `disabled` on every action — a reason implies a disabled control', () => {
+		// The two answers must not disagree, or the surface would show a tip
+		// explaining an unavailability the button does not have (or hide the
+		// explanation for one it does).
+		const cases = [
+			{ targetUrl: 'javascript:alert(1)', editor: stubEditor({ isActive: () => true }) },
+			{ targetUrl: 'https://example.com/x', editor: stubEditor({ isActive: () => false }) },
+			{ targetUrl: '', editor: null }
+		];
+		for (const opts of cases) {
+			const { disabled, disabledReason } = makePredicates(opts);
+			for (const id of ['open', 'copy', 'bold', 'editLink', 'mergeOrSplit']) {
+				expect(disabledReason(id) !== null, `${id} in ${JSON.stringify(opts.targetUrl)}`).toBe(
+					disabled(id)
+				);
+			}
+		}
 	});
 });
 

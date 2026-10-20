@@ -4,9 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import { SAFE_PROTOCOLS } from './constants';
 import { SafeLink } from './safe-link';
-import { normalizeUrl } from './link-url';
+import { normalizeUrl, safeHrefOrNull } from './link-url';
 import { generateHTML } from '@tiptap/html';
 import { createImportExtensions } from './extensions';
+import { hasSafeContentAttributes } from './safe-content';
 
 describe('SAFE_PROTOCOLS pin', () => {
 	// Mirror of @tiptap/extension-link's default `protocols` (not exported
@@ -62,6 +63,54 @@ describe('SafeLink.renderMarkdown', () => {
 		expect(render({ attrs: { href: 'https://example.com', title: 123 } }, helpers)).toBe(
 			'[Docs](<https://example.com> "123")'
 		);
+	});
+
+	it('drops a NON-STRING href to bare text instead of exporting its coercion', () => {
+		// The MARKDOWN half of the type gate. The render-path half has its own test
+		// below (`renders a NON-STRING href inertly instead of throwing`), and only
+		// because the two ends of the pipe are separate code — which is exactly how
+		// they drifted.
+		//
+		// `renderMarkdown` ran `const href = String(attrs.href ?? '')` in front of
+		// `isSafeHref`, the coercion `safeHrefOrNull`'s own docstring records as
+		// REMOVED. It audits a different value than the one `parseMarkdown` accepts,
+		// so an exported `.md` could carry a destination the importer would strip:
+		// `{evil:true}` stringified to `'[object Object]'`, which has no scheme, so
+		// the browser-resolved-relative arm of `isSafeHref` accepted it and the
+		// export wrote `[Docs](<%5Bobject%20Object%5D>)`. Not executable — the scheme
+		// gate still ran on the coerced string — but a wrong destination written into
+		// a file a third party then consumes.
+		//
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const render = (SafeLink as any).config.renderMarkdown;
+		const helpers = { renderChildren: () => 'Docs' };
+		for (const hostile of [{ evil: true }, 12345, true, ['//evil.com'], null]) {
+			expect(render({ attrs: { href: hostile } }, helpers), String(hostile)).toBe('Docs');
+		}
+		expect(render({ attrs: {} }, helpers), 'an absent href').toBe('Docs');
+		// The negative control, and the reason this is a TYPE gate and not a blanket
+		// refusal: the string shapes the editor actually stores still export as
+		// links, relative and absolute alike.
+		expect(render({ attrs: { href: 'https://example.com/a' } }, helpers)).toBe(
+			'[Docs](<https://example.com/a>)'
+		);
+		expect(render({ attrs: { href: '/kb/page' } }, helpers)).toBe('[Docs](</kb/page>)');
+	});
+
+	it('exports the SAME destination the parse gate would store, not the raw value', () => {
+		// The drift the shared gate closes, in its non-suspicious form: a value the
+		// importer NORMALISES on the way in must not be written out verbatim on the
+		// way out, or a round-trip through `.md` rewrites the document.
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const render = (SafeLink as any).config.renderMarkdown;
+		const helpers = { renderChildren: () => 'Docs' };
+		expect(render({ attrs: { href: 'localhost:3000/kb' } }, helpers)).toBe(
+			`[Docs](<${safeHrefOrNull('localhost:3000/kb')}>)`
+		);
+		expect(safeHrefOrNull('localhost:3000/kb')).toBe('http://localhost:3000/kb');
+		// An unallowlisted scheme is still stripped to bare text, so the shared gate
+		// is not a loosening of the render path either.
+		expect(render({ attrs: { href: 'javascript:alert(1)' } }, helpers)).toBe('Docs');
 	});
 });
 
@@ -285,7 +334,7 @@ describe('SafeLink.parseMarkdown', () => {
 		// `mergeAttributes` gives the stored attribute priority over
 		// `options.HTMLAttributes`, so `rel: "opener"` replaces tiptap's
 		// `noopener noreferrer nofollow` default. A `rel` naming no `noopener` on
-		// a `_blank` target is dropped; the safe list survives.
+		// a `_blank` target is REPLACED by the safe list.
 		const render = async (attrs: Record<string, unknown>) =>
 			generateHTML(
 				{
@@ -299,13 +348,67 @@ describe('SafeLink.parseMarkdown', () => {
 				} as never,
 				await createImportExtensions()
 			);
-		expect(await render({ href: '/ok', target: '_blank', rel: 'opener' })).not.toContain('opener');
-		expect(await render({ href: '/ok', target: '_blank', rel: 'noopener' })).toContain('noopener');
+		// **The `rel` ATTRIBUTE, not the string.** The old assertion was
+		// `not.toContain('opener')`, which cannot tell "the attribute was
+		// dropped" from "the attribute was replaced by the safe list" — and the
+		// two are not the same outcome. The first is the defect: `mergeAttributes`
+		// OVERWRITES `rel` (it MERGES `class`, which is why a `null` there is
+		// safe), so dropping it took tiptap's `noopener noreferrer nofollow`
+		// with it and rendered `<a target="_blank">` with NO `rel` at all. The
+		// second is the repair.
+		//
+		// The attribute is read out of the rendered HTML because that is the sink:
+		// this is a claim about what reaches the reader's DOM.
+		const relOf = async (attrs: Record<string, unknown>) => {
+			const html = await render(attrs);
+			return /<a\b[^>]*\brel="([^"]*)"/.exec(html)?.[1] ?? null;
+		};
+		expect(await relOf({ href: '/ok', target: '_blank', rel: 'opener' })).toBe(
+			'noopener noreferrer nofollow'
+		);
+		expect(await relOf({ href: '/ok', target: '_blank', rel: 'noopener' })).toBe('noopener');
 		// A `_self` link has no opener to sever, so its `rel` is only shape-audited.
-		expect(await render({ href: '/ok', target: '_self', rel: 'nofollow' })).toContain('nofollow');
+		expect(await relOf({ href: '/ok', target: '_self', rel: 'nofollow' })).toBe('nofollow');
 		// And a `_blank` link with no stored `rel` at all still gets tiptap's
-		// default, because the gate returns `null` rather than inventing one.
-		expect(await render({ href: '/ok', target: '_blank' })).toContain('noopener');
+		// default, because the gate returns `null` for an ABSENT value rather
+		// than inventing one.
+		expect(await relOf({ href: '/ok', target: '_blank' })).toBe('noopener noreferrer nofollow');
+	});
+
+	it('keeps the safe `rel` on a link whose stored `rel` was refused', async () => {
+		// The defect this pair of tests exists for, stated as its own case
+		// because the assertion above could pass for the wrong reason.
+		//
+		// The module's own defence — `rel="noopener noreferrer nofollow"` — was
+		// ABSENT for exactly the links the gate was built to distrust, and
+		// `noreferrer` (Referer suppression) was lost with it. Security then
+		// rested entirely on the browser's implicit `noopener` for `_blank`, which
+		// is true for Chrome 88+/FF 79+/Safari 12.1+ and NOT for the older
+		// WebKitGTK the Tauri desktop build embeds.
+		//
+		// The anchor must therefore CARRY a `rel` naming `noopener` in every case
+		// where the target is `_blank` — whether the document named a safe `rel`,
+		// named none, or named one the gate refused.
+		const html = await generateHTML(
+			{
+				type: 'doc',
+				content: [
+					{
+						type: 'paragraph',
+						content: [
+							{
+								type: 'text',
+								text: 'x',
+								marks: [{ type: 'link', attrs: { href: '/ok', target: '_blank', rel: 'opener' } }]
+							}
+						]
+					}
+				]
+			} as never,
+			await createImportExtensions()
+		);
+		expect(html).toContain('rel="noopener noreferrer nofollow"');
+		expect(html).not.toContain('rel="opener"');
 	});
 
 	it('rejects a non-allowlisted stored `target`', async () => {
@@ -352,5 +455,121 @@ describe('SafeLink.parseMarkdown', () => {
 	it('disables click-to-open while editing (selects instead of navigating)', () => {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		expect((SafeLink as any).options.openOnClick).toBe('whenNotEditable');
+	});
+});
+
+/**
+ * The STORE gate and the RENDER gate, answering the same question about the
+ * same attribute.
+ *
+ * These two live in different files and see different values: the store gate
+ * walks the RAW stored attributes, and the render gate reads the COMPUTED ones
+ * (tiptap has already applied its `default:` for `target` and `rel`). So
+ * "does this document's `rel` re-enable `window.opener`?" is two questions
+ * unless something pins them together — and nothing did, which is how a stored
+ * `{href: '/ok', rel: 'opener'}` came to be ACCEPTED by the store and ERASED
+ * by the render, the erasure taking tiptap's `noopener noreferrer nofollow`
+ * with it.
+ *
+ * The fence is a TABLE, because the claim is about a PAIR of answers rather
+ * than about one value: for each stored shape, the store's verdict and the
+ * render's output must agree that the link is safe.
+ */
+describe('store/render parity for the link `rel`', () => {
+	const link = (attrs: Record<string, unknown>) => ({
+		type: 'doc',
+		content: [
+			{
+				type: 'paragraph',
+				content: [{ type: 'text', text: 'x', marks: [{ type: 'link', attrs }] }]
+			}
+		]
+	});
+
+	async function renderedRel(attrs: Record<string, unknown>) {
+		const html = await generateHTML(link(attrs) as never, await createImportExtensions());
+		return /<a\b[^>]*\brel="([^"]*)"/.exec(html)?.[1] ?? null;
+	}
+
+	it('agrees on every stored shape', async () => {
+		// `stored` is what the document carries; `storedVerdict` is what the
+		// STORE gate says about it; `renderedRel` is what the READER gets.
+		//
+		// The column that matters is the last one: for every shape the store
+		// ACCEPTS, the rendered `rel` must name `noopener` (or the link must not
+		// open a new context). A shape the store accepts but the render strips
+		// is the defect this fence exists for, in the direction where it costs
+		// the reader the protection.
+		const cases: {
+			stored: Record<string, unknown>;
+			storedVerdict: boolean;
+			renderedRel: string | null;
+		}[] = [
+			// No `rel` at all — the document's absence, and tiptap's default.
+			{ stored: { href: '/ok' }, storedVerdict: true, renderedRel: 'noopener noreferrer nofollow' },
+			// A safe `rel` survives verbatim.
+			{ stored: { href: '/ok', rel: 'noopener' }, storedVerdict: true, renderedRel: 'noopener' },
+			// The hostile shape: refused by the store, and the safe list at
+			// render — which is the REPAIR, and the assertion the old
+			// `not.toContain('opener')` could not make.
+			{
+				stored: { href: '/ok', target: '_blank', rel: 'opener' },
+				storedVerdict: false,
+				renderedRel: 'noopener noreferrer nofollow'
+			},
+			// The same `rel` with NO stored target: the shape the store used to
+			// accept, because it read the absent target as "not `_blank`".
+			{
+				stored: { href: '/ok', rel: 'opener' },
+				storedVerdict: false,
+				renderedRel: 'noopener noreferrer nofollow'
+			},
+			// A `_self` link has no opener to sever, so the same `rel` is fine.
+			{
+				stored: { href: '/ok', target: '_self', rel: 'opener' },
+				storedVerdict: true,
+				renderedRel: 'opener'
+			}
+		];
+		for (const { stored, storedVerdict, renderedRel: expected } of cases) {
+			expect(hasSafeContentAttributes(link(stored) as never), JSON.stringify(stored)).toBe(
+				storedVerdict
+			);
+			expect(await renderedRel(stored), JSON.stringify(stored)).toBe(expected);
+		}
+	});
+
+	it('never renders a `_blank` link without a `noopener` in its `rel`', () => {
+		// The property, stated over the whole space rather than over an
+		// enumeration of cases — because an enumeration of cases is a list, and a
+		// list is only the cases its author imagined.
+		//
+		// For every stored shape the store gate ACCEPTS, the rendered anchor must
+		// either carry a `rel` naming `noopener` or NOT open a new context. The
+		// second arm is the `_self` case, and it is why the assertion reads the
+		// TARGET rather than requiring `noopener` unconditionally.
+		const shapes: Record<string, unknown>[] = [];
+		for (const target of [undefined, '_blank', '_self']) {
+			for (const rel of [undefined, 'opener', 'noopener', 'noreferrer', 'nofollow']) {
+				shapes.push({
+					href: '/ok',
+					...(target === undefined ? {} : { target }),
+					...(rel === undefined ? {} : { rel })
+				});
+			}
+		}
+		return Promise.all(
+			shapes.map(async (stored) => {
+				if (!hasSafeContentAttributes(link(stored) as never)) return;
+				const html = await generateHTML(link(stored) as never, await createImportExtensions());
+				const anchor = /<a\b[^>]*>/.exec(html)?.[0] ?? '';
+				const opensNewContext = /target="_blank"/.test(anchor);
+				const rel = /rel="([^"]*)"/.exec(anchor)?.[1] ?? '';
+				expect(
+					opensNewContext ? /(^| )noopener( |$)/.test(rel) : true,
+					`${JSON.stringify(stored)} rendered as ${anchor}`
+				).toBe(true);
+			})
+		).then(() => undefined);
 	});
 });

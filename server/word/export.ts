@@ -14,7 +14,14 @@ import type { JSONContent } from '@tiptap/core';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { MAX_IMAGE_BYTES, oversizeMessage } from '../../constants';
-import { MAX_CONTENT_WALK_DEPTH, SAFE_DATA_IMAGE_RE, emptyDoc, isRecord } from '../../safe-content';
+import {
+	MAX_CONTENT_WALK_DEPTH,
+	SAFE_DATA_IMAGE_RE,
+	clampTableSpans,
+	emptyDoc,
+	isContentShape,
+	isRecord
+} from '../../safe-content';
 import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from './convert';
 import { DEFAULT_UPLOADS_DIR, LOCAL_UPLOAD_PREFIX } from './uploads';
 
@@ -52,9 +59,28 @@ function exportImageMime(name: string, bytes: Buffer): string | null {
 async function inlineLocalExportImages(
 	node: JSONContent,
 	uploadsDir: string,
-	budget: ExportImageBudget,
-	depth = 0
+	budget: ExportImageBudget
 ): Promise<JSONContent> {
+	// **There is no depth cap in this function, and that is not an oversight.**
+	// It used to carry `if (depth > MAX_CONTENT_WALK_DEPTH) return source` inside
+	// the `Array.isArray(source.content)` arm, promising a truncated render for a
+	// pathological document — but the branch was UNREACHABLE. Its only caller
+	// (`pageContentToDocx`) hands it `sanitizeExportImages(...)`, and that walker
+	// drops `content` at exactly `depth > MAX_CONTENT_WALK_DEPTH` with the SAME
+	// imported constant, so by the time this loop runs every node past the cap
+	// has `content === undefined`, `Array.isArray` is `false`, and the guard was
+	// never evaluated. The rationale was therefore promising a protection this
+	// function was not providing, and a reader counting arms would budget for two
+	// where one existed.
+	//
+	// The cap that DOES hold is the caller's, and it holds under the shared number
+	// rather than a second one: `sanitizeExportImages` is the outer walker and it
+	// runs first at depth 0, so the tree handed over is at most
+	// `MAX_CONTENT_WALK_DEPTH + 1` levels deep. That is why the `depth` parameter
+	// is gone — carrying a counter whose only use was an unreachable comparison
+	// would be the second spelling of the invariant the comment above states. If a
+	// second caller ever appears, it inherits this bound by composing after
+	// `sanitizeExportImages`, and that is the requirement the docstring records.
 	const source = isRecord(node) ? node : emptyDoc();
 	const attrs = isRecord(source.attrs) ? { ...source.attrs } : {};
 	// Did anything about THIS node change? Only nodes on the spine to a
@@ -154,19 +180,8 @@ async function inlineLocalExportImages(
 	}
 	const content: JSONContent[] = [];
 	if (Array.isArray(source.content)) {
-		if (depth > MAX_CONTENT_WALK_DEPTH) {
-			// Past the cap: keep the subtree verbatim (no descent, no
-			// embedding) so a pathological document renders truncated rather
-			// than overflowing the stack.
-			return source as JSONContent;
-		}
 		for (const child of source.content) {
-			const next = await inlineLocalExportImages(
-				child as JSONContent,
-				uploadsDir,
-				budget,
-				depth + 1
-			);
+			const next = await inlineLocalExportImages(child as JSONContent, uploadsDir, budget);
 			if (next !== child) changed = true;
 			content.push(next);
 		}
@@ -202,20 +217,29 @@ async function inlineLocalExportImages(
  * past-cap decision back to the one place that has a real policy for it, which
  * is what the two walkers below are.
  *
- * The three structural lines are the SHARED shape check, and they are shared
- * rather than restated: `hasSafeContentAttributes` in `safe-content.ts` walks the
- * same trees with the same rules, and it carries a shape guard too —
- * so `{"type":"doc","content":"x"}` threw an uncaught `TypeError` out of one
- * walker and returned `false` out of the other. Two walkers over one JSON must
- * not disagree about malformed input; that is the whole reason this module has a
- * `safe-content` sibling. (It adds a `marks` array check, since the audit
- * iterates `marks` and the export does not.)
+ * **The structural lines are the SHARED shape check, and they are SHARED rather
+ * than restated.** `isContentShape` in `safe-content.ts` answers the same
+ * question, and this function CALLS it — it did not, and the copy it used to
+ * hold was missing a line.
+ *
+ * That missing line was the `marks` array check, and it was not cosmetic: a
+ * stored document carrying `marks: [null]` passed this exporter's gate and
+ * then threw `RangeError: Invalid input for Mark.fromJSON` inside ProseMirror,
+ * uncaught, on a route whose own contract is "every degradation on this path is
+ * a repair" (`safeParseContent` falls back to an empty document rather than
+ * throwing into a 500, `isContentNode` accepts a too-deep tree so the
+ * truncation arms can run, and `sanitizeExportImages` drops a remote `src`
+ * rather than refusing the document). A 500 on the export route is the one
+ * response this module stopped choosing.
+ *
+ * So the two walkers over one JSON cannot disagree about the same malformed
+ * input, and the shared predicate is what makes that impossible rather than
+ * merely unlikely. `hasSafeContentAttributes` in `safe-content.ts` walks the
+ * same trees with the same rules, and it carries the same shape guard.
  */
 function isContentNode(value: unknown, depth = 0): value is JSONContent {
 	if (depth > MAX_CONTENT_WALK_DEPTH) return true;
-	if (!isRecord(value) || typeof value.type !== 'string') return false;
-	if (value.content !== undefined && !Array.isArray(value.content)) return false;
-	if (value.attrs !== undefined && !isRecord(value.attrs)) return false;
+	if (!isContentShape(value)) return false;
 	return (value.content ?? []).every((child) => isContentNode(child, depth + 1));
 }
 
@@ -314,11 +338,63 @@ export async function pageContentToDocx(
 	title: string,
 	uploadsDir = DEFAULT_UPLOADS_DIR
 ): Promise<Buffer> {
-	const doc = await inlineLocalExportImages(
-		sanitizeExportImages(safeParseContent(content)),
-		uploadsDir,
-		{ cache: new Map(), cacheBytes: 0, probes: 0, count: 0, bytes: 0 }
-	);
+	// **What is gated here, and what is not — stated because "the stored-content
+	// audit does not run on this path" reads as a hole and is not one.**
+	//
+	// `hasSafeContentAttributes` is the module's STORE gate (`safe-content.ts`),
+	// run by the markdown importer at `../to-json.ts` and by the KB save validator
+	// on the way in. It is deliberately NOT run here, and running it would be
+	// WRONG rather than merely redundant:
+	//
+	//  - It is the STORE gate, and its image arm is deliberately the stricter of
+	//    the pair (`isStorableImageSource` excludes `data:` — inline base64 is
+	//    never persisted). This path's own output is `data:` URLs: the walker below
+	//    replaces every local upload with one, and `sanitizeExportImages` keeps an
+	//    inert `data:` image on purpose. Auditing AFTER them would reject this
+	//    function's own output; auditing BEFORE them would reject documents saved
+	//    before the audit arms existed — converting a function whose contract is
+	//    "always produce a file" into a 500.
+	//  - It REJECTS, and every degradation on this path is a repair. `safeParseContent`
+	//    falls back to an empty document rather than throwing into a 500,
+	//    `isContentNode` accepts a too-deep tree so the truncation arms can run at
+	//    all, and `sanitizeExportImages` DROPS a remote src rather than refusing the
+	//    document. A throw is the one response this module stopped choosing.
+	//
+	// So the coverage is not "nothing" — it is the RENDER-side re-gate, and it runs
+	// because `createExportExtensions` IS `createImportExtensions`: `generateHTML`
+	// walks the same extension set the client editor renders with, so `SafeLink`'s
+	// `isAllowedUri` plus its per-attribute `renderHTML` arms (`href`, `target`,
+	// `rel`, `class`), `safeColor` on a `textStyle`/`highlight`, `safeTableCell`'s
+	// re-derivation from `TABLE_ALIGNMENTS`, the `TEXT_ALIGNMENTS` filter on
+	// `textAlign` and `withGatedCodeLanguage` all execute here exactly as they do on
+	// a reader's mount. Only `sanitizeExportImages`'s image-`src` allowlist is this
+	// path's own, and it is narrower than the render gate by design.
+	//
+	// **The one attribute no render gate covers is the table span, so it is
+	// CLAMPED here rather than left to the store gate.** `MAX_TABLE_SPAN` bounds
+	// `@tiptap/extension-table`'s `TableView.updateColumns`, which has no
+	// `renderHTML` to gate it — and `html-to-docx` is the same shape on this path:
+	// measured against the pinned converter, a cell's span drives its per-column
+	// table work LINEARLY (2 → 21 kB, 20 000 → 681 kB), so `colspan: 5000000` —
+	// eight digits of stored JSON — asks for a ~170 MB package and OOM'd the test
+	// worker before a byte of it was written. `clampTableSpans` is the SAME repair
+	// the editor mount applies, so this is one predicate answering one question at
+	// two ends of the pipe; what is added here is only that this path needs the
+	// repair too. Degrade, not reject, for the reason the rest of this function
+	// degrades: the cell loses its absurd span and the page still exports.
+	//
+	// Before the clamp it was also the only attribute the STORE gate refuses that
+	// this path carried through — the concrete form of "the audit does not run
+	// here", and worth one sentence rather than a general hedge.
+	const parsed = safeParseContent(content);
+	clampTableSpans(parsed);
+	const doc = await inlineLocalExportImages(sanitizeExportImages(parsed), uploadsDir, {
+		cache: new Map(),
+		cacheBytes: 0,
+		probes: 0,
+		count: 0,
+		bytes: 0
+	});
 
 	const html = await docToHtml(doc);
 	const { default: htmlToDocx } = await import('html-to-docx');
@@ -385,8 +461,9 @@ async function docToHtml(doc: JSONContent): Promise<string> {
 	//
 	// **That distinction is not available at this point** — the catch has no way
 	// to know the tree was valid, because failing to render IS the evidence that
-	// it was not, and `hasSafeContentAttributes` (the module's stored-content
-	// gate) is never called on this path at all. So the catch could swallow a
+	// it was not, and nothing on this path has consulted the STORED-content gate
+	// (`hasSafeContentAttributes`, which `pageContentToDocx`'s own block above
+	// explains is deliberately absent here, and why). So the catch could swallow a
 	// chunk-load failure from `@tiptap/html` or from the ~9 dynamic imports
 	// `createExportExtensions()` performs, a `renderHTML` override's throw, and a
 	// genuinely corrupt document, all as "<p></p>".

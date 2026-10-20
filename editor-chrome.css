@@ -78,9 +78,18 @@
 	outline: var(--ed-ring-outline);
 	outline-offset: 1px;
 }
-/* Icon sizing must be :global under the wrap: the classes sit on lucide
-	   <svg> roots, which never receive this component's scope class
-	   (Svelte 5 does not propagate it across component boundaries). */
+/* Icon sizing, and the classes sit on lucide `<svg>` roots, which never
+   receive this component's scope class (Svelte 5 does not propagate it across
+   component boundaries) — so the rule has to reach them from an ancestor the
+   component DOES own, which is what `.tiptap-wrap` is.
+
+   This file is an UNSCOPED module stylesheet ("Imported as side-effect; not
+   scoped"), so there is no `:global` here to write: that is Svelte scoped-style
+   syntax and this construct does not exist in this file. The requirement the
+   comment states is real; the mechanism it named was a leftover from when the
+   rule lived in a component `<style>` block. Compare the correct usage in
+   `SlashCommandList.svelte`, where `.sc-ic` IS inside a scoped sheet and
+   `:global(.sc-ic)` is what reaches the icon root. */
 .tiptap-wrap .ed-ic {
 	width: var(--ed-icon);
 	height: var(--ed-icon);
@@ -119,7 +128,7 @@
 }
 /* Empty menu fallback (MenuPanel with no items). */
 .tiptap-wrap .ed-item--empty {
-	padding: 0.375rem 0.625rem;
+	padding: 0.375rem var(--ed-pad-md, 0.625rem);
 	font-size: var(--ed-fs-sm);
 	color: var(--ed-muted-fg);
 }
@@ -336,7 +345,7 @@ button.ed-btn--find {
 	height: var(--ed-ctl-panel);
 	min-width: 3.25rem;
 	flex-shrink: 0;
-	padding: 0 0.625rem;
+	padding: 0 var(--ed-pad-md, 0.625rem);
 	font-size: var(--ed-fs-md);
 	font-weight: var(--ed-fw-medium);
 }
@@ -434,14 +443,34 @@ button.ed-linkcard-act.ed-danger {
 	   stuck toolbar — never tucked under it (a tuck reads as a clipped line
 	   behind the bar). With header + below exact, the page bottom lands flush
 	   too: no stranded gap. */
+	/* ONE declaration, and the dynamic viewport comes from `--ed-vh`
+	   (tokens.css), which holds `100vh` and is redefined to `100dvh` inside
+	   `@supports (height: 1dvh)`.
+
+	   This used to be a hand-written pair — the `100vh` line followed by a
+	   `100dvh` one — and it was INERT on every browser without `dvh`: both halves
+	   contain a `var()`, so nothing is checked at parse time; the cascade picks
+	   the `dvh` line outright; and only then is its value computed, where the
+	   unknown unit makes the declaration invalid at computed-value time →
+	   `unset` → `initial` → `none`. The editor's scroll clamp silently vanished
+	   and long documents scrolled the PAGE instead of the editor card, on
+	   precisely the browsers the pair was written to protect.
+
+	   `tokens.css` carried a comment exempting these pairs by name ("a bare
+	   `calc(100dvh …)` is a parse-time error"), which is true of a bare one and
+	   false of this one. `media-queries.test.ts` now fences the shape instead:
+	   no stylesheet and no component may spell the pair.
+
+	   The `var()` fallback on `--ed-vh` is the same one the WIDTH axis carries
+	   in `editor-floating.css`: a use site outside the four token roots resolves
+	   an undeclared custom property to nothing, and `max-height` — a `max-`
+	   property — then hands back its initial (`none`), which is the scroll clamp
+	   disappearing rather than clamping. The width axis had the fallback and
+	   the height axis did not, and the asymmetry is what let the editor's scroll
+	   clamp vanish while its width clamp held. */
 	max-height: calc(
-		100vh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - var(--ed-toolbar-h, 3rem) -
-			var(--ed-editor-daylight, 0.25rem)
-	);
-	/* Dynamic viewport on mobile: 100vh includes the browser chrome there. */
-	max-height: calc(
-		100dvh - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) - var(--ed-toolbar-h, 3rem) -
-			var(--ed-editor-daylight, 0.25rem)
+		var(--ed-vh, 100vh) - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) -
+			var(--ed-toolbar-h, 3rem) - var(--ed-editor-daylight, 0.25rem)
 	);
 	overflow-y: auto;
 	/* Wide tables scroll inside the editor (pre blocks already do) instead of
@@ -585,7 +614,21 @@ button.ed-linkcard-act.ed-danger {
 /* Single home for `.ed-grow` (was split: `flex: 1` in editor-floating.css,
    the status-row override below in this file). Used by the image status row
    AND the find panel, so one definition in the module that loads first is
-   what keeps the two from drifting. */
+   what keeps the two from drifting.
+
+   **BARE, and that is a recorded decision rather than an oversight.** This is
+   one of the module's TWO unscoped utility classes — the other is `.ed-gap` in
+   `editor-floating.css`, whose comment names this one. Every other `ed-*`
+   utility is prefixed or scoped (`.tiptap-wrap .ed-w-40` and friends), because
+   an unscoped utility name in a host's page is the class of collision the
+   `hidden lg:block` incident was: a bare `.ed-grow` matches any element
+   carrying the class, in a host's page as much as in the editor.
+
+   It stays bare because its uses are all inside the editor's own chrome (the
+   find panel's rows and the image status row), so the name is module-private in
+   practice — and it is recorded here rather than left implicit, for the same
+   reason `.ed-gap` records itself. If a second surface wants this, prefix it;
+   if that surface is portalled, it needs its own root. */
 .ed-grow {
 	flex: 1;
 }

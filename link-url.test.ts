@@ -9,6 +9,8 @@ import {
 	isFetchableImageUrl,
 	isHttpOrRootRelativeUrl,
 	isSafeHref,
+	markdownAlt,
+	markdownLinkText,
 	normalizeUrl,
 	openInNewTab,
 	safeHrefOrNull
@@ -606,6 +608,48 @@ describe('a spaced filename is left verbatim, not space-stripped', () => {
 		expect(normalizeUrl('notes.md')).toBe('notes.md');
 		expect(normalizeUrl('my notes/page')).toBe('my notes/page');
 		expect(normalizeUrl('example.com/a b')).toBe('https://example.com/ab');
+	});
+});
+
+/**
+ * The two bracketed markdown positions are ONE escaper, and the alias is the
+ * thing that says so.
+ *
+ * `markdownAlt` (image alt, `extensions.ts`) and `markdownLinkText` (link text,
+ * `safe-link.ts`) shipped byte-identical bodies under two names, defended by a
+ * comment claiming the split made "a change to one" unable to "silently change
+ * the other". It does the opposite: two copies of an answer are two answers, and
+ * the drift lands in the one half with a security consequence — the link-text
+ * copy is what stops a code-marked link label from re-parsing as a link.
+ *
+ * Both names are kept (each call site reads as the position it writes to), so
+ * identity is the assertion: if a body is ever pasted back under one of them,
+ * these stop being the same function and this fails on the spot rather than on a
+ * markdown round-trip nobody ran.
+ */
+describe('markdownAlt and markdownLinkText are one escaper under two names', () => {
+	it('are the same function, not two copies', () => {
+		expect(markdownLinkText).toBe(markdownAlt);
+		// …and the source has no second body to drift: ONE `escapeMarkdownBracketed`
+		// definition, and no exported wrapper spelling its own chain of replaces.
+		const src = readFileSync(join(import.meta.dirname, 'link-url.ts'), 'utf8');
+		expect([...src.matchAll(/function escapeMarkdownBracketed/g)]).toHaveLength(1);
+	});
+
+	it('escape the bracketed positions identically', () => {
+		// The cases the escaping exists for, in both names: a `]` that would close
+		// the position, a `[` that would open a label, a backslash that would
+		// escape the escape, and a line end that several markdown readers treat as
+		// a break.
+		for (const raw of ['a]b', 'a[b', 'a\\]b', '](javascript:alert(1))', 'a\nb', 'a\r\nb', '']) {
+			expect(markdownLinkText(raw), raw).toBe(markdownAlt(raw));
+		}
+		expect(markdownAlt('a]b')).toBe('a\\]b');
+		expect(markdownAlt('a[b')).toBe('a\\[b');
+		expect(markdownAlt('a\\b')).toBe('a\\\\b');
+		// Interior spaces survive; only the LINE-END set collapses.
+		expect(markdownAlt('a b')).toBe('a b');
+		expect(markdownAlt('a\nb')).toBe('a b');
 	});
 });
 

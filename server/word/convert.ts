@@ -391,7 +391,17 @@ export async function docxToPageContent(
 					// NOT bounded here is the peak for one oversized part — and that is
 					// the archive cap's job, stated here so the next reader does not
 					// move the ceiling here and assume the peak moved with it.
-					const raw = Buffer.from(await image.readAsBuffer());
+					//
+					// The conditional is what makes that bound TRUE rather than nominal.
+					// `Buffer.from(buffer)` on a value that is already a `Buffer` is a
+					// full SECOND allocation over the whole part, not a view — so the
+					// unconditional spelling above doubled the peak for the one image
+					// the comment is about, and the 200 MB it reasons about was really
+					// 400 MB. `Buffer.isBuffer` first, and the copy survives only for a
+					// build whose `readAsBuffer` resolves to an `ArrayBuffer`/`Uint8Array`,
+					// which is the case the branch is for.
+					const parts = await image.readAsBuffer();
+					const raw = Buffer.isBuffer(parts) ? parts : Buffer.from(parts);
 					if (raw.length > MAX_IMAGE_BYTES || imageBytes + raw.length > MAX_DOCX_IMAGE_BYTES) {
 						return { src: '' };
 					}

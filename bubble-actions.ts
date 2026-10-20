@@ -28,6 +28,29 @@ import type { ContextMenuTarget } from './state/context-menu.svelte';
 /** The two axes a header toggle can report on — `headerAxisFor`'s answer. */
 type HeaderAxis = 'row' | 'column';
 
+/**
+ * Why an href-gated action is unavailable: the target's URL failed the
+ * `isSafeHref` gate, so opening or copying it would carry a scheme the module
+ * refuses.
+ *
+ * The module's OWN sentence, in one place, because the link preview card and
+ * the bubble's action row both render it and two literals would drift — which
+ * is what a host sees when the card says "Unsafe link — not opened" and the
+ * button beside it says nothing at all.
+ */
+export const UNSAFE_TARGET_REASON = 'Unsafe link — not opened';
+
+/**
+ * Why the merge/split action is unavailable: the current selection is neither
+ * a multi-cell selection (to merge) nor a merged cell (to split).
+ *
+ * The action's own LABEL is state-independent on purpose — "Merge or split
+ * cells" — because the bubble cannot know the selection shape without a layout
+ * read, and the action picks correctly at dispatch. So the reason is where the
+ * state-dependent part of the sentence lives.
+ */
+export const MERGE_SPLIT_REASON = 'Select several cells to merge, or one merged cell to split.';
+
 export function createBubbleActionPredicates(opts: {
 	/**
 	 * The editor accessor, read at call time.
@@ -124,6 +147,46 @@ export function createBubbleActionPredicates(opts: {
 	}
 
 	/**
+	 * WHY an action is disabled — the tip that explains it, or `null` when the
+	 * action is live (or when it is disabled for a reason worth no sentence).
+	 *
+	 * **A disabled control with no reason is a dead end for a screen-reader
+	 * user.** The accessible name says what the control is and the state says it
+	 * is unavailable; nothing says what would make it available, so the reader
+	 * is left guessing which of the document's state to change. The fix is a
+	 * DESCRIPTION, and the description is what a `TipWrap` tip is.
+	 *
+	 * The reason rides in the TIP and never in the accessible NAME (WCAG 2.5.3,
+	 * Label in Name): naming a button "Open — unsafe link" breaks voice control
+	 * ("click Open" no longer matches) and leaves AT announcing a label with no
+	 * visible counterpart. The visible label stays the action's own.
+	 *
+	 * It was the LINK PREVIEW CARD alone that had this — it splits the two:
+	 * `cardTip` is the reason when disabled, `action.label` is the name. The
+	 * bubble's ACTION ROW had no channel for it at all, so a disabled `Open` on
+	 * an unsafe href announced *"Open, unavailable"* and nothing more, even
+	 * though the card a few pixels away was saying exactly why. One surface
+	 * learns a rule and the other is left to remember it is the module's own
+	 * recurring shape, and the fix is the shared predicate below rather than a
+	 * second copy of the sentence.
+	 */
+	function disabledReason(id: string): string | null {
+		if (!disabled(id)) return null;
+		const url = opts.getTargetUrl();
+		if (isHrefGatedAction(id)) {
+			// The same sentence the link card already used, so the two surfaces
+			// cannot disagree about WHY the same control is unavailable. It
+			// reaches the card through this predicate now rather than through a
+			// literal of its own.
+			return url === '' ? null : UNSAFE_TARGET_REASON;
+		}
+		if (id === 'mergeOrSplit') return MERGE_SPLIT_REASON;
+		// A disabled action with no named reason: the state alone is the
+		// information, and inventing a sentence for it would be noise.
+		return null;
+	}
+
+	/**
 	 * The copy-flash identity of an anchor.
 	 *
 	 * The URL string alone collides when two anchors share one href, and the
@@ -164,5 +227,5 @@ export function createBubbleActionPredicates(opts: {
 		}
 	}
 
-	return { pressed, disabled, anchorExtra };
+	return { pressed, disabled, disabledReason, anchorExtra };
 }

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -268,6 +268,18 @@ const REWIRING_SEAMS = [
 	'isRovingNavKey',
 	'isNavKey',
 	'bubbleFocusLatch',
+	// The rest of the roving surface, which the derived `roving` check above
+	// now makes exhaustive — these six were the gap that check was written for,
+	// and each is called by code this seam exists to hand a host: the pair both
+	// bubbles bind, the toolbar's key→direction mapping and its
+	// already-collected-set rove, the dismiss policy, the setting half of the
+	// bubble focus latch, and the IME guard `mount-editor`/`panel-focus` read.
+	'bubbleFocusIn',
+	'bubbleFocusLatchPair',
+	'handleDismissKeys',
+	'arrowAxis',
+	'roveButtonsFromEvent',
+	'isComposing',
 	// DOM seams.
 	'composedActiveElement',
 	'composedElementFromEvent',
@@ -324,6 +336,15 @@ const REWIRING_SEAMS = [
  * them, which is the moment someone decides whether it belongs on a host-facing
  * surface at all. A name REMOVED has to be deleted from the list too, which is
  * the point: the removal then fails a test instead of passing silently.
+ *
+ * **These lists pin; they do not DERIVE, so they cannot see an omission** — which
+ * is why five of the modules re-exported below are additionally fenced by
+ * deriving their expected set from the module itself (`menu-dom`, `panel-focus`,
+ * `editor-menus`, `table-handles`, `roving`). The roving block is the case that
+ * proved the difference: its list said it had added the three missing bubble
+ * symbols and six more were still missing. So the roving names are
+ * exhaustiveness-checked by that derivation, and their entries in these lists
+ * are the pin that catches a REMOVAL.
  */
 const ALSO_PINNED = [
 	// Table-handle and slash-palette mechanics, for a host building its own surface
@@ -416,7 +437,8 @@ const ALSO_PINNED = [
 	'emptyDoc',
 	// Roving/keyboard vocabulary beyond `handleMenuKeys` and the `liveEditor` family
 	// (both pinned above) — the selectors the roving functions match on, so a
-	// host's markup roves the same way.
+	// host's markup roves the same way. The rest of this module's surface is
+	// covered by the DERIVED `roving` check below rather than by these entries.
 	'focusEdge',
 	// The focus-chain seam, so a rewiring host's own commands spell the focus
 	// policy the way the module's 61 call sites now do instead of re-adopting
@@ -680,6 +702,21 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 	 * there", which this audit did not find to be stale.
 	 */
 	it('no source or test COMMENT points at a bare line number', () => {
+		// A KNOWN AMBIGUITY, recorded rather than papered over. The reader keys on
+		// `['"\`](…)` immediately before `:NNN`, which is a bare `path`:123 pointer.
+		// A JSON PROPERTY has exactly the same shape — `"content":42` is a quote,
+		// a colon and a number — and a comment that quotes a malformed node to
+		// explain a gate trips it. Tightening the pattern to tell them apart was
+		// tried and does not work: `` `foo`:123 `` has a word character before its
+		// quote too, so a "is this a closing quote" heuristic rejects the pointer
+		// form along with the property form. They are the same shape, which means
+		// no character-level rule separates them.
+		//
+		// So the resolution is at the WRITER's end, and that is the honest place
+		// for it: a comment that needs a JSON example writes the value without the
+		// `"key":NNN` shape. The alternative — widening the reader to skip quoted
+		// keys — would exempt every future offender, because the offender and the
+		// legitimate case are indistinguishable.
 		const offenders = walkModule(['.ts', '.svelte']).flatMap((entry) =>
 			entry.source
 				.split('\n')
@@ -691,6 +728,15 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 				.map((row) => `${row.rel}:${row.line} → ${row.text.trim()}`)
 		);
 		expect(offenders).toEqual([]);
+		// Non-vacuity: the reader still catches the shape it exists for. Written
+		// inline rather than by mutating a real comment, because a source edit that
+		// adds a violation is not something a reviewer can read as a test.
+		expect(
+			['// see `shell.svelte`:806', '// (see 806)', '// at `Toolbar.svelte`:120'].filter((l) =>
+				/['"`(]\s*:\d{2,4}\b/.test(l)
+			),
+			'the reader stopped seeing a bare line-number pointer'
+		).toHaveLength(2);
 	});
 
 	/**
@@ -884,6 +930,52 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 			...readFileSync(join(__dirname, 'table-handles.ts'), 'utf8').matchAll(/^export type (\w+)/gm)
 		].map((m) => m[1]);
 		expect([...typeSpelled].filter((name) => !moduleTypes.includes(name))).toEqual([]);
+	});
+
+	/**
+	 * The fifth derivation, for `roving.ts` — the module the four above could not
+	 * see at all, and the one whose barrel block was the most confidently wrong.
+	 *
+	 * `internals.ts` carried a hand-picked subset with a comment saying it had
+	 * added the three missing BUBBLE symbols "so a host rewiring either bubble
+	 * component … was not pushed into the unsupported `../roving` deep import".
+	 * Six more were still missing, and every one of them is called by a component
+	 * the seam exists to let a host replace: `bubbleFocusLatchPair` (both bubbles),
+	 * `arrowAxis` + `roveButtonsFromEvent` (Toolbar's arrow handler),
+	 * `handleDismissKeys` (Toolbar's dismiss arm) and `bubbleFocusIn`. A comment
+	 * claiming a subset is complete, plus a pin list that only fails on removal,
+	 * is the shape this file keeps documenting and then repeating — so the
+	 * expected set is read from `roving.ts` on every run instead.
+	 *
+	 * `MenuKeysOptions` is the one type in the module and is deliberately NOT
+	 * exported (its docstring says why), so the value surface is the whole
+	 * surface; the floor below is what keeps a reader that quietly stopped
+	 * matching `export function` from reporting a vacuous empty diff.
+	 */
+	it('re-exports every roving export', () => {
+		const source = readFileSync(join(__dirname, 'roving.ts'), 'utf8');
+		const values = [...source.matchAll(/^export (?:const|function|async function) (\w+)/gm)].map(
+			(m) => m[1]
+		);
+		expect(values.length).toBeGreaterThan(15);
+		// The barrel is read with its COMMENTS blanked, not just the captured block:
+		// these blocks carry an explanatory comment per entry, so `[^}]*` stops at
+		// the first `}` — and a `{@link …}` inside a comment is a brace. Blanking
+		// first also means the name split below cannot read an identifier-shaped
+		// word out of prose, which is the defect the table-handles check above
+		// documents at length.
+		const barrel = blankSourceComments(readFileSync(join(__dirname, 'internals.ts'), 'utf8'));
+		const block = /export\s*\{([^}]*)\}\s*from\s*'\.\/roving'/.exec(barrel);
+		expect(block, 'the roving block exists').not.toBeNull();
+		const carried = (block?.[1] ?? '')
+			.split('\n')
+			.flatMap((line) => line.split(','))
+			.map((n) => n.trim())
+			.filter(Boolean);
+		expect(values.filter((name) => !carried.includes(name))).toEqual([]);
+		// …and the block carries nothing extra, so a rename on one side cannot
+		// leave a stale name behind that merely looks like coverage.
+		expect(carried.filter((name) => !values.includes(name))).toEqual([]);
 	});
 });
 
@@ -1129,7 +1221,7 @@ describe('pure entry point', () => {
  * *value* imports. Textual, by design: the failure it guards is a bundler-graph
  * property, and a graph-level test would need the built output.
  *
- * The FOUR files that MUST keep a static value import are named, with the
+ * The THREE files that MUST keep a static value import are named, with the
  * documented reason each is allowed it — and, importantly, whether it reaches
  * the EAGER host barrel (`index.ts`) or only the rewiring seam (`internals.ts`):
  *
@@ -1145,14 +1237,26 @@ describe('pure entry point', () => {
  *     `extensions.ts` imports it dynamically. It is however re-exported
  *     statically by `internals.ts` (whose header documents that seam's eager
  *     cost), which is why `internals` is not a light entry point and `pure` is.
- *   - `code-block-language.ts` — `mergeAttributes`, the render-side re-gate for
- *     `codeBlock.language` (its header enumerates the three sinks). A FOURTH
- *     entry because the gate has to be importable by `extensions.ts`, whose
- *     server/DOCX extension set installs PLAIN `CodeBlock` and therefore has no
- *     node view to gate through. It is its own module precisely so that
- *     dependency does not drag `code-block-highlight.ts` — and with it the whole
- *     `lowlight` grammar set — into the export path for one predicate, and it
- *     is on NO barrel: not `index.ts`, not `internals.ts`, not `pure`.
+ *
+ * `code-block-language.ts` was a FOURTH entry and no longer is. It imported
+ * `mergeAttributes` as a value, and it is imported STATICALLY by
+ * `extensions.ts` — which `index.ts` re-exports the factories of. So the
+ * allow-list, which is FILE-scoped, could not see the thing that mattered: the
+ * file was TRANSITIVELY reachable from the eager host barrel, and the built
+ * client carried a 6 kB barrel chunk statically importing a 305 kB
+ * `@tiptap/core` chunk (91.6 kB gzip on every editor page, before the editor's
+ * own chrome could paint). The merge is INJECTED now — the pattern
+ * `extensions.ts` already used for `safeImage` and `safeTableCell` — so the
+ * file is `import type`-only against `@tiptap/core` and off the eager graph
+ * entirely.
+ *
+ * **Which is why the fence below is GRAPH-level and not file-scoped.** The
+ * file-scoped half still runs (it is the cheap, direct statement of the rule),
+ * but the half that catches the regression above is the second one: it walks
+ * the static import graph FROM the barrel and asks whether any reachable file
+ * binds a `@tiptap/*` VALUE. An allow-list of filenames cannot answer that
+ * question, which is the module's own lesson — *"a fence that walks an
+ * ENUMERATED list has checked the list, not the space"* — in a new place.
  */
 describe('eager tiptap graph', () => {
 	// MODULE-RELATIVE, not a bare basename. A basename allow-list exempts any
@@ -1162,8 +1266,7 @@ describe('eager tiptap graph', () => {
 	const ALLOWED_STATIC_VALUE_IMPORTS = new Set([
 		'safe-link.ts',
 		'slash-command.svelte.ts',
-		'code-block-highlight.ts',
-		'code-block-language.ts'
+		'code-block-highlight.ts'
 	]);
 
 	it('has no static value import of @tiptap/* outside the three documented files', () => {
@@ -1179,6 +1282,85 @@ describe('eager tiptap graph', () => {
 			}
 		}
 		expect(offenders).toEqual([]);
+	});
+
+	it('the EAGER BARREL reaches no @tiptap/* value, transitively', () => {
+		// The half the file-scoped check above cannot be. An allow-list of
+		// filenames says "this file may import a tiptap value"; it cannot say
+		// "no file the barrel can REACH may import one" — and that is the
+		// question the bundle actually asks.
+		//
+		// The regression this fence exists for: `code-block-language.ts` was
+		// allow-listed, imported `mergeAttributes` as a value, and was imported
+		// STATICALLY by `extensions.ts` — which `index.ts` re-exports the
+		// factories of. The built client carried a 6 kB barrel chunk statically
+		// importing a 305 kB `@tiptap/core` chunk (91.6 kB gzip), fetched before
+		// the editor's own chrome could paint. The file-scoped fence was GREEN
+		// the whole time: the file was on the list, and the list is exactly what
+		// the fence consulted.
+		//
+		// **NO allow-list here, and that is the difference between the two
+		// fences.** The allow-list above is about the CLIENT TREE: a file on the
+		// `internals` rewiring seam may import a tiptap value, because that seam
+		// documents its eager cost. The eager BARREL is a different thing — it
+		// is what every host page loads — and for it the rule is absolute: not
+		// one file in its static closure may bind a `@tiptap/*` value. So the
+		// three files the allow-list above names must all be UNREACHABLE from
+		// the barrel, and the non-vacuity case below asserts exactly that.
+		//
+		// The walk is over the STATIC import graph, and a dynamic `import()` is
+		// an edge that does NOT count — the whole deferral rests on those being
+		// dynamic, and `extensions.ts` reads `@tiptap/core` through `loadCore()`,
+		// which is `import('@tiptap/core')`.
+		const offenders: string[] = [];
+		for (const rel of staticallyReachableFrom('index.ts')) {
+			for (const clause of valueImportClauses(join(__dirname, rel))) {
+				offenders.push(`${rel}: ${clause}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	it('the eager-barrel walk is not vacuous, and it finds the graph it claims to', () => {
+		// Two non-vacuity obligations, and the second one is the load-bearing
+		// half: a walk that returns nothing would pass the fence above for the
+		// wrong reason.
+		//
+		// The first: the barrel's own static graph is not empty, and it INCLUDES
+		// the file whose value import used to drag the tiptap chunk in — so the
+		// walk is reaching the module it needs to.
+		const reachable = staticallyReachableFrom('index.ts');
+		expect(reachable.size).toBeGreaterThan(10);
+		expect(reachable.has('extensions.ts')).toBe(true);
+		expect(reachable.has('code-block-language.ts')).toBe(true);
+		// The second: the walk really does follow a STATIC edge and not a
+		// dynamic one. `code-block-highlight.ts` is reachable from
+		// `extensions.ts` only through `import('./code-block-highlight')` — a
+		// dynamic import — so it must NOT be in the barrel's static graph. If it
+		// were, the walk is treating dynamic imports as static and the fence
+		// above is checking a graph the bundler never builds.
+		expect(reachable.has('code-block-highlight.ts')).toBe(false);
+	});
+
+	it('no file the eager barrel can reach is on the tiptap-value allow-list', () => {
+		// The claim the fence above rests on, stated as its own case so a reader
+		// does not have to derive it.
+		//
+		// The allow-list above says "these three may import a tiptap value" —
+		// true, because they live on the `internals` rewiring seam, which
+		// documents its eager cost. The fence above says "nothing the eager
+		// barrel can reach may import one" — and the two are only compatible if
+		// the three are UNREACHABLE from the barrel. If one of them ever became
+		// reachable, the absolute rule would be failing and the allow-list would
+		// be quietly excusing it.
+		//
+		// This is the module's own lesson in a new place: *"a rule stated once
+		// and IMPLEMENTED twice drifts"* — here the rule is stated as an
+		// allow-list and as an absolute, and the two are checked against each
+		// other rather than each being trusted.
+		const reachable = staticallyReachableFrom('index.ts');
+		const overlap = [...ALLOWED_STATIC_VALUE_IMPORTS].filter((rel) => reachable.has(rel));
+		expect(overlap).toEqual([]);
 	});
 
 	it('sees every import form the rule is about, including a bare side-effect one', () => {
@@ -1223,6 +1405,99 @@ describe('eager tiptap graph', () => {
  */
 function moduleFiles(): string[] {
 	return walkModule(['.ts', '.svelte'], { includeServer: false }).map((f) => f.path);
+}
+
+/**
+ * Every module-relative file reachable from `entry` through STATIC imports.
+ *
+ * The graph the bundler builds for the eager barrel, walked over the SOURCE
+ * rather than over the built output — the build is not available to a unit
+ * test, and the property being fenced is a property of the source's import
+ * statements.
+ *
+ * ## What counts as an edge
+ *
+ * A STATIC `import … from './x'` / `export … from './x'`, and a bare
+ * side-effect `import './x'`. A DYNAMIC `import('./x')` is NOT an edge: the
+ * whole deferral rests on those being dynamic, and a walk that counted them
+ * would report a graph the bundler never builds — `extensions.ts` reads
+ * `@tiptap/core` through `loadCore()`, which is `import('@tiptap/core')`, and
+ * `code-block-highlight.ts` is reached only through
+ * `import('./code-block-highlight')`.
+ *
+ * The dynamic form is excluded by construction, not by a heuristic: the
+ * patterns below match `import`/`export` STATEMENTS (which require a `from`
+ * clause or a bare specifier at statement position), and `import(` is a
+ * call expression — the `(` is not a statement start, so the statement
+ * patterns never match it.
+ *
+ * ## The resolution
+ *
+ * A relative specifier is resolved against the importing file's directory and
+ * then given the extension it was written with. A specifier that names a
+ * directory resolves to that directory's `index.ts`. A specifier naming a
+ * `.svelte` file resolves to it directly. A specifier that names nothing
+ * resolvable is dropped — the module has no barrel-less directories, and a
+ * missing one is a broken import rather than a graph edge.
+ *
+ * The walk is over the CLIENT tree only (`server/` excluded), because the rule
+ * is about the client bundle: the Word converter is Node and imports
+ * `@tiptap/*` values on purpose.
+ */
+function staticallyReachableFrom(entry: string): Set<string> {
+	const root = resolve(__dirname);
+	const seen = new Set<string>();
+	const queue: string[] = [entry];
+	while (queue.length) {
+		const rel = queue.shift() as string;
+		if (seen.has(rel)) continue;
+		seen.add(rel);
+		const path = join(root, rel);
+		if (!existsSync(path)) continue;
+		for (const dep of staticRelativeSpecifiers(readFileSync(path, 'utf8'))) {
+			const resolved = resolveRelativeModule(root, dirname(rel), dep);
+			if (resolved && !seen.has(resolved)) queue.push(resolved);
+		}
+	}
+	return seen;
+}
+
+/** The relative specifiers a source file imports STATICALLY. */
+function staticRelativeSpecifiers(source: string): string[] {
+	const out: string[] = [];
+	// `import … from '…'` / `export … from '…'`. The leading `import`/`export`
+	// at statement position is what excludes the DYNAMIC form: `import(` is a
+	// call expression, and none of these patterns match it.
+	for (const [, , specifier] of source.matchAll(
+		/(?:^|\n)\s*(?:import|export)\s+([\s\S]*?)\s*from\s*['"](\.[^'"]+)['"]/g
+	)) {
+		out.push(specifier);
+	}
+	// The bare side-effect form: `import './x.css';`.
+	for (const [, , specifier] of source.matchAll(/(?:^|\n)\s*import\s+(['"])(\.[^'"]+)\1\s*;?/g)) {
+		out.push(specifier);
+	}
+	return out;
+}
+
+/**
+ * Resolve one relative specifier to a module-relative file, or `null` when it
+ * names nothing the walker can read.
+ *
+ * A specifier is written the way a bundler reads it: `./x` means the file
+ * `x` in the same directory, with the extension it was written with (the
+ * module writes `./safe-content` and `./Editor.svelte` both). A directory
+ * resolves to its `index.ts`.
+ */
+function resolveRelativeModule(root: string, fromDir: string, specifier: string): string | null {
+	const base = resolve(root, fromDir, specifier);
+	const candidates = [base, `${base}.ts`, `${base}.svelte`, join(base, 'index.ts')];
+	for (const candidate of candidates) {
+		if (existsSync(candidate) && statSync(candidate).isFile()) {
+			return relative(root, candidate);
+		}
+	}
+	return null;
 }
 
 /** The `from '…'` clauses of every import in a file that bind a VALUE from

@@ -86,6 +86,17 @@
 	 * hope about the two paths not colliding.
 	 */
 	function announceHover(rows: number, cols: number) {
+		// The COMPARE, and it is the same one `grid.setHover` and
+		// `TableHandles#setPreview` both make. This is a `$state.raw` envelope,
+		// and a raw write invalidates the whole signal — so assigning a fresh
+		// object for a value that did not change re-evaluates the live region's
+		// message for nothing.
+		//
+		// It is not a rare case: the pointer leaves and re-enters the SAME cell
+		// constantly (the file's own comment on the handlers says so), and
+		// `mouseenter` fires again each time. Without the compare, every one of
+		// those re-entered the region with an identical sentence.
+		if (hoverAnnouncement?.rows === rows && hoverAnnouncement.cols === cols) return;
 		hoverAnnouncement = { rows, cols };
 	}
 

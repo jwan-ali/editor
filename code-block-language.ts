@@ -1,12 +1,22 @@
 import type { AnyExtension, JSONContent, MarkdownRendererHelpers } from '@tiptap/core';
-// A VALUE import, so this file is one of the three `surface.test.ts`'s "eager
-// tiptap graph" fence names as exceptions (`code-block-highlight.ts` and
-// `safe-link.ts` are the others). `mergeAttributes` is upstream's own merge —
-// re-implementing it here would be a second spelling of how an extension's
-// `HTMLAttributes` combine with its declared ones, which is exactly the drift
-// `extensions.ts`'s other re-gates have to be careful about.
-import { mergeAttributes } from '@tiptap/core';
 import { safeCodeLanguage } from './safe-content';
+
+/**
+ * Upstream's own attribute merge, as an INJECTED value.
+ *
+ * The same type `extensions.ts` declares for its own injected reads
+ * (`CoreMergeAttributes`), duplicated here because the two files must not import
+ * each other: `extensions.ts` imports THIS one, so a type import the other way
+ * would be a cycle.
+ *
+ * `mergeAttributes` is upstream's merge — re-implementing it here would be a
+ * second spelling of how an extension's `HTMLAttributes` combine with its
+ * declared ones, which is exactly the drift `extensions.ts`'s other re-gates
+ * have to be careful about. So it is PASSED IN rather than re-spelled, and the
+ * caller is the one that already resolves `@tiptap/core` (dynamically, through
+ * `loadCore()`).
+ */
+export type MergeAttributes = (...objects: Record<string, unknown>[]) => Record<string, unknown>;
 
 /**
  * The RENDER-side re-gate for `codeBlock.language`, wrapped around any code-block
@@ -49,8 +59,25 @@ import { safeCodeLanguage } from './safe-content';
  * It is deliberately NOT in `code-block-highlight.ts`, which `extensions.ts`
  * would otherwise pull the whole `lowlight` grammar set and client node view into
  * the server/DOCX path for the sake of one predicate. Nothing here imports
- * anything but `@tiptap/core` and `safe-content.ts`, and `@tiptap/core` is
- * already a static dependency of `extensions.ts` via `loadCore()`.
+ * anything but `safe-content.ts` — and `mergeAttributes` is INJECTED, because
+ * a static value import of it is what put this file in the eager host barrel.
+ *
+ * **That import was a bundle regression, and it is the reason the parameter
+ * exists.** `@tiptap/core`'s `mergeAttributes` was imported here as a VALUE,
+ * which made this file one of `surface.test.ts`'s allow-listed static value
+ * importers — and an allow-list is a FILE-scoped check, so it could not see
+ * that this file is transitively reachable from the public barrel:
+ * `index.ts` re-exports `createClientExtensions` from `extensions.ts`, which
+ * imports this file statically. The built client therefore carried a 6 kB
+ * barrel chunk statically importing a 305 kB `@tiptap/core` chunk — 91.6 kB
+ * gzip on every editor page, fetched before the editor's own chrome could
+ * paint, which is precisely what `mount-editor.ts`'s deferred loader exists to
+ * prevent.
+ *
+ * The fix is the pattern `extensions.ts` already uses for `safeImage` and
+ * `safeTableCell`: the caller resolves `@tiptap/core` (dynamically, through
+ * `loadCore()`) and hands the merge in. This file is now `import type`-only
+ * against `@tiptap/core`, so it is off the eager graph entirely.
  *
  * ## The degradation
  *
@@ -58,7 +85,10 @@ import { safeCodeLanguage } from './safe-content';
  * all three sinks — so a hostile value costs the code block its grammar label
  * and nothing else. It never becomes a mangled one, and never a sanitised guess.
  */
-export function withGatedCodeLanguage<T extends AnyExtension>(extension: T): T {
+export function withGatedCodeLanguage<T extends AnyExtension>(
+	extension: T,
+	mergeAttributes: MergeAttributes
+): T {
 	return extension.extend({
 		// Overriding `renderHTML` REPLACES upstream's whole implementation, so
 		// the `pre > code` structure and the `mergeAttributes` call are reproduced

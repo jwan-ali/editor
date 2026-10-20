@@ -792,6 +792,34 @@ export function createFindState(opts: {
 		containerEl.scrollTo({ top: containerEl.scrollTop + mid - scrollerMid, behavior });
 	}
 
+	/** Retire the extension-side search — drop its result set and its
+	 * decorations. **Deliberately UN-guarded**, and the split is the point: it is
+	 * a verb, not an entry point.
+	 *
+	 * `clearSearch` below is the CLOSE path's spelling of this one line, and it
+	 * carries the latch because it IS an entry point (exported on the rewire
+	 * seam, and what `afterClosed` ends with). A verb reached from INSIDE teardown
+	 * would be refused for exactly the same reason and drop the search on the
+	 * floor — which is what `destroy()` used to do, having no spelling of its
+	 * own.
+	 *
+	 * Safety is not re-derived: `findCommands()` returns null for a destroyed
+	 * editor (see its docstring), so the optional chain is the liveness check the
+	 * latch was standing in for, and `destroy()` calling this AFTER
+	 * `latch.close()` is exactly the case the guard cannot serve.
+	 *
+	 * The `typeof` on the METHOD is teardown-must-be-total, not defensiveness:
+	 * `destroy()` is fenced on being idempotent and non-throwing (the shell can
+	 * fan it out more than once), and this is the one thing it calls that reaches a
+	 * command rather than a field — so a host that wired this `internals` seam
+	 * without the extension installed would otherwise discover the gap by throwing
+	 * on unmount. A command that is not there means there is no extension-side
+	 * search to retire, which is the answer rather than a fault. */
+	function retireSearch() {
+		const cmds = findCommands();
+		if (typeof cmds?.clearSearch === 'function') cmds.clearSearch();
+	}
+
 	function clearSearch() {
 		if (!latch.guard()) return;
 		// Guarded: `afterClosed` reaches this from `shell.destroy()` AFTER
@@ -800,7 +828,7 @@ export function createFindState(opts: {
 		// swallowed it as a console error on every unmount that had the find
 		// bar open. The check belongs in `findCommands` itself — see its
 		// docstring — so every caller gets it rather than just this one.
-		findCommands()?.clearSearch();
+		retireSearch();
 	}
 
 	function destroy() {
@@ -842,13 +870,18 @@ export function createFindState(opts: {
 		// the store, so it forgets all of them.
 		//
 		// It deliberately does NOT delegate to `afterClosed`, and the two being
-		// different is now load-bearing rather than incidental: `afterClosed` is
+		// different is load-bearing rather than incidental: `afterClosed` is
 		// latch-guarded, so calling it from inside `latch.close()` would refuse
-		// and skip the reset entirely. The wider set below IS the superset, and
-		// the fields `afterClosed` also touches are a strict subset of it — so
-		// nothing is lost by writing them out, and the one thing `afterClosed`
-		// does that this does not is `refocusIfSlotFree`, which is exactly what a
-		// teardown must not schedule.
+		// and skip the reset entirely.
+		//
+		// **The field list below is NOT a superset of `afterClosed`'s, and the
+		// claim that it was is what hid the leak.** Two lists, each holding the
+		// step the other omits: `afterClosed` ends with `clearSearch()` (the bar's
+		// decorations must not outlive the bar) and this list has no way to reach
+		// it — every verb that could is latch-guarded, and `latch.close()` has
+		// already run. The one thing `afterClosed` does that this does not is
+		// `refocusIfSlotFree`, which is exactly what a teardown must not schedule,
+		// so neither list can simply absorb the other.
 		//
 		// `findReplaceOpen` is deliberately NOT reset. It is COMPONENT-owned —
 		// nothing in this factory writes it, `FindPanel` is its only writer — and
@@ -864,6 +897,19 @@ export function createFindState(opts: {
 		findRegex = false;
 		findPatternError = false;
 		lastReplaceCount = null;
+		// …and the one non-field this store owns: the extension-side search. It
+		// goes through the UN-guarded verb, because by this line the latch that
+		// guards every other spelling of it is closed. Nothing reaches it
+		// afterwards either —
+		//
+		//   shell.destroy() → find.destroy()      (this line)
+		//                   → panel.destroy() → closeMenu() → afterClosed() → refused
+		//
+		// — so on the `internals` rewire seam, where a host owns the tiptap
+		// instance and tears the shell down against a LIVE editor, the
+		// decorations outlived the store that owned them with nothing left that
+		// could clear them.
+		retireSearch();
 	}
 
 	// -------------------------------------------------------------------------
@@ -946,11 +992,12 @@ export function createFindState(opts: {
 		// methods) would be the wrong tool; that distinction is §27.
 		//
 		// It needs the guard because `destroy()` does NOT call into this cleanup.
-		// It hand-writes a LARGER reset instead, and it never calls
-		// `refocusIfSlotFree` — so the two teardown paths are genuinely different,
-		// which is also why the version of this comment that claimed `destroy()`
-		// "calls into the same cleanup from inside the latch's own `close()`" was
-		// simply false.
+		// It reaches only the ONE step that has an un-guarded spelling of its own
+		// (`retireSearch`, at its tail), hand-writes the rest, and never calls
+		// `refocusIfSlotFree` — so the two teardown paths differ in BOTH
+		// directions, which is also why the version of this comment that claimed
+		// `destroy()` "calls into the same cleanup from inside the latch's own
+		// `close()`" was simply false.
 		//
 		// **The paragraph that used to follow this guard is gone, and its removal
 		// is the fix.** It claimed `panel.destroy()` runs this hook against an
@@ -1007,8 +1054,29 @@ export function createFindState(opts: {
 	// when already open, unlike the toolbar trigger's toggle. `triggerEl`
 	// anchors the panel (the toolbar trigger in edit mode; the wrapper in
 	// readonly, which has no trigger).
+	//
+	// **The no-panel arm is the same one `close()` carries eight lines below**,
+	// and it used to be missing here. `getPanel` is OPTIONAL precisely for "a host
+	// that drives the bar itself (tests, a custom shell)", and `openMenuForced`
+	// is the ONLY thing this verb did — so for that configuration `open()` was a
+	// total no-op: no seed, no `applyFindTerm`, no focus. The host had to wire
+	// `panelHooks.onOpen` by hand to get an open at all, which is precisely what
+	// the optional `getPanel` says it should not have to do.
+	//
+	// `afterOpened` is reused rather than re-derived, because it IS the panel
+	// path: `openMenuForced` fires `panelHooks.onOpen`, which calls the same
+	// function. That is what keeps the seed → apply → `tick` → focus ORDER and
+	// the epoch ticket (which is what makes a close → reopen race safe) from
+	// growing a second spelling here.
 	function open(triggerEl?: HTMLElement | null) {
-		getPanel()?.openMenuForced('find', triggerEl ?? null);
+		const panel = getPanel();
+		// Fire-and-forget for the same reason its own hook is: the focus lands
+		// after `tick()`, and a torn-down tick must not reject unhandled.
+		if (!panel) {
+			fireAndForget(afterOpened());
+			return;
+		}
+		panel.openMenuForced('find', triggerEl ?? null);
 	}
 
 	// Programmatic close (✕ button, Escape inside the inputs). No-op unless

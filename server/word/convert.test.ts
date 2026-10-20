@@ -214,6 +214,45 @@ describe('docxToPageContent', () => {
 		).toBe(MAX_DOCX_UNCOMPRESSED_BYTES + 1);
 	});
 
+	it('copies an image read only when it is NOT already a Buffer', () => {
+		// `Buffer.from(buffer)` on a `Buffer` is a full SECOND allocation over the
+		// whole media part, not a view — so the unconditional spelling doubled the
+		// peak for exactly the oversized part the comment above it bounds against
+		// `MAX_DOCX_UNCOMPRESSED_BYTES`, and the 200 MB it reasons about was really
+		// 400 MB. The ceiling is still enforced; only the arithmetic was.
+		//
+		// A source assertion because the doubling is not observable from outside —
+		// the bytes handed to `writeFile` are identical either way, which is what the
+		// end-to-end image test above already pins as the ACCEPT half. What has to be
+		// pinned here is that the copy survives only on the non-Buffer arm, so a
+		// future "tidy this up into a plain `Buffer.from`" cannot land silently.
+		const src = readFileSync(resolve(import.meta.dirname, 'convert.ts'), 'utf8');
+		const copy = src
+			.split('\n')
+			.map((line) => line.trim())
+			.filter((line) => line.includes('Buffer.isBuffer('));
+		expect(copy, 'the read is guarded rather than re-wrapped').toHaveLength(1);
+		expect(copy[0]).toMatch(/Buffer\.isBuffer\(\w+\) \? \w+ : Buffer\.from\(\w+\)/);
+	});
+
+	it('still writes the image bytes it read, so the guard is not a size filter', async () => {
+		// The non-vacuity half of the assertion above, on the real path: an image
+		// that passes both ceilings reaches disk unchanged, which is what
+		// `Buffer.isBuffer` first is protecting. `sniffImage` reads magic bytes off
+		// the very buffer the file is written from, so a mis-sized or partial copy
+		// would fail here rather than silently writing a broken file.
+		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-ident-'));
+		try {
+			const buf = await buildDocx(documentXml(drawingXml('rIdImg1')), 1);
+			const result = await docxToPageContent(buf, WORD_HELPERS, dir);
+			expect(result.imagesSaved).toBe(1);
+			const [name] = await readdir(dir);
+			expect(await readFile(join(dir, name))).toEqual(PNG_BYTES);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
 	it('counts streamed bytes instead of trusting understated ZIP metadata', async () => {
 		const listeners = new Map<string, (value?: unknown) => void>();
 		const stream: {

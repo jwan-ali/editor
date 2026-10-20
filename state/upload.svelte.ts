@@ -499,7 +499,19 @@ export function createUploadState(opts: {
 		}
 		if (file) {
 			setUploadLockPhase(editor, controller, 'upload');
-			await uploadAndInsert(file, editor, controller);
+			// `fireAndForget`, and this call site was the last of the three WITHOUT
+			// it. `pickImage` is exported and wired bare (`Editor.svelte` hands it to
+			// `Toolbar` as `() => void`), so the returned promise had no handler at
+			// all: a `throw` added anywhere inside that `try` would have become an
+			// unhandled rejection with no status row and no breadcrumb, which is the
+			// exact failure `retryUpload`'s comment below says the wrapper exists to
+			// prevent on the identical call.
+			//
+			// It could not reject today only because `uploadAndInsertImage` swallows
+			// its own failures — and that is the incidental property the sibling's
+			// comment explicitly declines to rely on. Two of three callers guarded,
+			// the third not, is the shape a reader mistakes for a decision.
+			fireAndForget(uploadAndInsert(file, editor, controller));
 		} else {
 			releaseUpload(controller, editor);
 		}

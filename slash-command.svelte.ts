@@ -400,43 +400,13 @@ export function filterCommands(items: SlashCommandItem[], query: string): SlashC
 	// repeat of one object is, because rendering it twice is indistinguishable
 	// from rendering it once and it is the shape that throws.
 	//
-	// The original array is returned UNCHANGED when nothing repeats, and that is
-	// load-bearing twice over: `catalogIndex` below is a `WeakMap` keyed on the
-	// array identity, so allocating a fresh copy per keystroke would miss the
-	// cache on every keystroke and redo the normalisation it exists to avoid.
-	if (!hasRepeatedObject(items)) {
-		if (!q) return items;
-		return scoreCommands(items, q, catalogIndex(items));
-	}
-	// A plain `Set`, and deliberately so: both `Set`s here are LOCAL to one
-	// synchronous call, nothing renders from them, and no reactive collection
-	// builds a source per key and routes writes through Svelte's rune-aware
-	// `set()`. The sibling site that learned this the hard way is
-	// `table-handle-actions.svelte.ts` — a reactive collection inside an active
-	// reaction throws `state_unsafe_mutation` there. Hence the disable, and
-	// hence this paragraph: the rule is right and this is the case that is not
-	// its subject.
-	const unique: SlashCommandItem[] = [];
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	const seen = new Set<SlashCommandItem>();
-	for (const item of items) {
-		if (seen.has(item)) continue;
-		seen.add(item);
-		unique.push(item);
-	}
-	return scoreCommands(unique, q, catalogIndex(unique));
-}
-
-/** Whether `items` repeats an object. One pass, no allocation, and the reason
- * `filterCommands` can hand back the caller's own array on the common path. */
-function hasRepeatedObject(items: SlashCommandItem[]): boolean {
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, non-reactive, see above
-	const seen = new Set<SlashCommandItem>();
-	for (const item of items) {
-		if (seen.has(item)) return true;
-		seen.add(item);
-	}
-	return false;
+	// ONE cache entry answers both halves — the index AND the de-duplicated rows —
+	// and `rows` is the caller's own array whenever nothing repeats, which is the
+	// form the cache key and the template both want.
+	const { index, unique } = catalogEntry(items);
+	const rows = unique ?? items;
+	if (!q) return rows;
+	return scoreCommands(rows, q, index);
 }
 
 function scoreCommands(
@@ -479,7 +449,7 @@ function scoreCommands(
  *
  * The single fallback for all three fields, which is what makes the cached and
  * uncached paths answer the same question. It is deliberately NOT a cache write:
- * `catalogIndex` is keyed on the array, and a host that mutates an array in place
+ * `catalogEntry` is keyed on the array, and a host that mutates an array in place
  * would then hold a half-populated index whose entries no longer match its
  * contents. Missing an optimization is fine; being wrong is not.
  */
@@ -504,8 +474,20 @@ type NormalizedItem = {
 	keywords?: string[];
 };
 
+/** One catalog's cache entry: its normalised index, plus the de-duplicated row
+ * list when it repeats an object.
+ *
+ * `unique` is `null` for the common case (nothing repeats), and `filterCommands`
+ * reads that as "hand back the caller's own array" rather than as a second
+ * answer to the same question. BOTH halves belong in ONE entry because both are
+ * functions of the original array alone — see `catalogCache`. */
+type CatalogEntry = {
+	index: Map<SlashCommandItem, NormalizedItem>;
+	unique: SlashCommandItem[] | null;
+};
+
 /** Normalised fields for a catalog, keyed by ITEM IDENTITY and cached against
- * the ARRAY identity.
+ * the ORIGINAL ARRAY identity.
  *
  * `filterCommands` runs on every keystroke of the slash query, and
  * `normalizeFilterQuery` is two regex executions plus a `String.normalize` plus
@@ -513,13 +495,18 @@ type NormalizedItem = {
  * fields that is ~130 regex runs and ~325 allocations per keystroke, over
  * values that are module constants and never change.
  *
- * Keyed on the array, not the module: `items` is host-overridable through
- * `addOptions`, so a host that swaps the catalog gets its own index, and two
- * editors on a page with different catalogs cannot read each other's. A `WeakMap`
- * so a discarded catalog is collectable. An item the cache has not seen falls back
- * to computing its fields — which is what `normalizedItem` does for ALL THREE,
- * not just the title, which is what kept an uncached entry from matching on its
- * description or keywords at all.
+ * **The ORIGINAL array is the key, and that is load-bearing twice over.**
+ * Keying on the de-duplicated copy looked equivalent and was not: the copy is
+ * allocated per call, so the `WeakMap` could never hit and every keystroke of a
+ * catalog containing a repeated object redid the whole normalisation — forever,
+ * on the one path that already allocates the most. The invariant the key exists
+ * to hold is untouched by this: `items` is host-overridable through `addOptions`,
+ * so a host that swaps the catalog gets its own entry, and two editors on a page
+ * with different catalogs cannot read each other's. A `WeakMap` so a discarded
+ * catalog is collectable. An item the cache has not seen falls back to computing
+ * its fields — which is what `normalizedItem` does for ALL THREE, not just the
+ * title, which is what kept an uncached entry from matching on its description or
+ * keywords at all.
  *
  * A PLAIN `Map` inside, deliberately not a `SvelteMap` (hence the disable), and
  * the reasoning `state/panel.svelte.ts`'s `triggerEls` and `state/toolbar.svelte.ts`'s
@@ -531,20 +518,32 @@ type NormalizedItem = {
  * `$derived` or an effect; it is reached from `items()`, inside the suggestion
  * plugin's own update, on the palette's per-keystroke path.
  */
-const catalogCache = new WeakMap<SlashCommandItem[], Map<SlashCommandItem, NormalizedItem>>();
+const catalogCache = new WeakMap<SlashCommandItem[], CatalogEntry>();
 
-function catalogIndex(items: SlashCommandItem[]): Map<SlashCommandItem, NormalizedItem> {
+function catalogEntry(items: SlashCommandItem[]): CatalogEntry {
 	const cached = catalogCache.get(items);
 	if (cached) return cached;
+	// The `Set` and the row list are LOCAL to this one build, and deliberately
+	// plain: nothing renders from them and no reactive collection builds a source
+	// per key and routes writes through Svelte's rune-aware `set()`.
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
-	const built = new Map<SlashCommandItem, NormalizedItem>();
+	const index = new Map<SlashCommandItem, NormalizedItem>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const seen = new Set<SlashCommandItem>();
+	const unique: SlashCommandItem[] = [];
 	for (const item of items) {
-		built.set(item, {
+		// `seen` first, so a repeat costs one `Set` probe rather than a second
+		// normalisation of an item the index already holds.
+		if (seen.has(item)) continue;
+		seen.add(item);
+		index.set(item, {
 			title: normalizeFilterQuery(item.title),
 			description: normalizeFilterQuery(item.description),
 			keywords: item.keywords?.map(normalizeFilterQuery)
 		});
+		unique.push(item);
 	}
+	const built: CatalogEntry = { index, unique: unique.length === items.length ? null : unique };
 	catalogCache.set(items, built);
 	return built;
 }

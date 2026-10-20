@@ -6,6 +6,20 @@ import type { Fragment, Slice } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
+// `mergeAttributes` as a VALUE, and INJECTED into `withGatedCodeLanguage` below.
+//
+// This file already carries `@tiptap/core` in its static graph —
+// `@tiptap/extension-code-block-lowlight` depends on it — so reading
+// `mergeAttributes` from the same package adds no package to the graph, only a
+// named binding. It is not on the EAGER host barrel: `extensions.ts` reaches
+// this file through a dynamic `import('./code-block-highlight')`, and the only
+// static edge to it is `internals.ts`'s, whose eager cost is documented.
+//
+// The INJECTION is the point. `code-block-language.ts` used to import
+// `mergeAttributes` itself, which put a static `@tiptap/core` value import
+// into a file that `extensions.ts` — and therefore the public barrel — imports
+// statically. See that file's header for the whole argument.
+import { mergeAttributes } from '@tiptap/core';
 // The shared render-side gate for `codeBlock.language` — its own module because
 // the DOCX export needs it too and must not pull `lowlight` in to get it.
 import { codeLanguageClass, withGatedCodeLanguage } from './code-block-language';
@@ -281,36 +295,48 @@ function codeBlockPositions(editor: Editor): number[] {
 	return out;
 }
 
-/** How deep `hasCodeBlock` below has to look, and why that is not
- * `MAX_CONTENT_WALK_DEPTH`.
+/** How deep `hasCodeBlock` and `fragmentHasCodeBlock` below have to look.
  *
- * The predicate is "does this document contain a `codeBlock` node", and
- * `codeBlock` is a BLOCK node, so it can only ever be a direct child of
- * `doc`, `blockquote`, `listItem`, `taskItem` or `tableCell`. The generic depth
- * cap is a stack-overflow guard for arbitrary attacker-shaped JSON, which is a
- * different question from this one, and using it here left the common case
- * unbounded: `warmExtraGrammars` runs on EVERY transaction, and the early exit
- * only fires for a document that HAS a code block — so every document without
- * one re-walked its whole tree on every keystroke, forever.
+ * **The generic content cap, because the hand-count of "legal parents" was
+ * wrong.** It read `codeBlock` as a BLOCK node and enumerated its parents —
+ * `doc`, `blockquote`, `listItem`, `taskItem`, `tableCell` — counted the
+ * deepest, and called the answer. That count ignores REPETITION, and every one
+ * of those containers is its own legal parent: `blockquote` declares
+ * `content: "block+"` and `listItem` declares `paragraph block*`, so both nest
+ * inside themselves. `doc > bulletList > listItem > bulletList > listItem >
+ * codeBlock` is doc-depth 5 — a code block in a sub-bullet, which is an
+ * ordinary document, not an edge case.
  *
- * The deepest of those parents is `tableCell`, and the ORIGINAL arithmetic for
- * it was wrong by one in the direction that mattered: it cost a single hop
- * (`doc > tableCell`, depth 1), but a cell is `doc > table > tableRow >
- * tableCell` — two container hops before it. With the cap at 3, a code block
- * inside a table cell was invisible to this probe, so a saved or pasted
- * PowerShell/nginx block in a cell never warmed its grammar and rendered
- * through `highlightAuto` forever. Counting every legal parent is what makes
- * the cap 4 rather than the schema's own 2. */
-const CODE_BLOCK_SEARCH_DEPTH = 4;
+ * The cap was 4, one short. Measured against the real schema with a nested
+ * `Editor`: a code block inside one list level reads at depth 3 and is found;
+ * TWO levels, at depth 5, is accepted by the schema and NOT found. That is not
+ * a rendering nicety. `hasCodeBlock` gates both `warmExtraGrammars`' create-time
+ * probe and `dischargeRepaints`, so a sub-bullet code block never warmed its
+ * grammar AND — once the grammars did register from the language menu — was
+ * skipped by the repaint that would have fixed it. The block rendered through
+ * `highlightAuto` for the editor's lifetime.
+ *
+ * **And the "runs on EVERY transaction, so keep it shallow" rationale is stale.**
+ * It was true when this was a full `codeBlockPositions` walk with an early
+ * exit; the step gate replaced that (`mayIntroduceCodeBlock`, O(steps)) and the
+ * full walk now runs only from `onCreate` and from `dischargeRepaints`, which
+ * fires once per successful grammar load per waiting editor. Neither is a
+ * per-keystroke path, so the cap is free to be correct.
+ *
+ * The early exit stays — it is what makes the POSITIVE case O(depth) instead of
+ * O(document), and that is the case that runs when a document is full of code.
+ * `MAX_CONTENT_WALK_DEPTH` is imported rather than re-declared because this
+ * walk reads the same untrusted shape as the module's other six and a second
+ * number here would be a second answer to one question. */
+const CODE_BLOCK_SEARCH_DEPTH = MAX_CONTENT_WALK_DEPTH;
 
 /** Whether the document holds a `codeBlock` at all. A dedicated early-exit
- * walk rather than `codeBlockPositions(editor).length > 0`: this runs on EVERY
- * transaction, and the array version walked the whole (depth-capped) document
- * and allocated a `number[]` just to discard it. Bounded by
- * `CODE_BLOCK_SEARCH_DEPTH` rather than the generic content cap, because the
- * negative case — no code block, which is most documents — is exactly the one
- * that cannot exit early and would otherwise pay a full-document walk per
- * keystroke. */
+ * walk rather than `codeBlockPositions(editor).length > 0`: the array version
+ * walked the whole (depth-capped) document and allocated a `number[]` just to
+ * discard it. The early exit is the whole point — the positive case, which is
+ * the one that runs for a document full of code, stops at the first hit instead
+ * of at the end of the tree. Capped at `CODE_BLOCK_SEARCH_DEPTH` for the reason
+ * that constant records. */
 function hasCodeBlock(editor: Editor): boolean {
 	if (!liveEditor(editor)) return false;
 	let found = false;
@@ -327,10 +353,12 @@ function hasCodeBlock(editor: Editor): boolean {
 }
 
 /** Whether the transaction carries a `codeBlock` in any step's slice, and so
- * could have introduced one. O(steps × slice depth), bounded by the same
- * `CODE_BLOCK_SEARCH_DEPTH` as the document probe, and using the same
- * node-type test — so a step that inserts one and a document that already had
- * one are the same question asked two ways.
+ * could have introduced one. O(steps × slice depth), bounded by the SAME
+ * `CODE_BLOCK_SEARCH_DEPTH` as the document probe and using the same node-type
+ * test — so a step that inserts one and a document that already had one are the
+ * same question asked two ways, and a step that inserts one into a SUBD-LIST
+ * (doc-depth 5, legal, and what the hand-count missed) is recognised the same
+ * way a top-level one is.
  *
  * Sound in both directions on purpose. A step that DOES carry a code block but
  * is a removal (undo) passes this gate and then fails `hasCodeBlock`, costing
@@ -968,12 +996,26 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	}
 	function positionMenu() {
 		if (!menu || !trigger) return;
+		// **ONE layout read, and it is a rect.** `menu.offsetWidth` and
+		// `menu.offsetHeight` are two SEPARATE property reads, and each one
+		// flushes the pending layout — so the pair costs two forced layouts
+		// back to back, on every reposition frame the language menu is open.
+		//
+		// The module's own rule is stated twice, in the two places that follow
+		// it: `state/panel.svelte.ts` ("ONE layout read per pass, in ONE clean
+		// batch, and always BEFORE any style write") and `ContextBubble.svelte`
+		// ("One rect read (not offsetWidth + offsetHeight): two property reads
+		// force two layouts back-to-back"). This was the one site that spelled
+		// it the other way.
+		//
+		// `getBoundingClientRect()` gives the width and the height from ONE
+		// read, and `position: fixed` makes the box position-independent — so
+		// the two numbers are the same ones, at the cost of one layout.
 		const rect = trigger.getBoundingClientRect();
-		const width = menu.offsetWidth;
-		const height = menu.offsetHeight;
+		const menuRect = menu.getBoundingClientRect();
 		const vp = getViewport();
-		const top = attachBelowOrFlipAbove(rect, height, vp.height, CODE_LANG_MENU_GAP_PX);
-		const left = clampLeft(rect.right - width, width, vp.width);
+		const top = attachBelowOrFlipAbove(rect, menuRect.height, vp.height, CODE_LANG_MENU_GAP_PX);
+		const left = clampLeft(rect.right - menuRect.width, menuRect.width, vp.width);
 		menu.style.left = `${left}px`;
 		menu.style.top = `${top}px`;
 	}
@@ -1208,7 +1250,8 @@ export const CodeBlockHighlight = withGatedCodeLanguage(
 		lowlight,
 		enableTabIndentation: true,
 		tabSize: 4
-	})
+	}),
+	mergeAttributes
 ).extend({
 	onCreate() {
 		warmExtraGrammars(this.editor);

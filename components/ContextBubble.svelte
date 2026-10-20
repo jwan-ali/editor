@@ -16,7 +16,6 @@
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
-	import { isSafeHref } from '../link-url';
 	import { bubbleFocusLatchPair, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
 	import { makeEditorSeam } from '../panel-focus';
 	import { observeSize } from '../menu-dom';
@@ -282,7 +281,37 @@
 			bubble.contextLinkOpen
 	);
 	const imageFormActive = $derived(isImage && bubble.contextImageAltOpen);
-	const isFormSurface = $derived(showCard || showFormActive || imageFormActive);
+	/**
+	 * WHICH surface, and its name — ONE decision.
+	 *
+	 * The four states were written twice: as the three deriveds above plus an
+	 * `isFormSurface` OR of them, and again as a nested-ternary `surfaceLabel`
+	 * chain in the template that had to agree with them by hand. It did, and the
+	 * precedence between `showForm` and `imageFormActive` was enforced only by an
+	 * `{#if showImageForm}` thirty lines below the chain — so the label's ladder
+	 * and the render ladder were two spellings of one precedence, and the label
+	 * chain's order was the opposite of the render chain's (`showCard` first,
+	 * `showImageForm` second). They are mutually exclusive today — `isLink` and
+	 * `isImage` cannot both hold, and `showCard`/`showFormActive` differ on
+	 * `contextLinkOpen` — which is exactly why nothing noticed.
+	 *
+	 * So the precedence is here, once, in the order the template renders (image
+	 * form, link form, card, action row), and everything downstream reads `kind`:
+	 * the shell's label, `isFormSurface`, the card's modifier class and the two
+	 * `keys` exceptions. A fifth surface is one `if` and one union member, and it
+	 * cannot arrive without a name.
+	 */
+	type SurfaceKind = 'image' | 'link' | 'card' | 'actions';
+	const surface = $derived.by((): { kind: SurfaceKind; label: string } => {
+		if (imageFormActive) return { kind: 'image', label: 'Edit image alt text' };
+		if (showFormActive) return { kind: 'link', label: 'Edit link' };
+		if (showCard) return { kind: 'card', label: 'Link preview' };
+		return { kind: 'actions', label: 'Editor actions' };
+	});
+	// Derived FROM the kind rather than re-ORing the three inputs, so "is this a
+	// form surface" cannot mean one thing for the render gate and another for the
+	// shell's `role`.
+	const isFormSurface = $derived(surface.kind !== 'actions');
 	const liveHref = $derived(bubble.linkHref || bubble.contextMenu?.href || '');
 	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
 	/**
@@ -306,12 +335,6 @@
 		ctxHighlight: { id: 'ctxHighlight', icon: Highlighter }
 	};
 
-	// The CARD's own answer, and deliberately a separate derived from the action
-	// row's `disabled`: the preview card links to the LINK's href, while
-	// `liveTargetUrl` falls back to `src` for an image target (a card never shows
-	// for one, so the two coincide there — but "coincide" is not "one derived").
-	// Memoized so the URL parser does not re-run on every render of the card.
-	const safeLiveHref = $derived(isSafeHref(liveHref));
 	// `editLink` comes from the SAME registry as every other bubble action
 	// (it renders inside the shared `{#each}` with no bespoke button), so a host
 	// that relabels it via `menus.link.edit` or overrides it through
@@ -524,6 +547,7 @@
 	const {
 		pressed: bubblePressed,
 		disabled: isActionDisabled,
+		disabledReason: actionDisabledReason,
 		anchorExtra
 	} = createBubbleActionPredicates({
 		getEditor: activeEditor,
@@ -780,52 +804,64 @@
 {/snippet}
 
 {#snippet linkPreviewCard()}
-	<!-- `LinkPreviewCard`, extracted whole. All four things it needs were already
-	     members of this file — `safeLiveHref`, `actions`, `isActionDisabled`,
-	     `copiedFor` and the one verb `runBubbleAction` — so nothing here became a
-	     new decision; what stays behind is the parent's job alone: resolving the
-	     editor and building `actions`.
+	<!-- `LinkPreviewCard`, extracted whole. Everything it needs was already a
+     member of this file — `actions`, `isActionDisabled`, `copiedFor` and the one
+     verb `runBubbleAction` — so nothing here became a new decision; what stays
+     behind is the parent's job alone: resolving the editor and building
+     `actions`.
 
-	     It went into a component rather than remaining a snippet because it carries
-	     two policies that must not be re-derived: the WCAG 2.5.3 split (the reason
-	     a button is disabled rides in the tip, never the accessible NAME) and the
-	     stable name across the copy flash (the announcement is the editor-owned
-	     live region's job, so the name must not flip too). A snippet is a place
-	     somebody edits when adding an action, and both rules are invisible in the
-	     output. -->
+     It went into a component rather than remaining a snippet because it carries
+     two policies that must not be re-derived: the WCAG 2.5.3 split (the reason
+     a button is disabled rides in the tip, never the accessible NAME) and the
+     stable name across the copy flash (the announcement is the editor-owned
+     live region's job, so the name must not flip too). A snippet is a place
+     somebody edits when adding an action, and both rules are invisible in the
+     output.
+
+     It also took the "may this href be opened" decision WITH it: the card used
+     to take `safe={safeLiveHref}` beside the `href` that answer is a function
+     of, so two props had to agree with nothing checking that they did. -->
 	<LinkPreviewCard
 		href={liveHref}
-		safe={safeLiveHref}
 		{actions}
 		disabled={isActionDisabled}
+		disabledReason={actionDisabledReason}
 		copied={copiedFor}
 		onaction={onBubbleAction}
 	/>
 {/snippet}
 
-{#snippet paletteTrigger(menuId: CtxPaletteId, label: string, Icon: typeof Palette)}
+{#snippet paletteTrigger(
+	menuId: CtxPaletteId,
+	label: string,
+	Icon: typeof Palette,
+	disabled = false
+)}
 	<!-- `PanelTrigger`, and the reason it exists. This block WAS byte-comparable
 	     to `Toolbar.svelte`'s `toolDropdown` — same `triggerAction` /
-	     `aria-expanded` / `toggleMenu` quadruple — and the two had already
-	     drifted on `aria-haspopup`: the toolbar took it as a PARAMETER, with a
-	     comment explaining why a name list cannot work when the panel derives its
-	     role from its own data, while this one hardcoded `"dialog"`. That was
-	     correct only because the bubble's palettes happen to render
-	     `PalettePanel`; nothing connected the two facts, so a panel swap would
-	     have left the trigger promising a role no longer rendered.
+     `aria-expanded` / `toggleMenu` quadruple — and the two had already
+     drifted on `aria-haspopup`: the toolbar took it as a PARAMETER, with a
+     comment explaining why a name list cannot work when the panel derives its
+     role from its own data, while this one hardcoded `"dialog"`. That was
+     correct only because the bubble's palettes happen to render
+     `PalettePanel`; nothing connected the two facts, so a panel swap would
+     have left the trigger promising a role no longer rendered.
 
-	     `ed-cmb` stays the class because `roving.ts`'s `BUBBLE_ROVE_SELECTOR`
-	     keys this surface's arrow-key navigation on it — the class is a
-	     functional dependency here, not styling, which is why it is passed
-	     explicitly rather than defaulted. -->
-	<PanelTrigger {panel} {menuId} {label} class="ed-cmb">
+     `ed-cmb` stays the class because `roving.ts`'s `BUBBLE_ROVE_SELECTOR`
+     keys this surface's arrow-key navigation on it — the class is a
+     functional dependency here, not styling, which is why it is passed
+     explicitly rather than defaulted.
+
+     `disabled` came from the row below, where the palette branch used to
+     render a bare trigger with NO guard while its twin one branch down went
+     through `TipWrap`. One row, one predicate. -->
+	<PanelTrigger {panel} {menuId} {label} class="ed-cmb" {disabled}>
 		<Icon class="ed-ic" aria-hidden="true"></Icon>
 	</PanelTrigger>
 {/snippet}
 
 {#snippet bubbleButton(
 	action: Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>,
-	tip: string,
 	pressed: boolean | undefined,
 	actionType?: 'text' | 'link' | 'image' | 'table',
 	copied = false
@@ -836,10 +872,20 @@
 	     `TableHandles` deliberately omits it (it never disables), so only the
 	     button chrome is the common part — see `BubbleButton`. -->
 	{@const disabled = isActionDisabled(action.id)}
-	<TipWrap {tip} {disabled} label={tip} {pressed}>
+	<!-- **The reason rides in the TIP, never in the NAME.** The accessible name
+	     stays the action's own label (WCAG 2.5.3, Label in Name: a name of
+	     "Open — unsafe link" breaks voice control and leaves AT announcing a
+	     label with no visible counterpart), and the reason is the tip beside it
+	     — which is where it reaches a screen reader as a description.
+	     `disabledReason` is the shared predicate, so this row and the link
+	     preview card a few pixels away say the SAME thing about the same
+	     disabled control. -->
+	{@const reason = actionDisabledReason(action.id)}
+	{@const tip = reason ?? action.label}
+	<TipWrap {tip} {disabled} label={action.label} {pressed}>
 		<BubbleButton
 			{action}
-			label={tip}
+			label={action.label}
 			{pressed}
 			{disabled}
 			icon={copied ? Check : undefined}
@@ -895,8 +941,17 @@
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
 			{@const pal = entry.action.palette ? ctxPalette[entry.action.palette] : undefined}
+			<!-- ONE predicate for BOTH shapes of row: `isActionDisabled` called with
+			     `entry.action.id`, exactly as `bubbleButton` calls it for its own
+			     branch. The palette branch used to render a bare `PanelTrigger` with
+			     no guard, so this row's state had two implementations and the one
+			     that ran was the one nobody looked at. Reachable as soon as a host
+			     registers an id that declares a `palette` AND the predicate refuses
+			     it — an href-gated id is the built-in shape — with `menus` being a
+			     host prop. -->
+			{@const palDisabled = isActionDisabled(entry.action.id)}
 			{#if pal}
-				{@render paletteTrigger(pal.id, entry.action.label, pal.icon)}
+				{@render paletteTrigger(pal.id, entry.action.label, pal.icon, palDisabled)}
 			{:else}
 				<!-- `copied` hoisted: it re-reads the editor selection and
 				     builds a string, and a loop body asking for it
@@ -913,7 +968,6 @@
 				{@const justCopied = isCopyAction(entry.action.id) && copiedFor(entry.action.id)}
 				{@render bubbleButton(
 					entry.action,
-					entry.action.label,
 					bubblePressed(entry.action.id),
 					entry.actionType,
 					justCopied
@@ -924,19 +978,10 @@
 {/snippet}
 
 {#if bubble.contextMenu && (actions.length > 0 || tableActions.length > 0 || isFormSurface)}
-	{@const showForm = showFormActive}
-	{@const showImageForm = imageFormActive}
-	{@const surfaceLabel = showCard
-		? 'Link preview'
-		: showImageForm
-			? 'Edit image alt text'
-			: showForm
-				? 'Edit link'
-				: 'Editor actions'}
 	<BubbleShell
 		bind:element={bubble.contextMenuEl}
-		extraClass={showCard ? 'ed-bubble--card' : ''}
-		label={surfaceLabel}
+		extraClass={surface.kind === 'card' ? 'ed-bubble--card' : ''}
+		label={surface.label}
 		role={isFormSurface ? 'dialog' : 'toolbar'}
 		orientation={isFormSurface ? undefined : 'horizontal'}
 		below={bubble.contextMenu.below}
@@ -951,7 +996,7 @@
 			// The card is not the action row: it leads with the link, and the
 			// default selector has no `a` in it, so arrows walked the action
 			// buttons and skipped the URL the card exists to show.
-			itemSelector: showCard ? BUBBLE_CARD_ROVE_SELECTOR : undefined,
+			itemSelector: surface.kind === 'card' ? BUBBLE_CARD_ROVE_SELECTOR : undefined,
 			// …and it is the one bubble surface that is genuinely TWO-DIMENSIONAL:
 			// `LinkPreviewCard` stacks the URL above a row of action buttons, so
 			// left/right moves among the actions and up/down moves between the rows.
@@ -961,14 +1006,18 @@
 			// `roving.ts#handleBubbleKeys`), so this is the one place that has to
 			// state the exception. A card whose markup is reflowed to a single row
 			// must drop this to `'horizontal'` with it.
-			arrows: showCard ? 'both' : undefined
+			arrows: surface.kind === 'card' ? 'both' : undefined
 		}}
 	>
-		{#if showImageForm}
-			{@render bubbleForm('Edit image alt text', imageFormInner)}
-		{:else if showForm}
-			{@render bubbleForm('Edit link', editFormInner)}
-		{:else if showCard}
+		<!-- `surface.label` is the form group's name too, rather than a second
+		     copy of the same sentence: the shell's label and this one describe the
+		     same surface, and the string was written out three times (the label
+		     chain, the `bubbleForm` call, and `surface`'s own table). -->
+		{#if surface.kind === 'image'}
+			{@render bubbleForm(surface.label, imageFormInner)}
+		{:else if surface.kind === 'link'}
+			{@render bubbleForm(surface.label, editFormInner)}
+		{:else if surface.kind === 'card'}
 			{@render linkPreviewCard()}
 		{:else}
 			{@render actionRow()}

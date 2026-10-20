@@ -365,8 +365,26 @@ export const PROSE_INPUT_ATTRS = Object.freeze({
  * `ctxColor`/`ctxHighlight` are the bubble's, because a bubble must not displace
  * the panel-slot toolbar form. A host registering a context action therefore has
  * to say which, and that is a decision rather than an inference.
+ *
+ * **Frozen like every sibling vocabulary here (`SAFE_PROTOCOLS`, `TEXT_COLORS`,
+ * `HIGHLIGHT_COLORS`, `COLOR_NAMES`, the two `*_INPUT_ATTRS` blocks), and for
+ * the same reason the editor-menus id lists are:** `as const` is compile-time
+ * only, and this tuple is read AS DATA by two runtime gates —
+ * `editor-menus.ts#registerContextAction` and `state/panel.svelte.ts#isPaletteMenu`
+ * both `.includes()` it. Without the freeze, `(PALETTE_IDS as string[]).push(...)`
+ * compiles, succeeds, and every one of those gates then accepts a fifth id that
+ * the tuple's type — the thing that makes a fifth palette a compile error — says
+ * cannot exist. `editor-menus.ts` has a `freezeIdList` helper for its own three
+ * lists; this one is a frozen literal like `SAFE_PROTOCOLS`, because
+ * `constants.ts` is the svelte-free home and importing that helper would pull
+ * the menus module in behind it.
  */
-export const PALETTE_IDS = ['color', 'highlight', 'ctxColor', 'ctxHighlight'] as const;
+export const PALETTE_IDS = Object.freeze([
+	'color',
+	'highlight',
+	'ctxColor',
+	'ctxHighlight'
+] as const);
 
 /** Palette panels share text/highlight configs under two MenuId aliases each. */
 export type PaletteId = (typeof PALETTE_IDS)[number];

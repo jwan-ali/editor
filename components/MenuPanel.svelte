@@ -64,9 +64,31 @@
 	// palette changes in place, so there the key does real work. The comment this
 	// replaces argued the opposite — that the element persisted — and was wrong.
 	//
-	// The selector falls back to the roving tab stop when nothing is checked (an
-	// `activeKey` the item list does not contain). Both siblings have one.
-	const FOCUS_SELECTOR = '.ed-item.is-on, .ed-item[tabindex="0"]';
+	// The selector names the ONE element that is the panel's current row.
+	//
+	// It used to be a LIST — `'.ed-item.is-on, .ed-item[tabindex="0"]'` — with
+	// the comment claiming it "falls back to the roving tab stop when nothing is
+	// checked (an `activeKey` the item list does not contain). Both siblings
+	// have one." Two halves of that claim were false:
+	//
+	//  - The two alternatives are the SAME element. `class:is-on={active}` and
+	//    `tabindex={active ? 0 : -1}` are both derived from the one `active`
+	//    flag, so a button that has one has the other.
+	//  - The fallback cannot fire. When the `activeKey` is not in the list, NO
+	//    row is active, so no row carries `is-on` and no row carries
+	//    `tabindex="0"` — the selector matches nothing, and `focusPanelOnOpen`
+	//    returns false, leaving a `role="menu"` panel with no tab stop.
+	//
+	// The siblings DO have a real fallback, which is what the comment meant:
+	// `PalettePanel` names `.ed-sw[tabindex="0"]` (and `Swatches` guarantees
+	// one, `isFallback` and all), and `TableGrid` names a concrete cell. This
+	// panel has no such guarantee — `MenuPanel`'s items are a plain list with
+	// no roving-tab-stop invariant of their own.
+	//
+	// So the honest selector is the ONE that always resolves, and the claim is
+	// stated as it actually holds. A caller whose `activeKey` is not in the
+	// list gets no focus rather than a wrong one.
+	const FOCUS_SELECTOR = '.ed-item.is-on';
 </script>
 
 <!-- The role spread across popups is deliberate — see

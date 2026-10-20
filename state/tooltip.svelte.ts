@@ -64,10 +64,10 @@ export function createTooltipState(
 		}
 	}
 
-	function setDescribedBy(el: HTMLElement) {
+	function setDescribedBy(el: HTMLElement, tipLabel: string, hasKbd: boolean) {
 		try {
-			// **A description that RESTATES the name is not a description.** This is
-			// the inverse half of the rule `editor-accessibility.md` states: WCAG
+			// **A description that RESTATES the name is not a description.** This is the
+			// inverse half of the rule `editor-accessibility.md` states: WCAG
 			// 2.5.3 requires a description to AT LEAST INCLUDE the visible label,
 			// and a description identical to the accessible name adds nothing while
 			// costing a screen-reader user a second reading of the same words.
@@ -88,9 +88,44 @@ export function createTooltipState(
 			// the ELEMENT, not of the component: any surface that pairs a `data-tip`
 			// with an equal accessible name gets the same fix, and a caller that
 			// genuinely needs the same string in both is describing nothing either.
-			const label = el.getAttribute('aria-label');
-			const tip = el.getAttribute('data-tip');
-			if (label !== null && label === tip) return;
+			//
+			// **The tip's TEXT, not the element's own `data-tip`.** That was the
+			// half that let the duplicate survive: `TipWrap` SPLITS the two strings
+			// across two elements — `data-tip` on the `.ed-tbc` wrapper, the
+			// accessible name on the inner `<button>` — so the button's OWN
+			// `data-tip` is `null`, the guard never fired for it, and every enabled
+			// `IconToggle` (which backs the whole toolbar and the find bar's
+			// toggles) got an `aria-describedby` pointing at a tooltip whose text
+			// was exactly its own name. The comparison is against the text the
+			// TOOLTIP renders, which is the same string for both elements.
+			//
+			// The `kbd` chip is why the comparison is not a plain equality: the
+			// tooltip renders the label AND the shortcut, so a tip whose LABEL
+			// matches the name still carries information the name does not, and
+			// describing it is the point. Only a tip that is the name and nothing
+			// else is the redundancy.
+			const name = accessibleNameOf(el);
+			if (name !== null && !hasKbd && name === tipLabel) return;
+
+			// **An element that is not in the accessibility tree cannot be
+			// described.** Two shapes reach here, and both are wrong to carry a
+			// global `aria-*`:
+			//
+			//  - `role="none"` / `role="presentation"`. `TipWrap` renders the
+			//    ENABLED wrapper with `role="none"` on purpose — an element with no
+			//    role is `generic`, and a generic box in the path stops a
+			//    composite widget's own enumeration (the module's own reason for
+			//    using `role="none"` at all). But a global `aria-*` attribute makes
+			//    the PRESENTATIONAL ROLE CONFLICT RESOLUTION apply, and the
+			//    browser then exposes the element with its implicit role — which is
+			//    the `generic` box the role was there to remove.
+			//  - `aria-hidden="true"`. The attribute excludes the element (and its
+			//    subtree) from the tree, so a description on it is inert at best.
+			//
+			// Neither loses anything: the description reaches AT through the
+			// CONTROL — the inner button, or the disabled proxy that IS the
+			// control — and that is where the announcement is wanted.
+			if (!isExposedToAt(el)) return;
 
 			if (!originalDescribedBy.has(el))
 				originalDescribedBy.set(el, el.getAttribute('aria-describedby'));
@@ -109,6 +144,61 @@ export function createTooltipState(
 			// otherwise escape a `pointerover`/`focusin` handler.
 			return;
 		}
+	}
+
+	/**
+	 * The element's accessible NAME, for the "does this description restate the
+	 * name?" comparison.
+	 *
+	 * `aria-label` first — it is what every control in this module names itself
+	 * with — and the trimmed text content as the fallback, because a control
+	 * that names itself with its own text is the other way a description can
+	 * duplicate a name. `null` when the element has neither, which is a
+	 * different answer from an empty one: there is no name to restate, so any
+	 * description adds something.
+	 */
+	function accessibleNameOf(el: HTMLElement): string | null {
+		const label = el.getAttribute('aria-label');
+		if (label != null) {
+			const trimmed = label.trim();
+			return trimmed === '' ? null : trimmed;
+		}
+		const text = (el.textContent ?? '').trim();
+		return text === '' ? null : text;
+	}
+
+	/**
+	 * Whether the element is in the accessibility tree — i.e. whether a
+	 * description on it reaches anybody.
+	 *
+	 * `role="none"` / `role="presentation"` and `aria-hidden="true"` are the two
+	 * ways an element is excluded, and both are handled by the caller refusing
+	 * to attach a global `aria-*` to them. See `setDescribedBy`'s note for why
+	 * the presentational role is the more interesting of the two.
+	 *
+	 * The `aria-hidden` arm is an ANCESTOR test (`closest`), because
+	 * `aria-hidden="true"` removes the whole SUBTREE — which is what
+	 * `TipWrap`'s disabled state does to the wrapped button. `role="none"` is
+	 * not: it removes only the element's OWN semantics, so a descendant of a
+	 * `role="none"` element is still in the tree and still needs its
+	 * description.
+	 */
+	function isExposedToAt(el: HTMLElement): boolean {
+		const role = el.getAttribute('role');
+		if (role === 'none' || role === 'presentation') return false;
+		try {
+			if (el.closest?.('[aria-hidden="true"]') != null) return false;
+		} catch {
+			// `closest` can throw under a partial DOM polyfill. The SAFE
+			// direction here is the one the rest of the module takes for a
+			// `closest` it could not run: treat the element as hidden, so no
+			// description is attached to a subtree that may not be in the tree.
+			// The cost is a missing description on a control nobody can reach
+			// anyway — the opposite of the cost of attaching one that IS
+			// announced.
+			return false;
+		}
+		return true;
 	}
 
 	function clearDescribedBy(el: HTMLElement | null) {
@@ -138,13 +228,26 @@ export function createTooltipState(
 	// too; both links clear together.
 	let tipExtra: HTMLElement | null = null;
 
-	function linkTarget(el: HTMLElement) {
-		setDescribedBy(el);
+	/**
+	 * Attach the tooltip as a DESCRIPTION of the target, and of the control
+	 * inside it when the target is a wrapper.
+	 *
+	 * The tip's TEXT is threaded through rather than read off each element,
+	 * because `TipWrap` splits the pair across two elements: the `data-tip` is
+	 * on the wrapper and the accessible name is on the inner button. Reading
+	 * each element's own `data-tip` is what let the "a description that
+	 * restates the name is not a description" guard miss the enabled case
+	 * entirely — the button's own `data-tip` is `null`, so the comparison never
+	 * fired and every toolbar button announced its name twice. See
+	 * `setDescribedBy`.
+	 */
+	function linkTarget(el: HTMLElement, tipLabel: string, hasKbd: boolean) {
+		setDescribedBy(el, tipLabel, hasKbd);
 		tipExtra =
 			el.tagName === 'BUTTON'
 				? null
 				: ((el.querySelector?.('button') as HTMLElement | null) ?? null);
-		if (tipExtra) setDescribedBy(tipExtra);
+		if (tipExtra) setDescribedBy(tipExtra, tipLabel, hasKbd);
 	}
 
 	function unlinkTarget(el: HTMLElement | null) {
@@ -161,8 +264,32 @@ export function createTooltipState(
 		// unknown pre-render — estimate from the label + kbd chip lengths
 		// (capped at the CSS max-width 20rem); the overlay re-clamps from
 		// the measured width on the next frame. Weights live in placement.ts.
-		const label = el.dataset.tip ?? '';
-		const kbd = el.dataset.kbd ?? '';
+		//
+		// **The `dataset` read is guarded, and `tipTargetFrom` is why.** Its
+		// `closest('[data-tip]')` result is CAST to `HTMLElement`, and a match need
+		// not be one: a `math` element carries `data-tip` and has no `dataset` at
+		// all, and neither does any `Element` reached from another realm — so
+		// `el.dataset.tip` is a `TypeError` thrown straight out of a
+		// `pointerover`/`focusin` handler, with no status row and no log. The two
+		// `aria-describedby` helpers above are try/caught against exactly this and
+		// name the cause; this read was the one the same handler reached without
+		// it, as was the empty-label gate in `showTipFor`.
+		let label: string;
+		let kbd: string | undefined;
+		try {
+			label = el.dataset.tip ?? '';
+			kbd = el.dataset.kbd;
+		} catch {
+			// Benign by design: a target whose attributes cannot be read has no
+			// label to show, so the tip simply does not appear for it. Recoverable —
+			// the next pointer event over a readable target shows that one — and no
+			// log, because what is lost is a hover hint and nothing else.
+			//
+			// Deliberately NOT `hideTip()`: nothing here says the tip that is
+			// already open is wrong, only that this one cannot be placed, and
+			// hiding would retire a valid tip for an unrelated element's sake.
+			return;
+		}
 		const estWidth = Math.min(
 			TOOLTIP_MAX_WIDTH_PX,
 			TOOLTIP_EST_BASE_PX +
@@ -171,12 +298,16 @@ export function createTooltipState(
 		);
 		tip = {
 			label,
-			kbd: el.dataset.kbd ?? null,
+			kbd: kbd ?? null,
 			x: clampCenter(rectMidX(rect), estWidth, getViewport().width),
 			y: below ? rect.bottom + TOOLTIP_GAP_PX : rect.top - TOOLTIP_GAP_PX,
 			below
 		};
-		linkTarget(el);
+		// The tip's own text, threaded into the description gate. `label` is the
+		// rendered tip text and `kbd` is the chip beside it, and the two together
+		// are what the reader hears — so the "does this restate the name?"
+		// comparison has to see both.
+		linkTarget(el, label, Boolean(kbd));
 	}
 
 	/** Post-render correction: the overlay reports its measured width and
@@ -227,10 +358,27 @@ export function createTooltipState(
 
 	function showTipFor(el: HTMLElement, delay: number = TOOLTIP_DELAY_MS) {
 		if (!latch.guard() || !ownsTarget(el)) return;
+		// The same guarded `dataset` read `placeTip` documents below, and on the
+		// SAME handler path — which is why it is guarded here too: guarding only
+		// the function that consumes the attributes would leave the throw on the
+		// line above it. `tipTargetFrom` casts its `closest('[data-tip]')` result to
+		// `HTMLElement`, and a match need not be one (a `math` element carries
+		// `data-tip` and has no `dataset`), so the read is a `TypeError` on the
+		// `pointerover`/`focusin` path.
+		let label: string;
+		try {
+			label = el.dataset.tip ?? '';
+		} catch {
+			// Benign by design: an unreadable target has no label, so there is no
+			// tip to show for it. Recoverable — the next pointer event over a
+			// readable target shows that one — and no log, because what is lost is
+			// a hover hint and nothing else.
+			return;
+		}
 		// Empty labels (a bare data-tip="" or a kbd-only marker) would render
 		// an empty bubble — skip them instead of flashing chrome. Inert
 		// ancestors (pre-mount toolbar) never show tips.
-		if (!(el.dataset.tip ?? '').trim()) return;
+		if (!label.trim()) return;
 		if (typeof el.closest === 'function' && el.closest('[inert]')) return;
 		// Unlink the previous target when switching: otherwise it holds
 		// aria-describedby pointing at a gone/foreign tip.

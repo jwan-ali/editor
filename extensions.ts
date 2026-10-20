@@ -439,7 +439,9 @@ function baseExtensions(
 		// function can check. `null` resolves to StarterKit's plain code block,
 		// GATED — the degradation is correct node, correct schema, correct editing
 		// and no syntax colours, and it is not a hole in the language audit.
-		...(codeBlock === null ? [withGatedCodeLanguage(parts.CodeBlock)] : [codeBlock]),
+		...(codeBlock === null
+			? [withGatedCodeLanguage(parts.CodeBlock, mergeAttributes)]
+			: [codeBlock]),
 		parts.Table,
 		safeTableCell(parts.TableCell, 'td', mergeAttributes),
 		safeTableCell(parts.TableHeader, 'th', mergeAttributes),
@@ -829,8 +831,14 @@ async function createServerExtensions(): Promise<Extensions> {
 		// Same `withGatedCodeLanguage` wrapper the client extension uses, so the
 		// two are one answer rather than two spellings — and `safeCodeLanguage`
 		// lives in `safe-content.ts` beside the regex, so this file is not a third
-		// place the predicate is written.
-		...baseExtensions(shared, withGatedCodeLanguage(CodeBlock), core.mergeAttributes),
+		// place the predicate is written. `core.mergeAttributes` is handed in
+		// rather than imported by `code-block-language.ts`, which is what keeps
+		// that file off the eager host barrel.
+		...baseExtensions(
+			shared,
+			withGatedCodeLanguage(CodeBlock, core.mergeAttributes),
+			core.mergeAttributes
+		),
 		...stylingExtensions({ TextStyle, Color, Highlight, TextAlign }, core.getStyleProperty)
 	];
 }

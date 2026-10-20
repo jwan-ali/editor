@@ -248,6 +248,57 @@ describe('toolbar state', () => {
 		tb.refreshToolbar();
 		expect(isActive).not.toHaveBeenCalled();
 	});
+
+	it('destroy releases the reported snapshot, so nothing reads live after teardown', () => {
+		// THE MUTATION THIS GUARDS: dropping the two resets in `destroy()` makes
+		// this fail, and the assertions below are non-vacuous because every field is
+		// NON-default first — a fence that asserted the empty values alone would
+		// pass on a store whose refresh had never run.
+		//
+		// `destroy()` was `latch.close(); coalescer.destroy();` and nothing else,
+		// which is the one thing every sibling store is not: `tb` is this store's
+		// OUTPUT. And because the latch closes FIRST, no refresh can ever
+		// republish it — so the last live read stayed frozen for the life of the
+		// store. `state/shell.svelte.ts` reads `current: () => toolbar.tb.color` to
+		// mark the text palette's active swatch, so a destroyed shell still reported
+		// a colour as current.
+		const editor = mockEditor({
+			isActive: vi.fn((name: unknown) => name === 'bold'),
+			getAttributes: vi.fn((name: string) => (name === 'textStyle' ? { color: '#ef4444' } : {}))
+		});
+		const tb = createToolbarState(() => editor);
+		tb.markPlatformReady();
+		tb.refreshToolbar();
+		// Non-vacuity: the values that must be released are the live ones.
+		expect(tb.tb.bold).toBe(true);
+		expect(tb.tb.color).toBe('#ef4444');
+		expect(tb.tb.undo).toBe(true);
+		expect(tb.platformReady).toBe(true);
+		const live = tb.tb;
+
+		tb.destroy();
+
+		expect(tb.tb.bold).toBe(false);
+		expect(tb.tb.color).toBe(null);
+		expect(tb.tb.undo).toBe(false);
+		expect(tb.tb.italic).toBe(false);
+		expect(tb.tb.blockType).toBe('paragraph');
+		expect(tb.tb.align).toBe('left');
+		// A fresh identity, so every reader of the snapshot re-evaluates rather
+		// than keeping a reference to the frozen one.
+		expect(tb.tb).not.toBe(live);
+		// `platformReady` is released for the same reason: it answers "has THIS
+		// store's toolbar mounted", and there is no toolbar left.
+		expect(tb.platformReady).toBe(false);
+		// …and nothing can put it back. `markPlatformReady` is the one reported
+		// field a caller can still write, and the latch now refuses the instance
+		// half of it. The module-wide half (`markPlatformKnown`) is browser-wide
+		// and is deliberately still written — one destroyed toolbar must not veto
+		// what every other editor on the page needs.
+		tb.markPlatformReady();
+		expect(tb.platformReady, 'a destroyed store cannot be re-marked').toBe(false);
+		expect(isPlatformReady(), 'the browser-wide flag is not per-instance').toBe(true);
+	});
 });
 
 /**

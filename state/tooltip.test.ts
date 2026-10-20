@@ -118,6 +118,119 @@ describe('tooltip state', () => {
 		el.remove();
 		described.remove();
 	});
+
+	it('does NOT describe a control whose name EQUALS the tip, when they are DIFFERENT elements', () => {
+		// The case the single-element test above cannot see, and it is the
+		// common one: `TipWrap` SPLITS the pair. The tip lives on the `.ed-tbc`
+		// wrapper (because `disabled` suppresses pointer events on the button) and
+		// the accessible NAME lives on the inner `<button>`.
+		//
+		// The guard compared each element's OWN `aria-label` with its OWN
+		// `data-tip`, and the inner button has no `data-tip` of its own — so the
+		// comparison never fired for it, and the button got an
+		// `aria-describedby` pointing at a tooltip whose text was exactly its
+		// name. Every ENABLED `IconToggle` announced itself twice, and
+		// `IconToggle` backs the whole toolbar (Undo, Redo, Bold, Italic,
+		// Strikethrough, Code, Quote, CodeBlock, the three lists, Divider, Clear
+		// marks) plus the find bar's toggles and steppers.
+		//
+		// Measured before the fix: `BUTTON describedby: "ed-tip-1"` with
+		// `BUTTON aria-label: "Bold"` and a tip of `"Bold"`.
+		const t = createTooltipState();
+		const wrapper = document.createElement('span');
+		wrapper.dataset.tip = 'Bold';
+		const button = document.createElement('button');
+		button.setAttribute('aria-label', 'Bold');
+		wrapper.appendChild(button);
+		document.body.appendChild(wrapper);
+
+		t.showTipFor(wrapper, 0);
+
+		expect(button.getAttribute('aria-describedby')).toBe(null);
+		// The VISUAL tip still fires — the label is the right thing to show on
+		// hover for an icon-only button.
+		expect(t.tip?.label).toBe('Bold');
+
+		// …and a tip that DIFFERS from the name still describes the button. The
+		// guard has to be "restates the name", not "never describes".
+		const other = document.createElement('span');
+		other.dataset.tip = 'Bold (Ctrl+B)';
+		const otherButton = document.createElement('button');
+		otherButton.setAttribute('aria-label', 'Bold');
+		other.appendChild(otherButton);
+		document.body.appendChild(other);
+		t.showTipFor(other, 0);
+		expect(otherButton.getAttribute('aria-describedby')).toBe(t.tipId);
+
+		t.destroy();
+		wrapper.remove();
+		other.remove();
+	});
+
+	it('describes a control that carries a `kbd` chip even when the label matches', () => {
+		// The tip renders the label AND the shortcut, so a tip whose LABEL
+		// matches the name still carries information the name does not — the
+		// binding. Describing it is the point, so the guard has to look at the
+		// whole tip and not at the label alone.
+		const t = createTooltipState();
+		const wrapper = document.createElement('span');
+		wrapper.dataset.tip = 'Bold';
+		wrapper.dataset.kbd = 'Ctrl+B';
+		const button = document.createElement('button');
+		button.setAttribute('aria-label', 'Bold');
+		wrapper.appendChild(button);
+		document.body.appendChild(wrapper);
+
+		t.showTipFor(wrapper, 0);
+		expect(button.getAttribute('aria-describedby')).toBe(t.tipId);
+
+		t.destroy();
+		wrapper.remove();
+	});
+
+	it('does not describe an element that is not in the accessibility tree', () => {
+		// `role="none"` and `aria-hidden="true"` both exclude an element, and a
+		// global `aria-*` on either is at best inert. On a `role="none"`
+		// element it is actively harmful: the presentational-role conflict
+		// resolution makes the browser expose the element with its implicit
+		// role, which is the `generic` box `TipWrap` uses the role to remove.
+		//
+		// `TipWrap` renders the ENABLED wrapper with `role="none"`, so this is
+		// the shape the toolbar's every button has.
+		const t = createTooltipState();
+		const wrapper = document.createElement('span');
+		wrapper.dataset.tip = 'Bold (Ctrl+B)';
+		wrapper.setAttribute('role', 'none');
+		const button = document.createElement('button');
+		button.setAttribute('aria-label', 'Bold');
+		wrapper.appendChild(button);
+		document.body.appendChild(wrapper);
+
+		t.showTipFor(wrapper, 0);
+		// The wrapper is not in the tree, so it carries no description…
+		expect(wrapper.getAttribute('aria-describedby')).toBe(null);
+		// …and the CONTROL inside it still does, which is where the
+		// announcement is wanted.
+		expect(button.getAttribute('aria-describedby')).toBe(t.tipId);
+
+		// The `aria-hidden` arm is an ANCESTOR test, because `aria-hidden`
+		// removes the whole SUBTREE — which is what `TipWrap`'s disabled state
+		// does to the button it wraps. The tip is on the button itself so the
+		// tip path is reached at all.
+		const hidden = document.createElement('span');
+		hidden.setAttribute('aria-hidden', 'true');
+		const hiddenButton = document.createElement('button');
+		hiddenButton.dataset.tip = 'Bold (Ctrl+B)';
+		hiddenButton.setAttribute('aria-label', 'Bold');
+		hidden.appendChild(hiddenButton);
+		document.body.appendChild(hidden);
+		t.showTipFor(hiddenButton, 0);
+		expect(hiddenButton.getAttribute('aria-describedby')).toBe(null);
+
+		t.destroy();
+		wrapper.remove();
+		hidden.remove();
+	});
 	it('touch pointerover never schedules a tip; touch-tap focus stays silent', () => {
 		const t = createTooltipState();
 		vi.useFakeTimers();
@@ -227,6 +340,70 @@ describe('tooltip state', () => {
 		t.reclampTip(0);
 		expect(t.tip!.x).toBe(settled);
 		el.remove();
+	});
+
+	it('a tip target with no readable attributes does not throw out of the handler', () => {
+		// THE MUTATION THIS GUARDS: dropping the guarded `dataset` read in
+		// `placeTip` — or in `showTipFor`'s empty-label gate, which is the line
+		// ABOVE it on the same handler path — makes this fail with a `TypeError`.
+		//
+		// `tipTargetFrom` CASTS its `closest('[data-tip]')` result to `HTMLElement`,
+		// and a match need not be one: a `math` element carries `data-tip` and has
+		// no `dataset` at all, and neither does any `Element` reached from another
+		// realm. So the unguarded read was a throw out of a `pointerover`/`focusin`
+		// handler — no status row, no log — while the two `aria-describedby`
+		// helpers in the same module are try/caught against exactly this and say so
+		// in as many words.
+		//
+		// jsdom gives every `Element` a real `dataset`, so the shape is simulated
+		// with a throwing accessor rather than by reaching for a `MathMLElement`
+		// jsdom does not implement: what the guard actually reads is "the attribute
+		// pair is unavailable", not which element produced it.
+		//
+		// `setAttribute` rather than `el.dataset.tip = …` to arm the selector match
+		// — the attribute does not go through `dataset`, which is the whole point.
+		const t = createTooltipState();
+		const el = document.createElement('div');
+		el.setAttribute('data-tip', 'Unreadable');
+		document.body.append(el);
+		Object.defineProperty(el, 'dataset', {
+			configurable: true,
+			get() {
+				throw new TypeError('dataset is not available on this element');
+			}
+		});
+		vi.useFakeTimers();
+		try {
+			expect(() =>
+				t.onDocPointerOver({ target: el, pointerType: 'mouse' } as unknown as PointerEvent)
+			).not.toThrow();
+			expect(() => t.onDocFocusIn({ target: el } as unknown as FocusEvent)).not.toThrow();
+			vi.advanceTimersByTime(1000);
+			expect(t.tip, 'and no tip is placed for a target with no readable label').toBe(null);
+			expect(el.getAttribute('aria-describedby'), 'nor is the describedby link attached').toBe(
+				null
+			);
+		} finally {
+			vi.useRealTimers();
+			el.remove();
+			t.destroy();
+		}
+
+		// The non-vacuity half: a readable `[data-tip]` target on the very same
+		// handler DOES place a tip, so the guard above cannot be satisfied by
+		// refusing every element with a `data-tip`.
+		const ok = createTooltipState();
+		const tipTarget = tipEl('Readable');
+		vi.useFakeTimers();
+		try {
+			ok.onDocPointerOver({ target: tipTarget, pointerType: 'mouse' } as unknown as PointerEvent);
+			vi.advanceTimersByTime(1000);
+			expect(ok.tip?.label).toBe('Readable');
+		} finally {
+			vi.useRealTimers();
+			tipTarget.remove();
+			ok.destroy();
+		}
 	});
 
 	it('refuses to show a tip after destroy', () => {

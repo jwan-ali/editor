@@ -833,21 +833,26 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
  * optional index straight through rather than duplicating this function's
  * caret-scoped branch. Each of those six opening with its own 7-line copy of
  * it is how the two drift.
+ *
+ * The two focus arguments are NUMBERS and nothing else. They took
+ * `number | ((idx: number) => number)`, and all eight callers pass a number or
+ * `undefined`, so the function arm was unreachable — a parameter no caller can
+ * fill is dead code, which `hasSpans`'s docstring states as this module's own
+ * rule. Removing it also removes the only way the band path could have computed
+ * a coordinate the caller never supplied.
  */
 function bandCommand(
 	editor: Editor,
 	index: number | undefined,
 	tableEl: HTMLTableElement | undefined,
-	focusRow: number | ((idx: number) => number) | undefined,
-	focusCol: number | ((idx: number) => number) | undefined,
+	focusRow: number | undefined,
+	focusCol: number | undefined,
 	run: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>
 ): boolean {
 	try {
 		if (typeof index === 'number' && tableEl) {
-			const r = typeof focusRow === 'function' ? focusRow(index) : focusRow;
-			const c = typeof focusCol === 'function' ? focusCol(index) : focusCol;
-			if (r === undefined || c === undefined) return false;
-			if (!focusCellAt(editor, r, c, tableEl)) return false;
+			if (focusRow === undefined || focusCol === undefined) return false;
+			if (!focusCellAt(editor, focusRow, focusCol, tableEl)) return false;
 			// Focus once (focusCellAt already focused): chain without a
 			// second focus so the caret isn't yanked twice.
 			return run(editor.chain()).run();
@@ -1000,46 +1005,63 @@ export function bandSideOf(id: string): TableBandSide | null {
 }
 
 /**
- * Whether the smart merge/split action can do anything right now: a
- * multi-cell CellSelection merges, a collapsed caret in a table splits.
- * A text selection inside a single cell is a no-op for both — the bubble
- * disables the action there instead of swallowing the click. Same probes
- * as `mergeOrSplit`, without touching the document.
+ * Which of the two actions the current selection supports: `'merge'` for a
+ * multi-cell `CellSelection`, `'split'` for a collapsed caret in a spanning
+ * cell, `null` for neither.
+ *
+ * ONE probe, shared by {@link mergeOrSplitEnabled} (which asks "is the button
+ * live") and {@link mergeOrSplit} (which asks "what does it dispatch"), because
+ * those two carried byte-identical copies of the same three questions —
+ * `isActive('table')`, the `$anchorCell`/`$headCell` comparison that only exists
+ * on a `CellSelection`, and the spanning-cell read — under a comment stating they
+ * "must match exactly". A comment is not a coupling, and `mergeOrSplit` then
+ * called `mergeOrSplitEnabled` anyway, so the enabled-ness question was answered
+ * three times per dispatch.
+ *
+ * The answers disagree only in the ORDER the checks run, and this fixes that
+ * order in one place: table first (a node probe would miss a nested table where
+ * `isActive` walks the ancestor chain), then the multi-cell selection — which is
+ * the only case that merges, and returns before the spanning-cell read — then a
+ * collapsed caret, then the cell's spans. `mergeCells` is feature-checked rather
+ * than imported: reading the `CellSelection` shape keeps this module free of
+ * `@tiptap/pm/tables`.
  */
-export function mergeOrSplitEnabled(editor: Editor): boolean {
-	if (!editor.isActive('table')) return false;
+function mergeOrSplitArm(editor: Editor): 'merge' | 'split' | null {
+	if (!editor.isActive('table')) return null;
 	const { selection } = editor.state;
 	const cellSelection = selection as unknown as { $anchorCell?: number; $headCell?: number };
 	if ('$anchorCell' in cellSelection && cellSelection.$anchorCell !== cellSelection.$headCell)
-		return true;
-	if (selection.from !== selection.to) return false;
+		return 'merge';
+	if (selection.from !== selection.to) return null;
 	const info = caretCellInfo(editor);
 	// Reached only with a collapsed caret, so a missing cell just means
-	// "not a splittable cell" — the old `from === to` here was a tautology
-	// (the guard above already returned when they differed).
-	if (!info) return false;
+	// "not a splittable cell" — the `from === to` test here used to be a
+	// tautology (the guard above already returned when they differed).
+	if (!info) return null;
 	// `info.cell` is the element `caretCellInfo` already resolved and
 	// index-matched — no second walk of the row to find it again.
 	const { colSpan, rowSpan } = info.cell;
-	return colSpan > 1 || rowSpan > 1;
+	return colSpan > 1 || rowSpan > 1 ? 'split' : null;
+}
+
+/**
+ * Whether the smart merge/split action can do anything right now: a
+ * multi-cell CellSelection merges, a collapsed caret in a table splits.
+ * A text selection inside a single cell is a no-op for both — the bubble
+ * disables the action there instead of swallowing the click.
+ *
+ * {@link mergeOrSplitArm} answers it, so the probe cannot drift from the dispatch
+ * (the pair is fenced by `table-handles.test.ts`, and this is the stronger
+ * reason it no longer can).
+ */
+export function mergeOrSplitEnabled(editor: Editor): boolean {
+	return mergeOrSplitArm(editor) !== null;
 }
 
 /** Merge if >1 cell selected, else split — the single smart action. */
 export function mergeOrSplit(editor: Editor): boolean {
-	// `isActive`, not a `node(1)` probe: a node probe only matches a table
-	// sitting directly under the doc and misses one nested inside a blockquote
-	// or any other wrapper, while `isActive` walks the whole ancestor chain.
-	if (!editor.isActive('table')) return false;
-	const { selection } = editor.state;
-	// Merge only on a multi-cell CellSelection (a text selection inside one
-	// cell is a confusing no-op for mergeCells — feature-check keeps this
-	// import-free, no @tiptap/pm/tables). The `$anchorCell !== $headCell`
-	// comparison must match `mergeOrSplitEnabled` exactly: a single-cell
-	// CellSelection is not mergeable, and dispatching on it would make the
-	// action fire from a button the probe reports as disabled.
-	const cellSelection = selection as unknown as { $anchorCell?: number; $headCell?: number };
-	if ('$anchorCell' in cellSelection && cellSelection.$anchorCell !== cellSelection.$headCell)
-		return focusedChain(editor).mergeCells().run();
-	if (selection.from !== selection.to || !mergeOrSplitEnabled(editor)) return false;
+	const arm = mergeOrSplitArm(editor);
+	if (arm === 'merge') return focusedChain(editor).mergeCells().run();
+	if (arm !== 'split') return false;
 	return focusedChain(editor).splitCell().run();
 }

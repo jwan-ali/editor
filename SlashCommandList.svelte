@@ -197,23 +197,37 @@
 
 <style>
 	.sc-pop {
-		/* The viewport gutter, read once. `--ed-viewport-margin` is the token and
-		   the `8px` fallback restates `VIEWPORT_MARGIN_PX` (placement.ts) —
-		   declaring it here and referencing it below keeps that ONE restatement
-		   instead of four. It matters that it is here: this is a Svelte-scoped
-		   stylesheet, so it sits outside both fences that police the token's
-		   other uses — `placement.test.ts` reads `tokens.css` and
-		   `media-queries.test.ts` reads `editor-floating.css` — and a hand-written
-		   four-literal list is exactly the kind of copy that rots unwatched.
-		   `placement.test.ts` reads this file too. */
-		--ed-sc-gutter: var(--ed-viewport-margin, 8px);
 		position: relative;
 		width: 16rem;
-		max-width: calc(100vw - (var(--ed-sc-gutter) * 2));
-		max-width: calc(100dvw - (var(--ed-sc-gutter) * 2));
-		max-height: 24rem;
-		max-height: min(24rem, calc(100vh - (var(--ed-sc-gutter) * 2)));
-		max-height: min(24rem, calc(100dvh - (var(--ed-sc-gutter) * 2)));
+		/* The viewport clamp is TWO declarations, one per axis, and each reads
+		   a token rather than composing one: `.sc-pop` is one of the four
+		   `tokens.css` roots, so `--ed-clamp` and `--ed-vh` are declared on
+		   this very element. Each holds `100vw`/`100vh` unconditionally and is
+		   redefined to `100dvw`/`100dvh` inside an `@supports` block, which is
+		   the only mechanism that works — see the long note on `--ed-clamp`.
+
+		   This block used to hand-write all six of these lines against a local
+		   `--ed-sc-gutter`, which bought nothing: the composed expression was
+		   byte-identical to the token's own value, so four of the six were a
+		   second spelling of a token declared on the same element — and the two
+		   `dvw`/`dvh` lines were not merely redundant but INERT on any engine
+		   without those units, because `var()` in the value defers the parse
+		   check to computed-value time, where the unknown unit resolves the
+		   whole declaration to `unset`. The popup then had no width or height
+		   guard at all. 		   The fallbacks restate the token values so a host that
+		   loads this component without `tokens.css` still gets both clamps —
+		   `placement.test.ts` fences every such fallback against what
+		   `tokens.css` declares.
+
+		   **The height axis's fallback was MISSING**, and the asymmetry is what
+		   let the guard vanish: the width axis carried one and the height axis
+		   did not, so a host loading the popup without `tokens.css` got a
+		   working width cap and NO height cap at all — `max-height` is a `max-`
+		   property, and an invalid value at computed-value time hands it back
+		   its initial (`none`). A ~45-row list then rendered at full height,
+		   off-screen, with the width clamp still in force. */
+		max-width: var(--ed-clamp, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
+		max-height: min(24rem, calc(var(--ed-vh, 100vh) - (var(--ed-viewport-margin, 8px) * 2)));
 		box-shadow: var(
 			--ed-shadow-pop,
 			0 10px 15px -3px rgb(0 0 0 / 0.1),
@@ -224,20 +238,14 @@
 		   the entrance animation are declared ONCE in `tokens.css`, paired with
 		   `.ed-panel` — this popup imports only tokens.css and cannot reuse the
 		   editor.css class, so restating the seven shared declarations
-		   here is duplication. `padding` and the viewport clamp stay local: they are the two that
-		   genuinely differ from the panel's. */
-	}
-	@media (pointer: coarse) {
-		.sc-item {
-			min-height: 2.5rem;
-			padding: 0.5rem;
-		}
+		   here is duplication. `padding` stays local: it is the one that
+		   genuinely differs from the panel's. */
 	}
 	.sc-item {
 		display: flex;
 		width: 100%;
 		align-items: center;
-		gap: 0.625rem;
+		gap: var(--ed-pad-md, 0.625rem);
 		border-radius: var(--ed-radius-md, 0.375rem);
 		padding: 0.375rem 0.5rem;
 		text-align: left;
@@ -274,6 +282,26 @@
 	.sc-item:focus-visible {
 		outline: var(--ed-ring-outline, 2px solid var(--ed-ring, #525252));
 		outline-offset: -2px;
+	}
+	/* Coarse pointers, and BELOW the base rule on purpose. This block used to
+	   sit above it, where it was inert: a media query adds no specificity, so
+	   `.sc-item` at (0,2,0) and this at (0,2,0) tie and the LATER rule wins —
+	   the base's `padding: 0.375rem 0.5rem` beat the coarse arm's `0.5rem`, and
+	   only `min-height` (which the base sets nothing for) ever applied. Every
+	   touch user got the desktop row padding, which is the one thing the block
+	   existed to change.
+
+	   It is placed after the base rule and its `:is-on`/`:focus-visible`/
+	   `aria-disabled` siblings for the same reason `editor-floating.css` puts
+	   the `.code-lang-opt` coarse arm after its base: this file's own "bare class
+	   wins ties by order" ladder only works if the override is last. `min-height`
+	   reads the shared touch target so it stays one number with the rest of the
+	   module's controls. */
+	@media (pointer: coarse) {
+		.sc-item {
+			min-height: var(--ed-target-touch);
+			padding: 0.5rem;
+		}
 	}
 	/* Spinner lives in tokens.css (.ed-spin, shared with the toolbar) — no
 	   local duplicate. */

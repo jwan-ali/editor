@@ -111,6 +111,55 @@ export function blankSourceComments(source: string): string {
 }
 
 /**
+ * Blank every `@media` block, keeping the text in place so line numbers and
+ * column offsets survive.
+ *
+ * ## Why it is here
+ *
+ * Two fences need the same answer to the same question — "does an
+ * UNCONDITIONAL rule style this?" — and they had two copies of the stripper.
+ * `components/a11y.test.ts` had one, and this file had none, so a second
+ * appeared in `media-queries.test.ts` when a fence there needed to read the
+ * BASE rules (the forced-colors block's own rules must not count as the base
+ * rule a toggle needs).
+ *
+ * That duplication is the module's recurring shape, and the reason this helper
+ * exists rather than a third private copy: two answers to one question, and
+ * the two can drift — one stripping `@media` and the other not, and the fence
+ * that strips more quietly covering less.
+ *
+ * ## Why it is a SCANNER and not a regex
+ *
+ * `@media` blocks NEST — `@media print { .a { @media (min-width: 40em) { … } } }`
+ * — and a regex cannot count braces. The scanner below tracks the depth, so a
+ * nested block is removed with its parent, and a block that is never closed
+ * does not swallow the rest of the file.
+ */
+export function stripMediaBlocks(css: string): string {
+	let out = '';
+	for (let i = 0; i < css.length;) {
+		if (css.startsWith('@media', i)) {
+			let depth = 0;
+			let j = css.indexOf('{', i);
+			if (j === -1) break;
+			for (; j < css.length; j++) {
+				if (css[j] === '{') depth++;
+				else if (css[j] === '}' && --depth === 0) break;
+			}
+			// The block's text is blanked, not deleted, so every offset after it
+			// is unchanged — which is what lets a fence report a LINE number
+			// against the original file.
+			out += css.slice(i, j + 1).replace(/[^\n]/g, ' ');
+			i = j + 1;
+			continue;
+		}
+		out += css[i];
+		i++;
+	}
+	return out;
+}
+
+/**
  * The ONE module walker, for the fences that read this module's own source.
  *
  * ## Why it is here and not in each fence

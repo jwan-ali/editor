@@ -148,6 +148,40 @@
 		return () => withEditor((editor) => (command(focusedChain(editor)) as ToolbarChain).run());
 	}
 
+	/**
+	 * The toolbar's ACTIONS, built ONCE per instance rather than per render.
+	 *
+	 * The thirteen `cmd((c) => c.undo())` calls were written in the TEMPLATE, so
+	 * every caret tick — the toolbar re-renders on each one — allocated the
+	 * inner arrow AND the closure `cmd` returns, for each of the thirteen. That
+	 * is twenty-six short-lived allocations per keystroke for a set of handlers
+	 * that never change.
+	 *
+	 * They are hoisted because they CAN be: `cmd` closes over `withEditor` and
+	 * `focusedChain`, both of which are stable for the instance's life. The
+	 * toolbar's own rules say the same about the other identities in this file —
+	 * `PanelShell`'s "an inline closure is a new identity on every render" note
+	 * and `toolbarKeys` being "a named function rather than an inline arrow" —
+	 * and this was the one place the rule did not reach.
+	 *
+	 * `aria-keyshortcuts` and the visible `kbd` chip read the same `SHORTCUTS`
+	 * table, so the two are one fact — and one memo answers both.
+	 */
+	const undoAction = cmd((c) => c.undo());
+	const redoAction = cmd((c) => c.redo());
+	const boldAction = cmd((c) => c.toggleBold());
+	const italicAction = cmd((c) => c.toggleItalic());
+	const strikeAction = cmd((c) => c.toggleStrike());
+	const codeAction = cmd((c) => c.toggleCode());
+	const quoteAction = cmd((c) => c.toggleBlockquote());
+	const codeBlockAction = cmd((c) => c.toggleCodeBlock());
+	const bulletListAction = cmd((c) => c.toggleBulletList());
+	const orderedListAction = cmd((c) => c.toggleOrderedList());
+	const taskListAction = cmd((c) => c.toggleTaskList());
+	const horizontalRuleAction = cmd((c) => c.setHorizontalRule());
+	const deleteAction = cmd((c) => c.deleteSelection());
+	const clearMarksAction = cmd((c) => c.unsetAllMarks().clearNodes());
+
 	// One label feeds all three of the Image button's attributes (tip,
 	// TipWrap `label`, `aria-label`). They were three copies of the same
 	// ternary in a 20-line block, and the string is announced, so a host
@@ -162,6 +196,21 @@
 	// change without a reload, and the toolbar re-renders on every caret
 	// move. Plain record (not Map): no reactivity is needed.
 	const labelCache: Record<string, string> = {};
+	/**
+	 * The `aria-keyshortcuts` values, cached the SAME way.
+	 *
+	 * `ariaShortcut` is the machine-readable TWIN of `kbShortcut` — the same
+	 * `SHORTCUTS` table, the same platform, one answer in display form and one
+	 * in machine form — and the display half was memoized while this half was
+	 * not. So fifteen shortcut-bearing controls each called it on every render,
+	 * and each call allocated three times over (`keys.map(…)`, the `[mod,
+	 * …parts]` array, and the `join`).
+	 *
+	 * The toolbar re-renders on every caret tick, so that is roughly seventy
+	 * short-lived allocations per keystroke for a value that cannot change
+	 * until the platform does.
+	 */
+	const ariaCache: Record<string, string> = {};
 	let cachedPlatformReady = false;
 	function memoShortcut(key: string, keys: readonly string[]): string {
 		// THIS editor's flag, not a page-level one: with the signal at module scope
@@ -169,6 +218,7 @@
 		const ready = toolbar.platformReady;
 		if (ready !== cachedPlatformReady) {
 			for (const cacheKey of Object.keys(labelCache)) delete labelCache[cacheKey];
+			for (const cacheKey of Object.keys(ariaCache)) delete ariaCache[cacheKey];
 			cachedPlatformReady = ready;
 		}
 		// NOT cached while the platform is unknown, and NOT answered here either:
@@ -181,11 +231,30 @@
 		if (!ready) return kbShortcut(keys);
 		return (labelCache[key] ??= kbShortcut(keys));
 	}
+	/**
+	 * The machine-readable twin, cached on the same terms.
+	 *
+	 * `ariaShortcut` reads the same platform flag `kbShortcut` does — the
+	 * `Meta` vs `Control` choice — so the SAME cache-invalidation applies, and
+	 * the two are cleared together above. A separate cache with its own
+	 * invalidation would be a second answer to "is the platform known yet".
+	 */
+	function memoAriaShortcut(key: string, keys: readonly string[]): string {
+		const ready = toolbar.platformReady;
+		if (!ready) return ariaShortcut(keys);
+		return (ariaCache[key] ??= ariaShortcut(keys));
+	}
 	type ShortcutId = keyof typeof SHORTCUTS;
 
 	/** The display label for a shortcut row, or null when the control has none. */
 	function shortcutLabel(id: ShortcutId | undefined): string | null {
 		return id ? memoShortcut(id, SHORTCUTS[id]) : null;
+	}
+
+	/** The `aria-keyshortcuts` value for a shortcut row, or null when the
+	 * control has none. */
+	function shortcutAria(id: ShortcutId | undefined): string | null {
+		return id ? memoAriaShortcut(id, SHORTCUTS[id]) : null;
 	}
 
 	// APG toolbar contract: arrows move among the buttons (every button stays
@@ -233,6 +302,35 @@
 		// HOST (non-null), so the composed fallback never ran and every arrow press
 		// landed first/last instead of advancing. One call, one rule.
 		roveButtonsFromEvent(root, ROVE_BUTTON_SELECTOR, e, dir);
+	}
+
+	/**
+	 * Horizontal scroller: a keyboard-focused trigger can hide under overflow —
+	 * keep it in view without scrolling the page.
+	 *
+	 * A named function, not an inline arrow, for the reason `PanelShell.svelte`
+	 * states for its own bindings and `ContextBubble.svelte` states for
+	 * `bubbleFocusIn`: an inline closure is a NEW IDENTITY on every render, and
+	 * this bar re-renders on every caret tick — so Svelte rewrapped the DOM
+	 * listener each time, on the one element whose whole job is to own listeners.
+	 * `toolbarKeys` immediately above is hoisted for exactly this.
+	 */
+	function toolbarScrollFocusedIntoView(e: FocusEvent) {
+		// The imported selector, not a literal copy: a change to TipWrap's class
+		// or tabindex would otherwise keep the arrow roving working while the
+		// scroll-into-view silently stopped matching — the two halves of one
+		// contract drifting, which this file refuses to allow everywhere else (one
+		// `SHORTCUTS` row feeds both the kbd chip and `aria-keyshortcuts`).
+		//
+		// It must include the TipWrap disabled proxy
+		// (`span.ed-tbc[tabindex="0"]`), not just buttons: disabled
+		// Undo/Redo/Remove-image are exactly the controls that overflow, and they
+		// are the ones Tab lands on.
+		const t = e.target as HTMLElement | null;
+		t?.closest?.(ROVE_BUTTON_SELECTOR)?.scrollIntoView?.({
+			inline: 'nearest',
+			block: 'nearest'
+		});
 	}
 </script>
 
@@ -309,7 +407,7 @@
 		{busy}
 		{iconContent}
 		icon={Icon}
-		ariaKeyShortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
+		ariaKeyShortcuts={shortcutAria(shortcut) ?? undefined}
 		onclick={action}
 	/>
 {/snippet}
@@ -368,7 +466,7 @@
 		{accessibleLabel}
 		{active}
 		class="ed-trig {extraClass}"
-		keyshortcuts={shortcut ? ariaShortcut(SHORTCUTS[shortcut]) : undefined}
+		keyshortcuts={shortcutAria(shortcut) ?? undefined}
 		dataKbd={shortcutLabel(shortcut)}
 	>
 		{@render children()}
@@ -390,24 +488,7 @@
 	tabindex="-1"
 	inert={!ready}
 	onkeydown={toolbarKeys}
-	onfocusin={(e) => {
-		// Horizontal scroller: a keyboard-focused trigger can hide under
-		// overflow — keep it in view without scrolling the page. The selector
-		// must include the TipWrap disabled proxy (`span.ed-tbc[tabindex="0"]`),
-		// not just buttons: disabled Undo/Redo/Remove-image are exactly the
-		// controls that overflow, and they are the ones Tab lands on.
-		const t = e.target as HTMLElement | null;
-		// The imported selector, not a literal copy: a change to TipWrap's
-		// class or tabindex would otherwise keep the arrow roving working
-		// while the scroll-into-view silently stopped matching — the two
-		// halves of one contract drifting, which this file refuses to allow
-		// everywhere else (one `SHORTCUTS` row feeds both the kbd chip and
-		// `aria-keyshortcuts`).
-		t?.closest?.(ROVE_BUTTON_SELECTOR)?.scrollIntoView?.({
-			inline: 'nearest',
-			block: 'nearest'
-		});
-	}}
+	onfocusin={toolbarScrollFocusedIntoView}
 >
 	{#snippet blockTypeChildren()}<toolbar.currentBlock.icon class="ed-ic" aria-hidden="true"
 		></toolbar.currentBlock.icon>{toolbar.currentBlock.label}<ChevronDown
@@ -428,7 +509,7 @@
 		label: 'Undo',
 		active: false,
 		disabled: !toolbar.tb.undo,
-		action: cmd((c) => c.undo()),
+		action: undoAction,
 		shortcut: 'UNDO'
 	})}
 	{@render toolButton({
@@ -436,7 +517,7 @@
 		label: 'Redo',
 		active: false,
 		disabled: !toolbar.tb.redo,
-		action: cmd((c) => c.redo()),
+		action: redoAction,
 		shortcut: 'REDO'
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
@@ -446,7 +527,6 @@
 		active: toolbar.tb.blockType !== 'paragraph',
 		children: blockTypeChildren,
 		extraClass: 'ed-trig--lbl',
-		shortcut: undefined,
 		accessibleLabel: `Block type: ${toolbar.currentBlock.label}`,
 		haspopup: ARIA_HASPOPUP(toolbar.blockTypeItems.length)
 	})}
@@ -455,7 +535,7 @@
 		label: 'Bold',
 		active: toolbar.tb.bold,
 		disabled: false,
-		action: cmd((c) => c.toggleBold()),
+		action: boldAction,
 		shortcut: 'BOLD',
 		toggle: true
 	})}
@@ -464,7 +544,7 @@
 		label: 'Italic',
 		active: toolbar.tb.italic,
 		disabled: false,
-		action: cmd((c) => c.toggleItalic()),
+		action: italicAction,
 		shortcut: 'ITALIC',
 		toggle: true
 	})}
@@ -473,7 +553,7 @@
 		label: 'Strikethrough',
 		active: toolbar.tb.strike,
 		disabled: false,
-		action: cmd((c) => c.toggleStrike()),
+		action: strikeAction,
 		shortcut: 'STRIKE',
 		toggle: true
 	})}
@@ -482,7 +562,7 @@
 		label: 'Inline code',
 		active: toolbar.tb.code,
 		disabled: false,
-		action: cmd((c) => c.toggleCode()),
+		action: codeAction,
 		shortcut: 'CODE',
 		toggle: true
 	})}
@@ -491,7 +571,6 @@
 		label: 'Text color',
 		active: toolbar.tb.color !== null,
 		children: textColorChildren,
-		shortcut: undefined,
 		accessibleLabel: toolbar.tb.color ? 'Text color (active)' : 'Text color'
 	})}
 	{@render toolDropdown({
@@ -499,7 +578,6 @@
 		label: 'Highlight',
 		active: toolbar.tb.highlight !== null,
 		children: highlightChildren,
-		shortcut: undefined,
 		accessibleLabel: toolbar.tb.highlight ? 'Highlight (active)' : 'Highlight'
 	})}
 	{@render toolDropdown({
@@ -516,7 +594,7 @@
 		label: 'Blockquote',
 		active: toolbar.tb.quote,
 		disabled: false,
-		action: cmd((c) => c.toggleBlockquote()),
+		action: quoteAction,
 		shortcut: 'QUOTE',
 		toggle: true
 	})}
@@ -525,7 +603,7 @@
 		label: 'Code block',
 		active: toolbar.tb.codeBlock,
 		disabled: false,
-		action: cmd((c) => c.toggleCodeBlock()),
+		action: codeBlockAction,
 		shortcut: 'CODE_BLOCK',
 		toggle: true
 	})}
@@ -536,7 +614,6 @@
 		active: toolbar.tb.align !== 'left',
 		children: alignChildren,
 		extraClass: 'ed-trig--lbl',
-		shortcut: undefined,
 		accessibleLabel: `Align text: ${toolbar.currentAlign.label}`,
 		haspopup: ARIA_HASPOPUP(toolbar.alignItems.length)
 	})}
@@ -546,7 +623,7 @@
 		label: 'Bullet list',
 		active: toolbar.tb.bulletList,
 		disabled: false,
-		action: cmd((c) => c.toggleBulletList()),
+		action: bulletListAction,
 		shortcut: 'BULLET',
 		toggle: true
 	})}
@@ -555,7 +632,7 @@
 		label: 'Numbered list',
 		active: toolbar.tb.orderedList,
 		disabled: false,
-		action: cmd((c) => c.toggleOrderedList()),
+		action: orderedListAction,
 		shortcut: 'ORDERED',
 		toggle: true
 	})}
@@ -564,7 +641,7 @@
 		label: 'Task list',
 		active: toolbar.tb.taskList,
 		disabled: false,
-		action: cmd((c) => c.toggleTaskList()),
+		action: taskListAction,
 		shortcut: 'TASK',
 		toggle: true
 	})}
@@ -584,7 +661,7 @@
 		label: 'Divider',
 		active: false,
 		disabled: false,
-		action: cmd((c) => c.setHorizontalRule()),
+		action: horizontalRuleAction,
 		shortcut: 'DIVIDER'
 	})}
 	<!-- Shared wrapper (see TipWrap) so the uploading state stays
@@ -616,7 +693,7 @@
 		label: 'Remove image',
 		active: false,
 		disabled: !toolbar.tb.image,
-		action: cmd((c) => c.deleteSelection())
+		action: deleteAction
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton({
@@ -624,7 +701,7 @@
 		label: 'Clear marks and nodes',
 		active: false,
 		disabled: false,
-		action: cmd((c) => c.unsetAllMarks().clearNodes())
+		action: clearMarksAction
 	})}
 	{@render toolDropdown({
 		name: 'find',

@@ -151,6 +151,27 @@
 	   which is why these needed names too. */
 	--ed-fs-xxs: 0.6875rem;
 	--ed-fs-xxxs: 0.625rem;
+	/* The THIRD sub-floor size, and the one the paragraph above did not know
+	   about. `.tbl-handle-dots` — the table handle's grip — sat at `0.5rem` as a
+	   bare literal, so the "two sizes below the scale floor" claim was one short
+	   of the truth, and a re-skin that moved the floor left this one behind with
+	   the rest.
+
+	   It is a GRIP, not text: three dots on a 1rem handle, and the size is
+	   chosen so the dots read as a texture rather than as characters. So it is
+	   named for what it is rather than folded into the `--ed-fs-*` scale — the
+	   scale is for text, and this is a mark on a control. */
+	--ed-fs-dots: 0.5rem;
+	/* The RELATIVE size step, and the only one in the module: `0.85em` is a
+	   fraction of the SURROUNDING text rather than an absolute size, which is
+	   the right choice for both of its uses — inline `<code>` inside a paragraph,
+	   and the URL suffix the print sheet appends after a link.
+
+	   It had two homes (one in `editor-prose.css`, one in `editor-floating.css`)
+	   and no name, so a re-skin that wanted to retune the inline-code size had
+	   two files to find and no token to move. The name says what it is rather
+	   than which element uses it, because there are two of those too. */
+	--ed-fs-inline: 0.85em;
 	--ed-lh-sm: 1rem;
 	--ed-fw-medium: 500;
 	--ed-gap: 0.375rem;
@@ -218,6 +239,14 @@
 	   `0.5rem` while the module already shipped a token and a class for the
 	   0.375rem beside it, so the pair read as a scale with a gap in it. */
 	--ed-gap-lg: 0.5rem;
+	/* And the step ABOVE that one, which is the shape the two comments above
+	   describe and did not finish: `0.625rem` was the next rung in the scale and
+	   had no token, so it sat as a bare literal at six padding/gap sites across
+	   three files while the module shipped three named steps and a hole where
+	   the fourth belonged. Padding steps off this token, not the gap steps —
+	   they are the same length and the same decision, and reading it as "the
+	   gap past `-lg`" is why the hole was invisible. */
+	--ed-pad-md: 0.625rem;
 	/* Single home for the value `VIEWPORT_MARGIN_PX` mirrors in
 	   placement.ts (pinned against it by placement.test.ts). Every viewport
 	   gutter in the module reads this rather than restating `1rem`, which also
@@ -231,12 +260,11 @@
 	   twin. Tokenizing the margin (above) and not the clamp composed from it left
 	   the expensive half duplicated.
 
-	   It said "twelve … twenty-four lines", which counted `.ed-panel`'s and
-	   `.ed-bubble`'s `max-height` pairs as well — those are `dvh`-based, cannot read
-	   a `vw` clamp token, and are governed by a different policy
-	   (`editor-floating.css:59/61` and `:566/567`). `docs/details/editor-styling.md`
-	   said "ten `vw`/`dvw` pairs", so the doc and this comment disagreed and the doc
-	   was right.
+It said "twelve … twenty-four lines", which counted `.ed-panel`'s and
+	   `.ed-bubble`'s `max-height` pairs as well — those are `dvh`-based, and used to
+	   be governed by a different policy. They no longer are: `--ed-vh` below gives
+	   the height axis the same treatment, so every viewport clamp in the module is
+	   now one token read.
 
 	   **ONE token per margin, and `@supports` is what makes the fallback real.**
 	   This used to be TWO per margin (`--ed-clamp-vw` + `--ed-clamp-dvw`) with
@@ -253,11 +281,17 @@
 	   contains an unsupported `dvw` makes the DECLARATION invalid at
 	   computed-value time, which resolves to `unset` → `initial` → `none`. So the
 	   un-enhanced browser dropped the clamp entirely rather than falling back to
-	   it. The un-tokenized `vh`/`dvh` pairs beside it (`editor-floating.css:59-61`)
-	   really do work, and the asymmetry is what gave the reading its plausibility:
-	   a BARE `calc(100dvh …)` is a parse-time error, so the declaration is dropped
-	   and the earlier one stands — which is a different mechanism from the one the
-	   tokens rely on, and the tokens do not get it.
+	   it.
+
+	   **This comment then named a false exemption, and it is the one this whole
+	   block existed to prevent.** It claimed the hand-written `vh`/`dvh` pairs
+	   beside it (`editor-floating.css` on `.ed-panel` and `.ed-bubble`, and
+	   `.sc-pop`'s scoped sheet) "really do work", on the grounds that a BARE
+	   `calc(100dvh …)` is a parse-time error. True — and irrelevant: every one of
+	   those four pairs contained a `var()`, which is exactly what defers the parse
+	   check to computed-value time. They had the defect the token rewrite fixed,
+	   in four places, for as long as the exemption stood. They now read
+	   `--ed-vh`, so the exemption is gone rather than argued.
 
 	   So the gate moves to where it can work. `--ed-clamp` holds `vw`
 	   unconditionally and is redefined to `dvw` inside `@supports` below, and a
@@ -266,6 +300,25 @@
 	   redefines both, and that no use site still spells the two-token pair. */
 	--ed-clamp: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
 	--ed-clamp-lg: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	/* The HEIGHT axis's `100vh`, which is the whole token — no margin, no
+	   `calc`. `--ed-clamp` had to be composed because it is a margin applied
+	   twice; a viewport height is a bare unit, so the use site supplies the rest
+	   of the expression and reads this for the `vh`/`dvh` half only:
+
+	     max-height: calc(var(--ed-vh) - var(--ed-header-h, 0px) - …);
+
+	   It exists because the height clamps did NOT come for free with the width
+	   tokens. They were the hand-written `vh`→`dvh` pairs this block's comment
+	   above claimed were exempt, and the exemption was the reason they kept the
+	   defect: both halves contained a `var()`, so the `dvh` half was chosen by
+	   the cascade and then failed at computed-value time to `unset` → `initial`
+	   → `none`. The editor's scroll clamp, the panel's, the bubble's and the
+	   slash popup's all silently vanished on exactly the browsers the
+	   progressive-enhancement pair existed to protect.
+
+	   So a height use site must NEVER spell the pair. One `--ed-vh`, one
+	   `@supports (height: 1dvh)` block, one declaration per site. */
+	--ed-vh: 100vh;
 	/* Stacking order — single home (placement.ts documents the same scale
 	   for JS-positioned surfaces): toolbar 20 < table preview 40
 	   < bubble/slash 50 < handles 60 < panels 70 < tooltip 90. */
@@ -373,6 +426,40 @@
 	.code-lang-menu[data-ed-theme='dark'] {
 		--ed-clamp: calc(100dvw - (var(--ed-viewport-margin, 8px) * 2));
 		--ed-clamp-lg: calc(100dvw - (var(--ed-viewport-margin-lg, 16px) * 2));
+	}
+}
+
+/* The height axis's twin, and a SEPARATE query rather than an `and` with the
+   width one above: `dvw` and `dvh` shipped together in every engine that has
+   either, but nothing guarantees it, and one query per unit means an engine
+   that gained only one gets only that one. Same four roots for the same
+   reason — the floating surfaces float at document level, so a token declared
+   on one root set and not the other leaves the portalled popup behind.
+
+   `media-queries.test.ts` asserts this block redefines `--ed-vh`, and that no
+   stylesheet or component spells a hand-written `vh`/`dvh` pair — the second
+   half is the fence that matters, because the pair is what the comment above
+   wrongly called safe for as long as the defect was live. */
+@supports (height: 1dvh) {
+	.tiptap-wrap,
+	.sc-portal,
+	.sc-pop,
+	.code-lang-menu {
+		--ed-vh: 100dvh;
+	}
+	.dark .tiptap-wrap,
+	.dark .sc-pop,
+	.dark .code-lang-menu,
+	.dark .sc-portal,
+	[data-ed-theme='dark'] .tiptap-wrap,
+	[data-ed-theme='dark'] .sc-pop,
+	[data-ed-theme='dark'] .code-lang-menu,
+	[data-ed-theme='dark'] .sc-portal,
+	.tiptap-wrap[data-ed-theme='dark'],
+	.sc-pop[data-ed-theme='dark'],
+	.sc-portal[data-ed-theme='dark'],
+	.code-lang-menu[data-ed-theme='dark'] {
+		--ed-vh: 100dvh;
 	}
 }
 
@@ -583,10 +670,11 @@
    rule below gives every other popover — while the reduced-motion block
    further down still listed `.ed-bubble` and neutralised an
    `animation-duration` it never had. It is a member now, and the two rules
-   that are genuinely per-surface stay with their surfaces: the viewport clamp
-   (the panel and the bubble use `--ed-viewport-margin`, the popup its own
-   `--ed-sc-gutter`) and the padding (`0.5rem` / `0.5rem` / the popup's tighter
-   `0.25rem`).
+   that are genuinely per-surface stay with their surfaces: the `max-height`
+   ceiling (the panel and the bubble fill the viewport, the popup stops at
+   24rem) and the padding (`0.5rem` / `0.5rem` / the popup's tighter
+   `0.25rem`). The width and height CLAMPS are not in this list — they are
+   `--ed-clamp` and `--ed-vh`, read by all three surfaces.
 
    The fallbacks move with the declarations, and they are load-bearing: a ported
    host that loads the popup without tokens.css gets them. `placement.test.ts`
@@ -610,8 +698,16 @@
 /* Reduced motion: neutralize the module's transitions and entrance
    animations (skeleton pulse, tooltip entrance, hover fades). Lives here —
    not editor.css — so the slash popup, which imports only tokens.css, is
-   covered too. Durations collapse instead of `none` so `transitionend` /
-   `animationend` listeners (none today, cheap insurance) still fire. */
+   covered too.
+
+   Durations collapse instead of `none` so `transitionend` fires, which the
+   two INFINITE animations below are the reason to keep saying: the blanket
+   rule sets a DURATION, and a duration is meaningless without an iteration
+   count — so for an `infinite` animation `0.01ms` is not a fade, it is
+   thousands of passes per second. Both infinite cases are therefore opted out
+   by name below, and both `!important` because an important declaration beats
+   a more specific non-important one, so without the flag the blanket rule
+   would win over `none` on specificity alone. */
 @media (prefers-reduced-motion: reduce) {
 	.tiptap-wrap *,
 	.sc-pop,
@@ -640,6 +736,22 @@
 	   blanket `*` — and among two important declarations specificity decides,
 	   which is why `.ed-spin` is named rather than left to `*`. */
 	.tiptap-wrap .ed-skel-bar {
+		animation: none !important;
+	}
+	/* The third infinite animation, and the one the blanket rule was actively
+	   harmful to. The indeterminate upload bar runs an `infinite` sheen to say
+	   "working, progress not measurable" — the `FormData` body gives `total` as
+	   0, so a determinate percentage would read as stalled. Collapsing its
+	   duration to 0.01ms does not stop it; it strobes, which is the one thing
+	   `prefers-reduced-motion` is asking the browser not to do to someone.
+
+	   Stopped outright rather than slowed, because the bar still reads as
+	   progress with its static 40% width and the spinner beside it is slowed
+	   rather than stopped — so the affordance survives. `animation: none` fires
+	   no events, which the comment above weighs and accepts for the skeleton
+	   (decorative); here there is no listener to lose either. */
+	.tiptap-wrap .ed-imgbar-fill,
+	.tiptap-wrap .ed-imgbar--indeterminate .ed-imgbar-fill {
 		animation: none !important;
 	}
 	.tiptap-wrap .ed-spin,

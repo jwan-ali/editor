@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
 	import type { ContextMenuAction } from '../editor-menus';
+	import { isSafeHref } from '../link-url';
 	import TipWrap from './TipWrap.svelte';
 
 	/**
@@ -8,9 +9,10 @@
 	 *
 	 * It was a `{#snippet}` inside `ContextBubble.svelte` — 60 lines in an
 	 * already-830-line file — and it was extractable without inventing a single
-	 * new decision, because all four things it needs were already members of the
-	 * parent: `safeLiveHref`, `actions`, `isActionDisabled` and `copiedFor` for
-	 * the answers, `runBubbleAction` for the one verb. What stayed behind is the
+	 * new decision, because everything it needs was already a member of the
+	 * parent: `actions`, `isActionDisabled` and `copiedFor` for the answers,
+	 * `runBubbleAction` for the one verb. (The parent's `safeLiveHref` did NOT
+	 * survive the move, and `safe` below says why.) What stayed behind is the
 	 * parent's job alone: resolving the editor and building `actions`.
 	 *
 	 * Two policies travel with the markup, and both are the reason this is a
@@ -28,20 +30,29 @@
 	 */
 	let {
 		href,
-		/** Whether `href` may be opened at all — the parent's `safeLiveHref`. */
-		safe,
 		actions,
 		/** The parent's disabled predicate, so the button's `disabled` and the
 		 * click guard cannot disagree about the same action. */
 		disabled,
+		/** The parent's REASON predicate — why the action is unavailable.
+		 *
+		 * A prop rather than a local literal, because the bubble's ACTION ROW
+		 * renders the same reason for the same action, and two sentences for one
+		 * fact is how they drift. The card was the surface that had the split
+		 * (name vs reason); the row had no channel for it at all, and a disabled
+		 * `Open` on an unsafe href announced *"Open, unavailable"* with no
+		 * explanation while the card beside it said exactly why.
+		 */
+		disabledReason,
 		/** The parent's copy-flash predicate for a given action id. */
 		copied,
 		onaction
 	}: {
 		href: string;
-		safe: boolean;
 		actions: readonly Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>[];
 		disabled: (id: string) => boolean;
+		/** The reason the action is unavailable, or `null` for a live one. */
+		disabledReason: (id: string) => string | null;
 		copied: (id: string) => boolean;
 		/** The full action, not a narrowed copy: this callback feeds `ContextBubble`'s
 		 * dispatch, and narrowing here dropped `icon` from a parameter whose only job
@@ -49,6 +60,24 @@
 		 */
 		onaction: (action: ContextMenuAction) => void;
 	} = $props();
+
+	/**
+	 * Whether `href` may be opened — DERIVED, and that is the whole point.
+	 *
+	 * It was a `safe` prop beside the `href` it is a pure function of, with the
+	 * parent's answer passed in: two props that must agree, where nothing checked
+	 * that they did, and the disagreement is an anchor with an arbitrary scheme
+	 * (`href="javascript:…"`). A caller that computed `safe` from a frame earlier
+	 * than the `href` it rendered beside it renders the unsafe anchor with nothing
+	 * to notice.
+	 *
+	 * `isSafeHref` is imported rather than passed because the module already owns
+	 * exactly one answer to "may this URL be opened" — `editor-menus.ts`'s `run`
+	 * and `bubble-actions.ts`'s `disabled` read the same function, so a card that
+	 * asked its parent instead could be told something the dispatch does not agree
+	 * with. Making the unsafe combination UNREPRESENTABLE beats agreeing harder.
+	 */
+	const safe = $derived(isSafeHref(href));
 </script>
 
 <!-- Preview card: the URL first (the information you hover for), then labeled
@@ -80,7 +109,7 @@
 			     Same predicate as the click guard below, so the attribute and the
 			     guard cannot disagree. -->
 			{@const actionDisabled = disabled(action.id)}
-			{@const cardTip = actionDisabled ? 'Unsafe link — not opened' : action.label}
+			{@const cardTip = disabledReason(action.id) ?? action.label}
 			<TipWrap tip={cardTip} disabled={actionDisabled} label={action.label}>
 				<button
 					type="button"

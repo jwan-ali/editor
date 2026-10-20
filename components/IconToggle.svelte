@@ -63,7 +63,7 @@
 	 * It is deliberately NOT widened to absorb every `TipWrap`-wrapped button in
 	 * the module: a component that takes eleven optional props to cover six call
 	 * sites is the "component with eleven boolean props" trap `BubbleShell`
-	 * documents. The boundary is `onkeydown` and a bespoke `class`, not "has a
+	 * documents. The boundary is a bespoke `class` and per-row data, not "has a
 	 * text child".
 	 *
 	 * This paragraph used to exclude "the sites that carry a TEXT CHILD and no
@@ -80,6 +80,28 @@
 	 * per-action `disabled(action.id)` predicate and the `copied(action.id)` flash
 	 * glyph INSIDE the button, which is per-row data this component has no channel
 	 * for.
+	 *
+	 * **And `BubbleButton` is not a merge candidate, which was audited and
+	 * refused.** Eight of its eleven props overlap this one's, and the argument
+	 * for collapsing the two is the one this module keeps making correctly: "a
+	 * rule stated once and IMPLEMENTED twice drifts". It was measured against the
+	 * four axes they differ on, and all four are load-bearing rather than
+	 * incidental — `BubbleButton` renders NO `TipWrap` wrapper (its `TableHandles`
+	 * caller must not have one, and `.ed-tbc` is an inline-flex box between the
+	 * bubble's row and the button), it carries `class:ed-danger` from the action
+	 * registry, it falls back to `action.icon` and then a caller-supplied
+	 * `fallbackIcon`, and it owns its tooltip through `data-tip` instead of a
+	 * wrapper. Absorbing them means four more props AND a `wrapper?: boolean`
+	 * escape hatch — the "component with eleven boolean props" trap this very
+	 * paragraph rejects, in the component it is written in.
+	 *
+	 * What the duplication actually risks is DRIFT in the `aria-pressed` /
+	 * `class:is-on` pairing, and `a11y.test.ts` already fences that: its
+	 * PROPAGATOR set is DERIVED from the source rather than typed out, so both
+	 * components are covered for free and a third would be too. The cost is
+	 * ~110 lines of near-identical markup, which is a real but bounded price for
+	 * two components that each do one thing, and the refusal is recorded here
+	 * because a reader who finds the two will ask.
 	 */
 	let {
 		/** The button's own class, which owns its size and hover treatment. */
@@ -92,6 +114,50 @@
 		kbd = null,
 		/** `undefined` means "not a toggle": no `aria-pressed`, no `is-on`. */
 		pressed = undefined,
+		/**
+		 * A DISCLOSURE's state: `aria-expanded` instead of `aria-pressed`, and the
+		 * same `is-on` class the pressed toggle gets, so the pixel state and the
+		 * promise cannot disagree.
+		 *
+		 * `aria-pressed` says "this is one of two buttons and it is currently the
+		 * one pressed"; `aria-expanded` says "this shows and hides the region I
+		 * name". A fold is the second thing — the find bar's replace row is not the
+		 * pressed member of a set, it is a panel — and announced as the first it is
+		 * announced as something the reader cannot navigate to. Supplying this
+		 * therefore SUPPRESSES `aria-pressed` entirely rather than adding a second
+		 * state attribute, because a control carrying both is a control whose
+		 * "is it on?" question has two answers.
+		 *
+		 * `undefined` (the default) keeps the toggle contract byte for byte, which
+		 * is what the three real toggles rely on.
+		 *
+		 * Not mirrored onto the disabled PROXY — `TipWrap` mirrors `pressed` only,
+		 * and this component will not claim a pairing it does not render. So a
+		 * disclosure must not disable its trigger; nothing does.
+		 *
+		 * **Which is why `pressed` is NOT forwarded to the proxy when `expanded`
+		 * is set.** It used to be forwarded unconditionally, and `TipWrap`
+		 * renders `aria-pressed={disabled ? pressed : undefined}` — so a
+		 * disclosure that was ALSO disabled would put `aria-pressed="true"` on
+		 * the proxy while the button beside it announced `aria-expanded`.
+		 * Two answers to "is it on?" from one control.
+		 *
+		 * No shipped caller passes both props, so the contradiction is latent
+		 * rather than live — but it is REACHABLE, and the fix is one expression
+		 * below. A disclosure is not a toggle, so its proxy announces
+		 * `aria-expanded` and never `aria-pressed`.
+		 */
+		expanded = undefined,
+		/**
+		 * `aria-controls`: the id of the region this disclosure owns.
+		 *
+		 * A parameter rather than something inferred, because the id is the CALLER's
+		 * to allocate (each surface's `createFormIds`, so two editors on one page
+		 * cannot collide) and because `aria-expanded` without it promises a region
+		 * the reader has no way to reach — the pairing is the pattern, and half of
+		 * it is worse than none.
+		 */
+		ariaControls = undefined,
 		/** Disabled — the button leaves the tab order and the proxy takes over. */
 		disabled = false,
 		/**
@@ -151,6 +217,10 @@
 		tip?: string | null;
 		kbd?: string | null;
 		pressed?: boolean;
+		/** A disclosure's state — `aria-expanded` instead of `aria-pressed`. */
+		expanded?: boolean;
+		/** `aria-controls`: the region this disclosure owns. */
+		ariaControls?: string | undefined;
 		disabled?: boolean;
 		reason?: string | null;
 		icon?: Component;
@@ -160,29 +230,53 @@
 		iconClass?: string;
 		onclick: () => void;
 		/**
-		 * Forwarded to the inner button.
+		 * Forwarded to the inner button, for a control that needs a KEY the button
+		 * cannot be relied on to answer itself — `ImageForm`'s Cancel, where Escape
+		 * has to close the FORM and nothing else. Escape on a control inside a
+		 * bubble otherwise reaches the BUBBLE's own keydown, whose `isTypingTarget`
+		 * guard does not cover a button, so one press dismissed the form AND
+		 * reclaimed the caret. `FormShell`'s `actions` docstring calls that handler
+		 * load-bearing, and this is the prop it needed to reach a `TipWrap`-wrapped
+		 * button through.
 		 *
-		 * Exists for `FindPanel`'s Replace / Replace all, which are the module's
-		 * only text-child buttons with a load-bearing key handler: Enter inside the
-		 * REPLACE FIELD is a replace, and `findInputKeys` handles it — but the
-		 * button has to carry it too, or focusing the button and pressing Enter
-		 * fires a `click` with no `preventDefault` to keep the field's handler out
-		 * of it.
+		 * **Escape, not Enter.** Enter's activation of a `<button>` is the DEFAULT
+		 * ACTION of the keydown, so a handler that cancelled it cancels the click:
+		 * `findInputKeys`' Replace button carried `if (e.key === 'Enter')
+		 * e.preventDefault()` — justified by keeping the replace FIELD's handler
+		 * "out of it", except that the field is a SIBLING and could never have seen
+		 * the keydown — and `find.replaceCurrent()` could not run from the keyboard
+		 * on the one control whose tooltip advertises `Enter`. A caller that wants
+		 * Enter to do nothing takes the button out of the tab order (`disabled`),
+		 * which is a different, inspectable thing than swallowing a keystroke.
 		 */
 		onkeydown?: (e: KeyboardEvent) => void;
 	} = $props();
 
 	const tipText = $derived(reason ?? tip ?? label);
+	/**
+	 * The state the PROXY mirrors.
+	 *
+	 * A disclosure is not a toggle, so its proxy must not carry `aria-pressed`
+	 * — the button announces `aria-expanded`, and a proxy announcing "pressed"
+	 * beside it is a control with two answers to "is it on?".
+	 *
+	 * `undefined` when `expanded` is set, which is exactly what `TipWrap`
+	 * renders as "no `aria-pressed` attribute" — the same expression the
+	 * button's own `aria-pressed` uses, so the two halves cannot disagree.
+	 */
+	const proxyPressed = $derived(expanded === undefined ? pressed : undefined);
 </script>
 
-<TipWrap tip={tipText} {kbd} {disabled} {label} {pressed} {busy}>
+<TipWrap tip={tipText} {kbd} {disabled} {label} pressed={proxyPressed} {busy}>
 	<button
 		type="button"
 		class={className}
-		class:is-on={pressed === true}
+		class:is-on={expanded !== undefined ? expanded : pressed === true}
 		{disabled}
 		aria-label={label}
-		aria-pressed={pressed}
+		aria-pressed={expanded === undefined ? pressed : undefined}
+		aria-expanded={expanded}
+		aria-controls={ariaControls}
 		aria-keyshortcuts={ariaKeyShortcuts}
 		{onclick}
 		{onkeydown}

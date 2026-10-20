@@ -121,7 +121,7 @@
 		'Courier New',
 		monospace
 	);
-	font-size: 0.85em;
+	font-size: var(--ed-fs-inline);
 }
 .tiptap-wrap .tiptap pre {
 	background: var(--ed-muted-bg);

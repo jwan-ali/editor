@@ -28,18 +28,31 @@
 	 *
 	 * ## `srOnly`
 	 *
-	 * A region can be VISIBLE and still live: the find bar's `.ed-count` and the
-	 * slash popup's `.sc-live` both announce a visible counter, and both have to
-	 * hand-write `aria-live="polite" aria-atomic="true"` because `ed-sr-only` was
-	 * unconditional here. Those two copies sat OUTSIDE the `a11y.test.ts` class
-	 * fence this component's whole argument rests on — the fence covers the class
-	 * a shared component emits, so a hand-written sibling escapes it entirely.
+	 * A caller can have a region that is ON SCREEN and still live — the find bar's
+	 * `.ed-count` and the slash popup's `.sc-live` — and it still belongs here
+	 * rather than being spelled at the call site: both of them USED to hand-write
+	 * `aria-live="polite" aria-atomic="true"`, and those copies sat OUTSIDE the
+	 * `a11y.test.ts` class fence this component's whole argument rests on — the
+	 * fence covers the class a shared component emits, so a hand-written sibling
+	 * escapes it entirely.
 	 *
 	 * `srOnly = false` is how a caller says "same region, but it is on screen",
 	 * which keeps the rule one implementation. It is a boolean rather than a
 	 * `className` composition because `ed-sr-only` is a VISUAL contract (the
 	 * clip-rect technique) and a caller must not be able to drop it by editing a
 	 * class string.
+	 *
+	 * **`srOnly={false}` MEANS "not hidden by this component", and that is NOT
+	 * the same claim as "visible".** The only caller that uses it — the slash
+	 * popup's `.sc-live` — is hidden by a stylesheet selector on its PARENT
+	 * WRAPPER (`.sc-pop-wrap .sc-live` in `tokens.css`), so the region stays a
+	 * keystroke-announcing live region while reading as visually hidden. That
+	 * coupling is fragile and LOAD-BEARING: `tokens.css` says outright that anyone
+	 * "simplifying" the selector to a bare `.sc-live` would silently un-hide a
+	 * region that announces every keystroke of the slash query, and this prop is
+	 * half of that hazard — a caller who passes `srOnly={false}` to mean "visible"
+	 * gets a region that announces on every keystroke with nothing on screen to
+	 * show for it. Ask what hides it before passing `false`.
 	 */
 	let {
 		message = '',
@@ -50,7 +63,8 @@
 		message?: string;
 		/** Extra classes beside `ed-sr-only`. `ed-count` is the one caller. */
 		class?: string;
-		/** `false` for a region whose text is visible (the find counter). */
+		/** `false` for a region this component does NOT hide — the find counter.
+		 * Not a promise that it is visible; see the `srOnly` section above. */
 		srOnly?: boolean;
 	} = $props();
 </script>

@@ -5,6 +5,10 @@ import {
 	IMAGE_COMMAND_TITLE,
 	MAX_IMAGE_BYTES,
 	MAX_IMAGE_MB,
+	PALETTE_IDS,
+	PLAIN_TEXT_INPUT_ATTRS,
+	PROSE_INPUT_ATTRS,
+	SAFE_PROTOCOLS,
 	TEXT_COLORS,
 	imageTooLargeMessage,
 	imagesInsertedMessage
@@ -28,6 +32,50 @@ describe('palette ramp invariant', () => {
 		// error — this pins the runtime shape instead (no extras, no gaps).
 		const hexes = new Set([...TEXT_COLORS, ...HIGHLIGHT_COLORS]);
 		expect(new Set(Object.keys(COLOR_NAMES))).toEqual(hexes);
+	});
+});
+
+/**
+ * Every VOCABULARY list is frozen, not merely `as const`.
+ *
+ * `as const` is a compile-time claim: at runtime the array is ordinary, so
+ * `(PALETTE_IDS as string[]).push('evil')` succeeded and BOTH runtime gates that
+ * read the tuple as DATA — `editor-menus.ts#registerContextAction` and
+ * `state/panel.svelte.ts#isPaletteMenu` — accepted the fifth id. The type-level
+ * fence that makes an unknown palette a compile error was bypassed at runtime by
+ * the very cast `as const` invites, and `PALETTE_IDS` was the one vocabulary in
+ * this module without the `Object.freeze` its seven siblings already had.
+ *
+ * Pinned as a CLASS rather than as the one list that was missing it, so the next
+ * vocabulary added here is caught the day it is written.
+ */
+describe('vocabulary lists are frozen at runtime', () => {
+	const VOCABULARIES = {
+		SAFE_PROTOCOLS,
+		TEXT_COLORS,
+		HIGHLIGHT_COLORS,
+		COLOR_NAMES,
+		PALETTE_IDS,
+		PLAIN_TEXT_INPUT_ATTRS,
+		PROSE_INPUT_ATTRS
+	};
+
+	for (const [name, value] of Object.entries(VOCABULARIES)) {
+		it(`${name} is frozen`, () => {
+			expect(Object.isFrozen(value), name).toBe(true);
+		});
+	}
+
+	it('PALETTE_IDS refuses a push, and is the non-empty list both gates read', () => {
+		// `as unknown as string[]` because the readonly tuple is deliberately not
+		// assignable to a mutable array — the cast a host performs to reach the
+		// runtime bug.
+		expect(() => (PALETTE_IDS as unknown as string[]).push('evil')).toThrow(TypeError);
+		// Non-vacuity on both sides: the throw must come from a list that still
+		// holds its four ids, and the read is the one both gates actually do.
+		expect([...PALETTE_IDS]).toEqual(['color', 'highlight', 'ctxColor', 'ctxHighlight']);
+		expect((PALETTE_IDS as readonly string[]).includes('ctxHighlight')).toBe(true);
+		expect(PALETTE_IDS).not.toContain('evil');
 	});
 });
 

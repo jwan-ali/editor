@@ -655,7 +655,18 @@ export async function uploadAndInsertImage(
 	// the host bandwidth, storage and quota.
 	const refused = uploadRefusalFor(file);
 	if (refused) {
-		onError(refused);
+		// Through the SAME guarded call every other error path below uses.
+		// `onError` is a HOST callback — third-party code by definition — and a
+		// host handler that throws must not take down the editor: this
+		// function's own contract is that a failing upload never escapes as an
+		// unhandled rejection.
+		//
+		// The refusal path was the one that called `onError` raw, so a host
+		// handler that threw rejected `uploadAndInsertImage` — the exact
+		// failure the guarded path exists to prevent, on the one path where
+		// the failure is most likely (an oversized file is the easiest thing
+		// for a host to mishandle).
+		callHostCallback('image upload error handler', () => onError(refused));
 		return false;
 	}
 	let insertAt: number | null = null;

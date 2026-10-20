@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { createUploadState } from './upload.svelte';
 import { IMAGE_STATUS_MS, UPLOAD_CANCELLED_MESSAGE } from '../constants';
 import { acquireUploadLock, releaseUploadLock } from '../upload-lock';
+import { blankSourceComments } from '../fence-blank';
 
 // The upload UI state extracted from Editor.svelte: status line + spinner +
 // picker flow. The editor/upload/picker-mount are injected, so this drives
@@ -156,6 +157,58 @@ describe('upload state', () => {
 		expect(state.imageUploading).toBe(false);
 	});
 
+	it('every async entry point hands its promise to fireAndForget', () => {
+		// `pickImage` was the last of the three without the wrapper, and nothing
+		// failed: it is exported and wired BARE (`Editor.svelte` passes it to
+		// `Toolbar` as `() => void`), so its promise had no handler at all and a
+		// `throw` added anywhere in its `try` would have surfaced as an unhandled
+		// rejection with no status row and no breadcrumb — the exact failure
+		// `retryUpload`'s own comment says the wrapper exists to prevent on the
+		// identical call. Two of three guarded is not a decision; it is the state
+		// the next author reads as one.
+		//
+		// A SHAPE fence over the module's own source, because the failure is
+		// invisible from the outside: `uploadAndInsertImage` swallows its own
+		// failures, so no behavioural test can tell a wrapped call from an
+		// unwrapped one while both work. Derived from the call the sites actually
+		// make — the module's own async verbs — rather than from a list of the
+		// three function names, so a fourth entry point is covered for free.
+		//
+		// The module's OWN reader, `blankSourceComments`, not a hand-rolled
+		// strip. This file contains `pickImageFile('image/*', …)` — a string
+		// literal with a slash-star in it — and a naive `/\*…\*/` pairs that `/*`
+		// with the first real `*/` fifty lines later, blanking every call site
+		// between them. That is not hypothetical: the first version of this fence
+		// did exactly that, found zero bare calls, and reported a clean file for a
+		// file whose very first call site had been deleted from the string it
+		// read. `fence-blank.ts` exists because six fences once each got this
+		// wrong independently; this is the seventh not getting it wrong.
+		const src = blankSourceComments(
+			readFileSync(resolve(process.cwd(), 'src/lib/editor/state/upload.svelte.ts'), 'utf8')
+		);
+		// A call is HANDLED if something takes its promise: `await`, `return`,
+		// `yield`, or `fireAndForget`. Everything else is dropped on the floor.
+		// Declarations are not calls.
+		const HANDLED = /(?:await|return|yield|fireAndForget\s*\(\s*)$/;
+		const bare = [
+			...src.matchAll(/(uploadAndInsert|uploadAndInsertFiles|uploadAndInsertImage)\s*\(/g)
+		]
+			.map((m) => ({
+				name: m[1],
+				before: src.slice(Math.max(0, m.index - 60), m.index),
+				text: src.slice(m.index, m.index + 40)
+			}))
+			.filter((m) => !/\bfunction\s*$/.test(m.before.replace(/\n/g, ' ')))
+			.filter((m) => !HANDLED.test(m.before.replace(/\s+$/, '')))
+			.map((m) => m.text);
+		expect(bare, 'every async upload call is awaited, returned, or fire-and-forgotten').toEqual([]);
+		// Non-vacuity: the reader found call sites and recognised the wrapper, or
+		// "no bare call" would also be true of a file that had stopped calling
+		// anything.
+		expect(src).toContain('fireAndForget(');
+		expect(src, 'the reader saw call sites').toMatch(/uploadAndInsert\w*\s*\(/);
+	});
+
 	it('keeps the spinner active while a picked file uploads', async () => {
 		let resolveUpload: (result: { url: string }) => void = () => {};
 		const editor = {
@@ -170,7 +223,7 @@ describe('upload state', () => {
 				})
 		});
 		const file = new File([new Uint8Array(1)], 'picked.png', { type: 'image/png' });
-		const pending = state.pickImage();
+		void state.pickImage();
 		const input = document.body.querySelector('input[type="file"]');
 		expect(input).not.toBeNull();
 		Object.defineProperty(input!, 'files', { configurable: true, value: [file] });
@@ -179,8 +232,18 @@ describe('upload state', () => {
 		await Promise.resolve();
 		expect(state.imageUploading).toBe(true);
 		resolveUpload({ url: '/uploads/picked.png' });
-		await pending;
-		expect(state.imageUploading).toBe(false);
+		// Flush the microtask queue rather than `await pending`.
+		//
+		// `pickImage` hands its upload to `fireAndForget` — the wrapper its two
+		// siblings already used — so the promise it returns settles when the PICK
+		// settles, not when the upload does. `await pending` was reaching through
+		// that wrapper to learn an upload had finished, which is a fact about the
+		// caller's sequencing rather than about the store, and it passed for the
+		// wrong reason: it would still have passed had the wrapper silently
+		// dropped the upload entirely. The observable is `imageUploading`, so that
+		// is what the flush waits for.
+		await vi.advanceTimersByTimeAsync(0);
+		expect(state.imageUploading, 'the upload settled').toBe(false);
 	});
 
 	it('showImageStatus after destroy is ignored (no post-teardown re-arm)', async () => {

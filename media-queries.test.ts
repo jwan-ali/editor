@@ -37,8 +37,9 @@
  * delete the test. That is the whole point of writing it down.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { stripMediaBlocks } from './fence-blank';
 
 const EDITOR_DIR = resolve(process.cwd(), 'src/lib/editor');
 const FLOATING = readFileSync(`${EDITOR_DIR}/editor-floating.css`, 'utf8');
@@ -64,6 +65,118 @@ function mediaBlock(query: string, source: string = FLOATING): string {
 		else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1);
 	}
 	return '';
+}
+
+/**
+ * The body of the first `@supports <condition> { … }` block, brace-matched.
+ *
+ * Comments blanked before the lookup, and that is a fix rather than hygiene.
+ * `tokens.css`'s `--ed-clamp` note quotes BOTH conditions in prose — including
+ * the exact string `@supports (height: 1dvh)` — several hundred characters
+ * above the block it names. A plain `indexOf` found the PROSE, brace-matched
+ * from inside a comment, and returned a block containing no declarations at
+ * all: the fence then reported the height token as ungated while the file under
+ * it gated it correctly. The reader was the defect, and it was silent.
+ */
+function supportsBlockAt(src: string, query: string): string {
+	const blanked = blankComments(src);
+	const at = blanked.indexOf(query);
+	if (at < 0) return '';
+	let depth = 0;
+	for (let i = blanked.indexOf('{', at); i < blanked.length; i++) {
+		if (blanked[i] === '{') depth++;
+		else if (blanked[i] === '}' && --depth === 0) return src.slice(src.indexOf('{', at) + 1, i);
+	}
+	return '';
+}
+
+/** The height block, added with `--ed-vh` for the `vh`/`dvh` axis. */
+function heightSupportsBlock(src: string): string {
+	return supportsBlockAt(src, '@supports (height: 1dvh)');
+}
+
+/**
+ * Blank every comment, preserving length and line count.
+ *
+ * Source walkers in this module are only as good as their reader, and the
+ * failure is silent in the dangerous direction: a comment that quotes the
+ * construct under fence (`dvh`, `@media print`, a bare line number) reads as a
+ * violation. Brace/asterisk matched rather than lazy-regexed, because a string
+ * literal containing `/*` silently truncates a lazy reader.
+ */
+function blankComments(src: string): string {
+	return src.replace(/\/\*[\s\S]*?\*\//g, (whole) => whole.replace(/[^\n]/g, ' '));
+}
+
+/**
+ * Every component `<style>` block in the module, as `[file, css]`.
+ *
+ * The reason this file could not see the slash popup's hand-written viewport
+ * clamp — or its dead `@media (pointer: coarse)` override — is that it read
+ * four MODULE stylesheets, and a Svelte-scoped sheet is outside all of them.
+ * A stylesheet reader that stops at the module root reads most of the CSS and
+ * calls itself covered.
+ *
+ * Derived from the directory rather than from a name list, so a new component
+ * that opens a `<style>` block is covered for free.
+ */
+function componentStyleBlocks(): [string, string][] {
+	const out: [string, string][] = [];
+	for (const entry of readdirSync(EDITOR_DIR, { withFileTypes: true })) {
+		const files = entry.isDirectory()
+			? readdirSync(resolve(EDITOR_DIR, entry.name)).filter((f) => f.endsWith('.svelte'))
+			: entry.name.endsWith('.svelte')
+				? [entry.name]
+				: [];
+		for (const file of files) {
+			const source = readFileSync(
+				resolve(EDITOR_DIR, entry.isDirectory() ? entry.name : '', file),
+				'utf8'
+			);
+			for (const m of source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {
+				out.push([entry.isDirectory() ? `${entry.name}/${file}` : file, m[1]]);
+			}
+		}
+	}
+	return out;
+}
+
+/** Escape a string for literal use inside a RegExp. */
+function escapeRe(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+}
+
+/**
+ * Blank the FALLBACK ARGUMENT of every `var(…)`, preserving length and line
+ * count, so a scan for a hand-written expression cannot match the defensive
+ * copy a use site is entitled to carry beside its token.
+ *
+ * Brace-matched on the parenthesis, because the fallback value this has to
+ * survive is itself `calc(100vw - (var(--ed-viewport-margin, 8px) * 2))` — a
+ * lazy `[^)]*` would stop at the inner `)` of that nested `var()` and leave
+ * the rest of the literal in front of the scanner.
+ */
+function withoutVarFallbacks(src: string): string {
+	const out = src.split('');
+	for (let i = 0; i < src.length; i++) {
+		if (!src.startsWith('var(', i)) continue;
+		let depth = 0;
+		let comma = -1;
+		let end = -1;
+		for (let j = i + 3; j < src.length; j++) {
+			if (src[j] === '(') depth++;
+			else if (src[j] === ')') {
+				if (--depth === 0) {
+					end = j;
+					break;
+				}
+			} else if (src[j] === ',' && depth === 1 && comma === -1) comma = j;
+		}
+		if (comma === -1 || end === -1) continue;
+		for (let k = comma + 1; k < end; k++) if (src[k] !== '\n') out[k] = ' ';
+		i = end;
+	}
+	return out.join('');
 }
 
 describe('the fence reads every stylesheet, not one', () => {
@@ -270,6 +383,70 @@ describe('forced-colors', () => {
 		expect(block).toMatch(/:focus-visible/);
 	});
 
+	it('covers every ON-state toggle the stylesheets paint, not a hand-listed subset', () => {
+		// The block's `is-on` group named five of the module's ON-state toggles,
+		// and the sixth — `button.ed-btn--ghost` — was missing. The group's own
+		// comment describes the failure it prevents ("the screen reader still
+		// said 'checked'"), and the omission is exactly the failure: the ghost
+		// variant's ON state is `background` + `color`, both forced, so it
+		// collapsed into the OFF state while `aria-expanded` still said the
+		// control was open.
+		//
+		// **Derived from the STYLESHEETS, not the markup.** The markup route
+		// cannot see this one: the ghost variant's class reaches the button
+		// through a local `const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost'`
+		// in `FindPanel.svelte`, and `a11y.test.ts`'s own toggle-class
+		// derivation reads a button's STATIC `class` plus the classes a shared
+		// component's `class` PROP carries — so a local constant falls out of
+		// both. A derivation that cannot see the class is not a derivation of
+		// "the classes that need covering".
+		//
+		// The CSS route sees it directly: a rule that paints a FORCED property
+		// (`background` / `color`) on an `.is-on` state is a state that HCM
+		// erases, so it needs a forced-colors counterpart. That is the rule's
+		// own criterion, read from the rule.
+		const baseCss = [FLOATING, CHROME, PROSE].map(stripMediaBlocks).join('\n');
+		const painted = new Set<string>();
+		for (const m of baseCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+			const [, selector, body] = m;
+			if (!/\.is-on/.test(selector)) continue;
+			// A forced property. `background-color` and `color` are the two the
+			// block's own comments name; `background` covers the shorthand.
+			if (!/(^|[\s;])(background|background-color|color)\s*:/.test(body)) continue;
+			for (const c of selector.matchAll(/\.([a-z0-9-]+)\.is-on/g)) painted.add(c[1]);
+		}
+		expect(painted.size, 'the derivation found painted ON-state rules').toBeGreaterThan(0);
+		// A BOUNDARY-aware match, not `block.includes(...)`: a substring test
+		// answers yes for `.ed-btn--ghost.is-on-removed` as readily as for
+		// `.ed-btn--ghost.is-on`, so renaming the rule to something else would
+		// satisfy the check while removing the coverage. The trailing boundary
+		// is what makes it a selector test rather than a text search — the same
+		// lesson `a11y.test.ts`'s `definesClass` records.
+		const missing = [...painted].filter(
+			(token) => !new RegExp(`\\.${token}\\.is-on(?![a-z0-9-])`).test(block)
+		);
+		expect(missing, 'every ON-state rule that paints a forced property').toEqual([]);
+	});
+
+	it('covers the destructive actions, whose only signal is a forced colour', () => {
+		// `button.ed-danger` paints `color: var(--ed-destructive)` and nothing
+		// else, and `color` is a FORCED property under HCM — so every
+		// destructive control rendered in `CanvasText`, indistinguishable from
+		// every other button. The block covers purely STATEFUL differences and
+		// even purely decorative ones, so the one SEMANTIC difference was the
+		// one it left out.
+		expect(block).toContain('ed-danger');
+	});
+
+	it('covers the ANCHOR focus ring, which the light-mode ring covers and this did not', () => {
+		// The light-mode ring lists `:where(button, input, a)`, so an anchor DID
+		// get a ring — but `--ed-ring-outline` resolves to `CanvasText` under
+		// HCM, and this block exists to move focus indication onto `Highlight`.
+		// The anchors were the one subject it left behind, while its own HOVER
+		// group already carried an anchor (`.ed-form-open:hover`).
+		expect(block).toMatch(/\.tiptap-wrap a:focus-visible/);
+	});
+
 	it('reaches the TipWrap PROXY, which is what a DISABLED control exposes', () => {
 		// The proxy is `<span role="button" tabindex={disabled ? 0 : undefined}>`
 		// (`components/TipWrap.svelte:98`), so it is matched by no element-shaped
@@ -370,9 +547,9 @@ describe('print', () => {
 		// `.ed-scrollmore` was in neither list, so an `absolute; bottom: 0`
 		// gradient and the words "More below" printed over the document.
 		//
-		// The body-portalled families (`.sc-pop`, `.sc-portal`, `.code-lang-menu`)
-		// live outside `.tiptap-wrap` and so cannot be reached by a wrap-scoped
-		// rule, and `.ed-loadfail` is a reload prompt rather than content.
+		// The body-portalled families (`.sc-pop`, `.sc-portal`) live outside
+		// `.tiptap-wrap` and so cannot be reached by a wrap-scoped rule, and
+		// `.ed-loadfail` is a reload prompt rather than content.
 		const expected = [
 			'.ed-tb',
 			'.tbl-handle',
@@ -387,7 +564,17 @@ describe('print', () => {
 			'.sc-pop',
 			'.sc-pop-wrap',
 			'.sc-portal',
-			'.code-lang-menu',
+			// `.code-lang-menu` is deliberately absent too, for the same reason
+			// and with the same reasoning: the code-language menu is portalled
+			// (`code-block-highlight.ts` sets `el.className = 'ed-panel
+			// ed-panel--menu code-lang-menu'`), and `.ed-panel` — a BARE selector
+			// in this very list — already matches it. The entry could never have
+			// matched anything `.ed-panel` does not.
+			//
+			// It was the last portalled family named here, and naming it made the
+			// list imply a coverage it did not have: a reader could not tell
+			// whether the portalled menu was hidden by its OWN name or by
+			// `.ed-panel`'s.
 			'.code-lang-btn',
 			'.ed-imgstatus',
 			'.ed-loadfail',
@@ -505,14 +692,7 @@ function braceBody(start: number): string {
  * and the reader here would silently report an empty block if the CSS were
  * reformatted. */
 function supportsBlock(src: string): string {
-	const at = src.indexOf('@supports (width: 1dvw)');
-	if (at < 0) return '';
-	let depth = 0;
-	for (let i = src.indexOf('{', at); i < src.length; i++) {
-		if (src[i] === '{') depth++;
-		else if (src[i] === '}' && --depth === 0) return src.slice(src.indexOf('{', at) + 1, i);
-	}
-	return '';
+	return supportsBlockAt(src, '@supports (width: 1dvw)');
 }
 
 describe('no stylesheet sets a property an inline style already owns', () => {
@@ -696,11 +876,197 @@ describe('dynamic viewport units', () => {
 		// new surface reintroduces the literal, the token stops being the single
 		// home — which is the module's own "a duplicated definition is a shared
 		// definition that has not been written yet".
-		const literal = [...FLOATING.matchAll(/calc\(100d?vw\s*-\s*\(\s*var\(--ed-viewport-margin/g)];
+		//
+		// **A `var()` FALLBACK is not a use site, and the fence has to know the
+		// difference.** `var(--ed-clamp, calc(100vw - …))` is the defensive copy
+		// `placement.test.ts` exists to keep honest: a use site outside the four
+		// token roots resolves an undeclared custom property to nothing, and
+		// because the property then has no valid value it falls back to its
+		// INITIAL — `max-width: none`, i.e. the on-screen guard silently
+		// disappearing. That is precisely what happened at all nine sites, which
+		// carried no fallback while their vertical neighbours did.
+		//
+		// So the fallback argument is blanked before the scan rather than the
+		// fence being satisfied by deleting a load-bearing declaration. The
+		// blanking is brace-matched (not a lazy regex) so a nested `var()` inside
+		// the fallback value cannot end it early — the same reader `fence-blank`
+		// exists for.
+		const literal = [
+			...withoutVarFallbacks(FLOATING).matchAll(
+				/calc\(100d?vw\s*-\s*\(\s*var\(--ed-viewport-margin/g
+			)
+		];
 		expect(
 			literal.map((m) => FLOATING.slice(Math.max(0, m.index - 60), m.index + 20)),
 			'spell the clamp with var(--ed-clamp / --ed-clamp-lg) instead'
 		).toEqual([]);
+		// Non-vacuity: the blanker really does reach a fallback, or "no bare calc"
+		// would also be true of a stylesheet that had stopped clamping at all.
+		expect(withoutVarFallbacks(FLOATING), 'the blanker removes something').not.toBe(FLOATING);
+
+		// …and the SAME shape in a component's scoped sheet, which is where the
+		// slash popup's six-line hand-written clamp lived for as long as this
+		// fence read four module stylesheets and called itself covered.
+		for (const [label, src] of componentStyleBlocks()) {
+			expect(
+				[
+					...withoutVarFallbacks(blankComments(src)).matchAll(
+						/calc\(100d?vw\s*-\s*\(\s*var\(--ed-viewport-margin/g
+					)
+				].map((m) => src.slice(Math.max(0, m.index - 60), m.index + 20)),
+				`${label} spells the clamp as a bare calc`
+			).toEqual([]);
+		}
+	});
+
+	it('no @media block is positioned BEFORE a same-selector rule that overrides it', () => {
+		// THE mutation for the slash popup's dead touch padding. Its
+		// `@media (pointer: coarse)` arm for `.sc-item` sat ABOVE the base
+		// `.sc-item` rule in the same scoped sheet. A media query adds no
+		// specificity, so both are (0,2,0); the LATER rule wins outright; and the
+		// media arm's `padding` was dead while its `min-height` survived only
+		// because the base happens to declare no `min-height`. Every touch user
+		// got the desktop padding — the one thing the block existed to change —
+		// and nothing failed, because no fence in the module could see a
+		// Svelte-scoped sheet.
+		//
+		// Derived from the CONSTRUCT rather than from a list of known overrides:
+		// for each `@media` block, every `(selector, property)` it declares must
+		// have its own top-level declaration EARLIER in the same sheet — later is
+		// the only order that lets the override win. A new override is covered
+		// without anyone imagining it, which is the failure the hand-maintained
+		// selector lists in `editor-styling.md` are written up for.
+		const sheets: [string, string][] = [...Object.entries(STYLESHEETS), ...componentStyleBlocks()];
+		// Non-vacuity: the reader reaches the sheets, and there IS a media block
+		// with a same-selector neighbour to reason about.
+		expect(sheets.length, 'the reader reached the sheets').toBeGreaterThan(4);
+		// The scoped sheet this fence exists for is reached BY NAME, so a glob
+		// that quietly stopped descending into `components/` cannot leave the
+		// assertion below passing on nothing.
+		expect(
+			sheets.find(([label]) => label === 'SlashCommandList.svelte')?.[1] ?? '',
+			'the slash popup scoped sheet is in the read set'
+		).toContain('@media (pointer: coarse)');
+
+		const offenders: string[] = [];
+		let pairs = 0;
+		for (const [label, raw] of sheets) {
+			const src = blankComments(raw);
+			for (const block of src.matchAll(/@media[^{]*\{/g)) {
+				const start = block.index;
+				// The block body: brace-matched from the `@media`'s own brace.
+				let depth = 0;
+				let end = -1;
+				for (let i = src.indexOf('{', start); i < src.length; i++) {
+					if (src[i] === '{') depth++;
+					else if (src[i] === '}' && --depth === 0) {
+						end = i;
+						break;
+					}
+				}
+				if (end === -1) continue;
+				const body = src.slice(src.indexOf('{', start) + 1, end);
+				for (const rule of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+					const selectors = rule[1]
+						.split(',')
+						.map((s) => s.trim().replace(/\s+/g, ' '))
+						.filter(Boolean);
+					for (const prop of rule[2].matchAll(/(?:^|[;{\s])([a-z-]+)\s*:/g)) {
+						pairs += 1;
+						// Every top-level declaration of the same property on the
+						// same selector LIST, anywhere in the sheet.
+						// `String.raw`, not a plain template literal. A template literal eats an
+						// unrecognised escape: `\s` becomes `s`, `\{` becomes `{`, so the
+						// regex below silently demanded a LITERAL `s` character at every
+						// point it meant "whitespace" and matched nothing at all. The fence
+						// reported a clean sheet for a sheet that carried the exact defect
+						// it exists to catch — and it did so while its own non-vacuity
+						// counter read 93, because that counter runs before the scan.
+						// Every other `new RegExp(\`…\`)` in this file double-escapes; this
+						// one did not, which is how the difference stayed invisible.
+						const elsewhere = new RegExp(
+							String.raw`(?:^|[}\n])\s*(?:${selectors.map(escapeRe).join('|')})\s*(?:,[^{]*)?\{[^}]*?(?:[;{\s])${escapeRe(prop[1])}\s*:`,
+							'g'
+						);
+						for (const hit of src.matchAll(elsewhere)) {
+							if (hit.index === undefined) continue;
+							// Inside this very @media block = the same declaration,
+							// not a competing one.
+							if (hit.index > start && hit.index < end) continue;
+							if (hit.index > start) {
+								offenders.push(
+									`${label}: @media sets ${selectors.join(',')} { ${prop[1]} } and a later rule overwrites it`
+								);
+							}
+						}
+					}
+				}
+			}
+		}
+		expect(offenders).toEqual([]);
+		// The fence must not pass by finding nothing to check.
+		expect(pairs).toBeGreaterThan(5);
+	});
+
+	it('no stylesheet or component spells the vh -> dvh pair by hand', () => {
+		// THE fence for `--ed-vh`, and it is here because of what it used to be
+		// asked to be. This file's own comment claimed the hand-written pairs
+		// were exempt, on the grounds that "a bare `calc(100dvh …)` is a
+		// parse-time error, so the declaration is dropped and the earlier one
+		// stands". True of a BARE one, and false of every pair in the module:
+		// all four contained a `var()`, which is what defers the parse check to
+		// computed-value time. So the `dvh` line was chosen by the cascade, then
+		// resolved to `unset` → `initial` → `none`, and the clamp vanished on
+		// exactly the browsers the pair existed to protect. The exemption is what
+		// kept the defect alive, so the fence now asserts the SHAPE instead:
+		// `--ed-vh` is the only way to write a viewport height.
+		//
+		// The blocker was that this file reads four module stylesheets, and a
+		// Svelte-scoped sheet is outside all of them — which is how the slash
+		// popup got its own six-line hand-written clamp, invisible to every
+		// fence here. So the scan reaches the component `<style>` blocks too.
+		//
+		// `tokens.css` is excluded, and it is the ONE file allowed to spell the
+		// literal: it is where the token is DEFINED, and a fence that flagged the
+		// definition would be a fence whose only reachable outcome is deletion.
+		// The gate half of the claim is asserted separately, against this file.
+		for (const [label, src] of [
+			['editor-chrome.css', CHROME],
+			['editor-floating.css', FLOATING],
+			['editor-prose.css', PROSE],
+			...componentStyleBlocks()
+		]) {
+			expect(
+				[...blankComments(src).matchAll(/(?<![\w-])[\d.]*dvh\b/g)].map((m) => m[0]),
+				`${label} spells a dvh literal; read --ed-vh instead`
+			).toEqual([]);
+		}
+		// …and the one place that may, does, and is fenced on its own terms.
+		expect(TOKENS, 'the token is defined in tokens.css').toMatch(/--ed-vh:\s*100dvh/);
+		// Non-vacuity in the other direction: the reader is pointed at real
+		// component sheets, and `--ed-vh` genuinely is read by all four surfaces.
+		expect(componentStyleBlocks().length).toBeGreaterThan(0);
+		expect(`${CHROME}${FLOATING}${PROSE}`).toContain('var(--ed-vh');
+	});
+
+	it('--ed-vh is gated on its own @supports, the only mechanism that works', () => {
+		// The token holds `100vh` unconditionally and is redefined to `100dvh`
+		// inside a PARSE-TIME feature query, so a browser that cannot parse the
+		// block never sees a `dvh` value at all. A separate query from the width
+		// one rather than an `and`: nothing guarantees an engine gained both
+		// units, and one query per unit means one gained unit gets its half.
+		expect(TOKENS_SRC).toMatch(/--ed-vh:\s*100vh/);
+		const height = TOKENS_SRC.replace(heightSupportsBlock(TOKENS_SRC), '');
+		expect([...height.matchAll(/--ed-vh:\s*100dvh/g)], 'no unconditional dvh height token').toEqual(
+			[]
+		);
+		const block = heightSupportsBlock(TOKENS_SRC);
+		expect(block, 'the height block exists and redefines --ed-vh').toMatch(/--ed-vh:\s*100dvh/);
+		// …on all four roots, for the same reason the width block spells all four:
+		// the floating surfaces float at document level.
+		for (const root of ['.tiptap-wrap', '.sc-portal', '.sc-pop', '.code-lang-menu']) {
+			expect(block, `${root} carries the dvh height token`).toContain(root);
+		}
 	});
 });
 

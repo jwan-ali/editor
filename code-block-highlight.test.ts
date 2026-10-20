@@ -704,12 +704,53 @@ describe('warmExtraGrammars step gate', () => {
 		return { editor: editor as never, dispatch };
 	}
 
-	it('skips the document walk for a transaction that cannot add a code block', async () => {
-		const { editor } = editorWithExplodingDoc();
-		expect(() =>
-			warmExtraGrammars(editor, { docChanged: true, steps: [{ slice: sliceOf('text') }] } as never)
-		).not.toThrow();
+	it('a step that cannot add a code block does NOT enter the repaint queue', async () => {
+		// The NON-VACUITY half for the step gate, and it is a different observable
+		// from the positive case on purpose.
+		//
+		// There is no "the document walk did not run" flag available here, because on
+		// the TRANSACTION path `warmExtraGrammars` never calls `hasCodeBlock` at all —
+		// the step gate REPLACES it. An earlier version of this test wired a flag
+		// onto the document walk and asserted it stayed `false`, which passed with
+		// the gate deleted: `not.toThrow()` and the flag were both satisfied by the
+		// walk never running for either reason. A fence whose negative half cannot
+		// distinguish "correctly skipped" from "did not run" is not a fence.
+		//
+		// The observable is the REPAINT, which is the whole consequence of entering
+		// `repaintOwed` — and it is exactly the opposite assertion to the positive
+		// case's, so the pair reads as one question asked both ways.
+		resetGrammarMemo();
+		const dispatch = vi.fn();
+		// The document DOES hold a code block. That is the point: with an empty one
+		// the repaint is suppressed by `dischargeRepaints`' own `hasCodeBlock` gate,
+		// so a deleted step gate would be invisible — the assertion would pass for
+		// the wrong reason, and it passed for exactly that reason when first written.
+		const editor = {
+			isDestroyed: false,
+			state: {
+				tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
+				doc: Object.assign(fakeNode('doc', [fakeNode('codeBlock')]), {
+					nodeAt: () => ({ attrs: { language: 'powershell' } })
+				})
+			},
+			view: { dispatch }
+		} as never;
+		warmExtraGrammars(editor, { docChanged: true, steps: [{ slice: sliceOf('text') }] } as never);
 		await ensureExtraGrammars();
+		await Promise.resolve();
+		expect(dispatch, 'a text-only step queued no repaint').not.toHaveBeenCalled();
+
+		// …and the non-vacuity is itself non-vacuous: the SAME editor with a
+		// code-block step DOES repaint, which is what proves the setup could have
+		// produced a dispatch and the step gate is what stopped it.
+		resetGrammarMemo();
+		warmExtraGrammars(editor, {
+			docChanged: true,
+			steps: [{ slice: sliceOf('codeBlock') }]
+		} as never);
+		await ensureExtraGrammars();
+		await Promise.resolve();
+		expect(dispatch, 'the setup could have produced a repaint').toHaveBeenCalledTimes(1);
 	});
 
 	it('skips entirely for a transaction that changed nothing', () => {
@@ -794,6 +835,124 @@ describe('warmExtraGrammars step gate', () => {
 			await Promise.resolve();
 			expect(dispatch, label).toHaveBeenCalledTimes(1);
 		}
+	});
+
+	it('finds a code block inside REPEATED containers, not just distinct parents', async () => {
+		// THE mutation for the depth cap, and the half the test above was blind
+		// to. It enumerated five DISTINCT parents, which is what "count the legal
+		// parents and take the deepest" produces — and that count ignores
+		// REPETITION. `blockquote` declares `content: "block+"` and `listItem`
+		// declares `paragraph block*`, so both are legal parents of themselves:
+		// `doc > bulletList > listItem > bulletList > listItem > codeBlock` is
+		// doc-depth 5 and is an ORDINARY document, not an edge case. With the cap
+		// at 4 the probe missed it, which meant `warmExtraGrammars` never fired
+		// for it AND `dischargeRepaints` skipped it once the grammars did load —
+		// so the block rendered through `highlightAuto` for the editor's
+		// lifetime. A test of distinct parents cannot see that; the defect is in
+		// what the list does NOT contain.
+		//
+		// `taskItem` is configured `nested: true` in `extensions.ts`, so its own
+		// nesting is a third case and it is here for that reason rather than by
+		// analogy.
+		const repeated: [label: string, path: string[]][] = [
+			['blockquote > blockquote > codeBlock', ['doc', 'blockquote', 'blockquote', 'codeBlock']],
+			[
+				'blockquote x4 > codeBlock',
+				['doc', 'blockquote', 'blockquote', 'blockquote', 'blockquote', 'codeBlock']
+			],
+			[
+				'bulletList > listItem > bulletList > listItem > codeBlock',
+				['doc', 'bulletList', 'listItem', 'bulletList', 'listItem', 'codeBlock']
+			],
+			[
+				'taskList > taskItem > taskList > taskItem > codeBlock',
+				['doc', 'taskList', 'taskItem', 'taskList', 'taskItem', 'codeBlock']
+			],
+			[
+				'table > tableRow > tableCell > bulletList > listItem > codeBlock',
+				['doc', 'table', 'tableRow', 'tableCell', 'bulletList', 'listItem', 'codeBlock']
+			]
+		];
+		for (const [label, path] of repeated) {
+			resetGrammarMemo();
+			const dispatch = vi.fn();
+			let node = fakeNode('codeBlock');
+			for (let i = path.length - 2; i >= 0; i--) node = fakeNode(path[i], [node]);
+			const editor = {
+				isDestroyed: false,
+				state: {
+					tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
+					doc: Object.assign(node, {
+						nodeAt: () => ({ attrs: { language: 'powershell' } })
+					})
+				},
+				view: { dispatch }
+			} as never;
+			warmExtraGrammars(editor);
+			await ensureExtraGrammars();
+			await Promise.resolve();
+			expect(dispatch, label).toHaveBeenCalledTimes(1);
+		}
+	});
+
+	it('the step gate recognises a code block introduced into a sub-list', async () => {
+		// The OTHER half of the same cap, on the path that actually matters:
+		// `mayIntroduceCodeBlock` walks a transaction step's slice, so the cap was
+		// wrong there too, and that is the arm paste and every programmatic insert
+		// takes. A fix to the document walk alone leaves this one broken.
+		//
+		// The observable is the REPAINT, because that is the whole consequence:
+		// the step gate decides whether the editor is entered into `repaintOwed`,
+		// and `dischargeRepaints` is what re-runs `highlightAuto` once the
+		// grammars land. Nothing else observable happens on this path — with a
+		// transaction, `warmExtraGrammars` never calls the document walk at all, so
+		// asserting on `hasCodeBlock` here would be asserting on the wrong walk.
+		//
+		// Both halves must agree for the repaint to fire, which is the point: the
+		// slice says the block ARRIVED and the document says it is THERE. A test
+		// that fixed only one of them would fail here, on purpose.
+		resetGrammarMemo();
+		const dispatch = vi.fn();
+		// Five container hops, so the block sits at doc-depth 6 — two past the
+		// hand-counted cap of 4.
+		let node = fakeNode('codeBlock');
+		for (const type of ['bulletList', 'listItem', 'bulletList', 'listItem', 'bulletList']) {
+			node = fakeNode(type, [node]);
+		}
+		const leaf = (depth: number): unknown =>
+			depth === 0
+				? { type: { name: 'codeBlock' }, content: { forEach: () => {}, childCount: 0 } }
+				: {
+						type: { name: 'bulletList' },
+						content: {
+							childCount: 1,
+							forEach: (f: (n: never) => void) => f(leaf(depth - 1) as never)
+						}
+					};
+		const editor = {
+			isDestroyed: false,
+			state: {
+				tr: { setMeta: vi.fn().mockReturnThis(), setNodeMarkup: vi.fn().mockReturnThis() },
+				doc: Object.assign(node, { nodeAt: () => ({ attrs: { language: 'powershell' } }) })
+			},
+			view: { dispatch }
+		} as never;
+		warmExtraGrammars(editor, {
+			docChanged: true,
+			steps: [
+				{
+					slice: {
+						content: {
+							childCount: 1,
+							forEach: (f: (n: never) => void) => f(leaf(5) as never)
+						}
+					}
+				}
+			]
+		} as never);
+		await ensureExtraGrammars();
+		await Promise.resolve();
+		expect(dispatch).toHaveBeenCalledTimes(1);
 	});
 });
 

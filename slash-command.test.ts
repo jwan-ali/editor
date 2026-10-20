@@ -143,7 +143,7 @@ describe('filterCommands', () => {
 	});
 
 	it('hands back the catalog array itself when nothing repeats', () => {
-		// `catalogIndex` is a `WeakMap` keyed on the array identity, so allocating a
+		// `catalogEntry` is a `WeakMap` keyed on the array identity, so allocating a
 		// copy per keystroke would miss the cache on every keystroke and redo the
 		// normalisation the cache exists to avoid. The test above counts exactly
 		// that work, so this is the invariant it rests on.
@@ -151,6 +151,46 @@ describe('filterCommands', () => {
 		// The filtered path always allocates (it sorts and maps), so what it must
 		// preserve is the CACHE KEY: it indexes `items` itself, not a copy.
 		expect(filterCommands(items, items[0].title)).toEqual([items[0]]);
+	});
+
+	it('does not re-normalise on the repeated-object path either', () => {
+		// THE DEFECT: the de-duplication allocated a FRESH array per call and
+		// indexed THAT, and a fresh array can never hit a `WeakMap` keyed on
+		// identity — so the cache the module's own docstrings describe (~130 regex
+		// runs per keystroke, avoided) was silently defeated on exactly the path
+		// that allocates most. Nothing above can see it: every dedupe test asserts
+		// the RESULT, and the result was always right.
+		const once = items[0];
+		const repeated = [once, items[1], once, items[1], once];
+		const spy = vi.spyOn(String.prototype, 'normalize');
+		try {
+			// NON-VACUITY: the first keystroke really does normalise every field of
+			// every distinct item (3 items × title + description + keywords), so the
+			// small counts below are a cache hit rather than a spy that cannot see
+			// the work.
+			spy.mockClear();
+			filterCommands(repeated, 'head');
+			expect(spy.mock.calls.length).toBeGreaterThan(3);
+			// Every keystroke after that is the QUERY alone — one
+			// `normalizeFilterQuery` call, one `String.prototype.normalize`.
+			spy.mockClear();
+			for (const q of ['h', 'he', 'hea', 'head', 'b', 'di']) filterCommands(repeated, q);
+			expect(spy.mock.calls.length).toBe(6);
+			// …including the blank path, which returns the cached de-duplicated rows
+			// rather than rebuilding them (that is what `unique` exists for).
+			spy.mockClear();
+			filterCommands(repeated, '');
+			expect(spy.mock.calls.length).toBe(1);
+			expect(filterCommands(repeated, '')).toEqual([once, items[1]]);
+			// A DIFFERENT array is a different catalog and gets its own entry — the
+			// invariant the "key on the ORIGINAL array" half exists to preserve, so
+			// the fix cannot quietly become a module-level cache.
+			spy.mockClear();
+			filterCommands([...repeated], 'head');
+			expect(spy.mock.calls.length).toBeGreaterThan(3);
+		} finally {
+			spy.mockRestore();
+		}
 	});
 
 	it('normalises each catalog entry once, not once per keystroke', () => {

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import type { JSONContent } from '@tiptap/core';
 import { MAX_MARKDOWN_BYTES, markdownToPageContent } from './to-json';
 
 describe('markdownToPageContent', () => {
@@ -349,6 +350,110 @@ describe('a block hoisted out of a list item', () => {
 		const item = doc.content[0].content[0];
 		expect(item.content[0].content[0].text).toContain('caption');
 		expect(item.content[1].type).toBe('image');
+	});
+});
+
+/**
+ * The SHAPE gate, which has to run BEFORE the repair walks the parsed tree.
+ *
+ * `normaliseForSchema` dereferences `node.content` (`for (const raw of
+ * node.content)`) and `hasSafeContentAttributes` — the function that opens with
+ * `if (!isContentShape(node))` — did not run until EIGHT LINES LATER, outside the
+ * `try` that exists to convert third-party parse faults into this module's own
+ * dialect. `{"type":"paragraph","content":42}` therefore escaped as a raw
+ * `TypeError: n.content is not iterable`, which both callers log as an
+ * unclassified failure and neither can report as an import error.
+ *
+ * The payload has to come from the parser, since nothing downstream of it emits
+ * one — so the `MarkdownManager` is subclassed (registration and lexer real, only
+ * `parse`'s RETURN replaced), which is the same fixture shape as the parse-fault
+ * case above. §16: the mock has to build the shape production has, or the test
+ * passes on the wrong code path.
+ */
+describe('the parsed tree is shape-gated before anything walks it', () => {
+	const withParsedDoc = async (parsed: unknown) => {
+		vi.resetModules();
+		vi.doMock('@tiptap/markdown', async (importOriginal) => {
+			const actual = await importOriginal<typeof import('@tiptap/markdown')>();
+			// `as JSONContent` is the defect under test, not a shortcut: the declared
+			// return type is exactly what a malformed tree is NOT, and the gate is
+			// what has to notice.
+			class MalformedParse extends actual.MarkdownManager {
+				override parse(): JSONContent {
+					return parsed as JSONContent;
+				}
+			}
+			return { ...actual, MarkdownManager: MalformedParse };
+		});
+		try {
+			const { markdownToPageContent: fresh } = await import('./to-json');
+			return await fresh('# hello');
+		} finally {
+			vi.doUnmock('@tiptap/markdown');
+			vi.resetModules();
+		}
+	};
+
+	it("rejects a node whose `content` is not an array, in this module's dialect", async () => {
+		// The measured repro: the raw `TypeError` escaped from inside the repair,
+		// which is a fault in a guard this module owns rather than in the dependency
+		// it borrowed. Both wordings are asserted — the message is the new one, and
+		// the old one is what must NOT come back out, because "it threw" was already
+		// true before the fix.
+		await expect(
+			withParsedDoc({ type: 'doc', content: [{ type: 'paragraph', content: 42 }] })
+		).rejects.toThrow(/malformed node/);
+		await expect(
+			withParsedDoc({ type: 'doc', content: [{ type: 'paragraph', content: 42 }] })
+		).rejects.not.toThrow(/is not iterable/);
+	});
+
+	it('rejects a node whose `marks` is not an array — the shape the walker SILENTLY mis-handled', async () => {
+		// `marks: 42` never crashed: `node.marks?.length` is `undefined` on a
+		// number, so the repair skipped it and the value rode through to the audit
+		// eight lines later. That is the more expensive half of the same ordering
+		// bug — a malformed attribute that never trips a walker because the code
+		// that would have tripped it never ran.
+		await expect(
+			withParsedDoc({
+				type: 'doc',
+				content: [{ type: 'text', text: 'x', marks: 42 }]
+			})
+		).rejects.toThrow(/malformed node/);
+	});
+
+	it('rejects a malformed ROOT, before `parsed.content?.length` dereferences it', async () => {
+		// The root is gated separately because the gate is SHALLOW — it answers about
+		// one node — so the children's gate cannot cover the line that reads
+		// `parsed.content` to decide whether there is a repair to run at all.
+		await expect(withParsedDoc({ type: 'doc', content: 42 })).rejects.toThrow(/malformed node/);
+		await expect(withParsedDoc(null)).rejects.toThrow(/malformed node/);
+	});
+
+	it('preserves the offending node as `cause`, so a log can see the evidence', async () => {
+		// A message naming a fault we guessed at would be the same defect the parse
+		// arm above was rewritten for. The cause is the node the parser actually
+		// produced.
+		let caught: unknown;
+		try {
+			await withParsedDoc({ type: 'doc', content: [{ type: 'paragraph', content: 42 }] });
+		} catch (error) {
+			caught = error;
+		}
+		expect(caught).toBeInstanceOf(Error);
+		expect((caught as Error).cause).toEqual({ type: 'paragraph', content: 42 });
+	});
+
+	it('still imports a WELL-FORMED document through the same harness', async () => {
+		// The non-vacuity half, and it is not optional here: a blanket "reject
+		// anything the fixture hands over" satisfies all four cases above. This one
+		// returns the parsed document with the same repair and the same audit, so
+		// the gate is the only difference.
+		const json = await withParsedDoc({
+			type: 'doc',
+			content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'T' }] }]
+		});
+		expect(JSON.parse(json).content[0].type).toBe('heading');
 	});
 });
 

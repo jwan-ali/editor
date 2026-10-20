@@ -455,6 +455,22 @@ export {
 } from './panel-focus';
 
 // --- Placement / a11y primitives ---
+// The WHOLE roving surface, and "whole" is DERIVED rather than declared:
+// `surface.test.ts` reads this module's actual exports on every run and diffs
+// them against this block, so a new export that forgets the seam fails the
+// moment it is written.
+//
+// The hand-written subset it replaced said it was adding the missing bubble
+// symbols "so a host rewiring either bubble component … was not pushed into the
+// unsupported `../roving` deep import" — and left SIX more unreachable, every
+// one of them called by code this seam exists to hand a host:
+// `bubbleFocusLatchPair` (both bubbles), `arrowAxis` + `roveButtonsFromEvent`
+// and `handleDismissKeys` (Toolbar's own arrow and dismiss arms), `isComposing`
+// (`mount-editor.ts` and `panel-focus.ts`, both re-exported above) and
+// `bubbleFocusIn`, whose own docstring is about the inline `onfocus` spelling
+// callers kept re-deriving. A "subset" here is the shape the file's lesson
+// names: a fence that walks an ENUMERATED list has checked the list, not the
+// space.
 export {
 	ROVE_BUTTON_SELECTOR,
 	BUBBLE_ROVE_SELECTOR,
@@ -465,18 +481,22 @@ export {
 	roveFocus,
 	focusEdge,
 	handleMenuKeys,
-	// The bubble variant, and the two helpers the two bubbles need to honour
-	// the rest of the shared bubble contract. All three were MISSING here even
-	// though `handleMenuKeys` was re-exported directly above — so a host
-	// rewiring either bubble component, which is the exact scenario this seam
-	// exists to serve, was pushed into the unsupported `../roving` deep import
-	// for three symbols the module already owns.
 	handleBubbleKeys,
 	isRovingNavKey,
 	isNavKey,
 	bubbleFocusLatch,
+	bubbleFocusIn,
+	bubbleFocusLatchPair,
 	handleEscape,
-	isTypingTarget
+	handleDismissKeys,
+	isTypingTarget,
+	isComposing,
+	// The ONE key→direction mapping, plus {@link roveButtonsFromEvent} for a
+	// caller that already holds the collected set. A host rebuilding a toolbar
+	// needs both to keep the axis it DECLARES (`aria-orientation`) and the axis
+	// it CONSUMES from drifting apart, which is what the toolbar shipped.
+	arrowAxis,
+	roveButtonsFromEvent
 } from './roving';
 export {
 	clampLeft,
