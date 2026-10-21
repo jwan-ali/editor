@@ -2,10 +2,9 @@
  * @vitest-environment jsdom
  *
  * `copyText` is the shared clipboard helper (the editor's context-menu copy
- * actions and the app's markdown copy button both route through it now). Its
+ * actions and the app's markdown copy button both route through it). Its
  * fallback path is the interesting half: it is what runs in a Tauri webview
- * with no async Clipboard API, and every guard on it came from the copy that
- * already had them.
+ * with no async Clipboard API.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { copyText, COPY_FLASH_MS } from './clipboard';

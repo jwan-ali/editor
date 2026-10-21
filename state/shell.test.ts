@@ -62,7 +62,7 @@ describe('createEditorShellState', () => {
 		const bubbleDestroy = vi.spyOn(shell.bubble, 'destroy');
 		shell.panel.openMenuForced('find', null);
 		shell.destroy();
-		// Hooks detached: reopening find must not throw or call into dead state.
+		// Hooks detached: reopening find must not reach dead state.
 		expect(() => shell.panel.openMenuForced('find', null)).not.toThrow();
 		expect(toolbarDestroy).toHaveBeenCalled();
 		expect(bubbleDestroy).toHaveBeenCalled();

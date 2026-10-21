@@ -1,9 +1,8 @@
 // Shared viewport math for the editor's floating surfaces — the clamp /
-// flip / gap arithmetic five sites were each re-deriving by hand. Deliberately
-// a primitive, not a positioning engine: each surface keeps its own anchoring
-// and thresholds (they are per-surface UX decisions — see docs/editor.md);
-// only the arithmetic below is shared. All functions take plain rects so
-// tests need no layout engine.
+// flip / gap arithmetic. Deliberately a primitive, not a positioning engine:
+// each surface keeps its own anchoring and thresholds (they are per-surface UX
+// decisions — see docs/editor.md); only the arithmetic below is shared. All
+// functions take plain rects so tests need no layout engine.
 
 /** Horizontal margin every floating surface keeps from the viewport edge.
  * Single source of truth for the same number in CSS: `--ed-viewport-margin`
@@ -11,13 +10,11 @@
 export const VIEWPORT_MARGIN_PX = 8;
 
 /**
- * "Are all of these finite?", for the six placement guards below.
+ * "Are all of these finite?", for the placement guards below.
  *
- * The file is where the module's whole viewport contract is visible, and it
- * spelled the same predicate fifteen times across five guards, each time
- * re-listing its own operands. The FALLBACKS are genuinely per-surface — a
- * margin, a centre point, a flip, the layout viewport — and they stayed. The
- * predicate is one question, so it is one function.
+ * The FALLBACKS are genuinely per-surface — a margin, a centre point, a flip,
+ * the layout viewport — and they stayed separate. The predicate is one
+ * question, so it is one function.
  *
  * Named `allFinite` rather than `isFinite` so a call site cannot be misread as
  * the single-argument builtin it shadows, and it is spread rather than a
@@ -44,37 +41,15 @@ export function clampLeft(left: number, width: number, viewportWidth: number): n
 
 /**
  * The horizontal midpoint of a rect — the anchor every centred floating surface
- * hangs from, and the input `clampCenter` below exists to clamp.
+ * hangs from, and the input `clampCenter` exists to clamp.
  *
- * **Two spellings of one question, which agreed only because the rects were
- * complete.** `left + width / 2` (six sites) and `(left + right) / 2` (one) are
- * the same number whenever `right === left + width`, so for every `DOMRect` this
- * is a tidiness change with no behaviour in it. It is NOT the same number for a
- * rect carrying only the edges, and one caller in this module passes exactly
- * that: `placeAtSelectionGeometry` builds its geometry from tiptap's
- * `coordsAtPos`, whose `{ top, bottom, left, right }` has no `width`, and its
- * test stub mirrors that shape. Writing it as `left + width / 2` there produced
- * `NaN` — which `sameContextMenu`'s `x` comparison read as "the position
- * changed", so a no-op transaction replaced the whole context target and
- * re-rendered the bubble. `(left + right) / 2` was not a tidier spelling at that
- * site; it was the only one that worked.
+ * It accepts EITHER rect shape: `width` when it is there, `right` when it is
+ * not, because the two spellings agree only for a complete rect, and
+ * `placeAtSelectionGeometry` builds its geometry from tiptap's edge-only
+ * `coordsAtPos`. `Number.isFinite` rather than a truthiness test, so `width: 0`
+ * is honoured as the rect's real width.
  *
- * So this takes EITHER edge pair and derives the missing half. `width` when it is
- * there, `right` when it is not — the two forms agree for a complete rect, and
- * only one of them is available for each of the two shapes the module actually
- * passes. That is the extraction's actual content: the seven sites were not
- * seven copies of one question, they were seven sites spanning two rect shapes,
- * and a helper that picked one spelling would have silently broken half of them.
- *
- * `Number.isFinite` rather than a truthiness test, so `width: 0` is honoured as
- * the rect's real (degenerate) width rather than falling through to the edge
- * pair — a zero-width rect and a rect with no width are different things, and
- * only the second is missing data.
- *
- * Deliberately NOT defensive about a non-finite RESULT, unlike the clamps above:
- * a `NaN` midpoint passed to `clampCenter` already collapses to the margin by
- * that function's own contract, so a guard here would be a second answer to a
- * question the caller has already delegated.
+ * See docs/details/editor-placement.md §One question, one answer.
  */
 export function rectMidX(rect: { left: number; width?: number; right?: number }): number {
 	if (Number.isFinite(rect.width)) return rect.left + (rect.width as number) / 2;
@@ -92,40 +67,20 @@ export function rectMidY(top: number, bottom: number): number {
 }
 
 /**
- * The CENTER x for a surface that is positioned by its midpoint (the tooltip,
- * the selection bubble, the table-handle bubble: all three render the anchor
+ * The CENTER x for a surface positioned by its midpoint (the tooltip, the
+ * selection bubble, the table-handle bubble: all three render the anchor
  * centered via `translate(-50%)`).
  *
- * A `clampLeft` round-trip in one expression, rather than the four
- * call sites across three files. `clampLeft` is a LEFT-edge clamp, so a centred
- * surface has to convert, clamp, and convert back, and doing the conversion here
- * means every surface gets the same answer for the same inputs.
+ * A `clampLeft` round-trip in one expression, rather than the four call sites
+ * across three files, so every surface gets the same answer for the same inputs.
  *
- * **The too-wide case PINS rather than centres.** A surface wider than the
- * viewport cannot fit with a margin at
- * both edges, so something has to give. `clampLeft` puts the left edge on the
- * margin, the round-trip turns that into a centre of `margin + width / 2`, and
- * the rendered left edge is back on the margin — the surface hangs off the
- * right, which is a decision, not an accident, and the same one every
- * `.ed-panel` / `.ed-bubble` surface makes for the same input. (The alternative
- * — centring on the viewport — overflows BOTH edges equally, which keeps the same
- * amount of surface visible at each edge but loses the aligned left margin. The
- * text said the pinned form "pushes half the surface off the right edge" as
- * though centring avoided that; it moves the overflow rather than removing it.)
- * The branch is unreachable in practice — the CSS `max-width` guards mean no
- * surface reaches this width — and `placement.test.ts` pins the pinned value so
- * it stays a decision rather than drifting back into an accident.
- *
- * The non-finite contract is `clampLeft`'s, because `NaNpx` would silently hide
- * the surface, and it is what the callers were relying on when they hand-wrote
- * the round-trip. It answers with the SAME pin rather than with a bare margin: a
- * bare margin read as a centre puts the left edge at `margin - width / 2`, which
- * is off-screen — a different answer to "I cannot measure this" than the branch
- * below gives for the same question, on the same surface.
+ * The too-wide case PINS rather than centres, and the non-finite case answers
+ * with that same pin rather than a bare margin. See
+ * docs/details/editor-placement.md §One question, one answer.
  */
 export function clampCenter(centerX: number, width: number, viewportWidth: number): number {
 	// ONLY `width` is load-bearing, and the other two terms were not carrying
-	// their weight. Worked through:
+	// their weight:
 	//
 	//   - `centerX` non-finite: `clampLeft(NaN, …)` returns the MARGIN, and the
 	//     round trip then yields `margin + width / 2` — a DIFFERENT number from the
@@ -141,7 +96,7 @@ export function clampCenter(centerX: number, width: number, viewportWidth: numbe
 	// branch of `clampLeft` produces. `width` is the only term whose non-finite
 	// value changes the ANSWER rather than the pin.
 	//
-	// The reason the other two were dropped is not parity — it is that they were
+	// The reason the other two are dropped is not parity — it is that they were
 	// coupled by a REPEATED condition rather than by the single `clampLeft` call
 	// the note above credits, so changing `clampLeft`'s fallback would have
 	// silently changed this guard too. Narrowing it to the term that decides the
@@ -198,8 +153,7 @@ export function flipAboveBelow(
  * test that has not stubbed one). A conventional desktop viewport, and only a
  * fallback: no surface positions during SSR, so the numbers exist to keep the
  * math finite — which is the property callers actually depend on, and which
- * the non-finite branches above and below are there to guarantee. Named so a
- * reader does not have to wonder whether the pair is load-bearing. */
+ * the non-finite branches above and below are there to guarantee. */
 const SSR_VIEWPORT_FALLBACK = { width: 1024, height: 768 } as const;
 
 /** A dimension a viewport can be positioned against. `0` and negatives are
@@ -230,16 +184,15 @@ export function getViewport(): { width: number; height: number } {
 	if (vv && isUsableViewportSize(vv.width) && isUsableViewportSize(vv.height)) {
 		return { width: Math.round(vv.width), height: Math.round(vv.height) };
 	}
-	// Rounded like the visualViewport path above — fractional layout
-	// viewports (pinch-zoom) would otherwise produce sub-pixel fixed
-	// coordinates that shimmer on scroll.
 	return { width: Math.round(window.innerWidth), height: Math.round(window.innerHeight) };
 }
 
 /**
  * TableHandles' bubble flip: keep the bubble above the handle unless the
  * remaining viewport below the handle can fit it. `below` flips the bubble's
- * transform instead of recomputing y, so the anchor y is stable.
+ * transform instead of recomputing y, so the anchor y is stable. The
+ * `openRect` / `bubbleHeight` arguments are the load-bearing part;
+ * `viewportHeight` alone does not decide it.
  */
 export function bubbleFlipFor(
 	openRect: { bottom: number; top?: number },
@@ -264,8 +217,8 @@ export function bubbleFlipFor(
  * The selection bubble's reposition rule: keep the bubble attached only while the
  * anchor is visible in BOTH the viewport and the editor container (clipping
  * ancestors make the viewport check alone insufficient — see
- * repositionContextMenu). Shared so the container check can't drift between
- * surfaces.
+ * `repositionContextMenu`). Shared so the container check can't drift between
+ * surfaces. See docs/details/editor-placement.md §anchorVisibleInContainer.
  */
 export function anchorVisibleInContainer(
 	box: { top: number; bottom: number; left: number; right: number },
@@ -291,17 +244,14 @@ export function anchorVisibleInContainer(
  *
  * Never `scrollIntoView()`: that scrolls EVERY scrollable ancestor, so a
  * keyboard step through a floating row would also yank the page (and, on a host
- * page, whatever else scrolls). Both floating row lists — the slash palette and
- * the code-language menu — need "keep the active row visible WITHOUT moving the
- * page", and they had each written it: one against `offsetTop`/`offsetHeight`,
- * one against `getBoundingClientRect`, with different behaviour when the row is
- * taller than the container. The rect form is the one both want — it is the
- * only one that works when the container is not the row's offset parent — and
- * it costs the two rects a caller already had.
+ * page, whatever else scrolls). The rect form is the one both floating row
+ * lists want — it is the only one that works when the container is not the
+ * row's offset parent — and it costs the two rects a caller already had.
  *
  * A row taller than the container is aligned to the container's TOP rather
  * than its bottom: bottom-aligning would scroll the row's beginning, which is
- * where the user's eye is, out of view.
+ * where the user's eye is, out of view. See
+ * docs/details/editor-placement.md §scrollItemIntoContainer.
  */
 export function scrollItemIntoContainer(container: HTMLElement, item: HTMLElement): boolean {
 	try {
@@ -354,10 +304,6 @@ export const SLASH_POPUP_Z_INDEX = 'var(--ed-z-slash, 50)';
  * rAF — the loop also exits as soon as `ready`/`loadFailed` flips. */
 export const MOUNT_WAIT_FRAMES = 120;
 
-// Floating-surface geometry: the single home for panel/tooltip/bubble gaps.
-// Per-surface thresholds stay local; only the shared arithmetic constants live
-// here so a gap tweak cannot drift between surfaces.
-
 /** Vertical gap between a toolbar panel and its trigger. */
 export const PANEL_GAP_PX = 12;
 /** Top offset for an unanchored panel open (sticky chrome + toolbar height). */
@@ -394,7 +340,7 @@ export const TOOLTIP_EST_KBD_PER_CHAR_PX = 6;
  * everything derived from it for a sub-pixel difference nobody can see.
  *
  * Half a pixel is the natural threshold: it is the coarsest movement the
- * compositor still rounds away. */
+ * compositor still rounds away. See docs/details/editor-placement.md. */
 export const REPOSITION_EPSILON_PX = 0.5;
 // `COPY_FLASH_MS` is NOT re-exported here: it is a copy-UI duration that lives
 // with the clipboard helper it belongs to, and this module is geometry. The four

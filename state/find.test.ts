@@ -12,11 +12,9 @@ import { replaceAllMessage } from '../constants';
  * Deterministic rAF harness.
  *
  * `scrollToCurrentMatch` coalesces through `createRafCoalescer`, so these cases
- * need a frame to run before they can assert anything. They were doing that with
- * a real 50 ms `setTimeout` racing jsdom's REAL `requestAnimationFrame` — three
- * variables (wall clock, frame cadence, load) to fail on a busy CI runner, and
- * the whole file had no `vi.useFakeTimers()`. Stubbing rAF into an array and
- * flushing it synchronously removes all three.
+ * need a frame to run before they can assert anything. Stubbing rAF into an
+ * array and flushing it synchronously removes the wall clock, the frame cadence
+ * and the load from the failure surface.
  */
 let frames: FrameRequestCallback[] = [];
 let cancelled: number[] = [];
@@ -49,26 +47,44 @@ function flushFrames() {
 	}
 }
 
+/**
+ * A stand-in for the find extension.
+ *
+ * **The commands WRITE THROUGH, the way the extension's do.** `setUseRegex` and
+ * its siblings flip a flag on the extension's own storage, and `onTransaction`
+ * copies it back out — so a stub that only records the call leaves the storage
+ * stale, and the next `syncFindState` rewinds the toggled state. One case
+ * hand-rolled a mutable storage and a write-through `setUseRegex` to get that
+ * right, which is a second spelling of the extension's behaviour; the default
+ * here is the one place it is written down.
+ *
+ * A caller-supplied command still wins — the `cmds` spread lands first.
+ */
 function mockEditor(storage?: Record<string, unknown>, cmds: Record<string, unknown> = {}) {
+	const commands: Record<string, unknown> = {
+		goToNextResult: vi.fn(),
+		goToPreviousResult: vi.fn(),
+		replace: vi.fn(),
+		replaceAll: vi.fn(),
+		clearSearch: vi.fn(),
+		...cmds
+	};
+	const writes: [name: string, key: string][] = [
+		['setSearchTerm', 'searchTerm'],
+		['setReplaceTerm', 'replaceTerm'],
+		['setCaseSensitive', 'caseSensitive'],
+		['setWholeWord', 'wholeWord'],
+		['setUseRegex', 'useRegex']
+	];
+	for (const [name, key] of writes) {
+		if (name in commands) continue;
+		commands[name] = vi.fn((value: unknown) => {
+			if (storage) storage[key] = value;
+		});
+	}
 	return {
 		storage: { findAndReplace: storage },
-		// Full command surface by default, so a test only names the commands it
-		// asserts on. `setUseRegex` in particular must be present even for a
-		// non-regex test: the term path forwards the mode on every commit (the
-		// extension is the source of truth for it, not the bar's mirror).
-		commands: {
-			setSearchTerm: vi.fn(),
-			setReplaceTerm: vi.fn(),
-			setCaseSensitive: vi.fn(),
-			setWholeWord: vi.fn(),
-			setUseRegex: vi.fn(),
-			goToNextResult: vi.fn(),
-			goToPreviousResult: vi.fn(),
-			replace: vi.fn(),
-			replaceAll: vi.fn(),
-			clearSearch: vi.fn(),
-			...cmds
-		},
+		commands,
 		state: { doc: { content: { size: 50 } } },
 		// scrollToCurrentMatch reads coords from the view (never the DOM);
 		// jsdom has no layout, so any finite pair works.
@@ -88,8 +104,7 @@ describe('find state', () => {
 		// `createFindState` is an `internals` seam, so a host can drive this store
 		// with no `FindPanel` and therefore no `bind:this` teardown. The assertion
 		// binds the node FIRST — binding nothing would make it trivially null and
-		// the check vacuous, which is how the gap survived the sibling stores'
-		// equivalent assertions.
+		// the check vacuous.
 		const ed = mockEditor({ results: [], currentIndex: -1 });
 		const s = createFindState({
 			getEditor: () => ed,
@@ -109,7 +124,6 @@ describe('find state', () => {
 		// THE MUTATION THIS GUARDS: deleting `if (!latch.guard()) return` from any
 		// one of these arms makes that row fail.
 		//
-		// `find` used `openEpoch` where its seven siblings have `createLatch()`.
 		// An epoch guards ONE continuation — `afterOpened`, which awaits `tick()`
 		// and then focuses — so every exported HANDLER still ran after teardown
 		// and still reached `findCommands()`, i.e. the document. `replaceAll` on a
@@ -120,7 +134,8 @@ describe('find state', () => {
 		// already dead by the time this store's teardown lands and the swallowed
 		// throw looks like the guard working. A host using the `internals` seam
 		// OWNS the tiptap instance, calls `shell.destroy()` against a LIVE editor,
-		// and gets none of that.
+		// and gets none of that. See docs/details/editor-find-replace.md § "The
+		// teardown latch".
 		const ed = mockEditor({ results: [], currentIndex: -1 });
 		const s = createFindState({
 			getEditor: () => ed,
@@ -180,7 +195,11 @@ describe('find state', () => {
 		// same reason; find is the third store that reports one.
 		expect(s.findTerm).toBe('');
 		expect(s.findReplaceTerm).toBe('');
-		expect(s.findIndex).toBe(0);
+		// `-1` and not `0`: the index is the position of the CURRENT match, and
+		// there is none. The panel renders `findIndex + 1` against `findTotal`,
+		// so a `0` with no results would be a counter starting at one for
+		// nothing.
+		expect(s.findIndex).toBe(-1);
 		expect(s.findTotal).toBe(0);
 		expect(s.findCaseSensitive).toBe(false);
 		expect(s.findRegex).toBe(false);
@@ -189,11 +208,8 @@ describe('find state', () => {
 
 	it('the close hook refuses after destroy, so teardown schedules no caret reclaim', async () => {
 		// `afterClosed` is the panel's close HOOK — an entry point, which is what
-		// §27 says a LATCH is for. It was unguarded, and its docstring claimed the
-		// reason was that `destroy()` "calls into the same cleanup from inside the
-		// latch's own `close()`". It does not: `destroy()` hand-writes a larger
-		// reset and never calls `refocusIfSlotFree`, so the two paths had drifted
-		// and the justification was false.
+		// a LATCH is for. It was unguarded, so a `panel.destroy()` that fired the
+		// hook against a dead store scheduled a caret reclaim.
 		//
 		// Reachable in production by ORDER alone: `shell.destroy()` runs `find`'s
 		// teardown before `panel`'s, so `panel.destroy()` fires this hook against a
@@ -220,16 +236,10 @@ describe('find state', () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(run, 'no caret reclaim scheduled during teardown').not.toHaveBeenCalled();
-		// …and the half teardown DOES own. This assertion used to read
-		// `expect(clearSearch).not.toHaveBeenCalled()`, which recorded the leak as
-		// the contract: `destroy()` hand-wrote nine fields and never retired the
-		// extension's search, and nothing downstream could do it for it either —
-		// `destroy` closes the latch FIRST, so the `afterClosed` that
-		// `shell.destroy()`'s later `panel.destroy()` → `closeMenu()` dispatches
-		// is refused, and `clearSearch`'s own guard refuses it too. On the
-		// `internals` seam, where a host owns the tiptap instance and tears the
-		// shell down against a LIVE editor, the decorations then outlived the store
-		// that owned them.
+		// …and the half teardown DOES own: `destroy()` retires the extension
+		// search itself. `destroy` closes the latch FIRST, so the `afterClosed`
+		// that `shell.destroy()`'s later `panel.destroy()` → `closeMenu()`
+		// dispatches is refused, and `clearSearch`'s own guard refuses it too.
 		//
 		// EXACTLY once, which is the non-trivial half: one call from `destroy()`
 		// itself, and none from the refused `close()` above.
@@ -290,6 +300,56 @@ describe('find state', () => {
 		});
 		s.syncFindState();
 		expect(s.findIndex).toBe(-1);
+	});
+
+	it('clamps the index to a real match when the extension reports results but no current one', () => {
+		// THE DEFECT THIS GUARDS: the panel renders `findIndex + 1` against
+		// `findTotal`, so a `-1` with results present renders `0/N` — a counter
+		// that starts at zero. The bundled extension keeps the two in step
+		// (`currentIndex` is null only when `results` is empty), so this is the
+		// guard for a host extension that does not.
+		//
+		// `0` is the answer, not `-1`: it is the fallback the extension itself
+		// uses when a result set has no current index, so the counter reads
+		// `1/N` — the first match — rather than nothing.
+		const ed = mockEditor({
+			results: [
+				{ from: 1, to: 4 },
+				{ from: 9, to: 12 }
+			],
+			currentIndex: null,
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		});
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.syncFindState();
+		expect(s.findTotal).toBe(2);
+		expect(s.findIndex).toBe(0);
+	});
+
+	it('clamps an index that points past the end of the result set', () => {
+		// The other half of the same invariant: an index is a POSITION in the
+		// set, so one that names nothing is not an index.
+		const ed = mockEditor({
+			results: [{ from: 1, to: 4 }],
+			currentIndex: 9,
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		});
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.syncFindState();
+		expect(s.findTotal).toBe(1);
+		expect(s.findIndex).toBe(0);
 	});
 
 	it('syncFindState is no-op without editor or storage', () => {
@@ -478,7 +538,8 @@ describe('find state', () => {
 	it('invalid regex never reaches the extension and flags the bar', () => {
 		const setSearchTerm = vi.fn();
 		// Mutable storage: the real extension flips its flags on set*, so the
-		// mock mirrors that or syncFindState would rewind the toggled state.
+		// mock mirrors that or syncFindState would rewind the toggled state —
+		// which `mockEditor`'s write-through commands now do by default.
 		const storage = {
 			currentIndex: 0,
 			results: [],
@@ -486,20 +547,7 @@ describe('find state', () => {
 			wholeWord: false,
 			useRegex: false
 		};
-		const ed = mockEditor(storage, {
-			setSearchTerm,
-			setReplaceTerm: vi.fn(),
-			setCaseSensitive: vi.fn(),
-			setWholeWord: vi.fn(),
-			setUseRegex: (v: boolean) => {
-				storage.useRegex = v;
-			},
-			goToNextResult: vi.fn(),
-			goToPreviousResult: vi.fn(),
-			replace: vi.fn(),
-			replaceAll: vi.fn(),
-			clearSearch: vi.fn()
-		});
+		const ed = mockEditor(storage, { setSearchTerm });
 		const s = createFindState({
 			getEditor: () => ed,
 			getContainerEl: () => null,
@@ -716,9 +764,9 @@ describe('find state', () => {
 	it('replace/step run with the find bar CLOSED, off the extension storage', () => {
 		// `createFindState` is on the `internals` seam and `FindPanel` is only one
 		// of its callers, so the mirrors must not depend on the bar being open.
-		// They did: `syncFindState` is gated on the panel owning the slot (a
-		// correct HOT-PATH guard — it runs on every transaction), and every command
-		// read the mirrors through it, so `afterClosed`'s zeroing made
+		// `syncFindState` is gated on the panel owning the slot (a correct
+		// HOT-PATH guard — it runs on every transaction), and every command read
+		// the mirrors through it, so `afterClosed`'s zeroing made
 		// `replaceAll()`/`replaceCurrent()` refuse outright and `stepFind` blind.
 		//
 		// So the command path reads the extension's storage UNCONDITIONALLY, which
@@ -769,19 +817,11 @@ describe('find state', () => {
 	});
 
 	it('forwards the regex mode when the extension does not already report it', () => {
-		// This test was named "forwards the regex mode on the FIRST commit even
-		// when it is off", and it asserted that a commit which found the
-		// extension ALREADY reporting `useRegex: false` would still push
-		// `false` at it. A fence asserting that passes only when `lastPushedRegex`
-		// starts `null` — a stand-in for "this module does not know the extension's
-		// initial value" — so the first commit pushed unconditionally.
+		// The rule is the honest one — push iff the extension's reported mode
+		// DIFFERS — and the first commit needs no special case, because
+		// `findStorage()` returns the extension's own `useRegex`.
 		//
-		// The ignorance is removable: `findStorage()` returns the extension's
-		// own `useRegex` through an accessor this file already has. So the rule
-		// is the honest one — push iff the extension's reported mode
-		// DIFFERS — and the first commit needs no special case.
-		//
-		// The case that still has to work is the one the `null` seed existed for:
+		// The case that still has to work is the one the ignorance existed for:
 		// the bar is in a mode the extension is not in, and the user never
 		// touched the toggle (a restored document, a host that seeded the term).
 		// Here the extension reports `true` and the bar wants `false`.
@@ -852,10 +892,10 @@ describe('find state', () => {
 
 	it('re-pushes the regex mode only when it actually changes', () => {
 		// The extension starts reporting `false` and the bar wants `false`, so
-		// under the new rule this first commit pushes NOTHING — which is the
-		// point of reading the extension rather than guessing from a `null`
-		// seed. The pushes the test counts are therefore all attributable: the
-		// toggle, then the term that follows it.
+		// under this rule the first commit pushes NOTHING — which is the point of
+		// reading the extension rather than guessing from a memo. The pushes the
+		// test counts are therefore all attributable: the toggle, then the term
+		// that follows it.
 		//
 		// Why it matters: `setUseRegex` is a plugin-meta set, so it dispatches a
 		// transaction. Running it on EVERY committed term makes one debounced
@@ -932,11 +972,9 @@ describe('find state', () => {
 		});
 		s.toggleFindOption('regex');
 		// A genuinely unparseable pattern. Any syntax heuristic is the wrong tool
-		// here: `(?<=x)y` is valid
-		// ES2018 (Safari 16.4+, so every webview Tauri ships), and a
-		// heuristic that rejects any backslash-digit makes a Windows path like
-		// `C:\Users\1photo` unsearchable in regex mode. The pattern here is one
-		// no heuristic should accept.
+		// here: `(?<=x)y` is valid ES2018 (Safari 16.4+, so every webview Tauri
+		// ships), and a heuristic that rejects any backslash-digit makes a Windows
+		// path like `C:\Users\1photo` unsearchable in regex mode.
 		s.findTerm = '(unclosed';
 		s.applyFindTerm();
 		expect(s.findPatternError).toBe(true);
@@ -954,8 +992,7 @@ describe('find state', () => {
 		// `FIND_DEBOUNCE_MS` after a fix the bar is showing an error for a
 		// pattern that is not the one in the box. `withFindCommand` reading
 		// that stale value FIRST and returned, so Enter / Shift+Enter / both
-		// replace keys were dead for that window — the exact defect the
-		// `requireMatch` docstring says stepping must not have, one line earlier.
+		// replace keys were dead for that window.
 		//
 		// The case above (`(unclosed` + immediate command) cannot catch it: its
 		// error is already COMMITTED, so the post-flush read still sees it and
@@ -1179,7 +1216,6 @@ describe('find state', () => {
 		// Refocus is deferred a microtask so an outside press can keep focus.
 		await vi.waitFor(() => expect(run).toHaveBeenCalled());
 	});
-
 	it('close keeps focus when it moved to a host control meanwhile', async () => {
 		const run = vi.fn();
 		const ed = {
@@ -1307,11 +1343,8 @@ describe('find bar lifecycle', () => {
 		// `getPanel` is OPTIONAL precisely for "a host that drives the bar itself
 		// (tests, a custom shell)", and `open()` was `getPanel()?.openMenuForced(
 		// 'find', …)` and nothing else — the optional chain WAS the whole body. So
-		// for exactly that configuration Ctrl/Cmd+F did nothing at all: no seed, no
-		// `applyFindTerm`, no focus, and a host that had to wire `panelHooks.onOpen`
-		// by hand to get an open. `close()` already carried the matching no-panel
-		// arm (`if (!panel) { afterClosed(); return; }`), so open and close
-		// disagreed about whether such a host exists.
+		// for exactly that configuration Ctrl/Cmd+F did nothing at all: no seed,
+		// no `applyFindTerm`, no focus.
 		//
 		// The fix reuses `afterOpened` — which is what the panel path runs through
 		// `panelHooks.onOpen` — so the seed → apply → `tick` → focus order and the
@@ -1533,7 +1566,9 @@ describe('find bar lifecycle', () => {
 	// Replace-all is the one find action whose OUTCOME the user cannot see
 	// afterwards: the bar reads "1/38" before and after, and the document
 	// simply has fewer matches. So the count is a feature, and these are its
-	// three states — none, some, and the singular sentence.
+	// states — none, some, and the singular sentence. See
+	// docs/details/editor-find-replace.md § "A committed term is a new result
+	// set".
 
 	it('reports nothing until a replace-all has run', () => {
 		const state = createFindState({
@@ -1618,7 +1653,7 @@ describe('find bar lifecycle', () => {
 
 	it('clears the outcome when a single replace supersedes it', () => {
 		// Otherwise the bar would sit on "Replaced 38 matches" beside a counter
-		// that has since moved — a claim about a document state that does not
+		// that has moved on — a claim about a document state that does not
 		// hold, and the exact failure the module's stale-copy rules exist for.
 		const state = createFindState({
 			getEditor: () => null,
@@ -1765,10 +1800,6 @@ describe('find bar lifecycle', () => {
 		// number belonged to the PREVIOUS search. Type "alpha" (25), type "gamma"
 		// (19), hit Replace-All inside the 150ms window: the bar announced
 		// "Replaced 25 matches."
-		//
-		// The docstring ~90 lines above `replaceAll` argues at length that the
-		// snapshot must be taken AFTER the flush ("that ordering is the whole
-		// contract"), and the read was on the wrong side of it.
 		vi.useFakeTimers();
 		try {
 			const editor = makeReplaceAllEditor();
@@ -1809,9 +1840,7 @@ describe('find bar lifecycle', () => {
 		// overwrote it on the success tail, so a REFUSED replace-all (here: a
 		// term that trips the invalid-regex check, committed by the flush) left
 		// the previous run's sentence on screen — beside a counter and a term
-		// that had both moved on. The docstring promises the count is cleared by
-		// the first `replaceCurrent` and by the close hook; the refusal path was
-		// the missing third.
+		// that had both moved on. The refusal path was the missing third writer.
 		vi.useFakeTimers();
 		try {
 			const editor = makeReplaceAllEditor();
@@ -1848,13 +1877,11 @@ describe('find bar lifecycle', () => {
 	});
 
 	it('clears the outcome when the TERM changes, and keeps it across a step', () => {
-		// The shipped defect this list grew to answer. `lastReplaceCount` had
-		// exactly five writers — both replace verbs and the close/teardown pair —
-		// and nothing cleared it when the SEARCH changed. So: search `cat`,
-		// Replace all, type one more character, and `FindPanel` renders
-		// role="status" "Replaced 38 matches." directly beneath a counter that has
-		// moved to 3/12. The field's own docstring names that as the reason it
-		// exists.
+		// The shipped defect this list grew to answer. Nothing cleared
+		// `lastReplaceCount` when the SEARCH changed. So: search `cat`, Replace
+		// all, type one more character, and `FindPanel` renders role="status"
+		// "Replaced 38 matches." directly beneath a counter that has moved to
+		// 3/12.
 		vi.useFakeTimers();
 		try {
 			const editor = makeReplaceAllEditor();
@@ -1936,7 +1963,8 @@ describe('find bar lifecycle', () => {
  *
  * Both cases below are POSITIVE — the error must be ABSENT afterwards, and the
  * command must have run — because the broken code also satisfied the negative
- * form ("the error is showing"), which is the form that lets a bug pass.
+ * form ("the error is showing"), which is the form that lets a bug pass. See
+ * docs/details/editor-find-replace.md § "The refusal paths".
  */
 describe('a find option toggle does not resurrect a cleared pattern error', () => {
 	function harness() {

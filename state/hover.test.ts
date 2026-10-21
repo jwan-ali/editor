@@ -63,8 +63,8 @@ function pointerMove(target: Element, x = 0, y = 0, buttons = 0): PointerEvent {
  * RETARGETED: a `window` listener sees the shadow HOST, because `target` is
  * resolved against the tree the listener is attached to. And `composedPath()` is
  * only populated while the event is being dispatched, so handling it after the
- * fact would fail a second way and hide the first. Both are the reason the gate
- * went unnoticed.
+ * fact would fail a second way and hide the first. Neither is reproducible with
+ * a synthetic `target`.
  */
 function dispatchPointerMove(node: Node, handle: (e: PointerEvent) => void, x = 0, y = 0) {
 	const capture = (e: Event) => handle(e as PointerEvent);
@@ -83,6 +83,7 @@ function dispatchPointerMove(node: Node, handle: (e: PointerEvent) => void, x = 
  * so those cases need a frame to run before they can assert anything — and jsdom's
  * REAL `requestAnimationFrame` never fires under `vi.useFakeTimers()`, so the
  * frame was silently pending and the assertions measured the wrong thing.
+ * See docs/details/editor-testing.md.
  */
 let frames: Array<{ cb: FrameRequestCallback; id: number }> = [];
 let cancelledFrames: number[] = [];
@@ -168,9 +169,9 @@ describe('hover tracker', () => {
 	it('a pointer RESTING on a link does not re-fire openMenu', () => {
 		// A timer callback that calls `clearHover()` also nulls
 		// `hoverTargetEl` — so the next pointermove over the same link arms a
-		// fresh timer and the bubble was re-opened (forced layout + a new
-		// setMenu identity = a full bubble re-render) every showDelay for as
-		// long as the pointer stayed put.
+		// fresh timer and the bubble is re-opened (forced layout + a new setMenu
+		// identity = a full bubble re-render) every showDelay for as long as the
+		// pointer stayed put.
 		useFakeTimers();
 		const { t, opened } = makeTracker();
 		const link = anchorEl('link');
@@ -186,13 +187,12 @@ describe('hover tracker', () => {
 	});
 
 	it('an ABORTED fire re-arms, so the same link can still be hovered later', () => {
-		// The `hoverTargetEl` rule above is deliberately narrow: a SUCCESSFUL
-		// fire keeps the target so a resting pointer does not re-open the bubble
-		// every showDelay. Every ARMED-BUT-REFUSED fire has to give it back, and
-		// it did not — the timer is gone once it fires, so a `return` left
-		// `hoverTargetEl` naming an element nothing would ever act on again, the
-		// next move over the SAME link failed the `hoverTargetEl !== el` test,
-		// and hover-open was dead until the pointer left the link entirely.
+		// The `hoverTargetEl` rule above is deliberately narrow: a SUCCESSFUL fire
+		// keeps the target so a resting pointer does not re-open the bubble every
+		// showDelay. Every ARMED-BUT-REFUSED fire has to give it back — a `return`
+		// that kept it would leave `hoverTargetEl` naming an element nothing would
+		// ever act on again, and the next move over the SAME link would fail the
+		// `hoverTargetEl !== el` test.
 		//
 		// The `isFormOpen` arm is the reachable one: press a link, close its
 		// form, hover the same link again.
@@ -289,17 +289,13 @@ describe('hover tracker', () => {
 	});
 
 	it('accepts an in-editor move whose target arrives RETARGETED to the shadow host', () => {
-		// The gate this covers was `containerEl.contains(e.target)`, and `e.target`
-		// is retargeted for a `window` listener: a composed pointermove from
-		// inside a shadow root reaches `window` with the shadow HOST as its
-		// target. The container is inside that root, so the cheap test failed for
-		// every in-editor move — hover-open never armed, with nothing thrown
-		// anywhere. The hit-test seam above was already shadow-aware; the gate in
-		// front of it was not, and it won.
-		//
-		// The stubbed `pointerMove` helper could never see this: it defines
-		// `target` to the in-shadow link, which is a value the browser only
-		// delivers to a listener bound INSIDE the tree.
+		// `e.target` is RETARGETED for a `window` listener: a composed pointermove
+		// from inside a shadow root reaches `window` with the shadow HOST as its
+		// target, and the container is inside that root — so a
+		// `containerEl.contains(e.target)` gate fails for every in-editor move.
+		// The stubbed `pointerMove` helper cannot see this: it defines `target` to
+		// the in-shadow link, which the browser only delivers to a listener bound
+		// INSIDE the tree.
 		useFakeTimers();
 		const host = document.createElement('div');
 		document.body.appendChild(host);
@@ -327,19 +323,15 @@ describe('hover tracker', () => {
 	});
 
 	it('the cheap container gate still arms the grace close', () => {
-		// The gate short-circuits `composedElementFromEvent` +
-		// `trackHoverTarget` when the pointer is outside the editor container —
-		// and it must NOT short-circuit the CLOSE path. A hover-opened bubble is
-		// open precisely because the pointer is on the card, so a move off the
-		// card is the clearest possible "not on it" signal; returning before
-		// `graceCloseHoverMenu` left the bubble stuck open until a click,
-		// Escape or scroll.
+		// The gate short-circuits `composedElementFromEvent` + `trackHoverTarget`
+		// when the pointer is outside the editor container — and it must NOT
+		// short-circuit the CLOSE path: a hover-opened bubble is open precisely
+		// because the pointer is on the card, so a move off the card is the
+		// clearest possible "not on it" signal.
 		//
-		// Every other case in this file passes `getContainerEl: () =>
-		// document.body` and appends its "far away" node to the body, so
-		// `containerEl.contains(target)` is always true and the gate never
-		// fires. This is the only case that gives the tracker a real container
-		// it can actually reject, which is why it is written this way.
+		// Every other case here passes `getContainerEl: () => document.body`, so
+		// the gate never fires; this is the only case that gives the tracker a
+		// real container it can reject.
 		useFakeTimers();
 		const container = document.createElement('div');
 		const outside = document.createElement('div');
@@ -427,20 +419,15 @@ describe('hover tracker', () => {
 	});
 
 	it('does not grace-close a bubble in a shadow root the pointer is still on', () => {
-		// The regression. The grace-close probe is frame-coalesced, so it reads
-		// the event ONE FRAME LATER than it was dispatched — and `composedPath()`
-		// is only populated while an event is IN FLIGHT. Capturing the event and
-		// walking it in the frame therefore got an empty path and fell through to
-		// `e.target`, which for a `window` listener inside a shadow root is the
-		// RETARGETED shadow HOST. `menuEl.contains(host)` is false, so `inside` was
-		// false and the bubble closed 120 ms later with the pointer still on it.
+		// The grace-close probe is frame-coalesced, so it reads the event ONE
+		// FRAME LATER than it was dispatched — and `composedPath()` is only
+		// populated while an event is IN FLIGHT. A captured event walked in the
+		// frame therefore has an empty path and falls through to `e.target`, which
+		// for a `window` listener inside a shadow root is the RETARGETED shadow
+		// HOST.
 		//
-		// The file's own comment claimed the fallback was taken at SCHEDULE time
-		// "because the event object does not survive" — which is precisely what the
-		// code violated, and why nothing caught it: `elementFromPoint` is stubbed
-		// in the neighbouring cases, so the fallback arm was never the one under
-		// test. Here it has to be the ONLY arm, which is also the SSR/jsdom shape
-		// `composedElementFromEvent` exists to serve.
+		// Here the fallback has to be the ONLY arm, which is also the SSR/jsdom
+		// shape `composedElementFromEvent` exists to serve.
 		useFakeTimers();
 		const host = document.createElement('div');
 		document.body.appendChild(host);
@@ -595,12 +582,11 @@ describe('hover tracker', () => {
 /**
  * The grace-close's hit test is coalesced to one probe per frame.
  *
- * It was a `document.elementFromPoint` — a layout-flushing read — run for EVERY
- * `pointermove` on the page for as long as a link or image bubble was open.
- * That is the common state while the pointer rests on a link, and
- * `doc-listeners.ts` deliberately leaves the window pointermove uncoalesced on
- * the stated grounds that "their own guards already make them cheap". This guard
- * was the one that was not.
+ * The probe is a layout-flushing read, and the common state while the pointer
+ * rests on a link is exactly the state a bubble is open. `doc-listeners.ts`
+ * deliberately leaves the window pointermove uncoalesced on the stated grounds
+ * that "their own guards already make them cheap"; this guard was the one that
+ * was not.
  */
 describe('the grace-close hit test is coalesced', () => {
 	function openLinkBubble() {
@@ -682,9 +668,8 @@ describe('the grace-close hit test is coalesced', () => {
 	});
 
 	it('the per-frame decision is free when no link/image bubble is open', () => {
-		// The cheap gate that was already there, kept: a burst with no bubble open
-		// must not queue a frame at all, so the coalescer costs nothing on the
-		// common idle path.
+		// The cheap gate: a burst with no bubble open must not queue a frame at
+		// all, so the coalescer costs nothing on the common idle path.
 		useFakeTimers();
 		try {
 			const { t } = makeTracker();

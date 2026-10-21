@@ -44,13 +44,9 @@ type MenuSectionConfig = {
 
 /**
  * The three "may THIS trigger open THIS section's bubble?" gates, in one home
- * because the module spelled them out at seven call sites across three files,
- * in four different spellings — including two byte-identical guards 22 lines
- * apart inside `TableHandles.svelte`, one of which null-checked the section
- * with `!menus.table` and the other with `menus.table?.`. Each takes the
- * possibly-absent SECTION rather than a whole config, so "not configured" is a
- * decision each of the three states on purpose rather than an emergent
- * difference between two spellings of the same check.
+ * because "not configured" is a decision each of the three states takes on
+ * purpose rather than an emergent difference between two spellings of the same
+ * check.
  *
  * They are three predicates and not one because the three questions are
  * genuinely different, and collapsing them would change behaviour: `press` is
@@ -90,19 +86,13 @@ export function sectionOpensOnHandle(section: MenuSectionConfig | undefined): bo
 /**
  * Whether the table band handles are ENABLED — the whole predicate, not one half.
  *
- * `TableHandles` and `Editor.svelte` each asked this as two conjuncts, and the
- * second was spelled differently at each: `sectionOpensOnHandle(menus.table)`
- * against a hand-written `menus.table?.event === 'handle'`. So the surface
- * mounted on one answer and the component gated itself on another — which is
- * invisible until a host's config moves between the two, and the failure mode is
- * an empty set of handles with no error, or handles that render on a surface
- * whose own gate refuses them.
- *
- * `TableHandles` argues in its own comment that the composite test "is a POLICY
- * rather than an incidental condition… so the two halves have to stay together
- * at every arm". A policy with two arms needs one home for the whole thing, and
- * this is it — the same shape as `sectionOpensOnPress`, which exists because the
- * hover and click arms had drifted apart the same way.
+ * The composite test is a POLICY rather than an incidental condition, so the two
+ * halves have to stay together at every arm: a host that moves
+ * `menus.table.event` to `'click'` wants the handles to disappear entirely, not
+ * merely to stop opening bubbles. `menus.enabled` is the half most likely to be
+ * dropped — it is the global switch, and a surface that forgets it still works
+ * in a test whose config leaves menus enabled. So the whole policy is ONE
+ * function. See docs/details/editor-context-menus.md.
  */
 export function menusEnableTableHandles(menus: EditorMenusConfig): boolean {
 	return menus.enabled && sectionOpensOnHandle(menus.table);
@@ -121,13 +111,12 @@ export type EditorMenusConfig = {
  * The action ids that render as a TOGGLE — the ones whose button carries
  * `aria-pressed` and whose pressed state the surface must track.
  *
- * The second member of the family {@link COPY_ACTION_IDS} opened: a rule spelled
- * in two places fails SILENTLY, and `registerContextAction` is a documented
- * extension point, so a host registering its own toggle must not get a button
- * that renders and dispatches with no pressed state. This list decides WHICH
- * controls are in that set; `a11y.test.ts` decides the attribute is visible by
- * fencing that every `aria-pressed` also renders `class:is-on` (no stylesheet
- * keys off the attribute).
+ * A rule spelled in two places fails SILENTLY, and `registerContextAction` is a
+ * documented extension point, so a host registering its own toggle must not get
+ * a button that renders and dispatches with no pressed state. This list decides
+ * WHICH controls are in that set; `a11y.test.ts` decides the attribute is
+ * visible by fencing that every `aria-pressed` also renders `class:is-on` (no
+ * stylesheet keys off the attribute).
  *
  * A host adds its id here **and** to `editorMenus.text.edit` — which SPREADS
  * this array, so the second half cannot be forgotten. Spell it a second time
@@ -147,13 +136,12 @@ export function isToggleAction(id: string): boolean {
  * The action ids whose `run` REFUSES an unsafe target URL, and which therefore
  * render disabled while the target's href/src is not `isSafeHref`.
  *
- * The third member of the family {@link COPY_ACTION_IDS} and
- * {@link TOGGLE_ACTION_IDS}: a set of ids that THREE places must agree about
- * (the bubble's `disabled` attribute, its tip, and the click guard), where
- * disagreement is silent — a guard that refuses while the attribute stays live
- * is a live button that silently refuses. `copy` belongs here for the same
- * reason as `open`: copying a `javascript:` href to the clipboard executes
- * nothing in-app but hands the user something that will elsewhere.
+ * A set of ids that THREE places must agree about (the bubble's `disabled`
+ * attribute, its tip, and the click guard), where disagreement is silent — a
+ * guard that refuses while the attribute stays live is a live button that
+ * silently refuses. `copy` belongs here for the same reason as `open`: copying
+ * a `javascript:` href to the clipboard executes nothing in-app but hands the
+ * user something that will elsewhere.
  *
  * The ids NOT in here are the point of the list as much as the ones that are.
  * `editLink` and `removeLink` are NOT href-gated — they are how a user fixes or
@@ -194,30 +182,22 @@ export const editorMenus = {
 		// `handle`: the Notion-style row/column handles (TableHandles.svelte)
 		// own the table UX — no caret-triggered bubble. When a handle selects
 		// a band, the bubble shows that band's actions from `edit` below,
-		// filtered against the ROW_BAND_IDS / COLUMN_BAND_IDS lists in
-		// `TableHandles.svelte` (`resolveBandActions`).
-		//
-		// It said "see ContextBubble" and there is no band filter in that
-		// component at all — it renders a flat action list. The band filter, and
-		// therefore the reason `mergeOrSplit` appears in this `edit` list but
-		// never in a row/column band, lives entirely in the handles file.
+		// filtered by `bandSideOf` in `table-handle-actions.svelte.ts`. The band
+		// filter — and therefore the reason `mergeOrSplit` appears in this `edit`
+		// list but never in a row/column band — lives entirely in the handles
+		// file.
 		event: 'handle',
-		// The table action ids, DERIVED from `TABLE_BAND` rather than written out.
-		// They were two lists that had to agree: `resolveBandActions`
-		// (`table-handle-actions.svelte.ts`) INTERSECTS this list with
-		// `TABLE_BAND`, so a new band key that never reached here renders nothing
-		// — and reports nothing either, because `resolveMenuActions`' `warnOnce`
-		// never fires for an id that IS in the registry and merely absent from
-		// this configuration. The `satisfies` on `TABLE_BAND` fences it against
-		// `tableHandleCommands`, and nothing fenced it against this list; there
-		// was no test on `TABLE_BAND` at all.
+		// The table action ids, DERIVED from `TABLE_BAND` rather than written out:
+		// `resolveBandActions` INTERSECTS this list with `TABLE_BAND`, so a band
+		// key that never reached here would render nothing AND report nothing
+		// (`resolveMenuActions`' `warnOnce` never fires for an id that IS in the
+		// registry and merely absent from this configuration). The two band-less
+		// ids are IN `TABLE_BAND` too (`deleteTable`, `mergeOrSplit`, both
+		// `side: null`), so the derivation has no literal left to keep in step.
 		//
-		// The two band-less ids are IN `TABLE_BAND` too (`deleteTable`,
-		// `mergeOrSplit`, both `side: null`), so the derivation has no literal left
-		// to keep in step — which is what let this list drift in the first place.
-		//
-		// The SPREAD is the same idiom the four text toggles below use, and for the
-		// same reason: adding to the set adds it here.
+		// KEY ORDER IS THE MENU ORDER: the resolved ids are what the bubble
+		// renders top to bottom, so `TABLE_BAND` is where a row is inserted, and
+		// reordering it changes the UI. See docs/details/editor-context-menus.md.
 		edit: [...Object.keys(TABLE_BAND)],
 		readonly: []
 	},
@@ -227,10 +207,7 @@ export const editorMenus = {
 		// only action that makes sense over a read-only selection.
 		event: 'selection',
 		// The four toggles are `TOGGLE_ACTION_IDS` SPREAD, not re-spelled, so
-		// adding one to the set adds it here. They were the same four literals
-		// twice, and the set's own docstring tells a host to add its toggle id
-		// there — a documented extension step that produced a toggle the bubble
-		// would never render.
+		// adding one to the set adds it here.
 		edit: [...TOGGLE_ACTION_IDS, 'bubbleLink', 'color', 'highlight', 'clear', 'copyText'],
 		readonly: ['copyText']
 	}
@@ -259,37 +236,20 @@ deepFreeze(editorMenus);
  * The three id-list extension points, frozen EXPLICITLY and at their own
  * declarations.
  *
- * `deepFreeze` reaches the lists by ALIASING, not by intent, and that is how it
- * froze exactly one of three siblings. `editorMenus.link.readonly` and
- * `editorMenus.image.readonly` are the `HREF_GATED_ACTION_IDS` array itself (a
- * deliberate alias — its docstring argues for exactly that), so the recursive
- * walk reaches and freezes it. `text.edit` is a SPREAD COPY, so
- * `TOGGLE_ACTION_IDS` is never reached, and `COPY_ACTION_IDS` is declared after
- * `deepFreeze` runs and referenced from nowhere in the config. Verified by
- * replaying the aliasing:
+ * `deepFreeze` reaches the lists by ALIASING, not by intent, so the policy
+ * cannot be left to which layout modifier the caller passed: `link.readonly`
+ * and `image.readonly` ARE the `HREF_GATED_ACTION_IDS` array, while
+ * `text.edit` is a SPREAD COPY. All three are documented host extension points
+ * on the same surface, so they get the same policy — `freezeIdList` at each
+ * declaration.
  *
- * ```
- * HREF_GATED frozen: true
- * TOGGLE    frozen: false
- * COPY      frozen: false
- * ```
- *
- * All three are documented host extension points on the same surface — the
- * barrel groups them as "the module's only 'a host adds its own id' lists", and
- * `TOGGLE_ACTION_IDS`' own docstring instructs hosts to add ids to it. So a host
- * following the documented step got `TypeError: Cannot add property` on one
- * sibling and silent success on the other two, for no stated reason.
- *
- * The fix is `freezeIdList` at all three declarations, which makes the policy
- * the same for all three and states it once, instead of leaving it to be an
- * accident of which layout modifier the caller passed. Unconditional, like
- * `deepFreeze`: the throw is the documented, desired outcome (a host that mutates
- * one of these learns immediately rather than leaking the change across
- * instances), and a list that threw only in DEV would be a third answer.
+ * The freeze is unconditional, like `deepFreeze`: the throw is the documented,
+ * desired outcome (a host that mutates one of these learns immediately rather
+ * than leaking the change across instances), and a list that threw only in DEV
+ * would be a third answer.
  *
  * `Object.freeze` and not `deepFreeze`: these are flat string arrays, so the
- * recursive walk has nothing to add, and reaching for the deep version here is
- * what made the policy invisible in the first place.
+ * recursive walk has nothing to add.
  */
 function freezeIdList<T extends readonly string[]>(ids: T): T {
 	Object.freeze(ids);
@@ -322,15 +282,10 @@ export type ContextMenuAction = {
 	/**
 	 * Render this action as a trigger for one of the four palette panels.
 	 *
-	 * All FOUR, because `PALETTE_IDS` — the tuple this module's own
-	 * vocabulary is built from — also contains `ctxColor`/`ctxHighlight`, and a
-	 * runtime check right below rejects anything but the first two. So a host
-	 * registering a *bubble* palette action, which is the case a context action
-	 * most obviously is, was refused by both the type and the guard, and the
-	 * bubble's own render ladder only matched the two toolbar names. The pair is
-	 * not a coincidence: the `ctx*` ids exist because a bubble must not displace
-	 * the panel-slot toolbar form, so an action rendered IN a bubble has to open
-	 * the `ctx*` one.
+	 * All FOUR, because `PALETTE_IDS` — the tuple this module's own vocabulary is
+	 * built from — also contains `ctxColor`/`ctxHighlight`: the `ctx*` ids exist
+	 * because a bubble must not displace the panel-slot toolbar form, so an action
+	 * rendered IN a bubble has to open the `ctx*` one.
 	 *
 	 * `PaletteId` is the derived type, so a fifth palette fails to compile here,
 	 * fails the guard, and — because the bubble's ladder is keyed off the same
@@ -351,14 +306,12 @@ export type ContextMenuAction = {
  * "May this action run on a non-editable editor?" — ONE definition of the
  * readonly gate.
  *
- * It had three copies that each derived the answer independently, and the two
- * shapes of that derivation are not the same question: `runContextAction` and
+ * The three copies of this question are not redundant: `runContextAction` and
  * `runMenuAction` test the live editor at DISPATCH time, while
  * `resolveMenuActions` filters a list at RENDER time and additionally warns per
- * dropped id. So all three are needed and none is redundant — but a fourth
- * spelling is a fourth place to forget the flag, and the failure is quiet in the
- * dispatch halves: an action dropped where nothing is rendered looks identical
- * to an action that was never registered.
+ * dropped id. But a fourth spelling is a fourth place to forget the flag, and
+ * the failure is quiet in the dispatch halves: an action dropped where nothing
+ * is rendered looks identical to an action that was never registered.
  *
  * Kept beside the field it reads, per the same rule as the palette vocabulary:
  * a predicate that has to be imported from a second module to check a second
@@ -374,10 +327,8 @@ export function actionAllowedInReadonly(action: Pick<ContextMenuAction, 'readonl
  * entry is frozen, and that a stack unwinds in registration order, none of which
  * is reachable through `lookupContextAction` alone.
  *
- * So the export is real but the EXPOSURE is not: it is on no barrel, and the
- * comment twenty lines below states the policy it sits next to — "only the
- * entries are sealed". An export is a second way in that the policy did not
- * acknowledge, and a host that reached it could assign over a sealed map and
+ * The EXPOSURE is the thing to watch: the export is on no barrel, and only the
+ * ENTRIES are sealed — a host that reached the map could assign over it and
  * change every later instance. `surface.test.ts` fences it off both barrels, so
  * "not on any barrel" is checked rather than asserted here.
  */
@@ -404,9 +355,7 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		readonlySafe: true,
 		run: ({ editor, href, src }) => {
 			const url = href ?? src;
-			// Same gate as `open` above. This one is `readonlySafe`, so it
-			// dispatches over legacy stored content that predates
-			// `hasSafeContentAttributes` — without this a `javascript:` or
+			// Same gate as `open` above: without it a `javascript:` or
 			// `data:text/html` href reaches the clipboard. Nothing executes
 			// in-app, but the user only has to paste it somewhere that does.
 			if (!isSafeHref(url)) return false;
@@ -558,42 +507,20 @@ Object.setPrototypeOf(contextMenuRegistry, null);
  * {@link resolveMenuActions}, memoised on everything that can change its answer.
  *
  * Every caller derives this inside a `$derived` whose invalidation edge is a
- * whole `ContextMenuTarget` OBJECT — `bubble.contextMenu` is one `$state.raw`
- * signal, and for a text selection the caret rewrites it on every keystroke.
- * Svelte cannot track a sub-field of a raw signal, so reading `.type` off it
- * registers the whole object: the memo key differs every keystroke even though
- * the real inputs never do. The array plus the `Set` plus ~10 registry lookups
- * were therefore re-derived per keystroke to produce a byte-identical answer —
- * on the one path the module documents as "the only things that run on every
- * keystroke".
+ * whole `ContextMenuTarget` OBJECT — Svelte cannot track a sub-field of a raw
+ * signal, so the memo key differs every keystroke even though the real inputs
+ * never do. The answer was therefore re-derived per keystroke to produce a
+ * byte-identical array, on the one path the module documents as the only one
+ * that runs on every keystroke.
  *
- * There are FOUR inputs, and two of them are the ones a key built from
- * arguments misses. The third: the answer is read out of `contextMenuRegistry`,
- * which `registerContextAction` mutates at RUNTIME. A host that overrides
- * `editLink` or `open` after a bubble has already rendered once got the
- * pre-registration array back from this cache — and then `runMenuAction`'s
- * identity check failed and ran the STALE `action.run`, so the override was not
- * merely not rendered, it was unreachable. Hence {@link registryVersion} in the
- * key and {@link writeRegistryEntry} as the only writer. The fourth:
- * `menus[type][mode]`, whose CONTENTS the outer key covered only by identity.
- * Hence {@link sameIdList} against a stored copy.
+ * The key has FOUR inputs, and two of them are the ones a key built from
+ * arguments misses: the registry's runtime version (`registryVersion`) and the
+ * CONTENTS of `menus[type][mode]`. `menus` is the outer key, compared by
+ * IDENTITY — the only correct comparison for a host config object, and no deep
+ * compare. The inner map is bounded by the `(type × isReadonly)` pair count, so
+ * a stale entry is overwritten rather than left beside a new key.
  *
- * `menus` is the outer key, compared by IDENTITY — the only correct comparison
- * for a host config object, and no deep compare. A `WeakMap` rather than a flat
- * `Map` so a host's config is collectable the moment the surface drops it; the
- * previous single slot retained a config + its actions for the module's
- * lifetime. It was ALSO one slot shared by every instance, so a page with two
- * editors on different `menus` objects missed on every call and got none of the
- * saving — a cache that only helps when there is exactly one caller.
- *
- * The inner map is bounded by the `(type × isReadonly)` pair count, not by
- * version count: a stale entry is OVERWRITTEN rather than left beside a new key,
- * so a host that registers and unregisters in a loop cannot grow it.
- *
- * Not exported as a separate name for callers to remember: this is the function
- * every surface should call, so the cache is part of it rather than an optional
- * second thing to get right. `resolveMenuActions` below is the uncached spelling
- * and is what this wraps.
+ * See docs/details/editor-context-menus.md.
  */
 export function resolveMenuActionsMemo(
 	type: MenuTargetType,
@@ -606,21 +533,10 @@ export function resolveMenuActionsMemo(
 		memoByMenus.set(menus, byTarget);
 	}
 	const key = `${type}:${isReadonly}`;
-	// **The key covers the list's CONTENTS, not just the container's identity.**
-	// `resolveMenuActions` reads `menus[type][mode]`, and a host config whose
-	// object is stable while that array is mutated in place — `push` an action
-	// when a feature is enabled, the ordinary way to do it from plain JS — got
-	// a permanently stale array back. That is the §18 shape again: the key
-	// covered every input the function took as a parameter and missed the one it
-	// read out of the object behind them. `editorMenus` itself is safe only
-	// because `deepFreeze` seals the arrays by aliasing; a host config gets no
-	// such treatment and `types.ts` documents `menus` as a live swappable prop.
-	//
-	// Compared element-wise against a stored COPY rather than by identity,
-	// because an in-place mutation keeps the identity — and rather than by a
-	// string fingerprint, because joining allocates on the keystroke path this
-	// cache exists to protect. The list is a handful of ids, so the walk is
-	// cheaper than the ~10 registry lookups it guards.
+	// The key covers the list's CONTENTS, not just the container's identity: a
+	// host config whose object is stable while that array is mutated in place
+	// would otherwise get a permanently stale array back. Compared element-wise
+	// against a stored COPY, because an in-place mutation keeps the identity.
 	const sourceIds = configuredIdList(
 		menus[type] as MenuSectionConfig | undefined,
 		isReadonly ? 'readonly' : 'edit'
@@ -630,20 +546,11 @@ export function resolveMenuActionsMemo(
 		return hit.actions;
 	}
 	// FROZEN before it enters the cache. The memo hands the SAME array to every
-	// caller for a given `(menus, type, isReadonly)`, and `ContextBubble.svelte`
-	// binds the result straight into a `$derived` — so a consumer that sorted or
-	// pushed into it corrupted the cache for every other surface on the page, with
-	// no error and no way to trace it back here. `Object.freeze` is the cheap
-	// containment: a mutating consumer now throws in strict mode (every module in
-	// this repo) rather than silently rewriting another surface's menu.
-	//
-	// The `.map((a) => Object.freeze(a))` this used to carry is gone, because
-	// every value reachable from here is ALREADY frozen: built-ins are frozen at
-	// registration (`deepFreeze` at the built-in table), host-registered ones at
-	// `registerContextAction`, and
-	// the disposer path restores `builtInActions.get(id)`. The extra map
-	// described a risk the module had already closed, at a cost paid on every
-	// cache miss.
+	// caller for a given `(menus, type, isReadonly)`, and a consumer that sorted
+	// or pushed into it would corrupt the cache for every other surface on the
+	// page, with no error and no way to trace it back here. `Object.freeze` is
+	// the cheap containment: a mutating consumer throws in strict mode rather
+	// than silently rewriting another surface's menu.
 	const actions = Object.freeze(resolveMenuActions(type, isReadonly, menus));
 	byTarget.set(key, {
 		version: registryVersion,
@@ -678,10 +585,9 @@ let registryVersion = 0;
 
 /** The ONLY writer to `contextMenuRegistry` after the built-in table is sealed.
  *
- * Funnelling the six assignments and deletes that registration, its disposer and
- * `unregisterContextAction` used to spell through this ONE function is what
- * makes `registryVersion` a fact rather than a promise: a new write site is a
- * new call here, not a cache that silently forgets to invalidate. */
+ * Funnelling every assignment and delete through this ONE function is what makes
+ * `registryVersion` a fact rather than a promise: a new write site is a new call
+ * here, not a cache that silently forgets to invalidate. */
 function writeRegistryEntry(id: string, action: ContextMenuAction | undefined): void {
 	if (action) contextMenuRegistry[id] = action;
 	else delete contextMenuRegistry[id];
@@ -695,22 +601,15 @@ function writeRegistryEntry(id: string, action: ContextMenuAction | undefined): 
  * `Array.isArray`, not `!ids`. The `!ids` guard covered a MISSING list and
  * nothing else, and the two ways it misses are both reachable from a plain-JS
  * host config (which nothing type-checks): `edit: 'copy'` iterated CHARACTERS,
- * emitting four bogus `unknown-action:` warnings for 'c'/'o'/'p'/'y' and an empty
- * menu, and `edit: {}` threw a `TypeError` from inside the caller's `$derived` —
- * blanking the menu, which is exactly what these guards exist to prevent. The
- * existing comment already claimed the behaviour ("a host config missing a
- * whole section (or a list) degrades to an empty menu instead of throwing"), so
- * the cast was the gap rather than the claim.
+ * emitting four bogus `unknown-action:` warnings and an empty menu, and
+ * `edit: {}` threw a `TypeError` from inside the caller's `$derived` — blanking
+ * the menu, which is exactly what these guards exist to prevent.
  *
  * The returned list is DE-DUPLICATED by `uniqueActionIds` below, for the same
  * reason this function exists at all rather than being written out per resolver.
  *
  * Exported because the table band's resolver asks the identical question of the
- * identical config and had NO guard: `{ enabled: true, table: { event: 'handle' } }`
- * passed its enablement check and then threw `TypeError: undefined is not
- * iterable` from inside `TableHandles`' own `$derived`, which blanked the bubble
- * and took the click handler down with it. Two resolvers of one config, two
- * answers; this is the one answer.
+ * identical config, so the two cannot disagree about whether a repeat is legal.
  */
 export function sectionActionIds(
 	section: MenuSectionConfig | undefined,
@@ -732,11 +631,8 @@ export function sectionActionIds(
  *
  * **This is the ONE place that knows which key holds the list**, and it exists
  * because {@link resolveMenuActionsMemo} has to read that key to build its cache
- * key. `resolveMenuActions` reads it too, indirectly through
- * {@link sectionActionIds}. A second spelling of "where do the ids live" is how
- * the memo's key came to cover the container's IDENTITY and not the container's
- * CONTENTS — the defect this audit lesson §18 records for this very function's
- * predecessor, reached from the other direction.
+ * key. A second spelling of "where do the ids live" is how the memo's key came
+ * to cover the container's IDENTITY and not the container's CONTENTS.
  *
  * Raw, not deduplicated: the memo fingerprints what the HOST can mutate, which
  * is the list itself. `uniqueActionIds` normalises it for the resolvers. Both
@@ -768,9 +664,7 @@ function configuredIdList(
  * un-duplicated case is the only one that ever ships, and this function runs at
  * RENDER time inside `$derived`s that re-evaluate on every caret write. Returning
  * the ORIGINAL array keeps the config object referentially intact on that path,
- * so a caller memoising on it does not miss. The `Set` is allocated either way —
- * which is not a regression, it is the same `Set` `resolveMenuActions` used to
- * build on every call before this moved here.
+ * so a caller memoising on it does not miss.
  */
 export function uniqueActionIds(ids: readonly string[]): readonly string[] {
 	const seen = new Set<string>();
@@ -793,31 +687,22 @@ export function resolveMenuActions(
 	// menu instead of throwing on `undefined[mode]` — DEV-warned so the gap
 	// is findable.
 	//
-	// Every warn in this function is `warnOnce`, and the reason is uniform rather
-	// than per-site taste: THIS function runs at RENDER time, inside a `$derived`
-	// that re-evaluates on every `contextMenu` write — which the caret rewrites on
-	// every keystroke. A bare `console.warn` here fires once per caret move, so one
-	// config typo produces a flood that buries the first occurrence and trains a
-	// reader to skip the console. Three of the four were bare; only the unknown-id
-	// one had the note explaining why it could not be.
-	//
-	// Keys are per FAULT, not per call site: two different bad section names, or two
-	// different unknown ids, still each report once.
+	// Every warn in this function is `warnOnce`: THIS function runs at RENDER
+	// time, inside a `$derived` that re-evaluates on every `contextMenu` write —
+	// which the caret rewrites on every keystroke. A bare `console.warn` here
+	// fires once per caret move, so one config typo produces a flood that buries
+	// the first occurrence and trains a reader to skip the console. Keys are per
+	// FAULT, not per call site: two different bad section names, or two different
+	// unknown ids, still each report once.
 	const section = menus[type] as MenuSectionConfig | undefined;
 	if (!section) {
 		warnOnce(`missing-section:${type}`, missingContextMenuWarning('section', type));
 		return actions;
 	}
 	const mode = isReadonly ? 'readonly' : 'edit';
-	// The `Array.isArray` guard — and the whole reason for it — lives in
+	// The `Array.isArray` guard and the repeat-removal live in
 	// `sectionActionIds` above, which owns the answer for both resolvers of this
-	// config. This paragraph used to be a verbatim copy of that function's, which
-	// is the module's own doctrine applied to prose: a rule stated once in a
-	// comment and a second time at the call site is a rule that can drift, and a
-	// reader auditing `resolveMenuActions` was pointed at a guard that was not in
-	// it. The repeat-removal is there too now, for the same reason and for the
-	// same reason it was a one-line `seen` here rather than the `each_key_duplicate`
-	// throw it prevented.
+	// config — a rule stated once, not a second copy that can drift.
 	const ids = sectionActionIds(section, mode, type);
 	if (!ids) return actions;
 	for (const id of ids) {
@@ -828,10 +713,8 @@ export function resolveMenuActions(
 		}
 		if (action) actions.push(action);
 		// A config typo must not silently render a shorter menu: dev-warn so
-		// the missing action is found, while production keeps rendering.
-		//
-		// The key is the action
-		// id, so a config naming TWO bad ids still reports both.
+		// the missing action is found, while production keeps rendering. The key
+		// is the action id, so a config naming TWO bad ids still reports both.
 		else warnOnce(`unknown-action:${id}`, unknownContextActionWarning(id));
 	}
 	return actions;
@@ -851,9 +734,6 @@ const builtInActions = new Map(Object.entries(contextMenuRegistry));
  *
  * `Object.hasOwn` rather than a bare `registry[id]` truthiness test, so a
  * prototype key (`toString`, `constructor`) can never resolve to an action.
- * Four call sites spelled this themselves — `resolveMenuActions`, the dispatch
- * surface, and the table-handle band's resolver — which is how the same lookup
- * ended up with two different miss behaviours.
  *
  * No count is written beside this: one did, it was wrong within a few changes,
  * and a reader auditing it hunted for a second resolver that does not exist. A
@@ -867,17 +747,10 @@ export function lookupContextAction(id: string): ContextMenuAction | undefined {
 /**
  * The ONE "resolve an id, and if it is unknown warn once" ladder.
  *
- * It was written out three times — here in `resolveMenuActions`, again in
- * `actions.ts#runContextAction`, and again in
- * `table-handle-actions.svelte.ts` — and the two halves that MUST agree are the
- * ledger key (`unknown-action:${id}`) and the miss value. The keys agreed by
- * hand, deliberately: `TableHandles.svelte`'s own comment records that a ledger
- * keyed on the bare id, duplicated per site, reports one typo once per site, and
- * "'warn once' has to mean once, or the three sites disagree about what the
- * warning was". But the LADDER carrying that key was the thing that was
- * triplicated, and the three already disagreed on the miss value (`false` /
- * no push at all / `null`). A change to the key or to
- * `lookupContextAction`'s own-prototype rule reached one or two of them.
+ * The two halves that MUST agree are the ledger key (`unknown-action:${id}`) and
+ * the miss value, so one typo is reported once rather than once per site. The
+ * key is shared deliberately — a ledger keyed on the bare id, duplicated per
+ * site, reports one typo once per site, and "'warn once' has to mean once".
  *
  * {@link lookupContextAction} stays exported for callers that legitimately do
  * not want the warning (the `resolveMenuActions` loop, which reports a
@@ -895,18 +768,13 @@ export function lookupOrWarn(id: string): ContextMenuAction | null {
  * The DEV warning for a host config that names a section or a mode list the
  * module does not have. One builder for both, because they are one fault — the
  * config is incomplete — and the only difference is which half of the path is
- * missing. They were two inline literals beside the two exported builders below,
- * so the file's own convention ("a literal spelled here would have the dispatch
- * surface and the menu resolver report the same mistake in two dialects") was
- * broken in the one file that states it.
+ * missing.
  *
  * MODULE-LOCAL, unlike its three siblings below: those are consumed by
  * `actions.ts` and `TableHandles.svelte`, so a shared string there is what stops
  * one fault being reported in two dialects. This one has both call sites in this
- * file, and the fence below is what keeps it that way — an `export` with no
- * cross-file reader is a second spelling waiting to happen, which is how it was
- * already reading as part of a four-name family of which it was the only member
- * with no external consumer.
+ * file, and an `export` with no cross-file reader is a second spelling waiting
+ * to happen.
  */
 function missingContextMenuWarning(what: 'section' | 'list', type: string, mode?: string): string {
 	return mode === undefined
@@ -927,15 +795,13 @@ export function unknownContextActionWarning(id: string): string {
  * The DEV warning for a readonly config naming an action the registry will not
  * dispatch read-only.
  *
- * A builder rather than an inline literal because the file states the rule
- * elsewhere and broke it here: an inline literal in the resolver is the same
- * duplication `unknownContextActionWarning` above exists to kill, and a
- * `stringContaining` assertion in the tests would defend the divergence rather
- * than catch it.
+ * A builder rather than an inline literal: the file states the rule elsewhere,
+ * and an inline literal in the resolver is the same duplication
+ * `unknownContextActionWarning` above exists to kill.
  *
  * MODULE-LOCAL, like `missingContextMenuWarning`: both call sites are in this
- * file, so there is no cross-file consumer that would justify an `export` — and an
- * export with no reader is the second spelling waiting to happen.
+ * file, so there is no cross-file consumer that would justify an `export` — and
+ * an export with no reader is the second spelling waiting to happen.
  */
 function readonlyUnsafeActionWarning(id: string): string {
 	return `Editor: readonly context-menu action "${id}" is not readonly-safe — dropped.`;
@@ -949,8 +815,7 @@ function readonlyUnsafeActionWarning(id: string): string {
  *
  * Its siblings, so both dispatch surfaces report the same mistake in one
  * dialect — an inline literal in `actions.ts` is the duplication
- * `unknownContextActionWarning` above exists to kill, and a `stringContaining`
- * assertion in `actions.test.ts` would defend it.
+ * `unknownContextActionWarning` above exists to kill.
  */
 export function missingContextTypeWarning(id: string): string {
 	return `Editor: context action "${id}" ran with an anchor but no type — supply ctx.type.`;
@@ -984,8 +849,7 @@ export function warnOnce(key: string, message: string): void {
  * Reset the ledger. TEST-ONLY, like `resetPlatformMemo`: a test that asserts
  * "warns exactly once" across two cases needs the first case's key not to
  * suppress the second, and there is no production reason to want it. Not on any
- * barrel — `surface.test.ts` pins that absence for `resetPlatformMemo` and this
- * is the same shape of footgun, so it is checked there too.
+ * barrel — `surface.test.ts` pins that absence.
  */
 export function resetWarnOnceLedger(): void {
 	warnedOnce.clear();
@@ -995,25 +859,18 @@ export function resetWarnOnceLedger(): void {
  * The log for a context action that threw, or whose returned promise rejected.
  *
  * One string for both dispatch surfaces (`actions.ts`'s `runContextAction` and
- * `runMenuAction` here). The SYNCHRONOUS throw was already logged twice over,
- * with two different phrasings; the ASYNCHRONOUS rejection was folded to
- * `false` on both paths with no log at all — so a host-registered async action
- * (an upload, a copy) that rejected vanished with no breadcrumb, while the
- * documented return contract (`false` means the action declined) made it look
- * deliberate. The distinction matters: a rejecting promise is a fault, not a
- * decline, and only a fault should be logged.
+ * `runMenuAction` here). A REJECTION is a fault, not a decline, and only a fault
+ * should be logged: folding one to `false` with no log made the failure look
+ * deliberate, because the documented return contract says `false` means the
+ * action declined.
  */
 export function contextActionFailedMessage(id: string): string {
 	// **NO `Editor:` prefix**, and that is load-bearing since the reports moved to
-	// `state/defer.ts`'s `reportDegradation`, which adds it. The prefix used to be
-	// here because every caller wrote `console.error(contextActionFailedMessage(id),
-	// error)` directly; routing them through the seam left the string carrying a
-	// prefix the seam supplies, and every report became "Editor: Editor: …".
-	//
-	// **The prefix is part of the SEAM's contract, not this message's.** It is the
-	// `defer.ts` header's job ("Every swallowed `catch` needs a named benign
-	// cause"), and a future fourth reporter that forgets to add it is a different
-	// bug from this one; `surface.test.ts`'s swallow fence reads the seam.
+	// `state/defer.ts`'s `reportDegradation`, which adds it. The prefix is part of
+	// the SEAM's contract, not this message's — it is the `defer.ts` header's job
+	// ("Every swallowed `catch` needs a named benign cause"), and a future fourth
+	// reporter that forgets to add it is a different bug from this one;
+	// `surface.test.ts`'s swallow fence reads the seam.
 	return `context action "${id}" failed.`;
 }
 
@@ -1034,12 +891,9 @@ export function contextActionFailedMessage(id: string): string {
  * make a host's broken action indistinguishable from the editor noticing a deleted
  * row.
  *
- * **No `Editor:` prefix, for the reason {@link contextActionFailedMessage} dropped
+ * **No `Editor:` prefix, for the reason {@link contextActionFailedMessage} drops
  * its own:** `state/defer.ts#reportDegradation` adds it, and it is the seam every
- * report is supposed to go through. This string still reached a bare
- * `console.warn` at its one DEV-guarded call site, so the prefix happened to be
- * right — which is exactly how it would have survived the obvious follow-up
- * ("route this through the seam too") and started printing `Editor: Editor: …`.
+ * report is supposed to go through.
  */
 export function bandActionDeclinedMessage(id: string): string {
 	return `table band action "${id}" declined — the band is stale; the bubble was torn down.`;
@@ -1112,22 +966,14 @@ export function registerContextAction(action: ContextMenuAction): () => void {
 	}
 	// ONE stack per id, and the registry entry is always its TOP.
 	//
-	// A single captured `previous` cannot be abandoned safely. Two registrations
-	// of one id, disposed in registration order — the normal teardown order for
-	// two hosts, or one host effect re-running:
-	// A registers `open` → previous = builtIn, installs A1, disposer dA
-	// B registers `open` → previous = A1,   installs B1, disposer dB
-	// dA() → the entry is B1, not A1 → must give up, or it clobbers B
-	// dB() → restores its own `previous`, i.e. A1
-	// After both hosts are gone the Open action is a dead callback, permanently
-	// overriding the built-in, with no error and no log. **The guard that stops A
-	// clobbering B is exactly what loses the built-in.**
-	//
-	// A stack fixes it in the same shape: removing a superseded registration
-	// leaves the top (still B) in place, and emptying the stack falls back to
-	// `builtInActions`. Disposal order stops mattering — LIFO, FIFO and
-	// interleaved all converge, and a double-dispose is a no-op because the
-	// entry is no longer on the stack.
+	// A single captured `previous` cannot be abandoned safely: two registrations
+	// of one id disposed in registration order leave the FIRST host's action
+	// installed forever, silently — the guard that stops A clobbering B is
+	// exactly what loses the built-in. A stack fixes it in the same shape:
+	// removing a superseded registration leaves the top (still B) in place, and
+	// emptying the stack falls back to `builtInActions`. Disposal order stops
+	// mattering — LIFO, FIFO and interleaved all converge, and a double-dispose
+	// is a no-op because the entry is no longer on the stack.
 	const stack = registrationStack(action.id);
 	const installed = Object.freeze({ ...action });
 	stack.push(installed);

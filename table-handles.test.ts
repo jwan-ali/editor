@@ -90,13 +90,12 @@ describe('computeHandles', () => {
 	});
 
 	it('recomputes when the CELL MOVES without changing row/column', () => {
-		// The hysteresis fast path used to test the indices alone, so it returned
-		// `prev` here — and the caller positions TWO surfaces from this array's
-		// inputs: the `.tbl-handle` buttons from these x/y, and the `.tbl-preview`
-		// band from `targetBandRect`, which re-reads the row's own rect on the next
-		// line. Same cell, moved 40px down (an image above the table finished
-		// loading): the band followed, the handles did not, and the handle no
-		// longer sat on the row it names.
+		// The caller positions TWO surfaces from this array's inputs: the
+		// `.tbl-handle` buttons from these x/y, and the `.tbl-preview` band from
+		// `targetBandRect`, which re-reads the row's own rect. Same cell, moved
+		// 40px down (an image above the table finished loading): the band
+		// followed, the handles did not. See
+		// docs/details/editor-tables.md §Handle set vs preview band.
 		const before = { row: 2, col: 3, rect: CELL_RECT(150, 120) };
 		const after = { row: 2, col: 3, rect: CELL_RECT(150, 160) };
 		const prev = computeHandles([], before, tableRect);
@@ -107,11 +106,10 @@ describe('computeHandles', () => {
 	});
 
 	it('recomputes when the CELL RESIZES without changing row/column', () => {
-		// The keyboard-only twin of the case above, and the one with no pointer and
-		// no scroll/resize event anywhere in it: type inside the cell the caret is
-		// in, the row grows, every keystroke is a `selectionUpdate`, both rects are
-		// re-read (which is the only reason the caller pays for them) — and the
-		// index-only test passed.
+		// The keyboard-only twin of the case above, with no pointer and no
+		// scroll/resize event anywhere in it: type inside the cell the caret is
+		// in, the row grows, every keystroke is a `selectionUpdate`, both rects
+		// are re-read (which is the only reason the caller pays for them).
 		const prev = computeHandles([], { row: 2, col: 3, rect: CELL_RECT(150, 120) }, tableRect);
 		const grown = {
 			row: 2,
@@ -126,9 +124,7 @@ describe('computeHandles', () => {
 	it('still reuses the array when NOTHING moved', () => {
 		// The non-vacuity half of the two cases above: a geometry test that always
 		// recomputes would satisfy both of them and reintroduce the re-render the
-		// identity optimisation exists to prevent (every pointermove within one cell
-		// allocating a fresh array, and the caller's compare-guarded writer seeing a
-		// new value for an unmoved handle).
+		// identity optimisation exists to prevent.
 		const cell = { row: 2, col: 3, rect: CELL_RECT(150, 120) };
 		const prev = computeHandles([], cell, tableRect);
 		expect(computeHandles(prev, cell, tableRect)).toBe(prev);
@@ -138,9 +134,8 @@ describe('computeHandles', () => {
 	it('recomputes when only the TABLE rect changes', () => {
 		// The other half of the geometry. The four coordinates come from two
 		// different rects — `row.x` and `col.y` from `tableRect`, `row.y` and
-		// `col.x` from the cell — so a test that only ever varied the cell would
-		// pass against an implementation that consulted half of it. Holding the cell
-		// fixed and moving the table is the only way to reach those two.
+		// `col.x` from the cell — so holding the cell fixed and moving the table
+		// is the only way to reach those two.
 		const cell = { row: 2, col: 3, rect: CELL_RECT(150, 120) };
 		const prev = computeHandles([], cell, tableRect);
 		const next = computeHandles(prev, cell, CELL_RECT(100, 180));
@@ -231,13 +226,12 @@ describe('pointerToCell', () => {
 	});
 
 	it('does not scan every cell when a working hit test misses', () => {
-		// Running the scan whenever the hit test fails to produce a
-		// top-level cell fires it in the NORMAL case: a `border-spacing` gap,
-		// a `<caption>`, tiptap's `.tableWrapper`, or a NESTED table (the hit
-		// is the inner `td`, so `indexOf(tableEl.rows, rowEl)` is -1). Each of
-		// those is a forced layout plus rows×cells `getBoundingClientRect`
-		// reads on a per-`pointermove` path — to return "no cell", which is what
-		// the hit test already said.
+		// The scan would fire in the NORMAL case: a `border-spacing` gap, a
+		// `<caption>`, tiptap's `.tableWrapper`, or a NESTED table (the hit is the
+		// inner `td`, so `indexOf(tableEl.rows, rowEl)` is -1). Each of those is a
+		// forced layout plus rows×cells `getBoundingClientRect` reads on a
+		// per-`pointermove` path — to return "no cell", which is what the hit test
+		// already said. See docs/details/editor-tables.md §Hit testing.
 		const table = makeTable(3, 3);
 		// Give every cell a rect that WOULD match, so a scan would find one and
 		// the assertion below can only pass if no scan happened.
@@ -296,11 +290,7 @@ describe('targetBandRect', () => {
 		const table = makeTable(2, 2);
 		const restore = withRects([...table.rows], [CELL_RECT(0, 0), CELL_RECT(0, 20)]);
 		try {
-			const band = targetBandRect(
-				{ side: 'row', index: 2, x: 0, y: 0, horizontal: true },
-				table,
-				CELL_RECT(0, 0)
-			);
+			const band = targetBandRect({ side: 'row', index: 2, x: 0, y: 0 }, table, CELL_RECT(0, 0));
 			expect(band).toEqual({ x: 0, y: 20, w: 50, h: 20 });
 		} finally {
 			restore();
@@ -312,11 +302,7 @@ describe('targetBandRect', () => {
 		const restore = withRects([...table.rows[0].cells], [CELL_RECT(0, 0), CELL_RECT(50, 0)]);
 		try {
 			// The table rect supplies y/height; the cell rect supplies x/width.
-			const band = targetBandRect(
-				{ side: 'column', index: 2, x: 0, y: 0, horizontal: false },
-				table,
-				CELL_RECT(0, 0)
-			);
+			const band = targetBandRect({ side: 'column', index: 2, x: 0, y: 0 }, table, CELL_RECT(0, 0));
 			expect(band).toEqual({ x: 50, y: 0, w: 50, h: 20 });
 		} finally {
 			restore();
@@ -326,22 +312,14 @@ describe('targetBandRect', () => {
 	it('returns null for out-of-range row', () => {
 		const table = makeTable(1, 1);
 		expect(
-			targetBandRect(
-				{ side: 'row', index: 99, x: 0, y: 0, horizontal: true },
-				table,
-				CELL_RECT(0, 0)
-			)
+			targetBandRect({ side: 'row', index: 99, x: 0, y: 0 }, table, CELL_RECT(0, 0))
 		).toBeNull();
 	});
 
 	it('returns null for out-of-range column', () => {
 		const table = makeTable(1, 1);
 		expect(
-			targetBandRect(
-				{ side: 'column', index: 99, x: 0, y: 0, horizontal: false },
-				table,
-				CELL_RECT(0, 0)
-			)
+			targetBandRect({ side: 'column', index: 99, x: 0, y: 0 }, table, CELL_RECT(0, 0))
 		).toBeNull();
 	});
 });
@@ -627,9 +605,9 @@ describe('mergeOrSplit', () => {
 	/**
 	 * A real merged (colspan) cell in the DOM plus a `$from`/`view` that
 	 * resolve to it, so `caretCellInfo` can actually answer for a collapsed
-	 * caret. Without this the mock's lookup returns null and the split path
-	 * can never be reached — an assertion that passes only because a tautological
-	 * `from === to` returned `true` when the probe gave up pins nothing.
+	 * caret. Without this the split path can never be reached, and an assertion
+	 * that passes only because a tautological `from === to` returned `true`
+	 * when the probe gave up pins nothing.
 	 */
 	function mergedCellContext() {
 		const table = document.createElement('table');
@@ -841,11 +819,10 @@ describe('headerPressedState', () => {
 	// wrong answer here is a toggle that announces the opposite of the truth.
 	//
 	// It carries a `hasSpans` fast path — without merged cells a logical column
-	// is just the DOM index, so the column question is one `tagName` read per
-	// row instead of a per-row `cellAtLogicalColumn` (which builds a fresh
-	// `occupied` `Set`). Both paths are pinned below, because the fast path
-	// firing on a MERGED table is exactly the bug the gate exists to avoid: it
-	// would read the wrong cell and toggle the wrong column.
+	// is just the DOM index — and both paths are pinned below, because the fast
+	// path firing on a MERGED table is exactly the bug the gate exists to avoid.
+	// See docs/details/editor-tables.md §`headerPressedState` answers in three
+	// states.
 
 	it('reads row and column header state on an unmerged table', () => {
 		const table = makeTable(3, 3);
@@ -869,10 +846,9 @@ describe('headerPressedState', () => {
 		expect(headerPressedState(table, 0, 1).row).toBeUndefined();
 		expect(headerPressedState(table, 9, 1).row).toBeUndefined();
 		expect(headerPressedState(table, 1, 0).column).toBeUndefined();
-		// A column PAST the grid is the case the column half gets wrong unless
-		// it resolved no cell, and the missing cell fell through the
+		// A column PAST the grid: the missing cell falls through the
 		// `cell?.tagName !== 'TH'` test as "not a header", so a non-existent
-		// column announced `aria-pressed="false"`. The row half has always
+		// column would announce `aria-pressed="false"`. The row half has always
 		// answered `undefined` here; both halves agree now.
 		expect(headerPressedState(table, 1, 99).column).toBeUndefined();
 		// Row 1 column 1 of an all-`td` table: addressable, and not a header.
@@ -883,22 +859,18 @@ describe('headerPressedState', () => {
 
 	it('caretHeaderPressedState walks the table ONCE, not once per question', () => {
 		// The intra-chain duplicate, and it is NOT the cross-caller `caretCellInfo`
-		// duplication the doc declines (three independent callers, each needing
-		// its own memo keyed on document identity). This is one call chain, one
-		// table, one question, with the answer already in hand: `caretCellInfo`
-		// walks every cell to resolve the logical column, and `headerPressedState`
-		// then walked every cell AGAIN to decide the fast path. It runs per
-		// keystroke — the bubble's `headerState` derived depends on `contextMenu`,
-		// which the selection refresh replaces every time.
+		// duplication the doc declines (three independent callers, each needing its
+		// own memo keyed on document identity). This is one call chain, one table,
+		// one question: `caretCellInfo` walks every cell to resolve the logical
+		// column, and `headerPressedState` must not walk every cell AGAIN.
 		//
-		// Counted, not estimated: instrumenting `row.cells` is the only way to
-		// see a module-private `hasSpans`, and 4x4 gives a small enough number to
-		// pin exactly. The reads are: 4 from `hasSpans` (one `cells` per row), 1
-		// from `cellIndices`' unmerged path, 2 from the row half's
-		// `cells.length` + `cells[i]`, and 2 from the column half before it
-		// breaks on the first non-header row. A SECOND
-		// `hasSpans` makes it 13, not 9 — which is the whole finding: the cost scales
-		// with rows x cells on a per-keystroke path.
+		// Counted, not estimated: instrumenting `row.cells` is the only way to see
+		// a module-private `hasSpans`, and 4x4 gives a small enough number to pin
+		// exactly — 4 from `hasSpans` (one `cells` per row), 1 from `cellIndices`'
+		// unmerged path, 2 from the row half's `cells.length` + `cells[i]`, and 2
+		// from the column half before it breaks on the first non-header row. A
+		// SECOND `hasSpans` makes it 13, not 9 — and the cost scales with
+		// rows × cells on a per-keystroke path.
 		const table = makeTable(4, 4);
 		document.body.appendChild(table);
 		const cell = table.rows[0].cells[0];
@@ -961,15 +933,12 @@ describe('headerPressedState', () => {
 	});
 
 	it('keeps the column answer when a row is fully covered by a rowspan', () => {
-		// The two `null`s from `cellAtLogicalColumn` were conflated. It returns
-		// null both for a logical column PAST the grid (real evidence the column
-		// does not exist) and for a row that is FULLY covered by rowspans from
-		// above — its `while (occupied.has(currentColumn))` walk runs off the end
-		// of the row. Breaking on the second kind dropped the whole `column`
-		// answer on any table with a vertical merge, so the column toggle
-		// rendered NO `aria-pressed` at all: the attribute is omitted, not set
-		// false, and AT says nothing about a column that is both addressable and
-		// entirely header.
+		// `cellAtLogicalColumn` returns null both for a logical column PAST the
+		// grid (real evidence the column does not exist) and for a row that is
+		// FULLY covered by rowspans from above. Breaking on the second kind
+		// dropped the whole `column` answer on any table with a vertical merge, so
+		// the column toggle rendered NO `aria-pressed` at all: the attribute is
+		// omitted, not set false.
 		//
 		// The shape is chosen so "skip" and "stop" DISAGREE: the covered row sits
 		// BETWEEN a header row and a `td` row, so stopping at it would answer
@@ -1003,7 +972,7 @@ describe('headerPressedState', () => {
 		e.replaceWith(document.createElement('th'));
 		expect(headerPressedState(table, 1, 1).column).toBe(true);
 
-		// The genuinely-absent column is still omitted, so the fix is not
+		// The genuinely-absent column is still omitted, so the guard is not
 		// "always answer".
 		expect(headerPressedState(table, 1, 99).column).toBeUndefined();
 	});
@@ -1011,9 +980,9 @@ describe('headerPressedState', () => {
 	it('omits the attribute for an unaddressable column on a SPANNED table too', () => {
 		// The fast path and the `cellAtLogicalColumn` walk resolve a missing cell
 		// by two different expressions, so "unaddressable" has to hold on both —
-		// otherwise the fix only ever covers unmerged tables, which is the easier
-		// one to be wrong about. `cellAtLogicalColumn` returns null for a logical
-		// column past the grid exactly as `cells[col - 1]` does.
+		// otherwise the guard only ever covers unmerged tables. `cellAtLogicalColumn`
+		// returns null for a logical column past the grid exactly as
+		// `cells[col - 1]` does.
 		const table = document.createElement('table');
 		const first = table.insertRow();
 		first.insertCell().rowSpan = 2;
@@ -1042,13 +1011,10 @@ describe('headerPressedState', () => {
 	/**
 	 * The hoisted `occupied` sets must equal the per-row replay, everywhere.
 	 *
-	 * `headerPressedState`'s spanned branch used to call `cellAtLogicalColumn`
-	 * once per row, and that helper rebuilds its `occupied` set from scratch —
-	 * replaying every row above — so the branch was O(rows² × cells) on a table
-	 * WITH merged cells, per keystroke. The numbers quoted in that function's own
-	 * comment ("7,200 cell visits on a 30×8 table … now 270 and 450") were
-	 * measured on a table with no spans anywhere, so they described the other
-	 * branch and the comment read as a claim the code did not make.
+	 * `headerPressedState`'s spanned branch calls `cellAtLogicalColumn` once per
+	 * row, and the 3-arg form of that helper rebuilds its `occupied` set from
+	 * scratch — replaying every row above — so the branch is O(rows² × cells) on
+	 * a table WITH merged cells, per keystroke.
 	 *
 	 * The optimisation replaces a replay with an incremental walk, which is only
 	 * safe if the two agree on every layout — and "it looks equivalent" is not a
@@ -1057,7 +1023,9 @@ describe('headerPressedState', () => {
 	 *
 	 * THE MUTATION: changing the expiry test in `occupiedColumnsByRow` (or
 	 * advancing the cursor against the growing set rather than the row's own)
-	 * makes the deep table's row 3+ answers differ.
+	 * makes the deep table's row 3+ answers differ. See
+	 * docs/details/editor-tables.md §`occupiedColumnsByRow` is the incremental
+	 * form of the same answer.
 	 */
 	it('the hoisted occupied sets agree with the per-row replay on every layout', () => {
 		// A ladder of the shapes that make the two walks diverge: a leading
@@ -1120,8 +1088,8 @@ describe('headerPressedState', () => {
 	});
 
 	it('the spanned column walk is not quadratic in rows', () => {
-		// A CONSTRUCT fence rather than a timing one, because jsdom's own DOM
-		// cost dominates a wall-clock measurement and would make the number
+		// A CONSTRUCT fence rather than a timing one, because jsdom's own DOM cost
+		// dominates a wall-clock measurement and would make the number
 		// meaningless. What matters is that the per-row `occupied` sets are built
 		// ONCE for the column, not once per row.
 		//
@@ -1161,14 +1129,13 @@ describe('headerPressedState', () => {
  *
  * `mergeOrSplitEnabled` decides whether the bubble's Merge-or-split button is
  * enabled; `mergeOrSplit` is what a click on it dispatches. They carried
- * byte-identical copies of the `$anchorCell !== $headCell` test — the probe
- * deciding enabled-ness on one side and the dispatch branching on the other — and
- * a comment stating they "must match exactly" was the only thing keeping them
- * aligned. Nothing checked it: each was tested separately, and no test asserted
- * the pair, so changing one side to `>=` would have failed nothing.
+ * byte-identical copies of the `$anchorCell !== $headCell` test, and a comment
+ * stating they "must match exactly" was the only thing keeping them aligned.
+ * Nothing checked it: each was tested separately, and no test asserted the pair.
  *
  * The two failure modes are both silent and both user-visible: a button that
- * dispatches a no-op, or a working action rendered disabled.
+ * dispatches a no-op, or a working action rendered disabled. See
+ * docs/details/editor-tables.md §Merge and split.
  */
 describe('mergeOrSplit and mergeOrSplitEnabled agree', () => {
 	/** An editor whose selection is a multi-cell or single-cell CellSelection. */

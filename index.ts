@@ -10,25 +10,22 @@
 // DOM-bearing import; everything else is a constant/helper/type or a
 // `helpers`-injected server conversion.
 //
-// **This barrel pulls no tiptap package at load time.** Both routes that used
-// to break that are closed: the extension factories read
-// `@tiptap/core` through their own `import()` (`extensions.ts`'s `loadCore`),
-// and `SafeLink` moved to `internals.ts` — a host composing its OWN extension
-// set is rewiring the editor, which is what that seam is for, and every host
-// that just wants `normalizeUrl` or a message constant now gets it for free.
-// A bundler-graph regression here is silent (nothing throws, the code still
-// works), so `surface.test.ts` fences both halves: no static value import of
-// `@tiptap/*` outside three named files, and `SafeLink` absent from this
-// surface.
+// **This barrel pulls no tiptap package at load time.** The extension
+// factories read `@tiptap/core` through their own `import()`
+// (`extensions.ts`'s `loadCore`), and `SafeLink` lives on `internals.ts` — a
+// host composing its OWN extension set is rewiring the editor, which is what
+// that seam is for. A bundler-graph regression here is silent (nothing throws,
+// the code still works), so `surface.test.ts` fences both halves.
+//
+// See docs/details/editor-public-surface.md.
 
-// --- Component & its contract ---
 export { default } from './Editor.svelte';
 export { default as Editor } from './Editor.svelte';
 export type { EditorFns, HostProps } from './types';
 
-// --- Client utilities (directly tied to a mounted editor) ---
-// Light path: `link-url` itself stays light — its protocol lists live in
-// `./constants` and every `@tiptap` import in it is `import type`.
+// Client utilities (directly tied to a mounted editor). Light path:
+// `link-url` itself stays light — its protocol lists live in `./constants` and
+// every `@tiptap` import in it is `import type`.
 export { normalizeUrl, openInNewTab, isSafeHref, applyLink } from './link-url';
 // Import `SAFE_PROTOCOLS` and `FILE_PROTOCOL` from here (or `./constants` for
 // new code), not via `safe-link`, which is tiptap-backed and lives on
@@ -48,8 +45,7 @@ export { copyText, COPY_FLASH_MS } from './clipboard';
 export { pickImageFile, uploadImageFile, uploadAndInsertImage } from './upload';
 export type { UploadResult } from './upload';
 
-// --- Constants / palette (no side-effects) ---
-// Where constants live: upload/size/palette in `./constants`, viewport math
+// Constants / palette (no side-effects). Where constants live: upload/size/palette in `./constants`, viewport math
 // + flip/timeout thresholds in `./placement` (via `internals`), picker
 // timing in `./upload` (via `internals`), grid size in `state/table-grid`
 // (via `internals`). This barrel holds only the host-facing subset.
@@ -92,7 +88,7 @@ export {
 } from './constants';
 export type { SwatchHex } from './constants';
 
-// --- Extension sets (client+server) ---
+// Extension sets (client+server).
 export {
 	createClientExtensions,
 	createExportExtensions,
@@ -100,7 +96,7 @@ export {
 } from './extensions';
 export type { ClientExtensionOpts } from './extensions';
 
-// --- Config / menus ---
+// Config / menus.
 export {
 	editorMenus,
 	resolveMenuActions,
@@ -129,11 +125,10 @@ export {
 } from './editor-menus';
 export type { EditorMenusConfig, ContextMenuAction, MenuTargetType } from './editor-menus';
 
-// --- Language catalog (canonical home) ---
-// `internals.ts` re-exports the catalog's TYPES for rewiring hosts, not its
-// runtime symbols — a host following a "re-exported here too" comment would go
-// looking for `buildLanguageOptions` in `internals` and not find it. The runtime
-// catalog is here only.
+// Language catalog (canonical home). `internals.ts` re-exports the catalog's
+// TYPES for rewiring hosts, not its runtime symbols — a host following a
+// "re-exported here too" comment would go looking for `buildLanguageOptions` in
+// `internals` and not find it. The runtime catalog is here only.
 export { buildLanguageOptions, compareLanguageLabels, GROUP_ORDER } from './code-languages';
 export type { LanguageOption, GroupedLanguageRow } from './code-languages';
 

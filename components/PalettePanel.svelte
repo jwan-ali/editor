@@ -21,10 +21,10 @@
 	 * Where the current swatch is, as ONE selector for both halves.
 	 *
 	 * A runtime `querySelector` for `'[aria-checked="true"]'` followed by a
-	 * conditional fallback is the same question
-	 * `MenuPanel` answered by CLASS (`.ed-item.is-on`), in a pair whose
-	 * comments both called the behaviour "the same contract". Two answers, and
-	 * the divergence was invisible because both happened to work.
+	 * conditional fallback is the same question `MenuPanel` answered by CLASS
+	 * (`.ed-item.is-on`), in a pair whose comments both called the behaviour "the
+	 * same contract". Two answers, and the divergence was invisible because both
+	 * happened to work.
 	 *
 	 * A selector LIST settles it: the checked swatch is found by the attribute
 	 * `Swatches` already writes (so it is the same value the roving tab stop

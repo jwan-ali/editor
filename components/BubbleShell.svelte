@@ -4,27 +4,18 @@
 	 * `ContextBubble` (the selection / link / image bubble) and `TableHandles` (the
 	 * table action bubble). One element, one keyboard contract, one focus latch.
 	 *
-	 * ## Why it exists
+	 * The two surfaces had already diverged on the first frame: the table bubble is
+	 * `aria-hidden` + `inert` + `visibility: hidden` until it has been measured,
+	 * while `ContextBubble` paints an unclamped first frame — one shared class, two
+	 * first-frame behaviours, and nothing that stops the next attribute joining
+	 * only one of them. This is the same argument `BubbleButton.svelte` makes for
+	 * the button half.
 	 *
-	 * Both surfaces had written the container out themselves: the `ed-bubble` class
-	 * and its `is-below` flip, the `role` / `aria-label` / `aria-orientation` trio,
-	 * the `onkeydown` bridge into `handleBubbleKeys`, the `onfocusin` /
-	 * `onfocusout` latch pair, and a ~10-line `bubbleKeys` wrapper whose only
-	 * difference was `itemSelector`. That is ~30 shared lines across two files, and
-	 * it had ALREADY diverged: the table bubble is `aria-hidden` + `inert` +
-	 * `visibility: hidden` until it has been measured, while `ContextBubble` paints
-	 * an unclamped first frame — one shared class, two first-frame behaviours, and
-	 * nothing that stops the next attribute joining only one of them. This is the
-	 * same argument `BubbleButton.svelte` makes for the button half, and the
-	 * duplication there "had already cost the module once".
-	 *
-	 * ## What stays with the caller
-	 *
-	 * The POSITION MATH and the BODY. `ContextBubble` clamps against the viewport
-	 * and swaps between four bodies (image form, link form, card, action row);
-	 * `TableHandles` positions from a handle rect and renders a band list. Neither
-	 * is shared, and pretending otherwise is how a shared component turns into a
-	 * component with eleven boolean props.
+	 * What stays with the caller: the POSITION MATH and the BODY. `ContextBubble`
+	 * clamps against the viewport and swaps between four bodies (image form, link
+	 * form, card, action row); `TableHandles` positions from a handle rect and
+	 * renders a band list. Neither is shared, and pretending otherwise is how a
+	 * shared component turns into a component with eleven boolean props.
 	 *
 	 * The existing selectors are unchanged (`.ed-bubble`, `.is-below`, the
 	 * `tbl-bubble` modifier), so `ContextBubble.test.ts`, `TableHandles.test.ts`
@@ -92,14 +83,8 @@
 		/**
 		 * The focus latch, BOTH halves as callbacks.
 		 *
-		 * This started as a `$bindable` prop plus an `onfocusout` callback, which
-		 * was one half in and one half out and needed two justifications to survive:
-		 * a `bind:` to a DEFAULTED prop is rejected by Svelte, and one to a prop whose
-		 * value is never read is rejected by `no-useless-assignment` — both correct,
-		 * both about the same thing. The asymmetry was the actual smell: this
-		 * component only ever wrote the latch, so a callback is what it wanted, and
-		 * `bubbleFocusLatch` already takes the readable half the same way. The caller
-		 * keeps the state and the two functions it owns.
+		 * This component only ever WROTE the latch, so a callback is what it
+		 * wanted: the caller keeps the state and the two functions it owns.
 		 */
 		onfocus,
 		onfocusout,
@@ -124,11 +109,10 @@
 		/**
 		 * `handleBubbleKeys`' options, read off the FUNCTION rather than re-spelled.
 		 *
-		 * A hand-copied structural type for a shape `roving.ts` already
-		 * declares, while the very function it describes was imported a few lines
-		 * up — so a rename or a new option on either side would leave the prop
-		 * silently out of date with the value it is passed straight to, and a
-		 * caller's `{ container, close, focusDocument }` would still typecheck.
+		 * A hand-copied structural type for a shape `roving.ts` already declares
+		 * would leave the prop silently out of date with the value it is passed
+		 * straight to, and a caller's `{ container, close, focusDocument }` would
+		 * still typecheck.
 		 *
 		 * `roving.ts` deliberately does not export the named options interface (its
 		 * own comment records refusing it), so `Parameters<typeof …>[1]` is the route

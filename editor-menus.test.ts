@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { blankSourceComments } from './fence-blank';
 import {
 	COPY_ACTION_IDS,
 	contextMenuRegistry,
@@ -35,7 +38,7 @@ describe('editorMenus config', () => {
 		// in the module's own DEFAULT CONFIG: `link.readonly` and `image.readonly`
 		// each spelled `['open','copy']` (which IS `HREF_GATED_ACTION_IDS`) and
 		// `text.edit` spelled the four toggle literals (which IS
-		// `TOGGLE_ACTION_IDS`), ~600 lines from the sets that own those questions.
+		// `TOGGLE_ACTION_IDS`).
 		//
 		// Asserted as IDENTITY, not equality. Equality would keep passing if someone
 		// edited one copy, which is the failure being fenced; identity passes only
@@ -54,9 +57,9 @@ describe('editorMenus config', () => {
 	it('a NON-ITERABLE mode list degrades to an empty menu instead of throwing', () => {
 		// `resolveMenuActions` runs inside a `$derived`, so a `TypeError` here is a
 		// swallowed console error and a blanked menu — the exact outcome its guards
-		// exist to prevent. The guards were `!ids`, which catches a MISSING list
-		// and nothing else, and both of these are reachable from a plain-JS host
-		// config that nothing type-checks.
+		// exist to prevent. A guard that catches only a MISSING list leaves a
+		// non-iterable one to iterate, and a plain-JS host config type-checks
+		// nothing.
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		try {
 			expect(
@@ -69,8 +72,8 @@ describe('editorMenus config', () => {
 					}
 				} as never)
 			).toEqual([]);
-			// A STRING is iterable, so it did not throw either — it iterated
-			// CHARACTERS, emitting four bogus unknown-action warnings for one bad id.
+			// A STRING is iterable, so it iterated CHARACTERS, emitting four bogus
+			// unknown-action warnings for one bad id.
 			const warned = warn.mock.calls.flat().join('\n');
 			expect(warned).not.toContain('"c"');
 			expect(warned).toMatch(/missing context-menu list "link\.edit"/);
@@ -128,17 +131,13 @@ describe('editorMenus config', () => {
 			'mergeOrSplit',
 			'deleteTable'
 		]);
-		// …and that list IS `TABLE_BAND`'s key set, in order, because
-		// `menus.table.edit` is `[...Object.keys(TABLE_BAND)]`.
+		// …and that list IS `TABLE_BAND`'s key set, in order, because `menus.table.edit`
+		// is `[...Object.keys(TABLE_BAND)]`.
 		//
 		// THE MUTATION THIS GUARDS: re-spelling the ten literals in
-		// `editorMenus.table.edit`. The two lists have to agree —
-		// `resolveBandActions` INTERSECTS them, so a band key that never reached
-		// the config list renders NOTHING — and nothing reported the divergence:
-		// `resolveMenuActions`' `warnOnce` never fires for an id that IS in the
-		// registry and merely absent from the configuration, the `satisfies` on
-		// `TABLE_BAND` only fences it against `tableHandleCommands`, and there was
-		// no test on `TABLE_BAND` at all.
+		// `editorMenus.table.edit`. The two lists have to agree — `resolveBandActions`
+		// INTERSECTS them, so a band key that never reached the config list renders
+		// NOTHING — and nothing reports the divergence.
 		expect([...Object.keys(TABLE_BAND)]).toEqual([
 			'addRowBefore',
 			'addRowAfter',
@@ -195,17 +194,9 @@ describe('editorMenus config', () => {
 	});
 
 	it('freezes ALL THREE id-list extension points, not the one deepFreeze reaches', () => {
-		// The regression. `deepFreeze(editorMenus)` reached the id lists by
-		// ALIASING rather than by intent: `link.readonly` and `image.readonly` ARE
-		// the `HREF_GATED_ACTION_IDS` array, so the recursive walk froze it, while
-		// `text.edit` is a SPREAD COPY (so `TOGGLE_ACTION_IDS` was never reached) and
-		// `COPY_ACTION_IDS` is declared after the walk runs and referenced from
-		// nowhere in the config. Exactly one of three siblings came out frozen.
-		//
-		// All three are documented extension points on the same surface — the barrel
-		// groups them as "the module's only 'a host adds its own id' lists" — so a
-		// host following the documented step got `TypeError: Cannot add property` on
-		// one and silent success on the others, for no stated reason.
+		// All three are documented extension points on the same surface, so a host
+		// following the documented step got `TypeError: Cannot add property` on one
+		// and silent success on the others, for no stated reason.
 		//
 		// Asserted over the LISTS rather than over the config's own arrays, because
 		// the config's arrays are reachable only where they are aliased; a host
@@ -303,14 +294,9 @@ describe('editorMenus config', () => {
 	});
 
 	it('restores the built-in after two registrations of one id, in EITHER disposal order', () => {
-		// The single captured `previous` this replaced could be abandoned, and
-		// the symptom was invisible: two registrations of one id, disposed in
-		// REGISTRATION order (the normal teardown order for two hosts, or one
-		// host effect re-running), left the FIRST host's action installed
-		// forever. The first disposer saw an entry that was not its own and gave
-		// up — taking the built-in with it — and the second then restored the
-		// first host instead. After both were gone, Open was a dead callback with
-		// no error and no log.
+		// Two registrations of one id, disposed in REGISTRATION order, must still
+		// leave the BUILT-IN installed: the first disposer sees an entry that is
+		// not its own and must not take the built-in with it.
 		//
 		// Both orders are asserted because a stack makes them equivalent, and an
 		// implementation that only fixed LIFO would pass half of this.
@@ -340,8 +326,7 @@ describe('editorMenus config', () => {
 
 	it('a disposer left pending by unregisterContextAction does not resurrect its entry', () => {
 		// `unregisterContextAction` resets the stack, so a disposer issued before
-		// it finds itself off the stack and does nothing. Without the stack reset
-		// it would find its own entry, treat the removal as its own, and put a
+		// it finds itself off the stack and does nothing — rather than putting a
 		// superseded registration back on top of the built-in.
 		const original = contextMenuRegistry.open;
 		const stale = registerContextAction({ id: 'open', label: 'Stale', run: () => true });
@@ -362,9 +347,7 @@ describe('editorMenus config', () => {
  *
  * It is a fence rather than a value pin because the ids are not a constant
  * anyone maintains by hand: they are whichever built-ins happen to call
- * `isSafeHref`. So the test derives one from the other. `copy` is the case that
- * matters — it gates exactly as `open` does, and a `=== 'open'` test missed it,
- * which is how the link card came to disable every action on an unsafe href.
+ * `isSafeHref`. So the test derives one from the other.
  */
 describe('HREF_GATED_ACTION_IDS agrees with the registry that gates on isSafeHref', () => {
 	it('every built-in that consults isSafeHref is in the set', () => {
@@ -407,9 +390,7 @@ describe('resolveMenuActionsMemo', () => {
 	// signal and the caret rewrites it per keystroke. Svelte cannot track a
 	// sub-field of a raw signal, so reading `.type` off it registers the whole
 	// object: without a memo, the array + the dedupe `Set` + ~10 registry lookups
-	// were re-derived on every keystroke to produce a byte-identical answer, on
-	// the path the module documents as "the only things that run on every
-	// keystroke".
+	// are re-derived on every keystroke to produce a byte-identical answer.
 	//
 	// The fence is IDENTITY, not a timing budget: a wall-clock assertion would be
 	// flaky and would not fail on a memo that "works". A caller that derives from
@@ -436,17 +417,14 @@ describe('resolveMenuActionsMemo', () => {
 	});
 
 	it('re-derives when the config is mutated IN PLACE', () => {
-		// Audit lesson §18, reached from the other direction: the outer key
-		// compared the container by IDENTITY, so a host whose config object is
-		// stable while it swaps a section's list in place — `push` an action when
-		// a feature is enabled, the ordinary thing to do from plain JS — got a
-		// permanently stale array. `types.ts` documents `menus` as a live
-		// swappable prop, not an immutable one, and the built-in config is only
-		// safe because `deepFreeze` seals its arrays by aliasing.
+		// Audit lesson §18, reached from the other direction: the outer key compared
+		// the container by IDENTITY, so a host whose config object is stable while it
+		// swaps a section's list in place — `push` an action when a feature is
+		// enabled — got a permanently stale array.
 		//
-		// The stale array is not cosmetic: `runMenuAction`'s
-		// `action === registered` identity check fails against it, so an
-		// overridden action is not merely unrendered, it is unreachable.
+		// The stale array is not cosmetic: `runMenuAction`'s `action === registered`
+		// identity check fails against it, so an overridden action is not merely
+		// unrendered, it is unreachable.
 		const mine = { ...editorMenus, text: { ...editorMenus.text, edit: ['bold'] } };
 		const before = resolveMenuActionsMemo('text', false, mine);
 		expect(before.map((x) => x.id)).toEqual(['bold']);
@@ -471,10 +449,12 @@ describe('resolveMenuActionsMemo', () => {
 	});
 
 	it('keeps EVERY live config cached, so a second editor on its own config still hits', () => {
-		// One shared slot meant a page with two editors on different `menus` objects
-		// MISSED on every call — the saving the cache exists for only materialised
-		// when there was exactly one caller. The outer key is now a `WeakMap` on the
-		// config, so each live config keeps its own answers…
+		// The outer key is PER CONFIG, so each live config keeps its own answers:
+		// one shared slot meant a page with two editors on different `menus`
+		// objects MISSED on every call.
+		//
+		// What the key is MADE OF is a different claim, and it is fenced on its own
+		// below: this test observes the CACHING, not the container.
 		const mine = { ...editorMenus, text: { ...editorMenus.text, edit: ['bold'] } };
 		const yours = { ...editorMenus, text: { ...editorMenus.text, edit: ['italic'] } };
 		const a = resolveMenuActionsMemo('text', false, mine);
@@ -485,18 +465,48 @@ describe('resolveMenuActionsMemo', () => {
 		expect(resolveMenuActionsMemo('text', false, yours)).toBe(b);
 		expect(resolveMenuActionsMemo('text', false, mine)).toBe(a);
 		expect(resolveMenuActionsMemo('text', false, yours)).toBe(b);
-		// WeakMap, not Map: a host's config is collectable the moment its surface drops
-		// it. A flat Map would retain every config the page ever rendered, for the
-		// module's lifetime.
-		expect(Object.getPrototypeOf(mine)).toBe(Object.prototype);
+	});
+
+	/**
+	 * The outer key is a `WeakMap`, not a `Map`.
+	 *
+	 * A host's config is collectable the moment its surface drops it; a flat `Map`
+	 * would retain every config the page ever rendered, for the module's lifetime.
+	 *
+	 * **A SHAPE fence, because the property has no observable consequence.** The
+	 * cache is module-private, so no caller can see whether the key is weak — and
+	 * the assertion this replaces (`Object.getPrototypeOf(config)`) says nothing
+	 * about it at all: it reads the CONFIG's prototype, which is
+	 * `Object.prototype` whether the cache holds that config weakly or strongly.
+	 * A comment claiming a `WeakMap` next to an assertion that cannot see one is a
+	 * claim with no instrument, which is the shape this file's own doctrine
+	 * (§"A rule with no observable consequence needs a fence on its SHAPE") says
+	 * to fence rather than to assert.
+	 *
+	 * So the claim is read off the SOURCE — the module's own way of fencing a
+	 * module-private construct — and the READER is pinned on its inputs, so a
+	 * reader that stopped seeing the declaration fails here instead of reporting
+	 * a clean file.
+	 */
+	it('keys the outer cache on a WeakMap, so a dropped config is collectable', () => {
+		const source = readFileSync(resolve(import.meta.dirname, 'editor-menus.ts'), 'utf8');
+		expect(outerCacheKind(source), 'the config-keyed cache is weak').toBe('WeakMap');
+		// The reader is not satisfied by a COMMENT that names the type: a prose
+		// mention is not a declaration.
+		expect(outerCacheKind('// new WeakMap<EditorMenusConfig, Map<string, X>>();')).toBe(null);
+		// …and a plain `Map` is reported as one — THE MUTATION this fence exists
+		// for: swapping the WeakMap for a Map turns the first assertion red.
+		expect(outerCacheKind('const memo = new Map<EditorMenusConfig, Map<string, X>>();')).toBe(
+			'Map'
+		);
 	});
 
 	it('re-derives after the REGISTRY changes, even with the triple unchanged', () => {
-		// The bug this pins: the answer is read out of `contextMenuRegistry`, which
-		// `registerContextAction` mutates at RUNTIME, but the old key was built from
-		// arguments only. A host overriding a built-in after the bubble had rendered
-		// once got the pre-registration array back — and `runMenuAction`'s identity
-		// check then ran the STALE `action.run`, so the override was unreachable.
+		// The answer is read out of `contextMenuRegistry`, which
+		// `registerContextAction` mutates at RUNTIME, so a key built from
+		// arguments alone hands back the pre-registration array — and
+		// `runMenuAction`'s identity check then runs the STALE `action.run`, so
+		// the override is unreachable.
 		const before = resolveMenuActionsMemo('text', false, editorMenus);
 		const boldBefore = before.find((a) => a.id === 'bold');
 		expect(boldBefore?.label).not.toBe('Probe bold');
@@ -554,3 +564,19 @@ describe('resolveMenuActionsMemo', () => {
 		}
 	});
 });
+
+/**
+ * The constructor the memo's OUTER, config-keyed cache is built with — or `null`
+ * when the source declares no such cache.
+ *
+ * Comments are blanked FIRST, because a paragraph that NAMES the type is prose
+ * and not a declaration: `extensions.ts`'s own reader had this defect once, and
+ * a reader that cannot tell a mention from a declaration reports a clean file.
+ *
+ * The type PARAMETER is the anchor rather than the variable's name, so a rename
+ * does not silently stop the reader from seeing the declaration.
+ */
+function outerCacheKind(source: string): string | null {
+	const code = blankSourceComments(source);
+	return /new\s+(\w+)<\s*EditorMenusConfig\b/.exec(code)?.[1] ?? null;
+}

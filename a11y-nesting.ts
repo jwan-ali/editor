@@ -7,13 +7,10 @@
 //
 // It exists because the "are the roles correctly NESTED" question is asked by
 // more than one component's test, and a reader copied per file is a reader that
-// will disagree between copies — the module's own rule, applied to its own
-// instruments.
+// will disagree between copies.
 //
-// Nothing here reads module source: it reads the RENDERED tree, because the
-// property is about the DOM that ships. A `role` can arrive from a prop, a
-// spread, or a `setAttribute` in a `.ts` file, and a source reader would see
-// none of those.
+// Nothing here reads module source: it reads the RENDERED tree, because a
+// `role` can arrive from a prop, a spread, or a `setAttribute` in a `.ts` file.
 // ---------------------------------------------------------------------------
 
 /** The composite container roles: a container that OWNS widgets rather than
@@ -37,11 +34,9 @@ const WIDGET_SELECTOR = 'button, [role="button"], [role="radio"], [role="menuite
  * indistinguishable from outside a green suite (audit lesson §4).
  *
  * The shape it names — `toolbar → generic → button.ed-cmb` — is the one
- * `editor-accessibility.md` records: browsers resolve `role="generic"` by
- * descending, so the practical AT impact is small, but composite-widget
- * navigation (TalkBack/VoiceOver toolbar mode, the JAWS virtual cursor)
- * enumerates a container's OWNED widgets and a generic box in the path stops
- * that enumeration.
+ * `editor-accessibility.md` records: composite-widget navigation (TalkBack /
+ * VoiceOver toolbar mode, the JAWS virtual cursor) enumerates a container's
+ * OWNED widgets, and a generic box in the path stops that enumeration.
  */
 export function a11yNestingOffenders(root: ParentNode): string[] {
 	const out: string[] = [];
@@ -55,11 +50,11 @@ export function a11yNestingOffenders(root: ParentNode): string[] {
 				// **Only an UNNAMED box is the defect.** An element carrying any
 				// real role is a legitimate labelled bridge — `role="group"`
 				// between a toolbar and its buttons is exactly what a group is
-				// FOR — so the reader must not report it. Flagging everything that
-				// is not `none`/`presentation` makes the fence fire on correct
-				// code, and a fence that fires on correct code is grounds for
-				// distrusting the next one (§12). So: absent role, or explicitly
-				// generic.
+				// FOR — so the reader must not report it. Flagging everything
+				// that is not `none`/`presentation` makes the fence fire on
+				// correct code, and a fence that fires on correct code is grounds
+				// for distrusting the next one (§12). So: absent role, or
+				// explicitly generic.
 				if (inner && inner !== 'generic') continue;
 				const cls = widget.className ? '.' + widget.className.split(' ')[0] : '';
 				out.push(`${role} → ${inner ?? 'generic'} → ${widget.tagName.toLowerCase()}${cls}`);

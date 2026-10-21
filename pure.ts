@@ -6,22 +6,12 @@
 // tiptap at load time (see its header), but it still imports `Editor.svelte`
 // and the panel components, so it is the wrong entry point for a size-sensitive
 // or non-editor consumer — an SSR `load`, a download button, a
-// `Content-Disposition` header. Those should import here instead: this module
-// imports only `./filename`, `./export-markdown` and `./clipboard`, none of
-// which touches Svelte, a component, or the DOM at import time (the
-// browser-only functions no-op on the server).
-//
-// `./clipboard` also takes ONE value from `./menu-dom` — the `isDetached`
-// predicate, so the "is this node still in the document" question has one home
-// instead of a second inline spelling. `menu-dom` is itself free of runtime
-// imports (its only import is `import type`, erased at build), and ESM
-// tree-shaking means this path pulls that one function rather than the module,
-// so the dependency costs nothing at load. Read the import list above as the
-// closed set it is — adding to it is fine, but do not describe it as exhaustive.
+// `Content-Disposition` header.
 //
 // This is the ONLY supported non-editor entry point. Deep-importing
 // `$lib/editor/filename` or `$lib/editor/export-markdown` directly is
-// unsupported and may break without notice.
+// unsupported and may break without notice. See
+// docs/details/editor-public-surface.md.
 
 export { safeFilenameBase, docxContentDisposition, MAX_FILENAME_BYTES } from './filename';
 export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './export-markdown';

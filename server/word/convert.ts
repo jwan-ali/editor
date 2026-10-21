@@ -19,6 +19,8 @@
 // required `helpers` argument (see DocxConversionHelpers): with them injected,
 // this module imports nothing from `$lib` — the editor module is portable
 // (docs/editor.md).
+//
+// See docs/details/editor-docx.md.
 // ---------------------------------------------------------------------------
 
 import JSZip from 'jszip';
@@ -99,6 +101,8 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
 			try {
 				stream.pause();
 			} catch {
+				// `stream.pause()` on an already-ended JSZip stream — the
+				// rejection below is the answer either way.
 				reject(error instanceof Error ? error : new Error(String(error)));
 				return;
 			}
@@ -132,41 +136,27 @@ function countStreamedEntry(entry: unknown, maxBytes: number): Promise<number> {
 /**
  * Reject an over-large archive from its TRAILER, before anything parses it.
  *
- * `MAX_DOCX_ENTRIES` used to be enforced by `assertDocxArchiveSize`, which runs on
- * `Object.values(archive.files)` — i.e. AFTER `JSZip.loadAsync` has walked the whole
- * central directory, allocated a `ZipEntry` per record and seeked a local header for
- * each one. The guard was real and the ordering defeated it: a STORE-only archive
- * needs 46 bytes of central-directory record plus a one-character name per entry, so
- * roughly 1.15 M entries fit inside the 50 MB `MAX_DOCX_BYTES` this function's caller
- * already accepts. Measured on the real `loadAsync`: 200 000 entries in a 16.3 MB zip
- * cost 678 ms and **+244 MB of heap**, which extrapolates to ~1.3 GB for one request
- * before a single module guard ran.
+ * `MAX_DOCX_ENTRIES` enforced after `JSZip.loadAsync` has walked the whole
+ * central directory and allocated a `ZipEntry` per record is defeated by its own
+ * ordering: a STORE-only archive fits ~1.15 M entries inside the 50 MB
+ * `MAX_DOCX_BYTES` the caller already accepts, and 200 000 of them measured
+ * 678 ms and **+244 MB of heap** on the real `loadAsync` — about 1.3 GB for one
+ * request before a single module guard ran.
  *
  * The End-Of-Central-Directory record carries the entry count at offset 10, so
- * the answer costs three `readUInt16LE` calls and no allocation. That is the
- * whole reason this is a separate pass rather than a stricter jszip option:
- * jszip 3.10 has no `maxFiles`, and a streaming reader that could abort mid-parse
- * is a much larger change than reading 22 bytes.
+ * the answer costs three `readUInt16LE` calls and no allocation — and jszip
+ * 3.10 has no `maxFiles` to move the guard into.
  *
- * **It is not at `length - 22`.** APPNOTE 4.3.16 allows an archive COMMENT of up
- * to 65535 bytes AFTER the EOCD, so a perfectly valid .docx that carries one put
- * its final 22 bytes inside that comment. The signature check then failed and
- * this guard threw `'Word document is not a readable ZIP archive.'` — the
- * module's own "your file is not a ZIP" message, blaming the user's file for the
- * offset assumption. `JSZip.loadAsync` parsed the same buffer without complaint.
- * {@link findEocdOffset} does the backward scan instead.
- *
- * **The zip64 branch is not optional.** A writer that exceeds either 16-bit field
- * stores `0xFFFF` there and puts the real count in the zip64 EOCD64 record, which the
- * locator (immediately before the EOCD, signature `0x07064b50`) points at. Reading the
- * saturated value as if it were a count would accept an archive of exactly 65 535
- * entries — which is under `MAX_DOCX_ENTRIES` anyway, so the safe reading of a
- * saturated field is "ask the 64-bit record", and the safe reading of a MISSING zip64
- * record is to reject rather than assume.
+ * **The zip64 branch is not optional:** a writer that exceeds either 16-bit
+ * field stores `0xFFFF` there and puts the real count in the zip64 EOCD64
+ * record, so the safe reading of a saturated field is "ask the 64-bit record"
+ * and the safe reading of a MISSING zip64 record is to reject rather than assume.
  *
  * `assertDocxArchiveSize` stays as the post-parse backstop: this reads what the
- * trailer CLAIMS, and a lying trailer is exactly what the streamed re-count below it
- * exists to catch.
+ * trailer CLAIMS, and a lying trailer is exactly what the streamed re-count
+ * below it exists to catch.
+ *
+ * See docs/details/editor-docx.md.
  */
 
 // 22 is the fixed EOCD size; a zip64 EOCD64 record sits BEFORE it, so a buffer
@@ -255,10 +245,10 @@ export async function assertDocxArchiveSize(
 	maxBytes = MAX_DOCX_UNCOMPRESSED_BYTES,
 	// BOTH ceilings as parameters, for the reason the block above gives for
 	// exporting them: the tests cross-check them against each other and against
-	// `cap + 1`. Parameterising one and hard-coding the other meant moving
-	// `MAX_DOCX_ENTRIES` silently changed this function while
-	// `assertDocxEntryCountFromTrailer` kept the old number — the "one value, two
-	// spellings" shape the exported-constant decision exists to prevent.
+	// `cap + 1`. Parameterising one and hard-coding the other means moving
+	// `MAX_DOCX_ENTRIES` silently changes this function while
+	// `assertDocxEntryCountFromTrailer` keeps the other number — the "one value,
+	// two spellings" shape the exported-constant decision exists to prevent.
 	maxEntries = MAX_DOCX_ENTRIES
 ): Promise<number> {
 	if (entries.length > maxEntries) {
@@ -358,6 +348,8 @@ export async function docxToPageContent(
 	const writtenFiles: string[] = [];
 	// Both failure paths below remove the files this run wrote. One helper so
 	// the list cannot grow a second un-removed file when a branch is added.
+	// An `unlink` that fails — the file is already gone, or the directory
+	// vanished — must not mask the error that triggered the cleanup.
 	const cleanupWritten = () =>
 		Promise.all(writtenFiles.map((path) => unlink(path).catch(() => undefined)));
 	// One uploads-dir ensure per import, not per image. A failed ensure
@@ -382,8 +374,7 @@ export async function docxToPageContent(
 					// can look at it, and `mammoth`'s `Image` exposes no size — only
 					// `readAsArrayBuffer`/`readAsBase64String`/`readAsBuffer`, all of
 					// which allocate. So `MAX_IMAGE_BYTES` is a POLICY cap ("do not keep
-					// this image"), NOT a memory cap, and the module used to read as
-					// though it were one. The MEMORY bound is
+					// this image"), NOT a memory cap. The MEMORY bound is
 					// `MAX_DOCX_UNCOMPRESSED_BYTES`: `assertDocxArchiveSize` above
 					// streams every entry and aborts at the cap, so no single part can
 					// exceed it, and the cumulative `MAX_DOCX_IMAGE_BYTES` check above
@@ -395,11 +386,10 @@ export async function docxToPageContent(
 					// The conditional is what makes that bound TRUE rather than nominal.
 					// `Buffer.from(buffer)` on a value that is already a `Buffer` is a
 					// full SECOND allocation over the whole part, not a view — so the
-					// unconditional spelling above doubled the peak for the one image
-					// the comment is about, and the 200 MB it reasons about was really
-					// 400 MB. `Buffer.isBuffer` first, and the copy survives only for a
-					// build whose `readAsBuffer` resolves to an `ArrayBuffer`/`Uint8Array`,
-					// which is the case the branch is for.
+					// unconditional spelling doubled the peak for the one image the
+					// comment is about. `Buffer.isBuffer` first, and the copy survives
+					// only for a build whose `readAsBuffer` resolves to an
+					// `ArrayBuffer`/`Uint8Array`.
 					const parts = await image.readAsBuffer();
 					const raw = Buffer.isBuffer(parts) ? parts : Buffer.from(parts);
 					if (raw.length > MAX_IMAGE_BYTES || imageBytes + raw.length > MAX_DOCX_IMAGE_BYTES) {
@@ -416,6 +406,9 @@ export async function docxToPageContent(
 						writtenFiles.push(path);
 						return { src: `${uploadsBase}/${name}` };
 					} catch {
+						// The write failed — an unwritable or full uploads dir, or a
+						// name that cannot be resolved. The image is dropped and the
+						// import continues.
 						return { src: '' };
 					}
 				})
@@ -468,23 +461,18 @@ export function truncateWordTitle(title: string, maxLength = WORD_TITLE_MAX): st
 	return Array.from(title).slice(0, maxLength).join('');
 }
 
-/** First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated, or null.
+/**
+ * First heading's text (`<h1>`…`<h6>`), entity-decoded, truncated, or null.
  *
- * A LINEAR scan for the first open tag, then the first close tag after it.
+ * A LINEAR scan for the first open tag, then the first close tag after it, and
+ * the backtracking buys nothing: a document title lives in the FIRST heading by
+ * definition, so there is no later heading worth falling through to.
  *
- * The regex this replaced was `<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>`, and it was
- * quadratic in the worst case: `[\s\S]*?` restarts its forward scan at EVERY
- * `<h[1-6]` occurrence and only terminates at a `</h[1-6]>`, so a body of
- * `"<h1"` repeated with no closing tag cost O(n²/4). Bounding the window to
- * 64 KB tamed the constant without touching the complexity — measured at
- * 1178 ms of pinned CPU inside a 64 KB window, still growing quadratically
- * below it, on an authenticated import route whose whole design goal is
- * rejecting pathological input early (see the `MAX_DOCX_*` cluster above).
- *
- * The backtracking buys nothing: a document title lives in the FIRST heading by
- * definition, so there is no later heading worth falling through to. The accept
- * set is unchanged, and the window is still a sane bound on the lead-in — it now
- * just bounds a linear scan, so it is belt-and-braces rather than the mitigation.
+ * The window bounds the lead-in. The regex this replaced was
+ * `<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>`, which is quadratic in the worst case:
+ * `[\s\S]*?` restarts its forward scan at EVERY `<h[1-6]` occurrence and only
+ * terminates at a `</h[1-6]>`, so a body of `"<h1"` repeated with no closing tag
+ * cost O(n²/4). The accept set is unchanged.
  */
 const TITLE_SEARCH_BYTES = 64 * 1024;
 

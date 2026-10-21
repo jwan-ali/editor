@@ -15,50 +15,45 @@ import {
 	SAFE_LINK_REL
 } from './safe-content';
 
-// The @tiptap/markdown parser copies markdown link destinations into the
-// `link` mark without the protocol filter the Link extension applies to
-// pasted/typed URLs, so stored content like `[x](javascript:…)` would
-// otherwise render as a live executable href. Extend the mark's
-// `parseMarkdown` with the same allowlist; a rejected link keeps its text but
-// loses the link.
+// The link mark, with the RENDER-path gates installed.
 //
-// Used wherever markdown becomes a document: the editor does not parse
-// markdown (its markdown tab is read-only), but WordPress imports still do
-// server-side, and the Link extension itself guards pasted/typed URLs in the
-// visual editor.
+// `@tiptap/markdown` copies markdown link destinations into the `link` mark
+// without the protocol filter the Link extension applies to pasted/typed URLs,
+// so stored content like `[x](javascript:…)` would otherwise render as a live
+// executable href. `parseMarkdown` therefore applies the same allowlist: a
+// rejected link keeps its text but loses the link.
+//
+// Used wherever markdown becomes a document: the editor does not parse markdown
+// (its markdown tab is read-only), but the WordPress and .docx imports do
+// server-side.
+//
 // Mirror of the tiptap Link extension's default `protocols` list lives in
 // `constants.ts` (tiptap-free) so `link-url.ts` can align without importing
 // this module's `@tiptap/extension-link` runtime. Import `SAFE_PROTOCOLS` and
 // `FILE_PROTOCOL` from `./constants` (or the public barrel) for new code —
-// re-checking on every tiptap upgrade: if upstream adds a protocol, markdown
-// links using it will be stripped here until the list matches. Exported so
-// link-url normalisation stays aligned — a URL accepted by normalizeUrl must
-// not be stripped here.
+// re-check on every tiptap upgrade: if upstream adds a protocol, markdown links
+// using it will be stripped here until the list matches.
+//
+// See docs/details/editor-safe-content.md.
 
 /**
- * The Link mark extension, with the RENDER-path href gate installed.
+ * The Link mark extension, with the RENDER-path gates installed.
  *
- * "Guards markdown-parse only" was this header's claim until this rewrite, and
- * it was the more dangerous of the two things a reader could take from this
- * file — a security reviewer reading the header would conclude the visual
- * editor's hrefs are ungated. `isAllowedUri` two dozen lines below says the
- * opposite: "The href gate the RENDER path runs, and the one that has to
- * type-check." **Both were true only of different code.** `SafeLink` IS the Link
- * extension — `Link.configure(...)`, installed into the editor — so this is the
- * render-path boundary, and the version it replaced was tiptap's own
- * `isAllowedUri`, which does the same protocol allow-listing.
- *
- * So: this file gates what the READER is handed. `link-url.ts` gates what may be
- * STORED, and the two are deliberately one policy expressed at the two ends of
- * the pipe — they must be kept aligned, and `link-url.test.ts` asserts the store
- * gate is never narrower than the gate below.
+ * `SafeLink` IS the Link extension — `Link.configure(...)`, installed into the
+ * editor — so this file is the render-path boundary: it gates what the READER
+ * is handed. `link-url.ts` gates what may be STORED, and the two are
+ * deliberately one policy expressed at the two ends of the pipe — they must be
+ * kept aligned, and `link-url.test.ts` asserts the store gate is never narrower
+ * than the gate below.
  *
  * Hosts must not `register()` extra protocols directly — keep `SAFE_PROTOCOLS`
  * and `link-url.ts` aligned instead.
  *
- * `file:` is allowed here (not executable) so a typed `file:` link
- * round-trips through markdown export → import instead of silently losing
- * its mark; see link-url.ts.
+ * `file:` is allowed here (not executable) so a typed `file:` link round-trips
+ * through markdown export → import instead of silently losing its mark; see
+ * `link-url.ts`.
+ *
+ * See docs/details/editor-safe-content.md.
  */
 export const SafeLink = Link.configure({
 	openOnClick: 'whenNotEditable',
@@ -75,15 +70,11 @@ export const SafeLink = Link.configure({
 	 * safe because ProseMirror normally guarantees the type.
 	 *
 	 * It does not, here. The Link mark declares `href` with no attribute type, so
-	 * `computeAttrs` runs no `validate` and nothing coerces it — and
-	 * `hasSafeContentAttributes`'s `isSafeStringAttr` check is depth-capped: a
-	 * document nested one level past `MAX_CONTENT_WALK_DEPTH` is accepted
-	 * UNINSPECTED, so a non-string href survives validation and then throws inside
-	 * `Link.renderHTML` on every reader's mount (the permanent "The editor failed
-	 * to load." panel, whose Retry re-runs the same failing mount).
-	 *
-	 * Verified boundary, with the module's own cap of 100: leaf depth 100 is
-	 * REJECTED by the walk, leaf depth 101 is CAPPED and accepted.
+	 * `computeAttrs` runs no `validate` and nothing coerces it — and the walk's
+	 * `isSafeStringAttr` check is depth-capped: a document nested one level past
+	 * `MAX_CONTENT_WALK_DEPTH` is accepted UNINSPECTED, so a non-string href
+	 * survives validation and then throws inside `Link.renderHTML` on every
+	 * reader's mount.
 	 *
 	 * So the type test belongs HERE, at the render gate, exactly as
 	 * `renderMarkdown` below already treats `attrs.title` with `String()` for the
@@ -91,62 +82,24 @@ export const SafeLink = Link.configure({
 	 * "rejected" branch — it renders `<a href="">`, inert — rather than a crash.
 	 *
 	 * tiptap's own `isAllowedUri` is called with `ctx.protocols` rather than
-	 * reimplemented, so the protocol semantics are byte-identical to the default
-	 * this replaces: the only difference is the `typeof` test in front of it.
+	 * reimplemented, so the protocol semantics are byte-identical to the default:
+	 * the only difference is the `typeof` test in front of it.
+	 *
+	 * See docs/details/editor-safe-content.md.
 	 */
 	isAllowedUri: (url, ctx) => typeof url === 'string' && !!isAllowedUri(url, ctx.protocols)
 }).extend({
 	/**
 	 * The RENDER-side re-gate for the link mark's other four attributes — the
-	 * counterpart of the stored-content audit's `link` arm in `safe-content.ts`,
-	 * and the reason this override exists at all.
+	 * counterpart of the stored-content audit's `link` arm in `safe-content.ts`.
 	 *
-	 * `@tiptap/extension-link` declares `href`, `target`, `rel`, `class` and
-	 * `title` with NO `validate`, so nothing coerces a stored value on the way in,
-	 * and none of the five declares a per-attribute `renderHTML` — which is what
-	 * `getRenderedAttributes` (`@tiptap/core`) keys on, so every one of the five
-	 * is copied into the rendered `<a>` VERBATIM. `href` was gated here already,
-	 * at the node level, in `isAllowedUri`. The other four had no gate anywhere:
+	 * None of the five link attributes declares `validate`, so a stored value
+	 * reaches the rendered `<a>` VERBATIM without a per-attribute `renderHTML`;
+	 * `href` is gated at the node level in `isAllowedUri`, the other four here.
 	 *
-	 * - `class` is the one with teeth. Its sink is `editor-floating.css`'s bare,
-	 *   unscoped `.ed-panel { position: fixed; z-index: … }`, so a stored
-	 *   `{"class":"ed-panel"}` plants a fixed overlay inside the document, on the
-	 *   client mount AND on the DOCX export (`pageContentToDocx` →
-	 *   `generateHTML`, which never calls `hasSafeContentAttributes`).
-	 * - `rel`/`target` are the reverse-tabnabbing pair: `mergeAttributes` gives
-	 *   the stored attribute priority over `options.HTMLAttributes`, so a stored
-	 *   `rel: "opener"` replaces tiptap's `noopener noreferrer nofollow` and
-	 *   `window.opener` is live again. They are validated together because a
-	 *   `_blank` target with a `rel` naming no `noopener` is the only dangerous
-	 *   combination, and neither half is checkable alone.
-	 *
-	 * **Why a per-attribute `renderHTML` and not a node-level `renderHTML`
-	 * override.** A node-level override replaces `Link.renderHTML` wholesale, and
-	 * that function is where `isAllowedUri` — the href gate — runs. Re-implementing
-	 * it here would be a second copy of a security decision on the file whose whole
-	 * reason for existing is that it holds exactly one. A per-attribute
-	 * `renderHTML` is upstream's own documented extension point and composes with
-	 * it. Returning `null` for a rejected value is deliberate and is what
-	 * `code-block-language.ts` does for the same case: ProseMirror's
-	 * `renderSpec` skips `null` attributes, so a rejected value DROPS the
-	 * attribute rather than rendering `class=""`.
-	 *
-	 * **…with ONE exception, and it is `rel`.** Dropping an attribute is a
-	 * REPAIR only when the attribute's absence is safe, and for `rel` it is not:
-	 * the attribute's ABSENCE is what re-enables `window.opener` on a `_blank`
-	 * link. `mergeAttributes` MERGES `class` (so a `null` there leaves the
-	 * host's configured class intact) but OVERWRITES `rel` — so a `null` for
-	 * `rel` does not fall back to tiptap's `HTMLAttributes.rel` default, it
-	 * REPLACES it, and the anchor rendered with no `rel` at all.
-	 *
-	 * That is not a hypothetical. Measured through this module's own extension
-	 * set, a stored `{href: '/ok', target: '_blank', rel: 'opener'}` rendered as
-	 * `<a target="_blank" href="/ok">x</a>` — no `rel` — while a link with no
-	 * stored `rel` at all rendered `<a target="_blank" rel="noopener noreferrer
-	 * nofollow" href="/ok">`. The module's own defence was ABSENT for exactly
-	 * the links the gate was built to distrust, and `noreferrer` (Referer
-	 * suppression) was lost with it. The repair below restores the safe list
-	 * instead of erasing the attribute.
+	 * Per-attribute rather than a node-level override, because `Link.renderHTML`
+	 * is where `isAllowedUri` runs. `null` DROPS the attribute — except `rel`,
+	 * whose absence re-enables `window.opener`. See docs/details/editor-safe-content.md.
 	 */
 	addAttributes() {
 		const parent = (this.parent?.() ?? {}) as Record<string, Record<string, unknown>>;
@@ -165,12 +118,8 @@ export const SafeLink = Link.configure({
 			// pipe cannot answer different questions about the same attribute.
 			//
 			// `attrs.target` here is the COMPUTED attribute, so tiptap's default
-			// (`_blank`) is already in it. `effectiveLinkTarget` is what the STORE
-			// gate applies to the raw stored value, and the two agree because the
-			// render side's computed value and the store side's resolved default
-			// are the same number. Passing the raw stored value here instead — which
-			// is what this line used to do — is how the store gate came to accept a
-			// `rel: 'opener'` the render gate then erased.
+			// (`_blank`) is already in it, and `effectiveLinkTarget` is what the
+			// STORE gate applies to the raw stored value — the two agree.
 			rel: gate('rel', (attrs) => {
 				const rel = safeLinkRel(attrs.rel, effectiveLinkTarget(attrs.target));
 				// `null` here means one of three things: the document named no
@@ -207,13 +156,12 @@ export const SafeLink = Link.configure({
 		// `as never` on `renderChildren`, disabling its checking entirely).
 		const attrs = (node.attrs ?? {}) as { href?: unknown; title?: unknown };
 		// `safeHrefOrNull`, NOT `String(attrs.href ?? '')` in front of `isSafeHref`.
-		// That coercion is the one `safeHrefOrNull`'s own docstring records as
-		// removed, and it was still here: it audits a DIFFERENT value than the one
-		// `parseMarkdown` accepts, so an exported `.md` could carry a destination
-		// the importer would strip — `href: {evil:true}` became `"[object
-		// Object]"`, `isSafeHref` read the scheme-less string as a
-		// browser-resolved relative (the arm it deliberately allows) and the export
-		// wrote `[text](<%5Bobject%20Object%5D>)`. Same reason as the RENDER gate's
+		// A coercion audits a DIFFERENT value than the one `parseMarkdown`
+		// accepts, so an exported `.md` could carry a destination the importer
+		// would strip — `href: {evil:true}` becomes `"[object Object]"`,
+		// `isSafeHref` reads the scheme-less string as a browser-resolved relative
+		// (the arm it deliberately allows), and the export writes
+		// `[text](<%5Bobject%20Object%5D>)`. Same reason as the RENDER gate's
 		// `typeof` test, read from the other end of the pipe: a non-string href is
 		// not a URL, and this is the ONE gate for it — `parseMarkdown` above and the
 		// audit in `safe-content.ts` all reach it through the same function, so the

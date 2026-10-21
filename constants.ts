@@ -14,9 +14,8 @@ export const MAX_IMAGE_MB = MAX_IMAGE_BYTES / 1024 / 1024;
 /** Upload endpoint for KB images. Prefer passing uploadUrl/uploadImage to the
  * editor explicitly; this constant is only the WebLARS default for backwards
  * compat (the portable default is "unconfigured" — the editor warns instead of
- * posting to a WebLARS path when no upload config is supplied). The deprecated
- * `IMAGE_UPLOAD_URL` alias is gone: the module's only consumer is WebLARS
- * itself, which passes `uploadUrl` explicitly. */
+ * posting to a WebLARS path when no upload config is supplied). The module's
+ * only consumer is WebLARS itself, which passes `uploadUrl` explicitly. */
 export const DEFAULT_WEBLARS_UPLOAD_URL = '/api/kb/images';
 
 /** User-facing message for an editor mounted without uploadUrl/uploadImage.
@@ -87,15 +86,12 @@ export const UPLOADING_IMAGE_ROW_LABEL = 'Image (uploading…)';
 /** The slash palette's Image row title.
  *
  * This is PURELY the visible string, and it must not double as the SENTINEL
- * `isImageUploadingRow` matches on. Binding the two fixed half the
- * problem and hid the other half. Matching on a display LABEL means any host
+ * `isImageUploadingRow` matches on. Matching on a display LABEL means any host
  * command that shares the label matches too, and the catalog is a documented
  * extension point: during an upload, a second row titled `Image` renders
  * disabled, is skipped by the keyboard navigation, and refuses to run. So the
  * predicate matches the catalog item by a STRING `id` rather than by title, and
- * this constant is only
- * the label — the identity is taken from the shipped catalog entry that
- * carries it, so the two still cannot drift apart. */
+ * this constant is only the label. */
 export const IMAGE_COMMAND_TITLE = 'Image';
 
 export const IMAGE_INSERT_FAILED_MESSAGE = 'Image could not be inserted.';
@@ -107,11 +103,10 @@ export function imageTooLargeMessage(bytes: number): string {
 }
 
 /** The `N.N MB — maximum M MB` oversize sentence every import/upload path
- * reports through. Each of the three (image, markdown, .docx) spelled the
- * division, the rounding and the em-dash clause itself, so a change to the unit
- * or the precision had to land in three files and could land in two. `label` is
- * the subject noun; `maxBytes` is passed rather than read so the sentence can
- * never quote a different cap than the guard it sits behind. */
+ * reports through. A function so the division, the rounding and the em-dash
+ * clause cannot drift between the three callers (image, markdown, .docx).
+ * `label` is the subject noun; `maxBytes` is passed rather than read so the
+ * sentence can never quote a different cap than the guard it sits behind. */
 export function oversizeMessage(label: string, bytes: number, maxBytes: number): string {
 	return `${label} too large (${(bytes / 1024 / 1024).toFixed(1)} MB — maximum ${maxBytes / 1024 / 1024} MB).`;
 }
@@ -120,7 +115,7 @@ export function oversizeMessage(label: string, bytes: number, maxBytes: number):
  * .docx's converted body). 10 MB either way: orders of magnitude beyond a real
  * document, small enough that a pathological input cannot OOM the headless
  * parse. One value because the two import routes quote it in the same
- * oversize sentence and had each hard-coded the same `10 * 1024 * 1024`. */
+ * oversize sentence. */
 export const MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024;
 
 /**
@@ -130,11 +125,8 @@ export const MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024;
  * **One value for every module that needs one, because a ceiling re-declared in
  * a second file is a second ceiling that drifts.** `link-url.ts` owns two such
  * patterns (a mailto and a bare-domain shape, both quadratic in an overlapping
- * character-class run — its own comments carry the measurements) and
- * `extensions.ts#mayHaveCodeBlock` a third (a `m`-flagged fence probe that is
- * quadratic in the length of a blank-line run). Each measured its own way to
- * decide the answer was safe past the ceiling, and each would otherwise have
- * hard-coded `2048`.
+ * character-class run) and `extensions.ts#mayHaveCodeBlock` a third (a
+ * `m`-flagged fence probe that is quadratic in the length of a blank-line run).
  *
  * **Why bound rather than rewrite the pattern.** For the URL shapes, the
  * obvious "linear" spelling changes the ACCEPT set — tightening a character class
@@ -144,8 +136,7 @@ export const MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024;
  * value verbatim" past the line — the cheap side of their asymmetry.
  *
  * The lesson this encodes is `editor-audit-lessons.md` §15: a sample is not a
- * bound. Each of these was measured at a length that looked fine in isolation,
- * and one point on a quadratic curve says nothing about the curve.
+ * bound.
  */
 export const MAX_SHAPE_TEST_LENGTH = 2048;
 
@@ -245,9 +236,9 @@ export const TEXT_COLORS = [
 /** Highlight tints — same hue ramp as TEXT_COLORS at lighter lightness. */
 export const HIGHLIGHT_COLORS = [
 	'#fecaca',
-	// One notch darker than the rest of the ramp: this tint shipped
-	// before, and dropping it would stop already-highlighted text from
-	// lighting up its swatch.
+	// One notch darker than the rest of the ramp: this tint is what the amber
+	// swatch's own text highlight lights up, so dropping it would leave that
+	// text unlit.
 	'#fdba74',
 	'#fde68a',
 	'#fef08a',
@@ -319,11 +310,9 @@ export const COLOR_NAMES: Record<SwatchHex, string> = Object.freeze({
 /** The no-autocorrect attribute block for a field whose value is a URL, a
  * regex, or a search term — spread onto the `<input>` rather than written out.
  *
- * Four byte-identical copies across `LinkForm` (×2), `FindPanel` (×2) and once
- * more in `ImageForm` minus one attribute, and a fifth near-copy nobody had
- * written a reason for. The violation is invisible in the way this module's
- * other fences exist to catch: a wider or narrower set still compiles, still
- * renders, and passes every behavioural test. The one that mattered in
+ * One home for the block, because a wider or narrower set still compiles, still
+ * renders, and passes every behavioural test — the violation is invisible in the
+ * way this module's other fences exist to catch. The one that mattered in
  * practice was `autocapitalize` — a phone keyboard capitalising the first
  * character of a URL, so the link form silently produced `Https://…`.
  *
@@ -352,13 +341,10 @@ export const PROSE_INPUT_ATTRS = Object.freeze({
  * The palette panels, as ONE tuple, and the single source of the whole palette
  * vocabulary.
  *
- * It lived in `state/panel.svelte.ts`, which is a fine home for it and the wrong
- * one: `editor-menus.ts` needs the same four names to type and validate a
- * `ContextMenuAction.palette`, and importing a `.svelte.ts` from there would have
- * pulled runes into a module that has none. `constants.ts` is already the
- * svelte-free, tiptap-free home, so the tuple moved here and `panel.svelte.ts`
- * re-exports it — the two files agree by construction now rather than by a
- * shared copy nobody would remember to update.
+ * It lives here because `constants.ts` is the svelte-free, tiptap-free home:
+ * `editor-menus.ts` needs the same four names to type and validate a
+ * `ContextMenuAction.palette`, and importing a `.svelte.ts` from there would pull
+ * runes into a module that has none.
  *
  * The two halves are named for WHICH surface opens them, and that is the reason
  * the id is not derivable: `color`/`highlight` are the toolbar's panels, and
@@ -373,11 +359,7 @@ export const PROSE_INPUT_ATTRS = Object.freeze({
  * `editor-menus.ts#registerContextAction` and `state/panel.svelte.ts#isPaletteMenu`
  * both `.includes()` it. Without the freeze, `(PALETTE_IDS as string[]).push(...)`
  * compiles, succeeds, and every one of those gates then accepts a fifth id that
- * the tuple's type — the thing that makes a fifth palette a compile error — says
- * cannot exist. `editor-menus.ts` has a `freezeIdList` helper for its own three
- * lists; this one is a frozen literal like `SAFE_PROTOCOLS`, because
- * `constants.ts` is the svelte-free home and importing that helper would pull
- * the menus module in behind it.
+ * the tuple's type says cannot exist.
  */
 export const PALETTE_IDS = Object.freeze([
 	'color',

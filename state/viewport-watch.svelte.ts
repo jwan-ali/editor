@@ -1,20 +1,14 @@
 // Reactive viewport tracking for the module's floating surfaces.
 //
-// ## Why this is a module
+// Three surfaces need the viewport as REACTIVE state, because each derives a
+// clamped coordinate from it and a `$derived` cannot track a plain function
+// call. The subscription, the snapshot and the rAF-coalesced read are one
+// piece of behaviour; the two surfaces that consume it DIVERGED on purpose —
+// one clamps Y against a tracked height, the other tracks only a width and lets
+// its flip correction own the vertical decision — and that divergence is a real
+// UX difference, so it belongs at the surface.
 //
-// Three surfaces need to know the viewport as REACTIVE state, because each one
-// derives a clamped coordinate from it and a `$derived` cannot track a plain
-// function call. `ContextBubble` and `TableHandles` each wrote the whole thing
-// out: a `vw`/`vh` pair seeded from one `getViewport()` snapshot, a
-// `window.resize` listener, a `listenOnVisualViewport` pair, a
-// `createRafCoalescer` around the read, and an `AbortController` to release the
-// two halves. Roughly forty lines, twice, and the two had already diverged —
-// one tracked a `viewportH` and clamped Y against it, the other tracked only a
-// width and let its flip correction own the vertical decision. That divergence
-// is per-surface (it is a real UX difference) and it lived inside a block that
-// was otherwise a copy.
-//
-// What is NOT here, and why:
+// What this module deliberately does NOT own:
 //
 //   - **The measurement.** Each surface measures itself for a different reason
 //     and on a different trigger: `ContextBubble` re-measures on a content key
@@ -61,33 +55,13 @@ export function createViewportWatch() {
 		});
 	}
 
-	// The subscription, opened at CONSTRUCTION — do NOT move it into an
-	// `$effect.root` with a `flushSync()` to keep
-	// "constructed ⇒ subscribed" true. **Both halves of that were reverted**, and
-	// the reason is the most expensive lesson this file has:
-	//
-	//  - `$effect.root` creates a DETACHED root, so it did not fix the leak it was
-	//    aimed at. A rewiring host that forgot `destroy()` still leaked; the only
-	//    thing it changed was WHEN the listeners opened.
-	//  - The `flushSync()` crashed the app. Both surfaces construct this store
-	//    during RENDER, so the factory runs inside the effect mounting them, so
-	//    the scheduler is already mid-flush — and `flushSync()` there re-enters
-	//    the traversal it is already inside. The page died on mount with
-	//    `RangeError: Maximum call stack size exceeded` from `get_adjustments`,
-	//    on the KB page, before any editor interaction.
-	//  - And the fence written for it was VACUOUS: mutating `flushSync` back in
-	//    passed every test, because a test that constructs the factory at top level
-	//    is never inside a flush. The crash needed a component tree each mounting
-	//    during one flush, which no unit test in this file can express.
-	//
-	// So the claimed defect — a rewiring host forgetting `destroy()` — is
-	// SPECULATIVE and not reachable from the shipped wiring, where both callers
-	// pass it to `onDestroy`. The module's own rule is not to churn on a claim you
-	// cannot observe; this one cost a mount-time crash to learn.
-	//
-	// The shape fence below is what remains, and it is honest about being a SHAPE
-	// fence: it cannot see whether a `flushSync` here would recurse, only that one
-	// is present.
+	// The subscription, opened at CONSTRUCTION and closed only by `destroy()`.
+	// Do NOT move it into an `$effect.root` with a `flushSync()` to keep
+	// "constructed ⇒ subscribed" true: a detached root does not fix the leak it
+	// is aimed at (the root is still the caller's to `destroy()`), and
+	// `flushSync()` inside the effect that is mounting the surface re-enters the
+	// traversal the scheduler is already inside.
+	// See docs/details/editor-audit-lessons.md §9.
 	//
 	// The visual-viewport half is `listenOnVisualViewport`, which owns the capture
 	// AND the release from the same object — re-reading `window.visualViewport` at
@@ -108,19 +82,13 @@ export function createViewportWatch() {
 		get height() {
 			return viewportHeight;
 		},
-		// Do NOT add a `readNow()` escape hatch — "re-read NOW, for a
-		// caller that is about to position something and cannot wait for one" —
-		// under a docstring naming `tooltip.svelte.ts` as the consumer that needs
-		// it. That file never imports this module; it calls `getViewport()`
-		// directly at two sites. So the seam had zero production callers, zero
-		// tests, and a justification that named a non-existent caller.
+		// Do NOT add a `readNow()` escape hatch — an exposed, unfenced entry
+		// whose rationale cannot be checked is the shape this module has been
+		// removing. The tooltip reads `getViewport()` directly at its own two
+		// sites, so there is no consumer waiting for one.
 		//
-		// It is the exact shape this module has been removing: an exposed,
-		// unfenced entry whose rationale cannot be checked (`find.svelte.ts`
-		// `flushFindTerm`, `context-menu.svelte.ts`
-		// `refreshContextMenuDeferred`). Removing it also removed the reason this
-		// file had no test file — see `viewport-watch.test.ts`, which now covers
-		// the subscription, the one-snapshot-per-frame read, and the release.
+		// `viewport-watch.test.ts` covers the subscription, the
+		// one-snapshot-per-frame read, and the release.
 		destroy() {
 			// Order matters only in that the coalescer's latch has to be set
 			// before anything can schedule a frame, and `abort()` is synchronous

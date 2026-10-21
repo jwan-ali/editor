@@ -1,8 +1,7 @@
-// ---------------------------------------------------------------------------
 // Slash ("/") command extension for the KB Tiptap editor.
 //
 // A custom Tiptap extension built on the `@tiptap/suggestion` utility: typing
-// "/" at the start of a block opens a filtered command palette (arrow keys +
+// "/" at the start of a line opens a filtered command palette (arrow keys +
 // Enter to pick, Esc to dismiss, click to run). The popup itself is a Svelte
 // component mounted imperatively via `mount()` from 'svelte'; the suggestion
 // plugin manages its floating position through `SuggestionProps.mount`.
@@ -14,7 +13,8 @@
 //
 // The extension is imported dynamically (with the rest of the editor) so the
 // TipTap graph never enters the initial or SSR bundle.
-// ---------------------------------------------------------------------------
+//
+// See docs/details/editor-slash-commands.md.
 
 import { Extension, type Editor, type Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
@@ -91,9 +91,9 @@ export type SlashCommandItem = {
 	 * Stable identity for this row, used by {@link isImageUploadingRow}.
 	 *
 	 * A STRING, and that is the whole point — see that function's docstring.
-	 * Object identity cannot survive Svelte 5's `$state`: the popup state is a deep
-	 * proxy, so `state.items[i]` is a Proxy wrapping the catalog entry and never
-	 * `===` a raw object. A string survives the proxy untouched.
+	 * Object identity cannot survive Svelte 5's `$state`: the popup state is a
+	 * deep proxy, so `state.items[i]` is a Proxy wrapping the catalog entry and
+	 * never `===` a raw object. A string survives the proxy untouched.
 	 *
 	 * Hosts should give their commands an `id` too, so the two can be told apart
 	 * by construction rather than by title. Optional rather than required: it is
@@ -133,13 +133,14 @@ function deleteSlashQuery(editor: Editor, range: Range): boolean {
  * those coordinates. Paragraph, Table and Divider each spelled the same four
  * lines inline while `ensureHeading`/`ensureToggle` encapsulated them, so a
  * change to the rule would have reached three of the five block commands and
- * missed the other two with no compile error and no test. Three of six is the
- * exact asymmetry the two helpers above exist to prevent.
+ * missed the other two with no compile error and no test.
  *
  * The `try`/`catch` is part of the same unit: "the command threw because the doc
  * is stale" and "the query delete failed because the doc is stale" are one
  * recoverable condition, and the popup is already closing by then, so there is
  * nowhere to report either.
+ *
+ * See docs/details/editor-slash-commands.md §"The block commands".
  */
 function runBlockCommand(editor: Editor, range: Range, run: () => void): void {
 	if (!deleteSlashQuery(editor, range)) return;
@@ -283,9 +284,9 @@ export const slashCommands: SlashCommandItem[] = [
 	},
 	{
 		title: 'Table',
-		// The size is named once and used for BOTH the label and the command.
-		// They were the same number written twice, so changing what the command
-		// inserts left the row promising a different table.
+		// The size is named once and used for BOTH the label and the command, so
+		// changing what the command inserts cannot leave the row promising a
+		// different table.
 		description: `Insert a ${SLASH_TABLE_SIZE}×${SLASH_TABLE_SIZE} table`,
 		keywords: ['grid', 'cells'],
 		icon: Table2,
@@ -302,10 +303,8 @@ export const slashCommands: SlashCommandItem[] = [
 		description: 'Insert an image from your device',
 		keywords: ['picture', 'photo', 'upload', 'img'],
 		icon: ImageIcon,
-		// The sentinel `isImageUploadingRow` matches on. Declared HERE, on the
-		// row, rather than looked up from the catalog afterwards — which is what
-		// lets a `.find()` cast hold `undefined` while its type says
-		// otherwise.
+		// The sentinel `isImageUploadingRow` matches on, declared HERE on the
+		// row rather than looked up from the catalog afterwards.
 		id: IMAGE_COMMAND_ID,
 		command: ({ editor, range }) => {
 			if (!liveEditor(editor)) return;
@@ -373,36 +372,21 @@ export const slashCommands: SlashCommandItem[] = [
  * Queries normalize (case, diacritics, whitespace runs) so `cafe` matches
  * `Café` and pasted multi-space queries still filter. No result cap: the
  * catalog is ~13 rows and the popup scrolls — truncating would hide
- * commands with no scroll affordance. */
+ * commands with no scroll affordance.
+ *
+ * The de-duplication runs BEFORE the blank-query shortcut, so the blank path
+ * cannot hand the template a list the keyed `{#each}` would refuse: an exact
+ * repeat of one OBJECT is collapsed (rendering it twice is indistinguishable
+ * from rendering it once, and it is the shape that throws `each_key_duplicate`
+ * in production), while two DISTINCT objects sharing a title are both kept —
+ * they are two commands a host chose to offer.
+ *
+ * The fix belongs at the RESOLVER rather than next to the assertion that broke:
+ * the resolver is the one place that knows a repeated object is ONE command
+ * rather than two. See docs/details/editor-slash-commands.md §"The filter".
+ */
 export function filterCommands(items: SlashCommandItem[], query: string): SlashCommandItem[] {
 	const q = normalizeFilterQuery(query);
-	// The de-duplication runs BEFORE the blank-query shortcut, so the blank path
-	// cannot hand the template a list the keyed `{#each}` would refuse.
-	//
-	// **Why here and not in the template.** `SlashCommandList.svelte` keys rows
-	// `(item)` — by object identity, because filtering returns the same catalog
-	// objects every keystroke and identity reuses rows as well as a title does.
-	// Its comment claimed that "cannot throw", and the claim covers duplicate
-	// TITLES but not the case that actually reaches it: a host that pushes the
-	// same object twice (`slashCommands` is re-exported from `internals.ts`, and
-	// `addOptions` takes any list, so neither input is type-checked) produces two
-	// rows with the same key, and Svelte throws `each_key_duplicate` in PRODUCTION
-	// as well as in dev — unmounting the whole popup.
-	//
-	// This is audit-lessons §23, and the module has already paid for it three
-	// times at three resolvers (`resolveMenuActions`' `seen` set,
-	// `resolveBandActions` via `sectionActionIds`, `ContextBubble`'s merge). The
-	// slash palette was the one resolver left, and the lesson is that the fix
-	// belongs at the resolver rather than next to the assertion that broke.
-	//
-	// Two DISTINCT objects with the same title are NOT collapsed: they are two
-	// commands a host chose to offer and both keep their row. Only an exact
-	// repeat of one object is, because rendering it twice is indistinguishable
-	// from rendering it once and it is the shape that throws.
-	//
-	// ONE cache entry answers both halves — the index AND the de-duplicated rows —
-	// and `rows` is the caller's own array whenever nothing repeats, which is the
-	// form the cache key and the template both want.
 	const { index, unique } = catalogEntry(items);
 	const rows = unique ?? items;
 	if (!q) return rows;
@@ -424,8 +408,8 @@ function scoreCommands(
 		//
 		// That is reachable rather than theoretical: the cache is a `WeakMap` keyed
 		// on the ARRAY, so a host that pushes onto the `slashCommands` it re-exported
-		// (`internals.ts`) after the first keystroke leaves the new entry uncached for
-		// the rest of the popup's life. All three fields now take the same path.
+		// (`internals.ts`) after the first keystroke leaves the new entry uncached
+		// for the rest of the popup's life.
 		const normalized = normalizedItem(index, item);
 		if (normalized.title.startsWith(q)) {
 			scored.push({ item, score: 3 });
@@ -489,34 +473,16 @@ type CatalogEntry = {
 /** Normalised fields for a catalog, keyed by ITEM IDENTITY and cached against
  * the ORIGINAL ARRAY identity.
  *
- * `filterCommands` runs on every keystroke of the slash query, and
- * `normalizeFilterQuery` is two regex executions plus a `String.normalize` plus
- * ~5 intermediate strings per field. At the built-in catalog's 13 rows × 3
- * fields that is ~130 regex runs and ~325 allocations per keystroke, over
- * values that are module constants and never change.
+ * The ORIGINAL array is the key, and that is load-bearing twice over: the
+ * de-duplicated copy is allocated per call, so a `WeakMap` keyed on it could
+ * never hit; and `items` is host-overridable, so a host that swaps the catalog
+ * gets its own entry and two editors with different catalogs cannot read each
+ * other's. A `WeakMap` so a discarded catalog is collectable.
  *
- * **The ORIGINAL array is the key, and that is load-bearing twice over.**
- * Keying on the de-duplicated copy looked equivalent and was not: the copy is
- * allocated per call, so the `WeakMap` could never hit and every keystroke of a
- * catalog containing a repeated object redid the whole normalisation — forever,
- * on the one path that already allocates the most. The invariant the key exists
- * to hold is untouched by this: `items` is host-overridable through `addOptions`,
- * so a host that swaps the catalog gets its own entry, and two editors on a page
- * with different catalogs cannot read each other's. A `WeakMap` so a discarded
- * catalog is collectable. An item the cache has not seen falls back to computing
- * its fields — which is what `normalizedItem` does for ALL THREE, not just the
- * title, which is what kept an uncached entry from matching on its description or
- * keywords at all.
+ * A PLAIN `Map` inside, not a `SvelteMap`: scratch built and discarded inside
+ * one call, read by no template, no `$derived` and no effect.
  *
- * A PLAIN `Map` inside, deliberately not a `SvelteMap` (hence the disable), and
- * the reasoning `state/panel.svelte.ts`'s `triggerEls` and `state/toolbar.svelte.ts`'s
- * `activeAligns` already give for scratch built and discarded inside one call: a
- * reactive collection builds a source per key and routes writes through Svelte's
- * rune-aware `set()`, which buys nothing here AND throws `state_unsafe_mutation`
- * inside an active reaction — the site that learned that is
- * `table-handle-actions.svelte.ts`. Nothing reads this from a template, a
- * `$derived` or an effect; it is reached from `items()`, inside the suggestion
- * plugin's own update, on the palette's per-keystroke path.
+ * See docs/details/editor-slash-commands.md §The filter.
  */
 const catalogCache = new WeakMap<SlashCommandItem[], CatalogEntry>();
 
@@ -586,13 +552,10 @@ export type SlashCommandPopupState = {
  * keydown handler share one predicate.
  *
  * **A STRING `id`, not object identity — and object identity cannot work
- * here.** The popup state is a `$state`
- * object, so `state.items` and every element read out of it go through Svelte's
- * deep-proxy `get` trap and come back wrapped. `state.items[i] === IMAGE_COMMAND_ITEM`
- * is therefore `false` for every row, always: not in a test, not in jsdom, and
- * not in a browser. Verified against the repo's own client runtime — the same
- * call on a plain object literal finds row 11, and on the `$state` proxy
- * returns "not found" for all 13.
+ * here.** The popup state is a `$state` object, so `state.items` and every
+ * element read out of it go through Svelte's deep-proxy `get` trap and come
+ * back wrapped. `state.items[i] === IMAGE_COMMAND_ITEM` is therefore `false`
+ * for every row, always: not in a test, not in jsdom, and not in a browser.
  *
  * Every consumer was dead with it: the row rendered live with no spinner and no
  * `aria-disabled` mid-upload, arrow/Home/End never skipped it, and `onSelect` /
@@ -604,7 +567,10 @@ export type SlashCommandPopupState = {
  * catalog is a host extension point (`addOptions`, and `internals`
  * re-exports `slashCommands`), so a host command titled `Image` matched too and
  * both rows went dead during an unrelated upload. An `id` the host must opt into
- * fixes that without reintroducing the collision. */
+ * fixes that without reintroducing the collision.
+ *
+ * See docs/details/editor-slash-commands.md §"The unavailable row".
+ */
 export function isImageUploadingRow(
 	state: Pick<SlashCommandPopupState, 'items' | 'uploading'>,
 	index: number
@@ -634,7 +600,9 @@ export function setSelectedIndex(state: SlashCommandPopupState, index: number): 
  *
  *  `selectedIndex` starts on a selectable row (`onStart`/`onUpdate` both clamp to
  *  `firstSelectable`), so leaving it untouched is a real answer — "nowhere to go"
- *  — rather than a silent reset to something unusable. */
+ *  — rather than a silent reset to something unusable.
+ *
+ *  See docs/details/editor-slash-commands.md §"The unavailable row". */
 function stepSelectable(state: SlashCommandPopupState, dir: 1 | -1): void {
 	if (!state.items.length) return;
 	let next = state.selectedIndex;
@@ -733,38 +701,13 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 					 * Create the floating element and mount the list — ONCE, and only once there
 					 * is something to show.
 					 *
-					 * `@tiptap/suggestion` builds every props object with
-					 * `items: initialItems ?? []`, and `minQueryLength` defaults to 0, so
-					 * `willFetch` is true and the lifecycle for a single keystroke is FOUR calls:
-					 * `onStart(items: [], loading: true)`, then `onUpdate(items: [],
-					 * loading: true)`, then — after the plugin's `await items(...)`, which defers
-					 * even a SYNCHRONOUS items function by a microtask — `onUpdate(items: real,
-					 * loading: false)`.
-					 *
-					 * Mounting on the first call painted `.sc-empty` ("No matching commands — press
-					 * Esc to dismiss") for a palette that has thirteen matches, and fed that same
-					 * false sentence to the always-mounted `aria-atomic` region, which then
-					 * announced the real count a moment later: two announcements per keystroke, the
-					 * first one wrong — the exact failure `docs/details/editor-accessibility.md`'s
-					 * "keep selection state out of an `aria-atomic` region" rule exists to prevent,
-					 * arriving through the one channel that rule cannot fence.
-					 *
-					 * The empty frame reaches the DOM rather than being coalesced away: Svelte
-					 * flushes on a real `queueMicrotask` and the suggestion continuation's
-					 * microtask is queued after that flush. Verified against the installed
-					 * `@tiptap/suggestion@3.30.1`, whose `abortController` starts `null` — so the
-					 * first `fetch` is NOT short-circuited as `aborted`, which is the door a
-					 * "the await resolves synchronously" reading would have gone through.
-					 *
-					 * Gating on `loading` is the EXACT question rather than a heuristic: `!loading`
-					 * is true exactly when the item list is settled, including the genuinely-empty
-					 * result (a query matching nothing, or an `items` function that threw) — where
-					 * `.sc-empty` is the CORRECT thing to paint. A delay or a microtask hop would
-					 * be a second answer to a question the plugin already answers.
-					 *
-					 * `props` is read at call time, so the deferred mount floats against the
-					 * settled props: `createMount` closes over `getReferenceRect`, and every props
-					 * object carries a fresh one.
+					 * The mount is DEFERRED until the item list has settled: `@tiptap/suggestion`
+					 * fills `items` only after its own `await items(...)`, and mounting on the
+					 * first call painted `.sc-empty` for a palette with thirteen matches and fed
+					 * that false sentence to the always-mounted live region — two announcements
+					 * per keystroke, the first one wrong. Gating on `loading` is the EXACT
+					 * question: `!loading` is true exactly when the list has settled. See
+					 * docs/details/editor-slash-commands.md.
 					 */
 					function mountPopup(): void {
 						if (component || !props) return;
@@ -882,13 +825,11 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								// `firstSelectable`/`lastSelectable` answer `0`/`length - 1`
 								// when EVERY row is uploading, so `selectedIndex` rests on a row
 								// this arm refuses to run. Consuming the key there is worse than
-								// the arrow case `stepSelectable` fixed above — Tab is what
-								// MOVES FOCUS, so `preventDefault` with no selection trapped
-								// the keyboard in the palette, which is the one thing this
-								// branch's own comment says it exists to prevent. Enter has
-								// the same shape (`@tiptap/suggestion` forwards it and does
-								// nothing with a `false`, so returning true without selecting
-								// is a silent no-op).
+								// the arrow case `stepSelectable` handles: Tab is what MOVES
+								// FOCUS, so `preventDefault` with no selection traps the
+								// keyboard in the palette. Enter has the same shape
+								// (`@tiptap/suggestion` forwards it and does nothing with a
+								// `false`, so returning true without selecting is a silent no-op).
 								if (isImageUploadingRow(state, state.selectedIndex)) {
 									exitSuggestion(view, slashCommandKey);
 									return true;
@@ -909,15 +850,15 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// ProseMirror's `baseKeymap` split the block instead.
 							// `@tiptap/suggestion` has no Enter fallback (it forwards
 							// every non-Escape key here and does nothing with a
-							// `false`), so nothing else ran the command — which is
-							// why the defect was invisible: `roving.test.ts` asserts
-							// the guard's answer for Enter, so the fence confirmed
-							// the bug. Order is the whole fix; the key set below is
-							// unchanged.
+							// `false`), so nothing else ran the command. Order is the
+							// whole fix; the key set below is unchanged.
 							//
 							// Shift+Enter stays out: a soft line break is not a
 							// selection, so it falls through to the editor as a plain
 							// newline.
+							//
+							// See docs/details/editor-slash-commands.md §"The keyboard
+							// contract".
 							if (event.key === 'Enter' && !modified && !event.shiftKey) {
 								// Same "dismiss rather than consume" rule as the Tab arm
 								// above, and for the same reason: every row unavailable means

@@ -1,11 +1,6 @@
 // Per-instance DOM id allocation for the editor's forms (the link dialog, the
 // image-alt dialog, the find bar, the slash popup's row descriptions).
 //
-// The forms had each grown their own copy of a module-level counter, an
-// `onMount` assignment, and a `prefix` string — with the rationale comment
-// written three different times. It lives here so the hydration-safety rule is
-// stated once.
-//
 // WHY onMount and not init: a counter read at render time drifts across SSR
 // requests on a long-lived server, so the server HTML and the client's first
 // render would disagree on the id. `Math.random()` mismatches the same way. The
@@ -17,20 +12,16 @@
 // Every id mechanism in the module applies the argument above — all three of
 // them, including this one:
 //
-//   - `SlashCommandList.svelte` carries its own module counter, incremented at
-//     COMPONENT INIT, for `sc-desc-N`.
-//   - `code-block-highlight.ts` carries a third, `code-lang-list-N`, assigned
-//     imperatively to the menu element.
+//   - `SlashCommandList.svelte` allocates `sc-desc-N` through `nextFormUid`.
+//   - `code-block-highlight.ts` allocates `code-lang-list-N` the same way.
 //
-// Both are safe TODAY for one reason neither states: the surfaces that use them
-// are mounted imperatively via Svelte's `mount()` from a tiptap plugin, so they
+// Both are safe under SSR today only because the surfaces that use them are
+// mounted imperatively via Svelte's `mount()` from a tiptap plugin, so they
 // never exist during SSR. That is a fact about the CALLER, not about the
 // mechanism — so a ported host that rendered either surface through a normal
 // component tree would get a server/client id mismatch, and nothing would say
-// why. Both now go through this helper, which makes the safety a property of the
-// allocation rather than of the call site. `fence-blank.test.ts`-style coverage
-// is not needed for the migration itself; what is needed is that there is ONE
-// mechanism left to reason about.
+// why. Both go through this helper, which makes the safety a property of the
+// allocation rather than of the call site: ONE mechanism left to reason about.
 import { onMount } from 'svelte';
 
 let uidCounter = 0;
@@ -65,8 +56,8 @@ export function createFormIds(prefix: string) {
  *
  * `code-block-highlight.ts` builds its language menu element directly and needs
  * an id on it, so it takes the id from the module that owns the sequence. A local
- * counter is the init-time shape this file's header explains is unsafe under SSR —
- * safe there only because the menu is created imperatively from a tiptap
+ * counter is the init-time shape this file's header explains is unsafe under SSR
+ * — safe there only because the menu is created imperatively from a tiptap
  * extension hook. This takes the id EXPLICITLY from the caller, so the decision
  * is visible at the site that makes it rather than hidden in a counter, and
  * `nextFormUid` is the one place the sequence advances.

@@ -70,17 +70,16 @@
 	//
 	// Do NOT add a `rawEditor = $derived(editor)` on the theory that a `$derived`
 	// needs the value form: `editor` is a PROP, so it is already the tracked edge
-	// and `resolveActiveEditor` reads it directly. Four other `$derived`s here
-	// call `activeEditor()` with no alias at all.
+	// and `resolveActiveEditor` reads it directly.
 	//
-	// That is the WHOLE of what the reactive edge is for, and it is worth being
-	// exact about what it is not: the prop tracks the INSTANCE becoming available
-	// (the tiptap chunk resolving), not the caret moving inside it. Svelte tracks a
-	// `$state` read reached through a plain function call — indirection does not
-	// break tracking — so `getEditor()` over the shell's `$state.raw` instance was
-	// already an edge. What is NOT tracked is `editor.isActive(...)`, because that
-	// reads ProseMirror, not Svelte. `bubble.caretTick` is the edge for that, and it
-	// is read in `tableActions` / `headerState` below.
+	// That is the WHOLE of what the reactive edge is for. The prop tracks the
+	// INSTANCE becoming available (the tiptap chunk resolving), not the caret
+	// moving inside it. Svelte tracks a `$state` read reached through a plain
+	// function call — indirection does not break tracking — so `getEditor()` over
+	// the shell's `$state.raw` instance was already an edge. What is NOT tracked
+	// is `editor.isActive(...)`, because that reads ProseMirror, not Svelte.
+	// `bubble.caretTick` is the edge for that, and it is read in `tableActions` /
+	// `headerState` below.
 	//
 	// Both wrapped, not just `editor`: Svelte's `state_referenced_locally`
 	// diagnostic fires on EITHER prop read at top level, and it is a heuristic
@@ -131,26 +130,12 @@
 	// the answer also rewrote `bubble.contextMenu`, dragging these along. That
 	// stopped being true in two reachable ways, both of which leave a stale answer
 	// here — the table section appears/disappears wrongly, and the header toggles
-	// below carry an `aria-pressed` describing a row the caret has left:
+	// below carry an `aria-pressed` describing a row the caret has left: an anchor
+	// (link/image) bubble has no selection at all, so nothing about a transaction
+	// touches its `contextMenu` while it is open.
 	//
-	//  - an anchor (link/image) bubble has no selection at all, so nothing about a
-	//    transaction touches its `contextMenu` while it is open.
-	//
-	// The first clause that used to sit here — "`sameContextMenu` skips the write
-	// whenever … selFrom/selTo are unchanged, so a caret move inside one visual
-	// line does not rewrite it" — could not be true and was not. A caret move
-	// changes `editor.state.selection.{from,to}`, `readSelectionGeometry` carries
-	// those into `selFrom`/`selTo`, and `sameContextMenu` compares both, so EVERY
-	// caret move through a text bubble rewrites `contextMenu`. That is precisely why
-	// the mark toggles below used to work by accident.
-	//
-	// It mattered to leave wrong, because a reader who believed the write was
-	// skipped would reasonably treat the `caretTick` edge above as redundant for
-	// text bubbles and remove it — which is the one edge that carries them for
-	// exactly the case the anchor bullet describes.
-	//
-	// See `state/caret-tick.svelte.ts`, which is bumped from the editor's own
-	// per-transaction refresh so this cannot lag a frame behind the toolbar.
+	// See `state/caret-tick.svelte.ts` and
+	// docs/details/editor-bubbles.md §The caret tick.
 	const tableActions = $derived.by(() => {
 		// Inside the body, deliberately: a `void bubble.caretTick` at component
 		// scope would be an EAGER read (which is what `state_referenced_locally`
@@ -169,30 +154,14 @@
 	 * The action row as ONE list: the selection-driven actions, then the
 	 * caret-scoped table actions.
 	 *
-	 * ONE loop, not an `{#each}` over `actions` plus one over `tableActions` with
-	 * the ladder written out twice: the second copy is quietly NARROWER by
-	 * omission — it drops the palette branch and the copy-confirmation hoist. That
-	 * duplication raises a second question the two loops
-	 * never had to answer: the merged `{#each}` is keyed on `action.id`, and
-	 * Svelte **throws** on a duplicate key — `each_key_duplicate`, in production
-	 * as well as in dev.
+	 * ONE loop, not two: a second loop over the table actions would drop the
+	 * palette branch and the copy-confirmation hoist, and the merged `{#each}` is
+	 * keyed on `action.id` — Svelte THROWS on a duplicate key, in production too.
 	 *
-	 * An overlap is a SUPPORTED configuration, not a broken one: `menus` is a
-	 * host prop, so a host adding `'color'`, `'copyText'` or a custom action to
-	 * BOTH `menus.text.edit` and `menus.table.edit` — the obvious way to make one
-	 * control reachable from either surface — produced a thrown error and a dead
-	 * bubble, with nothing in the config to say it was wrong. The text section is
-	 * the caret-scoped one and wins; the table duplicate is dropped.
-	 *
-	 * `primaryRowCount` below is `actions.length` for the same reason and is
-	 * therefore correct: dedup keeps the text rows first, so the table block
-	 * starts exactly there. **The overlap is not "harmless"** — it is Svelte's
-	 * duplicate-key throw, so whether it fires is a fact about the mechanism,
-	 * not a matter of taste.
-	 *
-	 * `justCopied` is deliberately NOT folded in: it re-reads the editor
-	 * selection on every evaluation, and it stays an `{@const}` in the loop body
-	 * so it is read per action rather than once per list.
+	 * An overlap is SUPPORTED: a host naming one action in both
+	 * `menus.text.edit` and `menus.table.edit` gets the text row, and the table
+	 * duplicate is dropped. See
+	 * docs/details/editor-bubbles.md §The action row is one list.
 	 */
 	const rowActions = $derived.by(() => {
 		// The EMPTY short-circuit `actions`/`tableActions` get above, which
@@ -231,10 +200,6 @@
 	 * a text section whose list is missing or non-array, since `resolveMenuActions`
 	 * returns `[]` for both. A leading divider before the very first action reads
 	 * as a rendering fault.
-	 *
-	 * The same function's docstring treats this exact class of edge as
-	 * load-bearing — the duplicate-key throw that made the bubble outright dead —
-	 * so the guard has to model it rather than assume the first block is non-empty.
 	 */
 	const primaryRowCount = $derived(actions.length ? actions.length : -1);
 	/**
@@ -262,8 +227,8 @@
 	 * (the link preview card, the link form, the alt-text form).
 	 *
 	 * Component scope rather than `{@const}`s in the block, because the RENDER
-	 * GATE reads it — and the gate used to consider only the two action lists.
-	 * That is the same shape of miss `roving.ts` already records as fixed for
+	 * GATE reads it — and the gate considers the two action lists only. That is
+	 * the same shape of miss `roving.ts` already records as fixed for
 	 * `TableHandles` (`resolveBubbleButtons` returning a truthy empty object):
 	 * with a host config narrowing a section to an empty list
 	 * (`menus.link.edit: []`) the gate was false, so nothing rendered, while
@@ -284,22 +249,11 @@
 	/**
 	 * WHICH surface, and its name — ONE decision.
 	 *
-	 * The four states were written twice: as the three deriveds above plus an
-	 * `isFormSurface` OR of them, and again as a nested-ternary `surfaceLabel`
-	 * chain in the template that had to agree with them by hand. It did, and the
-	 * precedence between `showForm` and `imageFormActive` was enforced only by an
-	 * `{#if showImageForm}` thirty lines below the chain — so the label's ladder
-	 * and the render ladder were two spellings of one precedence, and the label
-	 * chain's order was the opposite of the render chain's (`showCard` first,
-	 * `showImageForm` second). They are mutually exclusive today — `isLink` and
-	 * `isImage` cannot both hold, and `showCard`/`showFormActive` differ on
-	 * `contextLinkOpen` — which is exactly why nothing noticed.
-	 *
-	 * So the precedence is here, once, in the order the template renders (image
-	 * form, link form, card, action row), and everything downstream reads `kind`:
-	 * the shell's label, `isFormSurface`, the card's modifier class and the two
-	 * `keys` exceptions. A fifth surface is one `if` and one union member, and it
-	 * cannot arrive without a name.
+	 * The precedence between the surfaces is here, once, in the order the template
+	 * renders (image form, link form, card, action row), and everything downstream
+	 * reads `kind`: the shell's label, `isFormSurface`, the card's modifier class
+	 * and the two `keys` exceptions. A fifth surface is one `if` and one union
+	 * member, and it cannot arrive without a name.
 	 */
 	type SurfaceKind = 'image' | 'link' | 'card' | 'actions';
 	const surface = $derived.by((): { kind: SurfaceKind; label: string } => {
@@ -389,14 +343,13 @@
 	//
 	// What it does and does not cover, stated exactly: it joins the MERGED row's
 	// action ids, so it catches a `menus` change that adds or removes an action,
-	// and it does
-	// NOT catch one that keeps the same ids and swaps a label or an icon. That
-	// case self-heals through the ResizeObserver below (a wider label changes
-	// the measured width) in any environment that has one; where
+	// and it does NOT catch one that keeps the same ids and swaps a label or an
+	// icon. That case self-heals through the ResizeObserver below (a wider label
+	// changes the measured width) in any environment that has one; where
 	// `ResizeObserver` is undefined the effect returns early and a label-only
-	// swap would leave the cached `bubbleW` stale. Widening the key to the
-	// labels and icons is the fix if that ever matters; quoting it as "catches
-	// any `menus` change" is not true.
+	// swap would leave the cached `bubbleW` stale. Widening the key to the labels
+	// and icons is the fix if that ever matters; quoting it as "catches any
+	// `menus` change" is not true.
 	const contentKey = $derived(
 		[isLink, isImage, bubble.contextLinkOpen, bubble.contextImageAltOpen, rowActionIds].join('|')
 	);
@@ -468,12 +421,10 @@
 	// which does not apply to the bubble.
 	function closeEditForm() {
 		// The MARK side of `linkHref`, read through the store's own reader so a
-		// third copy of "read the link mark" cannot exist. This site wrote the pair
-		// itself, with its own `typeof === 'string'` test and its own `try` — the
-		// same two shapes `openLinkForm` and the `editLink` reseed each spelled
-		// differently. `markHref` is exported for exactly this: it guards the read
-		// and returns `''` on a torn-down editor, so the teardown below only has to
-		// decide what the form does next, not how the href was obtained.
+		// third copy of "read the link mark" cannot exist. `markHref` is exported
+		// for exactly this: it guards the read and returns `''` on a torn-down
+		// editor, so the teardown below only has to decide what the form does next,
+		// not how the href was obtained.
 		const ed = activeEditor();
 		const href = bubble.markHref(ed);
 		// `isActive` is a SEPARATE probe and can throw on its own (a destroyed
@@ -490,11 +441,10 @@
 		// `adoptLinkMirror`, not two property assignments. A `linkHref` setter and a
 		// `contextLinkHasLink` setter here make this the module's THIRD writer to a
 		// field whose own docstring claims "two sources, two named writers" — and
-		// it takes the opposite
-		// policy from one of them: `syncHrefFromAnchor` deliberately does not
-		// clear when the anchor cannot be read, while this site wants
-		// `markHref`'s `''` to land on a torn-down editor. The verb puts the
-		// choice in the file that documents both, and moves both fields at once
+		// it takes the opposite policy from one of them: `syncHrefFromAnchor`
+		// deliberately does not clear when the anchor cannot be read, while this
+		// site wants `markHref`'s `''` to land on a torn-down editor. The verb puts
+		// the choice in the file that documents both, and moves both fields at once
 		// because they always move together.
 		bubble.adoptLinkMirror(href, Boolean(href || active));
 		bubble.contextLinkOpen = false;
@@ -532,12 +482,12 @@
 
 	// The three per-action PREDICATES, in `bubble-actions.ts`.
 	//
-	// They were here, and none of them could be exercised without mounting this
-	// component: `pressed`, `disabled` and `anchorExtra` answer questions about
-	// the editor and the anchor, so every case needed a bubble opened on a real
-	// anchor plus a stub editor that answered whatever the case was about — and
-	// the three answers are independent, so one mount carried one assertion.
-	// `bubble-actions.test.ts` now reaches all three directly.
+	// They live there so they can be exercised without mounting this component:
+	// `pressed`, `disabled` and `anchorExtra` answer questions about the editor
+	// and the anchor, so every case needs a bubble opened on a real anchor plus a
+	// stub editor that answered whatever the case was about — and the three
+	// answers are independent, so one mount carried one assertion.
+	// `bubble-actions.test.ts` reaches all three directly.
 	//
 	// WHAT STAYED, and why: `headerState` below and `liveTargetUrl` are
 	// `$derived`s over state this component owns, and a `$derived` that reads
@@ -559,8 +509,8 @@
 	// The keyboard contract itself moved to `BubbleShell`, which owns the
 	// `onkeydown` bridge for both floating surfaces — `role="toolbar"` implies
 	// arrow-key navigation, and `roving.ts` is the single source of the rules.
-	// What stayed here is the `keys` object it takes, and the one line of it that
-	// is this surface's decision rather than the shared one:
+	// What stayed here is the `keys` object it takes, and the two lines of it that
+	// are this surface's decision rather than the shared one:
 	//
 	//  - `itemSelector`: the card is not the action row, so it passes
 	//    `BUBBLE_CARD_ROVE_SELECTOR`; with the default, arrows walked the action
@@ -573,8 +523,8 @@
 	//    caret would land on `<body>`. See `focusEditor`.
 
 	// The focus latch, as ONE call. `bubbleFocusLatch` (the focus-OUT half, with
-	// the real logic) was already shared; the focus-IN half and the three-line
-	// composition were written out here and, byte-identically, in
+	// the real logic) is already shared; the focus-IN half and the three-line
+	// composition are written out here and, byte-identically, in
 	// `TableHandles.svelte`. Both `setMenu` and `closeBubble` gate their
 	// `deferDocumentRefocus` reclaim on the value this writes, so a divergence
 	// strands the caret on `<body>` or steals it back.
@@ -605,8 +555,7 @@
 	// flash survives scrolling but never leaks onto a new anchor.
 	//
 	// The window, the retirement and the destroy latch are `createCopyFlash`'s,
-	// shared with `Editor.svelte`'s readonly copy confirmation — the two were the
-	// same shape at two sites against the same `COPY_FLASH_MS`. What stays here is
+	// shared with `Editor.svelte`'s readonly copy confirmation. What stays here is
 	// the PAYLOAD (the anchor identity, which is this surface's concern and has no
 	// counterpart in the other) and the comparison that decides whether the live
 	// flash still belongs to what the reader is looking at.
@@ -666,8 +615,7 @@
 		actionType?: 'text' | 'link' | 'image' | 'table'
 	) {
 		// The SAME predicate the row's and the card's `disabled` use, so the guard
-		// and the attribute cannot drift: before this, the card rendered `disabled`
-		// and the row rendered live, both for the same `open` action. The id set
+		// and the attribute cannot drift. The id set
 		// (`HREF_GATED_ACTION_IDS`), not `action.id === 'open'`, so the guard covers
 		// `copy` as well — a live button whose action refuses is the same defect the
 		// attribute existed to prevent.
@@ -684,11 +632,8 @@
 			sameContextTarget(bubble.contextMenu, target) && anchorExtra(target) === targetExtra;
 		// `runMenuAction` returns the ALREADY-SETTLED `boolean | Promise<boolean>`:
 		// the store applies `settleActionResult` once, with its own `finish`, and a
-		// rejection is logged there. This surface used to feed that value back
-		// through `settleActionResult` a SECOND time, which meant the "did it work"
-		// contract ran twice per click and the outer application — the one whose
-		// result the announce below reads — could never log, because the inner one
-		// had already folded a rejection to `false`. One ladder, applied once.
+		// rejection is logged there. This surface awaits that value directly, so
+		// the "did it work" contract runs once per click.
 		//
 		// The `await` is still not bare, and that is the other half of the same
 		// rule: `settleActionResult` never rejects, so awaiting its result cannot
@@ -753,7 +698,7 @@
 	<!-- Group wrapper for both bubble forms — the image alt-text form and the
 	     link form. Both bubble forms use it, so the wrapper is written once.
 
-	     It carries NO pointer handler, which is the fix: a
+	     It carries NO pointer handler, and that is the fix: an
 	     `onpointerdown={(e) => e.stopPropagation()}` here looks like it "keeps the
 	     bubble's pointerdown-preventDefault from stealing focus
 	     while typing in the shared form", and that half is already covered:
@@ -775,8 +720,7 @@
 
 	     Which is the module's own recurring shape: a rule stated once and
 	     implemented twice, where the copy was the one that broke it. The rule
-	     lives only in `BubbleShell`, which is where the behaviour it
-	     describes sits. -->
+	     lives only in `BubbleShell`. -->
 	<div class="ed-bubble-form" role="group" aria-label={label}>
 		{@render form()}
 	</div>
@@ -838,7 +782,7 @@
 	disabled = false
 )}
 	<!-- `PanelTrigger`, and the reason it exists. This block WAS byte-comparable
-	     to `Toolbar.svelte`'s `toolDropdown` — same `triggerAction` /
+     to `Toolbar.svelte`'s `toolDropdown` — same `triggerAction` /
      `aria-expanded` / `toggleMenu` quadruple — and the two had already
      drifted on `aria-haspopup`: the toolbar took it as a PARAMETER, with a
      comment explaining why a name list cannot work when the panel derives its
@@ -852,9 +796,8 @@
      functional dependency here, not styling, which is why it is passed
      explicitly rather than defaulted.
 
-     `disabled` came from the row below, where the palette branch used to
-     render a bare trigger with NO guard while its twin one branch down went
-     through `TipWrap`. One row, one predicate. -->
+     `disabled` comes from the row below, so the palette branch and its twin
+     one branch down agree on one predicate. -->
 	<PanelTrigger {panel} {menuId} {label} class="ed-cmb" {disabled}>
 		<Icon class="ed-ic" aria-hidden="true"></Icon>
 	</PanelTrigger>
@@ -914,7 +857,7 @@
 	     TalkBack/VoiceOver toolbar mode and the JAWS virtual cursor rely on.
 
 	     `TableHandles.svelte` renders the SAME `BubbleButton`s as direct children
-	     of the same `BubbleShell`, so the two bubbles diverged on exactly the
+	     of the same `BubbleShell`, so the two bubbles must agree on exactly the
 	     property `BubbleShell` was extracted to unify — the identical defect
 	     `Swatches.svelte` was found and fixed for, with `role="none"` at
 	     `editor-accessibility.md`'s "a fence that asserts each role is right is

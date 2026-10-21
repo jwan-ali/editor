@@ -12,9 +12,8 @@ import type { WithEditor } from '../actions';
 
 describe('LinkForm', () => {
 	// Every case mounts into `document.body` and queries it, so a leaked mount
-	// makes the NEXT case read the previous case's form — which is how an
-	// unrelated failure above turned into a confusing one here. Centralised so
-	// no case can skip it by returning early on a failed assertion.
+	// makes the NEXT case read the previous case's form. Centralised so no case
+	// can skip it by returning early on a failed assertion.
 	const mounted: Record<string, unknown>[] = [];
 	const unsubscribes: (() => void)[] = [];
 	afterEach(async () => {
@@ -69,10 +68,8 @@ describe('LinkForm', () => {
 		expect(close).not.toHaveBeenCalled();
 	});
 
-	// The protocol gate. Two tests existed and one was named "accepts relative
-	// URLs", which made the gate look covered; it was not exercised at all.
-	// These three are the mutations that pass silently against a gate that is
-	// only covered in name.
+	// The protocol gate: these three cases are the mutations that pass silently
+	// against a gate that is only covered in name.
 	it('refuses a blocked scheme, keeps the form open, and announces the reason', async () => {
 		const { withEditor, close } = await mountForm('javascript:alert(1)', () => true);
 		await submit();
@@ -114,10 +111,9 @@ describe('LinkForm', () => {
 	});
 
 	it('closes the form on Escape without letting the panel keydown also close the panel', async () => {
-		// The documented contract (`LinkForm.svelte`): the input's Escape
-		// `stopPropagation` keeps it from ALSO reaching `PanelShell`'s panel
-		// keydown. Without the stop, one Escape tore down the whole toolbar
-		// dropdown — and nothing failed when that changed.
+		// The input's Escape `stopPropagation` keeps it from ALSO reaching
+		// `PanelShell`'s panel keydown: without the stop, one Escape tore down the
+		// whole toolbar dropdown.
 		const panel = createPanelState({ getReadonly: () => false });
 		const close = vi.fn();
 		const panelClosed = vi.fn();
@@ -146,12 +142,10 @@ describe('LinkForm', () => {
 	});
 
 	it('gives co-mounted forms disjoint DOM ids, so labels cannot cross-wire', async () => {
-		// The invariant `createFormIds` exists for, asserted where it actually
-		// matters rather than on the helper in isolation. Two editors (or a bubble
-		// form plus a toolbar form) on one page must not emit the same input id:
-		// duplicate ids break every `<label for>` / `aria-describedby` pairing in
-		// the second one, and nothing else in the suite would notice. A
-		// "hard-code `-1`" edit to the allocator would pass every other case.
+		// The invariant `createFormIds` exists for, asserted where it matters
+		// rather than on the helper in isolation: two editors on one page must not
+		// emit the same input id, because duplicate ids break every `<label for>` /
+		// `aria-describedby` pairing in the second one.
 		await mountForm('/kb/one', () => true);
 		await mountForm('/kb/two', () => true);
 		const inputs = [...document.body.querySelectorAll('input')];
@@ -213,8 +207,7 @@ describe('LinkForm', () => {
 
 // The `bind:` list is the fence's subject, and it has to be read from the
 // SOURCE of both components: Svelte's `bind:` is resolved at runtime, so a
-// wrapper that omits a target compiles, mounts, and leaves that field's state
-// permanently at its default with no error anywhere.
+// wrapper that omits a target leaves that field's state at its default silently.
 describe('LinkForm is rendered from exactly one place', () => {
 	// Repo-relative, because the two components live at DIFFERENT depths
 	// (`Editor.svelte` is a module root, the rest are in `components/`).
@@ -225,11 +218,9 @@ describe('LinkForm is rendered from exactly one place', () => {
 			.replace(/^[^\S\n]*\/\/.*$/gm, '');
 
 	it('the wrapper binds every $bindable prop LinkForm declares', () => {
-		// `contextLinkTextInput` was the live instance: it is bound in BOTH
-		// callers, and `createContextMenuState`'s teardown list missed it
-		// because that list was written from the components rather than from
-		// the `bind:` sites. Add a fifth bindable here and forget the wrapper
-		// and the second surface's draft is stale forever.
+		// The teardown list is written from the COMPONENTS, so a bindable added
+		// here and forgotten by the wrapper leaves the second surface's draft stale
+		// forever.
 		const form = src('components/LinkForm.svelte');
 		const bindables = new Set(
 			[...form.matchAll(/(\w+)\s*=\s*\$bindable/g)].map((m) => m[1] as string)

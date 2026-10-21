@@ -38,16 +38,14 @@ describe('palette ramp invariant', () => {
 /**
  * Every VOCABULARY list is frozen, not merely `as const`.
  *
- * `as const` is a compile-time claim: at runtime the array is ordinary, so
- * `(PALETTE_IDS as string[]).push('evil')` succeeded and BOTH runtime gates that
- * read the tuple as DATA — `editor-menus.ts#registerContextAction` and
- * `state/panel.svelte.ts#isPaletteMenu` — accepted the fifth id. The type-level
- * fence that makes an unknown palette a compile error was bypassed at runtime by
- * the very cast `as const` invites, and `PALETTE_IDS` was the one vocabulary in
- * this module without the `Object.freeze` its seven siblings already had.
+ * `as const` is a compile-time claim: at runtime the array is ordinary, so the
+ * very cast `as const` invites bypasses the type-level fence, and both runtime
+ * gates that read the tuple as DATA (`editor-menus.ts#registerContextAction` and
+ * `state/panel.svelte.ts#isPaletteMenu`) would accept an id the type system
+ * rejects.
  *
- * Pinned as a CLASS rather than as the one list that was missing it, so the next
- * vocabulary added here is caught the day it is written.
+ * Pinned as a CLASS rather than as the one list that was missing the freeze, so
+ * the next vocabulary added here is caught the day it is written.
  */
 describe('vocabulary lists are frozen at runtime', () => {
 	const VOCABULARIES = {
@@ -68,8 +66,7 @@ describe('vocabulary lists are frozen at runtime', () => {
 
 	it('PALETTE_IDS refuses a push, and is the non-empty list both gates read', () => {
 		// `as unknown as string[]` because the readonly tuple is deliberately not
-		// assignable to a mutable array — the cast a host performs to reach the
-		// runtime bug.
+		// assignable to a mutable array — the cast that reaches the runtime hole.
 		expect(() => (PALETTE_IDS as unknown as string[]).push('evil')).toThrow(TypeError);
 		// Non-vacuity on both sides: the throw must come from a list that still
 		// holds its four ids, and the read is the one both gates actually do.
@@ -81,11 +78,9 @@ describe('vocabulary lists are frozen at runtime', () => {
 
 describe('size constants', () => {
 	it('MAX_IMAGE_MB is the byte cap divided, and the message quotes the byte cap', () => {
-		// `MAX_IMAGE_MB` is on the PUBLIC barrel and nothing in the app imported
-		// it, and no test pinned it — so editing `MAX_IMAGE_BYTES` would have
-		// silently changed a public value with nothing to catch it. The
-		// `constants.ts` comment says "tests pin this, not the division"; this
-		// is that pin.
+		// `MAX_IMAGE_MB` is on the PUBLIC barrel, so editing `MAX_IMAGE_BYTES`
+		// would silently change a public value. The `constants.ts` comment says
+		// "tests pin this, not the division"; this is that pin.
 		expect(MAX_IMAGE_BYTES).toBe(MAX_IMAGE_MB * 1024 * 1024);
 		// The oversize sentence must quote the BYTE cap (the guard it sits
 		// behind), not a re-derived one — that is the whole reason
@@ -96,13 +91,11 @@ describe('size constants', () => {
 
 describe('the slash Image row sentinel', () => {
 	it('IMAGE_COMMAND_TITLE is a non-empty, trimmed, single-line title', () => {
-		// The slash row's title is also the SENTINEL `isImageUploadingRow`
-		// matches, so a host that relabels the row breaks the
-		// disabled-mid-upload state. `isImageUploadingRow` is in
-		// `slash-command.svelte.ts` (tied to the suggestion plugin) and is
-		// covered in `slash-command.test.ts`; this pins the constant's own
-		// shape, since a trailing space or a newline in the label would make
-		// the sentinel comparison fail at runtime with no type error.
+		// The slash row's title is also the SENTINEL `isImageUploadingRow` matches,
+		// so a host that relabels the row breaks the disabled-mid-upload state.
+		// This pins the constant's own shape, since a trailing space or a newline
+		// in the label would make the sentinel comparison fail at runtime with no
+		// type error.
 		expect(IMAGE_COMMAND_TITLE).toBe(IMAGE_COMMAND_TITLE.trim());
 		expect(IMAGE_COMMAND_TITLE.length).toBeGreaterThan(0);
 		expect(IMAGE_COMMAND_TITLE).not.toMatch(/[\r\n]/);

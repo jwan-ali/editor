@@ -1,15 +1,12 @@
 /**
  * @vitest-environment jsdom
  *
- * The toolbar's shortcut table. This was the one piece of `Toolbar.svelte`
- * with no test at all, and it is exactly the piece able to
- * drift: the display label and the `aria-keyshortcuts` value came from two
- * parallel structures (`KEYS` + `K`) passed as two positional arguments, with
- * nothing linking them.
- *
- * The component is mounted rather than only asserting on the table so the
- * wiring is pinned too — the invariant under test is that a button's visible
- * `kbd` chip and the shortcut it announces are derived from ONE row.
+ * The toolbar's shortcut table. The display label and the `aria-keyshortcuts`
+ * value come from two parallel structures (`KEYS` + `K`) passed as two
+ * positional arguments, with nothing linking them — so the component is mounted
+ * rather than only asserted on the table, and the invariant under test is that
+ * a button's visible `kbd` chip and the shortcut it announces are derived from
+ * ONE row. See docs/details/editor-testing.md.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
@@ -84,17 +81,10 @@ afterEach(() => {
 
 describe('the toolbar consumes only the axis it declares', () => {
 	// The invariant: the axis the bar CONSUMES and the axis it DECLARES are the
-	// same one. It used to declare `aria-orientation="horizontal"`,
-	// `preventDefault()` all four arrows, and step ±1 in DOM order — so
-	// ArrowUp/ArrowDown moved horizontally and, being consumed, took page
-	// scrolling away from a keyboard user with focus in the bar. That matters
-	// here because the editor sits inside a tall scrollable card, and it also
-	// told assistive tech the axis was horizontal while the vertical one was
-	// being swallowed.
-	//
-	// Asserted on the MOUNTED component rather than on a seam, because the failure
-	// is a disagreement between the markup's declaration and the handler's
-	// behaviour, and neither can see the other from its own file.
+	// same one. Asserted on the MOUNTED component because the failure is a
+	// disagreement between the markup's declaration and the handler's behaviour —
+	// neither can see the other from its own file. See
+	// docs/details/editor-keyboard.md §"The axis a surface CONSUMES".
 	it('leaves the vertical arrows to the page and keeps the horizontal ones', () => {
 		const instance = mountToolbar(makeDeps());
 		try {
@@ -173,10 +163,9 @@ describe('Toolbar shortcut pairing', () => {
 	});
 
 	it('advertises every binding mount-editor actually registers', () => {
-		// The pairing above only checks the two halves of a shortcut AGREE.
-		// This is the other direction: a binding wired in `mount-editor`'s
-		// keydown that no toolbar row advertises. `Alt+Shift+T` was such a
-		// row — registered, documented, and invisible on the button.
+		// The pairing above only checks the two halves of a shortcut AGREE. This is
+		// the other direction: a binding wired in `mount-editor`'s keydown that no
+		// toolbar row advertises.
 		markPlatformReady();
 		const instance = mountToolbar(makeDeps());
 		const advertised = new Set(

@@ -8,29 +8,19 @@ import type { SlashCommandPopupState } from './slash-command.svelte';
 /**
  * The `$state` fence for the uploading-row predicate.
  *
- * **Why this file exists, and why it is `.svelte.test.ts`.** `isImageUploadingRow`
- * shipped matching on OBJECT IDENTITY against the shipped Image catalog entry:
+ * **Why this file exists, and why it is `.svelte.test.ts`.** The popup state is
+ * created with `$state` (inside the suggestion plugin's `render()`), so
+ * `state.items` and every element read out of it come back through Svelte's
+ * deep-proxy `get` trap, wrapped. An identity comparison against the raw module
+ * object is therefore `false` for every row — always, in every environment.
  *
- * ```ts
- * state.items[index] === IMAGE_COMMAND_ITEM
- * ```
+ * Every test that exercised this predicate built its state as a plain object
+ * literal: the one shape under which identity comparison works. The tests were
+ * not lying; they were testing a shape production never has.
  *
- * The popup state is created with `$state` (`slash-command.svelte.ts`, inside the
- * suggestion plugin's `render()`), so `state.items` and every element read out of
- * it come back through Svelte's deep-proxy `get` trap, wrapped. `===` against the
- * raw module object is therefore `false` for every row — always, in every
- * environment, including a browser.
- *
- * Twenty-six audit passes missed it because **every test that exercised this
- * predicate built its state as a plain object literal.** That is the one shape
- * under which identity comparison works. The tests were not lying; they were
- * testing a shape production never has.
- *
- * A `.test.ts` file gets no runes transform, so `$state` cannot be written in one
- * — which is why every existing state test in this module reached for a literal.
- * `.svelte.test.ts` does get it, and that is what lets this file construct the
- * shape production actually has. If you are adding a fence for anything that
- * reads `$state` behind a prop, this is the filename it belongs under.
+ * A `.test.ts` file gets no runes transform, so `$state` cannot be written in
+ * one — which is why every existing state test in this module reached for a
+ * literal. `.svelte.test.ts` does get it.
  */
 describe('isImageUploadingRow through a real $state proxy', () => {
 	const image = slashCommands.find((item) => item.title === 'Image');

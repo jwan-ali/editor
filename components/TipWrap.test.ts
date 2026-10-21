@@ -13,24 +13,13 @@ import { createPanelState } from '../state/panel.svelte';
  * `TipWrap` is the module's one "a control that can disable" wrapper, and the
  * invariant it owns is the one nobody can see: the DISABLED branch swaps the
  * inner control for a focusable proxy that mirrors its name and state, and the
- * two must not both reach the accessibility tree.
- *
- * Do NOT argue from the tab order that "nothing interactive is actually nested
- * inside the proxy" — a `disabled` inner button is out of the tab order but
- * still in the a11y tree.
- * `disabled` is a STATE, not `display:none`/`aria-hidden`, so the child stayed
- * fully exposed: browse mode announced every disabled control twice ("Whole
- * word, toggle button, pressed, unavailable", then the same again), Voice
- * Control had two matching targets, and the mirrored `aria-pressed` was
- * duplicated, so the two copies could even be reported out of step. Reachable
- * in the DEFAULT config — turning on "Use regular expression" disables "Whole
- * word" — and a proxy exists on every disabled toolbar action, stepper and form
- * button.
+ * two must not both reach the accessibility tree. `disabled` is a STATE, not
+ * `display:none`/`aria-hidden`, so a child that is merely hidden stays exposed.
  *
  * These cases drive the real `FindPanel` rather than `TipWrap` with a
  * hand-built snippet, because what is under test is the relationship between
- * the proxy and what a real consumer renders inside it; a synthetic snippet
- * would pass whatever the component happened to do with it.
+ * the proxy and what a real consumer renders inside it. See
+ * docs/details/editor-accessibility.md.
  */
 afterEach(() => {
 	document.body.innerHTML = '';
@@ -107,23 +96,16 @@ describe('a disabled TipWrap proxy does not double-expose its control', () => {
 		expect(proxy.getAttribute('aria-disabled')).toBe('true');
 		expect(proxy.getAttribute('aria-pressed')).toBe('true');
 
-		// BOTH directions, and this is the half that was missing. The first
-		// version asked only `btn.closest('[aria-hidden="true"]')` — and
-		// `closest` walks ANCESTORS, so moving the attribute from the inner
-		// wrapper up onto the proxy itself satisfied it. That mutation is
-		// strictly worse than the bug the test exists for: it takes
-		// `role="button"`, `aria-label`, `aria-pressed` and `aria-disabled` out
-		// of the accessibility tree together, so every disabled control in the
-		// module is announced as nothing at all. A fence that only bans the
-		// double-exposure also bans the fix; the fix here is the wrapper, so
-		// the wrapper is what gets asserted.
+		// BOTH directions. The PROXY is the control, so nothing may hide it; the
+		// INNER wrapper is what hides the child. A `closest('[aria-hidden="true"]')`
+		// test cannot tell the two apart — `closest` walks ANCESTORS, so moving the
+		// attribute onto the proxy satisfies it while taking `role`, the name and
+		// the mirrored state out of the tree together.
 		for (const p of proxies) {
-			// The PROXY is the control: nothing may hide it.
 			expect(
 				p.getAttribute('aria-hidden'),
 				`the "${p.getAttribute('aria-label')}" proxy must stay in the a11y tree`
 			).toBeNull();
-			// The INNER wrapper is the thing that hides the child.
 			const inner = p.querySelector('.ed-tbc-inner');
 			expect(inner, `the "${p.getAttribute('aria-label')}" proxy wraps .ed-tbc-inner`).toBeTruthy();
 			expect(
@@ -134,9 +116,8 @@ describe('a disabled TipWrap proxy does not double-expose its control', () => {
 				// …and the control really is inside THAT wrapper, so the two
 				// assertions above are about this button and not a sibling.
 				expect(inner!.contains(btn), 'the wrapped control is inside the hidden wrapper').toBe(true);
-				// Still disabled and still out of the tab order — the roving
-				// filter keys off `hasAttribute('disabled')`, and hiding it must
-				// not have replaced that.
+				// Still disabled: the roving filter keys off `hasAttribute('disabled')`,
+				// and hiding it must not have replaced that.
 				expect(btn.hasAttribute('disabled')).toBe(true);
 				checked++;
 			}
@@ -162,11 +143,10 @@ describe('a disabled TipWrap proxy does not double-expose its control', () => {
 	});
 
 	it('the wrapper the fix introduces is display:contents, so it adds no box', () => {
-		// The layout half. Without `display: contents` the a11y-hidden wrapper
-		// becomes a real box inside the proxy's `inline-flex`, so every disabled
-		// control in the module shifts by one element. Asserted against the
-		// stylesheet because jsdom resolves no layout, and read as TEXT because
-		// a computed style here would be a vacuous pass.
+		// The layout half: without `display: contents` the a11y-hidden wrapper
+		// becomes a real box inside the proxy's `inline-flex`. Asserted against
+		// the stylesheet because jsdom resolves no layout, and read as TEXT
+		// because a computed style here would be a vacuous pass.
 		const css = readFileSync(resolve(import.meta.dirname, '../editor-chrome.css'), 'utf8');
 		// Comments stripped first: the rule's own comment legitimately names the
 		// property, so a substring test would match the comment alone.
@@ -178,25 +158,14 @@ describe('a disabled TipWrap proxy does not double-expose its control', () => {
 });
 
 /**
- * Flipping `disabled` must not move focus.
+ * Flipping `disabled` must not move focus: a focused control that loses its
+ * focus to `<body>` has no reclaim and nothing in the a11y tree to notice.
  *
- * `TipWrap` was two `{#if}` / `{:else}` branches over two sets of static
- * attributes. They were byte-identical apart from those attributes, so a
- * `disabled` flip DESTROYED the wrapper and the button inside it and built the
- * other pair — a focused control silently lost to `<body>`, with no reclaim and
- * nothing in the a11y tree to notice.
- *
- * The reachable cases are ordinary user actions, not edge cases:
- *   - FindPanel: press "Replace all" on a term with one match left. The command
- *     empties the result set and `navDisabled` flips under the focused button.
- *   - LinkForm: `!canOpen` flips while the user is still typing the URL.
- *   - the toolbar's Image button, whose `busy` flips the moment the picker
- *     returns.
- *
- * Driven through the REAL `FindPanel`, because the property is about the
- * relationship between the wrapper and a live control. `findTotal` is a getter
- * over the extension's storage, so it is driven the way the extension drives it
- * — write `storage.results`, then `syncFindState()` — rather than assigned.
+ * The reachable cases are ordinary user actions, and this is driven through the
+ * REAL `FindPanel`, because the property is about the relationship between the
+ * wrapper and a live control. `findTotal` is a getter over the extension's
+ * storage, so it is driven the way the extension drives it — write
+ * `storage.results`, then `syncFindState()` — rather than assigned.
  */
 describe('a control that merely disables keeps focus', () => {
 	async function mountFind(matches: number) {
@@ -298,13 +267,10 @@ describe('a control that merely disables keeps focus', () => {
 		await setMatches(1);
 
 		expect(document.activeElement, 'focus did not fall to <body>').not.toBe(document.body);
-		// The wrapper SPAN is where focus rests, and that is the point of the
-		// single tree: it is the element that was already focused, so it never
-		// left. It no longer carries role/tabindex — it is a plain wrapper whose
-		// inner button owns the semantics again — so the control is one Tab away
-		// rather than being unmounted. Asserting `tagName === 'BUTTON'` here would
-		// be asserting a DIFFERENT fix (moving focus on enable), which is a
-		// behaviour change nobody asked for; what must not happen is the unmount.
+		// The wrapper SPAN is where focus rests: it is the element that was already
+		// focused, so it never left. Asserting `tagName === 'BUTTON'` would be
+		// asserting a DIFFERENT fix (moving focus on enable), which nobody asked
+		// for; what must not happen is the unmount.
 		expect(
 			document.activeElement?.closest('.ed-tbc'),
 			'focus is still inside the wrapper'
@@ -318,13 +284,9 @@ describe('a control that merely disables keeps focus', () => {
 /**
  * `busy` is tri-state, and the default has to be `undefined`.
  *
- * `TipWrap` renders `aria-busy` verbatim, and `IconToggle` — which every
- * toolbar and find-bar control goes through — defaulted it to `false`. That put
- * `aria-busy="false"` on EVERY disabled proxy in the module, contradicting
- * `TipWrap`'s own contract ("`undefined` … renders no attribute"). The attribute
- * is semantically harmless; the point is that a caller with no busy notion was
- * forced to state one, which is how a control that is merely UNAVAILABLE ends up
- * advertising that it is not busy.
+ * `TipWrap` renders `aria-busy` verbatim, so a caller with no busy notion that
+ * is forced to state one ends up advertising that a merely UNAVAILABLE control
+ * is not busy.
  */
 describe('aria-busy is opt-in, not a default', () => {
 	async function toggleProxies() {
@@ -353,7 +315,7 @@ describe('aria-busy is opt-in, not a default', () => {
 	it('no component defaults busy to a value', async () => {
 		// The shape half, and the half that would catch the regression at its
 		// source: a future `busy = false` re-introduces the attribute on every
-		// proxy without changing any caller's behaviour, which is exactly why the
+		// proxy without changing any caller's behaviour, which is why the
 		// behavioural case above cannot be the only fence.
 		const src = readFileSync(resolve(import.meta.dirname, 'IconToggle.svelte'), 'utf8');
 		const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');

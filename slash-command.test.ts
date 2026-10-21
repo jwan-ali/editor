@@ -11,19 +11,15 @@ import { filterCommands, slashCommands, type SlashCommandItem } from './slash-co
 import { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
 import { BLOCK_TYPES } from './state/toolbar.svelte';
 
-// Icons are the heavy leaves of the module (~12 svelte-compiled components);
-// this suite only exercises filtering, so stub them like extensions.test.ts.
+// Icons are the heavy leaves of the module; this suite only exercises filtering,
+// so stub them like extensions.test.ts.
 //
 // Each name maps to its own STABLE object, and the block-vocabulary suite below
-// asserts a heading level is bound to the right icon by IDENTITY — so the
-// stubs cannot all be the same `{}`. Sharing one would make that assertion
-// vacuous: every icon would equal every other icon, so wiring Heading 3 to
-// `Heading2` would pass. The names are listed (vitest validates a mock's named
-// exports) but the object is a Proxy, so adding an icon to either file does not
-// break this suite. The list is the union of the palette's set and the
-// toolbar's `BLOCK_TYPES`/`ALIGN_OPTIONS`, which this file also imports — and it
-// is INSIDE the factory, because `vi.mock` is hoisted above every top-level
-// binding.
+// asserts a heading level is bound to the right icon by IDENTITY — so the stubs
+// cannot all be the same `{}`. The names are listed (vitest validates a mock's
+// named exports) but the object is a Proxy, so adding an icon to either file does
+// not break this suite. The list is INSIDE the factory, because `vi.mock` is
+// hoisted above every top-level binding.
 vi.mock('@lucide/svelte', () => {
 	const stubs = new Map<string, { __icon: string }>();
 	const stub = (name: string) => {
@@ -115,20 +111,19 @@ describe('filterCommands', () => {
 	});
 
 	it('collapses a repeated OBJECT so a keyed `{#each}` cannot throw', () => {
-		// The defect: `SlashCommandList.svelte` keys rows `(item)`, and a host that
-		// pushes the same object twice — `slashCommands` is re-exported from
-		// `internals.ts` and `addOptions` takes any list, so neither input is
-		// type-checked — produces two rows with one key. Svelte throws
-		// `each_key_duplicate` in PRODUCTION as well as in dev, unmounting the
-		// whole popup. Audit-lessons §23: the fix belongs at the resolver, which is
-		// the one place that knows a repeated object is ONE command.
+		// `SlashCommandList.svelte` keys rows `(item)`, and a host that pushes the
+		// same object twice — `slashCommands` is re-exported from `internals.ts`
+		// and `addOptions` takes any list, so neither input is type-checked —
+		// produces two rows with one key. Svelte throws `each_key_duplicate` in
+		// PRODUCTION as well as in dev, unmounting the whole popup. The fix
+		// belongs at the resolver, which is the one place that knows a repeated
+		// object is ONE command. See
+		// docs/details/editor-slash-commands.md §The filter.
 		const once = items[0];
 		const repeated = [once, items[1], once, items[1], once];
 		expect(filterCommands(repeated, '')).toEqual([once, items[1]]);
 		expect(filterCommands(repeated, 'head')).toEqual([once]);
-		// …on BOTH the blank and the filtered path. The blank path used to return
-		// the caller's array unchanged, which is where the de-duplication would
-		// have been easiest to forget.
+		// …on BOTH the blank and the filtered path.
 		expect(new Set(filterCommands(repeated, '')).size).toBe(filterCommands(repeated, '').length);
 	});
 
@@ -145,8 +140,7 @@ describe('filterCommands', () => {
 	it('hands back the catalog array itself when nothing repeats', () => {
 		// `catalogEntry` is a `WeakMap` keyed on the array identity, so allocating a
 		// copy per keystroke would miss the cache on every keystroke and redo the
-		// normalisation the cache exists to avoid. The test above counts exactly
-		// that work, so this is the invariant it rests on.
+		// normalisation the cache exists to avoid.
 		expect(filterCommands(items, '')).toBe(items);
 		// The filtered path always allocates (it sorts and maps), so what it must
 		// preserve is the CACHE KEY: it indexes `items` itself, not a copy.
@@ -154,20 +148,18 @@ describe('filterCommands', () => {
 	});
 
 	it('does not re-normalise on the repeated-object path either', () => {
-		// THE DEFECT: the de-duplication allocated a FRESH array per call and
-		// indexed THAT, and a fresh array can never hit a `WeakMap` keyed on
-		// identity — so the cache the module's own docstrings describe (~130 regex
-		// runs per keystroke, avoided) was silently defeated on exactly the path
-		// that allocates most. Nothing above can see it: every dedupe test asserts
-		// the RESULT, and the result was always right.
+		// The de-duplication must NOT allocate a FRESH array per call and index
+		// THAT: a fresh array can never hit a `WeakMap` keyed on identity, so the
+		// cache would be silently defeated on exactly the path that allocates most.
+		// Nothing above can see it: every dedupe test asserts the RESULT, and the
+		// result is always right.
 		const once = items[0];
 		const repeated = [once, items[1], once, items[1], once];
 		const spy = vi.spyOn(String.prototype, 'normalize');
 		try {
 			// NON-VACUITY: the first keystroke really does normalise every field of
-			// every distinct item (3 items × title + description + keywords), so the
-			// small counts below are a cache hit rather than a spy that cannot see
-			// the work.
+			// every distinct item, so the small counts below are a cache hit rather
+			// than a spy that cannot see the work.
 			spy.mockClear();
 			filterCommands(repeated, 'head');
 			expect(spy.mock.calls.length).toBeGreaterThan(3);
@@ -182,9 +174,8 @@ describe('filterCommands', () => {
 			filterCommands(repeated, '');
 			expect(spy.mock.calls.length).toBe(1);
 			expect(filterCommands(repeated, '')).toEqual([once, items[1]]);
-			// A DIFFERENT array is a different catalog and gets its own entry — the
-			// invariant the "key on the ORIGINAL array" half exists to preserve, so
-			// the fix cannot quietly become a module-level cache.
+			// A DIFFERENT array is a different catalog and gets its own entry, so the
+			// cache cannot quietly become a module-level one.
 			spy.mockClear();
 			filterCommands([...repeated], 'head');
 			expect(spy.mock.calls.length).toBeGreaterThan(3);
@@ -268,10 +259,10 @@ describe('filterCommands', () => {
 		// after the first keystroke leaves the new entry uncached for the rest of the
 		// popup's life.
 		//
-		// Only the TITLE had a fallback for that case. Description and keywords were
-		// read as `index.get(item)?.description.includes(q)`, so an uncached entry
-		// matched on neither — and its title was compared RAW, breaking the
-		// diacritic normalization `filterCommands`'s own docstring promises.
+		// The fallback must compute ALL THREE of the uncached entry's fields: a
+		// title-only fallback matched on neither description nor keywords, and
+		// compared the title RAW, breaking the diacritic normalization
+		// `filterCommands`'s own docstring promises.
 		const hostCatalog: SlashCommandItem[] = [
 			{ title: 'Alpha', description: 'first', command: () => {} }
 		];
@@ -295,9 +286,9 @@ describe('filterCommands', () => {
 	});
 
 	it('the cached and uncached paths normalize identically (differential)', () => {
-		// The property the fix actually rests on, stated as a difference between two
-		// arrays that differ only in cache state. Every other test in this file builds
-		// a fresh array, which means it exercises the UNCACHED path throughout — so
+		// The property the rule actually rests on, stated as a difference between two
+		// arrays that differ only in cache state. Every other test in this file
+		// builds a fresh array, so it exercises the UNCACHED path throughout — and
 		// nothing here would notice the two paths disagreeing.
 		const build = (): SlashCommandItem[] => [
 			{
@@ -384,20 +375,17 @@ describe('the keyboard selection never lands on an unavailable row', () => {
 	 * The selection write must live INSIDE the selectable branch.
 	 *
 	 * `stepSelectable` walks the wrapped index and `break`s on the first row that
-	 * is not the uploading one. A `break` plus a `setSelectedIndex` AFTER the loop
-	 * — the shape it had — parks the highlight on whatever the last iteration
-	 * landed on when every row was unavailable, so `Enter`/`Tab` then refuse the
-	 * row the highlight is visibly resting on and the palette is keyboard-dead.
-	 * Reachable from a host that narrows the catalog to the image command alone
-	 * (`slashCommands` is an `internals` re-export, `addOptions` takes any list)
-	 * with the popup open across the upload.
+	 * is not the uploading one. A `setSelectedIndex` AFTER the loop parks the
+	 * highlight on whatever the last iteration landed on when every row was
+	 * unavailable, so `Enter`/`Tab` then refuse the row the highlight is visibly
+	 * resting on and the palette is keyboard-dead.
 	 *
 	 * A SHAPE fence because `stepSelectable` is module-private and the only
-	 * reachable driver is the suggestion plugin's `onKeyDown`, which needs a
-	 * mounted `SlashCommandList` — and this suite deliberately stubs the lucide
-	 * leaves as plain objects, which a mount cannot render. What it does check is
-	 * the construct rather than a substring: the brace-matched GUARD block must
-	 * contain the write, so moving it back below the loop fails.
+	 * reachable driver needs a mounted `SlashCommandList` — and this suite stubs
+	 * the lucide leaves as plain objects, which a mount cannot render. What it
+	 * checks is the construct rather than a substring: the brace-matched GUARD
+	 * block must contain the write, so moving it back below the loop fails. See
+	 * docs/details/editor-slash-commands.md §The unavailable row.
 	 */
 	it('writes the selection only from the selectable branch', () => {
 		const body = stepSelectableBody();
@@ -426,21 +414,15 @@ describe('the keyboard selection never lands on an unavailable row', () => {
 	 * Tab and Enter must DISMISS, not consume, when every row is unavailable.
 	 *
 	 * `firstSelectable` answers `0` and `lastSelectable` answers `length - 1` when
-	 * no row is runnable, so `selectedIndex` rests on an uploading row — and both
-	 * arms used to `preventDefault()` and return `true` without selecting. That is
-	 * a silent no-op for Enter (`@tiptap/suggestion` forwards it and ignores a
-	 * `false`) and a FOCUS TRAP for Tab, whose entire job is to move focus: the
-	 * one thing that branch's own comment says it exists to prevent.
-	 *
-	 * Reachable from a host that narrows the catalog to the image command alone
-	 * (`slashCommands` is an `internals` re-export and `addOptions` takes any
-	 * list) with the popup open across the upload. The test above fixed the
-	 * sibling defect for the ARROW keys; these two arms were left holding the
-	 * highlight on the same row and had nothing to do with it.
+	 * no row is runnable, so `selectedIndex` rests on an uploading row. Consuming
+	 * the key there is a silent no-op for Enter (`@tiptap/suggestion` forwards it
+	 * and ignores a `false`) and a FOCUS TRAP for Tab, whose entire job is to move
+	 * focus.
 	 *
 	 * A SHAPE fence for the same reason as the one above: `onKeyDown` is only
 	 * reachable through a mounted `SlashCommandList`, and this suite stubs the
-	 * lucide leaves as plain objects, which a mount cannot render.
+	 * lucide leaves as plain objects, which a mount cannot render. See
+	 * docs/details/editor-slash-commands.md §The unavailable row.
 	 */
 	it('dismisses on Tab and Enter rather than consuming the key', () => {
 		const src = readFileSync(resolve(import.meta.dirname, 'slash-command.svelte.ts'), 'utf8');
@@ -448,7 +430,7 @@ describe('the keyboard selection never lands on an unavailable row', () => {
 
 		// The construct, not a substring: in each arm the `exitSuggestion` call
 		// must come BEFORE the `preventDefault`, because consuming first is the
-		// defect. Moving them back into their original order fails both rows.
+		// defect.
 		for (const key of ['Tab', 'Enter']) {
 			const arm = code.indexOf(`event.key === '${key}'`);
 			expect(arm, `${key} arm exists`).toBeGreaterThan(-1);
@@ -466,15 +448,15 @@ describe('the keyboard selection never lands on an unavailable row', () => {
 });
 
 describe('every block command runs only after a successful query delete', () => {
-	// Paragraph, Table and Divider each spelled the guard inline
-	// (`if (!deleteSlashQuery(editor, range)) return;` + a `try`/`catch`) while
-	// `ensureHeading`/`ensureToggle` had already encapsulated it — so the rule
-	// had five implementations and three of them were copies. A change reached
-	// three of six block commands and missed the rest with no compile error.
+	// Every non-toggling block command shares one shape, in `runBlockCommand`:
+	// delete the `/query` text, and only run the block command if that actually
+	// happened. One rule, one implementation — otherwise a change reaches some of
+	// the block commands and misses the rest with no compile error.
 	//
 	// The image row is the deliberate exception and is asserted separately below:
 	// its delete happens inside a picker continuation, after the file dialog has
 	// closed, and it carries live-editor and abort guards the others do not.
+	// See docs/details/editor-slash-commands.md §The block commands.
 	function source(): string {
 		return readFileSync(resolve(process.cwd(), 'src/lib/editor/slash-command.svelte.ts'), 'utf8');
 	}
@@ -518,20 +500,17 @@ describe('every block command runs only after a successful query delete', () => 
 });
 
 describe('the block-type vocabulary agrees with the toolbar', () => {
-	// The one vocabulary in the module that lives in TWO files, and the only
-	// one with nothing stopping it from drifting: the toolbar's `BLOCK_TYPES`
+	// The one vocabulary in the module that lives in TWO files, and the only one
+	// with nothing stopping it from drifting: the toolbar's `BLOCK_TYPES`
 	// (`state/toolbar.svelte.ts`) and the slash palette's block commands both
 	// spell Paragraph + H1–H4, and each re-imports the same four heading icons.
 	//
-	// They are NOT the same list and must not be merged. The commands differ
-	// (`toggleHeading` against a selection vs `ensureHeading` replacing a fresh
-	// empty block), and the Paragraph icon differs deliberately (`Type` in the
-	// toolbar's icon set vs `Text` in the palette's). What HAS to agree is the
-	// vocabulary: the same five block types, the same user-facing titles, and
-	// the same icon per heading level. A heading added to one surface and not
-	// the other is the failure — the palette would offer a level the toolbar
-	// cannot set active, or the toolbar would show a toggle the palette cannot
-	// produce.
+	// They are NOT the same list and must not be merged — the commands differ,
+	// and the Paragraph icon differs deliberately. What HAS to agree is the
+	// vocabulary: the same five block types, the same user-facing titles, and the
+	// same icon per heading level. A heading added to one surface and not the
+	// other is the failure — the palette would offer a level the toolbar cannot
+	// set active, or the toolbar would show a toggle the palette cannot produce.
 	const slashBlockTitles = ['Paragraph', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4'];
 
 	it('spells the same five block types', () => {
@@ -573,27 +552,22 @@ describe('the block-type vocabulary agrees with the toolbar', () => {
 /**
  * ## Why this is a SHAPE fence and not a behavioural one
  *
- * Enter selects the highlighted row. It did not, and nothing could see it: the
- * arm sat BELOW `if (!isRovingNavKey(event)) return false;`, and
- * `isRovingNavKey` is `Home` / `End` / `Arrow*` with no modifier
- * (`roving.ts`), so Enter returned `false` at that guard and the arm was
- * unreachable. The palette closed, ProseMirror's `baseKeymap` split the block,
- * and no command ran.
+ * Enter selects the highlighted row, and it is only reachable if its arm sits
+ * ABOVE `if (!isRovingNavKey(event)) return false;` — `isRovingNavKey` is
+ * `Home` / `End` / `Arrow*` with no modifier (`roving.ts`), so Enter returned
+ * `false` at that guard, the palette closed, and ProseMirror's `baseKeymap`
+ * split the block.
  *
- * `roving.test.ts` asserts `isRovingNavKey('Enter') === false`, so the fence
- * CONFIRMED the bug — the guard was green, correct, and load-bearing for
- * exactly the case that never reached it. A behavioural test cannot be built
- * here either: `onKeyDown` gates on the popup state's `items`, and
- * `@tiptap/suggestion` fills that ONLY after its async `items` fetch resolves
- * (a synchronous `items` function yields `props.items === []` on the first
- * `onStart`), while activating a real suggestion also MOUNTS `SlashCommandList`
- * — which renders the `@lucide/svelte` leaves this suite stubs as plain
- * objects, and a stub object is not a mountable component.
+ * A behavioural test cannot be built here: `@tiptap/suggestion` fills the popup
+ * state's `items` ONLY after its async `items` fetch resolves, while activating
+ * a real suggestion also MOUNTS `SlashCommandList` — which renders the
+ * `@lucide/svelte` leaves this suite stubs as plain objects, and a stub object
+ * is not a mountable component.
  *
- * So this fences the CONSTRUCT — the ordering relationship between the Enter
- * arm and the roving gate — which is precisely what the defect was. It is a
- * shape fence because the consequence is only reachable through a mount chain
- * this file cannot construct, not because the property is untestable.
+ * So this fences the CONSTRUCT — the ordering relationship between the Enter arm
+ * and the roving gate. See docs/details/editor-slash-commands.md §The keyboard
+ * contract, and docs/details/editor-keyboard.md §Enter is dispatched ABOVE the
+ * roving gate.
  */
 describe('the slash palette selects on Enter, ahead of the roving gate', () => {
 	/** The `onKeyDown` body of `addProseMirrorPlugins`. */
@@ -634,9 +608,9 @@ describe('the slash palette selects on Enter, ahead of the roving gate', () => {
 		const arm = body.indexOf("event.key === 'Enter' && !modified");
 		const gate = body.indexOf('if (!isRovingNavKey(event)) return false;');
 		expect(gate, 'the roving gate is present').toBeGreaterThan(-1);
-		// THE defect, stated as the relationship that produced it. With the
-		// gate first, every key it rejects — Enter included — can never reach
-		// the arm below it; `roving.test.ts` pins that Enter is one of them.
+		// THE defect, stated as the relationship that produced it. With the gate
+		// first, every key it rejects — Enter included — can never reach the arm
+		// below it; `roving.test.ts` pins that Enter is one of them.
 		expect(arm, 'the Enter arm must precede the isRovingNavKey early-return').toBeGreaterThan(-1);
 		expect(arm).toBeLessThan(gate);
 	});
@@ -657,25 +631,22 @@ describe('the slash palette selects on Enter, ahead of the roving gate', () => {
  * `onStart(items: [], loading: true)` and then a settling `onUpdate(items: real,
  * loading: false)` one microtask later. Mounting on the first call painted the
  * `.sc-empty` state for a palette with thirteen matches, and — because
- * `SlashCommandList`'s live region is ALWAYS MOUNTED and its body is derived from
- * `items.length` — announced "No matching commands — press Esc to dismiss" to a
- * screen reader before announcing the real count. Two announcements per keystroke,
- * the first one false.
+ * `SlashCommandList`'s live region is ALWAYS MOUNTED — announced "No matching
+ * commands — press Esc to dismiss" before the real count.
  *
  * ## Why this is a SHAPE fence
  *
  * The same constraint the Enter fence above records: activating a real suggestion
  * MOUNTS `SlashCommandList`, which renders the `@lucide/svelte` leaves this suite
- * stubs as plain objects, and a stub object is not a mountable component. So the
- * consequence cannot be reached from here.
+ * stubs as plain objects, and a stub object is not a mountable component.
  *
  * What makes this more than a substring check is the SECOND assertion: the mount
  * lives in ONE named function, so "both call sites are gated" is a statement about
- * a single site existing rather than two independent guards that can drift — the
- * shape the module calls a shared definition not yet written.
+ * a single site existing rather than two independent guards that can drift.
  *
  * Mutation that must fail it: deleting either `if (!suggestionProps.loading)
- * mountPopup();`, or inlining the mount back into `onStart`.
+ * mountPopup();`, or inlining the mount back into `onStart`. See
+ * docs/details/editor-slash-commands.md §The body-portalled list.
  */
 describe('the slash palette mounts only on a settled item list', () => {
 	function source(): string {
@@ -701,7 +672,7 @@ describe('the slash palette mounts only on a settled item list', () => {
 		// Both call sites are AFTER the declaration (they are inside the returned
 		// object), and the body in between consults nothing: the mount takes no
 		// argument, so a `loading` read inside it would have to reach back out to
-		// `suggestionProps`, which is the second-answer shape this is avoiding.
+		// `suggestionProps` — the second-answer shape this is avoiding.
 		const body = stripped.slice(decl, decl + 900);
 		expect(body.slice(0, body.indexOf('\n\t\t\t\t\treturn {'))).not.toMatch(/loading/);
 		// And the guard reads the PLUGIN's flag, not a locally computed one: a

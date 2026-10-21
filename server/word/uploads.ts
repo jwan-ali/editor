@@ -1,23 +1,18 @@
 // ONE home for the WebLARS uploads mount, shared by the two Word paths that
 // touch it: `convert.ts` WRITES images there, and `export.ts` READS them back
-// for DOCX embedding. They were two independent literal pairs in two files
-// while `export.ts`'s own comment claimed the prefix was hoisted "because a
-// ported host rewires it in exactly one place" — there were two, and nothing
-// made them agree.
-//
-// The failure is SILENT, which is what made it worth the file. A host that
-// rewires the mount in the importer (the injectable `uploadsDir` /
+// for DOCX embedding. One value in one file, because two answers fail SILENTLY:
+// a host that rewires the mount in the importer (the injectable `uploadsDir` /
 // `uploadsBase` parameters exist precisely for this) and not in the exporter
-// gets a valid, 200-OK `.docx` with every image missing: `exportImageName`
+// gets a valid, 200-OK `.docx` with every image missing — `exportImageName`
 // returns `null` for every `src`, `sanitizeExportImages` blanks the rest, and
-// nothing throws. The importer and the exporter are the only two places these
-// values appear, so the one thing that had to be true is that they are the
-// same value.
+// nothing throws.
 //
 // Server-only by location, deliberately: `constants.ts` is client-visible and
 // `resolve()` would drag `node:path` into the browser graph. `server/` has no
 // barrel by intent (server code must never leak into the client barrel), so
 // this needs no export-line changes anywhere.
+//
+// See docs/details/editor-docx.md.
 
 import { resolve } from 'node:path';
 

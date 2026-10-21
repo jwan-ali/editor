@@ -50,8 +50,7 @@ describe('uploadImageFile', () => {
 		// href for a jump link) but is the wrong answer for an image `src`: the
 		// browser resolves it against the document URL exactly as `<img src="">`
 		// does and re-requests the page the reader is on. Asserted on BOTH
-		// transports because the gate is spelled at three sites and a fence that
-		// reads one of them is what let the two siblings drift in the first place.
+		// transports because the gate is spelled at three sites.
 		const file = new File([new Uint8Array(1)], 'x.png', { type: 'image/png' });
 
 		globalThis.fetch = vi
@@ -79,10 +78,10 @@ describe('uploadImageFile', () => {
 	});
 
 	it('rejects every image/* format outside the shared allow-list, without a POST', async () => {
-		// A deny-list of svg + gif lets these pass the
-		// client, were POSTed, and came back as a generic 415 — while
-		// `safe-content.ts` and the server both used a png/jpeg/webp
-		// allow-list. Asserted against the same alternation those two share.
+		// A deny-list of svg + gif lets these pass the client, be POSTed, and come
+		// back as a generic 415 — while `safe-content.ts` and the server both use a
+		// png/jpeg/webp allow-list. Asserted against the same alternation those
+		// two share.
 		for (const mime of [
 			'image/bmp',
 			'image/avif',
@@ -333,10 +332,9 @@ describe('uploadImageFile', () => {
 	it('keeps a host error result even when the object also carries a url key', async () => {
 		// Short-circuiting on `'url' in result` means the natural shape a host
 		// reaches for — `{ url: undefined, error: '…' }` — takes the url branch,
-		// failed the string check, and was reported as
-		// `IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE`. The size-specific message the
-		// uploader produced was discarded and the user was told the server
-		// responded unexpectedly. The converse dropped the error on
+		// fails the string check, and is reported as
+		// `IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE`: the size-specific message the
+		// uploader produced was discarded. The converse dropped the error on
 		// `{url: '/ok.png', error: '…'}` and inserted anyway.
 		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
 		const run = vi.fn(() => true);
@@ -447,9 +445,9 @@ describe('uploadImageFile', () => {
  * `onProgress` is not an opt-in in this app: `state/upload.svelte.ts` always
  * supplies `progressChannel(signal)`, and `uploadImageFile` selects the XHR arm
  * whenever `onProgress` is present. So this branch is the shipped path — and it
- * had NO test at all, because every test in the file stubs `globalThis.fetch`
- * and nothing in the repo stubbed `XMLHttpRequest`. That gap is what let the
- * 30s timeout ship inert here (see the timeout test below).
+ * had NO test, because every test in the file stubs `globalThis.fetch` and
+ * nothing in the repo stubbed `XMLHttpRequest`. That gap is what let the 30s
+ * timeout ship inert here (see the timeout test below).
  */
 describe('uploadImageFile (XHR transport)', () => {
 	interface FakeXhr {
@@ -527,13 +525,11 @@ describe('uploadImageFile (XHR transport)', () => {
 	});
 
 	it('aborts the in-flight request when the upload ceiling fires', async () => {
-		// The regression. `uploadImageFile` created a `requestController` and
-		// armed `UPLOAD_FETCH_TIMEOUT_MS` against it, but handed the XHR arm the
-		// CALLER's signal instead — so the timeout aborted a controller nothing
-		// was listening to, `timedOut()` flipped with no transfer cancelled, and
+		// The regression. `uploadImageFile` created a `requestController` and armed
+		// `UPLOAD_FETCH_TIMEOUT_MS` against it, but handed the XHR arm the CALLER's
+		// signal instead — so the timeout aborted a controller nothing was
+		// listening to, `timedOut()` flipped with no transfer cancelled, and
 		// `UPLOAD_FETCH_TIMEOUT_MS` was a lie for the transport production uses.
-		// The user's outer race still reported a timeout, so the symptom was a
-		// still-streaming POST plus a retry that uploaded the same bytes twice.
 		vi.useFakeTimers();
 		const xhr = installXhrDouble();
 		try {
@@ -780,11 +776,11 @@ describe('pickImageFile', () => {
 });
 
 describe('upload failure logging', () => {
-	// A network failure inside the built-in uploader and a host `uploadImage`
-	// that THREW were both logged as the same byte-identical literal, twice in
-	// one file. The console therefore could not tell a server problem from a bug
-	// in the host's callback — two different fixes behind one message. The
-	// `source` is the whole point, so it is a function rather than a constant.
+	// A network failure inside the built-in uploader and a host `uploadImage` that
+	// THREW were both logged as the same byte-identical literal, twice in one
+	// file. The console could not tell a server problem from a bug in the host's
+	// callback — two different fixes behind one message. The `source` is the whole
+	// point, so it is a function rather than a constant.
 	it('names the source, and the two sources differ', () => {
 		expect(uploadFailedMessage('fetch')).toContain('fetch');
 		expect(uploadFailedMessage('host-callback')).toContain('host-callback');
@@ -845,15 +841,15 @@ describe('upload failure logging', () => {
 });
 
 describe('the upload ceiling covers the HOST transport, not only the built-in one', () => {
-	// `uploadAndInsertImage` takes an ARBITRARY host callback, and
-	// `Editor.svelte` PREFERS a host `uploadImage` over `uploadImageFile` whenever
-	// one is passed. The MIME and size checks lived inside `uploadImageFile`, so a
-	// host using the documented extension point silently opted out of both — and
-	// the result URL is still validated, which is why the defect reads as harmless:
-	// what was unbounded was the REQUEST.
+	// `uploadAndInsertImage` takes an ARBITRARY host callback, and `Editor.svelte`
+	// PREFERS a host `uploadImage` over `uploadImageFile` whenever one is passed.
+	// The MIME and size checks live inside `uploadImageFile`, so a host using the
+	// documented extension point silently opts out of both — and the result URL is
+	// still validated, which is why the defect reads as harmless: what was
+	// unbounded was the REQUEST.
+	//
 	// Enough of an editor that `uploadAndInsertImage` runs to the transport: the
-	// caret read, the transaction listener pair and the chain. What happens after
-	// the upload is not what these cases assert.
+	// caret read, the transaction listener pair and the chain.
 	const editor = () =>
 		({
 			isDestroyed: false,
@@ -895,8 +891,8 @@ describe('the upload ceiling covers the HOST transport, not only the built-in on
 		//
 		// Asserted on the CALLBACK running and nothing being refused, not on the
 		// return value: that depends on the insert succeeding, which is a different
-		// question with its own tests, and a bare double has no `state.selection`
-		// for the caret read. §16 — assert what the property under test is.
+		// question with its own tests (§16 — assert what the property under test
+		// is).
 		const upload = vi.fn(async () => ok());
 		const onError = vi.fn();
 		await uploadAndInsertImage(editor(), file('image/png', 1024), upload, onError);

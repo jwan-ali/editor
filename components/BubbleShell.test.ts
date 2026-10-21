@@ -8,18 +8,10 @@ import BubbleShell from './BubbleShell.svelte';
 /**
  * The bubble CONTAINER, shared by `ContextBubble` and `TableHandles`.
  *
- * It had no test because it did not exist: both surfaces wrote the element out
- * themselves — the `ed-bubble` class and its `is-below` flip, the
- * `role`/`aria-label`/`aria-orientation` trio, the `handleBubbleKeys` bridge, the
- * `onfocusin`/`onfocusout` latch pair and a ~10-line `bubbleKeys` wrapper each.
- * ~30 shared lines across two files, already diverged on the first frame (the
- * table bubble hides until measured; the selection bubble paints unclamped), and
- * with nothing that stops the next attribute joining only one of them.
- *
- * So this is tested at the seam the two surfaces actually share, rather than twice
- * through each of them: the behaviours below are the ones a future caller could
- * silently opt out of by passing a prop, and the `role`/`aria-orientation` pairing
- * is the one an assistive technology reads.
+ * Tested at the seam the two surfaces actually share, rather than twice through
+ * each of them: the behaviours below are the ones a future caller could
+ * silently opt out of by passing a prop, and the `role`/`aria-orientation`
+ * pairing is the one an assistive technology reads.
  */
 
 let instances: unknown[] = [];
@@ -31,9 +23,8 @@ afterEach(() => {
 });
 
 function render(props: Record<string, unknown>) {
-	// One surface at a time: a test that renders two and then queries
-	// `document` gets the FIRST one, which is how every assertion below passed
-	// against the wrong element before the helper tore down the previous mount.
+	// One surface at a time: a test that renders two and then queries `document`
+	// gets the FIRST one, so the helper tears down the previous mount first.
 	for (const instance of instances) unmount(instance as never);
 	instances = [];
 	document.body.innerHTML = '';
@@ -44,8 +35,7 @@ function render(props: Record<string, unknown>) {
 			left: 10,
 			top: 20,
 			// Required by the component, so the helper states it: a defaulted
-			// orientation is exactly the bug that made `aria-orientation` appear on
-			// a dialog (see the component's prop comment).
+			// orientation would put `aria-orientation` on a dialog.
 			orientation: 'horizontal',
 			keys: { container: null, close: vi.fn(), focusDocument: vi.fn() },
 			...props
@@ -87,17 +77,11 @@ describe('BubbleShell', () => {
 
 	it('consumes only the axis it DECLARES', () => {
 		// The invariant, and the same one `Toolbar.test.ts` fences for the bar: the
-		// axis a surface CONSUMES is the axis it DECLARES. `handleBubbleKeys` used
-		// to hardcode `arrows: 'both'`, so both bubbles repeated it — ArrowUp/ArrowDown
-		// were consumed and roved SIDEWAYS along a single-row flex pill (the inverse
-		// of the spatial mapping ARIA expects) and, being consumed, took page
-		// scrolling away from a keyboard user. That matters here because the editor
-		// sits inside a tall scrollable card.
-		//
-		// Asserted on the MOUNTED shell and its declared `aria-orientation`, because
-		// the failure is a disagreement between the markup and the handler and
-		// neither can see the other. `BubbleShell` now DERIVES the axis from
-		// `orientation`, which is what makes the pair unfalsifiable by a caller.
+		// axis a surface CONSUMES is the axis it DECLARES. `BubbleShell` DERIVES
+		// the axis from `orientation`, which is what makes the pair unfalsifiable
+		// by a caller. Asserted on the MOUNTED shell and its declared
+		// `aria-orientation`, because the failure is a disagreement between the
+		// markup and the handler and neither can see the other.
 		const press = (el: HTMLElement, key: string) => {
 			const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
 			el.dispatchEvent(e);
@@ -177,12 +161,9 @@ describe('BubbleShell', () => {
 		// `inert=''` (a FALSY value that does nothing) pass as a working guard.
 		expect((el as unknown as { inert?: boolean }).inert).toBe(true);
 		expect(el.getAttribute('aria-hidden')).toBe('true');
-		// As a CLASS, not an inline style. The hiding used to be a JS string
-		// assembled in the `style` attribute, which put it beyond
-		// `a11y.test.ts`'s "every emitted class is styled by the module" fence —
-		// the one piece of presentation in the module nothing could check — and
-		// made it unoverridable without `!important`. The class is now
-		// fence-visible and host-overridable.
+		// As a CLASS, not an inline style: an inline style is beyond `a11y.test.ts`'s
+		// "every emitted class is styled by the module" fence, and is unoverridable
+		// without `!important`.
 		expect(el.classList.contains('ed-bubble--unmeasured')).toBe(true);
 		expect(el.style.visibility).toBe('');
 
@@ -217,21 +198,12 @@ describe('BubbleShell', () => {
 		// swallow a click on the surrounding table, so it stops propagation and
 		// leaves the default alone.
 		//
-		// The listener is on `window` rather than on `document.body` for a reason
-		// worth recording, because it is the ONLY level this can honestly assert.
-		// Svelte 5 DELEGATES `pointerdown` (it is in the framework's
-		// `DELEGATED_EVENTS`, alongside `focusin`/`keydown`), so the handler is
-		// invoked from a single root listener rather than from the element — which
-		// means `stopPropagation()` cannot retract native propagation that has
-		// already reached that root. Measured here: the event still reaches
-		// `document.body`, and does NOT reach `document` or `window`.
-		//
-		// That is nevertheless the level the contract is about: this module's two
-		// window-level pointer gates are `state/hover.ts`'s tracker and
-		// `TableHandles`' own, both on `window`. So the table bubble still does
-		// what it was written to do — a press inside it never closes the hover
-		// tracker — and a test asserting `document.body` never sees the event would
-		// be asserting a framework implementation detail rather than the behaviour.
+		// The listener is on `window` rather than on `document.body`, because that is
+		// the ONLY level this can honestly assert: Svelte 5 DELEGATES `pointerdown`,
+		// so `stopPropagation()` cannot retract native propagation that has already
+		// reached that root. Measured: the event still reaches `document.body` and
+		// does NOT reach `document` or `window` — and this module's two window-level
+		// pointer gates (`state/hover.ts` and `TableHandles`) are both on `window`.
 		const el = render({ pointer: 'stop' }).el;
 		const button = document.createElement('button');
 		button.type = 'button';
@@ -252,14 +224,12 @@ describe('BubbleShell', () => {
 	it("hands focusout to the caller's latch and does not swallow focusin", () => {
 		// The latch is a PAIR split across the boundary: the shell writes the
 		// `focused` prop on `focusin`, and hands `focusout` to the caller's
-		// `bubbleFocusLatch`. Splitting them is what let each bubble write its own
-		// `onfocusin` before this component existed.
+		// `bubbleFocusLatch`.
 		//
 		// Only the readable half is asserted here, and deliberately: Svelte's
-		// `mount()` returns only `$destroy`/`$on`/`$set` — no prop accessors — so a
-		// plain mount cannot observe the write-back. The write IS covered, through
-		// a real `$bind:` binding, in `TableHandles.test.ts` ("records that the
-		// bubble took focus"), which exercises this exact path.
+		// `mount()` returns no prop accessors, so a plain mount cannot observe the
+		// write-back. The write IS covered through a real `$bind:` binding in
+		// `TableHandles.test.ts`, which exercises this exact path.
 		const onfocusout = vi.fn();
 		const { el } = render({ focused: false, onfocusout });
 

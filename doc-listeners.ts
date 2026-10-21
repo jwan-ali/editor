@@ -32,8 +32,7 @@ type DocListenerDeps = {
  * style writes) is coalesced to one run per frame: capture-phase `scroll`
  * fires for every scroller on the page, and repositioning more than once per
  * frame is invisible anyway. Pointermove is NOT coalesced — the hover-open
- * timer and grace-close logic are event-sequence-sensitive, and their own
- * guards (target comparison, timers) already make them cheap.
+ * timer and grace-close logic are event-sequence-sensitive.
  */
 export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps): () => void {
 	const onPointerMove = (e: PointerEvent) => bubble.onWindowPointerMove(e, panel.openPanelEl);
@@ -55,19 +54,18 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	const coalescer = createRafCoalescer();
 	const onScrollOrResizeCoalesced = () => coalescer.schedule(onScrollOrResize);
 
-	// ONE `AbortController` for the whole bundle. It replaces nine hand-mirrored
-	// `addEventListener`/`removeEventListener` pairs spread over two closures,
-	// and the reason to prefer it is not brevity — it is that a pair written by
-	// hand has nothing stopping the two halves from disagreeing. The concrete
-	// hazard was the OPTIONS: removal matches on `capture` only, so
-	// `pointerdown` was added with `{ passive: true }` and removed with no
-	// options while `pointerup`/`pointercancel` had to repeat `{ capture: true }`
-	// in both halves — a difference a reader has to notice, on four of nine
-	// lines, to keep from breaking the other five. With a signal, the two halves
-	// are the same statement and the options are written once.
+	// ONE `AbortController` for the whole bundle. The reason to prefer it is
+	// not brevity — it is that a hand-written add/remove pair has nothing
+	// stopping the two halves from disagreeing. The concrete hazard is the
+	// OPTIONS: removal matches on `capture` only, so a `pointerdown` added
+	// with `{ passive: true }` has to be removed with no options at all, while
+	// `pointerup`/`pointercancel` have to repeat `{ capture: true }` in both
+	// halves. With a signal, the two halves are the same statement and the
+	// options are written once.
 	//
-	// `capture` is still passed where the listener needs the capture PHASE, which
-	// is not the same thing as the abort wiring and does not merge with it.
+	// `capture` is still passed where the listener needs the capture PHASE,
+	// which is not the same thing as the abort wiring and does not merge with
+	// it.
 	const teardown = new AbortController();
 	const { signal } = teardown;
 

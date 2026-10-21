@@ -148,12 +148,11 @@ describe('code-block-language', () => {
 
 	describe('the injection contract', () => {
 		it('does not import a tiptap VALUE', () => {
-			// THE fence for the bundle regression. `code-block-language.ts` is
-			// imported STATICALLY by `extensions.ts`, which `index.ts` re-exports
-			// the factories of — so a static `@tiptap/core` value import here put
-			// the 305 kB tiptap chunk in the EAGER host barrel (91.6 kB gzip on
-			// every editor page). `mergeAttributes` is INJECTED instead, and this
-			// is the assertion that the injection stays.
+			// THE fence for the bundle regression: `code-block-language.ts` is
+			// imported STATICALLY by `extensions.ts`, which `index.ts` re-exports the
+			// factories of — so a static `@tiptap/core` value import here puts the
+			// tiptap chunk in the EAGER host barrel. `mergeAttributes` is INJECTED
+			// instead, and this is the assertion that the injection stays.
 			//
 			// The graph-level half of the fence lives in `surface.test.ts`; this is
 			// the file-level half, so the file cannot acquire the import again

@@ -1,34 +1,20 @@
 /**
  * Friendly labels + groups for the code-block language selector.
  *
- * highlight.js ids are technical (`cpp`, `csharp`, `objectivec`, `tex`),
- * so the selector labels them with proper names and groups related
- * languages under "General", "Web", "Data", and "Ops" headers instead of
- * listing everything in registration order. Anything not catalogued
- * (custom-registered grammars, unknown languages persisted by documents)
- * falls into a trailing "Other" group so nothing ever disappears.
+ * highlight.js ids are technical (`cpp`, `csharp`, `objectivec`, `tex`), so the
+ * selector labels them with proper names and groups related languages under
+ * "General", "Web", "Data" and "Ops" headers instead of listing everything in
+ * registration order. Anything not catalogued (a custom-registered grammar, an
+ * unknown language persisted by a document) falls into a trailing "Other" group
+ * so nothing ever disappears.
  *
- * ## The catalog and the registry are the SAME SET, and that is load-bearing
- *
+ * **The catalog and the registry are the SAME SET, and that is load-bearing.**
  * Every id below is one `lowlight` can actually highlight, and every grammar
- * `lowlight` can highlight is listed below. It was neither direction, and both
- * halves were user-visible:
+ * `lowlight` can highlight is listed below. `code-languages.test.ts` fences the
+ * equality against the REAL registry rather than against a hand-typed fixture,
+ * which would be a THIRD list.
  *
- *  - **21 ids could never load.** `scala`, `dart`, `haskell`, `tex`, `nim`, `zig`,
- *    `protobuf` and the rest are not in `lowlight`'s `common` bundle nor in the
- *    three lazily-imported extras, so picking one gave a row that silently
- *    rendered unhighlighted. They are REMOVED rather than relabelled: a menu row
- *    that cannot do what it says is worse than a missing row, and nothing is lost
- *    by removing them — a document persisted with `language: 'scala'` still renders
- *    (through `labelFor`'s raw-id fallback), and the language menu re-adds the
- *    block's current language as a pickable row.
- *  - **2 loadable grammars were unlisted** — `arduino` and `python-repl` — so they
- *    landed in "Other" as raw lowercase ids, in the group that exists precisely so
- *    that nothing disappears unlabelled. They are now labelled and grouped.
- *
- * `code-languages.test.ts` fences the equality against the REAL registry rather
- * than against a hand-typed fixture, which is what let the drift survive: the
- * fixture was a THIRD list, and it disagreed with both.
+ * See docs/details/editor-code-blocks.md §The language catalog.
  */
 
 export type LangGroup = 'General' | 'Web' | 'Data' | 'Ops';
@@ -83,10 +69,10 @@ const LABELS: Record<string, string> = {
  * absent here land in "Other"). Only ids that actually exist in the loaded
  * grammars produce options — the selector filters by `lowlight.listLanguages()`.
  *
- * Exported (like `GROUP_ORDER` beside it) so the completeness fence below and
- * `code-languages.test.ts` can assert the two agree. It is a data table, not
- * behaviour, so there is no encapsulation to protect — and while it was private
- * the ONLY thing connecting a new group to the render order was a comment. */
+ * Exported so the completeness fence below and `code-languages.test.ts` can
+ * assert the two agree. It is a data table, not behaviour, so there is no
+ * encapsulation to protect — and a new group needs a RENDER-ORDER entry too,
+ * or it relocates itself under "Other" without an error. */
 export const GROUP_OF: Record<string, LangGroup> = {
 	plaintext: 'General',
 	diff: 'General',
@@ -144,12 +130,10 @@ const GROUPS: Partial<Record<LangGroup, readonly string[]>> = (() => {
  * `??` presumes one reads as `undefined`. It does not — `LABELS['constructor']`
  * is `Object`'s constructor FUNCTION and `LABELS['__proto__']` is
  * `Object.prototype`, so a host that registers a grammar under a
- * prototype-colliding id (see `code-block-highlight.ts#registerLanguageGrammar`
- * — the SUPPORTED way to add one) got a `LanguageOption.label` that is not a
- * string, which then reached `compareLanguageLabels`' `localeCompare` and the
- * rendered row. `upload.ts` picked `Object.hasOwn` for the same reason.
+ * prototype-colliding id (see `code-block-highlight.ts#registerLanguageGrammar`)
+ * would get a `LanguageOption.label` that is not a string.
  *
- * One helper for both call sites below, so a fourth cannot re-spell it.
+ * One helper for both call sites below, so a third cannot re-spell it.
  */
 function labelFor(id: string): string {
 	return Object.hasOwn(LABELS, id) ? LABELS[id] : id;
@@ -164,7 +148,7 @@ function labelFor(id: string): string {
 // `Object.hasOwn` on both sides, not `in`, and for the same reason `labelFor`
 // gives: `in` walks the prototype chain, so an id named `constructor` or
 // `toString` reads as PRESENT in the other table and this fence — the only
-// thing that would have surfaced such a collision — stays silent about it.
+// thing that would surface such a collision — stays silent about it.
 if (import.meta.env.DEV) {
 	for (const id of Object.keys(LABELS)) {
 		if (!Object.hasOwn(GROUP_OF, id)) {
@@ -203,14 +187,11 @@ export interface LanguageOption {
  * truth — the menu (`code-block-highlight.ts`) reads this instead of its
  * own copy, so a regrouping can't drift between the catalog and the menu.
  *
- * "Canonical" is only true because of the DEV fence below it, which was the
+ * "Canonical" is true because of the DEV fence below it, which is the
  * missing half. `buildLanguageOptions` iterates THIS array, so any group added
  * to the `LangGroup` union and used in `GROUP_OF` but forgotten here is not an
- * error and not a missing row: its ids fall through to the `[...available]
- * .filter(id => !seen.has(id))` "Other" bucket at the end. That is precisely
- * the silent relocation a "canonical" comment claims is prevented but is
- * not, and the
- * existing two-way `LABELS ↔ GROUP_OF` fence could not see it — it checks
+ * error and not a missing row: its ids fall through to the "Other" bucket at
+ * the end. The two-way `LABELS ↔ GROUP_OF` fence cannot see it — it checks
  * membership in the two maps, not in the render order. */
 export const GROUP_ORDER: readonly (LangGroup | 'Other')[] = [
 	'General',
@@ -220,9 +201,8 @@ export const GROUP_ORDER: readonly (LangGroup | 'Other')[] = [
 	'Other'
 ] as const;
 
-// The order fence. Without it `GROUP_ORDER` was called canonical and was not:
-// a group present in `GROUP_OF` but absent here compiled, shipped, and quietly
-// moved every one of its languages under "Other".
+// The order fence: a group present in `GROUP_OF` but absent here compiles,
+// ships, and quietly moves every one of its languages under "Other".
 if (import.meta.env.DEV) {
 	for (const group of new Set(Object.values(GROUP_OF))) {
 		if (!(GROUP_ORDER as readonly string[]).includes(group)) {
@@ -262,9 +242,9 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 	const options: LanguageOption[] = [];
 	const seen = new Set<string>();
 
-	// GROUP_ORDER is the render order (not `Object.keys(GROUPS)`), and the DEV
-	// fence above is what makes it canonical — see its comment for what happens
-	// without it. `isGroup` narrows so the lookup needs no `as LangGroup`.
+	// GROUP_ORDER is the render order, and the DEV fence above is what makes
+	// it canonical — a group missing from it falls through to the "Other"
+	// bucket. `isGroup` narrows so the lookup needs no `as LangGroup`.
 	const isGroup = (g: LangGroup | 'Other'): g is LangGroup => g !== 'Other';
 	for (const group of GROUP_ORDER) {
 		if (!isGroup(group)) continue;
@@ -281,11 +261,7 @@ export function buildLanguageOptions(loaded: readonly string[]): LanguageOption[
 
 	// Loaded grammars not mentioned in the catalog (or future additions)
 	// stay visible under "Other" instead of silently vanishing. The `filter` is
-	// what keeps this from re-adding every catalogued id a second time, and it
-	// is also what makes the `pushOther` helper's two guards redundant — the
-	// helper re-checked `!seen.has(value)` and `available.has(value)`, which
-	// this filter and its own source already guarantee, so it had no branch any
-	// caller could reach.
+	// what keeps this from re-adding every catalogued id a second time.
 	for (const id of [...available].filter((id) => !seen.has(id)).sort(compareLanguageLabels)) {
 		seen.add(id);
 		options.push({ value: id, label: labelFor(id), group: 'Other' });

@@ -39,7 +39,7 @@
 	// hook each time, and read a FRESH ids object whose `uid` is still null —
 	// `errorId` was therefore permanently `undefined` and the input's
 	// `aria-describedby` never wired. `LinkForm` and `ImageForm` both get this
-	// right; the find bar was the odd one out.
+	// right; the find bar is the odd one out.
 	const formIds = createFormIds('ed-find');
 	// Two ids, not one: `TextField` renders the `<label for>` that pairs with
 	// them, so each field needs its own. They come from THIS panel's allocator,
@@ -72,15 +72,12 @@
 	 * and `countIsMiss` below reads it rather than re-deriving "which state".
 	 */
 	//
-	// **The STATE is the source, and the label is rendered from it.** This used to
-	// derive `countIsMiss` by comparing the rendered LABEL to the string
-	// `'No results'` — which re-introduced, in a worse place, the coupling the
-	// single expression above exists to remove: a user-facing English string was
-	// load-bearing for a CSS class. Rewording the counter ("0 results", "Not
-	// found"), adding an ellipsis, or a host localising it drops the `.ed-miss`
-	// styling with no compile error and no test failure — and invisibly, because
-	// the `ed-count` span is EMPTY in both the styling states today, which is why
-	// the coupling went unnoticed in the first place.
+	// **The STATE is the source, and the label is rendered from it.** Deriving
+	// `countIsMiss` by comparing the rendered LABEL to the string `'No results'`
+	// would put a user-facing English string in load-bearing position for a CSS
+	// class: rewording the counter ("0 results", "Not found"), adding an ellipsis,
+	// or a host localising it drops the `.ed-miss` styling with no compile error
+	// and no test failure.
 	type CountState = 'hits' | 'miss' | 'idle' | 'error';
 	const countState = $derived<CountState>(
 		find.findPatternError ? 'error' : find.findTotal > 0 ? 'hits' : find.findTerm ? 'miss' : 'idle'
@@ -122,17 +119,11 @@
 	// exposes via `aria-describedby`), never in the accessible name — naming a
 	// button "Whole word (unavailable with regex)" breaks voice control ("click
 	// Whole word" no longer matches) and announces a label with no visible
-	// counterpart. Same split `ContextBubble` and `LinkForm` already use, so
-	// this is the third site that had to be taught it separately.
+	// counterpart. Same split `ContextBubble` and `LinkForm` already use.
 	reason?: string
 )}
 	<!-- The shared wrapper — see `IconToggle`, which is where the proxy, the
-	     `pressed` mirror and the reason-in-the-tip rule live. This snippet was a
-	     second copy of the toolbar's `toolButton` and had DROPPED the mirror:
-	     "Whole word" disables as soon as "Use regular expression" is on, so the
-	     proxy becomes the only element AT can see and a disabled toggle's state
-	     was announced by nothing. The toolbar's comment recorded the divergence
-	     rather than the cause. -->
+	     `pressed` mirror and the reason-in-the-tip rule live. -->
 	<IconToggle
 		class="ed-ftgl"
 		{label}
@@ -149,19 +140,14 @@
      and direction. They are wrapped in TipWrap (not bare buttons) so a
      disabled stepper still exposes its tip and label to the keyboard.
 
-     The `kbd` parameter was REMOVED rather than left in: both call sites
-     passed `undefined` for it, so the channel was unreachable, and an
-     unreachable parameter is a second spelling of "this control has no
-     shortcut chip" that a reader has to check. The steppers genuinely have no
-     shortcut — the find input owns Enter and Shift+Enter — so the honest
-     snippet is one without the parameter. -->
+     The `kbd` parameter is absent rather than passed as `undefined`: the
+     steppers genuinely have no shortcut — the find input owns Enter and
+     Shift+Enter — so the honest snippet is one without the parameter. -->
 {#snippet stepper(label: string, Icon: Component, action: () => void)}
 	<!-- `IconToggle` with NO `pressed`, which is how it says "not a toggle" —
-	     no `aria-pressed`, no `is-on`, per the component's contract. The bare
-	     `TipWrap` + button this replaces carried the same pair by hand, and a
-	     stepper is not a toggle, so the pair had to be *omitted* correctly at
-	     every site rather than mirrored. The wrapper stays (not a bare button) so
-	     a disabled stepper still exposes its tip and label to the keyboard. -->
+	     no `aria-pressed`, no `is-on`, per the component's contract. The wrapper
+	     stays (not a bare button) so a disabled stepper still exposes its tip
+	     and label to the keyboard. -->
 	<IconToggle class={GHOST_BTN} {label} icon={Icon} onclick={action} disabled={navDisabled} />
 {/snippet}
 
@@ -170,16 +156,8 @@
 		<span class="ed-lead" aria-hidden="true"><Search class="ed-ic ed-dim"></Search></span>
 		<div class="ed-findbox ed-grow">
 			<!-- `TextField`, and the reason it is worth routing both inputs
-			     through it: the hand-written pair this replaced applied
-			     `{...PLAIN_TEXT_INPUT_ATTRS}` + `class="ed-in"` by hand twice and
-			     carried NO `<label for>` at all, so both fields were named by
-			     `aria-label` alone — which is the pre-mount fallback, correct only
-			     until the id exists. The visible `<label>` is what takes over after
-			     mount, so without it there was no label element for either field.
-
-			     That is the same shape of gap `TextField`'s own docstring records
-			     for the three forms that DID route through it: the field ids come
-			     from this panel's `createFormIds('ed-find')`, so the label and the
+			     through it: the field ids come from this panel's
+			     `createFormIds('ed-find')`, so the label and the
 			     `aria-describedby` target cannot come from two allocators. -->
 			<TextField
 				id={inputId}
@@ -287,8 +265,8 @@
 			<span class="ed-lead">
 				<!-- `IconToggle` as a DISCLOSURE: `expanded` renders `aria-expanded`
 				     INSTEAD of `aria-pressed` and takes `is-on` with it, so the pixel
-				     state and the promise are one value. It was `pressed={…}`, which
-				     announces "toggle button, pressed" about a control that shows and
+				     state and the promise are one value. `aria-pressed` would
+				     announce "toggle button, pressed" about a control that shows and
 				     hides the replace row — and neither side carried an id, so a reader
 				     was told there was something behind it and given no way to get
 				     there. Every other popup in the module wires the pair centrally
@@ -322,24 +300,20 @@
 			</span>
 		{/if}
 		<span class="ed-grow" aria-hidden="true"></span>
-		<!-- Neither `aria-keyshortcuts` NOR the `kbd` chip, and the second is the
-		     one this comment originally missed. Enter/Shift+Enter step only while
-		     focus is in the find inputs (`findInputKeys`), so advertising them as
-		     button shortcuts would imply they work globally — true, but it is the
-		     same implication the chip makes through `TipWrap` → `data-kbd` → the
-		     visible tooltip, so withholding only the attribute left the channel
-		     that was NOT fenced doing the advertising. Contrast the Close button
-		     below, which declares both, correctly: Escape really does work from
-		     anywhere in the panel. -->
+		<!-- Neither `aria-keyshortcuts` NOR the `kbd` chip. Enter/Shift+Enter step
+		     only while focus is in the find inputs (`findInputKeys`), so
+		     advertising them as button shortcuts would imply they work globally —
+		     true, but it is the same implication the chip makes through `TipWrap` →
+		     `data-kbd` → the visible tooltip, so withholding only the attribute
+		     would leave the channel that was NOT fenced doing the advertising.
+		     Contrast the Close button below, which declares both, correctly: Escape
+		     really does work from anywhere in the panel. -->
 		{@render stepper('Previous match', ArrowUp, () => find.stepFind(-1))}
 		{@render stepper('Next match', ArrowDown, () => find.stepFind(1))}
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 		<!-- The close control, on `IconToggle` like every other tipped icon button in
-		     this bar. It was a hand-written button carrying `GHOST_BTN`,
-		     `aria-label`, `data-tip` and `data-kbd` forty lines below the
-		     `stepper` snippet that is the same shape — which made it the only
-		     `data-kbd` in the module not produced by `TipWrap` and the only
-		     `aria-keyshortcuts` not produced by `ariaShortcut`.
+		     this bar, so the `data-kbd` and the `aria-keyshortcuts` come from the
+		     same seams as every other one.
 
 		     `IconToggle`'s docstring declines to absorb "every `TipWrap`-wrapped
 		     button", on the grounds that a text-child site with no pressed state
@@ -361,13 +335,9 @@
 		<!--
 			The CONTROLLED REGION, and it is mounted whether the fold is open or
 			closed — which is what makes the chevron's `aria-controls` a valid
-			IDREF at every moment rather than only while the fold is open.
-
-			Before this, the row itself carried the id and the whole row was
-			inside an `{#if find.findReplaceOpen}`, so a COLLAPSED fold named an
-			id that was not in the DOM. The disclosure pairing is the pattern the
-			module's own test asserts ("the fold names what it controls"), and
-			half of it is worse than none.
+			IDREF at every moment rather than only while the fold is open. The
+			disclosure pairing is the pattern the module's own test asserts ("the
+			fold names what it controls"), and half of it is worse than none.
 
 			**The inputs stay CONDITIONAL**, and that is why the region is a
 			wrapper rather than the row itself: a mounted input is a SUBMITTED
@@ -388,13 +358,13 @@
 			ONE `{@const}` per control, for THREE attributes each — the rule
 			`docs/details/editor-accessibility.md` states as "an accessible name
 			and the tip that describes it are ONE value, never two writes of one
-			string". Each sentence below used to be written out three times (`tip`,
-			TipWrap's `label`, and the button's own `aria-label`), and a rename that
-			missed one leaves a control whose announced name and description
-			describe something that is not there, with the suite green:
-			`a11y.test.ts` reads `<button>`/`<a>` tags, and when the button is
-			disabled the tip lives on the `<span class="ed-tbc">` wrapper, so the
-			fence cannot see the string at all.
+			string". Writing each sentence out three times (`tip`, TipWrap's
+			`label`, and the button's own `aria-label`) leaves a control whose
+			announced name and description describe something that is not there,
+			with the suite green: `a11y.test.ts` reads `<button>`/`<a>` tags, and
+			when the button is disabled the tip lives on the
+			`<span class="ed-tbc">` wrapper, so the fence cannot see the string at
+			all.
 
 			It is worse than a rename hazard while DISABLED: `TipWrap` renders the
 			tip as `data-tip` and `aria-label={label ?? tip}` on the SAME element,
@@ -429,25 +399,17 @@
 					/>
 					<!-- `IconToggle` with an `iconContent` snippet and NO `pressed` — the
 			     component's documented "not a toggle" mode, so `aria-pressed` and
-			     `class:is-on` are both correctly absent. This was a hand-written
-			     `TipWrap` + button that spelled the label, the tip and the `kbd`
-			     chip out itself; `IconToggle`'s docstring used to exclude exactly
-			     this site ("a text child and no pressed state") while the same file
-			     already used the component for the steppers with no `pressed` and for
-			     the Close button with an `iconContent`. See that docstring's "What
-			     it does NOT absorb" section.
+			     `class:is-on` are both correctly absent.
 
 			     **NO `onkeydown`, and that is the invariant the `kbd="Enter"` chip
 			     above depends on.** Enter's activation of a `<button>` is the DEFAULT
 			     ACTION of the keydown, so cancelling the keydown cancels the click —
-			     and this button carried `onkeydown={(e) => e.key === 'Enter' &&
-			     e.preventDefault()}`, whose stated purpose was to keep
-			     `findInputKeys` out of it. The replace FIELD is a SIBLING: its
-			     handler could never have seen this keydown, so the handler guarded
-			     nothing while making the advertised shortcut the one way to reach a
-			     control that Space still activated. The rule for every button in the
-			     module: to take Enter away from a button, take it out of the tab
-			     order — `disabled`, which this button already models. -->
+			     and a handler meant to keep `findInputKeys` out of it guarded
+			     nothing, because the replace FIELD is a SIBLING and could never
+			     have seen that keydown. It made the advertised shortcut the one way
+			     to reach a control that Space still activated. The rule for every
+			     button in the module: to take Enter away from a button, take it out
+			     of the tab order — `disabled`, which this button already models. -->
 					<IconToggle
 						class="ed-btn ed-btn--find"
 						label={replaceOneLabel}

@@ -59,7 +59,7 @@
 	 * Trim to `MAX_ALT_LENGTH`, surrogate-safe.
 	 *
 	 * Every INSERT path clamps through `sanitizeImageAlt` (`upload.ts`) — picker,
-	 * paste, drop, slash — and this was the one write path that did not, so a user
+	 * paste, drop, slash — and this is the one write path that does not, so a user
 	 * pasting a long string into the alt field wrote it verbatim into the image
 	 * node and from there into the stored document JSON, the rendered HTML and the
 	 * KB save validator. `Array.from` rather than `slice` because `slice` can split
@@ -118,17 +118,13 @@
 			onkeydown={onEscape}
 		/>
 		<!-- `aria-describedby` joins the error id, so the hint and the failure are
-	     read as one description rather than the hint replacing it.
+		     read as one description rather than the hint replacing it.
 
-	     Deliberately NO role, and the reasoning is what that buys: this is the state
-	     of a field the user is already editing, not an event. A `<p>` reached
-	     through `aria-describedby` on the input is announced when focus lands and
-	     re-read on demand; an `aria-live` region here would re-announce the hint on
-	     every keystroke as the field empties and refills. (This comment used to
-	     argue for `role="note"` over `role="status"` on an element that carried
-	     neither — a claim about a construct that did not exist, which is the kind of
-	     comment that makes a later reader think the role is missing on purpose.
-	     It is missing on purpose, for the reason above.) -->
+		     Deliberately NO role, and the reasoning is what that buys: this is the state
+		     of a field the user is already editing, not an event. A `<p>` reached
+		     through `aria-describedby` on the input is announced when focus lands and
+		     re-read on demand; an `aria-live` region here would re-announce the hint on
+		     every keystroke as the field empties and refills. -->
 		{#if altIsEmpty}
 			<p id={hintId} class="ed-form-hint">
 				No alt text — a screen reader will skip this image. Leave it empty only if the image is
@@ -137,17 +133,9 @@
 		{/if}
 	{/snippet}
 	{#snippet actions(onEscape)}
-		<!-- `IconToggle`, like its twin in `LinkForm`. This button was the module's
-		     only named icon control with NO `data-tip`, against a pairing rule the
-		     module states as universal ("`data-tip` defaults to the label — the
-		     tooltip text and the accessible name are the same string in every
-		     current trigger"). `LinkForm`'s Remove link, the exact twin of this
-		     button two files away, carried `data-tip`; this one carried none, so
-		     hovering it showed nothing. The name/tip fence could not see it: it
-		     looks for ONE string written TWICE, and a button with only
-		     `aria-label` and no `data-tip` at all is the complementary case.
-		     `IconToggle` gives the tip for free from the `label`, which is what
-		     makes the pairing unfalsifiable rather than merely correct. -->
+		<!-- `IconToggle`, like its twin in `LinkForm`: it gives the tip for free
+		     from the `label`, which is what makes the name/tip pairing unfalsifiable
+		     rather than merely correct. -->
 		<IconToggle
 			class="ed-btn ed-btn--icon"
 			label="Cancel"

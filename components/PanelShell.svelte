@@ -60,10 +60,8 @@
 		 * Re-run the open-focus when this changes, so a slot swap that keeps the
 		 * element mounted still moves focus.
 		 *
-		 * The two callers that needed this passed their panel's `label` and
-		 * `void`ed it in an `$effect`; a third (`TableGrid`) used `onMount`,
-		 * which cannot re-run at all. One dependency, supplied by the caller
-		 * because only the caller knows what identifies its contents.
+		 * Supplied by the caller, because only the caller knows what identifies
+		 * its contents.
 		 */
 		focusKey?: unknown;
 		/** Two-way element binding so owners needing the node (focus,
@@ -94,13 +92,6 @@
 
 	/**
 	 * Focus the current row when the panel opens to the KEYBOARD.
-	 *
-	 * It lived in three panels, each re-declaring its own `rootEl` binding and
-	 * its own `$effect`, and the two `$effect` copies had already disagreed about
-	 * how "the current row" is found — `PalettePanel` queried the ATTRIBUTE
-	 * (`[aria-checked="true"]`), `MenuPanel` the CLASS (`.ed-item.is-on`) — in a
-	 * pair whose comments both describe them as the same contract. Two answers to
-	 * one question, in the components a reader would check first.
 	 *
 	 * The shell is where it belongs because the shell is what OWNS the node:
 	 * `element` is already a `$bindable` here, so each caller was declaring a

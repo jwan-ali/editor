@@ -19,34 +19,17 @@
 	 * The single-slot panel dispatcher: one lookup in place of six
 	 * `{#if panel.openMenu === '…'}` arms in `Editor.svelte`.
 	 *
-	 * ## Why it exists
-	 *
-	 * The palette arms had ALREADY been collapsed — `isPaletteMenu` plus the
-	 * shell's `palettes` map replaced four of them — and the five that were left
-	 * were left because each needed different props. They still shared everything
-	 * a reader has to hold at once: which `MenuId` maps to which component, which
-	 * props that component needs, and that every arm re-checks `panel.openMenu`
-	 * rather than trusting a lookup. So adding a panel meant three edits in two
-	 * files, and forgetting the third produced no error — the panel simply never
-	 * opened.
-	 *
 	 * The map below is `satisfies`-checked over a HAND-WRITTEN id union, not over
 	 * `Exclude<MenuId, PaletteId | 'link'>`: a derived union would admit a new
 	 * `MenuId` by not being in it, which is the `Extract`-that-silently-excludes
 	 * shape `panel.svelte.ts` already records a scar from. Here a missing entry is
 	 * a COMPILE error.
 	 *
-	 * The second half of that sentence must NOT claim that "an entry naming a
-	 * component that does not take the props supplied is caught by the
-	 * `PanelProps` signature rather than by reading the component", because it is
-	 * FALSE: `Omit<PanelProps, 'panel' | 'withEditor'>` is `{}`, and excess-property
-	 * checking does not fire against a contextual `{}`. So `FindPanel` was being
-	 * rendered without its `find` prop and threw on first read. The props are now
-	 * typed per component via `ComponentProps` — see `PanelSpec` — and
-	 * `PanelSwitch.test.ts` covers what the type layer cannot, namely a well-typed
-	 * wrong VALUE.
-	 *
-	 * ## What it deliberately does not do
+	 * Each entry's props are typed per component via `ComponentProps` — see
+	 * `panelEntry` below — because `Omit<PanelProps, 'panel' | 'withEditor'>` is
+	 * `{}`, and excess-property checking does not fire against a contextual `{}`.
+	 * `PanelSwitch.test.ts` covers what the type layer cannot, namely a
+	 * well-typed wrong VALUE.
 	 *
 	 * It does not decide WHEN a panel opens — the slot, the triggers and the
 	 * panel hooks do — and it does not hide the one panel that is not a single
@@ -80,59 +63,37 @@
 	 *
 	 * `component` is erased to `Component<PanelProps>` on purpose — the map holds
 	 * four DIFFERENT components with four different prop sets, so there is no one
-	 * component type to check against. The same erasure also erases
-	 * the PROPS: `props: () => Omit<PanelProps, 'panel' | 'withEditor'>` resolves
-	 * to `{}`, and excess-property checking does not fire against a contextual
-	 * `{}`, so returning `{ items, activeKey, label }` from a function typed that
-	 * way produces ZERO diagnostics, which is why this file's own header must not
-	 * claim "an entry naming a component that does not take the props supplied is
-	 * caught by the `PanelProps` signature rather than by reading the component"
+	 * component type to check against. The same erasure also erases the PROPS:
+	 * `props: () => Omit<PanelProps, 'panel' | 'withEditor'>` resolves to `{}`, and
+	 * excess-property checking does not fire against a contextual `{}`.
 	 *
-	 * It cost something real: `FindPanel` declares `find: FindState` and reads it
-	 * throughout (`find.findTotal`, `bind:this={find.findInput}`, `find.stepFind`),
-	 * and `PanelSwitch` was passing `{ readonly, closeFindBar }` — so the find bar
-	 * rendered with `find` undefined and threw on first read. No test referenced
-	 * this component at all, so nothing caught it.
+	 * So each `props` function's RETURN is typed against the component it feeds
+	 * (`Omit<ComponentProps<typeof FindPanel>, 'panel'>`), which puts the check
+	 * where the information is: a renamed prop is TS2561, a missing required prop
+	 * is TS2739, and both fail `pnpm check`. `PanelProps` below is kept for the
+	 * `component` slot, where a single type is all the map can hold.
 	 *
-	 * Type each `props` function's RETURN against the component it
-	 * feeds (`Omit<ComponentProps<typeof FindPanel>, 'panel'>`), which puts the
-	 * check where the information is. A renamed prop is then TS2561, a missing
-	 * required prop is TS2739, and both fail `pnpm check`. `PanelProps` below is
-	 * kept for the `component` slot, where a single type is all the map can hold.
+	 * `withEditor` is DELIBERATELY ABSENT, and the absence is the check. Only
+	 * `MenuPanel` declares it; `FindPanel`, `TableGrid` and `PalettePanel` do
+	 * not. `panelEntry` types its `props` return as
+	 * `Omit<ComponentProps<C>, keyof PanelProps>`, so naming `withEditor` in
+	 * `PanelProps` meant an entry could NOT pass it explicitly; a blanket spread
+	 * was the only route to it, and therefore the only route by which a panel
+	 * could receive a prop its type says it takes.
 	 */
-	//
-	// `withEditor` is DELIBERATELY ABSENT, and the absence is the check. Only
-	// `MenuPanel` declares it; `FindPanel`, `TableGrid` and `PalettePanel` do
-	// not. It used to be part of this type AND spread unconditionally onto
-	// every dispatched component in the template, which meant the type layer
-	// advertised a prop three of the four panels do not accept — and, worse,
-	// bypassed the one guarantee this file exists for. `panelEntry` types its
-	// `props` return as `Omit<ComponentProps<C>, keyof PanelProps>`, so naming
-	// `withEditor` in `PanelProps` meant an entry could NOT pass it explicitly;
-	// the blanket spread was the only route to it, and therefore the only route
-	// by which a panel could receive a prop its type says it takes.
-	//
-	// `MenuPanel`'s two entries now pass it through `panelEntry` like any other
-	// prop, where `C` is known and the `Omit` no longer excludes it.
 	type PanelProps = { panel: PanelState };
 
 	/**
 	 * One entry, with the component and its props factory inferred from the SAME
 	 * `C` — so they cannot describe different components.
 	 *
-	 * The four `X as unknown as Component<PanelProps>` casts this replaces were
-	 * each erasing the link between `component` and `props`. Typing the `props`
-	 * RETURN against its component (the fix this file's header already prescribes)
-	 * checks the FACTORY, but nothing stopped an entry from pairing
-	 * `component: TableGrid` with a factory typed against `FindPanel`: both halves
-	 * were individually well-typed and jointly wrong. `PanelSwitch.test.ts` covers
-	 * "a well-typed wrong VALUE", but the type layer could not, and the casts are
-	 * what made it so.
-	 *
-	 * Passing the component through a generic ties them: `props` is checked
-	 * against `ComponentProps<C>` where `C` is the very component stored beside it,
-	 * so a swap is TS2345 at the `panel(` call rather than a runtime panel missing
-	 * a prop it reads on first render.
+	 * Typing the `props` RETURN against its component checks the FACTORY, but
+	 * nothing stops an entry from pairing `component: TableGrid` with a factory
+	 * typed against `FindPanel`: both halves would be individually well-typed and
+	 * jointly wrong. Passing the component through a generic ties them: `props` is
+	 * checked against `ComponentProps<C>` where `C` is the very component stored
+	 * beside it, so a swap is TS2345 at the `panel(` call rather than a runtime
+	 * panel missing a prop it reads on first render.
 	 *
 	 * `satisfies` below then checks the map as a whole — every `MenuId` that is not
 	 * a palette and not `link` has an entry — which is the invariant the

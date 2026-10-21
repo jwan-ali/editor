@@ -59,11 +59,7 @@ function collectRoveSet(container: HTMLElement | null, selector: string): RoveSe
  * against the same set the roving will act on. Order is only a tie-break:
  * `e.target` first, being the cheaper read and correct whenever it is a member.
  *
- * This replaces `(e.target as Element | null) ?? composedActiveElement()`,
- * whose comment claimed the composed read was the fallback for a host bound at
- * a shadow boundary — where `e.target` is non-null, so the fallback could never
- * run. See the `roving origin across a shadow boundary` block in
- * `roving.test.ts`.
+ * See docs/details/editor-keyboard.md §The origin rule.
  */
 function roveOrigin(set: RoveSet, ...candidates: (Element | null)[]): Element | null {
 	for (const candidate of candidates) {
@@ -179,7 +175,7 @@ export function roveButtonsFromEvent(
  * `inOrNearComposition(view)`, which is why the slash palette is already safe.
  * These are raw DOM listeners, so the module needs its own answer — one, here,
  * rather than a copy per handler (the file's own rule: "a seam its own callers
- * duplicate is not a seam").
+ * duplicate is not a seam"). See docs/details/editor-keyboard.md.
  */
 export function isComposing(e: KeyboardEvent): boolean {
 	return e.isComposing === true;
@@ -217,7 +213,7 @@ export function handleEscape(
  *
  * Extracted rather than reordered at each site because "these two keys always
  * act" is a POLICY, and a policy spelled at three sites is one site away from
- * disagreeing with the other two — which is what happened.
+ * disagreeing with the other two. See docs/details/editor-keyboard.md.
  */
 export function handleDismissKeys(
 	e: KeyboardEvent,
@@ -290,8 +286,8 @@ export const TEXT_FIELD_SELECTOR = 'input, textarea';
  * `plaintext-only`. Exported because `mount-editor.ts` needs the flavor list
  * SEPARATELY from the field list: its own document is contenteditable too, and
  * it exempts that one while still deferring to a foreign editable (another
- * editor's surface, a host field). The list itself is still single-sourced
- * here, which is what the two call sites were hand-copying past. */
+ * editor's surface, a host field). The list itself stays single-sourced here,
+ * which is what the two call sites hand-copying past needed. */
 export const CONTENTEDITABLE_SELECTOR =
 	'[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]';
 
@@ -312,6 +308,9 @@ export function isTypingTarget(t: EventTarget | null): boolean {
 	try {
 		return (t as Element | null)?.closest?.(TYPING_TARGET_SELECTOR) != null;
 	} catch {
+		// `closest` can throw under a partial DOM polyfill. This one fails OPEN,
+		// unlike `isInert` below: a target we cannot read is not a typing target,
+		// so the guard does not suppress the arrows.
 		return false;
 	}
 }
@@ -330,11 +329,10 @@ export const BUBBLE_ROVE_SELECTOR = '.ed-cmb, .ed-linkcard-act, .ed-tbc[tabindex
 /** Rove selector for the bubble's link PREVIEW CARD, which is a different
  * surface from the action row: its first child is the link itself.
  *
- * `BUBBLE_ROVE_SELECTOR` covered `.ed-linkcard-act` but not the `a`, so arrows
- * walked the action buttons and skipped the URL entirely — the one thing the
- * card exists to show, and the "test before applying" affordance. It was
- * reachable by Tab-in alone, and `handleMenuKeys` closes the surface on Tab, so
- * in practice it was not reliably reachable at all.
+ * `BUBBLE_ROVE_SELECTOR` covers `.ed-linkcard-act` but not the `a`, so arrows
+ * walk the action buttons and skip the URL entirely — the one thing the card
+ * exists to show, and the "test before applying" affordance. Tab-in alone
+ * cannot reach it either: `handleMenuKeys` closes the surface on Tab.
  *
  * This is a per-surface selector rather than an addition to
  * `BUBBLE_ROVE_SELECTOR` because that one is shared with the two action
@@ -352,10 +350,7 @@ export const BUBBLE_CARD_ROVE_SELECTOR =
  * ONE predicate, shared by `handleMenuKeys` below, the toolbar's own keydown
  * (`Toolbar.svelte`) and the table grid's (`tableGridKeys`, which needs its own
  * clamped grid math and so cannot call `handleMenuKeys` but must still honour
- * the same key set and the same modifier exemption). All three spelling the pair
- * by hand is the failure this prevents, and they did not agree: this module and
- * the toolbar enumerated the four arrow keys explicitly while the grid listed six
- * keys including `Home`/`End`.
+ * the same key set and the same modifier exemption).
  *
  * Two rules in one predicate, because they are always wanted together: the key
  * must be a roving key, AND it must carry no modifier. A modified navigation
@@ -364,7 +359,7 @@ export const BUBBLE_CARD_ROVE_SELECTOR =
  * must pass through untouched. Note `ArrowUp`/`ArrowDown`/`ArrowLeft`/
  * `ArrowRight` is the form to use, NOT `e.key.startsWith('Arrow')` for the
  * modifier test alone — the prefix form is used below only to keep the key
- * test in one expression.
+ * test in one expression. See docs/details/editor-keyboard.md.
  */
 export function isRovingNavKey(e: KeyboardEvent): boolean {
 	if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
@@ -424,9 +419,7 @@ type MenuKeysOptions = {
 /**
  * The ONE place a key is mapped to a roving direction, so the axis a surface
  * declares and the arrows it consumes cannot drift apart — and so a fourth
- * surface cannot hand-roll the mapping a third time (`Toolbar.svelte` did,
- * with `e.preventDefault()` covering all four arrows regardless of what the
- * roving then did with them).
+ * surface cannot hand-roll the mapping a third time.
  *
  * `null` means "this key is not a roving arrow for that axis" and the caller
  * must NOT consume it — that is the whole point of the return type.
@@ -501,10 +494,7 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	if (dir === null) return false;
 	e.preventDefault();
 	// The origin is whichever candidate is actually one of the collected items —
-	// see `roveOrigin`. `e.target ?? composedActiveElement()` reads as a
-	// composed-read fallback for a host bound at a shadow
-	// boundary; `e.target` is non-null in exactly that case, so the fallback
-	// could never run and every arrow press restarted at the first item.
+	// see `roveOrigin`.
 	roveFocusItems(set, roveOrigin(set, e.target as Element | null, composedActiveElement()), dir);
 	return true;
 }
@@ -520,15 +510,8 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
  * capture, the `BUBBLE_ROVE_SELECTOR`/`arrows: 'both'` pair — so a change to
  * the contract had to land in two files and could land in one.
  *
- * The Escape reclaim lives in the DISMISS arm below and nowhere else. This
- * function used to also carry a second `if (consumed && wasEscape)
- * focusDocument()` after the roving dispatch, which could not run:
- * `handleDismissKeys` returns true for Escape OR Tab, and the arm above returns
- * on either, so reaching the roving dispatch already means the key was neither.
- * `wasEscape` was provably `false` there. It was not a behaviour change to
- * remove it — it was dead code that read as the second of two refocus sites, so
- * a reader auditing where focus goes on Escape had two candidates and one
- * answer.
+ * The Escape reclaim lives in the DISMISS arm below and nowhere else, because
+ * reaching the roving dispatch means the key was neither Escape nor Tab.
  */
 export function handleBubbleKeys(
 	e: KeyboardEvent,
@@ -549,13 +532,6 @@ export function handleBubbleKeys(
 		 * defect (all four arrows consumed, `aria-orientation="horizontal"`
 		 * declared) as the worked example that produced the fix there.
 		 *
-		 * It was HARDCODED to `'both'` here, so both bubbles repeated it: with
-		 * focus inside a `role="toolbar" aria-orientation="horizontal"` pill,
-		 * ArrowUp/ArrowDown were consumed and roved SIDEWAYS along a single-row
-		 * flex row — the inverse of the spatial mapping ARIA expects — and, being
-		 * consumed, took page scrolling away from a keyboard user. That the editor
-		 * sits inside a tall scrollable card is what made it worth fixing.
-		 *
 		 * **Callers should derive it rather than pass it.** `BubbleShell` computes
 		 * it from its own `orientation` prop, so the markup and the handler cannot
 		 * disagree; `Toolbar.svelte` does the same with `TOOLBAR_ARROWS`. A
@@ -566,11 +542,11 @@ export function handleBubbleKeys(
 	}
 ): boolean {
 	// Dismissal FIRST, above the typing guard. The guard is about ARROWS — they
-	// must not be hijacked inside a text field — and it used to sit above this too,
-	// which meant Tab out of the bubble's link form (URL, display text, alt) was
-	// consumed by nothing at all: focus left the `role="dialog"` with no dismiss
-	// and no reclaim, and the blur-close is exempted while the form is open, so
-	// the bubble stayed up describing a selection the user had left.
+	// must not be hijacked inside a text field — and it must stay BELOW the
+	// dismissal keys, or Tab out of the bubble's link form (URL, display text,
+	// alt) is consumed by nothing at all: focus leaves the `role="dialog"` with
+	// no dismiss and no reclaim, and the blur-close is exempted while the form is
+	// open, so the bubble stays up describing a selection the user has left.
 	const wasEscape = e.key === 'Escape';
 	if (handleDismissKeys(e, opts.close, null)) {
 		// Escape reclaims the caret; Tab does not, because the browser is already
@@ -655,15 +631,14 @@ export function bubbleFocusLatch(
  *
  * `bubbleFocusLatch` above is the half with the real logic, and sharing only
  * that half is the split that lets the setting half be written out by hand at
- * each site (`onfocus={() => (bubble.bubbleFocused = true)}`,
- * `onfocus={() => (bubbleFocused = true)}`). A latch with one half shared and
- * one half duplicated is the module's own recurring shape: the copy is the half
- * that cannot fail on its own, so a rename or a rule change reaches one surface
- * and not the other, with nothing to notice.
+ * each site. A latch with one half shared and one half duplicated is the
+ * module's own recurring shape: the copy is the half that cannot fail on its
+ * own, so a rename or a rule change reaches one surface and not the other, with
+ * nothing to notice.
  *
  * It stays this small on purpose. `BubbleShell` takes both halves as CALLBACKS
- * (its own docstring records that the earlier `$bindable` prop was one half in
- * and one half out), so what a caller needs here is a handler, not a value.
+ * (its own docstring records that the setting half and the reading half arrive
+ * by different routes), so what a caller needs here is a handler, not a value.
  *
  * Usage: `onfocus={bubbleFocusIn((v) => (bubble.bubbleFocused = v))}`
  */
@@ -674,10 +649,10 @@ export function bubbleFocusIn(setFocused: (focused: boolean) => void): () => voi
 /**
  * BOTH halves, as the pair a caller actually wants.
  *
- * `bubbleFocusIn` and `bubbleFocusLatch` above were shared as two independent
- * halves, and every bubble then composed them by hand in three lines — so
- * `getContainer` was spelled two ways (a store field vs a component-local
- * `$state`) and nothing stopped a third surface writing the inline
+ * `bubbleFocusIn` and `bubbleFocusLatch` above are two independent halves, and
+ * every bubble composes them by hand in three lines — so `getContainer` gets
+ * spelled two ways (a store field vs a component-local `$state`) and nothing
+ * stops a third surface writing the inline
  * `onfocus={bubbleFocusIn((v) => (bubbleFocused = v))}` that both callers'
  * comments name as the thing this replaced. A seam its callers duplicate is not
  * a seam; this is the composition.

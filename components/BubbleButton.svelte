@@ -4,21 +4,16 @@
 
 	// The `.ed-cmb` toggle button shared by BOTH floating surfaces — the
 	// selection/link/image bubble (`ContextBubble`) and the table handle bubble
-	// (`TableHandles`). It was two snippets whose shared core was verbatim, and
-	// that duplication had already cost the module once: the handle bubble
-	// shipped `aria-pressed` with no `class:is-on` while this button's twin had
-	// it, so the handle bubble's two header toggles announced "pressed" to a
-	// screen reader while rendering pixel-identical to their neighbours. The
-	// state attributes and the icon branch are the part that has to agree, so
-	// they live here once.
+	// (`TableHandles`). The state attributes and the icon branch are the part
+	// that has to agree, so they live here once.
 	//
 	// Deliberately ONLY the button. The two callers differ in their WRAPPER and
 	// that difference is not accidental: `ContextBubble` wraps every button in
 	// `TipWrap` because it can render a disabled action, and `TableHandles`
-	// deliberately does not (it never disables, and `.ed-tbc` is an
-	// `inline-flex` box that would sit between the bubble's flex row and the
-	// button). `editor-chrome.css` states that decision at the `.ed-tbc` rule, so
-	// the wrapper stays with the caller and only the chrome is shared.
+	// deliberately does not (it never disables, and `.ed-tbc` is an `inline-flex`
+	// box that would sit between the bubble's flex row and the button).
+	// `editor-chrome.css` states that decision at the `.ed-tbc` rule, so the
+	// wrapper stays with the caller and only the chrome is shared.
 	let {
 		action,
 		label,
@@ -73,11 +68,11 @@
 		 * cosmetic: `roving.ts`'s `BUBBLE_ROVE_SELECTOR` keys this module's
 		 * arrow-key navigation on `.ed-cmb` / `.ed-linkcard-act` / `.ed-tbc`, so a
 		 * control that needs to be part of that set has to carry the matching
-		 * class. With the class hardcoded, `ContextBubble`'s link-card action
-		 * buttons had to hand-write their whole button (12 lines) rather than use
-		 * this component — and the palette trigger had to STEAL `ed-cmb` to join
-		 * the roving set, so a dropdown trigger was styled as an action button as
-		 * a side effect of being keyboard-reachable.
+		 * class. With the class hardcoded, a link-card action button had to
+		 * hand-write its whole button rather than use this component — and the
+		 * palette trigger had to STEAL `ed-cmb` to join the roving set, so a
+		 * dropdown trigger was styled as an action button as a side effect of
+		 * being keyboard-reachable.
 		 *
 		 * `IconToggle` already takes its class the same way, for the same reason.
 		 */

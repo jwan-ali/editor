@@ -7,20 +7,14 @@ import { createViewportWatch } from './viewport-watch.svelte';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// `createViewportWatch` had NO test file at all, and it owns a real resource:
-// an `AbortController` joining a `window.resize` listener to a
-// `visualViewport` pair, plus a `createRafCoalescer` whose frame has to be
-// released. It was exercised only incidentally, through `ContextBubble` and
-// `TableHandles` — which means its own contract (one snapshot per frame, the
-// coalescer's release ordering, and the two-verb discipline) was unfenced.
+// `createViewportWatch` owns a real resource: an `AbortController` joining a
+// `window.resize` listener to a `visualViewport` pair, plus a
+// `createRafCoalescer` whose frame has to be released. Its contract — one
+// snapshot per frame, the coalescer's release ordering, and the two-verb
+// discipline — is fenced here.
 //
-// Its `readNow()` escape hatch made the gap worse rather than better: zero
-// production callers and zero tests, under a docstring naming `tooltip.svelte.ts`
-// as the consumer that needs it — and that file never imports this module, it
-// calls `getViewport()` directly. An exposed, unfenced seam with a
-// factually-wrong justification is the exact thing this module has been
-// removing (see `find.svelte.ts` on `flushFindTerm`, and
-// `context-menu.svelte.ts` on `refreshContextMenuDeferred`). It is gone.
+// It is reached only through `ContextBubble` and `TableHandles`, which exercise
+// it incidentally rather than as a contract.
 
 function stubViewport(width: number, height: number) {
 	Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
@@ -86,15 +80,14 @@ describe('createViewportWatch', () => {
 	});
 
 	it('destroy releases the frame AND both listeners', async () => {
-		// The leak this seam exists for: a surface that forgets its teardown
-		// leaves a `resize` listener and a `visualViewport` pair live, and they
-		// keep writing state after the component is gone.
+		// The leak this seam exists for: a surface that forgets its teardown leaves
+		// a `resize` listener and a `visualViewport` pair live, and they keep
+		// writing state after the component is gone.
 		//
 		// Asserted by OBSERVATION rather than by spying on `removeEventListener`,
 		// because the listener is registered with `{ signal }` — `abort()` is what
-		// removes it, and a `removeEventListener` spy would see zero calls on a
-		// perfectly correct teardown. The question is "does a later resize still
-		// write?", and that is what a post-destroy dispatch answers.
+		// removes it. The question is "does a later resize still write?", and that
+		// is what a post-destroy dispatch answers.
 		const w = createViewportWatch();
 		try {
 			stubViewport(800, 600);
@@ -126,24 +119,17 @@ describe('createViewportWatch', () => {
 		// The fence that remains after the revert, and it is a SHAPE fence because
 		// that is all the honest options are.
 		//
-		// Moving the subscription into an
-		// `$effect.root` and adding a `flushSync()` to keep "constructed ⇒ subscribed"
-		// true looks equivalent. The `flushSync()` **crashes the app on mount** —
-		// `RangeError: Maximum call stack size exceeded` from `get_adjustments`, on
-		// the KB page — because both surfaces construct this store during RENDER, so
-		// the factory runs inside the effect mounting them and `flushSync` re-enters
-		// the traversal the scheduler is already inside.
+		// Moving the subscription into an `$effect.root` and adding a `flushSync()`
+		// to keep "constructed ⇒ subscribed" true looks equivalent. The
+		// `flushSync()` **crashes the app on mount** — `RangeError: Maximum call
+		// stack size exceeded` — because both surfaces construct this store during
+		// RENDER, so the factory runs inside the effect mounting them and
+		// `flushSync` re-enters the traversal the scheduler is already inside.
 		//
-		// The behavioural fence could not see it. A test that constructs the factory
-		// at TOP LEVEL is never inside a flush, so mutating `flushSync` back in
-		// passed all ten tests; reproducing the crash needs a component tree each
-		// mounting during one flush, which no unit test here can express. Asserting
-		// the SUBSTANCE is possible even though the consequence is not — the two
-		// constructs the file must not contain — and that is strictly better than
-		// the green behavioural fence that was not.
-		//
-		// It cannot stop someone reintroducing the hazard by another route; the
-		// note in `viewport-watch.svelte` is what carries that.
+		// The behavioural fence could not see it: a test that constructs the factory
+		// at TOP LEVEL is never inside a flush. Asserting the SUBSTANCE is
+		// possible even though the consequence is not — and the note in
+		// `viewport-watch.svelte` is what carries the hazard against another route.
 		const source = readFileSync(
 			join(process.cwd(), 'src/lib/editor/state/viewport-watch.svelte.ts'),
 			'utf8'

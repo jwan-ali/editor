@@ -49,33 +49,28 @@
 </script>
 
 <!--
-	Roving arrows/Home/End are NOT handled here, and that is now CORRECT rather
+	Roving arrows/Home/End are NOT handled here, and that is CORRECT rather
 	than merely delegated. This component only ever renders inside PalettePanel's
 	PanelShell, whose keydown is the panel's own `panelKeys` — and
 	`PANEL_ROVE_SELECTOR` already covers `.ed-sw` and `.ed-clear` alongside
 	`.ed-item`. A local handler would run first and the event would still bubble,
 	so every arrow press would move focus twice.
 
-	True while leaving the axis to `PanelShell`'s default was wrong, though: this
-	is a `role="radiogroup"` on a `flex-wrap` row, so it is horizontal by layout,
-	and under the `'vertical'` default ArrowLeft/ArrowRight were neither consumed
-	nor acted on while Up/Down stepped sideways along the strip. The deferral is
-	now paired with `arrows="both"` on the `PanelShell` call, so the axis this
-	comment defers is the axis the surface actually has.
-	Enter/Space activate natively.
+	The deferral is paired with `arrows="both"` on the `PanelShell` call, because
+	`role="radiogroup"` on a `flex-wrap` row is horizontal by layout: under the
+	`'vertical'` default ArrowLeft/ArrowRight were neither consumed nor acted on
+	while Up/Down stepped sideways along the strip. Enter/Space activate natively.
 -->
 <!-- No `tabindex` on the radiogroup: nothing ever focuses the container
      (`focusPanelOnOpen` targets a child swatch, `panelKeys` roves `.ed-sw`/`.ed-clear`),
      and per ARIA a radiogroup's tab stop belongs to the checked radio, which
-     each swatch already provides. The old `tabindex="-1"` was unreachable. -->
+     each swatch already provides. -->
 <div class="ed-pal" role="radiogroup" aria-label={groupLabel}>
-	<!-- `role="none"`, which is what this element is FOR. A radiogroup owns
-	     `radio` (or nested `radiogroup`) elements, and this plain wrapper sat
-	     between the two — browsers resolve it by descending, so the practical
-	     impact was small, but it is the one ARIA-shape hole in the module and
-	     the reason `a11y.test.ts` (which pins roles, names and tip pairings) does
-	     not catch it: the roles themselves were all correct, only their NESTING
-	     was not. No CSS change — the attribute has no box of its own. -->
+	<!-- `role="none"`, which is what this element is FOR: a radiogroup owns
+	     `radio` (or nested `radiogroup`) elements, and a plain wrapper between
+	     the two stops that enumeration. No CSS change — the attribute has no box
+	     of its own. See docs/details/editor-accessibility.md §"`role="none"`
+	     exists for the wrapper between a group and its members". -->
 	<div class="ed-pal-grid" role="none">
 		{#each colors as c, idx (c)}
 			<!-- `colorName` was evaluated twice per swatch per render (once for

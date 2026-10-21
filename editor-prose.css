@@ -3,7 +3,6 @@
    Module 2 of 3, imported via ./editor.css (order: chrome → prose → floating).
    Not scoped. Tokens live in ./tokens.css. */
 
-/* ── Prose area ────────────────────────────────────────── */
 .tiptap-wrap .tiptap {
 	/* The document surface intentionally paints no focus ring: the caret is
 	   the focus indication (standard for rich-text editors), so a 2px outline
@@ -30,11 +29,10 @@
 	color: color-mix(in srgb, var(--ed-authored-color) 90%, #000);
 }
 /* `[data-ed-highlight]`'s ink is set INLINE by the extension (`extensions.ts`), not
-   here. The rule that used to live at this spot could never take effect: an
-   inline `color` beats any stylesheet rule, and that extension is the only
-   producer of the attribute. Keeping it would have been a second, silently-dead
-   home for `--ed-on-tint` — and the module had already deleted a byte-identical
-   no-op at `editor-chrome.css`'s `.ed-imgok` block for the same reason.
+   here. A stylesheet rule at this spot could never take effect: an inline
+   `color` beats any stylesheet rule, and that extension is the only producer
+   of the attribute — so a rule here would be a second, silently-dead home for
+   `--ed-on-tint`.
 
    The inline style carries its own `var(--ed-on-tint, #171717)` fallback because
    `generateHTML()` output also reaches the server DOCX export and any host
@@ -152,7 +150,7 @@
 	font-size: var(--ed-fs-sm);
 }
 
-/* ── Code block language picker (node view) ─────── */
+/* Code block language picker (node view). */
 .tiptap-wrap .tiptap .code-block-node {
 	position: relative;
 }
@@ -162,12 +160,11 @@
 	right: 0.5rem;
 	/* Hidden, and hidden by `opacity` + `pointer-events` ONLY.
 
-	   Three `visibility` declarations were removed from here. Each set the
-	   INITIAL value (`visible`), so none of them did anything, and the
-	   `visibility` entry in the transition could never fire because nothing in
-	   the module or the UA sheet ever sets `visibility: hidden` on this element.
-	   Worse than dead: they read as a visibility MECHANISM, so the next reader
-	   assumed the base withheld the element from AT and from the tab order —
+	   A `visibility` declaration would be dead here: it sets the INITIAL value
+	   (`visible`), and nothing in the module or the UA sheet ever sets
+	   `visibility: hidden` on this element, so the transition could never fire.
+	   Worse than dead, it reads as a visibility MECHANISM, so the next reader
+	   assumes the base withholds the element from AT and from the tab order —
 	   when in fact `opacity: 0` leaves it fully focusable and fully exposed.
 	   `.ed-tip`'s focus handling would be the place that actually needs a
 	   decision here; this is not it. */
@@ -242,12 +239,9 @@
 	font: inherit;
 	/* Tight vertical rhythm for a compact, scrollable language list. `--ed-target`
 	   rather than a bare `1.5rem`: the coarse-pointer arm below re-declares this
-	   height at a LARGER value, and `tokens.css`'s type-scale note records having fixed exactly
-	   this class of duplication on the coarse half — "a bare `1.5rem` in that same
-	   coarse block, where every sibling read `--ed-target-touch` — a restatement of
-	   the desktop value wearing no token". The desktop half was left behind, so the
-	   value still had two homes and a re-skin that moved `--ed-target` would leave
-	   these rows at the old height while every sibling moved with it.
+	   height at a LARGER value, so the value would otherwise have two homes and a
+	   re-skin that moved `--ed-target` would leave these rows at the old height
+	   while every sibling moved with it.
 
 	   (`--ed-target` is the DESKTOP pitch; the coarse arm's larger value is a
 	   different number with no token, which is why only this side is a
@@ -269,12 +263,13 @@
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
-/* No `outline: none` in the group above, where it was inert: the group's only two
-   selectors are `:hover` and `:focus-visible`, the base `.code-lang-opt` sets no
-   outline, and the rule below re-states one — so it was three lines of nothing
-   that read as a focus-suppression the next author would have to reason about.
-   The two sibling ring sites (button.ed-tcell, button.ed-item) never paired
-   their selectors, and this one now matches. */
+/* The ring is stated here, and not in the hover/focus/`is-on` group above:
+   that group's only two selectors are `:hover` and `:focus-visible`, the base
+   `.code-lang-opt` sets no outline, and the rule below re-states one — so a
+   `outline: none` in the group above would be three lines of nothing that read
+   as a focus-suppression the next author would have to reason about. The two
+   sibling ring sites (button.ed-tcell, button.ed-item) never paired their
+   selectors, and this one now matches. */
 .code-lang-opt:focus-visible {
 	outline: var(--ed-ring-outline);
 	outline-offset: -2px;
@@ -287,9 +282,10 @@
 	color: var(--ed-accent-fg);
 }
 /* The SELECTED language gets the accent pair from the group above (hover /
-   focus / is-on), so this only has to reveal the check glyph that marks it —
-   it used to be the selected row's ONLY styling, which meant a screen reader
-   said "current language" and a sighted user saw nothing but a check. */
+   focus / is-on), so this only has to reveal the check glyph that marks it.
+   Without the glyph the selected row would be one a screen reader calls
+   "current language" and a sighted user sees as identical to every other
+   row. */
 .code-lang-opt.is-on .code-lang-ic {
 	visibility: visible;
 }
@@ -311,7 +307,6 @@
 	margin-top: 0;
 }
 
-/* ── Code token colors (highlight.js classes) ────────── */
 /* Fixed GitHub light/dark palettes (not --ed-* tokens) on purpose: code
    colors track the highlight.js GitHub theme, not the host re-skin — a host
    overriding --ed-* must not silently recolor code semantics. */
@@ -424,8 +419,8 @@
 	:is(.hljs-title, .hljs-section, .hljs-function) {
 	color: #d2a8ff;
 }
-/* Merged (were two identical blocks): attr/variable and built_in/type/meta
-   share one amber so a palette tweak cannot half-land. */
+/* One amber for the two token families (attr/variable and built_in/type/meta),
+   so a palette tweak cannot half-land. */
 :is(.dark, [data-ed-theme='dark'])
 	.tiptap-wrap
 	.tiptap
@@ -502,7 +497,6 @@
 	opacity: 0.32;
 }
 
-/* ── Task lists (GFM checkboxes) ───────────────────────── */
 /* Native checkboxes via tiptap v3's TaskItem node view (`li > label >
    input[type='checkbox'] + div`): keyboard-focusable, Space-toggled, and
    carrying an aria-label ("Task item checkbox for …") plus a visually-hidden
@@ -558,7 +552,6 @@
 	opacity: 1;
 }
 
-/* ── Placeholder (empty editor) ────────────────────────── */
 .tiptap-edit .tiptap p.is-editor-empty:first-child::before,
 .tiptap-view .tiptap p.is-editor-empty:first-child::before {
 	content: attr(data-placeholder);
@@ -568,7 +561,6 @@
 	color: var(--ed-muted-fg);
 }
 
-/* ── Find & replace highlights ──────────────────────────── */
 /* Decorations from the FindAndReplace extension; amber = any match,
    deeper = current. Plain rgb first (older webviews), color-mix over the
    dedicated find tokens second — `--ed-amber` is the body TEXT amber, not a
@@ -576,10 +568,10 @@
 
    The plain rgb lines read `--ed-find-rgb`, the CHANNEL triplet of the same
    two theme tokens, so there is no literal here to fall out of step with
-   `--ed-find-match`. They used to be eight hardcoded `rgb(245 158 11 / α)` /
-   `rgb(251 191 36 / α)` pairs — invisible to `placement.test.ts`, whose
-   fallback fence only reads `var(--ed-*, <fallback>)` — so a hue change moved
-   the color-mix line and left the fallback behind it, in precisely the
+   `--ed-find-match` — which is what a bare `rgb(245 158 11 / α)` did, and it
+   was invisible to `placement.test.ts`, whose fallback fence only reads
+   `var(--ed-*, <fallback>)`. Retuning the token moved the `color-mix` line and
+   left the fallback beside it on the previous hue, in precisely the
    color-mix-less webview the fallback exists to serve. */
 .tiptap-wrap .find-and-replace-result {
 	border-radius: var(--ed-radius-xs, 0.125rem);

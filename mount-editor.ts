@@ -128,9 +128,7 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
 		// It still earns a DEV breadcrumb, because the wrong answer is SILENT DATA
 		// LOSS in one direction: `takeImagePayload` returns `!hasTextPayload(data)`,
 		// so a throw reported as "no text" makes a mixed image+text paste look like
-		// images-only and the TEXT is swallowed rather than inserted. That is the
-		// exact failure this function's docstring exists to prevent, and it would be
-		// indistinguishable from a genuine images-only paste with nothing logged.
+		// images-only and the TEXT is swallowed rather than inserted.
 		if (import.meta.env.DEV) {
 			console.warn('Editor: could not read the pasted payload as HTML.', error);
 		}
@@ -142,13 +140,10 @@ function hasTextPayload(data: DataTransfer | null | undefined): boolean {
  * "did I handle this" question.
  *
  * The clipboard contract for BOTH `handlePaste` and `handleDrop`, which are
- * otherwise ten-line twins differing only in which `DataTransfer` property
- * they read and whether a within-document move short-circuits. They were two
- * hand-copies of the mixed-payload rule — queue the upload, but return `false`
- * so the text still inserts — and a fix to one side would have been silent data
- * loss in one direction only: a screenshot pasted with text would swallow the
- * text while a drag of the same payload would not, with no error, no log, and
- * a shared assertion that passes either way.
+ * otherwise ten-line twins differing only in which `DataTransfer` property they
+ * read and whether a within-document move short-circuits. Two hand-copies of
+ * the mixed-payload rule meant a fix to one side would be silent data loss in
+ * one direction only.
  *
  * Returns true when this call consumed the event (images only), false when the
  * default paste/drop should run — no images, or a mixed payload. */
@@ -173,12 +168,9 @@ function reportContentError(message: string, onError?: (message: string) => void
 
 /** The ONE host-facing sentence for "the stored document is not a ProseMirror
  * doc" — hosts render it VERBATIM (see `HostProps.onContentError`), so it is a
- * user-facing string and not a diagnostic, which makes it the module's most
- * drift-prone literal: two hand-copies of it sat ~200 lines apart here (one on
- * the `setContent` path, one on the `new Editor()` path), and a host keying a
- * "this page is broken" UI off the text would have split into two branches on
- * nothing but which of the two tiptap code paths happened to reject the
- * content. One builder, so the two call sites cannot word it differently.
+ * user-facing string and not a diagnostic, and the module's most drift-prone
+ * literal. One builder, so the two tiptap code paths that can reject stored
+ * content cannot word it differently.
  *
  * The SUBJECT is the stored document on both paths, deliberately, and the
  * function takes no argument: the content being rejected at `new Editor()` time
@@ -247,8 +239,7 @@ function parseJsonContent(json: string, onError?: (message: string) => void): JS
 	// `setJSON` both land here — and it is the only place a clamp can land
 	// before the first render. Clamping rather than rejecting on purpose: an
 	// absurd span on one cell costs that cell its span, and rejecting would throw
-	// away every other paragraph of the page. The walk above is the rejection; this
-	// is the repair.
+	// away every other paragraph of the page.
 	clampTableSpans(parsed);
 	return parsed as JSONContent;
 }
@@ -290,23 +281,18 @@ function safeSetContent(editor: Editor, json: string, onError?: (message: string
  * and the ContextMenu key) plus the selection fallback. It reads the COMPOSED
  * target, not `event.target`: inside a shadow root the raw target is
  * retargeted to the shadow HOST, so `closest(...)` never matched and the whole
- * tiptap click path is inert in that topology. `hover.ts` is on
- * `composedElementFromEvent` for exactly this, so reading raw `event.target`
- * in these three is a divergence visible inside one file.
+ * tiptap click path is inert in that topology.
  *
  * `scoped` says whether to require the target to sit inside this editor's
  * container. It must be set for a listener bound to `document`/`window` (the
  * ContextMenu key in readonly), whose target can be anywhere on the page; it
  * is redundant for the two tiptap `editorProps` handlers, which only ever fire
- * for events inside the view — checking containment on one of them
- * and not the other buys nothing, and neither needs it.
+ * for events inside the view.
  *
  * `requirePressSection` is the config gate, and it is deliberately OFF for the
  * keyboard path: a section a host restricted to `hover`/`click` is still
  * reachable via the ContextMenu key, and a bubble reachable only by hovering
- * would leave a keyboard user with no route to it at all. A `'selection'`
- * section resolves to no target here (there is no `a`/`img` under the press),
- * so the table/selection fallbacks downstream still run.
+ * would leave a keyboard user with no route to it at all.
  */
 function pressBubbleTarget(
 	event: Event,
@@ -318,20 +304,16 @@ function pressBubbleTarget(
 	 * ContextMenu key does, because it has to check `menus.enabled` itself before
 	 * it is willing to swallow the browser's own menu with `preventDefault()`.
 	 *
-	 * It exists because that caller used to let this function re-read the getter,
-	 * so the key passed the `enabled` gate on one config and was then gated against
-	 * another. "Both reads are synchronous today so a swap cannot interleave" was
-	 * the justification, and it is the wrong shape: the hazard is not a race but
-	 * a DISAGREEMENT, and the natural Svelte implementation of a computed config —
-	 * `getMenus: () => menus` over a `$derived` — is exactly the case where they
-	 * would disagree. A seam its own callers re-read is not a seam.
+	 * It exists because the hazard is not a race but a DISAGREEMENT: the natural
+	 * Svelte implementation of a computed config — `getMenus: () => menus` over a
+	 * `$derived` — is exactly the case where two reads would differ. A seam its
+	 * own callers re-read is not a seam.
 	 */
 	menusConfig?: EditorMenusConfig
 ): BubbleTarget | null {
 	// `enabled` belongs here rather than at each caller: all three press paths
-	// want it, and the touch path lost its own copy when the resolution was
-	// extracted — a disabled config would still have opened a bubble on tap.
-	// ONE read when the caller has none, and the two decisions both read THAT.
+	// want it. ONE read when the caller has none, and the two decisions both read
+	// THAT.
 	const menus = menusConfig ?? deps.getMenus();
 	if (!menus.enabled) return null;
 	const target = resolveBubbleTarget(
@@ -367,9 +349,8 @@ function buildEditorOptions(
 		// EMPTY `aria-label` contributes nothing AND suppresses the name the
 		// content would otherwise supply, so a host that passes `ariaLabel=""`
 		// (legal per `types.ts` — it is an optional string) got a surface with no
-		// accessible name at all. The `ariaLabelledby` arm already collapsed
-		// "absent" to the literal; the two halves now agree, so the empty string
-		// takes the same route.
+		// accessible name at all. The `ariaLabelledby` arm collapses "absent" to
+		// the same literal, so the empty string takes the same route.
 		'aria-label': deps.ariaLabelledby || !deps.ariaLabel ? 'Rich text editor' : deps.ariaLabel
 	};
 	if (deps.ariaLabelledby) editorAttributes['aria-labelledby'] = deps.ariaLabelledby;
@@ -383,17 +364,14 @@ function buildEditorOptions(
 	// edits (the exact outcome `openOnClick: 'whenNotEditable'` prevents).
 	// Set on the pointerup that opens the bubble, consumed by the click.
 	//
-	// **The slot is cleared by a NEW GESTURE, never by a timer.** An earlier
-	// shape reset it from a `queueMicrotask` in the `pointerup` listener, on
-	// the reasoning that a microtask is "soon enough". It is not: HTML
-	// performs a microtask checkpoint whenever the JS stack empties after a
-	// listener callback returns, and the compatibility `click` is a SEPARATE
-	// dispatch, so the reset always ran BEFORE `handleClick` and the guard was
-	// dead in every browser — the tap followed the link, which is the exact
-	// outcome the comment above claims to prevent. A `pointerdown` is the one
-	// signal that is (a) guaranteed to precede the click it invalidates and
-	// (b) independent of whether the browser puts the two dispatches in one
-	// task or two, which is not specified.
+	// **The slot is cleared by a NEW GESTURE, never by a timer.** A microtask
+	// reset is not "soon enough": HTML performs a microtask checkpoint whenever
+	// the JS stack empties after a listener callback returns, and the
+	// compatibility `click` is a SEPARATE dispatch, so the reset always ran
+	// BEFORE `handleClick` and the guard was dead in every browser. A
+	// `pointerdown` is the one signal that is (a) guaranteed to precede the
+	// click it invalidates and (b) independent of whether the browser puts the
+	// two dispatches in one task or two, which is not specified.
 	let touchBubbleEl: HTMLElement | null = null;
 	return {
 		element: containerEl,
@@ -502,14 +480,13 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		editor = new Editor(editorOptions);
 	} catch (error) {
 		if (!isContentValidationError(error)) {
-			// NO log here, and its removal is the point. `wireEditorInstance`
-			// rethrows, `Editor.svelte`'s `.catch` catches it and reports
-			// "failed to load the editor bundle" — so one constructor failure used
-			// to print TWO differently-worded lines at HTTP-console level, with no
-			// de-duplication. `state/defer.ts` names the shape it forbids ("a
-			// SECOND report of a thing that was reported") and gives the reason: a
-			// failed mount renders the `role="alert"` Retry row, so the console
-			// already has one.
+			// NO log here. `wireEditorInstance` rethrows, `Editor.svelte`'s
+			// `.catch` catches it and reports "failed to load the editor bundle"
+			// — so a log here would print a SECOND differently-worded line at
+			// HTTP-console level, with no de-duplication. `state/defer.ts` names
+			// the shape it forbids ("a SECOND report of a thing that was
+			// reported") and gives the reason: a failed mount renders the
+			// `role="alert"` Retry row, so the console already has one.
 			throw error;
 		}
 		// Same reasoning as the constructor-time `setContent` failure below:
@@ -525,17 +502,14 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		// What the guard does NOT do is release anything, and it should not be
 		// read as doing so: the first constructor may already have appended its
 		// ProseMirror view to the container before it threw, and there is no handle
-		// to it here — the assignment never completed. That leftover is a property
-		// of the throw, not of the retry, and it is equally present when the retry
-		// succeeds.
+		// to it here — the assignment never completed.
 		try {
 			editor = new Editor({ ...editorOptions, content: emptyDoc() });
 		} catch (retryError) {
 			// Two reports, and both are wanted here: this throw REJECTS
 			// `wireEditorInstance`, so the caller logs it, and this is the more
 			// specific description of a fault that caller's generic sentence cannot
-			// carry. They are different faults, not one fault seen twice — the
-			// constructor arm above is the case that was one fault seen twice.
+			// carry. They are different faults, not one fault seen twice.
 			reportDegradation('failed to render the empty fallback document.', retryError);
 			throw retryError;
 		}
@@ -552,7 +526,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		// Best-effort — a host with a frozen or proxied `view.dom` loses the
 		// stamp, not the editor. Which is why the READ below fails CLOSED:
 		// `ownerStamped` is what makes "the attribute is absent" mean "not mine"
-		// rather than "anyone's". See the portal bridge.
+		// rather than "anyone's".
 		if (import.meta.env.DEV) {
 			console.warn('Editor: could not stamp the editor owner attribute.', error);
 		}
@@ -562,9 +536,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// keyboard-focusable when non-editable (Space toggles-then-reverts — a
 	// confusing flash with no state change). Disable them instead: out of
 	// tab order, announced dimmed, no flash. Content can arrive later via
-	// programmatic setJSON, so a childList observer covers replacements;
-	// edit mode never installs it. containerEl is defined here (the
-	// !containerEl early-return above guards it).
+	// programmatic setJSON, so a childList observer covers replacements; edit
+	// mode never installs it. containerEl is defined here (the !containerEl
+	// early-return above guards it).
 	let taskObserver: MutationObserver | null = null;
 	if (readonly && typeof MutationObserver !== 'undefined' && containerEl) {
 		const mountRoot: HTMLDivElement = containerEl;
@@ -609,9 +583,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// two frames (two coordsAtPos + mark-probe passes) per keystroke. Uses the
 	// module's `createRafCoalescer` like every other per-frame site; hand-rolling
 	// the same pending-flag + cancel pair here is what it exists to prevent. The
-	// states' own
-	// `*Deferred` helpers stay for rewiring (see internals); the mount path
-	// coalesces here so both reads land in the same frame.
+	// states' own `*Deferred` helpers stay for rewiring (see internals); the mount
+	// path coalesces here so both reads land in the same frame.
 	const refreshCoalescer = createRafCoalescer();
 	function scheduleUiRefresh() {
 		refreshCoalescer.schedule(() => {
@@ -671,7 +644,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	 * page-wide before the target is resolved). So the recovery is not free: the
 	 * user gets no browser menu at all, and the only trace is a null return in a
 	 * function whose other null answer — "the caret is on ordinary text" — is
-	 * entirely normal. Without a breadcrumb those two are indistinguishable.
+	 * entirely normal.
 	 */
 	function contextTargetAtSelection(ed: Editor): BubbleTarget | null {
 		try {
@@ -702,13 +675,10 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	 * ONE local, and all five sites below call it rather than re-deriving the
 	 * two lines. A seam its own callers duplicate is not a seam.
 	 *
-	 * It takes the RESOLVED TARGET rather than the event, which is the half that
-	 * was duplicated: three of the five call sites already had the composed
-	 * element in hand (the Ctrl+F arm needs it for the foreign-contenteditable
-	 * check two lines later, the ContextMenu arm for `pressBubbleTarget`), and
-	 * each was re-walking `composedElementFromEvent` — a `composedPath()` walk —
-	 * to ask this question a second time. Two of the five still pass the event's
-	 * target directly, since they have nothing else to hand it.
+	 * It takes the RESOLVED TARGET rather than the event: three of the five call
+	 * sites already had the composed element in hand, and each was re-walking
+	 * `composedElementFromEvent` — a `composedPath()` walk — to ask this
+	 * question a second time.
 	 */
 	function inTextField(target: Element | null | undefined): boolean {
 		return Boolean(target?.closest?.(TEXT_FIELD_SELECTOR));
@@ -744,24 +714,18 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		if (isComposing(e)) return;
 		// `e.shiftKey` on the `F10` half, because `Shift+F10` is the
 		// Windows/Linux convention for this menu and is what a keyboard user on
-		// those platforms actually presses. The bare-`F10` test excluded it only
-		// because it never looked at the modifier — not because the binding was
-		// deliberately narrow. The dedicated `ContextMenu` key covers macOS and
-		// the numeric keypad's contextual-menu key on Windows, which is a
-		// different key with a different `key` value.
+		// those platforms actually presses. The dedicated `ContextMenu` key
+		// covers macOS and the numeric keypad's contextual-menu key on Windows,
+		// which is a different key with a different `key` value.
 		const contextKey =
 			e.key === 'ContextMenu' || (e.key === 'F10' && (e.shiftKey || e.location === 3));
 		if (contextKey) {
 			// ONE read, and the decision made against THAT. `getMenus` is a live
 			// swappable getter (`types.ts` documents the swap as taking effect
 			// without a remount), and `pressBubbleTarget` reads it again for its
-			// own `enabled` gate — so this call used to pass the gate on one config
-			// and then be gated against another. `pressBubbleTarget`'s docstring
-			// names this exact split as the hazard it exists to prevent and fixes
-			// it INTERNALLY; the caller kept the second read, which made the stated
-			// invariant false as written. Both reads are synchronous today so a
-			// prop swap cannot interleave — the fix is that the invariant is then
-			// true, not merely unobservable.
+			// own `enabled` gate — so the decision here and the gate there must be
+			// made against the same config. `pressBubbleTarget`'s docstring names
+			// this exact split as the hazard it exists to prevent.
 			const menus = deps.getMenus();
 			if (!menus.enabled) return;
 			const target = composedElementFromEvent(e);
@@ -774,10 +738,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// so the `?? contextTargetAtSelection(editor)` fallback read the
 			// editor's ABANDONED caret and opened its bubble in the middle of
 			// the document, while `preventDefault()` below ate the native
-			// context menu page-wide for a press that had nothing to do with
-			// this editor. Chrome is only chrome when it is not ours; in edit
-			// mode the listener is the wrapper, so everything that reaches here
-			// IS ours and this is the inert no-op it looks like.
+			// context menu page-wide. Chrome is only chrome when it is not ours;
+			// in edit mode the listener is the wrapper, so everything that
+			// reaches here IS ours and this is the inert no-op it looks like.
 			if (readonly && target && !containerEl?.contains(target)) return;
 			const editable = target?.closest?.(CONTENTEDITABLE_SELECTOR);
 			if (editable && !containerEl?.contains(editable)) return;
@@ -795,8 +758,6 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// `focusContextMenu`. The bubble's own guards already bail in those
 			// cases, and there is no status row to put a focus failure into — the
 			// cost of logging would be a console line on every teardown race.
-			// (The bubble-open paths here are already `preventDefault`ed, so the
-			// fallback state is the caret, which the keydown came from.)
 			fireAndForget(bubble.focusContextMenu());
 			return;
 		}
@@ -812,8 +773,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// without it `Alt+Shift+T` typed into the find input opened the table
 			// bubble mid-query. (The editor's own document is intentionally NOT
 			// exempt here — unlike Ctrl+F, this branch has no document-side
-			// handling to defer to, and typing in the document is not a reason to
-			// swallow a shortcut that a host page may also bind.)
+			// handling to defer to.)
 			if (inTextField(composedElementFromEvent(e))) return;
 			if (bubble.openTableMenu()) {
 				e.preventDefault();
@@ -830,14 +790,14 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// so the document handler must not double-close or fight focus.
 			if (e.defaultPrevented) return;
 			// Scoped in readonly, because THIS listener is on `document` there
-			// (the `keydownTarget` arm below) and so the key can arrive from anywhere
-			// on the page. The ContextMenu branch guards with the same
+			// (the `keydownTarget` arm below) and so the key can arrive from
+			// anywhere on the page. The ContextMenu branch guards with the same
 			// `!containerEl?.contains(target)` test, and Ctrl+F with its own
-			// two-arbitration block; Escape had neither, so a knowledge-base page's
-			// own `<dialog>`, filter input or header link had its Escape silently
-			// tear down this editor's find bar, link bubble and panel slot. In EDIT
-			// mode the listener is the wrapper, so everything that reaches here IS
-			// ours and this is the inert no-op it looks like.
+			// two-arbitration block; Escape had neither, so a knowledge-base
+			// page's own `<dialog>`, filter input or header link had its Escape
+			// silently tear down this editor's find bar, link bubble and panel
+			// slot. In EDIT mode the listener is the wrapper, so everything that
+			// reaches here IS ours and this is the inert no-op it looks like.
 			if (readonly) {
 				const t = composedElementFromEvent(e);
 				if (t && !containerEl?.contains(t)) return;
@@ -852,10 +812,9 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		// their native behavior.
 		if (isModCombo(e, 'f')) {
 			// Never hijack browser find from another input: form fields and
-			// foreign contenteditables keep their native find. The editor's
-			// own document is exempt — it is contenteditable too, and matching
-			// it here made Ctrl+F unreachable with the caret in the text
-			// (edit mode binds on the wrapper that contains the editor). That
+			// foreign contenteditables keep their native find. The editor's own
+			// document is exempt — it is contenteditable too, and matching it
+			// here made Ctrl+F unreachable with the caret in the text. That
 			// exemption is why the second check below exists rather than a call
 			// to `isTypingTarget`; the selector lists themselves are shared with
 			// it (see roving.ts) so the FLAVORS cannot drift.
@@ -874,8 +833,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// cannot throw, and its body did the OPPOSITE of the two guarded lines
 			// above it: those only claim ownership for a chrome press
 			// (`!otherWrap`), while the catch claimed it unconditionally, so the one
-			// input that could not happen was
-			// also the one that would have let two editors both own the key.
+			// input that could not happen was also the one that would have let two
+			// editors both own the key.
 			if (readonly) {
 				const otherWrap = closestEditorWrap(t);
 				if (otherWrap && wrapEl && otherWrap !== wrapEl) return;
@@ -895,15 +854,14 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		? document
 		: ((wrapEl ?? containerEl) as HTMLDivElement);
 	// ONE `AbortController` for the four global listeners below, aborted by
-	// `teardown`. The hand-mirrored version was the one place in the module where
-	// the two halves had to repeat an option verbatim: `pointerdown`/`focusin` on
-	// `document` and the portal `keydown` are all capture-phase, so `true` had to
-	// appear in the add AND in the remove for each — and `rememberReadonlyOwner` is
-	// a `let` that is only assigned inside an `if (readonly)`, so the removal block
-	// had to re-narrow it to null before touching the document. A signal makes the
-	// two halves the same statement and drops the narrowing to a `if (readonly)`
-	// that only owns the `lastReadonlyEditor` bookkeeping, which is real state and
-	// still needs it.
+	// `teardown`. A hand-written add/remove pair has to repeat an option
+	// verbatim: `pointerdown`/`focusin` on `document` and the portal `keydown`
+	// are all capture-phase, so `true` appears in the add AND in the remove for
+	// each — and `rememberReadonlyOwner` is a `let` that is only assigned inside
+	// an `if (readonly)`, so the removal block has to re-narrow it to null
+	// before touching the document. A signal makes the two halves the same
+	// statement and drops the narrowing to a `if (readonly)` that only owns the
+	// `lastReadonlyEditor` bookkeeping, which is real state and still needs it.
 	const listeners = new AbortController();
 	keydownTarget.addEventListener('keydown', editorKeydown as EventListener, {
 		signal: listeners.signal
@@ -953,15 +911,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// point. The stamp is best-effort (`ownerStamped`), so "the attribute is
 			// absent" is a reachable state with two very different meanings: this
 			// editor never stamped (the attribute is missing because nothing wrote
-			// it) or SOME OTHER editor stamped and the value did not survive. Under
-			// the old `if (owner && owner !== editorOwnerId) return`, an absent
-			// attribute let EVERY mounted editor's bridge claim Ctrl+F from that
-			// menu — so two editors on one page both opened a find bar, which is a
-			// cross-instance misfire rather than the lost `preventDefault` a
-			// fail-open fallback would have cost.
+			// it) or SOME OTHER editor stamped and the value did not survive.
+			// Failing open would let every mounted editor's bridge claim Ctrl+F
+			// from that menu, so two editors on one page both opened a find bar.
 			//
-			// The cost of failing closed here is the mirror image and much cheaper: an
-			// editor that could not stamp simply does not bridge Ctrl+F out of a
+			// The cost of failing closed here is the mirror image and much cheaper:
+			// an editor that could not stamp simply does not bridge Ctrl+F out of a
 			// portalled menu. The user gets the browser's own find, and nothing
 			// happens twice.
 			if (owner !== editorOwnerId) return;

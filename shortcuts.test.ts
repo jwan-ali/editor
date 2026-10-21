@@ -4,60 +4,22 @@
 /**
  * The toolbar's ADVERTISED shortcuts must be the editor's REAL ones.
  *
- * ## Why this fence exists
- *
  * `Toolbar.svelte` carries one `SHORTCUTS` record, and both halves a button
  * shows come from a single row: the `kbd` chip in its tooltip AND the
- * `aria-keyshortcuts` value a screen reader announces. That pairing is why the
- * record exists — it replaced a `KEYS` record plus a parallel `K` of getters,
- * passed as two positional arguments at fourteen call sites, so renaming a key
- * in one was silent and the button showed the wrong `kbd` next to a wrong
- * `aria-keyshortcuts`.
+ * `aria-keyshortcuts` value a screen reader announces. The module's rule about
+ * that record — "a row may carry `keys` only once the keymap actually registers
+ * it" — is mostly a claim about somebody ELSE's code: ten of the fifteen rows
+ * are `@tiptap/starter-kit` defaults this module does not own, so a StarterKit
+ * bump turns an announced binding into a lie with no test failing.
  *
- * The record is not the question. The question is the rule the module states
- * about it, in two places:
+ * So this fence presses the key on a REAL editor and asserts the DOCUMENT
+ * changed the way the button is labelled, and it IMPORTS `SHORTCUTS` rather
+ * than retyping it — a fence handed its own copy would assert against a
+ * literal the test itself typed.
  *
- *   - `Toolbar.svelte`: "a row may carry `keys` only once the keymap actually
- *     registers it."
- *   - `state/toolbar.svelte.ts`: the same sentence, with the reason in
- *     concrete terms — "tiptap ships no binding for `toggleTaskList`, so
- *     without this the toolbar's shortcut label would promise a key that does
- *     nothing."
- *
- * And then the module adds a keymap (`extensions.ts#taskListKeymap`) to fix
- * exactly that symptom. Right fix, and the rule stayed unfenced: nothing checked
- * it before or after.
- *
- * That is worth more than a normal unfenced rule, because the rule is mostly a
- * claim about somebody else's code. Of the fifteen rows, three are bound in
- * `mount-editor.ts` and two in `extensions.ts`. The other TEN are
- * `@tiptap/starter-kit` defaults this module does not own — undo, redo, bold,
- * italic, strike, code, blockquote, code block, bullet list, ordered list. A
- * StarterKit major bump, or a host that `disable()`s one of those marks,
- * silently turns an announced binding into a lie with no test failing. That is
- * the species of drift `defer.test.ts` fences `clearTimeout` outside its helper
- * for: a "we always call it correctly" convention is not a contract.
- *
- * ## Why it presses keys rather than reading a keymap
- *
- * The first version of this fence read the registered keymap out of
- * `editor.extensionManager.plugins[i].keymap.getHandler(key)`. It does not
- * work: no plugin in the assembled set exposes a `keymap` key at its top level,
- * so the loop registered nothing and only the "non-empty keymap" floor stood
- * between a green suite and a fence that had stopped reading. Replaced with
- * something that cannot have that failure mode.
- *
- * What is here presses the key on a REAL editor and asserts the DOCUMENT
- * changed in the way the button is labelled. That needs no private API, and it
- * catches more: a StarterKit bump that rebinds `Mod-b`, drops `Mod-Shift-b`, or
- * renames `toggleStrike` changes what this test observes, and the toolbar's
- * announcement stops matching the editor's behaviour at the same moment.
- *
- * The `SHORTCUTS` record is IMPORTED from `Toolbar.svelte`'s module script
- * rather than retyped. A fence handed its own copy would assert against a
- * literal the test itself typed, so renaming a row would leave the test green
- * and the button announcing the old binding — the same "a claim nothing
- * checks" shape, one layer in.
+ * See docs/details/editor-keyboard.md §The advertised shortcuts are a claim
+ * about somebody else's code, and docs/details/editor-testing.md §The textual
+ * fences, and the shape they share.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -69,14 +31,9 @@ import { SHORTCUTS } from './components/Toolbar.svelte';
 type KeyList = readonly string[];
 
 /**
- * The record widened to a string-keyed view.
- *
- * `SHORTCUTS` is a `as const` object literal, and reading it out of a `.svelte`
- * module script gives this file the literal VALUE types but not the literal KEY
- * types — so `SHORTCUTS[id]` with an `id: string` is an error, and widening the
- * parameter to `ShortcutId` instead is a lie about what the compiler checked.
- * A record view is the honest shape: the ids still come from the table, and the
- * canonical list below is what pins them.
+ * The record widened to a string-keyed view: reading `SHORTCUTS` out of a
+ * `.svelte` module script gives this file the literal VALUE types but not the
+ * literal KEY types, so `SHORTCUTS[id]` with an `id: string` is an error.
  */
 const SHORTCUT_ROWS = SHORTCUTS as Readonly<Record<string, KeyList>>;
 type ShortcutId = keyof typeof SHORTCUT_ROWS;
@@ -84,36 +41,24 @@ type ShortcutId = keyof typeof SHORTCUT_ROWS;
 /**
  * One row → the `KeyboardEvent` a real browser sends for it.
  *
- * ## `keyCode` is load-bearing, and dropping it is how this fence first failed
+ * `keyCode` is load-bearing: `prosemirror-keymap` matches against a table keyed
+ * by `normalizeKeyName(binding)` without lowercasing, so a real `Ctrl+Shift+S`
+ * (`key: 'S'`, `keyCode: 83`) reaches the binding only through the keyCode
+ * fallback path. A synthetic event with no `keyCode` cannot take it, so the
+ * instrument would report a working binding as dead.
  *
- * `prosemirror-keymap` matches `modifiers(event.key, event)` against a table
- * keyed by `normalizeKeyName(binding)` — and neither lowercases. So a real
- * `Ctrl+Shift+S` (which a browser reports as `key: 'S'`, `keyCode: 83`) does NOT
- * match the normalised `Mod-Shift-s` on the direct path. It matches on the
- * THIRD path, the one its source calls a keyCode fallback for "#668, #1060,
- * #1529": `base[event.keyCode]` yields the lowercase base name, and the shifted
- * lookup then succeeds. A synthetic event with no `keyCode` cannot take that
- * path, so a fence that dispatched only `key` reported a working binding as
- * dead — the instrument disagreeing with the product.
- *
- * So every case below is spelled the way a browser spells it, `key` and
- * `keyCode` together: `Shift+8` is `key: '*', keyCode: 56`, and `-` is
- * `keyCode: 189` (not its char code 45). That is also why the shift rows are
- * checked with the SHIFTED `key` rather than the row's own capital letter — a
- * row saying `['Shift','S']` means "Ctrl+Shift+S", and a synthetic `'s'` with
+ * So every case below is spelled the way a browser spells it, `key` and `keyCode`
+ * together: `Shift+8` is `key: '*', keyCode: 56`, and `-` is `keyCode: 189` (not
+ * its char code 45). The shift rows are checked with the SHIFTED `key` — a row
+ * saying `['Shift','S']` means "Ctrl+Shift+S", and a synthetic `'s'` with
  * `shiftKey` is a combination no keyboard produces.
  */
 /**
- * The init a row produces.
- *
- * `keyCode` is a LEGACY property and is deliberately not in
- * `KeyboardEventInit`, so the shape is spelled here and the `KeyboardEvent`
- * construction casts once. The alternative — reaching for `code`, which IS in
- * the init — is the mistake the first run of this fence made: `code` is the
- * physical-key string (`"KeyS"`), so passing a number there stringifies it and
- * leaves `keyCode` at 0, which puts the binding back on the path that needs it.
- * A fence's instrument failing for a reason that looks exactly like a product
- * bug is the reason the instrument gets its own cases.
+ * The init a row produces. `keyCode` is a LEGACY property and is deliberately
+ * not in `KeyboardEventInit`, so the shape is spelled here and the
+ * `KeyboardEvent` construction casts once. Reaching for `code` instead (which
+ * IS in the init) is the mistake to avoid: it is the physical-key string
+ * (`"KeyS"`), so passing a number there stringifies it and leaves `keyCode` at 0.
  */
 type RowKeyEvent = {
 	key: string;
@@ -131,12 +76,10 @@ function keyEventFor(keys: KeyList): RowKeyEvent {
 		// `Mod` is tiptap's platform-abstract modifier and this runs in jsdom,
 		// where `navigator.platform` is not Apple — so `Mod` is `Control`.
 		//
-		// `key` is the CHARACTER the keyboard produces, which is what a real
-		// event carries: Shift+S is `S`, and Shift+8 is `*` — not the `8` on the
-		// key. It matters because the row's own spelling is the unshifted
-		// character, and prosemirror-keymap reaches these bindings only through
-		// the `keyCode` path described above, so a `key` the keyboard cannot
-		// produce would test something no user can do.
+		// `key` is the CHARACTER the keyboard produces: Shift+S is `S`, and
+		// Shift+8 is `*` — not the `8` on the key. The row's own spelling is the
+		// unshifted character, so a `key` the keyboard cannot produce would test
+		// something no user can do.
 		key: shift ? (SHIFTED[bare] ?? bare) : bare.toLowerCase(),
 		keyCode: KEY_CODES[bare],
 		ctrlKey: true,
@@ -145,9 +88,8 @@ function keyEventFor(keys: KeyList): RowKeyEvent {
 	};
 }
 
-/** The US-layout glyphs a shift turns each row key into. A browser fact, not a
- * module claim — the alternative is a `key` no keyboard produces, which is how
- * the first run of this fence reported working shift bindings as dead. */
+/** The US-layout glyphs a shift turns each row key into — a browser fact, not a
+ * module claim. */
 const SHIFTED: Record<string, string> = {
 	'8': '*',
 	'7': '&',
@@ -269,9 +211,8 @@ describe('every advertised binding actually does something', () => {
 	 * `isActive` answers "is the CARET in this", which is the right question for
 	 * a mark and the wrong one for a block action: pressing the divider with a
 	 * whole-document selection inserts the rule and leaves the caret in the
-	 * trailing paragraph, so `isActive('horizontalRule')` is false on a press
-	 * that plainly worked. Node types describe the DOCUMENT, which is what these
-	 * rows actually change. */
+	 * trailing paragraph. Node types describe the DOCUMENT, which is what these
+	 * rows change. */
 	function nodeTypes(): Set<string> {
 		const found = new Set<string>();
 		type JsonNode = { type?: string; content?: JsonNode[] };
@@ -285,11 +226,10 @@ describe('every advertised binding actually does something', () => {
 
 	/** A fresh document with a CARET inside its single paragraph.
 	 *
-	 * A whole-document selection was the first choice and it is wrong for a block
-	 * toggle: pressing blockquote with the whole document selected wraps it, and
-	 * pressing again does not come back clean — the second press re-wraps rather
-	 * than unwrapping, so an on/off assertion fails on a binding that works. A
-	 * caret is also what a user actually has when they press a block shortcut. */
+	 * A whole-document selection is wrong for a block toggle: pressing blockquote
+	 * with the whole document selected wraps it, and pressing again re-wraps
+	 * rather than unwrapping, so an on/off assertion fails on a binding that
+	 * works. A caret is also what a user actually has. */
 	function caret() {
 		editor.commands.setContent('<p>hello world</p>');
 		editor.commands.setTextSelection(3);
@@ -299,12 +239,10 @@ describe('every advertised binding actually does something', () => {
 	 * exactly as it started. The identity check is the strong half: a binding that
 	 * applied once and never undid would pass an `isActive` pair.
 	 *
-	 * `select` is the selection to press against, and it is a parameter because
-	 * the two kinds genuinely differ: a MARK needs a range to apply to or
-	 * `isActive` reports the caret's stored marks, which a press alone does not
-	 * change, while a BLOCK needs a caret or a whole-document wrap does not come
-	 * back clean. Fixing one for the other is what the first run got wrong in both
-	 * directions. */
+	 * `select` is a parameter because the two kinds genuinely differ: a MARK
+	 * needs a range to apply to or `isActive` reports the caret's stored marks,
+	 * while a BLOCK needs a caret or a whole-document wrap does not come back
+	 * clean. */
 	function assertToggles(id: ShortcutId, active: () => boolean, select: () => void = caret) {
 		select();
 		const before = JSON.stringify(editor.getJSON());
@@ -384,7 +322,7 @@ describe('every advertised binding actually does something', () => {
 		// The closing balance, and the reason the file can be trusted when a row
 		// is added: a new shortcut is either pressed here, named in
 		// `DISPATCHED_ELSEWHERE`, or this fails. Without it the fence would
-		// quietly cover only the rows that existed when it was written.
+		// quietly cover only the rows it names.
 		const covered = [...Object.keys(CANONICAL), ...DISPATCHED_ELSEWHERE];
 		expect([...Object.keys(SHORTCUTS)].sort()).toEqual(covered.sort());
 	});
@@ -395,12 +333,10 @@ describe('the rows mount-editor.ts owns', () => {
 	 * The chord a row's keys spell to a user, as `mount-editor.ts` guards it.
 	 *
 	 * A row that carries its OWN modifiers is not a platform-modifier shortcut:
-	 * the handler tests `altKey && shiftKey` and never tests `ctrlKey`, so the
-	 * row's bare chord is the one it accepts. A row with no explicit modifier IS
-	 * one, and the handler tests `metaKey || ctrlKey`. Both spellings have to
-	 * work — `ariaShortcut` prepends the platform modifier to the announced value
-	 * regardless — which is why `mount-editor.test.ts` presses the `TABLE` row
-	 * both ways.
+	 * the handler tests `altKey && shiftKey` and never tests `ctrlKey`. A row
+	 * with no explicit modifier IS one, and the handler tests `metaKey || ctrlKey`.
+	 * Both spellings have to work — `ariaShortcut` prepends the platform modifier
+	 * to the announced value regardless.
 	 */
 	function chordFor(id: ShortcutId): string {
 		const keys = SHORTCUT_ROWS[id];
@@ -409,18 +345,15 @@ describe('the rows mount-editor.ts owns', () => {
 	}
 
 	it('are covered by name in mount-editor.test.ts, not merely claimed to be', () => {
-		// These three are dispatched from `mount-editor.ts`'s own keydown
-		// listener, so no extension keymap contains them and this file cannot press
-		// them. `mount-editor.test.ts` covers all three behaviourally; the claim is
-		// CHECKED here rather than written in a comment and trusted, so a test
-		// renamed or deleted reports instead of leaving three rows unfenced.
+		// These three are dispatched from `mount-editor.ts`'s own keydown listener,
+		// so no extension keymap contains them and this file cannot press them.
+		// `mount-editor.test.ts` covers all three behaviourally; the claim is
+		// CHECKED here rather than written in a comment and trusted.
 		//
 		// The chord is DERIVED from the row, not typed: a literal would be this
-		// test's own claim about what the row should be, and it would keep passing
-		// if the row changed. `Cmd/Ctrl+K` CONTAINS the derived `Ctrl+K`, which is
-		// the point — the names in that file are written the way a user reads the
-		// binding, and the check is that the row still names a chord that file
-		// claims to press.
+		// test's own claim about what the row should be. `Cmd/Ctrl+K` CONTAINS the
+		// derived `Ctrl+K`, which is the point — the check is that the row still
+		// names a chord that file claims to press.
 		const source = readFileSync(
 			resolve(process.cwd(), 'src/lib/editor/mount-editor.test.ts'),
 			'utf8'

@@ -59,9 +59,7 @@ describe('DOCX export image probe budget', () => {
 		// The defect: the guard read `budget.count`, which counts EMBEDDED images and
 		// so only advances on success. A document whose local uploads are all gone —
 		// exactly the "host rewires `uploadsDir`" case `uploads.ts` documents —
-		// advanced it zero times, and the guard stopped capping anything. Against
-		// `MAX_PAGE_CONTENT_BYTES` (~10 MB) that is ~125k sequential `open()`
-		// syscalls for one export request.
+		// advanced it zero times, and the guard stopped capping anything.
 		await pageContentToDocx(imageDoc(MAX_DOCX_IMAGES * 20), 'Missing', '/nonexistent');
 
 		expect(stat).toHaveBeenCalledTimes(MAX_DOCX_IMAGES);
@@ -106,12 +104,10 @@ describe('DOCX export image probe budget', () => {
 	});
 
 	it('refuses an over-ceiling file WITHOUT reading it', async () => {
-		// `readFile` buffers the WHOLE file, so the `size <= MAX_IMAGE_BYTES`
-		// check that used to sit after it meant a multi-GB file in `static/uploads`
-		// — an operator-planted one, or one left over from before the upload
-		// endpoint capped writes — was fully resident before it could be rejected.
-		// A wall-clock assertion cannot see this (a `stat` is ~1 µs and a truncated
-		// read is faster), so the observation is that `readFile` never ran.
+		// `readFile` buffers the WHOLE file, so a `size <= MAX_IMAGE_BYTES` check
+		// that sat after it meant a multi-GB file in `static/uploads` was fully
+		// resident before it could be rejected. A wall-clock assertion cannot see
+		// this, so the observation is that `readFile` never ran.
 		stat.mockResolvedValue({ size: 4 * 1024 * 1024 * 1024 });
 		await pageContentToDocx(
 			JSON.stringify({
@@ -129,22 +125,18 @@ describe('DOCX export image probe budget', () => {
 		// `budget.bytes` advances only when an image is EMBEDDED, so it cannot
 		// bound what the cache HOLDS: the values are base64 strings, and a document
 		// that references many distinct names embeds a subset of them while all of
-		// them stayed resident for the whole export. §19's shape — the cap and the
-		// work it bounded had drifted apart.
+		// them stayed resident for the whole export.
 		//
-		// Each name is a DISTINCT file at the per-image ceiling, and every one of
-		// them would be cached and embeddable, so only the cache's own byte budget
-		// can stop the growth. Asserted as cache GROWTH, not as a timing or an
-		// embed count: the embed ceiling is `MAX_DOCX_IMAGE_BYTES` too, and the two
-		// are different questions.
+		// Each name is a DISTINCT file at the per-image ceiling, so only the cache's
+		// own byte budget can stop the growth. Asserted as cache GROWTH, not as a
+		// timing or an embed count.
 		const chunk = PNG.length + 1024 * 1024; // ~1 MB
 		// `stat().size` and `readFile().length` are the SAME file, so the fixture
-		// has to make them agree. It first had `stat` report 1 MB while `readFile`
-		// returned the 70-byte PNG, which made the cache's charge (the real byte
-		// count) and its reservation (the stat) describe different quantities — and
-		// §16 is exactly this: ask what the PRODUCTION dependency does with a
-		// value, not only what this module's stub was told to return. Padded after
-		// the real PNG magic bytes, so `exportImageMime` still recognises it.
+		// has to make them agree: it first had `stat` report 1 MB while `readFile`
+		// returned the 70-byte PNG, which made the cache's charge and its
+		// reservation describe different quantities — and §16 is exactly this: ask
+		// what the PRODUCTION dependency does with a value, not only what the stub
+		// was told to return.
 		const big = Buffer.concat([PNG, Buffer.alloc(chunk - PNG.length)]);
 		stat.mockResolvedValue({ size: big.length });
 		readFile.mockResolvedValue(big);

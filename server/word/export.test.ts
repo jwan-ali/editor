@@ -15,7 +15,6 @@ import {
 // headless renderer) → WordprocessingML via html-to-docx. These tests pin the
 // contract at the .docx boundary — the buffer is a real zip whose
 // word/document.xml carries the stored text and structure.
-// ---------------------------------------------------------------------------
 
 async function documentXml(content: string): Promise<string> {
 	const buf = await pageContentToDocx(content, 'Install Guide');
@@ -189,20 +188,14 @@ describe('pageContentToDocx', () => {
 	});
 
 	it('falls back for a malformed MARK instead of throwing inside ProseMirror', async () => {
-		// The exporter's shape gate RESTATED the shared shape check's lines
-		// rather than calling it, and its copy was missing the `marks` line — so
-		// a node carrying `marks: [null]` passed the gate and then threw
-		// `RangeError: Invalid input for Mark.fromJSON` inside ProseMirror,
-		// uncaught.
+		// The exporter's shape gate must CALL the shared predicate: a node carrying
+		// `marks: [null]` passed a RESTATED copy of the shape check that was
+		// missing the `marks` line, and then threw `RangeError: Invalid input for
+		// Mark.fromJSON` inside ProseMirror, uncaught.
 		//
-		// That is a 500 on the export route, and this route's own contract is
-		// that every degradation on it is a REPAIR: `safeParseContent` falls back
-		// to an empty document, the depth cap truncates rather than refuses, and
-		// `sanitizeExportImages` drops a remote `src` rather than rejecting the
-		// document. A 500 is the one response this module stopped choosing.
-		//
-		// The fix is the shared predicate: `isContentShape` now checks the mark
-		// ENTRIES as well as the array, and the exporter CALLS it.
+		// That is a 500 on the export route, and this route's own contract is that
+		// every degradation on it is a REPAIR. A 500 is the one response this module
+		// stopped choosing.
 		const buf = await pageContentToDocx(
 			JSON.stringify({
 				type: 'doc',
@@ -222,16 +215,15 @@ describe('pageContentToDocx', () => {
 
 	it('survives a pathologically nested document instead of overflowing the stack', async () => {
 		// 3k nested blockquotes serializes fine but throws
-		// RangeError: Maximum call stack size exceeded inside the walkers,
-		// which escaped as a 500 rather than the documented empty-document
-		// fallback. The depth cap degrades it to a truncated (still valid) export.
+		// RangeError: Maximum call stack size exceeded inside the walkers, which
+		// escaped as a 500 rather than the documented empty-document fallback. The
+		// depth cap degrades it to a truncated (still valid) export.
 		//
 		// The payload is assembled as the STRING the route actually hands over,
-		// because `JSON.stringify` is itself recursive in V8 and threw
-		// `RangeError` on a 3k-deep object: the test failed in its own fixture,
-		// one expression short of ever calling `pageContentToDocx`. `JSON.parse`
-		// — the parse the exporter actually does — is iterative and takes 3k
-		// without complaint.
+		// because `JSON.stringify` is itself recursive in V8 and threw `RangeError`
+		// on a 3k-deep object — the test failed in its own fixture, one expression
+		// short of ever calling `pageContentToDocx`. `JSON.parse` is iterative and
+		// takes 3k without complaint.
 		const leaf = JSON.stringify({ type: 'paragraph', content: [{ type: 'text', text: 'x' }] });
 		const open = '{"type":"blockquote","content":[';
 		const nested = `${open.repeat(3_000)}${leaf}${']}'.repeat(3_000)}`;
@@ -262,28 +254,19 @@ describe('pageContentToDocx', () => {
 /**
  * The cap is real, and this is the pair of observations that brackets it.
  *
- * `inlineLocalExportImages` carried its own `if (depth > MAX_CONTENT_WALK_DEPTH)`
- * guard, which was UNREACHABLE: its only caller composes it after
- * `sanitizeExportImages`, and that walker drops `content` at exactly the same
- * depth with the same imported constant, so every node past the cap arrived with
- * `content === undefined` and `Array.isArray` was never true there. A guard that
- * cannot fire is worse than none — it is a second claim about a bound, and the two
- * can drift without either failing. The removal's justification is the cliff these
- * two tests sit on either side of.
- *
- * Embedding is the side effect with a visible artifact in the output (a
- * `word/media/` part), so an image is the only marker of how deep the walk got.
+ * A guard that cannot fire is worse than none — it is a second claim about a
+ * bound, and the two can drift without either failing. Embedding is the side
+ * effect with a visible artifact in the output (a `word/media/` part), so an
+ * image is the only marker of how deep the walk got.
  *
  * **The wrapper is load-bearing and is not a style choice.** The pinned
- * `html-to-docx` drops an `<img>` inside a `<blockquote>` at ANY depth — measured
- * 0 media parts at every nesting from 1 to 120 — so a blockquote fixture would
- * have asserted the CONVERTER's quirk and passed no matter what the walkers did.
- * `bulletList > listItem` renders its images, and the cap then shows as a clean
- * step: media at 50 nested lists, none at 51.
+ * `html-to-docx` drops an `<img>` inside a `<blockquote>` at ANY depth, so a
+ * blockquote fixture would have asserted the CONVERTER's quirk and passed no
+ * matter what the walkers did. `bulletList > listItem` renders its images, and
+ * the cap then shows as a clean step: media at 50 nested lists, none at 51.
  *
- * What this pair does NOT claim: that swapping the two walkers would fail it. It
- * would not — the sanitiser drops the deep node either way, so the `.docx` comes
- * out the same. The ordering claim is a static one, in the docstring at
+ * What this pair does NOT claim: that swapping the two walkers would fail it.
+ * The ordering claim is a static one, in the docstring at
  * `inlineLocalExportImages`; these two are the behavioural half of it.
  */
 describe('the export depth cap degrades rather than refuses', () => {
@@ -339,18 +322,17 @@ describe('the export depth cap degrades rather than refuses', () => {
  * What the export path gates, and what it does not.
  *
  * `hasSafeContentAttributes` — the STORED-content gate the markdown importer and
- * the KB save validator both run — is deliberately absent here, and the docstring
- * at `pageContentToDocx` used to read as if that were an omission to be closed. It
- * is not: the gate is the STORE gate, its image arm excludes `data:` (inline
- * base64 is never persisted), and this path's own output IS `data:` URLs. Auditing
- * after the walkers would reject this function's output; auditing before them would
- * reject documents saved before the arms existed, turning "always produce a file"
- * into a 500.
+ * the KB save validator both run — is deliberately absent here: the gate is the
+ * STORE gate, its image arm excludes `data:` (inline base64 is never
+ * persisted), and this path's own output IS `data:` URLs. Auditing after the
+ * walkers would reject this function's output; auditing before them would
+ * reject documents saved before the arms existed, turning "always produce a
+ * file" into a 500.
  *
  * So the coverage is the RENDER-side re-gate, and it runs because
- * `createExportExtensions` is `createImportExtensions`. These are the tests for
- * that narrower, accurate claim — a claim about `generateHTML` is only worth
- * making if something can see it at the `.docx` boundary.
+ * `createExportExtensions` is `createImportExtensions`. A claim about
+ * `generateHTML` is only worth making if something can see it at the `.docx`
+ * boundary.
  */
 describe('what the export path actually gates', () => {
 	const linkDoc = (attrs: Record<string, unknown>) =>
@@ -411,18 +393,14 @@ describe('what the export path actually gates', () => {
 	it('clamps the one attribute the store gate refuses and no render gate covers', async () => {
 		// The residual, asserted rather than described. `MAX_TABLE_SPAN` exists
 		// because `@tiptap/extension-table` loops per spanned column with no
-		// `renderHTML` to gate it — and `html-to-docx` is the same shape here:
-		// measured against the pinned converter, a cell's span drives its per-column
-		// table work linearly (2 → 21 kB, 20 000 → 681 kB), so an unclamped
-		// five-million span is what OOM'd the test worker when the export path
-		// carried it through. That is why `pageContentToDocx` runs `clampTableSpans`
-		// rather than leaning on a docstring: the store gate would REJECT this
-		// document, and rejecting is the one response this path stopped choosing.
+		// `renderHTML` to gate it — and `html-to-docx` is the same shape here, so
+		// an unclamped five-million span is what OOM'd the test worker. That is
+		// why `pageContentToDocx` runs `clampTableSpans` rather than leaning on a
+		// docstring.
 		//
-		// 250 000 rather than five million on purpose: unclamped it still produces a
-		// ~9 MB package, so a regression fails this assertion instead of taking the
-		// whole run down with an out-of-memory abort — a fence that kills the process
-		// it is meant to report in is not a fence.
+		// 250 000 rather than five million on purpose: unclamped it still produces
+		// a ~9 MB package, so a regression fails this assertion instead of taking
+		// the whole run down with an out-of-memory abort.
 		const spanDoc = (colspan: unknown) =>
 			JSON.stringify({
 				type: 'doc',
@@ -448,15 +426,10 @@ describe('what the export path actually gates', () => {
 /**
  * A chunk-load failure must REJECT, not degrade to an empty document.
  *
- * `docToHtml` had hoisted `import('@tiptap/html')` and `import('../../extensions')`
+ * `docToHtml` hoists `import('@tiptap/html')` and `import('../../extensions')`
  * out of its `try` for exactly this reason — a stale deploy, offline CDN or
  * version skew is not "malformed content", and swallowing it returns a valid,
  * empty-looking .docx with a 200 and loses the whole page silently.
- *
- * The hoist was incomplete: `createExportExtensions()` performs ~9 dynamic
- * imports of its own and was still awaited INSIDE the `try`, so a failure there
- * was caught by the "genuine render error on a valid tree" handler and degraded
- * to `<p></p>` — the exact outcome the comment above it says must not happen.
  *
  * Asserted as a REJECTION, because the broken code produced a perfectly valid
  * buffer: nothing about the returned file says "the chunk failed", which is
@@ -465,9 +438,9 @@ describe('what the export path actually gates', () => {
 describe('the DOCX converter catch is scoped to the failure it names', () => {
 	// The defect: `convert()` caught EVERY `html-to-docx` throw and returned a
 	// valid, EMPTY `.docx` at HTTP 200 — an abort or OOM on a large payload, a
-	// parser fault on gated-but-hostile markup, an internal library error. The
-	// docs claimed the fallback was scoped to the empty-body crash, and the code
-	// said "any throw".
+	// parser fault on gated-but-hostile markup, an internal library error. The docs
+	// claimed the fallback was scoped to the empty-body crash, and the code said
+	// "any throw".
 	it('propagates a fault that is not the named empty-body one', async () => {
 		vi.resetModules();
 		vi.doMock('html-to-docx', () => ({

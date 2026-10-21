@@ -30,8 +30,7 @@ import {
  * hand-written `isPaletteMenu` body: `Extract` silently excludes a newly added
  * palette and the predicate body still type-checks while returning `false` for
  * it, so a fifth palette would compile and then never render, with no test
- * failure. That is exactly the drift the `isCtxPaletteMenu` docstring below
- * warns about, in the one predicate that had not been fixed.
+ * failure.
  */
 // Re-exported, not declared: `editor-menus.ts` types and validates a
 // `ContextMenuAction.palette` against the same four names, and importing a
@@ -58,20 +57,15 @@ export function isPaletteMenu(id: MenuId | null): id is PaletteId {
  * SINGLE source for both the panel's own `role` and the trigger's
  * `aria-haspopup`.
  *
- * These are one fact — "what kind of popup is this" — and they were computed
- * from two different inputs in two different files: `Toolbar`'s trigger decided
- * from a NAME list (`name !== 'blockType' && name !== 'align'`) while
- * `MenuPanel` decided from its DATA (`items.length === 0 ? 'dialog' : 'menu'`).
- * They agreed only because both catalogs are constants, so a zero-item
- * block-type menu could not be configured; when it could, the trigger would
- * promise `aria-haspopup="menu"` over a panel that is a `dialog` — the same
- * silently-labelled-popup shape the empty state was fixed for.
+ * These are one fact — "what kind of popup is this" — and the data is the
+ * honest input: it is what the panel actually renders, and it is the one that
+ * stays right, because a name list cannot know an item count and it rots the
+ * moment a host filters a catalog.
  *
- * The data is the honest input (it is what the panel actually renders) and it
- * is the one that stays right: a name list cannot know an item count, and it
- * rots the moment a host filters a catalog. It lives here rather than in
- * `MenuPanel.svelte` because `Toolbar` needs it too, and a runtime import of a
- * `.svelte` file's exports is not a supported Svelte 5 shape.
+ * It lives here rather than in `MenuPanel.svelte` because `Toolbar` needs it
+ * too, and a runtime import of a `.svelte` file's exports is not a supported
+ * Svelte 5 shape. See docs/details/editor-accessibility.md §"The trigger's
+ * `aria-haspopup` and the panel's `role` are ONE fact".
  */
 export function menuPanelRole(itemCount: number): 'dialog' | 'menu' {
 	return itemCount === 0 ? 'dialog' : 'menu';
@@ -81,23 +75,10 @@ export function menuPanelRole(itemCount: number): 'dialog' | 'menu' {
  * The `aria-haspopup` a trigger must promise for a panel of this size — the SAME
  * answer as {@link menuPanelRole}, under the name the trigger site reads it by.
  *
- * The pair existed because "a trigger promising a popup kind is a distinct
- * statement from a container declaring a role", which is true of the ATTRIBUTE
- * but not of the value: the function returned `menuPanelRole` verbatim, so the
- * module carried two spellings of one answer — and the module's own rule is "one
- * answer per question … a second spelling of an answer is a defect, not a
- * variation". It is on the `internals` seam, so a host could call either and get
- * the same value from two names.
- *
  * `ARIA_HASPOPUP` is the ARIA ATTRIBUTE TOKEN itself, so the site that writes
  * `aria-haspopup={…}` reads it by that name and the relationship is stated once,
- * here, rather than restated per call site.
- *
- * There was a THIRD spelling here — `export const ROLE = menuPanelRole` — with
- * zero callers in the module, zero in the tests, and no place on the `internals`
- * export list. Under this file's own rule it was not a variation either: it was
- * a name that existed only to be a second answer, so it is gone rather than
- * documented.
+ * here, rather than restated per call site. It is on the `internals` seam, so a
+ * host could call either name — hence one implementation behind both.
  */
 export const ARIA_HASPOPUP = menuPanelRole;
 
@@ -123,14 +104,12 @@ export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
  *   (PalettePanel / Swatches' radios, which are not `.ed-item`).
  * - `button` and `.ed-tbc[tabindex="0"]` — the two form panels, `link` and
  *   `find`, whose controls are `.ed-btn` / `.ed-in` / `.ed-ftgl` and the
- *   `TipWrap` proxy span a disabled control leaves behind. `.ed-tbc[tabindex="0"]`
- *   is the same token `ROVE_BUTTON_SELECTOR` and `BUBBLE_ROVE_SELECTOR` already
- *   carry for the toolbar and the bubbles; the list is a comma union, so an
- *   element matching two selectors is still collected once. It is COMPOSED from
- *   `ROVE_BUTTON_SELECTOR` below rather than re-spelled: hand-copying that
- *   constant's two tokens leaves the panel's arrow keys on the old token set,
- *   reporting "handled" while moving no focus — which is exactly the defect
- *   widening the list exists to repair.
+ *   `TipWrap` proxy span a disabled control leaves behind.
+ *
+ * The list is COMPOSED from `ROVE_BUTTON_SELECTOR` below rather than
+ * re-spelled: hand-copying that constant's two tokens leaves the panel's arrow
+ * keys on a stale token set, reporting "handled" while moving no focus — which
+ * is exactly the defect widening the list exists to repair.
  *
  * `button` is here rather than left to `handleMenuKeys`' empty-set guard
  * because that guard is deliberately narrow: a MOUNTED panel with no rows yet
@@ -211,11 +190,10 @@ export function createPanelState(opts: {
 	/**
 	 * Iterate a SNAPSHOT of the hook list, guarding each call.
 	 *
-	 * Both halves were re-typed at the three dispatch sites — `[...hooks]`, then
-	 * the per-hook guard — so the contract `docs/editor.md` states ("registrations
-	 * accumulate, dispatch over a snapshot in registration order, each hook
-	 * guarded") had three homes and a fourth dispatch site would have had to
-	 * remember both halves rather than one call.
+	 * The contract `docs/editor.md` states ("registrations accumulate, dispatch
+	 * over a snapshot in registration order, each hook guarded") lives here so
+	 * that a fourth dispatch site calls one function rather than re-typing both
+	 * halves.
 	 *
 	 * The snapshot is the load-bearing part and is not a micro-optimisation: a hook
 	 * that registers or disposes another (which `shell.svelte.ts`'s own teardown
@@ -417,11 +395,9 @@ export function createPanelState(opts: {
 
 	function panelKeys(e: KeyboardEvent, arrows: 'vertical' | 'both' | 'horizontal' = 'vertical') {
 		// Tab, above the typing guard for the same reason Escape is handled
-		// separately below: the guard is about ARROWS, and it used to swallow Tab
-		// too, so tabbing out of the panel-slot LINK form left focus somewhere
-		// unknown with the panel still open. Dismissing is the contract
-		// (`roving.ts#handleDismissKeys`), so this is that policy, not a second
-		// spelling of it.
+		// separately below: the guard is about ARROWS. Dismissing is the shared
+		// contract (`roving.ts#handleDismissKeys`), so this is that policy, not a
+		// second spelling of it.
 		//
 		// NO trigger refocus, unlike the Escape arm: the browser is already moving
 		// focus forward, and pulling it back to the toolbar button would undo the
@@ -513,17 +489,16 @@ export function createPanelState(opts: {
 		 * its way out, so a host that tears down without a prior `closeMenu()`
 		 * still gets its `onClose` choreography. */
 		destroy() {
-			// Through `closeMenu`, not by hand: the hand-written reset could not
-			// dispatch `closeHooks`, because emptying the registry is what it
-			// would have done first — so the shipped path was safe only because
-			// `state/shell.svelte.ts` happened to call `closeMenu()` first, an
-			// ordering enforced by prose across two files. Nothing throws and
-			// nothing fails when it is skipped: find's decorations outlive the bar,
-			// the bubble's link-form flag gates `refreshContextMenu` forever.
+			// Through `closeMenu`, not by hand: a hand-written reset cannot
+			// dispatch `closeHooks` if the registry is emptied first, so the
+			// shipped path would depend on `state/shell.svelte.ts` calling
+			// `closeMenu()` before teardown — an ordering enforced by prose across
+			// two files. Nothing throws and nothing fails when it is skipped:
+			// find's decorations outlive the bar, the bubble's link-form flag
+			// gates `refreshContextMenu` forever.
 			//
 			// The ORDER is the load-bearing half: clearing the registries first
-			// would make the dispatch a no-op and reproduce the original bug
-			// through the new spelling.
+			// would make the dispatch a no-op.
 			closeMenu();
 			openHooks.length = 0;
 			closeHooks.length = 0;

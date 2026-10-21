@@ -19,13 +19,6 @@
    wrap via `position: fixed`. `position` does not move a node in the DOM, so
    the tokens cascade into it and `.tiptap-wrap *` still matches it.
 
-   The earlier version of this comment claimed the whole `.ed-panel`/
-   `.ed-bubble`/`.tbl-*` set was portalled. That was false, and it mattered:
-   it read as a general licence, so the next surface added would be left
-   unscoped too — and an unscoped utility-class name in this module is
-   exactly what once shadowed Tailwind's responsive `hidden lg:block` and made
-   the KB layout vanish a second after load.
-
    So: prefix with `.tiptap-wrap` unless the node is one of the two portalled
    families. Doing that retroactively is a separate change — it would raise
    these selectors from (0,1,0)/(0,1,1) to (0,2,0)/(0,2,1) and re-break the
@@ -40,9 +33,10 @@
    portalled), so they are scoped to stay out of the host's cascade. Take the
    contract from the file you are editing, and never mix them in one selector
    — a `.tiptap-wrap`-prefixed rule in chrome would out-rank the plain-class
-   host rules the contract there exists to let through. */
+   host rules the contract there exists to let through.
 
-/* ── Dropdown panels ────────────────────────────────────── */
+   See docs/details/editor-styling.md. */
+
 /* Floating-surface elevation — the two-line shadow shared by panels,
    bubbles and the slash popup (SlashCommandList.svelte uses the token
    too). Tooltip overrides the alphas locally for contrast. */
@@ -61,29 +55,28 @@
 	   does the same for `100dvw`. Both carry a `var()` fallback restating the
 	   token's own value, because a use site outside the four token roots would
 	   otherwise resolve an undeclared custom property to nothing and — being
-   invalid at computed-value time — hand the property back its initial
-   (`max-width` → `none`), which is precisely the on-screen guard disappearing.
-   `placement.test.ts` fences every fallback against the value tokens.css
-   declares, so a retune cannot strand one.
+	   invalid at computed-value time — hand the property back its initial
+	   (`max-width` → `none`), which is precisely the on-screen guard disappearing.
+	   `placement.test.ts` fences every fallback against the value tokens.css
+	   declares, so a retune cannot strand one.
 
-   **The height axis carries the fallback for the same reason the width axis
-   does, and it did not.** `--ed-vh` was read with no fallback at any of its
-   four use sites, so a use site outside the four token roots resolved it to
-   nothing — and `max-height`, being a `max-` property, hands back `none` when
-   its value is invalid at computed-value time. The editor's scroll clamp, the
-   panel's and the bubble's all silently vanished, exactly the failure the
-   width axis's fallback prevents. The slash popup is the surface it bites
-   hardest: it mounts on `document.body` outside the wrapper, and its
-   `max-width` guard (which HAS the fallback) kept working while its
-   `max-height` guard did not — so a long list rendered at full height,
-   off-screen, with the width cap still in force.
+	   The height axis carries the fallback for the same reason the width axis
+	   does: `--ed-vh` read with no fallback at any of its four use sites
+	   resolved to nothing, and `max-height`, being a `max-` property, hands
+	   back `none` when its value is invalid at computed-value time. The editor's
+	   scroll clamp, the panel's and the bubble's all silently vanished, exactly
+	   the failure the width axis's fallback prevents. The slash popup is the
+	   surface it bites hardest: it mounts on `document.body` outside the
+	   wrapper, and its `max-width` guard (which HAS the fallback) kept working
+	   while its `max-height` guard did not — so a long list rendered at full
+	   height, off-screen, with the width cap still in force.
 
-   This pair used to be written out by hand (`100vh` then `100dvh`) and was
-   inert on every engine without `dvh`, for the reason the chrome stylesheet's
-   copy records at length: a `var()` in the value defers the parse check to
-   computed-value time, where the unknown unit resolves the whole declaration to
-   `unset`. `media-queries.test.ts` now fences the shape — no stylesheet and no
-   component may spell the pair. */
+	   A hand-written `100vh`/`100dvh` pair is INERT on every engine without
+	   `dvh`, for the reason the chrome stylesheet's copy records at length: a
+	   `var()` in the value defers the parse check to computed-value time, where
+	   the unknown unit resolves the whole declaration to `unset`.
+	   `media-queries.test.ts` now fences the shape — no stylesheet and no
+	   component may spell the pair. See docs/details/editor-styling.md. */
 	max-height: calc(var(--ed-vh, 100vh) - (var(--ed-viewport-margin, 8px) * 2));
 	max-width: var(--ed-clamp, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
 	padding: 0.5rem;
@@ -100,10 +93,9 @@
    Keep this position when re-skinning.
 
    `max-width` is NOT repeated here, and that is the same correction the
-   `.code-lang-menu` block below records for ITSELF: the pair was written out
-   byte-for-byte at equal specificity, twenty lines apart, so the copy won by
-   order and editing the shared value silently stopped reaching this rule — the
-   exact failure `.code-lang-menu` had and had just fixed, one level up. The two
+   `.code-lang-menu` block below records for ITSELF: a copy written out
+   byte-for-byte at equal specificity twenty lines apart wins by order, so
+   editing the shared value silently stops reaching this rule. The two
    survivors here are the two real differences: narrower, and less padding. */
 .ed-panel--menu {
 	min-width: 11rem;
@@ -111,12 +103,11 @@
 }
 /* `.code-lang-menu` is the SAME element as `.ed-panel--menu`
    (`code-block-highlight.ts` sets `ed-panel ed-panel--menu code-lang-menu` on
-   one node), so this block may only carry what genuinely differs. It used to
-   restate `max-width` (both axes) and `padding` byte-for-byte from
-   `.ed-panel--menu` twenty lines above — the bare-class ladder made the copy
-   win by order, so editing the shared value silently stopped reaching the
-   code-language menu. The two survivors are the two real differences: it is
-   narrower, and it is height-capped so a 40-language list scrolls. */
+   one node), so this block may only carry what genuinely differs. A copy of the
+   shared `max-width` (both axes) and `padding` here would win by order and
+   make editing the shared value silently stop reaching the code-language menu.
+   The two survivors are the two real differences: it is narrower, and it is
+   height-capped so a 40-language list scrolls. */
 .code-lang-menu {
 	min-width: 9rem;
 	max-height: 10rem;
@@ -151,8 +142,8 @@
 }
 /* Palette panel and the Word-style table size picker (a square grid whose
    highlighted rectangle previews the inserted table). Grouped because the two
-   rules were byte-identical; one selector list keeps the shared
-   `fit-content` sizing from drifting apart. */
+   rules are byte-identical; one selector list keeps the shared `fit-content`
+   sizing from drifting apart. */
 .ed-panel--pal,
 .ed-panel--table {
 	width: fit-content;
@@ -197,12 +188,11 @@ button.ed-tcell:focus-visible {
    menu rows use, so arrowing the grid is distinguishable from the hover
    preview (`.is-on`) at a glance.
 
-   SHARED with `button.ed-item` below, and it has to be one rule. They were two
-   byte-identical rules, which read as two independent decisions and were not:
-   the shared ring in `editor-chrome.css` is wrapped in `:where()` precisely so
-   these do not tie with it, and two rules at the same specificity tie with EACH
-   OTHER — so re-ordering the file silently flipped every menu row's and grid
-   cell's focus ring from outset to inset. One selector list removes the
+   SHARED with `button.ed-item` below, and it has to be one rule. Two rules at
+   the same specificity tie with EACH OTHER — so re-ordering the file silently
+   flipped every menu row's and grid cell's focus ring from outset to inset —
+   while the shared ring in `editor-chrome.css` is wrapped in `:where()`
+   precisely so these do not tie with it. One selector list removes the
    intra-file ordering question, and the barrel order (chrome → prose →
    floating) stays load-bearing only for the cross-file cases it actually
    documents. */
@@ -296,12 +286,11 @@ button.ed-sw {
 	border-radius: 9999px;
 	background: var(--sw);
 	/* Two rings, both needed by the stack: the inset one bounds a pale
-		   highlight tint from the inside (a border would eat into the color),
-		   and the outer one in the panel's own background is the gap between
-		   overlapping swatches — without it, neighbouring hues merge. */
+	   highlight tint from the inside (a border would eat into the color),
+	   and the outer one in the panel's own background is the gap between
+	   overlapping swatches — without it, neighbouring hues merge. */
 	/* The pair every state below re-states, named once (same local-token
-	   pattern as --sw-overlap above). It was spelled out in full three times
-	   and had already begun to drift. The hairline is a shared token (not a
+	   pattern as --sw-overlap above). The hairline is a shared token (not a
 	   literal) because the outer ring tracks `--ed-popover-bg` and adapts on
 	   its own, while a 16%-black ring is invisible on `#202020` — the same
 	   reason every `--ed-shadow-*` alpha is lifted in the dark branch. */
@@ -372,22 +361,21 @@ button.ed-clear.is-on {
 	flex-direction: column;
 	align-items: stretch;
 }
-/* Scoped to `.ed-form-row` and NOT to `.ed-form--link .ed-form-row`, which is
-   the whole fix. `FormShell.svelte` emits that class for BOTH dialogs, while the
-   two-field link form is the only one that passes `ed-form--link` — the alt-text
-   dialog and the bubble's compact link form pass `ed-form--compact`. So under the
-   `.ed-form--link` spelling the action row matched NO rule at all for two of the
-   three forms: no `display: flex` (so the Cancel/Apply children ran inline on a
-   whitespace text node rather than in a gapped row), no `justify-content:
-   flex-end` (so a 16rem form's row sat left-aligned beside the right-aligned link
-   dialog's), and none of the three `--ed-ctl-h` normalizations below — leaving
-   2rem buttons against a 1.7rem input.
+/* Scoped to `.ed-form-row` and NOT to `.ed-form--link .ed-form-row`.
+   `FormShell.svelte` emits that class for BOTH dialogs, while the two-field
+   link form is the only one that passes `ed-form--link` — the alt-text dialog
+   and the bubble's compact link form pass `ed-form--compact`. So under the
+   `.ed-form--link` spelling the action row matched NO rule at all for two of
+   the three forms: no `display: flex` (so the Cancel/Apply children ran inline
+   on a whitespace text node rather than in a gapped row), no `justify-content:
+   flex-end` (so a 16rem form's row sat left-aligned beside the right-aligned
+   link dialog's), and none of the three `--ed-ctl-h` normalizations below —
+   leaving 2rem buttons against a 1.7rem input.
 
    The class is module-private and emitted only by `FormShell.svelte`, so
-   un-scoping it cannot reach anything else. If the compact form is later meant to
-   differ, that belongs in a `.ed-form--compact .ed-form-row` arm here rather than
-   in which layout modifier the caller happens to pass — the difference was an
-   accident of that, and both callers' comments record the accident as intent. */
+   un-scoping it cannot reach anything else. If the compact form is later meant
+   to differ, that belongs in a `.ed-form--compact .ed-form-row` arm here rather
+   than in which layout modifier the caller happens to pass. */
 .ed-form-row {
 	display: flex;
 	align-items: center;
@@ -398,11 +386,11 @@ button.ed-clear.is-on {
    Apply/Cancel (`ed-btn--sm`) and the open/remove icon buttons are 2rem by
    default while the toolbar `ed-form-open` anchor is already 1.75rem — scope
    the whole row to the input height (same rhythm as the find bar) and restore
-   the text buttons' min-width, which the old `.ed-form > .ed-btn` rule no
-   longer reaches now that the buttons live inside `.ed-form-row`. */
-/* The two ICON-SIZED children share the height line, so it is written once: the
-   `.ed-btn--icon` and `.ed-form-open` rules were byte-identical three lines
-   apart, and the pair below differed only by its `flex-shrink`. */
+   the text buttons' min-width, which a `.ed-form > .ed-btn` rule does not
+   reach because the buttons live inside `.ed-form-row`. */
+/* The two ICON-SIZED children share the height line, so it is written once:
+   the `.ed-btn--icon` and `.ed-form-open` rules are byte-identical three
+   lines apart, and the pair below differs only by its `flex-shrink`. */
 /* DESCENDANT, not child — and the wrapper is why. `LinkForm`'s bubble variant
    wraps its open-link button in `TipWrap`, which renders
    `span.ed-tbc > span.ed-tbc-inner > button`, so a `>` combinator missed it:
@@ -423,8 +411,8 @@ button.ed-clear.is-on {
 	flex-shrink: 0;
 }
 /* Apply/Cancel keep the same height and restore the text buttons' min-width,
-   which the old `.ed-form > .ed-btn` rule no longer reaches now that the
-   buttons live inside `.ed-form-row`. */
+   which a `.ed-form > .ed-btn` rule does not reach because the buttons live
+   inside `.ed-form-row`. */
 .ed-form-row > .ed-btn--sm {
 	height: var(--ed-ctl-h, 1.7rem);
 	min-width: 3.25rem;
@@ -478,9 +466,7 @@ button.ed-clear.is-on {
    it; if that surface is portalled, it needs its own root.
 
    The OTHER unscoped utility is `.ed-grow` in `editor-chrome.css` — also bare,
-   also recorded there. This comment used to name it as a SCOPED example, which
-   was the wrong claim: it is the second bare one, and saying otherwise is how
-   a third gets written. */
+   also recorded there. See docs/details/editor-styling.md. */
 .ed-gap {
 	gap: var(--ed-gap);
 }
@@ -571,14 +557,12 @@ button.ed-ftgl:disabled {
 	cursor: not-allowed;
 }
 
-/* ── Floating context-menu bubble ───────────────────────── */
 /* Surface (background / ink / border / radius / `overflow-y` /
    `overscroll-behavior` / entrance animation) is the SHARED popover rule in
    tokens.css, alongside `.ed-panel` and `.sc-pop` — this block is the
-   positioning and the clamp only. It used to re-declare five of the seven by
-   hand, and carry a sixth the shared rule does not: a `--ed-radius-md` corner
-   where the shared rule declares `--ed-radius-lg`. It also had no `animation`
-   at all, so the bubble was the one popover that never played the entrance. */
+   positioning and the clamp only. A hand-written copy of the shared
+   declarations here would drift from them, and it carried a `--ed-radius-md`
+   corner where the shared rule declares `--ed-radius-lg`. */
 .ed-bubble {
 	position: fixed;
 	z-index: var(--ed-z-bubble, 50);
@@ -599,14 +583,12 @@ button.ed-ftgl:disabled {
 	transform: translate(-50%, 0);
 }
 /* The table bubble hides until its first measurement settles, so the first frame
-   does not flash at a width it has not got yet and then jump. This was an INLINE
-   style string assembled in `BubbleShell.svelte`, and it was the one piece of
-   presentation in the module no fence could see: `a11y.test.ts`'s "every emitted
-   class is styled by the module" reads class attributes, and this was a JS
-   string. It was also unoverridable without `!important`, and it stated the same
-   logical state a SECOND way — `aria-hidden` + `inert` as attributes, and
-   `visibility` + `pointer-events` as CSS — while everything else about the bubble
-   lived here. A host that wants a fade instead now has a class to override.
+   does not flash at a width it has not got yet and then jump. A `visibility` +
+   `pointer-events` pair is a CLASS rather than an inline style string so it is
+   overridable without `!important`, and so it does not state the same logical
+   state a SECOND way — `aria-hidden` + `inert` as attributes, `visibility` +
+   `pointer-events` as CSS. A host that wants a fade instead has a class to
+   override.
 
    Deliberately NOT a `:not(.is-below)` combination or a sibling rule: it is its
    own class so the token is greppable, and so a surface that is unmeasured and
@@ -673,12 +655,12 @@ button.ed-linkcard-act:hover {
 /* Stacked form variant keeps its own width in the bubble: the inputs go
    full-width of the form instead of a legacy fixed single row.
    Keyed on `.ed-form--compact` ALONE, not `.ed-form--link.ed-form--compact`.
-   The pair used to be required, which forced the single-field alt-text form
-   (`ImageForm.svelte`) to carry a class meaning "the two-field link dialog" —
-   a class it has no business on, containing no link, no second field and no
-   `.ed-form-open` anchor. Any future rule keyed on `.ed-form--link` (a second
-   field, a URL validator, an Enter-order rule) would have silently applied to
-   it. `--compact` is the axis the width actually depends on. */
+   The pair would force the single-field alt-text form (`ImageForm.svelte`) to
+   carry a class meaning "the two-field link dialog" — a class it has no
+   business on, containing no link, no second field and no `.ed-form-open`
+   anchor. Any future rule keyed on `.ed-form--link` (a second field, a URL
+   validator, an Enter-order rule) would have silently applied to it.
+   `--compact` is the axis the width actually depends on. */
 .ed-form--compact {
 	width: 16rem;
 	max-width: var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
@@ -689,7 +671,6 @@ button.ed-linkcard-act:hover {
 /* ed-form-open / ed-cmb share the toolbar button box — see the shared
    `--ed-target-touch` icon-square rule at the top of the file. */
 
-/* ── Table handles (Notion-style, TableHandles.svelte) ───── */
 /* The bubble paints over the document via fixed positioning; token scope
    comes from `.ed-bubble`. No `.tiptap-wrap` prefix needed — see the scope
    contract at the top of this file. The overlay itself renders inside the
@@ -704,10 +685,10 @@ button.ed-linkcard-act:hover {
 	/* 1.5rem = 24px at a 16px root, which is the WCAG 2.5.8 minimum target
 	   size. The rem is the honest unit and the px is the threshold's: the
 	   threshold is an absolute size, but the module is `rem` everywhere so a
-	   host that scales its root font-size scales the control with it. The two
-	   comments below used to say "24px" and "-5px" for the same values, which
-	   reads as a claim that they are NOT the same — and they are only the
-	   same at one root size. */
+	   host that scales its root font-size scales the control with it. A comment
+	   that gave the same value as "24px" and as "-5px" would read as a claim
+	   that they are NOT the same — and they are only the same at one root
+	   size. */
 	width: var(--ed-target);
 	height: var(--ed-target);
 	padding: 0;
@@ -784,7 +765,6 @@ button.ed-linkcard-act:hover {
 	padding: 0.25rem 0.375rem;
 }
 
-/* ── Skeleton + load failure ──────────────────────────────── */
 /* The two share the card chrome so the failed-load state occupies the same
    box the skeleton did (no layout jump on the swap); only the fill and the
    content differ. Grouped rather than restating four declarations in each. */
@@ -839,7 +819,6 @@ button.ed-linkcard-act:hover {
 	}
 }
 
-/* ── Tooltip ────────────────────────────────────────────── */
 /* Styled like the shadcn tooltip it replaces: primary-coloured pill,
    small fade/zoom entrance. */
 .ed-tip {
@@ -885,20 +864,18 @@ button.ed-linkcard-act:hover {
 
 	   `color-mix(… transparent)` composites the chip against whatever is behind
 	   it, and what is behind it is the tooltip pill — whose background IS
-	   `--ed-primary`, the same token the chip's `color` is. So an 18% wash of
-	   the pill's own FOREGROUND lands at ~#404040 in the light theme and the
-	   text sits at ~1.7:1 against it; dark is worse, because the roles invert
+	   `--ed-primary`, the same token the chip's `color` is. So an 18% wash of the
+	   pill's own FOREGROUND lands at ~#404040 in the light theme and the text
+	   sits at ~1.7:1 against it; dark is worse, because the roles invert
 	   and the chip composites to a near-white the near-white text cannot be
 	   read on (~1.5:1). Both fail WCAG 1.4.3 at `--ed-fs-xxxs` with room to
 	   spare, and the declaration it overrides one line up is the inverse pair
 	   at ~17:1 — so the mandatory `color-mix` fallback had made the chip
 	   strictly LESS legible on exactly the engines that support it.
 
-	   This is the mistake the `.ed-tip` BORDER already made and its comment
-	   records ("a 22% tint of the pill's OWN foreground into the pill is ~2:1
-	   against it by construction"). Mixing toward the pill's background instead
-	   keeps the chip visibly subordinate to the pill at the same 22% while
-	   leaving the text ~8.6:1 light and ~10:1 dark. */
+	   Mixing toward the pill's background instead keeps the chip visibly
+	   subordinate to the pill at the same 22% while leaving the text ~8.6:1
+	   light and ~10:1 dark. See docs/details/editor-styling.md. */
 	background: color-mix(in srgb, var(--ed-primary-fg) 22%, var(--ed-primary));
 	margin-left: 0.375rem;
 	border-radius: var(--ed-radius-sm);
@@ -924,7 +901,6 @@ button.ed-linkcard-act:hover {
 		scale: 0.95;
 	}
 }
-/* ── Coarse pointers (touch) ────────────────────────────── */
 /* Sub-24px controls (WCAG 2.5.8): widen pitch on touch so swatches, grid
    cells, handles, find toggles and task checkboxes are tappable. Same scoping
    as the base rules above (see the scope contract at the top of this file):
@@ -945,12 +921,9 @@ button.ed-linkcard-act:hover {
    one block with a mixed selector list, which would read tidily and would
    dissolve the distinction the whole file is organised around. */
 @media (pointer: coarse) {
-	/* The grid rules below used to restate the base values verbatim
-	   (the same `--ed-target` cells and tracks), so under `pointer: coarse` they
-	   changed nothing — `--ed-target` is already 24px. They now widen to
-	   `--ed-target-touch`, matching the swatches and handles in this same block,
-	   which is what the block exists to do. A 10-column picker at that pitch plus
-	   gaps still fits a phone. */
+	/* The grid rules below widen to `--ed-target-touch`, matching the swatches
+	   and handles in this same block, which is what the block exists to do. A
+	   10-column picker at that pitch plus gaps still fits a phone. */
 	.tiptap-wrap button.ed-tcell {
 		width: var(--ed-target-touch);
 		height: var(--ed-target-touch);
@@ -989,17 +962,15 @@ button.ed-linkcard-act:hover {
 		padding-right: 5.75rem;
 	}
 	/* Sub-24px chrome that stays small on desktop: meet the 24px target on touch.
-	   `button.ed-clear` (the palette's "None" row) and `.ed-form-open` (the link
-	   form's Open control) were both missing from this list, so those two stayed
-	   under 24px on a phone while every sibling around them grew — the "two sites
-	   did not move together" shape, twice.
-	   The two `ed-btn--*` entries are the FIND BAR's six buttons (stepper, close,
-	   replace, replace-all, and the two flag toggles). They were missing too, and
-	   the visible symptom is narrower than a target-size failure: `.ed-in` below
-	   grows the bar's INPUTS to 2rem while these stayed at 1.7rem, in the one panel
-	   whose entire layout premise is "all three rows are the same height" (see
-	   `.ed-findbox`'s row rules above). Both still clear 24px, so this is a
-	   consistency repair rather than an a11y one — which is exactly why it survived.
+	   `button.ed-clear` (the palette's "None" row), `.ed-form-open` (the link
+	   form's Open control), the FIND BAR's six buttons (stepper, close, replace,
+	   replace-all, and the two flag toggles), and the `ed-btn--icon` family.
+	   The visible symptom of the find-bar omission was narrower than a
+	   target-size failure: `.ed-in` below grows the bar's INPUTS to 2rem while
+	   those stayed at 1.7rem, in the one panel whose entire layout premise is
+	   "all three rows are the same height" (see `.ed-findbox`'s row rules above).
+	   They still clear 24px, so this is a consistency repair rather than an a11y
+	   one — which is exactly why it survived.
 	   `.ed-form-open` is listed BARE: it is the one control here that is not a
 	   <button> — LinkForm.svelte renders it as an <a> — so a `button.` prefix
 	   would make the rule inert. It already clears the bar via the shared
@@ -1037,12 +1008,10 @@ button.ed-linkcard-act:hover {
    ~30% of the input — stack the bar's rows instead of squeezing one line. The
    link row already wraps via flex-wrap; the find bar stacks here.
 
-   There is deliberately NO `max-width` override. This block used to carry one
-   (`calc(100dvw - margin * 2)`) with a comment saying it let the panel go
-   full-width, and it could never bind: `.ed-panel--find`'s own width is
-   `min(27rem, 100dvw - 32px)`, which is already <= `100dvw - 16px`, and the
-   override was byte-identical to the `.ed-panel` value it would have beaten.
-   The width is the base rule's; only the stacking is this block's. */
+   There is deliberately NO `max-width` override: `.ed-panel--find`'s own width
+   is `min(27rem, 100dvw - 32px)`, which is already <= `100dvw - 16px`, so an
+   override here could never bind. The width is the base rule's; only the
+   stacking is this block's. */
 @media (max-width: 380px) {
 	/* Scoped like the coarse-pointer block 20 lines above, which scopes all
 	   eleven of its rules. Both classes are wrap descendants, and a media block
@@ -1054,14 +1023,12 @@ button.ed-linkcard-act:hover {
 	}
 }
 
-/* ── Forced colors (Windows High Contrast) ──────────────── */
 /* Box-shadow rings and translucent washes flatten in forced-colors mode,
    so selection and focus fall back to system-Highlight outlines.
 
    Scope note (read the contract at the top of this file first): this block is
    MIXED, not uniformly scoped, and for two DIFFERENT reasons — which is worth
-   separating, because the original version of this note conflated them and
-   named a third thing as a portalling exemption that is not one.
+   separating.
 
    1. Bare, tying with a bare base and winning on ORDER: `button.ed-sw`,
       `button.ed-tcell`, `button.ed-item` and `.code-lang-opt`. The first three
@@ -1075,20 +1042,14 @@ button.ed-linkcard-act:hover {
       because their base rules are `button.X` — (0,1,1) — and a tie would go to
       the base. So the prefix is not an exemption, it is the mechanism.
 
-   `.ed-panel`/`.ed-bubble` and `.ed-tip` are bare for a third reason, and it is
-   the one an earlier version of this note got wrong: they are wrap DESCENDANTS
-   whose BASE rules carry no `.tiptap-wrap` prefix either, so a bare selector
-   here matches them the same way it matches `button.ed-tcell` — not because
-   they are portalled. They are not: `position: fixed` paints them outside the
-   wrap without moving them in the DOM. An earlier version called all three
-   "genuinely body-portalled", which is what the scope contract's own history
-   says is how the `tbl-*` family got left unscoped: a false portalling claim
-   reads as a licence, so it is worth restating that the only genuinely
+   `.ed-panel`/`.ed-bubble` and `.ed-tip` are bare for a third reason: they are
+   wrap DESCENDANTS whose BASE rules carry no `.tiptap-wrap` prefix either, so a
+   bare selector here matches them the same way it matches `button.ed-tcell` —
+   not because they are portalled. They are not: `position: fixed` paints them
+   outside the wrap without moving them in the DOM. The only genuinely
    portalled families are `.code-lang-opt` (the code-language menu) and the
-   `.sc-*` slash popup. `.tiptap-wrap button:hover` in the shared hover block
-   above is scoped for reason 2. Do not read the old version of this comment,
-   which claimed the whole block was scoped like the coarse-pointer one and
-   would have led the next rule added here straight out of the host's cascade. */
+   `.sc-*` slash popup. A false portalling claim reads as a licence, so it is
+   worth restating. See docs/details/editor-styling.md. */
 @media (forced-colors: active) {
 	/* Swatches. `background-color` is forced to Canvas for every swatch and
 	   the separation ring is a box-shadow, which forced-colors does not paint
@@ -1104,17 +1065,16 @@ button.ed-linkcard-act:hover {
 	/* `is-on`, listed BEFORE the shared hover group on purpose — which is the whole
 	   reason it carries `:hover` in its selector list now.
 
-	   The previous arrangement dropped `:hover` from this rule, with a comment
-	   explaining that the shared hover group sets 1px at the SAME specificity
-	   (0,2,1) and comes later, so a `:hover` here "was already being overridden".
-	   The reasoning was right and the conclusion was inverted: removing `:hover`
-	   did not stop the two rules from colliding, it stopped THIS one from winning
-	   the collision. `button.ed-sw.is-on` alone is (0,2,1) and the hover group is
-	   (0,2,1) and comes later, so a swatch that is BOTH selected and hovered — the
-	   only combination that occurs in practice, since you hover a swatch to judge
-	   whether it is the one you picked — rendered the 1px HOVER ring rather than
-	   the 2px SELECTED one. The stated goal ("`is-on` is a STATE the user has
-	   chosen and keeps the heavier ring") was not achieved.
+	   The shared hover group sets 1px at the SAME specificity (0,2,1) and comes
+	   later, so a `:hover` here would "already be overridden". The reasoning was
+	   right and the conclusion was inverted: without `:hover` in the list, this
+	   rule did not stop colliding with the hover group, it stopped THIS one from
+	   winning the collision. `button.ed-sw.is-on` alone is (0,2,1) and the hover
+	   group is (0,2,1) and comes later, so a swatch that is BOTH selected and
+	   hovered — the only combination that occurs in practice, since you hover a
+	   swatch to judge whether it is the one you picked — rendered the 1px HOVER
+	   ring rather than the 2px SELECTED one. The stated goal ("`is-on` is a
+	   STATE the user has chosen and keeps the heavier ring") was not achieved.
 
 	   With `:hover` in the list this is (0,3,1) and wins outright, which is what
 	   makes the comment true rather than aspirational. */
@@ -1128,9 +1088,9 @@ button.ed-linkcard-act:hover {
 	   forced (background → Canvas, color → CanvasText), so a pointer user got
 	   no feedback at all on any control.
 
-	   `.ed-form-open` is the fourth member and the one that was missing: it is the
-	   link form's open-link ANCHOR, so it is an `<a>` and not a `button`, and its
-	   only hover rule anywhere in the module is the `background` + `color` pair at
+	   `.ed-form-open` is the fourth member: it is the link form's open-link
+	   ANCHOR, so it is an `<a>` and not a `button`, and its only hover rule
+	   anywhere in the module is the `background` + `color` pair at
 	   `editor-chrome.css` — exactly the pair this comment says is erased. Focus was
 	   already covered by the base ring's `a` arm; hover had nothing. */
 	.tiptap-wrap button:hover,
@@ -1141,37 +1101,27 @@ button.ed-linkcard-act:hover {
 		outline: 1px solid Highlight;
 		outline-offset: 1px;
 	}
-	/* Focus, which is the same class of loss and was genuinely NOT covered: the
-	   comment above used to claim "`is-on` and `:focus-visible` were covered",
-	   and no `:focus-visible` selector existed anywhere in this block. The
-	   module's own ring (`--ed-ring-outline`) resolves to CanvasText under HCM so
-	   it does paint, which is why nothing was obviously missing — but it is the
-	   one ring in the module that does not go through `Highlight`, the system
-	   colour HCM designs focus indication around, and the popup's is the one
-	   whose fallback path is least predictable. Stated here so the claim and the
-	   block agree.
+	/* Focus, which is the same class of loss: the module's own ring
+	   (`--ed-ring-outline`) resolves to CanvasText under HCM so it does paint,
+	   but it is the one ring in the module that does not go through `Highlight`,
+	   the system colour HCM designs focus indication around, and the popup's is
+	   the one whose fallback path is least predictable.
 
-	   `[contenteditable]` is here even though the light-mode ring no longer covers
+	   `[contenteditable]` is here even though the light-mode ring does not cover
 	   the document surface: the surface paints no ring by design there, but under
 	   forced colors a suppressed indicator is most likely to be load-bearing, so
 	   HCM keeps a `Highlight` ring for it.
 
-	   **`a` is here, and it was MISSING.** The light-mode ring
+	   **`a` is here too, and it is load-bearing.** The light-mode ring
 	   (`editor-chrome.css`) covers `:where(button, input, a)`, so an anchor in
-	   the module DID get a ring — but that ring is `--ed-ring-outline`, which
+	   the module DOES get a ring — but that ring is `--ed-ring-outline`, which
 	   resolves to `CanvasText` under HCM. This block exists to move focus
-	   indication onto `Highlight`, the system colour HCM designs it around, and
-	   the anchors were the one subject it left behind.
-
-	   The omission reads as an oversight rather than a decision, because the
-	   HOVER group in this same block already carries `.ed-form-open:hover` —
-	   an ANCHOR — with a comment explaining that the link form's open-link
-	   control "is an `<a>` and not a `button`". The author remembered `a` for
-	   hover and forgot it for focus.
-
-	   Three anchor families were affected: the link form's open-link control
-	   (`.ed-form-open`), the link preview card's URL (`.ed-linkcard-url a`),
-	   and every document link (`.tiptap-wrap .tiptap a`). */
+	   indication onto `Highlight`, and the anchors are the one subject it must
+	   carry: the link form's open-link control (`.ed-form-open`), the link
+	   preview card's URL (`.ed-linkcard-url a`), and every document link
+	   (`.tiptap-wrap .tiptap a`). The HOVER group in this same block already
+	   carries `.ed-form-open:hover` — an ANCHOR — so the anchor is the one
+	   subject the block would otherwise leave behind. */
 	.tiptap-wrap button:focus-visible,
 	.tiptap-wrap input:focus-visible,
 	.tiptap-wrap a:focus-visible,
@@ -1307,7 +1257,7 @@ button.ed-linkcard-act:hover {
 	}
 	/* `.tbl-preview` is the ONE selector in this block that the dark rules out-
 	   specify, and the reason is worth keeping rather than papering over. Its dark
-	   block (`:685`) carries subject (0,3,0) — `:is(.dark, [data-ed-theme='dark'])
+	   block carries subject (0,3,0) — `:is(.dark, [data-ed-theme='dark'])
 	   .tiptap-wrap .tbl-preview` — against this block's (0,2,0), and both write the
 	   SAME property. So under forced colors AND a dark theme (`.dark` on `<html>`,
 	   which WebLARS owns independently of the OS HCM setting, or `data-ed-theme`
@@ -1325,9 +1275,9 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap[data-ed-theme='dark'] .tbl-preview {
 		outline: 2px solid Highlight;
 	}
-	/* `.ed-clear` is the palette's "None" row, and it was the one `is-on`
-	   toggle in the module with no rule in this block. Under HCM its
-	   `background` and `color` are both forced to system values, which made it
+	/* `.ed-clear` is the palette's "None" row, and it is the one `is-on`
+	   toggle in the module that has no rule in this block without one. Under HCM
+	   its `background` and `color` are both forced to system values, which made it
 	   identical to every UNSELECTED state — the swatches beside it un-highlighted
 	   correctly (they have a rule) while "None" gave no visual confirmation that
 	   the colour was cleared, and the screen reader still said "checked". Exactly
@@ -1339,10 +1289,10 @@ button.ed-linkcard-act:hover {
 	.tiptap-wrap .ed-cmb.is-on,
 	.tiptap-wrap .ed-ftgl.is-on,
 	.tiptap-wrap button.ed-clear.is-on,
-	/* `ed-btn--ghost` is the SIXTH member, and it was missing. The ghost
-	   variant's ON state is `background: var(--ed-accent-bg); color:
-	   var(--ed-accent-fg)` (`editor-chrome.css`), and BOTH are forced under
-	   HCM — so the ON state collapsed into the OFF state while `aria-expanded`
+	/* `ed-btn--ghost` is the SIXTH member, and it is the one that needs the
+	   rule: the ghost variant's ON state is `background: var(--ed-accent-bg);
+	   color: var(--ed-accent-fg)` (`editor-chrome.css`), and BOTH are forced under
+	   HCM — so the ON state collapses into the OFF state while `aria-expanded`
 	   still said the control was open.
 
 	   It is live markup: the find bar's replace-fold chevron renders with
@@ -1356,19 +1306,18 @@ button.ed-linkcard-act:hover {
 		outline: 2px solid Highlight;
 		outline-offset: 1px;
 	}
-	/* `.sc-item.is-on` was the ONE selected-row state in the module with no
-	   forced-colors fallback, and it is the same failure the `.ed-clear` note
-	   above describes: `background` and `color` are both forced to system values,
-	   so the row the arrows are on became pixel-identical to every unselected
-	   row while the screen reader still said "current". It escaped every fence
-	   for two independent reasons, which is why it is worth naming — the
-	   `.is-on`/`aria-pressed` fence in `a11y.test.ts` derives its class list from
-	   `<button>` tags in `.svelte` files, and this row is styled in a scoped
-	   sheet inside `SlashCommandList.svelte`; and `media-queries.test.ts` reads
-	   only the four module stylesheets, so a media query written beside the rule
-	   it amends would be invisible to it. The state is spelled `is-on` here,
-	   where it used to be `is-active`: the popup was the only selected row in
-	   the module using a second name for the same concept. */
+	/* `.sc-item.is-on` is the selected-row state in the module, and it needs
+	   the same rule as the `.ed-clear` note above describes: `background` and
+	   `color` are both forced to system values, so the row the arrows are on
+	   would be pixel-identical to every unselected row while the screen reader
+	   still said "current". It escaped every fence for two independent reasons,
+	   which is why it is worth naming — the `.is-on`/`aria-pressed` fence in
+	   `a11y.test.ts` derives its class list from `<button>` tags in `.svelte`
+	   files, and this row is styled in a scoped sheet inside
+	   `SlashCommandList.svelte`; and `media-queries.test.ts` reads only the
+	   four module stylesheets, so a media query written beside the rule it
+	   amends would be invisible to it. The state is spelled `is-on` here, and
+	   `is-on` is the module's ONE spelling for it. */
 	.sc-item.is-on {
 		outline: 2px solid Highlight;
 		outline-offset: 1px;
@@ -1378,7 +1327,6 @@ button.ed-linkcard-act:hover {
 	}
 }
 
-/* ── Print ────────────────────────────────────────────────── */
 /* Editor chrome is interactive UI (toolbar, handles, bubbles, panels,
    tooltips, find bar): none of it belongs on paper. The document itself
    (.tiptap) prints normally. Body-portalled surfaces (.code-lang-menu,
@@ -1400,18 +1348,21 @@ button.ed-linkcard-act:hover {
 
    Do not read this as licence to leave NEW floating rules unscoped — that is
    the contract at the top of the file, and it is why the forced-colors block
-   immediately above has to argue its mixed selectors case by case. */
+   immediately above has to argue its mixed selectors case by case.
+
+   `media-queries.test.ts` asserts this list IS the contract: the fence is set
+   EQUALITY against the selectors the rule actually names, so an entry cannot
+   be "right" in the list and match nothing. */
 @media print {
 	.ed-tb,
 	.tbl-handle,
 	.tbl-preview,
 	.ed-bubble,
-	/* `.tbl-bubble` is NOT listed here, and it used to be. Every `.tbl-bubble`
-	   also carries `.ed-bubble` (`components/BubbleShell.svelte:162` plus
-	   `TableHandles.svelte`), and `.ed-bubble` is already in this list two lines
-	   above — so the entry could never have matched anything the other does not,
-	   and a redundant selector in a `display: none !important` list is the kind
-	   that survives refactors and quietly implies a coverage that is not there. */
+	/* `.tbl-bubble` is NOT listed here: every `.tbl-bubble` also carries
+	   `.ed-bubble`, and `.ed-bubble` is already in this list two lines above —
+	   so the entry could never have matched anything the other does not, and a
+	   redundant selector in a `display: none !important` list is the kind that
+	   survives refactors and quietly implies a coverage that is not there. */
 	.ed-panel,
 	.ed-tip,
 	.sc-pop,
@@ -1419,12 +1370,10 @@ button.ed-linkcard-act:hover {
 	.sc-portal,
 	/* `.code-lang-menu` is NOT listed here, for the same reason `.tbl-bubble`
 	   is not: every `.code-lang-menu` also carries `.ed-panel`
-	   (`code-block-highlight.ts:659` sets `el.className = 'ed-panel
+	   (`code-block-highlight.ts` sets `el.className = 'ed-panel
 	   ed-panel--menu code-lang-menu'`), and `.ed-panel` is already in this list
 	   three lines above — so the entry could never have matched anything the
-	   other does not, and a redundant selector in a `display: none !important`
-	   list is the kind that survives refactors and quietly implies a coverage
-	   that is not there. */
+	   other does not. */
 	.code-lang-btn,
 	.ed-imgstatus,
 	.ed-loadfail,
@@ -1432,10 +1381,8 @@ button.ed-linkcard-act:hover {
 	/* `.ed-scrollmore` is a VIEW affordance, not chrome, but it is the one that
 	   prints worst: an `absolute; bottom: 0` gradient over the card with the
 	   literal words "More below" across the last line of the document. It
-	   renders whenever `hasMoreBelow` (`Editor.svelte:156`), which is true for
-	   any document taller than the clamp — i.e. every document worth printing.
-	   `media-queries.test.ts` asserts this list IS the contract, and the list
-	   omitted it, so the fence passed on a gap rather than covering one. */
+	   renders whenever `hasMoreBelow` (`Editor.svelte`), which is true for
+	   any document taller than the clamp — i.e. every document worth printing. */
 	.ed-scrollmore {
 		display: none !important;
 	}
@@ -1474,12 +1421,12 @@ button.ed-linkcard-act:hover {
 	   in editor-prose.css regardless of position. The `[data-ed-color]` and `a`
 	   / `blockquote` arms below need it for that same reason.
 
-	   `[data-ed-highlight]` needs it for a DIFFERENT and stronger reason, and the
-	   comment used to get this wrong: it has no dark branch at all (its ink is
-	   set INLINE by `extensions.ts`, and is constant across themes). What beats
-	   it is the INLINE `color`, which no stylesheet declaration can outrank
-	   without `!important` — so this arm is the only thing that puts a highlight
-	   back to paper ink when the reader prints a dark-mode document. */
+	   `[data-ed-highlight]` needs it for a DIFFERENT and stronger reason: it
+	   has no dark branch at all (its ink is set INLINE by `extensions.ts`, and
+	   is constant across themes). What beats it is the INLINE `color`, which no
+	   stylesheet declaration can outrank without `!important` — so this arm is
+	   the only thing that puts a highlight back to paper ink when the reader
+	   prints a dark-mode document. */
 	.tiptap-wrap .tiptap pre,
 	.tiptap-wrap .tiptap th {
 		background: var(--ed-print-surface);

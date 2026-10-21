@@ -3,13 +3,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_UPLOADS_BASE, DEFAULT_UPLOADS_DIR, LOCAL_UPLOAD_PREFIX } from './uploads';
 
-// The two Word paths that touch the uploads mount — `convert.ts` WRITES
-// images there, `export.ts` READS them back for DOCX embedding — carry
-// one literal pair between them, not two in two files, while `export.ts`'s comment
-// claimed the prefix was hoisted "because a ported host rewires it in exactly
-// one place". The drift is invisible in every behavioural test because it
-// produces a VALID .docx with every image missing, so it needs a fence rather
-// than a test of the output.
+// The two Word paths that touch the uploads mount — `convert.ts` WRITES images
+// there, `export.ts` READS them back for DOCX embedding — carry one literal
+// pair between them, not two in two files. The drift is invisible in every
+// behavioural test because it produces a VALID .docx with every image missing,
+// so it needs a fence rather than a test of the output.
 //
 // The fence is textual because the failure is textual: a second `'/uploads'`
 // or a second `resolve('static/uploads')` in either file. Both are legal

@@ -7,14 +7,10 @@ import PalettePanel from './PalettePanel.svelte';
 import { createPanelState } from '../state/panel.svelte';
 import { TEXT_COLORS } from '../constants';
 
-// Regression cover for the palette's roving-focus contract. `Swatches` owning
-// its own `swatchKeys` handler AND sitting inside `PanelShell`, whose keydown
-// is the panel's `panelKeys` → `handleMenuKeys` with `PANEL_ROVE_SELECTOR`
-// (which includes `.ed-sw` and `.ed-clear`). Both moved focus, and the inner
-// one did not stopPropagation, so a single arrow press advanced TWO swatches.
-//
-// The fix was to delete the redundant handler and let the panel own it — this
-// test pins the resulting behavior, not the implementation.
+// Regression cover for the palette's roving-focus contract: `Swatches` sits
+// inside `PanelShell`, whose keydown is the panel's `panelKeys` → `handleMenuKeys`
+// with `PANEL_ROVE_SELECTOR` (which includes `.ed-sw` and `.ed-clear`), so the
+// panel owns the arrows and a single press must advance exactly ONE swatch.
 
 afterEach(() => {
 	document.body.innerHTML = '';
@@ -22,11 +18,10 @@ afterEach(() => {
 
 async function mountPalette(current: string | null = null) {
 	const panel = createPanelState({ getReadonly: () => false });
-	// Open the slot BEFORE mounting. `setSlot` clears `openPanelEl` whenever the
-	// id changes, on the assumption that the shell re-renders the panel inside a
-	// `{#if panel.openMenu === 'color'}` — which re-runs `use:panel.panelAction`
-	// and re-establishes it. Mounting unconditionally (as this test does) means
-	// the action never re-runs, so the order matters.
+	// Open the slot BEFORE mounting. `setSlot` clears `openPanelEl` whenever the id
+	// changes, on the assumption that the shell re-renders the panel inside a
+	// `{#if panel.openMenu === 'color'}`, which re-runs `use:panel.panelAction`.
+	// Mounting unconditionally means the action never re-runs, so the order matters.
 	const trigger = document.createElement('button');
 	document.body.appendChild(trigger);
 	panel.toggleMenu('color', trigger);
@@ -131,11 +126,10 @@ describe('PalettePanel roving focus', () => {
 	});
 
 	it('a RETIRED current colour still leaves exactly one tab stop in the group', async () => {
-		// The component-owned fallback (`isFallback`). Every other case in this
-		// file passes a hex that IS in the palette, so deleting `|| isFallback`
-		// left all of them green — while a document whose stored colour was
-		// retired from `TEXT_COLORS` produced a `role="radiogroup"` with NO
-		// focusable child: a keyboard trap with no way in.
+		// The component-owned fallback (`isFallback`): every other case in this
+		// file passes a hex that IS in the palette, so a document whose stored
+		// colour was retired from `TEXT_COLORS` must still get ONE focusable
+		// child — a radiogroup with none is a keyboard trap with no way in.
 		const retired = '#ff00ff';
 		expect(TEXT_COLORS.map((c) => c.toLowerCase())).not.toContain(retired);
 		const { instance, root } = await mountPalette(retired);
@@ -164,17 +158,10 @@ describe('PalettePanel roving focus', () => {
 	});
 
 	it('roves on BOTH axes, because the strip is horizontal', async () => {
-		// The deferral to the panel's own key handling was correct about WHO owns
-		// the arrows and wrong about WHICH arrows those are. `panelKeys` →
-		// `handleMenuKeys` defaulted to `'vertical'`, and this surface is a
-		// `flex-wrap` ROW of `role="radiogroup"` — so ArrowLeft/ArrowRight were
-		// neither consumed nor acted on, while Up/Down stepped sideways along the
-		// strip. That inverts the spatial mapping ARIA expects and leaves a
-		// radiogroup a keyboard user cannot traverse in its own orientation.
-		//
-		// Asserted as focus MOVES, not only as the key is consumed: the previous
-		// code consumed the vertical arrows here (so `defaultPrevented` was true
-		// and the defect was invisible to a consumption-only fence).
+		// This surface is a `flex-wrap` ROW of `role="radiogroup"`, so it must rove
+		// on BOTH axes — a radiogroup a keyboard user cannot traverse in its own
+		// orientation is not traversable. Asserted as focus MOVES, not only as the
+		// key being consumed: a consumption-only fence cannot see an inverted mapping.
 		const { instance, root } = await mountPalette(TEXT_COLORS[3]);
 		const swatches = [...root.querySelectorAll<HTMLElement>('.ed-sw')];
 		const focusName = () => {
@@ -198,10 +185,9 @@ describe('PalettePanel roving focus', () => {
 	});
 
 	it('the radiogroup container itself is not a tab stop', async () => {
-		// It carried `tabindex="-1"`, which nothing could ever reach: `focusPanelOnOpen`
-		// targets a child swatch and `panelKeys` roves `.ed-sw`/`.ed-clear`. Per
-		// ARIA a radiogroup's tab stop belongs to the checked radio, which the
-		// swatches already provide.
+		// Per ARIA a radiogroup's tab stop belongs to the checked radio, which the
+		// swatches already provide; `focusPanelOnOpen` targets a child swatch and
+		// `panelKeys` roves `.ed-sw`/`.ed-clear`, so the container is not a tab stop.
 		const { instance, root } = await mountPalette(TEXT_COLORS[0]);
 		const group = root.querySelector('.ed-pal');
 		expect(group?.hasAttribute('tabindex')).toBe(false);

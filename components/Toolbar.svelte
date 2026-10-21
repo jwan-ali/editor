@@ -1,25 +1,20 @@
 <script module lang="ts">
 	// The shortcut table is module scope so `shortcuts.test.ts` can read the
 	// SAME record the buttons render their `kbd` chip and `aria-keyshortcuts`
-	// from. It was instance scope, which is right for the memoized label cache
-	// below and wrong for this: a fence handed its own copy of the table would
-	// be asserting against a literal it typed out, so a rename that moved a
-	// row would leave the test green and the button announcing the old binding.
-	// Exported rather than duplicated for that reason — see the fence, which
-	// presses every row and checks the document.
+	// from. A fence handed its own copy of the table would be asserting against
+	// a literal it typed out, so a rename that moved a row would leave the test
+	// green and the button announcing a stale binding. Exported rather than
+	// duplicated for that reason — see the fence, which presses every row and
+	// checks the document.
 	//
 	// One row per toolbar shortcut. BOTH halves of a shortcut — the memoized
 	// display label and the `aria-keyshortcuts` value the button announces —
 	// are derived from the same `keys` array by the `toolButton`/`toolDropdown`
 	// snippets, so a binding cannot drift from the label shown for it.
 	//
-	// This replaced a `KEYS` record paired with a parallel `K` object of
-	// getters, passed as two separate positional arguments at 14 call sites.
-	// Nothing linked the two, so renaming a key in one was silent and the
-	// button then showed the wrong `kbd` next to a wrong `aria-keyshortcuts`.
 	// Do not mirror `BLOCK_TYPES[].keys` here: those rows advertised `Alt+0..4`,
-	// which nothing bound, so
-	// a row may carry `keys` only once the keymap actually registers it.
+	// which nothing bound, so a row may carry `keys` only once the keymap
+	// actually registers it.
 	export const SHORTCUTS = {
 		UNDO: ['Z'],
 		REDO: ['Shift', 'Z'],
@@ -110,38 +105,14 @@
 	/**
 	 * A toolbar button's action, as a bare tiptap command.
 	 *
-	 * Fourteen buttons in this file each wrote the whole composition —
-	 * `action: () => withEditor((e) => focusedChain(e).toggleBold().run())` — and
-	 * the repetition was not harmless tidiness. Three policies are welded into that
-	 * one expression:
+	 * Three policies are welded into that one expression: `withEditor` (drops the
+	 * press before the editor mounts), `focusedChain` (the focus policy), and
+	 * `.run()` (the only place the chain is committed). Any of the three can be
+	 * dropped at one site and the button still compiles and fails silently, so
+	 * the triple is stated once here rather than per call site.
 	 *
-	 *   - `withEditor`, which drops the press while the editor has not mounted (the
-	 *     silent no-op `ready` exists to make visible);
-	 *   - `focusedChain`, whose whole job is to make the module's focus policy
-	 *     greppable rather than a property of one line;
-	 *   - `.run()`, the only place the chain is committed.
-	 *
-	 * Any of the three can be dropped at one site and the button still compiles,
-	 * still type-checks, and fails silently in the way that policy prevents. A bare
-	 * `chain()` loses the focus policy; a missing `.run()` builds a chain and
-	 * discards it; dropping `withEditor` runs a command against a null editor.
-	 * Restating the triple fourteen times is fourteen chances to spell one of them
-	 * differently, which is the "a duplicated definition is a shared definition
-	 * that has not been written yet" rule in its most literal form.
-	 *
-	 * `cmd` takes the chain step rather than a finished closure, so a call site
-	 * cannot smuggle its own `.run()` in the middle of the chain:
-	 * `cmd((c) => c.toggleBold())`. That also makes the multi-command case
-	 * (`unsetAllMarks().clearNodes()`) read as the chain it is instead of as two
-	 * nested callbacks.
-	 *
-	 * `ToolbarChain` is `ReturnType<Editor['chain']>`, derived the way
-	 * `menu-dom.ts`'s `focusedChain` derives its own return type, because tiptap
-	 * does not export a `Chain` type by that name — `Editor['chain']` is the one
-	 * spelling that cannot go stale against a tiptap upgrade, and the alternative
-	 * (hand-writing the chain's shape) is exactly the duplication this helper
-	 * removes one level down. `WithEditor` is generic, so `Parameters<WithEditor>`
-	 * cannot reach the editor type: the concrete `Editor` is imported instead.
+	 * `cmd` takes the chain STEP rather than a finished closure, so a call site
+	 * cannot smuggle in its own `.run()`. See docs/details/editor-accessibility.md.
 	 */
 	type ToolbarChain = ReturnType<Editor['chain']>;
 	function cmd(command: (chain: ToolbarChain) => unknown) {
@@ -151,11 +122,10 @@
 	/**
 	 * The toolbar's ACTIONS, built ONCE per instance rather than per render.
 	 *
-	 * The thirteen `cmd((c) => c.undo())` calls were written in the TEMPLATE, so
-	 * every caret tick — the toolbar re-renders on each one — allocated the
-	 * inner arrow AND the closure `cmd` returns, for each of the thirteen. That
-	 * is twenty-six short-lived allocations per keystroke for a set of handlers
-	 * that never change.
+	 * The toolbar re-renders on every caret tick, so a handler written in the
+	 * TEMPLATE allocated the inner arrow AND the closure `cmd` returns, for each
+	 * of the thirteen — twenty-six short-lived allocations per keystroke for a set
+	 * of handlers that never change.
 	 *
 	 * They are hoisted because they CAN be: `cmd` closes over `withEditor` and
 	 * `focusedChain`, both of which are stable for the instance's life. The
@@ -183,9 +153,8 @@
 	const clearMarksAction = cmd((c) => c.unsetAllMarks().clearNodes());
 
 	// One label feeds all three of the Image button's attributes (tip,
-	// TipWrap `label`, `aria-label`). They were three copies of the same
-	// ternary in a 20-line block, and the string is announced, so a host
-	// re-skin that touched one would desync the other two.
+	// TipWrap `label`, `aria-label`). The string is announced, so a host
+	// re-skin that touched one copy would desync the other two.
 	const imageLabel = $derived(imageUploading ? UPLOADING_IMAGE_MESSAGE : 'Image');
 
 	// Shortcut display labels, formatted lazily on first read per instance
@@ -201,10 +170,10 @@
 	 *
 	 * `ariaShortcut` is the machine-readable TWIN of `kbShortcut` — the same
 	 * `SHORTCUTS` table, the same platform, one answer in display form and one
-	 * in machine form — and the display half was memoized while this half was
-	 * not. So fifteen shortcut-bearing controls each called it on every render,
-	 * and each call allocated three times over (`keys.map(…)`, the `[mod,
-	 * …parts]` array, and the `join`).
+	 * in machine form — and the display half is memoized while this half is not.
+	 * So fifteen shortcut-bearing controls each called it on every render, and
+	 * each call allocated three times over (`keys.map(…)`, the `[mod, …parts]`
+	 * array, and the `join`).
 	 *
 	 * The toolbar re-renders on every caret tick, so that is roughly seventy
 	 * short-lived allocations per keystroke for a value that cannot change
@@ -265,12 +234,11 @@
 	// Space activate natively) pass through.
 	//
 	// LEFT/RIGHT only, matching the `aria-orientation="horizontal"` the container
-	// declares. It used to `preventDefault()` all four arrows and step ±1 in DOM
-	// order, which made ArrowUp/ArrowDown move HORIZONTALLY and — being consumed
-	// — took page scrolling away from a keyboard user with focus in the bar. That
-	// matters here because the editor sits inside a tall scrollable card. The
-	// axis is not spelled here: `arrowAxis` is the one mapping, so the axis this
-	// consumes and the axis the container declares cannot drift apart.
+	// declares: ArrowUp/ArrowDown must not move HORIZONTALLY, and consuming them
+	// would take page scrolling away from a keyboard user with focus in the bar.
+	// That matters here because the editor sits inside a tall scrollable card.
+	// The axis is not spelled here: `arrowAxis` is the one mapping, so the axis
+	// this consumes and the axis the container declares cannot drift apart.
 	function toolbarKeys(e: KeyboardEvent) {
 		// `isRovingNavKey`, the shared key-set + modifier exemption from
 		// `roving.ts` — this file already delegates the roving math itself
@@ -289,18 +257,18 @@
 		}
 		const dir = arrowAxis(e, TOOLBAR_ARROWS);
 		// Not a roving arrow FOR THIS AXIS: consumed by nobody, so the page keeps
-		// its own response. `preventDefault()` used to sit ABOVE this test.
+		// its own response.
 		if (dir === null) return;
 		e.preventDefault();
 		// `roveButtonsFromEvent`, which owns BOTH the item filter and the origin
 		// rule. Spelling the origin here —
 		// `(e.target as Element | null) ?? composedActiveElement()` — is
 		// byte-identical to `handleMenuKeys` in `roving.ts`, and a comment citing
-		// that file does not make them one. Two
-		// copies of the origin rule, and the comment described behaviour the
-		// operator did not have: at a shadow boundary `e.target` is the retargeted
-		// HOST (non-null), so the composed fallback never ran and every arrow press
-		// landed first/last instead of advancing. One call, one rule.
+		// that file does not make them one. Two copies of the origin rule, and the
+		// comment described behaviour the operator did not have: at a shadow
+		// boundary `e.target` is the retargeted HOST (non-null), so the composed
+		// fallback never ran and every arrow press landed first/last instead of
+		// advancing. One call, one rule.
 		roveButtonsFromEvent(root, ROVE_BUTTON_SELECTOR, e, dir);
 	}
 
@@ -387,12 +355,10 @@
 	 */
 	iconContent?: Snippet;
 })}
-	<!-- `IconToggle`, not a hand-written `TipWrap` + button. This block WAS a
-	     second home for the whole button contract, in the one file where that
-	     contract is most worth having in one place — and the part it re-spelled
-	     is the MIRROR: `class:is-on` beside `aria-pressed`, written by hand at
-	     every site, which is the one thing that has to agree BY CONSTRUCTION.
-	     `IconToggle` is that one place now.
+	<!-- `IconToggle`, not a hand-written `TipWrap` + button: the part a
+	     hand-written block re-spells is the MIRROR — `class:is-on` beside
+	     `aria-pressed`, written by hand at every site, which is the one thing
+	     that has to agree BY CONSTRUCTION. `IconToggle` is that one place now.
 
 	     `busy` is the Image button's `aria-busy` on the disabled PROXY — it is a
 	     `TipWrap` prop, so it forwards through `IconToggle` rather than becoming
@@ -448,9 +414,7 @@
 })}
 	<!-- `PanelTrigger` owns the `triggerAction` / `aria-expanded` / `toggleMenu`
 	     quadruple and the `haspopup` promise; this snippet supplies the name, the
-	     class, the shortcut pair and the glyph. The bubble's own trigger rendered
-	     the same four attributes separately and had already drifted on
-	     `haspopup` — the toolbar parameterised it, the bubble hardcoded it. -->
+	     class, the shortcut pair and the glyph. -->
 	<!-- Only blockType/align render role="menu" (MenuPanel); color/highlight
 	     (PalettePanel), link (LinkForm wrapper), find (FindPanel) and table
 	     (TableGrid root) all render role="dialog" — the table's inner grid is
@@ -477,8 +441,7 @@
      through withEditor, which is a silent no-op without an instance, so an
      enabled-looking bar would swallow clicks. `inert` (not per-button
      disabled) keeps this to one attribute and drops the bar from tab order
-     and the a11y tree while loading; unsupported browsers degrade to the
-     old no-op behavior. -->
+     and the a11y tree while loading. -->
 <div
 	bind:this={element}
 	class="ed-tb"

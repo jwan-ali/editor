@@ -2,6 +2,48 @@ import { describe, it, expect, vi } from 'vitest';
 import type { JSONContent } from '@tiptap/core';
 import { MAX_MARKDOWN_BYTES, markdownToPageContent } from './to-json';
 
+/**
+ * The PARSE seam, as a SWITCH rather than a module-registry reset.
+ *
+ * `to-json.ts` memoises its `MarkdownManager` (`managerPromise`), and the
+ * manager is built from a DYNAMIC `import('@tiptap/markdown')` — so a mock
+ * registered after that import has run is ignored, and the only way to get a
+ * mocked parser was to throw the whole module registry away with
+ * `vi.resetModules()`.
+ *
+ * That is a global, order-dependent hammer: it clears EVERY module's cache in
+ * the file — including the ones the other suites in it hold memoised state in —
+ * and it leaves the file with TWO instances of `to-json.ts` (the statically
+ * imported one and the freshly imported one), whose memos disagree about what
+ * has already been parsed.
+ *
+ * So the mock is installed ONCE, at the top of the file, and the memoised
+ * manager is the mocked CLASS: the switch below is consulted on every `parse()`
+ * call, so no cache is ever thrown away and no other suite's memo can be
+ * disturbed. `vi.hoisted` is what makes the switch available to the hoisted
+ * mock factory.
+ *
+ * The subclass is a subclass on purpose: registration and the lexer are the
+ * REAL ones, so the only difference is which `parse` runs. A stub class would
+ * drop `registerExtension`, every node type would fail to resolve, and the
+ * tests would pass on the wrong error — §16 of
+ * docs/details/editor-audit-lessons.md.
+ */
+const parseOverride = vi.hoisted(() => ({
+	current: null as null | ((markdown: string) => JSONContent)
+}));
+
+vi.mock('@tiptap/markdown', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@tiptap/markdown')>();
+	class SwitchableMarkdownManager extends actual.MarkdownManager {
+		override parse(markdown: string): JSONContent {
+			const override = parseOverride.current;
+			return override ? override(markdown) : super.parse(markdown);
+		}
+	}
+	return { ...actual, MarkdownManager: SwitchableMarkdownManager };
+});
+
 describe('markdownToPageContent', () => {
 	it('parses into the editor schema: code fence, tasks, table, link', async () => {
 		const json = await markdownToPageContent(
@@ -64,15 +106,13 @@ describe('markdownToPageContent', () => {
 
 	// The audit path. `hasSafeContentAttributes` is the last line of defence for
 	// a KB write, and the only case exercised above is the byte cap — which
-	// fires BEFORE `getManager()` is ever awaited, so neither the schema
-	// validation nor the unsafe-attribute throw had ever run in a test.
+	// fires BEFORE `getManager()` is ever awaited.
 	it('rejects markdown whose parsed content fails the stored-content audit', async () => {
 		// Inline base64 is the shape the audit refuses and the render path allows
 		// (`isSafeImageSource` vs `isStorableImageSource`): it is never persisted,
 		// so it must not survive an import. The image extension's OWN parse gate
-		// catches it first (it returns `false`, so no node is produced at all),
-		// which is why this surfaces as the schema-validation throw rather than
-		// the audit's — two independent gates, either is sufficient.
+		// catches it first, which is why this surfaces as the schema-validation
+		// throw rather than the audit's — two independent gates, either sufficient.
 		await expect(markdownToPageContent('![x](data:image/png;base64,AAAA)')).rejects.toThrow(
 			/invalid editor content/i
 		);
@@ -90,12 +130,9 @@ describe('markdownToPageContent', () => {
 	});
 
 	it('a rejected import does not poison later ones', async () => {
-		// The promise-reset contract. `getManager`/`getImportExtensions` cache
-		// their resolved promise, and a transient failure (offline chunk, cold
-		// start) must not leave a REJECTED promise cached for the life of the
-		// process — the bug the `.catch(() => { … = null })` handlers exist to
-		// prevent, and which no test reached because the one failure case threw
-		// before the memo was ever read.
+		// The promise-reset contract. `getManager`/`getImportExtensions` cache their
+		// resolved promise, and a transient failure (offline chunk, cold start)
+		// must not leave a REJECTED promise cached for the life of the process.
 		//
 		// This is the closest reachable proxy without injecting a factory: run a
 		// rejection, then a good import, in the same module instance. If the memo
@@ -107,16 +144,13 @@ describe('markdownToPageContent', () => {
 });
 
 /**
- * The two shapes `@tiptap/markdown` emits invalid JSON for, and the shapes it
- * does not.
+ * The shapes `@tiptap/markdown` emits invalid JSON for, and the shapes it does
+ * not.
  *
- * Every case below was a real WordPress post skipped with
- * "Imported markdown produced invalid editor content", and the `RangeError` named
- * the fault precisely: `Invalid content for node paragraph: <"Remote Host Name…",
- * image>` and `Invalid collection of marks for node text: bold,code`. The parser
- * builds JSON directly and never runs ProseMirror's content-expression or
- * `excludes` rules on its own output, so ordinary markdown produces a document
- * the editor's own schema rejects.
+ * The parser builds JSON directly and never runs ProseMirror's content-expression
+ * or `excludes` rules on its own output, so ordinary markdown produces a document
+ * the editor's own schema rejects. See
+ * docs/details/editor-docx.md §`server/to-json.ts` normalizes the parser's JSON.
  */
 describe('structural normalisation', () => {
 	it('hoists a block node out of a text-flow block', async () => {
@@ -161,8 +195,7 @@ describe('structural normalisation', () => {
 		// The image is hoisted OUT of the cell's paragraph and becomes a sibling
 		// INSIDE the cell, where `block+` admits it. The paragraph it left behind
 		// held nothing, so it is dropped rather than stored as an empty cell
-		// paragraph — the emptiness check asks the schema, and a `tableCell` is
-		// `block+`, so the CELL itself is never dropped.
+		// paragraph — and a `tableCell` is `block+`, so the CELL is never dropped.
 		const cell = doc.content[0].content[1].content[0];
 		expect(cell.type).toBe('tableCell');
 		expect(cell.content).toEqual([
@@ -195,15 +228,13 @@ describe('structural normalisation', () => {
 
 	it('keeps the EXCLUDING mark and drops the excluded one, per the spec', async () => {
 		// `code` carries `excludes: '_'`, so `{bold,code}` is an invalid set — and
-		// the resolution is ASYMMETRIC, which is the part that is easy to get
-		// backwards: `code` is the one that survives, because it is the one whose
-		// spec excludes. The other direction (`{code,bold}`) would drop `code`
-		// under a naive "last mark wins", and the repair must not depend on the
-		// order the parser happened to emit them in.
+		// the resolution is ASYMMETRIC: `code` is the one that survives, because it
+		// is the one whose spec excludes. The repair must not depend on the order
+		// the parser happened to emit the marks in.
 		const doc = JSON.parse(await markdownToPageContent('**bold `code` italic**\n'));
 		const codeRun = doc.content[0].content.find((n: { text: string }) => n.text === 'code');
 		expect(codeRun.marks).toEqual([{ type: 'code' }]);
-		// The bold run either side is untouched, so the fix is local.
+		// The bold run either side is untouched, so the repair is local.
 		for (const node of doc.content[0].content) {
 			if (node.text === 'code') continue;
 			expect((node.marks ?? []).every((m: { type: string }) => m.type === 'bold')).toBe(true);
@@ -244,12 +275,11 @@ describe('structural normalisation', () => {
 	});
 
 	it('is NOT a blanket accept: raw HTML becomes literal text, not a node', async () => {
-		// Recorded because the obvious "unrepairable" input is not one: the markdown
-		// parser turns `<div>` into TEXT, so the document is valid and the import
-		// succeeds — with the markup escaped in the body. That is the parser's
-		// correct behaviour, and it means the repair never sees a node type the
-		// schema lacks, so the validator's real remaining job is the attribute walk
-		// (next test) rather than the content expression.
+		// The obvious "unrepairable" input is not one: the markdown parser turns
+		// `<div>` into TEXT, so the document is valid and the import succeeds — with
+		// the markup escaped in the body. The repair therefore never sees a node
+		// type the schema lacks, so the validator's remaining job is the attribute
+		// walk (next test) rather than the content expression.
 		const doc = JSON.parse(await markdownToPageContent('<div class="x">raw html</div>\n'));
 		expect(doc.content[0].type).toBe('paragraph');
 		expect(doc.content[0].content[0].text).toBe('<div class="x">raw html</div>');
@@ -265,27 +295,16 @@ describe('structural normalisation', () => {
 /**
  * The list shapes: a block hoisted out of a list item's paragraph.
  *
- * A third failure class, and the one the first two repairs made WORSE before they
- * made it right. `- ![img](url)` is a list item whose only content is an image, so
- * the hoist empties the paragraph and leaves the item with nothing — which fails
- * as `Invalid content for node listItem: <>`. Two things had to be true at once,
- * and each was wrong on its own first:
+ * `- ![img](url)` is a list item whose only content is an image, so the hoist
+ * empties the paragraph and leaves the item with nothing — which fails as
+ * `Invalid content for node listItem: <>`. Two things had to be true at once:
+ * "can this parent hold the child AT ALL" is not "can it be the FIRST child"
+ * (`contentMatch.matchType` asks the latter), and the required PREFIX then has
+ * to be re-inserted — `listItem` is `paragraph block*`, so the schema has to
+ * name the prefix, asked about the child's OWN repaired content.
  *
- *   - "can this parent hold the child AT ALL" is not "can it be the FIRST child".
- *     `contentMatch.matchType` asks the latter, so the image was hoisted out of
- *     the item to the LIST level, leaving an unlabelled bullet with the image
- *     beside it. The real question needs the type's minimal valid content as the
- *     starting point (`createAndFill().contentMatchAt(childCount)`).
- *   - the required PREFIX then has to be re-inserted: `listItem` is
- *     `paragraph block*`, so an item holding only an image is invalid. The schema
- *     names the prefix (`createAndFill` with the kept content), and it must be
- *     asked about the child's OWN repaired content — a probe built with
- *     `type.create(attrs)` is an empty child, and `createAndFill` only fills the
- *     level it was asked about, so it returned `{ type: 'listItem' }` with no
- *     content and the item failed exactly as before.
- *
- * Every case below is one that failed in the production import, or the
- * structural neighbour of one that did.
+ * See docs/details/editor-docx.md §`server/to-json.ts` normalizes the parser's
+ * JSON to the schema.
  */
 describe('a block hoisted out of a list item', () => {
 	it('keeps the image inside the item, after the required paragraph', async () => {
@@ -293,8 +312,8 @@ describe('a block hoisted out of a list item', () => {
 		const item = doc.content[0].content[0];
 		expect(item.type).toBe('listItem');
 		// The prefix is a real paragraph and the image is a SIBLING of it inside
-		// the item — not hoisted out to the list, which is what the first version
-		// did and what an unlabelled bullet in the document reads as.
+		// the item — not hoisted out to the list, which is what an unlabelled
+		// bullet in the document reads as.
 		expect(item.content[0].type).toBe('paragraph');
 		expect(item.content[1]).toMatchObject({ type: 'image' });
 		// And nothing is left at the list level.
@@ -356,50 +375,45 @@ describe('a block hoisted out of a list item', () => {
 /**
  * The SHAPE gate, which has to run BEFORE the repair walks the parsed tree.
  *
- * `normaliseForSchema` dereferences `node.content` (`for (const raw of
- * node.content)`) and `hasSafeContentAttributes` — the function that opens with
- * `if (!isContentShape(node))` — did not run until EIGHT LINES LATER, outside the
- * `try` that exists to convert third-party parse faults into this module's own
- * dialect. `{"type":"paragraph","content":42}` therefore escaped as a raw
- * `TypeError: n.content is not iterable`, which both callers log as an
- * unclassified failure and neither can report as an import error.
+ * `normaliseForSchema` dereferences `node.content`, and the shape gate did not
+ * run until EIGHT LINES LATER, outside the `try` that exists to convert
+ * third-party parse faults into this module's own dialect. A malformed node
+ * therefore escaped as a raw `TypeError`, which both callers log as an
+ * unclassified failure.
  *
  * The payload has to come from the parser, since nothing downstream of it emits
- * one — so the `MarkdownManager` is subclassed (registration and lexer real, only
- * `parse`'s RETURN replaced), which is the same fixture shape as the parse-fault
- * case above. §16: the mock has to build the shape production has, or the test
- * passes on the wrong code path.
+ * one — so the `MarkdownManager` is subclassed (registration and lexer real,
+ * only `parse`'s RETURN replaced). §16 of
+ * docs/details/editor-audit-lessons.md: the mock has to build the shape
+ * production has.
  */
 describe('the parsed tree is shape-gated before anything walks it', () => {
+	/**
+	 * `markdownToPageContent` over a parser that hands over `parsed` whatever it
+	 * is asked to.
+	 *
+	 * The switch is restored in a `finally`, so a case that throws cannot leave
+	 * it armed for the next one — and the module's own memo is never reset, so
+	 * the isolation is this ONE call rather than a registry-wide reset.
+	 */
 	const withParsedDoc = async (parsed: unknown) => {
-		vi.resetModules();
-		vi.doMock('@tiptap/markdown', async (importOriginal) => {
-			const actual = await importOriginal<typeof import('@tiptap/markdown')>();
-			// `as JSONContent` is the defect under test, not a shortcut: the declared
-			// return type is exactly what a malformed tree is NOT, and the gate is
-			// what has to notice.
-			class MalformedParse extends actual.MarkdownManager {
-				override parse(): JSONContent {
-					return parsed as JSONContent;
-				}
-			}
-			return { ...actual, MarkdownManager: MalformedParse };
-		});
+		// `as JSONContent` is the defect under test, not a shortcut: the declared
+		// return type is exactly what a malformed tree is NOT, and the gate is
+		// what has to notice.
+		parseOverride.current = () => parsed as JSONContent;
 		try {
-			const { markdownToPageContent: fresh } = await import('./to-json');
-			return await fresh('# hello');
+			return await markdownToPageContent('# hello');
 		} finally {
-			vi.doUnmock('@tiptap/markdown');
-			vi.resetModules();
+			parseOverride.current = null;
 		}
 	};
 
 	it("rejects a node whose `content` is not an array, in this module's dialect", async () => {
-		// The measured repro: the raw `TypeError` escaped from inside the repair,
-		// which is a fault in a guard this module owns rather than in the dependency
-		// it borrowed. Both wordings are asserted — the message is the new one, and
-		// the old one is what must NOT come back out, because "it threw" was already
-		// true before the fix.
+		// The raw `TypeError` escaped from inside the repair, which is a fault in a
+		// guard this module owns rather than in the dependency it borrowed. Both
+		// wordings are asserted — the message must be this module's own dialect,
+		// and the raw `TypeError` must NOT come back out, because "it threw" was
+		// already true before.
 		await expect(
 			withParsedDoc({ type: 'doc', content: [{ type: 'paragraph', content: 42 }] })
 		).rejects.toThrow(/malformed node/);
@@ -411,9 +425,8 @@ describe('the parsed tree is shape-gated before anything walks it', () => {
 	it('rejects a node whose `marks` is not an array — the shape the walker SILENTLY mis-handled', async () => {
 		// `marks: 42` never crashed: `node.marks?.length` is `undefined` on a
 		// number, so the repair skipped it and the value rode through to the audit
-		// eight lines later. That is the more expensive half of the same ordering
-		// bug — a malformed attribute that never trips a walker because the code
-		// that would have tripped it never ran.
+		// eight lines later — a malformed attribute that never trips a walker
+		// because the code that would have tripped it never ran.
 		await expect(
 			withParsedDoc({
 				type: 'doc',
@@ -461,54 +474,37 @@ describe('the parsed tree is shape-gated before anything walks it', () => {
  * A 3 KB import must not take the process down.
  *
  * `marked` is a recursive-descent lexer, so deeply nested blockquotes overflow the
- * stack. Measured against the pinned `marked@17.0.6` (what `@tiptap/markdown`
- * resolves to): `'>'.repeat(3114)` is **3,119 bytes** — roughly 3,300x under
- * `MAX_MARKDOWN_BYTES` — and throws `RangeError: Maximum call stack size
- * exceeded` out of `marked.lexer`.
+ * stack — `'>'.repeat(3114)` is 3,119 bytes, roughly 3,300x under
+ * `MAX_MARKDOWN_BYTES`, and throws `RangeError` out of `marked.lexer`.
  *
- * Two things had to change for that to be a typed import failure rather than an
- * unclassified throw, and the test needs both: the byte cap does not fire at 3 KB,
- * and `marked` trips BEFORE this module's own walker would have (which survives to
- * depth 3,281).
+ * Two things make that a typed import failure rather than an unclassified throw:
+ * the byte cap does not fire at 3 KB, and `marked` trips BEFORE this module's own
+ * walker would have. See
+ * docs/details/editor-docx.md §`server/to-json.ts` normalizes the parser's JSON.
  */
 describe('markdownToPageContent refuses pathological nesting', () => {
 	it('does not blame DEPTH for a failure that is not a stack overflow', async () => {
-		// The catch around `manager.parse` asserted "it is nested too deeply" for
-		// EVERY failure. `marked`'s recursion is one of several things that throws
-		// there — a `@tiptap/markdown` parser fault, an extension's
-		// `parseMarkdown` throwing, a plain `TypeError` — so the WordPress
-		// importer's per-post log and the `.docx` route's 400 both reported a
-		// false root cause. `cause` was preserved, so the original was never lost;
-		// the MESSAGE was the guess.
+		// The catch around `manager.parse` must not assert "it is nested too deeply"
+		// for EVERY failure: `marked`'s recursion is one of several things that
+		// throws there, so a false root cause reaches both callers. `cause` is
+		// preserved, so the original is never lost.
 		//
 		// An extension whose `parseMarkdown` throws is the realistic non-`RangeError`
 		// case, and the only way to produce one here without a hand-built parser
-		// stub. The dynamic import is load-bearing: `to-json.ts` memoizes its
-		// `MarkdownManager`, and the top-of-file static import means a `vi.doMock`
-		// applied afterwards would be ignored (§2 — the fixture has to build the
-		// shape production has).
-		vi.resetModules();
-		vi.doMock('@tiptap/markdown', async (importOriginal) => {
-			const actual = await importOriginal<typeof import('@tiptap/markdown')>();
-			// Subclass, so registration and the lexer are the REAL ones and the only
-			// difference is the throw. A stub class would drop `registerExtension`,
-			// every node type would fail to resolve, and the test would pass on the
-			// wrong error — §16: ask what the production dependency does.
-			class ParseExplodes extends actual.MarkdownManager {
-				override parse(): never {
-					throw new TypeError('extension hook exploded');
-				}
-			}
-			return { ...actual, MarkdownManager: ParseExplodes };
-		});
+		// stub. The switch is the seam: `to-json.ts` memoizes its manager, and the
+		// manager was BUILT from the mocked class, so the override reaches the real
+		// call without any module registry being reset.
+		parseOverride.current = () => {
+			throw new TypeError('extension hook exploded');
+		};
 		try {
-			const { markdownToPageContent: mocked } = await import('./to-json');
-			await expect(mocked('# hello')).rejects.toThrow(/could not be parsed \(TypeError\)/i);
+			await expect(markdownToPageContent('# hello')).rejects.toThrow(
+				/could not be parsed \(TypeError\)/i
+			);
 			// The specific claim is only for the case it is true of.
-			await expect(mocked('# hello')).rejects.not.toThrow(/nested too deeply/);
+			await expect(markdownToPageContent('# hello')).rejects.not.toThrow(/nested too deeply/);
 		} finally {
-			vi.doUnmock('@tiptap/markdown');
-			vi.resetModules();
+			parseOverride.current = null;
 		}
 	});
 

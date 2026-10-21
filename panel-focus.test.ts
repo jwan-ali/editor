@@ -1,12 +1,11 @@
 /**
  * @vitest-environment jsdom
  *
- * `panel-focus.ts` was the only non-test module in the editor with no test file
- * (alongside `slash-handlers.ts`, a registry with no logic). It has two exports
- * feeding five production call sites — MenuPanel, PalettePanel, TableGrid,
- * `find.svelte.ts`'s close hook and `context-menu.svelte.ts`'s link-form close —
- * and it owns focus, which is the easiest thing in the module to regress
- * silently. Every branch below is one that a plausible edit could break.
+ * `panel-focus.ts` has two exports feeding five production call sites —
+ * MenuPanel, PalettePanel, TableGrid, `find.svelte.ts`'s close hook and
+ * `context-menu.svelte.ts`'s link-form close — and it owns focus, which is the
+ * easiest thing in the module to regress silently. Every branch below is one
+ * that a plausible edit could break.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
@@ -92,13 +91,11 @@ describe('focusPanelOnOpen', () => {
 	});
 
 	it('reports an invalid selector instead of swallowing it forever', () => {
-		// A malformed selector throws in EVERY engine (unlike `matches()`, whose
-		// catch here is jsdom-specific), so this catch has no benign cause: a typo
-		// or a class renamed in a component without the state module following it
-		// turns keyboard focus-on-open into a silent no-op for the rest of the
-		// process's life. `selector` is caller-supplied on an `internals` seam, so
-		// the DEV log names it — otherwise the panel just "never focuses" and
-		// nobody knows why.
+		// A malformed selector throws in EVERY engine, so this catch has no benign
+		// cause: a typo or a class renamed in a component without the state module
+		// following it turns keyboard focus-on-open into a silent no-op for the rest
+		// of the process's life. `selector` is caller-supplied on an `internals`
+		// seam, so the DEV log names it.
 		const { root } = makePanel();
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		try {
@@ -236,12 +233,9 @@ describe('deferDocumentRefocus', () => {
 		// focusing the old one would act on a detached document.
 		//
 		// BOTH editors must be untouched, and that is the half an assertion on the
-		// OLD instance alone misses: the check passes vacuously while the
-		// tautological `isSameLiveEditor(opts.getEditor, current)` satisfied
-		// vacuously while the code went on to focus the FRESH one. The guard is
-		// "skip the reclaim entirely", so the fresh instance is where the bug
-		// showed — a user who just rebuilt the editor had the caret yanked into
-		// the document they were still looking at.
+		// OLD instance alone misses: the guard is "skip the reclaim entirely", so
+		// the fresh instance is where the bug showed — a user who just rebuilt the
+		// editor had the caret yanked into the document they were still looking at.
 		const old = mockEditor();
 		const oldRun = stubChain(old);
 		const fresh = mockEditor();
@@ -275,11 +269,10 @@ describe('deferDocumentRefocus', () => {
 
 describe('focusEditor', () => {
 	it('passes scrollIntoView: false — reclaiming the caret is not showing it', () => {
-		// The policy, and the reason this seam exists. tiptap's `focus` command
-		// defaults to `scrollIntoView: true`, so the bare `chain().focus()` the
-		// two bubbles spelled inline scrolled the viewport to the caret on every
-		// Escape and every dispatched table action, while every panel and
-		// find-bar close refocused without scrolling.
+		// The policy, and the reason this seam exists: tiptap's `focus` command
+		// defaults to `scrollIntoView: true`, so a bare `chain().focus()` scrolls the
+		// viewport to the caret, while every panel and find-bar close refocuses
+		// without scrolling.
 		const editor = mockEditor();
 		expect(focusEditor(editor as never)).toBe(true);
 		expect(editor.focusCalls).toEqual([
@@ -383,43 +376,26 @@ describe('escapeToClose', () => {
 });
 
 describe('the liveness seam is the only way to read the instance', () => {
-	// `liveEditor` exists because ten sites hand-wrote
+	// `liveEditor` exists because sites hand-wrote
 	// `if (!editor || editor.isDestroyed) return`, in two operand orders, and one
-	// of them read the wrong accessor entirely. The store modules all adopted it
-	// — and then three surfaces did not, with nothing to say so: `ContextBubble`
-	// read `getEditor()` raw in five places (including two `$derived` on a
-	// per-keystroke path), `TableHandles`' `activeEditor` skipped it, and
-	// `find.svelte.ts`'s `findStorage` sat directly beside the `findCommands` that
-	// uses it. Every one degrades quietly: a destroyed instance is NON-NULL, so
-	// `?.` reads fine and `try` never fires, and the cost is a snapshot of a torn
-	// down document rather than a visible error.
+	// of them read the wrong accessor entirely. Every one degrades quietly: a
+	// destroyed instance is NON-NULL, so `?.` reads fine and `try` never fires,
+	// and the cost is a snapshot of a torn-down document rather than a visible
+	// error.
 	//
 	// The helpers below take a raw instance BY DESIGN and apply the check
 	// themselves, so handing them one is correct, not an offence:
 	// `focusEditor`, `isSameLiveEditor`, `resolveActiveEditor` (all in
 	// panel-focus.ts), and the `withEditor` / `runContextAction` /
-	// `applyTextColor` / `applyHighlight` dispatch surface (`actions.ts`, which
-	// all route through `liveEditor`).
+	// `applyTextColor` / `applyHighlight` dispatch surface (`actions.ts`).
 	//
-	// `activeEditor` is in that list too, and for a DIFFERENT reason that is
-	// easy to confuse with the others: it is not a consumer of a raw instance
-	// but the surfaces' own alias for `resolveActiveEditor` — each is a one-line
-	// call to it, which is why this file's rule covers the shape once instead of
-	// two byte-identical copies each claiming they could not drift.
+	// `activeEditor` is in that list too, for a DIFFERENT reason: it is the
+	// surfaces' own alias for `resolveActiveEditor` — a one-line call to it.
 	//
-	// **Why these are two rules, and not one exemption.** The list
-	// was applied to the whole LINE, so it was satisfied by the CONSUMER rather
-	// than by the accessor's own name — and `focusEditor(getEditor())` matched it
-	// on both counts. That is `liveEditor(liveEditor(getEditor()))`, so the check
-	// runs and then the PROP half of the rule is thrown away: `ContextBubble`
-	// folded its accessor into `activeEditor` and then kept handing three reclaim
-	// paths the raw getter, which differs exactly when the `editor` prop is the
-	// live instance — the shape `resolveActiveEditor` exists to serve, and the
-	// same one `TableHandles` was fixed for. Every reclaim silently became a no-op
-	// and the caret landed on `<body>`, which is the failure `focusEditor` exists
-	// to prevent.
-	//
-	// So: `activeEditor()` is legal anywhere (it IS the seam), and `getEditor()` is
+	// **Why these are two rules, and not one exemption.** A list applied to the
+	// whole LINE is satisfied by the CONSUMER rather than by the accessor's own
+	// name — and `focusEditor(getEditor())` matched it on both counts. So:
+	// `activeEditor()` is legal anywhere (it IS the seam), and `getEditor()` is
 	// legal only where it is what `resolveActiveEditor` consumes. Every other raw
 	// read is an offence, whatever else the line contains.
 	const ACTIVE_READ = /(?<![.\w])activeEditor\(\)/;
@@ -456,21 +432,14 @@ describe('the liveness seam is the only way to read the instance', () => {
 				// A raw getter, which is only an input where the accessor that
 				// folds it with the prop is defined.
 				//
-				// **The neighbourhood, not the line.** Testing the
-				// line ALONE is this module's most repeated fence defect: the
-				// value it exempts is invisible in the multi-line form prettier
-				// produces, and both floating surfaces pass their inputs on
-				// their own lines — which they must, since a prop read at component
-				// top level is the value at mount and each one needs its own closure.
-				// The window is two lines either side: `resolveActiveEditor(editor,
-				// getEditor)` names the seam on the SAME line, while a wrapped
-				// `makeEditorSeam(` call names it on the line ABOVE its first
-				// argument.
-				//
-				// Two lines is deliberately tight — enough for a wrapped argument
-				// list and its callee, not enough to excuse a read several
-				// statements away. The fence's own regression case below is what
-				// this window must NOT be widened to swallow.
+				// **The neighbourhood, not the line.** Testing the line ALONE is
+				// this module's most repeated fence defect: the value it exempts is
+				// invisible in the multi-line form prettier produces, and both
+				// floating surfaces pass their inputs on their own lines. The window
+				// is two lines either side — enough for a wrapped argument list and
+				// its callee, not enough to excuse a read several statements away.
+				// The fence's own regression case below is what this window must
+				// NOT be widened to swallow.
 				const window = lines.slice(Math.max(0, i - 2), i + 3).join('\n');
 				if (RAW_GETTER.test(line) && ACCESSOR_DEFINITION.test(window)) return;
 				if (RAW_GETTER.test(line)) {
@@ -501,11 +470,10 @@ describe('the liveness seam is the only way to read the instance', () => {
 	});
 
 	it('fences the raw getter even when the line also names a seam', () => {
-		// The regression, as an instrument. Exempting the whole line on
-		// a seam name lets this line pass while doing the wrong thing; a fence
-		// whose exemption is satisfied by a word that happens to be present is not
-		// reading the construct, which is the same defect the `aria-haspopup` and
-		// `focusedChain` fences each had.
+		// The regression, as an instrument. Exempting the whole line on a seam name
+		// lets this line pass while doing the wrong thing; a fence whose exemption is
+		// satisfied by a word that happens to be present is not reading the
+		// construct.
 		const line = 'focusDocument: () => focusEditor(getEditor()),';
 		expect(/\bfocusEditor\s*\(/.test(line)).toBe(true);
 		expect(RAW_GETTER.test(line)).toBe(true);

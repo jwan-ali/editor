@@ -252,16 +252,12 @@ describe('toolbar state', () => {
 	it('destroy releases the reported snapshot, so nothing reads live after teardown', () => {
 		// THE MUTATION THIS GUARDS: dropping the two resets in `destroy()` makes
 		// this fail, and the assertions below are non-vacuous because every field is
-		// NON-default first — a fence that asserted the empty values alone would
-		// pass on a store whose refresh had never run.
+		// NON-default first.
 		//
-		// `destroy()` was `latch.close(); coalescer.destroy();` and nothing else,
-		// which is the one thing every sibling store is not: `tb` is this store's
-		// OUTPUT. And because the latch closes FIRST, no refresh can ever
-		// republish it — so the last live read stayed frozen for the life of the
-		// store. `state/shell.svelte.ts` reads `current: () => toolbar.tb.color` to
-		// mark the text palette's active swatch, so a destroyed shell still reported
-		// a colour as current.
+		// `tb` is this store's OUTPUT, and the latch closes FIRST — so no refresh
+		// can republish it. `state/shell.svelte.ts` reads
+		// `current: () => toolbar.tb.color` to mark the text palette's active
+		// swatch, so a destroyed shell still reported a colour as current.
 		const editor = mockEditor({
 			isActive: vi.fn((name: unknown) => name === 'bold'),
 			getAttributes: vi.fn((name: string) => (name === 'textStyle' ? { color: '#ef4444' } : {}))
@@ -304,9 +300,8 @@ describe('toolbar state', () => {
 /**
  * `platformReady` is per-INSTANCE.
  *
- * It was a `$state` at module scope in a library that hosts N editors, which made
- * "the platform is knowable" a property of the PAGE. Two consequences, both
- * invisible in a single-editor test: mounting editor B invalidated editor A's
+ * A module-scope `$state` in a library that hosts N editors made "the platform
+ * is knowable" a property of the PAGE: mounting editor B invalidated editor A's
  * toolbar, and `markPlatformReady` — on the `internals` rewire seam — flipped
  * every editor's labels mid-hydration, which is the exact mismatch the flag
  * exists to prevent.
@@ -336,12 +331,9 @@ describe('platform readiness is per-instance', () => {
 
 	it('the module flag is not reactive state, so marking it cannot invalidate a render', () => {
 		// Non-vacuity: this is the property that makes the cross-instance write
-		// harmless. `isPlatformReady` is a plain read of a plain boolean, which is
-		// why calling `markPlatformReady` — even from the rewire seam, even early —
-		// can no longer dirty another editor's toolbar. It is read here rather than
-		// asserted through `$state` internals because the observable contract is
-		// "a call has no reactive effect", and a reader of the source is what keeps
-		// a `$state` from creeping back in.
+		// harmless. `isPlatformReady` is a plain read of a plain boolean, so
+		// calling `markPlatformReady` — even from the rewire seam, even early —
+		// can no longer dirty another editor's toolbar.
 		const before = isPlatformReady();
 		markPlatformReady();
 		expect(isPlatformReady()).toBe(true);

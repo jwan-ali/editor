@@ -7,9 +7,9 @@
 //
 // Creation order matters twice: the bubble (context-menu state) needs a lazy
 // `getOpenMenu` handle on the panel, and both domain states register their
-// choreography onto the panel via setPanelHooks once both exist. The panel hooks then carry ALL
-// open/close choreography — find (seed/focus/clear), the toolbar link form,
-// the host's onFindOpen mirror — with no $effect watching `openMenu`.
+// choreography onto the panel via setPanelHooks once both exist. The panel hooks
+// then carry ALL open/close choreography — find (seed/focus/clear), the toolbar
+// link form, the host's onFindOpen mirror — with no $effect watching `openMenu`.
 //
 // Hook registrations are shell-lifetime: the panel is created inside the
 // shell and dies with it, and `panel.destroy()` drains the registrations. The
@@ -187,8 +187,8 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		//
 		// And no `panel.closeMenu()` first: `panel.destroy()` runs `closeMenu()`
 		// itself, before it empties the registries — which is the ordering its own
-		// docstring argues is load-bearing. Calling it here too ran the whole close
-		// choreography twice.
+		// docstring argues is load-bearing. Calling it here too would run the whole
+		// close choreography twice.
 		tableGrid.destroy();
 		toolbar.destroy();
 		bubble.destroy();

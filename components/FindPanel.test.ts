@@ -55,25 +55,17 @@ describe('FindPanel mode split', () => {
 });
 
 describe('FindPanel field labelling', () => {
-	// Hand-writing both inputs here — `{...PLAIN_TEXT_INPUT_ATTRS}` +
-	// `class="ed-in"` with NO
-	// `<label for>` at all — names both fields by `aria-label` alone,
-	// which is `TextField`'s PRE-MOUNT fallback. That fallback exists because
-	// `createFormIds` allocates in `onMount`, so before mount (and during SSR)
-	// the id does not exist and the attribute is omitted; after mount the
-	// `<label>` is supposed to take over. With no `<label>`, the two fields had
-	// no accessible name the moment SSR's fallback went away.
-	//
-	// So the positive half matters more than the absence: assert the LABEL
-	// elements exist and point at the inputs. "No aria-label" would also be
-	// satisfied by deleting the field.
+	// Hand-writing both inputs here — `{...PLAIN_TEXT_INPUT_ATTRS}` + `class="ed-in"`
+	// with NO `<label for>` — names both fields by `aria-label` alone, which is
+	// `TextField`'s PRE-MOUNT fallback (`createFormIds` allocates in `onMount`, so
+	// the id does not exist before mount). The positive half therefore matters more
+	// than the absence: "no aria-label" would also be satisfied by deleting the
+	// field, so assert the LABEL elements exist and point at the inputs.
 
 	it('gives both inputs a real <label for> pair, not only the pre-mount fallback', async () => {
 		const instance = await mountPanel(true);
 		try {
 			const inputs = [...document.body.querySelectorAll('input')];
-			// Both fields render in readonly — find and, once folded, replace. Get
-			// the find field at minimum; the replace fold is its own toggle.
 			// Selected by PLACEHOLDER rather than by `aria-label`: after mount the
 			// name comes from the `<label>`, and `TextField` deliberately drops the
 			// fallback once the id exists — so a field identified by its fallback
@@ -123,24 +115,13 @@ describe('FindPanel field labelling', () => {
 });
 
 /**
- * Enter on the Replace button reaches `find.replaceCurrent()`.
- *
- * It did not. The button carried
- * `onkeydown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}` to "keep the
- * field's `findInputKeys` out of it" — and the replace FIELD is a SIBLING of that
- * button, so its handler could never have seen this keydown. Meanwhile Enter's
- * activation of a `<button>` IS the default action of the keydown, so cancelling
- * the keydown cancelled the click: `replaceCurrent` was unreachable from the
- * keyboard on the one control whose tooltip advertises `Enter`. Space still
- * worked, which is why it read as a broken advertised shortcut rather than a
- * dead control.
+ * Enter on the Replace button must NOT cancel the keydown.
  *
  * **The test asserts on the EVENT, not on a click.** A `.click()` test passes
- * with or without the handler — `click()` bypasses the keydown entirely — and
- * the defect is invisible to anything that dispatches a synthetic click. What the
- * browser does between the two events is the default action, and the default
- * action runs only while the keydown is uncancelled; so the assertion is
- * `defaultPrevented`, which is exactly the property the handler destroyed.
+ * with or without the handler — `click()` bypasses the keydown entirely — so
+ * the assertion is `defaultPrevented`: Enter's activation of a `<button>` is the
+ * default action of the keydown, and the default action runs only while the
+ * keydown is uncancelled. See docs/details/editor-keyboard.md.
  */
 describe('FindPanel Enter reaches the Replace button', () => {
 	/** Open the replace fold and return the two controls it revealed. */
@@ -176,11 +157,10 @@ describe('FindPanel Enter reaches the Replace button', () => {
 	});
 
 	it('…while the FIELD beside it still consumes Enter, so the assertion is not vacuous', async () => {
-		// The non-vacuity half. `defaultPrevented === false` is also what a
+		// The non-vacuity half: `defaultPrevented === false` is also what a
 		// handler-free keydown returns everywhere, so this pins that the panel
 		// really does cancel Enter in the place that owns it — `findInputKeys`
-		// steps/replaces and stops the event reaching a surrounding form — and
-		// that the button's absence of one is a decision rather than an accident.
+		// steps/replaces and stops the event reaching a surrounding form.
 		const { instance, replaceField } = await openReplaceFold();
 		try {
 			expect(replaceField, 'the replace field rendered').toBeTruthy();
@@ -195,13 +175,10 @@ describe('FindPanel Enter reaches the Replace button', () => {
 /**
  * The replace fold is a DISCLOSURE, so it names the region it controls.
  *
- * It was an `IconToggle` with `pressed={find.findReplaceOpen}`, which announces
- * "toggle button, pressed" — pressed as a member of a set, the pressed one being
- * the current choice. It is a show/hide control. And neither side carried an id,
- * so a screen-reader user was told a thing was behind the chevron and given no
- * way to reach it. Every other popup in the module wires the pair centrally
- * through `PanelShell`/`setAriaControls`; this one is not a panel slot, so the
- * id comes from the panel's own `createFormIds` and the pairing is written here.
+ * Every other popup in the module wires the `aria-expanded` ↔ `aria-controls`
+ * pair centrally through `PanelShell`/`setAriaControls`; this one is not a
+ * panel slot, so the id comes from the panel's own `createFormIds` and the
+ * pairing is written here. See docs/details/editor-accessibility.md.
  */
 describe('FindPanel replace fold is a disclosure', () => {
 	function toggle(): HTMLButtonElement {
@@ -235,14 +212,11 @@ describe('FindPanel replace fold is a disclosure', () => {
 	});
 
 	it('its `aria-controls` resolves WHILE the fold is closed', async () => {
-		// The id rode on the replace ROW, and the row was inside an
-		// `{#if find.findReplaceOpen}` — so a collapsed fold named an id that was
-		// not in the DOM. The disclosure pairing is the pattern, and half of it
-		// is worse than none: `aria-controls` is a reference to a real element.
-		//
-		// The region is now mounted either way, and the ROW (with its fields) is
-		// inside it — so the IDREF resolves, the id is stable across the toggle,
-		// and the replace input is still not mounted while the fold is closed.
+		// `aria-controls` is a reference to a real element, and half a disclosure
+		// pairing is worse than none: the region is mounted either way, with the
+		// ROW (and its fields) inside it — so the IDREF resolves, the id is stable
+		// across the toggle, and the replace input is still not mounted while the
+		// fold is closed.
 		const instance = await mountPanel(false);
 		try {
 			const controls = toggle().getAttribute('aria-controls');

@@ -23,7 +23,7 @@ describe('context-menu state', () => {
 		const s = makeState();
 		const el = document.createElement('a');
 		el.setAttribute('href', 'https://example.com');
-		// jsdom returns 0 rect, so below depends on MENU_ABOVE_FLIP_PX
+		// jsdom returns a 0 rect, so the placement depends on MENU_ABOVE_FLIP_PX
 		s.openContextMenu('link', el);
 		expect(s.contextMenu?.type).toBe('link');
 		expect(s.contextMenu?.href).toBe('https://example.com');
@@ -32,10 +32,9 @@ describe('context-menu state', () => {
 
 	it('openTableMenu declines a host config with no `edit` list instead of throwing', () => {
 		// The defect: the guard optional-chained `menus.table?.event` and then read
-		// `menus.table.edit.length` unguarded, three lines apart, so the ONE host
-		// config `sectionActionIds` was created to survive —
-		// `{ enabled: true, table: { event: 'handle' } }` — threw
-		// `TypeError: Cannot read properties of undefined (reading 'length')`.
+		// `menus.table.edit.length` unguarded, so the ONE host config
+		// `sectionActionIds` was created to survive —
+		// `{ enabled: true, table: { event: 'handle' } }` — threw.
 		// Reachable from `mount-editor.ts`'s ContextMenu key, which has already
 		// called `e.preventDefault()` by then: the browser's own menu is eaten and
 		// nothing opens.
@@ -49,8 +48,7 @@ describe('context-menu state', () => {
 
 	it('openTableMenu declines a non-array `edit` list too', () => {
 		// The sibling shape of the same fault. `configuredIdList` is the ONE place
-		// that knows the list must be an array; the old inline `.length` test was a
-		// second, unguarded spelling of it.
+		// that knows the list must be an array.
 		for (const edit of [null, undefined, 'deleteRow', 7, {}]) {
 			const s = makeState({
 				getMenus: () => ({ enabled: true, table: { event: 'handle', edit } })
@@ -86,11 +84,9 @@ describe('context-menu state', () => {
 		s.contextImageAltOpen = true;
 		// Bind the nodes the template's `bind:this` would normally own. Without
 		// this the `contextMenuEl` assertion below was VACUOUS: nothing had ever
-		// set the field, so it was trivially null after destroy, which is how
-		// the `destroy()` comment's claim that `setMenu(null)` cleared it went
-		// unchallenged for so long. A rewiring host driving this store without a
-		// component never runs Svelte's unmount teardown, so `destroy()` has to
-		// release them itself.
+		// set the field, so it was trivially null after destroy. A rewiring host
+		// driving this store without a component never runs Svelte's unmount
+		// teardown, so `destroy()` has to release them itself.
 		//
 		// All four, deliberately: `contextLinkTextInput` is the one that was
 		// being missed, because `destroy()` nulled the other three from memory
@@ -110,9 +106,8 @@ describe('context-menu state', () => {
 		// seam, so a URL, a label and an alt-text outlived the component that
 		// owned them.
 		//
-		// This is the asymmetry `find.svelte.ts` had and no longer does: a reported
-		// field nothing retires. Asserting only the empty strings would be vacuous,
-		// so each is written first.
+		// Asserting only the empty strings would be vacuous, so each is written
+		// first.
 		s.contextLinkUrl = 'https://draft.example';
 		s.contextLinkText = 'Draft label';
 		s.contextImageAlt = 'Draft alt text';
@@ -179,18 +174,16 @@ describe('context-menu state', () => {
 
 		expect(s.openTableMenu()).toBe(false);
 
-		// The four entry points that used to rely on reaching an EMPTY `$state`
-		// rather than asking the latch. They are not neutralised by it the way
-		// `runMenuAction` is: `refreshContextMenu` / `repositionContextMenu` write
-		// `activeContextEl` and `linkHref` before the funnel refuses,
+		// The four entry points that are NOT neutralised by the funnel's latch the
+		// way `runMenuAction` is: `refreshContextMenu` / `repositionContextMenu`
+		// write `activeContextEl` and `linkHref` before the funnel refuses,
 		// `onDocPointerDown` writes `selectionBlock` on two arms, and the two
 		// reposition paths each pay two `coordsAtPos` layout reads per keystroke
 		// against a destroyed store. Fenced only by `Editor.svelte`'s teardown
 		// ORDER (listeners detached, then `instance.teardown()`, then
-		// `shell.destroy()`), which is exactly what
-		// `editor-audit-lessons.md` §27 says not to rely on — and reachable
-		// through the `internals` rewire seam, where a host owns the tiptap
-		// instance and calls `shell.destroy()` against a live editor.
+		// `shell.destroy()`), and reachable through the `internals` rewire seam,
+		// where a host owns the tiptap instance and calls `shell.destroy()` against
+		// a live editor.
 		const anchor = document.createElement('a');
 		anchor.setAttribute('href', 'https://example.com');
 		s.openContextMenu('link', anchor);
@@ -758,7 +751,7 @@ describe('context-menu state', () => {
 	it('a LIVE subordinate form is reset by any bubble opening behind it', () => {
 		// The type-agnostic half of the rule. A geometry-only refresh rebuilds the
 		// menu from the same anchor, so keying the reset on the incoming TYPE is
-		// what used to make every such write dismiss the form being typed in — and
+		// what would make every such write dismiss the form being typed in — and
 		// it is `replacesTarget` (the target actually changing) that must drive
 		// those, not this arm.
 		//
@@ -766,7 +759,7 @@ describe('context-menu state', () => {
 		// opening with NO prior bubble, so there is no target to replace, while the
 		// panel-slot toolbar link form is sitting open behind it. Asking whether a
 		// form is LIVE covers every target type, which the `menu.type === 'image'`
-		// spelling this replaced did not.
+		// spelling did not.
 		for (const type of ['link', 'image'] as const) {
 			const s = makeState();
 			s.contextLinkOpen = true;
@@ -806,25 +799,21 @@ describe('context-menu state', () => {
 	});
 
 	it('a link bubble with no prior bubble CLEARS the link form flags it would double-bind', () => {
-		// This test asserted the OPPOSITE, and its name recorded the defect as
-		// intent: "a link bubble opening behind the toolbar form is a legitimate
-		// continuation, not a takeover". It is not a continuation — the panel-slot
-		// `BubbleLinkForm` and the bubble's own `LinkForm` are both `LinkForm`s with
-		// `bind:linkUrl` / `bind:linkInput` / `bind:linkText` / `bind:linkTextInput`
-		// wired to the SAME four store fields, so both mount with two forms editing
-		// one URL.
-		//
-		// That is verbatim the state `docs/details/editor-shell.md` declares
-		// IMPOSSIBLE: two visible "Edit link" dialogs, four `bind:`/`bind:this`
-		// targets bound twice, and whichever unmounted first writing `null` over the
-		// survivor's node — with `openLinkForm`'s post-tick focus landing in an
-		// arbitrary one, or nowhere, leaving the caret on `<body>`.
+		// There is ONE shared `LinkForm` and TWO independent render gates for
+		// it — the panel slot in `Editor.svelte` and the bubble's own
+		// `contextLinkOpen` in `ContextBubble.svelte` — and neither was aware of
+		// the other. `setMenu` deliberately does NOT clear `contextLinkOpen`
+		// when a bubble opens with no prior bubble, precisely so the panel-slot
+		// form can sit open behind it, so opening the bubble's form on top of a
+		// live panel form mounted BOTH: two visible "Edit link" dialogs editing
+		// one URL, with `BubbleLinkForm`'s four `bind:`/`bind:this` targets bound
+		// twice. Whichever unmounted first then wrote `null` over the
+		// survivor's node.
 		//
 		// Reachable through the `internals` rewire seam (`createContextMenuState` is
-		// a documented seam, and `setMenu`'s own comment justifies the neighbouring
-		// re-assertion arm on exactly those grounds) and from `openTableMenu` with no
-		// pointer involved at all — `Alt+Shift+T` / `Shift+F10` reach a `text` target
-		// whose `showForm` is also true.
+		// a documented seam) and from `openTableMenu` with no pointer involved at
+		// all — `Alt+Shift+T` / `Shift+F10` reach a `text` target whose `showForm`
+		// is also true.
 		const s = makeState();
 		s.contextLinkOpen = true;
 		s.openContextMenu('link', document.createElement('a'));
@@ -938,17 +927,11 @@ describe('context-menu state', () => {
 	});
 
 	it('a link-form open still awaiting its tick cannot focus after destroy()', async () => {
-		// The `linkFormEpoch++` in `destroy()`, which the sibling guard in
-		// `find.svelte.ts` already had.
+		// The `linkFormEpoch++` in `destroy()`.
 		//
-		// It was passing by ACCIDENT: `destroy()` clears `contextLinkOpen`
-		// indirectly, through `setMenu(null)` → `closeSubordinateForms()`, and the
-		// post-tick `if (!contextLinkOpen)` check happened to notice. That couples
-		// "may not focus itself after teardown" to an unrelated function's field
-		// list — so this test alone does NOT fence the epoch. The positive half
-		// that does is the epoch's own reach: an open that has already passed
-		// `setMenu`/the flag writes and is parked on the tick must not reach its
-		// focus call.
+		// The positive half that fences the epoch is the epoch's own reach: an open
+		// that has already passed `setMenu`/the flag writes and is parked on the
+		// tick must not reach its focus call.
 		//
 		// So drive it through the path where the flag is NOT what stops the
 		// continuation: open, let the seeding land, then destroy, and assert the
@@ -1071,9 +1054,8 @@ describe('context-menu state', () => {
 		// ANY scroller on the page reached it — and its write carries the same
 		// (type, el), which a form reset reading only that pair mistakes for "an
 		// image target replaced the link one". One trackpad scroll then closes the
-		// alt-text form
-		// the user was typing in. The reset is keyed on the TARGET changing,
-		// so a geometry-only refresh is a no-op for the forms.
+		// alt-text form the user was typing in. The reset is keyed on the TARGET
+		// changing, so a geometry-only refresh is a no-op for the forms.
 		//
 		// Rect stubs are load-bearing: with jsdom's all-zero rects the anchor
 		// reads as scrolled away and `repositionContextMenu` closes the bubble
@@ -1127,7 +1109,8 @@ describe('context-menu state', () => {
 		// `liveHref` / `unsafeOpen` then gated the text bubble's Open and Copy
 		// actions on an unrelated link. Latent today only because the shipped
 		// `text.edit` list omits `open` — and `'open'` is the FIRST entry of both
-		// `link.edit` and `image.edit`, so one config line arms it.
+		// `link.edit` and `image.edit`, so one config line arms it. See
+		// docs/details/editor-bubbles.md § "`linkHref` has TWO SOURCES".
 		const s = makeState();
 		const a = document.createElement('a');
 		a.getAttribute = (name: string) => (name === 'href' ? 'https://old.example' : null);
@@ -1159,19 +1142,15 @@ describe('context-menu state', () => {
 		//
 		// `editorHref` is the DOCUMENT's link mark; `seedHref` is the anchor
 		// ELEMENT's `href` attribute. They diverge whenever a sanitising renderer
-		// has rewritten one — and the 188-line comment at :193 enumerates two
-		// WRITERS in detail without noticing that the two SEEDS were ordered
-		// against each other.
+		// has rewritten one — and the two SEEDS were ordered against each other.
 		//
 		// The consequence: `linkHref` (which feeds `ContextBubble`'s `liveHref`
 		// and its `unsafeOpen` gate) and `contextLinkUrl` (the bound `<input>`,
-		// i.e. what gets COMMITTED) were different strings. The form is the only
-		// place the user can see the divergence before committing it over the
-		// correct value.
-		//
-		// The mark is the right winner for BOTH: the form wraps/edits the
-		// document's link mark, so the input must show what the document
-		// currently holds — which is also what the next commit will write.
+		// i.e. what gets COMMITTED) were different strings — and the form is the
+		// only place the user can see the divergence before committing it over
+		// the correct value. The mark is the right winner for BOTH: the form
+		// wraps/edits the document's link mark. See
+		// docs/details/editor-bubbles.md § "`linkHref` has TWO SOURCES".
 		const editor = {
 			getAttributes: () => ({ href: 'https://mark.example/doc' }),
 			isActive: () => true,
@@ -1297,17 +1276,17 @@ describe('the link mark has one reader', () => {
 	// and the document's link mark — and the two are genuinely different
 	// questions, so it needs one writer per source rather than one rule. The mark
 	// side had THREE readers, and they disagreed about the only thing a read of
-	// `getAttributes` can disagree about: `openLinkForm` used
-	// `?.getAttributes('link').href || ''` inside a `try` whose catch also covered
-	// an unrelated `isActive` probe, so a throw there discarded the `isActive`
-	// answer too; the `editLink` reseed used `typeof href === 'string' && href` in
-	// its own `try`; and `ContextBubble.closeEditForm` used `?.href` with a third
-	// `try` that set both fields to a hard-coded empty pair. So an editor torn
-	// down mid-read was handled three ways.
+	// `getAttributes` can disagree about: `openLinkForm` read the href inside a
+	// `try` whose catch also covered an unrelated `isActive` probe, so a throw
+	// there discarded the `isActive` answer too; the `editLink` reseed used its
+	// own `try`; and `ContextBubble.closeEditForm` used a third that set both
+	// fields to a hard-coded empty pair. So an editor torn down mid-read was
+	// handled three ways.
 	//
 	// `markHref` is the one reader now, and it is EXPORTED because the bubble is
 	// not in this module. So the rule cannot be "only this file may read it" —
-	// it has to be "nobody may spell the call", which is what this checks.
+	// it has to be "nobody may spell the call", which is what this checks. See
+	// docs/details/editor-bubbles.md § "`linkHref` has TWO SOURCES".
 	it('is spelled at no other call site', () => {
 		// ROOT-relative, and one file: the definition. A `.test.ts` never reaches
 		// the walk at all, so listing one would be a second spelling of a rule the

@@ -33,13 +33,11 @@ import { decodeEntities } from '$lib/server/html-entities';
 // zero $lib imports (docs/editor.md).
 const WORD_HELPERS: DocxConversionHelpers = { sniffImage, htmlToMarkdown, decodeEntities };
 
-// ---------------------------------------------------------------------------
 // The Word import converts through the same markdown pipeline as WordPress,
 // whose converter and headless tiptap parser have their own suites. These
-// tests pin the docx-specific decisions: mammoth reads the fixture, the
-// title falls back to the first heading, and embedded images are written to
-// the uploads dir with a /uploads/… src rewrite.
-// ---------------------------------------------------------------------------
+// tests pin the docx-specific decisions: mammoth reads the fixture, the title
+// falls back to the first heading, and embedded images are written to the
+// uploads dir with a /uploads/… src rewrite.
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -217,13 +215,10 @@ describe('docxToPageContent', () => {
 	it('copies an image read only when it is NOT already a Buffer', () => {
 		// `Buffer.from(buffer)` on a `Buffer` is a full SECOND allocation over the
 		// whole media part, not a view — so the unconditional spelling doubled the
-		// peak for exactly the oversized part the comment above it bounds against
-		// `MAX_DOCX_UNCOMPRESSED_BYTES`, and the 200 MB it reasons about was really
-		// 400 MB. The ceiling is still enforced; only the arithmetic was.
+		// peak for exactly the oversized part the ceiling bounds against.
 		//
 		// A source assertion because the doubling is not observable from outside —
-		// the bytes handed to `writeFile` are identical either way, which is what the
-		// end-to-end image test above already pins as the ACCEPT half. What has to be
+		// the bytes handed to `writeFile` are identical either way. What has to be
 		// pinned here is that the copy survives only on the non-Buffer arm, so a
 		// future "tidy this up into a plain `Buffer.from`" cannot land silently.
 		const src = readFileSync(resolve(import.meta.dirname, 'convert.ts'), 'utf8');
@@ -303,10 +298,8 @@ describe('docxToPageContent', () => {
 		// The defect this fences: `extractTitle` sat OUTSIDE the guarded block and
 		// calls the HOST-INJECTED `helpers.decodeEntities`. A throw there rejected
 		// `docxToPageContent` after `writtenFiles` were written and before the
-		// caller received them — so `cleanupWritten`'s list was unreachable and every
-		// image from the run was stranded in `uploads/`. The test above covers the
-		// markdown half; this covers the title half, which is a different host
-		// callback and therefore a different failure.
+		// caller received them — so `cleanupWritten`'s list was unreachable and
+		// every image from the run was stranded in `uploads/`.
 		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-title-cleanup-'));
 		try {
 			const buf = await buildDocx(documentXml(heading1('Cleanup') + drawingXml('rIdImg1')), 1);
@@ -361,12 +354,10 @@ describe('docxToPageContent', () => {
 		});
 
 		it('takes BOTH archive ceilings as parameters', async () => {
-			// `assertDocxArchiveSize` parameterised `maxBytes` and hard-coded
-			// `MAX_DOCX_ENTRIES`, so moving the entry cap silently changed this
-			// function while `assertDocxEntryCountFromTrailer` kept the old number —
-			// the "one value, two spellings" shape the exported-constant decision
-			// exists to prevent. Without the parameter this test cannot be written
-			// at `cap ± 1` at all.
+			// `assertDocxArchiveSize` takes BOTH ceilings as parameters, so the
+			// entry cap has one home: a cap that lives in one function and is
+			// quoted in another is the "one value, two spellings" shape the
+			// exported-constant decision exists to prevent.
 			const streamEntry = (uncompressedSize: number) => {
 				const listeners = new Map<string, (chunk?: Uint8Array) => void>();
 				const stream = {
@@ -395,11 +386,9 @@ describe('docxToPageContent', () => {
 describe('DOCX export past-cap degradation', () => {
 	// `isContentNode` is a SHAPE check and must NOT answer `false` past the cap,
 	// which `safeParseContent` turned into `emptyDoc()` — so the truncation arms
-	// in `sanitizeExportImages` / `inlineLocalExportImages` could never run for
-	// the one case they exist for, and a document nested past the cap exported as
-	// a valid, 200-OK, completely EMPTY `.docx` while three docstrings promised
-	// the opposite. Measured at the cliff: 19899 bytes with the body token at
-	// depth 98, 19782 bytes with nothing at all at depth 99.
+	// could never run for the one case they exist for, and a document nested past
+	// the cap exported as a valid, 200-OK, completely EMPTY `.docx`. Measured at
+	// the cliff: 19899 bytes with the body token at depth 98, 19782 at depth 99.
 	const nest = (depth: number, inner: unknown) => {
 		let n = inner;
 		for (let i = 0; i < depth; i++) n = { type: 'blockquote', content: [n] };
@@ -433,7 +422,7 @@ describe('DOCX export past-cap degradation', () => {
 	it('REJECTS a render failure rather than degrading to an empty document', async () => {
 		// The third degradation path, and the only undocumented one.
 		//
-		// `docToHtml` used to catch `generateHTML`'s throw and return `'<p></p>'`,
+		// `docToHtml` caught `generateHTML`'s throw and returned `'<p></p>'`,
 		// justified by a comment saying it fires "only for a genuine render error
 		// on a valid tree". **That distinction is not available at that point** —
 		// the catch cannot know the tree was valid, because failing to render IS
@@ -442,9 +431,7 @@ describe('DOCX export past-cap degradation', () => {
 		//
 		// So it swallowed a chunk-load failure, a `renderHTML` override's throw and
 		// a corrupt document alike, each as a valid, CONTENT-FREE `.docx` at HTTP
-		// 200 — which is the exact outcome the function's own header says it
-		// exists to prevent, and which this module has now been bitten by three
-		// times (§11).
+		// 200.
 		//
 		// An unknown node type reaches `generateHTML` intact (the shape check
 		// accepts any `{type}`), which is what makes this a BEHAVIOURAL fence
@@ -477,16 +464,16 @@ describe('DOCX export past-cap degradation', () => {
 /**
  * The trailer pre-check, which is the only guard that runs BEFORE anything parses.
  *
- * `assertDocxArchiveSize` enforces the same cap and is the more thorough guard (it
- * re-counts through `internalStream`, so a lying header cannot slip past) — but it
- * runs on `Object.values(archive.files)`, which means `JSZip.loadAsync` has already
- * walked the central directory and allocated a `ZipEntry` per record. A STORE-only
- * archive needs 46 bytes plus a one-character name per entry, so ~1.15 M of them fit
- * inside the 50 MB compressed cap; measured, 200 000 entries cost +244 MB of heap.
+ * `assertDocxArchiveSize` enforces the same cap and is the more thorough guard
+ * (it re-counts through `internalStream`, so a lying header cannot slip past) —
+ * but it runs on `Object.values(archive.files)`, which means `JSZip.loadAsync`
+ * has already walked the central directory and allocated a `ZipEntry` per record.
+ * A STORE-only archive needs 46 bytes plus a one-character name per entry, so
+ * ~1.15 M of them fit inside the 50 MB compressed cap.
  *
- * These are built by hand rather than with jszip, because jszip is the thing being
- * kept off the path: an archive jszip would refuse to write is exactly the one worth
- * asserting against.
+ * These are built by hand rather than with jszip, because jszip is the thing
+ * being kept off the path: an archive jszip would refuse to write is exactly the
+ * one worth asserting against.
  */
 describe('assertDocxEntryCountFromTrailer', () => {
 	const EOCD_SIGNATURE = 0x06054b50;
@@ -541,8 +528,7 @@ describe('assertDocxEntryCountFromTrailer', () => {
 		// APPNOTE 4.3.16 permits up to 65535 bytes of comment AFTER the EOCD, so a
 		// valid .docx that carries one does not have its EOCD in the last 22 bytes.
 		// Reading `length - 22` there hit comment bytes, the signature check failed,
-		// and the guard rejected the file with its own "not a readable ZIP archive"
-		// message — blaming the user's document for the offset assumption.
+		// and the guard blamed the user's document for the offset assumption.
 		expect(() =>
 			assertDocxEntryCountFromTrailer(trailerWithComment(9_999, 'made by Word'), 10_000)
 		).not.toThrow();

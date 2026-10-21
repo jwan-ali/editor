@@ -7,25 +7,14 @@ import PanelSwitch from './PanelSwitch.svelte';
 import { createEditorShellState } from '../state/shell.svelte';
 
 /**
- * `PanelSwitch` had NO test file at all, and it is the single-slot dispatcher for
- * every non-palette panel — so nothing rendered it outside the app shell, and
- * nothing checked that each of its four entries supplies the props its component
- * declares.
+ * `PanelSwitch` is the single-slot dispatcher for every non-palette panel, so
+ * nothing else renders its four entries and nothing else checks that each
+ * supplies the props its component declares.
  *
- * That gap was load-bearing rather than cosmetic, because the file's prop typing
- * had erased itself: `props: () => Omit<PanelProps, 'panel' | 'withEditor'>`
- * resolves to `{}`, and excess-property checking does not fire against a
- * contextual `{}`. So returning a wrong prop name produced zero diagnostics, and
- * `FindPanel` — which declares `find: FindState` and reads it throughout — was
- * rendered WITHOUT it. The find bar therefore threw on its first read, in an
- * untested component, under a header comment claiming the opposite was caught.
- *
- * Two layers guard it now, and this file is the one the type layer cannot be:
- * each `props` return type is checked against `ComponentProps<typeof …>` (so a
- * renamed or missing prop fails `pnpm check`), but a WELL-TYPED wrong VALUE —
- * `blockTypeItems` handed to the align panel, both being
- * `{key,label,icon,action}[]` — is invisible to the type system by construction.
- * That class of mistake is what this file exists for.
+ * The type layer catches a renamed or missing prop, but a WELL-TYPED wrong
+ * VALUE — `blockTypeItems` handed to the align panel, both being
+ * `{key,label,icon,action}[]` — is invisible to the type system by
+ * construction. That class of mistake is what this file exists for.
  */
 
 function makeShell() {
@@ -79,9 +68,9 @@ const items = () =>
 
 describe('PanelSwitch', () => {
 	it('renders the find bar with its state wired', () => {
-		// The live bug, as a regression. `find.findTerm` is what the panel's input
-		// binds, so a missing `find` prop is a throw on the first read rather than a
-		// missing feature — and this is the only place `FindPanel` is rendered.
+		// `find.findTerm` is what the panel's input binds, so a missing `find` prop
+		// is a throw on the first read rather than a missing feature — and this is
+		// the only place `FindPanel` is rendered.
 		const shell = mountSwitch(makeShell());
 		openMenu(shell, 'find');
 		const input = document.querySelector('.ed-panel input');

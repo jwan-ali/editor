@@ -37,30 +37,19 @@ describe('the editable-selector lists are the only spelling of them', () => {
 	// in an editable?", and its two selector lists are exported so a caller that
 	// CANNOT use the predicate (the mount path, which exempts the editor's own
 	// document) can at least share the FLAVORS. That only works while nobody
-	// hand-writes a list — and one did, in a `closest()` guard two hundred lines
-	// from the predicate, spelling `'a, input, textarea, [contenteditable]'`.
-	// A fence rather than a convention because the drift is invisible: the bare
-	// attribute is a SUPERSET of the flavor list, so it throws nothing, fails no
-	// type check, and quietly matches `[contenteditable="false"]` too.
+	// hand-writes a list. A fence rather than a convention, because the drift is
+	// invisible: the bare attribute is a SUPERSET of the flavor list, so it
+	// throws nothing, fails no type check, and quietly matches
+	// `[contenteditable="false"]` too.
 	//
-	// `?.` matters in the pattern: nearly every call site in the module is
-	// optional-chained (`target?.closest?.(…)`), so a version without it matches
-	// nothing at all — which is exactly how the first attempt at this fence
-	// passed against a live violation.
-	//
-	// THREE things this version had to get right, and all three made it blind
-	// to the drift it was written for:
+	// THREE things the pattern below had to get right, and all three make it
+	// blind to the drift it exists for:
 	//  - The quote class must include the BACKTICK. Svelte templates hold their
-	//    interpolated selectors in a template literal, so `['"]` alone captured
-	//    none of them — including the very `ContextBubble` guard this fence's
-	//    own comment cites as the violation it was written for.
-	//  - The selector body may not be `[^'"`]*`. Any selector containing a
+	//    interpolated selectors in a template literal, so `['"]` alone captures
+	//    none of them.
+	//  - The selector body may not be `[^'"`]*`: any selector containing a
 	//    QUOTED attribute value is then uncapturable — and
-	//    `[contenteditable="false"]` is precisely the form the comment below
-	//    names as the thing to catch ("the bare attribute is a SUPERSET of the
-	//    flavor list, so it throws nothing, fails no type check, and quietly
-	//    matches `[contenteditable="false"]` too"). The body is anything up
-	//    to the closing quote.
+	//    `[contenteditable="false"]` is precisely the form to catch.
 	//  - The call is not on one line. Prettier wraps at 100 columns, and a
 	//    wrapped `closest(` puts the selector on the next line with no call on
 	//    it — so the fence has to read a joined statement, not a line.
@@ -123,11 +112,11 @@ describe('the editable-selector lists are the only spelling of them', () => {
 	 * Strip comments and template-literal prose, then hand the fence one
 	 * STATEMENT at a time rather than one line.
 	 *
-	 * Lines were the wrong unit twice over: prettier wraps a selector onto the
-	 * line after `closest(`, so the call and its argument were in different
-	 * lines and neither matched. Comments are excluded by content (a `//` line,
-	 * a `*` line, an HTML comment) because several files legitimately NAME these
-	 * attributes in prose.
+	 * Lines were the wrong unit: prettier wraps a selector onto the line after
+	 * `closest(`, so the call and its argument were in different lines and
+	 * neither matched. Comments are excluded by content (a `//` line, a `*` line,
+	 * an HTML comment) because several files legitimately NAME these attributes
+	 * in prose.
 	 */
 	function statements(source: string): string[] {
 		const out: string[] = [];
@@ -228,7 +217,7 @@ describe('the navigation key set is spelled once', () => {
 	// The fence is the SURFACE side, because that is where the declaration and
 	// the consumption can be compared: `aria-orientation` is in the markup and
 	// the `arrows` argument is in the source, and neither can see the other from
-	// inside its own file.
+	// inside its own file. See docs/details/editor-keyboard.md.
 	it('arrowAxis answers each axis, and refuses the keys outside it', () => {
 		const key = (k: string) => ({ key: k }) as KeyboardEvent;
 		// vertical (the default): Down/Up only.
@@ -259,17 +248,14 @@ describe('the navigation key set is spelled once', () => {
 	// three consumers pre-guarded with the key test and then called the
 	// predicate, and the slash palette enumerated four keys by hand. A new
 	// navigation key reached the toolbar (no pre-guard) and was silently dropped
-	// by the others — the half-shared-seam shape the module has been bitten by
-	// before.
+	// by the others.
 	//
 	// The fence is the PREFIX FORM, not "no `Home`/`End` anywhere": a consumer
 	// legitimately has to tell Home from End once it passes the guard (pick
 	// first vs last), so a per-key `===` after the gate is dispatch, not a
 	// second spelling of the set. `startsWith('Arrow')` has no such use — it
 	// exists only to say "any arrow", which is set membership, so it is the one
-	// spelling that must not be re-derived. (A re-spelling that wrote all four
-	// arrow names out would slip past; `isNavKey` being the definition plus this
-	// is what the module actually relies on.)
+	// spelling that must not be re-derived.
 	it('derives the arrow prefix form only in roving.ts', () => {
 		const offenders: string[] = [];
 		for (const { base, source } of [...moduleSources('.ts'), ...moduleSources('.svelte')]) {
@@ -284,27 +270,21 @@ describe('the navigation key set is spelled once', () => {
 	});
 
 	it('derives the MODIFIER exemption only in roving.ts', () => {
-		// The other half of the same single-answer claim, and the one with a live
-		// instance: the slash palette spelled `isNavKey(event) && (ctrlKey ||
-		// metaKey || altKey)` locally, excluding shift, with a comment saying
-		// shift is load-bearing for its Tab branch. Both Tab branches above that
-		// line already returned, so the key reaching it is necessarily an arrow /
-		// Home / End — and Shift+Arrow moved the highlighted row instead of
-		// extending the selection in the editor behind the palette. A local
-		// modifier test on a NAVIGATION key is the drift this fence exists for,
-		// and unlike the arrow prefix above it has no legitimate re-spelling: a
-		// caller that wants the key set with different modifier handling calls
-		// `isNavKey` directly.
+		// The other half of the same single-answer claim: only the MODIFIER half
+		// of `isRovingNavKey` was shared, so a local modifier test on a
+		// NAVIGATION key is the drift this fence exists for. Unlike the arrow
+		// prefix above it has no legitimate re-spelling — a caller that wants the
+		// key set with different modifier handling calls `isNavKey` directly.
 		//
 		// **The offence is the PAIR, and the fence requires both halves.** A bare
-		// `ctrlKey || metaKey` scan is not this rule: `mount-editor.ts`'s three
-		// modifier COMBO branches (Ctrl+F, Ctrl+K, the portal bridge) and the
-		// palette's own `modified` binding for Tab/Enter all read the same way
-		// and all answer a genuinely different question — "is this a modified
-		// shortcut?", not "is this a modified navigation key?". Deriving the
-		// allowance from a set that OVERLAPS the violation is how the editable-
-		// selector fence once went blind, so the two halves are required here and
-		// the non-vacuity assertion below proves the extractor still sees both.
+		// `ctrlKey || metaKey` scan is not this rule: `mount-editor.ts`'s modifier
+		// COMBO branches (Ctrl+F, Ctrl+K, the portal bridge) and the palette's own
+		// `modified` binding for Tab/Enter read the same way and answer a
+		// genuinely different question — "is this a modified shortcut?", not "is
+		// this a modified navigation key?". Deriving the allowance from a set that
+		// OVERLAPS the violation is how the editable-selector fence once went
+		// blind, so both halves are required here and the non-vacuity assertion
+		// below proves the extractor still sees both.
 		const NAV_SIGNAL =
 			/isNavKey|isRovingNavKey|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|['"]Home['"]|['"]End['"]/;
 		const MODIFIER_TEST = /(ctrlKey|metaKey|altKey)\s*\|\|/;
@@ -698,11 +678,11 @@ describe('handleMenuKeys (shared floating-menu contract)', () => {
 		// container for them), but a roving key has nothing to rove: both
 		// `focusEdge` and `roveFocus` early-return on a null container, so the
 		// arrow/Home/End branches that `preventDefault()` and report `true`
-		// having moved no focus at all are the defect. That swallows a keystroke the browser
-		// still needed — the panel slot can name a menu whose `openPanelEl` is not
-		// bound (or has just been released by a displaced panel's unmount) while
-		// its keydown is still being dispatched. Reporting the truth (`false`,
-		// untouched) lets the caller fall through.
+		// having moved no focus at all are the defect. That swallows a keystroke
+		// the browser still needed — the panel slot can name a menu whose
+		// `openPanelEl` is not bound (or has just been released by a displaced
+		// panel's unmount) while its keydown is still being dispatched. Reporting
+		// the truth (`false`, untouched) lets the caller fall through.
 		for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) {
 			const close = vi.fn();
 			const e = new KeyboardEvent('keydown', { key, cancelable: true });
@@ -729,7 +709,8 @@ describe('handleMenuKeys (shared floating-menu contract)', () => {
 		// keystroke from the page AND the editor: focus did not move, and the
 		// browser's own document jump on Home/End never ran either. A dead key
 		// is strictly worse than an unhandled one, which still lets the host or
-		// the browser act on it.
+		// the browser act on it. See docs/details/editor-keyboard.md § "Consuming
+		// a key means moving something".
 		for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
 			// (a) a container with nothing matching the selector at all
 			const empty = row(0);
@@ -824,8 +805,8 @@ describe('bubbleFocusLatch', () => {
 	/** The two states the latch must be able to reach. The handler is bound ON
 	 * the container (as both bubbles do), so every `focusout` that reaches it
 	 * bubbles from a DESCENDANT — which is why the event's own target cannot
-	 * answer the question, and why a version of this test written against
-	 * `e.target` passes while the clear branch is unreachable. */
+	 * answer the question, and why a test written against `e.target` passes
+	 * while the clear branch is unreachable. */
 	function make(html: string): HTMLElement {
 		const tpl = document.createElement('template');
 		tpl.innerHTML = html;
@@ -891,14 +872,12 @@ describe('bubbleFocusLatch', () => {
  * at a shadow boundary `e.target` is RETARGETED to the shadow host, which is
  * non-null — so `??` never reaches the composed read, the host is not one of
  * `items`, `idx` is -1, and every arrow press lands on the FIRST (or last)
- * rovable item instead of advancing. The comment describes the correct
- * behaviour and the operator underneath it does the opposite.
+ * rovable item instead of advancing.
  *
  * The fix is not to swap the operator: both candidates are wrong in general
  * (`e.target` is wrong at a boundary, the composed read is wrong when focus is
  * elsewhere entirely). The answer is to pick the candidate that is actually one
- * of the items — which also lets the items be collected ONCE, fixing the second
- * defect the comment claimed was already fixed.
+ * of the items. See docs/details/editor-keyboard.md § "The origin rule".
  */
 describe('roving origin across a shadow boundary', () => {
 	/** A row of `count` buttons inside a shadow root, focused on `index`. */
@@ -972,11 +951,9 @@ describe('roving origin across a shadow boundary', () => {
 	});
 
 	it('collects the rovable items ONCE per keypress', () => {
-		// The comment this file carried claimed items are "collected ONCE per
-		// keypress rather than once to decide and again inside
-		// `focusEdge`/`roveFocus`" — and the code called `rovingItems` for the
-		// emptiness guard and then again inside the helper that acted on it.
-		// Every Home/End/arrow press built the array twice.
+		// The items are collected once for the emptiness guard and once inside
+		// the helper that acted on it. Every Home/End/arrow press built the array
+		// twice.
 		const container = document.createElement('div');
 		for (let i = 0; i < 3; i++) container.append(document.createElement('button'));
 		document.body.append(container);
@@ -1013,6 +990,7 @@ describe('roving origin across a shadow boundary', () => {
  * `onfocus={() => (bubbleFocused = true)}`), so a latch with one half shared and
  * one half duplicated is the module's recurring shape: the copy is the half that
  * cannot fail on its own, so a rename reaches one surface and not the other.
+ * See docs/details/editor-keyboard.md § "`bubbleFocusLatch`".
  */
 describe('the bubble focus latch is shared in both directions', () => {
 	it('neither bubble hand-writes the focus-in half', () => {
@@ -1058,7 +1036,8 @@ describe('the bubble focus latch is shared in both directions', () => {
  * link form on a bubble, Tab out of the URL field, and focus lands somewhere
  * unknown on the page with the `role="dialog"` still mounted — the blur-close is
  * exempted while the form is open, so nothing closed it and nothing reclaimed the
- * caret.
+ * caret. See docs/details/editor-keyboard.md § "Escape and Tab are NOT the same
+ * callback".
  */
 describe('handleDismissKeys / handleBubbleKeys ignore the typing guard for DISMISSAL', () => {
 	function bubbleWithField(): {
@@ -1147,7 +1126,9 @@ describe('IME composition owns the dismissal keys', () => {
 	//
 	// ProseMirror is no net here — its `editHandlers.keydown` opens with
 	// `inOrNearComposition(view)`, which is why the slash palette was always
-	// safe — so these are raw DOM listeners with the module's own guard.
+	// safe — so these are raw DOM listeners with the module's own guard. See
+	// docs/details/editor-keyboard.md § "An IME owns Escape and Tab while it is
+	// composing".
 	function composing(key: string) {
 		return new KeyboardEvent('keydown', { key, cancelable: true, isComposing: true });
 	}

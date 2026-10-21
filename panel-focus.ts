@@ -3,8 +3,7 @@
 // focus the given selector on open only when focus is already inside the
 // panel (re-render) or the opener was keyboard-driven (trigger matches
 // :focus-visible). A mouse open keeps focus on the trigger instead of
-// yanking it. Returns whether focus moved. `matches()` can throw in jsdom —
-// the mouse-open path keeps focus there. The target is any focusable
+// yanking it. Returns whether focus moved. The target is any focusable
 // (buttons today; the type stays wide so input-anchored panels can reuse it).
 
 import type { Editor } from '@tiptap/core';
@@ -22,9 +21,8 @@ export function focusPanelOnOpen(
 	try {
 		target = rootEl.querySelector<HTMLElement>(selector);
 	} catch (error) {
-		// The ONE catch in this file with no benign cause. `matches()` below can
-		// throw in jsdom, but `querySelector` with a syntactically invalid
-		// selector throws in EVERY engine — so this means a typo, or a class
+		// The ONE catch in this file with no benign cause: `querySelector` with an
+		// invalid selector throws in EVERY engine, so this means a typo, or a class
 		// renamed in a component without the state module following. Either way
 		// the symptom is a panel that never receives focus and never says so: a
 		// silent no-op for the rest of the process's life. `selector` is
@@ -38,14 +36,12 @@ export function focusPanelOnOpen(
 	if (target.hasAttribute('disabled')) {
 		// Prefer the first enabled match when the preferred row is disabled.
 		//
-		// No `try`, and the one this had was unreachable: `querySelectorAll(selector)`
-		// cannot throw when `querySelector(selector)` on the same element and the
-		// same selector has already returned (line above, itself guarded), because
-		// both parse the selector the same way. So the `catch` could only ever fire
-		// from a host that made one of the two throw and not the other — a test
-		// double stubbing one method. It was this file's SECOND unnamed swallowed
-		// catch, in the one file whose own header explains in six lines why the
-		// first one has to name its cause.
+		// No `try`: `querySelectorAll(selector)` cannot throw when
+		// `querySelector(selector)` on the same element and the same selector has
+		// already returned (the line above, itself guarded), because both parse
+		// the selector the same way. A `catch` here could only ever fire from a
+		// host that made one of the two throw and not the other — a test double
+		// stubbing one method.
 		const fallback = [...rootEl.querySelectorAll<HTMLElement>(selector)].find(
 			(el) => !el.hasAttribute('disabled')
 		);
@@ -67,7 +63,8 @@ export function focusPanelOnOpen(
 			return true;
 		}
 	} catch {
-		// Mouse-open path keeps focus.
+		// jsdom does not support `:focus-visible`, so `matches` throws there —
+		// the mouse-open path keeps focus there.
 	}
 	return false;
 }
@@ -90,7 +87,8 @@ export function focusPanelOnOpen(
  * showing the user where it is, and the rest of the module (every panel and
  * find-bar close) refocuses without scrolling.
  *
- * Returns whether focus was actually reclaimed.
+ * Returns whether focus was actually reclaimed. See
+ * docs/details/editor-focus.md §The seam: focusEditor and deferDocumentRefocus.
  */
 export function focusEditor(editor: Editor | null | undefined): boolean {
 	const target = liveEditor(editor);
@@ -98,9 +96,7 @@ export function focusEditor(editor: Editor | null | undefined): boolean {
 	try {
 		// `focusedChain(target, false)`: the reclaim is the ONE place in the module
 		// that must not scroll the caret back into view, and the seam is what makes
-		// that greppable — every other call site says `focusedChain(editor)`, so a
-		// reader can see this one differs without having to know that tiptap's
-		// default is `true`.
+		// that greppable — every other call site says `focusedChain(editor)`.
 		focusedChain(target, false).run();
 		return true;
 	} catch {
@@ -112,35 +108,13 @@ export function focusEditor(editor: Editor | null | undefined): boolean {
 /**
  * Refocus the document after a floating panel closes, without stealing focus
  * the user already moved elsewhere. Deferred one microtask so an outside
- * pointerdown's default focus (and Tab moves) land first. If focus ended up
- * on a live element, it stays exactly where it is; if it is about to be lost
- * to nowhere (body, or the just-unmounted panel's detached node), the
- * document is reclaimed. Focusing synchronously on every close yanks focus off
- * a host field the user just clicked, and the browser's default focus then has
- * to fight it back — with a scroll jump.
+ * pointerdown's default focus (and Tab moves) land first: focus on a live
+ * element stays, and focus about to be lost to nowhere is reclaimed.
  *
- * The reclaim itself is {@link focusEditor}, so both halves share one policy
- * — in particular the same `scrollIntoView: false`. What this adds over it is
- * the DEFER and the self-suppression, and those are why it is the right half
- * for a close that walks away from live focus (a wheel scroll, a scrollbar
- * drag, an outside press that landed on nothing focusable). A close that is
- * driven from inside the surface has to reclaim through `focusEditor`
- * directly — see its note on why the deferral would miss it.
- *
- * Guards: skips when another panel owns the slot by run time, when the
- * editor was torn down or swapped meanwhile, and (SSR) when no document
- * exists.
- *
- * The SSR guard is a real early return at the top of the body, matching
- * `focusPanelOnOpen`'s — and it has to WRAP the whole body, not just the "leave
- * focus where it is"
- * block below, so with no document control fell straight through to
- * `focusEditor` and attempted the reclaim anyway. That is harmless in the
- * shipped host — `focusEditor` try/catches, and a real `Editor` has no view
- * without a document — but this is an `internals` seam whose contract is
- * "nothing happens with no document", and the sibling focus seam in this same
- * file does it the way the docstring claims. A false guard list on a seam is
- * the thing a host rewiring against is most likely to trust.
+ * The reclaim is {@link focusEditor}, so both halves share one policy — the
+ * same `scrollIntoView: false`. What this adds is the DEFER and the
+ * self-suppression; a close driven from inside the surface reclaims through
+ * `focusEditor` directly. See docs/details/editor-focus.md.
  */
 export function deferDocumentRefocus(opts: {
 	getEditor: () => Editor | null;
@@ -156,28 +130,22 @@ export function deferDocumentRefocus(opts: {
 	// realistic throw is a `getEditor`/`getOpenMenu` a rewiring host supplies —
 	// and this is an `internals` seam, so that host is exactly the audience. An
 	// unhandled rejection here would surface as a console error on a close path
-	// that otherwise has nowhere to report: there is no status row for a
-	// failed focus reclaim. `fireAndForget` (`state/defer.ts`) is what makes the
-	// handler unrepresentable rather than merely conventional — it is the promise
-	// counterpart to `createTimeout`, and it is what the other nine such sites in
-	// the module now call.
+	// that otherwise has nowhere to report. `fireAndForget` (`state/defer.ts`)
+	// makes the handler unrepresentable rather than merely conventional.
 	fireAndForget(
 		Promise.resolve().then(() => {
 			// Reopened meanwhile, or torn down / swapped: never focus a stale target.
 			if (opts.getOpenMenu?.()) return;
 			// `isSameLiveEditor` against the instance captured at SCHEDULE time,
 			// not against a fresh read of the same getter — the identity half is
-			// `getEditor() === e`, so passing a value read on the line above made
-			// it a tautology that could only fire for an impure getter, and the
-			// captured `target` was bound, null-checked and then never read
-			// again. So the "swapped" guard this docstring and the comment above
-			// both claimed had nothing behind it: a remount (the load-failure
-			// Retry builds a new Editor) between the close and the tick read the
-			// NEW instance and focused it. That is the wrong answer twice over —
-			// the panel that closed belonged to a document that is gone, and yanking the
-			// caret into a document the user is still looking at is a request
-			// nobody made. Skipping leaves focus wherever the tick finds it, which
-			// is where a user who just rebuilt the editor expects it to be.
+			// `getEditor() === e`, so comparing against a value read on the line
+			// above would be a tautology that could only fire for an impure
+			// getter, and the captured `target` would be bound, null-checked and
+			// then never read again. A remount between the close and the tick
+			// would then focus the NEW instance, which is wrong twice over: the
+			// panel that closed belonged to a document that is gone, and yanking
+			// the caret into a document the user is still looking at is a request
+			// nobody made.
 			if (!isSameLiveEditor(opts.getEditor, target)) return;
 			// `composedActiveElement`, not `document.activeElement`: inside a
 			// shadow root the ambient read is the connected shadow HOST, so
@@ -207,10 +175,10 @@ export function deferDocumentRefocus(opts: {
  * A keydown handler that closes a form on Escape and stops the key from
  * reaching the enclosing surface.
  *
- * Shared by the two form components, which had carried byte-identical bodies
- * (differing only in the parameter's name). `stopPropagation` is the
- * load-bearing half: the find bar and the link form both sit inside a panel
- * whose own keydown would otherwise also close the panel.
+ * Shared by the two form components, whose bodies are byte-identical apart from
+ * the parameter's name. `stopPropagation` is the load-bearing half: the find
+ * bar and the link form both sit inside a panel whose own keydown would
+ * otherwise also close the panel.
  *
  * Bound per control rather than once on the surrounding `<form>`: keydown
  * bubbles, so the behaviour is identical, but Svelte's a11y rule rejects a
@@ -234,12 +202,11 @@ export function escapeToClose(close: () => void): (e: KeyboardEvent) => void {
 /**
  * "Is `e` still the editor the host is pointing at, and is it usable?"
  *
- * The whole value is in the exact three conditions, and the module had three
- * hand-written copies of it — `find.svelte.ts`, `context-menu.svelte.ts` and
- * `deferDocumentRefocus` above, two of them in a different operand order. The
- * identity check matters as much as the destroyed check: a remount (the
- * load-failure Retry builds a new Editor) between scheduling a read and
- * running it would otherwise read or focus a stale instance.
+ * The whole value is in the exact three conditions — present, not destroyed, and
+ * the same instance the host points at. The identity check matters as much as
+ * the destroyed check: a remount (the load-failure Retry builds a new Editor)
+ * between scheduling a read and running it would otherwise read or focus a stale
+ * instance. See docs/details/editor-focus.md §Liveness.
  */
 export function isSameLiveEditor(getEditor: () => Editor | null, e: Editor | null): boolean {
 	return !!e && !e.isDestroyed && getEditor() === e;
@@ -257,7 +224,7 @@ export function isSameLiveEditor(getEditor: () => Editor | null, e: Editor | nul
  *
  * Deliberately NOT a wrapper around `isSameLiveEditor`: that one also
  * compares against a captured instance, which is meaningless for a read that
- * just wants whatever is current.
+ * just wants whatever is current. See docs/details/editor-focus.md.
  */
 export function liveEditor(editor: Editor | null | undefined): Editor | null {
 	return editor && !editor.isDestroyed ? editor : null;
@@ -267,48 +234,19 @@ export function liveEditor(editor: Editor | null | undefined): Editor | null {
  * The ONE reader for "which editor instance, if it is still alive", for the two
  * floating surfaces that take both shapes.
  *
- * ## Why it exists
+ * The prop and the getter are both real inputs and they answer different
+ * questions. The prop is about ORDERING rather than tracking: `Editor.svelte`
+ * re-binds it on mount and on the load-failure retry, so reading the prop
+ * makes the surface itself re-evaluate; the getter stays as the fallback for a
+ * host that passes neither.
  *
- * `ContextBubble` and `TableHandles` each carry this accessor, and it was
- * BYTE-IDENTICAL in both:
+ * **What neither input tracks is the CARET.** `editor.isActive('table')` and
+ * friends read ProseMirror, not Svelte, so no amount of prop plumbing makes a
+ * `$derived` containing one re-run when the selection changes. That gap is
+ * closed by `state/caret-tick.svelte.ts`, which `ContextBubble` reads in
+ * exactly the two deriveds that need it.
  *
- * ```ts
- * const activeEditor = (): Editor | null => liveEditor(editor ?? getEditor());
- * ```
- *
- * Both files' comments argue the shape is load-bearing and that the two
- * surfaces "cannot drift on the liveness half" — and then duplicate the code
- * that decides it. A prose claim about a copy is not a seam: a stated rule plus
- * a silent second implementation of it is the shape this module keeps finding.
- *
- * ## Why the `editor` prop is not redundant with the getter
- *
- * The prop is a real input and the getter is the fallback, and they answer
- * different questions — but the reason is NOT the one this docstring used to give.
- * It claimed that "`getEditor` is a plain closure over the shell's `$state.raw`
- * instance, and a `$derived` that reads through a plain function does not track the
- * value behind it." **That is false, and it was verified rather than assumed:** a
- * `$derived` that calls a plain function which reads a `$state` DOES register the
- * dependency, so `getEditor()` was always an edge. (Measured directly: a `$derived`
- * returning `getState()?.n ?? -1` recomputed from `-1` to `7` on nothing but a
- * write to the `$state.raw` behind the getter.)
- *
- * What the prop actually buys is narrower, and it is about ORDERING rather than
- * tracking. `Editor.svelte` binds `editor` on mount and again on the load-failure
- * retry, so a surface that read `getEditor()` only would depend on the shell's
- * `instance`; reading the prop makes the surface itself re-evaluate. Both are real
- * edges, so a host passing neither still works — which is why the getter stays as
- * the fallback rather than becoming an error.
- *
- * ## What this seam does NOT solve
- *
- * Neither input tracks the CARET. `editor.isActive('table')` and friends read
- * ProseMirror, not Svelte, so no amount of prop plumbing makes a `$derived`
- * containing one re-run when the selection changes. That gap is closed by
- * `state/caret-tick.svelte.ts`, which `ContextBubble` reads in exactly the two
- * deriveds that need it. An earlier version of this file implied the prop closed
- * it, and a reader who believed that left a bubble whose `aria-pressed` described a
- * row the caret had left.
+ * See docs/details/editor-focus.md §Reactivity.
  */
 export function resolveActiveEditor(
 	editor: Editor | null | undefined,
@@ -321,55 +259,27 @@ export function resolveActiveEditor(
  * "Return the caret to the document from this surface" — the composition of
  * {@link resolveActiveEditor} and {@link focusEditor}, as one callable.
  *
- * Both floating surfaces wrote it out, byte-identical, under comments in each
- * arguing they could not drift. Extracting the BODY left two call sites, which is
- * the one place a two-line composition can still drift: it is where someone
- * re-derives "the editor this surface was given".
- *
- * It was not a live defect (both spellings were correct); it is here because the
- * whole argument of the module's duplication passes is that a correct copy is
- * still a copy waiting for the one edit that only reaches one of them. Two lines
- * is not much, but it is not zero, and this makes `focusDocument` greppable as
- * ONE symbol rather than two bodies.
+ * Extracting the BODY left two call sites, which is the one place a two-line
+ * composition can still drift: it is where someone re-derives "the editor this
+ * surface was given".
  */
 export function makeFocusDocument(getEditor: () => Editor | null): () => void {
 	return () => focusEditor(getEditor());
 }
 
 /**
- * The whole editor SEAM a floating surface needs, in one call.
+ * The whole editor SEAM a floating surface needs, in one call: the
+ * `activeEditor()` accessor and the `focusDocument` reclaim.
  *
- * `ContextBubble` and `TableHandles` each built the same two bindings — an
- * `activeEditor()` accessor from the `editor`-prop-or-getter pair, and the
- * `focusDocument` reclaim built on it — and both files carried a comment saying
- * that pair was the shared seam. This is the composition, so it is the one place
- * a pair cannot drift: it is where someone re-derives "the editor THIS surface was
- * given" and can resolve the `editor ?? getEditor()` precedence the wrong way for
- * one surface.
+ * Both arguments arrive as GETTERS, and that is load-bearing rather than a
+ * style preference: passing `editor` by value would capture it at mount, so
+ * every later read would answer for the instance that existed then.
  *
- * Returned as a record rather than a tuple because both names are meaningful at
- * every call site and a `const [activeEditor, focusDocument]` would trade the
- * question for a positional read.
+ * A record rather than a tuple because both names are meaningful at every
+ * call site. `getEditorProp` is optional because a host on the `internals`
+ * seam may pass neither — the getter alone is then the answer.
  *
- * **The prop arrives as a GETTER, and that is load-bearing rather than a style
- * preference.** Passing `editor` by value would capture it once, at the moment
- * the seam was built — and every later read through `activeEditor()` would answer
- * for the instance that existed at mount. The inline version this replaces read
- * the prop inside a component closure, which re-reads it on every call, so the
- * seam has to be told to do the same. Svelte's `state_referenced_locally`
- * diagnostic is what says so; the alternative is a bubble that keeps addressing
- * a replaced editor.
- *
- * BOTH arguments are getters, for the same reason and not one of them by
- * accident: `editor` and `getEditor` are PROPS on both surfaces, and a prop read
- * eagerly is the value at mount. `Editor.svelte` re-binds `editor` on mount and
- * again on a retry, so a value-captured seam would leave a bubble addressing the
- * instance it was built with.
- *
- * `getEditorProp` is optional because a host on the `internals` seam may pass
- * neither — in which case the getter alone is the answer, and
- * `resolveActiveEditor`'s docstring already covers why that is a real fallback
- * rather than a degraded one.
+ * See docs/details/editor-focus.md §Reactivity: the prop edge and the getter fallback.
  */
 export function makeEditorSeam(
 	getEditor: () => Editor | null,
@@ -398,7 +308,8 @@ export function makeEditorSeam(
  *
  * The probe is passed to `deferDocumentRefocus` as its own `getOpenMenu`, so the
  * microtask re-checks the same slot the caller did: a close that is followed by
- * an open in the SAME turn is cancelled once, not twice by two mechanisms.
+ * an open in the SAME turn is cancelled once, not twice by two mechanisms. See
+ * docs/details/editor-focus.md §Focus reclaim.
  */
 export function refocusIfSlotFree(opts: {
 	getEditor: () => Editor | null;

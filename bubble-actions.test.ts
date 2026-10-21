@@ -10,13 +10,10 @@ import type { ContextMenuTarget } from './state/context-menu.svelte';
 /**
  * The three per-action predicates, reachable without a mounted bubble.
  *
- * Before the extraction these were `ContextBubble.svelte` locals, so every case
- * below needed the component mounted on a real anchor with a stub editor that
- * answered whatever THAT case was about — and the three answers are independent,
- * so one mount carried one assertion. `ContextBubble.test.ts` still covers the
- * two that are about RENDERING (the link card's per-action disabled attribute and
- * the name that stays stable across a copy flash); what it could not do is ask
- * `pressed('toggleHeaderRow')` directly, which is most of this file.
+ * `ContextBubble.test.ts` still covers the two that are about RENDERING (the
+ * link card's per-action disabled attribute and the name that stays stable
+ * across a copy flash); what it could not do is ask `pressed('toggleHeaderRow')`
+ * directly, which is most of this file.
  */
 
 /** The three shapes the predicates read off an editor. Each is opt-in so a case
@@ -133,8 +130,7 @@ describe('disabled — the href gate and the merge/split gate', () => {
 	it('leaves the recovery actions live on an unsafe target', () => {
 		// `editLink` / `removeLink` are the only in-place routes to fixing or
 		// deleting an unsafe link, so gating them removed the user's ability to
-		// recover from the bubble itself. The card once computed ONE flag from
-		// `isActionDisabled('open')` and applied it to every action it rendered.
+		// recover from the bubble itself.
 		const { disabled } = makePredicates({ targetUrl: 'javascript:alert(1)' });
 		expect(disabled('editLink')).toBe(false);
 		expect(disabled('removeLink')).toBe(false);
@@ -300,16 +296,15 @@ describe('anchorExtra — the copy-flash identity of an anchor', () => {
 
 	it('reads the anchor PAIR exactly once per call, whichever form it is called in', () => {
 		// The property `getAnchor`'s own docstring states and a two-read
-		// implementation violates: *"the flash compares them as a PAIR, and a signature that
-		// took them separately would let a caller read the href from one frame and
-		// the menu from another."* It took two separate reads — the default argument
-		// and the `link` branch — so with no argument it read the pair twice, and
-		// with an explicit anchor the `linkHref` half could come from a different
-		// frame than the `anchor` passed in.
+		// implementation violates: *"the flash compares them as a PAIR, and a
+		// signature that took them separately would let a caller read the href from
+		// one frame and the menu from another."* It took two separate reads — the
+		// default argument and the `link` branch — so with no argument it read the
+		// pair twice.
 		//
 		// Counted rather than inferred: a behavioural assertion cannot see a
-		// doubled read, because both reads return the same answer from the
-		// `opts` object these tests use. The count is the claim.
+		// doubled read, because both reads return the same answer from the `opts`
+		// object these tests use. The count is the claim.
 		const anchor = linkAnchor('https://attribute.example/');
 		for (const [label, call] of [
 			['no argument', (p: ReturnType<typeof makePredicates>) => p.anchorExtra()],

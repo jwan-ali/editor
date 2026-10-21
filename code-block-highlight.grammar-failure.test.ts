@@ -17,9 +17,7 @@ import { blankSourceComments } from './fence-blank';
  * a rejection and retries on the next call instead of pinning the failure."
  * Every link in that chain runs through an untested branch — the `.catch` that
  * drops `extrasPromise`, and `warmExtraGrammars`'s `.finally` that deliberately
- * does NOT release `warmingEditors` on failure (releasing it unconditionally put
- * the editor back on the transaction path, re-walking the document and
- * re-issuing three dynamic imports on every keystroke, forever).
+ * does NOT release `warmingEditors` on failure.
  *
  * `resetGrammarMemo` is the seam that makes any of this assertable: the grammar
  * memo is a module singleton, so without it the first successful registration
@@ -114,31 +112,18 @@ describe('extra grammar load failure', () => {
 	});
 
 	it('an editor waiting on the grammars is REPAINTED when they register', async () => {
-		// THE MUTATION THIS GUARDS: emptying `dischargeRepaints`' body — or
-		// hanging the repaint back off a single caller's `.then` — makes
-		// `dispatch` stay uncalled.
+		// THE MUTATION THIS GUARDS: emptying `dischargeRepaints`' body — or hanging
+		// the repaint back off a single caller's `.then` — makes `dispatch` stay
+		// uncalled.
 		//
-		// The test above asserts that the retry REGISTERS `nginx` and stops there,
-		// which is precisely how the defect survived: registration was never the
-		// broken half. What was broken is that the repaint hung off
-		// `warmExtraGrammars`' own `.then`, and that caller is unreachable once its
-		// own guards fire — `.finally` releases the editor only on success, and
-		// `extrasRegistered` then short-circuits the entry — so after a failed load
-		// the editor was pinned twice over, and the only successful retry is the
-		// language menu's direct `ensureExtraGrammars()`, a DIFFERENT caller that
-		// rebuilt only the MENU. A saved powershell/nginx block sat on
-		// `highlightAuto` for the editor's lifetime, against this file's own header
-		// promise.
+		// What matters is that the repaint must not hang off `warmExtraGrammars`'
+		// own `.then`: that caller is unreachable once its own guards fire —
+		// `.finally` releases the editor only on success, and `extrasRegistered`
+		// then short-circuits the entry.
 		//
-		// It lives here, not in a fail-then-succeed test further down, because the
-		// grammar `vi.mock`s are module-cached: once any import has resolved, a
-		// later `shouldFail = true` does not re-run the factory. By this test the
-		// module cache is warm, so the register happens deterministically — which is
-		// the only way to observe a registration without also depending on which
-		// test ran first.
-		//
-		// `setNodeMarkup` + `dispatch` = the node view was rebuilt, which is what
-		// re-runs the highlighter against the now-registered grammar.
+		// It lives here because the grammar `vi.mock`s are module-cached: once any
+		// import has resolved, a later `shouldFail = true` does not re-run the
+		// factory.
 		const dispatch = vi.fn();
 		const setNodeMarkup = vi.fn();
 		// `setMeta` must return the SAME transaction: the repaint calls it twice and
@@ -172,16 +157,15 @@ describe('extra grammar load failure', () => {
 	});
 
 	it('warmExtraGrammars holds its per-editor guard when the load fails', async () => {
-		// The `.finally` releases `warmingEditors` ONLY on success. Releasing it
-		// on failure is what put a failing editor back on the transaction path,
+		// The `.finally` releases `warmingEditors` ONLY on success. Releasing it on
+		// failure is what put a failing editor back on the transaction path,
 		// re-walking the document and re-issuing three dynamic imports on every
 		// keystroke, forever. Pinned here because the symptom is a performance
 		// regression with no error to trace it to.
 		//
 		// Observable without touching the memo: the walk itself. The first call
-		// walks the document (so the doc counts its visits); a second call on the
-		// same editor while the guard is held must NOT walk it again, so the doc
-		// is replaced with one that throws.
+		// walks the document; a second call on the same editor while the guard is
+		// held must NOT walk it again, so the doc is replaced with one that throws.
 		//
 		// The step's slice carries a `codeBlock`, so it passes the step gate — an
 		// empty slice would (correctly) skip the walk entirely and the test would
@@ -274,9 +258,7 @@ describe('extra grammar load failure', () => {
 		// No absence assertion on the language set here: the grammar `vi.mock`s are
 		// module-cached, so `shouldFail = false` above has already warmed the cache
 		// and this "failure" actually registers. `lowlight` is a one-way singleton
-		// besides — `resetGrammarMemo` resets the memo, not lowlight. The
-		// "registers nothing" case is asserted in the second test, before anything
-		// has succeeded.
+		// besides — `resetGrammarMemo` resets the memo, not lowlight.
 		//
 		// Which means this test's `shouldFail = true` is decorative from here down,
 		// and the file says so rather than pretending otherwise.
@@ -295,11 +277,7 @@ describe('extra grammar load failure', () => {
 // A behavioural fence is not available, and saying why is part of the claim:
 // `warmExtraGrammars`' document work is reached through `awaitGrammarRegistration`
 // AND through `ensureExtraGrammars`, so the post-reset call count moves for
-// reasons a reset does not control — measured, not reasoned: with the epoch bump
-// removed the counter still advanced, because the fresh `ensureExtraGrammars()`
-// this test awaits walks on its own path. That is lesson §9's shape (an
-// unobservable property is better left unfenced than fenced wrongly) and §2's
-// (a fixture that cannot distinguish the two branches).
+// reasons a reset does not control.
 //
 // So: assert the CONSTRUCT. `warmingEditors` is a `WeakMap` of epochs rather than
 // a `WeakSet` of presence because a `WeakSet` cannot be cleared — which is the
@@ -311,8 +289,8 @@ describe('resetGrammarMemo releases a pinned editor, which a WeakSet cannot expr
 		);
 		// A `WeakSet` of presence is unreleasable: `resetGrammarMemo` bumps
 		// nothing, so an editor left behind by a failed load stays pinned and,
-		// because `extrasRegistered` becomes false, the entry guard falls through
-		// to the membership term and pins it for the editor's lifetime.
+		// because `extrasRegistered` becomes false, the entry guard pins it for the
+		// editor's lifetime.
 		expect(source).toMatch(/WeakMap<Editor, number>/);
 		expect(source).toMatch(/warmingEditors\.get\(editor\) === grammarEpoch/);
 		expect(source).toMatch(/warmingEditors\.set\(editor, grammarEpoch\)/);

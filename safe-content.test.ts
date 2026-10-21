@@ -2,9 +2,9 @@
  * @vitest-environment jsdom
  *
  * `safe-content.ts` is the stored-content audit shared by the markdown importer
- * and the KB save validator. Its test lives here rather than beside the callers
- * because the module has no DOM and no tiptap runtime — importing it must stay
- * free of both, and this file is where that is worth asserting.
+ * and the KB save validator. The module has no DOM and no tiptap runtime —
+ * importing it must stay free of both, and this file is where that is asserted.
+ * See docs/details/editor-safe-content.md §One home, three callers.
  */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -35,14 +35,12 @@ describe('hasSafeContentAttributes', () => {
 
 	it('returns FALSE for a malformed tree instead of throwing', () => {
 		// `internals.ts` exports this as the supported seam for a host with a
-		// custom image path, which is exactly where it gets pointed at
+		// custom image path, and that is where it gets pointed at
 		// `JSON.parse(hostJson)` — so a malformed document has to come back as
-		// `false`. Without a shape guard `(node.content ?? [])
-		// .every(...)` blows up on a non-array `content` and on a null child.
-		//
-		// The sibling walker in the DOCX exporter (`isContentNode`) already
-		// answered these with `false`, and two walkers over the same trees must
-		// not disagree about the same input.
+		// `false`. The sibling walker in the DOCX exporter (`isContentNode`)
+		// already answered these with `false`, and two walkers over the same trees
+		// must not disagree. See docs/details/editor-safe-content.md §The shape
+		// check is SHARED.
 		const malformed: unknown[] = [
 			{ type: 'doc', content: 'x' },
 			{ type: 'doc', content: [null] },
@@ -50,11 +48,9 @@ describe('hasSafeContentAttributes', () => {
 			{ type: 'doc', content: [{ type: 'paragraph', attrs: 'nope' }] },
 			{ type: 'doc', content: [{ type: 'text', text: 'x', marks: 'nope' }] },
 			{ type: 'doc', content: [{ type: 'text', text: 'x', marks: [null] }] },
-			// `{ type: 'link' }` with no `attrs` was in this list and is NOT
-			// malformed: `markAttrs` is `undefined`, `markAttrs?.href` is
-			// `undefined`, and an absent href is exactly what ProseMirror's
-			// `computeAttrs` materialises for a mark created without one. It is
-			// asserted as a benign shape below, next to the reason.
+			// `{ type: 'link' }` with no `attrs` is NOT malformed: an absent href
+			// is what ProseMirror's `computeAttrs` materialises for a mark created
+			// without one. It is asserted as a benign shape below.
 			null,
 			undefined,
 			'not a document',
@@ -83,10 +79,9 @@ describe('hasSafeContentAttributes', () => {
 		).toBe(true);
 		// A link mark with no href at all — no `attrs` key, or an explicit
 		// `null`, which is the value `computeAttrs` writes for a mark created
-		// without one. Inert at every consumer (`SafeLink#isAllowedUri`
+		// without one. It is inert at every consumer (`SafeLink#isAllowedUri`
 		// type-checks it to tiptap's rejected branch; `renderMarkdown` coerces to
-		// `''` and returns the bare text), so the audit has nothing to add and
-		// rejecting the document over one would be the defect.
+		// `''`), so rejecting the document over one would be the defect.
 		for (const mark of [
 			{ type: 'link' },
 			{ type: 'link', attrs: {} },
@@ -148,13 +143,10 @@ describe('hasSafeContentAttributes', () => {
 	});
 
 	it('rejects a protocol-relative image src that a LINK href may carry', () => {
-		// The regression this pins: the audit used `isSafeHref`, which allows
-		// `//host/…` for links (a navigation you can see and back out of). An
-		// `<img src>` is a silent subresource fetch, so the same shape leaks
-		// the reader's IP + Referer. Reachable end to end — the WordPress
-		// importer's `safeRemoteUrl` does `new URL(src)` with no base, so this
-		// shape throws, the re-host rewrite never fires, and the markdown image
-		// reaches a saved page untouched.
+		// The audit used `isSafeHref`, which allows `//host/…` for links (a
+		// navigation you can see and back out of). An `<img src>` is a silent
+		// subresource fetch, so the same shape leaks the reader's IP + Referer —
+		// reachable end to end through the WordPress importer's re-host rewrite.
 		expect(isSafeHref('//evil.example/px.gif')).toBe(true);
 		expect(isSafeImageSource('//evil.example/px.gif')).toBe(false);
 		expect(isStorableImageSource('//evil.example/px.gif')).toBe(false);
@@ -166,10 +158,10 @@ describe('hasSafeContentAttributes', () => {
 	});
 
 	it('splits the render gate from the store gate on data: alone', () => {
-		// The two are one call reading `isSafeHref` today, which quietly meant
-		// the audit rejected `data:` while the render side accepted it. The KB
-		// save validator's rejection of inline base64 images depends on that
-		// split (content.test.ts pins it), so it is two named predicates.
+		// Two named predicates, because the audit rejects `data:` while the render
+		// side accepts it: the KB save validator's rejection of inline base64
+		// images depends on that split. See
+		// docs/details/editor-safe-content.md §The allowlist is a CHECKLIST.
 		const dataUrl = 'data:image/png;base64,AAA';
 		// Render: allowed (inert, and the DOCX embedding path needs it).
 		expect(isSafeImageSource(dataUrl)).toBe(true);
@@ -221,11 +213,9 @@ describe('hasSafeContentAttributes', () => {
 	});
 
 	// The node-level gates above the mark-level ones. The case before this only
-	// ever put `textStyle`/`highlight` on a TEXT NODE's marks and only ever
-	// asserted a `textAlign` that is IN the allowlist — so deleting either
-	// node-level branch entirely left the file green. This is the KB save
-	// validator's only colour and alignment gate, so both rejection directions
-	// need to be pinned.
+	// ever put `textStyle`/`highlight` on a TEXT NODE's marks, so deleting either
+	// node-level branch entirely left the file green — and this is the KB save
+	// validator's only colour and alignment gate.
 	it('rejects an unsafe authored colour on a textStyle/highlight NODE, not just its mark', () => {
 		expect(hasSafeContentAttributes(doc([{ type: 'highlight', attrs: { color: 'url(x)' } }]))).toBe(
 			false
@@ -275,16 +265,14 @@ describe('hasSafeContentAttributes', () => {
 		// `hasSafeContentAttributes` makes every row below return `true`.
 		//
 		// `@tiptap/extension-code-block` declares `language` with `default: null` and
-		// NO `validate`, so both stored-content gates
-		// (`src/lib/server/kb/content.ts`, `server/to-json.ts:460`) ran
+		// NO `validate`, so both stored-content gates run
 		// `createNodeFromContent(…, { errorOnInvalidContent: true })` over a value
-		// nothing had checked, and the audit had no arm for it — the one audited
-		// attribute with two live sinks.
+		// nothing checks — the one audited attribute with two live sinks.
 		//
-		// Sink 1, a class attribute: `code-block-highlight.ts` (and the extension's
-		// own `renderHTML`) render `language-${attrs.language}`. A space splits the
-		// class list, and `.ed-panel` is a BARE `position: fixed; z-index: 70`
-		// selector — a fixed overlay planted inside the document.
+		// Sink 1, a class attribute: the code block renders
+		// `language-${attrs.language}`, and `.ed-panel` is a BARE
+		// `position: fixed; z-index: 70` selector — a fixed overlay planted inside
+		// the document.
 		const block = (language: unknown) =>
 			hasSafeContentAttributes(doc([{ type: 'codeBlock', attrs: { language } }]));
 
@@ -319,9 +307,9 @@ describe('hasSafeContentAttributes', () => {
 			expect(block(language), language).toBe(true);
 		}
 		// An ABSENT language is not a malformed one. `@tiptap` materialises
-		// `language: null` on any code block that never had one, so `!= null`
-		// rather than a bare presence test — the same reasoning the link `href`
-		// arm gives.
+		// `language: null` on any code block that has none, so `!= null` rather
+		// than a bare presence test — the same reasoning the link `href` arm
+		// gives.
 		expect(block(null)).toBe(true);
 		expect(block(undefined)).toBe(true);
 		expect(hasSafeContentAttributes(doc([{ type: 'codeBlock' }]))).toBe(true);
@@ -360,29 +348,16 @@ describe('hasSafeContentAttributes', () => {
 
 	it('the depth cap does NOT skip the SHAPE check', () => {
 		// The ordering of the two guards, asserted because it is invisible in the
-		// result for every well-formed input. The cap's answer is "accept
-		// uninspected", so evaluated first it accepts the shape check too — and the
-		// function's own docstring claimed the opposite ("It does not weaken the
-		// SHAPE check, which is true").
+		// result for every well-formed input: the cap's answer is "accept
+		// uninspected", so evaluated first it accepts the shape check too. Only
+		// `isValidPageContent` schema-validates before calling in — on the
+		// `internals.ts` seam, where a host hands this function
+		// `JSON.parse(hostJson)`, the shape guard is the only thing between a
+		// malformed tree and the walk that dereferences `node.content`.
 		//
-		// The claim survived only because `isValidPageContent` schema-validates
-		// before calling in. On the `internals.ts` seam, where a host hands this
-		// function `JSON.parse(hostJson)` directly, there is no such caller and the
-		// shape guard is the only thing between a malformed tree and the walk that
-		// dereferences `node.content`.
-		//
-		// Driven through `doc()` so the assertion is about the REAL call shape, with the
-		// malformed node landing at EXACTLY `MAX_CONTENT_WALK_DEPTH + 1` — one level
-		// past the cap, which is the only depth at which the two orderings differ.
-		// Burying it deeper would not do: the walk stops at the first node past the
-		// cap, so anything below that is never visited either way, and the test
-		// would pass against an ordering that walks past the cap while asserting
-		// nothing.
-		//
-		// The pair is a CONTROLLED comparison — same depth, same node type, the only
-		// difference being whether the innermost node's `content` is a valid array.
-		// That is what makes "accepted uninspected" and "shape check still ran"
-		// distinguishable from one another rather than two restatements of one answer.
+		// The malformed node lands at EXACTLY `MAX_CONTENT_WALK_DEPTH + 1` — the only
+		// depth at which the two orderings differ. See
+		// docs/details/editor-safe-content.md §The depth cap.
 		const wrapTo = (leaf: Record<string, unknown>) => {
 			let node = leaf;
 			// doc is depth 0, so N wrappers put the leaf at depth N + 1.
@@ -439,35 +414,23 @@ describe('inline image formats', () => {
 
 describe('MAX_CONTENT_WALK_DEPTH', () => {
 	it("matches the DOCX exporter's depth cap", async () => {
-		// Two depth-capped walkers over the same trees, and the comment in
-		// `safe-content.ts` says to keep the NUMBERS aligned (the policies
-		// differ deliberately: this one fails closed, the exporter truncates).
-		// A number that lives as a private literal in the exporter, which a
-		// test can only scrape out of the source text, lets the two drift,
-		// and the comparison operators can drift too. So the exporter imports the
-		// constant, which makes drift impossible; what is left to pin is that
-		// it really does import it rather than re-deriving a local.
-		// Resolved against the repo root, not `import.meta.url` (which vitest
-		// rewrites), and read with a path that works whether the run is from
-		// the source tree or a build output dir.
+		// Two depth-capped walkers over the same trees, and the NUMBERS have to
+		// stay aligned (the policies differ deliberately: this one fails closed,
+		// the exporter truncates). The exporter imports the constant, which makes
+		// drift impossible; what is left to pin is that it really does import it
+		// rather than re-deriving a local. See
+		// docs/details/editor-docx.md §Nesting depth is bounded on BOTH walkers.
 		const source = await readFile(
 			resolve(process.cwd(), 'src/lib/editor/server/word/export.ts'),
 			'utf8'
 		);
 		expect(source).toMatch(/MAX_CONTENT_WALK_DEPTH/);
-		// Re-aliasing it to a local `MAX_CONTENT_DEPTH` needs a fence to make
-		// sure the alias stayed an alias rather than a second
-		// number. A second NAME for a value the whole module shares is the same
-		// shape of hazard as a second number, so the alias is gone and the
-		// walkers read the imported one directly.
-		//
-		// Comment lines are stripped before counting, which this fence needed: the
-		// file's own docstring now QUOTES the comparison to explain which walker
-		// owns the cap, and the count was measuring the prose. A fence that answers
-		// to how carefully the surrounding comment is worded is a fence measuring
-		// the writer, not the code. Two sites remain — `isContentNode` and
-		// `sanitizeExportImages` — which is the number the deletion of the
-		// unreachable guard in `inlineLocalExportImages` produced.
+		// Re-aliasing it to a local `MAX_CONTENT_DEPTH` would be a second NAME for
+		// a value the whole module shares — the same shape of hazard as a second
+		// number. Comment lines are stripped before counting: the file's own
+		// docstring quotes the comparison, and a fence that answers to how the
+		// surrounding comment is worded measures the writer, not the code. Two
+		// sites remain — `isContentNode` and `sanitizeExportImages`.
 		const code = source
 			.split('\n')
 			.filter((line) => !line.trim().startsWith('//'))
@@ -482,14 +445,12 @@ describe('MAX_CONTENT_WALK_DEPTH', () => {
 
 describe('attribute TYPE is part of the gate', () => {
 	// `String(value)` before the check audited a DIFFERENT value than the
-	// renderer receives. A number, a boolean, an array and an object all
-	// coerce to something `isSafeHref` accepts, so every one of these passed the
-	// audit AND `isValidPageContent` (which schema-validates without
-	// type-checking mark attrs), and every one then threw
-	// `TypeError: uri.replace is not a function` out of tiptap's `isAllowedUri`
-	// — which is not the `[tiptap error]: Invalid content` the mount path
-	// recognises, so it surfaced as the permanent "editor failed to load"
-	// panel, and the DOCX export returned an empty document with a 200.
+	// renderer receives. A number, a boolean, an array and an object all coerce
+	// to something `isSafeHref` accepts, so every one passed the audit AND
+	// `isValidPageContent` (which schema-validates without type-checking mark
+	// attrs) and then threw out of tiptap's `isAllowedUri` — which is not the
+	// `[tiptap error]: Invalid content` the mount path recognises. See
+	// docs/details/editor-safe-content.md §The audit gates attribute TYPE.
 	const linkDoc = (href: unknown) =>
 		doc([
 			{
@@ -508,9 +469,8 @@ describe('attribute TYPE is part of the gate', () => {
 	it('rejects an empty or blank href, which absence does not license', () => {
 		// The half of the absent-href rule that is a GATE rather than an absence:
 		// `markAttrs?.href != null` short-circuits only on `null`/`undefined`, so
-		// every PRESENT value still has to survive both the type test and the
-		// scheme allowlist. Without these the fix would read as "an href is
-		// optional", which is the opposite of what it is.
+		// every PRESENT value still has to survive the type test and the scheme
+		// allowlist.
 		for (const href of ['', '   ', ' ', '﻿']) {
 			expect(hasSafeContentAttributes(linkDoc(href))).toBe(false);
 		}
@@ -527,14 +487,11 @@ describe('attribute TYPE is part of the gate', () => {
 		for (const href of ['https://example.com', '/kb/page', '#anchor', './x', 'mailto:a@b.co']) {
 			expect(hasSafeContentAttributes(linkDoc(href))).toBe(true);
 		}
-		// A link mark with NO href is ABSENT, not malformed, and the two spellings
-		// of it are one answer: ProseMirror's `computeAttrs` materialises
-		// `href: null` for a mark whose href was never set — which is what a bare
-		// `toggleLink()` produces, and `toggleLink` is reachable from a host
-		// through the `internals` seam. So the editor could produce content that
-		// its own save validator rejected, for the whole document, over one
-		// inert mark. (`safe-content.test.ts`'s malformed-tree case below
-		// asserts the same for a mark with no `attrs` key at all.)
+		// A link mark with NO href is ABSENT, not malformed: ProseMirror's
+		// `computeAttrs` materialises `href: null` for a mark whose href was never
+		// set — which is what a bare `toggleLink()` produces, and `toggleLink` is
+		// reachable from a host through the `internals` seam. Rejecting the whole
+		// document over one inert mark would be the defect.
 		expect(hasSafeContentAttributes(linkDoc(undefined))).toBe(true);
 		expect(hasSafeContentAttributes(linkDoc(null))).toBe(true);
 	});
@@ -549,11 +506,10 @@ describe('attribute TYPE is part of the gate', () => {
 });
 
 describe('the depth cap skips the whole attribute audit, not just URLs and colours', () => {
-	// The cap's docstring must NOT say it "only weakens the URL/colour audit".
-	// Alignment is audited too, and `textAlign` is the one audited attribute
-	// with no render-time backstop, so past the cap the walk really is the
-	// whole boundary. Both halves of that are true, and each needs a test
-	// that would fail if it stopped being.
+	// The cap's docstring must NOT say it "only weakens the URL/colour audit":
+	// alignment is audited too, and `textAlign` is the one audited attribute
+	// with no render-time backstop, so past the cap the walk really is the whole
+	// boundary. Both halves need a test that would fail if it stopped being.
 	const nest = (depth: number, inner: unknown) => {
 		let n = inner;
 		for (let i = 0; i < depth; i++) n = { type: 'blockquote', content: [n] };
@@ -575,11 +531,10 @@ describe('the depth cap skips the whole attribute audit, not just URLs and colou
 
 describe('link mark attributes beyond `href`', () => {
 	// `@tiptap/extension-link` declares `href`, `target`, `rel`, `class` and
-	// `title`, and NONE of the five declares `validate` — so nothing coerces a
-	// stored value on the way in and every one of them reaches the rendered
-	// `<a>` verbatim. The `href` arm existed; the other four were ungated, and
-	// `class` was the one with teeth (its sink is a bare, unscoped
-	// `position: fixed` selector). See `safe-link.ts` for the render-side half.
+	// `title`, and NONE of the five declares `validate` — so every one reaches
+	// the rendered `<a>` verbatim. `class` was the one with teeth (its sink is a
+	// bare, unscoped `position: fixed` selector). See `safe-link.ts` for the
+	// render-side half, and docs/details/editor-safe-content.md §The link mark.
 	const link = (attrs: Record<string, unknown>) =>
 		doc([
 			{
@@ -641,20 +596,12 @@ describe('link mark attributes beyond `href`', () => {
 	});
 
 	it('rejects a hostile `rel` on a link with NO stored `target`', () => {
-		// **The store/render parity case, and it is the one that was broken.**
-		//
-		// The store gate read the RAW stored attributes, where an absent `target`
-		// is `undefined`; the render gate read the COMPUTED ones, where tiptap's
+		// The store/render parity case. The store gate reads the RAW stored
+		// attributes, where an absent `target` is `undefined`; the render gate
+		// reads the COMPUTED ones, where tiptap's
 		// `default: this.options.HTMLAttributes.target` has already made it
-		// `_blank`. So the two ends answered different questions about the same
-		// attribute in the same document: this gate said "no `_blank`, so no
-		// opener to sever" and ACCEPTED the document, and the render gate then
-		// computed `_blank` and ERASED the `rel` — taking tiptap's safe default
-		// with it, so the anchor rendered as `<a target="_blank">` with no `rel`
-		// at all.
-		//
-		// The effective target is the resolution both ends now share, so a stored
-		// `rel` that would re-enable the opener is refused here too.
+		// `_blank`. The two ends must answer the same question about the same
+		// attribute, so the effective target is the resolution both share.
 		expect(hasSafeContentAttributes(link({ href: '/ok', rel: 'opener' }))).toBe(false);
 		expect(hasSafeContentAttributes(link({ href: '/ok', rel: 'noreferrer' }))).toBe(false);
 		// A safe `rel` is still fine, and so is a document that names no `rel`
@@ -675,10 +622,10 @@ describe('link mark attributes beyond `href`', () => {
 
 describe('table cell spans', () => {
 	// A WORK bound, not a style one. `@tiptap/extension-table`'s
-	// `TableView.updateColumns` runs `for (let j = 0; j < colspan; j++)`
-	// reading `node.attrs.colspan` DIRECTLY — not the rendered attributes — so
-	// no `renderHTML` can gate it, and a stored `colspan: 5000000` is about
-	// 10 kB of JSON that allocates five million `<col>` nodes on every mount.
+	// `TableView.updateColumns` reads `node.attrs.colspan` DIRECTLY — not the
+	// rendered attributes — so no `renderHTML` can gate it, and a stored
+	// `colspan: 5000000` is about 10 kB of JSON that allocates five million
+	// `<col>` nodes on every mount.
 	const cell = (attrs: Record<string, unknown>) =>
 		doc([
 			{
@@ -718,12 +665,10 @@ describe('table cell spans', () => {
 		expect(attrs.rowspan).toBe(1);
 	});
 
-	// The return value. The body answered `true` unconditionally and `false` only
-	// past the depth cap, so "nothing was clamped" and "every cell was" had the
-	// same answer — which is not an answer. The callers do not read it today
-	// (`mount-editor.ts` calls `clampTableSpans(parsed)` for its side effect), so
-	// nothing pinned the drift; a caller that started reading it would have been
-	// reading a constant.
+	// The return value answers "did this call WRITE anything", so an unclamped
+	// tree is distinguishable from a clamped one. The callers do not read it
+	// today (`mount-editor.ts` calls `clampTableSpans(parsed)` for its side
+	// effect), so nothing pins the drift.
 	it('reports WHETHER it wrote, so an unclamped tree is distinguishable', () => {
 		expect(clampTableSpans(cell({ colspan: 5_000_000 }))).toBe(true);
 		expect(clampTableSpans(cell({}))).toBe(false);
@@ -731,9 +676,9 @@ describe('table cell spans', () => {
 	});
 
 	it('reports a clamp found DEEP in the tree, from the root it was handed', () => {
-		// The recursion's answer was discarded, so a clamp inside a table cell was
-		// invisible to the caller holding the document — and the document root is
-		// where both in-repo callers call in from.
+		// The recursion's answer is discarded nowhere: a clamp inside a table cell
+		// must be visible to the caller holding the document, and the document root
+		// is where both in-repo callers call in from.
 		const nested = doc([
 			{ type: 'blockquote' },
 			{ type: 'blockquote', content: [(cell({ rowspan: '7' }).content ?? [])[0]] }

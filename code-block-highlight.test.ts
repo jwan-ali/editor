@@ -15,13 +15,11 @@ import {
 	warmExtraGrammars
 } from './code-block-highlight';
 
-// buildLanguageMenu is the node view's menu construction, extracted so the
-// DOM + keydown contract is testable without a live tiptap editor. The
-// language list comes from the module's real lowlight bundle (`common` +
-// powershell/dockerfile/nginx).
-// createCodeBlockNodeView is the ProseMirror NodeView itself (also
-// extracted) — the glue that is otherwise impossible to exercise outside
-// the editor runtime: update / stopEvent / ignoreMutation / destroy.
+// Coverage: the node view's menu construction (`buildLanguageMenu`) and the
+// ProseMirror NodeView glue (`createCodeBlockNodeView`: update / stopEvent /
+// ignoreMutation / destroy), both extracted so neither needs a live tiptap
+// editor. See docs/details/editor-code-blocks.md §The node view and
+// docs/details/editor-testing.md §Coverage inventory.
 
 function makeTrigger() {
 	const trigger = document.createElement('button');
@@ -30,11 +28,9 @@ function makeTrigger() {
 }
 
 /**
- * Minimal stand-in for a ProseMirror `Node` for the code-block walker stubs
- * below. The walker carries its own depth so it can be capped, which means it
- * recurses through `forEach` rather than using `doc.descendants` (whose
- * callback gets no depth) — so a stub that only implements `descendants` is
- * not a node any more.
+ * A stand-in for a ProseMirror `Node`: the walker carries its own depth, so it
+ * recurses through `forEach` rather than `doc.descendants` (whose callback gets
+ * no depth) — a stub that only implements `descendants` is not a node here.
  */
 type FakeNode = {
 	type: { name: string };
@@ -66,8 +62,8 @@ describe('buildLanguageMenu', () => {
 			onClose: vi.fn()
 		});
 		expect(el.className).toContain('ed-panel');
-		// The outer panel stays a plain container — the scroll list owns
-		// the listbox role.
+		// The panel is a plain container; the scroll list owns the listbox role —
+		// docs/details/editor-accessibility.md §Popup roles are not uniform.
 		expect(el.getAttribute('role')).toBeNull();
 		expect(listEl.getAttribute('role')).toBe('listbox');
 		expect(listEl.getAttribute('aria-label')).toBe('Code language');
@@ -120,7 +116,6 @@ describe('buildLanguageMenu', () => {
 		expect(current.getAttribute('aria-selected')).toBe('true');
 		const others = rows.filter((r) => r.value !== 'cpp');
 		expect(others.every((r) => r.row.getAttribute('aria-selected') === 'false')).toBe(true);
-		// `el` referenced so the rows/DOM pairing is visibly wired.
 		expect(el.contains(current)).toBe(true);
 	});
 
@@ -198,11 +193,9 @@ describe('refreshCodeBlockDecorations', () => {
 	});
 
 	it('skips a subtree nested past the walk-depth cap instead of overflowing', () => {
-		// The walker used `doc.descendants`, whose callback carries no depth,
-		// so it was the module's only uncapped tree walker — and nothing
-		// upstream caps it either (`Node.fromJSON` and the content validator
-		// both accept a document nested past MAX_CONTENT_WALK_DEPTH). Past the
-		// cap the subtree is skipped, so the code block is simply not found.
+		// The walk is depth-capped, so a code block nested past
+		// MAX_CONTENT_WALK_DEPTH is simply not found — nothing upstream caps the
+		// document either. See docs/details/editor-safe-content.md §The depth cap.
 		let deep = fakeNode('codeBlock');
 		for (let i = 0; i < 400; i++) deep = fakeNode('blockquote', [deep]);
 		const dispatch = vi.fn();
@@ -338,17 +331,11 @@ describe('createCodeBlockNodeView', () => {
 	});
 
 	it('the RENDER gate drops a language that would split the class list', () => {
-		// THE MUTATION THIS GUARDS: restoring the bare
-		// `code.className = \`language-${language}\`` at either sink makes the two
-		// `toBe('')` rows fail.
-		//
-		// `hasSafeContentAttributes` is the STORED gate; this is the render-side
-		// re-gate, which every other audited attribute in that walk also has. What
-		// it covers is what the audit does not see — a paste, a drag-in, an
-		// `internals` host's hand-built JSON, a document that predates the audit
-		// arm. `.ed-panel` is a BARE `position: fixed; z-index: 70` selector in
-		// `editor-floating.css`, so `language-x ed-panel` is a fixed overlay
-		// inside the document.
+		// The render-side re-gate, covering what the stored-content audit cannot
+		// see (a paste, a drag-in, a hand-built host document). `.ed-panel` is a
+		// BARE `position: fixed; z-index: 70` selector, so `language-x ed-panel`
+		// is a fixed overlay inside the document. See
+		// docs/details/editor-safe-content.md §The FIFTH attribute.
 		const { editor, getPos } = makeEditor();
 		const render = (language: string) =>
 			createCodeBlockNodeView({
@@ -372,14 +359,11 @@ describe('createCodeBlockNodeView', () => {
 	});
 
 	it('the trigger label is resolved from the same catalog the menu lists', () => {
-		// `labelForId` reads a `Map` built in the same pass as the grouped rows
-		// rather than scanning them — it runs on the node view's `update`, i.e. on
-		// every code-block re-render (every keystroke with the caret in a block),
-		// and the row walk is ~40 items plus headers. The risk a `Map` introduces
-		// over a scan is that it can answer a DIFFERENTLY, so this pins the two
-		// against each other rather than against a hard-coded label: whatever the
-		// menu lists for a value is what the trigger shows, and a value the
-		// catalog does not know keeps its raw id on both sides.
+		// `labelForId` reads a `Map` built alongside the grouped rows rather than
+		// scanning them — it runs on every code-block re-render, and the row walk
+		// is ~40 items plus headers. The risk a `Map` introduces is answering
+		// DIFFERENTLY, so the two are pinned against each other. See
+		// docs/details/editor-code-blocks.md §The language catalog.
 		const { editor, getPos } = makeEditor();
 		const view = createCodeBlockNodeView({
 			node: { type: { name: 'codeBlock' }, attrs: { language: 'javascript' } },
@@ -394,17 +378,14 @@ describe('createCodeBlockNodeView', () => {
 			onPick: vi.fn(),
 			onClose: vi.fn()
 		});
-		// The menu's own label span for the same value, matched by VALUE rather
-		// than by a hard-coded string, so a re-skinned label cannot make this fail
-		// spuriously while a genuine disagreement still does.
+		// Matched by VALUE rather than a hard-coded string: a re-skinned label
+		// cannot make this fail spuriously, and a genuine disagreement still does.
 		const menuLabel = [...el.querySelectorAll<HTMLElement>('.code-lang-opt-lbl')]
 			.map((l) => l.textContent)
 			.find((t) => t === labelEl?.textContent);
 		expect(menuLabel).toBe(labelEl?.textContent);
-		// …and the value really is in the menu, so the match above is not
-		// vacuous (a trigger label of `undefined` would match nothing and this
-		// would throw on `.find` returning undefined being compared to
-		// `undefined`).
+		// …and the value really is in the menu, so the match above is not vacuous
+		// (an `undefined` label would match nothing at all).
 		expect(
 			[...el.querySelectorAll<HTMLElement>('.code-lang-opt-lbl')].map((l) => l.textContent)
 		).toContain(labelEl?.textContent);
@@ -459,8 +440,7 @@ describe('createCodeBlockNodeView', () => {
 				getPos
 			});
 			const label = view.dom.querySelector('.code-lang-lbl')!;
-			// Before the update the label text is whatever rows resolve to (may be empty
-			// before any menu was built). Updating should set it to the label.
+			// Before the update the label text is whatever rows resolve to.
 			const ok = view.update({ type: { name: 'codeBlock' }, attrs: { language: 'python' } });
 			expect(ok).toBe(true);
 			expect((view.contentDOM as HTMLElement).className).toContain('language-python');
@@ -497,33 +477,30 @@ describe('createCodeBlockNodeView', () => {
 				editor: editor as never,
 				getPos
 			});
-			// Open the menu by clicking the trigger
 			const trigger = view.dom.querySelector('.code-lang-btn') as HTMLButtonElement;
 			expect(trigger).not.toBeNull();
 			trigger.click();
 			const menu = document.body.querySelector('.code-lang-menu') as HTMLDivElement | null;
 			expect(menu).not.toBeNull();
-			// External update changes the language while the menu stays open
+			// External update changes the language while the menu stays open.
 			view.update({ type: { name: 'codeBlock' }, attrs: { language: 'python' } });
-			// The python row should now be selected
 			const pythonRow = [
 				...(menu as HTMLDivElement).querySelectorAll<HTMLButtonElement>('.code-lang-opt')
 			].find((b) => b.textContent?.includes('Python') || b.textContent?.trim() === 'python');
-			// At minimum, some row is selected (the syncSelection path was taken)
+			// One row is selected: the syncSelection path is what is under test, not
+			// which row.
 			const selected = [
 				...(menu as HTMLDivElement).querySelectorAll<HTMLButtonElement>('.code-lang-opt')
 			].filter((b) => b.classList.contains('is-on'));
 			expect(selected.length).toBe(1);
 			expect(pythonRow ?? selected[0]).toBeTruthy();
-			// Cleanup: close via destroy so document listeners are cleaned up
+			// destroy() releases the menu's document listeners.
 			view.destroy();
 		});
 
 		it('destroy() closes the menu and unwires the trigger', () => {
-			// The retention half of `close()` (releasing the menu factory's row
-			// closure alongside the node view's own `rows` alias) has no
-			// deterministic assertion — observing it needs a `WeakRef` and a
-			// GC, which is not something a test can rely on. Its observable
+			// The retention half of `close()` (the menu factory's row closure) has
+			// no deterministic assertion — observing it needs a GC. Its observable
 			// half is pinned here: the teardown path really does run `close()`.
 			const { editor, getPos } = makeEditor();
 			const view = createCodeBlockNodeView({
@@ -643,10 +620,9 @@ describe('createCodeBlockNodeView', () => {
 	});
 
 	describe('ensureExtraGrammars', () => {
-		// Regression pin for fresh-load highlighting: the lowlight plugin
-		// computes decorations once at editor creation, so the non-`common`
-		// grammars are registered in the background for documents that contain
-		// code. A second call is a fast no-op.
+		// The lowlight plugin computes decorations once at editor creation, so the
+		// non-`common` grammars are registered in the background for documents
+		// that contain code. A second call is a fast no-op.
 		it('registers powershell/dockerfile/nginx and resolves again when settled', async () => {
 			await ensureExtraGrammars();
 			for (const id of ['powershell', 'dockerfile', 'nginx']) {
@@ -659,15 +635,12 @@ describe('createCodeBlockNodeView', () => {
 });
 
 describe('warmExtraGrammars step gate', () => {
-	// The per-keystroke path. Before the gate, `onTransaction` walked the whole
-	// document on every transaction and the walk's early exit only fired for a
-	// document that HAD a code block — so every document without one paid it
-	// forever, synchronously, on the transaction path. The gate asks the
-	// transaction's steps instead: O(steps), and exact.
-	//
+	// The gate asks the transaction's STEPS instead of walking the whole
+	// document, so a document without a code block pays nothing per keystroke.
 	// `resetGrammarMemo` is what makes these assertions possible at all: the
-	// grammar memo is a module singleton, so without it every case here would
-	// read `extrasRegistered === true` from a previous test and short-circuit.
+	// grammar memo is a module singleton, so without it every case would read
+	// `extrasRegistered === true` from a previous test. See
+	// docs/details/editor-code-blocks.md §Grammar loading.
 	beforeEach(() => {
 		resetGrammarMemo();
 	});
@@ -705,26 +678,14 @@ describe('warmExtraGrammars step gate', () => {
 	}
 
 	it('a step that cannot add a code block does NOT enter the repaint queue', async () => {
-		// The NON-VACUITY half for the step gate, and it is a different observable
-		// from the positive case on purpose.
-		//
-		// There is no "the document walk did not run" flag available here, because on
-		// the TRANSACTION path `warmExtraGrammars` never calls `hasCodeBlock` at all —
-		// the step gate REPLACES it. An earlier version of this test wired a flag
-		// onto the document walk and asserted it stayed `false`, which passed with
-		// the gate deleted: `not.toThrow()` and the flag were both satisfied by the
-		// walk never running for either reason. A fence whose negative half cannot
-		// distinguish "correctly skipped" from "did not run" is not a fence.
-		//
-		// The observable is the REPAINT, which is the whole consequence of entering
-		// `repaintOwed` — and it is exactly the opposite assertion to the positive
-		// case's, so the pair reads as one question asked both ways.
+		// The observable is the REPAINT — the whole consequence of entering
+		// `repaintOwed` — because on the transaction path `warmExtraGrammars` never
+		// walks the document, so "the walk did not run" is not observable here.
 		resetGrammarMemo();
 		const dispatch = vi.fn();
-		// The document DOES hold a code block. That is the point: with an empty one
-		// the repaint is suppressed by `dischargeRepaints`' own `hasCodeBlock` gate,
-		// so a deleted step gate would be invisible — the assertion would pass for
-		// the wrong reason, and it passed for exactly that reason when first written.
+		// The document DOES hold a code block: with an empty one the repaint is
+		// suppressed by `dischargeRepaints`' own gate, so a deleted step gate would
+		// be invisible here.
 		const editor = {
 			isDestroyed: false,
 			state: {
@@ -740,9 +701,8 @@ describe('warmExtraGrammars step gate', () => {
 		await Promise.resolve();
 		expect(dispatch, 'a text-only step queued no repaint').not.toHaveBeenCalled();
 
-		// …and the non-vacuity is itself non-vacuous: the SAME editor with a
-		// code-block step DOES repaint, which is what proves the setup could have
-		// produced a dispatch and the step gate is what stopped it.
+		// The SAME editor with a code-block step DOES repaint, which is what proves
+		// the setup could have produced a dispatch.
 		resetGrammarMemo();
 		warmExtraGrammars(editor, {
 			docChanged: true,
@@ -792,17 +752,11 @@ describe('warmExtraGrammars step gate', () => {
 	});
 
 	it('finds a code block in EVERY legal parent, table cells included', async () => {
-		// The depth cap was off by one in the direction that mattered. `codeBlock`
-		// is a BLOCK node, so its parent is always `doc`, `blockquote`,
-		// `listItem`, `taskItem` or `tableCell` — and a cell is
-		// `doc > table > tableRow > tableCell`, TWO container hops, not one. The
-		// cap's own docstring counted `tableCell` as depth 1, so with the cap at
-		// 3 a code block inside a table cell was invisible: a saved or pasted
-		// PowerShell/nginx block in a cell never warmed its grammar and rendered
-		// through `highlightAuto` forever.
-		//
-		// Every one of these is asserted rather than the depth constant, because
-		// a test that reads the constant cannot fail when the constant is wrong.
+		// Every parent is asserted rather than the depth constant: a test that
+		// reads the constant cannot fail when the constant is wrong. A cell is
+		// `doc > table > tableRow > tableCell`, TWO container hops, not one — the
+		// shape a too-shallow cap misses. See
+		// docs/details/editor-code-blocks.md §Grammar loading.
 		const parents: [label: string, path: string[]][] = [
 			['doc', ['doc', 'codeBlock']],
 			['blockquote', ['doc', 'blockquote', 'codeBlock']],
@@ -838,22 +792,11 @@ describe('warmExtraGrammars step gate', () => {
 	});
 
 	it('finds a code block inside REPEATED containers, not just distinct parents', async () => {
-		// THE mutation for the depth cap, and the half the test above was blind
-		// to. It enumerated five DISTINCT parents, which is what "count the legal
-		// parents and take the deepest" produces — and that count ignores
-		// REPETITION. `blockquote` declares `content: "block+"` and `listItem`
-		// declares `paragraph block*`, so both are legal parents of themselves:
+		// REPEATED containers, which a list of DISTINCT parents cannot see:
+		// `blockquote` declares `content: "block+"` and `listItem` declares
+		// `paragraph block*`, so both are legal parents of themselves and
 		// `doc > bulletList > listItem > bulletList > listItem > codeBlock` is
-		// doc-depth 5 and is an ORDINARY document, not an edge case. With the cap
-		// at 4 the probe missed it, which meant `warmExtraGrammars` never fired
-		// for it AND `dischargeRepaints` skipped it once the grammars did load —
-		// so the block rendered through `highlightAuto` for the editor's
-		// lifetime. A test of distinct parents cannot see that; the defect is in
-		// what the list does NOT contain.
-		//
-		// `taskItem` is configured `nested: true` in `extensions.ts`, so its own
-		// nesting is a third case and it is here for that reason rather than by
-		// analogy.
+		// an ORDINARY document. `taskItem` is `nested: true` in `extensions.ts`.
 		const repeated: [label: string, path: string[]][] = [
 			['blockquote > blockquote > codeBlock', ['doc', 'blockquote', 'blockquote', 'codeBlock']],
 			[
@@ -896,21 +839,10 @@ describe('warmExtraGrammars step gate', () => {
 	});
 
 	it('the step gate recognises a code block introduced into a sub-list', async () => {
-		// The OTHER half of the same cap, on the path that actually matters:
-		// `mayIntroduceCodeBlock` walks a transaction step's slice, so the cap was
-		// wrong there too, and that is the arm paste and every programmatic insert
-		// takes. A fix to the document walk alone leaves this one broken.
-		//
-		// The observable is the REPAINT, because that is the whole consequence:
-		// the step gate decides whether the editor is entered into `repaintOwed`,
-		// and `dischargeRepaints` is what re-runs `highlightAuto` once the
-		// grammars land. Nothing else observable happens on this path — with a
-		// transaction, `warmExtraGrammars` never calls the document walk at all, so
-		// asserting on `hasCodeBlock` here would be asserting on the wrong walk.
-		//
-		// Both halves must agree for the repaint to fire, which is the point: the
-		// slice says the block ARRIVED and the document says it is THERE. A test
-		// that fixed only one of them would fail here, on purpose.
+		// The same cap on the SLICE walk (`mayIntroduceCodeBlock`), which is the arm
+		// paste and every programmatic insert takes — a fix to the document walk
+		// alone leaves this one broken. Both halves must agree for the repaint to
+		// fire: the slice says the block ARRIVED and the document says it is THERE.
 		resetGrammarMemo();
 		const dispatch = vi.fn();
 		// Five container hops, so the block sits at doc-depth 6 — two past the
@@ -957,24 +889,12 @@ describe('warmExtraGrammars step gate', () => {
 });
 
 /**
- * `codeBlock.language` reaches THREE sinks, and the gate has to cover all three.
- *
- * The audit in `safe-content.ts` names two of them and calls the store gate the
- * backstop; the render-side re-gate it referred to was `languageClass()`, whose
- * only two call sites are inside `createCodeBlockNodeView`. So the node view's
- * `class` was re-gated and the other two were not:
- *
- *  1. the node view's `code.className` — GATED before this audit, and still is.
- *  2. `renderHTML`'s `class` attribute — inherited raw from
- *     `@tiptap/extension-code-block`, on the client extension AND on the DOCX
- *     export (which installs PLAIN `CodeBlock` and has no node view at all).
- *  3. `renderMarkdown`'s ```` ``` ```` delimiter — inherited raw on the client
- *     extension, so `getMarkdown()` wrote the stored string into the fence.
- *
- * This is §24's general form: an audit that lists the attributes it checks has
- * not checked the ones it does not. Here the list was RIGHT — it named two live
- * sinks — and the gate still covered one, because the gate lived in the file
- * that could only reach one.
+ * `codeBlock.language` reaches THREE sinks — the node view's `class`, the
+ * `renderHTML` class attribute (inherited raw on the client extension AND on
+ * the DOCX export), and `renderMarkdown`'s fence delimiter — and the render-side
+ * gate has to cover all three. See
+ * docs/details/editor-safe-content.md §The FIFTH attribute, and
+ * docs/details/editor-audit-lessons.md §24.
  */
 describe('the render-side gate covers every codeBlock.language sink', () => {
 	// The non-vacuity inputs: both values change the DOCUMENT rather than naming
@@ -988,9 +908,9 @@ describe('the render-side gate covers every codeBlock.language sink', () => {
 	}
 
 	it('renderHTML drops a hostile class, on the server/DOCX extension set', async () => {
-		// The path that had NO gate of any kind: `createExportExtensions` installs
-		// plain `CodeBlock`, `pageContentToDocx` never calls
-		// `hasSafeContentAttributes`, and there is no node view to fall back on.
+		// The path with no node view to fall back on: `createExportExtensions`
+		// installs plain `CodeBlock` and `pageContentToDocx` never calls
+		// `hasSafeContentAttributes`.
 		const { createExportExtensions } = await import('./extensions');
 		const { generateHTML } = await import('@tiptap/html');
 		const extensions = await createExportExtensions();
@@ -1025,8 +945,7 @@ describe('the render-side gate covers every codeBlock.language sink', () => {
 	});
 
 	it('a REAL grammar id survives all three — the accept direction', async () => {
-		// §3: a gate needs a test that a SAFE value PASSES, or "reject
-		// everything" satisfies it.
+		// §3: a gate needs a test that a SAFE value PASSES.
 		const { CodeBlockHighlight } = await import('./code-block-highlight');
 		const renderHTML = (CodeBlockHighlight.config.renderHTML as (ctx: unknown) => unknown).call(
 			{ options: { HTMLAttributes: {}, languageClassPrefix: 'language-' } },

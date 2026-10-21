@@ -29,13 +29,11 @@ const ITEMS = [
 ];
 
 describe('SlashCommandList', () => {
-	// No `scrollIntoView` stub: the component deliberately does NOT use it (see
-	// its `$effect` — container scroll math, because `scrollIntoView` can scroll
-	// the page, which the editor never does for floating surfaces). A stub for
-	// it here was left over from the implementation that was replaced, and it
-	// was quietly asserting nothing. jsdom reports every offset as 0, which is
-	// why these cases assert selection + live-region behaviour rather than
-	// scroll geometry.
+	// No `scrollIntoView` stub: the component deliberately does NOT use it (its
+	// `$effect` does container scroll math, because `scrollIntoView` can scroll the
+	// page, which the editor never does for floating surfaces). jsdom reports every
+	// offset as 0, which is why these cases assert selection + live-region
+	// behaviour rather than scroll geometry.
 	it('exposes menu semantics with the active option highlighted, live region outside the menu', async () => {
 		const { instance, state } = mountList(ITEMS);
 		try {
@@ -115,12 +113,10 @@ describe('SlashCommandList', () => {
 	});
 
 	it('hover skips the uploading Image row (Enter/Tab skip it too)', async () => {
-		// The REAL catalog item, not a hand-built stand-in. The predicate matches
-		// on the row's `id` (see `isImageUploadingRow`), so a locally-constructed
-		// `{title: 'Image'}` is correctly NOT the shipped entry — which is the
-		// whole point (see the host-collision case below). Using a look-alike here
-		// would have kept passing under an id-less sentinel and failing under the
-		// real one.
+		// The REAL catalog item, not a hand-built stand-in. The predicate matches on
+		// the row's `id`, so a locally-constructed `{title: 'Image'}` is correctly
+		// NOT the shipped entry — which is the whole point (see the host-collision
+		// case below).
 		const realImage = slashCommands.find((item) => item.title === 'Image');
 		expect(realImage, 'shipped catalog must still have an Image row').toBeDefined();
 		const state: SlashCommandPopupState = {
@@ -148,20 +144,13 @@ describe('SlashCommandList', () => {
 	});
 
 	it('a HOST row that merely shares the Image title is NOT disabled by an upload', async () => {
-		// The catalog is a documented extension point (`addOptions`, and
-		// `internals` re-exports `slashCommands` for exactly that), so a host
-		// adding a second command titled `Image` is not an unusual thing to do.
-		// Under a title-based sentinel BOTH rows render disabled, both
-		// were skipped by arrow/Home/End, and both refused to run — a command
-		// the user could plainly see became unrunnable for the whole duration
-		// of an unrelated upload, with the only explanation a spinner on the other
-		// row.
+		// The catalog is a documented extension point (`addOptions`, and `internals`
+		// re-exports `slashCommands` for exactly that), so a host adding a second
+		// command titled `Image` is not an unusual thing to do. The sentinel is an
+		// `id` the host must opt into, which is what separates the two.
 		//
-		// The sentinel is an `id` the host must opt into, which is what separates
-		// the two. `slash-command.proxy.svelte.test.ts` is the fence for the
-		// predicate itself THROUGH a `$state` proxy; this one is the rendered
-		// consequence, and it keeps the plain-literal state the component tests
-		// use (runes do not transform in `.test.ts`).
+		// `slash-command.proxy.svelte.test.ts` is the fence for the predicate itself
+		// THROUGH a `$state` proxy; this one is the rendered consequence.
 		const realImage = slashCommands.find((item) => item.title === 'Image');
 		const hostLookalike = {
 			title: 'Image',
@@ -239,10 +228,8 @@ describe('SlashCommandList', () => {
  * `tokens.css` sets no `font-family` on `.sc-pop` / `.sc-portal`.
  *
  * So without an explicit reset on the row itself, every command in the `/`
- * palette rendered in the UA default `<button>` typeface (Arial/Helvetica) while
- * `.ed-item`, `.ed-tbb`, `.ed-ftgl` and `.ed-cmb` — and the host page — rendered
- * in the host's. The sibling body-portalled menu documents the identical fix and
- * the ordering requirement; this is the second site that needed it.
+ * palette rendered in the UA default `<button>` typeface while the module's own
+ * controls — and the host page — rendered in the host's.
  */
 describe('the portalled rows carry their own font reset', () => {
 	// Comments are BLANKED first, not stripped around: the module's own rule is
@@ -281,14 +268,13 @@ describe('the portalled rows carry their own font reset', () => {
 
 describe('a command description is not announced twice', () => {
 	// `role="menuitem"` on a `<button>` takes its accessible NAME from its
-	// contents — so the in-button `.sc-desc` span is already inside the name,
-	// and `aria-describedby` pointing at that same span announces it AGAIN. Every
+	// contents — so the in-button `.sc-desc` span is already inside the name, and
+	// `aria-describedby` pointing at that same span announces it AGAIN. Every
 	// ordinary row spoke its description twice, on every visit.
 	//
 	// The uploading row was correct only because its explicit `aria-label`
-	// REPLACES name-from-content, which is the shape of the claim that made the
-	// duplication easy to miss: the one row the mechanism was needed for is the
-	// one that opted out of it.
+	// REPLACES name-from-content — the one row the mechanism was needed for is
+	// the one that opted out of it.
 	//
 	// This reads the REAL rendered attributes rather than the source, so it also
 	// covers `class={…}` and any later change of spelling.

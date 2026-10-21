@@ -11,15 +11,13 @@ import { createTableGridState, TABLE_GRID_SIZE } from '../state/table-grid.svelt
 import type { ComponentProps } from 'svelte';
 
 /**
- * `TableGrid` was the one untested component carrying real component-local
- * logic: the two-cursor `tabindex` expression (focus-only `roving` vs
- * hover-only `tableHover`) and the memoized label table. `Editor.svelte`
- * imports it, so it was "covered" by the import — but the panel is never opened
- * in `Editor.mount.test.ts`, so it rendered nothing.
+ * `TableGrid` carries real component-local logic: the two-cursor `tabindex`
+ * expression (focus-only `roving` vs hover-only `tableHover`) and the memoized
+ * label table.
  *
- * The behavior under test is the contract in `docs/editor.md`: a pointer resting
- * on a cell must not move the tab stop out from under the focused one (that sent
- * Shift+Tab out of the grid), and `Home`/`End` must follow the KEYBOARD cursor,
+ * The behavior under test is the contract in `docs/details/editor-tables.md`
+ * §"The size grid": a pointer resting on a cell must not move the tab stop out
+ * from under the focused one, and `Home`/`End` must follow the KEYBOARD cursor,
  * not the hover preview.
  */
 
@@ -80,19 +78,10 @@ function press(key: string, init: KeyboardEventInit = {}) {
 
 describe('TableGrid cell handlers are hoisted, not per-cell closures', () => {
 	// THE MUTATION THIS GUARDS: putting the three handlers back inline as arrows
-	// over `{rows, cols}`.
-	//
-	// `mouseenter` is NOT in Svelte 5's `DELEGATED_EVENTS` (excluded alongside
-	// `mouseleave`), so each of the 100 cells got a real listener attached through
-	// an effect keyed on the inline closure — and one hover re-renders all 100
-	// cells, which is 100 effect teardowns and 100 re-binds per pointer move, on a
-	// path the file's own header calls 60–120 Hz. `roving` and `tableHover` had
-	// already been hardened for exactly this cost (`$state.raw`, `setHover`'s value
-	// compare); the handlers had not.
-	//
-	// A shape fence, because the cost is not observable from a test: counting
-	// listener attaches would need jsdom instrumentation for a claim the source
-	// already makes directly.
+	// over `{rows, cols}`. `mouseenter` is NOT in Svelte 5's `DELEGATED_EVENTS`,
+	// so each of the 100 cells would get a real listener attached through an
+	// effect keyed on the inline closure — and one hover re-renders all 100 cells.
+	// A shape fence, because the cost is not observable from a test.
 	const src = readFileSync(resolve(import.meta.dirname, 'TableGrid.svelte'), 'utf8');
 	it('binds the three hoisted handlers by name', () => {
 		expect(src).toMatch(/onmouseenter=\{onCellEnter\}/);
@@ -183,17 +172,17 @@ describe('TableGrid', () => {
 	});
 
 	it('clears the roving cursor on blur so the tab stop falls back to the highlight', async () => {
-		// Without the `onblurcapture` counterpart, `roving` outlived focus: arrow
-		// to 3×3, click the label strip, and the visible highlight said 7×1 while
-		// the tab stop stayed on 3×3. There is no live region to correct it.
+		// Without the `onblurcapture` counterpart, `roving` outlives focus: the
+		// visible highlight and the tab stop then disagree, and there is no live
+		// region to correct it.
 		await mountGrid();
 		cell(3, 3).focus();
 		await tick();
 		expect(tabStops()[0]).toBe(cell(3, 3));
 		// The pointer wanders, then focus leaves the group entirely. The panel's
-		// label strip is `aria-hidden` and not focusable, so the "clicked the
-		// label strip" case is modelled with a real focusable control outside the
-		// grid — what matters is that focus crossed the container boundary.
+		// label strip is `aria-hidden` and not focusable, so a real focusable
+		// control outside the grid models it — what matters is that focus crossed
+		// the container boundary.
 		cell(9, 1).dispatchEvent(new MouseEvent('mouseenter'));
 		await tick();
 		const outside = document.createElement('button');
@@ -280,17 +269,14 @@ describe('TableGrid', () => {
 
 	it('inserts the cell the click came from, not the one the pointer is resting on', async () => {
 		// The two-cursor rule the module states — and the one `tableGridKeys`'s
-		// Home/End already honours by reading the FOCUSED row. The insert read
-		// the shared `tableHover` instead, which is the pointer's value: a
-		// keyboard user focused on (1,1) with the pointer wandering over (7,1)
-		// inserted a 7×1 table while the tab stop and focus ring were still on
-		// (1,1).
+		// Home/End already honours by reading the FOCUSED row: the insert reads
+		// the CLICKED cell, not the shared `tableHover`, which is the pointer's
+		// value.
 		//
-		// `tableGridKeys` delegates Enter/Space to NATIVE button activation, so in
-		// a browser the click lands on the focused button. jsdom does not
-		// synthesise a click from a keypress on a `<button>`, so the click is
-		// dispatched on the focused cell here — which is the state that
-		// delegation produces, and the state under test.
+		// `tableGridKeys` delegates Enter/Space to NATIVE button activation, and
+		// jsdom does not synthesise a click from a keypress on a `<button>`, so the
+		// click is dispatched on the focused cell here — the state delegation
+		// produces, and the state under test.
 		const { insertTable, grid } = await mountGrid();
 		cell(1, 1).focus();
 		await tick();
@@ -305,9 +291,9 @@ describe('TableGrid', () => {
 	});
 
 	it('a mouse click after the pointer roamed still inserts the clicked cell', async () => {
-		// The mirror case, and the reason the fix reads the event's cell rather
-		// than preferring the component's `roving` cursor: a pointer user who
-		// focuses one cell and then moves to another must get the one they click.
+		// The mirror case: the insert reads the event's cell rather than
+		// preferring the component's `roving` cursor, so a pointer user who
+		// focuses one cell and then moves to another gets the one they click.
 		const { insertTable } = await mountGrid();
 		cell(2, 2).focus();
 		await tick();
@@ -328,23 +314,14 @@ describe('TableGrid', () => {
 /**
  * The pointer arm must use `setHover`, like the focus arm two lines below it.
  *
- * `setHover`'s compare exists because `tableHover` is `$state.raw`: replacing the
- * object with an EQUAL one still invalidates, and the template reads it four
- * times per cell across 100 cells (`highlighted`, `isActive`, `tabindex`). The
- * store's docstring named two per-move writers — its own keydown arm and the
- * cell's `onfocus`, which `focusCell` fires after the store already moved — and
- * the component's `onmouseenter` was a THIRD, which it did not name because the
- * duplicate it described sat immediately above the one it did.
- *
- * `onfocus` has to re-enter the guard; `mouseenter` has no such reason, so for a
- * pointer that leaves and re-enters the cell it was just on — constantly, since
- * the `.ed-tgrid-lbl` strip sits right under the grid — its only effect was to
- * re-evaluate all 100 cells for an unchanged value.
+ * `setHover`'s compare exists because `tableHover` is `$state.raw`: replacing
+ * the object with an EQUAL one still invalidates, and the template reads it
+ * four times per cell across 100 cells. `onfocus` has to re-enter the guard;
+ * `mouseenter` has no such reason, so a pointer that leaves and re-enters the
+ * cell it was just on re-evaluates all 100 cells for an unchanged value.
  *
  * Asserted as a SHAPE, because the consequence is a wasted render rather than a
- * wrong one: the panel's own docstring records that a pointer sweep "fires ~10
- * `mouseenter` events, each re-rendering all 100 cells", and no observable value
- * differs. What is observable is the WRITE — and that is what is pinned.
+ * wrong one: what is observable is the WRITE, and that is what is pinned.
  */
 describe('the pointer arm goes through setHover', () => {
 	it('no cell assigns tableHover through the raw setter', async () => {

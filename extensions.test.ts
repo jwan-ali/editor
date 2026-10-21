@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import { isSafeCssColor } from './constants';
+import { blankSourceComments } from './fence-blank';
 import {
 	createClientExtensions,
 	safeTextAlign,
@@ -40,24 +41,20 @@ function names(exts: { name: string }[]): string[] {
 	return exts.map((e) => e.name);
 }
 
-// The slash graph is loaded by a DYNAMIC import inside the factory — the
-// tiptap suggestion surface plus the lowlight grammars — and it is by far the
-// heaviest thing this file does: whichever test first asks for `withSlash: true`
-// pays it, measured at ~2.8s against vitest's default 5s per-test budget, and
-// every test after it costs 1–3ms because the module cache is warm.
+// The slash graph is loaded by a DYNAMIC import inside the factory — the tiptap
+// suggestion surface plus the lowlight grammars — and it is by far the heaviest
+// thing this file does: whichever test first asks for `withSlash: true` pays it,
+// measured at ~2.8s against vitest's default 5s per-test budget, and every test
+// after it costs 1–3ms because the module cache is warm.
 //
 // So the cost was landing inside a test's budget, which made it a function of
-// machine load rather than of the code: run the editor suite (57 files, and this
-// one competes with them for the transform cache) and it crossed 5s roughly one
-// run in three. It is not a slow test; it is a slow LOAD, and the two want
-// different budgets. A hook is the right owner for that, and giving it its own
-// explicit timeout rather than leaning on the 10s `hookTimeout` default says the
-// number is deliberate: it is a bound on a transform-cache state, not on any
-// assertion in this file.
+// machine load rather than of the code. It is not a slow test; it is a slow LOAD,
+// and the two want different budgets. A hook is the right owner for that, and
+// giving it its own explicit timeout says the number is deliberate: it is a bound
+// on a transform-cache state, not on any assertion in this file.
 //
-// It also removes the file's order-sensitivity: `-t 'client with
-// slash'` run on its own would otherwise pay the load inside the 5s test budget,
-// while here it pays it under 30s.
+// It also removes the file's order-sensitivity: `-t 'client with slash'` run on
+// its own would otherwise pay the load inside the 5s test budget.
 beforeAll(async () => {
 	await createClientExtensions({ withSlash: true });
 }, 30_000);
@@ -181,18 +178,18 @@ describe('extensions factories', () => {
 		}
 	});
 
-	// The POSITIVE half of the gate above, and it is the half that was missing.
-	// `safeTableCell` re-derives the cell's `align` from `TABLE_ALIGNMENTS`, but
-	// it read it off `attrs.align` — and `@tiptap/extension-table`'s align
-	// attribute renders `{ style: 'text-align: ' + align }` and NEVER emits an
-	// `align` HTML attribute, because ProseMirror runs every attribute through
-	// its own `renderHTML` before the NODE's renderHTML sees `HTMLAttributes`.
-	// So `align` was always `undefined`, the allow-list test always failed, and
-	// the override's only surviving effect was the unconditional
-	// `delete attrs.style`. Every VALID alignment was dropped on the way out
-	// while `safe-content.ts` accepted it on the way in — two halves of one
-	// policy disagreeing, which is why `safe-content.test.ts` (asserting the
-	// store accepts `align: 'center'`) stayed green.
+	// The POSITIVE half of the gate above. `safeTableCell` re-derives the cell's
+	// `align` from `TABLE_ALIGNMENTS`, but it read it off `attrs.align` — and
+	// `@tiptap/extension-table`'s align attribute renders
+	// `{ style: 'text-align: ' + align }` and NEVER emits an `align` HTML
+	// attribute, because ProseMirror runs every attribute through its own
+	// `renderHTML` before the NODE's renderHTML sees `HTMLAttributes`.
+	//
+	// So `align` is always `undefined`, the allow-list test always fails, and
+	// the override's only surviving effect is the unconditional `delete
+	// attrs.style`: every VALID alignment is dropped on the way out while
+	// `safe-content.ts` accepts it on the way in. See
+	// docs/details/editor-safe-content.md §The cell `align` gate, in name only.
 	it('keeps a safe table alignment on the way OUT, not just drops the unsafe one', async () => {
 		const extensions = await createImportExtensions();
 		const host = document.createElement('div');
@@ -269,7 +266,7 @@ describe('extensions factories', () => {
 	});
 
 	it('re-derives alignment from the allow-list, so an unsafe value fails closed', async () => {
-		// The gate the fix has to keep: the value is re-derived from
+		// The gate that has to keep holding: the value is re-derived from
 		// `TABLE_ALIGNMENTS` and re-EMITTED, never passed through. So a smuggled
 		// SECOND declaration is discarded while a legitimate leading
 		// `text-align` survives — the style attribute ends up containing exactly
@@ -405,7 +402,6 @@ describe('extensions factories', () => {
 
 	it('import set does NOT need TextStyle (no color)', async () => {
 		const exts = await createImportExtensions();
-		// Import set is minimal — still should include core nodes
 		expect(names(exts as { name: string }[])).toContain('image');
 	});
 
@@ -424,8 +420,7 @@ describe('extensions factories', () => {
 	// trailing non-paragraph block on the first transaction: opening a page
 	// ending with a heading/image/table and clicking once lit the host dirty
 	// indicator with no visible change. It stays disabled in baseExtensions;
-	// this pins the behavior on the real edit-mode set (GapCursor still
-	// covers escaping a trailing node).
+	// this pins the behaviour on the real edit-mode set.
 	it('a selection-only transaction on trailing non-paragraph blocks fires no update', async () => {
 		const extensions = await createClientExtensions({ withSlash: true });
 		const docs: JSONContent[] = [
@@ -546,13 +541,11 @@ describe('extensions factories', () => {
 	});
 
 	it('escapes alt text on the no-source branch too, not only the sourced one', async () => {
-		// The regression: `renderMarkdown` escaped the alt on the normal branch
-		// and returned it RAW on the degraded one (`if (!src) return String(alt)`),
-		// so an image whose source fails the gate emitted `](x) ![y` verbatim —
-		// which re-parses as INLINE MARKDOWN on the way back in, turning an
-		// untrusted alt into structure. One rule, two spellings, and the two
-		// disagreed exactly where the value is already known to be hostile
-		// enough to have failed the source gate.
+		// `renderMarkdown` must escape the alt on BOTH branches: the degraded one
+		// (`if (!src) return String(alt)`) returned it RAW, so an image whose
+		// source fails the gate emitted `](x) ![y` verbatim — which re-parses as
+		// INLINE MARKDOWN on the way back in, turning an untrusted alt into
+		// structure.
 		//
 		// Reachable without a hostile host: `EditorFns.setJSON` only checks
 		// `type === 'doc'` (`mount-editor.ts`), so any document that did not come
@@ -573,10 +566,8 @@ describe('extensions factories', () => {
 			});
 			// The degraded branch drops the source, so all that is left to emit is
 			// the alt — and it has to be the SAME escaped string the sourced branch
-			// interpolates, not the raw attribute. (A naive `not.toContain('](')`
-			// would be wrong here: the escaped `\](x)` still contains `](` as a
-			// substring. Equality against `markdownAlt`'s own transform is the
-			// assertion that actually distinguishes the two implementations.)
+			// interpolates. (A naive `not.toContain('](')` would be wrong here: the
+			// escaped `\](x)` still contains `](` as a substring.)
 			expect(rendered, `unescaped alt leaked: ${alt}`).toBe(escape(alt));
 		}
 		// And the round trip is what makes it structural: re-parsing the escaped
@@ -594,11 +585,10 @@ describe('extensions factories', () => {
 describe('a renderHTML override must keep the extension HTMLAttributes merge', () => {
 	// Overriding `renderHTML` REPLACES upstream's whole implementation, and
 	// upstream's is `['img', mergeAttributes(this.options.HTMLAttributes,
-	// HTMLAttributes)]`. Both overrides here returned the attrs bare, so a host
-	// that configured a node's `HTMLAttributes` lost them on every render while
-	// the extension still advertised the extension point. Latent today (the
-	// shipped set configures neither), which is exactly why it needs a fence: a
-	// behavioural test over the default config cannot see it.
+	// HTMLAttributes)]`. An override that returns the attrs bare loses a host's
+	// configured `HTMLAttributes` on every render while the extension still
+	// advertises the extension point. Latent today (the shipped set configures
+	// neither), which is exactly why it needs a fence.
 	//
 	// Fenced on SHAPE, because the defect is the ABSENCE of a call and no
 	// rendered output can distinguish it at the default configuration.
@@ -606,21 +596,115 @@ describe('a renderHTML override must keep the extension HTMLAttributes merge', (
 		return readFileSync(resolve(process.cwd(), 'src/lib/editor/extensions.ts'), 'utf8');
 	}
 
-	it('both overrides merge rather than return attrs bare', () => {
-		const src = source();
-		const renderBodies = [...src.matchAll(/renderHTML\([\s\S]*?\n\t\t\}\)?,?\n/g)].map((m) => m[0]);
-		expect(renderBodies.length, 'the two overrides are both present').toBeGreaterThanOrEqual(2);
-		for (const body of renderBodies) {
-			if (!body.includes("return ['img'") && !body.includes('return [tag')) continue;
-			expect(body, 'an override returns attrs without the merge').toMatch(
-				/return \[(?:'img'|tag),\s*mergeAttributes\(/
-			);
+	/**
+	 * The body of every `renderHTML` in a source, BRACE-MATCHED.
+	 *
+	 * **The method's OWN body, not "a `renderHTML` somewhere after another one".**
+	 * The reader this replaces stopped at the next line that happened to be
+	 * indented with two tabs — an INDENTATION, not the end of the method — so an
+	 * override whose body did not contain one swallowed whatever followed it, and
+	 * a LATER override's text could then answer for the one under test. The
+	 * fence's own filter made that worse rather than better: it only applied the
+	 * merge check to bodies containing two hard-coded return shapes, so a THIRD
+	 * override returning a node spec was never checked at all.
+	 *
+	 * The parameter list is skipped by MATCHING PARENS, because these
+	 * overrides' parameter TYPES are object literals (`{ node, HTMLAttributes }:
+	 * { … }`) and the first `{` after the keyword is inside the signature rather
+	 * than in the body.
+	 *
+	 * Comments are blanked FIRST: `extensions.ts` explains the image override's
+	 * merge in prose that NAMES `renderHTML`, and a reader that cannot tell a
+	 * mention from a method reads the prose as a third override.
+	 *
+	 * The evidence that the old reader could not fail: on a COPY of
+	 * `extensions.ts` with the image override's merge removed, it reported
+	 * NOTHING, while this one reports the bare `return`.
+	 */
+	function renderHtmlBodies(src: string): string[] {
+		const code = blankSourceComments(src);
+		const bodies: string[] = [];
+		for (const m of code.matchAll(/\brenderHTML\b/g)) {
+			const paren = code.indexOf('(', m.index);
+			if (paren === -1) continue;
+			const afterParams = matchPair(code, paren, '(', ')');
+			if (afterParams === -1) continue;
+			const brace = code.indexOf('{', afterParams);
+			if (brace === -1) continue;
+			const end = matchPair(code, brace, '{', '}');
+			if (end === -1) continue;
+			bodies.push(code.slice(brace + 1, end));
 		}
+		return bodies;
+	}
+
+	/** The index of the closer matching the opener at `open`, or -1. */
+	function matchPair(code: string, open: number, opener: string, closer: string): number {
+		let depth = 0;
+		for (let i = open; i < code.length; i++) {
+			if (code[i] === opener) depth++;
+			else if (code[i] === closer && --depth === 0) return i;
+		}
+		return -1;
+	}
+
+	/**
+	 * The node-spec returns that hand the attributes back WITHOUT merging them.
+	 *
+	 * A node spec is an ARRAY (`['img', …]`, `[tag, …]`); the attribute-level
+	 * renderers return an OBJECT (`{ style: … }`) and are a different construct —
+	 * they have no `HTMLAttributes` to merge.
+	 */
+	function unmergedNodeSpecs(src: string): string[] {
+		const out: string[] = [];
+		for (const body of renderHtmlBodies(src)) {
+			for (const m of body.matchAll(/return\s*\[[^\]]*\]/g)) {
+				if (!/\bmergeAttributes\s*\(/.test(m[0])) out.push(m[0].trim());
+			}
+		}
+		return out;
+	}
+
+	it('both overrides merge rather than return attrs bare', () => {
+		// Every override that returns a node spec, not the two shapes this fence
+		// used to look for: a third override cannot answer for a broken one.
+		expect(unmergedNodeSpecs(source())).toEqual([]);
+		// …and the two node overrides really are read, so an empty result is not
+		// "the reader found nothing".
+		const nodeSpecs = renderHtmlBodies(source()).filter((body) => /return\s*\[/.test(body));
+		expect(nodeSpecs.length, 'the node overrides are read').toBeGreaterThanOrEqual(2);
+	});
+
+	it('the reader reads the override it is about, so a broken one cannot hide', () => {
+		// THE MUTATION, inline: an override that drops the merge is caught, and it
+		// is caught in ITS OWN body.
+		const broken = [
+			'x.extend({',
+			'\trenderHTML({ HTMLAttributes }) {',
+			"\t\treturn ['img', HTMLAttributes];",
+			'\t}',
+			'});'
+		].join('\n');
+		expect(unmergedNodeSpecs(broken)).toEqual(["return ['img', HTMLAttributes]"]);
+		// And a GOOD override beside a broken one does not answer for it: the
+		// reader scopes each body to its own method, so the good one's
+		// `mergeAttributes` cannot stand in for the broken one's missing one.
+		const mixed = [
+			'x.extend({',
+			'\trenderHTML({ HTMLAttributes }) {',
+			"\t\treturn ['img', mergeAttributes(HTMLAttributes)];",
+			'\t},',
+			'\trenderHTML({ HTMLAttributes }) {',
+			"\t\treturn ['img', HTMLAttributes];",
+			'\t}',
+			'});'
+		].join('\n');
+		expect(unmergedNodeSpecs(mixed)).toEqual(["return ['img', HTMLAttributes]"]);
 	});
 
 	it('no renderHTML override returns a bare attrs object', () => {
 		const src = source();
-		// The exact shapes that shipped the defect.
+		// The exact bare-attrs shapes to forbid.
 		expect(src).not.toMatch(/return \['img', HTMLAttributes\]/);
 		expect(src).not.toMatch(/return \['img', safeAttrs\]/);
 		expect(src).not.toMatch(/return \[tag, attrs, 0\]/);
@@ -631,9 +715,10 @@ describe('textAlign is re-gated on the render path', () => {
 	// `TextAlign` declares its attribute through `addAttributes`, and that
 	// attribute's `renderHTML` interpolates whatever the node carries straight
 	// into a `style` attribute. Every other audited attribute has a second gate
-	// on the way out; this one did not, which made the depth-capped store-time
-	// walk the only enforcement — and a document nested past
-	// `MAX_CONTENT_WALK_DEPTH` was never checked at all.
+	// on the way out; without one the depth-capped store-time walk is the only
+	// enforcement, and a document nested past `MAX_CONTENT_WALK_DEPTH` is never
+	// checked at all. See docs/details/editor-safe-content.md §`TEXT_ALIGNMENTS`
+	// is exported because the render path needs it too.
 	async function renderStyle(align: unknown, atDepth = 0): Promise<string | null> {
 		const editor = new Editor({
 			extensions: await createClientExtensions(),
@@ -682,10 +767,10 @@ describe('textAlign is re-gated on the render path', () => {
 	});
 
 	it('parse and render consult the SAME alignment set, whatever the host configures', async () => {
-		// The two halves disagreed. `renderHTML` consults the module's
-		// `TEXT_ALIGNMENTS` — it is the stored-content security gate — while
-		// `parseHTML` consulted `options.alignments`, the base's own option. Equal for
-		// the shipped `TextAlign.configure({ types: [...] })`, so nothing observed it.
+		// `renderHTML` consults the module's `TEXT_ALIGNMENTS` — the stored-content
+		// security gate — while `parseHTML` consulted `options.alignments`, the
+		// base's own option. Equal for the shipped
+		// `TextAlign.configure({ types: [...] })`, so nothing observed it.
 		//
 		// A host configuring `alignments: ['start']` got a mark set that PARSED
 		// `start` and then silently DROPPED it at render. Fail-closed, so it is a
@@ -693,7 +778,7 @@ describe('textAlign is re-gated on the render path', () => {
 		// no style, no warning and no error, just alignment that silently vanishes.
 		// `safeTextAlign` is reached directly because `createClientExtensions`
 		// hard-codes the shipped config — the one configuration that cannot observe
-		// the bug. `StarterKit` supplies the rest of the schema.
+		// the bug.
 		const [{ TextAlign }, { StarterKit }] = await Promise.all([
 			import('@tiptap/extension-text-align'),
 			import('@tiptap/starter-kit')
@@ -711,12 +796,10 @@ describe('textAlign is re-gated on the render path', () => {
 		 * The PARSED attribute, not the rendered style.
 		 *
 		 * Asserting on the rendered `style` cannot see this bug at all: `start` is
-		 * dropped by `renderHTML` either way, so the old code produced the same null
-		 * as the new one. The difference is one layer down — whether the value is
-		 * CARRIED INTO THE DOCUMENT — and that is also where it matters, because a
-		 * node holding an unrenderable alignment re-renders to nothing, serialises
-		 * an attribute no reader can honour, and survives round-trips through the
-		 * markdown and DOCX paths as a value nothing will ever show.
+		 * dropped by `renderHTML` either way. The difference is one layer down —
+		 * whether the value is CARRIED INTO THE DOCUMENT — and that is also where it
+		 * matters, because a node holding an unrenderable alignment re-renders to
+		 * nothing and serialises an attribute no reader can honour.
 		 */
 		function parseAlign(editor: Editor, align: string): unknown {
 			editor.commands.setContent(`<p style="text-align: ${align}">x</p>`);
@@ -737,7 +820,8 @@ describe('textAlign is re-gated on the render path', () => {
 		}
 
 		// Non-vacuity on the intersection: the shipped list parses every value the
-		// render gate allows, so the fix did not narrow the working case.
+		// render gate allows, so the intersection is not narrower than the render
+		// gate's own allowlist.
 		const shipped = build(['left', 'center', 'right', 'justify']);
 		try {
 			for (const align of ['left', 'center', 'right', 'justify']) {
@@ -753,9 +837,7 @@ describe('textAlign is re-gated on the render path', () => {
 		// than patching it (the only public route to the base's field is
 		// `this.parent`, which is tiptap internals). `types`, `default` and
 		// `parseHTML` are reproduced line for line, so this pins the half of the
-		// copy that has to keep matching upstream — a tiptap change to the
-		// `alignments` / `defaultAlignment` option shape fails HERE rather than
-		// silently reverting the gate the copy exists to install.
+		// copy that has to keep matching upstream.
 		const editor = new Editor({
 			extensions: await createClientExtensions(),
 			content: '<p style="text-align: center">a</p><p style="text-align: sideways">b</p><p>c</p>'
@@ -776,15 +858,10 @@ describe('textAlign is re-gated on the render path', () => {
 /**
  * The grammar chunk is loaded only when the document can contain a code block.
  *
- * `import('./code-block-highlight')` used to be unconditional, which put lowlight's
- * whole `common` bundle — 37 grammars, 389 KB raw / **124 KB gzip** — on the critical
- * path of every editor mount, including a readonly view of a document with no code
- * block in it.
- *
- * The probe is deliberately one-sided, and these cases pin that asymmetry: the
- * POSITIVE cases are the ones that must never regress into a false negative,
- * because a false negative drops the syntax highlighting and the language menu. Only
- * the clearly-single-line case answers no.
+ * The probe is deliberately one-sided: the POSITIVE cases are the ones that must
+ * never regress into a false negative, because a false negative drops the syntax
+ * highlighting and the language menu. Only the clearly-single-line case answers
+ * no. See docs/details/editor-code-blocks.md §Grammar loading.
  */
 describe('mayHaveCodeBlock', () => {
 	it('finds a stored-JSON code block', () => {
@@ -806,8 +883,6 @@ describe('mayHaveCodeBlock', () => {
 		// The negative half, and it is a real distinction rather than a gap in the
 		// probe: `` `x` `` and even ``` ```x``` ``` mid-line are INLINE code, which
 		// markdown renders as a `code` MARK on a text node — not a `codeBlock` node.
-		// Answering yes for those would fetch 124 KB of grammars for every document
-		// that mentions a variable name.
 		expect(mayHaveCodeBlock('use `const a = 1;` here')).toBe(false);
 		expect(mayHaveCodeBlock('text ```inline``` more')).toBe(false);
 	});
@@ -841,24 +916,20 @@ describe('mayHaveCodeBlock', () => {
 		//
 		// `/^\s*(?:```|~~~)/m` is quadratic in the length of a blank-line run: `\s`
 		// matches `\n`, and `^` restarts at every line start, so each of the *k*
-		// line-starts re-scans the rest of the run. Measured on Node 24 — 2 000
-		// newlines 7 ms, 4 000 26 ms, 8 000 105 ms, 16 000 421 ms, 32 000
-		// 1 680 ms. A clean x4 per doubling. `initialContent` is a host-facing
-		// argument on the PUBLIC barrel (`index.ts`), so a host passing markdown
-		// with a long blank-line run blocked the main thread at mount. Nothing in
-		// WebLARS reaches it (all three in-repo callers pass single-line
-		// `JSON.stringify`), which is exactly why it shipped.
+		// line-starts re-scans the rest of the run. `initialContent` is a
+		// host-facing argument on the PUBLIC barrel (`index.ts`), so a host
+		// passing markdown with a long blank-line run would block the main thread
+		// at mount.
 		//
 		// TWO magnitudes, because one sample point cannot see growth — the same
 		// argument `link-url.test.ts`'s budget makes, and §15 of
 		// `editor-audit-lessons.md`. The doubling below IS the curve test: an
 		// absolute ceiling would pass on a regression that is merely slow.
 		//
-		// The leading `x` is load-bearing and was the first version's bug: a pure
-		// newline run is caught by the `trimmed === ''` short-circuit two lines
-		// above the regex, so the "ungated" measurement reads fast and the fence
-		// passes whether or not the gate exists. One character of content is what
-		// gets the probe past `trim()`.
+		// The leading `x` is load-bearing: a pure newline run is caught by the
+		// `trimmed === ''` short-circuit two lines above the regex, so the
+		// "ungated" measurement reads fast and the fence passes whether or not the
+		// gate exists.
 		const blankRun = (n: number) => `x${'\n'.repeat(n)}y`;
 		const time = (n: number) => {
 			const input = blankRun(n);
@@ -902,25 +973,22 @@ describe('mayHaveCodeBlock', () => {
 	it('keeps the code block NODE when the chunk is declined', () => {
 		// The dangerous failure: StarterKit's code block is configured OFF and this
 		// slot is the replacement, so a `null` here would drop `codeBlock` from the
-		// schema and a stored document containing one would fail to LOAD — worse than
-		// unhighlighted by an order of magnitude.
+		// schema and a stored document containing one would fail to LOAD — worse
+		// than unhighlighted by an order of magnitude.
 		const src = readFileSync(resolve(import.meta.dirname, 'extensions.ts'), 'utf8');
-		// `codeBlock: false` UNCONDITIONALLY. It used to read
-		// `codeBlock === null ? undefined : false`, on the reasoning that
-		// `undefined` keeps the node in the schema — which `false` + the gated
-		// plain extension in the slot below also does. `undefined` additionally left
-		// StarterKit's OWN `@tiptap/extension-code-block` installed, whose
-		// `renderHTML` interpolates `node.attrs.language` into a class attribute and
-		// whose `renderMarkdown` interpolates it into a fence delimiter with NO
-		// gate: a FOURTH sink for the attribute `code-block-language.ts` exists to
-		// cover, live whenever this probe declines.
+		// `codeBlock: false` UNCONDITIONALLY: `false` + the gated plain extension in
+		// the slot below keeps the node in the schema, and leaving StarterKit's OWN
+		// `@tiptap/extension-code-block` installed would add a FOURTH sink for the
+		// attribute `code-block-language.ts` exists to cover — its `renderHTML`
+		// interpolates `node.attrs.language` into a class attribute and its
+		// `renderMarkdown` into a fence delimiter, with NO gate.
 		expect(src).toMatch(/codeBlock: false/);
 		expect(src).not.toMatch(/codeBlock: codeBlock === null \? undefined/);
 		// …and the `null` branch installs the GATED plain one, not nothing.
 		// The `mergeAttributes` argument is load-bearing for the BUNDLE, not for
-		// the gate: `code-block-language.ts` used to import it as a value, which
-		// put a static `@tiptap/core` value import into a file the public barrel
-		// reaches statically. See `code-block-language.ts`'s header and
+		// the gate: `code-block-language.ts` must not import it as a value, which
+		// would put a static `@tiptap/core` value import into a file the public
+		// barrel reaches statically. See `code-block-language.ts`'s header and
 		// `surface.test.ts`'s eager-barrel fence.
 		expect(src).toMatch(/withGatedCodeLanguage\(parts\.CodeBlock, mergeAttributes\)/);
 	});

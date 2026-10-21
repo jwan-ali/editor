@@ -53,15 +53,13 @@
 		 */
 		variant: 'panel' | 'bubble';
 		/**
-		 * REQUIRED, and there is no `panel.closeMenu()` fallback any more.
+		 * REQUIRED, and there is no `panel.closeMenu()` fallback.
 		 *
-		 * Do not re-thread `panel` for the close alone: the only thing `LinkForm`
-		 * read from it was `const close = () => (onclose ? onclose() : panel.closeMenu())`,
-		 * and that rode `panel` three hops (`Editor.svelte` → `PanelSwitch` →
-		 * `BubbleLinkForm` → `LinkForm`) to reach a method both callers already
-		 * hold. Making the callback required removes a prop from two components and
-		 * a hop from the panel's own close, and it makes the choice explicit: a
-		 * bubble collapses its edit form, a panel closes the slot.
+		 * Do not re-thread `panel` for the close alone: both callers already hold
+		 * a close, and making the callback required removes a prop from two
+		 * components and a hop from the panel's own close. It also makes the
+		 * choice explicit: a bubble collapses its edit form, a panel closes the
+		 * slot.
 		 */
 		onclose: () => void;
 	} = $props();
@@ -85,22 +83,19 @@
 	// `safeHrefOrNull` owns: reject the scheme, THEN normalize. Open-coding that
 	// pair here as `normalizeUrl` + `isSafeHref` on the
 	// normalized result is a THIRD spelling of the gate in the module
-	// (the others are `extensions.ts` and `safe-link.ts`) and the one that
-	// dropped the "and normalize to nothing" half — the check `extensions.ts`
-	// once forgot, which emitted `![](<>)`.
+	// (the others are `extensions.ts` and `safe-link.ts`).
 	//
 	// `openHref` is a `$derived` and `normalizeUrl` runs on every keystroke of
 	// this field, so it is deliberately not memoized: it is a short bounded
 	// computation (see the ReDoS budget on `MAX_SHAPE_TEST_LENGTH`).
 	//
 	// "Did the user type anything that normalizes" is asked WITHOUT normalizing.
-	// It used to be a second `$derived(normalizeUrl(linkUrl))`, and
-	// `safeHrefOrNull` calls `normalizeUrl` internally — so every keystroke AND
-	// every paste ran the full normalization TWICE. That was not a rounding error:
-	// the shape heuristics backtrack quadratically in the dot count, so a 51 KB
-	// paste cost 2.3s + 2.3s and a 128 KB one ~29s of blocked main thread. The
-	// two `$derived`s above are still two (they answer different questions and the
-	// form needs both); the second normalization is what is gone.
+	// `safeHrefOrNull` calls `normalizeUrl` internally, so asking the second
+	// question through it would run the full normalization twice per keystroke —
+	// and the shape heuristics backtrack, so a large paste is the case that
+	// pays. The two `$derived`s above are still two (they answer different
+	// questions and the form needs both); the second normalization is what is
+	// gone.
 	const typed = $derived(linkUrl.trim() !== '');
 	const openHref = $derived(safeHrefOrNull(linkUrl));
 	const canOpen = $derived(openHref !== null);
@@ -113,8 +108,8 @@
 	const clearError = (_value: string) => (linkError = null);
 
 	/** Remove the link from the current selection. Its own function rather than an
-	inline `onclick` buried in the action row, because the failure branch (the
-	command declined) is a
+	 * inline `onclick` buried in the action row, because the failure branch (the
+	 * command declined) is a
 	 * POLICY — keep the form open with an error rather than closing on a write
 	 * that did not land — that is worth reading on its own. */
 	function removeLink() {
@@ -242,12 +237,9 @@
 				     `isTypingTarget` guard does not cover a button — so without a
 				     handler here, dismissing the form also closed the WHOLE
 				     selection bubble and `focusDocument()` reclaimed the caret.
-				     Cancel, Remove link and Apply all carried it and this one did
-				     not, and `ContextBubble.test.ts`'s "Escape on a form button
-				     closes only the form" drives the SUBMIT button, so the suite
-				     was green. Reachable exactly when the URL is valid — i.e. the
-				     user tested the link and pressed Escape to back out, which is
-				     the path the control exists to serve. -->
+				     Reachable exactly when the URL is valid — i.e. the user tested
+				     the link and pressed Escape to back out, which is the path the
+				     control exists to serve. -->
 				<button
 					type="button"
 					class="ed-btn ed-btn--icon"

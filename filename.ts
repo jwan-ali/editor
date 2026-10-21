@@ -68,13 +68,9 @@ export function safeFilenameBase(title: string | null | undefined): string {
  * `Report.docx` exports as `Report.docx` whether it goes out as markdown or as
  * a Word document.
  *
- * **One policy, both formats — and they disagreed.** `markdownFilename` stripped
- * `.md`/`.markdown` while `docxContentDisposition` stripped nothing, so the same
- * title produced `Report.docx.md` from the client export and
- * `Content-Disposition: filename="Report.docx.docx"` from the server route. This
- * file's own header claims both functions exist "so both produce the same
- * basename for the same title", and `filename.test.ts` pinned only the
- * non-extension cases, so nothing could see the disagreement.
+ * **One policy, both formats.** `markdownFilename` and `docxContentDisposition`
+ * strip the same list, so the same title produces the same basename whichever
+ * export it goes out through.
  *
  * `.txt` is deliberately absent, and the reason is specific rather than an
  * oversight: a `.txt` page title is a legitimate stem that happens to end in
@@ -126,6 +122,10 @@ export function docxContentDisposition(stem: string | null | undefined): string 
 	try {
 		encodedStem = encodeURIComponent(`${safeStem}.docx`);
 	} catch {
+		// `URIError` from `encodeURIComponent` — a lone surrogate in the title
+		// survives `safeFilenameBase` (which splits by code point, not by
+		// surrogate half). The ASCII `fallbackStem` above is already computed, so
+		// the download still carries a filename.
 		encodedStem = encodeURIComponent('download.docx');
 	}
 	encodedStem = encodedStem.replace(

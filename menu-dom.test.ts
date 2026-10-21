@@ -233,7 +233,8 @@ describe('composedActiveElement', () => {
 		// boundary, so every `contains(activeElement)` test in the module was
 		// false in this topology: `focusPanelOnOpen` never focused a
 		// keyboard-opened panel, `deferDocumentRefocus` always early-returned,
-		// and `roveFocus` treated every arrow press as "from nowhere".
+		// and `roveFocus` treated every arrow press as "from nowhere". See
+		// docs/details/editor-focus.md § "`composedActiveElement`".
 		const host = document.createElement('div');
 		document.body.appendChild(host);
 		const root = host.attachShadow({ mode: 'open' });
@@ -337,7 +338,8 @@ describe('eventInsideContainer', () => {
 		// The reason this seam exists. `e.target` at a window listener is the
 		// shadow HOST; the container is inside that root; so `contains(e.target)`
 		// is false for every in-editor move, and the two window-bound pointer
-		// gates silently stopped tracking anything in this topology.
+		// gates silently stopped tracking anything in this topology. See
+		// docs/details/editor-focus.md § "`eventInsideContainer`".
 		const { host, container, link } = shadowEditor();
 		const seen = atWindow(link, container);
 		expect(seen.target).toBe(host);
@@ -575,10 +577,11 @@ describe('clickTransientAnchor', () => {
 describe('captureVisualViewport (through the helper, which owns the pairing)', () => {
 	// The function is module-private now, so this cannot call it. What it CAN
 	// assert is the property that cannot be reached by importing it: that the
-	// helper attaches to the object it read, and detaches from THAT one. The first case
-	// is the leak itself — swapping `window.visualViewport` for a new object
-	// before the release, which is what a mobile engine does when the on-screen
-	// keyboard opens, and which a re-read-at-teardown implementation misses.
+	// helper attaches to the object it read, and detaches from THAT one. The
+	// first case is the leak itself — swapping `window.visualViewport` for a new
+	// object before the release, which is what a mobile engine does when the
+	// on-screen keyboard opens, and which a re-read-at-teardown implementation
+	// misses.
 	function viewportStub() {
 		const calls: string[] = [];
 		const target = {
@@ -635,25 +638,16 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 	});
 
 	it('is the only place a listener pair may read window.visualViewport', () => {
-		// Four sites attached a `visualViewport` listener pair — doc-listeners,
-		// the code-language menu, ContextBubble, TableHandles — and the
-		// discipline that makes the pair safe (capture once, remove from the
-		// SAME object) was prose in two of them and absent from the other two.
-		// A re-read at teardown leaks every handler, because mobile engines
-		// REPLACE the object when the keyboard opens or the URL bar collapses.
+		// The discipline that makes the pair safe (capture once, remove from the
+		// SAME object) is the reason the helper exists: a re-read at teardown
+		// leaks every handler, because mobile engines REPLACE the object when the
+		// keyboard opens or the URL bar collapses. The capture alone was not
+		// enough — sites that hand-write the add and the remove as separate
+		// statements reintroduce the leak — so `listenOnVisualViewport` owns both
+		// and the fence below is the CAPTURE plus the only-callers rule.
 		//
-		// The capture alone was not enough to prevent it: all four sites kept
-		// hand-writing the add and the remove as separate statements, which is
-		// the half that actually leaks. `listenOnVisualViewport` owns both,
-		// so the fence below is the CAPTURE plus the only-callers rule.
-		//
-		// The capture is MODULE-PRIVATE now, and this test reaches it through the
-		// helper's own observable behaviour rather than by importing it — the
-		// block below is asserted against the object the helper actually attached
-		// to, which is the property the private function cannot be tested for. The
-		// reason the export is gone lives on the function, where the next reader of
-		// this file will see it — a claim on the test is a claim nobody reads, which
-		// is the point about where a claim has to be to count.
+		// The capture is MODULE-PRIVATE, and this test reaches it through the
+		// helper's own observable behaviour rather than by importing it.
 		//
 		// `placement.ts` is the one allowed reader: `getViewport()` takes a
 		// FRESH reading on every call by design (a stale width would clamp a
@@ -681,44 +675,74 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 	});
 
 	it('is the only spelling of "is this node still in the document"', () => {
-		// `isDetached` is documented as "one home for the check", and three state
-		// sites had adopted it — which is what made the residue invisible: a
-		// convention is only a convention while it is universal. Six sites read
-		// `.isConnected` bare across the root helpers and `tooltip.svelte.ts`.
-		//
-		// The defensive half matters, not tidiness: `isDetached` tolerates a
-		// missing `isConnected` (a test double, a partial host polyfill) and a bare
+		// `isDetached` is documented as "one home for the check". The defensive
+		// half matters, not tidiness: `isDetached` tolerates a missing
+		// `isConnected` (a test double, a partial host polyfill) and a bare
 		// `!el.isConnected` does not, so the two forms are not the same predicate
 		// with different spelling — on a double without the property the bare form
 		// answers `true` and the guarded form answers `false`, which is a node
 		// treated as detached that is attached.
 		//
-		// ONE exception, and it is a POLARITY exception rather than a tolerated
-		// duplicate: `panel-focus.ts` asks "is this CONNECTED" (a positive test, to
-		// decide that focus is parked somewhere real and must be left alone), where
-		// `isDetached` would be a double negative on a path that reads as a
-		// decision about the USER's focus. Named, so it is a choice and not a
-		// widening of the rule.
-		const EXEMPT = new Set(['menu-dom.ts', 'panel-focus.ts']);
-		const offenders: string[] = [];
-		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
-			{
-				if (EXEMPT.has(rel)) continue;
-				blankSourceComments(source)
-					.split('\n')
-					.forEach((raw, i) => {
-						// `isDetached`'s own definition reads the property, and several
-						// comments explain WHY the guarded form exists — a comment that
-						// names the property is not a read of it.
-						if (!/\.isConnected\b/.test(raw)) return;
-						if (/\bisDetached\b/.test(raw)) return;
-						offenders.push(`${rel}:${i + 1}  ${raw.trim()}`);
-					});
+		// The exemptions, and each with the REASON it earns — a list nobody can
+		// add to without answering for the new member:
+		//
+		//  - the HOME, DERIVED rather than named: the file that DEFINES
+		//    `isDetached` is where the check lives, so the derivation follows the
+		//    check wherever it moves, and a SECOND definition would be an
+		//    ambiguity rather than a second home — which is asserted, not
+		//    tolerated.
+		//  - the POLARITY exception, whose reason is a CHECK rather than a
+		//    comment: `panel-focus.ts` asks "is this CONNECTED" (a positive test,
+		//    to decide that focus is parked somewhere real and must be left alone),
+		//    where `isDetached` would be a double negative on a path that reads as
+		//    a decision about the USER's focus. So the file must still be asking
+		//    the POSITIVE question, and must not have started using the guarded
+		//    form — an exemption that outlives its reason is a stale list entry,
+		//    and this is what makes it fail instead of sitting there.
+		const files = walkModule(['.ts', '.svelte'], { includeServer: true });
+		const homes = files
+			.filter((f) => /export function isDetached\(/.test(f.source))
+			.map((f) => f.rel);
+		expect(homes, 'exactly one file defines isDetached').toEqual(['menu-dom.ts']);
+
+		const POLARITY_EXEMPT: Record<string, (source: string) => boolean> = {
+			'panel-focus.ts': (source) => {
+				const code = blankSourceComments(source);
+				return (
+					// It asks the POSITIVE question somewhere …
+					/\.isConnected\b/.test(code) &&
+					// … never the NEGATED raw spelling, which is the one this fence
+					// bans everywhere else …
+					!/!\s*[\w$.]*\.isConnected\b/.test(code) &&
+					// … and it uses the GUARDED form for its negative question, so
+					// the exemption is about POLARITY rather than about a second
+					// spelling of the same one.
+					/\bisDetached\b/.test(code)
+				);
 			}
+		};
+		const exempt = new Set([...homes, ...Object.keys(POLARITY_EXEMPT)]);
+		const offenders: string[] = [];
+		for (const { rel, source } of files) {
+			if (exempt.has(rel)) continue;
+			blankSourceComments(source)
+				.split('\n')
+				.forEach((raw, i) => {
+					// `isDetached`'s own definition reads the property, and several
+					// comments explain WHY the guarded form exists — a comment that
+					// names the property is not a read of it.
+					if (!/\.isConnected\b/.test(raw)) return;
+					if (/\bisDetached\b/.test(raw)) return;
+					offenders.push(`${rel}:${i + 1}  ${raw.trim()}`);
+				});
 		}
 		expect(offenders).toEqual([]);
-		for (const rel of EXEMPT) {
-			expect(existsSync(join(__dirname, rel))).toBe(true);
+		// Each exemption's REASON has to hold, or the exemption is stale and the
+		// list has grown without one.
+		for (const [rel, reason] of Object.entries(POLARITY_EXEMPT)) {
+			const file = files.find((f) => f.rel === rel);
+			expect(file, `${rel} is walked`).toBeTruthy();
+			expect(reason(file!.source), `${rel} still earns its exemption`).toBe(true);
 		}
 	});
 
@@ -728,14 +752,12 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 		// site, exactly one of which passed `false`. So the policy was not a rule —
 		// it was a fact about one line, and no reader could tell which site was
 		// the intentional scroll from the command the user had just asked for.
-		// (No count is written here for the reason `menu-dom.ts` gives: it has to
-		// be re-derived on every refactor, and the one that was written went
-		// stale — beside the fence, which made it worse rather than better.)
 		//
 		// `focusedChain(editor)` vs `focusedChain(editor, false)` makes it a visible
 		// argument, and this fence is what stops the shorthand creeping back: a bare
 		// `chain().focus()` re-adopts the implicit `scrollIntoView: true`, which is
-		// the whole hazard.
+		// the whole hazard. See docs/details/editor-focus.md § "The three focus
+		// policies".
 		//
 		// Exempt: `menu-dom.ts` (the seam and the third policy it owns),
 		// `panel-focus.ts` (its one `false` caller, and the file that argues the
@@ -759,8 +781,7 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
 				// whole file. Splitting the file into lines first is what removed it —
 				// a scanner that matches each line is reading the formatting, not the
 				// construct, and it was searching for a shape `pnpm format` never
-				// emits. That is why the sibling test asserts the difference between
-				// two APPLICATIONS of one pattern rather than a property of it.
+				// emits.
 				const code = blankSourceComments(source);
 				const banned = /\.chain\(\)\s*\.\s*focus\(/g;
 				for (const m of code.matchAll(banned)) {
@@ -782,7 +803,8 @@ describe('captureVisualViewport (through the helper, which owns the pairing)', (
  * to recognise. This block's second test exists because the fence above was
  * reporting zero offenders while three sites sat outside the seam — two of them
  * because prettier wrapped the chain and the fence read the file line by line,
- * and one because it was a third POLICY with no name to grep for.
+ * and one because it was a third POLICY with no name to grep for. See
+ * docs/details/editor-focus.md § "The three focus policies".
  */
 describe('focusedChain', () => {
 	it('reads the wrapped chain, which the line-based form could not', () => {
@@ -899,7 +921,8 @@ describe('listenOnVisualViewport', () => {
 		// The whole reason the helper exists. Swap the object mid-life the way a
 		// mobile engine does when the keyboard opens; the release must still
 		// hit the one the listener went on, so neither object is left holding a
-		// handler after teardown.
+		// handler after teardown. See docs/details/editor-focus.md §
+		// "`listenOnVisualViewport(handler, events)`".
 		const first = countingViewport();
 		const second = countingViewport();
 		setViewport(first.vv);
@@ -1065,13 +1088,11 @@ describe('observeSize', () => {
  * jsdom gives no second realm cheaply, so the foreign node is built the way a
  * cross-realm node behaves: the DOM SHAPE (the `nodeType` / `nodeName` numbers
  * and strings that cross the boundary intact) without the identity that
- * `instanceof` tests. That is precisely what the duck-type fallback reads, and
- * precisely what the old `instanceof` guards could not.
+ * `instanceof` tests. That is precisely what the duck-type fallback reads.
  *
- * The three symptoms, each of which was a silently-wrong answer rather than a
- * throw: the window-level pointer gate rejecting in-editor moves; the bubble
- * focus latch clearing on every focusout; and the composed-element walk finding
- * nothing.
+ * The three symptoms, each a silently-wrong answer rather than a throw: the
+ * window-level pointer gate rejecting in-editor moves; the bubble focus latch
+ * clearing on every focusout; and the composed-element walk finding nothing.
  */
 describe('cross-realm DOM nodes', () => {
 	/** A node shaped like a DOM node but belonging to no realm we can test against. */

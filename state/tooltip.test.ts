@@ -46,7 +46,6 @@ describe('tooltip state', () => {
 		const a = tipEl('A');
 		const b = tipEl('B');
 		t.showTipFor(a);
-		// Simulate moving to B before A's timer fires
 		t.onDocPointerOver({ target: b } as unknown as PointerEvent);
 		vi.advanceTimersByTime(500);
 		expect(t.tip?.label).toBe('B');
@@ -84,18 +83,9 @@ describe('tooltip state', () => {
 		// THE MUTATION THIS GUARDS: deleting the `label === tip` early return in
 		// `setDescribedBy` makes `describedBy` become the tip id here.
 		//
-		// WCAG 2.5.3 requires a description to AT LEAST INCLUDE the visible label;
-		// a description identical to the accessible name adds nothing and costs a
+		// WCAG 2.5.3 requires a description to AT LEAST INCLUDE the visible label; a
+		// description identical to the accessible name adds nothing and costs a
 		// screen-reader user a second reading of the same words.
-		//
-		// `TipWrap`'s disabled proxy carries both `aria-label={label ?? tip}` and
-		// `data-tip={tip}`, and `IconToggle` defaults `tip` to its `label`. With no
-		// `reason` — the common case — the two were the same string, so every
-		// disabled toolbar button, every find stepper, the find toggles and the
-		// replace chevron announced their name twice. The module had already fixed
-		// this twice by hand (`LinkForm.svelte`'s distinct 'Open link — unavailable
-		// until the URL is valid'), and `a11y.test.ts`'s `DELIBERATE_SPLITS`
-		// registers the prop pair as intentional, so no fence could see it.
 		const t = createTooltipState();
 		const el = tipEl('Undo');
 		el.setAttribute('aria-label', 'Undo');
@@ -120,22 +110,14 @@ describe('tooltip state', () => {
 	});
 
 	it('does NOT describe a control whose name EQUALS the tip, when they are DIFFERENT elements', () => {
-		// The case the single-element test above cannot see, and it is the
-		// common one: `TipWrap` SPLITS the pair. The tip lives on the `.ed-tbc`
-		// wrapper (because `disabled` suppresses pointer events on the button) and
-		// the accessible NAME lives on the inner `<button>`.
+		// The case the single-element test above cannot see, and it is the common
+		// one: `TipWrap` SPLITS the pair. The tip lives on the `.ed-tbc` wrapper
+		// (because `disabled` suppresses pointer events on the button) and the
+		// accessible NAME lives on the inner `<button>`.
 		//
-		// The guard compared each element's OWN `aria-label` with its OWN
+		// The guard compares each element's OWN `aria-label` with its OWN
 		// `data-tip`, and the inner button has no `data-tip` of its own — so the
-		// comparison never fired for it, and the button got an
-		// `aria-describedby` pointing at a tooltip whose text was exactly its
-		// name. Every ENABLED `IconToggle` announced itself twice, and
-		// `IconToggle` backs the whole toolbar (Undo, Redo, Bold, Italic,
-		// Strikethrough, Code, Quote, CodeBlock, the three lists, Divider, Clear
-		// marks) plus the find bar's toggles and steppers.
-		//
-		// Measured before the fix: `BUTTON describedby: "ed-tip-1"` with
-		// `BUTTON aria-label: "Bold"` and a tip of `"Bold"`.
+		// comparison never fires for it.
 		const t = createTooltipState();
 		const wrapper = document.createElement('span');
 		wrapper.dataset.tip = 'Bold';
@@ -190,13 +172,10 @@ describe('tooltip state', () => {
 
 	it('does not describe an element that is not in the accessibility tree', () => {
 		// `role="none"` and `aria-hidden="true"` both exclude an element, and a
-		// global `aria-*` on either is at best inert. On a `role="none"`
-		// element it is actively harmful: the presentational-role conflict
-		// resolution makes the browser expose the element with its implicit
-		// role, which is the `generic` box `TipWrap` uses the role to remove.
-		//
-		// `TipWrap` renders the ENABLED wrapper with `role="none"`, so this is
-		// the shape the toolbar's every button has.
+		// global `aria-*` on either is at best inert. On a `role="none"` element
+		// it is actively harmful: the presentational-role conflict resolution
+		// makes the browser expose the element with its implicit role — the
+		// `generic` box `TipWrap` uses the role to remove.
 		const t = createTooltipState();
 		const wrapper = document.createElement('span');
 		wrapper.dataset.tip = 'Bold (Ctrl+B)';
@@ -350,15 +329,12 @@ describe('tooltip state', () => {
 		// `tipTargetFrom` CASTS its `closest('[data-tip]')` result to `HTMLElement`,
 		// and a match need not be one: a `math` element carries `data-tip` and has
 		// no `dataset` at all, and neither does any `Element` reached from another
-		// realm. So the unguarded read was a throw out of a `pointerover`/`focusin`
-		// handler — no status row, no log — while the two `aria-describedby`
-		// helpers in the same module are try/caught against exactly this and say so
-		// in as many words.
+		// realm. So an unguarded read is a throw out of a `pointerover`/`focusin`
+		// handler — no status row, no log.
 		//
 		// jsdom gives every `Element` a real `dataset`, so the shape is simulated
-		// with a throwing accessor rather than by reaching for a `MathMLElement`
-		// jsdom does not implement: what the guard actually reads is "the attribute
-		// pair is unavailable", not which element produced it.
+		// with a throwing accessor: what the guard reads is "the attribute pair is
+		// unavailable", not which element produced it.
 		//
 		// `setAttribute` rather than `el.dataset.tip = …` to arm the selector match
 		// — the attribute does not go through `dataset`, which is the whole point.

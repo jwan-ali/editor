@@ -9,6 +9,8 @@
 // produced node types and attrs match the editor's schema. Everything is
 // dynamically imported so the ~200 KB of tiptap packages only load when an
 // import actually runs, not at startup.
+//
+// See docs/details/editor-docx.md.
 // ---------------------------------------------------------------------------
 
 import type { MarkdownManager } from '@tiptap/markdown';
@@ -80,42 +82,14 @@ export const MAX_MARKDOWN_BYTES = MAX_IMPORT_CONTENT_BYTES;
 /**
  * Normalise the markdown parser's JSON to the editor's schema, structurally.
  *
- * **The parser emits structurally invalid documents for ordinary markdown, and
- * the validator below is right to reject them.** `@tiptap/markdown` builds JSON
- * directly and so never runs ProseMirror's two structural rules — a node type's
- * content expression, and a mark's `excludes` — on its own output. Two ordinary
- * shapes break it, and both were skipping real KB posts in the WordPress import:
+ * `@tiptap/markdown` builds JSON directly and so never runs ProseMirror's two
+ * structural rules — a node type's content expression, and a mark's `excludes`
+ * — on its own output, and it emits documents the editor's own schema rejects
+ * for ordinary markdown. The fix is to normalise rather than to stop
+ * validating: both rules are read FROM THE SCHEMA.
  *
- *   - a BLOCK node inside a text-flow block. Markdown puts an image in a heading
- *     (`# Titel ![a](x)`) and turndown emits `text\n![a](x)` with no blank line,
- *     so the parser nests an `image` inside a `paragraph` or `heading` — and
- *     `image` is a block here, which `inline*` does not admit. Also reachable via
- *     a table cell holding only an image, and via a blockquote.
- *   - an INCOMPATIBLE or REPEATED mark on one text node. `**bold \`code\`**` gives
- *     `[{bold},{code}]` and `code` has `excludes: '_'`; `****x****` gives
- *     `[{bold},{bold}]`. Both are invalid mark sets.
- *
- * So the fix is to normalise, not to stop validating: hoisting a block out of a
- * text flow and collapsing a mark set lose no information (the image is kept
- * verbatim, just at the right level; `bold,bold` is `bold`), and the two rules are
- * read FROM THE SCHEMA rather than hard-coded — `contentMatch.matchType` for the
- * first, `Mark.addToSet` for the second, which is ProseMirror's own implementation
- * of `excludes`. A fifth mark type or a different image grouping needs no change
- * here.
- *
- * Anything the repair cannot make valid still throws below, so this is not a
- * blanket accept: it fixes the two shapes and leaves every other rejection in
- * place.
- *
- * **The shape gate is the first line, and it runs before this function touches
- * the node.** `node.content` is dereferenced in the `for…of` below, so a
- * third-party parser emitting `{"type":"paragraph","content":42}` threw a raw
- * `TypeError: n.content is not iterable` — from inside the repair, ahead of the
- * `hasSafeContentAttributes` call that opens with `if (!isContentShape(node))`,
- * and outside the `try` in `markdownToPageContent` that exists to convert
- * third-party parse faults into this module's own dialect. `isContentShape` is
- * imported from `safe-content.ts` rather than re-spelled here for the reason its
- * own docstring gives: the audit's guard and this one must be the same answer.
+ * The shape gate is the FIRST line, before this function touches the node.
+ * See docs/details/editor-docx.md.
  */
 function normaliseForSchema(node: unknown, schema: Schema, depth = 0): JSONContent[] {
 	// Shape FIRST, before the depth cap and before any dereference. Ordering
@@ -227,6 +201,8 @@ function fillWith(
 		if (filled.childCount === nodes.length) return null;
 		return filled.content.toJSON() as JSONContent[];
 	} catch {
+		// ProseMirror refused to build the node — an unknown child type, which
+		// the validator names better than this helper could.
 		return null;
 	}
 }
@@ -234,9 +210,9 @@ function fillWith(
 /** A minimal valid content for a type that REQUIRES content and has none. */
 function fillFor(parent: NodeType, attrs: Record<string, unknown> | undefined) {
 	const filled = parent.createAndFill(attrs ?? null);
-	// The ORIGINAL attrs, not the filled node's: a task-list item carries `checked`,
-	// and `createAndFill()` with no attrs would answer `false` for a checked item
-	// that only ever had a checkbox in it. Only the content is taken.
+	// The attrs passed in, not the filled node's: a task-list item carries
+	// `checked`, and `createAndFill()` with no attrs would answer `false` for a
+	// checked item that only ever had a checkbox in it. Only the content is taken.
 	return (filled?.content.toJSON() as JSONContent[] | undefined) ?? [];
 }
 
@@ -281,15 +257,16 @@ function accepts(minimal: Node | null, child: NodeType | undefined): boolean {
 }
 
 /**
- * The minimal valid content for a node type, built ONCE per node rather than once
- * per CHILD.
+ * The minimal valid content for a node type, built ONCE per node rather than
+ * once per CHILD.
  *
  * `accepts` took a `NodeType` and called `createAndFill()` itself, which is
- * loop-invariant: `normaliseForSchema` resolves `nodeType` once and then asks the
- * same question about every piece of every child. `createAndFill()` allocates a
- * `Node` plus a `Fragment` — and for a `listItem`, a whole `paragraph` — so the
- * original spelling spent hundreds of thousands of throwaway node constructions on
- * a 10 MB `MAX_MARKDOWN_BYTES` import, on an AUTHENTICATED route.
+ * loop-invariant: `normaliseForSchema` resolves `nodeType` once and then asks
+ * the same question about every piece of every child. `createAndFill()`
+ * allocates a `Node` plus a `Fragment` — and for a `listItem`, a whole
+ * `paragraph` — so building it per CHILD would spend hundreds of thousands of
+ * throwaway node constructions on a 10 MB `MAX_MARKDOWN_BYTES` import, on an
+ * AUTHENTICATED route.
  *
  * Splitting construction from the question is what makes the hoist possible, and
  * the accept set is unchanged because `minimal` was already invariant across the
@@ -324,6 +301,8 @@ function acceptsEmpty(type: NodeType): boolean {
 		(type as unknown as { checkContent(content: Fragment): void }).checkContent(Fragment.empty);
 		return true;
 	} catch {
+		// The throw IS the answer: `checkContent` rejects empty content for the
+		// types that require it.
 		return false;
 	}
 }
@@ -331,14 +310,14 @@ function acceptsEmpty(type: NodeType): boolean {
 /**
  * Resolve a mark set to something the schema accepts, order-independently.
  *
- * **ProseMirror does not do this for us, and that is the whole finding.** Its own
- * text-node constructor calls `Mark.setFrom`, which only SORTS by rank — it
- * neither collapses repeats nor applies `excludes`. It then lets `check()` throw,
- * which is exactly the failure being fixed here. And `Mark.addToSet` is not a
- * substitute: it asks only whether the ADDED mark excludes the ones already
- * present, so `[{code},{bold}]` survives intact (`bold` does not exclude `code`)
- * while `[{bold},{code}]` would collapse to `[code]` (`code` excludes everything).
- * A repair that depended on the parser's mark order would fix half the posts.
+ * **ProseMirror does not do this for us.** Its own text-node constructor calls
+ * `Mark.setFrom`, which only SORTS by rank — it neither collapses repeats nor
+ * applies `excludes` — and then lets `check()` throw, which is exactly the
+ * failure being fixed here. And `Mark.addToSet` is not a substitute: it asks
+ * only whether the ADDED mark excludes the ones already present, so
+ * `[{code},{bold}]` survives intact (`bold` does not exclude `code`) while
+ * `[{bold},{code}]` would collapse to `[code]` (`code` excludes everything). A
+ * repair that depended on the parser's mark order would fix half the posts.
  *
  * So the rule is resolved here, and read from the schema rather than named:
  * `excludes: '_'` (or a specific type name) comes off the mark's own spec.
@@ -404,8 +383,8 @@ function normaliseMarks(
 function excludes(a: MarkType, b: MarkType): boolean {
 	const value = (a.spec as { excludes?: string | MarkType | boolean }).excludes;
 	if (value === undefined || value === '' || value === false) return false;
-	// `_` (and the legacy `true`) is the "excludes every other mark" sentinel;
-	// anything else is either a type name or, in newer ProseMirror, the type.
+	// `_` is the "excludes every other mark" sentinel; anything else is either a
+	// type name or, in newer ProseMirror, the type.
 	if (value === '_' || value === true) return true;
 	return typeof value === 'string' ? value === b.name : value === b;
 }
@@ -443,7 +422,7 @@ function describe(error: unknown): string {
  * per-node gate at the head of {@link normaliseForSchema}, because two spellings
  * of "the parser handed us a tree we cannot walk" is two answers to one question —
  * and a caller that matched on the root's message would silently miss the child's.
- * The `cause` is the NODE rather than a message we invented: it is the actual
+ * The `cause` is the NODE rather than an invented message: it is the actual
  * evidence, and it is bounded because the input was already capped at
  * {@link MAX_MARKDOWN_BYTES} before anything parsed it.
  */
@@ -485,13 +464,12 @@ export async function markdownToPageContent(markdown: string): Promise<string> {
 	try {
 		parsed = manager.parse(markdown) as JSONContent;
 	} catch (error) {
-		// **The message names the cause only when it knows it.** This used to
-		// assert "it is nested too deeply" for EVERY failure out of `manager.parse`,
-		// which is the wrong-but-plausible default: `marked`'s recursion is one of
-		// several things that throws here — a `@tiptap/markdown` parser fault, an
-		// extension's `parseMarkdown` throwing, a plain `TypeError` — and both
-		// callers (the WordPress importer's per-post log and the `.docx` route's
-		// 400) then reported a false root cause.
+		// **The message names the cause only when it knows it.** `marked`'s
+		// recursion is one of several things that throws out of `manager.parse` —
+		// a `@tiptap/markdown` parser fault, an extension's `parseMarkdown`
+		// throwing, a plain `TypeError` — and both callers (the WordPress
+		// importer's per-post log and the `.docx` route's 400) would otherwise
+		// report a false root cause.
 		//
 		// `RangeError` is the signature of a stack overflow and is what the note
 		// above measured, so it keeps its specific message; anything else keeps its

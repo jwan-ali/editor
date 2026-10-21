@@ -52,25 +52,23 @@ describe('ImageForm', () => {
 	});
 
 	// The alt-text hint. A knowledge-base article with an un-alt'd screenshot is
-	// invisible to a screen reader, and the form is the one moment the author is
-	// looking at the image — so the hint is the feature's whole value and it needs
-	// to be pinned in both directions: present when it should be, ABSENT when it
-	// should not. A hint that never went away would be ignored within a day.
+	// invisible to a screen reader, and this form is the one moment the author is
+	// looking at the image — so the hint is pinned in both directions.
 
 	it('hints at missing alt text, and describes the field with it', async () => {
 		const state = setup();
 		const input = document.querySelector<HTMLInputElement>('input')!;
-		// The shipped `alt` is 'Before', so the hint is NOT shown.
+		// The shipped `alt` is 'Before', so the hint is ABSENT while alt is present.
 		expect(document.querySelector('.ed-form-hint')).toBeNull();
 		input.value = '   ';
 		input.dispatchEvent(new Event('input', { bubbles: true }));
 		await tick();
 		const hint = document.querySelector('.ed-form-hint');
 		expect(hint?.textContent).toContain('screen reader');
-		// And it is PROGRAMMATICALLY associated, not just visible: the copy says
-		// what to do, and a screen reader only hears it if `aria-describedby`
-		// names it. One attribute carrying BOTH the hint and any error id, which
-		// is the property that a second `aria-describedby` would silently break.
+		// And it is PROGRAMMATICALLY associated, not just visible: a screen reader
+		// only hears the hint if `aria-describedby` names it. ONE attribute
+		// carries BOTH the hint and any error id — a second `aria-describedby`
+		// would silently break that.
 		const describedBy = input.getAttribute('aria-describedby');
 		expect(describedBy).toBe(hint?.id);
 		expect(describedBy?.split(' ')).toContain(hint?.id);

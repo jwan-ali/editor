@@ -1,13 +1,9 @@
 // One home for the module's "run this at most once per frame" idiom.
 //
-// Eight sites need it — the toolbar refresh, the bubble refresh, the ctx
-// bubble's measure and viewport passes, `doc-listeners`' scroll/resize bundle,
-// the code-block language menu's reposition, `state/find.svelte.ts`'s match
-// scroll, and `mount-editor.ts`'s shared keystroke refresh — and they all want
-// the same three behaviors: collapse a burst of events into a single trailing
-// call, drop the pending frame on teardown, and refuse to schedule anything
-// after teardown. Hand-rolling that per site is how the `destroyed` latch and
-// the `pending` flag drift out of sync with the cancel.
+// Every site wants the same three behaviors: collapse a burst of events into a
+// single trailing call, drop the pending frame on teardown, and refuse to
+// schedule anything after teardown. Hand-rolling that per site is how the
+// `destroyed` latch and the `pending` flag drift out of sync with the cancel.
 //
 // The `cancel` vs `destroy` distinction is the part that bites: `destroy`
 // latches PERMANENTLY, so it belongs on a real teardown (a component's
@@ -21,14 +17,11 @@ type RafCoalescer = {
 	/**
 	 * Queue `fn` for the next frame, REPLACING whatever is already queued.
 	 *
-	 * The latest-wins counterpart to `schedule`, and it existed as a hand-written
-	 * `cancel(); schedule(fn);` pair at the one site that needs it — the find
-	 * bar's scroll-to-match, where a second call in the same frame must scroll to
-	 * the NEW match and `schedule` alone is a no-op while a frame is pending. The
-	 * pair is two statements with an ordering dependency between them, which is
-	 * the same thing `state/defer.ts`'s header calls "the same code written twice
-	 * in the same scope, so a fix to one is a silent miss on the other" — with the
-	 * copy being two lines of the same file rather than two call sites.
+	 * The latest-wins counterpart to `schedule`, for the site that needs it — the
+	 * find bar's scroll-to-match, where a second call in the same frame must
+	 * scroll to the NEW match and `schedule` alone is a no-op while a frame is
+	 * pending. The `cancel(); schedule(fn);` pair is two statements with an
+	 * ordering dependency between them, so the composition lives here once.
 	 */
 	reschedule: (fn: () => void) => void;
 	/** Drop the pending frame without tearing the coalescer down. */
@@ -57,16 +50,14 @@ export function createRafCoalescer(): RafCoalescer {
 	// mean for a global that can appear or disappear.
 	//
 	// BOTH halves are probed, and they have to agree: `schedule` gates on this,
-	// and `cancel` below must BOTH gate on `cancelAnimationFrame`. A host
-	// with `requestAnimationFrame` but no `cancelAnimationFrame` — exactly the
-	// partial-polyfill case these guards exist for — therefore queued a frame
-	// `cancel()` could not remove, then nulled `handle` anyway: `pending` reported
-	// false while a frame was live, the next `schedule()` passed the
-	// "already queued" guard and queued a SECOND one, and the module's headline
-	// invariant (collapse a burst into a single trailing call) was broken. A bare
-	// `cancel()` — `find`'s on bar close, where the bar can be reopened — also
-	// still let the stale callback reach `fn`, which is a document scroll a frame
-	// after the user closed the find bar.
+	// and `cancel` below must BOTH gate on `cancelAnimationFrame`. A host with
+	// `requestAnimationFrame` but no `cancelAnimationFrame` — the partial-polyfill
+	// case these guards exist for — would otherwise queue a frame `cancel()`
+	// could not remove while `pending` reported false, so the next `schedule()`
+	// queued a SECOND one and the module's headline invariant (collapse a burst
+	// into a single trailing call) was broken. A bare `cancel()` also lets the
+	// stale callback reach `fn`, which is a document scroll a frame after the
+	// user closed the find bar.
 	const rafAvailable = () =>
 		typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
 	// The clearing discipline, ONCE. `cancel` and `destroy` are the same three
@@ -81,15 +72,12 @@ export function createRafCoalescer(): RafCoalescer {
 		}
 		handle = undefined;
 	};
-	// ALSO hoisted, for the same reason `cancel` is, and for one more: it was a
-	// METHOD on the object literal below, so `reschedule` reached it as
-	// `this.schedule`. That is the fragile spelling — the returned type carries
-	// no `this` requirement, so `const { reschedule } = createRafCoalescer()`
-	// type-checks and then throws `TypeError: Cannot read properties of
-	// undefined (reading 'schedule')`. Nothing stopped that except the one
-	// current caller happening to write `coalescer.reschedule(...)`. `schedule`
-	// goes through `cancel`, so hoisting it changes no behaviour and the ORDER
-	// the pair has to be composed in stays visible at the composition site.
+	// ALSO hoisted, for the same reason `cancel` is: as a METHOD on the object
+	// literal below, `reschedule` would reach it as `this.schedule`, and the
+	// returned type carries no `this` requirement — so a destructured
+	// `reschedule` type-checks and then throws. `schedule` goes through
+	// `cancel`, so hoisting it changes no behaviour and the ORDER the pair has to
+	// be composed in stays visible at the composition site.
 	const schedule = (fn: () => void) => {
 		if (destroyed || handle !== undefined) return;
 		if (!rafAvailable()) {

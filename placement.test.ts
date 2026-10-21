@@ -527,9 +527,8 @@ describe('no raw colour literal copies a token it could read', () => {
 	 * `var()` keeps one owner per form — and the blanking has to count parens like
 	 * the fence does, because the popup's shadow fallback is a multi-line pair
 	 * whose first `rgb(...)` closes before the `var(` does. A non-greedy closer
-	 * stopped there and exposed the second shadow's channels as a bare literal,
-	 * which is how the first version of this fence reported thirteen offences
-	 * that were nine exemptions.
+	 * stops there and exposes the second shadow's channels as a bare literal, so
+	 * the count it reports is the count of the exemptions it failed to honour.
 	 *
 	 * Ranges are collected before anything is rewritten, because mutating the
 	 * string from inside its own `replace` callback puts the scanner and the
@@ -943,6 +942,12 @@ describe('rect midpoint arithmetic is reached through the shared helpers', () =>
 describe('every root box family is a border box, itself and its descendants', () => {
 	const ROOT = resolve(process.cwd(), 'src/lib/editor');
 	const TOKENS_SRC = readFileSync(`${ROOT}/tokens.css`, 'utf8');
+	// The same source with its comments removed. The rule's own docstring mentions
+	// the property by name, and a fence that reads the raw file can land inside
+	// that docstring — so the comments go BEFORE the index walk, not after the
+	// slice. Stripping afterwards is too late: the slice has already started
+	// inside the comment.
+	const TOKENS_CSS = TOKENS_SRC.replace(/\/\*[\s\S]*?\*\//g, '');
 
 	// The three families that need their OWN rule. `.sc-pop` is deliberately absent:
 	// it is a DESCENDANT of `.sc-portal`, so that family's descendant arm already
@@ -950,17 +955,21 @@ describe('every root box family is a border box, itself and its descendants', ()
 	// below asserts that relationship instead of restating it as a peer.
 	const ROOT_FAMILIES = ['.tiptap-wrap', '.sc-portal', '.code-lang-menu'];
 
-	// The selector list immediately preceding the rule that sets the property.
+	// The rule that sets the property: its selector list AND its declaration.
+	//
 	// `lastIndexOf` rather than `indexOf` because the rule's own docstring mentions
 	// the property by name — reading the first occurrence would fence a COMMENT,
-	// which is the mistake this file's other fences exist to avoid.
+	// which is the mistake this file's other fences exist to avoid. The comments
+	// are stripped before the walk for the same reason: a slice taken from the raw
+	// file starts inside the docstring, so the fence would read the prose.
 	function borderBoxRule(): string {
-		const at = TOKENS_SRC.lastIndexOf('box-sizing: border-box');
+		const at = TOKENS_CSS.lastIndexOf('box-sizing: border-box');
 		expect(at, 'tokens.css declares box-sizing: border-box').toBeGreaterThan(-1);
-		const open = TOKENS_SRC.lastIndexOf('{', at);
+		const open = TOKENS_CSS.lastIndexOf('{', at);
 		// Walk back to the `}` or `;` that ends the previous declaration.
-		const start = Math.max(TOKENS_SRC.lastIndexOf('}', open), TOKENS_SRC.lastIndexOf(';', open));
-		return TOKENS_SRC.slice(start + 1, open).replace(/\/\*[\s\S]*?\*\//g, '');
+		const start = Math.max(TOKENS_CSS.lastIndexOf('}', open), TOKENS_CSS.lastIndexOf(';', open));
+		const end = TOKENS_CSS.indexOf('}', open);
+		return TOKENS_CSS.slice(start + 1, end);
 	}
 
 	it('declares box-sizing: border-box for every root family', () => {

@@ -123,12 +123,10 @@ describe('panel state', () => {
 
 	it('panelKeys: roves among the LINK panel’s own controls', () => {
 		// The `link` and `find` panels carry no `.ed-item` / `.ed-sw` / `.ed-clear`
-		// at all — their controls are `.ed-btn` / `.ed-in` / `.ed-ftgl`. The
-		// roving selector listed only the first two families, so `roveFocus`
-		// matched zero items while `handleMenuKeys` still preventDefault'ed and
-		// reported the key handled: ArrowDown on the link form's Apply button
-		// moved nothing and ate the keystroke. Every arrow key in two of the six
-		// panels was a dead key.
+		// at all — their controls are `.ed-btn` / `.ed-in` / `.ed-ftgl`. A roving
+		// selector that listed only the first two families matched zero items while
+		// `handleMenuKeys` still preventDefault'ed and reported the key handled, so
+		// every arrow key in two of the six panels was a dead key.
 		const p = makePanel();
 		const trg = document.createElement('button');
 		p.toggleMenu('link', trg);
@@ -175,11 +173,10 @@ describe('panel state', () => {
 	});
 
 	it('panelKeys: Tab from an INPUT inside the panel DISMISSES it', () => {
-		// The same guard, the same defect: `isTypingTarget` sat above the dismissal
-		// handling, so tabbing out of the panel-slot LINK form (URL / display text)
-		// left focus somewhere unknown with the panel still open. Escape never had
-		// this problem because it is handled above the guard explicitly; Tab was
-		// left to the generic path and so was swallowed with the arrows.
+		// Tab from an INPUT inside the panel DISMISSES it: `isTypingTarget` must
+		// not sit above the dismissal handling, or tabbing out of the panel-slot
+		// LINK form (URL / display text) leaves focus somewhere unknown with the
+		// panel still open.
 		const p = makePanel();
 		const trg = document.createElement('button');
 		p.toggleMenu('color', trg);
@@ -356,12 +353,10 @@ describe('panel state', () => {
 	});
 
 	it('isPaletteMenu agrees with PALETTE_IDS, and MenuId with both', () => {
-		// The invariant the derived union exists to hold. `isPaletteMenu` used
-		// to be a hand-written body spelling four ids while `PaletteId` was an
-		// `Extract` that SILENTLY excluded a new one — so a fifth palette
-		// compiled (once `PANEL_ALIGN` was fixed), never rendered, and failed no
-		// test. Asserting the predicate against the tuple is the cheap half;
-		// the compiler enforces the other half via the derived `MenuId`.
+		// The invariant the derived union exists to hold: `isPaletteMenu` must
+		// agree with `PALETTE_IDS`, or a new palette compiles, never renders, and
+		// fails no test. Asserting the predicate against the tuple is the cheap
+		// half; the compiler enforces the other half via the derived `MenuId`.
 		for (const id of PALETTE_IDS) expect(isPaletteMenu(id), id).toBe(true);
 		for (const id of NON_PALETTE_MENU_IDS) expect(isPaletteMenu(id), id).toBe(false);
 		expect(isPaletteMenu(null)).toBe(false);
@@ -406,15 +401,11 @@ describe('panel state', () => {
 			expect(panel.getTrigger('find')).toBe(null);
 			// …and a DESTROYED state refuses to be re-opened at all. Without a
 			// teardown flag `openMenu` is plain state that opens regardless, so a
-			// rewiring host calling `destroy()`
-			// and then driving a trigger can repopulate `openMenu`,
-			// `openTriggerEl` and `openPanelEl` — with `openHooks`/`closeHooks`
-			// now empty, so find's `afterClosed`, the bubble's link-form reset
-			// and the host's mirror all stopped firing SILENTLY, and a real
-			// `HTMLDivElement` was retained by a torn-down store. Every sibling
-			// store in this family latches (`toolbar.svelte.ts:277`,
-			// `context-menu.svelte.ts:275`, `upload.svelte.ts:79`,
-			// `tooltip.svelte.ts:40`, `hover.ts:63`); this one did not.
+			// rewiring host calling `destroy()` and then driving a trigger can
+			// repopulate the slot fields — with the hook registries empty, so
+			// find's `afterClosed`, the bubble's link-form reset and the host's
+			// mirror all stop firing SILENTLY, and a real `HTMLDivElement` is
+			// retained by a torn-down store.
 			panel.toggleMenu('find', trigger);
 			expect(panel.openMenu, 'a destroyed slot stays shut').toBe(null);
 			panel.openMenuForced('color', trigger);
@@ -440,14 +431,13 @@ describe('panel state', () => {
 			el.remove();
 		});
 
-		// The regression, and the reason `destroy()` routes through `closeMenu()`
-		// rather than resetting the three fields itself. Emptying
-		// `closeHooks` FIRST and then nulling the fields by hand skips the close
-		// choreography entirely — and the shipped path is safe only because
-		// `state/shell.svelte.ts` happens to call `closeMenu()` before `destroy()`,
-		// an ordering enforced by prose across two files. `createPanelState` is on
-		// `internals`, so a rewiring host calling the documented teardown verb got
-		// no `onClose` at all: nothing threw and nothing failed.
+		// The reason `destroy()` routes through `closeMenu()` rather than resetting
+		// the three fields itself: emptying `closeHooks` FIRST and then nulling the
+		// fields by hand skips the close choreography entirely, and the shipped path
+		// is safe only because `state/shell.svelte.ts` happens to call `closeMenu()`
+		// before `destroy()` — an ordering enforced by prose across two files.
+		// `createPanelState` is on `internals`, so a rewiring host got no `onClose`
+		// at all: nothing threw and nothing failed.
 		it('fires the close choreography for a slot it is tearing down open', () => {
 			const panel = createPanelState({ getReadonly: () => false });
 			let closed: string | null = null;
@@ -494,14 +484,10 @@ describe('panel state', () => {
 /**
  * The panel's roving selector is COMPOSED from `roving.ts`'s, not re-spelled.
  *
- * `PANEL_ROVE_SELECTOR` hand-copied `ROVE_BUTTON_SELECTOR`'s two tokens while
- * its own docstring cited that constant as the source of them. They agreed, so
- * nothing failed — and the failure mode on a future divergence is the silent
- * one this module keeps hitting: the panel's arrow keys keep a token set that
- * no longer exists,
- * `handleMenuKeys` preventDefaults and reports the key handled, and focus does
- * not move. That is precisely the defect widening this list originally repaired
- * (every arrow key in the `link` and `find` panels was a dead key).
+ * Hand-copying the tokens while citing the shared constant as their source is
+ * the silent failure mode this module keeps hitting: the panel's arrow keys
+ * keep a token set that no longer exists, `handleMenuKeys` preventDefaults and
+ * reports the key handled, and focus does not move.
  */
 describe('PANEL_ROVE_SELECTOR stays composed from ROVE_BUTTON_SELECTOR', () => {
 	it('includes every token of the shared selector', () => {
@@ -525,21 +511,12 @@ describe('PANEL_ROVE_SELECTOR stays composed from ROVE_BUTTON_SELECTOR', () => {
 });
 
 describe('setPanelHooks owns its disposers', () => {
-	// The claim `state/shell.svelte.ts` cannot keep: "a
-	// registration that forgets its disposer fails loudly" is false when the
-	// disposer is an anonymous arrow — dropping it on the floor then fails
-	// SILENTLY, and the next registration that forgets is exactly
-	// that. The shell held five by name, which is the enumeration the panel now
-	// does itself.
+	// The claim `state/shell.svelte.ts` cannot keep: "a registration that forgets
+	// its disposer fails loudly" is false when the disposer is an anonymous arrow —
+	// dropping it on the floor then fails SILENTLY.
 	it('teardown releases a registration whose disposer was never kept', () => {
-		// The claim `state/shell.svelte.ts` made and could not keep: "a
-		// registration that forgets its disposer fails loudly". It does not, and
-		// the disposer is an anonymous arrow — but the hooks ARE still released,
-		// because `destroy()` empties both registries directly. That was verified
-		// by mutation: an intermediate version of this change had the panel own a
-		// `disposers` array so a forgotten disposer "could not leak", and
-		// removing the drain passed everything, because the registry clear already
-		// covered it. So this test pins what is actually true rather than what a
+		// The hooks ARE still released, because `destroy()` empties both registries
+		// directly — so this test pins what is actually true rather than what a
 		// second mechanism would also have satisfied.
 		const panel = makePanel();
 		const onOpen = vi.fn();

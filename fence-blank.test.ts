@@ -13,10 +13,9 @@ import {
 	MODULE_WALKER_USERS
 } from './fence-blank';
 
-// This helper exists because the fences' comment blanker was silently eating
-// code, and a reader that stops reading does not announce itself. So the reader
-// gets tested on its inputs instead: each case below is an input that broke one
-// of the three implementations the blanker went through.
+// The fences' comment blanker was silently eating code, and a reader that stops
+// reading does not announce itself. So the reader gets tested on its inputs
+// instead: each case below is an input that broke one of the implementations.
 describe('blankComments', () => {
 	it('blanks a JSDoc block without shifting line numbers', () => {
 		// The blanking must preserve NEWLINES, not just length. `' '.repeat(n)` is
@@ -52,11 +51,11 @@ describe('blankComments', () => {
 	});
 
 	it('does NOT let a string literal containing an opener swallow the file', () => {
-		// THE regression. `upload.ts:143` is `accept = 'image/*',` — and the naive
+		// THE regression. `upload.ts` has `accept = 'image/*',` — and the naive
 		// pattern reads that quote's slash-star as a comment opener, pairs it with
 		// the next real closer, and blanks the ~275 lines between. A string literal
 		// has a quote before the opener on the same line, which the line-leading
-		// constraint rejects, so the opener never becomes a comment.
+		// constraint rejects.
 		const source = [
 			"const accept = 'image/*';",
 			'/**',
@@ -121,9 +120,9 @@ describe('blockCommentCountsBalance', () => {
 // The walker went in for the same reason the blanker did: five fences had five
 // private `walk` closures and three of them were the SAME closure with a
 // different `server/` answer, so "which files does this fence read" was a
-// property of whichever file you were in. The reader's own cases are below; the
-// registry's are here, because a registry nothing checks is a list, and a list
-// is exactly what cannot see its own fourth entry.
+// property of whichever file you were in. The registry's cases are here,
+// because a registry nothing checks is a list, and a list is exactly what
+// cannot see its own fourth entry.
 describe('the module walker', () => {
 	const ROOT = resolve(process.cwd(), 'src/lib/editor');
 
@@ -145,10 +144,10 @@ describe('the module walker', () => {
 	});
 
 	it('excludes `server/` by default and includes it on request', () => {
-		// The policy itself, on the two halves. It was three answers across five
-		// fences, and the default was whichever the file being edited happened to
-		// have — so adding a fence meant re-deciding a question with no record of
-		// the previous decision.
+		// The policy itself, on the two halves: it was three answers across five
+		// fences, and the default was whichever file was being edited — so adding a
+		// fence meant re-deciding a question with no record of the previous
+		// decision.
 		expect(moduleSources('.ts').some((f) => f.rel.startsWith('server/'))).toBe(false);
 		const withServer = moduleSources('.ts', { includeServer: true });
 		expect(withServer.some((f) => f.rel.startsWith('server/'))).toBe(true);
@@ -166,7 +165,7 @@ describe('the module walker', () => {
 	it('accepts one extension or several, with or without the dot', () => {
 		// Every call site spelled it `.ts` with the dot, and a caller who wrote
 		// `'ts'` would have got a silent empty list — a fence that passes by
-		// reading nothing, which is the failure mode this whole file exists for.
+		// reading nothing.
 		expect(moduleSources('ts')).toHaveLength(moduleSources('.ts').length);
 		const both = moduleSources(['.css', '.svelte']);
 		expect(both.some((f) => f.rel.endsWith('.css'))).toBe(true);
@@ -175,16 +174,14 @@ describe('the module walker', () => {
 	});
 
 	it('names every fence that uses it, and nothing that does not', () => {
-		// The registry is the record the walkers need, so it is checked in
-		// both directions: a listed caller that stopped walking is a stale claim,
-		// and — the half that matters — an UNLISTED caller is a fence whose
-		// `server/` policy nobody knows. The list is derived from the tree and
-		// diffed, for the reason `surface.test.ts` gives for deriving the
-		// `internals` barrel: an enumerated list cannot see an omission.
+		// The registry is the record the walkers need, so it is checked in both
+		// directions: a listed caller that stopped walking is a stale claim, and —
+		// the half that matters — an UNLISTED caller is a fence whose `server/`
+		// policy nobody knows. The list is derived from the tree and diffed,
+		// because an enumerated list cannot see an omission.
 		//
-		// This file is excluded from the derivation because it is the registry's
-		// OWN test rather than a fence — it calls the walker to test the walker,
-		// and its "policy" is deliberately both answers (it asserts each). Naming
+		// This file is excluded from the derivation because it is the registry's OWN
+		// test rather than a fence — it calls the walker to test the walker. Naming
 		// the exclusion is the point: an unnamed one would be a hole.
 		const SELF = 'fence-blank.test.ts';
 		const allTestFiles = (dir: string, out: string[] = []): string[] => {

@@ -1,40 +1,31 @@
 /**
  * The media-query blocks in the module's stylesheets, as TEXTUAL fences.
  *
- * jsdom does not evaluate media queries, so these cannot be behavioural tests —
- * and pretending otherwise would be worse than not testing. What they do instead
- * is make the rules' EXISTENCE and their selector lists reviewable, so the
- * contracts docs/editor.md states as fact cannot silently evaporate:
+ * jsdom evaluates no media queries, so these cannot be behavioural tests. What
+ * they do instead is make the rules' EXISTENCE and their selector lists
+ * reviewable, so the contracts the module's docs state as fact cannot silently
+ * evaporate. See docs/details/editor-testing.md and
+ * docs/details/editor-placement.md § "Media queries are fenced textually".
+ *
+ * The four blocks pinned here:
  *
  *   - `forced-colors` covers the swatches, cells, find decorations, the tooltip
- *     and the panels. The doc records that without the swatch block "14
- *     overlapping swatches collapsed into one blob and a core feature became
- *     unusable" — a real regression, found by reading CSS, that no test could
- *     have caught.
+ *     and the panels. Without the swatch block "14 overlapping swatches
+ *     collapsed into one blob and a core feature became unusable" — a real
+ *     regression, found by reading CSS, that no test could have caught.
  *   - `@media print` hides every piece of editor chrome, so only the document
  *     prints.
  *   - `@media (pointer: coarse)` enlarges the touch targets.
- *   - `@media (max-width: 720px)` in `editor-chrome.css` wraps the toolbar.
+ *   - `@media (max-width: 720px)` in `editor-chrome.css` wraps the toolbar, and
+ *     every selector in it must stay scoped to `.tiptap-wrap`: an unscoped rule
+ *     there stripped the group separators from all three on every phone, and
+ *     `ContextBubble`, `TableHandles` and `FindPanel` all render `.ed-sep`.
  *
- * That last one is why this file reads `editor-chrome.css` and not only
- * `editor-floating.css`. A fence that names itself "the CSS media queries"
- * while opening one of the four stylesheets is a fence covering the majority of
- * the sources and calling itself covered — this module's most repeated fence
- * defect, and the shape `placement.test.ts` had before it asserted which
- * extensions it
- * reads. The 720px block is the one whose own comment records a shipped
- * regression: "An unscoped rule here stripped the group separators from all
- * three on every phone." `ContextBubble`, `TableHandles` and `FindPanel` all
- * render `.ed-sep`, so an unscoped edit to that block reaches three surfaces
- * that never wrap.
- *
- * The `z-index` scale and the token rules these depend on are already pinned
- * elsewhere (`state/table-grid.test.ts` for `--ed-tgrid-size`,
- * `placement.test.ts` for `--ed-viewport-margin`, and this file's sibling
- * `a11y.test.ts` for the `is-on` rules).
- *
- * If one of these fails, the right response is to restore the rule — not to
- * delete the test. That is the whole point of writing it down.
+ * That last block is why this file reads `editor-chrome.css` and not only
+ * `editor-floating.css`. The `z-index` scale and the token rules these depend
+ * on are pinned elsewhere (`state/table-grid.test.ts` for `--ed-tgrid-size`,
+ * `placement.test.ts` for `--ed-viewport-margin`, `a11y.test.ts` for the
+ * `is-on` rules).
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -70,13 +61,11 @@ function mediaBlock(query: string, source: string = FLOATING): string {
 /**
  * The body of the first `@supports <condition> { … }` block, brace-matched.
  *
- * Comments blanked before the lookup, and that is a fix rather than hygiene.
- * `tokens.css`'s `--ed-clamp` note quotes BOTH conditions in prose — including
- * the exact string `@supports (height: 1dvh)` — several hundred characters
- * above the block it names. A plain `indexOf` found the PROSE, brace-matched
- * from inside a comment, and returned a block containing no declarations at
- * all: the fence then reported the height token as ungated while the file under
- * it gated it correctly. The reader was the defect, and it was silent.
+ * Comments are blanked before the lookup: `tokens.css`'s `--ed-clamp` note
+ * quotes BOTH conditions in prose, so a plain `indexOf` finds the PROSE, braces
+ * from inside a comment, and returns a block containing no declarations. The
+ * reader is part of the fence — see docs/details/editor-testing.md § "A fence's
+ * READER is a fence".
  */
 function supportsBlockAt(src: string, query: string): string {
 	const blanked = blankComments(src);
@@ -98,11 +87,10 @@ function heightSupportsBlock(src: string): string {
 /**
  * Blank every comment, preserving length and line count.
  *
- * Source walkers in this module are only as good as their reader, and the
- * failure is silent in the dangerous direction: a comment that quotes the
- * construct under fence (`dvh`, `@media print`, a bare line number) reads as a
- * violation. Brace/asterisk matched rather than lazy-regexed, because a string
- * literal containing `/*` silently truncates a lazy reader.
+ * A comment that quotes the construct under fence (`dvh`, `@media print`) reads
+ * as a violation, so the failure is silent in the dangerous direction. Brace and
+ * asterisk matched rather than lazy-regexed, because a string literal
+ * containing `/*` silently truncates a lazy reader.
  */
 function blankComments(src: string): string {
 	return src.replace(/\/\*[\s\S]*?\*\//g, (whole) => whole.replace(/[^\n]/g, ' '));
@@ -111,14 +99,10 @@ function blankComments(src: string): string {
 /**
  * Every component `<style>` block in the module, as `[file, css]`.
  *
- * The reason this file could not see the slash popup's hand-written viewport
- * clamp — or its dead `@media (pointer: coarse)` override — is that it read
- * four MODULE stylesheets, and a Svelte-scoped sheet is outside all of them.
- * A stylesheet reader that stops at the module root reads most of the CSS and
- * calls itself covered.
- *
- * Derived from the directory rather than from a name list, so a new component
- * that opens a `<style>` block is covered for free.
+ * A Svelte-scoped sheet is outside the four MODULE stylesheets, so a reader
+ * that stops at the module root reads most of the CSS and calls itself
+ * covered. Derived from the directory rather than from a name list, so a new
+ * component that opens a `<style>` block is covered for free.
  */
 function componentStyleBlocks(): [string, string][] {
 	const out: [string, string][] = [];
@@ -153,8 +137,7 @@ function escapeRe(value: string): string {
  *
  * Brace-matched on the parenthesis, because the fallback value this has to
  * survive is itself `calc(100vw - (var(--ed-viewport-margin, 8px) * 2))` — a
- * lazy `[^)]*` would stop at the inner `)` of that nested `var()` and leave
- * the rest of the literal in front of the scanner.
+ * lazy `[^)]*` would stop at the inner `)` of that nested `var()`.
  */
 function withoutVarFallbacks(src: string): string {
 	const out = src.split('');
@@ -180,11 +163,10 @@ function withoutVarFallbacks(src: string): string {
 }
 
 describe('the fence reads every stylesheet, not one', () => {
-	// The discipline `placement.test.ts` applies to its own extension glob, and
-	// the reason this file exists at all. Without it, adding a stylesheet or
-	// dropping one narrows the fence silently: nothing fails, and the header goes
-	// on claiming coverage the reader does not have.
-	const dir = readFileSync;
+	// Adding or dropping a stylesheet must narrow the fence loudly: nothing
+	// fails otherwise, and the header goes on claiming coverage the reader does
+	// not have. See docs/details/editor-testing.md § "The obligation on every
+	// fence".
 	it('names every stylesheet in the module', () => {
 		expect(Object.keys(STYLESHEETS).sort()).toEqual([
 			'editor-chrome.css',
@@ -194,8 +176,23 @@ describe('the fence reads every stylesheet, not one', () => {
 		]);
 		for (const [name, source] of Object.entries(STYLESHEETS)) {
 			expect(source.length, `${name} was not read`).toBeGreaterThan(0);
-			expect(dir, 'the assertion above reads the map, not a re-read').toBeDefined();
+			// The map holds the file it NAMES: a fresh read of that path is
+			// byte-identical to the map's value. This is the assertion the old
+			// `expect(dir).toBeDefined()` was reaching for and could not make —
+			// `readFileSync` is ALWAYS defined, so that check could never fail.
+			//
+			// It fails when the map is STALE (an entry read before the file
+			// changed) and when an entry was read from the WRONG file.
+			expect(source, `${name} is the file it names`).toBe(
+				readFileSync(resolve(EDITOR_DIR, name), 'utf8')
+			);
 		}
+		// …and the four entries are DISTINCT: a map holding one file four times
+		// would satisfy every per-entry check above while the fence read ONE
+		// stylesheet and called it four.
+		expect(new Set(Object.values(STYLESHEETS)).size, 'the map holds four different sources').toBe(
+			Object.keys(STYLESHEETS).length
+		);
 	});
 
 	it('finds every media query in every one of them', () => {
@@ -214,8 +211,8 @@ describe('the fence reads every stylesheet, not one', () => {
 				seen.push(`${name}: ${m[1].trim()}`);
 			}
 		}
-		// Snapshot of the module's media queries. A new one is a legitimate
-		// failure: add it here, and add the rule it is for, or delete the query.
+		// A new media query is a legitimate failure: add it here, and add the
+		// rule it is for, or delete the query.
 		expect(seen.sort()).toEqual([
 			'editor-chrome.css: (max-width: 720px)',
 			'editor-floating.css: (forced-colors: active)',
@@ -236,13 +233,14 @@ describe('the toolbar wrap in editor-chrome.css', () => {
 		// `ContextBubble` (the danger group AND the whole table section),
 		// `TableHandles` and `FindPanel` all render separators, and none of them
 		// wrap. An unscoped rule here stripped the group separators from all three
-		// on every phone — a shipped regression, recorded in the block's own
-		// comment, and the reason this block needed a fence at all.
+		// on every phone.
 		expect(block).not.toBe('');
 		expect(block).toContain('.tiptap-wrap .ed-tb');
-		// Every selector in the block carries the scope. Read the selectors rather
-		// than a substring, so a second unscoped rule in the same block is caught
-		// rather than hidden behind the one that happens to be scoped.
+		// Every selector in the block carries the scope. Read the selectors
+		// rather than a substring, so a second unscoped rule in the same block is
+		// caught rather than hidden behind the one that happens to be scoped —
+		// see docs/details/editor-testing.md § "A substring test is not a selector
+		// test".
 		const selectors = block
 			.replace(/\{[^{}]*\}/g, '')
 			.split(',')
@@ -259,23 +257,15 @@ describe('the toolbar wrap in editor-chrome.css', () => {
  * The one STICKY chrome row starts where the host's chrome ends, and this is the
  * fence for it.
  *
- * `.ed-tb` (the edit-mode toolbar) is the module's only sticky row. It USED to
- * have a twin — `.ed-viewbar`, the readonly view page's own affordance row — and
- * the fence for that pair caught a real, shipped failure: `.ed-viewbar` said
- * `top: 0` while the comment above it claimed "sits at the same sticky offset as
- * the edit-mode toolbar", so on `kb/[slug]/+page.svelte` (which passes
- * `headerHeight={56}` under a `sticky top-0 z-50` NavHeader) the row stuck to the
- * viewport top and slid UNDER the header as the reader scrolled — the one
- * affordance the view page had, disappearing behind the chrome above it.
- *
- * The twin is gone (the view page's export control belongs to the HOST's chrome,
- * which already owns one), so the pair has collapsed to a single row — but the
- * defect class did not go with it: a bare `0` here is the same bug waiting for
- * the next sticky surface, and the toolbar is still shipped and still sticky.
+ * `.ed-tb` (the edit-mode toolbar) is the module's only sticky row, so it is
+ * the only surface a bare `top: 0` can hide under a host's chrome: on the
+ * readonly view page the row stuck to the viewport top and slid UNDER the
+ * header the reader was scrolling past.
  *
  * Derived rather than pinned to a literal, because the invariant is "the header
  * token", not "the value `var(--ed-header-h, 0px)`" — a host that stacks three
- * bars still wants the row to start below all of them.
+ * bars still wants the row to start below all of them. See
+ * docs/details/editor-styling.md § "`.ed-tb` is the module's only sticky row".
  */
 describe('the sticky chrome row starts below the host chrome', () => {
 	function stickyTop(selector: string): string | null {
@@ -288,16 +278,15 @@ describe('the sticky chrome row starts below the host chrome', () => {
 	it('reads --ed-header-h rather than a bare 0', () => {
 		const toolbar = stickyTop('ed-tb');
 		expect(toolbar).not.toBeNull();
-		// The `0px` FALLBACK is only the portable default: `--ed-header-h` is set by
-		// `Editor.svelte` from its `headerHeight` prop. Asserting the token is
+		// The `0px` FALLBACK is only the portable default: `--ed-header-h` is set
+		// by `Editor.svelte` from its `headerHeight` prop. Asserting the token is
 		// present is asserting the host still owns the number.
 		expect(toolbar).toMatch(/var\(--ed-header-h,\s*0px\)/);
 	});
 
 	it('is the ONLY sticky row, so the pair invariant cannot rot back in', () => {
 		// A second sticky surface is a legitimate addition — but it inherits this
-		// obligation, and the way it used to be missed was a sibling rule disagreeing
-		// with its own comment. Naming the count makes the next one a deliberate edit.
+		// obligation. Naming the count makes the next one a deliberate edit.
 		const css = readFileSync(resolve(process.cwd(), 'src/lib/editor/editor-chrome.css'), 'utf8');
 		const sticky = [...css.matchAll(/\.([\w-]+)\s*\{[^}]*position:\s*sticky/g)].map((m) => m[1]);
 		expect([...new Set(sticky)]).toEqual(['ed-tb']);
@@ -308,7 +297,6 @@ describe('forced-colors', () => {
 	const block = mediaBlock('(forced-colors: active)');
 
 	it('exists at all', () => {
-		// The whole block is the fix for a real, shipped failure (see the header).
 		expect(block).not.toBe('');
 	});
 
@@ -351,19 +339,15 @@ describe('forced-colors', () => {
 
 	it('covers the slash popup, the one portalled family that had nothing', () => {
 		// `.sc-*` is named as a genuinely portalled family by the block's own
-		// header, and `.code-lang-opt` — the other one — appears in both the
-		// hover and the is-on groups. The popup appeared in NEITHER, and not in
-		// the coarse-pointer block either, because it carries its own scoped
-		// `(pointer: coarse)` sheet in `SlashCommandList.svelte` that this
-		// reader does not open. So under HCM its selected row (`.is-on`) lost
-		// both halves of its background+color accent and became identical to
-		// every unselected row — the same failure the `.ed-clear` comment in
-		// the block describes, and for the same reason no fence saw it.
+		// header, and the popup carries its own scoped `(pointer: coarse)` sheet
+		// in `SlashCommandList.svelte` that this reader does not open. Under HCM
+		// its selected row (`.is-on`) lost both halves of its background+color
+		// accent and became identical to every unselected row.
 		//
-		// `.sc-pop` is the surface flatten (shadow + border), `.sc-item` the
-		// row states, and both the hover and focus halves of a row are named
-		// because the module's own `a11y.test.ts` `is-on` derivation cannot
-		// reach a class emitted from a `.svelte` scoped sheet.
+		// `.sc-pop` is the surface flatten (shadow + border), `.sc-item` the row
+		// states, and both the hover and focus halves of a row are named because
+		// the module's own `a11y.test.ts` `is-on` derivation cannot reach a class
+		// emitted from a `.svelte` scoped sheet.
 		for (const selector of [
 			'.sc-pop',
 			'.sc-item:hover',
@@ -375,31 +359,19 @@ describe('forced-colors', () => {
 	});
 
 	it('carries a focus-visible rule, which the block comment claims and the block did not have', () => {
-		// The block's comment read "`.is-on` and `:focus-visible` were covered
-		// above" and no `:focus-visible` selector existed anywhere in it. A
-		// comment that describes a rule the file does not contain is the exact
-		// shape this module treats as the defect, so the rule is here now and
-		// the claim can be checked.
+		// A comment that describes a rule the file does not contain is the exact
+		// shape this module treats as the defect, so the rule is here now and the
+		// claim can be checked.
 		expect(block).toMatch(/:focus-visible/);
 	});
 
 	it('covers every ON-state toggle the stylesheets paint, not a hand-listed subset', () => {
-		// The block's `is-on` group named five of the module's ON-state toggles,
-		// and the sixth — `button.ed-btn--ghost` — was missing. The group's own
-		// comment describes the failure it prevents ("the screen reader still
-		// said 'checked'"), and the omission is exactly the failure: the ghost
-		// variant's ON state is `background` + `color`, both forced, so it
-		// collapsed into the OFF state while `aria-expanded` still said the
-		// control was open.
-		//
 		// **Derived from the STYLESHEETS, not the markup.** The markup route
-		// cannot see this one: the ghost variant's class reaches the button
-		// through a local `const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost'`
-		// in `FindPanel.svelte`, and `a11y.test.ts`'s own toggle-class
-		// derivation reads a button's STATIC `class` plus the classes a shared
-		// component's `class` PROP carries — so a local constant falls out of
-		// both. A derivation that cannot see the class is not a derivation of
-		// "the classes that need covering".
+		// cannot see the ghost variant: its class reaches the button through a
+		// local `const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost'` in
+		// `FindPanel.svelte`, and `a11y.test.ts`'s toggle-class derivation reads
+		// a button's STATIC `class` plus the classes a shared component's `class`
+		// PROP carries — so a local constant falls out of both.
 		//
 		// The CSS route sees it directly: a rule that paints a FORCED property
 		// (`background` / `color`) on an `.is-on` state is a state that HCM
@@ -448,14 +420,14 @@ describe('forced-colors', () => {
 	});
 
 	it('reaches the TipWrap PROXY, which is what a DISABLED control exposes', () => {
-		// The proxy is `<span role="button" tabindex={disabled ? 0 : undefined}>`
-		// (`components/TipWrap.svelte:98`), so it is matched by no element-shaped
-		// subject — not `button:focus-visible`, not the light-mode ring's list in
-		// `editor-chrome.css` (`button, input, a` — the document surface paints no ring).
-		// It kept its own rule there, whose `--ed-ring-outline` resolves to
-		// `CanvasText` under HCM: the ring painted, but not through `Highlight`,
-		// which is the system colour this block's own comment says HCM focus
-		// indication is built around.
+		// The proxy is the `<span class="ed-tbc" role="button" tabindex={disabled
+		// ? 0 : undefined}>` in `components/TipWrap.svelte`, so it is matched by
+		// no element-shaped subject — not `button:focus-visible`, not the
+		// light-mode ring's list in `editor-chrome.css` (`button, input, a` — the
+		// document surface paints no ring). It kept its own rule there, whose
+		// `--ed-ring-outline` resolves to `CanvasText` under HCM: the ring painted,
+		// but not through `Highlight`, which is the system colour this block's
+		// own comment says HCM focus indication is built around.
 		//
 		// The population is the reason it matters: `tabindex="0"` exists on the
 		// proxy ONLY in the disabled state, so this is the focus ring for the
@@ -469,8 +441,7 @@ describe('forced-colors', () => {
 		// forced-colors forces `background-color` to `Canvas` for both, and the
 		// block had no `.ed-imgbar*` selector at all — so the 4rem x 0.5rem bar was
 		// a Canvas-on-Canvas rectangle: no visual progress for an in-flight image
-		// upload. Same defect class the block records for `.ed-clear` and
-		// `.sc-item.is-on`, applied to the one INFORMATIONAL fill in the module.
+		// upload.
 		//
 		// `role="progressbar"` keeps the value available to AT, so this is a
 		// visual-only loss — and it is the upload's only visual indication.
@@ -485,22 +456,15 @@ describe('forced-colors', () => {
 		// rule, and the only place both blocks write the SAME property. Its dark
 		// subject is (0,3,0) against this block's (0,2,0), and WebLARS puts `.dark`
 		// on `<html>` independently of the OS HCM setting — so under forced colors
-		// AND a dark theme the dark rule won outright and the band preview's outline
-		// became a 1px `color-mix()` that HCM rewrites to `CanvasText`.
-		//
-		// Every other pair in the block either beats its base on specificity or
-		// targets a property the dark block does not touch, which is what made this
-		// one easy to miss. The fence reads the RULE rather than the intent: it
-		// requires the dark subject to be present in the forced-colors block, which
-		// is the shape that survives a rename of the base selector.
+		// AND a dark theme the dark rule won outright and the band preview's
+		// outline became a 1px `color-mix()` that HCM rewrites to `CanvasText`.
 		//
 		// COMMENTS ARE BLANKED FIRST, and that is not belt-and-braces — it is the
-		// only reason this assertion is worth anything. The rule's own comment quotes
-		// the selector it is describing (wrapped across two lines, which `\s*`
-		// spans), so a fence reading the raw block matched its own prose and passed
-		// with the rule deleted. This module has been bitten by the same class three
-		// times — `editor-audit-lessons.md` records six source-walking fences blanking
-		// comments with a naive slash-star pair — so the reader is part of the fence.
+		// only reason this assertion is worth anything. The rule's own comment
+		// quotes the selector it is describing (wrapped across two lines, which
+		// `\s*` spans), so a fence reading the raw block matched its own prose and
+		// passed with the rule deleted. See docs/details/editor-testing.md § "A
+		// fence's READER is a fence".
 		const code = block.replace(/\/\*[\s\S]*?\*\//g, '');
 		const previewRule =
 			/:is\(\.dark[^)]*\)\s*\.tiptap-wrap\s*\.tbl-preview[\s\S]*?outline:\s*2px solid Highlight/.test(
@@ -516,8 +480,8 @@ describe('print', () => {
 	/** The selectors the `display: none !important` rule is written with,
 	 * comments and whitespace stripped. Read from the CSS rather than asserted
 	 * one way, because the fence that only checks CSS ⊇ list lets BOTH sides
-	 * omit the same selector and pass — which is exactly how `.ed-scrollmore`
-	 * shipped printing "More below" across the last line of every document. The
+	 * omit the same selector and pass — which is how `.ed-scrollmore` shipped
+	 * printing "More below" across the last line of every document. The
 	 * comparison below is set EQUALITY, so the list and the stylesheet have to
 	 * agree about what chrome is. */
 	function hiddenSelectors(): string[] {
@@ -542,10 +506,10 @@ describe('print', () => {
 	it('hides every floating surface and control, not just some', () => {
 		// The contract is "only the document prints", so the list IS the
 		// assertion — and it is compared for EQUALITY against the selectors the
-		// rule actually names, because the containment direction this used to
-		// assert could not see a selector missing from BOTH. That gap shipped:
-		// `.ed-scrollmore` was in neither list, so an `absolute; bottom: 0`
-		// gradient and the words "More below" printed over the document.
+		// rule actually names, because the containment direction cannot see a
+		// selector missing from BOTH. That gap shipped: `.ed-scrollmore` was in
+		// neither list, so an `absolute; bottom: 0` gradient and the words "More
+		// below" printed over the document.
 		//
 		// The body-portalled families (`.sc-pop`, `.sc-portal`) live outside
 		// `.tiptap-wrap` and so cannot be reached by a wrap-scoped rule, and
@@ -557,21 +521,15 @@ describe('print', () => {
 			'.ed-bubble',
 			// `.tbl-bubble` is deliberately absent: every `.tbl-bubble` also
 			// carries `.ed-bubble`, which is in the list, so the entry could never
-			// have matched anything `.ed-bubble` does not. Asserted by the
-			// equality below so a re-add is a deliberate edit.
+			// have matched anything `.ed-bubble` does not.
 			'.ed-panel',
 			'.ed-tip',
 			'.sc-pop',
 			'.sc-pop-wrap',
 			'.sc-portal',
-			// `.code-lang-menu` is deliberately absent too, for the same reason
-			// and with the same reasoning: the code-language menu is portalled
-			// (`code-block-highlight.ts` sets `el.className = 'ed-panel
-			// ed-panel--menu code-lang-menu'`), and `.ed-panel` — a BARE selector
-			// in this very list — already matches it. The entry could never have
-			// matched anything `.ed-panel` does not.
-			//
-			// It was the last portalled family named here, and naming it made the
+			// `.code-lang-menu` is deliberately absent too, for the same reason:
+			// the code-language menu is portalled and `.ed-panel` — a BARE
+			// selector in this very list — already matches it. Naming it made the
 			// list imply a coverage it did not have: a reader could not tell
 			// whether the portalled menu was hidden by its OWN name or by
 			// `.ed-panel`'s.
@@ -629,18 +587,16 @@ describe('coarse pointer', () => {
 		// A real enlargement, not a restatement of the base values: grid rules that
 		// restate them verbatim change nothing under `pointer: coarse`.
 		//
-		// Asserted as the TOKEN rather than a spelled literal, because
-		// a literal is exactly the thing that rots: the assertion passed while
-		// the two pitches were indistinguishable if a re-skin moved the base.
-		// The second half is the one that carries the meaning — a block reading
-		// the BASE token is a restatement, and a token pair that happens to hold
-		// the same value is the same defect wearing a token.
+		// Asserted as the TOKEN rather than a spelled literal, because a literal
+		// is exactly the thing that rots: the assertion passed while the two
+		// pitches were indistinguishable if a re-skin moved the base. The second
+		// half is the one that carries the meaning — a block reading the BASE
+		// token is a restatement, and a token pair that happens to hold the same
+		// value is the same defect wearing a token.
 		//
 		// `--ed-target` and `--ed-target-touch` cover the ICON boxes. The two
 		// CONTROL boxes at the coarse pitch are a THIRD pair: `--ed-ctl-h` in
-		// edit mode and `--ed-ctl-panel` here. Four `2rem`
-		// literals at eight sites make a re-skin hunt them one at a time —
-		// which is what the token names exist to prevent.
+		// edit mode and `--ed-ctl-panel` here.
 		expect(wrapScoped).toMatch(/var\(--ed-target-touch\)/);
 		expect(wrapScoped).not.toMatch(/var\(--ed-target\)/);
 		const declared = (name: string) =>
@@ -675,7 +631,6 @@ describe('coarse pointer', () => {
 	});
 });
 
-/** The `{ … }` body of the block starting at the given `@media` index. */
 function braceBody(start: number): string {
 	let depth = 0;
 	for (let i = FLOATING.indexOf('{', start); i < FLOATING.length; i++) {
@@ -688,9 +643,9 @@ function braceBody(start: number): string {
 /** The body of the `@supports (width: 1dvw)` block, brace-matched rather
  * than regexed: the block nests a second selector list, so a `[^}]*` scan stops
  * at the first inner brace and a non-greedy `\n\}` match depends on formatting.
- * A fence whose READER is approximate is the lesson this file keeps re-learning,
- * and the reader here would silently report an empty block if the CSS were
- * reformatted. */
+ * A fence whose READER is approximate is the lesson this file keeps
+ * re-learning, and the reader here would silently report an empty block if the
+ * CSS were reformatted. */
 function supportsBlock(src: string): string {
 	return supportsBlockAt(src, '@supports (width: 1dvw)');
 }
@@ -700,23 +655,21 @@ describe('no stylesheet sets a property an inline style already owns', () => {
 	// in `editor-prose.css` fails the `data-ed-highlight` row.
 	//
 	// `extensions.ts` emits `style: "background-color: …; color: var(--ed-on-tint, …)"`
-	// on every rendered highlight node, and its own comment records that
-	// "the stylesheet's `[data-ed-highlight]` rule is DEAD for these nodes — an inline
-	// `color` beats any stylesheet rule". The rule was there anyway, so `--ed-on-tint`
-	// had two homes and the second could never apply. It was the shape of the
-	// byte-identical `.ed-imgok` no-op deleted from `editor-chrome.css`.
+	// on every rendered highlight node, so the stylesheet's `[data-ed-highlight]`
+	// rule is DEAD for these nodes — an inline `color` beats any stylesheet rule.
+	// The rule was there anyway, so `--ed-on-tint` had two homes and the second
+	// could never apply.
 	//
-	// **No fence can tell a live rule from a dead one by reading the stylesheet**, so
-	// this one reads the INVARIANT instead: where the extension sets a property
-	// INLINE on a node, no stylesheet may declare it. That is checkable, it survives
-	// a reformat, and it names the reason.
+	// **No fence can tell a live rule from a dead one by reading the stylesheet**,
+	// so this one reads the INVARIANT instead: where the extension sets a property
+	// INLINE on a node, no stylesheet may declare it.
 	//
 	// The list is EXACTLY one entry, and writing a second one is how this fence
 	// earns its keep. `[data-ed-color]` looks like the same shape and is not: the
 	// extension sets a CUSTOM PROPERTY inline (`--ed-authored-color`) and the
-	// stylesheet's `color: color-mix(…)` is the only rule that ever applies it. Adding
-	// it here would have encoded a false invariant, and a fence asserting a false
-	// invariant is worse than no fence — it makes the next pass skip the area.
+	// stylesheet's `color: color-mix(…)` is the only rule that ever applies it.
+	// A fence asserting a false invariant is worse than no fence — it makes the
+	// next pass skip the area.
 	//
 	// Comments are blanked first: this very file's explanation of the rule mentions
 	// `color`, and a reader is the one thing this scan must not mistake for a
@@ -758,7 +711,8 @@ describe('dynamic viewport units', () => {
 	// `--ed-clamp-lg`), redefined to `dvw` inside an `@supports` block. The rule
 	// is unchanged and still load-bearing: a surface sized in `vw` can exceed the
 	// VISUAL viewport on a phone with collapsed browser chrome, which is exactly
-	// where the floating surfaces live.
+	// where the floating surfaces live. See docs/details/editor-styling.md §
+	// "That tokenization shipped a fallback that did not work".
 	const TOKENS_SRC = TOKENS;
 
 	/**
@@ -766,42 +720,24 @@ describe('dynamic viewport units', () => {
 	 * token so a use site reads a name the `@supports` never redefines, fails the
 	 * rows below.
 	 *
-	 * **This block replaces a pair-per-use-site scheme whose stated fallback did
-	 * not work, and the reason it did not is the thing worth keeping.** It used
-	 * to be `--ed-clamp-vw` + `--ed-clamp-dvw` with every use site writing
-	 *
-	 *     max-width: var(--ed-clamp-vw);
-	 *     max-width: var(--ed-clamp-dvw);
-	 *
-	 * and both the token comment and a version of THIS fence asserted the earlier
-	 * line survived on a browser lacking `dvw`, because "a custom property
-	 * referencing `dvw` is invalid at computed-value time, so the earlier
-	 * declaration stands".
-	 *
-	 * The cascade runs first. Within one rule the later declaration wins outright
-	 * and the `vw` line is discarded — it is never a candidate. Only then is the
+	 * **The gate has to be `@supports`, which is a PARSE-TIME question.** The
+	 * cascade runs first: within one rule the later declaration wins outright and
+	 * the `vw` line is discarded — it is never a candidate. Only then is the
 	 * winner's value computed, and a `var()` substituting an unsupported unit
 	 * makes the DECLARATION invalid at computed-value time, which resolves to
-	 * `unset` → `initial` → `none`. The un-enhanced browser dropped the clamp
-	 * rather than falling back to it.
-	 *
-	 * The un-tokenized `vh`/`dvh` pairs beside it really do work, and that is what
-	 * gave the reading its plausibility: a BARE `calc(100dvh …)` is a parse-time
-	 * error, so the declaration is dropped and the earlier one stands — a
-	 * different mechanism, which the tokens do not get for free.
-	 *
-	 * So the gate has to be `@supports`, which is a PARSE-TIME question: a browser
-	 * that cannot parse the block never sees a `dvw` value at all.
+	 * `unset` → `initial` → `none`. A browser that cannot parse the block never
+	 * sees a `dvw` value at all. The full argument is in
+	 * docs/details/editor-styling.md § "That tokenization shipped a fallback
+	 * that did not work".
 	 */
 	it('the -dvw value is gated on @supports, which is the only mechanism that works', () => {
 		// The tokens exist unconditionally, holding `vw`.
 		expect(TOKENS_SRC).toMatch(/--ed-clamp:\s*calc\(100vw/);
 		expect(TOKENS_SRC).toMatch(/--ed-clamp-lg:\s*calc\(100vw/);
-		// …and NO unconditional `dvw` declaration of them. This is the row the old
-		// scheme passes and the defect lives in: a bare
-		// `--ed-clamp: calc(100dvw …)` OUTSIDE the block is exactly the thing that
-		// cannot fall back, because an unsupported unit only fails at
-		// computed-value time — long after the cascade has already chosen it.
+		// …and NO unconditional `dvw` declaration of them: a bare
+		// `--ed-clamp: calc(100dvw …)` OUTSIDE the block cannot fall back,
+		// because an unsupported unit only fails at computed-value time — long
+		// after the cascade has already chosen it.
 		const outside = TOKENS_SRC.replace(supportsBlock(TOKENS_SRC), '');
 		expect(
 			outside.match(/--(ed-clamp[\w-]*):\s*calc\(100dvw/g) ?? [],
@@ -818,19 +754,12 @@ describe('dynamic viewport units', () => {
 	});
 
 	it('the dark token block does not re-declare the clamp with a vw value', () => {
-		// An earlier version of this fence claimed the `@supports` block had to
-		// come AFTER the dark token block, because the dark block "re-declares the
-		// light token set" and a later equal-specificity cascade would win. Checking
-		// it showed the dark block re-declares NONE of the clamp tokens — so the
-		// ordering was never load-bearing, and a fence asserting it would have been
-		// a claim about code that does not exist.
-		//
-		// The hazard is real but it is narrower: if the dark block ever adds
+		// The hazard is narrow and specific: if the dark block ever adds
 		// `--ed-clamp: calc(100vw …)`, it wins over the `@supports` override and
-		// every DARK surface silently drops back to the layout viewport — invisible
-		// in the light theme, which is where a clamp is least likely to be checked.
-		// So the invariant is about what the dark block must NOT say, not about
-		// where the two blocks sit.
+		// every DARK surface silently drops back to the layout viewport —
+		// invisible in the light theme, which is where a clamp is least likely to
+		// be checked. So the invariant is about what the dark block must NOT say.
+		//
 		// The dark ROOT list also appears inside the `@supports` block, which this
 		// block deliberately repeats — so search the remainder, or the slice picks
 		// up the override it is trying to prove independent of.
@@ -883,8 +812,7 @@ describe('dynamic viewport units', () => {
 		// token roots resolves an undeclared custom property to nothing, and
 		// because the property then has no valid value it falls back to its
 		// INITIAL — `max-width: none`, i.e. the on-screen guard silently
-		// disappearing. That is precisely what happened at all nine sites, which
-		// carried no fallback while their vertical neighbours did.
+		// disappearing.
 		//
 		// So the fallback argument is blanked before the scan rather than the
 		// fence being satisfied by deleting a load-bearing declaration. The
@@ -905,8 +833,8 @@ describe('dynamic viewport units', () => {
 		expect(withoutVarFallbacks(FLOATING), 'the blanker removes something').not.toBe(FLOATING);
 
 		// …and the SAME shape in a component's scoped sheet, which is where the
-		// slash popup's six-line hand-written clamp lived for as long as this
-		// fence read four module stylesheets and called itself covered.
+		// slash popup's hand-written clamp lived for as long as this fence read
+		// four module stylesheets and called itself covered.
 		for (const [label, src] of componentStyleBlocks()) {
 			expect(
 				[
@@ -926,9 +854,7 @@ describe('dynamic viewport units', () => {
 		// specificity, so both are (0,2,0); the LATER rule wins outright; and the
 		// media arm's `padding` was dead while its `min-height` survived only
 		// because the base happens to declare no `min-height`. Every touch user
-		// got the desktop padding — the one thing the block existed to change —
-		// and nothing failed, because no fence in the module could see a
-		// Svelte-scoped sheet.
+		// got the desktop padding — the one thing the block existed to change.
 		//
 		// Derived from the CONSTRUCT rather than from a list of known overrides:
 		// for each `@media` block, every `(selector, property)` it declares must
@@ -975,15 +901,12 @@ describe('dynamic viewport units', () => {
 						pairs += 1;
 						// Every top-level declaration of the same property on the
 						// same selector LIST, anywhere in the sheet.
-						// `String.raw`, not a plain template literal. A template literal eats an
-						// unrecognised escape: `\s` becomes `s`, `\{` becomes `{`, so the
+						// `String.raw`, not a plain template literal: a template literal eats an
+						// unrecognised escape — `\s` becomes `s`, `\{` becomes `{`, so the
 						// regex below silently demanded a LITERAL `s` character at every
-						// point it meant "whitespace" and matched nothing at all. The fence
-						// reported a clean sheet for a sheet that carried the exact defect
-						// it exists to catch — and it did so while its own non-vacuity
-						// counter read 93, because that counter runs before the scan.
-						// Every other `new RegExp(\`…\`)` in this file double-escapes; this
-						// one did not, which is how the difference stayed invisible.
+						// point it meant "whitespace" and matched nothing at all. Every
+						// other `new RegExp(\`…\`)` in this file double-escapes; this one
+						// did not, which is how the difference stayed invisible.
 						const elsewhere = new RegExp(
 							String.raw`(?:^|[}\n])\s*(?:${selectors.map(escapeRe).join('|')})\s*(?:,[^{]*)?\{[^}]*?(?:[;{\s])${escapeRe(prop[1])}\s*:`,
 							'g'
@@ -1009,22 +932,17 @@ describe('dynamic viewport units', () => {
 	});
 
 	it('no stylesheet or component spells the vh -> dvh pair by hand', () => {
-		// THE fence for `--ed-vh`, and it is here because of what it used to be
-		// asked to be. This file's own comment claimed the hand-written pairs
-		// were exempt, on the grounds that "a bare `calc(100dvh …)` is a
-		// parse-time error, so the declaration is dropped and the earlier one
-		// stands". True of a BARE one, and false of every pair in the module:
-		// all four contained a `var()`, which is what defers the parse check to
-		// computed-value time. So the `dvh` line was chosen by the cascade, then
-		// resolved to `unset` → `initial` → `none`, and the clamp vanished on
-		// exactly the browsers the pair existed to protect. The exemption is what
-		// kept the defect alive, so the fence now asserts the SHAPE instead:
-		// `--ed-vh` is the only way to write a viewport height.
+		// THE fence for `--ed-vh`. A hand-written `vh`/`dvh` pair is a parse-time
+		// error only for a BARE `calc(100dvh …)`: every pair in the module
+		// contained a `var()`, which defers the parse check to computed-value
+		// time. So the `dvh` line was chosen by the cascade, then resolved to
+		// `unset` → `initial` → `none`, and the clamp vanished on exactly the
+		// browsers the pair existed to protect. The fence asserts the SHAPE
+		// instead: `--ed-vh` is the only way to write a viewport height.
 		//
 		// The blocker was that this file reads four module stylesheets, and a
-		// Svelte-scoped sheet is outside all of them — which is how the slash
-		// popup got its own six-line hand-written clamp, invisible to every
-		// fence here. So the scan reaches the component `<style>` blocks too.
+		// Svelte-scoped sheet is outside all of them — so the scan reaches the
+		// component `<style>` blocks too.
 		//
 		// `tokens.css` is excluded, and it is the ONE file allowed to spell the
 		// literal: it is where the token is DEFINED, and a fence that flagged the
@@ -1127,11 +1045,11 @@ describe("the shared form skeleton's action row is styled for EVERY form", () =>
 	});
 
 	it('the compact form is a WIDTH variant, not a way to skip the row rules', () => {
-		// The reason the old scoping looked defensible: `.ed-form--compact` does
-		// exist and does carry real rules. What it must not be is the thing that
-		// decides whether a shared skeleton is styled — `ImageForm.svelte` and its own
-		// comment records `.ed-form--compact` as "the axis the width actually
-		// depends on", so the row's flex layout belongs to neither modifier.
+		// `.ed-form--compact` does exist and does carry real rules. What it must
+		// not be is the thing that decides whether a shared skeleton is styled —
+		// `ImageForm.svelte` and its own comment record `.ed-form--compact` as
+		// "the axis the width actually depends on", so the row's flex layout
+		// belongs to neither modifier.
 		const compact = /\.ed-form--compact\s*\{[^}]*\}/.exec(css)?.[0] ?? '';
 		expect(compact, 'the compact rule exists').not.toBe('');
 		expect(compact).not.toContain('ed-form-row');
@@ -1139,13 +1057,11 @@ describe("the shared form skeleton's action row is styled for EVERY form", () =>
 });
 
 describe('the monospace stack is one token, not four copies', () => {
-	// It was written out four times — twice in `editor-prose.css` (`pre code`,
-	// `kbd`) and twice in `editor-floating.css` — and had already DRIFTED: the
-	// two prose copies carried `'Courier New'` and neither floating copy did. On a
-	// host with no `Consolas` (any Linux, most Android webviews) prose fell
-	// through to `'Courier New'` and floating fell straight to `monospace`, so a
-	// `kbd` chip in a tooltip and one in a code block rendered in different
-	// typefaces on the same screen.
+	// The stack has to be ONE token: the two prose copies carried `'Courier
+	// New'` and neither floating copy did, so on a host with no `Consolas` (any
+	// Linux, most Android webviews) prose fell through to `'Courier New'` and
+	// floating fell straight to `monospace` — a `kbd` chip in a tooltip and one in
+	// a code block rendered in different typefaces on the same screen.
 	//
 	// Fenced as a SHAPE property ("no rule spells the stack out"), because the
 	// defect is the presence of a fourth copy — an output comparison cannot see a
@@ -1200,13 +1116,13 @@ describe('the monospace stack is one token, not four copies', () => {
 
 describe('a size literal that restates a token', () => {
 	// `.code-lang-opt` carried `min-height: 1.5rem` at desktop while its coarse
-	// arm re-declared the same height at a larger value. the type-scale note in `tokens.css`
-	// records having fixed exactly this class of duplication on the COARSE half —
-	// "a bare `1.5rem` in that same coarse block, where every sibling read
-	// `--ed-target-touch` — a restatement of the desktop value wearing no token" —
-	// and left the desktop half behind. So the value still had two homes, and a
-	// re-skin that moved `--ed-target` left these rows at the old height while
-	// every sibling moved with it.
+	// arm re-declared the same height at a larger value. The type-scale note in
+	// `tokens.css` records having fixed exactly this class of duplication on the
+	// COARSE half — "a bare `1.5rem` in that same coarse block, where every
+	// sibling read `--ed-target-touch` — a restatement of the desktop value
+	// wearing no token" — and left the desktop half behind. So the value still
+	// had two homes, and a re-skin that moved `--ed-target` left these rows at
+	// the old height while every sibling moved with it.
 	//
 	// The fence is a LITERAL-vs-TOKEN test rather than an equality check, because
 	// the coarse arm's larger value has no token and must not be forced into one.

@@ -358,9 +358,7 @@ describe('TableHandles.svelte', () => {
 		// the handles themselves, ran `dropHandles()`, and unmounted the button
 		// the pointer was reaching — a click never landed, so the row/column
 		// bubble was unopenable by mouse (and by tap, which shares this
-		// handler on `onpointerdown`). The unconditional gate also made the
-		// `.tbl-handle, .tbl-bubble` early return below it unreachable, which is
-		// what a second assertion here pins.
+		// handler on `onpointerdown`).
 		//
 		// The container is a real element holding only the table, and the
 		// component is mounted on the body, exactly as the two are arranged in
@@ -450,11 +448,6 @@ describe('TableHandles.svelte', () => {
 		// The bubble's `deferDocumentRefocus` reclaim does not save it:
 		// `bubbleFocused` is driven by the BUBBLE's own focusin/focusout, and a
 		// handle is the bubble's SIBLING, not a descendant.
-		//
-		// This branch had no coverage at all before — `mountHandles` does not
-		// pass `getContainerEl`, and the two tests that do only ever move INTO
-		// the container or ONTO the overlay. `getContainerEl` is always supplied
-		// in the shipped app, so it was a live production path under test.
 		const container = document.createElement('div');
 		const table = makeTable(2, 3);
 		container.appendChild(table);
@@ -671,9 +664,7 @@ describe('TableHandles.svelte', () => {
 
 	it('a DECLINED band action still tears the bubble down, and says why', async () => {
 		// The regression. `act` had two dispatch arms and both `return`ed on a
-		// decline BEFORE `closeBubble()` / `clearHandles()` / `focusDocument()`,
-		// while the comment above the ladder claimed the opposite ("this `if` is a
-		// decline and the teardown still runs").
+		// decline BEFORE `closeBubble()` / `clearHandles()` / `focusDocument()`.
 		//
 		// The band arm was the worse of the two, because `false` is that path's
 		// DOCUMENTED NORMAL answer — "false = stale band". So pressing a row action
@@ -686,6 +677,11 @@ describe('TableHandles.svelte', () => {
 		// The stale band is produced the same way the sibling tests produce a stale
 		// caret: delete the row out from under the open bubble between the click
 		// that opens it and the click that acts on it.
+		//
+		// A declining branch is a USER-FACING outcome: the bar announces it, and
+		// the DEV log is a developer-facing second copy. See
+		// docs/details/editor-accessibility.md § "Every dispatch surface that can
+		// decline says so, or says nothing at all".
 		const m = await mountHandles();
 		pointerMove(60, 30);
 		await Promise.resolve();
@@ -701,9 +697,8 @@ describe('TableHandles.svelte', () => {
 
 		// `console.error`, not `warn`: the decline goes through
 		// `reportDegradation`, the module's ONE reporting seam, which prefixes
-		// `Editor: ` and DEV-gates. It was a bare DEV-guarded `console.warn` — the
-		// seventh spelling of "how should this module log" — and the message it
-		// carries deliberately has no prefix of its own, because the seam adds it.
+		// `Editor: ` and DEV-gates. The message it carries deliberately has no
+		// prefix of its own, because the seam adds it.
 		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			const buttons = bubbleButtons();
@@ -773,6 +768,8 @@ describe('TableHandles.svelte', () => {
 		// not re-run the subscription effect when the async instance resolves —
 		// so any window where the prop has resolved and the getter has not left
 		// focus dropping to <body> after every bubble close and every Escape.
+		// See docs/details/editor-focus.md § "Reactivity: the prop edge and the
+		// getter fallback".
 		const m = await mountHandles(true);
 		pointerMove(60, 30);
 		await Promise.resolve();
@@ -1029,7 +1026,8 @@ describe('TableHandles.svelte', () => {
 	// the bubble's top edge sat 4px above the handle and covered the table band
 	// its own actions target, and without it the bubble hung up from a point
 	// below the handle. `ContextBubble` is the reference pairing (below ⇒
-	// `anchor.y + gap`, i.e. below the anchor).
+	// `anchor.y + gap`, i.e. below the anchor). See
+	// docs/details/editor-placement.md § "The flip threshold and the epsilon".
 	describe('bubble placement: below/top compose against the CSS transform', () => {
 		/** The painted span of the bubble, derived the way the stylesheet does. */
 		function paintedSpan(el: HTMLElement, height: number): { top: number; bottom: number } {
@@ -1122,10 +1120,7 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 	// route that emptied `handles` while a handle held focus therefore left the
 	// latch true for the rest of the component's life: `clearHandles()` became a
 	// permanent no-op, stale handles stayed mounted at frozen `position: fixed`
-	// coordinates, and every later pointer teardown was refused. The audit found
-	// two such routes (`!handlesEnabled()` in the pointer handler, and the
-	// `openHandle && !bubbleButtons` effect arm), both calling `dropHandles`
-	// directly instead of the focus-aware `clearHandles`.
+	// coordinates, and every later pointer teardown was refused.
 	//
 	// This is a SHAPE fence, and that is the point rather than a compromise. The
 	// behavioural consequence is only reachable THROUGH the defect: once every
@@ -1136,7 +1131,8 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 	// that a rule with no observable consequence needs a fence on its SHAPE.
 	//
 	// The mutation that must fail this: reintroducing a `dropHandles()` call on
-	// either teardown arm, or deleting the release from `dropHandles`.
+	// either teardown arm, or deleting the release from `dropHandles`. See
+	// docs/details/editor-tables.md § "Handle set vs preview band".
 	const source = readFileSync(resolve(import.meta.dirname, 'TableHandles.svelte'), 'utf8');
 	// Comments stripped first, so prose naming a call cannot satisfy the match.
 	const code = source

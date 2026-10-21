@@ -11,17 +11,10 @@ import {
 /**
  * The REAL registered-grammar set, not a hand-typed fixture.
  *
- * This was a typed list of 26 ids, and it was a THIRD list: it drifted from
- * `code-languages.ts`'s catalog in BOTH directions at once. It carried `protobuf` and
- * `zig`, which `lowlight` cannot load and which the catalog therefore (wrongly)
- * listed; and it omitted `arduino` and `python-repl`, which `lowlight` CAN load and
- * which the catalog therefore (wrongly) did not. Nothing failed, because the only
- * fences compared the catalog to ITSELF — `LABELS` against `GROUP_OF` — and a
- * fixture that is never checked against reality cannot report a drift it is part of.
- *
- * Derived from `lowlight` plus the three grammars
- * `code-block-highlight.ts` registers lazily, so adding a grammar without cataloguing
- * it now fails a fence instead of shipping a raw id in the "Other" bucket.
+ * Derived from `lowlight` plus the three grammars `code-block-highlight.ts`
+ * registers lazily, so adding a grammar without cataloguing it fails a fence
+ * instead of shipping a raw id in the "Other" bucket. A fixture that is never
+ * checked against reality cannot report a drift it is part of.
  */
 const LAZY_EXTRAS = ['powershell', 'dockerfile', 'nginx'] as const;
 
@@ -59,7 +52,6 @@ describe('buildLanguageOptions', () => {
 		expect(groups).toContain('Web');
 		expect(groups).toContain('Data');
 		expect(groups).toContain('Ops');
-		// at least one option per group
 		for (const g of ['General', 'Web', 'Data', 'Ops'] as const) {
 			expect(options.filter((o) => o.group === g).length).toBeGreaterThan(0);
 		}
@@ -67,7 +59,6 @@ describe('buildLanguageOptions', () => {
 
 	it('emits group members contiguously so optgroup building is a single pass', () => {
 		const options = buildLanguageOptions(REGISTERED);
-		// each group's indices must be consecutive
 		const indices = new Map<string, number[]>();
 		options.forEach(({ group }, i) => indices.set(group, [...(indices.get(group) ?? []), i]));
 		for (const [, idx] of indices) {
@@ -117,16 +108,12 @@ describe('buildLanguageOptions', () => {
 		});
 
 		it('lists EVERY group the catalog actually uses', () => {
-			// The missing half of the two-way `LABELS ↔ GROUP_OF` fence above.
+			// The missing half of the two-way `LABELS ↔ GROUP_OF` fence.
 			// `buildLanguageOptions` iterates `GROUP_ORDER`, so a group added to
 			// `GROUP_OF` and forgotten here is not a compile error and not a
-			// missing row: its ids fall into the trailing "Other" bucket. That is
-			// exactly the silent relocation the constant's own comment claimed to
-			// prevent, and it shipped because the comment was the only thing
-			// standing in for the check.
-			//
-			// Asserted here as well as warned in DEV, because a DEV warning is
-			// invisible in a test run that does not assert on `console.warn`.
+			// missing row: its ids fall into the trailing "Other" bucket. Asserted
+			// here as well as warned in DEV, because a DEV warning is invisible in a
+			// test run that does not assert on `console.warn`.
 			const used = new Set(Object.values(GROUP_OF));
 			expect(GROUP_ORDER).toEqual(expect.arrayContaining([...used]));
 			// And the converse: a listed group nobody uses renders as an empty
@@ -143,17 +130,11 @@ describe('buildLanguageOptions', () => {
  * A grammar id that collides with `Object.prototype` must not resolve through
  * the prototype chain.
  *
- * `LABELS` and `GROUP_OF` are bare object literals typed `Record<string, …>`,
- * so TypeScript cannot flag a miss and `LABELS[id] ?? id` presumes one reads as
+ * `LABELS` and `GROUP_OF` are bare object literals typed `Record<string, …>`, so
+ * TypeScript cannot flag a miss and `LABELS[id] ?? id` presumes one reads as
  * `undefined`. It does not: `LABELS['constructor']` is a FUNCTION, and
- * `LABELS['__proto__']` is `Object.prototype` — so a host that registered a
- * grammar under such an id (the module's own docstring calls `lowlight`
- * registration a supported extension point) got a `LanguageOption.label` that
- * is not a string, which then reached `localeCompare` and the rendered row.
- *
- * The DEV coverage fence used `in`, so it read a prototype key as PRESENT in
- * the other table and never warned about the collision — the one instrument
- * that would have surfaced it was silent for exactly this shape.
+ * `LABELS['__proto__']` is `Object.prototype` — so a grammar registered under
+ * such an id produced a `LanguageOption.label` that is not a string.
  */
 describe('catalog lookups do not resolve through Object.prototype', () => {
 	it('a prototype-named grammar falls back to its own id, as a string', () => {
@@ -186,17 +167,12 @@ describe('catalog lookups do not resolve through Object.prototype', () => {
 /**
  * The catalog and the registry are the SAME SET.
  *
- * Neither direction was true, and both halves were user-visible. 21 catalogued ids
- * (`scala`, `dart`, `haskell`, `tex`, `nim`, `zig`, `protobuf`, …) are in neither
- * `common` nor the three lazy extras, so picking one from the menu gave a row that
- * silently rendered unhighlighted. Two loadable grammars — `arduino` and
- * `python-repl` — were uncatalogued, so they landed in "Other" as raw lowercase ids,
- * in the group that exists so that nothing disappears unlabelled.
- *
- * The fence that would have caught it is the one that was missing. `code-languages.ts`
- * ships two DEV warnings, and both compare the catalog to ITSELF (`LABELS` against
- * `GROUP_OF`) — which is why they passed: the two tables were mutually complete and
- * both were wrong about the registry. This compares against the registry.
+ * `code-languages.ts` ships two DEV warnings, and both compare the catalog to
+ * ITSELF (`LABELS` against `GROUP_OF`) — so they cannot report a drift from
+ * the registry. This compares against the registry, in both directions: a
+ * catalogued id the highlighter cannot load is a menu row that cannot do what
+ * it says, and a loadable grammar with no catalog entry lands in "Other" as a
+ * raw id.
  */
 describe('the language catalog matches what lowlight can actually highlight', () => {
 	it('registers nothing the catalog does not label and group', () => {

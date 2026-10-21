@@ -24,11 +24,9 @@ describe('markdownFilename', () => {
 	});
 
 	it('shares ONE extension policy with the .docx download', () => {
-		// The two download formats disagreed about which trailing extension to
-		// strip: this one stripped `.md`/`.markdown`, `docxContentDisposition`
-		// stripped nothing, and the file each lives in claimed they agreed. A page
-		// titled `Report.docx` therefore exported as `Report.docx.md` here and as
-		// `filename="Report.docx.docx"` there.
+		// The two download formats must strip the SAME trailing extensions, so the
+		// same title produces the same basename whichever export it goes out
+		// through.
 		//
 		// Asserted against the OTHER function rather than against a list, so the
 		// two cannot drift by one gaining an extension the other lacks.
@@ -84,20 +82,14 @@ describe('downloadMarkdownFile', () => {
 	});
 
 	it('REPORTS whether the download started, instead of returning void', () => {
-		// Returning `void` and discarding `clickTransientAnchor`'s own
-		// boolean makes three genuinely different failures indistinguishable from
-		// success: a CSP-blocked synthetic click, no `document.body` to mount on, and
-		// a browser refusing the download. The production caller had nothing to
-		// branch on, so "Export markdown" silently did nothing.
-		//
-		// Asserted as a return value because that IS the fix — a caller cannot
-		// report a failure it is never told about.
+		// Returning `void` and discarding `clickTransientAnchor`'s own boolean makes
+		// three genuinely different failures indistinguishable from success: a
+		// CSP-blocked synthetic click, no `document.body` to mount on, and a
+		// browser refusing the download. Asserted as a return value because a
+		// caller cannot report a failure it is never told about.
 		//
 		// Only the `true` half is reachable under jsdom: `clickTransientAnchor`
-		// answers `false` solely when there is no mount target at all, which in a
-		// DOM means no `document.body` and no container — and the server path is
-		// this function's own `typeof document` guard. Asserting the reachable
-		// half plus the throw path (above) covers both answers a browser can give.
+		// answers `false` solely when there is no mount target at all.
 		vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:ok');
 		vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});

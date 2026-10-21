@@ -7,10 +7,7 @@ import { COPY_FLASH_MS } from '../clipboard';
 
 /**
  * The confirmation flash shared by `Editor.svelte`'s readonly copy bar and
- * `ContextBubble`'s copy buttons. It had no store — both surfaces had written the
- * same `createTimeout` + `$state` + `COPY_FLASH_MS` shape out themselves, which is
- * the duplication `state/defer.ts`'s header names: "a fix to one is a silent miss
- * on the other".
+ * `ContextBubble`'s copy buttons.
  *
  * The two things worth pinning are the two rules a caller could get wrong: that
  * re-flashing REPLACES the window rather than stacking, and that `destroy()`
@@ -22,12 +19,9 @@ describe('createCopyFlash', () => {
 	beforeEach(() => vi.useFakeTimers());
 	afterEach(() => vi.useRealTimers());
 
-	// `valueFor`, not the removed `is()`. `is(key)` answered only the KEY half
-	// of the ownership rule, which is why it had no production caller: both real
-	// consumers need the key AND their own identity (the anchor element and the
-	// anchor's "extra"), so both re-spelled the whole thing locally while the
-	// store's copy sat unused. `valueFor` owns the key half and takes the rest as
-	// a callback, so the rule has one home.
+	// `valueFor` owns the KEY half of the ownership rule and takes the rest as a
+	// callback, so the rule has one home: both real consumers need the key AND
+	// their own identity (the anchor element and the anchor's "extra").
 	it('starts with nothing live and reports it as such', () => {
 		const flash = createCopyFlash<string>();
 		expect(flash.value).toBe(null);
@@ -53,9 +47,9 @@ describe('createCopyFlash', () => {
 	});
 
 	it('the identity callback decides ownership, not just the key', () => {
-		// The half `is()` could not express, and the reason a key-only predicate
-		// was not enough: a flash must not survive the user moving to a different
-		// anchor. A confirmation on the WRONG link is worse than none.
+		// The half a key-only predicate cannot express: a flash must not survive
+		// the user moving to a different anchor. A confirmation on the WRONG link
+		// is worse than none.
 		type Payload = { el: object; extra: string };
 		const flash = createCopyFlash<Payload>();
 		const a = {};

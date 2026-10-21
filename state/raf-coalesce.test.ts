@@ -7,11 +7,8 @@ import { createRafCoalescer } from './raf-coalesce';
 // EIGHT surfaces share this helper (the toolbar and bubble state refreshes,
 // doc-listeners' scroll/resize bundle, the code-language menu's reposition,
 // ContextBubble's measure + viewport passes, find's match scroll, and
-// mount-editor's shared keystroke refresh). It replaced four hand-rolled
-// copies of the same `pending` flag + `raf` handle, which is how the
-// cancel-on-teardown half started drifting from the schedule half. This
-// comment said "four" because the helper started with four call sites; the
-// module header in `raf-coalesce.ts` enumerates the current set.
+// mount-editor's shared keystroke refresh). The module header in
+// `raf-coalesce.ts` enumerates the current set.
 
 /** Drive rAF deterministically: collect callbacks and flush on demand. */
 let queue: FrameRequestCallback[] = [];
@@ -156,9 +153,8 @@ describe('no frame scheduler', () => {
 
 	it('resolves the globals at CALL time, so a late stub is honoured', () => {
 		// A captured reference at construction would bind before the stubs below
-		// existed and silently freeze the coalescer — which is what a captured
-		// const did here before this test. BOTH are stubbed, because "a late
-		// polyfill" means the pair: the next test is the half-present case.
+		// existed and silently freeze the coalescer. BOTH are stubbed, because "a
+		// late polyfill" means the pair: the next test is the half-present case.
 		const frames: FrameRequestCallback[] = [];
 		const realRaf = globalThis.requestAnimationFrame;
 		const realCaf = globalThis.cancelAnimationFrame;
@@ -184,13 +180,11 @@ describe('no frame scheduler', () => {
 	});
 
 	it('degrades to an inline run when only requestAnimationFrame is present', () => {
-		// The half-present environment, and the reason `rafAvailable` probes BOTH.
-		// `schedule` gated on `requestAnimationFrame` alone while `cancel`
-		// gated on `cancelAnimationFrame` alone, so here `cancel()` nulls the
-		// handle of a frame it could not remove: `pending` reported false with a
-		// frame live, the next `schedule()` queued a second one, and a bare
-		// `cancel()` still let the stale callback run — a document scroll one
-		// frame after the find bar closed.
+		// The half-present environment, and the reason `rafAvailable` probes BOTH:
+		// a `schedule` gated on `requestAnimationFrame` alone and a `cancel` gated
+		// on `cancelAnimationFrame` alone leave `cancel()` nulling the handle of a
+		// frame it could not remove — `pending` reports false with a frame live,
+		// and the stale callback still runs one frame after the find bar closed.
 		const frames: FrameRequestCallback[] = [];
 		const realRaf = globalThis.requestAnimationFrame;
 		const realCaf = globalThis.cancelAnimationFrame;
@@ -239,11 +233,9 @@ describe('reschedule — the latest-wins verb', () => {
 	});
 
 	// It exists because the one site that needs latest-wins had written
-	// `cancel(); schedule(fn);` by hand. That pair is two statements with an
-	// ordering dependency, and the wrong order (schedule, then cancel) silently
-	// drops the new work while still reading correct. Making it a verb puts the
-	// order in the implementation and lets a fence read the intent at the call
-	// site.
+	// `cancel(); schedule(fn);` by hand — two statements with an ordering
+	// dependency, and the wrong order silently drops the new work while still
+	// reading correct. Making it a verb puts the order in the implementation.
 	it('replaces a pending frame rather than dropping the second call', () => {
 		const c = createRafCoalescer();
 		const ran: string[] = [];
@@ -280,12 +272,9 @@ describe('reschedule — the latest-wins verb', () => {
 	/**
 	 * Both verbs are callable off the handle rather than off a receiver.
 	 *
-	 * `reschedule` reached its sibling as `this.schedule`, and the returned type
-	 * carries no `this` requirement — so `const { reschedule } =
-	 * createRafCoalescer()` type-checked and then threw `TypeError: Cannot read
-	 * properties of undefined (reading 'schedule')` at the call. The only thing
-	 * stopping that was the single current caller happening to write it bound,
-	 * which is not a contract the type or the runtime states.
+	 * The returned type carries no `this` requirement, so `const { reschedule } =
+	 * createRafCoalescer()` has to work — a verb that reached its sibling as
+	 * `this.schedule` type-checked and threw at the call.
 	 */
 	it('survives being destructured off the handle', () => {
 		const { reschedule, schedule } = createRafCoalescer();

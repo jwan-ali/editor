@@ -1,3 +1,8 @@
+// The per-EDITOR upload lease: one at a time per editor instance, held as an
+// `AbortController` the holder can abort. The map is a `WeakMap`, so a destroyed
+// editor's lease is collectable rather than leaked. See
+// docs/details/editor-upload.md.
+
 import type { Editor } from '@tiptap/core';
 import { PICKER_OPEN_MESSAGE, UPLOAD_IN_FLIGHT_MESSAGE } from './constants';
 
@@ -49,10 +54,9 @@ export function abortUploadLock(editor: Editor, controller: AbortController): vo
  * reports differently from an upload in flight — the first dialog stays alive,
  * so the message has to say so rather than implying a failure.
  *
- * Lived here rather than at the call sites because the toolbar picker
- * (`state/upload.svelte.ts`) and the slash command
- * (`slash-command.svelte.ts`) each derived the same ternary independently, with
- * their own import of the two message constants.
+ * ONE function, so the toolbar picker (`state/upload.svelte.ts`) and the slash
+ * command (`slash-command.svelte.ts`) cannot spell the two-message choice two
+ * ways. See docs/details/editor-upload.md.
  */
 export function uploadLockRefusedMessage(editor: Editor): string {
 	return getUploadLockPhase(editor) === 'pick' ? PICKER_OPEN_MESSAGE : UPLOAD_IN_FLIGHT_MESSAGE;

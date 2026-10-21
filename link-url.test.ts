@@ -46,13 +46,11 @@ describe('normalizeUrl', () => {
 		expect(isSafeHref(normalizeUrl('user@localhost'))).toBe(true);
 	});
 
-	// ReDoS guards. `normalizeUrl` runs on every keystroke of the link form's
-	// URL field and once per link token of an imported markdown document, so
-	// both shape heuristics must stay linear: a mailto pattern that allows
-	// ~2^k decompositions of a k-dot run takes 4.5s at 61 chars, and a
-	// bare-domain pattern that backtracks quadratically is no better. The assertions are a wall-clock budget
-	// rather than an exact time so they are not flaky on a loaded CI box — the
-	// old code blew past this by five orders of magnitude.
+	// ReDoS guards. `normalizeUrl` runs on every keystroke of the link form's URL
+	// field and once per link token of an imported markdown document, so both
+	// shape heuristics must stay linear. The assertions are a wall-clock budget
+	// rather than an exact time, so they are not flaky on a loaded CI box. See
+	// docs/details/editor-urls-and-content.md §Both shape heuristics are bounded.
 	describe('pathological inputs stay fast', () => {
 		it('a long dotted mailto shape does not backtrack exponentially', () => {
 			const attack = `a@a${'.a'.repeat(400)}`;
@@ -64,9 +62,9 @@ describe('normalizeUrl', () => {
 		});
 
 		it('a long dotted non-mailto shape does not backtrack either', () => {
-			// The `/x` tail puts this past the mailto pattern, so the OLD
-			// spelling explored every decomposition before failing. It must now
-			// be rejected linearly — and rejected, not normalized to a mailto.
+			// The `/x` tail puts this past the mailto pattern, so the engine must
+			// explore every decomposition before failing. It must be rejected
+			// linearly — and rejected, not normalized to a mailto.
 			const attack = `a@a${'.a'.repeat(400)}/x`;
 			const started = performance.now();
 			const out = normalizeUrl(attack);
@@ -95,12 +93,9 @@ describe('normalizeUrl', () => {
 			);
 		});
 
-		// TWO magnitudes, because a single sample point cannot see growth. This
-		// block's whole defect was a 250ms budget measured at 400 dots (4ms)
-		// sitting next to a claim of "three orders of magnitude under budget"
-		// while 64,000 dots took 14 SECONDS — 56x over. Deleting the length gate
-		// at the mailto call site leaves both of these green, so the fence has to
-		// read the shape of the curve, not one coordinate on it.
+		// TWO magnitudes, because a single sample point cannot see growth — and
+		// deleting the length gate at the mailto call site leaves a one-point
+		// budget green. §15 of docs/details/editor-audit-lessons.md.
 		it('stays under budget across two magnitudes of dot count, not one', () => {
 			for (const dots of [400, 12_800]) {
 				// The `/x` tail is the FAILING shape: it is what forces the engine
@@ -115,11 +110,9 @@ describe('normalizeUrl', () => {
 		});
 
 		it('skips the mailto heuristic past its ceiling rather than running it', () => {
-			// The observable consequence of the gate, so the mutation that removes
-			// the gate fails HERE and not only in a wall-clock number: a
-			// mailto-shaped value long enough to be skipped comes back verbatim
-			// instead of gaining the `mailto:` prefix, exactly as the bare-domain
-			// branch already documented for its own ceiling.
+			// The observable consequence of the gate: a mailto-shaped value long
+			// enough to be skipped comes back verbatim instead of gaining the
+			// `mailto:` prefix.
 			const attack = `a@a${'.a'.repeat(2000)}`; // > MAX_SHAPE_TEST_LENGTH
 			expect(attack.length).toBeGreaterThan(2048);
 			expect(normalizeUrl(attack)).toBe(attack);
@@ -317,11 +310,10 @@ describe('isSafeHref', () => {
 	});
 
 	it('classifies backslash and whitespace-obfuscated relatives as the parser does', () => {
-		// The prefix branches test the parser view (C0/DEL/space removed,
-		// `\` folded to `/`), so these are recognized as what they really are
-		// rather than as innocent root-relative paths. A single leading
-		// backslash is just a separator (`\evil.com/x` → `/evil.com/x`, still
-		// same-origin); TWO of them are an authority marker and go off-origin.
+		// The prefix branches test the parser view (C0/DEL/space removed, `\`
+		// folded to `/`), so these are recognized as what they really are. A single
+		// leading backslash is a separator (same-origin); TWO are an authority
+		// marker and go off-origin.
 		const oneBackslash = String.raw`\evil.com/x`;
 		const twoBackslashes = String.raw`\\evil.com/x`;
 		for (const relative of [
@@ -386,11 +378,9 @@ describe('isHttpOrRootRelativeUrl', () => {
 });
 
 describe('isSafeHref / normalizeUrl agreement', () => {
-	// The two must agree on values that `String.prototype.trim()` strips
-	// but the C0/DEL parser view does not: `isSafeHref('\uFEFF')` is true while
-	// `normalizeUrl('\uFEFF')` was '', so a value could clear the gate and still
-	// normalize to an empty destination (which is how the image renderer ended
-	// up emitting `![](<>)`). `isSafeHref` now rejects what trims away.
+	// The two must agree on values `String.prototype.trim()` strips but the C0/DEL
+	// parser view does not — otherwise a value clears the gate and still
+	// normalizes to an empty destination. `isSafeHref` rejects what trims away.
 	for (const blank of ['\u00A0', '\u3000', '\uFEFF', '\u202F', ' \t ']) {
 		it(`rejects a whitespace-only value (${JSON.stringify(blank)})`, () => {
 			expect(isSafeHref(blank)).toBe(false);
@@ -414,20 +404,12 @@ describe('safeHrefOrNull', () => {
 		expect(safeHrefOrNull('my notes/page')).toBe('my notes/page');
 	});
 	it('rejects non-string input instead of coercing it', () => {
-		// The regression: `safeHrefOrNull` took `unknown` and ran
-		// `String(raw ?? '')` in front of the gate, so a non-string became a
-		// DESTINATION. It could never be an executable one (the scheme gate still
-		// runs, on the coerced string), so this was never a security hole — it was
-		// wrong destinations plus a compile hole, because the `unknown` parameter
-		// let `extensions.ts:109` pass `node.attrs?.src` (typed `any` by tiptap)
-		// with no error. Concretely `safeHrefOrNull({a:1})` returned
-		// `'[object Object]'`, which the image renderer wrote into
-		// `markdownDestination(src)` as `![alt](<%5Bobject%20Object%5D>)`.
-		//
-		// `undefined`/`null` are `null` for the same reason they always were, and
-		// the object whose `toString` is `javascript:` is still refused — now
-		// because it is not a string, which is a stronger reason than the gate
-		// declining its coercion.
+		// A non-string is refused rather than coerced: the coercion would make it a
+		// DESTINATION (`safeHrefOrNull({a:1})` returned `'[object Object]'`, which
+		// the image renderer wrote as `![alt](<%5Bobject%20Object%5D>)`). The
+		// `unknown` parameter also let `node.attrs?.src` (typed `any` by tiptap)
+		// through with no compile error. See
+		// docs/details/editor-urls-and-content.md §Three href gates.
 		expect(safeHrefOrNull(undefined)).toBe(null);
 		expect(safeHrefOrNull(null)).toBe(null);
 		expect(safeHrefOrNull(42)).toBe(null);
@@ -573,14 +555,11 @@ describe('applyLink', () => {
 /**
  * A bare filename with an interior space must survive normalization.
  *
- * `parserView` strips every `\x00-\x20`, and the FILE-LIKE branch returned
- * `view` — so `normalizeUrl('my notes.md')` came back as `'mynotes.md'`. Through
- * `safeHrefOrNull` that corrupted path is what got stored in the document, which
- * makes this a data-loss bug rather than a display one.
- *
- * It was invisible because the two halves were fenced separately:
- * `my notes/page` takes the `isRelativeRef` branch (it starts with `.`), and
- * `notes.md` has no space to lose. Only the conjunction was untested.
+ * `parserView` strips every `\x00-\x20`, so a FILE-LIKE branch returning that
+ * view turned `normalizeUrl('my notes.md')` into `'mynotes.md'` — and through
+ * `safeHrefOrNull` that corrupted path is what got stored. The two halves were
+ * fenced separately, so only the conjunction was untested. See
+ * docs/details/editor-urls-and-content.md §Which view a branch TESTS with.
  */
 describe('a spaced filename is left verbatim, not space-stripped', () => {
 	it('keeps the interior space in normalizeUrl', () => {
@@ -604,7 +583,8 @@ describe('a spaced filename is left verbatim, not space-stripped', () => {
 	});
 
 	it('the unspaced filename and the relative path are unchanged', () => {
-		// Two neighbouring cases that must not move, so the fix is shown to be narrow.
+		// Two neighbouring cases that must not move, so the change is shown to be
+		// narrow.
 		expect(normalizeUrl('notes.md')).toBe('notes.md');
 		expect(normalizeUrl('my notes/page')).toBe('my notes/page');
 		expect(normalizeUrl('example.com/a b')).toBe('https://example.com/ab');
@@ -615,17 +595,11 @@ describe('a spaced filename is left verbatim, not space-stripped', () => {
  * The two bracketed markdown positions are ONE escaper, and the alias is the
  * thing that says so.
  *
- * `markdownAlt` (image alt, `extensions.ts`) and `markdownLinkText` (link text,
- * `safe-link.ts`) shipped byte-identical bodies under two names, defended by a
- * comment claiming the split made "a change to one" unable to "silently change
- * the other". It does the opposite: two copies of an answer are two answers, and
- * the drift lands in the one half with a security consequence — the link-text
- * copy is what stops a code-marked link label from re-parsing as a link.
- *
- * Both names are kept (each call site reads as the position it writes to), so
- * identity is the assertion: if a body is ever pasted back under one of them,
- * these stop being the same function and this fails on the spot rather than on a
- * markdown round-trip nobody ran.
+ * `markdownAlt` (image alt) and `markdownLinkText` (link text) are the same
+ * function under two names — two copies of an answer are two answers, and the
+ * drift lands in the half with the security consequence (the link-text copy is
+ * what stops a code-marked label from re-parsing as a link). Both names are kept
+ * so each call site reads as the position it writes to.
  */
 describe('markdownAlt and markdownLinkText are one escaper under two names', () => {
 	it('are the same function, not two copies', () => {
@@ -656,14 +630,10 @@ describe('markdownAlt and markdownLinkText are one escaper under two names', () 
 /**
  * An `<img>` may not carry a same-page anchor.
  *
- * `#anchor` is the right href for a jump link and the wrong `src` for an image:
  * `<img src="#x">` resolves against the document URL exactly as `<img src="">`
- * does, so the browser fetches the current page and tries to decode it as an image.
- * `extensions.ts` states that rule for the empty case; a fragment is the same
- * request spelled differently.
- *
- * Both image gates route through `isFetchableImageUrl`, and the LINK gate keeps the
- * `#` — so this is the pair that pins the split rather than one side of it.
+ * does, so the browser fetches the current page and tries to decode it as an
+ * image. The LINK gate keeps the `#`, so the pair pins the split rather than one
+ * side of it. See docs/details/editor-urls-and-content.md §Three href gates.
  */
 describe('isFetchableImageUrl', () => {
 	it('accepts the relative shapes that resolve same-origin', () => {
@@ -697,16 +667,12 @@ describe('isFetchableImageUrl', () => {
 /**
  * The STORE gate must never be narrower than the RENDER gate.
  *
- * `isSafeHref` decides what may be persisted into the document;
- * `@tiptap/extension-link`'s `UNICODE_WHITESPACE_PATTERN` decides what reaches the
- * attribute at render. Two answers to "is this URL safe" is a real defect even
- * when nothing executes today, because today's safety rests on ProseMirror's
- * `setAttribute` and `generateHTML`'s `&`-escaping rather than on this module.
- *
+ * `isSafeHref` decides what may be persisted; `@tiptap/extension-link`'s
+ * `UNICODE_WHITESPACE_PATTERN` decides what reaches the attribute at render.
  * The concrete gap was U+200B: `javascript\u200B:alert(1)` fails this module's
- * `^[a-z][a-z0-9+.-]*:` scheme test, so it read as "scheme-less, therefore a
- * relative path" and was ACCEPTED, while `SafeLink.isAllowedUri` (which strips
- * U+200B) rejected the identical string.
+ * scheme test, so it read as a relative path and was ACCEPTED, while
+ * `SafeLink.isAllowedUri` rejected the identical string. See
+ * docs/details/editor-urls-and-content.md §Three href gates.
  */
 describe('every code point tiptap strips is stripped here too', () => {
 	// Read from the installed package rather than transcribed, so a tiptap bump that
@@ -744,8 +710,8 @@ describe('every code point tiptap strips is stripped here too', () => {
 
 	// Cases this module strips and tiptap does NOT. The store gate is STRICTER
 	// here, which is the safe direction and the reason the class is a superset —
-	// but it means the two gates legitimately disagree, so the invariant below is
-	// one-directional and this list is what records why.
+	// but the two gates legitimately disagree, so the invariant below is
+	// one-directional.
 	const EXTRA_STRIPPED = ['java\uFEFFscript:alert(1)', 'java\u202Fscript:alert(1)'];
 
 	for (const raw of OBFUSCATED_SCHEMES) {
@@ -762,11 +728,9 @@ describe('every code point tiptap strips is stripped here too', () => {
 	for (const raw of EXTRA_STRIPPED) {
 		it(`refuses ${JSON.stringify(raw).slice(1, -1)}, which the render gate still allows`, () => {
 			// Stated rather than asserted as agreement: tiptap keeps the code point,
-			// so its `isAllowedUri` accepts the string as scheme-less. This module
-			// refuses it anyway. The disagreement is deliberate and in the safe
-			// direction, so the test's job is to keep it deliberate — if the class is
-			// ever narrowed to match tiptap exactly, this fails rather than quietly
-			// re-widening the store gate's exposure.
+			// so its `isAllowedUri` accepts the string as scheme-less. The
+			// disagreement is deliberate and in the safe direction, so this test's
+			// job is to keep it deliberate.
 			expect(tiptapView(raw)).not.toMatch(/^javascript:/i);
 			expect(isSafeHref(raw)).toBe(false);
 			expect(safeHrefOrNull(raw)).toBe(null);
@@ -775,11 +739,9 @@ describe('every code point tiptap strips is stripped here too', () => {
 
 	it('agrees with the RENDER gate on every shape both can be asked about', () => {
 		// Two independent implementations of one policy: this module decides what is
-		// STORED, `isAllowedUri` decides what is RENDERED (it is the helper
-		// `SafeLink` wraps and `Link.renderHTML` calls). Where both can be asked the
-		// same question they must answer alike — so the table is deliberately wider
-		// than the scheme cases, including the relative and file-like shapes this
-		// module allows for reasons the protocol gate has no opinion about.
+		// STORED, `isAllowedUri` decides what is RENDERED. Where both can be asked
+		// the same question they must answer alike — so the table is deliberately
+		// wider than the scheme cases.
 		const probe = (url: string) => !!isAllowedUri(url, []);
 		for (const raw of [
 			...OBFUSCATED_SCHEMES,

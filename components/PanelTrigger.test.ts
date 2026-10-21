@@ -1,14 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * `PanelTrigger` consolidates a four-part contract that was hand-written twice —
- * `use:panel.triggerAction`, `aria-expanded`, `panel.toggleMenu`, and the
- * `aria-haspopup` promise — and the two copies had already drifted on the fourth:
- * the toolbar parameterised it (because a panel derives its own role from its
- * data, so a name list could not stay right) while the bubble hardcoded
- * `"dialog"`, which was true only by coincidence.
- *
- * The interesting half is the drift: `aria-haspopup` has to be the role the
+ * `PanelTrigger` consolidates a four-part contract — `use:panel.triggerAction`,
+ * `aria-expanded`, `panel.toggleMenu`, and the `aria-haspopup` promise. The
+ * interesting half is the last one: `aria-haspopup` has to be the role the
  * panel ACTUALLY renders, which is a claim about another element and therefore
  * the only one of the four that can rot on its own.
  */
@@ -81,13 +76,9 @@ describe('PanelTrigger', () => {
 	});
 
 	it('the haspopup value is never inferred from the trigger', () => {
-		// The non-vacuity half of the parameter's value: a component that derived
-		// the role from its own name or its class would pass the test above for
-		// the default case and fail the moment a panel's role was computed. The
-		// only evidence is that two different promises are reachable through one
-		// element — asserted above — so this pins that neither is derived from
-		// the panel id, which is what a `MenuId → role` table inside the
-		// component would look like.
+		// The non-vacuity half of the parameter's value: a component that derived the
+		// role from its own name or class would pass the test above for the default
+		// case, so this pins that the role is not derived from the panel id either.
 		const { instance, el } = render(makePanel(), { menuId: 'blockType' });
 		expect(el.getAttribute('aria-haspopup'), 'a MenuPanel id does not imply a role').toBe('dialog');
 		unmount(instance);
@@ -122,11 +113,10 @@ describe('PanelTrigger', () => {
 	});
 
 	it('takes the class as a parameter rather than borrowing one', () => {
-		// `roving.ts`'s `BUBBLE_ROVE_SELECTOR` keys arrow navigation on
-		// `.ed-cmb` / `.ed-linkcard-act` / `.ed-tbc`, so the bubble's palette
-		// trigger has to carry `ed-cmb` for a functional reason. A component
-		// that hardcoded its class would make every caller's class silently
-		// absent — and the roving selector would skip it with no error.
+		// `roving.ts`'s `BUBBLE_ROVE_SELECTOR` keys arrow navigation on `.ed-cmb` /
+		// `.ed-linkcard-act` / `.ed-tbc`, so the bubble's palette trigger has to
+		// carry `ed-cmb` for a functional reason. A hardcoded class would make
+		// every caller's class silently absent, and the roving selector would skip it.
 		const { instance, el } = render(makePanel(), { class: 'ed-cmb' });
 		expect(el.classList.contains('ed-cmb')).toBe(true);
 		expect(el.classList.contains('ed-trig'), 'and does not add one of its own').toBe(false);

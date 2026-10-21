@@ -1,17 +1,10 @@
 // The table handle band's ACTION RESOLUTION — pure registry work over a handle,
 // with no DOM, no editor and no rendering.
 //
-// It was 90 lines inside `TableHandles.svelte`, which is the module's largest
-// component, and none of it could be exercised without mounting that component:
-// `resolveTableAction`, `handlesEnabled`, `resolveBandActions` and the
-// `bubbleButtons` derivation answer questions about `menus` and a handle
-// POSITION, so the whole block was testable only by rendering a table and driving
-// a pointer across it.
-//
-// The split is worth stating, because it is the same boundary the 22nd pass drew
-// for `ContextBubble`: what moved is what has no browser in it, and what stayed is
-// what does. `bubbleButtons` is a `$derived` rather than a plain function, so
-// this is a `.svelte.ts` for the same reason the store layer is.
+// The split is the module's own boundary: what moved is what has no browser in
+// it, and what stayed is what does. `bubbleButtons` is a `$derived` rather than a
+// plain function, so this is a `.svelte.ts` for the same reason the store layer
+// is. See docs/details/editor-tables.md.
 
 import {
 	lookupOrWarn,
@@ -28,8 +21,7 @@ import { bandSideOf, DELETE_TABLE_BAND_ID, type HandlePosition } from './table-h
 // NOT exported: nothing outside this module reads it, and `surface.test.ts`
 // fences the `internals` barrel's VALUE surface, so an exported type here is
 // either dead weight or a name a rewire host reaches for a shape they did not ask
-// for. `ReturnType<typeof createTableHandleActions>` covered the same need and
-// was equally unread, so it is gone too.
+// for.
 type TableBubbleButtons = {
 	band: ContextMenuAction[];
 	deleteTable: ContextMenuAction | null;
@@ -41,11 +33,9 @@ type TableBubbleButtons = {
  *
  * `menus` arrives as a getter because it is a host prop and this file must not
  * capture it — the same argument `panel-focus.ts#makeEditorSeam` makes for its
- * own props, and the reason the FIRST version of this file took `getOpenHandle`
- * and went stale. The difference is what is read through it: a getter for a
- * PROP (a value a host swaps) rather than a getter for a `$state` the calling
- * component also owns, which is what the derivation below needed and could not
- * get.
+ * own props. The difference is what is read through it: a getter for a PROP (a
+ * value a host swaps) rather than a getter for a `$state` the calling component
+ * also owns, which is what the derivation below needed and could not get.
  *
  * Everything here is callable without a DOM or an editor, which is the point of
  * the extraction: the caller is a component that owns the state, and the
@@ -54,35 +44,24 @@ type TableBubbleButtons = {
 export function createTableHandleActions(menus: () => EditorMenusConfig) {
 	/**
 	 * One resolution, one warning. `resolveBandActions` and the `bubbleButtons`
-	 * derivation both ask the registry for ids, and only the first reported an
-	 * unknown one — which is the worse half to miss, because `deleteTable` is in NO
-	 * band, so `resolveBandActions` never inspects it and a host that renames or
-	 * removes it rendered a handle bubble with no delete button and no breadcrumb at
-	 * all. Both callers go through here so the ledger and the lookup cannot drift
-	 * apart.
+	 * derivation both ask the registry for ids, and both go through here so the
+	 * ledger and the lookup cannot drift apart. The `deleteTable` slot matters
+	 * most: it is in NO band, so `resolveBandActions` never inspects it and a host
+	 * that renames or removes it would render a handle bubble with no delete
+	 * button and no breadcrumb at all.
 	 *
-	 * The reason `warnOnce`'s ledger is a PLAIN `Set` rather than a `SvelteSet` is
-	 * worth keeping in view HERE, because this is the call site that made it matter:
-	 * `resolveTableAction` is reached from `bubbleButtons`, a `$derived.by`, and a
-	 * `SvelteSet.add` routes its size through Svelte's rune-aware `set()`, which
-	 * THROWS `state_unsafe_mutation` when the active reaction is a derived. So an
-	 * unknown id in `menus.table.edit` made the bubble's derived throw instead of
-	 * degrading, and the `{#if … bubbleButtons}` that gates the whole bubble
-	 * evaluated false — the "no delete button and no breadcrumb" case this ledger
-	 * exists to make findable, reproduced by the ledger meant to expose it. The
-	 * `has` read has the mirror problem: it reads the same source the write moves,
-	 * so registering the read as a dependency would make the derived
-	 * self-invalidating. A plain set has neither issue. (Contrast
-	 * `state/upload.svelte.ts`, whose lease map IS read by a `$derived`.)
+	 * The reason `warnOnce`'s ledger is a PLAIN `Set` rather than a `SvelteSet`
+	 * matters HERE: `resolveTableAction` is reached from `bubbleButtons`, a
+	 * `$derived.by`, and a `SvelteSet.add` routes its size through Svelte's
+	 * rune-aware `set()`, which THROWS `state_unsafe_mutation` when the active
+	 * reaction is a derived. The `has` read has the mirror problem: it reads the
+	 * same source the write moves, so registering the read as a dependency would
+	 * make the derived self-invalidating. A plain set has neither issue.
 	 */
 	function resolveTableAction(id: string): ContextMenuAction | null {
-		// `lookupOrWarn`, the shared resolver. This ladder — the lookup, the
-		// `unknown-action:${id}` ledger key and the `null` miss — was written out
-		// here, again in `actions.ts#runContextAction`, and again in
-		// `editor-menus.ts#resolveMenuActions`. The key had to agree across all
-		// three or "warn once" would mean once per site, and it did agree by hand;
-		// the miss value did not (`null` here, `false` there). One definition
-		// removes the question.
+		// `lookupOrWarn`, the shared resolver: the lookup, the
+		// `unknown-action:${id}` ledger key and the `null` miss are ONE definition,
+		// so "warn once" means once rather than once per site.
 		return lookupOrWarn(id);
 	}
 
@@ -108,23 +87,18 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 	/**
 	 * The `table` section's edit ids, or `null` for a config that carries none.
 	 *
-	 * `sectionActionIds` rather than reading `config.table.edit` here. This file
-	 * iterated it directly, and `{ enabled: true, table: { event: 'handle' } }` —
-	 * which passes `handlesEnabled` — then threw `TypeError: undefined is not
-	 * iterable` from inside `TableHandles`'s own `$derived`. The error surfaced as a
-	 * console line, the `{#if … bubbleButtons}` gate evaluated false, and the band
-	 * bubble silently never opened; the same throw came out of a click handler too.
-	 * `editor-menus.ts#resolveMenuActions` guards the identical question with the
-	 * identical `Array.isArray` + `warnOnce`, so this asks it there rather than
-	 * keeping the second answer.
+	 * `sectionActionIds` rather than reading `config.table.edit` here, so this
+	 * file cannot be a second answer to "which ids does this section carry".
+	 * `editor-menus.ts` guards the identical question with the identical
+	 * `Array.isArray` + `warnOnce` + de-duplication, and a partial host config
+	 * (`{ enabled: true, table: { event: 'handle' } }`) passes `handlesEnabled`
+	 * and then carries no list at all.
 	 *
 	 * **The repeat-removal it also owns is load-bearing here and this file is where
 	 * it bites.** `TableHandles.svelte` keys the band as `{#each … as a (a.id)}`,
 	 * so a config naming `deleteRow` twice reached Svelte's `each_key_duplicate`
 	 * throw — which unmounts the whole component, not just the bubble, and does so
-	 * in production as well as in dev. That is why this function cannot also be a
-	 * second answer to "which ids does this section carry": the two resolvers would
-	 * not agree on whether a repeat is legal.
+	 * in production as well as in dev.
 	 */
 	function tableEditIds(config: EditorMenusConfig): readonly string[] | null {
 		return sectionActionIds(config.table, 'edit', 'table');
@@ -155,42 +129,23 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 	 * `(config, handle)`, not a `$derived`.
 	 *
 	 * **It is a plain function of `config` because the gates below read `config`,
-	 * not the injected getter.** They used to read `menus()` instead, which made
-	 * the signature a lie: `resolveBubbleButtons(configA, handle)` decided
-	 * enablement from `configB` while iterating `configA.table.edit`. Both in-tree
-	 * callers pass the same object, so it was latent — and invisible, because the
-	 * whole justification for extracting this file was that it could be exercised
-	 * in isolation, and it could not. `handlesEnabled()` still defaults to the
-	 * getter for the component's own arms; inside these three, the config that
-	 * arrived is the config that is read.
+	 * not the injected getter.** `handlesEnabled()` still defaults to the getter
+	 * for the component's own arms; inside these three, the config that arrived is
+	 * the config that is read.
 	 *
-	 * **A plain function is deliberate, and the first version was a `$derived`.**
-	 * The derivation had to read `openHandle` through a getter into this module,
-	 * and it went STALE: the same getter, called from the component's own code,
-	 * returned the full row-band set while the derived kept the empty band it
-	 * computed on first render. Nothing failed and nothing logged — the bubble
-	 * simply rendered with its `deleteTable` button and none of its row actions,
-	 * which is the same symptom an unknown action id produces, so the failure
-	 * looked like a registry problem and was not one.
-	 *
-	 * So the reactivity stays where the state is. The component owns the
-	 * `$derived`, it calls this with its own `openHandle`, and a derived reading
-	 * the state it derives from is the one shape this module can rely on without
-	 * reasoning about which reactive context a factory was called from. What
-	 * moved out of the component is the part with no browser in it — the registry
-	 * walk, the band filter and the unknown-id ledger — and that is the part that
-	 * could not be unit-tested in place.
+	 * **A plain function is deliberate.** The reactivity stays where the state is:
+	 * the component owns the `$derived`, it calls this with its own `openHandle`,
+	 * and a derived reading the state it derives from is the one shape this module
+	 * can rely on without reasoning about which reactive context a factory was
+	 * called from. What moved out of the component is the part with no browser in
+	 * it — the registry walk, the band filter and the unknown-id ledger. See
+	 * docs/details/editor-tables.md.
 	 *
 	 * An EMPTY result is `null`, not `{band: [], deleteTable: null}`. The template
 	 * gates the bubble on this, and a truthy object with nothing in it rendered a
 	 * floating pill labelled "Table actions" containing no buttons — which then
 	 * swallowed arrow keys, because `handleMenuKeys` consumes them against a
-	 * container whose rows match nothing. Both are reachable from a host that
-	 * narrows `menus.table.edit` to an action in no band: `editorMenus.table.edit`
-	 * carries `mergeOrSplit`, which is reachable only through the selection bubble,
-	 * so a host may legitimately leave it as the sole edit action — and it is the
-	 * second `side: null` entry in `TABLE_BAND`, which is why the delete slot names
-	 * its id rather than deriving it.
+	 * container whose rows match nothing.
 	 */
 	function resolveBubbleButtons(
 		config: EditorMenusConfig,
@@ -200,15 +155,9 @@ export function createTableHandleActions(menus: () => EditorMenusConfig) {
 		const band = resolveBandActions(handle, config);
 		// `deleteTable` gets its own arm — and the id comes from
 		// `DELETE_TABLE_BAND_ID`, which is typed against `TABLE_BAND`'s key set
-		// so a rename fails to COMPILE.
-		//
-		// It used to read "the first `side: null` key in `TABLE_BAND`", which was
-		// correct while `deleteTable` was the only band-less entry and became
-		// wrong the moment `mergeOrSplit` joined it: key order put
-		// `mergeOrSplit` first (the menu wants it before `deleteTable`), so this
-		// resolved the caret's merge/split into the Delete-table slot. The menu
-		// order and this filter were two answers to one question, and only one of
-		// them was asked out loud.
+		// so a rename fails to COMPILE. `TABLE_BAND` has TWO band-less entries
+		// (`deleteTable` and `mergeOrSplit`), so the menu order cannot answer
+		// "which one is the delete slot" — the name has to.
 		const deleteTable = tableEditIds(config)?.includes(DELETE_TABLE_BAND_ID)
 			? resolveTableAction(DELETE_TABLE_BAND_ID)
 			: null;

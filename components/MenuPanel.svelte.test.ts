@@ -10,6 +10,7 @@ import type { WithEditor } from '../actions';
 
 // `.svelte.test.ts` (not `.test.ts`) so this file can use `$state` — the slot
 // swap is a PROP change, and Svelte 5 has no `$set` for a runes component.
+// See docs/details/editor-testing.md.
 //
 // MenuPanel carries no logic beyond the panel's shared contract, so this pins
 // the three things it DOES own that nothing else can:
@@ -107,8 +108,7 @@ describe('MenuPanel.svelte', () => {
 		rows()[0]!.focus();
 		expect(document.activeElement).toBe(rows()[0]);
 		// The slot swaps: same component, different menu + label. The panel
-		// element persists, so an `onMount` focus could not follow it — this
-		// is the regression.
+		// element persists, so an `onMount` focus could not follow it.
 		m.props.label = 'Alignment';
 		m.props.activeKey = 'h2';
 		await tick();
@@ -126,26 +126,17 @@ describe('MenuPanel.svelte', () => {
 
 	it('renders the empty state as a dialog, and announces it from an ALWAYS-MOUNTED region', async () => {
 		// The `role="status"` element is separate from the empty-state text and is
-		// mounted regardless: inside the
-		// `{#if}` that renders the text, the live region and its text mount in
-		// the same frame, and a region that is not already in the accessibility
-		// tree when the text arrives announces nothing. A block-type or align
-		// menu configured with zero items opened as a silently-labelled dialog.
+		// mounted regardless: inside the `{#if}` that renders the text, the live
+		// region and its text mount in the same frame, and a region that is not
+		// already in the accessibility tree when the text arrives announces
+		// nothing.
 		//
-		// The region is always-mounted with only its BODY conditional, which
-		// is the same pattern as `FindPanel`'s `.ed-count`, the slash popup's
-		// `.sc-live` and the editor's load status — the module states the rule
-		// three times after getting it wrong three times. It also has to sit
-		// BESIDE the panel rather than inside it, because the populated panel is
-		// a `role="menu"` and a menu may only contain menuitems; both properties
-		// are asserted, because each fix is the other one's regression.
-		// The region lives BESIDE the panel, not inside it: `role="menu"`
-		// owns only menuitems, so a live region is an illegal child of the
-		// populated panel — the rule `SlashCommandList.svelte` states and
-		// honours. Gating it on `items.length` instead would satisfy that and
-		// break the rule this test exists for (a region and its text mounting in
-		// one frame announce nothing), because `items` goes populated → empty
-		// while the panel stays mounted. Both halves are asserted below.
+		// The region also has to sit BESIDE the panel rather than inside it,
+		// because the populated panel is a `role="menu"` and a menu may only
+		// contain menuitems. Gating it on `items.length` instead would satisfy
+		// that and break the rule this test exists for, because `items` goes
+		// populated → empty while the panel stays mounted. Both halves are
+		// asserted below.
 		const m = mountMenu();
 		await tick();
 		// Premise: the region exists while the menu is POPULATED. If it were
@@ -174,16 +165,12 @@ describe('MenuPanel.svelte', () => {
 	});
 
 	it("the role and the trigger's aria-haspopup come from ONE function", () => {
-		// The fence for a pair that was two functions in two files. `Toolbar`'s
-		// trigger decided from a NAME list while this panel decided from its
-		// DATA, so a zero-item command list would promise `aria-haspopup="menu"`
-		// over a `role="dialog"` — the same silently-labelled popup the empty
-		// state was fixed for. Unreachable while both catalogs are constants,
-		// which is exactly why nothing caught it.
-		//
-		// Asserted as a function, not as today's values: the point is that a
-		// populated and an empty list each answer the same on both sides, and
-		// that a future third case cannot be added to one side only.
+		// The fence for a pair that could be two functions in two files: the point
+		// is that a populated and an empty list each answer the same on both
+		// sides, and that a future third case cannot be added to one side only.
+		// They are the same reference rather than two functions that agreed by
+		// hand, so this loop is non-vacuous about the ALIASING and would fail on
+		// a re-split.
 		expect(menuPanelRole(ITEMS.length)).toBe('menu');
 		expect(ARIA_HASPOPUP(ITEMS.length)).toBe('menu');
 		expect(menuPanelRole(0)).toBe('dialog');
@@ -212,10 +199,9 @@ describe('MenuPanel.svelte', () => {
 	});
 
 	it('advertises a row’s keys as both a kbd chip and aria-keyshortcuts', async () => {
-		// The two halves come from the same `keys` array, so a binding cannot
-		// be announced one way and displayed the other. `ITEMS` above carries
-		// no `keys` — that is why this path was untested while BLOCK_TYPES was
-		// shipping five rows that advertised a binding nothing implemented.
+		// The two halves come from the same `keys` array, so a binding cannot be
+		// announced one way and displayed the other. `ITEMS` above carries no
+		// `keys`, so this path needs its own case.
 		const m = mountMenu();
 		await tick();
 		m.props.items = [

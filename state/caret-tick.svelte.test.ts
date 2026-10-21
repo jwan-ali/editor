@@ -3,18 +3,15 @@
  *
  * `editor.isActive('table')` is an imperative read of ProseMirror state. Nothing in
  * Svelte's graph changes when the caret moves, so a `$derived` containing one
- * recomputes only when some *other* tracked dependency happens to move — which is
- * what made `ContextBubble`'s table section and `aria-pressed` readable against a
- * caret that had left, in two reachable ways:
+ * recomputes only when some *other* tracked dependency happens to move. Two
+ * reachable ways:
  *
  *  - `sameContextMenu` skips the `contextMenu` write when every observable field is
  *    unchanged, so a caret move inside one visual line does not rewrite it;
  *  - an anchor (link/image) bubble carries no selection, so no transaction touches
  *    its `contextMenu` while it stays open.
  *
- * This suite pins the counter's contract and, more usefully, the claim that made it
- * necessary — verified here rather than asserted, because the false version of that
- * claim is what the fix was previously justified against.
+ * This suite pins the counter's contract and the claim that made it necessary.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -37,17 +34,14 @@ describe('caretTick', () => {
 		//
 		// **This test emits a `state_referenced_locally` warning, deliberately.**
 		// The obvious "fix" — hold the DERIVATION and call it, `seen()` — is not
-		// available in the pinned Svelte: `$derived` is not a callable here, so
-		// that form throws `seen(...) is not a function`. The warning is accurate
-		// about the construct and wrong about the CONSEQUENCE: nothing mutates
-		// between construction and the first assertion, so the captured value and
-		// the live one are the same at every point this test reads it, and the
-		// second read is what proves the derived invalidated at all.
+		// available in the pinned Svelte: `$derived` is not a callable here. The
+		// warning is accurate about the construct and wrong about the
+		// CONSEQUENCE: nothing mutates between construction and the first
+		// assertion, so the captured value and the live one are the same.
 		//
 		// Restructuring to a module-scope `$derived` over a module-scope
 		// `$state` would silence it and couple four independent cases to one
-		// shared mutable holder — a worse trade than a known-benign warning, and
-		// the accounting is recorded here rather than left as a mystery.
+		// shared mutable holder — a worse trade than a known-benign warning.
 		const tick = createCaretTick();
 		const seen = $derived.by(() => {
 			void tick.tick;
@@ -59,12 +53,10 @@ describe('caretTick', () => {
 	});
 
 	it('is NOT derivable from the editor instance alone', () => {
-		// The false claim, recorded as a negative. A `$derived` that reaches the
-		// editor through a plain function DOES track the `$state` behind it — so
-		// `getEditor()` was always an edge, and the docstring that said otherwise was
-		// wrong. What it cannot track is the caret, because that is not `$state`.
-		// Same deliberate warning, and the same reason — see the note in
-		// "invalidates a $derived that reads it" above.
+		// The false claim, recorded as a negative: a `$derived` that reaches the
+		// editor through a plain function DOES track the `$state` behind it. What
+		// it cannot track is the caret, because that is not `$state`. Same
+		// deliberate warning, and the same reason — see the note above.
 		let instance = $state.raw<{ id: number } | null>({ id: 1 });
 		const getEditor = () => instance;
 		const viaGetter = $derived.by(() => getEditor()?.id ?? -1);

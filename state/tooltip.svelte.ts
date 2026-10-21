@@ -35,8 +35,8 @@ export function createTooltipState(
 		below: boolean;
 	} | null>(null);
 	// `createTimeout` — see `state/defer.ts`. The delay here is either the hover
-	// delay or the touch-quiet window, and both were armed by writing an id and
-	// disarmed by clearing it and writing `undefined` back, in three places.
+	// delay or the touch-quiet window, and both are armed and disarmed through
+	// this one handle rather than by writing an id and clearing it by hand.
 	const tipTimer = createTimeout();
 	const latch = createLatch();
 	let tipTarget: HTMLElement | null = null;
@@ -66,44 +66,19 @@ export function createTooltipState(
 
 	function setDescribedBy(el: HTMLElement, tipLabel: string, hasKbd: boolean) {
 		try {
-			// **A description that RESTATES the name is not a description.** This is the
-			// inverse half of the rule `editor-accessibility.md` states: WCAG
-			// 2.5.3 requires a description to AT LEAST INCLUDE the visible label,
-			// and a description identical to the accessible name adds nothing while
-			// costing a screen-reader user a second reading of the same words.
-			//
-			// It happened here because `TipWrap` renders a disabled proxy that
-			// carries BOTH `aria-label={label ?? tip}` and `data-tip={tip}`, and
-			// `IconToggle` defaults `tip` to its `label`. With no `reason` — the
-			// common case — the two were the same string, so every disabled toolbar
-			// button, every find stepper, the find toggles and the replace chevron
-			// announced its name twice. The module had already fixed this twice
-			// elsewhere (`LinkForm.svelte` supplies a deliberately distinct
-			// 'Open link — unavailable until the URL is valid'), but the no-`reason`
-			// default path still shipped the duplicate, and
-			// `components/a11y.test.ts`'s `DELIBERATE_SPLITS` registers the prop
-			// pair as intentional, so the fence could not see the runtime result.
-			//
-			// The check is HERE rather than in `TipWrap` because it is a property of
-			// the ELEMENT, not of the component: any surface that pairs a `data-tip`
-			// with an equal accessible name gets the same fix, and a caller that
-			// genuinely needs the same string in both is describing nothing either.
-			//
-			// **The tip's TEXT, not the element's own `data-tip`.** That was the
-			// half that let the duplicate survive: `TipWrap` SPLITS the two strings
-			// across two elements — `data-tip` on the `.ed-tbc` wrapper, the
-			// accessible name on the inner `<button>` — so the button's OWN
-			// `data-tip` is `null`, the guard never fired for it, and every enabled
-			// `IconToggle` (which backs the whole toolbar and the find bar's
-			// toggles) got an `aria-describedby` pointing at a tooltip whose text
-			// was exactly its own name. The comparison is against the text the
-			// TOOLTIP renders, which is the same string for both elements.
+			// **A description that RESTATES the name is not a description.** The
+			// comparison is against the TIP's TEXT, not the element's own
+			// `data-tip`: `TipWrap` splits the pair across two elements — the tip on
+			// the `.ed-tbc` wrapper, the accessible name on the inner `<button>` —
+			// so the button's own `data-tip` is `null` and a guard that read it
+			// would never fire for the enabled control.
 			//
 			// The `kbd` chip is why the comparison is not a plain equality: the
 			// tooltip renders the label AND the shortcut, so a tip whose LABEL
-			// matches the name still carries information the name does not, and
-			// describing it is the point. Only a tip that is the name and nothing
-			// else is the redundancy.
+			// matches the name still carries information the name does not.
+			//
+			// See docs/details/editor-accessibility.md §"An accessible name and the
+			// tip that describes it are ONE value, never two writes of one string".
 			const name = accessibleNameOf(el);
 			if (name !== null && !hasKbd && name === tipLabel) return;
 
@@ -234,11 +209,7 @@ export function createTooltipState(
 	 *
 	 * The tip's TEXT is threaded through rather than read off each element,
 	 * because `TipWrap` splits the pair across two elements: the `data-tip` is
-	 * on the wrapper and the accessible name is on the inner button. Reading
-	 * each element's own `data-tip` is what let the "a description that
-	 * restates the name is not a description" guard miss the enabled case
-	 * entirely — the button's own `data-tip` is `null`, so the comparison never
-	 * fired and every toolbar button announced its name twice. See
+	 * on the wrapper and the accessible name is on the inner button. See
 	 * `setDescribedBy`.
 	 */
 	function linkTarget(el: HTMLElement, tipLabel: string, hasKbd: boolean) {
@@ -270,10 +241,7 @@ export function createTooltipState(
 		// not be one: a `math` element carries `data-tip` and has no `dataset` at
 		// all, and neither does any `Element` reached from another realm — so
 		// `el.dataset.tip` is a `TypeError` thrown straight out of a
-		// `pointerover`/`focusin` handler, with no status row and no log. The two
-		// `aria-describedby` helpers above are try/caught against exactly this and
-		// name the cause; this read was the one the same handler reached without
-		// it, as was the empty-label gate in `showTipFor`.
+		// `pointerover`/`focusin` handler, with no status row and no log.
 		let label: string;
 		let kbd: string | undefined;
 		try {
@@ -317,22 +285,18 @@ export function createTooltipState(
 	 * **The whole body is `untrack`ed, and that is the contract rather than a
 	 * detail.** The one production caller is `TooltipOverlay`'s post-render
 	 * effect, whose dependency list is deliberately `tipKey` ALONE — "a
-	 * different tip", not "the tip object moved". Nothing here may widen it:
-	 * a synchronous call in an effect body contributes its OWN reads to the
+	 * different tip", not "the tip object moved". Nothing here may widen it: a
+	 * synchronous call in an effect body contributes its OWN reads to the
 	 * dependency set, so the `const current = tip` below would join `tip` to a
 	 * set whose only member is meant to be the primitive key.
 	 *
-	 * What that costs without the `untrack` is NOT a self-inflicted re-run —
-	 * Svelte 5 does not re-run an effect from a write the effect itself made,
-	 * so the correcting `tip = {...current, x}` never re-armed anything, and a
-	 * test asserting only "the read count stopped growing" was green against
-	 * the untracked version. The observable cost is a write from OUTSIDE the
-	 * effect: `showTipFor` replaces `tip` with a fresh object for the same
+	 * The observable cost of widening it is a write from OUTSIDE the effect:
+	 * `showTipFor` replaces `tip` with a fresh object for the same
 	 * (label, kbd) pair, which leaves `tipKey` unchanged, so `tip` on the list
 	 * is the only reason that re-show would re-measure a pill whose text and
 	 * size had not moved. `retargetTip` reaches it on every pointer move that
-	 * re-resolves to the same control. Measured in
-	 * `TooltipOverlay.test.ts`: 2 reads untracked, 1 tracked.
+	 * re-resolves to the same control. Measured in `TooltipOverlay.test.ts`:
+	 * 2 reads untracked, 1 tracked.
 	 *
 	 * The `untrack` belongs HERE rather than at the call site because this
 	 * function owns the decision "I read `tip`, but my caller must not depend
@@ -361,10 +325,7 @@ export function createTooltipState(
 		// The same guarded `dataset` read `placeTip` documents below, and on the
 		// SAME handler path — which is why it is guarded here too: guarding only
 		// the function that consumes the attributes would leave the throw on the
-		// line above it. `tipTargetFrom` casts its `closest('[data-tip]')` result to
-		// `HTMLElement`, and a match need not be one (a `math` element carries
-		// `data-tip` and has no `dataset`), so the read is a `TypeError` on the
-		// `pointerover`/`focusin` path.
+		// line above it.
 		let label: string;
 		try {
 			label = el.dataset.tip ?? '';
@@ -421,9 +382,7 @@ export function createTooltipState(
 	 * Move the tip to `el`, or hide it when there is nothing to point at.
 	 *
 	 * `hideOnNull` is a real difference between the two callers, not a
-	 * convenience, and the first version of this function erased it and shipped a
-	 * regression: it returned early on a null target, so a `pointerover` on a
-	 * non-tip element stopped HIDING an open tip. The two genuinely differ —
+	 * convenience:
 	 *
 	 *   - pointerover with no `[data-tip]` under it means the pointer left every
 	 *     tip-bearing element, so the tip must go. The hover path gets this for
@@ -434,8 +393,7 @@ export function createTooltipState(
 	 *     is still the right answer.
 	 *
 	 * So the difference is a named argument at the call site rather than two
-	 * functions that happen to diverge — which is what let the focus path's
-	 * `!el ||` grow where the hover path's did not.
+	 * functions that happen to diverge.
 	 */
 	function retargetTip(el: HTMLElement | null, delay: number, hideOnNull: boolean): void {
 		// The load-bearing line: it keeps a pointer crossing WITHIN one control from

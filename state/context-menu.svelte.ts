@@ -1,6 +1,6 @@
-// Context menu state — floating bubbles for link/image hover, table caret,
-// and text selection. Single slot `contextMenu`; the hover timers + grace
-// choreography live in hover.ts.
+// Context menu state — floating bubbles for link/image hover, table caret, and
+// text selection. Single slot `contextMenu`; the hover timers + grace
+// choreography live in hover.ts. See docs/details/editor-bubbles.md.
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
@@ -31,11 +31,10 @@ import {
 } from '../menu-dom';
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from '../roving';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
-// The find bar's seed cap, imported rather than restated: the two sites seed a
-// text field from a SELECTION and the ceiling is one policy ("how much selected
-// text may become a field's initial value"), so a second literal here would be a
-// second spelling of it. A named-constant import across two stores, not a
-// second copy — and no cycle, because `find.svelte.ts` does not import this one.
+// The find bar's seed cap, imported rather than restated: the ceiling is one
+// policy ("how much selected text may become a field's initial value"), so a
+// second literal here would be a second spelling of it. No cycle —
+// `find.svelte.ts` does not import this one.
 import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from './find.svelte';
 import { createHoverTracker } from './hover';
 import { createCaretTick } from './caret-tick.svelte';
@@ -62,21 +61,21 @@ type SelectionGeometry = {
 /**
  * Is `a` the SAME bubble target as `b` — same type AND same element?
  *
- * FOUR call sites depend on this being ONE rule with opposite polarity —
- * `setMenu`'s `replacesTarget` (inverted), `runMenuAction`'s `finish`, the
- * editLink reseed, and `ContextBubble.runBubbleAction`'s flash guard — gating
- * two halves of a single invariant (reset the subordinate forms / keep the bubble
- * open). **Drop the `type` half and nothing fails** — it happens to agree today
- * only because a DOM element is either an `<a>` or an `<img>`, never both. That is
- * not a safety margin: a divergence is silent, with the bubble closing or the
- * flash not firing and no log line either way.
+ * IDENTITY, not observable identity: `sameContextMenu` is the stricter one. Four
+ * call sites depend on this being ONE rule with opposite polarity — `setMenu`'s
+ * `replacesTarget` (inverted), `runMenuAction`'s `finish`, the editLink reseed and
+ * `ContextBubble.runBubbleAction`'s flash guard — gating two halves of one
+ * invariant (reset the subordinate forms / keep the bubble open). **Dropping the
+ * `type` half fails nothing today**, because a DOM element is either an `<a>` or
+ * an `<img>` and never both — and that is not a safety margin: a divergence is
+ * silent.
  *
- * Parameterized on the identity fields rather than the whole target, so a
- * caller holding only an anchor element — the editLink reseed, asking "is the
- * bubble still on THIS anchor?" — asks the same question as one holding a full
- * target. Geometry is deliberately NOT part of it: the bubble is repositioned
- * in place by `repositionContextMenu`, so including `x`/`y` would make "same
+ * Parameterized on the identity fields so a caller holding only an anchor element
+ * asks the same question as one holding a full target. Geometry is deliberately
+ * not part of it: the bubble is repositioned in place, so `x`/`y` would make "same
  * target" depend on scroll position.
+ *
+ * See docs/details/editor-bubbles.md §Two identities.
  */
 export function sameContextTarget(
 	a: ContextMenuIdentity | null | undefined,
@@ -90,19 +89,17 @@ export function sameContextTarget(
  * Whether a freshly-placed selection target is indistinguishable from the live
  * one, so the `setMenu` write can be skipped.
  *
- * "Indistinguishable" is deliberately STRICTER than `sameContextTarget` (which
- * compares only `type` + `el` for the setMenu/editLink/flash question) and
- * stricter than `movedTo`'s epsilon (which exists to stop a bubble from
- * re-rendering on a sub-pixel scroll frame). All three fields that the bubble
- * derives from — the geometry, the anchor's `href`/`src`, and the selection's
- * own range — must match, because all three reach the template:
- * `clampedX`/`clampedY`/`below` for position, `href`/`src` for the Open/Copy
- * safety gate and the preview card, and the range for the copy-flash key
- * (`ContextBubble.anchorExtra`).
+ * FULL OBSERVABLE IDENTITY, deliberately stricter than `sameContextTarget` and
+ * than `movedTo`'s epsilon. All three groups the bubble derives from must match —
+ * the geometry, the anchor's `href`/`src`, and the selection's own range — because
+ * all three reach the template: the position, the Open/Copy safety gate and the
+ * preview card, and the copy-flash key (`ContextBubble.anchorExtra`).
  *
  * The selection range is the field that makes this safe to skip at all: the
  * bubble's mark toggles are re-probed on every render, which only happens when
  * the identity changes, so a changed range must always go through `setMenu`.
+ *
+ * See docs/details/editor-bubbles.md §Two identities.
  */
 function sameContextMenu(current: ContextMenuTarget | null, next: ContextMenuTarget): boolean {
 	if (!current) return false;
@@ -134,12 +131,10 @@ export type ContextMenuTarget = {
 	 * The selection this target was placed for, as a `from`/`to` pair.
 	 *
 	 * Part of the bubble's OBSERVABLE identity, not bookkeeping: the copy
-	 * confirmation is keyed on the selection range (`ContextBubble.anchorExtra`)
-	 * so a stale timer cannot confirm a different range's copy, and the mark
-	 * toggles are re-probed on every render — which happens only when the
-	 * identity changes. `sameContextMenu` compares it, so a bubble whose
-	 * selection genuinely moved always re-renders. A hover/anchor bubble has no
-	 * selection and leaves both unset.
+	 * confirmation is keyed on the range and the mark toggles are re-probed on
+	 * every render, so `sameContextMenu` compares it and a bubble whose selection
+	 * genuinely moved always re-renders. A hover/anchor bubble has no selection
+	 * and leaves both unset.
 	 */
 	selFrom?: number;
 	selTo?: number;
@@ -159,30 +154,18 @@ export function createContextMenuState(opts: {
 	 */
 	closeOrphanPalettes?: () => void;
 }) {
-	// `$state.raw`, not `$state`: the target is only ever REPLACED wholesale by
-	// the `setMenu` funnel (never mutated field-wise), which is exactly what
-	// raw is for. A deep proxy here was pure waste — and a fresh one per
-	// replacement, since `repositionContextMenu` rewrites the same target on
-	// every capture-phase window scroll, so an open link bubble allocated a
-	// proxy per scroll event and every template read paid a `get` trap.
+	// `$state.raw`: the target is only ever REPLACED wholesale by the `setMenu`
+	// funnel, never mutated field-wise — a deep proxy would be a fresh one per
+	// scroll-frame replacement. See docs/details/editor-bubbles.md.
 	let contextMenu = $state.raw<ContextMenuTarget | null>(null);
 	//
 	// ONE latch with a REASON, and the reason is the point rather than the
-	// tidiness. There were two booleans meaning "no selection menu right now", in
-	// different files, with different polarities, and — the part that mattered
-	// — different release rules. `selectionPointerActive` (a plain `let`, set by an
-	// in-container pointerdown) is released by `pointerup`/`pointercancel`.
-	// `suppressSelectionMenu` (a `$state`, set by an outside press and by blur) is
-	// released by `selectionUpdate`, which lives in `mount-editor.ts` and so could
-	// only be cleared ACROSS a module boundary. Nothing said which latch a new
-	// "don't show it" reason belonged in, and the two behave differently on
-	// release: a `selectionUpdate` must NOT clear a drag in progress, which is
-	// precisely why a `boolean` setter could not have expressed it.
+	// tidiness: each release names the reason it clears, and a release that does
+	// not match is a no-op. A `selectionUpdate` must NOT clear a drag in
+	// progress, which is precisely what a `boolean` setter cannot express. It
+	// stays `$state` because `mount-editor.ts` reads it.
 	//
-	// So each release names the reason it clears, and a release that does not
-	// match is a no-op — which is the behaviour, not a comment about it. It stays
-	// `$state` because `mount-editor.ts` reads it; a reason-carrying field has no
-	// cheaper home.
+	// See docs/details/editor-bubbles.md §"No selection menu right now".
 	let selectionBlock = $state<'pointer' | 'outside' | null>(null);
 	let contextLinkOpen = $state(false);
 	let contextLinkUrl = $state('');
@@ -194,47 +177,30 @@ export function createContextMenuState(opts: {
 	let contextImageAlt = $state('');
 	let contextImageAltInput = $state<HTMLInputElement | null>(null);
 	let contextLinkHasLink = $state(false);
-	// Mirror of the selection's link href for the toolbar-opened form: the
-	// template must not read the editor instance, so the href is snapshotted
-	// into state here when a menu opens. `$state` (not a plain variable) so the
-	// bound inputs re-render when it changes.
+	// Mirror of the link href for the toolbar-opened form: the template must not
+	// read the editor instance, so the href is snapshotted into state when a menu
+	// opens. `$state` so the bound inputs re-render.
 	//
-	// TWO SOURCES, TWO NAMED WRITERS (docs/details/editor-bubbles.md has the
-	// full argument). The anchor ELEMENT answers on the open, the
-	// scroll-driven reposition and the action dispatch; the DOCUMENT's link
-	// mark answers on the form seeds and the form close. An anchor can carry an
-	// href the mark does not have yet, and the mark one the attribute has
-	// already lost — so the field is last-writer-wins WITHIN a source and free
-	// to disagree ACROSS them.
-	//
-	// **The `setMenu` funnel DOES clear this field, through
-	// `closeSubordinateForms` → `adoptLinkMirror('', false)` — but only on its three
-	// arms** (`!menu`, `replacesTarget`, `formTakesOver`). This comment used to
-	// claim the opposite flatly ("`linkHref` is deliberately NOT reset by the
-	// `setMenu` funnel"), and four call sites were written against that claim.
-	//
-	// The claim was false in exactly those three cases and true everywhere else:
-	// a GEOMETRY-IDENTICAL refresh is deliberately not one of the arms (keying
-	// the reset on the incoming target is what stopped every scroll frame
-	// dismissing the form being typed in), and neither is a bubble opening with no
-	// prior bubble and no live form. So the invariant is the narrower true one —
-	// every path that opens a NON-LINK surface clears the field by hand, and
-	// every path that opens a link surface re-seeds it — and the four hand-written
-	// `linkHref = …` writes below are that re-seeding, not a second spelling of a
-	// clear the funnel already performs.
+	// TWO SOURCES, TWO NAMED WRITERS — the anchor ELEMENT and the DOCUMENT's link
+	// MARK — so the field is last-writer-wins WITHIN a source and free to disagree
+	// ACROSS them. The `setMenu` funnel clears it on its three arms (`!menu`,
+	// `replacesTarget`, `formTakesOver`); every path that opens a NON-LINK surface
+	// clears it by hand and every path that opens a link surface re-seeds it, so
+	// the four `linkHref = …` writes below are that re-seeding rather than a
+	// second spelling of a clear the funnel already performs.
+	// See docs/details/editor-bubbles.md §linkHref.
 	let linkHref = $state('');
 
 	/**
 	 * The ONE place both mirror fields are written together. A verb rather than
 	 * two setters, because they are one datum: a caller holding the href and the
 	 * "the mark is actually there" answer has to set both or it has answered half
-	 * a question, and `closeSubordinateForms` did exactly that until it routed
-	 * through here.
+	 * a question.
 	 *
 	 * Deliberately not a `$derived` — the mirror is last-writer-wins ACROSS two
-	 * sources that can legitimately disagree (`syncHrefFromAnchor` below
-	 * deliberately does not clear; the exported verb WANTS `markHref`'s `''` to
-	 * land), which is the opposite of what a derivation can express.
+	 * sources that can legitimately disagree (`syncHrefFromAnchor` deliberately
+	 * does not clear; this verb WANTS `markHref`'s `''` to land), which is the
+	 * opposite of what a derivation can express.
 	 */
 	function adoptLinkMirror(href: string, hasLink: boolean): void {
 		linkHref = href;
@@ -267,16 +233,11 @@ export function createContextMenuState(opts: {
 	 * genuinely different write POLICIES, not different reads. `openLinkForm`
 	 * always writes (`markHref() || seedHref` — a fresh form takes the seed), and
 	 * the `editLink` reseed writes only on a non-empty mark, so a stale draft is
-	 * not clobbered by an empty read. Both are commented where they happen. What
-	 * they did NOT share was the read, and the read is where the drift lived:
-	 * one site used `typeof href === 'string' && href`, the other
-	 * `?.getAttributes('link').href || ''`, and each wrapped it in its own
-	 * `try`/`catch` — so an editor torn down mid-read was handled twice, two
-	 * ways, and one of them swallowed the `isActive` result with the href.
+	 * not clobbered by an empty read. Both are commented where they happen.
 	 *
-	 * Returns `''` on a throw rather than propagating: every caller is a form
-	 * seed or a teardown, and there is nowhere to report a read that failed
-	 * during one.
+	 * Returns `''` on a throw rather than propagating: every caller is a form seed
+	 * or a teardown, and there is nowhere to report a read that failed during one.
+	 * See docs/details/editor-bubbles.md §linkHref.
 	 */
 	function markHref(editor: Editor | null | undefined): string {
 		try {
@@ -301,19 +262,18 @@ export function createContextMenuState(opts: {
 	let bubbleFocused = false;
 	/**
 	 * The per-transaction counter the floating surface's editor-reading deriveds
-	 * depend on — see `caret-tick.svelte.ts` for why an accident was not enough.
-	 * Owned here rather than in the shell because this store is its only consumer,
-	 * and `mount-editor.ts` already holds a `bubble` handle, so wiring it is one call
-	 * inside the refresh it already runs.
+	 * depend on — see `caret-tick.svelte.ts`. Owned here rather than in the shell
+	 * because this store is its only consumer, and `mount-editor.ts` already holds
+	 * a `bubble` handle, so wiring it is one call inside the refresh it runs.
 	 */
 	const caretTick = createCaretTick();
 
 	// Teardown latch, declared with the rest of the module state rather than
 	// next to the refresh coalescer below: `announce` reads it, and a
-	// TDZ-looking reference 200 lines above its declaration reads as one.
+	// TDZ-looking reference far above its declaration reads as one.
 	const latch = createLatch();
-	// Generation guard for the shared link form (same pattern as find's
-	// openEpoch): open A → quickly open B must not let A's tick reseed B.
+	// Generation guard for the shared link form: open A → quickly open B must
+	// not let A's tick reseed B.
 	let linkFormEpoch = 0;
 	type LinkDraftTarget = { anchor: HTMLElement | null; from: number | null; to: number | null };
 	let linkDraftTarget: LinkDraftTarget | null = null;
@@ -384,38 +344,16 @@ export function createContextMenuState(opts: {
 	}
 
 	//
-	// Every write to `contextMenu` goes through this funnel. `null` closes
-	// the menu and releases its anchor; the selection bubble's palettes
-	// (ctxColor/ctxHighlight) are subordinate to the bubble and die with it —
-	// wherever it dies (selection change, outside press, blur, Escape,
-	// scroll-away) — so a stale open picker can never survive a menu re-open.
-	// A null write on a *fully closed* state (no menu, link form closed) is a
-	// no-op: outside presses and Escape funnel through here unconditionally.
-	// When only the link form is open (the toolbar form lives in the panel
-	// slot with contextMenu already null), the write must STILL run — the
-	// reset below is what clears the stale flag that would otherwise gate
-	// refreshContextMenu forever.
-	//
+	// Every write to `contextMenu` goes through this funnel. `null` closes the
+	// menu and releases its anchor; the bubble's palettes are subordinate to it
+	// and die with it. A null write on a *fully closed* state is a no-op — but
+	// when only the link form is open the write must STILL run: the reset
+	// clears the stale flag that would otherwise gate `refreshContextMenu`
+	// forever. See docs/details/editor-bubbles.md §The funnel.
 	/**
-	 * The funnel's THREE before-the-write predicates, read together and in one
-	 * place.
-	 *
-	 * `setMenu` reads `replacesTarget` and `formTakesOver` before `contextMenu =
-	 * menu` and needs both afterwards, sixty lines down. `repositionTextBubble`
-	 * needed the same capture for the same reason and wrote it out a second time.
-	 * Statement ORDER is the only thing enforcing the rule, so the failure mode is
-	 * a silently inverted boolean rather than a type error — the predicates invert
-	 * cleanly, so nothing would ever complain.
-	 *
-	 * One function makes the rule unrepresentable instead of remembered, and the
-	 * name says what the block of values IS, so a caller reads `funnel.` rather
-	 * than re-deriving the conditions from the module's current state.
-	 *
-	 * `noPriorBubble` is a LOCAL and is not returned. It was a field once, and
-	 * this paragraph claimed `setMenu` read it — which is how a dead field came to
-	 * look load-bearing, and how a reader auditing the funnel had to check three
-	 * call sites to discover nothing consumed it. `formTakesOver` absorbed the
-	 * condition when the predicate moved.
+	 * The funnel's THREE before-the-write predicates, read together in one
+	 * place: ORDER is the only thing enforcing the rule, so one function makes
+	 * it unrepresentable. `noPriorBubble` is a LOCAL and is not returned.
 	 */
 	function captureFunnelState(next: ContextMenuTarget | null): {
 		replacesTarget: boolean;
@@ -454,14 +392,11 @@ export function createContextMenuState(opts: {
 		contextMenu = menu;
 		if (!menu) {
 			keepOpenForKeyboardFocus = false;
-			// NOT `contextLinkHasLink = false` here. That line was a second,
-			// unguarded spelling of a write the same function already makes 76
-			// lines later: `!menu` satisfies the `closeSubordinateForms()` condition
-			// at the tail of this function, and that verb routes the pair through
-			// `adoptLinkMirror('', false)`. Two writers for one field is how a third
-			// mirror field added later gets wired into the verb and missed at this
-			// site — and both docstrings claim a single writer, so the code was the
-			// bug.
+			// NOT `contextLinkHasLink = false` here: `!menu` satisfies the
+			// `closeSubordinateForms()` condition at the tail of this function, and
+			// that verb owns the pair through `adoptLinkMirror('', false)`. Two
+			// writers for one field is how a third mirror field added later gets
+			// wired into the verb and missed at this site.
 			activeContextEl = null;
 			opts.closeOrphanPalettes?.();
 			// A close that walks away from live focus drops the caret on
@@ -471,8 +406,7 @@ export function createContextMenuState(opts: {
 			// moved focus off the last button, an outside press that landed on
 			// nothing focusable. `deferDocumentRefocus` is the shared seam for
 			// exactly this and self-suppresses when the browser already parked
-			// focus somewhere real (the outside-press case). Mirrors
-			// `TableHandles.closeBubble`, which has had it since its own audit.
+			// focus somewhere real (the outside-press case).
 			if (bubbleFocused) {
 				bubbleFocused = false;
 				refocusIfSlotFree({
@@ -486,19 +420,17 @@ export function createContextMenuState(opts: {
 			}
 		}
 		// The shared link form lives inside the text/link bubble; the image-alt
-		// form lives inside the image bubble. Both die with the bubble, and
-		// both must be reset when an image target takes over — a stale
-		// `contextLinkOpen` would gate refreshContextMenu and silence
-		// selection menus forever.
+		// form lives inside the image bubble. Both die with the bubble, and a stale
+		// `contextLinkOpen` would gate refreshContextMenu and silence selection
+		// menus forever.
 		//
-		// Keyed on the TARGET changing, never on the new menu's type: a
-		// geometry-only refresh rebuilds the menu from the same anchor, and
-		// keying on the type made every one of those writes dismiss the form
-		// being typed in. The target change is already handled by the
-		// `replacesTarget` branch above; the case it cannot cover is a bubble
-		// opening with NO prior bubble — the panel-slot toolbar link form
-		// sitting open behind it. `noPriorBubble` is read from before the write
-		// for the same reason `replacesTarget` is.
+		// Keyed on "is a subordinate form LIVE", never on the incoming type: a
+		// geometry-only refresh rebuilds the menu from the same anchor, and keying
+		// on the type dismissed the form being typed in on every scroll frame.
+		// The target change is already handled by the `replacesTarget` branch
+		// above; the case it cannot cover is a bubble opening with NO prior bubble
+		// — the panel-slot toolbar link form sitting open behind it — which is
+		// `formTakesOver`.
 		//
 		// The `replacesTarget` arm is a RE-ASSERTION: the branch above already ran
 		// the reset. It earns its place for a rewiring host, whose panel-slot
@@ -506,39 +438,6 @@ export function createContextMenuState(opts: {
 		// `contextLinkOpen` synchronously between the two blocks. In the shipped
 		// wiring nothing sets the flag there, so the arm is a no-op; deleting it
 		// would trade a silent host-wiring bug for a documented one.
-		// Keyed on "is a subordinate form LIVE", not on the incoming type. The rule
-		// this comment states is type-agnostic — a bubble opening with NO prior
-		// bubble, with the panel-slot toolbar link form sitting open behind it — but
-		// the predicate it used to spell was `menu.type === 'image'`, which is
-		// narrower than the rule in both directions.
-		//
-		// For a `text` or `link` target the forms were NOT reset, and
-		// `ContextBubble`'s `showForm` is true for exactly those two types — so the
-		// bubble rendered its own `LinkForm` while `PanelSwitch` still rendered the
-		// panel-slot `BubbleLinkForm`. Both are `LinkForm`s with `bind:linkUrl` /
-		// `bind:linkInput` / `bind:linkText` / `bind:linkTextInput` wired to the
-		// same four store fields, which is precisely the state
-		// `docs/details/editor-shell.md` declares IMPOSSIBLE: two visible "Edit
-		// link" dialogs editing one URL, four `bind:`/`bind:this` targets bound
-		// twice, and `openLinkForm`'s post-tick focus landing in an arbitrary one —
-		// or nowhere, leaving the caret on `<body>`.
-		//
-		// Reachable through the `internals` rewire seam (where `setMenu`'s own
-		// comment justifies the sibling re-assertion arm on precisely those grounds)
-		// and through any host config where `openLinkForm`'s focus call lands on
-		// nothing.
-		//
-		// Asking "is a form live" instead of "what type is this" also retires the
-		// special case: the `image` arm was only correct by accident, since
-		// `contextImageAltOpen` cannot be true without a prior menu — which is an
-		// argument this comment never made and a reader could not have supplied.
-		// `funnel.formTakesOver` alone — the `menu !== null &&` this used to carry
-		// is already inside the predicate, and restating it here meant the call site
-		// and the capture could disagree about the same condition.
-		// `funnel.formTakesOver` inline, like `funnel.replacesTarget` two words
-		// earlier. It had a local alias 85 lines below the capture that made it,
-		// with a 60-line comment about the ORDER between them in between — so a
-		// reader auditing the ordering could not see the condition it was guarding.
 		if (!menu || funnel.replacesTarget || funnel.formTakesOver) {
 			closeSubordinateForms();
 		}
@@ -548,14 +447,13 @@ export function createContextMenuState(opts: {
 	 * The ONE writer for the subordinate form flags, so the two conditions that
 	 * reset them cannot disagree about the list.
 	 *
-	 * `contextLinkHasLink` is in here but the re-assertion above re-clears the
-	 * whole set: a replacement target must not inherit the outgoing anchor's "has
-	 * a link" answer, and `linkHref` is re-seeded by every path that can open a
-	 * link surface — see its two writers above — so a stale one is unreachable
-	 * rather than merely unlikely.
+	 * `contextLinkHasLink` is in here but the re-assertion in `setMenu` re-clears
+	 * the whole set: a replacement target must not inherit the outgoing anchor's
+	 * "has a link" answer, and `linkHref` is re-seeded by every path that can
+	 * open a link surface, so a stale one is unreachable rather than merely
+	 * unlikely.
 	 *
-	 * **This verb is also how the `setMenu` funnel clears `linkHref`, and saying
-	 * otherwise was a false claim this comment's neighbourhood repeated.** `setMenu`
+	 * **This verb is also how the `setMenu` funnel clears `linkHref`.** `setMenu`
 	 * calls it on three arms — `!menu`, `replacesTarget`, `formTakesOver` — and
 	 * `adoptLinkMirror('', false)` assigns `linkHref = ''`, so a close, a target
 	 * replacement and a form takeover all clear the mirror without anyone writing
@@ -567,11 +465,8 @@ export function createContextMenuState(opts: {
 	 * re-seeds rather than a duplicate of a clear that happens elsewhere.
 	 *
 	 * The `linkHref` half goes through `adoptLinkMirror` rather than being set
-	 * here, because this function used to clear ONLY the flag while the verb's
-	 * docstring claimed both fields "move together in every in-module site". It
-	 * is the one site that did not, so the mirror had two shapes at three sites
-	 * and a future field added to it would have been added to the verb and to
-	 * this — and the docstring would still have read as though it were one.
+	 * here, so the pair always moves together — a future field added to the mirror
+	 * is added to the verb and to nothing else.
 	 */
 	function closeSubordinateForms(): void {
 		contextLinkOpen = false;
@@ -594,7 +489,7 @@ export function createContextMenuState(opts: {
 			if (!latch.guard() || !contextMenu) return;
 			// `focusEdge`, the shared seam — see the note on the other bubble's
 			// focus-on-open. Both bubbles are the pair the module most wants
-			// identical, and one of them was spelling this seam's body out inline.
+			// identical.
 			focusEdge(contextMenuEl, BUBBLE_ROVE_SELECTOR, 'first');
 		} finally {
 			queueMicrotask(() => {
@@ -640,17 +535,13 @@ export function createContextMenuState(opts: {
 		// place made `ContextBubble`'s `liveHref`/`liveTargetUrl` resolve the
 		// OLD link's URL for the image's Open/Copy safety gate.
 		//
-		// **Arm-independent, and that is the only property this claim can honestly
-		// make.** When a prior bubble existed, the funnel's `replacesTarget` arm
+		// Arm-independent, and that is the only property this claim can honestly
+		// make. When a prior bubble existed, the funnel's `replacesTarget` arm
 		// has already cleared the mirror through `closeSubordinateForms`; when the
 		// toolbar form was sitting open behind it, `formTakesOver` has. Neither
 		// arm fires for a bubble opening with NO prior bubble and no live form — so
-		// this write is what covers that gap, and it is a re-seed of a field the
-		// funnel does not reliably reach rather than a second spelling of a clear
-		// it does. (The paragraph that used to stand here justified the write by
-		// claiming the `panelHooks.onClose` path "leaves `linkHref` alone", which
-		// is about a different function entirely — one path's comment standing in
-		// for two.)
+		// this write covers that gap: a re-seed of a field the funnel does not
+		// reliably reach, rather than a second spelling of a clear it does.
 		else if (type === 'image') linkHref = '';
 	}
 
@@ -719,15 +610,13 @@ export function createContextMenuState(opts: {
 		// callers dispatch on, so a destroyed store reports "did not open".
 		if (!latch.guard()) return false;
 		const menus = opts.getMenus?.() ?? editorMenus;
-		// `sectionActionIds`, not `menus.table.edit.length`. The old inline length
-		// test optional-chained `menus.table?.event` and then dereferenced
-		// `menus.table.edit` unguarded, three lines apart — so the one host config
-		// the resolver exists to survive, `{ enabled: true, table: { event: 'handle' } }`,
-		// threw `TypeError: Cannot read properties of undefined (reading 'length')`.
-		// Reachable from two raw DOM keydown paths in `mount-editor.ts`, one of
-		// which has already called `e.preventDefault()` — so the browser's own menu
-		// was eaten and nothing opened. The resolver also carries the `warnOnce`
-		// breadcrumb the inline test had none of.
+		// `sectionActionIds`, not `menus.table.edit.length`: the resolver is what
+		// survives the one host config the resolver exists for —
+		// `{ enabled: true, table: { event: 'handle' } }` — which has no `edit`
+		// list at all. Reachable from two raw DOM keydown paths in
+		// `mount-editor.ts`, one of which has already called `e.preventDefault()`,
+		// so the browser's own menu was eaten and nothing opened. The resolver
+		// also carries the `warnOnce` breadcrumb.
 		if (
 			opts.getReadonly() ||
 			!menus.enabled ||
@@ -763,13 +652,12 @@ export function createContextMenuState(opts: {
 	}
 
 	/**
-	 * The teardown latch, on the four entry points that used to rely on reaching
-	 * an empty `$state` instead.
+	 * The teardown latch, on the entry points that write state before the funnel
+	 * could refuse.
 	 *
-	 * `setMenu` (421), `openContextMenu` (580), `openTableMenu` (667),
-	 * `openLinkForm` (1203) and `blockSelectionMenu` (1387) all guard, each with
-	 * the reason that applies to it. These four did not, and they are NOT
-	 * neutralised the way `runMenuAction` is:
+	 * `setMenu`, `openContextMenu`, `openTableMenu`, `openLinkForm` and
+	 * `blockSelectionMenu` all guard, each with the reason that applies to it.
+	 * These are NOT neutralised the way `runMenuAction` is:
 	 *
 	 *  - `refreshContextMenu` and `repositionContextMenu` write `activeContextEl`
 	 *    and `linkHref` BEFORE the funnel refuses;
@@ -779,16 +667,12 @@ export function createContextMenuState(opts: {
 	 *  - and the two reposition paths each pay two `coordsAtPos` layout reads per
 	 *    keystroke, which is work against a destroyed store.
 	 *
-	 * **What this was actually fenced by.** `Editor.svelte`'s teardown order —
-	 * `detachListeners()`, then `instance.teardown()`, then `shell.destroy()` —
-	 * means the listeners are already gone and the editor already dead by the
-	 * time the latch closes, so nothing reaches these in-repo. That is an accident
-	 * of ORDER, and the module's own `editor-audit-lessons.md` §27 is the case
-	 * record for the mistake (`find.svelte.ts` used an epoch where a latch was
-	 * needed and every exported handler kept running after `destroy()`). It is
-	 * reachable through the `internals` rewire seam, where a host owns the tiptap
-	 * instance and calls `shell.destroy()` against a live editor. `surface.test.ts`
-	 * fences ACCESSORS, not methods, so nothing caught it either.
+	 * In-repo the listeners are already gone and the editor already dead by the
+	 * time the latch closes, so nothing reaches these — that is an accident of
+	 * ORDER, and `docs/details/editor-audit-lessons.md` §27 is the case record for
+	 * the mistake. It is reachable through the `internals` rewire seam, where a
+	 * host owns the tiptap instance and calls `shell.destroy()` against a live
+	 * editor. `surface.test.ts` fences ACCESSORS, not methods.
 	 */
 	function refreshContextMenu() {
 		if (!latch.guard()) return;
@@ -835,40 +719,19 @@ export function createContextMenuState(opts: {
 				});
 				if (!menu) return;
 				activeContextEl = null;
-				// The layout read ABOVE is paid on every one of these calls, not only on a
-				// replacement: `placeAtSelection` → `readSelectionGeometry` does two
-				// `coordsAtPos`, and this runs per keystroke while a text bubble is
-				// open. The `sameContextMenu` skip below is therefore a STATE-write
-				// saving, not a layout one, and it is worth being exact about that
-				// because the comment it used to carry claimed the opposite.
+				// The layout read ABOVE is paid on EVERY one of these calls, not
+				// only on a replacement: `placeAtSelection` does two
+				// `coordsAtPos`, and this runs per keystroke while a text bubble
+				// is open — so the `sameContextMenu` skip below is a STATE-write
+				// saving, not a layout one. It cannot be hoisted above the
+				// placement: a cheaper pre-check must decide "is the selection
+				// unchanged" before computing the thing the comparison is made on,
+				// and a sub-epsilon suppression leaves the bubble's mark toggles
+				// stale — staleness in a toggle is worse than a redundant render.
 				//
-				// **It cannot be hoisted above the placement, and the reason is the
-				// next paragraph.** A cheaper pre-check would have to decide "is the
-				// selection unchanged" before computing the thing the comparison is
-				// made on, which is precisely the epsilon trade the note below
-				// rejects: `ContextBubble.bubblePressed` re-probes
-				// `editor.isActive(...)` because the menu's IDENTITY changed, so a
-				// sub-epsilon suppression leaves the bubble's mark toggles stale
-				// against the toolbar's own buttons — and staleness in a toggle is
-				// worse than a redundant re-render. Two `coordsAtPos` per keystroke is
-				// the price of not having that, and it is the right trade.
-				//
-				// A replacement, once we HAVE decided to make one, also costs a fresh
-				// `$state.raw` identity, which invalidates the bubble's `actions` /
-				// `tableActions` deriveds and `contentKey`. So a target IDENTICAL in
-				// every observable field does not go through `setMenu` — a pure no-op
-				// that also covers the double-fire of one keystroke (a `transaction`
-				// and a `selectionUpdate` both reach here through the shared
-				// coalescer).
-				//
-				// The epsilon guard `repositionContextMenu` uses (`movedTo`) is
-				// deliberately NOT applied here, and must not be: that path only
-				// moves a bubble whose *anchor* moved, while here the content is
-				// the selection — `ContextBubble.bubblePressed` re-probes
-				// `editor.isActive(...)` because the identity changed. Suppressing
-				// a sub-epsilon change would leave the bubble's mark toggles stale
-				// against the toolbar's own buttons, and staleness in a toggle is
-				// worse than a redundant re-render.
+				// `movedTo`'s epsilon guard is deliberately NOT applied here: that
+				// path moves a bubble whose ANCHOR moved; here the content is the
+				// selection. See docs/details/editor-bubbles.md §Two identities.
 				if (sameContextMenu(contextMenu, menu)) return;
 				// `linkHref = ''` alongside `activeContextEl = null`, for the same
 				// reason `openTableMenu` and `openContextMenu('image')` do it: a
@@ -877,13 +740,11 @@ export function createContextMenuState(opts: {
 				// and Copy actions would then be gated on the PREVIOUS link's
 				// address.
 				//
-				// **The comment that used to stand here claimed the funnel "cannot
-				// do it", and that was false:** `setMenu` clears the mirror on its
-				// `replacesTarget` arm, which a link → text bubble switch does fire.
-				// What the funnel does not reach is the arm this write exists for —
-				// a text bubble opening with NO prior bubble and no live form,
-				// which triggers none of the three — so it is a re-seed for the
-				// gap, not a duplicate of a clear that already happened.
+				// The funnel clears the mirror on its `replacesTarget` arm, which a
+				// link → text bubble switch does fire. What it does not reach is the
+				// arm this write exists for — a text bubble opening with NO prior
+				// bubble and no live form — so it is a re-seed for the gap, not a
+				// duplicate of a clear that already happened.
 				linkHref = '';
 				setMenu(menu);
 				return;
@@ -903,19 +764,14 @@ export function createContextMenuState(opts: {
 	 * the bubble read and the toolbar read land in the same frame. It is kept
 	 * for the host that replaces the shell, and it is pinned as a name by
 	 * `surface.test.ts`.
+	 *
 	 * Same shared `createRafCoalescer` as the toolbar — and, like it, ALLOCATED
-	 * PER MOUNT whether or not anything calls it. That is one rAF handle and one
-	 * closure per editor instance for a seam nothing in this repo drives, which is
-	 * worth stating plainly: every OTHER store's coalescer backs a live path, so
-	 * "allocated per mount" reads as a cost this one also pays rather than as an
-	 * idle allocation. It is kept because it is a real seam (`internals`), it is
-	 * unit-tested, and it is pinned as a name by `surface.test.ts` — but nobody
-	 * should add a SECOND coalescing layer on top of it, which is the one mistake
-	 * its existence invites.
+	 * PER MOUNT whether or not anything calls it. Every OTHER store's coalescer
+	 * backs a live path, so nobody should add a SECOND coalescing layer on top
+	 * of this one, which is the one mistake its existence invites.
 	 *
 	 * No latch check inside: the coalescer's own latch already refuses to run a
-	 * queued frame after teardown, and `refreshContextMenu` guards its own entry.
-	 * The store's latch still guards the immediate `announce` path. */
+	 * queued frame after teardown, and `refreshContextMenu` guards its own entry. */
 	function refreshContextMenuDeferred() {
 		refreshCoalescer.schedule(refreshContextMenu);
 	}
@@ -1043,10 +899,8 @@ export function createContextMenuState(opts: {
 		}
 		// Capture the OLD identity before the funnel write, same ordering
 		// rule `setMenu` documents for its own predicates. `movedTo` takes both
-		// sides as arguments rather than reading `contextMenu` itself: it used to
-		// close over module state and assert `contextMenu!` three times, which
-		// meant the comparison's second operand was invisible at the call site and
-		// the function could only be exercised with a live menu mounted.
+		// sides as arguments rather than reading `contextMenu` itself, so the
+		// comparison's second operand is visible at the call site.
 		//
 		// The guard replaces that assertion. `repositionContextMenu` has already
 		// returned on a null menu, so this is unreachable — but "unreachable" was
@@ -1089,8 +943,8 @@ export function createContextMenuState(opts: {
 		if (!latch.guard()) return;
 		// Releases ONLY the drag. An `outside` press is released by the next
 		// `selectionUpdate` instead, because a press outside the editor is cleared
-		// by the caret moving, not by the finger lifting — the two were separate
-		// booleans precisely because their release events differ.
+		// by the caret moving, not by the finger lifting — the two releases
+		// answer different events.
 		if (selectionBlock !== 'pointer') return;
 		selectionBlock = null;
 		refreshContextMenu();
@@ -1240,12 +1094,9 @@ export function createContextMenuState(opts: {
 				// report that it worked. `action.run?.()` would yield
 				// `undefined`, and `settleActionResult` folds that as
 				// `raw !== false` — i.e. SUCCESS — so the bubble closed as if the
-				// command had run. `run` is optional in the type,
-				// `registerContextAction` rejects a list entry with no
-				// implementation, and a host `menus` config is plain JS that
-				// nothing type-checks: this store is where the two meet, so this
-				// is where the invariant belongs (§21 — move the answer rather than
-				// re-spell it).
+				// command had run. `run` is optional in the type and a host `menus`
+				// config is plain JS that nothing type-checks: this store is where
+				// the two meet, so this is where the invariant belongs.
 				//
 				// DEV-warn, never a silent no-op: the shape is a config fault, so
 				// `warnOnce` is the module's existing answer rather than a fourth
@@ -1259,14 +1110,11 @@ export function createContextMenuState(opts: {
 					return false;
 				}
 				// Through `actionAllowedInReadonly`, not `!action.readonlySafe`. The
-				// seam's docstring enumerates three other spellings of this gate and
-				// warns that "a fourth spelling is a fourth place to forget the flag".
-				// The difference is not cosmetic: the seam is a STRICT `=== true` and a
-				// truthiness test is not, so a host registering an action with
-				// `readonlySafe: 1` from plain JS has it dispatched HERE, refused by
-				// `runContextAction` on the registered path, and dropped at render by
-				// `resolveMenuActions` — three answers to one question, from one
-				// module.
+				// seam is a STRICT `=== true` and a truthiness test is not, so a
+				// host registering an action with `readonlySafe: 1` from plain JS
+				// has it dispatched HERE, refused by `runContextAction` on the
+				// registered path, and dropped at render by `resolveMenuActions` —
+				// three answers to one question, from one module.
 				if (editor.isEditable === false && !actionAllowedInReadonly(action)) return false;
 				result = action.run?.({ editor, ...ctx });
 			}
@@ -1286,13 +1134,10 @@ export function createContextMenuState(opts: {
 		// dialect. `finish` is the `onOk` continuation, so it runs on the resolved
 		// path only — a rejection must not close the bubble.
 		//
-		// **This is the ONE application of the ladder for this dispatch.** It
-		// returned an already-settled `boolean | Promise<boolean>`, and
-		// `ContextBubble` fed that value back through `settleActionResult` a second
-		// time — so the "did it work" contract was applied twice per click, the
-		// outer application was the one that produced the announce, and the outer
-		// one could never log (the inner had already folded the rejection to
-		// `false`). One ladder, applied once, at the surface that owns the outcome.
+		// This is the ONE application of the ladder for this dispatch: it returns
+		// an already-settled `boolean | Promise<boolean>`, and the surface awaits
+		// it directly. One ladder, applied once, at the surface that owns the
+		// outcome.
 		return settleActionResult(action.id, result, finish);
 	}
 
@@ -1356,14 +1201,12 @@ export function createContextMenuState(opts: {
 		// unchanged — the resolved value the form will commit is assigned to it
 		// four lines below, so this call is a re-seed of the pair, not a write
 		// that could disagree with what the bound `<input>` is about to show.
-		// (The comment here used to name a different call, `adoptLinkMirror('',
-		// hasLink)`, which is not what the next line does.)
 		adoptLinkMirror(linkHref, hasLink);
 		linkDraftTarget = target;
 		// ONE resolver for both fields. They describe the same thing — "the URL
-		// this link has" — and they used OPPOSITE precedence on the same two
-		// inputs, so whenever the document's link MARK and the anchor ELEMENT's
-		// `href` disagreed the mirror the bubble's preview card and `unsafeOpen`
+		// this link has" — so they must not use OPPOSITE precedence on the same
+		// two inputs: whenever the document's link MARK and the anchor ELEMENT's
+		// `href` disagreed, the mirror the bubble's preview card and `unsafeOpen`
 		// gate read was a different string from the bound `<input>`, i.e. from
 		// what the form commits.
 		//
@@ -1379,16 +1222,16 @@ export function createContextMenuState(opts: {
 		let selText = '';
 		try {
 			const sel = editor?.state.selection;
-			// The pre-bound, and it is the same shape `find.svelte.ts#seedFromSelection`
-			// uses after this defect was fixed there: the cap has to bound the WORK
-			// `textBetween` does, not only the string it returns, so the range is
-			// rejected before the read rather than truncated after it. `Ctrl+A` then
-			// `Cmd+K` on a large document is the shape — the read walks the whole
-			// doc, and the result is assigned into a `$state` that a bound `<input>`
-			// holds. Four is generous enough that no selection of
-			// `FIND_SEED_MAX_CHARS` is ever rejected, because ProseMirror positions
-			// are not characters — which is what `SEED_POSITIONS_PER_CHAR` is for, and
-			// it is imported rather than re-derived here.
+			// The pre-bound, and the same shape `find.svelte.ts#seedFromSelection`
+			// uses: the cap has to bound the WORK `textBetween` does, not only the
+			// string it returns, so the range is rejected before the read rather
+			// than truncated after it. `Ctrl+A` then `Cmd+K` on a large document is
+			// the shape — the read walks the whole doc, and the result is assigned
+			// into a `$state` that a bound `<input>` holds. Four is generous enough
+			// that no selection of `FIND_SEED_MAX_CHARS` is ever rejected, because
+			// ProseMirror positions are not characters — which is what
+			// `SEED_POSITIONS_PER_CHAR` is for, and it is imported rather than
+			// re-derived here.
 			const tooWide = sel && sel.to - sel.from > FIND_SEED_MAX_CHARS * SEED_POSITIONS_PER_CHAR;
 			if (sel && !sel.empty && !tooWide && typeof editor.state.doc?.textBetween === 'function')
 				selText = editor.state.doc.textBetween(sel.from, sel.to, ' ') ?? '';
@@ -1414,11 +1257,9 @@ export function createContextMenuState(opts: {
 		// load-failure Retry builds a new instance — the selection and the mark
 		// read below belong to the OLD one. Without it the only protection is the
 		// `catch`, which fires only because a replaced editor's `state` throws, and
-		// focuses the URL field rather than the text field. That is a benign
-		// outcome reached by accident, and the sibling arm already does it on
-		// purpose; two continuations reading the same state across the same tick
-		// should not differ on whether the instance behind it is still the one this
-		// open seeded.
+		// focuses the URL field rather than the text field. Two continuations
+		// reading the same state across the same tick should not differ on whether
+		// the instance behind it is still the one this open seeded.
 		if (!isSameLiveEditor(opts.getEditor, editor)) return false;
 		try {
 			const sel = editor?.state.selection;
@@ -1457,7 +1298,7 @@ export function createContextMenuState(opts: {
 			// There is one shared `LinkForm` behind two independent render gates —
 			// this panel-slot one (`Editor.svelte`) and the bubble's own
 			// (`ContextBubble.svelte`, on `contextLinkOpen`) — and both being true
-			// at once meant two visible "Edit link" dialogs editing one URL, with
+			// at once means two visible "Edit link" dialogs editing one URL, with
 			// `BubbleLinkForm`'s bind targets bound twice.
 			//
 			// Reachable without a document `pointerdown` (which would have closed
@@ -1537,12 +1378,10 @@ export function createContextMenuState(opts: {
 			return contextLinkOpen;
 		},
 		set contextLinkOpen(v: boolean) {
-			// Guarded, like every `bind:this` above: `editor-shell.md` states the
-			// rule flatly — "every public accessor latches, including the
-			// bindable ones" — and half this class did not. The omission is
-			// invisible exactly because its siblings refuse: `ContextBubble`'s
-			// `closeEditForm` writes this and `contextLinkText` from a component
-			// unmount, and both landed on a torn-down store.
+			// Guarded, like every `bind:this` in this family: `destroy()` nulls
+			// these nodes and THEN closes the latch, so a `bind:this` unmount write
+			// landing between those two statements was accepted, leaving the store
+			// believing it owns a node that is no longer in the document.
 			if (!latch.guard()) return;
 			contextLinkOpen = v;
 		},
@@ -1559,13 +1398,6 @@ export function createContextMenuState(opts: {
 		set contextLinkInput(v: HTMLInputElement | null) {
 			// The teardown guard `table-grid.svelte.ts`'s `set tableGridEl`
 			// documents at length, applied to every `bind:this` in this family.
-			// `destroy()` nulls these four nodes and THEN closes the latch, so a
-			// `bind:this` unmount write landing between those two statements was
-			// accepted, leaving the store believing it owns a node that is no
-			// longer in the document — the same stranded-anchor shape the
-			// explicit nulling above exists to prevent, arriving through the
-			// other door. The fix landed in that one sibling and not here, which
-			// is exactly the drift the guard was added to stop.
 			if (!latch.guard()) return;
 			contextLinkInput = v;
 		},
@@ -1619,29 +1451,25 @@ export function createContextMenuState(opts: {
 		 * A bare property assignment would make the module's own "two sources,
 		 * two named writers" claim three, with the third living outside the
 		 * file that documents them and free to take the OPPOSITE policy:
-		 * `syncHrefFromAnchor` deliberately does not clear when
-		 * the anchor cannot be read, while this site WANTS `markHref`'s `''` to
-		 * land when the editor tore down. A bare property handed the caller a
-		 * policy question this module has already answered twice, in two
-		 * directions.
+		 * `syncHrefFromAnchor` deliberately does not clear when the anchor
+		 * cannot be read, while this site WANTS `markHref`'s `''` to land when
+		 * the editor tore down.
 		 *
-		 * Both fields move together wherever the pair is REPLACED wholesale —
-		 * `closeSubordinateForms` (which was the site that did not, and now routes
-		 * through this same file-local function) and the close hook below. They do
-		 * NOT move together where one field is deliberately left alone: `openLinkForm`
-		 * clears the flag first and only overwrites `linkHref` once the mark and seed
-		 * have been resolved, and the link-form close hook clears the flag WITHOUT
-		 * touching `linkHref` — the preview card reads `linkHref` to decide whether
-		 * the existing link is safe to open, so clearing it there would hide exactly
-		 * the information the card exists to show. The invariant is therefore the
-		 * weaker and more useful one: the verb exists so that replacing BOTH is one
-		 * call, and a site that replaces only one is saying something deliberate.
+		 * The pair moves together wherever it is REPLACED wholesale, and does
+		 * NOT move together where one field is deliberately left alone:
+		 * `openLinkForm` clears the flag first and only overwrites `linkHref`
+		 * once the mark and seed have been resolved, and the link-form close
+		 * hook clears the flag WITHOUT touching `linkHref` — the preview card
+		 * reads `linkHref` to decide whether the existing link is safe to open.
+		 * The invariant is therefore the weaker and more useful one: the verb
+		 * exists so that replacing BOTH is one call, and a site that replaces
+		 * only one is saying something deliberate.
 		 *
-		 * Deliberately not a `$derived` — see the file-local `adoptLinkMirror`,
-		 * which carries that reasoning and the writes. This is a thin delegate:
-		 * the returned object is built inside the factory, so `closeSubordinateForms`
-		 * cannot reach a method literal and both have to go through the same
-		 * local function for "one verb for both" to be true rather than claimed.
+		 * Deliberately not a `$derived` — see the file-local `adoptLinkMirror`.
+		 * This is a thin delegate: the returned object is built inside the
+		 * factory, so `closeSubordinateForms` cannot reach a method literal and
+		 * both have to go through the same local function for "one verb for
+		 * both" to be true rather than claimed.
 		 */
 		adoptLinkMirror: (href: string, hasLink: boolean) => {
 			if (!latch.guard()) return;
@@ -1688,17 +1516,13 @@ export function createContextMenuState(opts: {
 			linkDraftTarget = null;
 			// FIRST, before anything that could be observed: bump the epoch so an
 			// `openLinkForm` still awaiting `tick()` resolves `false` instead of
-			// reaching its focus call. This is `find.svelte.ts`'s `openEpoch++`,
-			// and it was the one line the sibling guard was missing.
+			// reaching its focus call.
 			//
-			// It was working by accident. `destroy()` clears `contextLinkOpen`
-			// indirectly, via `setMenu(null)` → `closeSubordinateForms()`, and the
-			// post-tick `if (!contextLinkOpen)` check happened to notice. But that
-			// couples "this form may not focus itself after teardown" to an
-			// unrelated function's field list: change `closeSubordinateForms` to
-			// leave `contextLinkOpen` alone for any path it does not own and the
-			// continuation walks straight into `contextLinkInput?.focus()`.
 			// The epoch is the gate that says what it means; the flag is state.
+			// `destroy()` also clears `contextLinkOpen` indirectly, via `setMenu(null)`
+			// → `closeSubordinateForms()`, and the post-tick `if (!contextLinkOpen)`
+			// check would notice — but that couples "this form may not focus itself
+			// after teardown" to an unrelated function's field list.
 			linkFormEpoch++;
 			refreshCoalescer.destroy();
 			liveTimer.destroy();
@@ -1740,9 +1564,7 @@ export function createContextMenuState(opts: {
 			// returned handlers stay reachable on an `internals` seam, so
 			// `contextLinkUrl` / `contextLinkText` / `contextImageAlt` would hold a
 			// URL, a label and an alt-text the user had typed into a component that no
-			// longer exists. The asymmetry is the one `find.svelte.ts` had and no
-			// longer does — a reported field nothing retires — so this is the same fix
-			// in the sibling store.
+			// longer exists.
 			contextLinkUrl = '';
 			contextLinkText = '';
 			contextImageAlt = '';
@@ -1766,9 +1588,7 @@ export function createContextMenuState(opts: {
 		 * this repo calls it by name — but a host replacing `Editor.svelte` and
 		 * wiring its own trigger needs exactly this entry point, and a
 		 * hand-rolled equivalent would have to re-derive the epoch guard, the
-		 * `accumulate` vs `replace` seeding rule and the focus target. It is on
-		 * the same grounds as the two `*Deferred` members above and unlike
-		 * `flushFindTerm`, which had no host that wanted it either.
+		 * `accumulate` vs `replace` seeding rule and the focus target.
 		 */
 		openLinkForm,
 		panelHooks

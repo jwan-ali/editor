@@ -17,11 +17,6 @@
 		 * Both the visible `aria-hidden` `kbd` chip and `aria-keyshortcuts` are
 		 * derived from it below, so a row cannot announce a binding its chip
 		 * does not show.
-		 *
-		 * A separate display `shortcut` sat beside this until now, and `Toolbar`
-		 * had to be rebuilt around one `SHORTCUTS` row precisely because that
-		 * parallel pair could drift — the same invariant the toolbar's own
-		 * `SHORTCUTS` table carries. One field makes it inexpressible here.
 		 */
 		keys?: readonly string[];
 		action: (e: Editor) => void;
@@ -53,41 +48,17 @@
 	//
 	// Focus-on-open is `PanelShell`'s now (`focusSelector` + `focusKey`), because
 	// the shell already owns the node as a `$bindable` — this file does NOT keep a
-	// second `rootEl` binding purely to hand it over, and queried the current row
-	// by CLASS where `PalettePanel` queried it by ATTRIBUTE.
+	// second `rootEl` binding purely to hand it over.
 	//
-	// `focusKey` is the panel identity. Not load-bearing from either shipped call
-	// site — they render the two menus in separate `{#if}` blocks, so a
-	// blockType↔align swap destroys this component and creates another. It is
-	// passed because a direct consumer keeping one instance mounted across a slot
-	// swap should get the refocus, and because `PalettePanel` IS one block whose
-	// palette changes in place, so there the key does real work. The comment this
-	// replaces argued the opposite — that the element persisted — and was wrong.
+	// `focusKey` is the panel identity, passed because a consumer keeping one
+	// instance mounted across a slot swap should get the refocus, and because
+	// `PalettePanel` IS one block whose palette changes in place.
 	//
-	// The selector names the ONE element that is the panel's current row.
-	//
-	// It used to be a LIST — `'.ed-item.is-on, .ed-item[tabindex="0"]'` — with
-	// the comment claiming it "falls back to the roving tab stop when nothing is
-	// checked (an `activeKey` the item list does not contain). Both siblings
-	// have one." Two halves of that claim were false:
-	//
-	//  - The two alternatives are the SAME element. `class:is-on={active}` and
-	//    `tabindex={active ? 0 : -1}` are both derived from the one `active`
-	//    flag, so a button that has one has the other.
-	//  - The fallback cannot fire. When the `activeKey` is not in the list, NO
-	//    row is active, so no row carries `is-on` and no row carries
-	//    `tabindex="0"` — the selector matches nothing, and `focusPanelOnOpen`
-	//    returns false, leaving a `role="menu"` panel with no tab stop.
-	//
-	// The siblings DO have a real fallback, which is what the comment meant:
-	// `PalettePanel` names `.ed-sw[tabindex="0"]` (and `Swatches` guarantees
-	// one, `isFallback` and all), and `TableGrid` names a concrete cell. This
-	// panel has no such guarantee — `MenuPanel`'s items are a plain list with
-	// no roving-tab-stop invariant of their own.
-	//
-	// So the honest selector is the ONE that always resolves, and the claim is
-	// stated as it actually holds. A caller whose `activeKey` is not in the
-	// list gets no focus rather than a wrong one.
+	// The selector names the ONE element that is the panel's current row:
+	// `class:is-on={active}` and `tabindex={active ? 0 : -1}` are both derived
+	// from the one `active` flag, so a button that has one has the other. A
+	// caller whose `activeKey` is not in the list gets no focus rather than a
+	// wrong one.
 	const FOCUS_SELECTOR = '.ed-item.is-on';
 </script>
 
@@ -100,38 +71,19 @@
 
      The live region is a SIBLING of the panel, not a child of it, and both
      halves of that are load-bearing. Inside, it is an illegal direct child of
-     `role="menu"` — a menu owns only menuitems, the exact rule
-     `SlashCommandList.svelte` states verbatim and honours by sitting its
-     `.sc-live` beside the menu rather than in it. It went unnoticed here
-     because the region is EMPTY whenever the menu is populated, and an empty
-     span is invisible in every sense a review can see.
-
-     The obvious repair — gating the region on the same expression the role is
-     — breaks the other rule, and the test that pins it is why this is written
-     down: a live region and its text mounting in the same frame announce
-     NOTHING, and `items` CAN go populated → empty while the panel stays
-     mounted (`MenuPanel.svelte.test.ts` drives exactly that swap). Gating
+     `role="menu"`; and gating the region on the same expression the role uses
      would put the region and "No options" into the accessibility tree in the
-     same frame — the always-mounted rule broken, and the original bug back.
+     same frame, which announces NOTHING. So the region stays mounted
+     unconditionally and only its BODY is conditional.
 
-     So the region stays mounted unconditionally and only its BODY is
-     conditional, and it moves out of the element that carries the role. Being a
-     sibling costs nothing: `.ed-sr-only` is a 1px `position: absolute` box, and
-     `PanelShell` positions and sizes off its own `use:panel.panelAction` box,
-     which is unchanged.
-
-     **What the always-mounted rule does NOT cover here, stated so the next reader
-     does not credit it with more.** This region lives and dies with the PANEL, so
-     an empty catalog opened by KEYBOARD — the case the rule is most often cited
-     for — still announces nothing, because the region and its text enter the tree
-     together. Closing that means hoisting the region to the editor shell, which is
-     a different decision (one shared region for every panel) rather than a repair
+     What the always-mounted rule does NOT cover here, stated so the next reader
+     does not credit it with more: this region lives and dies with the PANEL, so
+     an empty catalog opened by KEYBOARD still announces nothing, because the
+     region and its text enter the tree together. Closing that means hoisting
+     the region to the editor shell — a different decision rather than a repair
      of this one. What IS repaired here, and fenced by
      `MenuPanel.svelte.test.ts`, is the swap: `items` CAN go populated -> empty
-     while the panel stays mounted, and that is the case this structure exists
-     for. Reachability of the un-hoisted case is low — `blockTypeItems` and
-     `alignItems` are module constants — so the gap is documented rather than
-     restructured. -->
+     while the panel stays mounted. -->
 <LiveRegion message={items.length === 0 ? 'No options' : ''} />
 <PanelShell
 	{panel}

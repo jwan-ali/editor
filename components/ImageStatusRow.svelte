@@ -3,12 +3,7 @@
 	import type { UploadState } from '../state/upload.svelte';
 
 	/**
-	 * The image-upload STATUS ROW: the only upload UI in the module, and until now
-	 * it had no component of its own — it was 80 lines of markup inline in
-	 * `Editor.svelte`, over 284 lines of template, with three one-line handlers as
-	 * its entire behaviour. Nothing could mount it in isolation, which is why
-	 * `media-queries.test.ts` and `Editor.mount.test.ts` could only reach it
-	 * through the whole shell.
+	 * The image-upload STATUS ROW: the only upload UI in the module.
 	 *
 	 * It is a VIEW and nothing else. Every decision — the message, its kind, whether
 	 * a lease is held, whether the progress is knowable, whether Retry and Cancel
@@ -18,7 +13,7 @@
 	 * that is the layering rule this module states for `components/*.svelte`, and
 	 * keeping it is why the extraction is safe.
 	 *
-	 * ## The `{#key}` is load-bearing, and it moved with the markup
+	 * ## The `{#key}` is load-bearing
 	 *
 	 * `role` is a live-region SELECTOR. This node persists while a message is on
 	 * screen, so a success following a failure would mutate `role` in place from
@@ -74,14 +69,14 @@
 			     and reporting 0% for an upload already under way would be a
 			     lie in the one place the user cannot see the sheen.
 
-			     This condition is NOT `upload.uploadPercent !== null`,
-			     which answers a DIFFERENT question — a computed
-			     percentage — while the comment above it names this one. The two
-			     agree today (`progressPercent` returns `null` exactly when
-			     `progressIsMeasurable` is false), so nothing was wrong; but the
-			     field that says what the two forms MEAN had zero production
-			     consumers outside this comment, which is the drift shape this
-			     module's fences exist to catch. Read the field that says it. -->
+			     The condition is `upload.uploadProgressKnown` — the field
+			     that says what the two forms MEAN — and NOT
+			     `upload.uploadPercent !== null`, which answers a DIFFERENT
+			     question (a computed percentage). The two agree today, so
+			     nothing was wrong; but the field that says what the two
+			     forms MEAN had zero production consumers outside this
+			     comment, which is the drift shape this module's fences exist
+			     to catch. Read the field that says it. -->
 			{#if upload.uploadProgressKnown}
 				<span
 					class="ed-imgbar"

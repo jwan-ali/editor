@@ -22,16 +22,14 @@
    mid-migration and most of its rules are bare, because prefixing them
    retroactively would raise them from (0,1,0) to (0,2,0) and re-break the
    bare-class-wins-by-order ladder that this file, `.code-lang-menu` and
-   `button.ed-danger` all document. Floating's own header says so, argues
-   which of its selectors are the two genuinely-portalled families, and names
-   the block rules that are mixed on purpose. Take the rule from the header of
-   the file you are editing, not from this sentence. */
+   `button.ed-danger` all document. Take the rule from the header of the file
+   you are editing, not from this sentence. See
+   docs/details/editor-styling.md. */
 
 /* Progressive enhancement: `color-mix()` overrides follow plain-color
    fallbacks throughout (older webviews use the first declaration, modern
    ones the second). Intentional duplication, not dead code. */
 
-/* ── Shared primitives ──────────────────────────────────── */
 /* Button reset. The wrap is a REAL class and the element is `:where`d, so this
    sits at the file's stated single-class (0,1,0) target and every `button.ed-*`
    rule below (0,1,1) still wins without a specificity ladder.
@@ -56,12 +54,12 @@
    offsets — `1px` here, `-2px` inset on bordered surfaces, `2px` on `.tiptap
    pre` (a scroll container). See docs/details/editor-styling.md.
 
-   `select` was in this list and matched NOTHING: the module renders no
-   `<select>` (the language and align pickers are both `role="menu"` surfaces).
-   A dead subject in the rule the whole module's focus ring hangs off is worse
-   than no subject — the first person to add one gets the ring by accident and
-   nobody reviews it. If a `select` ever lands here, add it back WITH a
-   deliberate decision about its ring rather than inheriting this.
+   `select` is NOT in this list: the module renders no `<select>` (the language
+   and align pickers are both `role="menu"` surfaces). A dead subject in the
+   rule the whole module's focus ring hangs off is worse than no subject — the
+   first person to add one gets the ring by accident and nobody reviews it. If a
+   `select` ever lands here, add it back WITH a deliberate decision about its
+   ring rather than inheriting this.
 
    The document surface itself is NOT in this list: `.tiptap` paints no ring
    by design (the caret is the indication), so focusing the document never
@@ -85,11 +83,9 @@
 
    This file is an UNSCOPED module stylesheet ("Imported as side-effect; not
    scoped"), so there is no `:global` here to write: that is Svelte scoped-style
-   syntax and this construct does not exist in this file. The requirement the
-   comment states is real; the mechanism it named was a leftover from when the
-   rule lived in a component `<style>` block. Compare the correct usage in
-   `SlashCommandList.svelte`, where `.sc-ic` IS inside a scoped sheet and
-   `:global(.sc-ic)` is what reaches the icon root. */
+   syntax and this construct does not exist in this file. Compare the correct
+   usage in `SlashCommandList.svelte`, where `.sc-ic` IS inside a scoped sheet
+   and `:global(.sc-ic)` is what reaches the icon root. */
 .tiptap-wrap .ed-ic {
 	width: var(--ed-icon);
 	height: var(--ed-icon);
@@ -135,9 +131,7 @@
 /* TipWrap proxy wrapper: an inline-flex box so a disabled action's focusable
    `<span>` still participates in the toolbar's single-row layout. Scoped:
    every TipWrap call site (Toolbar, ContextBubble, FindPanel, LinkForm) is a
-   `.tiptap-wrap` descendant. The two properties were split across one scoped
-   and one unscoped rule five lines apart — the comment promised scoping the
-   next rule did not keep.
+   `.tiptap-wrap` descendant.
 
    `TableHandles` is deliberately NOT in that list: its `bubbleButton` puts
    `data-tip` straight on the button and never disables, so it needs no proxy.
@@ -244,26 +238,20 @@ button.ed-btn {
    ON THE REPEATED `background: var(--ed-accent-bg); color: var(--ed-accent-fg);`
    PAIR: it appears in a dozen hover/active blocks spread across all four
    stylesheets, and has deliberately NOT been collapsed into one shared selector
-   list. That fourth file is the argument rather than a counterexample: the slash
-   popup carries its own scoped sheet, could not JOIN such a list even if one
-   existed, and could not import the chrome.
+   list. The slash popup carries its own scoped sheet, so it could not JOIN such
+   a list even if one existed, and could not import the chrome.
 
-   **The count that used to be here is gone, deliberately.** This paragraph carried
-   a per-file tally ("20 blocks: 8 here, 1 in editor-prose, 11 in editor-floating")
-   and the tally was wrong — it was 12 across the four files, with chrome at 5
-   rather than 8, so a reader sizing the duplication was reading a figure off by
-   two thirds. That is the second time this number rotted (its own history records
-   the first: it said "~9 … across all three modules" when the figure was 11), and
-   the fix is not a corrected number but its removal: a count written next to a
-   "do not refactor this" has to be re-audited every time a file gains a button,
-   and the ARGUMENT does not need it. What justifies leaving the pair alone is
-   structural and still true —
-   collecting them would move each block out of its own file's position, and this
-   module depends on source order in ways its own comments name: `.code-lang-menu`
-   after `.ed-panel--menu`, `button.ed-danger` after the shared icon-square rule,
+   **No count beside this comment.** It carried one, and it was wrong: a count
+   written next to a "do not refactor this" has to be re-audited every time a
+   file gains a button, and the ARGUMENT does not need it. What justifies
+   leaving the pair alone is structural and still true — collecting them would
+   move each block out of its own file's position, and this module depends on
+   source order in ways its own comments name: `.code-lang-menu` after
+   `.ed-panel--menu`, `button.ed-danger` after the shared icon-square rule,
    `button.ed-btn--sm:hover` after the accent hover. One combined list is a
    tidier-looking rule and a subtler break than the duplication it removes. The
-   pair is two lines and reads identically everywhere; leave it. */
+   pair is two lines and reads identically everywhere; leave it. See
+   docs/details/editor-styling.md. */
 /* Shared primary-button fill (sm + xs differ only in size): one place for
    the background/foreground so the ramp cannot drift. */
 button.ed-btn--sm,
@@ -360,22 +348,21 @@ button.ed-btn--icon:hover {
 	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
 }
-/* `button.` prefixed like every other `ed-btn*` rule, and it was the ONE
-   exception — so the note above it ("applies to every `ed-btn*` … button rule
-   below") was false in a single place, in a file whose whole discipline is that a
-   comment is a claim. It won anyway: (0,2,0) over the (0,1,1) base, so the
-   disabled dimming applied either way and the omission had no symptom, which is
-   exactly why it survived. */
+/* `button.` prefixed like every other `ed-btn*` rule, so the note above it
+   ("applies to every `ed-btn*` … button rule below") stays true in one place.
+   It won anyway at (0,2,0) over the (0,1,1) base, so the disabled dimming
+   applied either way. */
 button.ed-btn:disabled {
 	opacity: var(--ed-disabled-opacity);
 	cursor: not-allowed;
 }
-/* The one danger ramp, at the specificity every carrier needs. The previous
-   single `button.ed-danger` rule was (0,1,1) and tied with the hover rules it
-   has to beat, so the source order decided — and two of its three carriers
-   (`.ed-cmb`, `.ed-btn--icon`, both hovered at (0,2,1)) turned from red to
+/* The one danger ramp, at the specificity every carrier needs: a single
+   `button.ed-danger` rule is (0,1,1) and ties with the hover rules it has to
+   beat, so the source order decides — and two of its three carriers
+   (`.ed-cmb`, `.ed-btn--icon`, both hovered at (0,2,1)) would turn from red to
    `--ed-accent-fg` on hover. Only `.ed-linkcard-act` kept its colour, by
-   accident of its hover rule declaring no `color`. */
+   accident of its hover rule declaring no `color`.
+   See docs/details/editor-styling.md. */
 button.ed-danger,
 button.ed-cmb.ed-danger,
 button.ed-btn--icon.ed-danger,
@@ -398,7 +385,6 @@ button.ed-linkcard-act.ed-danger {
 	color: var(--ed-muted-fg);
 }
 
-/* ── Layout ─────────────────────────────────────────────── */
 .tiptap-wrap {
 	width: 100%;
 	min-width: 0;
@@ -447,19 +433,13 @@ button.ed-linkcard-act.ed-danger {
 	   (tokens.css), which holds `100vh` and is redefined to `100dvh` inside
 	   `@supports (height: 1dvh)`.
 
-	   This used to be a hand-written pair — the `100vh` line followed by a
-	   `100dvh` one — and it was INERT on every browser without `dvh`: both halves
-	   contain a `var()`, so nothing is checked at parse time; the cascade picks
-	   the `dvh` line outright; and only then is its value computed, where the
-	   unknown unit makes the declaration invalid at computed-value time →
-	   `unset` → `initial` → `none`. The editor's scroll clamp silently vanished
-	   and long documents scrolled the PAGE instead of the editor card, on
-	   precisely the browsers the pair was written to protect.
-
-	   `tokens.css` carried a comment exempting these pairs by name ("a bare
-	   `calc(100dvh …)` is a parse-time error"), which is true of a bare one and
-	   false of this one. `media-queries.test.ts` now fences the shape instead:
-	   no stylesheet and no component may spell the pair.
+	   A hand-written pair (`100vh` then `100dvh`) is INERT on every browser
+	   without `dvh`: both halves contain a `var()`, so nothing is checked at
+	   parse time; the cascade picks the `dvh` line outright; and only then is its
+	   value computed, where the unknown unit makes the declaration invalid at
+	   computed-value time → `unset` → `initial` → `none`. The editor's scroll
+	   clamp silently vanished and long documents scrolled the PAGE instead of the
+	   editor card, on precisely the browsers the pair was written to protect.
 
 	   The `var()` fallback on `--ed-vh` is the same one the WIDTH axis carries
 	   in `editor-floating.css`: a use site outside the four token roots resolves
@@ -467,7 +447,8 @@ button.ed-linkcard-act.ed-danger {
 	   property — then hands back its initial (`none`), which is the scroll clamp
 	   disappearing rather than clamping. The width axis had the fallback and
 	   the height axis did not, and the asymmetry is what let the editor's scroll
-	   clamp vanish while its width clamp held. */
+	   clamp vanish while its width clamp held. See
+	   docs/details/editor-styling.md. */
 	max-height: calc(
 		var(--ed-vh, 100vh) - var(--ed-header-h, 0px) - var(--ed-below-h, 0px) -
 			var(--ed-toolbar-h, 3rem) - var(--ed-editor-daylight, 0.25rem)
@@ -493,11 +474,7 @@ button.ed-linkcard-act.ed-danger {
    different host background would darken instead. The gradient is written INLINE
    rather than as a token: it is a paint of this element's own box, referenced by
    exactly one rule, so a `--ed-*` name would be a second spelling to keep in step
-   with nothing. (This paragraph previously said "`--ed-scrollfade` is declared
-   here" — naming a custom property that does not exist anywhere in the module. A
-   comment that describes code that is not there is worse than no comment: the next
-   author goes looking for the token, does not find it, and either re-creates it or
-   concludes the fade was refactored away.)
+   with nothing.
 
    `pointer-events: none` so it cannot eat a click meant for the last line of the
    document, which is exactly the line the hint is drawing attention to.
@@ -569,13 +546,10 @@ button.ed-linkcard-act.ed-danger {
 	margin: 0 2px;
 }
 /* The tall variant, for a row whose neighbours are taller than a 1rem bar (the
-   palette's swatch grid, whose buttons are 1.5rem). This was a SECOND NAME for
-   the same rule — `.ed-vsep`, in editor-floating.css, one call site — and it is
-   worth recording that it also disagreed about the margin: `.ed-vsep` declared
-   none, so the "None" button beside the swatches sat butt against the divider
-   while every other separator in the module was spaced. The spacing is the
-   correct reading of a separator, so the modifier inherits it rather than
-   cancelling it, and a third spelling is now inexpressible. */
+   palette's swatch grid, whose buttons are 1.5rem). This is a MODIFIER on
+   `.ed-sep`, not a second name for the same rule — and it inherits the
+   separator's margin rather than cancelling it, because the spacing is the
+   correct reading of a separator. */
 .ed-sep--lg {
 	height: 1.25rem;
 }
@@ -590,17 +564,14 @@ button.ed-linkcard-act.ed-danger {
 	   classes are shared: ContextBubble (the danger group AND the whole table
 	   section), TableHandles and FindPanel all render separators, none of them
 	   wrap, and the context/table bubbles are exactly the narrow pills most
-	   likely to be under 720px. An unscoped rule here stripped the group
-	   separators from all three on every phone.
+	   likely to be under 720px.
 
 	   The `.tiptap-wrap` prefix is the scope contract at the top of
 	   editor-floating.css, applied to this file too. The separator rules were
 	   already safe by DESCENDANT — `.ed-tb .ed-sep` cannot reach another
-	   surface's separators, which is why the shipped regression needed the
-	   unscoped `.ed-sep` form that has since gone — while the subject itself
-	   was not: a bare `.ed-tb` matches any element carrying the class, in a
-	   host's page as much as in the editor. This comment used to say "Scoped"
-	   and meant only the descendant half. */
+	   surface's separators — while the subject itself was not: a bare `.ed-tb`
+	   matches any element carrying the class, in a host's page as much as in
+	   the editor. */
 	.tiptap-wrap .ed-tb {
 		flex-wrap: wrap;
 		overflow-x: visible;
@@ -610,7 +581,6 @@ button.ed-linkcard-act.ed-danger {
 	}
 }
 
-/* ── Shared flex utility ─────────────────────────────────── */
 /* Single home for `.ed-grow` (was split: `flex: 1` in editor-floating.css,
    the status-row override below in this file). Used by the image status row
    AND the find panel, so one definition in the module that loads first is
@@ -628,7 +598,8 @@ button.ed-linkcard-act.ed-danger {
    find panel's rows and the image status row), so the name is module-private in
    practice — and it is recorded here rather than left implicit, for the same
    reason `.ed-gap` records itself. If a second surface wants this, prefix it;
-   if that surface is portalled, it needs its own root. */
+   if that surface is portalled, it needs its own root. See
+   docs/details/editor-styling.md. */
 .ed-grow {
 	flex: 1;
 }
@@ -695,15 +666,11 @@ button.ed-linkcard-act.ed-danger {
    foreground rather than destructive red — that is `.ed-imgstatus.ed-imgok`
    above, and it is a `color`, so the message and the Dismiss button change.
 
-   The PROGRESS BAR deliberately has no `ed-imgok` counterpart, and there used to
-   be one here. It set `background: var(--ed-primary)`, which is byte-identical
-   to the base `.ed-imgbar-fill` rule, so it changed nothing in either theme; and
-   its comment claimed the bar was "tinted with the row's own foreground rather
-   than the destructive red it inherits" — a mechanism that does not exist, since
-   `.ed-imgbar-fill` never referenced `--ed-destructive` and never inherited
-   `color`. It was also unreachable in practice: the bar renders only while
-   `uploadProgressKnown` or `imageUploading` is true, and `.ed-imgok` is applied
-   on the SUCCESS row, which is set after the upload settles.
-
-   So the deletion is the fix. If a future design wants the bar to differ by
-   status, that rule belongs here — with a value that differs from the base. */
+   The PROGRESS BAR deliberately has no `ed-imgok` counterpart. A rule that
+   set `background: var(--ed-primary)` would be byte-identical to the base
+   `.ed-imgbar-fill` rule and so change nothing in either theme, and a comment
+   claiming the bar was "tinted with the row's own foreground" would describe a
+   mechanism that does not exist — `.ed-imgbar-fill` never referenced
+   `--ed-destructive` and never inherited `color`. If a future design wants the
+   bar to differ by status, that rule belongs here — with a value that differs
+   from the base. */

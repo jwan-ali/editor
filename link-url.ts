@@ -1,6 +1,8 @@
 // Link URL normalization shared by every link apply path (toolbar panel,
 // hover-bubble edit form). Keeps the page's own relative URLs intact while
 // making bare domains usable.
+//
+// See docs/details/editor-urls-and-content.md.
 
 import { FILE_PROTOCOL, MAX_SHAPE_TEST_LENGTH, SAFE_PROTOCOLS } from './constants';
 import { clickTransientAnchor } from './menu-dom';
@@ -36,32 +38,23 @@ function isRelativeRef(view: string): boolean {
 const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i;
 
 // `user@host`, tested on the parser view. The local part may not contain `@` or
-// `/`, and the REPEATED host label may not contain `.` — that exclusion is
-// what keeps the group from having two ways to consume the same dot run, which
-// is the exponential shape this branch exists to avoid. The obvious spelling
+// `/`, and the REPEATED host label may not contain `.` — that exclusion keeps
+// the group from having two ways to consume the same dot run, which is the
+// exponential shape this branch exists to avoid. The obvious spelling
 // `(\.[^\s/@/]+)*` lets the label class swallow the `.` its own leading
-// literal matches, so a run of k dots has ~2^k decompositions: `a@a.a.a…/x` was
-// measured at 4.5s for 61 characters and 74s for 69, and `normalizeUrl` runs on
-// every keystroke of the link form's URL field (`LinkForm.svelte`) and once per
-// link token of an imported markdown document. Excluding `.` accepts exactly
-// the same values with no exponential blowup.
+// literal matches, so a run of k dots has ~2^k decompositions.
 //
 // The FIRST host label, `[^\s@/]+` after the `@`, deliberately still admits
 // dots, and the branch is therefore QUADRATIC in the dot count, not linear:
 // with the first label greedy, `a@a.a.a.a` splits several ways. Measured on
 // `'a@a' + '.a'.repeat(n) + '/x'` (the `/x` tail forces the failure that makes
 // it explore every decomposition): 35ms at 3200 dots, 561ms at 12800, and
-// 14.0s at 64000 — so the security conclusion did NOT hold at the length this
-// branch was reachable at. It is now length-gated like the bare-domain branch
-// below, sharing one ceiling.
-// The DURABLE claim is `link-url.test.ts`'s budget, and it pins TWO magnitudes
-// for exactly this reason: a single sample point cannot see growth. Sampling
-// one point on a quadratic curve is what let the "three orders of magnitude
-// under budget" reading survive next to a 56x over-budget measurement.
-// Excluding `.` from the first label too would make it linear AND change the
-// accept set (it would reject a bare `host`), so it is left alone
-// deliberately — the gate bounds the work instead, which is what the sibling
-// branch does and why the two now agree.
+// 14.0s at 64000. Excluding `.` from the first label too would make it linear
+// AND change the accept set (it would reject a bare `host`), so it is left
+// alone deliberately — the gate bounds the work instead, which is what the
+// sibling branch does and why the two agree.
+//
+// See docs/details/editor-urls-and-content.md.
 const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/;
 
 // The ceiling these two share is `MAX_SHAPE_TEST_LENGTH` in `./constants` —
@@ -140,35 +133,12 @@ const FILE_LIKE_EXTENSIONS = new Set([
 /**
  * Every code point stripped before the scheme test, as ONE class.
  *
- * A STRICT SUPERSET of `@tiptap/extension-link`'s own
- * `UNICODE_WHITESPACE_PATTERN` (`[\0- \xA0\u1680\u180E\u2000-\u2029\u205F\u3000]`),
- * which is the set the RENDER path applies before writing the attribute. That
- * direction matters: this module decides what gets STORED, tiptap's decides what
- * gets rendered, and a store gate narrower than the render gate means a value can
- * be accepted here that a different reader would reject there — two answers to
- * "is this URL safe", which is the disagreement the extra coverage is buying.
+ * A STRICT SUPERSET of tiptap's own `UNICODE_WHITESPACE_PATTERN`, because this
+ * module decides what gets STORED and tiptap's decides what gets RENDERED — a
+ * narrower store gate means two answers to "is this URL safe".
  *
- * It used to be `[\x00-\x20\x7F]` — C0 and space only — while `parserView`'s own
- * docstring below claimed "whitespace is stripped everywhere". The gap was real
- * and reachable from the STORE path: `javascript\u200B:alert(1)` fails the
- * `^[a-z][a-z0-9+.-]*:` scheme test (ZWSP is not in `[a-z0-9+.-]`), so
- * `isSafeHref` read it as "scheme-less, therefore a relative path" and returned
- * `true`. `SafeLink`'s `isAllowedUri` strips U+200B and rejects the same string.
- * `applyLink` stored it.
- *
- * Not exploitable today — ProseMirror's `setAttribute` and `generateHTML`'s
- * `&`-escaping both keep the entity literal, so the reader got
- * `href="&amp;#106;avascript:alert(1)"` — but that is a property of two other
- * libraries' serialisers, not of this gate, and the failure mode of a future
- * change in either is silent acceptance rather than a caught rejection.
- *
- * `\s` is NOT the answer here: JavaScript's `\s` covers BOM and NNBSP but
- * **excludes** U+200B, U+200C and U+180E (removed from the class in ES5), which
- * is why the list is spelled out rather than delegated.
- *
- * DEL is kept from the previous class even though tiptap's omits it: it is a C0
- * control, browsers drop it from URLs, and stripping it on the store side costs
- * nothing.
+ * `\s` is NOT the answer: JavaScript's `\s` excludes U+200B, U+200C and U+180E.
+ * See docs/details/editor-urls-and-content.md.
  */
 const URL_IGNORED_RE = /[\0- \x7F\u00A0\u1680\u180E\u2000-\u202F\u205F\u3000\uFEFF]/g;
 
@@ -192,36 +162,16 @@ function parserView(raw: string): string {
 }
 
 /**
- * Normalize a user-typed URL for the `link` mark:
- * - trims whitespace
- * - prepends `https://` for bare domains (`example.com/x`, `www.example.com`)
- * - prepends `mailto:` for `user@host` shapes
- * - leaves anything already absolute (`https:`, `http:`, `mailto:`, `tel:`),
- *   anchors (`#x`), and site-relative paths (`/x`, `../x`) untouched
- * - empty/null returns '' so callers can treat it as "remove link"
+ * Normalize a user-typed URL for the `link` mark: trims whitespace, prepends
+ * `https://` for a bare domain and `mailto:` for a `user@host` shape, and leaves
+ * an absolute URL, an anchor and a site-relative path untouched (`''` if empty).
  *
- * The scheme test runs against a C0/DEL/whitespace-stripped copy (the same
- * rule as `isSafeHref` — the URL parser drops those at click time, so
- * `https:\t//x` must normalize as https, not as a bare domain) and a
- * scheme-matched URL returns the stripped candidate, mirroring what
- * `SafeLink` stores.
+ * Every prefix branch decides on the PARSER VIEW (the ignored-code-point class
+ * removed, `\` folded to `/`), and only a branch that REWRITES returns the
+ * stripped value — a value passed through keeps its internal spaces.
  *
- * Internal spaces are preserved in the RETURNED value (a relative
- * `my notes/page` stays verbatim — the browser encodes it on click), while
- * the scheme TEST strips them everywhere so `java\tscript:` cannot hide an
- * executable protocol behind whitespace. Same split as `isSafeHref`, which
- * only ever tests (it returns a boolean, never a URL).
- *
- * The relative-prefix branch decides on the parser view too, so
- * `\\evil.com/x` is returned verbatim (it IS protocol-relative, and the
- * browser navigates to `evil.com`) rather than gaining an `https://` prefix
- * that would make it display as a path while navigating off-origin.
- *
- * NOT a safety gate. An unschemed `host:port` shape (`intranet:3000`) is
- * indistinguishable from an executable scheme, so `normalizeUrl` returns it
- * verbatim and `isSafeHref` rejects it afterwards. Always pair the two
- * (`isSafeHref(normalizeUrl(x))`), or use `safeHrefOrNull` which is the
- * single two-step gate.
+ * NOT a safety gate: always pair it with `isSafeHref`, or use `safeHrefOrNull`.
+ * See docs/details/editor-urls-and-content.md.
  */
 export function normalizeUrl(raw: string | null | undefined): string {
 	const value = raw?.trim() ?? '';
@@ -231,55 +181,32 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	if (ALLOWED_URL_RE.test(view)) return view;
 	if (isRelativeRef(view)) return value;
 	// Dotless hosts (`user@localhost`, `user@intranet`) count too — without
-	// this they fall through as relative paths and resolve to a 404.
-	// The regex requires the literal `@` itself, so no second `includes('@')`
-	// guard is needed. Tested against the parser view, like every other
-	// prefix branch: `\s` does not match the C0 range below `\x0e` or DEL,
-	// so the raw value would carry a `\x00` through into the stored href and
-	// into a `mailto:` the browser reads as a different local part.
-	// (See `MAILTO_SHAPE_RE` for why the host labels exclude `.`, and why this
-	// branch is length-gated where the loopback one is not.)
+	// this they fall through as relative paths and resolve to a 404. The regex
+	// requires the literal `@` itself, so no second `includes('@')` guard is
+	// needed. Tested against the parser view, like every other prefix branch:
+	// `\s` does not match the C0 range below `\x0e` or DEL, so the raw value
+	// would carry a `\x00` through into the stored href and into a `mailto:`
+	// the browser reads as a different local part.
 	if (view.length <= MAX_SHAPE_TEST_LENGTH && MAILTO_SHAPE_RE.test(view)) return `mailto:${view}`;
 	// Dev-server/loopback shapes without a scheme (`localhost:3000/x`,
 	// `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
 	// dot, so without this they stay scheme-less and resolve as relative
 	// paths (404) even though `isSafeHref` accepts them. Normalize to http.
 	if (LOOPBACK_RE.test(view)) return `http://${view}`;
-	// The `{2,}` floor rejects single-char suffixes (`a.b`, filenames like
-	// `notes.c`) so only plausible TLDs gain `https://`. Filenames
-	// (`notes.md`, `report.pdf`) match the same shape — when there
-	// is no path/query/fragment and the suffix is a known file extension,
-	// leave the value verbatim instead of pointing it at a bogus https host.
-	// Custom-host ports (`intranet:3000`) intentionally fall through verbatim
-	// here AND fail `isSafeHref` (unknown `intranet:` scheme): an unschemed
-	// `host:port` is indistinguishable from an executable scheme, so the safe
-	// default is reject — use `http://intranet:3000` explicitly. Loopback
-	// (`localhost`, `127.x`, `[::1]`) is the deliberate exception, allowlisted
-	// in both functions.
-	// Tested against the parser view: on the raw value `x.com\x00/../evil`
-	// matched this branch and came back as
-	// `https://x.com\x00/../../evil`, which the browser resolves to
-	// `https://evil/` — the exact "looks local, navigates off-origin" shape
-	// the view exists to prevent. Length-bounded because this pattern backtracks
-	// quadratically, like the mailto one — see `MAX_SHAPE_TEST_LENGTH`.
+	// The `{2,}` floor rejects single-char suffixes (`a.b`, `notes.c`) so only
+	// plausible TLDs gain `https://`; a filename (`notes.md`, `report.pdf`)
+	// matches the same shape and is left verbatim rather than pointed at a
+	// bogus https host.
 	//
-	// Only the DECISION runs on the view; the filename it returns does not.
-	// `view` has every space removed, so returning it silently RENAMED the
-	// file: `normalizeUrl('my notes.md')` → `'mynotes.md'`, and through
-	// `safeHrefOrNull` that corrupted path was written into the document. A
-	// bare spaced filename reaches this branch rather than the
-	// `isRelativeRef` one above — it has no `.`/`/` prefix to match on — which
-	// is why the two halves were fenced by separate tests and the conjunction
-	// was not. `value`, because this branch's whole contract is the comment
-	// above: "leave the value verbatim", and the function's own docstring
-	// promises internal spaces survive into the returned value. The URL parser
-	// percent-encodes an interior space rather than dropping it, so there is
-	// nothing here that needs stripping.
+	// An unschemed `host:port` (`intranet:3000`) falls through verbatim HERE and
+	// fails `isSafeHref` — it is indistinguishable from an executable scheme, so
+	// the safe default is reject. Loopback is the deliberate exception.
 	//
-	// The `https://` prefix below IS a rewrite, so that one keeps the stripped
-	// view — which is what the docstring's "a scheme-matched URL returns the
-	// stripped candidate" clause covers. A value being re-expressed behind a
-	// scheme is normalized on the way; a value being passed through is not.
+	// Length-bounded: this pattern backtracks quadratically.
+	//
+	// Only the DECISION runs on the view; a filename returns the RAW `value`,
+	// because the view has every space removed and would rename the file. See
+	// docs/details/editor-urls-and-content.md §Which view a branch TESTS with.
 	if (view.length <= MAX_SHAPE_TEST_LENGTH && BARE_DOMAIN_SHAPE_RE.test(view)) {
 		const bare = /^([^\s/?#]+)$/.exec(view);
 		if (bare) {
@@ -292,18 +219,16 @@ export function normalizeUrl(raw: string | null | undefined): string {
 }
 
 /**
- * Whether `url` is safe to open/navigate to: an allowlisted absolute protocol
- * (`SAFE_PROTOCOLS` + explicit `file:`), a same-page anchor, a site-relative
- * path, or a protocol-less value (bare domain, relative file, and
- * protocol-relative `//host/…` — resolved by the browser without an
- * executable scheme, so allowed by intent) the browser resolves without a
+ * Whether `url` is safe to open or navigate to: an allowlisted absolute
+ * protocol (`SAFE_PROTOCOLS` + explicit `file:`), a same-page anchor, a
+ * site-relative path, or a protocol-less value the browser resolves without a
  * scheme. Anything else (`javascript:`, `data:`, `vbscript:`, `blob:`, …) is
- * rejected. C0 controls / DEL / whitespace are stripped everywhere (not just
- * leading) before the scheme test — the URL parser drops them at click time,
- * so `java\tscript:` / `java\x00script:` must not pass as "relative"
- * (defense-in-depth alongside `SafeLink`). The relative-prefix branch tests
- * the same parser view, so a value the browser will read as
- * protocol-relative is recognized as one (`//host/…` and `/\/host/…` alike).
+ * rejected.
+ *
+ * C0 controls, DEL and whitespace are stripped everywhere before the scheme
+ * test, so `java\tscript:` cannot pass as "relative", and the relative-prefix
+ * branch tests the same parser view. See
+ * docs/details/editor-urls-and-content.md.
  */
 export function isSafeHref(raw: string | null | undefined): boolean {
 	if (!raw) return false;
@@ -392,17 +317,12 @@ function relativeUrlView(raw: string | null | undefined): string | null {
  * nothing, so callers cannot forget the second check (the image renderer in
  * `extensions.ts` did, and emitted `![](<>)` for it).
  *
- * **No coercion.** `String(raw ?? '')` used to sit in front of the gate, so this
- * accepted `unknown` and turned a non-string into a destination: `applyLink`
- * below and `SafeLink.parseMarkdown` are both reachable from `.docx` and markdown
- * imports, and `safeHrefOrNull({a:1})` returned `'[object Object]'` — which
- * `extensions.ts`'s image renderer then wrote into `markdownDestination(src)` as
- * `![alt](<%5Bobject%20Object%5D>)`. It cannot produce an EXECUTABLE url (the
- * scheme gate still runs, on the coerced string), so this was never a security
- * hole; it was wrong destinations plus a compile hole, because an `unknown`
- * parameter let `extensions.ts`'s image renderer pass `node.attrs?.src` — which tiptap types
- * as `any` — with no error at all. `typeof raw !== 'string'` is the same answer
- * `safe-content.ts#isSafeStringAttr` already gives, from one shared rule.
+ * **No coercion.** The gate takes `unknown` and answers `null` for a
+ * non-string, so a non-string can never become a destination.
+ * `typeof raw !== 'string'` is the same answer `safe-content.ts#isSafeStringAttr`
+ * already gives, from one shared rule.
+ *
+ * See docs/details/editor-urls-and-content.md.
  */
 export function safeHrefOrNull(raw: unknown): string | null {
 	if (typeof raw !== 'string') return null;
@@ -446,13 +366,11 @@ export function markdownTitle(value: string): string {
  * link's TEXT are the same position, so they are the same answer.
  *
  * One implementation, and the reason is the module's own rule: two byte-identical
- * bodies under two names is a second spelling of an answer, and the pair was
- * defended by a comment arguing the opposite ("named separately … so a change to
- * one cannot silently change the other"). Two identical escapers can drift apart
- * silently — which is precisely what the comment promised they could not. One
- * implementation and two names cannot: `markdownAlt` and `markdownLinkText` are
- * aliases of this function, so each call site still reads as the position it is
- * writing to, and there is nothing left to drift.
+ * bodies under two names is a second spelling of an answer, and two identical
+ * escapers can drift apart silently. One implementation and two names cannot:
+ * `markdownAlt` and `markdownLinkText` are aliases of this function, so each
+ * call site still reads as the position it is writing to, and there is nothing
+ * left to drift.
  *
  * `[` matters as much as `]`: an unescaped opening bracket starts a link label,
  * so `![a[x](<d>)](<d2>)` does not re-parse to the same alt text — and an
@@ -541,7 +459,7 @@ function collapseWS(s: string): string {
  *   with `extendMarkRange('link')` first so editing a collapsed link's text
  *   replaces the whole link, not just the caret.
  * - Otherwise (text unchanged / empty meaning "keep") → `extendMarkRange` +
- *   `setLink`, the historical selection path.
+ *   `setLink`.
  */
 export function applyLink(
 	editor: Editor,
@@ -556,10 +474,8 @@ export function applyLink(
 	// `safeHrefOrNull`, not a hand-rolled pair: this is the path that WRITES an
 	// `href` into the document, and the ORDER matters as much as the check —
 	// the module's stated contract is reject-then-normalize, and normalizing
-	// first inverts it. (`normalizeUrl` returns the input verbatim for an
-	// unschemed `host:port`, so both orders happen to reject the same values
-	// today; a second spelling in the write path is the one place a future
-	// change to either half would silently skip.) The reason the gate exists at
+	// first inverts it. (Both orders reject the same values today, so the
+	// difference is structural rather than live.) The reason the gate exists at
 	// all: `insertContent` with link marks bypasses tiptap's `setLink` protocol
 	// filter, so an executable scheme must never be inserted verbatim.
 	const url = safeHrefOrNull(rawUrl);
@@ -567,7 +483,6 @@ export function applyLink(
 	const text = rawText?.trim() ?? '';
 	const sel = editor.state.selection;
 	const inLink = editor.isActive('link');
-	// Fresh insert: no selection to attach to, so create the linked text.
 	if (sel.empty && !inLink) {
 		const display = text || url;
 		return focusedChain(editor)
@@ -580,11 +495,10 @@ export function applyLink(
 			? 'failed'
 			: 'applied';
 	}
-	// Edited display text → replace the target range (expanded to the whole
-	// link when the caret sits inside one). Compared whitespace-insensitively:
-	// `textBetween` joins block gaps with spaces while the dialog holds raw
-	// newlines, so an exact compare mis-detected unchanged multi-line text
-	// as edited.
+	// The target range is expanded to the whole link when the caret sits inside
+	// one. Compared whitespace-insensitively: `textBetween` joins block gaps with
+	// spaces while the dialog holds raw newlines, so an exact compare
+	// mis-detected unchanged multi-line text as edited.
 	if (text) {
 		let current = '';
 		if (!sel.empty) {
@@ -633,23 +547,18 @@ export function applyLink(
  *
  * `<img src="#x">` resolves against the document URL exactly as `<img src="">`
  * does: the browser fetches the current page and tries to decode it as an
- * image. `extensions.ts` already states the rule for the empty case — "Drop `src`
- * rather than blanking it: `<img src="">` is NOT inert — the browser resolves it
- * against the document URL and re-requests the current page as an image" — and a
- * fragment is the same request with a different spelling. On the store side,
- * `safe-content.ts#isStorableImageSource` inherits this predicate, so a stored
- * `{"type":"image","attrs":{"src":"#x"}}` is rejected at validation rather than
- * reaching a reader as a silent re-fetch of the page they are already on.
+ * image. On the store side, `safe-content.ts#isStorableImageSource` inherits
+ * this predicate, so a stored `{"type":"image","attrs":{"src":"#x"}}` is
+ * rejected at validation rather than reaching a reader as a silent re-fetch of
+ * the page they are already on.
  *
  * `isSafeHref` KEEPS the `#` allowance: a fragment is the correct href for a
  * jump link, which is a navigation the reader can see and back out of.
  */
 export function isFetchableImageUrl(raw: string | null | undefined): boolean {
 	// ONE pass: `relativeUrlView` is the function that builds the parser view, and
-	// this used to be the second place in the module that built one from the same
-	// string. The old comment called the extra work "a length check", which it is
-	// not — it is a second normalisation of untrusted input on a path the
-	// stored-content audit walks once per image.
+	// this is the only place that needs it — a second normalisation of untrusted
+	// input on a path the stored-content audit walks once per image.
 	const view = relativeUrlView(raw);
 	if (view === null) return false;
 	return !view.startsWith('#');

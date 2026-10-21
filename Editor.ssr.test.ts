@@ -18,12 +18,12 @@ describe('Editor SSR', () => {
 	});
 
 	it('never emits a literal `id="undefined"` on the server', () => {
-		// `createFormIds` allocates in `onMount`, which does not run during SSR,
-		// so `id(suffix)` must return `undefined` and the attribute must be
-		// omitted entirely. A `"${uid}-${suffix}"` template with a null `uid`
-		// would render `id="undefined-url"` here and pair nothing on the client.
-		// The forms themselves are behind a closed panel slot, so the same rule
-		// is asserted on the panel/find chrome that DOES render.
+		// `createFormIds` allocates in `onMount`, which SSR never runs, so
+		// `id(suffix)` must be OMITTED — a `"${uid}-${suffix}"` template with a
+		// null `uid` would render `id="undefined-url"` and pair with nothing on
+		// the client. The forms sit behind a closed panel slot, so the same rule
+		// is asserted on the panel/find chrome that DOES render. See
+		// docs/details/editor-public-surface.md §"Three more seams".
 		for (const readonly of [false, true]) {
 			const { body } = render(Editor, { props: { readonly } });
 			expect(body).not.toContain('id="undefined');
@@ -35,7 +35,7 @@ describe('Editor SSR', () => {
 
 	it('emits no duplicate id attributes in the server HTML', () => {
 		// A duplicate id in SSR output means the counter was read at render time
-		// rather than in `onMount` — the exact drift that module documents, and
+		// rather than in `onMount` — the drift `nextFormUid` exists to remove, and
 		// one that only shows up with more than one editor per request.
 		const { body } = render(Editor, { props: { readonly: false } });
 		const ids = [...body.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);

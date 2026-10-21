@@ -1,3 +1,9 @@
+// The slash command's per-EDITOR host handlers: how an upload is performed and
+// where an error message goes. Keyed by the editor instance, so two editors on
+// one page keep their own pair, and a `null` handler unregisters. This module is
+// the canonical home for them — the barrel re-exports it for module hygiene, not
+// for bytes. See docs/details/editor-public-surface.md.
+
 import type { Editor } from '@tiptap/core';
 import type { UploadResult } from './upload';
 

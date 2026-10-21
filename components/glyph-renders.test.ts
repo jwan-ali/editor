@@ -2,29 +2,14 @@
  * @vitest-environment jsdom
  *
  * Every control that takes a component in an `icon` prop renders an actual
- * `<svg>`.
+ * `<svg>`. The instrument has to be the OUTPUT — "is there an `<svg>` in this
+ * button" — because every INPUT-side property is correct either way: the
+ * `aria-label` names the control, `data-tip` drives the tooltip, the `ed-ic`
+ * class is defined in CSS, and the `icon` prop is typed `Component`.
  *
- * This exists because of a bug the module's other fences could not see. Svelte
- * treats a LOWERCASE tag as an HTML element, so `IconToggle` and `BubbleButton`
- * both rendered their glyph as `<icon aria-hidden="true" class="ed-ic"></icon>`
- * — an unknown element with no children. The effect on screen was a blank square
- * where the icon belonged.
- *
- * Every existing check passed while it was broken, and each for a defensible
- * reason:
- *
- *  - the `aria-label` was correct, so the a11y name fence was satisfied;
- *  - `data-tip` was correct, so the tooltip worked and a hover showed the label
- *    for a button with no visible glyph;
- *  - the class fence saw `ed-ic` in the markup and found it defined in CSS — the
- *    attribute WAS on the element, it was just an empty one;
- *  - the type is `Component`, so `svelte-check` had nothing to say: passing a
- *    component to an `icon?: Component` prop is exactly what it is for.
- *
- * So the instrument has to be the OUTPUT — "is there an `<svg>` in this button"
- * — because every input-side property was already correct. This is the module's
- * own recurring lesson: a fence that reads a property is not reading the thing
- * that broke.
+ * A lowercase tag is an HTML ELEMENT, so a lowercase binding for the glyph
+ * compiles to an empty unknown element rather than an `<svg>`. See
+ * docs/details/editor-testing.md.
  */
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
@@ -102,8 +87,7 @@ describe('a component passed in an `icon` prop reaches the DOM', () => {
 				label: 'Undo',
 				icon: undefined,
 				// `fallbackIcon` is on `BubbleButton`, not here — this asserts the
-				// `IconToggle` contract that no icon means NO glyph element at all,
-				// which is the negative half of the same question.
+				// `IconToggle` contract that no icon means NO glyph element at all.
 				onclick: () => {}
 			}
 		});
@@ -141,9 +125,8 @@ describe('a component passed in an `icon` prop reaches the DOM', () => {
 	});
 
 	it('EVERY toolbar control that names a glyph renders it', () => {
-		// The regression's actual blast radius, asserted as a set rather than by
-		// example: one probe of Undo is not a fence, and the bug reached fifteen
-		// toolbar controls plus the find bar's steppers.
+		// The blast radius, asserted as a SET rather than by example: one probe of
+		// Undo is not a fence, and the defect reached every control that names a glyph.
 		const instance = mount(Toolbar, {
 			target: document.body,
 			props: {
@@ -173,8 +156,7 @@ describe('a component passed in an `icon` prop reaches the DOM', () => {
 		).toBeGreaterThanOrEqual(15);
 
 		// A control with no `data-tip` and no glyph would be a DIVIDER or the
-		// labelled dropdowns; those are covered by the same sweep, since the
-		// dropdowns pass an `Icon` through `children`.
+		// labelled dropdowns; the dropdowns pass an `Icon` through `children`.
 		expect(blank, `controls rendering an empty glyph: ${blank.join(', ')}`).toEqual([]);
 		unmount(instance);
 	});

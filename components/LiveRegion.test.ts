@@ -1,11 +1,11 @@
 /**
  * @vitest-environment jsdom
  *
- * The module states the always-mounted-live-region rule at five sites and spelled
- * it as an attribute set in four files. `LiveRegion.svelte` made it structural,
- * which means the fence has to check the COMPONENT rather than each caller — and
- * has to check it positively, because a component that rendered nothing would
- * make every caller pass.
+ * The always-mounted-live-region rule was spelled as an attribute set in four
+ * files; `LiveRegion.svelte` made it structural, so the fence has to check the
+ * COMPONENT rather than each caller — and check it POSITIVELY, because a
+ * component that rendered nothing would make every caller pass.
+ * See docs/details/editor-testing.md.
  */
 import { describe, expect, it, beforeEach } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
@@ -37,17 +37,15 @@ describe('LiveRegion', () => {
 	});
 
 	it('is MOUNTED even with no message, and stays mounted across a message change', () => {
-		// The rule itself. A region and its text must not appear in the same
-		// frame, because the region has to already exist when the content
-		// changes or nothing is announced — so the empty case is the important
-		// one, not a degenerate one.
+		// A region and its text must not appear in the same frame: the region has
+		// to already exist when the content changes or nothing is announced — so
+		// the empty case is the important one, not a degenerate one.
 		const { instance, el } = render();
 		expect(el, 'the region exists before anything is announced').toBeTruthy();
 		expect(el!.textContent).toBe('');
 
-		// …and it is still the SAME node afterwards, not a replacement. A
-		// remount is the failure this is guarding: the new node's content would
-		// arrive in the same frame the node did.
+		// …and it is still the SAME node afterwards, not a replacement: a remount
+		// would deliver the new node's content in the same frame the node arrived.
 		expect(document.querySelector('span')).toBe(el);
 		unmount(instance);
 	});
@@ -60,9 +58,9 @@ describe('LiveRegion', () => {
 	});
 
 	it('keeps a caller class beside the sr-only default', () => {
-		// With `srOnly` left at its default the caller class sits BESIDE
-		// `ed-sr-only`, never in place of it — that class is the clip-rect
-		// technique, and dropping it is what would make a region visible.
+		// With `srOnly` at its default the caller class sits BESIDE `ed-sr-only`,
+		// never in place of it — `ed-sr-only` is the clip-rect technique, and
+		// dropping it would make the region visible.
 		const { instance, el } = render({ message: '1/3', class: 'ed-count' });
 		expect(el!.className).toContain('ed-sr-only');
 		expect(el!.className).toContain('ed-count');
@@ -72,12 +70,9 @@ describe('LiveRegion', () => {
 	it('srOnly={false} drops the clip class and keeps every ARIA attribute', () => {
 		// A region can be VISIBLE and still live: the find bar's `.ed-count` and
 		// the slash popup's `.sc-live` both announce a counter the user can read.
-		// Hand-writing `aria-live="polite" aria-atomic="true"` in either place
-		// puts those two
-		// copies OUTSIDE this component and therefore outside the
-		// `components/a11y.test.ts` class fence that covers the five routed
-		// through it. The fence covers the classes a shared component emits; a
-		// hand-written sibling escapes it entirely.
+		// Hand-writing the ARIA pair in either place puts those copies OUTSIDE
+		// this component, and outside the class fence that covers the five routed
+		// through it — a hand-written sibling escapes the fence entirely.
 		const { instance, el } = render({ message: '1/3', class: 'ed-count', srOnly: false });
 		expect(el!.className).not.toContain('ed-sr-only');
 		expect(el!.className, 'the visible class is the only one').toBe('ed-count');

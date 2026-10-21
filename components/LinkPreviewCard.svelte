@@ -7,14 +7,6 @@
 	/**
 	 * The link preview card: the URL first, then the labeled actions.
 	 *
-	 * It was a `{#snippet}` inside `ContextBubble.svelte` — 60 lines in an
-	 * already-830-line file — and it was extractable without inventing a single
-	 * new decision, because everything it needs was already a member of the
-	 * parent: `actions`, `isActionDisabled` and `copiedFor` for the answers,
-	 * `runBubbleAction` for the one verb. (The parent's `safeLiveHref` did NOT
-	 * survive the move, and `safe` below says why.) What stayed behind is the
-	 * parent's job alone: resolving the editor and building `actions`.
-	 *
 	 * Two policies travel with the markup, and both are the reason this is a
 	 * component rather than a snippet someone re-derives:
 	 *
@@ -27,6 +19,8 @@
 	 *    copy through the editor-owned polite live region, so flipping the
 	 *    accessible name to "… — copied" would announce twice: the name change,
 	 *    then the region. The visual confirmation is the Check icon alone.
+	 *
+	 * See docs/details/editor-accessibility.md.
 	 */
 	let {
 		href,
@@ -39,9 +33,7 @@
 		 * A prop rather than a local literal, because the bubble's ACTION ROW
 		 * renders the same reason for the same action, and two sentences for one
 		 * fact is how they drift. The card was the surface that had the split
-		 * (name vs reason); the row had no channel for it at all, and a disabled
-		 * `Open` on an unsafe href announced *"Open, unavailable"* with no
-		 * explanation while the card beside it said exactly why.
+		 * (name vs reason); the row had no channel for it at all.
 		 */
 		disabledReason,
 		/** The parent's copy-flash predicate for a given action id. */
@@ -64,12 +56,11 @@
 	/**
 	 * Whether `href` may be opened — DERIVED, and that is the whole point.
 	 *
-	 * It was a `safe` prop beside the `href` it is a pure function of, with the
-	 * parent's answer passed in: two props that must agree, where nothing checked
-	 * that they did, and the disagreement is an anchor with an arbitrary scheme
-	 * (`href="javascript:…"`). A caller that computed `safe` from a frame earlier
-	 * than the `href` it rendered beside it renders the unsafe anchor with nothing
-	 * to notice.
+	 * A `safe` PROP beside the `href` it is a pure function of would be two props
+	 * that must agree, where nothing checked that they did, and the disagreement
+	 * is an anchor with an arbitrary scheme (`href="javascript:…"`). A caller
+	 * that computed `safe` from a frame earlier than the `href` it rendered beside
+	 * it renders the unsafe anchor with nothing to notice.
 	 *
 	 * `isSafeHref` is imported rather than passed because the module already owns
 	 * exactly one answer to "may this URL be opened" — `editor-menus.ts`'s `run`

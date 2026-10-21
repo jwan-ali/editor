@@ -13,12 +13,12 @@ import { editorMenus, type EditorMenusConfig } from './editor-menus';
 import type { HandlePosition } from './table-handles';
 
 /**
- * Handles carry viewport geometry too (`x`, `y`, `horizontal`) — the band
- * RESOLUTION reads only `side`, which is the point of the extraction, but the
- * type is honest about it and a test should not have to cast its way around it.
+ * Handles carry viewport geometry too (`x`, `y`) — the band RESOLUTION reads
+ * only `side`, which is the point of the extraction, but the type is honest
+ * about it and a test should not have to cast its way around it.
  */
 function handle(side: 'row' | 'column', index: number): HandlePosition {
-	return { side, index, x: 0, y: 0, horizontal: side === 'row' };
+	return { side, index, x: 0, y: 0 };
 }
 
 const ROW = handle('row', 1);
@@ -94,16 +94,11 @@ describe('resolveBandActions — the band filter', () => {
 		//
 		// `TableHandles.svelte` renders `{#each bubbleButtons.band as a (a.id)}`, and
 		// Svelte THROWS `each_key_duplicate` on a repeated key — which unmounts the
-		// WHOLE component rather than skipping one list item, and does so in
-		// production as well as in dev. The sibling resolver
-		// (`editor-menus.ts#resolveMenuActions`) deduplicated this answer inline; this
-		// one did not, so a host config naming `deleteRow` twice blanked the table
-		// handle bubble and took the rest of the surface with it.
+		// WHOLE component rather than skipping one list item.
 		//
 		// `menus` is a plain-JS host prop that nothing type-checks, so a repeated
-		// entry is an ordinary authoring slip rather than a malformed type — which
-		// is why the guard belongs in the shared `sectionActionIds` answer and not
-		// in this resolver.
+		// entry is an ordinary authoring slip — which is why the guard belongs in
+		// the shared `sectionActionIds` answer and not in this resolver.
 		const config: EditorMenusConfig = {
 			...editorMenus,
 			table: { ...editorMenus.table, edit: ['deleteRow', 'deleteRow'] }
@@ -218,13 +213,10 @@ describe('resolveBubbleButtons — the band buttons plus the band-LESS one', () 
 	});
 
 	it('with no handle, still resolves the band-LESS action — and that is correct', () => {
-		// Asserted as-is rather than as I first expected it. With `handle` null the
-		// band resolves empty, but `deleteTable` is band-LESS and so independent of
-		// the handle: the original derivation did exactly this, and the template
-		// gates on `openHandle` as well as on this value, so a null handle never
-		// reaches the markup. Recording it because the shape is surprising and a
-		// future "tidy" that returned null here would be a behaviour change in a
-		// function whose contract is otherwise "what the bubble shows".
+		// With `handle` null the band resolves empty, but `deleteTable` is band-LESS
+		// and so independent of the handle, and the template gates on `openHandle`
+		// as well as on this value — so a null handle never reaches the markup.
+		// Recorded because the shape is surprising.
 		const { resolveBubbleButtons } = createTableHandleActions(() => editorMenus);
 		expect(resolveBubbleButtons(editorMenus, null)).toEqual({
 			band: [],
@@ -240,11 +232,9 @@ describe('resolveBubbleButtons — the band buttons plus the band-LESS one', () 
 
 describe('partial host configs degrade instead of throwing', () => {
 	// `TableHandles`' own template gates on `bubbleButtons`, and a `$derived` that
-	// throws resolves to `undefined` — so a `TypeError` here was not a stack trace
-	// in isolation, it was a band bubble that silently never opened, plus the same
-	// throw escaping `onHandleClick` into a click handler. The failure mode looks
-	// exactly like "the host configured nothing", which is why it needs a test that
-	// names the config rather than a guard that happens to prevent it.
+	// throws resolves to `undefined` — so a `TypeError` here is a band bubble that
+	// silently never opened. The failure mode looks exactly like "the host
+	// configured nothing", which is why it needs a test that names the config.
 	const partial = { enabled: true, table: { event: 'handle' } } as unknown as EditorMenusConfig;
 
 	it('resolveBubbleButtons answers null for a `table` section with no edit list', () => {
@@ -260,8 +250,8 @@ describe('partial host configs degrade instead of throwing', () => {
 	});
 
 	it('survives a list that is a STRING (iterating its characters)', () => {
-		// The other miss the `!ids` guard never caught: `edit: 'copy'` used to emit
-		// four bogus unknown-action warnings for 'c'/'o'/'p'/'y'.
+		// The other miss the `!ids` guard never caught: a STRING list iterates its
+		// characters, emitting four bogus unknown-action warnings for 'c'/'o'/'p'/'y'.
 		const stringy = {
 			...editorMenus,
 			table: { ...editorMenus.table, edit: 'copy' as unknown as string[] }
@@ -273,9 +263,9 @@ describe('partial host configs degrade instead of throwing', () => {
 
 describe('resolveBubbleButtons reads the config it is GIVEN', () => {
 	// The signature claimed `(menus, handle)`; the gates read the injected getter
-	// instead. Both in-tree callers pass one object so nothing was observably wrong
-	// — which is precisely why it survived: the extraction's whole purpose was
-	// testability, and the one property that made it testable in isolation was false.
+	// instead. Both in-tree callers pass one object, so nothing was observably
+	// wrong — which is precisely why it survived: the extraction's whole purpose
+	// was testability, and the one property that made it testable was false.
 	const handlesOff: EditorMenusConfig = {
 		...editorMenus,
 		table: { ...editorMenus.table, event: 'click' }
@@ -293,9 +283,8 @@ describe('resolveBubbleButtons reads the config it is GIVEN', () => {
 	});
 
 	it('a config that enables handles is judged by itself, not by the getter', () => {
-		// The mirror: getter says "off", argument says "on". Previously this
-		// returned null and the bubble stayed closed while the surface had already
-		// rendered handles for this very config.
+		// The mirror: getter says "off", argument says "on" — the bubble must open,
+		// because the surface has already rendered handles for this very config.
 		const { resolveBubbleButtons } = createTableHandleActions(() => handlesOff);
 		expect(resolveBubbleButtons(enabled, ROW)).not.toBeNull();
 	});

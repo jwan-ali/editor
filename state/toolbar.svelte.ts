@@ -21,27 +21,25 @@ import { liveEditor } from '../panel-focus';
 import { focusedChain } from '../menu-dom';
 // Platform sniff, evaluated lazily and memoized per module lifetime (not
 // once at module load): shortcut labels render on every rAF-coalesced
-// toolbar refresh (a dozen `K.*` getters per Toolbar render), and a
-// module-load sniff bakes the SSR host's platform into the labels for Mac
-// clients (hydration mismatch). The memoized value avoids re-running the
-// regex on every label read; the platform cannot change without a page
-// reload, so no invalidation path is needed (tests accept either branch).
-// `userAgentData.platform` is preferred (`navigator.platform` is deprecated
-// but still the fallback — jsdom and older browsers lack the newer API).
+// toolbar refresh, and a module-load sniff bakes the SSR host's platform into
+// the labels for Mac clients (hydration mismatch). The memoized value avoids
+// re-running the regex on every label read; the platform cannot change without
+// a page reload, so no invalidation path is needed (tests accept either
+// branch). `userAgentData.platform` is preferred (`navigator.platform` is
+// deprecated but still the fallback — jsdom and older browsers lack the newer
+// API).
 let isMacMemo: boolean | null = null;
 
 /**
  * Whether `navigator` is readable YET — i.e. whether a platform-specific label
  * is safe to emit. A PLAIN boolean, deliberately not `$state`.
  *
- * It was `$state`, at module scope, which is two defects in three lines:
- *
- * - A module `$state` in a library that hosts N editors is a cross-instance
- *   write. Mounting editor B invalidated editor A's toolbar, so "ready" was a
- *   property of the PAGE rather than of an instance.
- * - `markPlatformReady` is on the `internals` rewire seam, so a host calling it
- *   flipped the labels of every editor on the page mid-hydration — which is the
- *   exact mismatch this flag exists to prevent.
+ * A module-scope `$state` in a library that hosts N editors is a cross-instance
+ * write: mounting editor B would invalidate editor A's toolbar, so "ready" would
+ * be a property of the PAGE rather than of an instance. `markPlatformReady` is
+ * on the `internals` rewire seam, so a host calling it would flip the labels of
+ * every editor on the page mid-hydration — the exact mismatch this flag exists
+ * to prevent.
  *
  * The REACTIVE edge is per-instance: `createToolbarState` owns a `$state` of the
  * same name and `markPlatformReady` sets both in one function, so they cannot
@@ -65,8 +63,8 @@ export function isPlatformReady(): boolean {
  * keeps rendering the neutral label.
  *
  * Calling it early is a host contract violation and defeats the hydration gate
- * this flag exists for — but it is now a PLAIN boolean, so the worst case is
- * wrong labels rather than a page-wide render invalidation. */
+ * this flag exists for — but the worst case is wrong labels rather than a
+ * page-wide render invalidation. */
 export function markPlatformReady(): void {
 	markPlatformKnown();
 }
@@ -96,7 +94,6 @@ function isMac(): boolean {
 	return isMacMemo;
 }
 
-// Default platform-aware formatter (synchronous, reads the lazy sniff).
 function defaultShortcutFormatter(keys: readonly string[]): string {
 	if (!platformKnown) return 'Ctrl+' + keys.join('+');
 	return isMac()
@@ -136,12 +133,10 @@ export function ariaShortcut(keys: readonly string[]): string {
 //
 // NO `keys` here, unlike the toolbar's own `SHORTCUTS` rows. `MenuPanel` renders
 // a row's `keys` as BOTH a visible `<kbd>` chip and `aria-keyshortcuts`, so a
-// declared `['Alt','0'..'4']` makes all
-// five rows announce a binding the keymap never registered (and `Alt+1..9` is
-// the browser's own tab switch on Windows/Linux). Advertising is the whole
-// contract: a row may carry `keys` only once `mount-editor.ts` / `extensions.ts`
-// actually binds it. `ALIGN_OPTIONS` below has never had any, which is why it
-// never drifted.
+// declared `['Alt','0'..'4']` makes all five rows announce a binding the keymap
+// never registered (and `Alt+1..9` is the browser's own tab switch on
+// Windows/Linux). Advertising is the whole contract: a row may carry `keys` only
+// once `mount-editor.ts` / `extensions.ts` actually binds it.
 //
 // Both are exported for their tests (`toolbar.test.ts` asserts each list's keys
 // and labels; `slash-command.test.ts` reads `BLOCK_TYPES` for the palette), and
@@ -218,9 +213,8 @@ type AlignKey = (typeof ALIGN_OPTIONS)[number]['key'];
 // The `isActive` ARGUMENT is part of the table, not built per probe: a
 // `[key, level]` table with `readToolbar` doing `editor.isActive('heading', { level })`
 // hoists the table and leaves the object literal per probe — up to four
-// allocations on every keystroke, in the module's hottest loop. `ALIGN_PROBE_ORDER`
-// below was hoisted precisely to avoid this and its sibling was not; a hoisted
-// table whose rows allocate on read has moved the allocation, not removed it.
+// allocations on every keystroke, in the module's hottest loop. A hoisted table
+// whose rows allocate on read has moved the allocation, not removed it.
 const HEADING_PROBES = [
 	{ key: 'heading1', args: { level: 1 } },
 	{ key: 'heading2', args: { level: 2 } },
@@ -244,7 +238,7 @@ const ALIGN_BY_KEY = new Map(ALIGN_OPTIONS.map((a) => [a.key, a]));
  * null when none is — which the caller reads as the `left` default.
  *
  * **This replaces four `editor.isActive({ textAlign })` calls, and it is
- * deliberately the same question.* * `isActive(state, { textAlign: a })` with a
+ * deliberately the same question.** * `isActive(state, { textAlign: a })` with a
  * truthy-but-unknown name falls through to `isNodeActive(state, null, { textAlign:
  * a }) || isMarkActive(state, null, { textAlign: a })`, so each of the four
  * candidates cost two full `nodesBetween` walks over the selection — eight for
@@ -287,10 +281,6 @@ function activeAligns(editor: Editor): Set<string> {
 	// `let covered: Map | null` made `for (const … of covered)` after the
 	// `if (!covered) return` a `never`. Property reads are not narrowed the same
 	// way, and one object literal costs nothing next to the `Map` it defers.
-	//
-	// (The holder also retires an `eslint-disable` this needed before: the rule
-	// reads `new Map()`/`new Set()` at the binding, and there is none here — the
-	// map is created inside the walk.)
 	const coverage: { map: Map<string, number> | null } = { map: null };
 	editor.state.doc.nodesBetween(from, to, (node, pos) => {
 		// `!node.isText` AND `node.isBlock`. The node half of the equivalence is
@@ -371,18 +361,11 @@ const EMPTY_SNAPSHOT: ToolbarSnapshot = {
 };
 
 export function createToolbarState(getEditor: () => Editor | null) {
-	// `$state.raw`, and this is the record the rest of the module's own rule was
-	// written about — "replaced wholesale, never field-written ⇒ `$state.raw`" —
-	// which five other stores state and this one missed. It was also the record
-	// with the highest write rate in the module: `readToolbar` assigned all
-	// seventeen fields one at a time on the per-keystroke path, so a deep proxy
-	// took seventeen `set` traps and seventeen version bumps for what is one
-	// atomic observation of the editor.
-	//
-	// One replacement also makes the SNAPSHOT atomic in a way field writes were
-	// not: nothing can read a half-updated toolbar, which is not reachable today
-	// (reads are all inside the next frame) and is exactly the kind of thing that
-	// becomes reachable when someone adds a synchronous reader.
+	// `$state.raw`: the snapshot is only ever REPLACED wholesale by `readToolbar`
+	// and never mutated field-wise — the module's own rule, and the write path
+	// is the hottest in the module. One replacement also makes the SNAPSHOT
+	// atomic in a way field writes are not: nothing can read a half-updated
+	// toolbar.
 	let tb = $state.raw<ToolbarSnapshot>({ ...EMPTY_SNAPSHOT });
 
 	// Declared here rather than beside the refresh helpers below, because
@@ -394,9 +377,9 @@ export function createToolbarState(getEditor: () => Editor | null) {
 
 	// The PER-INSTANCE half of the platform gate. The reactive edge that decides
 	// when `Toolbar.svelte` may show `⌘` instead of `Ctrl+` belongs to one editor,
-	// so it is one editor's `$state`: with the flag at module scope, mounting a
-	// second editor invalidated the first one's toolbar and `markPlatformReady` —
-	// which is on the `internals` seam — flipped every editor on the page.
+	// so it is one editor's `$state`: a module-scope flag would make mounting a
+	// second editor invalidate the first one's toolbar, and `markPlatformReady` —
+	// which is on the `internals` seam — would flip every editor on the page.
 	//
 	// Set in ONE function together with the module-level browser-wide flag, so the
 	// two views of "is the platform knowable yet" are written from a single call.
@@ -421,13 +404,11 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		//
 		// ONE `can()` for both, not one each. `CommandManager.createCan()`
 		// rebuilds the whole chainable command table per call — a fresh
-		// transaction, a `createChainableState` (an object plus five bound
-		// functions), then `Object.entries(rawCommands).map(...)` +
-		// `Object.fromEntries(...)` + a spread over every registered command
-		// (125 in the client set). Two calls per keystroke measured 53.5 us
-		// against 20.7 us for one reused instance. The chain is stateless with
-		// respect to the undo/redo probes, so reuse is the same answer;
-		// `toolbar.align.test.ts` pins that there is exactly one call.
+		// transaction, a `createChainableState`, then a map + `Object.fromEntries`
+		// + a spread over every registered command. Two calls per keystroke
+		// measured 53.5 us against 20.7 us for one reused instance. The chain is
+		// stateless with respect to the undo/redo probes, so reuse is the same
+		// answer; `toolbar.align.test.ts` pins that there is exactly one call.
 		const can = editor.can();
 		const textStyle = editor.getAttributes('textStyle');
 		const hl = editor.getAttributes('highlight');
@@ -439,10 +420,10 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		//
 		// Seeded from `EMPTY_SNAPSHOT`, not spread from `tb`: every one of the
 		// seventeen fields is overwritten by the literal below, so `{ ...tb }`
-		// allocated an object and read seventeen proxied values to produce seventeen
-		// values that were about to be discarded — on the module's hottest write.
-		// `EMPTY_SNAPSHOT` is already the named "the pre-mount snapshot every probe
-		// starts from", and this makes it that for real rather than only in spirit.
+		// allocated an object and read seventeen proxied values to produce
+		// seventeen values that were about to be discarded — on the module's
+		// hottest write. `EMPTY_SNAPSHOT` is already the named "the pre-mount
+		// snapshot every probe starts from", and this makes it that for real.
 		tb = {
 			...EMPTY_SNAPSHOT,
 			undo: can.undo(),
@@ -466,7 +447,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		};
 
 		// The two `getAttributes` reads stay as they are: they resolve a MARK
-		// across the range, and measured 0.2 us for the pair even on a
+		// across the range, and cost ~0.2 us for the pair even on a
 		// whole-document selection. The mark probes stay too — they carry
 		// tiptap's `range >= selectionRange` coverage semantics, and cost ~0.6 us
 		// each on the collapsed-caret case that every keystroke actually is.
@@ -498,24 +479,23 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		latch.close();
 		coalescer.destroy();
 		// The reported snapshot goes back to the pre-mount shape, and this store is
-		// the one in the family that NEEDS the line rather than the one that
-		// happens to have nothing to reset: `tb` IS this store's output — the
-		// seventeen fields `Toolbar.svelte` renders and `state/shell.svelte.ts`
-		// reads (`current: () => toolbar.tb.color` is what marks the palette's
-		// active swatch). The latch closed FIRST, so no refresh can ever republish
-		// it, and without this the last live read stayed frozen for the life of the
-		// store: a destroyed shell still reported a colour as current, still
-		// reported undo as available, and still reported the caret's block type.
+		// the one in the family that NEEDS the line: `tb` IS this store's output —
+		// the seventeen fields `Toolbar.svelte` renders and
+		// `state/shell.svelte.ts` reads (`current: () => toolbar.tb.color` is what
+		// marks the palette's active swatch). The latch closed FIRST, so no
+		// refresh can ever republish it, and without this the last live read
+		// stayed frozen for the life of the store: a destroyed shell still
+		// reported a colour as current, still reported undo as available, and
+		// still reported the caret's block type.
 		//
 		// The siblings that need no equivalent are the ones whose reported state is
 		// already empty when nothing can write it again (`panel`, `hover`,
 		// `copy-flash`), not a family-wide exemption — `find.svelte.ts`,
 		// `upload.svelte.ts` and `context-menu.svelte.ts` all release theirs.
 		tb = { ...EMPTY_SNAPSHOT };
-		// `platformReady` for the same reason, and for the same honesty: it answers
-		// "has THIS store's toolbar mounted", and there is no toolbar left. Leaving
-		// it `true` is the frozen-read bug with a boolean instead of seventeen
-		// fields.
+		// `platformReady` for the same reason: it answers "has THIS store's
+		// toolbar mounted", and there is no toolbar left. Leaving it `true` is the
+		// frozen-read bug with a boolean instead of seventeen fields.
 		platformReady = false;
 	}
 
@@ -532,10 +512,9 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		destroy,
 		get currentBlock() {
 			// The Map, not `BLOCK_TYPES.find(...)`: this getter is read by the
-			// template on every caret move, so it re-ran a linear scan of five
-			// entries per keystroke per read site. `ALIGN_PROBE_ORDER` below is
-			// hoisted for the same reason — a lookup table next to
-			// the array it indexes, built once at module load.
+			// template on every caret move, so a linear scan of five entries ran
+			// per keystroke per read site. A lookup table next to the array it
+			// indexes, built once at module load.
 			return BLOCK_TYPE_BY_KEY.get(tb.blockType) ?? BLOCK_TYPES[0];
 		},
 		get currentAlign() {

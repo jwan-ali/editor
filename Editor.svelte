@@ -55,8 +55,7 @@
 	// builds `editorProps.attributes`, so a post-mount change leaves the
 	// accessible name stale. `?? null` rather than `?? ''` so "passed as an empty
 	// string" and "not passed" stay distinguishable in the snapshot, exactly as
-	// `buildEditorOptions`' own `||` test treats them — and the wiring below maps
-	// the snapshot's `null` back to `undefined`, which is what that test reads.
+	// `buildEditorOptions`' own `||` test treats them.
 	const mountAriaLabel = untrack(() => ariaLabel ?? null);
 	const mountAriaLabelledby = untrack(() => ariaLabelledby ?? null);
 
@@ -68,9 +67,8 @@
 	// emits `non_reactive_update` and any `$effect` that reads one of these has
 	// no dependency on it — it runs once on mount and never again. That is
 	// currently correct by accident: the two divs are unconditional, so the
-	// bindings never change. `toolbarEl` below has always been `$state`, so the
-	// three element bindings in this component now use one model rather than two,
-	// and making either div conditional stops being a silent re-measure bug.
+	// bindings never change. Making either div conditional must not become a
+	// silent re-measure bug.
 	let wrapEl = $state<HTMLDivElement | undefined>();
 	let containerEl = $state<HTMLDivElement | undefined>();
 
@@ -162,6 +160,7 @@
 	// bar's scroll or a user dragging the scrollbar. jsdom reports every
 	// dimension as 0, which is why the guard is `> 1` rather than `> 0`. See
 	// docs/details/editor-placement.md.
+	//
 	// Set by the `onMount` teardown and read by the mount-wait loop in
 	// `focusEditorSurface`. A plain `let` on purpose — it is liveness, not state,
 	// and nothing renders from it.
@@ -229,13 +228,12 @@
 			// instant `ready`/`loadFailed` flips — a failed chunk load then hands
 			// focus back immediately instead of burning the whole budget.
 			//
-			// `unmounted` is the third exit, and it is the one that was missing.
-			// `ready`/`loadFailed` only ever flip on a path the unmount has already
-			// abandoned, so an unmount during the spin kept the loop running for its
-			// full 120-frame budget (≈2s) and then called `focusEditor(null)` against a
-			// destroyed component. The `onMount` teardown owns the flag because that is
-			// where the `cancelled` half of the same question already lives; this
-			// reads it rather than re-deriving liveness a second way.
+			// `unmounted` is the third exit: `ready`/`loadFailed` only ever flip on
+			// a path the unmount has already abandoned, so without it an unmount
+			// during the spin kept the loop running for its full 120-frame budget
+			// (≈2s) and then called `focusEditor(null)` against a destroyed
+			// component. The `onMount` teardown owns the flag because that is
+			// where the `cancelled` half of the same question already lives.
 			for (
 				let frame = 0;
 				frame < MOUNT_WAIT_FRAMES && !ready && !loadFailed && !unmounted;
@@ -283,9 +281,10 @@
 		// `async` rather than a `reclaimFocus()` wrapper and so was the only
 		// focus path that could reject: `focusEditorSurface` awaits `tick()`,
 		// which rejects when any `$effect` throws — the reason `reclaimFocus`
-		// documents itself twenty lines up. Clicking Retry on the `role="alert"`
-		// load-failure row is precisely the situation where effects are churning,
-		// and the surface has no status row to report a failed focus reclaim.
+		// documents itself above. Clicking Retry on the `role="alert"`
+		// load-failure row is precisely the situation where effects are
+		// churning, and the surface has no status row to report a failed focus
+		// reclaim.
 		fireAndForget(focusEditorSurface(true));
 	}
 
@@ -317,19 +316,11 @@
 	 *  - **The read is unconditional.** `differs()` is where the LIVE prop is
 	 *    touched, so it is what registers this effect's dependency. Calling it
 	 *    inside an `import.meta.env.DEV` guard would leave the effect with no
-	 *    sources at all in a production build (the flag folds to `false`), and
-	 *    the read is what makes the effect re-run on a change today.
+	 *    sources at all in a production build (the flag folds to `false`).
 	 *  - **The latch is per row, not per key.** `warned` stays the record the
 	 *    four mount props have always shared, and each row names its own field,
 	 *    so adding a prop cannot leave a table entry that quietly shares another
 	 *    one's latch.
-	 *
-	 * The naming pair's sentences say something the two above do not: a host
-	 * that resolves its label from async data (a fetched page title, a translated
-	 * string) and hands it in after mount gets a surface still announcing the
-	 * `'Rich text editor'` fallback, with no error anywhere. That is an
-	 * accessibility regression rather than a cosmetic one, which is why it is
-	 * worth a line in the console even though the surface still works.
 	 */
 	const mountOnlyProps: readonly {
 		key: keyof typeof warned;
@@ -387,7 +378,7 @@
 
 	onMount(() => {
 		// Per-INSTANCE: `platformReady` is this editor's own `$state`, so mounting a
-		// second editor no longer invalidates this one's toolbar. It also sets the
+		// second editor does not invalidate this one's toolbar. It also sets the
 		// module-level browser-wide flag the `kbShortcut`/`ariaShortcut` defaults
 		// read, in the same call.
 		toolbar.markPlatformReady();
@@ -412,12 +403,12 @@
 				initialValue: mountInitialValue,
 				readonly: mountReadonly,
 				// The MOUNT SNAPSHOTS, not the live props. `startMount` re-runs on
-				// retry (`retryEditorLoad`), so reading the props here made the retry path
-				// the one place the mount-only contract leaked: change `ariaLabel` after
-				// mount and a retry silently applied it, while the DEV warning two
-				// hundred lines up insists the prop is read once and a change is a no-op.
-				// `mountReadonly` and `mountInitialValue` above are already read this way,
-				// so the four are one decision rather than two.
+				// retry (`retryEditorLoad`), so reading the props here would make the
+				// retry path the one place the mount-only contract leaked: change
+				// `ariaLabel` after mount and a retry silently applied it, while the
+				// DEV warning above insists the prop is read once and a change is a
+				// no-op. `mountReadonly` and `mountInitialValue` are already read
+				// this way, so the four are one decision rather than two.
 				ariaLabel: mountAriaLabel ?? undefined,
 				ariaLabelledby: mountAriaLabelledby ?? undefined,
 				getMenus: () => menus,
@@ -428,14 +419,14 @@
 				toolbar,
 				find,
 				// Live wrappers (not captured values): a host swapping callbacks
-				// post-mount takes effect without remounting. onUpdate goes
-				// one step further as a getter: presence is evaluated per
-				// transaction, so adding a handler from `undefined` later
-				// starts serialization without a remount, while an absent
-				// handler keeps skipping it entirely.
+				// post-mount takes effect without remounting. onUpdate goes one
+				// step further as a getter: presence is evaluated per
+				// transaction, so adding a handler from `undefined` later starts
+				// serialization without a remount, while an absent handler keeps
+				// skipping it entirely.
 				onImageFiles: (files) => {
-					// `.catch` here rather than inside `uploadAndInsertFiles`: this is the
-					// paste/drop path, and a `void promise` with no handler is an
+					// `.catch` here rather than inside `uploadAndInsertFiles`: this is
+					// the paste/drop path, and a `void promise` with no handler is an
 					// unhandled-rejection seam — a future throw inside that function
 					// would become a console error instead of a status row.
 					fireAndForget(uploadState.uploadAndInsertFiles(files));
@@ -476,7 +467,7 @@
 
 		return () => {
 			// Component-scope, not a local: `focusEditorSurface`'s mount-wait loop
-			// lives outside `onMount` and has to see this. See its comment.
+			// lives outside `onMount` and has to see this.
 			unmounted = true;
 			cancelled = true;
 			mountEpoch++;

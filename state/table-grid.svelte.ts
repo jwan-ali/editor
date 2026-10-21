@@ -30,20 +30,10 @@ const NO_STEP: [number, number] = [0, 0];
 // so the two `querySelector` calls below become `[data-row="NaN"]` and match
 // nothing.
 //
-// **This docstring used to name the wrong writer.** It said `Home`/`End` feed this
-// "through the public setter, which is the one path that can hand this a
-// non-number", and `insertTableFromGrid` repeated the claim. Both are false:
-// `tableGridKeys`' `Home`/`End` arm reads the GETTER
-// (`clampCell(tableHover?.rows ?? 1)`), and the public setter's only production
-// writer is the shell's `onOpen` hook writing `null`. So no shipped path can hand
-// this a non-number today.
-//
-// The guard stays, and it stays for the two reasons that are actually load-bearing:
+// The guard stays for the two reasons that are actually load-bearing:
 // `createTableGridState` is on the `internals` seam, so a rewiring host's own
-// cursor driver can pass anything; and matching `wrapIndex`'s rule is what keeps the
-// two clamps one rule rather than two that agree by hand. What is removed is the
-// claim about which code path reaches it — a false claim about a reachable path is
-// the part that misleads.
+// cursor driver can pass anything; and matching `wrapIndex`'s rule is what keeps
+// the two clamps one rule rather than two that agree by hand.
 function clampCell(v: number): number {
 	if (!Number.isFinite(v)) return 1;
 	return Math.max(1, Math.min(TABLE_GRID_SIZE, v));
@@ -52,11 +42,9 @@ function clampCell(v: number): number {
 /**
  * The address ONE cell, in the selector shape the grid's markup uses.
  *
- * Three sites built this string — the two keydown arms and `TableGrid`'s
- * focus-on-open — and the third hard-coded `1,1`, so it could not be built from
- * the same expression the other two used. The file's own comment at the
- * non-finite guard already argues the address should not be spelled twice in one
- * function; the same argument applies one level down to the selector.
+ * Three sites build this string — the two keydown arms and `TableGrid`'s
+ * focus-on-open — and a third that hard-codes `1,1` cannot be built from the
+ * same expression the other two use.
  *
  * Exported because `TableGrid.svelte` needs it for its first-cell focus, and a
  * selector re-derived there is a selector that can drift from this one.
@@ -86,10 +74,8 @@ export function createTableGridState(
 	 * frame the scoped closer exists to protect against: the close is refused
 	 * (rightly) and the focus lands on the wrong panel's button anyway.
 	 *
-	 * `panelKeys` already solves the same race at its own end by capturing the
-	 * owner before acting; this is the other half of that answer. Both closers
-	 * and both triggers now agree on WHO is closing, which is the only way the
-	 * two halves cannot disagree.
+	 * `panelKeys` solves the same race at its own end by capturing the owner
+	 * before acting; this is the other half of that answer.
 	 */
 	getOpenTriggerEl: () => HTMLElement | null
 ) {
@@ -99,18 +85,16 @@ export function createTableGridState(
 	// never mutated field-wise. The NaN guard on `row`/`col` below is another
 	// reason not to hand a proxy to a value the grid may reject.
 	let tableHover = $state.raw<{ rows: number; cols: number } | null>(null);
-	// Teardown latch, the one the other eight stores in this directory carry.
-	// This file had a `destroy()` and no flag behind it, so every exported entry
-	// point stayed live afterwards — and the one that matters most is the
-	// editor-mutating one: a keydown landing after teardown still reached
-	// `focusedChain(editor).insertTable(...)` and wrote a table into the
-	// document. Nothing throws, nothing warns; the symptom is a table that
-	// appeared after the editor went away.
+	// Teardown latch, the one the other stores in this directory carry, and
+	// EVERY exported writer below is guarded by it. Without it, a keydown
+	// landing after teardown would reach `focusedChain(editor).insertTable(...)`
+	// and write a table into the document: nothing throws, nothing warns, and
+	// the symptom is a table that appeared after the editor went away.
 	//
-	// Reachable rather than theoretical: `TableGrid`'s cells are buttons
-	// and the panel slot tears down asynchronously, so a keydown in the frame
-	// after the unmount is ordinary. `surface.test.ts` fences the SHAPE, because
-	// a behavioural test would have to win a race to observe it.
+	// Reachable rather than theoretical: `TableGrid`'s cells are buttons and the
+	// panel slot tears down asynchronously, so a keydown in the frame after the
+	// unmount is ordinary. `surface.test.ts` fences the SHAPE, because a
+	// behavioural test would have to win a race to observe it.
 	const latch = createLatch();
 
 	/**
@@ -119,7 +103,7 @@ export function createTableGridState(
 	 * `$state.raw` compares with `===`, so replacing the object with an equal
 	 * one still invalidates the signal — and `TableGrid.svelte` reads
 	 * `tableHover` in `highlighted`, `isActive` and `tabindex` for all 100
-	 * cells. There were two writers per cursor move: this store's keydown arm,
+	 * cells. There are two writers per cursor move: this store's keydown arm,
 	 * and the target cell's own `onfocus`, which `focusCell` triggers
 	 * synchronously by calling `.focus()`. Each wrote a FRESH literal with the
 	 * same values, so every arrow press invalidated twice.
@@ -132,10 +116,9 @@ export function createTableGridState(
 	 * left — across the `.ed-tgrid-lbl` strip, or within the cell's own box —
 	 * was to re-invalidate all 100 cells for an equal value.
 	 *
-	 * The exported `set tableHover` setter is a THIRD writer and used to be the
-	 * omission: it carried the teardown latch but not this compare. It now
-	 * delegates to `setHover`/`clearHover` so the compare lives in one place and
-	 * a future caller of the setter cannot bypass it.
+	 * The exported `set tableHover` setter is a THIRD writer and delegates to
+	 * `setHover`/`clearHover`, so the compare lives in one place and a future
+	 * caller of the setter cannot bypass it.
 	 *
 	 * `TableHandles#setPreview` owns the same compare for the sibling
 	 * `$state.raw` field, which is why this is that shape and not a new idea.
@@ -151,12 +134,10 @@ export function createTableGridState(
 	 * compare would invite a caller to "clear" by passing a value.
 	 *
 	 * Latched like `setHover`, so the family's invariant is uniform rather than
-	 * "most members". To be precise about the cost, because the claim is easy
-	 * to overstate: there is NO observable consequence. The write is only
-	 * ever `null` and `tableHover` is `$state.raw`, so re-assigning `null` over
-	 * `null` invalidates nothing — a behavioural test for the missing guard
-	 * passes against the unguarded code, which is why `surface.test.ts` fences
-	 * this one on SHAPE.
+	 * "most members". To be precise about the cost: there is NO observable
+	 * consequence — the write is only ever `null` and `tableHover` is
+	 * `$state.raw`, so re-assigning `null` over `null` invalidates nothing — so
+	 * `surface.test.ts` fences this one on SHAPE.
 	 *
 	 * The ordering constraint `destroy()` documents is unaffected — the guard
 	 * reads the latch, and `destroy()` calls this BEFORE `latch.close()`, so its
@@ -171,20 +152,18 @@ export function createTableGridState(
 	 * Insert the table for `cursor`, or for the pointer preview when the caller
 	 * names no cell.
 	 *
-	 * The parameter settles a question the two-cursor rule already
-	 * answers everywhere ELSE. `TableGrid.svelte`'s `onclick` sits inside the
-	 * cell's own loop, so it knows exactly which cell the user activated — and
-	 * for a keyboard user that is the FOCUSED cell, because Enter/Space is
-	 * delegated to native button activation and the click therefore lands on the
-	 * focused button rather than on whatever the resting pointer happens to be
-	 * over. Reading the shared `tableHover` instead meant a keyboard user on
-	 * cell (1,1) with the pointer wandering over (7,1) inserted a 7×1 table:
-	 * the tab stop and the focus ring were on (1,1) and the insertion ignored
-	 * them, which is the exact failure `tableGridKeys`' Home/End is written NOT
-	 * to have (and the one its own comment names). Preferring the component's
-	 * `roving` instead would break the mirror case — a mouse click after the
-	 * pointer roamed — so the cell the event actually came from is the only
-	 * input that is right in both.
+	 * The parameter settles a question the two-cursor rule already answers
+	 * everywhere ELSE. `TableGrid.svelte`'s `onclick` sits inside the cell's own
+	 * loop, so it knows exactly which cell the user activated — and for a
+	 * keyboard user that is the FOCUSED cell, because Enter/Space is delegated
+	 * to native button activation and the click therefore lands on the focused
+	 * button rather than on whatever the resting pointer happens to be over.
+	 * Reading the shared `tableHover` instead meant a keyboard user on cell
+	 * (1,1) with the pointer wandering over (7,1) inserted a 7×1 table: the tab
+	 * stop and the focus ring were on (1,1) and the insertion ignored them.
+	 * Preferring the component's `roving` instead would break the mirror case — a
+	 * mouse click after the pointer roamed — so the cell the event actually came
+	 * from is the only input that is right in both.
 	 *
 	 * The keydown arm in `tableGridKeys` below passes nothing, and correctly so:
 	 * it only runs when focus is on no button at all, so there is no focused cell
@@ -207,8 +186,7 @@ export function createTableGridState(
 		// not a cell. Passing `NaN` straight through is what `clampCell` is for,
 		// because the other arm's cost of it is a `[data-row="NaN"]` selector that
 		// matches nothing, whereas here it would reach `insertTable` as the actual
-		// ARGUMENTS. (`clampCell`'s docstring records why that guard is kept now
-		// that no shipped writer can produce a non-number.)
+		// ARGUMENTS.
 		const rows = clampCell(hover.rows);
 		const cols = clampCell(hover.cols);
 		// The one editor-mutating `.run()` in the state layer, and it is guarded
@@ -248,9 +226,9 @@ export function createTableGridState(
 		// needs its own CLAMPED math (a spatial grid that wraps reads as a bug,
 		// unlike menu roving) so it cannot call `handleMenuKeys` — but the
 		// question "is this a navigation key we own?" must still have one answer.
-		// Enumerating the six keys by hand here, against roving's prefix match,
-		// is how a future navigation key would get the exemption in every panel
-		// and be silently stolen here.
+		// Enumerating the keys by hand here, against roving's prefix match, is how
+		// a future navigation key would get the exemption in every panel and be
+		// silently stolen here.
 		if (isNavKey(e) && !isRovingNavKey(e)) return;
 		const [dr, dc] = GRID_STEP[e.key] ?? NO_STEP;
 		// The focused cell, read once: `Home`/`End` and the arrow path below
@@ -307,13 +285,12 @@ export function createTableGridState(
 			return tableGridEl;
 		},
 		set tableGridEl(v: HTMLDivElement | null) {
-			// The teardown guard every sibling entry point carries. This setter was
-			// the one omission, and `destroy()` orders it to matter: it nulls the
-			// field and THEN closes the latch, so a `bind:this` unmount write landing
-			// between those two statements was accepted while `set tableHover`,
-			// `setHover` and `clearHover` all refused. A bound element surviving
-			// teardown is a detached node the store still believes it owns — which
-			// `tableGridKeys` and `focusCell` then operate on.
+			// The teardown guard every sibling entry point carries, and
+			// `destroy()` orders it to matter: it nulls the field and THEN closes
+			// the latch, so a `bind:this` unmount write landing between those two
+			// statements must be refused like every other writer. A bound element
+			// surviving teardown is a detached node the store still believes it
+			// owns — which `tableGridKeys` and `focusCell` then operate on.
 			if (!latch.guard()) return;
 			tableGridEl = v;
 		},
@@ -323,12 +300,11 @@ export function createTableGridState(
 		set tableHover(v: { rows: number; cols: number } | null) {
 			// Routed through the two verbs rather than assigned, because the
 			// EQUALITY COMPARE is part of the value, not part of the writer. A
-			// direct `tableHover = v` accepted an equal-valued replacement, and
-			// `$state.raw` compares with `===`, so the write still invalidated the
-			// signal and re-evaluated `highlighted`/`isActive`/`tabindex` across
+			// direct `tableHover = v` accepts an equal-valued replacement, and
+			// `$state.raw` compares with `===`, so the write still invalidates the
+			// signal and re-evaluates `highlighted`/`isActive`/`tabindex` across
 			// every one of the grid's 100 cells for a value that had not changed.
-			// `setHover`'s docstring calls that compare load-bearing; this setter
-			// was the one writer of the same field without it.
+			// `setHover`'s docstring calls that compare load-bearing.
 			if (v === null) clearHover();
 			else setHover(v.rows, v.cols);
 		},
@@ -340,9 +316,9 @@ export function createTableGridState(
 		 * Release the preview and the bound element, then REFUSE every entry
 		 * point above. The shell's `destroy()` fans out to
 		 * toolbar/bubble/tooltip/find/panel, so a member with a hand-written reset
-		 * here is the one state in `state/` with no disposer, and
-		 * the moment it grows a timer the shell has no place to
-		 * release it with no compile-time signal.
+		 * here is the one state in `state/` with no disposer, and the moment it
+		 * grows a timer the shell has no place to release it with no compile-time
+		 * signal.
 		 *
 		 * LAST is the latch, and the order is the same one `panel.svelte.ts`
 		 * records: the resets above must run while the store is still live,

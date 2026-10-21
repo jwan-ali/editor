@@ -4,15 +4,15 @@
 // link/image under the pointer, and the grace close once a hover menu is
 // open. Same injected-getter idiom as the runes states (testable without a
 // mounted editor); plain `.ts` semantics — NO runes, so this file is
-// deliberately named `hover.ts` and not `hover.svelte.ts`. State here: two
-// timer handles, a last-pointer position, and the tracked target element.
+// deliberately named `hover.ts` and not `hover.svelte.ts`.
 //
 // On the extension itself: `.svelte.ts` is what the Svelte compiler processes,
 // so a file that USES runes must carry it. It is not a declaration that runes
 // are present — `shell.svelte.ts` is also a plain module today and keeps the
 // extension. The useful reading is the one-way version: no runes is fine either
-// way, runes are fine only with it. `shell.svelte.ts` keeps the extension
-// despite having no runes, which is why the rule is one-directional.
+// way, runes are fine only with it.
+//
+// See docs/details/editor-bubbles.md §The hover tracker.
 
 import type { EditorMenusConfig } from '../editor-menus';
 import { sectionOpensOnHover } from '../editor-menus';
@@ -137,13 +137,13 @@ export function createHoverTracker(opts: {
 				hoverTimer.set(() => {
 					// The TIMER drops itself on fire; `hoverTargetEl` is
 					// deliberately NOT cleared on a SUCCESSFUL fire (as `clearHover`
-					// does), or the very next pointermove over this same link re-arms,
-					// so a pointer resting on a link re-fired `openMenu` — a forced
-					// layout plus a fresh `setMenu` object identity, re-rendering
-					// the whole bubble — every `showDelay` for as long as it stayed
-					// there. The target is released by `clearHover` anyway when the
-					// pointer leaves, the bubble closes (`clearTimers`), or the
-					// target is replaced, which are where it must be.
+					// does), or the very next pointermove over this same link re-arms
+					// and re-fires `openMenu` — a forced layout plus a fresh `setMenu`
+					// object identity, re-rendering the whole bubble — every
+					// `showDelay` for as long as it stayed there. The target is
+					// released by `clearHover` when the pointer leaves, by
+					// `clearTimers` when the bubble closes, and when the target is
+					// replaced.
 					//
 					// **Every ABORTED fire has to release it too, and that is the half
 					// the rule above is easy to over-read as covering.** The timer is
@@ -151,11 +151,10 @@ export function createHoverTracker(opts: {
 					// pointing at an element nothing will ever act on again: the next
 					// pointermove over the SAME link fails the `hoverTargetEl !== el`
 					// test, never re-arms, and the hover-open is dead until the
-					// pointer leaves the link entirely (which is the only remaining
-					// route to `clearHover`). The `isFormOpen()` arm is the easiest to
-					// hit — click a link, close its form with Escape, and the link is
-					// un-hoverable from then on. One `abort()` on the way out keeps
-					// every arm reading the same question.
+					// pointer leaves the link entirely. The `isFormOpen()` arm is the
+					// easiest to hit — click a link, close its form with Escape, and
+					// the link is un-hoverable from then on. One `abort()` on the way
+					// out keeps every arm reading the same question.
 					const abort = () => {
 						clearHover();
 						return;
@@ -189,8 +188,7 @@ export function createHoverTracker(opts: {
 		// state you are in whenever the pointer is resting on a link, which is
 		// exactly when this runs). `doc-listeners.ts` asserts the window
 		// pointermove is deliberately uncoalesced because "their own guards
-		// already make them cheap" — this guard was the one that was not, and it
-		// was the module's only per-frame layout read outside `createRafCoalescer`.
+		// already make them cheap" — this guard was the one that was not.
 		const menu = opts.getMenu();
 		if (!menu || (menu.type !== 'link' && menu.type !== 'image')) return;
 		// The link form opening cancels any pending grace-close: the timer
@@ -313,8 +311,7 @@ export function createHoverTracker(opts: {
 	// `createHoverTracker` is a supported rewire seam (see `internals.ts`), so
 	// it needs a teardown entry point like every other factory here — it owns
 	// two timers and `clearTimers` alone reads as an internal detail. Latches
-	// as well as clearing, matching `tooltip.destroy()` (a `showTipFor`
-	// reaching a destroyed tooltip would re-arm its timer). Idempotent.
+	// as well as clearing, matching `tooltip.destroy()`. Idempotent.
 	function destroy() {
 		// `close()` before the releases, not after: the releases are what make
 		// this a teardown, and a guard set afterwards would leave the window in
@@ -325,11 +322,9 @@ export function createHoverTracker(opts: {
 		latch.close();
 		// `destroy`, not `clear`, and NOT `clearTimers()` first: `clearTimers` is
 		// `clearHover()` + `clearGrace()`, and both timers' `destroy()` already
-		// clears them. Calling all four was a redundant second clear — the
-		// `upload.svelte.ts` teardown records having removed the same shape.
-		//
-		// `destroy` rather than `clear` because these latch independently, so a
-		// callback already queued when teardown ran cannot fire either.
+		// clears them. `destroy` rather than `clear` because these latch
+		// independently, so a callback already queued when teardown ran cannot
+		// fire either.
 		hoverTimer.destroy();
 		closeGraceTimer.destroy();
 		graceProbe.destroy();

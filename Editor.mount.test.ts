@@ -123,13 +123,11 @@ describe('Editor.svelte mount lifecycle', () => {
 		expect(skeleton()).not.toBeNull();
 		expect(editorHost()).not.toBeNull();
 		expect(editorHost()!.classList.contains('is-loading')).toBe(true);
-		// The class must be one the MODULE styles. This was `class:hidden`,
-		// which Svelte applies as a class rather than the `hidden` attribute —
-		// so the UA `[hidden]{display:none}` rule never applied and the only
-		// thing that styled it was the host's Tailwind build, i.e. the sole
-		// host-CSS dependency in a module whose contract is "tiptap + svelte".
-		// `components/a11y.test.ts` fails on any emitted class no module
-		// stylesheet defines; this pins the specific one from the render side.
+		// The class must be one the MODULE styles: `class:hidden` is applied as a
+		// class rather than the `hidden` attribute, so the UA `[hidden]{display:none}`
+		// rule never applied and the host's Tailwind build was the only thing
+		// styling it — the sole host-CSS dependency in a module whose contract is
+		// "tiptap + svelte".
 		expect(editorHost()!.hasAttribute('hidden')).toBe(false);
 		// Listeners attached synchronously, before the wire even started.
 		expect(h.calls).toEqual(['attach', 'wire']);
@@ -231,18 +229,14 @@ describe('Editor.svelte mount lifecycle', () => {
 
 describe('Editor.svelte mount soundness after the focus reclaim was rewired', () => {
 	it('still renders the wrap and the document host', async () => {
-		// Deliberately NOT a test of the reclaim itself. `focusEditorSurface` is
-		// only reachable from the upload row's three handlers, and that row renders
-		// only while an upload status exists — which needs a real picked File and a
-		// live editor. Reaching it would mean asserting on `focusEditor` directly,
-		// and that passes whether or not the COMPONENT calls it — i.e. it would not
-		// have caught the bug.
+		// Deliberately NOT a test of the reclaim itself. `focusEditorSurface` is only
+		// reachable from the upload row's three handlers, and reaching it would mean
+		// asserting on `focusEditor` directly — which passes whether or not the
+		// COMPONENT calls it.
 		//
-		// The instrument that does is the source fence in `surface.test.ts`
-		// ("the focus reclaim goes through focusEditor, not a raw DOM focus"),
-		// which is this module's usual answer for a claim about which seam a
-		// call site uses. This case is the behavioural half: the mount itself must
-		// still be sound after the reclaim was rewired.
+		// The instrument that does is the source fence in `surface.test.ts` ("the
+		// focus reclaim goes through focusEditor, not a raw DOM focus"). This case
+		// is the behavioural half: the mount itself must still be sound.
 		const m = await mountEditor({ readonly: false });
 		resolveWire(makeInstance());
 		await vi.waitFor(() => expect(skeleton()).toBeNull());
@@ -260,13 +254,11 @@ describe('the four mount-only props are read the SAME way', () => {
 	// `wireEditorInstance` as their `untrack`ed mount snapshots, while `ariaLabel`
 	// and `ariaLabelledby` were passed as the LIVE props — even though all four
 	// are documented mount-only and each has a DEV warning saying a later change is
-	// a no-op. `startMount` re-runs on retry, so the two naming props were the
-	// retry path's way of silently honouring a post-mount change.
+	// a no-op.
 	//
 	// A SHAPE fence, and necessarily so: the props are read inside `onMount`, and
 	// this file's harness cannot change a prop after mount and observe the
-	// attributes tiptap built from them. What it CAN check is that the wiring
-	// passes the snapshots for all four rather than the props, which is the defect.
+	// attributes tiptap built from them.
 	const src = readFileSync(resolve(import.meta.dirname, 'Editor.svelte'), 'utf8');
 	const wiring = src.slice(
 		src.indexOf('wireEditorInstance({'),

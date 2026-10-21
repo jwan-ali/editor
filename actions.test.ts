@@ -27,16 +27,8 @@ import {
  * The string a report actually reaches the console as.
  *
  * **The prefix is `reportDegradation`'s, not `contextActionFailedMessage`'s** —
- * and that split is the thing worth pinning, because it is what routing the five
- * reports through `state/defer.ts` changed. The message builder used to carry the
- * prefix itself, because every caller wrote `console.error` directly; moving them
- * to the DEV-gated seam left the builder carrying a prefix the seam also supplies,
- * and every report became `Editor: Editor: …`.
- *
- * So the expectations name the COMPOSED string rather than the bare builder. A
- * regression that drops either half — the seam stops prefixing, or the builder
- * starts again — fails here, where a test asserting the builder alone would have
- * passed on both.
+ * the expectations name the COMPOSED string, so a regression that drops either
+ * half (the seam stops prefixing, or the builder starts again) fails here.
  */
 const loggedFailure = (id: string) => `Editor: ${contextActionFailedMessage(id)}`;
 
@@ -91,20 +83,16 @@ describe('withEditor', () => {
 
 	it('propagates a value type, not just the value (compile-time contract)', () => {
 		// `withEditor` must NOT be TWO overloads — `(fn) => void` → `boolean`
-		// first, generic `(fn) => T` → `T | boolean` second. TypeScript picks
-		// the first applicable signature, and a value-returning callback is
-		// assignable to a `void` parameter, so the value overload was DEAD:
-		// every call typed as `boolean` while returning the value at runtime. A
-		// rewiring host using this `internals` seam got a mistyped result.
+		// first, generic `(fn) => T` → `T | boolean` second. TypeScript picks the
+		// first applicable signature, and a value-returning callback is assignable
+		// to a `void` parameter, so the value overload would be DEAD.
 		//
-		// `IsExactlyBoolean` is the assertion: it resolves to `true` only when
-		// the type IS `boolean`, so the `= false` below is a compile error under
+		// `IsExactlyBoolean` is the assertion: it resolves to `true` only when the
+		// type IS `boolean`, so the `= false` below is a compile error under an
 		// overload pair. `pnpm check` is the runner for this case.
 		//
 		// Only the value case is asserted: a `() => {}` callback infers `T` as
-		// `void`, so the void form honestly types as `void | boolean` and
-		// cannot be distinguished from the broken one this way. Every in-repo
-		// caller uses the BOUND form, whose `WithEditor` type is unchanged.
+		// `void`, so the void form honestly types as `void | boolean`.
 		type IsExactlyBoolean<T> = [T] extends [boolean]
 			? [boolean] extends [T]
 				? true
@@ -166,18 +154,14 @@ describe('runContextAction', () => {
 		expect(() => runContextAction(null, 'deleteTable')).not.toThrow();
 	});
 
-	// The readonly gate had FOUR spellings and the seam's own docstring counted
-	// three, because the fourth — `!action.readonlySafe` in the bubble's
-	// unregistered dispatch arm — skipped the definition. It is a STRICT `=== true`
-	// beside a truthiness test, so a host registering `readonlySafe: 1` from plain
-	// JS (which `registerContextAction` does not validate) got the action
-	// dispatched by the bubble, refused by `runContextAction`, and dropped at
-	// render by `resolveMenuActions`: three answers to one question.
+	// The readonly gate must have ONE spelling: a STRICT `=== true` beside a
+	// truthiness test gives a host registering `readonlySafe: 1` from plain JS
+	// (which `registerContextAction` does not validate) three answers to one
+	// question — dispatched by the bubble, refused by `runContextAction`, and
+	// dropped at render by `resolveMenuActions`.
 	//
 	// This walks the module so a FIFTH spelling cannot arrive, the same
-	// derive-don't-enumerate shape as the `clearTimeout` and `isDetached` fences:
-	// `readonlySafe` is read in exactly one place outside `editor-menus.ts`, and
-	// that place is the definition.
+	// derive-don't-enumerate shape as the `clearTimeout` and `isDetached` fences.
 	it('reads readonlySafe in exactly one place, and that place is the definition', () => {
 		const readers: string[] = [];
 		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
@@ -216,7 +200,6 @@ describe('runContextAction', () => {
 			// action outcome, not just registry lookup).
 			const emptyResult = runContextAction(editor, 'copyText');
 			expect(emptyResult).toBe(false);
-			// Non-empty selection copies successfully.
 			const ed = editor as unknown as {
 				state: {
 					selection: { from: number; to: number; empty: boolean };
@@ -267,19 +250,15 @@ describe('runContextAction', () => {
 		const { editor } = stubEditor();
 		// `warnOnce` is module-level state, so a test that asserts a warning has to
 		// start from a clean ledger — otherwise the assertion passes or fails
-		// depending on which tests ran first, which is the worst kind of fence.
+		// depending on which tests ran first.
 		resetWarnOnceLedger();
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		try {
 			runContextAction(editor, 'does-not-exist');
 			// The shared `unknownContextActionWarning` string, asserted EQUAL to
-			// the builder rather than `stringContaining` a local phrase. The
-			// previous assertion pinned this file's own dialect
-			// (`runContextAction("…"): unknown action — dropped.`) and therefore
-			// DEFENDED the divergence from `editor-menus.ts` that
-			// docs/editor.md claims was single-sourced. Comparing against the
-			// builder means the two surfaces can never drift again — and it still
-			// fails if the id is dropped from the message.
+			// the builder rather than `stringContaining` a local phrase: comparing
+			// against the builder means the two surfaces can never drift, and it
+			// still fails if the id is dropped from the message.
 			expect(warn).toHaveBeenCalledWith(unknownContextActionWarning('does-not-exist'));
 			expect(warn.mock.calls[0][0]).toContain('does-not-exist');
 		} finally {
@@ -288,13 +267,12 @@ describe('runContextAction', () => {
 	});
 
 	it('says an unknown id ONCE, however many times it is dispatched', () => {
-		// The behavior change, and the reason `warnOnce` exists. `resolveMenuActions`
-		// runs inside a `$derived` that re-evaluates on every `contextMenu` write, so
-		// an ungated warning fired once per caret move — one typo producing hundreds
-		// of identical lines, which buries the first occurrence and teaches a reader
-		// to skip it. Two of the three emitters already latched; this is the one that
-		// multiplied, and the dispatch surface latched under a DIFFERENT key, so the
-		// same fault reported at both was reported twice.
+		// The reason `warnOnce` exists. `resolveMenuActions` runs inside a `$derived`
+		// that re-evaluates on every `contextMenu` write, so an ungated warning
+		// fired once per caret move — one typo producing hundreds of identical
+		// lines, which buries the first occurrence. The dispatch surface latched
+		// under a DIFFERENT key, so the same fault reported at both was reported
+		// twice.
 		const { editor } = stubEditor();
 		resetWarnOnceLedger();
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -324,9 +302,9 @@ describe('runContextAction', () => {
 	});
 
 	it('warns in DEV on a missing type, from the shared builder', () => {
-		// Same single-dialect discipline as the unknown-id case above. This one
-		// was an inline template literal, and it was the module's only `console.*`
-		// call without the `Editor: ` prefix that the other 39 carry.
+		// Same single-dialect discipline as the unknown-id case above: this one was
+		// an inline template literal, and the module's only `console.*` call
+		// without the `Editor: ` prefix.
 		const { editor } = stubEditor();
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const el = document.createElement('a');
@@ -340,10 +318,9 @@ describe('runContextAction', () => {
 
 	it('logs a REJECTED async action instead of folding it to a silent false', async () => {
 		// The fault that motivated `contextActionFailedMessage`. A host-registered
-		// async action — an upload, a copy — that rejects becomes `false`
-		// with no log, which is the same value a DECLINED action returns, so the
-		// documented contract made the failure look deliberate. The synchronous
-		// throw on the same path was already logged; only the async arm was mute.
+		// async action that rejects becomes `false` with no log, which is the same
+		// value a DECLINED action returns, so the failure looked deliberate. The
+		// synchronous throw on the same path was already logged.
 		const boom = new Error('host upload failed');
 		registerContextAction({
 			id: '__rejecting',
@@ -421,10 +398,7 @@ describe('applyMark normalises an empty colour to unset', () => {
 	// THE MUTATION THIS GUARDS: dropping the `hex === '' ? null : hex` line.
 	// Without it `isSafeCssColor('')` is `false` (length guard) and `applyMark`
 	// returns `false` — "the colour was rejected" — for the very value the next
-	// line, `hex ? set : unset`, reads as a request to REMOVE the colour. The two
-	// halves of one function answered different questions about one input, and
-	// `applyTextColor`/`applyHighlight` are on the `internals` seam where `null`
-	// is the documented unset value.
+	// line, `hex ? set : unset`, reads as a request to REMOVE the colour.
 	it("applyTextColor('') unsets rather than reporting a rejection", () => {
 		const chain = makeChainStub();
 		const editor = { isEditable: true, chain: () => chain } as never;
@@ -444,25 +418,21 @@ describe('applyMark normalises an empty colour to unset', () => {
 });
 
 describe('settleActionResult', () => {
-	// The seam the four dispatch surfaces now share. Its tests are the module's
-	// first coverage of the RULE rather than of one caller's copy of it: the
-	// copies had drifted into three dialects, and two of the four tests below are
-	// named for the drift they would each have let through.
+	// The seam the four dispatch surfaces share. Its tests are the module's first
+	// coverage of the RULE rather than of one caller's copy of it: the copies had
+	// drifted into three dialects.
 
 	it('is the only way a caller may settle an action result', () => {
 		// The rule, fenced. `isPromiseResult` is the NARROWING half of the ladder —
 		// it exists so a caller can tell "did this return a promise" from "did it
 		// decline", and its only reason to be reachable was so the four sites could
-		// each spell the settle themselves. Which is what happened, and they drifted
-		// into three dialects: two logged a rejection, one awaited it raw with no
-		// handler in the file, and one swallowed it in a bare `catch` that returned
-		// past its own teardown. So the narrowing half goes back inside the seam.
+		// each spell the settle themselves. They drifted into three dialects, so
+		// the narrowing half goes back inside the seam.
 		//
 		// Two files are exempt and both are re-export barrels rather than dispatch
 		// sites: `actions.ts` (the definition) and `internals.ts` (the documented
-		// host surface, where a rewiring host that is building its OWN surface
-		// legitimately wants to narrow). The exemption is asserted rather than
-		// commented, so a third file cannot join it by accident.
+		// host surface). The exemption is asserted rather than commented, so a
+		// third file cannot join it by accident.
 		const EXEMPT = new Set(['actions.ts', 'internals.ts']);
 		const root = resolve(process.cwd(), 'src/lib/editor');
 		const offenders: string[] = [];
@@ -505,12 +475,9 @@ describe('settleActionResult', () => {
 	});
 
 	it('logs a rejection, folds it to false, and NEVER throws', async () => {
-		// The property the two component callers depend on. `ContextBubble`
-		// floated this promise from an `onclick` with no rejection handler anywhere
-		// in the file, so a rejecting host action left the module entirely as an
-		// unhandled rejection; `TableHandles` caught it bare and returned past its
-		// own teardown. "Never rejects" is what makes both call sites correct, so
-		// it is asserted directly rather than inferred from a resolved value.
+		// The property the two component callers depend on: "never rejects" is what
+		// makes both call sites correct, so it is asserted directly rather than
+		// inferred from a resolved value.
 		const boom = new Error('host upload failed');
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
@@ -523,23 +490,14 @@ describe('settleActionResult', () => {
 
 	it('a value whose `then` GETTER throws is a logged DECLINE, not an escape', () => {
 		// The SYNCHRONOUS twin of the case above, and the one a promise cannot
-		// reach. `isPromiseResult` reads `value.then` off whatever a
-		// host-registered action returned, and a thenable whose `then` is a
-		// GETTER that throws escapes a bare read — there is no promise yet, so
-		// `Promise.resolve` never gets the chance to convert it into a rejection.
-		// `runContextAction` already wraps that identical read for exactly this
-		// reason, so the value was hardened on one dispatch path and left open on
-		// the three that call this seam directly. All three float the result from an
-		// event handler with no handler anywhere, so an escape is an unhandled
-		// error on a button press.
-		//
-		// Asserted as "does not throw" because that is the property the callers
-		// rely on; the fold and the log are pinned beside it so the shape of the
-		// answer is a claim too.
+		// reach: a thenable whose `then` is a GETTER that throws escapes a bare
+		// read — there is no promise yet, so `Promise.resolve` never gets the
+		// chance to convert it into a rejection. `runContextAction` already wraps
+		// that identical read, so the value was hardened on one dispatch path and
+		// left open on the three that call this seam directly.
 		//
 		// A throwing `then` METHOD is deliberately NOT this case: `Promise.resolve`
-		// assimilates it and the rejection arm above already handles it. Naming the
-		// difference here is what keeps the two from being confused later.
+		// assimilates it and the rejection arm above already handles it.
 		const boom = new Error('host returned a hostile thenable');
 		const hostile = {};
 		Object.defineProperty(hostile, 'then', {
@@ -585,23 +543,16 @@ describe('settleActionResult', () => {
 	});
 
 	it('BOUNDARY: a thenable that never settles is NOT rescued by this seam', async () => {
-		// Recorded rather than fixed, because the only repair would be a timeout
-		// and a timeout is the worse bug: it would report a fault for a host
-		// action that is merely SLOW, which is the one thing `settleActionResult`'s
-		// no-`try` contract is protecting.
-		//
-		// So the honest statement of the seam's reach: it cannot throw and it
-		// cannot reject, but it DOES wait on whatever it is handed. A thenable
-		// whose `then` never calls either callback — not a promise, and not
-		// something `Promise.resolve` can repair — leaves the returned promise
-		// pending forever. The consequence is inert rather than broken: nothing
-		// unhandled escapes, `ContextBubble` simply never reaches its announce
-		// and `TableHandles` never reaches its teardown, so the bubble stays
-		// mounted and focused where it was.
+		// The seam's honest reach: it cannot throw and it cannot reject, but it
+		// DOES wait on whatever it is handed. A thenable whose `then` never calls
+		// either callback leaves the returned promise pending forever. The
+		// consequence is inert rather than broken: nothing unhandled escapes,
+		// `ContextBubble` never reaches its announce and `TableHandles` never
+		// reaches its teardown.
 		//
 		// Asserted as a fact about the seam rather than left as folklore, because
-		// "never rejects" is a claim a reader will otherwise over-extend into "never
-		// waits". It needs a real timer, hence the generous timeout.
+		// "never rejects" is a claim a reader will otherwise over-extend into
+		// "never waits". It needs a real timer, hence the generous timeout.
 		const settled = Symbol('settled');
 		const outcome = await Promise.race([
 			settleActionResult('__hang', { then: () => {} } as never),
@@ -647,8 +598,7 @@ describe('settleActionResult', () => {
 
 	it('threads onOk through the resolved path, sync and async alike', async () => {
 		// `runMenuAction` needs its `finish` on BOTH timings — the sync path
-		// returned `finish(result !== false)` inline, so the two were only agreeing
-		// by hand.
+		// returned `finish(result !== false)` inline, so the two only agreed by hand.
 		const seen: boolean[] = [];
 		const onOk = (ok: boolean) => {
 			seen.push(ok);
@@ -664,13 +614,10 @@ describe('settleActionResult', () => {
 	it('a THROWING onOk is a logged decline, sync and async alike', async () => {
 		// The other unguarded third-party call in the same function, and the one
 		// the "never rejects / never throws" guarantee did not cover. `onOk` runs
-		// inside `finish`, which is the FULFILLED handler of the `.then` pair —
-		// so a throw could not reach the rejection arm: it rejected the promise
-		// this function RETURNS (which two callers float, so an unhandled
-		// rejection, the exact failure the `isPromiseResult` guard exists to
-		// prevent), and on the sync path it escaped into an `onclick`.
-		// `onOk` is also on the `internals` seam, so a host continuation is an
-		// expected input rather than a theoretical one.
+		// inside `finish`, the FULFILLED handler of the `.then` pair — so a throw
+		// could not reach the rejection arm: it rejected the promise this
+		// function RETURNS, which two callers float. `onOk` is also on the
+		// `internals` seam, so a host continuation is an expected input.
 		const boom = () => {
 			throw new Error('host continuation faulted');
 		};
@@ -731,8 +678,7 @@ describe('createEditorActions', () => {
 
 	it('gates both URL-consuming readonly actions on isSafeHref', () => {
 		// `open` and `copy` are the only two actions that act on an anchor
-		// destination, and `copy` shipped with no gate while `open` had one an
-		// inch above it. Both are `readonlySafe`, so they dispatch over legacy
+		// destination. Both are `readonlySafe`, so they dispatch over legacy
 		// stored content that predates `hasSafeContentAttributes` — a
 		// `javascript:` href that renders as inert text in the bubble still
 		// reached the clipboard.

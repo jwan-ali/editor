@@ -18,16 +18,6 @@
 	// accessible description. Two editors on one page can both mount this popup,
 	// so the ids cannot be bare indices.
 	//
-	// It was a MODULE-SCOPE counter incremented at component init, which is the
-	// shape `form-ids.svelte.ts` exists to end: an init-time counter drifts
-	// across SSR requests, so a server render and the client's first render
-	// disagree on the id. Safe here only because the popup is mounted
-	// imperatively from a tiptap plugin and so never exists during SSR — a fact
-	// about the CALLER, not about the mechanism, and a ported host rendering this
-	// surface through a normal component tree would hit it. `nextFormUid` takes
-	// the id from the module that owns the sequence, so the safety is a property
-	// of the allocation rather than of where it was called.
-	//
 	// `nextFormUid` and not `createFormIds` for a second reason: this component
 	// is mounted by `mount()` and never through a Svelte template, so there is no
 	// `onMount` for `createFormIds` to hang on — see that helper's note on
@@ -77,7 +67,7 @@
 </script>
 
 <!-- `onmousedown` preventDefault keeps focus in the editor so the suggestion
- stays active while the user clicks through the list. -->
+     stays active while the user clicks through the list. -->
 <!-- menu semantics (not listbox): DOM focus stays in the editor while
      arrowing (aria-activedescendant pattern would need container focus), so
      rows are menuitems and the active item is announced via the live region.
@@ -86,12 +76,7 @@
 <!-- Live region and empty state sit OUTSIDE role="menu" (a menu may only
      contain menuitems) but inside the same wrapper so the popup chrome and
      the visually-hidden utility (.sc-pop-wrap .sc-live, see tokens.css)
-     still apply. Rows key by OBJECT IDENTITY, not title: filtering returns the
-     same catalog objects every keystroke (`filterCommands` sorts and maps, it
-     does not clone), so identity reuses rows exactly as well — and it cannot
-     throw. Keying by title made the popup a hard Svelte `each_key_duplicate`
-     crash for a host whose catalog carries two rows with one label, which
-     `addOptions` and `internals`' exported `slashCommands` both invite. -->
+     still apply. -->
 <div class="sc-pop-wrap">
 	<!-- One always-mounted live region carries the keyboard selection and the
 	     empty state. The empty state must NOT be its own `role="status"`
@@ -121,15 +106,13 @@
 			{#each state.items as item, i (item)}
 				<!-- Rows key by OBJECT IDENTITY, not title: filtering returns the same
 				     catalog objects every keystroke (`filterCommands` sorts and maps, it
-				     does not clone), so identity reuses rows exactly as well — and it
-				     cannot throw. Keying by title made the popup a hard Svelte
-				     `each_key_duplicate` crash for a host whose catalog carries two rows
-				     with one label. That case is now handled at the RESOLVER
-				     (`filterCommands` de-duplicates repeated objects), because a keyed
-				     template can only crash on what it is handed and the resolver is the
-				     one place that knows a repeated object is ONE command rather than
-				     two. Two DISTINCT objects sharing a title are both kept — they are
-				     two commands the host chose to offer, and identity keys them apart. -->
+				     does not clone), so identity reuses rows exactly as well.
+				     A repeated OBJECT is collapsed at the RESOLVER
+				     (`filterCommands`), because a keyed template can only crash on what
+				     it is handed and the resolver is the one place that knows a repeated
+				     object is ONE command rather than two. Two DISTINCT objects sharing
+				     a title are both kept — they are two commands the host chose to
+				     offer, and identity keys them apart. -->
 				<!-- `isImageUploadingRow` is the single guard, already used by every
 				     keyboard path in `slash-command.svelte.ts`. Re-deriving it here
 				     matched the human-facing catalog LABEL, so relabelling that
@@ -165,23 +148,23 @@
 					<span class="sc-txt">
 						<span class="sc-title">{item.title}</span>
 						<!-- The `id` is what `aria-describedby` on the button resolves.
-						     The uploading message is here rather than in the popup's live
-						     region precisely because the region is atomic and popup-global:
-						     announcing it there told AT that whichever row the arrows were on was
-						     uploading.
+					     The uploading message is here rather than in the popup's live
+					     region precisely because the region is atomic and popup-global:
+					     announcing it there told AT that whichever row the arrows were on was
+					     uploading.
 
-						     `aria-hidden` on the ordinary rows, and the reason is name-from-content.
-						     `role="menuitem"` on a `<button>` takes its accessible NAME from its
-						     contents, so `item.description` was ALREADY inside the name — and then
-						     `aria-describedby` pointed at this same span, so every command's
-						     description was spoken twice, on every row, forever.
+					     `aria-hidden` on the ordinary rows, and the reason is name-from-content.
+					     `role="menuitem"` on a `<button>` takes its accessible NAME from its
+					     contents, so `item.description` was ALREADY inside the name — and then
+					     `aria-describedby` pointed at this same span, so every command's
+					     description was spoken twice, on every row, forever.
 
-						     The uploading row was the one that worked, and only because its
-						     explicit `aria-label` (`UPLOADING_IMAGE_ROW_LABEL`) REPLACES
-						     name-from-content. I.e. the single row that opts out of the mechanism is
-						     the only one the mechanism was needed for. Hiding the span for every
-						     other row leaves the description reachable and un-duplicated, and the
-						     live region still speaks `item.title` on selection. -->
+					     The uploading row was the one that worked, and only because its
+					     explicit `aria-label` (`UPLOADING_IMAGE_ROW_LABEL`) REPLACES
+					     name-from-content. I.e. the single row that opts out of the mechanism is
+					     the only one the mechanism was needed for. Hiding the span for every
+					     other row leaves the description reachable and un-duplicated, and the
+					     live region still speaks `item.title` on selection. -->
 						<span
 							id={`${rowIdBase}-${i}`}
 							class="sc-desc"
@@ -204,28 +187,17 @@
 		   `tokens.css` roots, so `--ed-clamp` and `--ed-vh` are declared on
 		   this very element. Each holds `100vw`/`100vh` unconditionally and is
 		   redefined to `100dvw`/`100dvh` inside an `@supports` block, which is
-		   the only mechanism that works — see the long note on `--ed-clamp`.
+		   the only mechanism that works — see the long note on `--ed-clamp` in
+		   docs/details/editor-styling.md.
 
-		   This block used to hand-write all six of these lines against a local
-		   `--ed-sc-gutter`, which bought nothing: the composed expression was
-		   byte-identical to the token's own value, so four of the six were a
-		   second spelling of a token declared on the same element — and the two
-		   `dvw`/`dvh` lines were not merely redundant but INERT on any engine
-		   without those units, because `var()` in the value defers the parse
-		   check to computed-value time, where the unknown unit resolves the
-		   whole declaration to `unset`. The popup then had no width or height
-		   guard at all. 		   The fallbacks restate the token values so a host that
-		   loads this component without `tokens.css` still gets both clamps —
+		   The fallbacks restate the token values so a host that loads this
+		   component without `tokens.css` still gets both clamps —
 		   `placement.test.ts` fences every such fallback against what
-		   `tokens.css` declares.
-
-		   **The height axis's fallback was MISSING**, and the asymmetry is what
-		   let the guard vanish: the width axis carried one and the height axis
-		   did not, so a host loading the popup without `tokens.css` got a
-		   working width cap and NO height cap at all — `max-height` is a `max-`
-		   property, and an invalid value at computed-value time hands it back
-		   its initial (`none`). A ~45-row list then rendered at full height,
-		   off-screen, with the width clamp still in force. */
+		   `tokens.css` declares. The HEIGHT axis's fallback is the one that is
+		   easy to omit, and it is the one that hurts: `max-height` is a `max-`
+		   property, so an invalid value at computed-value time hands it back its
+		   initial (`none`) — a ~45-row list rendering at full height, off-screen,
+		   with the width clamp still in force. */
 		max-width: var(--ed-clamp, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
 		max-height: min(24rem, calc(var(--ed-vh, 100vh) - (var(--ed-viewport-margin, 8px) * 2)));
 		box-shadow: var(
@@ -283,13 +255,10 @@
 		outline: var(--ed-ring-outline, 2px solid var(--ed-ring, #525252));
 		outline-offset: -2px;
 	}
-	/* Coarse pointers, and BELOW the base rule on purpose. This block used to
-	   sit above it, where it was inert: a media query adds no specificity, so
-	   `.sc-item` at (0,2,0) and this at (0,2,0) tie and the LATER rule wins —
-	   the base's `padding: 0.375rem 0.5rem` beat the coarse arm's `0.5rem`, and
-	   only `min-height` (which the base sets nothing for) ever applied. Every
-	   touch user got the desktop row padding, which is the one thing the block
-	   existed to change.
+	/* Coarse pointers, and BELOW the base rule on purpose: a media query adds
+	   no specificity, so a block placed above the base rule it overrides is
+	   INERT — the later rule wins outright. Every touch user would get the
+	   desktop row padding, which is the one thing the block exists to change.
 
 	   It is placed after the base rule and its `:is-on`/`:focus-visible`/
 	   `aria-disabled` siblings for the same reason `editor-floating.css` puts

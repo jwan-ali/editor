@@ -10,9 +10,8 @@ import { createPanelState } from './state/panel.svelte';
 import { createContextMenuState } from './state/context-menu.svelte';
 import { createTooltipState } from './state/tooltip.svelte';
 
-// The bundle replaces the two hand-mirrored add/remove blocks that
-// Editor.svelte carried; these tests pin that what was attached is what gets removed
-// (fire → detach → fire again → no reaction).
+// These tests pin that what was attached is what gets removed: fire → detach →
+// fire again → no reaction.
 
 function makeDeps() {
 	const container = document.createElement('div');
@@ -114,22 +113,18 @@ describe('attachDocListeners', () => {
 	it('detach releases all NINE, not the two the other test fires', () => {
 		// The bundle's teardown is ONE `AbortController` now, so the risk is not a
 		// missing `removeEventListener` line — it is a listener registered in a
-		// shape the signal does not cover, which is silent and per-event. The
-		// sibling test fires two of the nine; this covers all nine, and does it two
-		// ways because the two sets want different evidence.
+		// shape the signal does not cover, which is silent and per-event.
 		//
 		// The MECHANISM, for all nine: every registration carries the same
 		// `signal`, and detach aborts it. A behavioural proxy cannot see a listener
 		// whose handler happens to be a no-op on the fixture — `pointerup` and
-		// `pointercancel` clear `selectionPointerActive`, which is a plain `let` and
-		// only observable through `refreshContextMenu`, which needs a live editor
-		// AND an un-suppressed latch, and this harness has neither. So the
-		// capture-phase pair is asserted where it can actually be seen.
+		// `pointercancel` clear `selectionPointerActive`, observable only through
+		// `refreshContextMenu`, which needs a live editor AND an un-suppressed latch.
+		//
 		// Spying on `EventTarget.prototype` alone sees only SIX of the nine: jsdom's
 		// `window` carries its own `addEventListener` rather than inheriting the
 		// prototype's, so a prototype spy misses all three window listeners — and
-		// "six" would then have looked like a complete count. Both targets are
-		// named, because the point of the assertion is that the count is NINE.
+		// "six" would then have looked like a complete count.
 		const addWindow = vi.spyOn(window, 'addEventListener');
 		const addDocument = vi.spyOn(document, 'addEventListener');
 		const deps = makeDeps();
@@ -207,13 +202,11 @@ describe('attachDocListeners', () => {
 	});
 
 	it('detaches visualViewport listeners from the object it attached to', () => {
-		// Mobile browsers REPLACE the VisualViewport when the on-screen
-		// keyboard opens or the URL bar collapses. Re-reading
-		// `window.visualViewport` at teardown (minutes or navigations later)
-		// can therefore target a different object, and both listeners would
-		// leak for the life of the page — a retired editor would keep
-		// repositioning panels on every scroll. The bundle must capture the
-		// object once.
+		// Mobile browsers REPLACE the VisualViewport when the on-screen keyboard
+		// opens or the URL bar collapses. Re-reading `window.visualViewport` at
+		// teardown can therefore target a different object, and both listeners
+		// would leak for the life of the page. The bundle must capture the object
+		// once.
 		const first = new EventTarget() as unknown as VisualViewport;
 		const second = new EventTarget() as unknown as VisualViewport;
 		const descriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
@@ -240,25 +233,16 @@ describe('attachDocListeners', () => {
 });
 
 describe('no hand-mirrored listener pairs outside the abort-signal shape', () => {
-	// The module's 28 `addEventListener` calls belong to five `AbortController`s
-	// (`doc-listeners`, `mount-editor`, the code-language menu,
-	// `ContextBubble`'s effect, `upload`'s picker) plus the one pair per
-	// `listenOnVisualViewport` call, which is the seam that owns its own
-	// add/remove. What is left to hand-mirror is nothing — and hand-mirroring is
-	// the thing that kept producing half-removals: the `capture` option has to be
-	// repeated in both halves, `passive` must NOT be (removal ignores it), and a
-	// listener added near the top of a teardown-capable function with no removal
-	// is green.
+	// The module's `addEventListener` calls belong to the `AbortController`
+	// bundles plus the one pair per `listenOnVisualViewport` call, which is the
+	// seam that owns its own add/remove. What is left to hand-mirror is nothing —
+	// and hand-mirroring is the thing that kept producing half-removals: the
+	// `capture` option has to be repeated in both halves, `passive` must NOT be,
+	// and a listener added near the top of a teardown-capable function with no
+	// removal is green.
 	//
 	// The rule is therefore stated as an ABSENCE, which is the only shape that
-	// makes the pair inexpressible: a `removeEventListener` anywhere else means
-	// somebody is managing a pair by hand.
-	//
-	// The three exemptions are all reasoned, and two of them are the same reason:
-	// a listener hung off a signal this module did NOT create can only be
-	// detached by removing it, because aborting a caller's signal is not ours to
-	// do. `menu-dom.ts` is the seam that owns a pair by design — it is the helper
-	// whose whole contract is that add and remove hit the same captured object.
+	// makes the pair inexpressible.
 	it('has no removeEventListener outside the three reasoned exemptions', () => {
 		const EXEMPT = new Set(['menu-dom.ts']);
 		/**
@@ -303,30 +287,18 @@ describe('no hand-mirrored listener pairs outside the abort-signal shape', () =>
 	it('still has the seven controllers, so the fence is not passing by absence', () => {
 		// A fence that reads "no removeEventListener" passes just as happily on a
 		// module that never registered anything, so the positive count is asserted
-		// here — and comments are blanked first, because
-		// `state/upload.svelte.ts` NAMES `new AbortController()` in a comment
-		// explaining a construction the code does not have, which is precisely the
-		// kind of line a text count picks up as one.
+		// here — and comments are blanked first, because a comment NAMES
+		// `new AbortController()` without the code having one.
 		//
-		// EIGHT runtime controllers, and the composition is the point.
+		// EIGHT runtime controllers: SIX are listener bundles (the `doc-listeners`
+		// bundle, `state/viewport-watch.svelte.ts`, `Editor.svelte`'s scroll-more
+		// listener, `mount-editor`'s keydown bundle, the code-language menu's, and
+		// `upload`'s file-picker), and TWO are not listeners at all (the fetch
+		// request in `upload.ts` and the per-editor upload lease in
+		// `upload-lock.ts`).
 		//
-		// SIX are listener bundles: the `doc-listeners` bundle,
-		// `state/viewport-watch.svelte.ts` (shared by both bubbles — the two
-		// hand-written copies it replaced are gone), `Editor.svelte`'s
-		// scroll-more listener, `mount-editor`'s keydown bundle, the
-		// code-language menu's, and `upload`'s file-picker.
-		//
-		// TWO are not listeners at all: the fetch request in `upload.ts` and the
-		// per-editor upload lease in `upload-lock.ts`. A count of six would be
-		// wrong the moment either of those is refactored, which is why it is eight
-		// and why the composition is written here.
-		//
-		// The count is a NON-VACUITY FLOOR, and it is the only thing that stops this
-		// fence passing by absence — a `removeEventListener` fence whose walk
-		// returns nothing reports nothing. It has
-		// now caught two real additions, which is the argument for keeping a
-		// number in a file about listener hygiene: both arrived as ordinary
-		// features and neither author would have thought to update it.
+		// The count is a NON-VACUITY FLOOR: a `removeEventListener` fence whose walk
+		// returns nothing reports nothing.
 		let controllers = 0;
 		for (const { rel, source } of walkModule(['.ts', '.svelte'], { includeServer: true })) {
 			if (rel === 'doc-listeners.test.ts') continue;

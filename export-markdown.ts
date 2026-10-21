@@ -25,23 +25,17 @@ export function markdownFilename(title: string | null | undefined): string {
  * Triggers a browser download of `markdown` as a .md file.
  *
  * **Returns whether the download was actually STARTED**, and every early exit is
- * `false`. Returning `void` would discard `clickTransientAnchor`'s own
- * boolean, so three genuinely different failures were indistinguishable from
- * success: a CSP that blocks the synthetic click, a missing `document.body` to
- * mount the anchor on, and a browser that refuses the download. The production
- * caller had no way to tell, so "Export markdown" silently did nothing.
+ * `false`. Returning `void` would discard `clickTransientAnchor`'s own boolean,
+ * so three genuinely different failures — a CSP that blocks the synthetic click,
+ * a missing `document.body` to mount the anchor on, and a browser that refuses
+ * the download — would be indistinguishable from success.
  *
  * `false` is a legitimate answer on the server — a barrel-exported helper an SSR
  * `load` may call — which is why it is a boolean rather than a throw.
  *
- * The first parameter is a TITLE, not a filename, and it was called `filename`
- * while being handed straight to {@link markdownFilename}, whose parameter is
- * `title`. Nothing in the body can tell the difference — the two names are the
- * only place the distinction exists — so a host reading this signature and
- * passing an actual filename got `notes.txt` → `notes-txt.md`, because
- * `markdownFilename` strips only this module's own extensions. The one
- * production caller already passed a title, with a comment saying so, which is
- * how the contract was carried by a caller instead of by the signature.
+ * The first parameter is a TITLE, not a filename: nothing in the body can tell
+ * the difference, and `markdownFilename` strips only this module's own
+ * extensions, so a real filename would be mangled. Pass the title.
  *
  * `container` is where the transient anchor mounts — pass the host's container
  * when the page runs inside a shadow root (defaults to body, same seam as

@@ -18,11 +18,6 @@ vi.mock('./extensions', () => ({
 // captures its options and returns the per-test `editorStub`. `importOriginal`
 // keeps the rest of `@tiptap/core` real (real `Extension.create`, real keymap
 // plugin) so the extension wiring under test is the production wiring.
-// The previous version of this comment justified the partial mock by saying
-// `mount-editor` imports `setSlashErrorHandler` → `slash-command`, "which needs
-// the real Extension.create at module load" — that stopped being true when the
-// handler registry moved to `./slash-handlers`, a plain tiptap-free module with
-// no `Extension.create` at load. The reason above is the real one.
 type ChainStub = Record<string, ReturnType<typeof vi.fn>> & { run: () => void };
 
 let editorStub: {
@@ -73,8 +68,8 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 	const panel = createPanelState({ getReadonly: () => false });
 	const ctx = {
 		// `bumpCaretTick` is called inside the coalesced refresh frame, so a stub
-		// without it would throw there and take the rest of the frame — the two
-		// assertions below — with it. See `state/caret-tick.svelte.ts`.
+		// without it would throw there and take the rest of the frame with it.
+		// See `state/caret-tick.svelte.ts`.
 		bumpCaretTick: vi.fn(),
 		refreshContextMenu: vi.fn(),
 		blockSelectionMenu: vi.fn(),
@@ -206,16 +201,16 @@ describe('wireEditorInstance', () => {
 	// could not get one because `composedElementFromEvent(e)` is only computed
 	// INSIDE each branch, never once at the top.
 	//
-	// **Named by arm, never by coordinate.** This comment carried `:NNN`
-	// references once and every one of them had gone stale by the next edit
-	// that moved code — which is audit lesson §14, and a fence is the worst
-	// possible place for a coordinate to survive: it is the thing a reader
-	// trusts without re-deriving.
+	// **Named by arm, never by coordinate.** A coordinate in a comment goes
+	// stale by the next edit that moves code, and a fence is the worst possible
+	// place for one to survive: it is the thing a reader trusts without
+	// re-deriving.
 	//
 	// So a knowledge-base page's own `<dialog>`, filter input or header link
 	// had its Escape silently tear down this editor's find bar, link bubble and
 	// panel slot. The non-vacuity half follows: an Escape from INSIDE the editor
-	// must still work, or the guard would be "Escape does nothing".
+	// must still work, or the guard would be "Escape does nothing". See
+	// docs/details/editor-keyboard.md § "`mount-editor.ts` keydown".
 	it('a composing keystroke does not reach any of the editor keydown arms', async () => {
 		// `editorKeydown` is bound to `document` (readonly) or the wrapper — NOT to
 		// the ProseMirror view — so the `inOrNearComposition` early return upstream
@@ -337,12 +332,10 @@ describe('wireEditorInstance', () => {
 	});
 
 	it('Alt+Shift+T opens the table bubble from the document', async () => {
-		// The POSITIVE path for the toolbar's `TABLE` shortcut row, and it was
-		// missing: the row is advertised on a button (a `kbd` chip and an
-		// `aria-keyshortcuts`), and the only test named the chord exercised its
-		// GUARD — the press being ignored inside a text field. A row can therefore
-		// be advertised, be guarded, and have nothing anywhere asserting that
-		// pressing it does the thing its label says, which is the exact gap
+		// The POSITIVE path for the toolbar's `TABLE` shortcut row. The row is
+		// advertised on a button (a `kbd` chip and an `aria-keyshortcuts`), and a
+		// row can be advertised, be guarded, and have nothing anywhere asserting
+		// that pressing it does the thing its label says — which is the exact gap
 		// `shortcuts.test.ts` closes for the twelve rows it can press itself and
 		// checks by name for the three it cannot.
 		//
@@ -435,11 +428,11 @@ describe('wireEditorInstance', () => {
 		const menu = document.createElement('div');
 		menu.className = 'code-lang-menu';
 		// Stamped the way `code-block-highlight.ts#createLanguageMenu` stamps it —
-		// from the trigger's own `.tiptap` ancestor. Omitting it
-		// asserts the FAIL-OPEN branch: with no owner
-		// attribute a guard written `if (owner && owner !== editorOwnerId) return`
-		// let ANY mounted editor claim the key, so the test passed for the wrong
-		// reason and two editors on one page would both have opened a find bar.
+		// from the trigger's own `.tiptap` ancestor. Omitting it asserts the
+		// FAIL-OPEN branch: with no owner attribute a guard written
+		// `if (owner && owner !== editorOwnerId) return` let ANY mounted editor
+		// claim the key, so the test passed for the wrong reason and two editors
+		// on one page would both have opened a find bar.
 		menu.setAttribute('data-ed-editor-owner', editorOwnerId());
 		const row = document.createElement('button');
 		menu.appendChild(row);
@@ -584,7 +577,7 @@ describe('wireEditorInstance', () => {
 		expect(onContentError).not.toHaveBeenCalled();
 		// Through `reportDegradation`, so the `Editor: ` prefix is the SEAM's to add
 		// (the rule `contextActionFailedMessage` is fenced on) and the whole report
-		// is DEV-only — it used to print on every production mount.
+		// is DEV-only.
 		expect(consoleError).toHaveBeenCalledWith(
 			'Editor: failed to apply valid stored content.',
 			expect.any(Error)
@@ -774,13 +767,10 @@ describe('wireEditorInstance', () => {
 		// would open the bubble AND navigate away with unsaved edits, the exact
 		// outcome `openOnClick: 'whenNotEditable'` exists to prevent.
 		//
-		// **The `await` between the two handler calls is the assertion.** The
-		// guard used to be cleared by a `queueMicrotask` in `pointerup`, and this
-		// test passed while the guard was dead in every browser, because calling
+		// **The `await` between the two handler calls is the assertion.** Calling
 		// both handlers in one synchronous block skips the microtask checkpoint a
 		// browser always performs between the two dispatches (audit lesson §2: a
 		// fixture that omits the distinguishing input makes a test unfailable).
-		// Restoring the `queueMicrotask` makes the click assertion below fail.
 		const deps = makeDeps();
 		await trackedWireEditorInstance(deps);
 		const props = editorStub.opts.editorProps as {
@@ -1040,17 +1030,10 @@ describe('wireEditorInstance', () => {
 		// Some webviews send no compat click at all (pointercancel, an element
 		// removed mid-gesture), so the slot has to be releasable without one.
 		//
-		// **This fence used to assert the opposite mechanism, and confirming the
-		// wrong one is audit lesson §5.** It read `await Promise.resolve()` and
-		// expected the guard to be gone — which is precisely what the dead
-		// `queueMicrotask` reset did, and precisely what it did in EVERY browser
-		// between the tap and the click the guard exists to suppress. A test
-		// cannot both pass against the defect and protect the behaviour; what it
-		// protected was the reset, so the reset stayed.
-		//
-		// The release is now the next gesture, which is the one signal guaranteed
-		// to precede the click it invalidates. Dropping the `pointerdown` arm
-		// fails this; so would restoring the microtask.
+		// **The release is the NEXT GESTURE, not a timer.** The next `pointerdown`
+		// is the one signal guaranteed to precede the click it invalidates, and it
+		// is what releases the stale slot. Dropping the `pointerdown` arm fails
+		// this; so would restoring a microtask reset.
 		const deps = makeDeps();
 		await trackedWireEditorInstance(deps);
 		const props = editorStub.opts.editorProps as {
@@ -1160,16 +1143,14 @@ describe('wireEditorInstance', () => {
 });
 
 describe('handlePaste / handleDrop', () => {
-	// The clipboard contract, which had NO test at all: `imageFiles`, the
-	// mixed-payload branch, and the iterative depth-bounded `DOMParser` walk
-	// behind `hasTextPayload`. `handleClick` is driven through the same
-	// `editorStub.opts` seam these use, so the extraction's stated purpose
-	// ("testable via `editorStub.opts`") was simply not applied here.
+	// The clipboard contract: `imageFiles`, the mixed-payload branch, and the
+	// iterative depth-bounded `DOMParser` walk behind `hasTextPayload`.
+	// `handleClick` is driven through the same `editorStub.opts` seam these use.
 	//
 	// The behaviour is asserted in docs/editor.md as fact in two places
 	// ("one paste of N images inserts all N sequentially", "Mixed paste/drop
-	// queues the upload yet lets the text insert instead of swallowing it"),
-	// and neither was pinned.
+	// queues the upload yet lets the text insert instead of swallowing it").
+	// See docs/details/editor-upload.md § "Paste and drop".
 	type EditorProps = {
 		// The production handlers take the real DOM event types; the tests build
 		// a `{ clipboardData }` / `{ dataTransfer }` double, so the parameter is
@@ -1247,7 +1228,7 @@ describe('handlePaste / handleDrop', () => {
 			{ clipboardData: payload([image('shot.png')], '<p>caption</p>', 'caption') }
 		);
 		expect(handled).toBe(false);
-		// …and the upload is STILL queued, which is the half that was unpinned.
+		// …and the upload is STILL queued, which is the half that matters.
 		expect(onImageFiles).toHaveBeenCalledTimes(1);
 	});
 
@@ -1261,8 +1242,7 @@ describe('handlePaste / handleDrop', () => {
 	});
 
 	it('finds text anywhere in the payload, however deep', async () => {
-		// ONE case, because there is only one answer to pin. Two depths asserting
-		// the identical pair is duplicated runtime: the walk is a single
+		// ONE case, because there is only one answer to pin: the walk is a single
 		// `textContent` read (see `hasTextPayload`), so neither the depth nor the
 		// cap can change the result.
 		//
@@ -1271,18 +1251,12 @@ describe('handlePaste / handleDrop', () => {
 		// 45ms, 1000 → 136ms, 2000 → 483ms, 3000 → 971ms, 4000 → 2463ms, while
 		// 5000 SIBLING divs parse in ~155ms — it is the ancestor chain that
 		// costs). The depth-4000 copy spent ~1.8s of a 5s budget alone, and
-		// ~6.3s under the full suite, where it TIMED OUT. The file's own claim
-		// that the fix was "the payload, not the budget" was true of the 5000→2000
-		// step and then quietly untrue again at 4000.
+		// ~6.3s under the full suite, where it TIMED OUT.
 		//
 		// Depth 2000 is 20× the walk cap and ~0.5s, and it is the property that
 		// matters: the answer is depth-INDEPENDENT. The cap's own bound is pinned
-		// exactly, and cheaply, by the read-count test below.
-		//
-		// It was never a stack-overflow probe and does not need to be one: no
-		// affordable depth is. In Node a hand-rolled recursive walk survives 5000
-		// and throws at 6000, and the depth that would overflow it is also the
-		// depth jsdom cannot parse inside a 5s budget.
+		// exactly, and cheaply, by the read-count test below. It was never a
+		// stack-overflow probe and does not need to be one: no affordable depth is.
 		const { onImageFiles, props } = await wire();
 		const deep = `${'<div>'.repeat(2000)}deep text${'</div>'.repeat(2000)}`;
 		// Text found ⇒ mixed payload ⇒ default paste still runs. (`body`'s own
@@ -1293,20 +1267,17 @@ describe('handlePaste / handleDrop', () => {
 	});
 
 	it('costs ONE textContent read whatever the payload, in DEPTH and in BREADTH', async () => {
-		// This replaced an iterative, depth-capped walk that read `textContent`
-		// at every node it visited — a walk that provably could not change its
-		// own answer. Its first node was the parsed root, and `textContent` is
-		// transitive, so any text anywhere returned on the first read and a
-		// payload with no text anywhere made every descendant's read empty too,
-		// which made `return true` unreachable. The descent was defending an
-		// invariant, and the depth cap it imported was guarding the wrong axis:
-		// the cheap way to make a fully attacker-controlled payload expensive is
-		// BREADTH (N shallow `<div><img></div>` reps), and that never approached
-		// any depth cap while costing N reads per image paste.
+		// The property to pin is the strong one: the read count is 1 — not merely
+		// depth-independent — and stays 1 for a payload that is both deep AND
+		// wide. A per-node walk fails this at both.
 		//
-		// So the property to pin is the strong one: the read count is
-		// 1 — not merely depth-independent — and stays 1 for a payload that is
-		// both deep AND wide. A per-node walk fails this at both.
+		// A walk that reads `textContent` at every node it visits cannot change
+		// its own answer: `textContent` is transitive, so any text anywhere
+		// returns on the first read, and a payload with no text anywhere makes
+		// every descendant's read empty too. The cheap way to make a fully
+		// attacker-controlled payload expensive is BREADTH (N shallow
+		// `<div><img></div>` reps), and that never approached any depth cap while
+		// costing N reads per image paste.
 		const original = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
 		let reads = 0;
 		Object.defineProperty(Node.prototype, 'textContent', {

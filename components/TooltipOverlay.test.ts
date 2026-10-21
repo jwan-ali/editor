@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * `TooltipOverlay` had no test at all. It renders the pill, owns the
- * `aria-describedby` wiring the tooltip state delegates to it, and runs the
- * post-render re-clamp — none of which was pinned.
+ * `TooltipOverlay` renders the pill, owns the `aria-describedby` wiring the
+ * tooltip state delegates to it, and runs the post-render re-clamp — all three
+ * are pinned here. See docs/details/editor-testing.md.
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
@@ -86,8 +86,8 @@ describe('TooltipOverlay', () => {
 			tooltip.showTipFor(el, 0);
 			flushSync();
 
-			// One read for one tip. The state's estimate differs from the
-			// measured width, so the clamp CORRECTS x — a real write to `tip`.
+			// One read for one tip. The state's estimate differs from the measured
+			// width, so the clamp CORRECTS x — a real write to `tip`.
 			expect(counter.reads()).toBe(1);
 			// And it stays at one; no later frame re-measures.
 			for (let i = 0; i < 3; i++) flushSync();
@@ -102,22 +102,10 @@ describe('TooltipOverlay', () => {
 	});
 
 	it('re-showing the SAME tip does not re-measure it', () => {
-		// **The fence for the store's `untrack`, and the one that actually
-		// distinguishes it.** Everything above is satisfied either way, because
-		// Svelte 5 does not re-run an effect from a write the effect itself made
-		// — so the correcting `tip = {...current, x}` inside `reclampTip` never
-		// re-armed the effect, and "the count stopped growing" was green against
-		// the untracked version. The observable half is a write from OUTSIDE the
-		// effect: `showTipFor` replaces `tip` with a fresh object for the SAME
-		// (label, kbd) pair, so `tipKey` — the effect's whole declared
-		// dependency — is unchanged. With `tip` on the dependency list too, that
-		// replacement re-ran the effect and bought a second forced layout read
-		// for a pill whose text and size had not changed; with the store's
-		// `untrack` it does not.
-		//
-		// `retargetTip` calls `showTipFor` on every pointer move that re-resolves
-		// to the same control, so this is a reachable path rather than a
-		// contrived one. Measured: 2 reads untracked, 1 tracked.
+		// The observable half of the store's `untrack`: `showTipFor` replaces `tip`
+		// with a fresh object for the SAME (label, kbd) pair, so `tipKey` — the
+		// effect's declared dependency — is unchanged, and a re-run would buy a
+		// second forced layout read. See docs/details/editor-bubbles.md §Tooltips.
 		const counter = stubMeasuredWidth();
 		try {
 			const tooltip = createTooltipState();
