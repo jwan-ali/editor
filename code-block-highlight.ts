@@ -41,6 +41,7 @@ import { liveEditor } from './panel-focus';
 import { handleMenuKeys } from './roving';
 import { createRafCoalescer } from './state/raf-coalesce';
 import { fireAndForget } from './state/defer';
+import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR } from './constants';
 // The menu's id comes from the module that owns the id sequence, so the
 // hydration-safety rule behind it is stated once (see `form-ids.svelte.ts`).
 // A local module counter assigned here is the same init-time shape that rule
@@ -328,6 +329,14 @@ function fragmentHasCodeBlock(content: Fragment, depth: number): boolean {
  * is a seam; one that exists because nobody checked is not.
  */
 export function warmExtraGrammars(editor: Editor, tr?: Transaction): void {
+	// The prune, BEFORE the early return. `extrasRegistered` short-circuits
+	// every call after a successful load, and a FAILED load leaves the debt
+	// pending with no new editor to trigger the registration path — so a prune
+	// that only ran there would never run again, and the strong references to
+	// dead editors would accumulate. The set holds one entry per editor
+	// awaiting registration, so the walk is short; the `size` check keeps it
+	// off the keystroke path entirely in the common case.
+	if (repaintOwed.size > 0) pruneRepaintOwed();
 	// The epoch comparison, not a membership test: a reset must be able to
 	// release an editor left behind by a FAILED load, and a `WeakSet` of presence
 	// cannot express "pinned before the last reset". See `warmingEditors`.
@@ -400,6 +409,23 @@ function dischargeRepaints(): void {
 }
 
 /**
+ * Drop the destroyed editors from the repaint debt.
+ *
+ * **The prune has to run on a path that always runs.** It used to live only
+ * inside `awaitGrammarRegistration`, i.e. only when a NEW editor asked for
+ * the grammars — so after a successful registration (`extrasRegistered` is
+ * true, and `warmExtraGrammars` short-circuits every later call) or after a
+ * FAILED one (no new editor mounts), the debt kept its dead editors. The set
+ * holds STRONG references, so that is a leak that grows with every editor the
+ * page ever mounts.
+ */
+function pruneRepaintOwed(): void {
+	for (const owed of repaintOwed) {
+		if (!liveEditor(owed)) repaintOwed.delete(owed);
+	}
+}
+
+/**
  * Record that `editor`'s document is waiting on the extra grammars, pruning
  * destroyed editors on the way in.
  *
@@ -410,9 +436,7 @@ function dischargeRepaints(): void {
  * persists until registration discharges it.
  */
 function awaitGrammarRegistration(editor: Editor): void {
-	for (const owed of repaintOwed) {
-		if (!liveEditor(owed)) repaintOwed.delete(owed);
-	}
+	pruneRepaintOwed();
 	repaintOwed.add(editor);
 }
 
@@ -584,8 +608,8 @@ export function buildLanguageMenu(opts: {
 	onTabOut?: () => void;
 }): LanguageMenu {
 	const el = document.createElement('div');
-	el.className = 'ed-panel ed-panel--menu code-lang-menu';
-	if (opts.ownerId) el.setAttribute('data-ed-editor-owner', opts.ownerId);
+	el.className = `ed-panel ed-panel--menu ${CODE_LANG_MENU_CLASS}`;
+	if (opts.ownerId) el.setAttribute(EDITOR_OWNER_ATTR, opts.ownerId);
 	// No role on the outer panel: the listbox role lives on `listEl`, the
 	// scroll container, so the panel stays a plain container.
 	// Per-instance dark theme: the menu mounts on body (or shadow root),
@@ -843,7 +867,7 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		ed.view.focus();
 	}
 	function buildMenu() {
-		const owner = trigger?.closest('.tiptap')?.getAttribute('data-ed-editor-owner') ?? '';
+		const owner = trigger?.closest('.tiptap')?.getAttribute(EDITOR_OWNER_ATTR) ?? '';
 		const m = buildLanguageMenu({
 			currentLanguage: (node.attrs.language as string | null) ?? null,
 			trigger,

@@ -52,6 +52,7 @@ export function clampLeft(left: number, width: number, viewportWidth: number): n
  * See docs/details/editor-placement.md §One question, one answer.
  */
 export function rectMidX(rect: { left: number; width?: number; right?: number }): number {
+	if (!Number.isFinite(rect.left)) return 0;
 	if (Number.isFinite(rect.width)) return rect.left + (rect.width as number) / 2;
 	// The edge pair, with `right` absent meaning the rect has only a left edge —
 	// which is the degenerate case, and its midpoint is that edge. Falling back to
@@ -61,8 +62,24 @@ export function rectMidX(rect: { left: number; width?: number; right?: number })
 	return Number.isFinite(right) ? (rect.left + (right as number)) / 2 : rect.left;
 }
 
-/** The vertical midpoint of a range's two edges — see {@link rectMidX}. */
+/**
+ * The vertical midpoint of a range's two edges — see {@link rectMidX}.
+ *
+ * **The finite guard is load-bearing, and it is the same one every other
+ * geometry helper here carries.** `clampLeft`, `clampCenter`,
+ * `attachBelowOrFlipAbove`, `flipAboveBelow` and `bubbleFlipFor` all funnel
+ * through `allFinite`, because the module's promise is that it cannot produce
+ * a `NaNpx` coordinate. This one did not: a non-finite edge produced `NaN`,
+ * which is exactly the outcome the promise forbids — and `NaN` compares false
+ * against every bound, so it also defeated the clamps downstream.
+ *
+ * A non-finite edge answers with the OTHER edge, which is the degenerate case
+ * the pair describes: a rect with only a top edge has its midpoint at that
+ * edge.
+ */
 export function rectMidY(top: number, bottom: number): number {
+	if (!Number.isFinite(top)) return Number.isFinite(bottom) ? bottom : 0;
+	if (!Number.isFinite(bottom)) return top;
 	return top + (bottom - top) / 2;
 }
 

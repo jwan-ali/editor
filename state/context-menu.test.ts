@@ -1098,6 +1098,31 @@ describe('context-menu state', () => {
 		expect(s.linkHref).toBe('');
 	});
 
+	it('clears linkHref for a TEXT target opened through openContextMenu', () => {
+		// The THIRD text-opening path. `refreshContextMenu` clears the mirror for
+		// a text target (pinned by the test below), and `openContextMenu` cleared
+		// it for `image` — but its own signature accepts `'text'` and had no arm
+		// for it, so the exported `openMenu` seam could open a text bubble
+		// carrying the previous link's URL. `ContextBubble`'s `liveHref` is
+		// `linkHref || contextMenu.href`, so the text bubble's Open/Copy gate
+		// evaluated a link the text does not have.
+		//
+		// THE MUTATION: dropping the `else` arm of the `linkHref` write in
+		// `openContextMenu` fails this.
+		const s = makeState();
+		const a = document.createElement('a');
+		a.getAttribute = (name: string) => (name === 'href' ? 'https://old.example' : null);
+		document.body.appendChild(a);
+		s.openContextMenu('link', a);
+		expect(s.linkHref).toBe('https://old.example');
+
+		const text = document.createElement('span');
+		document.body.appendChild(text);
+		s.openContextMenu('text', text);
+		expect(s.linkHref, 'a text bubble carries no link URL').toBe('');
+		document.body.replaceChildren();
+	});
+
 	it('clears linkHref for a TEXT target too, not just an image one', () => {
 		// The image half of this was fixed; the text and table halves were not.
 		// `linkHref` is deliberately NOT reset by the `setMenu` funnel (the

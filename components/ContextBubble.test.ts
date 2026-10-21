@@ -331,6 +331,42 @@ describe('ContextBubble table section', () => {
 	it('Escape on the LAST action-row control closes only the form', () =>
 		escapeClosesOnlyTheForm('last action-row control'));
 
+	it('Escape on the DISABLED open-link proxy closes only the form', async () => {
+		// The DISABLED state of the same control, and the case the enabled-state
+		// fence above cannot reach: it filters `.filter((b) => !b.disabled)`, so it
+		// only ever drives a real button.
+		//
+		// With an empty URL the "Open link" button is `disabled`, so the button
+		// dispatches NO keydown at all — the focusable element is `TipWrap`'s
+		// proxy span (`span.ed-tbc[tabindex="0"][role="button"]`), and the
+		// handler bound to the disabled button never ran. Escape therefore
+		// reached the bubble's own keydown and closed the WHOLE selection
+		// bubble — the exact outcome `LinkForm`'s `onkeydown={onEscape}` comment
+		// calls load-bearing.
+		//
+		// THE MUTATION: binding the handler to the inner button instead of the
+		// `TipWrap` wrapper fails this.
+		const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
+		try {
+			// An EMPTY url, so the open-link control is unavailable.
+			await bubble.openLinkForm('', 'replace');
+			await tick();
+			const proxy = [
+				...document.body.querySelectorAll<HTMLElement>('.ed-bubble .ed-tbc[role="button"]')
+			].find((p) => p.getAttribute('aria-label') === 'Open link');
+			expect(proxy, 'the disabled open-link proxy is on screen').toBeTruthy();
+			proxy!.focus();
+			proxy!.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+			);
+			await tick();
+			expect(bubble.contextLinkOpen, 'the form closed').toBe(false);
+			expect(bubble.contextMenu, 'the bubble survived').not.toBeNull();
+		} finally {
+			await unmount(instance);
+		}
+	});
+
 	it('re-clamps the bubble when the viewport resizes while it is open', async () => {
 		// jsdom has no layout (rect = 0), so stub a 600px bubble surface to
 		// exercise the clamp path instead of the unmeasured fallback. The

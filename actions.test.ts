@@ -81,6 +81,24 @@ describe('withEditor', () => {
 		expect(withEditor(editor, () => false)).toBe(false);
 	});
 
+	it('contains a throwing command and answers "it did not happen"', () => {
+		// A tiptap command can throw when the editor was destroyed between the
+		// liveness check and the call. Uncaught, that escapes the DOM click
+		// handler: the menu closes, the command silently does nothing, and the
+		// only trace is a console error.
+		//
+		// `false` is the answer — the SAME one a dead editor gives, so every
+		// caller already handles it.
+		//
+		// THE MUTATION: dropping the `try`/`catch` fails this.
+		const { editor } = stubEditor();
+		expect(
+			withEditor(editor, () => {
+				throw new Error('command blew up');
+			})
+		).toBe(false);
+	});
+
 	it('propagates a value type, not just the value (compile-time contract)', () => {
 		// `withEditor` must NOT be TWO overloads — `(fn) => void` → `boolean`
 		// first, generic `(fn) => T` → `T | boolean` second. TypeScript picks the

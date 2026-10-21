@@ -150,6 +150,15 @@ export function createPanelState(opts: {
 	let openMenu = $state<MenuId | null>(null);
 	let openTriggerEl = $state<HTMLElement | null>(null);
 	let openPanelEl = $state<HTMLDivElement | null>(null);
+	/** The live `ResizeObserver` release, owned by the STORE as well as by the
+	 * action. `null` when there is no observer installed.
+	 *
+	 * The action's `destroy` releases it when the ELEMENT unmounts; the store's
+	 * `destroy()` releases it when the STORE is destroyed. On the `internals`
+	 * seam a host owns the panel state directly, so it can destroy the store
+	 * while the element is still mounted — and then the observer (and the
+	 * closure it holds) would outlive the store. */
+	let observerRelease: (() => void) | null = null;
 
 	// Teardown latch, the shared `createLatch` — every store in this family has
 	// one. Without it, `destroy()` cleared the registries but left `setSlot` /
@@ -330,9 +339,20 @@ export function createPanelState(opts: {
 		const release = observeSize(el, (observed) => {
 			if (openPanelEl === observed) positionPanel(observed);
 		});
+		// …and the release is ALSO owned by the STORE, not only by the action.
+		// The action's `destroy` runs when the ELEMENT unmounts; the store's
+		// `destroy()` runs when the STORE is destroyed, and on the `internals`
+		// seam a host owns the panel state directly — so it can destroy the store
+		// while the element is still mounted, and then the observer (and the
+		// closure it holds) outlives the store.
+		//
+		// One release, two owners, and it must be idempotent: `observeSize`'s
+		// release already is.
+		observerRelease = release;
 		return {
 			destroy: () => {
 				release();
+				if (observerRelease === release) observerRelease = null;
 				if (openPanelEl === el) openPanelEl = null;
 			}
 		};
@@ -503,6 +523,12 @@ export function createPanelState(opts: {
 			openHooks.length = 0;
 			closeHooks.length = 0;
 			triggerEls.clear();
+			// The observer the store installed. The action's `destroy` releases it
+			// when the element unmounts, but the store can be destroyed while the
+			// element is still mounted — and `observeSize`'s release is
+			// idempotent, so the two owners can both call it.
+			observerRelease?.();
+			observerRelease = null;
 			// Last, so the `closeMenu()` above still dispatches.
 			latch.close();
 		}

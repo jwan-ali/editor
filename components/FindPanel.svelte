@@ -109,19 +109,35 @@
 	}
 </script>
 
-{#snippet findToggle(
-	Icon: Component,
-	label: string,
-	active: boolean,
-	disabled: boolean,
-	action: () => void,
+<!--
+	ONE NAMED OBJECT, for the same reason `Toolbar.svelte`'s `toolButton` took
+	one: `active` and `disabled` are BOTH booleans sitting next to each other,
+	so a positional call site can swap them — and the failure is a toggle that
+	renders as `aria-pressed="false"` AND `disabled`, which nothing catches.
+
+	The object does not make the mistake impossible, but it makes the INTENT
+	legible at the call site.
+-->
+{#snippet findToggle({
+	Icon,
+	label,
+	active,
+	disabled,
+	action,
+	reason
+}: {
+	Icon: Component;
+	label: string;
+	active: boolean;
+	disabled: boolean;
+	action: () => void;
 	// The REASON a control is unavailable rides in the tip (which TipWrap
 	// exposes via `aria-describedby`), never in the accessible name — naming a
 	// button "Whole word (unavailable with regex)" breaks voice control ("click
 	// Whole word" no longer matches) and announces a label with no visible
 	// counterpart. Same split `ContextBubble` and `LinkForm` already use.
-	reason?: string
-)}
+	reason?: string;
+})}
 	<!-- The shared wrapper — see `IconToggle`, which is where the proxy, the
 	     `pressed` mirror and the reason-in-the-tip rule live. -->
 	<IconToggle
@@ -196,20 +212,28 @@
 				onkeydown={(e) => findInputKeys(e, false)}
 			/>
 			<span class="ed-row ed-findopts">
-				{@render findToggle(CaseSensitive, 'Match case', find.findCaseSensitive, false, () =>
-					find.toggleFindOption('case')
-				)}
-				{@render findToggle(
-					WholeWord,
-					'Whole word',
-					find.findWholeWord,
-					find.findRegex,
-					() => find.toggleFindOption('word'),
-					find.findRegex ? 'Whole word (unavailable with regex)' : undefined
-				)}
-				{@render findToggle(Regex, 'Use regular expression', find.findRegex, false, () =>
-					find.toggleFindOption('regex')
-				)}
+				{@render findToggle({
+					Icon: CaseSensitive,
+					label: 'Match case',
+					active: find.findCaseSensitive,
+					disabled: false,
+					action: () => find.toggleFindOption('case')
+				})}
+				{@render findToggle({
+					Icon: WholeWord,
+					label: 'Whole word',
+					active: find.findWholeWord,
+					disabled: find.findRegex,
+					action: () => find.toggleFindOption('word'),
+					reason: find.findRegex ? 'Whole word (unavailable with regex)' : undefined
+				})}
+				{@render findToggle({
+					Icon: Regex,
+					label: 'Use regular expression',
+					active: find.findRegex,
+					disabled: false,
+					action: () => find.toggleFindOption('regex')
+				})}
 			</span>
 		</div>
 		<!-- One always-present live region (the TableGrid label's pattern):

@@ -19,11 +19,20 @@
 	import TooltipOverlay from './components/TooltipOverlay.svelte';
 	import PanelSwitch from './components/PanelSwitch.svelte';
 	import LiveRegion from './components/LiveRegion.svelte';
-	// `tokens.css` reaches this component through the `editor.css` barrel
-	// (first, so a module can never win a cascade against a token it reads).
-	// `SlashCommandList.svelte` imports it directly instead, because the
-	// body-portalled popup must not pull in the chrome — this component is not
-	// that case.
+	// `tokens.css` is imported HERE, as a JS-side import, and BEFORE the
+	// barrel — so a module can never win a cascade against a token it reads.
+	//
+	// **Not from inside `editor.css`.** A CSS-native `@import` is INLINED by
+	// the CSS pipeline, while `SlashCommandList.svelte`'s `import './tokens.css'`
+	// is a JS-side import — and the two cannot be deduplicated, so the built
+	// client carried the whole token block TWICE: once in the editor's CSS chunk
+	// and once in the slash chunk's, and the slash chunk's copy landed AFTER
+	// chrome/prose/floating in the document — which breaks the "tokens first"
+	// order `editor.css` exists to establish, and ships ~6.5 kB for nothing.
+	//
+	// Two JS-side imports of the SAME file DO deduplicate, so the token block is
+	// emitted once and stays first.
+	import './tokens.css';
 	import './editor.css';
 	import type { HostProps } from './types';
 
@@ -432,6 +441,13 @@
 					fireAndForget(uploadState.uploadAndInsertFiles(files));
 				},
 				uploadImage: (file, signal, onProgress) => doUpload(file, signal, onProgress),
+				// The slash palette's progress sink. The palette's transport
+				// READS its progress argument to choose its transport, so a
+				// palette handed none ran the `fetch` arm while every other
+				// upload surface ran the XHR one. The palette cannot reach this
+				// store from inside the tiptap extension, so the channel comes
+				// over the editor deps.
+				uploadProgress: (p) => uploadState.reportProgress(p),
 				isAlive: () => !cancelled && epoch === mountEpoch,
 				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
 				onReady: (fns) => {

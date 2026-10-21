@@ -13,9 +13,12 @@ export const REVOKE_OBJECT_URL_MS = 1000;
  * `filename.ts`'s `stripOwnExtension` — the same one the `.docx` endpoint uses —
  * so `notes.md` does not become `notes.md.md` from one route and
  * `Report.docx.docx` from the other. `.txt` is intentionally NOT stripped (a
- * `.txt` title is not a markdown stem — `notes.txt` downloads as `notes-txt.md`
- * via the stem sanitizer). Nullish titles become `'untitled'` (same as
- * `safeFilenameBase` — a route handing `undefined` must not throw).
+ * `.txt` title is not a markdown stem), so `notes.txt` downloads as
+ * `notes.txt.md`: the stem sanitizer replaces control characters, bidi
+ * controls, `[\\/:*?"<>|]`, whitespace runs and `-` runs — and a `.` is in
+ * none of those classes, so it survives verbatim. Nullish titles become
+ * `'untitled'` (same as `safeFilenameBase` — a route handing `undefined` must
+ * not throw).
  */
 export function markdownFilename(title: string | null | undefined): string {
 	return `${safeFilenameBase(stripOwnExtension((title ?? '').trim()))}.md`;

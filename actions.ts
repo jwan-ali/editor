@@ -33,6 +33,23 @@ export type WithEditor = <T>(fn: (editor: Editor) => T) => T | boolean;
  * value (`false` when no editor was ready). Reads can go through one prop
  * instead of threading `getEditor` alongside.
  *
+ * **A throw is contained here.** `fn` is a tiptap command (or a chain
+ * `.run()`), and a command can throw when the editor was destroyed between
+ * the liveness check and the call — a teardown race. Uncaught, that escapes
+ * the DOM click handler: the menu closes, the command silently does nothing,
+ * and the only trace is a console error with no report.
+ *
+ * `false` is the honest answer — "it did not happen" — and it is the SAME
+ * answer a dead editor gives, so every caller already handles it. That is why
+ * the guard belongs here and not at each call site: the toolbar, the menu
+ * panel, the link form and the image form all dispatch through this one
+ * function, and the context-action path has its own ladder because it has to
+ * settle a PROMISE as well.
+ *
+ * `reportDegradation` is DEV-only: this is a hot path (every toolbar press
+ * dispatches through it), and a fault there is a fault per press — a
+ * production log would be noise that buries the first occurrence.
+ *
  * ONE signature, deliberately — two overloads do not work here: a
  * value-returning callback is assignable to a `void`-returning parameter type,
  * so TypeScript picks the void overload first and the value form is
@@ -43,8 +60,13 @@ export function withEditor<T>(
 ): T | boolean {
 	const live = liveEditor(editor);
 	if (!live) return false;
-	const result = fn(live);
-	return result === undefined ? true : result;
+	try {
+		const result = fn(live);
+		return result === undefined ? true : result;
+	} catch (error) {
+		reportDegradation('editor command failed.', error);
+		return false;
+	}
 }
 
 /** Anchor + flags for {@link runContextAction}. `el`/`href`/`src` come from

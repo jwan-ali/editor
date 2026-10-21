@@ -468,8 +468,27 @@ export function createContextMenuState(opts: {
 	 * here, so the pair always moves together — a future field added to the mirror
 	 * is added to the verb and to nothing else.
 	 */
-	function closeSubordinateForms(): void {
+	/**
+	 * The link form's two flags, closed.
+	 *
+	 * ONE writer for the pair, because the pair is one thing:
+	 * `contextLinkOpen` says the form is showing and `contextLinkHasLink` says
+	 * what it is editing. Two places closed it — `closeSubordinateForms` and
+	 * the panel's close hook — and the hook wrote the fields directly, against
+	 * a store whose latch may already be closed (`shell.destroy()` runs
+	 * `bubble.destroy()` before `panel.destroy()`, so the hook fires against a
+	 * destroyed store).
+	 *
+	 * `linkHref` is deliberately NOT touched: the toolbar form owns that
+	 * mirror, and the bubble closing says nothing about it.
+	 */
+	function closeLinkForm(): void {
 		contextLinkOpen = false;
+		contextLinkHasLink = false;
+	}
+
+	function closeSubordinateForms(): void {
+		closeLinkForm();
 		contextImageAltOpen = false;
 		adoptLinkMirror('', false);
 	}
@@ -543,6 +562,15 @@ export function createContextMenuState(opts: {
 		// this write covers that gap: a re-seed of a field the funnel does not
 		// reliably reach, rather than a second spelling of a clear it does.
 		else if (type === 'image') linkHref = '';
+		// …and a TEXT bubble is the third path, which had no arm at all. A text
+		// bubble carries no link, so `linkHref` has nothing to preserve — and
+		// leaving the previous link's URL in it made the text bubble's Open/Copy
+		// gate and its preview card evaluate a link the text does not have. The
+		// shipped callers pass `'link' | 'image'` (see `resolveBubbleTarget`),
+		// so this arm is reached through the exported `openMenu` seam — but the
+		// signature accepts `'text'`, and a rewire host that passes it must not
+		// get a stale URL in the gate.
+		else linkHref = '';
 	}
 
 	/** The selection's on-screen box plus the range it came from, or `null`
@@ -1149,10 +1177,21 @@ export function createContextMenuState(opts: {
 	 * (panel hook) — and the preview card's Edit. Never in view mode.
 	 *
 	 * Seed modes: `replace` starts the form fresh at `seedHref` + the
-	 * selection's text (bubble actions act on the target under the bubble);
-	 * `accumulate` keeps drafts already typed into the form, falling back to the
-	 * selection's own href/text (the toolbar form and the preview card's
-	 * Edit survive re-opens that way).
+	 * selection's text; `accumulate` keeps drafts already typed into the form,
+	 * falling back to the selection's own href/text.
+	 *
+	 * **Which path uses which, and why.** `replace` is the ADD-LINK path
+	 * (`bubbleLink`, over a text selection): there is nothing to accumulate,
+	 * because the selection is not a link yet. `accumulate` is the EDIT path
+	 * (`editLink`, the hovered-link card's Edit, and the preview card's Edit)
+	 * and the toolbar path: the draft belongs to a link, so re-opening the form
+	 * on the SAME anchor keeps it (`sameLinkDraftTarget`) and re-opening it on a
+	 * DIFFERENT one does not.
+	 *
+	 * (An earlier version of this docstring claimed `replace` was "bubble
+	 * actions start fresh" — which is true of `bubbleLink` and false of
+	 * `editLink`, the other bubble action. The mode is chosen by what the
+	 * action DOES, not by which surface issued it.)
 	 *
 	 * **Resolves `true` only if THIS open won and the form is live.** The
 	 * supersede check is inside rather than left to a caller reading
@@ -1317,8 +1356,9 @@ export function createContextMenuState(opts: {
 			// when focus didn't move to a host control meanwhile (outside
 			// press) — see deferDocumentRefocus.
 			if (id !== 'link') return;
-			contextLinkOpen = false;
-			contextLinkHasLink = false;
+			// The verb that owns the PAIR — the same one `closeSubordinateForms`
+			// uses, so the flag pair has one writer.
+			closeLinkForm();
 			refocusIfSlotFree({
 				getEditor: opts.getEditor,
 				getOccupied: opts.getOpenMenu
@@ -1343,6 +1383,9 @@ export function createContextMenuState(opts: {
 			return caretTick.tick;
 		},
 		bumpCaretTick() {
+			// Latch-guarded like every other exported writer: `caretTick.destroy()`
+			// resets the counter, and a bump after teardown re-armed it.
+			if (!latch.guard()) return;
 			caretTick.bump();
 		},
 		announce,

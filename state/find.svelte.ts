@@ -1006,6 +1006,13 @@ export function createFindState(opts: {
 	// the epoch ticket (which is what makes a close → reopen race safe) from
 	// growing a second spelling here.
 	function open(triggerEl?: HTMLElement | null) {
+		// Latch-guarded like every other exported entry point: after `destroy()`
+		// this must refuse, or a host that tears the find store down and then
+		// hits Ctrl+F opens a LIVE find bar whose store is dead — Enter and
+		// Replace are guarded no-ops — and it displaces whatever palette was
+		// open. The latch is what makes that window impossible; `afterOpened`'s
+		// epoch only invalidates the continuation.
+		if (!latch.guard()) return;
 		const panel = getPanel();
 		// Fire-and-forget for the same reason its own hook is: the focus lands
 		// after `tick()`, and a torn-down tick must not reject unhandled.
@@ -1019,6 +1026,10 @@ export function createFindState(opts: {
 	// Programmatic close (✕ button, Escape inside the inputs). No-op unless
 	// find owns the slot; panel.closeMenu fires the hook that cleans up.
 	function close() {
+		// The latch guard, for the same reason `open()` has one: `close()`
+		// writes through to the PANEL store, so an unguarded call after
+		// teardown closes a menu the dead find store no longer owns.
+		if (!latch.guard()) return;
 		const panel = getPanel();
 		if (!panel) {
 			afterClosed();

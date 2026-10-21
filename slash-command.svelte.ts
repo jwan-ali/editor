@@ -42,7 +42,11 @@ import { editorMount, lastResortMount, syncPortalTheme } from './menu-dom';
 import { liveEditor } from './panel-focus';
 import { isRovingNavKey, wrapIndex } from './roving';
 import { SLASH_POPUP_Z_INDEX } from './placement';
-import { getSlashErrorHandler, getSlashUploadHandler } from './slash-handlers';
+import {
+	getSlashErrorHandler,
+	getSlashProgressHandler,
+	getSlashUploadHandler
+} from './slash-handlers';
 
 import { focusedChain } from './menu-dom';
 import {
@@ -65,9 +69,18 @@ import {
 // per-editor handler (Editor.svelte's doUpload). Without one the portable
 // default is "not configured" — same path as Editor.svelte's doUpload when
 // no uploadUrl/uploadImage is supplied, instead of posting to a WebLARS path.
+//
+// The progress channel is the palette's HALF of the upload contract: the
+// transport reads its third argument to CHOOSE its transport (XHR with real
+// progress, or `fetch` without), so a palette that omitted it ran a
+// DIFFERENT transport from the paste/drop path — different cancel and timeout
+// semantics on one surface only. The sink is the component-owned upload
+// state, which the extension cannot reach, so it arrives through the
+// per-editor registry (see `setSlashProgressHandler`).
 async function uploadViaHost(editor: Editor, file: File, signal?: AbortSignal): Promise<void> {
 	const upload =
 		getSlashUploadHandler(editor) ?? (async () => ({ error: UPLOAD_NOT_CONFIGURED_MESSAGE }));
+	const report = getSlashProgressHandler(editor);
 	await uploadAndInsertImage(
 		editor,
 		file,
@@ -78,7 +91,8 @@ async function uploadViaHost(editor: Editor, file: File, signal?: AbortSignal): 
 			if (onError) onError(message);
 			else console.error(message);
 		},
-		signal
+		signal,
+		report
 	);
 }
 

@@ -328,6 +328,13 @@ export function createHoverTracker(opts: {
 		hoverTimer.destroy();
 		closeGraceTimer.destroy();
 		graceProbe.destroy();
+		// The anchor element, released. It OUTLIVES the timer on purpose (see
+		// the declaration), but it must not outlive the TRACKER: the anchor is a
+		// DOM node in the editor, and the context-menu store owns this tracker —
+		// so a retained anchor keeps that node — and its subtree — alive for the
+		// host's lifetime. The sibling stores release their `bind:this` nodes on
+		// teardown for exactly this reason.
+		hoverTargetEl = null;
 	}
 
 	return { onWindowPointerMove, clearTimers, destroy };

@@ -7,6 +7,13 @@
 	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
 	// tokens.css only: all styling here is scoped; the editor's shared
 	// chrome (editor.css) is imported by Editor.svelte, not this popup.
+	//
+	// A JS-side import, deliberately: `editor.css` used to reach the tokens
+	// through a CSS-native `@import`, and the CSS pipeline INLINES that — so
+	// the two could not be deduplicated and the built client carried the whole
+	// token block twice, with this chunk's copy landing after chrome/prose/
+	// floating. Two JS-side imports of the same file do deduplicate, so the
+	// token block is emitted once and stays first.
 	import './tokens.css';
 
 	let { state }: { state: SlashCommandPopupState } = $props();

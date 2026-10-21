@@ -1009,28 +1009,132 @@ describe('headerPressedState', () => {
 	});
 
 	/**
-	 * The hoisted `occupied` sets must equal the per-row replay, everywhere.
+	 * The occupied-column walk, against a HAND-COMPUTED truth table.
 	 *
-	 * `headerPressedState`'s spanned branch calls `cellAtLogicalColumn` once per
-	 * row, and the 3-arg form of that helper rebuilds its `occupied` set from
-	 * scratch — replaying every row above — so the branch is O(rows² × cells) on
-	 * a table WITH merged cells, per keystroke.
+	 * This used to be an equivalence test: the batched walk against the
+	 * per-row replay. That fence was checking two implementations against each
+	 * other, and the two DISAGREED — the replay advanced its cursor against the
+	 * TARGET row's occupied set rather than the current row's, so a row whose
+	 * predecessor's rowspan shifted it sideways resolved to the wrong grid
+	 * column. The layouts below are the ones that produce that shape; none of
+	 * them is in the old fixture set, which is why the fence stayed green.
 	 *
-	 * The optimisation replaces a replay with an incremental walk, which is only
-	 * safe if the two agree on every layout — and "it looks equivalent" is not a
-	 * claim a test file can hold. So this walks real span tables through BOTH and
-	 * asserts the same cell comes back for every row and every logical column.
+	 * A fence against a second implementation is only worth anything while the
+	 * second implementation exists. There is now ONE walk, so the fence has to
+	 * be against something the walk cannot derive: the truth table, written
+	 * out by hand from the HTML table layout rules.
 	 *
-	 * THE MUTATION: changing the expiry test in `occupiedColumnsByRow` (or
-	 * advancing the cursor against the growing set rather than the row's own)
-	 * makes the deep table's row 3+ answers differ. See
-	 * docs/details/editor-tables.md §`occupiedColumnsByRow` is the incremental
-	 * form of the same answer.
+	 * THE MUTATION: advancing the cursor against the growing set rather than
+	 * the row's own (the old replay's bug) makes the staircase row 3 answer
+	 * `{0}` instead of `{1}`.
 	 */
-	it('the hoisted occupied sets agree with the per-row replay on every layout', () => {
-		// A ladder of the shapes that make the two walks diverge: a leading
-		// rowspan, a trailing one (whose last row is therefore fully covered),
-		// a colspan, and both together.
+	it('the occupied-column walk matches the hand-computed truth table', () => {
+		// The staircase: row 1's cell is pushed sideways by row 0's rowspan,
+		// and ITS OWN rowspan reaches row 2. A per-row replay that tracks only
+		// the target row's occupancy places row 1's cell at column 0 and
+		// answers `{0}` for row 2 — the browser puts it at column 1.
+		const staircase = document.createElement('table');
+		const s1 = staircase.insertRow();
+		s1.insertCell().rowSpan = 2;
+		const s2 = staircase.insertRow();
+		s2.insertCell().rowSpan = 2;
+		staircase.insertRow().insertCell();
+
+		// A leading rowspan that shifts the whole grid right by one.
+		const leading = document.createElement('table');
+		const l1 = leading.insertRow();
+		l1.insertCell().rowSpan = 2;
+		l1.insertCell();
+		l1.insertCell();
+		leading.insertRow().insertCell();
+		leading.insertRow().insertCell();
+
+		// A rowspan reaching the LAST row, so the expiry has to fire.
+		const trailing = document.createElement('table');
+		const t1 = trailing.insertRow();
+		t1.insertCell().rowSpan = 3;
+		t1.insertCell();
+		trailing.insertRow().insertCell();
+		trailing.insertRow().insertCell();
+
+		// A colspan changes the cursor arithmetic, not just the set.
+		const wide = document.createElement('table');
+		const w1 = wide.insertRow();
+		const wideCell = w1.insertCell();
+		wideCell.colSpan = 2;
+		w1.insertCell();
+		const w2 = wide.insertRow();
+		w2.insertCell().rowSpan = 2;
+		w2.insertCell();
+		wide.insertRow().insertCell();
+
+		// Hand-computed: every row's set of logical columns claimed by a
+		// rowspan reaching into it.
+		const cases: { table: HTMLTableElement; expected: number[][] }[] = [
+			{
+				table: staircase,
+				// row 1: A(rowspan 2) claims col 0.
+				// row 2: A still claims col 0; B is pushed to col 1 and its
+				//         rowspan 2 claims col 1 in row 2.
+				// row 3: only B's rowspan reaches here, claiming col 1.
+				expected: [[], [0], [1]]
+			},
+			{
+				table: leading,
+				// row 1: A(rowspan 2) claims col 0.
+				// row 2: A's rowspan still covers it → col 0.
+				// row 3: A's rowspan has expired → nothing claimed.
+				expected: [[], [0], []]
+			},
+			{
+				table: trailing,
+				// row 1: A(rowspan 3) claims col 0.
+				// row 2: A's rowspan still covers it → col 0.
+				// row 3: A's rowspan still covers it → col 0.
+				expected: [[], [0], [0]]
+			},
+			{
+				table: wide,
+				// row 1: the colspan-2 cell claims nothing (rowspan 1).
+				// row 2: C(rowspan 2) claims col 0 — it is the first cell of
+				//         row 2, so the cursor has not moved past anything.
+				// row 3: C's rowspan still covers it → col 0.
+				expected: [[], [], [0]]
+			}
+		];
+
+		for (const { table, expected } of cases) {
+			const actual = occupiedColumnsByRow(table).map((set) => [...set].sort((a, b) => a - b));
+			expect(actual, table.outerHTML).toEqual(expected);
+		}
+	});
+
+	it('the staircase resolves the cell that a per-row replay could not find', () => {
+		// The user-visible consequence, not the set: the cell in the third row
+		// sits in logical column 1, and the walk has to say so — the old replay
+		// said column 2, which put the COLUMN HANDLE on the wrong column and
+		// made every band command on that row decline.
+		const table = document.createElement('table');
+		const first = table.insertRow();
+		first.insertCell().rowSpan = 2;
+		const second = table.insertRow();
+		second.insertCell().rowSpan = 2;
+		const third = table.insertRow();
+		const target = third.insertCell();
+		document.body.appendChild(table);
+
+		const rows = table.rows;
+		expect(cellAtLogicalColumn(rows[2], 1, 2)).toBe(target);
+		expect(cellAtLogicalColumn(rows[2], 2, 2)).toBeNull();
+		expect(cellAtLogicalColumn(rows[1], 2, 1)).toBe(rows[1].cells[0]);
+		table.remove();
+	});
+
+	it('the hoisted occupied sets agree with the per-row read on every layout', () => {
+		// The hoisted sets and the single-row read are now ONE implementation, so
+		// this cannot fail on a disagreement between them — it CAN fail on the
+		// single-row read returning a set the hoisted walk does not have, which
+		// is the shape a caller that mixes the two would hit.
 		const layouts: (() => HTMLTableElement)[] = [
 			() => makeTable(3, 3),
 			() => {

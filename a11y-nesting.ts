@@ -56,8 +56,15 @@ export function a11yNestingOffenders(root: ParentNode): string[] {
 				// for distrusting the next one (§12). So: absent role, or
 				// explicitly generic.
 				if (inner && inner !== 'generic') continue;
-				const cls = widget.className ? '.' + widget.className.split(' ')[0] : '';
-				out.push(`${role} → ${inner ?? 'generic'} → ${widget.tagName.toLowerCase()}${cls}`);
+				// `className` is a STRING on an HTML element and an
+				// `SVGAnimatedString` on an SVG one — and `WIDGET_SELECTOR`
+				// matches `[role="button"]` and friends, all of which are legal
+				// on an `<svg>`. So the class is read through `getAttribute`,
+				// which is the one accessor that answers the same for both.
+				const cls = widget.getAttribute('class')?.split(' ')[0];
+				out.push(
+					`${role} → ${inner ?? 'generic'} → ${widget.tagName.toLowerCase()}${cls ? '.' + cls : ''}`
+				);
 				break; // one report per widget names the defect once
 			}
 		}

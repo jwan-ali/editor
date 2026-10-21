@@ -79,61 +79,37 @@ function asTableCell(dom: unknown): HTMLTableCellElement | null {
 	return name === 'TD' || name === 'TH' ? (dom as HTMLTableCellElement) : null;
 }
 
-/** Logical columns already claimed by `rowSpan` cells in rows BEFORE `row`.
- *
- * `rowIndex` is a parameter, not something to look up: both callers already
- * have it, and deriving it here meant an `[...table.rows]` spread plus an
- * `indexOf` on every call.
- *
- * `table` is the CALLER's table, not `row.closest('table')` — a re-derived
- * table is a second, independent answer to "which table are we resolving
- * columns against", and nothing forced the two to agree.
- */
-function occupiedColumnsBeforeRow(
-	table: HTMLTableElement | null,
-	row: HTMLTableRowElement,
-	rowIndex: number
-): Set<number> {
-	const occupied = new Set<number>();
-	if (rowIndex < 0) return occupied;
-	const rows = table?.rows;
-	if (!rows) return occupied;
-	for (let index = 0; index < rowIndex; index++) {
-		let column = 0;
-		for (const cell of rows[index].cells) {
-			while (occupied.has(column)) column++;
-			const rowSpan = cell.rowSpan || 1;
-			if (rowSpan > rowIndex - index) {
-				for (let offset = 0; offset < (cell.colSpan || 1); offset++) {
-					occupied.add(column + offset);
-				}
-			}
-			column += cell.colSpan || 1;
-		}
-	}
-	return occupied;
-}
-
 /**
  * EVERY row's occupied-column set, in one walk.
  *
- * `occupiedColumnsBeforeRow` is correct but answers from scratch: each call
- * replays every row above the one asked about, so calling it per row is
- * O(rows² × cells). This carries each contributing row as a
- * `{ columns, lastRow }` pair and expires the ones whose `lastRow` has passed,
- * which reproduces the per-row answer exactly in one pass.
+ * **The ONE implementation of this answer.** There used to be a second one —
+ * a per-row replay that walked the rows above the one asked about — and the
+ * two disagreed: the replay advanced its cursor against the TARGET row's
+ * occupied set rather than the current row's, so a row whose predecessor's
+ * rowspan shifted it sideways was placed at the wrong grid column. The
+ * staircase that exposed it is `row0: A(rowspan 2) | row1: B(rowspan 2) |
+ * row2: C`, whose row-2 occupied set is `{1}` (B claims column 1 there) and
+ * not `{0}`. A second spelling of an answer is a shared definition not yet
+ * written, and this one was written twice and drifted.
  *
- * Exported for its equivalence test, not for a host: `table-handles.test.ts`
- * walks real rowspan/colspan tables through both and asserts the same cell
- * comes back. See docs/details/editor-tables.md.
+ * The walk carries each contributing row as a `{ columns, lastRow }` pair and
+ * expires the ones whose `lastRow` has passed. A cell in row `i` with
+ * `rowspan: r` covers rows `i … i + r - 1`, so it reaches row `index` exactly
+ * while `lastRow >= index` — which is the expiry test below.
+ *
+ * `lastRow` bounds the walk to the rows up to and including it, so the
+ * single-row reader does not pay for the whole table.
  */
-export function occupiedColumnsByRow(table: HTMLTableElement | null): Set<number>[] {
+function walkOccupiedColumns(
+	table: HTMLTableElement | null,
+	lastRow = Number.POSITIVE_INFINITY
+): Set<number>[] {
 	if (!table) return [];
 	const rows = table.rows;
 	const out: Set<number>[] = [];
 	// Rows above the current one whose rowspan reaches into it.
 	let pending: { columns: number[]; lastRow: number }[] = [];
-	for (let index = 0; index < rows.length; index++) {
+	for (let index = 0; index < rows.length && index <= lastRow; index++) {
 		pending = pending.filter((entry) => entry.lastRow >= index);
 		const occupied = new Set<number>();
 		for (const entry of pending) for (const column of entry.columns) occupied.add(column);
@@ -154,6 +130,38 @@ export function occupiedColumnsByRow(table: HTMLTableElement | null): Set<number
 	return out;
 }
 
+/**
+ * EVERY row's occupied-column set, in one walk.
+ *
+ * Exported for its truth-table test, not for a host: `table-handles.test.ts`
+ * walks real rowspan/colspan tables through this and asserts the HAND-COMPUTED
+ * occupied set for every row. See docs/details/editor-tables.md.
+ */
+export function occupiedColumnsByRow(table: HTMLTableElement | null): Set<number>[] {
+	return walkOccupiedColumns(table);
+}
+
+/**
+ * Logical columns already claimed by `rowSpan` cells in rows BEFORE `row`.
+ *
+ * A THIN VIEW of {@link walkOccupiedColumns}, not a second walk: it reads the
+ * one implementation's answer for the row asked about. A caller that needs
+ * several rows' sets pays for one walk and threads them (see
+ * `pointerToCellByScan`), because calling this per row was O(rows² × cells).
+ *
+ * `rowIndex` is a parameter, not something to look up: every caller already
+ * has it, and deriving it here meant an `[...table.rows]` spread plus an
+ * `indexOf` on every call.
+ *
+ * `table` is the CALLER's table, not `row.closest('table')` — a re-derived
+ * table is a second, independent answer to "which table are we resolving
+ * columns against", and nothing forced the two to agree.
+ */
+function occupiedColumnsBeforeRow(table: HTMLTableElement | null, rowIndex: number): Set<number> {
+	if (rowIndex < 0) return new Set<number>();
+	return walkOccupiedColumns(table, rowIndex)[rowIndex] ?? new Set<number>();
+}
+
 function logicalColumnIndexWith(
 	occupied: ReadonlySet<number>,
 	row: HTMLTableRowElement,
@@ -168,13 +176,23 @@ function logicalColumnIndexWith(
 	return -1;
 }
 
+/**
+ * The cell's 1-based logical column, resolved against the ONE occupied-column
+ * walk.
+ *
+ * `occupied` is the row's occupied set, threaded in by the caller that already
+ * has it — `pointerToCellByScan` walks every row of a table in one pass and
+ * pays for the sets once, and `cellIndices` asks the same question per cell.
+ * A caller with no set in hand reads it from the walk.
+ */
 function logicalColumnIndex(
 	table: HTMLTableElement | null,
 	row: HTMLTableRowElement,
 	cell: HTMLTableCellElement,
-	rowIndex: number
+	rowIndex: number,
+	occupied?: ReadonlySet<number>
 ): number {
-	return logicalColumnIndexWith(occupiedColumnsBeforeRow(table, row, rowIndex), row, cell);
+	return logicalColumnIndexWith(occupied ?? occupiedColumnsBeforeRow(table, rowIndex), row, cell);
 }
 
 /**
@@ -192,7 +210,8 @@ function cellIndices(
 	row: HTMLTableRowElement,
 	cell: HTMLTableCellElement,
 	rowIndex: number,
-	spanned: boolean
+	spanned: boolean,
+	occupied?: ReadonlySet<number>
 ): { rowIndex: number; colIndex: number } | null {
 	if (rowIndex < 0) return null;
 	if (!spanned) {
@@ -200,7 +219,7 @@ function cellIndices(
 		const col = Array.prototype.indexOf.call(row.cells, cell);
 		return col < 0 ? null : { rowIndex, colIndex: col + 1 };
 	}
-	const colIndex = logicalColumnIndex(tableEl, row, cell, rowIndex);
+	const colIndex = logicalColumnIndex(tableEl, row, cell, rowIndex, occupied);
 	return colIndex < 0 ? null : { rowIndex, colIndex };
 }
 
@@ -218,7 +237,7 @@ export function cellAtLogicalColumn(
 	// nothing forced the two to agree.
 	const table = row.closest('table');
 	const index = rowIndex ?? Array.prototype.indexOf.call(table?.rows ?? [], row);
-	const occupiedColumns = occupied ?? occupiedColumnsBeforeRow(table, row, index);
+	const occupiedColumns = occupied ?? occupiedColumnsBeforeRow(table, index);
 	let currentColumn = 0;
 	for (const cell of row.cells) {
 		while (occupiedColumns.has(currentColumn)) currentColumn++;
@@ -608,12 +627,16 @@ function pointerToCellByScan(
 	// Hoisted out of the row loop, not just the cell loop: `hasSpans` is a
 	// full-table walk of every cell's colspan/rowspan. One call, one answer.
 	const spanned = hasSpans(tableEl);
+	// The occupied sets for EVERY row, read once. Asking per row replayed the
+	// rows above it — O(rows² × cells) on a table with merged cells, on a
+	// pointermove.
+	const occupiedByRow = spanned ? occupiedColumnsByRow(tableEl) : EMPTY_OCCUPIED_ROWS;
 	for (let rowIdx = 0; rowIdx < tableEl.rows.length; rowIdx++) {
 		const tr = tableEl.rows[rowIdx];
 		const r = tr.getBoundingClientRect();
 		if (clientY < r.top || clientY > r.bottom) continue;
 		// Also out of the cell loop — the expensive part of the span math.
-		const occupied = spanned ? occupiedColumnsBeforeRow(tableEl, tr, rowIdx) : EMPTY_OCCUPIED;
+		const occupied = occupiedByRow[rowIdx] ?? EMPTY_OCCUPIED;
 		// The logical column is ACCUMULATED as the loop goes, not asked for per
 		// hit: asking per hit would re-walk `row.cells` from index 0 to find the
 		// cell the loop already has.

@@ -230,6 +230,7 @@
 				tip={canOpen ? openLinkLabel : 'Open link — unavailable until the URL is valid'}
 				disabled={!canOpen}
 				label={openLinkLabel}
+				onkeydown={onEscape}
 			>
 				<!-- `onkeydown={onEscape}` is LOAD-BEARING, for the reason
 				     `FormShell`'s `actions` docstring gives: Escape on a control
@@ -239,13 +240,21 @@
 				     selection bubble and `focusDocument()` reclaimed the caret.
 				     Reachable exactly when the URL is valid — i.e. the user tested
 				     the link and pressed Escape to back out, which is the path the
-				     control exists to serve. -->
+				     control exists to serve.
+
+				     It is bound on the WRAPPER, not on this button, because this
+				     button is DISABLED while the URL is invalid — and a disabled
+				     button dispatches no keydown at all. The wrapper is the
+				     focusable proxy in that state (see `TipWrap`), so it is the
+				     element that actually holds the tab stop and receives the
+				     key. Binding it here alone meant Escape reached the bubble
+				     and closed the WHOLE bubble in exactly the state where the
+				     user could not press Escape on a working control. -->
 				<button
 					type="button"
 					class="ed-btn ed-btn--icon"
 					aria-label={openLinkLabel}
 					disabled={!canOpen}
-					onkeydown={onEscape}
 					onclick={() => openInNewTab(openHref, formMount())}
 				>
 					<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>

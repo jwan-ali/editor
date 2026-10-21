@@ -20,6 +20,7 @@
 		label,
 		pressed,
 		busy,
+		onkeydown,
 		children
 	}: {
 		tip: string | undefined;
@@ -51,6 +52,25 @@
 		 * which is the one thing the default is for.
 		 */
 		busy?: boolean;
+		/**
+		 * Keyboard handler for the WRAPPED control, bound to the wrapper — the
+		 * element that IS the control in each state.
+		 *
+		 * It belongs HERE rather than on the inner control because the two
+		 * states have different controls: the enabled state has a real
+		 * `<button>`, and the disabled state has THIS span as a focusable
+		 * proxy with the button `disabled` and `aria-hidden`. A handler bound
+		 * to the button therefore fires in one state and not the other — and
+		 * the state where it does not fire is the one where the control is
+		 * still a TAB STOP.
+		 *
+		 * That is not hypothetical: the bubble's link form binds Escape to its
+		 * "Open link" button so the key closes the FORM rather than the whole
+		 * selection bubble. With an empty URL that button is disabled, so the
+		 * proxy took the tab stop, the handler never ran, and Escape closed
+		 * the bubble — the exact outcome the handler was there to prevent.
+		 */
+		onkeydown?: (e: KeyboardEvent) => void;
 		children: Snippet;
 	} = $props();
 </script>
@@ -63,24 +83,22 @@
      static markup; these are computed, which is the same reason `svelte-ignore`
      appears beside `matches(':focus-visible')` in `panel-focus.ts`.
 
-     **…except `role`, which is `'none'` when enabled, and that is load-bearing.**
-     A `TipWrap` is on nearly every control in the module, including the ones a
-     `role="toolbar"` owns, and this span is a real box in the accessibility
-     tree (`inline-flex`) — so an enabled control shipped as
-     `toolbar` → `ed-row` → `ed-tbc` → `ed-tbc-inner` → `button`, with two
-     unnamed boxes in the path. Composite-widget navigation (TalkBack/VoiceOver
-     toolbar mode, the JAWS virtual cursor) enumerates a container's OWNED
-     widgets, and a generic box in the path stops that enumeration — the same
-     hole `Swatches.svelte` was fixed for with `role="none"`, and the same hole
-     `ContextBubble`'s action row had.
+     The `onkeydown` needs no warning: this span carries `role="button"` in the
+     disabled state — the very state where the handler matters — so it is an
+     interactive element by the compiler's own reckoning. -->
 
-     `role="none"` rather than an omitted attribute is the point: an element with
-     NO role is `generic`, which is precisely the thing being removed. And it
-     cannot disturb the disabled state, where this span IS the control and takes
-     `role="button"` instead.
-
-     See docs/details/editor-accessibility.md §"`role="none"` exists for the
-     wrapper between a group and its members". -->
+**…except `role`, which is `'none'` when enabled, and that is load-bearing.** A `TipWrap` is on
+nearly every control in the module, including the ones a `role="toolbar"` owns, and this span is a
+real box in the accessibility tree (`inline-flex`) — so an enabled control shipped as `toolbar` →
+`ed-row` → `ed-tbc` → `ed-tbc-inner` → `button`, with two unnamed boxes in the path.
+Composite-widget navigation (TalkBack/VoiceOver toolbar mode, the JAWS virtual cursor) enumerates a
+container's OWNED widgets, and a generic box in the path stops that enumeration — the same hole
+`Swatches.svelte` was fixed for with `role="none"`, and the same hole `ContextBubble`'s action row
+had. `role="none"` rather than an omitted attribute is the point: an element with NO role is
+`generic`, which is precisely the thing being removed. And it cannot disturb the disabled state,
+where this span IS the control and takes `role="button"` instead. See
+docs/details/editor-accessibility.md §"`role="none"` exists for the wrapper between a group and its
+members". -->
 <span
 	class="ed-tbc"
 	data-tip={tip}
@@ -91,6 +109,7 @@
 	aria-label={disabled ? (label ?? tip) : undefined}
 	aria-pressed={disabled ? pressed : undefined}
 	aria-busy={disabled ? busy : undefined}
+	{onkeydown}
 >
 	<!-- The wrapped control is `aria-hidden` in the DISABLED state only, and the
 	     reason is the difference between the tab order and the accessibility

@@ -65,12 +65,19 @@ export function safeFilenameBase(title: string | null | undefined): string {
 /**
  * The extensions this module ITSELF produces, so a title carrying one is not
  * given a second: `notes.md` does not become `notes.md.md`, and a page titled
- * `Report.docx` exports as `Report.docx` whether it goes out as markdown or as
- * a Word document.
+ * `Report.docx` exports as `Report.docx` through the `.docx` route — which is
+ * the one that PRODUCES a `.docx`.
+ *
+ * **The markdown route differs, and it must.** `markdownFilename` strips
+ * `.docx` (the list below is shared) and then appends `.md`, so the same title
+ * is `Report.md` there and `Report.docx` through the Word route. That is the
+ * extension being the format's own, not a second extension being added to a
+ * stem.
  *
  * **One policy, both formats.** `markdownFilename` and `docxContentDisposition`
- * strip the same list, so the same title produces the same basename whichever
- * export it goes out through.
+ * strip the same list, so the same title produces the same BASENAME whichever
+ * export it goes out through — and each route then appends the extension IT
+ * produces.
  *
  * `.txt` is deliberately absent, and the reason is specific rather than an
  * oversight: a `.txt` page title is a legitimate stem that happens to end in

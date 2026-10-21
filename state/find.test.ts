@@ -1307,6 +1307,37 @@ describe('find bar lifecycle', () => {
 		expect(s.findTerm).toBe('');
 	});
 
+	it('the OPEN verb refuses after destroy, so a dead store cannot open the bar', () => {
+		// The latch guards every exported entry point, and the doc says so by
+		// name: "the term appliers, the option toggles, the steppers, the
+		// replace verbs, the scroll, **the open and close verbs**, and every
+		// settable field". `open()` was the one that did not carry the guard, so
+		// a host that tore the find store down and then hit Ctrl+F got a LIVE
+		// find bar whose store was dead — Enter and Replace are guarded
+		// no-ops — and it DISPLACED whatever palette was open.
+		//
+		// THE MUTATION: dropping the `latch.guard()` from `open()` fails this.
+		const { s, panel } = makeWired(null);
+		const el = document.createElement('button');
+		panel.toggleMenu('color', el);
+		expect(panel.openMenu).toBe('color');
+
+		s.destroy();
+		s.open(el);
+
+		expect(panel.openMenu, 'the dead store did not take the slot').toBe('color');
+	});
+
+	it('the OPEN verb still opens the bar while the store is live (non-vacuity)', () => {
+		// The converse of the fence above: a guard that refuses everything would
+		// satisfy it. audit lesson §3 — a gate needs a test that a SAFE value
+		// PASSES.
+		const { s, panel } = makeWired(null);
+		const el = document.createElement('button');
+		s.open(el);
+		expect(panel.openMenu).toBe('find');
+	});
+
 	it('a host with NO panel still gets the input focused', async () => {
 		// `getPanel` is OPTIONAL — "a host that drives the bar itself (tests, a
 		// custom shell)" — and defaults to `() => null`. The focus gate read

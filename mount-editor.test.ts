@@ -563,6 +563,52 @@ describe('wireEditorInstance', () => {
 		expect(onContentError).toHaveBeenCalledWith(expect.stringContaining('schema validation'));
 	});
 
+	it('classifies a content-validation failure by its CAUSE, not only by tiptap’s wording', async () => {
+		// tiptap's message is an INTERNAL string, so matching on it alone means an
+		// upgrade that rewords it turns a recoverable "empty doc + host
+		// `onContentError`" into a hard failure. The CAUSE is ProseMirror's
+		// `Node.check()` failure — a `RangeError`, a platform type rather than a
+		// library's wording — so it survives the reword.
+		const onContentError = vi.fn();
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		editorStub.commands.setContent.mockImplementationOnce(() => {
+			throw new Error('[tiptap error]: Something Else Entirely', {
+				cause: new RangeError('Invalid content for node paragraph')
+			});
+		});
+		const deps = makeDeps({ getOnContentError: () => onContentError });
+		await trackedWireEditorInstance(deps);
+		const fns = deps.onReady.mock.calls[0][0];
+		fns.setJSON('{"type":"doc"}');
+		expect(editorStub.commands.setContent, 'the empty fallback still ran').toHaveBeenCalledTimes(2);
+		expect(onContentError).toHaveBeenCalledWith(expect.stringContaining('schema validation'));
+		consoleError.mockRestore();
+	});
+
+	it('reports a schema-invalid document through tiptap’s contentError hook', async () => {
+		// The ONE path that reports it. tiptap's `createDoc()` catches the
+		// content-validation error INTERNALLY — it builds a fallback document
+		// and emits `contentError`, so `new Editor()` does not throw. The
+		// module's own parse only checks that the stored JSON parses and is
+		// doc-shaped, so a document whose nodes carry attributes the schema
+		// does not know passes it and fails tiptap's `Node.check()`.
+		//
+		// Before the hook was wired, such a document rendered as an EMPTY
+		// editor with the host told nothing — the one outcome
+		// `HostProps.onContentError` promises never to be silent about.
+		const onContentError = vi.fn();
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const deps = makeDeps({ getOnContentError: () => onContentError });
+		await trackedWireEditorInstance(deps);
+		const opts = editorStub.opts as unknown as {
+			onContentError: (props: { error: Error }) => void;
+		};
+		expect(typeof opts.onContentError, 'the hook is installed').toBe('function');
+		opts.onContentError({ error: new Error('[tiptap error]: Invalid JSON content') });
+		expect(onContentError).toHaveBeenCalledWith(expect.stringContaining('schema validation'));
+		consoleError.mockRestore();
+	});
+
 	it('does not clear or report content corruption when applying valid content fails', async () => {
 		const onContentError = vi.fn();
 		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -762,10 +808,11 @@ describe('wireEditorInstance', () => {
 
 	it('a touch tap opens the bubble without also following the link', async () => {
 		// `preventDefault()` on `pointerup` cannot suppress the compat click
-		// that drives link activation, and `handleClick` bails in edit mode for
-		// any `detail !== 0` — which a tap has. Without the one-shot guard a tap
-		// would open the bubble AND navigate away with unsaved edits, the exact
-		// outcome `openOnClick: 'whenNotEditable'` exists to prevent.
+		// that drives link activation, and the mouseup ProseMirror delivers to
+		// `handleClick` is not the event whose default action is the
+		// navigation. Without a guard on the CLICK, a tap would open the
+		// bubble AND navigate away with unsaved edits, the exact outcome
+		// `openOnClick: 'whenNotEditable'` exists to prevent.
 		//
 		// **The `await` between the two handler calls is the assertion.** Calling
 		// both handlers in one synchronous block skips the microtask checkpoint a
@@ -777,6 +824,7 @@ describe('wireEditorInstance', () => {
 			handleDOMEvents: {
 				pointerdown: (view: unknown, event: Event) => boolean;
 				pointerup: (view: unknown, event: Event) => boolean;
+				click: (view: unknown, event: MouseEvent) => boolean;
 			};
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
@@ -802,13 +850,62 @@ describe('wireEditorInstance', () => {
 		// dispatch and the compatibility click. The guard must survive it.
 		await Promise.resolve();
 
-		const click = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
-		expect(props.handleClick({}, {}, click)).toBe(true);
-		expect(ctx.openContextMenu).toHaveBeenCalledTimes(1);
+		// The MOUSEUP — where ProseMirror delivers `handleClick`. The tap's
+		// claim is what it matches, and the bubble is already open.
+		const mouseUp = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleClick({}, {}, mouseUp)).toBe(true);
+		expect(ctx.openContextMenu, 'the tap already opened it').toHaveBeenCalledTimes(1);
 
-		// The guard is one-shot: a later real click still dispatches.
+		// The CLICK — the event whose default action is the navigation, so this
+		// is where the guard has to be.
+		const click = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleDOMEvents.click({}, click)).toBe(true);
+		expect(click.preventDefault, 'the navigation was cancelled').toHaveBeenCalled();
+
+		// The guard is one-shot: a later click still dispatches.
 		const later = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
-		expect(props.handleClick({}, {}, later)).toBe(false);
+		expect(props.handleDOMEvents.click({}, later)).toBe(false);
+	});
+
+	it('a keyboard activation in readonly opens the bubble instead of navigating away', async () => {
+		// A keyboard activation dispatches a `click` with NO mouseup, so
+		// ProseMirror's `handleClick` — which it delivers from the MOUSEUP
+		// handler — never sees it. In READONLY the link bubble is the only
+		// link affordance, so before this the browser navigated away and the
+		// bubble never appeared.
+		const deps = makeDeps({ readonly: true });
+		await trackedWireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleDOMEvents: { click: (view: unknown, event: MouseEvent) => boolean };
+		};
+		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		deps.containerEl?.appendChild(link);
+		// `detail: 0` is the keyboard-activation signature.
+		const click = { target: link, detail: 0, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleDOMEvents.click({}, click)).toBe(true);
+		expect(click.preventDefault, 'the navigation was cancelled').toHaveBeenCalled();
+		expect(ctx.openContextMenu).toHaveBeenCalledWith('link', link);
+	});
+
+	it('a keyboard activation in EDIT mode is left exactly as it was', async () => {
+		// The counterpart: in EDIT the editor owns the document, and this fix is
+		// not about changing what a keyboard activation does there. The click is
+		// not swallowed and no bubble is opened.
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const props = editorStub.opts.editorProps as {
+			handleDOMEvents: { click: (view: unknown, event: MouseEvent) => boolean };
+		};
+		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
+		const link = document.createElement('a');
+		link.setAttribute('href', 'https://example.com');
+		deps.containerEl?.appendChild(link);
+		const click = { target: link, detail: 0, preventDefault: vi.fn() } as unknown as MouseEvent;
+		expect(props.handleDOMEvents.click({}, click)).toBe(false);
+		expect(click.preventDefault).not.toHaveBeenCalled();
+		expect(ctx.openContextMenu).not.toHaveBeenCalled();
 	});
 
 	it('a new gesture clears a one-shot guard whose click never arrived', async () => {
@@ -824,6 +921,7 @@ describe('wireEditorInstance', () => {
 			handleDOMEvents: {
 				pointerdown: (view: unknown, event: Event) => boolean;
 				pointerup: (view: unknown, event: Event) => boolean;
+				click: (view: unknown, event: MouseEvent) => boolean;
 			};
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
@@ -847,7 +945,7 @@ describe('wireEditorInstance', () => {
 		// …so its click is still swallowed: the slot was cleared, then re-armed
 		// by the new `pointerup`, not consumed twice.
 		expect(
-			props.handleClick({}, {}, {
+			props.handleDOMEvents.click({}, {
 				target: link,
 				detail: 1,
 				preventDefault: vi.fn()
@@ -863,7 +961,10 @@ describe('wireEditorInstance', () => {
 		const deps = makeDeps({ getMenus: () => ({ enabled: false }) as never });
 		await trackedWireEditorInstance(deps);
 		const props = editorStub.opts.editorProps as {
-			handleDOMEvents: { pointerup: (view: unknown, event: Event) => boolean };
+			handleDOMEvents: {
+				pointerup: (view: unknown, event: Event) => boolean;
+				click: (view: unknown, event: MouseEvent) => boolean;
+			};
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
 		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
@@ -878,6 +979,7 @@ describe('wireEditorInstance', () => {
 		expect(props.handleDOMEvents.pointerup({}, pointerUp)).toBe(false);
 		const click = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
 		expect(props.handleClick({}, {}, click)).toBe(false);
+		expect(props.handleDOMEvents.click({}, click)).toBe(false);
 		expect(ctx.openContextMenu).not.toHaveBeenCalled();
 	});
 
@@ -890,7 +992,10 @@ describe('wireEditorInstance', () => {
 		const deps = makeDeps();
 		await trackedWireEditorInstance(deps);
 		const props = editorStub.opts.editorProps as {
-			handleDOMEvents: { pointerup: (view: unknown, event: Event) => boolean };
+			handleDOMEvents: {
+				pointerup: (view: unknown, event: Event) => boolean;
+				click: (view: unknown, event: MouseEvent) => boolean;
+			};
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
 		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
@@ -908,9 +1013,9 @@ describe('wireEditorInstance', () => {
 		} as unknown as Event;
 		expect(props.handleDOMEvents.pointerup({}, pointerUp)).toBe(true);
 		expect(ctx.openContextMenu).toHaveBeenLastCalledWith('link', link);
-		// The synthesized click is swallowed by the one-shot guard.
+		// The synthesized click is swallowed by the claim.
 		const click = { target: img, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
-		expect(props.handleClick({}, {}, click)).toBe(true);
+		expect(props.handleDOMEvents.click({}, click)).toBe(true);
 		expect(ctx.openContextMenu).toHaveBeenCalledTimes(1);
 	});
 
@@ -918,11 +1023,13 @@ describe('wireEditorInstance', () => {
 		// The other half of the same divergence, on the path that was already
 		// correct: `handleClick` preferred the ancestor link, and now reaches
 		// that answer through the shared resolver instead of its own copy of it.
-		// Readonly, because in edit mode `handleClick` bails on `detail !== 0`
-		// (a real click) — the tap above is the edit-mode press path.
+		// Readonly, because in edit mode a mouse press does not open the bubble
+		// (the press belongs to the caret) — the tap above is the edit-mode
+		// press path.
 		const deps = makeDeps({ readonly: true });
 		await trackedWireEditorInstance(deps);
 		const props = editorStub.opts.editorProps as {
+			handleDOMEvents: { click: (view: unknown, event: MouseEvent) => boolean };
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
 		const ctx = deps.bubble as unknown as { openContextMenu: ReturnType<typeof vi.fn> };
@@ -935,6 +1042,9 @@ describe('wireEditorInstance', () => {
 		const click = { target: img, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
 		expect(props.handleClick({}, {}, click)).toBe(true);
 		expect(ctx.openContextMenu).toHaveBeenCalledWith('link', link);
+		// …and the click that follows is swallowed, so the page does not
+		// navigate away from the bubble that just opened.
+		expect(props.handleDOMEvents.click({}, click)).toBe(true);
 	});
 
 	it('the ContextMenu key is scoped to the container and ignores the pointer config', async () => {
@@ -1007,7 +1117,10 @@ describe('wireEditorInstance', () => {
 		const deps = makeDeps();
 		await trackedWireEditorInstance(deps);
 		const props = editorStub.opts.editorProps as {
-			handleDOMEvents: { pointerup: (view: unknown, event: Event) => boolean };
+			handleDOMEvents: {
+				pointerup: (view: unknown, event: Event) => boolean;
+				click: (view: unknown, event: MouseEvent) => boolean;
+			};
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
 		const guarded = document.createElement('a');
@@ -1024,6 +1137,7 @@ describe('wireEditorInstance', () => {
 		// one, so it must not be swallowed.
 		const click = { target: other, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
 		expect(props.handleClick({}, {}, click)).toBe(false);
+		expect(props.handleDOMEvents.click({}, click)).toBe(false);
 	});
 
 	it('a tap that never produces a click does not leave the guard armed', async () => {
@@ -1040,6 +1154,7 @@ describe('wireEditorInstance', () => {
 			handleDOMEvents: {
 				pointerdown: (view: unknown, event: Event) => boolean;
 				pointerup: (view: unknown, event: Event) => boolean;
+				click: (view: unknown, event: MouseEvent) => boolean;
 			};
 			handleClick: (view: unknown, pos: unknown, event: MouseEvent) => boolean;
 		};
@@ -1058,7 +1173,7 @@ describe('wireEditorInstance', () => {
 		// being swallowed by a guard that outlived its gesture.
 		props.handleDOMEvents.pointerdown({}, {} as Event);
 		const later = { target: link, detail: 1, preventDefault: vi.fn() } as unknown as MouseEvent;
-		expect(props.handleClick({}, {}, later)).toBe(false);
+		expect(props.handleDOMEvents.click({}, later)).toBe(false);
 	});
 
 	it('Ctrl+F opens the find bar from inside the editor document (own contenteditable)', async () => {

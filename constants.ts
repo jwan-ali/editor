@@ -370,3 +370,30 @@ export const PALETTE_IDS = Object.freeze([
 
 /** Palette panels share text/highlight configs under two MenuId aliases each. */
 export type PaletteId = (typeof PALETTE_IDS)[number];
+
+/**
+ * The class the code-block language menu's PORTAL carries.
+ *
+ * **A two-file contract, so it lives in a light module.** The class is
+ * written by the lazily-imported, tiptap-backed node view
+ * (`code-block-highlight.ts`) and read by the eager barrel
+ * (`mount-editor.ts`, which resolves the menu from a pointer event) — and
+ * neither file can import the other: the writer is in a chunk the reader's
+ * module does not reach, and the reader is in the eager graph the writer's
+ * module must not pull in. So the string lives here, beside `SAFE_PROTOCOLS`
+ * and `PALETTE_IDS`, which exist for the same reason.
+ *
+ * It is ALSO a token scope in `tokens.css` (the menu is portalled to
+ * `document.body`, outside the editor's wrapper), so the CSS reads the same
+ * spelling.
+ */
+export const CODE_LANG_MENU_CLASS = 'code-lang-menu';
+
+/**
+ * The attribute that names the editor a portal belongs to.
+ *
+ * The same two-file contract as {@link CODE_LANG_MENU_CLASS}: the node view
+ * writes it on the menu, the editor's own DOM carries it, and the eager
+ * barrel reads it to tell one editor's portal from another's.
+ */
+export const EDITOR_OWNER_ATTR = 'data-ed-editor-owner';

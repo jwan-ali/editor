@@ -486,12 +486,13 @@ export function hasSafeContentAttributes(node: unknown, depth = 0): boolean {
 		!(isSafeTableSpan(attrs.colspan ?? 1) && isSafeTableSpan(attrs.rowspan ?? 1))
 	)
 		return false;
-	// The one audited attribute whose render-time backstop is this walk's own
-	// allowlist: `@tiptap/extension-text-align` is configured bare and
-	// interpolates `text-align: ${attributes.textAlign}` into a `style`
-	// attribute verbatim. The image src, the colours and the cell align are each
-	// re-gated on the way out; the depth cap below skips this line for a subtree
-	// past it.
+	// The alignment attribute, audited on BOTH sides. The render-time backstop
+	// is `extensions.ts#safeTextAlign`, which re-implements
+	// `addGlobalAttributes` for `@tiptap/extension-text-align` and fails
+	// CLOSED to "no alignment" for any value outside `TEXT_ALIGNMENTS` — so
+	// the extension no longer interpolates `text-align: ${attributes.textAlign}`
+	// into a `style` attribute verbatim. This walk is the INGEST-side half of
+	// that pair; the depth cap below skips this line for a subtree past it.
 	if (
 		(node.type === 'heading' || node.type === 'paragraph') &&
 		attrs.textAlign != null &&

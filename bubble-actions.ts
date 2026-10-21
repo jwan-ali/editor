@@ -128,6 +128,12 @@ export function createBubbleActionPredicates(opts: {
 			const editor = activeEditor();
 			return !editor || !mergeOrSplitEnabled(editor);
 		} catch {
+			// NAMED cause: `mergeOrSplitEnabled` reads the editor's table state,
+			// which throws on a destroyed instance — a transaction or a rAF can
+			// land in that window. RECOVERABLE: the answer "disabled" is the
+			// safe one, because the merge/split command would fail on the same
+			// dead editor. No log: the editor being torn down is the
+			// recoverability.
 			return true;
 		}
 	}
@@ -188,6 +194,12 @@ export function createBubbleActionPredicates(opts: {
 			const sel = activeEditor()?.state.selection;
 			return sel ? `${sel.from}:${sel.to}` : target.type;
 		} catch {
+			// NAMED cause: `editor.state` throws once the instance is
+			// destroyed, and a bubble refresh can land in that window.
+			// RECOVERABLE: the per-type fallback is the same answer this
+			// function already gives when there is no selection, and it is
+			// stable enough to tell two same-type anchors apart by element.
+			// No log: the editor being torn down is the recoverability.
 			return target.type;
 		}
 	}

@@ -180,6 +180,19 @@ export function createUploadState(opts: {
 	}
 
 	/**
+	 * The progress sink for an upload this store does not own the lease for.
+	 *
+	 * Latch-guarded like every other writer here, and it does NOT take a
+	 * signal: the caller owns the attempt's lifetime, and the store's own
+	 * `progressChannel` is the per-attempt variant. See the exported
+	 * `reportProgress` for why the sink lives here at all.
+	 */
+	function reportProgress(p: UploadProgress): void {
+		if (!latch.guard()) return;
+		progress = p;
+	}
+
+	/**
 	 * Give up the in-flight upload, keeping the row.
 	 *
 	 * The lease's own controller is the handle, and `abortUploadLock` is what the
@@ -797,6 +810,24 @@ export function createUploadState(opts: {
 		uploadAndInsert,
 		uploadAndInsertFiles,
 		showImageStatus,
+		/**
+		 * Report one progress tick for an upload this store does not own the
+		 * lease for — the slash palette's, which runs on the shared upload lock
+		 * but not through this store's own attempt machinery.
+		 *
+		 * It exists because the transport READS its progress argument to CHOOSE
+		 * its transport (XHR with real progress, or `fetch` without), and the
+		 * palette used to hand it none — so the palette ran a different
+		 * transport from every other upload surface.
+		 *
+		 * The value is written WHOLE (`progress` is `$state.raw`), and it is
+		 * cleared the way every other attempt's is: the next attempt that takes
+		 * a lease nulls it, and `destroy()` nulls it. The palette's own attempt
+		 * holds no lease here, so its last value survives until one of those —
+		 * invisible in the meantime, because the palette shows a spinner in its
+		 * popup rather than the status row that draws the bar.
+		 */
+		reportProgress,
 		clearImageStatus,
 		pauseStatusExpiry,
 		resumeStatusExpiry,

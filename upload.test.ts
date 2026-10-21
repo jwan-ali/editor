@@ -308,6 +308,33 @@ describe('uploadImageFile', () => {
 		expect(onError).toHaveBeenCalledWith('nope');
 	});
 
+	it('uploadAndInsertImage forwards the progress channel to the transport as its third argument', async () => {
+		// The transport READS that argument to CHOOSE its transport: `uploadImageFile`
+		// runs the XHR arm (real progress, and the timeout ceiling bound to the
+		// internal controller) when a channel is present and the `fetch` arm when
+		// it is not. So the channel is not decoration — omitting it runs a
+		// different transport with different cancel and timeout semantics.
+		//
+		// Every surface that uploads hands one: the paste/drop path, the picker,
+		// and (after the palette fix) the slash popup.
+		//
+		// THE MUTATION: dropping the sixth argument's hand-off to the transport
+		// fails this.
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const onProgress = vi.fn();
+		const transport = vi.fn(() => Promise.resolve({ url: '/u.png' }));
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => true }) }) })
+		} as never;
+		await uploadAndInsertImage(editor, file, transport as never, vi.fn(), undefined, onProgress);
+		expect(transport, 'the transport got the channel as its third argument').toHaveBeenCalledWith(
+			file,
+			undefined,
+			onProgress
+		);
+	});
+
 	it('validates custom upload result shape and URL before insertion', async () => {
 		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
 		const onError = vi.fn();

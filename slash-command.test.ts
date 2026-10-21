@@ -8,7 +8,11 @@ import { isUploadInFlight } from './upload-lock';
 import { filterCommands, slashCommands, type SlashCommandItem } from './slash-command.svelte';
 // Canonical home for the handler registry — deliberately NOT re-exported from
 // `./slash-command.svelte`, which would drag @tiptap/core into an eager graph.
-import { setSlashErrorHandler, setSlashUploadHandler } from './slash-handlers';
+import {
+	setSlashErrorHandler,
+	setSlashProgressHandler,
+	setSlashUploadHandler
+} from './slash-handlers';
 import { BLOCK_TYPES } from './state/toolbar.svelte';
 
 // Icons are the heavy leaves of the module; this suite only exercises filtering,
@@ -67,7 +71,7 @@ vi.mock('./upload', () => ({
 	pickImageFile: vi.fn(),
 	uploadAndInsertImage: vi.fn()
 }));
-import { pickImageFile } from './upload';
+import { pickImageFile, uploadAndInsertImage } from './upload';
 
 const items: SlashCommandItem[] = [
 	{
@@ -315,7 +319,10 @@ describe('slash image single-upload guard', () => {
 	function stubEditor() {
 		return {
 			isDestroyed: false,
-			chain: () => ({ focus: () => ({ deleteRange: () => ({ run: () => {} }) }) }),
+			// `run()` answers `true`: `deleteSlashQuery` reads it as "the query
+			// text was deleted", and a falsy answer stops the upload before it
+			// starts.
+			chain: () => ({ focus: () => ({ deleteRange: () => ({ run: () => true }) }) }),
 			// A truthy wrap keeps the container resolution off document.body
 			// (this suite runs without jsdom).
 			view: { dom: { closest: () => ({}), getRootNode: () => null } },
@@ -347,6 +354,39 @@ describe('slash image single-upload guard', () => {
 		} finally {
 			setSlashErrorHandler(editor, null);
 			setSlashUploadHandler(editor, null);
+			vi.mocked(pickImageFile).mockReset();
+		}
+	});
+
+	it('the palette hands the upload path a PROGRESS channel, so it runs the same transport as every other upload surface', async () => {
+		// The transport READS its progress argument to CHOOSE its transport — the
+		// XHR arm with real progress, or the `fetch` arm without. The palette
+		// used to call `uploadAndInsertImage` with no channel, so the host's
+		// `uploadImage` was invoked as `upload(file, signal)` and the built-in
+		// uploader took the `fetch` arm: a different transport, with different
+		// cancel and timeout semantics, on ONE surface only.
+		//
+		// The channel's sink is the component-owned upload state, which the
+		// extension cannot reach — so it arrives through the per-editor
+		// registry.
+		//
+		// THE MUTATION: dropping the sixth argument of `uploadAndInsertImage`
+		// (or the `setSlashProgressHandler` registration) fails this.
+		const image = slashCommands.find((c) => c.title === 'Image')!;
+		const editor = stubEditor();
+		const onProgress = vi.fn();
+		setSlashUploadHandler(editor, async () => ({ url: '/u.png' }));
+		setSlashProgressHandler(editor, onProgress);
+		try {
+			const file = new File(['x'], 'a.png', { type: 'image/png' });
+			vi.mocked(pickImageFile).mockImplementationOnce(async () => file);
+			image.command({ editor, range: { from: 1, to: 2 } });
+			await vi.waitFor(() => expect(uploadAndInsertImage).toHaveBeenCalled());
+			const call = vi.mocked(uploadAndInsertImage).mock.calls.at(-1)!;
+			expect(call[5], 'the channel is the sixth argument').toBe(onProgress);
+		} finally {
+			setSlashUploadHandler(editor, null);
+			setSlashProgressHandler(editor, null);
 			vi.mocked(pickImageFile).mockReset();
 		}
 	});

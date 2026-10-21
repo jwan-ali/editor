@@ -107,13 +107,31 @@ function roveFocusItems(set: RoveSet, current: Element | null, dir: 1 | -1): boo
 	const idx = resolved ? items.findIndex((el) => el === resolved) : -1;
 	// Roving-tabindex convention: from nowhere, Down lands first, Up lands last.
 	if (idx === -1) {
-		items[dir === 1 ? 0 : items.length - 1]?.focus();
-		return true;
+		return focusMoved(items[dir === 1 ? 0 : items.length - 1]);
 	}
 	const next = wrapIndex(idx, items.length, dir);
 	if (next < 0) return false;
-	items[next]?.focus();
-	return true;
+	return focusMoved(items[next]);
+}
+
+/**
+ * Did focus actually MOVE?
+ *
+ * `focus()` is a silent no-op on an element that is not focusable (a
+ * `role="button"` with no `tabindex`) or is hidden by CSS (`display:none`,
+ * which neither the `hidden`/`aria-hidden` nor the `inert` filter catches).
+ * So "we called `focus()`" is not "focus moved", and the difference is the
+ * stuck-focus symptom the roving filter exists to prevent: the keystroke is
+ * consumed, nothing moves, and the user is trapped.
+ *
+ * The check is the ACTIVE element after the call — the only answer that
+ * describes the outcome rather than the intention.
+ */
+function focusMoved(target: HTMLElement | undefined): boolean {
+	if (!target) return false;
+	target.focus();
+	const active = composedActiveElement();
+	return active === target;
 }
 
 /** Rove focus among buttons matching `selector` inside `container`.
@@ -377,7 +395,23 @@ export function isRovingNavKey(e: KeyboardEvent): boolean {
  * silently dropped by the other two.
  */
 export function isNavKey(e: KeyboardEvent): boolean {
-	return e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow');
+	return e.key === 'Home' || e.key === 'End' || isArrowKey(e);
+}
+
+/**
+ * Is this an ARROW key?
+ *
+ * ONE spelling of the prefix, because the key set above is the module's one
+ * definition of "the navigation keys" — and a second `startsWith('Arrow')` a
+ * hundred lines below it is a second definition that a new arrow key could
+ * miss. (The fence on the spelling could only see the FILE, not the two
+ * occurrences inside it.)
+ *
+ * MODULE-PRIVATE: `isNavKey` is the seam's answer to "is this a navigation
+ * key", and it covers the arrows — a host needs that, not the narrower half.
+ */
+function isArrowKey(e: KeyboardEvent): boolean {
+	return e.key.startsWith('Arrow');
 }
 
 /** The floating-panel keydown contract, shared by panel state and the
@@ -481,7 +515,7 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 	//
 	// `Home`/`End` stay BELOW the collection because they genuinely act on the set
 	// (and on its emptiness — an empty surface must not preventDefault them).
-	const isArrow = e.key.startsWith('Arrow');
+	const isArrow = isArrowKey(e);
 	const dir = isArrow ? arrowAxis(e, opts.arrows) : null;
 	if (isArrow && dir === null) return false;
 	const set = collectRoveSet(opts.container ?? null, opts.itemSelector);
