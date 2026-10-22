@@ -162,6 +162,35 @@ function parserView(raw: string): string {
 }
 
 /**
+ * The value to STORE for a URL whose SHAPE IS KNOWN: the trimmed raw, minus
+ * the ignored code points, EXCEPT the plain space.
+ *
+ * The VIEW is the right thing to DECIDE on — over-stripping is safe there —
+ * but it is the WRONG thing to store, because it drops the plain space from
+ * the MIDDLE of the URL. `https://example.com/my doc.pdf` became
+ * `https://example.com/mydoc.pdf`: a link to a DIFFERENT resource, stored
+ * without an error anywhere. The file-like branch already had this repaired by
+ * returning the raw value; the other branches did not, so the two answers
+ * disagreed.
+ *
+ * The plain space is the one ignored code point the URL parser does not DROP:
+ * it percent-encodes it (`my%20doc.pdf`), so the browser resolves the value
+ * the user typed. Every OTHER ignored code point — the C0 controls, DEL and
+ * the Unicode spaces — is either removed by the parser (tab, LF, CR) or
+ * percent-encoded in the path.
+ *
+ * **Only for a KNOWN shape.** Where the shape is NOT known — a value that
+ * matched no branch — the RAW value is returned instead, because stripping it
+ * would RESOLVE an obfuscated scheme: `java\tscript:alert(1)` would come back
+ * as `javascript:alert(1)`, an executable scheme in plain sight. The gate
+ * rejects both, but a normalizer that hands back an executable scheme string
+ * is one refactor away from storing one.
+ */
+function storedValue(raw: string): string {
+	return raw.replace(URL_IGNORED_RE, (ch) => (ch === ' ' ? ch : ''));
+}
+
+/**
  * Normalize a user-typed URL for the `link` mark: trims whitespace, prepends
  * `https://` for a bare domain and `mailto:` for a `user@host` shape, and leaves
  * an absolute URL, an anchor and a site-relative path untouched (`''` if empty).
@@ -178,21 +207,23 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	if (!value) return '';
 	const view = parserView(value);
 	if (!view) return '';
-	if (ALLOWED_URL_RE.test(view)) return view;
-	if (isRelativeRef(view)) return value;
-	// Dotless hosts (`user@localhost`, `user@intranet`) count too — without
+	// The DECISION runs on the view; the RETURNED value is the stored one, which
+	// keeps the interior spaces the view drops. See `storedValue`.
+	const stored = storedValue(value);
+	if (ALLOWED_URL_RE.test(view)) return stored;
+	if (isRelativeRef(view)) return stored; // Dotless hosts (`user@localhost`, `user@intranet`) count too — without
 	// this they fall through as relative paths and resolve to a 404. The regex
 	// requires the literal `@` itself, so no second `includes('@')` guard is
 	// needed. Tested against the parser view, like every other prefix branch:
 	// `\s` does not match the C0 range below `\x0e` or DEL, so the raw value
 	// would carry a `\x00` through into the stored href and into a `mailto:`
 	// the browser reads as a different local part.
-	if (view.length <= MAX_SHAPE_TEST_LENGTH && MAILTO_SHAPE_RE.test(view)) return `mailto:${view}`;
+	if (view.length <= MAX_SHAPE_TEST_LENGTH && MAILTO_SHAPE_RE.test(view)) return `mailto:${stored}`;
 	// Dev-server/loopback shapes without a scheme (`localhost:3000/x`,
 	// `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
 	// dot, so without this they stay scheme-less and resolve as relative
 	// paths (404) even though `isSafeHref` accepts them. Normalize to http.
-	if (LOOPBACK_RE.test(view)) return `http://${view}`;
+	if (LOOPBACK_RE.test(view)) return `http://${stored}`;
 	// The `{2,}` floor rejects single-char suffixes (`a.b`, `notes.c`) so only
 	// plausible TLDs gain `https://`; a filename (`notes.md`, `report.pdf`)
 	// matches the same shape and is left verbatim rather than pointed at a
@@ -204,17 +235,28 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	//
 	// Length-bounded: this pattern backtracks quadratically.
 	//
-	// Only the DECISION runs on the view; a filename returns the RAW `value`,
-	// because the view has every space removed and would rename the file. See
+	// Only the DECISION runs on the view; the STORED value is returned, because
+	// the view has every space removed and would rename the file. See
 	// docs/details/editor-urls-and-content.md §Which view a branch TESTS with.
 	if (view.length <= MAX_SHAPE_TEST_LENGTH && BARE_DOMAIN_SHAPE_RE.test(view)) {
 		const bare = /^([^\s/?#]+)$/.exec(view);
 		if (bare) {
 			const suffix = view.slice(view.lastIndexOf('.') + 1).toLowerCase();
+			// The RAW value, not the stored one — and the reason is the shape
+			// test's own looseness: `java\tscript:alert(1) notes.md` has a
+			// `.md` suffix, so the file-like branch matched it, and stripping
+			// the tab would have handed back `javascript:alert(1) notes.md` —
+			// an executable scheme in plain sight. The gate rejects it either
+			// way, but a normalizer must not RESOLVE an obfuscation. The
+			// interior space survives because the raw value keeps it.
 			if (FILE_LIKE_EXTENSIONS.has(suffix)) return value;
 		}
-		return `https://${view}`;
+		return `https://${stored}`;
 	}
+	// The shape is UNKNOWN, so the RAW value: stripping it would resolve an
+	// obfuscated scheme (`java\tscript:` → `javascript:`), and the whole point
+	// of this function is that the gate — not the normalizer — decides whether
+	// a URL is safe. See `storedValue`.
 	return value;
 }
 

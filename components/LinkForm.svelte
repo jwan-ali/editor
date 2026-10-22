@@ -70,12 +70,22 @@
 	// non-allowlisted schemes (javascript:/data:/…), so validate up front and
 	// keep the form open with an inline error instead of closing as if applied.
 	let linkError = $state<string | null>(null);
+	// The REMOVAL failure, on its OWN channel.
+	//
+	// One error field for two unrelated outcomes put the removal failure on the
+	// URL field: it was announced `aria-invalid="true"`, its accessible
+	// description became "The link could not be removed.", and the focus moved
+	// to the URL input — telling the user the URL was what needed fixing when
+	// nothing about the URL was. The URL's error and the action's error are
+	// different facts, and they are announced differently.
+	let removeError = $state<string | null>(null);
 	// Unique ids for the label/error wiring (multiple forms can mount at once).
 	// Hydration-safety rationale lives with the helper.
 	const formIds = createFormIds('ed-link');
 	const urlId = $derived(formIds.id('url'));
 	const textId = $derived(formIds.id('text'));
 	const errId = $derived(formIds.id('err'));
+	const removeErrId = $derived(formIds.id('rmerr'));
 	// TWO derived values, deliberately, and not two spellings of one rule:
 	// `typed` answers "did the user type anything at all" (the form needs
 	// to tell an empty field from a blocked scheme — they get different error
@@ -115,8 +125,10 @@
 	function removeLink() {
 		const result = withEditor((e) => focusedChain(e).extendMarkRange('link').unsetLink().run());
 		if (result === false) {
-			linkError = 'The link could not be removed.';
-			linkInput?.focus();
+			// The ACTION's error, not the URL's — and the focus STAYS on the
+			// Remove button, which is where the user is and where the retry is.
+			// Moving it to the URL field said the URL was what needed fixing.
+			removeError = 'The link could not be removed.';
 			return;
 		}
 		linkUrl = '';
@@ -171,10 +183,12 @@
      rather than on the link modifier. -->
 <FormShell
 	{errId}
+	actionErrId={removeErrId}
 	class={variant === 'bubble' ? 'ed-form--compact' : 'ed-form--link'}
 	onclose={close}
 	onsubmit={apply}
 	error={linkError}
+	actionError={removeError}
 >
 	<!-- `onEscape` is `FormShell`'s, handed to both rows. Do NOT build a local
 	     `escapeToClose(() => close())` here — that is the same

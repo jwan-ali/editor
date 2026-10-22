@@ -72,28 +72,39 @@
 	position: fixed;
 	z-index: var(--ed-z-preview, 40);
 	pointer-events: none;
-	/* Plain first, color-mix second (older webviews) — same fallback idiom
-	   as the find highlights and skeleton below. */
+	/* The `color-mix()` halves are ENHANCEMENTS behind a feature query, not
+	   second declarations in the same rule — a two-declaration pair is INERT
+	   when the plain half contains a `var()`. See
+	   docs/details/editor-styling.md. */
 	background: var(--ed-accent-bg);
 	border-radius: var(--ed-radius-sm);
 	outline: var(--ed-hairline-outline, 1px solid var(--ed-ring));
-	background: color-mix(in srgb, var(--ed-primary) 12%, transparent);
-	/* 60%, not 30%: a 30% tint lands at ~1.96:1 on white, so the band this
-	   exists to show was effectively invisible in every modern browser. */
-	outline: 1px solid color-mix(in srgb, var(--ed-primary) 60%, transparent);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	.tiptap-wrap .tbl-preview {
+		background: color-mix(in srgb, var(--ed-primary) 12%, transparent);
+		/* 60%, not 30%: a 30% tint lands at ~1.96:1 on white, so the band this
+		   exists to show was effectively invisible in every modern browser. */
+		outline: 1px solid color-mix(in srgb, var(--ed-primary) 60%, transparent);
+	}
 }
 /* Dark: 8% primary wash is near-invisible on dark tables — mirror the
    selectedCell dark lift. */
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tbl-preview,
 .tiptap-wrap[data-ed-theme='dark'] .tbl-preview {
-	/* Plain first, color-mix second (older webviews) — the same pair the light
-	   block above declares. Without it a color-mix-less webview in DARK mode
-	   loses the band preview's background AND its outline: the feature becomes
-	   invisible, which is worse there than in light mode. */
+	/* The same pair the light block above declares. Without it a
+	   color-mix-less webview in DARK mode loses the band preview's background
+	   AND its outline: the feature becomes invisible, which is worse there than
+	   in light mode. */
 	background: var(--ed-accent-bg);
 	outline: var(--ed-hairline-outline, 1px solid var(--ed-ring));
-	background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
-	outline: 1px solid color-mix(in srgb, var(--ed-primary) 50%, transparent);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tbl-preview,
+	.tiptap-wrap[data-ed-theme='dark'] .tbl-preview {
+		background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
+		outline: 1px solid color-mix(in srgb, var(--ed-primary) 50%, transparent);
+	}
 }
 /* `TableHandles` renders `class="ed-bubble tbl-bubble"`, so this element IS a
    `.ed-bubble` (bubble tier, z 50) that the table handle bubble must lift to

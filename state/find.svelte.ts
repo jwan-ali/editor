@@ -9,6 +9,7 @@ import type { Editor } from '@tiptap/core';
 import { getViewport, rectMidY } from '../placement';
 import { replaceAllMessage } from '../constants';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
+import { isSupportedFindRegex } from '../find-regex';
 import { createRafCoalescer } from './raf-coalesce';
 import { fireAndForget } from './defer';
 import { createLatch, createTimeout, reportDegradation } from './defer';
@@ -120,7 +121,14 @@ export function createFindState(opts: {
 	// reads every other field from `find`, and splitting one out would give the
 	// bar two sources for its state.
 	let findReplaceOpen = $state(false);
-	let findIndex = $state(0);
+	// `-1`, not `0`: the accessor documents `-1` as "there is no current
+	// match", and `readFindState` produces `-1` for every empty result set. The
+	// initial value was the one that disagreed — it reported "the first match
+	// exists" for a bar with no results at all. `FindPanel` gates its counter
+	// on `findTotal > 0`, so the disagreement was invisible there; the
+	// `internals` seam exposes the store whole, so a consumer that reads
+	// `findIndex` without that gate saw a lie.
+	let findIndex = $state(-1);
 	let findTotal = $state(0);
 	let findCaseSensitive = $state(false);
 	let findWholeWord = $state(false);
@@ -231,21 +239,22 @@ export function createFindState(opts: {
 
 	function isInvalidRegex(term: string, useRegex: boolean): boolean {
 		if (!useRegex || !term) return false;
-		// The engine is the only gate. A hand-rolled syntax heuristic can only
-		// ever add false positives: `\(\?<([=!])` flags lookbehind, which is valid
-		// ES2018 (Safari 16.4+, so every webview Tauri ships), and `\\[1-9]` flags
-		// any backslash-digit — a Windows path like `C:\Users\1photo` could not be
-		// searched in regex mode.
-		try {
-			new RegExp(term);
-			return false;
-		} catch {
-			// Not a swallow at all — it is the ANSWER. `new RegExp` throwing is the
-			// syntax check the module runs instead of hand-rolling one, so this
-			// catch is the detection mechanism rather than a recovery from an
-			// unexpected failure, and there is nothing to log or recover.
-			return true;
-		}
+		// The engine that will COMPILE the pattern is the gate — and that
+		// engine is RE2JS, not the platform's `RegExp`: the extension compiles
+		// a regex-mode term with `RE2JS.compile` and swallows the failure, so
+		// an unsupported pattern produces an EMPTY result set rather than an
+		// error.
+		//
+		// A local `new RegExp(term)` check answered a DIFFERENT question, in
+		// BOTH directions: it refused `(?i)hello` and `a{2,` (which RE2
+		// accepts) and accepted `(?<=foo)bar` (which RE2 rejects) — and the
+		// last one is the severe one, because the search then silently found
+		// nothing and "No results" was indistinguishable from an empty
+		// document.
+		//
+		// A hand-rolled syntax heuristic cannot fix that: it can only ever
+		// add false positives.
+		return !isSupportedFindRegex(term, findCaseSensitive);
 	}
 
 	/**

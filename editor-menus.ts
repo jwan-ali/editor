@@ -250,8 +250,15 @@ deepFreeze(editorMenus);
  *
  * `Object.freeze` and not `deepFreeze`: these are flat string arrays, so the
  * recursive walk has nothing to add.
+ *
+ * The RETURN TYPE is `Readonly<T>`, not `T`: `Object.freeze` returns a
+ * readonly value, and a signature that says otherwise hands a host a MUTABLE
+ * type for a frozen array. `HREF_GATED_ACTION_IDS.push('evil')` compiled
+ * cleanly and then threw `TypeError: Cannot add property evil, object is not
+ * extensible` at runtime — the "learn immediately" outcome the docstring
+ * wants, reached through a compile-time hole instead of a compile error.
  */
-function freezeIdList<T extends readonly string[]>(ids: T): T {
+function freezeIdList<T extends readonly string[]>(ids: T): Readonly<T> {
 	Object.freeze(ids);
 	return ids;
 }

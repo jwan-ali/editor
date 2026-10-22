@@ -115,8 +115,20 @@
 	 * cannot smuggle in its own `.run()`. See docs/details/editor-accessibility.md.
 	 */
 	type ToolbarChain = ReturnType<Editor['chain']>;
-	function cmd(command: (chain: ToolbarChain) => unknown) {
-		return () => withEditor((editor) => (command(focusedChain(editor)) as ToolbarChain).run());
+	/**
+	 * The callback returns the chain, and the TYPE says so.
+	 *
+	 * With an `unknown` return the compiler accepted anything, and the `as
+	 * ToolbarChain` cast laundered it: a call site that returned a non-chain
+	 * (`cmd((c) => { c.toggleBold(); })`, or any command whose return type
+	 * changed) type-checked, passed `svelte-check` and `lint`, and then threw
+	 * `… .run is not a function` INSIDE the click handler — with no status row,
+	 * so the button silently did nothing and the only trace was a console line.
+	 * Typing the return removes the cast and makes a bad call site a compile
+	 * error.
+	 */
+	function cmd(command: (chain: ToolbarChain) => ToolbarChain) {
+		return () => withEditor((editor) => command(focusedChain(editor)).run());
 	}
 
 	/**

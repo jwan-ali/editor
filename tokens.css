@@ -23,6 +23,16 @@
 .code-lang-menu {
 	color-scheme: light;
 	--ed-border: #e5e5e5;
+	/* The BOUNDARY of an interactive control — the outline button, the text
+	   input, the table-grid cell, the code-language trigger. `--ed-border` is
+	   the DECORATIVE rule between sections, and at 1.26:1 on the card it is
+	   not a boundary a user can see: WCAG 1.4.11 wants 3:1 for the edge that
+	   identifies a control. This is the 80% wash of `--ed-muted-fg` the `xs`
+	   outline button already spelled out, flattened to an opaque value — a
+	   translucent border is a different colour over every surface it lands
+	   on, and the control boundary has to be ONE answer.
+	   Light: 3.36:1 on `--ed-popover-bg`, 3.08:1 on `--ed-muted-bg`. */
+	--ed-ctl-border: #8c8c8c;
 	--ed-accent-bg: #f5f5f5;
 	--ed-accent-fg: #171717;
 	--ed-muted-fg: #666666;
@@ -108,6 +118,12 @@
 	   while the other two kept the old value. */
 	--ed-radius-pill: 9999px;
 	--ed-ring-outline: 2px solid var(--ed-ring);
+	/* The INSET ring's offset — the ring drawn inside the control's own box
+	   rather than outside it, which is what the menu rows, the table-grid
+	   cells and the code-language options use. The offset was spelled `-2px`
+	   at two sites in two files, so changing it in one left the other on the
+	   old value; this is the single home. */
+	--ed-ring-inset: -2px;
 	/* A 1px ring, for the surfaces that must show a boundary WITHOUT the focus
 	   ring's weight — the table handles' band preview is a large translucent
 	   rectangle, and a 2px outline on it reads as a focus state it is not. Same
@@ -499,6 +515,9 @@
 .code-lang-menu[data-ed-theme='dark'] {
 	color-scheme: dark;
 	--ed-border: rgb(255 255 255 / 0.14);
+	/* The control BOUNDARY — see the light branch's note. Dark: 4.66:1 on
+	   `--ed-popover-bg` (#202020) and 4.32:1 on `--ed-muted-bg` (#262626). */
+	--ed-ctl-border: #898989;
 	--ed-accent-bg: #303030;
 	--ed-accent-fg: #fafafa;
 	--ed-muted-fg: #a3a3a3;

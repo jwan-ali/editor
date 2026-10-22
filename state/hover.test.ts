@@ -633,6 +633,47 @@ describe('the grace-close hit test is coalesced', () => {
 		}
 	});
 
+	it('probes the LATEST coordinates of the frame, not the first', () => {
+		// The coalescer has two verbs, and this is the difference between them:
+		// `schedule` is FIRST-wins (every later pointermove in the frame is
+		// dropped), `reschedule` is LATEST-wins. The probe is a pure function of
+		// the coordinates, so a first-wins probe judges a position the pointer
+		// has already LEFT.
+		//
+		// The failure is not academic: the pointer crosses onto the bubble
+		// later in the same frame, the stale probe says "not inside", the grace
+		// timer is armed, and the bubble closes 120 ms later WITH THE POINTER
+		// STILL RESTING ON IT — the exact defect the module's own audit
+		// lessons record for this file.
+		useFakeTimers();
+		try {
+			const { t, closeMenu, far, link } = openLinkBubble();
+			// The hit test answers "inside" only at the LAST position — the
+			// bubble's own anchor — so a probe that used the first position
+			// would judge "outside".
+			const probed: number[] = [];
+			(
+				document as unknown as { elementFromPoint: (x: number, y: number) => Element | null }
+			).elementFromPoint = (x: number) => {
+				probed.push(x);
+				return x === 999 ? link : far;
+			};
+			// Two moves in ONE frame: the first is outside the bubble, the
+			// second is on it.
+			t.onWindowPointerMove(pointerMove(far, 1, 1));
+			t.onWindowPointerMove(pointerMove(far, 999, 999));
+			flushFrames();
+			expect(probed, "the probe used the frame's last position").toEqual([999]);
+			vi.advanceTimersByTime(HOVER_CLOSE_GRACE_MS + 10);
+			expect(
+				closeMenu,
+				'the pointer is on the bubble, so it must not close'
+			).not.toHaveBeenCalled();
+		} finally {
+			delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+		}
+	});
+
 	it('clearTimers() cancels a queued probe, so a closing menu cannot re-arm', () => {
 		// The ordering hazard the coalescer introduces, stated as a test: a probe
 		// queued by a move that arrived BEFORE the close would otherwise arm a

@@ -26,9 +26,27 @@
    you are editing, not from this sentence. See
    docs/details/editor-styling.md. */
 
-/* Progressive enhancement: `color-mix()` overrides follow plain-color
-   fallbacks throughout (older webviews use the first declaration, modern
-   ones the second). Intentional duplication, not dead code. */
+/* Progressive enhancement: a `color-mix()` value is an ENHANCEMENT behind a
+   feature query, never a second declaration in the same rule.
+
+   A two-declaration pair ("plain first, `color-mix()` second") is INERT whenever
+   the plain half contains a `var()` — which is every case in this module,
+   because the plain half is a token read. Both halves are then unchecked at
+   parse time; the cascade discards the plain one outright, so it never becomes
+   a candidate; and only the winner's value is computed, where the unsupported
+   function makes the declaration invalid at computed-value time → `unset` →
+   `initial`. The plain value never paints.
+
+   The measured consequences, in an engine without `color-mix()`: the find
+   highlight was a TRANSPARENT background with no box-shadow (the bar reported
+   "3 matches" and the document showed none), the loading skeleton card was
+   transparent, the primary button's hover fill vanished, and the table
+   band preview lost its background AND its outline.
+
+   The feature query is `@supports (color: color-mix(in srgb, red 50%, blue))`
+   at every site: `color-mix()` is a `<color>` function, so an engine that
+   supports it accepts it wherever a colour is accepted, and one query shape
+   is one spelling of the answer. See docs/details/editor-styling.md. */
 
 /* Button reset. The wrap is a REAL class and the element is `:where`d, so this
    sits at the file's stated single-class (0,1,0) target and every `button.ed-*`
@@ -262,7 +280,24 @@ button.ed-btn--xs {
 button.ed-btn--sm:hover,
 button.ed-btn--xs:hover {
 	background: var(--ed-primary);
-	background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
+}
+/* The `color-mix()` half is an ENHANCEMENT behind a feature query, not a
+   second declaration in the same rule. A two-declaration pair is INERT when
+   the plain half contains a `var()`: both halves are then unchecked at parse
+   time, the cascade discards the plain one outright, and only the winner's
+   value is computed — where the unsupported function makes it invalid at
+   computed-value time, which resolves to `unset` rather than to the fallback.
+   The hover fill would VANISH (transparent) in exactly the engines the pair
+   exists to serve.
+
+   The query tests `color` for every site in the module: `color-mix()` is a
+   `<color>` function, so an engine that supports it accepts it wherever a
+   colour is accepted. See docs/details/editor-styling.md. */
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	button.ed-btn--sm:hover,
+	button.ed-btn--xs:hover {
+		background: color-mix(in srgb, var(--ed-primary) 88%, transparent);
+	}
 }
 button.ed-btn--sm {
 	height: var(--ed-ctl-panel);
@@ -275,16 +310,17 @@ button.ed-btn--xs {
 	font-size: var(--ed-fs-xs);
 }
 button.ed-btn--xs.ed-btn--outline {
-	border: 1px solid var(--ed-muted-fg);
-	/* 80%, not 60%: 60% lands at ~2.3:1 on --ed-muted-bg, under the 3:1
-   non-text floor; 80% clears it comfortably and stays translucent. */
-	border: 1px solid color-mix(in srgb, var(--ed-muted-fg) 80%, transparent);
+	border: 1px solid var(--ed-ctl-border, #8c8c8c);
 	color: var(--ed-fg);
 	background: var(--ed-accent-bg);
 }
 button.ed-btn--xs.ed-btn--outline:hover {
 	background: var(--ed-accent-bg);
-	background: color-mix(in srgb, var(--ed-accent-bg) 80%, var(--ed-fg));
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	button.ed-btn--xs.ed-btn--outline:hover {
+		background: color-mix(in srgb, var(--ed-accent-bg) 80%, var(--ed-fg));
+	}
 }
 button.ed-btn--xs.ed-btn--outline:disabled {
 	background: transparent;
@@ -317,7 +353,7 @@ button.ed-btn--ghost.is-on {
 	   `button.` prefix is explicitness (see above). */
 button.ed-btn--outline,
 button.ed-btn--find {
-	border: 1px solid var(--ed-border);
+	border: 1px solid var(--ed-ctl-border, #8c8c8c);
 	color: var(--ed-fg);
 	background: transparent;
 }
@@ -378,7 +414,7 @@ button.ed-linkcard-act.ed-danger {
 .ed-in {
 	height: var(--ed-ctl-h, 1.7rem);
 	min-width: 0;
-	border: 1px solid var(--ed-border);
+	border: 1px solid var(--ed-ctl-border, #8c8c8c);
 	border-radius: var(--ed-radius-md);
 	padding: 0 var(--ed-pad-sm, 0.5rem);
 	font-size: var(--ed-fs-sm);
@@ -483,14 +519,19 @@ button.ed-linkcard-act.ed-danger {
    `pointer-events: none` so it cannot eat a click meant for the last line of the
    document, which is exactly the line the hint is drawing attention to.
 
-   The two declarations are a FALLBACK PAIR, per the progressive-enhancement policy
-   at the top of this file: relative colour syntax is NEWER than `color-mix()`, so
-   an engine that has one but not the other paints the first — a hard cut to
-   transparent instead of a fade. Neither form was right alone. The single
-   `color-mix` stop has the same "whole declaration is invalid" behaviour as the
-   relative-colour one, and the relative-colour form alone leaves exactly the
-   older webviews the rest of this file's `color-mix()` fallbacks exist for with no
-   fade at all. */
+   The relative-colour gradient is an ENHANCEMENT behind a feature query, not
+   a second declaration in the same rule. Relative colour syntax is NEWER than
+   `color-mix()`, so an engine that has one but not the other is the case the
+   pair exists for — and a two-declaration pair cannot express it: both halves
+   contain a `var()`, so neither is checked at parse time, the cascade discards
+   the plain one outright, and only the winner's value is computed, where the
+   unsupported relative-colour syntax makes the whole `background` shorthand
+   invalid at computed-value time → `unset` → `background-image: none`. The
+   hint rendered with NO fade at all, not with the hard cut the pair promised.
+
+   The query tests a relative-colour value on `color`; an engine that supports
+   relative colour accepts it wherever a colour is accepted. See
+   docs/details/editor-styling.md. */
 .ed-scrollmore {
 	position: absolute;
 	inset-inline: 0;
@@ -502,11 +543,15 @@ button.ed-linkcard-act.ed-danger {
 	padding-bottom: var(--ed-pad-2xs, 0.25rem);
 	pointer-events: none;
 	background: linear-gradient(to top, var(--ed-popover-bg, #ffffff) 30%, transparent);
-	background: linear-gradient(
-		to top,
-		var(--ed-popover-bg, #ffffff) 30%,
-		rgb(from var(--ed-popover-bg, #ffffff) r g b / 0)
-	);
+}
+@supports (color: rgb(from red r g b / 0)) {
+	.ed-scrollmore {
+		background: linear-gradient(
+			to top,
+			var(--ed-popover-bg, #ffffff) 30%,
+			rgb(from var(--ed-popover-bg, #ffffff) r g b / 0)
+		);
+	}
 }
 .ed-scrollmore-label {
 	padding: var(--ed-pad-3xs, 0.125rem) var(--ed-pad-sm, 0.5rem);

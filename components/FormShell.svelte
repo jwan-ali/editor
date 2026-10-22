@@ -18,6 +18,10 @@
 		/** The id of the error paragraph, from the CALLER's `createFormIds` — the
 		 * same call that produced the field ids its `aria-describedby` names. */
 		errId,
+		/** The id of the SECOND error paragraph, for an error that belongs to no
+		 * field — a failed ACTION rather than an invalid value. Optional, and
+		 * absent when the caller has no such error. */
+		actionErrId,
 		/** Extra classes: the layouts differ (`.ed-form--link` is the two-field
 		 * dialog's column modifier, `--compact` the single-field one). */
 		class: className = '',
@@ -28,6 +32,10 @@
 		onsubmit,
 		/** The inline error message, or null. Mounts and unmounts with it. */
 		error = null,
+		/** An error about the ACTION rather than the field, or null. It gets its
+		 * own paragraph beside the action row and is attached to no field, so a
+		 * failed action is never announced as an invalid value. */
+		actionError = null,
 		/** The form's fields. */
 		children,
 		/**
@@ -46,10 +54,20 @@
 		actions
 	}: {
 		errId: string | undefined;
+		/** The id of the action-error paragraph, from the caller's `createFormIds`. */
+		actionErrId?: string | undefined;
 		class?: string;
 		onclose: () => void;
 		onsubmit: () => void;
 		error?: string | null;
+		/**
+		 * An error about the ACTION rather than the field, or null.
+		 *
+		 * Its own channel, because the field error is the URL's: `aria-invalid`
+		 * and `aria-describedby` point at THAT one, and a failed action
+		 * announced through it told the user the URL was what needed fixing.
+		 */
+		actionError?: string | null;
 		/**
 		 * The FIELD row, handed the same Escape handler the action row gets.
 		 *
@@ -92,6 +110,14 @@
 	{@render children(closeOnEscape)}
 	{#if error}
 		<p id={errId} class="ed-form-err" role="alert">{error}</p>
+	{/if}
+	<!-- The ACTION error, beside the action row it belongs to. It is a separate
+	     paragraph and a separate channel: the field error is the URL's, and
+	     `aria-describedby`/`aria-invalid` point at THAT one. A failed action
+	     announced as an invalid field told the user the URL was wrong when
+	     nothing about the URL was. -->
+	{#if actionError}
+		<p id={actionErrId} class="ed-form-err" role="alert">{actionError}</p>
 	{/if}
 	<div class="ed-form-row">
 		{@render actions(closeOnEscape)}

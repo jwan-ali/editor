@@ -136,10 +136,15 @@
 	   this grid outside those four roots got `grid-template-columns: none`, i.e. a
 	   silent single-column grid, with no fallback to catch it. `TableGrid.svelte`
 	   also sets it inline, which shadows this either way. Same treatment as
-	   `--ed-ctl-h`, and the fallback fence checks the value. */
-	grid-template-columns: repeat(var(--ed-tgrid-size, 10), var(--ed-target));
-	gap: var(--ed-gap-xs);
-	padding: var(--ed-gap-xs);
+	   `--ed-ctl-h`, and the fallback fence checks the value.
+
+	   The TRACK length needs its own fallback for the same reason: `--ed-target`
+	   is declared on the same four roots, and a BARE read of it makes the whole
+	   `grid-template-columns` declaration invalid at computed-value time — which
+	   is `none` again, the exact value the size fallback exists to prevent. */
+	grid-template-columns: repeat(var(--ed-tgrid-size, 10), var(--ed-target, 1.5rem));
+	gap: var(--ed-gap-xs, 2px);
+	padding: var(--ed-pad-hair, 2px);
 }
 /* Static row wrapper for the ARIA grid pattern (was inline
    `style="display: contents"` — no dynamic need, belongs in CSS). */
@@ -150,7 +155,7 @@
 button.ed-tcell {
 	width: var(--ed-target);
 	height: var(--ed-target);
-	border: 1px solid var(--ed-border);
+	border: 1px solid var(--ed-ctl-border, #8c8c8c);
 	border-radius: var(--ed-radius-xs, 0.125rem);
 	background: var(--ed-accent-bg);
 	transition:
@@ -176,15 +181,19 @@ button.ed-tcell:focus-visible {
 button.ed-tcell:focus-visible,
 button.ed-item:focus-visible {
 	outline: var(--ed-ring-outline);
-	outline-offset: -2px;
+	outline-offset: var(--ed-ring-inset, -2px);
 }
 /* The highlighted rectangle from the top-left corner to the hovered
    cell — the "selection" previewing the table that will be inserted. */
 button.ed-tcell.is-on {
 	background: var(--ed-accent-bg);
 	border-color: var(--ed-ring);
-	background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
-	border-color: color-mix(in srgb, var(--ed-primary) 45%, transparent);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	button.ed-tcell.is-on {
+		background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
+		border-color: color-mix(in srgb, var(--ed-primary) 45%, transparent);
+	}
 }
 .ed-tgrid-lbl {
 	margin-top: var(--ed-pad-xs, 0.375rem);

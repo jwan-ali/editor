@@ -295,6 +295,19 @@ export function createContextMenuState(opts: {
 		// `menu === null` writes below are equally unwanted here.
 		if (!latch.guard()) return;
 		if (menu === null) hover.clearTimers();
+		else {
+			// A bubble that opened AFTER the hover armed its timer must not be
+			// REPLACED by that timer when it fires.
+			//
+			// The hover arms for one element and opens a bubble for it after
+			// `showDelay`; anything that opens a bubble for a DIFFERENT element
+			// in that window — a keyboard selection opening the text bubble, the
+			// table bubble — is the newer surface, and the armed timer would
+			// take it over. The hover's OWN fire is not affected: its timer has
+			// already dropped itself, so `pendingTarget()` reads null.
+			const pendingHover = hover.pendingTarget();
+			if (pendingHover && pendingHover !== menu.el) hover.cancelPendingOpen();
+		}
 		if (menu === null && contextMenu === null && !link.contextLinkOpen && !contextImageAltOpen)
 			return;
 		// Both predicates are read BEFORE the write below, or they are

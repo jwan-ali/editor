@@ -1052,3 +1052,136 @@ describe('the size cap the host passes is checked for shape', () => {
 		}
 	});
 });
+
+/**
+ * Every `color-mix()` value is an ENHANCEMENT behind a feature query.
+ *
+ * **A two-declaration pair ("plain first, `color-mix()` second") is INERT
+ * whenever the plain half contains a `var()` — and in this module it always
+ * does, because the plain half is a token read.**
+ *
+ * The mechanism, which is the same one the module already recorded for the
+ * `vh`/`dvh` pair in `editor-chrome.css` and fixed there by moving the value
+ * into a token behind `@supports`: both halves are then unchecked at PARSE
+ * time (a declaration containing `var()` is not grammar-checked until its
+ * value is computed), so the cascade discards the plain half outright and it
+ * never becomes a candidate; only the winner's value is computed, and there
+ * the unsupported function makes the declaration invalid AT COMPUTED-VALUE
+ * TIME → `unset` → `initial`. The plain value never paints.
+ *
+ * The measured consequences, in an engine without `color-mix()`: the
+ * find-and-replace highlight was a TRANSPARENT background with no box-shadow
+ * (the bar reported "3 matches" and the document showed none), the loading
+ * skeleton card was transparent, the primary button's hover fill vanished,
+ * and the table band preview lost its background AND its outline.
+ *
+ * So the fence is on the SHAPE of the mechanism — "every `color-mix()` is
+ * inside an `@supports` block" — because that is the property whose absence
+ * has an observable consequence, and because the pair-shape alternative
+ * ("the plain half must not contain a `var()`") would be satisfied by a
+ * fallback that reads a literal, which is the drift the token fence above
+ * exists to prevent.
+ *
+ * It reads the module's stylesheets DERIVED from the directory, for the reason
+ * `media-queries.test.ts` gives: a fence over an enumerated list has checked
+ * the list, not the space.
+ */
+describe('every color-mix() is behind a feature query', () => {
+	/** The stylesheets, DERIVED from the directory rather than enumerated. */
+	function stylesheets(): { path: string; source: string }[] {
+		const dir = resolve(process.cwd(), 'src/lib/editor');
+		return readdirSync(dir)
+			.filter((f) => f.endsWith('.css'))
+			.sort()
+			.map((f) => ({
+				path: f,
+				source: blankSourceComments(readFileSync(`${dir}/${f}`, 'utf8'))
+			}));
+	}
+
+	/**
+	 * One `color-mix()` occurrence, with the line it is on and whether it is
+	 * inside an `@supports` block (or IS an `@supports` condition).
+	 *
+	 * A SCANNER and not a regex, because the question is a question about
+	 * NESTING: `@supports` blocks contain rules, and a rule's declaration is
+	 * inside the block while the block's own CONDITION is not. A regex cannot
+	 * count braces.
+	 */
+	function colorMixOccurrences(source: string): { line: number; insideSupports: boolean }[] {
+		const out: { line: number; insideSupports: boolean }[] = [];
+		const supportsStack: boolean[] = [];
+		let buf = '';
+		let line = 1;
+		let recent = '';
+		for (let i = 0; i < source.length; i += 1) {
+			const ch = source[i];
+			if (ch === '{') {
+				supportsStack.push(/^@supports\b/.test(buf.trim()));
+				buf = '';
+				recent = '';
+				continue;
+			}
+			if (ch === '}') {
+				supportsStack.pop();
+				buf = '';
+				recent = '';
+				continue;
+			}
+			if (ch === '\n') line += 1;
+			buf += ch;
+			recent = (recent + ch).slice(-'color-mix('.length);
+			if (recent === 'color-mix(') {
+				// Inside an `@supports` block, OR the condition of one: the
+				// condition is written BEFORE the block's `{`, so the block is
+				// not on the stack yet and the accumulated text is what says
+				// which it is.
+				out.push({
+					line,
+					insideSupports: supportsStack.some(Boolean) || /^\s*@supports\b/.test(buf)
+				});
+			}
+		}
+		return out;
+	}
+
+	it('has no color-mix() outside an @supports block', () => {
+		const offenders: string[] = [];
+		let total = 0;
+		for (const sheet of stylesheets()) {
+			for (const occurrence of colorMixOccurrences(sheet.source)) {
+				total += 1;
+				if (!occurrence.insideSupports) {
+					offenders.push(`${sheet.path}:${occurrence.line}`);
+				}
+			}
+		}
+		expect(
+			offenders,
+			'a color-mix() outside an @supports block is INERT wherever the plain half is a token read'
+		).toEqual([]);
+		// Non-vacuity: the scan has to have found the construct at all. A
+		// scanner that matched nothing would report an empty offender list and
+		// pass — the shape of a fence that cannot fail.
+		expect(total, 'the scanner found color-mix() declarations').toBeGreaterThan(8);
+	});
+
+	it('reads every stylesheet, so a new one is covered for free', () => {
+		// The derived set must include the floating parts — five files, and a
+		// hand-written list is the shape that goes stale.
+		const names = stylesheets().map((s) => s.path);
+		for (const name of [
+			'tokens.css',
+			'editor-chrome.css',
+			'editor-prose.css',
+			'editor-floating.css',
+			'editor-floating-panels.css',
+			'editor-floating-bubble.css',
+			'editor-floating-tables.css',
+			'editor-floating-chrome.css',
+			'editor-floating-overrides.css'
+		]) {
+			expect(names, name).toContain(name);
+		}
+	});
+});

@@ -517,6 +517,16 @@ export type LanguageMenu = {
 	rows: LanguageMenuRow[];
 	/** Re-mark the row matching `language` (aria-selected + .is-on). */
 	syncSelection: (language: string) => void;
+	/**
+	 * Release the `aria-controls` token this menu wrote onto its trigger.
+	 *
+	 * Returned rather than re-derived by the caller, because
+	 * `setAriaControls` is set-then-release: a re-derived release WRITES the
+	 * token and then removes it, so its ownership check — "is the trigger
+	 * still pointing at MY id?" — compares the value it just wrote and cannot
+	 * fail. The real handle is the only one whose check means anything.
+	 */
+	releaseAriaControls: () => void;
 };
 
 /** Used by the menu factory and by the node view's open-menu re-sync (which
@@ -695,7 +705,7 @@ export function buildLanguageMenu(opts: {
 		markSelectedRow(rows, language);
 	}
 
-	return { el, listEl, rows, syncSelection };
+	return { el, listEl, rows, syncSelection, releaseAriaControls };
 }
 
 // The ProseMirror NodeView, as a factory rather than a closure inside
@@ -776,7 +786,18 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 	let labelEl: HTMLSpanElement | null = null;
 	let menu: HTMLDivElement | null = null;
 	let menuListEl: HTMLDivElement | null = null;
-	let menuListId: string | null = null;
+	// The menu's OWN `aria-controls` release — the handle the factory created
+	// when it wrote the token onto the trigger.
+	//
+	// It was NOT returned by the factory, so the node view had to re-derive one
+	// with `setAriaControls(trigger, id)()`. That helper is
+	// set-then-release: it WRITES the token and then removes it, so the
+	// release's ownership check — "is the trigger still pointing at MY id?" —
+	// compares the value it just wrote and is therefore a tautology. The
+	// attribute was always stripped, whoever owned it, which is exactly the
+	// hazard the check exists for ("a surface tearing down asynchronously
+	// strips the value its replacement just wrote").
+	let releaseMenuAria: (() => void) | null = null;
 	let open = false;
 	let rows: LanguageMenuRow[] = [];
 	let rebuildPending = false;
@@ -891,7 +912,10 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// second copy in the node view: `markSelectedRow` is shared.
 		syncMenuSelection = m.syncSelection;
 		menuListEl = m.listEl;
-		menuListId = m.listEl.id || null;
+		// The factory's own release handle, kept so the close path unwires the
+		// token it actually wrote — rather than re-deriving one, whose
+		// ownership check cannot fail.
+		releaseMenuAria = m.releaseAriaControls;
 		return m.el;
 	}
 
@@ -1078,10 +1102,15 @@ export function createCodeBlockNodeView(props: CodeBlockViewProps): CodeBlockNod
 		// The factory sets aria-controls on open; direct-close paths (pick,
 		// click-away, destroy) bypass its wrapped onClose, so unwire here.
 		// The Escape/Tab path runs through wrappedOnClose first, which is
-		// harmless because `setAriaControls`'s release is ownership-checked —
-		// it only removes the token when the id still matches.
-		setAriaControls(trigger, menuListId)();
-		menuListId = null;
+		// harmless because the release is ownership-checked — it only removes
+		// the token when the id still matches.
+		//
+		// The factory's OWN handle, not a re-derived one: `setAriaControls` is
+		// set-then-release, so a re-derived release writes the token and then
+		// removes it — the ownership check compares the value it just wrote and
+		// cannot fail.
+		releaseMenuAria?.();
+		releaseMenuAria = null;
 		// Release the row BUTTONS (each with a cloned icon) the removed menu
 		// held. Two references to them, not one: `rows` is the node view's
 		// alias, and `syncMenuSelection` is the menu FACTORY's `syncSelection`

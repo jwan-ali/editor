@@ -262,11 +262,17 @@ const REWIRING_SEAMS = [
 	'kbShortcut',
 	'ariaShortcut',
 	// The slash-palette handler registry. `docs/editor.md` names
-	// `slash-handlers` its canonical home.
+	// `slash-handlers` its canonical home. ALL SIX of them: the progress
+	// pair was missing from this list AND from the seam, and
+	// `mount-editor.ts` deep-imports it — the exact situation the seam's own
+	// comment rejects. A list read from the module's own exports cannot go
+	// stale the same way.
 	'setSlashErrorHandler',
 	'setSlashUploadHandler',
+	'setSlashProgressHandler',
 	'getSlashErrorHandler',
 	'getSlashUploadHandler',
+	'getSlashProgressHandler',
 	// The link mark, moved off the public barrel: it statically pulls
 	// `@tiptap/extension-link` → `@tiptap/core`, and a host that only wanted a
 	// URL helper or a message constant should not pay for that.

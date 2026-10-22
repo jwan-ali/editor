@@ -289,6 +289,29 @@ describe('filterCommands', () => {
 		expect(filterCommands(hostCatalog, 'alpha').map((i) => i.title)).toEqual(['Alpha']);
 	});
 
+	it('a command edited IN PLACE is re-normalised, not answered from the stale cache', () => {
+		// The other reachable shape of the same hazard: the host EDITS a command
+		// rather than adding one. `catalogCache` is a `WeakMap` keyed on the ARRAY,
+		// so the index is built on the first call and never rebuilt — the cached
+		// normalisation of the edited item kept pointing at the OLD title, and the
+		// popup stopped matching the command the user can see.
+		//
+		// The array is host-overridable (`internals` re-exports `slashCommands`), so
+		// this is reachable rather than theoretical.
+		const hostCatalog: SlashCommandItem[] = [
+			{ title: 'Alpha', description: 'first', command: () => {} }
+		];
+		// Populate the cache for this array identity.
+		expect(filterCommands(hostCatalog, 'alpha')).toHaveLength(1);
+
+		hostCatalog[0].title = 'Beta';
+		hostCatalog[0].description = 'second';
+
+		expect(filterCommands(hostCatalog, 'alpha'), 'the old title no longer matches').toEqual([]);
+		expect(filterCommands(hostCatalog, 'beta').map((i) => i.title)).toEqual(['Beta']);
+		expect(filterCommands(hostCatalog, 'second').map((i) => i.title)).toEqual(['Beta']);
+	});
+
 	it('the cached and uncached paths normalize identically (differential)', () => {
 		// The property the rule actually rests on, stated as a difference between two
 		// arrays that differ only in cache state. Every other test in this file

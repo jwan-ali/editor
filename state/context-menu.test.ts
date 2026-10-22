@@ -7,6 +7,27 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createContextMenuState } from './context-menu.svelte';
 import type { MenuId } from './panel.svelte';
+import { editorMenus } from '../editor-menus';
+
+/**
+ * Runs `handle` on a pointermove the way production does: dispatched on a node
+ * INSIDE the container, observed by a window listener, and handled DURING the
+ * dispatch.
+ *
+ * `composedPath()` is only populated while the event is being dispatched, so a
+ * synthetic `target` is not enough — the tracker resolves the bubble target
+ * from the composed path, and a path read after the fact is empty.
+ */
+function dispatchPointerMove(node: Node, handle: (e: PointerEvent) => void) {
+	const capture = (e: Event) => handle(e as PointerEvent);
+	window.addEventListener('pointermove', capture, { once: true });
+	const e = new Event('pointermove', { bubbles: true, composed: true }) as PointerEvent;
+	Object.defineProperty(e, 'clientX', { value: 0 });
+	Object.defineProperty(e, 'clientY', { value: 0 });
+	Object.defineProperty(e, 'buttons', { value: 0 });
+	node.dispatchEvent(e);
+	window.removeEventListener('pointermove', capture);
+}
 
 function makeState(overrides: Record<string, unknown> = {}) {
 	return createContextMenuState({
@@ -55,6 +76,45 @@ describe('context-menu state', () => {
 			});
 			expect(() => s.openTableMenu(), String(edit)).not.toThrow();
 			expect(s.openTableMenu(), String(edit)).toBe(false);
+		}
+	});
+
+	// An armed hover open must not take over a bubble that opened AFTER it.
+	//
+	// The hover arms for one element and opens a bubble for it after
+	// `showDelay`; anything that opens a bubble for a DIFFERENT element in that
+	// window — a keyboard selection opening the text bubble — is the newer
+	// surface. The armed timer used to fire anyway and REPLACE it, so the
+	// user's selection bubble was gone a third of a second after it appeared.
+	it('an armed hover open does not replace a bubble that opened after it', () => {
+		vi.useFakeTimers({
+			toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
+		});
+		try {
+			const container = document.createElement('div');
+			document.body.appendChild(container);
+			const link = document.createElement('a');
+			link.setAttribute('href', 'https://example.com');
+			container.appendChild(link);
+			const s = makeState({
+				getContainerEl: () => container,
+				getMenus: () => editorMenus
+			});
+			// The pointer rests on the link: the hover arms for it.
+			dispatchPointerMove(link, (e) => s.onWindowPointerMove(e, null));
+			// A text bubble opens for a DIFFERENT element before the timer fires.
+			const other = document.createElement('div');
+			container.appendChild(other);
+			s.openContextMenu('text', other);
+			expect(s.contextMenu?.type).toBe('text');
+			vi.advanceTimersByTime(editorMenus.showDelay + 100);
+			expect(s.contextMenu?.type, 'the armed hover must not take the newer bubble over').toBe(
+				'text'
+			);
+			s.destroy();
+		} finally {
+			vi.useRealTimers();
+			document.body.replaceChildren();
 		}
 	});
 

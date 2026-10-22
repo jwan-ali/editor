@@ -401,6 +401,27 @@
 		-->
 				{@const replaceOneLabel = 'Replace current match'}
 				{@const replaceAllLabel = 'Replace all matches'}
+				<!-- The two replace controls, ONE prop factory.
+			     The pair differed in exactly three things — the label, the
+			     `kbd` chip and the action — and duplicated everything else
+			     (the class, the disabled predicate, the snippet shape), so a
+			     change to one had to be remembered by the other. The `kbd`
+			     chip is the visible symptom: it is present on one and
+			     absent on the other, and the difference is REAL (the single
+			     match has a binding to advertise, the other two steppers
+			     above deliberately withhold theirs because their binding is
+			     scoped to the inputs).
+
+			     Declared here, beside the labels, because `{@const}` must be
+			     the IMMEDIATE child of the block — inside the `.ed-row` div it
+			     is not, and Svelte rejects the placement. -->
+				{@const replaceButton = (label: string, kbd: string | null, action: () => void) => ({
+					class: 'ed-btn ed-btn--find',
+					label,
+					kbd,
+					disabled: navDisabled,
+					onclick: action
+				})}
 				<!-- The ROW. The id rides on the wrapper above, which is what the
 		     chevron's `aria-controls` names. -->
 				<div class="ed-row ed-gap">
@@ -425,35 +446,21 @@
 			     component's documented "not a toggle" mode, so `aria-pressed` and
 			     `class:is-on` are both correctly absent.
 
-			     **NO `onkeydown`, and that is the invariant the `kbd="Enter"` chip
-			     above depends on.** Enter's activation of a `<button>` is the DEFAULT
-			     ACTION of the keydown, so cancelling the keydown cancels the click —
-			     and a handler meant to keep `findInputKeys` out of it guarded
-			     nothing, because the replace FIELD is a SIBLING and could never
-			     have seen that keydown. It made the advertised shortcut the one way
-			     to reach a control that Space still activated. The rule for every
-			     button in the module: to take Enter away from a button, take it out
-			     of the tab order — `disabled`, which this button already models. -->
-					<IconToggle
-						class="ed-btn ed-btn--find"
-						label={replaceOneLabel}
-						kbd="Enter"
-						disabled={navDisabled}
-						onclick={() => find.replaceCurrent()}
-					>
+			     **NO `onkeydown`, and that is the invariant the `kbd="Enter"`
+			     chip depends on.** Enter's activation of a `<button>` is the
+			     DEFAULT ACTION of the keydown, so cancelling the keydown
+			     cancels the click — and a handler meant to keep
+			     `findInputKeys` out of it guarded nothing, because the
+			     replace FIELD is a SIBLING and could never have seen that
+			     keydown. It made the advertised shortcut the one way to
+			     reach a control that Space still activated. The rule for
+			     every button in the module: to take Enter away from a
+			     button, take it out of the tab order — `disabled`, which
+			     this button already models. -->
+					<IconToggle {...replaceButton(replaceOneLabel, 'Enter', () => find.replaceCurrent())}>
 						{#snippet iconContent()}Replace{/snippet}
 					</IconToggle>
-					<!-- The twin of the Replace button above, and for the same reason. It
-			     declares NO `kbd` chip: this one has no single-key binding to
-			     advertise, where the other two steppers above deliberately withheld
-			     theirs for the opposite reason (their binding is scoped to the
-				 inputs, so a chip would imply it is global). -->
-					<IconToggle
-						class="ed-btn ed-btn--find"
-						label={replaceAllLabel}
-						disabled={navDisabled}
-						onclick={() => find.replaceAll()}
-					>
+					<IconToggle {...replaceButton(replaceAllLabel, null, () => find.replaceAll())}>
 						{#snippet iconContent()}Replace all{/snippet}
 					</IconToggle>
 				</div>

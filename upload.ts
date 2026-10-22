@@ -34,8 +34,16 @@ import { callHostCallback, createTimeout } from './state/defer';
  * writes a branch the module never takes. `state/upload.svelte.ts` tells a
  * REPORTED failure from an unreported one by recording whether its own
  * `onError` fired. See docs/details/editor-upload.md.
+ *
+ * **The two fields may BOTH be present**, and the type says so rather than
+ * leaving the runtime to discover it: a host whose uploader always sets
+ * `error` — a natural shape when it spreads a default `{ error: '' }` into its
+ * result — hands back the abort sentinel ALONGSIDE a good URL. The URL wins,
+ * because the sentinel means "silent", not "failed". A URL beside a REAL
+ * error message is the other way round: the uploader said something went
+ * wrong, so the image is not inserted.
  */
-export type UploadResult = { url: string } | { error: string };
+export type UploadResult = { url: string; error?: '' } | { error: string; url?: string };
 
 /**
  * The log for an upload that failed for a reason the user is only told about
@@ -60,7 +68,7 @@ export function uploadFailedMessage(source: 'fetch' | 'host-callback'): string {
 // same way, and it is stricter than the *render* gate in `extensions.ts`.
 // See docs/details/editor-urls-and-content.md §Three href gates, read as a family.
 /**
- * A result the module has ACCEPTED, as the two shapes it can take.
+ * A result the module has ACCEPTED, as the three shapes it can take.
  *
  * The guard below returns this rather than a boolean, because a boolean type
  * guard over a union has to promise that BOTH arms hold — and the one that
@@ -69,8 +77,15 @@ export function uploadFailedMessage(source: 'fetch' | 'host-callback'): string {
  * `value is UploadResult` predicate lies about the very case it exists to
  * accept, and the caller has to cast its way back to the truth. The
  * discriminated form says which arm it is, and the caller reads the value.
+ *
+ * `silent` is the third arm, and it is the ABORT/TEARDOWN sentinel:
+ * `UploadResult`'s own docstring says the empty `error` string means "silent",
+ * not "failed". It has to be its own arm because a host that spreads a default
+ * `{ error: '' }` into its result hands back BOTH a URL and the sentinel, and
+ * the URL must not be discarded.
  */
-type AcceptedUploadResult = { outcome: 'error'; error: string } | { outcome: 'url'; url: string };
+type AcceptedUploadResult =
+	{ outcome: 'error'; error: string } | { outcome: 'silent' } | { outcome: 'url'; url: string };
 
 /**
  * Judge a host's uploader result, or return `null` when it is neither shape.
@@ -91,7 +106,25 @@ function acceptUploadResult(value: unknown): AcceptedUploadResult | null {
 	//
 	// `Object.hasOwn`, not `in`: `in` walks the prototype chain, so a result
 	// built on an object with an inherited `url` takes the url branch.
-	if (typeof result.error === 'string') return { outcome: 'error', error: result.error };
+	//
+	// The EMPTY error is the ABORT/TEARDOWN sentinel — `UploadResult`'s own
+	// docstring says so — and it is SILENT rather than failed. It has to be
+	// checked as its own shape rather than as an error, for two reasons:
+	//
+	//   - A host whose uploader always sets `error` (a natural shape when it
+	//     spreads a default `{ error: '' }` into its result) hands back the
+	//     sentinel ALONGSIDE a good URL. Treating it as an error discarded the
+	//     URL AND reported nothing: the upload succeeded, the editor inserted
+	//     nothing, and the user saw no message at all.
+	//   - A genuine abort must stay SILENT, so it cannot fall through to the
+	//     "bad response" arm either.
+	if (typeof result.error === 'string') {
+		if (result.error !== '') return { outcome: 'error', error: result.error };
+		if (typeof result.url === 'string' && isFetchableImageUrl(result.url)) {
+			return { outcome: 'url', url: result.url };
+		}
+		return { outcome: 'silent' };
+	}
 	if (!Object.hasOwn(result, 'url')) return null;
 	// `isFetchableImageUrl`, NOT the looser `isHttpOrRootRelativeUrl`: that
 	// predicate admits a same-page `#fragment`, and an image `src` of `#x`
@@ -667,18 +700,44 @@ export async function uploadAndInsertImage(
 	try {
 		// Bounded like the built-in fetch, so a host callback that ignores the
 		// signal (custom `uploadImage` props are free to) cannot pin the
-		// upload state forever. The losing promise is intentionally NOT
-		// cancelled — a callback that settles later is harmless here, because
-		// `signal?.aborted` / the `result` check below drop a stale answer, and
-		// `finally` has already detached the listener by then.
+		// upload state forever.
+		//
+		// The ATTEMPT's own controller, because the caller's `signal` is an
+		// `AbortSignal` and there is no `abort()` on one: the ceiling could not
+		// cancel anything through it. The host's upload kept running, the user
+		// was told "Image upload timed out.", and the file could still land in
+		// the host's storage with nothing inserted. A derived controller makes
+		// the ceiling a real CANCELLATION: the caller's abort still propagates
+		// into it, and the ceiling's abort propagates out to the transport.
+		const attempt = new AbortController();
+		const onCallerAbort = () => attempt.abort();
+		if (signal) {
+			if (signal.aborted) attempt.abort();
+			else signal.addEventListener('abort', onCallerAbort, { once: true });
+		}
+		// The flag, because the ORDER of the two resolutions is not something
+		// to rely on: aborting the attempt can settle the upload's promise
+		// before the ceiling's own resolution is observed, and the upload's
+		// answer is the ABORT sentinel — which is SILENT. The timeout has to
+		// be the answer the user is told about.
+		let timedOut = false;
 		const ceiling = createTimeout();
 		const bounded = new Promise<unknown>((resolve) => {
-			ceiling.set(() => resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE }), UPLOAD_FETCH_TIMEOUT_MS);
+			ceiling.set(() => {
+				timedOut = true;
+				attempt.abort();
+				resolve({ error: IMAGE_UPLOAD_TIMEOUT_MESSAGE });
+			}, UPLOAD_FETCH_TIMEOUT_MS);
 		});
 		try {
-			result = await Promise.race([upload(file, signal, onProgress), bounded]);
+			result = await Promise.race([upload(file, attempt.signal, onProgress), bounded]);
+			if (timedOut) result = { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
 		} finally {
 			ceiling.clear();
+			// The listener half of the release: a caller-supplied signal that
+			// keeps a live listener after the upload resolves holds
+			// `onCallerAbort`, which closes over the attempt's controller.
+			signal?.removeEventListener('abort', onCallerAbort);
 		}
 	} catch (err) {
 		// A host `uploadImage` that throws — the built-in uploader catches its own
@@ -705,6 +764,12 @@ export async function uploadAndInsertImage(
 	const accepted = acceptUploadResult(result);
 	if (!accepted) {
 		reportError(IMAGE_UPLOAD_BAD_RESPONSE_MESSAGE);
+		return false;
+	}
+	// The ABORT sentinel: no image, and NO message. A cancelled transfer or a
+	// torn-down editor is not a failure to report — the module's own rule says
+	// a swallowed cause has to be a named benign one, and this is it.
+	if (accepted.outcome === 'silent') {
 		return false;
 	}
 	if (accepted.outcome === 'error') {

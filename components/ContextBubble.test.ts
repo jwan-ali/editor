@@ -1024,11 +1024,19 @@ describe('the bubble surface ladder has ONE precedence', () => {
 	}
 
 	/** The kind each GUARDED branch of the derivation returns, in the order the
-	 * derivation tests them. */
+	 * derivation tests them.
+	 *
+	 * The `\{?` between the guard and the `return` is what makes this a READER
+	 * rather than a FORMAT CHECK: a branch written as a braced block is the
+	 * same branch, and the reader used to miss it — so a formatting change
+	 * silently dropped branches from the list the fence compared, and the
+	 * comparison answered a question about a subset. The order is what the
+	 * fence is about; the shape of the branch is not.
+	 */
 	function derivationKinds(source: string): string[] {
-		return [...surfaceBody(source).matchAll(/if\s*\([^)]*\)\s*return\s*\{\s*kind:\s*'(\w+)'/g)].map(
-			(m) => m[1]!
-		);
+		return [
+			...surfaceBody(source).matchAll(/if\s*\([^)]*\)\s*\{?\s*return\s*\{[^}]*?kind:\s*'(\w+)'/g)
+		].map((m) => m[1]!);
 	}
 
 	/** The kind the derivation FALLS BACK to — the branch no condition guards. */
@@ -1055,6 +1063,29 @@ describe('the bubble surface ladder has ONE precedence', () => {
 			'card'
 		]);
 		expect(fallbackKind(src), 'and falls back to the action row').toBe('actions');
+	});
+
+	it('the form group is not named after the surface that already names it', async () => {
+		// The shell names the surface — the dialog's own `aria-label` — so a
+		// group carrying the SAME string gave a screen reader "Edit link,
+		// dialog" and then "Edit link, group": the second name adds nothing and
+		// reads as a stutter. The group names what is INSIDE it.
+		const { instance, bubble } = await mountBubble({ inTable: false, readonly: false });
+		try {
+			await bubble.openLinkForm('https://example.com', 'replace');
+			await tick();
+			const dialog = document.body.querySelector('[role="dialog"]');
+			const group = document.body.querySelector('.ed-bubble-form[role="group"]');
+			expect(dialog, 'the bubble is a dialog').toBeTruthy();
+			expect(group, 'and the form is a group inside it').toBeTruthy();
+			expect(
+				group?.getAttribute('aria-label'),
+				'the group does not repeat the surface name'
+			).not.toBe(dialog?.getAttribute('aria-label'));
+			expect(group?.getAttribute('aria-label'), 'and it has a name of its own').toBeTruthy();
+		} finally {
+			await unmount(instance);
+		}
 	});
 
 	it('the template renders the order the derivation decides', () => {

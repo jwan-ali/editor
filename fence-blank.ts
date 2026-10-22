@@ -93,7 +93,16 @@ export function stripMediaBlocks(css: string): string {
 		if (css.startsWith('@media', i)) {
 			let depth = 0;
 			let j = css.indexOf('{', i);
-			if (j === -1) break;
+			if (j === -1) {
+				// No `{` — the block never opens. BLANK the rest of the file
+				// rather than DROPPING it: the function's contract is that the
+				// text stays in place so line numbers and column offsets
+				// survive, and `break` deleted the remainder, so every offset
+				// below it shifted up and every `file:line` the fence reported
+				// pointed at the wrong line.
+				out += css.slice(i).replace(/[^\n]/g, ' ');
+				break;
+			}
 			for (; j < css.length; j++) {
 				if (css[j] === '{') depth++;
 				else if (css[j] === '}' && --depth === 0) break;

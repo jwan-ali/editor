@@ -224,7 +224,11 @@
 		display: flex;
 		width: 100%;
 		align-items: center;
-		gap: var(--ed-pad-md, 0.625rem);
+		/* The GAP axis, not the padding axis: `--ed-gap-lg` is the top of the
+		   gap scale, and the padding scale's `--ed-pad-md` (0.625rem) is a
+		   different number for a different axis. A re-skin that moves either
+		   axis leaves a cross-axis read behind. */
+		gap: var(--ed-gap-lg, 0.5rem);
 		border-radius: var(--ed-radius-md, 0.375rem);
 		padding: 0.375rem 0.5rem;
 		text-align: left;

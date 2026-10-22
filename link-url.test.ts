@@ -587,7 +587,42 @@ describe('a spaced filename is left verbatim, not space-stripped', () => {
 		// narrow.
 		expect(normalizeUrl('notes.md')).toBe('notes.md');
 		expect(normalizeUrl('my notes/page')).toBe('my notes/page');
-		expect(normalizeUrl('example.com/a b')).toBe('https://example.com/ab');
+		// The THIRD case is the defect this repair is about: the bare-domain
+		// branch rewrote the VIEW, and the view has every space removed, so
+		// `example.com/a b` became `https://example.com/ab` — a link to a
+		// different resource, stored without an error anywhere. The branch
+		// rewrites the STORED value now, so the path the user typed is the
+		// path they get (the browser percent-encodes the space on click).
+		expect(normalizeUrl('example.com/a b')).toBe('https://example.com/a b');
+	});
+});
+
+/**
+ * An ABSOLUTE url keeps its interior spaces too.
+ *
+ * The file-like branch had this repaired first (see the describe above) and
+ * the other branches did not, so the two answers disagreed: a spaced FILENAME
+ * survived and a spaced ABSOLUTE url did not. The absolute case is the one
+ * with the consequence — `https://example.com/my doc.pdf` became
+ * `https://example.com/mydoc.pdf`, a link to a different resource, stored
+ * without an error anywhere.
+ */
+describe('a spaced absolute url keeps its spaces', () => {
+	it('keeps the interior space in normalizeUrl', () => {
+		expect(normalizeUrl('https://example.com/my doc.pdf')).toBe('https://example.com/my doc.pdf');
+		expect(normalizeUrl('https://example.com/a?x=1 2')).toBe('https://example.com/a?x=1 2');
+	});
+
+	it('keeps it through safeHrefOrNull, which is what gets stored', () => {
+		expect(safeHrefOrNull('https://example.com/my doc.pdf')).toBe('https://example.com/my doc.pdf');
+	});
+
+	it('still refuses an obfuscated scheme, and does not resolve it', () => {
+		// Non-vacuity for the fix: stripping the ignored code points must not
+		// turn a hidden scheme into a plain one. The shape is UNKNOWN here, so
+		// the raw value comes back — and the gate still rejects it.
+		expect(normalizeUrl('java\tscript:alert(1)')).toBe('java\tscript:alert(1)');
+		expect(isSafeHref(normalizeUrl('java\tscript:alert(1)'))).toBe(false);
 	});
 });
 

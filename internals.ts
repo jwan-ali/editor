@@ -303,18 +303,28 @@ export {
 //
 // The handler registry is a dependencies-free module of its own
 // (`slash-handlers.ts`) but it is re-exported HERE too: `docs/editor.md` calls it
-// the "canonical home" for `setSlashErrorHandler` / `setSlashUploadHandler`, and
-// a canonical home a host may only reach by the deep import the same doc calls
-// unsupported is not a home. Nothing is lost by having it on two surfaces — it
-// pulls no tiptap value. Note the honest limit of the split: the block below
+// the "canonical home" for the slash handler registry, and a canonical home a
+// host may only reach by the deep import the same doc calls unsupported is not
+// a home. Nothing is lost by having it on two surfaces — it pulls no tiptap
+// value. Note the honest limit of the split: the block below
 // already statically pulls the whole suggestion graph, so routing the registry
 // through `slash-handlers` is a win in MODULE HYGIENE, not in bytes. The barrel
 // split that actually saves bytes is `pure`, not this.
+//
+// ALL SIX of the registry's functions, and the list is the module's OWN
+// export list rather than a hand-written subset: the progress pair
+// (`setSlashProgressHandler` / `getSlashProgressHandler`) was missing, and
+// `mount-editor.ts` deep-imports them — which is the exact situation this
+// block's own comment rejects. `surface.test.ts` pins the list, so the
+// omission was invisible to the fence: the fence read the four names it was
+// given, not the six the module has.
 export {
 	setSlashErrorHandler,
 	setSlashUploadHandler,
+	setSlashProgressHandler,
 	getSlashErrorHandler,
-	getSlashUploadHandler
+	getSlashUploadHandler,
+	getSlashProgressHandler
 } from './slash-handlers';
 export {
 	SlashCommand,
@@ -339,9 +349,10 @@ export {
 export { SafeLink } from './safe-link';
 
 // URL gates (for a host with a custom image/link path). `uploadAndInsertImage`
-// (public) takes a host `upload` callback and its returned URL is validated,
-// but `isHttpOrRootRelativeUrl` / `safeHrefOrNull` are on NO re-export surface
-// — so a host writing that callback has no supported way to validate a URL.
+// (public) takes a host `upload` callback and its returned URL is validated —
+// but the GATES themselves are not on the PUBLIC barrel, so a host writing
+// that callback has no supported way to validate a URL of its own. They are on
+// this rewiring seam, which is where a host composing its own shell looks.
 export {
 	isSafeHref,
 	isHttpOrRootRelativeUrl,

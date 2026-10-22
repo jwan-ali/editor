@@ -42,11 +42,19 @@
 		height: var(--ed-target-touch);
 	}
 	.tiptap-wrap .ed-tgrid {
-		grid-template-columns: repeat(var(--ed-tgrid-size, 10), var(--ed-target-touch));
+		grid-template-columns: repeat(var(--ed-tgrid-size, 10), var(--ed-target-touch, 1.75rem));
 	}
 	.tiptap-wrap .ed-pal-grid {
 		--sw-overlap: 0;
-		gap: 0.25rem;
+		/* `row-gap` and `column-gap`, not the `gap` shorthand. The base rule
+		   declares only a row-gap, and its horizontal separation comes from the
+		   negative margin that `--sw-overlap: 0` removes here — so the column
+		   gap was the ONLY thing keeping neighbouring swatches apart on a
+		   coarse pointer, and it was reaching that role through the
+		   shorthand's accidental second axis. Stated explicitly, on the gap
+		   scale. */
+		row-gap: var(--ed-gap, 0.375rem);
+		column-gap: var(--ed-gap, 0.375rem);
 	}
 	.tiptap-wrap button.ed-sw {
 		width: var(--ed-target-touch);

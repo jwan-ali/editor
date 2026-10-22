@@ -221,7 +221,17 @@ export function createHoverTracker(opts: {
 		// and the layout probe (the expensive half, and a pure function of the
 		// coordinates) are deferred to the frame.
 		const under = composedElementFromEvent(e);
-		graceProbe.schedule(() => probeGraceClose(e.clientX, e.clientY, under, openPanelEl));
+		// `reschedule`, not `schedule`: the probe must judge the FRAME's
+		// coordinates, not the first pointermove's. `schedule` is first-wins —
+		// every later pointermove in the frame is dropped — so the queued probe
+		// would carry the frame's FIRST coordinates, and a pointer that crossed
+		// onto the bubble later in the same frame would be judged "not inside",
+		// arming the 120 ms grace timer, and the bubble would close 120 ms later
+		// WITH THE POINTER STILL RESTING ON IT. The comment above says the
+		// coordinates are deferred to the frame; `reschedule` is what makes that
+		// true. `raf-coalesce.ts` documents it as the latest-wins counterpart,
+		// and `find.svelte.ts` already uses it for the same reason.
+		graceProbe.reschedule(() => probeGraceClose(e.clientX, e.clientY, under, openPanelEl));
 	}
 
 	function probeGraceClose(
@@ -308,6 +318,35 @@ export function createHoverTracker(opts: {
 		graceProbe.cancel();
 	}
 
+	/**
+	 * The element the ARMED open is for, or `null` when nothing is armed.
+	 *
+	 * `null` while the tracker's own timer is FIRING: `createTimeout` drops
+	 * the handle before it calls the callback, so a pending open that is
+	 * already executing does not read as pending. That is what lets the
+	 * caller tell "the hover is about to open this" from "the hover already
+	 * opened this".
+	 */
+	function pendingTarget(): HTMLElement | null {
+		return hoverTimer.pending ? hoverTargetEl : null;
+	}
+
+	/**
+	 * Cancel the ARMED open, and release the element it was armed for.
+	 *
+	 * `clearTimers` is the wrong verb here: it also drops the grace timer and
+	 * the queued probe, which belong to a menu that is still open. This one is
+	 * for the case where a menu opened for something ELSE — the armed open
+	 * would then REPLACE that menu when it fired, so it has to be dropped AND
+	 * its element released. Releasing the element matters: the next
+	 * pointermove over it fails the `hoverTargetEl !== el` test otherwise, and
+	 * the hover-open stays dead until the pointer leaves the element
+	 * entirely.
+	 */
+	function cancelPendingOpen() {
+		clearHover();
+	}
+
 	// `createHoverTracker` is a supported rewire seam (see `internals.ts`), so
 	// it needs a teardown entry point like every other factory here — it owns
 	// two timers and `clearTimers` alone reads as an internal detail. Latches
@@ -337,7 +376,7 @@ export function createHoverTracker(opts: {
 		hoverTargetEl = null;
 	}
 
-	return { onWindowPointerMove, clearTimers, destroy };
+	return { onWindowPointerMove, clearTimers, pendingTarget, cancelPendingOpen, destroy };
 }
 
 export type HoverTracker = ReturnType<typeof createHoverTracker>;

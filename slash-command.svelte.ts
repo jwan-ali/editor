@@ -446,31 +446,76 @@ function scoreCommands(
  * when it does not.
  *
  * The single fallback for all three fields, which is what makes the cached and
- * uncached paths answer the same question. It is deliberately NOT a cache write:
- * `catalogEntry` is keyed on the array, and a host that mutates an array in place
- * would then hold a half-populated index whose entries no longer match its
- * contents. Missing an optimization is fine; being wrong is not.
+ * uncached paths answer the same question.
+ *
+ * The cache is VALIDATED against the item's current fields, and that is the
+ * half the original comment waved away: `catalogEntry` is keyed on the ARRAY,
+ * and a host that edits a command IN PLACE — `slashCommands[3].title = '…'`,
+ * on the array `internals.ts` re-exports — leaves the cached normalisation
+ * pointing at the OLD title, so the popup filters against a title the user
+ * can no longer see. The array is host-overridable, so this is reachable
+ * rather than theoretical.
  */
 function normalizedItem(
 	index: Map<SlashCommandItem, NormalizedItem>,
 	item: SlashCommandItem
 ): NormalizedItem {
 	const cached = index.get(item);
-	if (cached) return cached;
+	if (cached && sourceUnchanged(cached.source, item)) return cached;
+	// The fields CHANGED, so the cached normalisation is stale: recompute, and
+	// write it back so the next keystroke does not recompute again. The write
+	// is safe where the original "not a cache write" rule was not: the entry is
+	// COMPLETE for the item (all three fields at once), so the index can never
+	// be half-populated.
+	const fresh = normalizeNow(item);
+	index.set(item, fresh);
+	return fresh;
+}
+
+/** The fields a normalisation was computed FROM — what the cache is checked
+ * against before it is trusted. */
+type NormalizedSource = {
+	title: string;
+	description: string;
+	keywords?: readonly string[];
+};
+
+/** One item's normalised fields, so the filter does not re-normalise the whole
+ * catalog per keystroke. */
+type NormalizedItem = {
+	/** The fields this normalisation was computed from. */
+	source: NormalizedSource;
+	title: string;
+	description: string;
+	keywords?: string[];
+};
+
+/** The normalisation, computed now. */
+function normalizeNow(item: SlashCommandItem): NormalizedItem {
 	return {
+		source: { title: item.title, description: item.description, keywords: item.keywords },
 		title: normalizeFilterQuery(item.title),
 		description: normalizeFilterQuery(item.description),
 		keywords: item.keywords?.map(normalizeFilterQuery)
 	};
 }
 
-/** One item's normalised fields, so the filter does not re-normalise the whole
- * catalog per keystroke. */
-type NormalizedItem = {
-	title: string;
-	description: string;
-	keywords?: string[];
-};
+/**
+ * Whether the cached entry was computed from the item's CURRENT fields.
+ *
+ * A comparison and not a re-normalisation: the whole point of the cache is to
+ * avoid normalising the catalog on every keystroke, and comparing a few
+ * strings is far cheaper than lowercasing, folding diacritics and collapsing
+ * whitespace runs for every field of every item.
+ */
+function sourceUnchanged(source: NormalizedSource, item: SlashCommandItem): boolean {
+	if (source.title !== item.title) return false;
+	if (source.description !== item.description) return false;
+	const cached = source.keywords;
+	const live = item.keywords;
+	if (!cached || !live) return cached === live;
+	return cached.length === live.length && cached.every((k, i) => k === live[i]);
+}
 
 /** One catalog's cache entry: its normalised index, plus the de-duplicated row
  * list when it repeats an object.
@@ -516,11 +561,7 @@ function catalogEntry(items: SlashCommandItem[]): CatalogEntry {
 		// normalisation of an item the index already holds.
 		if (seen.has(item)) continue;
 		seen.add(item);
-		index.set(item, {
-			title: normalizeFilterQuery(item.title),
-			description: normalizeFilterQuery(item.description),
-			keywords: item.keywords?.map(normalizeFilterQuery)
-		});
+		index.set(item, normalizeNow(item));
 		unique.push(item);
 	}
 	const built: CatalogEntry = { index, unique: unique.length === items.length ? null : unique };

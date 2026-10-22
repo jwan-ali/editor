@@ -256,12 +256,18 @@
 	 * member, and it cannot arrive without a name.
 	 */
 	type SurfaceKind = 'image' | 'link' | 'card' | 'actions';
-	const surface = $derived.by((): { kind: SurfaceKind; label: string } => {
-		if (imageFormActive) return { kind: 'image', label: 'Edit image alt text' };
-		if (showFormActive) return { kind: 'link', label: 'Edit link' };
-		if (showCard) return { kind: 'card', label: 'Link preview' };
-		return { kind: 'actions', label: 'Editor actions' };
-	});
+	const surface = $derived.by(
+		(): { kind: SurfaceKind; label: string; groupLabel: string | null } => {
+			if (imageFormActive) {
+				return { kind: 'image', label: 'Edit image alt text', groupLabel: 'Image alt text' };
+			}
+			if (showFormActive) {
+				return { kind: 'link', label: 'Edit link', groupLabel: 'Link details' };
+			}
+			if (showCard) return { kind: 'card', label: 'Link preview', groupLabel: null };
+			return { kind: 'actions', label: 'Editor actions', groupLabel: null };
+		}
+	);
 	// Derived FROM the kind rather than re-ORing the three inputs, so "is this a
 	// form surface" cannot mean one thing for the render gate and another for the
 	// shell's `role`.
@@ -732,7 +738,13 @@
 
 	     Which is the module's own recurring shape: a rule stated once and
 	     implemented twice, where the copy was the one that broke it. The rule
-	     lives only in `BubbleShell`. -->
+	     lives only in `BubbleShell`.
+
+	     The group's NAME is not the surface's name. The shell already names the
+	     surface — the dialog's own `aria-label` — so a group carrying the same
+	     string gave a screen reader "Edit link, dialog" and then "Edit link,
+	     group": the second name adds nothing and reads as a stutter. The group
+	     names what is INSIDE it, which is the pair of fields. -->
 	<div class="ed-bubble-form" role="group" aria-label={label}>
 		{@render form()}
 	</div>
@@ -969,9 +981,9 @@
 		     same surface, and the string was written out three times (the label
 		     chain, the `bubbleForm` call, and `surface`'s own table). -->
 		{#if surface.kind === 'image'}
-			{@render bubbleForm(surface.label, imageFormInner)}
+			{@render bubbleForm(surface.groupLabel ?? surface.label, imageFormInner)}
 		{:else if surface.kind === 'link'}
-			{@render bubbleForm(surface.label, editFormInner)}
+			{@render bubbleForm(surface.groupLabel ?? surface.label, editFormInner)}
 		{:else if surface.kind === 'card'}
 			{@render linkPreviewCard()}
 		{:else}

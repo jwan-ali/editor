@@ -7,6 +7,7 @@ import { tick } from 'svelte';
 import { createFindState, FIND_DEBOUNCE_MS } from './find.svelte';
 import { createPanelState } from './panel.svelte';
 import { replaceAllMessage } from '../constants';
+import { setFindRegexValidator } from '../find-regex';
 
 /**
  * Deterministic rAF harness.
@@ -1045,7 +1046,16 @@ describe('find state', () => {
 		s.destroy();
 	});
 
-	it('accepts lookbehind and backslash-digit terms in regex mode', () => {
+	// The FALLBACK gate — the platform engine, which is what the module uses
+	// when the extension's own compiler has not been installed (the state
+	// layer's standalone-test configuration; in the shipped path the compiler
+	// is installed at mount, before the bar can be opened).
+	//
+	// The contract it states is the PLATFORM's: lookbehind and a
+	// backslash-digit are valid ES2018 and valid to `new RegExp`. Whether the
+	// SEARCH accepts them is the extension's engine's question, and the test
+	// below with the real compiler installed is the one that answers it.
+	it('the fallback gate accepts what the platform engine accepts', () => {
 		const setSearchTerm = vi.fn();
 		const ed = mockEditor(
 			{
@@ -1080,6 +1090,73 @@ describe('find state', () => {
 			expect(s.findPatternError, term).toBe(false);
 		}
 		s.destroy();
+	});
+
+	// The SHIPPED gate, with the extension's own compiler installed — the
+	// configuration the editor mounts into.
+	//
+	// The severe direction is the first one: a pattern the search engine
+	// cannot compile used to be ACCEPTED (the gate was the platform's), and
+	// the extension swallows the compile failure into an empty result set, so
+	// the bar reported "No results" for a pattern that was never searched.
+	// Refusing it with a visible error is the honest answer.
+	it('refuses a pattern the SEARCH engine cannot compile, and does not commit it', async () => {
+		const { createSearchRegex } = await import('@tiptap/extension-find-and-replace');
+		setFindRegexValidator(
+			(term, caseSensitive) =>
+				createSearchRegex(term, { useRegex: true, caseSensitive, wholeWord: false }) !== null
+		);
+		try {
+			const setSearchTerm = vi.fn();
+			// A STATEFUL storage: `readFindState` mirrors `useRegex` back out
+			// of it, so a mock whose `setUseRegex` does not write would flip
+			// regex mode off again before the term is committed.
+			const storage = {
+				currentIndex: 0,
+				results: [1],
+				caseSensitive: false,
+				wholeWord: false,
+				useRegex: false
+			};
+			const ed = mockEditor(storage, {
+				setSearchTerm,
+				setReplaceTerm: vi.fn(),
+				setCaseSensitive: vi.fn((v: boolean) => {
+					storage.caseSensitive = v;
+				}),
+				setWholeWord: vi.fn(),
+				setUseRegex: vi.fn((v: boolean) => {
+					storage.useRegex = v;
+				}),
+				goToNextResult: vi.fn(),
+				goToPreviousResult: vi.fn(),
+				replace: vi.fn(),
+				replaceAll: vi.fn(),
+				clearSearch: vi.fn()
+			});
+			const s = createFindState({
+				getEditor: () => ed,
+				getContainerEl: () => null,
+				getReadonly: () => false
+			});
+			s.toggleFindOption('regex');
+			s.findTerm = '(?<=foo)bar';
+			s.applyFindTerm();
+			expect(s.findPatternError, 'the error is on screen').toBe(true);
+			expect(setSearchTerm, 'and the pattern never reached the extension').not.toHaveBeenCalledWith(
+				'(?<=foo)bar'
+			);
+
+			// And the other direction: a pattern RE2 accepts and the platform
+			// does not is committed, with no error.
+			s.findTerm = '(?i)hello';
+			s.applyFindTerm();
+			expect(s.findPatternError, '(?i) is valid RE2').toBe(false);
+			expect(setSearchTerm).toHaveBeenCalledWith('(?i)hello');
+			s.destroy();
+		} finally {
+			setFindRegexValidator(null);
+		}
 	});
 
 	it('keeps an invalid-regex error when case or word options are toggled', () => {

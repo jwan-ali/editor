@@ -26,7 +26,19 @@
 }
 .tiptap-wrap .tiptap [data-ed-color] {
 	color: var(--ed-fg);
-	color: color-mix(in srgb, var(--ed-authored-color) 90%, #000);
+}
+/* The `color-mix()` half is an ENHANCEMENT behind a feature query, not a
+   second declaration in the same rule. A two-declaration pair is INERT when
+   the plain half contains a `var()`: both halves are then unchecked at parse
+   time, the cascade discards the plain one outright, and only the winner's
+   value is computed — where the unsupported function makes it invalid at
+   computed-value time, which resolves to `unset` rather than to the fallback.
+   The authored colour would have VANISHED (inherited) in exactly the engines
+   the pair exists to serve. See docs/details/editor-styling.md. */
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	.tiptap-wrap .tiptap [data-ed-color] {
+		color: color-mix(in srgb, var(--ed-authored-color) 90%, #000);
+	}
 }
 /* `[data-ed-highlight]`'s ink is set INLINE by the extension (`extensions.ts`), not
    here. A stylesheet rule at this spot could never take effect: an inline
@@ -46,7 +58,12 @@
 	   time, so `color` inherits instead of falling back to the light branch's
 	   --ed-fg). Same pair-then-enhancement idiom as every other mix here. */
 	color: var(--ed-fg);
-	color: color-mix(in srgb, var(--ed-authored-color) 72%, #fff);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .tiptap [data-ed-color],
+	.tiptap-wrap[data-ed-theme='dark'] .tiptap [data-ed-color] {
+		color: color-mix(in srgb, var(--ed-authored-color) 72%, #fff);
+	}
 }
 .tiptap-wrap .tiptap h1 {
 	font-size: 1.875rem;
@@ -189,7 +206,7 @@
 	line-height: 1.25rem;
 	color: var(--ed-muted-fg);
 	background: var(--ed-popover-bg);
-	border: 1px solid var(--ed-border);
+	border: 1px solid var(--ed-ctl-border, #8c8c8c);
 	border-radius: var(--ed-radius-md);
 	padding: 0 var(--ed-pad-xs, 0.375rem);
 	box-shadow: var(--ed-shadow-sm);
@@ -272,7 +289,7 @@
    selectors, and this one now matches. */
 .code-lang-opt:focus-visible {
 	outline: var(--ed-ring-outline);
-	outline-offset: -2px;
+	outline-offset: var(--ed-ring-inset, -2px);
 }
 .code-lang-ic {
 	width: var(--ed-icon-sm);
@@ -572,34 +589,62 @@
    was invisible to `placement.test.ts`, whose fallback fence only reads
    `var(--ed-*, <fallback>)`. Retuning the token moved the `color-mix` line and
    left the fallback beside it on the previous hue, in precisely the
-   color-mix-less webview the fallback exists to serve. */
+   color-mix-less webview the fallback exists to serve.
+
+   The `color-mix()` half is an ENHANCEMENT behind a feature query, not a
+   second declaration in the same rule. A two-declaration pair is INERT when
+   the plain half contains a `var()` — and BOTH of these plain halves do
+   (`rgb(var(--ed-find-rgb) / α)`), so both halves were unchecked at parse
+   time, the cascade discarded the plain ones outright, and only the winners'
+   values were computed, where the unsupported function made them invalid at
+   computed-value time → `unset`. The find highlight was then a TRANSPARENT
+   background with NO box-shadow: the bar reported "3 matches" and the
+   document showed none. See docs/details/editor-styling.md. */
 .tiptap-wrap .find-and-replace-result {
 	border-radius: var(--ed-radius-xs, 0.125rem);
 	background: rgb(var(--ed-find-rgb) / 0.35);
-	background: color-mix(in srgb, var(--ed-find-match) 35%, transparent);
 	box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.45);
-	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 45%, transparent);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	.tiptap-wrap .find-and-replace-result {
+		background: color-mix(in srgb, var(--ed-find-match) 35%, transparent);
+		box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 45%, transparent);
+	}
 }
 .tiptap-wrap .find-and-replace-result-current {
 	border-radius: var(--ed-radius-xs, 0.125rem);
 	background: rgb(var(--ed-find-rgb) / 0.7);
-	background: color-mix(in srgb, var(--ed-find-current) 70%, transparent);
 	box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.85);
-	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 85%, transparent);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	.tiptap-wrap .find-and-replace-result-current {
+		background: color-mix(in srgb, var(--ed-find-current) 70%, transparent);
+		box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 85%, transparent);
+	}
 }
 /* Dark: stronger alpha + dark text stays legible over code/pre surfaces. */
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result,
 .tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result {
 	background: rgb(var(--ed-find-rgb) / 0.45);
-	background: color-mix(in srgb, var(--ed-find-match) 45%, transparent);
 	box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 0.6);
-	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 60%, transparent);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result,
+	.tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result {
+		background: color-mix(in srgb, var(--ed-find-match) 45%, transparent);
+		box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-match) 60%, transparent);
+	}
 }
 :is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result-current,
 .tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result-current {
 	background: rgb(var(--ed-find-rgb) / 0.85);
-	background: color-mix(in srgb, var(--ed-find-current) 85%, transparent);
 	box-shadow: 0 0 0 1px rgb(var(--ed-find-rgb) / 1);
-	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 100%, transparent);
 	color: var(--ed-on-tint);
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+	:is(.dark, [data-ed-theme='dark']) .tiptap-wrap .find-and-replace-result-current,
+	.tiptap-wrap[data-ed-theme='dark'] .find-and-replace-result-current {
+		background: color-mix(in srgb, var(--ed-find-current) 85%, transparent);
+		box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-find-current) 100%, transparent);
+	}
 }

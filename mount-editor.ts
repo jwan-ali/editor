@@ -17,6 +17,7 @@ import {
 	setSlashUploadHandler
 } from './slash-handlers';
 import { isPaletteMenu } from './state/panel.svelte';
+import { setFindRegexValidator } from './find-regex';
 import type { EditorFns } from './types';
 import type { UploadProgress, UploadResult } from './upload';
 import type { PanelState } from './state/panel.svelte';
@@ -640,6 +641,42 @@ function inTextField(target: Element | null | undefined): boolean {
 }
 
 /**
+ * Whether this Escape is aimed at a floating surface that owns its OWN Escape.
+ *
+ * The surfaces — the panel slot, the selection bubble, and the forms inside
+ * them — each close themselves and reclaim focus, and the editor's Escape arm
+ * must not double-close them: Escape in the bubble's link form is meant to
+ * dismiss the FORM, not to tear the whole bubble down.
+ *
+ * **`e.defaultPrevented` cannot answer that question, and the reason is the
+ * framework's DELEGATION.** Svelte 5 delegates `keydown` — it is in the
+ * framework's `DELEGATED_EVENTS` alongside `focusin`/`focusout`/`pointerdown`
+ * — so every `onkeydown` in this module is dispatched from ONE root listener
+ * on the app's mount target, which is ABOVE `.tiptap-wrap`, the element this
+ * module's own listener is bound to. Native propagation runs
+ * `input → … → .tiptap-wrap → app root`, so THIS listener runs FIRST, and
+ * `defaultPrevented` is still `false` when the Escape arm reads it: the
+ * surfaces' `preventDefault()` has not happened yet, and by the time it does
+ * the editor has already closed them.
+ *
+ * The module had already recorded this shape for `pointerdown`
+ * (`BubbleShell.svelte`'s `pointer` prop) without carrying it to `keydown`.
+ *
+ * So the ownership question is answered from the DOM instead: is the key aimed
+ * at a surface that owns its own Escape? The surfaces are the panel's element
+ * and the bubble's element, and both are DOM DESCENDANTS of `.tiptap-wrap` —
+ * `position: fixed` moves a box, not a node — so `contains` is the answer.
+ */
+function escapeOwnedByFloatingSurface(
+	e: KeyboardEvent,
+	surfaces: readonly (HTMLElement | null | undefined)[]
+): boolean {
+	const t = composedElementFromEvent(e);
+	if (!t) return false;
+	return surfaces.some((el) => el?.contains(t));
+}
+
+/**
  * "Is this the Cmd/Ctrl chord for `key`, with no other modifier down?"
  *
  * One function for the modifier half of all three bindings, because the POLICY
@@ -789,6 +826,15 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
 			// preventDefault): a panel/bubble Escape already closed + refocused,
 			// so the document handler must not double-close or fight focus.
 			if (e.defaultPrevented) return;
+			// …and the `defaultPrevented` check alone cannot SEE them, because
+			// Svelte 5 delegates `keydown` and dispatches the surfaces' handlers
+			// from the app root — ABOVE this listener — so they run after it and
+			// `defaultPrevented` is still false here. The ownership question is
+			// therefore answered from the DOM: is the key aimed at a surface that
+			// owns its own Escape? See `escapeOwnedByFloatingSurface`.
+			if (escapeOwnedByFloatingSurface(e, [ctx.panel.openPanelEl, ctx.bubble.contextMenuEl])) {
+				return;
+			}
 			// Scoped in readonly, because THIS listener is on `document` there
 			// (the `keydownTarget` arm below) and so the key can arrive from
 			// anywhere on the page. The ContextMenu branch guards with the same
@@ -856,10 +902,26 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// Fail fast: no container means no editor — skip the ~200KB chunk load.
 	if (!deps.isAlive() || !containerEl) return null;
 
-	const [{ Editor }, { createClientExtensions }] = await Promise.all([
+	const [{ Editor }, { createClientExtensions }, { createSearchRegex }] = await Promise.all([
 		import('@tiptap/core'),
-		import('./extensions')
+		import('./extensions'),
+		// The extension's OWN regex compiler — the find bar's gate. It is a
+		// dynamic import for the same reason the other two are: a static
+		// `@tiptap/*` value import would put the graph in the eager host
+		// barrel. The chunk is the SAME one `extensions.ts` loads, so this
+		// costs no bytes.
+		import('@tiptap/extension-find-and-replace')
 	]);
+
+	// The find bar's regex gate is the engine that will COMPILE the pattern,
+	// not the platform's: regex-mode terms are compiled with RE2JS, and an
+	// unsupported pattern there produces an empty result set rather than an
+	// error. A local `new RegExp(term)` check answered a different question,
+	// in both directions. See `find-regex.ts`.
+	setFindRegexValidator(
+		(term, caseSensitive) =>
+			createSearchRegex(term, { useRegex: true, caseSensitive, wholeWord: false }) !== null
+	);
 
 	if (!deps.isAlive() || !containerEl) return null;
 

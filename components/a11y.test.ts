@@ -1563,9 +1563,27 @@ describe('the ARIA-NESTING reader', () => {
 			'<span role="button" class="ed-tbc">Link</span>' +
 			'</div></div>';
 		expect(a11yNestingOffenders(bad)).toEqual([
-			'toolbar → generic → button.ed-cmb',
-			'toolbar → generic → span.ed-tbc'
+			'toolbar → (no role) → button.ed-cmb',
+			'toolbar → (no role) → span.ed-tbc'
 		]);
+	});
+
+	it('tells an ABSENT role apart from an explicit role="generic"', () => {
+		// The two shapes are the same DEFECT and different REPAIRS, and a reader
+		// that printed `generic` for both left a reader of the failure output
+		// unable to tell which one they had: an element that says nothing, or an
+		// element that says `generic` on purpose.
+		const absent = document.createElement('div');
+		absent.innerHTML =
+			'<div role="toolbar" aria-label="Editor actions">' +
+			'<div class="ed-row"><button class="ed-cmb">Bold</button></div></div>';
+		const explicit = document.createElement('div');
+		explicit.innerHTML =
+			'<div role="toolbar" aria-label="Editor actions">' +
+			'<div class="ed-row" role="generic"><button class="ed-cmb">Bold</button></div></div>';
+		expect(a11yNestingOffenders(absent)[0]).toContain('(no role)');
+		expect(a11yNestingOffenders(explicit)[0]).toContain('generic');
+		expect(a11yNestingOffenders(absent)[0]).not.toBe(a11yNestingOffenders(explicit)[0]);
 	});
 
 	it('stays quiet on the repaired shape', () => {

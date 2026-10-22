@@ -264,6 +264,14 @@ export function createUploadState(opts: {
 		// than a double release.
 		leases.clear();
 		progress = null;
+		// The BATCH's counters too, and not just the bytes: the bar's unit is
+		// the file count whenever `batchTotal > 1`, so leaving them behind kept
+		// the row's determinate bar (and its `aria-valuenow`) on a stale
+		// fraction — "Upload cancelled." with a 33 % bar on it. The attempt is
+		// over, so the attempt's state goes with it; `clearStaleStatus` is the
+		// same reset for the start-of-attempt case.
+		batchTotal = 0;
+		batchDone = 0;
 		showImageStatus(UPLOAD_CANCELLED_MESSAGE);
 	}
 

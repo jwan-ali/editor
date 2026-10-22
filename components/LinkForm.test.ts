@@ -89,6 +89,35 @@ describe('LinkForm', () => {
 		expect(urlInput.getAttribute('aria-describedby')).toBe(alert?.id);
 	});
 
+	it('a failed REMOVE is not announced as an invalid URL', async () => {
+		// One error field for two unrelated outcomes put the removal failure on
+		// the URL field: it was announced `aria-invalid="true"`, its accessible
+		// description became "The link could not be removed.", and the focus
+		// moved to the URL input — telling the user the URL was what needed
+		// fixing when nothing about the URL was wrong.
+		const { withEditor } = await mountForm('https://example.com/', () => false, {
+			hasLink: true
+		});
+		const remove = document.body.querySelector(
+			'button[aria-label="Remove link"]'
+		) as HTMLButtonElement;
+		expect(remove, 'the remove control is on screen').toBeTruthy();
+		remove.click();
+		await tick();
+
+		// The message is on screen, and it is a LIVE REGION so it is announced.
+		const alert = document.body.querySelector('[role="alert"]');
+		expect(alert?.textContent).toContain('could not be removed');
+		// …and the URL field is NOT marked invalid, and does not carry the
+		// removal message as its description.
+		const urlInput = document.body.querySelector(
+			'input[placeholder^="Link URL"]'
+		) as HTMLInputElement;
+		expect(urlInput.getAttribute('aria-invalid'), 'the URL is not what failed').toBeNull();
+		expect(urlInput.getAttribute('aria-describedby')).toBeNull();
+		expect(withEditor, 'the removal was attempted').toHaveBeenCalled();
+	});
+
 	it('treats an empty URL with no existing link as a missing input, not a remove', async () => {
 		const { withEditor, close } = await mountForm('', () => true, { hasLink: false });
 		await submit();

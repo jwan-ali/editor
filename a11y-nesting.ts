@@ -62,8 +62,15 @@ export function a11yNestingOffenders(root: ParentNode): string[] {
 				// on an `<svg>`. So the class is read through `getAttribute`,
 				// which is the one accessor that answers the same for both.
 				const cls = widget.getAttribute('class')?.split(' ')[0];
+				// The two shapes are reported DISTINCTLY, and that is the whole
+				// point of the file: "an explicit `role=generic` box is in the
+				// path" and "an unlabelled `<div>` is in the path" are different
+				// defects with different repairs, and printing `generic` for
+				// both left a reader of the failure output unable to tell which
+				// one they had. `(no role)` says the element carries no role at
+				// all; `generic` says it says so on purpose.
 				out.push(
-					`${role} → ${inner ?? 'generic'} → ${widget.tagName.toLowerCase()}${cls ? '.' + cls : ''}`
+					`${role} → ${inner ?? '(no role)'} → ${widget.tagName.toLowerCase()}${cls ? '.' + cls : ''}`
 				);
 				break; // one report per widget names the defect once
 			}

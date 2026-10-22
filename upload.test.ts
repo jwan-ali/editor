@@ -308,6 +308,31 @@ describe('uploadImageFile', () => {
 		expect(onError).toHaveBeenCalledWith('nope');
 	});
 
+	it('uploadAndInsertImage keeps the URL a host returned alongside the abort sentinel', async () => {
+		// The EMPTY error is the module's abort/teardown sentinel — SILENT, not
+		// failed — and a host uploader that always sets `error` (a natural shape
+		// when it spreads a default `{ error: '' }` into its result) hands it back
+		// ALONGSIDE a good URL. Treating that as an error discarded the URL and
+		// reported NOTHING: the upload succeeded, the editor inserted nothing,
+		// and the user saw no message at all.
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const onError = vi.fn();
+		const run = vi.fn(() => {});
+		const editor = {
+			chain: () => ({ focus: () => ({ setImage: () => ({ run }) }) })
+		} as never;
+		await expect(
+			uploadAndInsertImage(
+				editor,
+				file,
+				() => Promise.resolve({ url: '/u.png', error: '' }),
+				onError
+			)
+		).resolves.toBe(true);
+		expect(run, 'the image was inserted').toHaveBeenCalled();
+		expect(onError, 'and nothing was reported').not.toHaveBeenCalled();
+	});
+
 	it('uploadAndInsertImage forwards the progress channel to the transport as its third argument', async () => {
 		// The transport READS that argument to CHOOSE its transport: `uploadImageFile`
 		// runs the XHR arm (real progress, and the timeout ceiling bound to the
@@ -330,9 +355,51 @@ describe('uploadImageFile', () => {
 		await uploadAndInsertImage(editor, file, transport as never, vi.fn(), undefined, onProgress);
 		expect(transport, 'the transport got the channel as its third argument').toHaveBeenCalledWith(
 			file,
-			undefined,
+			expect.any(AbortSignal),
 			onProgress
 		);
+	});
+
+	it('the timeout ceiling CANCELS the request, not just the answer', async () => {
+		// The caller's `signal` is an `AbortSignal`, and there is no `abort()`
+		// on one — so the ceiling could not cancel anything through it. The
+		// host's upload kept running, the user was told "Image upload timed
+		// out.", and the file could still land in the host's storage with
+		// nothing inserted.
+		//
+		// The attempt therefore runs on its OWN controller, which the ceiling
+		// aborts. A host that ignores the signal is the case this exists for.
+		const file = new File([new Uint8Array(10)], 'x.png', { type: 'image/png' });
+		const onError = vi.fn();
+		const editor = {
+			isDestroyed: false,
+			chain: () => ({ focus: () => ({ setImage: () => ({ run: () => true }) }) })
+		} as never;
+		let attemptSignal: AbortSignal | undefined;
+		const transport = vi.fn((_f: File, signal?: AbortSignal) => {
+			attemptSignal = signal;
+			// A host that never settles on its own — the exact case the ceiling
+			// is for.
+			return new Promise<never>(() => {});
+		});
+		vi.useFakeTimers();
+		try {
+			const pending = uploadAndInsertImage(
+				editor,
+				file,
+				transport as never,
+				onError,
+				undefined,
+				undefined
+			);
+			await vi.advanceTimersByTimeAsync(UPLOAD_FETCH_TIMEOUT_MS + 10);
+			await pending;
+		} finally {
+			vi.useRealTimers();
+		}
+		expect(attemptSignal, 'the transport was handed a signal').toBeDefined();
+		expect(attemptSignal?.aborted, 'and the ceiling aborted it').toBe(true);
+		expect(onError, 'the timeout was reported').toHaveBeenCalled();
 	});
 
 	it('validates custom upload result shape and URL before insertion', async () => {

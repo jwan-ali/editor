@@ -193,6 +193,63 @@ describe('wireEditorInstance', () => {
 		expect(deps.panel.openMenu).toBe(null);
 	});
 
+	// The Escape the editor's own arm used to steal from a floating surface.
+	//
+	// Svelte 5 DELEGATES `keydown`, so the surfaces' handlers are dispatched
+	// from the app root — ABOVE `.tiptap-wrap`, where this module's own
+	// listener lives. Native propagation therefore runs this listener FIRST,
+	// and `e.defaultPrevented` is still false when the Escape arm reads it: the
+	// surface's `preventDefault()` has not happened yet. The editor's arm used
+	// to close the bubble and the panel on that reading, so Escape in the
+	// bubble's link form tore the WHOLE bubble down instead of dismissing the
+	// form — the outcome `FormShell.svelte`, `TipWrap.svelte` and
+	// `LinkForm.svelte` all state they prevent.
+	//
+	// The ownership question is now answered from the DOM, and these two cases
+	// are its two answers: a key aimed INSIDE the bubble is the bubble's, and a
+	// key aimed INSIDE the panel is the panel's. Both surfaces are DOM
+	// descendants of the wrapper (`position: fixed` moves a box, not a node),
+	// so the fixture puts them there.
+	it("Escape aimed inside the bubble is the bubble's to answer, not the editor's", async () => {
+		const deps = makeDeps();
+		const bubbleEl = document.createElement('div');
+		const input = document.createElement('input');
+		bubbleEl.appendChild(input);
+		deps.containerEl.appendChild(bubbleEl);
+		(deps.bubble as { contextMenuEl: HTMLElement | null }).contextMenuEl = bubbleEl;
+		await trackedWireEditorInstance(deps);
+		input.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		expect(
+			(deps.bubble as { close: ReturnType<typeof vi.fn> }).close,
+			'the editor must not close a bubble the key is aimed inside'
+		).not.toHaveBeenCalled();
+	});
+
+	it("Escape aimed inside the open panel is the panel's to answer, not the editor's", async () => {
+		const deps = makeDeps();
+		const panelEl = document.createElement('div');
+		const input = document.createElement('input');
+		panelEl.appendChild(input);
+		deps.containerEl.appendChild(panelEl);
+		// `use:panel` is what installs the element in production; the action is
+		// the same call, so the fixture uses it rather than reaching into the
+		// store's private slot. It runs AFTER the slot is opened, because
+		// `setSlot` clears the element when the panel changes.
+		deps.panel.openMenuForced('find', null);
+		deps.panel.panelAction(panelEl);
+		await trackedWireEditorInstance(deps);
+		input.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		expect(
+			(deps.bubble as { close: ReturnType<typeof vi.fn> }).close,
+			'the editor must not close the bubble for a key aimed inside a panel'
+		).not.toHaveBeenCalled();
+		expect(deps.panel.openMenu, 'the panel owns its own close').toBe('find');
+	});
+
 	// The Escape branch of `editorKeydown` is the only one of its five with no
 	// scoping, and in readonly that matters because the listener is on
 	// `document` — so the key can arrive from ANYWHERE on the page. The
