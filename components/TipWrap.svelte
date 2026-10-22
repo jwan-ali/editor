@@ -87,7 +87,7 @@
      disabled state — the very state where the handler matters — so it is an
      interactive element by the compiler's own reckoning. -->
 
-**…except `role`, which is `'none'` when enabled, and that is load-bearing.** A `TipWrap` is on
+<!-- **…except `role`, which is `'none'` when enabled, and that is load-bearing.** A `TipWrap` is on
 nearly every control in the module, including the ones a `role="toolbar"` owns, and this span is a
 real box in the accessibility tree (`inline-flex`) — so an enabled control shipped as `toolbar` →
 `ed-row` → `ed-tbc` → `ed-tbc-inner` → `button`, with two unnamed boxes in the path.

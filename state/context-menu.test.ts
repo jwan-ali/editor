@@ -1316,7 +1316,10 @@ describe('the link mark has one reader', () => {
 		// ROOT-relative, and one file: the definition. A `.test.ts` never reaches
 		// the walk at all, so listing one would be a second spelling of a rule the
 		// glob already states.
-		const EXEMPT = new Set(['state/context-menu.svelte.ts']);
+		// The reader's home. It was `context-menu.svelte.ts` and moved with the
+		// link form's own state into `state/link-form.svelte.ts` — and the rule is
+		// about the DEFINITION, not about the file it happens to sit in.
+		const EXEMPT = new Set(['state/link-form.svelte.ts']);
 		const root = resolve(process.cwd(), 'src/lib/editor');
 		const offenders: string[] = [];
 		const walk = (dir: string): void => {

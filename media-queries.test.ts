@@ -33,27 +33,80 @@ import { resolve } from 'node:path';
 import { stripMediaBlocks } from './fence-blank';
 
 const EDITOR_DIR = resolve(process.cwd(), 'src/lib/editor');
-const FLOATING = readFileSync(`${EDITOR_DIR}/editor-floating.css`, 'utf8');
 const CHROME = readFileSync(`${EDITOR_DIR}/editor-chrome.css`, 'utf8');
 const PROSE = readFileSync(`${EDITOR_DIR}/editor-prose.css`, 'utf8');
 const TOKENS = readFileSync(`${EDITOR_DIR}/tokens.css`, 'utf8');
 
-/** The stylesheets a media query can live in — ALL of them, asserted below. */
-const STYLESHEETS: Record<string, string> = {
-	'editor-chrome.css': CHROME,
-	'editor-prose.css': PROSE,
-	'editor-floating.css': FLOATING,
-	'tokens.css': TOKENS
-};
+/**
+ * The stylesheets a media query can live in — ALL of them, DERIVED.
+ *
+ * **Derived from the directory, not enumerated.** The list this replaces named
+ * four files, and the module's own rule is that a fence over an ENUMERATED
+ * list has checked the list, not the space: the floating module is now five
+ * files (the cascade, in five parts — see `editor-floating.css`), and a fourth
+ * `editor-*.css` would have been outside the set. `a11y.test.ts` already reads
+ * its stylesheets the same way, so the two fences now agree on the set by
+ * construction rather than by a list that has to be edited in two places.
+ *
+ * The ORDER is the cascade order — tokens first, then chrome, prose, and the
+ * floating parts in the order `editor-floating.css` imports them — because
+ * `mediaBlock` searches the set in order and the first match wins.
+ */
+const STYLESHEETS: Record<string, string> = (() => {
+	const out: Record<string, string> = {};
+	for (const name of readdirSync(EDITOR_DIR)
+		.filter((f) => f.endsWith('.css'))
+		.sort()) {
+		out[name] = readFileSync(`${EDITOR_DIR}/${name}`, 'utf8');
+	}
+	return out;
+})();
 
-/** The body of the first `@media <query> { … }` block, brace-matched. */
-function mediaBlock(query: string, source: string = FLOATING): string {
-	const start = source.indexOf(`@media ${query}`);
-	if (start === -1) return '';
-	let depth = 0;
-	for (let i = source.indexOf('{', start); i < source.length; i++) {
-		if (source[i] === '{') depth++;
-		else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1);
+/** The floating module's parts, in the order `editor-floating.css` imports them. */
+const FLOATING_PARTS = [
+	'editor-floating-panels.css',
+	'editor-floating-bubble.css',
+	'editor-floating-tables.css',
+	'editor-floating-chrome.css',
+	'editor-floating-overrides.css'
+];
+
+/**
+ * The floating module AS THE PIPELINE EMITS IT.
+ *
+ * A CSS-native `@import` is INLINED, so the emitted sheet is the barrel's own
+ * text with each `@import` replaced by the part it names, in the order the
+ * barrel writes them. Reproducing that here means every fence below reads the
+ * CASCADE rather than one file of it — the forced-colors block and the print
+ * block live in the last part, and the bare-class-wins-by-order rules span all
+ * five.
+ */
+const FLOATING = (() => {
+	const barrel = STYLESHEETS['editor-floating.css'] ?? '';
+	return barrel.replace(
+		/@import\s+'\.\/(editor-floating-[a-z-]+\.css)';/g,
+		(_m, name: string) => STYLESHEETS[name] ?? ''
+	);
+})();
+
+/**
+ * The body of the first `@media <query> { … }` block, brace-matched.
+ *
+ * With no `source`, the block is looked for in the WHOLE module — every
+ * stylesheet, in cascade order — because a media query can live in any of
+ * them, and the floating module is five files. A caller that needs a
+ * SPECIFIC sheet's block (a component's scoped sheet, say) names it.
+ */
+function mediaBlock(query: string, source?: string): string {
+	const haystacks = source ? [source] : Object.values(STYLESHEETS);
+	for (const haystack of haystacks) {
+		const start = haystack.indexOf(`@media ${query}`);
+		if (start === -1) continue;
+		let depth = 0;
+		for (let i = haystack.indexOf('{', start); i < haystack.length; i++) {
+			if (haystack[i] === '{') depth++;
+			else if (haystack[i] === '}' && --depth === 0) return haystack.slice(start, i + 1);
+		}
 	}
 	return '';
 }
@@ -168,12 +221,14 @@ describe('the fence reads every stylesheet, not one', () => {
 	// not have. See docs/details/editor-testing.md § "The obligation on every
 	// fence".
 	it('names every stylesheet in the module', () => {
-		expect(Object.keys(STYLESHEETS).sort()).toEqual([
-			'editor-chrome.css',
-			'editor-floating.css',
-			'editor-prose.css',
-			'tokens.css'
-		]);
+		// The set is DERIVED, so the assertion is that it is not empty and that
+		// the floating module's five parts are in it — the parts are the ones a
+		// hand-written list would have to be edited for, so they are the ones
+		// worth naming.
+		expect(Object.keys(STYLESHEETS).length).toBeGreaterThan(0);
+		for (const part of FLOATING_PARTS) {
+			expect(STYLESHEETS[part], `${part} is in the read set`).toBeDefined();
+		}
 		for (const [name, source] of Object.entries(STYLESHEETS)) {
 			expect(source.length, `${name} was not read`).toBeGreaterThan(0);
 			// The map holds the file it NAMES: a fresh read of that path is
@@ -190,7 +245,7 @@ describe('the fence reads every stylesheet, not one', () => {
 		// …and the four entries are DISTINCT: a map holding one file four times
 		// would satisfy every per-entry check above while the fence read ONE
 		// stylesheet and called it four.
-		expect(new Set(Object.values(STYLESHEETS)).size, 'the map holds four different sources').toBe(
+		expect(new Set(Object.values(STYLESHEETS)).size, 'the map holds one source per file').toBe(
 			Object.keys(STYLESHEETS).length
 		);
 	});
@@ -215,11 +270,11 @@ describe('the fence reads every stylesheet, not one', () => {
 		// rule it is for, or delete the query.
 		expect(seen.sort()).toEqual([
 			'editor-chrome.css: (max-width: 720px)',
-			'editor-floating.css: (forced-colors: active)',
-			'editor-floating.css: (max-width: 380px)',
-			'editor-floating.css: (pointer: coarse)',
-			'editor-floating.css: (pointer: coarse)',
-			'editor-floating.css: print',
+			'editor-floating-overrides.css: (forced-colors: active)',
+			'editor-floating-overrides.css: (max-width: 380px)',
+			'editor-floating-overrides.css: (pointer: coarse)',
+			'editor-floating-overrides.css: (pointer: coarse)',
+			'editor-floating-overrides.css: print',
 			'tokens.css: (prefers-reduced-motion: reduce)'
 		]);
 	});
@@ -348,13 +403,75 @@ describe('forced-colors', () => {
 		// states, and both the hover and focus halves of a row are named because
 		// the module's own `a11y.test.ts` `is-on` derivation cannot reach a class
 		// emitted from a `.svelte` scoped sheet.
+		//
+		// **In the popup's OWN scoped sheet, not in the module block.** A
+		// Svelte-scoped rule carries one more class than the same selector
+		// written unscoped, so the module block's `.sc-item:focus-visible`
+		// (0,2,0) was outranked by the popup's own `.sc-item.svelte-<hash>
+		// :focus-visible` (0,3,0) and the `Highlight` focus ring never applied.
+		// The arm therefore lives beside the rules it amends — the same shape
+		// the popup's `(pointer: coarse)` arm already had, and the same reason.
+		const popup = componentStyleBlocks().find(([label]) => label === 'SlashCommandList.svelte');
+		expect(popup, 'the slash popup scoped sheet is in the read set').toBeDefined();
+		const popupHcm = mediaBlock('(forced-colors: active)', popup![1]);
+		expect(popupHcm, 'the popup carries a forced-colors arm').not.toBe('');
 		for (const selector of [
 			'.sc-pop',
 			'.sc-item:hover',
 			'.sc-item:focus-visible',
 			'.sc-item.is-on'
 		]) {
-			expect(block, selector).toContain(selector);
+			expect(popupHcm, selector).toContain(selector);
+		}
+		// …and the module block must NOT carry them: a rule there is dead
+		// weight that reads as coverage. A second spelling of one rule is how
+		// the two drift. COMMENTS BLANKED FIRST — the block's own comment names
+		// the popup to explain why the rule MOVED, and a fence reading prose
+		// would call the explanation a rule.
+		const moduleCode = blankComments(block);
+		for (const selector of [
+			'.sc-pop',
+			'.sc-item:hover',
+			'.sc-item:focus-visible',
+			'.sc-item.is-on'
+		]) {
+			expect(moduleCode, selector).not.toContain(selector);
+		}
+	});
+
+	it('gives every SCOPED focus rule a forced-colors arm in its own sheet', () => {
+		// THE fence for the defect above, and it is derived from the CONSTRUCT
+		// rather than from a list of known rules.
+		//
+		// The module's forced-colors block is UNSCOPED, and a Svelte-scoped
+		// sheet adds one class to every one of its rules. So an unscoped
+		// forced-colors rule can never outrank the scoped rule it means to
+		// override — the override is silently inert, and the control falls back
+		// to a ring the block's own comment calls the one whose path is "least
+		// predictable". The slash popup's focus ring was dead for exactly this
+		// reason, and nothing in the suite could see it: the fences read the
+		// four module stylesheets and the popup lives in a component sheet.
+		//
+		// So: every top-level `:focus-visible` rule in a component sheet must
+		// have a forced-colors counterpart in the SAME sheet. The arm belongs
+		// to the component that owns the class, and the module's block cannot
+		// stand in for it.
+		for (const [label, raw] of componentStyleBlocks()) {
+			const top = stripMediaBlocks(blankComments(raw));
+			const focusClasses = new Set<string>();
+			for (const rule of top.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+				for (const selector of rule[1].split(',').map((s) => s.trim().replace(/\s+/g, ' '))) {
+					if (!selector.includes(':focus-visible')) continue;
+					for (const m of selector.matchAll(/\.([\w-]+)/g)) focusClasses.add(m[1]);
+				}
+			}
+			if (!focusClasses.size) continue;
+			const arm = mediaBlock('(forced-colors: active)', raw);
+			for (const cls of focusClasses) {
+				expect(arm, `${label}: .${cls}:focus-visible has no forced-colors arm`).toContain(
+					`.${cls}:focus-visible`
+				);
+			}
 		}
 	});
 
@@ -471,6 +588,23 @@ describe('forced-colors', () => {
 				code
 			);
 		expect(previewRule, 'the dark-scoped twin exists inside forced-colors').toBe(true);
+	});
+
+	it('covers the band preview in LIGHT mode too, not only under a dark theme', () => {
+		// The fix for the dark case raised the rule to the dark subjects — and
+		// that DROPPED the light one, so a light-mode table's band preview fell
+		// back to the base rule's `1px solid color-mix(…)` outline, which
+		// forced-colors rewrites to `CanvasText`. The rule that exists to
+		// supply `2px solid Highlight` applied in dark mode and nowhere else.
+		//
+		// So the light subject has to be in the RULE, not only in the comment
+		// that explains the rule — and the comment is blanked first, because a
+		// fence reading the raw block matches its own prose.
+		const code = block.replace(/\/\*[\s\S]*?\*\//g, '');
+		expect(
+			/\.tiptap-wrap\s+\.tbl-preview\s*,\s*:is\(\.dark/.test(code),
+			'the plain light subject leads the forced-colors .tbl-preview rule'
+		).toBe(true);
 	});
 });
 
@@ -878,6 +1012,29 @@ describe('dynamic viewport units', () => {
 		let pairs = 0;
 		for (const [label, raw] of sheets) {
 			const src = blankComments(raw);
+			// Every media block in this sheet, as a range. A rule inside a media
+			// block lives in a DIFFERENT media context from a top-level rule, and
+			// the two do not compete: `@media print` and
+			// `@media (forced-colors: active)` are mutually exclusive in
+			// practice, and where they are not, the later one wins — which is
+			// the order a print override wants anyway. So a later rule in
+			// ANOTHER media block does not make this one inert, and counting it
+			// as an offender would make the fence refuse every deliberate
+			// cross-medium override.
+			const mediaRanges: { start: number; end: number }[] = [];
+			for (const m of src.matchAll(/@media[^{]*\{/g)) {
+				const start = m.index;
+				let depth = 0;
+				let end = -1;
+				for (let i = src.indexOf('{', start); i < src.length; i++) {
+					if (src[i] === '{') depth++;
+					else if (src[i] === '}' && --depth === 0) {
+						end = i;
+						break;
+					}
+				}
+				if (end !== -1) mediaRanges.push({ start, end });
+			}
 			for (const block of src.matchAll(/@media[^{]*\{/g)) {
 				const start = block.index;
 				// The block body: brace-matched from the `@media`'s own brace.
@@ -916,6 +1073,10 @@ describe('dynamic viewport units', () => {
 							// Inside this very @media block = the same declaration,
 							// not a competing one.
 							if (hit.index > start && hit.index < end) continue;
+							// Inside ANOTHER media block = a different media
+							// context, which does not compete with this one.
+							if (mediaRanges.some((range) => hit.index! > range.start && hit.index! < range.end))
+								continue;
 							if (hit.index > start) {
 								offenders.push(
 									`${label}: @media sets ${selectors.join(',')} { ${prop[1]} } and a later rule overwrites it`
@@ -1003,7 +1164,10 @@ describe("the shared form skeleton's action row is styled for EVERY form", () =>
 	// was a class being styled under a modifier the affected callers do not
 	// carry, and "which forms does this rule reach" is a question about two files
 	// that no browser-side assertion here can ask.
-	const css = STYLESHEETS['editor-floating.css'].replace(/\/\*[\s\S]*?\*\//g, '');
+	// The floating module AS THE PIPELINE EMITS IT — the five parts in the
+	// order the barrel imports them — and not the barrel, which is only the
+	// list of them.
+	const css = FLOATING.replace(/\/\*[\s\S]*?\*\//g, '');
 
 	it('styles the action row on the shared class, not on the two-field modifier', () => {
 		// The positive half: the layout the skeleton needs exists.

@@ -34,7 +34,8 @@ import {
 	IMAGE_STATUS_MS,
 	PICKER_OPEN_MESSAGE,
 	UPLOAD_CANCELLED_MESSAGE,
-	imagesInsertedMessage
+	imagesInsertedMessage,
+	partialImagesInsertedMessage
 } from '../constants';
 import { liveEditor } from '../panel-focus';
 import { createLatch, createTimeout, reportDegradation } from './defer';
@@ -147,19 +148,56 @@ export function createUploadState(opts: {
 	// `progress` event fires many times a second, so a deep proxy would buy
 	// nothing over a record that is written and thrown away whole.
 	let progress = $state.raw<UploadProgress | null>(null);
+	/**
+	 * The BATCH's shape: how many files the attempt covers, and how many it has
+	 * finished. `batchTotal` is 0 outside a batch, and 0 is also what makes the
+	 * single-file path report BYTES.
+	 *
+	 * **The batch's bar counts FILES, and that is the fix for a bar that ran
+	 * backwards.** One progress channel served the whole batch, and each file's
+	 * transfer opens with `loaded: 0` — so the percentage the row drew went
+	 * 100% → 0% at every file boundary, and the user watched a full bar snap
+	 * back to empty as often as there were files. A file count cannot go
+	 * backwards, and it is the unit the user actually perceives: "3 of 5
+	 * images".
+	 *
+	 * The byte total is not an alternative: a `FormData` body has no known
+	 * content length, so most engines report no total at all — which is why
+	 * `uploadProgressKnown` is false for the built-in transport and the row
+	 * draws an indeterminate sheen. Accumulating bytes would have made the
+	 * batch's bar permanently indeterminate, which is a worse answer than a
+	 * stepped one.
+	 */
+	let batchTotal = $state(0);
+	let batchDone = $state(0);
 	/** The measured percentage, or `null` when the browser will not say.
 	 *
 	 * A `$derived` rather than a stored number, because "is it measurable" is a
 	 * question about the pair and both halves of the answer are already state —
-	 * storing the percentage would be a THIRD copy that can disagree with them. */
-	const uploadPercent = $derived(progress ? progressPercent(progress) : null);
+	 * storing the percentage would be a THIRD copy that can disagree with them.
+	 *
+	 * A BATCH measures FILES and a single upload measures BYTES, and the two
+	 * are not interchangeable: the batch's denominator is the file count, which
+	 * is always known, and the numerator is the files finished plus the
+	 * current file's own fraction. */
+	const uploadPercent = $derived.by(() => {
+		if (batchTotal > 1) {
+			const current = progress && progress.total > 0 ? progress.loaded / progress.total : 0;
+			const done = Math.min(batchDone, batchTotal);
+			return Math.max(0, Math.min(100, Math.round(((done + current) / batchTotal) * 100)));
+		}
+		return progress ? progressPercent(progress) : null;
+	});
 	/** Whether a bar can be drawn at all.
 	 *
 	 * Distinct from `uploadPercent !== null`, and the distinction is the whole
 	 * reason both exist: a `null` percent means "the browser would not tell us",
 	 * which is what most engines report for a `FormData` body — so the row draws
-	 * an INDETERMINATE bar rather than dividing by a zero total. */
-	const uploadProgressKnown = $derived(progressIsMeasurable(progress));
+	 * an INDETERMINATE bar rather than dividing by a zero total.
+	 *
+	 * A BATCH is always knowable: its denominator is a file COUNT, so the bar
+	 * is determinate even when every individual transfer reports no total. */
+	const uploadProgressKnown = $derived(batchTotal > 1 ? true : progressIsMeasurable(progress));
 
 	/**
 	 * Bind a progress channel to ONE attempt, and forget it when the attempt
@@ -361,6 +399,12 @@ export function createUploadState(opts: {
 		markStatusRetryable();
 		imageStatus = null;
 		imageStatusKind = 'error';
+		// The batch's counters too: an attempt that is not a batch reports
+		// BYTES, so the file count has to be cleared with the rest of the
+		// attempt's state. `acquireUpload` calls this, and it is the ONE place
+		// every attempt's state starts from.
+		batchTotal = 0;
+		batchDone = 0;
 	}
 
 	/** Dismiss the whole row: status, timer, re-arm budget, and the failed
@@ -621,6 +665,11 @@ export function createUploadState(opts: {
 		const controller = acquireUpload(editor, 'upload');
 		if (!controller) return 'refused';
 		const signal = controller.signal;
+		// The BATCH's shape, declared after the lease: `acquireUpload` clears it
+		// (through `clearStaleStatus`) because it is the ONE place every
+		// attempt's state starts from.
+		batchTotal = files.length;
+		batchDone = 0;
 		try {
 			let inserted = 0;
 			const failed: File[] = [];
@@ -636,16 +685,19 @@ export function createUploadState(opts: {
 			// One channel for the whole BATCH, bound to the batch's signal, so the bar
 			// tracks "this batch" — which is what the row's cancel actually aborts.
 			//
-			// It does NOT make the bar monotonic across the batch: `progressChannel`
-			// closes over the module-scope `progress` and nothing else, so a
-			// per-file channel would write the same field and behave identically —
-			// and the bar DOES restart at 0% for file 2, because that XHR's first
-			// `upload.onprogress` reports `loaded: 0`. Making the bar genuinely
-			// batch-monotonic is a different change (accumulate `loaded`, or reset
-			// `progress` between files so the restart is honest).
+			// The bar's UNIT is the file count (`batchTotal`/`batchDone`), not the
+			// byte count: a per-file byte channel would write the same field and
+			// behave identically, and each file's transfer opens with `loaded: 0`
+			// — so the byte percentage went 100% → 0% at every file boundary and
+			// the user watched a full bar snap back to empty. A file count cannot
+			// go backwards, and it is the unit the user perceives: "3 of 5".
 			const report = progressChannel(signal);
 			for (const file of files) {
 				if (!latch.guard() || signal.aborted) break;
+				// The CURRENT file's progress, from zero. The previous file's
+				// bytes are still on the field until its first event arrives, and
+				// the row would draw them as this file's.
+				progress = null;
 				const ok = await uploadAndInsertImage(
 					editor,
 					file,
@@ -654,6 +706,12 @@ export function createUploadState(opts: {
 					signal,
 					report
 				);
+				// The file is DONE either way — a failure consumed the same time a
+				// success did, and the batch moves on. Counting only the
+				// successes would leave the bar short of 100% on a batch that
+				// ended in failure, which is the one case where the user is
+				// watching the bar to see what went wrong.
+				batchDone++;
 				if (signal.aborted || !latch.guard()) break;
 				if (ok) inserted++;
 				else failed.push(file);
@@ -677,7 +735,7 @@ export function createUploadState(opts: {
 				const error = firstError ?? IMAGE_INSERT_FAILED_MESSAGE;
 				failedFiles = failed;
 				showImageStatus(
-					inserted > 0 ? `${inserted} of ${files.length} images inserted — ${error}` : error
+					inserted > 0 ? partialImagesInsertedMessage(inserted, files.length, error) : error
 				);
 				// Retryable, like the single-file path above.
 				markStatusRetryable();

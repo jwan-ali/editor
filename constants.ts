@@ -157,6 +157,24 @@ export function imagesInsertedMessage(count: number): string {
 	return `${count} ${count === 1 ? 'image' : 'images'} inserted.`;
 }
 
+/**
+ * Summary notice after a multi-image paste/drop batch that PARTLY succeeded —
+ * some images were inserted and at least one failed.
+ *
+ * **A builder here, not a template literal at the call site.** Every other
+ * user-facing sentence in the module is a constant or a builder in this file,
+ * and the one that was not — a `${inserted} of ${total} images inserted — ${error}`
+ * assembled in the upload state — could not be found, overridden or localised
+ * by a host, and it spliced a second message into the row.
+ */
+export function partialImagesInsertedMessage(
+	inserted: number,
+	total: number,
+	error: string
+): string {
+	return `${inserted} of ${total} images inserted — ${error}`;
+}
+
 /** Rejected non-image file (client MIME check is UX-only; the server sniffs).
  * Named here with the other upload contract values so the picker, the
  * direct uploader and their tests cannot drift. */

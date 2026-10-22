@@ -342,16 +342,28 @@
 	// frame.
 	//
 	// What it does and does not cover, stated exactly: it joins the MERGED row's
-	// action ids, so it catches a `menus` change that adds or removes an action,
-	// and it does NOT catch one that keeps the same ids and swaps a label or an
-	// icon. That case self-heals through the ResizeObserver below (a wider label
-	// changes the measured width) in any environment that has one; where
+	// action ids AND their LABELS, so it catches a `menus` change that adds or
+	// removes an action, and it catches one that keeps the same ids and swaps a
+	// label. It does NOT catch one that swaps only an ICON, and that is not a
+	// gap in the width: every glyph in the module's icon set is the same square,
+	// so an icon swap cannot change the measured width. A label can.
+	//
+	// The label was the missing half, and the omission was a real defect: a
+	// host that swapped a label for a longer one left the cached `bubbleW`
+	// stale, so the bubble was clamped against the width it had BEFORE the
+	// swap. The ResizeObserver covers it wherever one exists; where
 	// `ResizeObserver` is undefined the effect returns early and a label-only
-	// swap would leave the cached `bubbleW` stale. Widening the key to the labels
-	// and icons is the fix if that ever matters; quoting it as "catches any
-	// `menus` change" is not true.
+	// swap left the width stale — the case the label half of this key closes.
+	const rowActionLabels = $derived(rowActions.map((entry) => entry.action.label).join('|'));
 	const contentKey = $derived(
-		[isLink, isImage, bubble.contextLinkOpen, bubble.contextImageAltOpen, rowActionIds].join('|')
+		[
+			isLink,
+			isImage,
+			bubble.contextLinkOpen,
+			bubble.contextImageAltOpen,
+			rowActionIds,
+			rowActionLabels
+		].join('|')
 	);
 	$effect(() => {
 		void contentKey;

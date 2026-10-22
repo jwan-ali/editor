@@ -401,13 +401,18 @@ describe('the liveness seam is the only way to read the instance', () => {
 	const ACTIVE_READ = /(?<![.\w])activeEditor\(\)/;
 	const RAW_GETTER = /(?<![.\w])(?:opts\.)?getEditor\(\)/;
 	/**
-	 * The two places a raw getter is an INPUT rather than a shortcut.
+	 * The places a raw getter is an INPUT rather than a shortcut.
 	 *
 	 * `resolveActiveEditor(editor, getEditor)` folds the getter into the
 	 * liveness check; `makeEditorSeam` composes that fold with the focus reclaim,
 	 * and takes the same getter (plus the value prop, as a getter) as its inputs.
+	 *
+	 * `createLinkFormState` is the third, and it is the same kind: the link
+	 * form's store takes the getter and applies the liveness check ITSELF
+	 * (`liveEditor(opts.getEditor())` on every read of the instance), so a
+	 * pass-through here is an input and not a shortcut.
 	 */
-	const ACCESSOR_DEFINITION = /\b(?:resolveActiveEditor|makeEditorSeam)\s*\(/;
+	const ACCESSOR_DEFINITION = /\b(?:resolveActiveEditor|makeEditorSeam|createLinkFormState)\s*\(/;
 
 	it('fences every module that reads the editor without a liveness check', () => {
 		const offenders: string[] = [];

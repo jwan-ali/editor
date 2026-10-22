@@ -599,6 +599,137 @@ describe('tableHandleCommands', () => {
 		expect(editor._chain.addRowBefore).not.toHaveBeenCalled();
 		table.remove();
 	});
+
+	/**
+	 * THE TRUTH TABLE, and the fence that would have caught the hardcoded
+	 * focus column.
+	 *
+	 * A fence that checks ONE row of ONE table checks that row of that table.
+	 * The defect this replaces was a focus coordinate hardcoded to `1` — a
+	 * coordinate that is not addressable in a row whose first logical column is
+	 * covered by a rowspan from above — so every band command on such a row
+	 * declined with "Action could not be completed" and tore the band bubble
+	 * down. The shape is one action away, because the module's own
+	 * `mergeOrSplit` produces exactly that rowspan.
+	 *
+	 * So the fence is a TRUTH TABLE over the table SHAPES: every row that owns
+	 * a cell must accept every row command, and every column of the grid must
+	 * accept every column command. The shapes are the ones the module's own
+	 * `occupiedColumnsByRow` truth table already names — leading rowspan,
+	 * trailing rowspan, colspan — plus the RAGGED table, whose first row is
+	 * narrower than the grid.
+	 */
+	it('every band command succeeds on every row and column of every table shape', () => {
+		/** The table's logical column count: the widest row, colspans summed. */
+		function logicalCols(table: HTMLTableElement): number {
+			let widest = 0;
+			for (const row of table.rows) {
+				let width = 0;
+				for (const cell of row.cells) width += cell.colSpan || 1;
+				if (width > widest) widest = width;
+			}
+			return widest;
+		}
+
+		/** row0: A(rowspan 2) | B — A covers row 1's FIRST column. */
+		function leadingRowspan(): HTMLTableElement {
+			const table = document.createElement('table');
+			const first = table.insertRow();
+			first.insertCell().rowSpan = 2;
+			first.insertCell();
+			const second = table.insertRow();
+			second.insertCell();
+			second.insertCell();
+			return table;
+		}
+
+		/** row0: A(rowspan 3) | B — A covers the first column of rows 1 and 2. */
+		function trailingRowspan(): HTMLTableElement {
+			const table = document.createElement('table');
+			const first = table.insertRow();
+			first.insertCell().rowSpan = 3;
+			first.insertCell();
+			table.insertRow().insertCell();
+			table.insertRow().insertCell();
+			return table;
+		}
+
+		/** row0: A(colspan 2) | B — a wide first row over a 2-column grid. */
+		function colspan(): HTMLTableElement {
+			const table = document.createElement('table');
+			const first = table.insertRow();
+			first.insertCell().colSpan = 2;
+			const second = table.insertRow();
+			second.insertCell();
+			second.insertCell();
+			return table;
+		}
+
+		/** RAGGED: the first row is narrower than the grid. */
+		function ragged(): HTMLTableElement {
+			const table = document.createElement('table');
+			const first = table.insertRow();
+			first.insertCell();
+			first.insertCell();
+			const second = table.insertRow();
+			second.insertCell();
+			second.insertCell();
+			second.insertCell();
+			return table;
+		}
+
+		const shapes: { name: string; build: () => HTMLTableElement }[] = [
+			{ name: 'plain', build: () => makeTable(3, 3) },
+			{ name: 'leading rowspan', build: leadingRowspan },
+			{ name: 'trailing rowspan', build: trailingRowspan },
+			{ name: 'colspan', build: colspan },
+			{ name: 'ragged', build: ragged }
+		];
+
+		const rowCommands = ['addRowBefore', 'addRowAfter', 'toggleHeaderRow', 'deleteRow'] as const;
+		const columnCommands = [
+			'addColumnBefore',
+			'addColumnAfter',
+			'toggleHeaderColumn',
+			'deleteColumn'
+		] as const;
+
+		for (const { name, build } of shapes) {
+			const table = build();
+			document.body.append(table);
+			const cols = logicalCols(table);
+			for (let row = 1; row <= table.rows.length; row++) {
+				// A row whose cells are ALL covered by rowspans from above owns
+				// no cell, so there is nothing to park the caret in and the
+				// command has no target. No handle is ever placed on such a row
+				// (a handle comes from a CELL), so it is unreachable in the UI.
+				if (table.rows[row - 1].cells.length === 0) continue;
+				for (const command of rowCommands) {
+					const editor = makeEditorForCommand(table, 10);
+					const ok = tableHandleCommands[command](editor as never, row, table);
+					expect(ok, `${name} row ${row} ${command}`).toBe(true);
+					expect(
+						(editor._chain as unknown as Record<string, ReturnType<typeof vi.fn>>)[command].mock
+							.calls.length,
+						`${name} row ${row} ${command} dispatched`
+					).toBe(1);
+				}
+			}
+			for (let col = 1; col <= cols; col++) {
+				for (const command of columnCommands) {
+					const editor = makeEditorForCommand(table, 10);
+					const ok = tableHandleCommands[command](editor as never, col, table);
+					expect(ok, `${name} col ${col} ${command}`).toBe(true);
+					expect(
+						(editor._chain as unknown as Record<string, ReturnType<typeof vi.fn>>)[command].mock
+							.calls.length,
+						`${name} col ${col} ${command} dispatched`
+					).toBe(1);
+				}
+			}
+			table.remove();
+		}
+	});
 });
 
 describe('mergeOrSplit', () => {

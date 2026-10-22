@@ -1774,32 +1774,54 @@ describe('the focus reclaim uses the module seam, not a raw DOM focus', () => {
 	});
 
 	it('every mount-read prop in Editor.svelte is dev-warned', () => {
-		// DERIVED from the snapshot's own keys, which is the point: a fence
+		// DERIVED from the guard table's own keys, which is the point: a fence
 		// enumerating the prop names would have been satisfied by the version
 		// that was missing two; reading the keys off the declaration cannot be.
 		//
 		// So the rule it states is the one the module actually holds: a prop the
 		// shell reads ONCE is snapshotted, and a snapshotted prop is dev-warned.
+		//
+		// The table is ONE record per prop — its snapshot, its live value and
+		// its message — and the once-only latch lives inside the guard rather
+		// than in a second record beside it. The shape this replaces kept three
+		// parallel structures for one fact, and a fifth mount-read prop had to
+		// be added to all three with nothing checking that they agreed.
 		const code = editorScript();
-		const snapshot = /const\s+mountSnapshot\s*=\s*\{([\s\S]*?)\n\t\};/.exec(code)?.[1];
-		expect(snapshot, 'Editor.svelte has a mount snapshot').toBeTruthy();
-		const keys = [...snapshot!.matchAll(/^\s*([A-Za-z]\w*)\s*:/gm)].map((m) => m[1]!);
-		expect(keys.length, 'the snapshot names its props').toBeGreaterThan(0);
-		// The prop name is what the WARNING has to name, so a renamed snapshot key
-		// that no warning reads is the defect.
+		const table = /createMountOnlyGuard\(\{([\s\S]*?)\n\t\}\);/.exec(code)?.[1];
+		expect(table, 'Editor.svelte has a mount-prop guard table').toBeTruthy();
+		const keys = [...table!.matchAll(/^\t\t([A-Za-z]\w*):\s*\{/gm)].map((m) => m[1]!);
+		expect(keys.length, 'the table names its props').toBeGreaterThan(0);
 		for (const key of keys) {
-			expect(code, `${key} is dev-warned when it changes after mount`).toContain(
-				`warned.${key} = true`
-			);
+			const row = new RegExp(`\\t\\t${key}:\\s*\\{([\\s\\S]*?)\\n\\t\\t\\},?`, 'm').exec(
+				table!
+			)?.[1];
+			expect(row, `${key} has a row`).toBeTruthy();
+			// The snapshot, the live value and the message are all required: a row
+			// with no snapshot has nothing to compare against, and a row with no
+			// live value can never see a change.
+			expect(row!, `${key} is snapshotted`).toMatch(/snapshot:/);
+			expect(row!, `${key} reads its live value`).toMatch(/live:\s*\(\)\s*=>/);
+			// The prop name is what the WARNING has to name, so a renamed row
+			// whose message does not mention the prop is the defect. The WHOLE
+			// literal is captured, quotes included: the messages are backtick
+			// strings that name the prop in backticks, so a lazy capture
+			// stopped at the prop's own backtick and read as empty.
+			const message = /message:\s*('[^']*'|"[^"]*"|`[^`]*`)/.exec(row!)?.[1] ?? '';
+			expect(message, `${key} is named in its warning`).toContain(key);
 		}
-		// …and the two halves are compared as EQUAL, so an `!==` that can never be
-		// true (a snapshot read eagerly from the same prop the effect reads) is
-		// caught: that is the shape a "warned" flag nobody reads looks like.
-		for (const key of keys) {
-			expect(code, `${key} is compared against its snapshot`).toMatch(
-				new RegExp(`!==\\s*mountSnapshot\\.${key}\\b`)
-			);
-		}
+		// …and the guard is actually CHECKED, from an effect: a table nobody
+		// reads warns about nothing.
+		expect(code, 'the guard is checked from an effect').toMatch(
+			/\$effect\(\(\)\s*=>\s*mountOnlyGuard\.check\(\)\)/
+		);
+		// The comparison is against the snapshot, and it is a `!==` — a snapshot
+		// read eagerly from the same prop the effect reads can never differ, and
+		// that is the shape a "warned" flag nobody reads looks like.
+		const guard = walkModule('.ts').find((f) => f.rel === 'state/mount-props.ts');
+		expect(guard, 'the guard module is walked').toBeTruthy();
+		expect(guard!.source, 'the guard compares the live value against its snapshot').toMatch(
+			/prop\.live\(\)\s*!==\s*prop\.snapshot/
+		);
 	});
 });
 
@@ -2026,7 +2048,27 @@ describe('every teardown-owning store in state/ refuses work after destroy()', (
 			...body.matchAll(/\n\t\tset\s+(\w+)\s*\([^)]*\)\s*\{([\s\S]*?)\n\t\t\},/g)
 		].map(([, name, fnBody]) => ({ name: name as string, fnBody: fnBody as string }));
 		expect(setters.length, 'the setter accessors this fence reads').toBeGreaterThan(4);
+		// The link form's state lives in its own store, so the bubble's setters
+		// for it DELEGATE. The fence follows the delegation rather than
+		// accepting it: the delegate's setter is the one that consults a latch,
+		// and a delegation with no guard behind it would be exactly the defect
+		// this fence exists for.
+		const linkFile = walkModule(['.ts'], { includeServer: false }).find(
+			(f) => f.rel === 'state/link-form.svelte.ts'
+		);
+		expect(linkFile, 'the link form store is walked').toBeTruthy();
+		const linkBody = blankSourceComments(linkFile!.source);
 		for (const { name, fnBody } of setters) {
+			if (/^\s*link\.\w+\s*=\s*v;\s*$/.test(fnBody)) {
+				const delegated = new RegExp(
+					`set\\s+${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\t\\t\\},`
+				).exec(linkBody)?.[1];
+				expect(delegated, `the delegated set ${name} exists`).toBeTruthy();
+				expect(delegated!, `the delegated set ${name} consults the latch`).toMatch(
+					/latch\.guard\(\)/
+				);
+				continue;
+			}
 			expect(fnBody, `set ${name} consults the latch`).toMatch(/latch\.guard\(\)/);
 		}
 
@@ -2044,11 +2086,29 @@ describe('every teardown-owning store in state/ refuses work after destroy()', (
 		// `adoptLinkMirror` is exposed as an arrow delegating to the file-local
 		// function, so its guard has to be IN the delegate — asserting the local
 		// one's absence would pass on a delegate that calls it unguarded.
+		//
+		// The link form's mirror lives in its own store now, so the delegate is
+		// one hop further out, and the fence follows it: the LINK store's verb is
+		// the guarded one, and a delegation with no guard behind it would be
+		// exactly the defect this fence exists for.
 		const delegate = /\n\t\tadoptLinkMirror:\s*\([^)]*\)\s*=>\s*\{([\s\S]*?)\n\t\t\},/.exec(
 			body
 		)?.[1];
 		expect(delegate, 'the adoptLinkMirror delegate this fence reads').toBeDefined();
-		expect(delegate, 'the adoptLinkMirror delegate consults the latch').toMatch(/latch\.guard\(\)/);
+		if (/^\s*link\.adoptLinkMirror\([\s\S]*?\);\s*$/.test(delegate ?? '')) {
+			// The link store's verb is a FUNCTION DECLARATION, not an object
+			// member, so the pattern cannot assume the arrow form — and the return
+			// type in the declaration means it cannot assume `)\s*\{` either.
+			const linkDelegate = /function adoptLinkMirror[^{]*\{([\s\S]*?)\n\t\}/.exec(linkBody)?.[1];
+			expect(linkDelegate, 'the link store adoptLinkMirror this fence reads').toBeDefined();
+			expect(linkDelegate, 'the link store adoptLinkMirror consults the latch').toMatch(
+				/latch\.guard\(\)/
+			);
+		} else {
+			expect(delegate, 'the adoptLinkMirror delegate consults the latch').toMatch(
+				/latch\.guard\(\)/
+			);
+		}
 
 		// …and `destroy()` closes the latch, LAST, after the funnel's own final
 		// write — asserted here because this fence is what makes the guards
@@ -2233,19 +2293,22 @@ describe('an epoch guard is bumped on teardown, not left to a flag someone else 
 		expect(body).toMatch(/\bopenEpoch\+\+\s*;/);
 	});
 
-	it("the link form's destroy() bumps linkFormEpoch", () => {
-		const body = destroyBodyOf('state/context-menu.svelte.ts');
+	it("the link form's teardown bumps linkFormEpoch", () => {
+		// The link form's state — and the epoch with it — lives in its own
+		// store, so the fence reads THAT file. The bump is in `beginTeardown`,
+		// which is the verb the bubble's own teardown calls FIRST.
+		const body = destroyBodyOf('state/link-form.svelte.ts');
 		expect(body).toMatch(/\blinkFormEpoch\+\+\s*;/);
 		// The POSITIVE half, so the fence above cannot be satisfied by an
-		// increment somewhere unrelated in the file — `destroy()` is the only
+		// increment somewhere unrelated in the file — the teardown is the only
 		// place that may take one, and `openLinkForm` is the only other writer.
 		// Both SPELLINGS count: `++linkFormEpoch` (a ticket taken) and
 		// `linkFormEpoch++` (an invalidation), because a reader checking one
 		// form would miss the other.
 		const writes = [...body.matchAll(/(?:\+\+linkFormEpoch\b|\blinkFormEpoch\+\+)/g)];
 		expect(writes, 'linkFormEpoch is written in exactly two places').toHaveLength(2);
-		expect(body, 'one bump is in openLinkForm, one in destroy').toMatch(
-			/const epoch = \+\+linkFormEpoch;[\s\S]*destroy\s*\(\s*\)\s*\{[\s\S]*?linkFormEpoch\+\+;/
+		expect(body, 'one bump is in openLinkForm, one in the teardown').toMatch(
+			/const epoch = \+\+linkFormEpoch;[\s\S]*function beginTeardown[\s\S]*?linkFormEpoch\+\+;/
 		);
 	});
 });

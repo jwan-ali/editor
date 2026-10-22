@@ -321,6 +321,58 @@ export const SLASH_POPUP_Z_INDEX = 'var(--ed-z-slash, 50)';
  * rAF — the loop also exits as soon as `ready`/`loadFailed` flips. */
 export const MOUNT_WAIT_FRAMES = 120;
 
+/**
+ * Whether `value` is a CSS length the editor's own size cap can accept.
+ *
+ * **The host's `contentMaxHeight` is a raw string, and an unparseable one is
+ * dropped by the browser SILENTLY.** The inline `max-height` is invalid, so
+ * the declaration is discarded and the stylesheet's own clamp applies — the
+ * editor scrolls inside its card as it always does, and the host's requested
+ * cap is simply not in effect. A typo (`'60 vh'`) is therefore a silent
+ * wrong result with no error anywhere, which is why the prop is checked
+ * rather than trusted.
+ *
+ * The check is deliberately about SHAPE and not about the CSS grammar: a
+ * function form (`calc()`, `min()`, `max()`, `clamp()`, `var()`) is accepted
+ * when its parentheses balance — the browser resolves the body, and a
+ * hand-rolled grammar would reject legitimate values like
+ * `calc(100% - 2rem)` or a nested `var()` with a fallback. A bare number
+ * with an optional unit is accepted; `none` and `auto` are accepted because
+ * they are valid `max-height` values.
+ *
+ * This is a SHAPE check, not a parser: it answers "could the browser read
+ * this?", and a syntactically well-formed length the browser still rejects
+ * (`60 quidnicks`) passes it. The browser's own validation is the authority;
+ * this exists to catch the typo, not to replace the parser.
+ */
+export function isValidCssLength(value: string): boolean {
+	const trimmed = value.trim();
+	if (!trimmed) return false;
+	if (trimmed === 'none' || trimmed === 'auto') return true;
+	// A function form: the NAME is checked against the CSS MATH functions, and
+	// anything else is refused — `url(…)` is a function form too, and a
+	// `max-height: url(…)` is not a length. The body is not parsed: the browser
+	// resolves it, and a hand-rolled grammar would reject legitimate values
+	// like `calc(100% - 2rem)` or a nested `var()` with a fallback.
+	if (/^[a-z-]+\(/i.test(trimmed)) {
+		const name = /^[a-z-]+/i.exec(trimmed)?.[0]?.toLowerCase() ?? '';
+		if (!CSS_MATH_FUNCTIONS.has(name)) return false;
+		// The parentheses must balance — an unclosed one is not a value the
+		// browser can read.
+		let depth = 0;
+		for (const ch of trimmed) {
+			if (ch === '(') depth++;
+			else if (ch === ')' && --depth < 0) return false;
+		}
+		return depth === 0;
+	}
+	// A bare number with an optional unit: `0`, `60vh`, `12.5rem`, `50%`.
+	return /^[+-]?(\d+\.?\d*|\.\d+)([a-z%]*)$/i.test(trimmed);
+}
+
+/** The CSS math functions a length may be written in. */
+const CSS_MATH_FUNCTIONS = new Set(['calc', 'min', 'max', 'clamp', 'var']);
+
 /** Vertical gap between a toolbar panel and its trigger. */
 export const PANEL_GAP_PX = 12;
 /** Top offset for an unanchored panel open (sticky chrome + toolbar height). */

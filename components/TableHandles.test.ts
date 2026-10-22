@@ -844,6 +844,58 @@ describe('TableHandles.svelte', () => {
 		}
 	});
 
+	it('a caret update does not take the band from the table the pointer is over', async () => {
+		// The two writers of the band table, and the policy that settles them.
+		//
+		// The pointer is over table B; the caret is in table A. A selection
+		// update — a keystroke — used to rewrite the band table with the CARET's
+		// table, so the handles jumped to A while the pointer was still on B and
+		// stayed there until the next pointermove. The handle click then opened
+		// the band bubble against A, not the table under the pointer.
+		//
+		// The policy is stated in docs/details/editor-tables.md: "the band
+		// follows the HOVERED table, with the caret's table as the fallback".
+		const m = await mountHandles();
+		const tableA = document.body.querySelector('table')!;
+		const tableB = makeTable(2, 3);
+		document.body.append(tableB);
+		const restoreB = withRects(
+			[tableB, ...tableB.rows, ...[...tableB.rows].flatMap((tr) => [...tr.cells])],
+			[
+				TABLE_RECT,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				CELL_RECT(0, 0),
+				CELL_RECT(50, 0),
+				CELL_RECT(100, 0),
+				CELL_RECT(0, 20),
+				CELL_RECT(50, 20),
+				CELL_RECT(100, 20)
+			]
+		);
+		try {
+			expect(tableA).not.toBe(tableB);
+			// Caret context is table A (cellRef.el), pointer targets table B.
+			pointerMoveAt(120, 10, tableB.rows[0].cells[2]);
+			await Promise.resolve();
+			const selectionHandler = (m.editor.on as ReturnType<typeof vi.fn>).mock.calls.find(
+				([event]) => event === 'selectionUpdate'
+			)?.[1] as () => void;
+			expect(selectionHandler).toBeTypeOf('function');
+			// A keystroke in the caret's table.
+			selectionHandler();
+			await Promise.resolve();
+			// Column 3 exists only in table B — the handles still belong to it.
+			const labels = handleButtons().map((h) => h.getAttribute('aria-label'));
+			expect(labels).toContain('Row 1 actions');
+			expect(labels).toContain('Column 3 actions');
+		} finally {
+			restoreB();
+			tableB.remove();
+			await m.unmount();
+		}
+	});
+
 	it('hovering the column handle previews the column band', async () => {
 		const m = await mountHandles();
 		pointerMove(60, 30); // row 2, col 2 — the move path previews the row band

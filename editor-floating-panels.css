@@ -1,0 +1,540 @@
+/* Editor floating surfaces — the dropdown panels, the command list, the find
+   bar, the colour palette, the table size picker, the shared form chrome and the
+   utility-shaped classes.
+ *
+ * PART of the editor's floating-surface module. The module is one CASCADE
+ * in five files, and the ORDER is the contract: `editor-floating.css`
+ * imports these in order, and a CSS-native `@import` is INLINED by the
+ * pipeline, so the emitted order is exactly the order written here — the
+ * same order the single sheet used to carry, and the order the
+ * bare-class-wins-by-order rules assume.
+ *
+ * The FIRST part, so it carries the bare classes everything else is written
+   against.
+ *
+ * See docs/details/editor-styling.md. */
+
+/* Floating-surface elevation — the two-line shadow shared by panels,
+   bubbles and the slash popup (SlashCommandList.svelte uses the token
+   too). Tooltip overrides the alphas locally for contrast. */
+.ed-panel,
+.ed-bubble {
+	box-shadow: var(--ed-shadow-pop);
+}
+/* (Shared @keyframes ed-pop-in lives in tokens.css — same 130ms fade/scale
+   the slash popup and the bubble use. The tooltip below keeps its own, from
+   scale 0.95.) */
+.ed-panel {
+	position: fixed;
+	z-index: var(--ed-z-panel, 70);
+	/* ONE clamp declaration per axis. `--ed-vh` carries `100vh` and is
+	   redefined to `100dvh` inside `@supports (height: 1dvh)`; `--ed-clamp`
+	   does the same for `100dvw`. Both carry a `var()` fallback restating the
+	   token's own value, because a use site outside the four token roots would
+	   otherwise resolve an undeclared custom property to nothing and — being
+	   invalid at computed-value time — hand the property back its initial
+	   (`max-width` → `none`), which is precisely the on-screen guard disappearing.
+	   `placement.test.ts` fences every fallback against the value tokens.css
+	   declares, so a retune cannot strand one.
+
+	   The height axis carries the fallback for the same reason the width axis
+	   does: `--ed-vh` read with no fallback at any of its four use sites
+	   resolved to nothing, and `max-height`, being a `max-` property, hands
+	   back `none` when its value is invalid at computed-value time. The editor's
+	   scroll clamp, the panel's and the bubble's all silently vanished, exactly
+	   the failure the width axis's fallback prevents. The slash popup is the
+	   surface it bites hardest: it mounts on `document.body` outside the
+	   wrapper, and its `max-width` guard (which HAS the fallback) kept working
+	   while its `max-height` guard did not — so a long list rendered at full
+	   height, off-screen, with the width cap still in force.
+
+	   A hand-written `100vh`/`100dvh` pair is INERT on every engine without
+	   `dvh`, for the reason the chrome stylesheet's copy records at length: a
+	   `var()` in the value defers the parse check to computed-value time, where
+	   the unknown unit resolves the whole declaration to `unset`.
+	   `media-queries.test.ts` now fences the shape — no stylesheet and no
+	   component may spell the pair. See docs/details/editor-styling.md. */
+	max-height: calc(var(--ed-vh, 100vh) - (var(--ed-viewport-margin, 8px) * 2));
+	max-width: var(--ed-clamp, calc(100vw - (var(--ed-viewport-margin, 8px) * 2)));
+	padding: var(--ed-pad-sm, 0.5rem);
+	/* Background, ink, border, radius, `overflow-y`, `overscroll-behavior` and the
+	   entrance animation are now declared ONCE in `tokens.css`, paired with the
+	   slash popup's `.sc-pop` AND `.ed-bubble` — the popup imports only
+	   tokens.css, so it could not reuse this class, and the seven shared
+	   declarations had been restated in its scoped sheet. The two genuinely
+	   per-surface declarations stay here: the viewport clamp above (the popup has
+	   its own gutter token) and the padding. */
+}
+/* Compact command list: `MenuPanel`'s rows and the code-language menu. Placed
+   after the generic panel rules so the bare class wins ties by order.
+   Keep this position when re-skinning.
+
+   `max-width` is NOT repeated here, and that is the same correction the
+   `.code-lang-menu` block below records for ITSELF: a copy written out
+   byte-for-byte at equal specificity twenty lines apart wins by order, so
+   editing the shared value silently stops reaching this rule. The two
+   survivors here are the two real differences: narrower, and less padding. */
+.ed-panel--menu {
+	min-width: 11rem;
+	padding: var(--ed-pad-2xs, 0.25rem);
+}
+/* `.code-lang-menu` is the SAME element as `.ed-panel--menu`
+   (`code-block-highlight.ts` sets `ed-panel ed-panel--menu code-lang-menu` on
+   one node), so this block may only carry what genuinely differs. A copy of the
+   shared `max-width` (both axes) and `padding` here would win by order and
+   make editing the shared value silently stop reaching the code-language menu.
+   The two survivors are the two real differences: it is narrower, and it is
+   height-capped so a 40-language list scrolls. */
+.code-lang-menu {
+	min-width: 9rem;
+	max-height: 10rem;
+}
+.ed-panel--link {
+	width: 22rem;
+	max-width: var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
+}
+/* Find & replace bar. A flex column owns *all* vertical rhythm: every row
+	   is spaced by this one gap (matching `.ed-gap` horizontally), so folding
+	   the replace row in and out cannot introduce a step the other rows do
+	   not have. Nothing inside the panel sets its own margin. */
+.ed-panel--find {
+	display: flex;
+	width: min(27rem, var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2))));
+	flex-direction: column;
+	gap: var(--ed-gap);
+	padding: var(--ed-pad-sm, 0.5rem) var(--ed-pad-md, 0.625rem);
+}
+/* Every control in the bar runs one notch under the 2rem panel default,
+	   so all three rows are the same height and the bar stays compact. The
+	   fold toggle keeps `.ed-lead`'s smaller size — it sits in the rail.
+	   `.ed-in` is NOT in this list: `editor-chrome.css` already gives it
+	   exactly `--ed-ctl-h`, so listing it here restated the same value at a
+	   higher specificity for no effect. */
+.ed-panel--find button.ed-btn--find,
+.ed-panel--find .ed-btn--icon {
+	height: var(--ed-ctl-h, 1.7rem);
+	/* Square icon buttons, on the same token as the height above — stated
+	   here rather than in a second adjacent rule that only set `width`. */
+	width: var(--ed-ctl-h, 1.7rem);
+}
+/* Palette panel and the Word-style table size picker (a square grid whose
+   highlighted rectangle previews the inserted table). Grouped because the two
+   rules are byte-identical; one selector list keeps the shared `fit-content`
+   sizing from drifting apart. */
+.ed-panel--pal,
+.ed-panel--table {
+	width: fit-content;
+	max-width: var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
+}
+.ed-tgrid {
+	display: grid;
+	/* Fixed tracks (not 1fr): the panel is `width: fit-content`, where
+	   fr tracks resolve against an indefinite container size.
+	   The `10` fallback is not defensive noise: `--ed-tgrid-size` is declared on
+	   `.tiptap-wrap, .sc-portal, .sc-pop, .code-lang-menu` and nowhere else, and a
+	   custom property only resolves where it is DECLARED — so a host rendering
+	   this grid outside those four roots got `grid-template-columns: none`, i.e. a
+	   silent single-column grid, with no fallback to catch it. `TableGrid.svelte`
+	   also sets it inline, which shadows this either way. Same treatment as
+	   `--ed-ctl-h`, and the fallback fence checks the value. */
+	grid-template-columns: repeat(var(--ed-tgrid-size, 10), var(--ed-target));
+	gap: var(--ed-gap-xs);
+	padding: var(--ed-gap-xs);
+}
+/* Static row wrapper for the ARIA grid pattern (was inline
+   `style="display: contents"` — no dynamic need, belongs in CSS). */
+.ed-tgrid-row {
+	display: contents;
+}
+/* `button.` prefix is explicitness (see above). */
+button.ed-tcell {
+	width: var(--ed-target);
+	height: var(--ed-target);
+	border: 1px solid var(--ed-border);
+	border-radius: var(--ed-radius-xs, 0.125rem);
+	background: var(--ed-accent-bg);
+	transition:
+		var(--ed-transition-quick),
+		border-color var(--ed-dur-quick);
+}
+button.ed-tcell:hover,
+button.ed-tcell:focus-visible {
+	border-color: var(--ed-ring);
+}
+/* Keyboard focus needs more than the hover border tint: same 2px ring the
+   menu rows use, so arrowing the grid is distinguishable from the hover
+   preview (`.is-on`) at a glance.
+
+   SHARED with `button.ed-item` below, and it has to be one rule. Two rules at
+   the same specificity tie with EACH OTHER — so re-ordering the file silently
+   flipped every menu row's and grid cell's focus ring from outset to inset —
+   while the shared ring in `editor-chrome.css` is wrapped in `:where()`
+   precisely so these do not tie with it. One selector list removes the
+   intra-file ordering question, and the barrel order (chrome → prose →
+   floating) stays load-bearing only for the cross-file cases it actually
+   documents. */
+button.ed-tcell:focus-visible,
+button.ed-item:focus-visible {
+	outline: var(--ed-ring-outline);
+	outline-offset: -2px;
+}
+/* The highlighted rectangle from the top-left corner to the hovered
+   cell — the "selection" previewing the table that will be inserted. */
+button.ed-tcell.is-on {
+	background: var(--ed-accent-bg);
+	border-color: var(--ed-ring);
+	background: color-mix(in srgb, var(--ed-primary) 18%, transparent);
+	border-color: color-mix(in srgb, var(--ed-primary) 45%, transparent);
+}
+.ed-tgrid-lbl {
+	margin-top: var(--ed-pad-xs, 0.375rem);
+	padding-top: var(--ed-pad-xs, 0.375rem);
+	border-top: 1px solid var(--ed-border);
+	text-align: center;
+	font-size: var(--ed-fs-xs);
+	line-height: var(--ed-lh-sm);
+	color: var(--ed-muted-fg);
+}
+/* `button.` prefix is explicitness (see above). */
+button.ed-item {
+	display: flex;
+	width: 100%;
+	align-items: center;
+	gap: var(--ed-gap-lg);
+	border-radius: var(--ed-radius-md);
+	/* Sides +2px so labels clear the highlight edge; top/bottom tight. */
+	padding: var(--ed-pad-2xs, 0.25rem) var(--ed-pad-md, 0.625rem);
+	font-size: var(--ed-fs-sm);
+	line-height: 1.25rem;
+	text-align: left;
+	transition: var(--ed-transition-quick);
+}
+/* The HOVER and the ON state are ONE rule. They were two rules with
+   byte-identical bodies, so a future edit to one half — adding a border
+   colour, say — landed on one rule and silently missed the other, and a
+   SELECTED menu row drifted from a HOVERED one.
+
+   The module's reason for NOT collapsing the accent pair elsewhere is
+   SOURCE ORDER across files; these two live in the SAME file and sit
+   adjacent, so merging them changes nothing about the cascade. */
+button.ed-item:hover,
+button.ed-item.is-on {
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+}
+.ed-item-lbl {
+	flex: 1;
+}
+.ed-kbd {
+	margin-left: auto;
+	font-family: var(
+		--ed-font-mono,
+		ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		Monaco,
+		Consolas,
+		'Courier New',
+		monospace
+	);
+	font-size: var(--ed-fs-xs);
+	letter-spacing: 0.1em;
+	opacity: 0.75;
+}
+.ed-pal {
+	display: flex;
+	align-items: center;
+	gap: var(--ed-gap);
+}
+/* How far each swatch tucks under the next. Overlapping is what keeps
+	   all fourteen on one line: at this step the strip is ~13rem instead of
+	   the ~26rem an evenly spaced row would need. */
+.ed-pal-grid {
+	--sw-overlap: 0.6rem;
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	row-gap: var(--ed-gap);
+}
+.ed-pal-grid .ed-sw + .ed-sw {
+	margin-left: calc(var(--sw-overlap) * -1);
+}
+/* `button.` prefix is explicitness (see above). */
+button.ed-sw {
+	position: relative;
+	flex: 0 0 auto;
+	width: var(--ed-target);
+	height: var(--ed-target);
+	border-radius: var(--ed-radius-pill, 9999px);
+	background: var(--sw);
+	/* Two rings, both needed by the stack: the inset one bounds a pale
+	   highlight tint from the inside (a border would eat into the color),
+	   and the outer one in the panel's own background is the gap between
+	   overlapping swatches — without it, neighbouring hues merge. */
+	/* The pair every state below re-states, named once (same local-token
+	   pattern as --sw-overlap above). The hairline is a shared token (not a
+	   literal) because the outer ring tracks `--ed-popover-bg` and adapts on
+	   its own, while a 16%-black ring is invisible on `#202020` — the same
+	   reason every `--ed-shadow-*` alpha is lifted in the dark branch. */
+	--sw-base: inset 0 0 0 1px var(--ed-sw-hairline), 0 0 0 2px var(--ed-popover-bg);
+	box-shadow: var(--sw-base);
+	transition:
+		var(--ed-transition-quick),
+		box-shadow var(--ed-dur-quick);
+}
+/* Lift out of the stack so the ring is not clipped by the swatch painted
+   after it — the whole circle has to be visible to judge the color. */
+button.ed-sw:hover,
+button.ed-sw.is-on,
+button.ed-sw:focus-visible {
+	z-index: var(--ed-z-lift, 1);
+}
+button.ed-sw:hover {
+	box-shadow:
+		var(--sw-base),
+		0 0 0 3px var(--ed-ring);
+}
+/* Selection reads as a ring in the panel's own background, so it stays
+	   visible over any swatch color. Not `outline` — that is spoken for by
+	   the shared `:focus-visible` ring, and the two would stack. */
+button.ed-sw.is-on {
+	box-shadow:
+		var(--sw-base),
+		0 0 0 3.5px var(--ed-fg);
+}
+button.ed-clear {
+	display: flex;
+	height: var(--ed-target-touch);
+	flex-shrink: 0;
+	align-items: center;
+	gap: var(--ed-gap);
+	border-radius: var(--ed-radius-md);
+	padding: 0 var(--ed-pad-sm, 0.5rem);
+	font-size: var(--ed-fs-xs);
+	line-height: var(--ed-lh-sm);
+	color: var(--ed-muted-fg);
+	transition: var(--ed-transition-quick);
+}
+/* The HOVER and the ON state are ONE rule — they were two rules with
+   byte-identical bodies, so an edit to one half silently missed the other.
+
+   "None" is a SELECTION, not an action, so it needs the same visible
+   on-state every other toggle in the module has. No stylesheet rule keyed
+   off `aria-checked` anywhere, so without this a "no colour set" user heard
+   "None, radio button, checked" and saw nothing — the same half-built state
+   the `aria-pressed` toggles had. Pairs with `class:is-on` in Swatches.svelte. */
+button.ed-clear:hover,
+button.ed-clear.is-on {
+	background: var(--ed-accent-bg);
+	color: var(--ed-accent-fg);
+}
+
+/* Panel/form internals. */
+.ed-form {
+	display: flex;
+	align-items: center;
+	gap: var(--ed-gap-lg);
+	flex-wrap: wrap;
+}
+/* Two-field link dialog: Text over URL, actions in their own row. Both
+   inputs stretch full-width so a pasted URL never truncates beside the
+   label field (the toolbar panel is 22rem, the bubble form 16rem). */
+.ed-form--link {
+	flex-direction: column;
+	align-items: stretch;
+}
+/* Scoped to `.ed-form-row` and NOT to `.ed-form--link .ed-form-row`.
+   `FormShell.svelte` emits that class for BOTH dialogs, while the two-field
+   link form is the only one that passes `ed-form--link` — the alt-text dialog
+   and the bubble's compact link form pass `ed-form--compact`. So under the
+   `.ed-form--link` spelling the action row matched NO rule at all for two of
+   the three forms: no `display: flex` (so the Cancel/Apply children ran inline
+   on a whitespace text node rather than in a gapped row), no `justify-content:
+   flex-end` (so a 16rem form's row sat left-aligned beside the right-aligned
+   link dialog's), and none of the three `--ed-ctl-h` normalizations below —
+   leaving 2rem buttons against a 1.7rem input.
+
+   The class is module-private and emitted only by `FormShell.svelte`, so
+   un-scoping it cannot reach anything else. If the compact form is later meant
+   to differ, that belongs in a `.ed-form--compact .ed-form-row` arm here rather
+   than in which layout modifier the caller happens to pass. */
+.ed-form-row {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--ed-gap-lg);
+}
+/* Action-row normalization: the row sits flush with the `--ed-ctl-h` inputs.
+   Apply/Cancel (`ed-btn--sm`) and the open/remove icon buttons are 2rem by
+   default while the toolbar `ed-form-open` anchor is already 1.75rem — scope
+   the whole row to the input height (same rhythm as the find bar) and restore
+   the text buttons' min-width, which a `.ed-form > .ed-btn` rule does not
+   reach because the buttons live inside `.ed-form-row`. */
+/* The two ICON-SIZED children share the height line, so it is written once:
+   the `.ed-btn--icon` and `.ed-form-open` rules are one rule with two
+   subjects, and the pair below differs only by its `flex-shrink`. */
+/* DESCENDANT, not child — and the wrapper is why. `LinkForm`'s bubble variant
+   wraps its open-link button in `TipWrap`, which renders
+   `span.ed-tbc > span.ed-tbc-inner > button`, so a `>` combinator missed it:
+   the rule's own comment names "the open/remove icon buttons" as targets, and
+   one of the two it names could never match. It kept `--ed-ctl-panel` (2rem)
+   while every sibling in the row normalized to `--ed-ctl-h` (1.7rem). The
+   descendant form reaches it, and `.ed-tbc-inner` is `display: contents`
+   (`TipWrap.svelte` documents this), so nothing shifts visually for the
+   controls that WERE matching — the box is the same one either way.
+   Widening the combinator is safe here because `.ed-form-row` holds only the
+   form's own action snippet. */
+.ed-form-row .ed-btn--icon,
+.ed-form-row .ed-form-open {
+	width: var(--ed-ctl-h, 1.7rem);
+	height: var(--ed-ctl-h, 1.7rem);
+}
+.ed-form-row .ed-btn--icon {
+	flex-shrink: 0;
+}
+/* Apply/Cancel keep the same height and restore the text buttons' min-width,
+   which a `.ed-form > .ed-btn` rule does not reach because the buttons live
+   inside `.ed-form-row`. */
+.ed-form-row > .ed-btn--sm {
+	height: var(--ed-ctl-h, 1.7rem);
+	min-width: var(--ed-ctl-text-min-w, 3.25rem);
+	flex-shrink: 0;
+}
+/* Rejected-protocol message (LinkForm): full-width row below the inputs. */
+.ed-form-err {
+	flex-basis: 100%;
+	margin: 0;
+	font-size: var(--ed-fs-xs);
+	color: var(--ed-destructive);
+}
+/* A standing HINT, as opposed to the error above: same row, same size, but the
+   muted ink rather than the destructive one — an image with no alt text is worth
+   mentioning, not a failure the author has to clear. The two are siblings because
+   both are `flex-basis: 100%` paragraphs under the fields, and having them share
+   a rule is what stops a third kind of message arriving with its own spacing. */
+.ed-form-hint {
+	flex-basis: 100%;
+	margin: 0;
+	font-size: var(--ed-fs-xs);
+	color: var(--ed-muted-fg);
+}
+/* The find bar's replace-all outcome. A sibling modifier rather than its own rule
+   because the LINE is the difference: the error and hint rows above are
+   full-width paragraphs under a form's fields, and this one sits inside the find
+   bar's own column, directly under the match counter, so it needs the bar's row
+   gap instead of the form's flex basis. The colour is inherited from
+   `.ed-form-hint` — deliberately, so a re-skin that retunes the hint retunes
+   this too. */
+.ed-findoutcome {
+	margin-top: var(--ed-pad-2xs, 0.25rem);
+}
+.ed-row {
+	display: flex;
+	align-items: center;
+	gap: var(--ed-gap-xs);
+}
+/* An unscoped UTILITY-shaped class, and one of TWO in the module.
+   Every other `ed-*` utility is prefixed or scoped — `.tiptap-wrap .ed-w-40` and
+   friends in this file — and the scope contract
+   above explains why an unscoped utility-class name here is exactly what once
+   shadowed Tailwind's responsive `hidden lg:block` and made the KB layout vanish
+   a second after load.
+
+   It stays bare because all three uses are `.ed-row` inside `.ed-panel--find`
+   (FindPanel's find / replace / options rows), so the name is module-private in
+   practice — and it is recorded here rather than left implicit, because "an
+   unscoped utility in a file that forbids unscoped utilities" is the sort of thing
+   a future surface copies without asking. If a second surface wants this, prefix
+   it; if that surface is portalled, it needs its own root.
+
+   The OTHER unscoped utility is `.ed-grow` in `editor-chrome.css` — also bare,
+   also recorded there. See docs/details/editor-styling.md. */
+.ed-gap {
+	gap: var(--ed-gap);
+}
+.ed-count {
+	flex-shrink: 0;
+	min-width: 3ch;
+	min-height: 1em;
+	font-size: var(--ed-fs-xs);
+	color: var(--ed-muted-fg);
+	font-variant-numeric: tabular-nums;
+}
+/* Find field: the option toggles float inside the field's right edge
+	   (VS Code-style); the input pads right so typed text never slides
+	   under them. */
+.ed-findbox {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+.ed-findbox .ed-in {
+	width: 100%;
+	/* Clears the three toggles plus the gap and the right offset. The
+	   arithmetic, so it can be CHECKED rather than trusted: each toggle is the
+	   `.ed-ic-s` glyph (0.75rem) + its own side padding (0 0.25rem) + the 1px
+	   border on each side ≈ 1.375rem; three of those plus two 2px gaps and the
+	   0.375rem right offset rounds to 5rem. The coarse-pointer block widens the
+	   toggles to 1.75rem tall and 0 0.375rem of side padding, which is why it
+	   carries its own 5.75rem — the two must move together. */
+	padding-right: 5rem;
+}
+.ed-findopts {
+	position: absolute;
+	top: 50%;
+	right: 0.375rem;
+	gap: var(--ed-gap-xs);
+	transform: translateY(-50%);
+}
+/* Left rail of the find bar: search icon, fold toggle and replace
+	   icon share this fixed-width centered cell so all three line up. */
+.ed-lead {
+	display: flex;
+	width: var(--ed-target);
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+}
+.ed-lead .ed-btn--icon {
+	width: var(--ed-target);
+	height: var(--ed-target);
+}
+.ed-miss {
+	font-weight: var(--ed-fw-medium);
+	color: var(--ed-amber);
+}
+/* Sized to sit inside the `--ed-target-touch` find field with clearance on both
+	   sides, so the toggles never crowd the field's border. */
+button.ed-ftgl {
+	display: inline-flex;
+	height: var(--ed-target);
+	align-items: center;
+	justify-content: center;
+	border: 1px solid transparent;
+	border-radius: var(--ed-radius-md);
+	padding: 0 var(--ed-pad-2xs, 0.25rem);
+	font-size: var(--ed-fs-xxs);
+	line-height: var(--ed-lh-sm);
+	font-weight: var(--ed-fw-medium);
+	color: var(--ed-muted-fg);
+	transition:
+		var(--ed-transition-quick),
+		border-color var(--ed-dur-quick);
+}
+button.ed-ftgl:hover {
+	border-color: var(--ed-border);
+	background: var(--ed-accent-bg);
+}
+/* A pressed find option gets a solid fill so it is unmistakable
+	     against the hover state (hover is only a faint accent wash listed
+	     above). Default fill: --ed-primary background + --ed-primary-fg
+	     icon, which inverts in dark mode just like a pressed toolbar key. */
+button.ed-ftgl.is-on {
+	border-color: var(--ed-primary);
+	background: var(--ed-primary);
+	color: var(--ed-primary-fg);
+}
+button.ed-ftgl:disabled {
+	opacity: var(--ed-disabled-opacity);
+	cursor: not-allowed;
+}

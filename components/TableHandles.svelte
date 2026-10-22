@@ -168,6 +168,25 @@
 	// writers, no field writes). Its sibling `openTableEl` below states the rule
 	// verbatim and is `raw` for exactly this reason.
 	let handlesTableEl = $state.raw<HTMLTableElement | null>(null);
+	// The table the POINTER is directly over, and the band's OWNER while it is
+	// set.
+	//
+	// **This is the field that resolves the caret/pointer conflict, and it
+	// exists because the two paths used to share one.** `handlesTableEl` was
+	// written by BOTH: the pointer path with the hovered table, and the caret
+	// path with the CARET's table on every `selectionUpdate` — a keystroke.
+	// The caret path therefore took the band away from the table the pointer
+	// was on, and the band stayed there until the next pointermove; the handle
+	// click then read `handlesTableEl` and opened the band bubble against the
+	// caret's table rather than the one under the pointer.
+	//
+	// The policy is stated in docs/details/editor-tables.md: "the band follows
+	// the HOVERED table, with the caret's table as the fallback". So the POINTER
+	// owns the band while it is over a table, and the caret path yields.
+	//
+	// `$state.raw` for the same reason as `handlesTableEl` above: a DOM node,
+	// replaced wholesale, never field-written.
+	let hoveredTableEl = $state.raw<HTMLTableElement | null>(null);
 	// The table the open bubble acts on — captured on handle click, when the
 	// click target is the overlay button (not the table), which is why it cannot
 	// be re-derived from the event.
@@ -280,6 +299,13 @@
 
 	function syncHandlesFromCaret(ed: Editor) {
 		try {
+			// The POINTER owns the band while it is over a table, so a caret move
+			// must not take it. This is the ONE place the two paths meet, and
+			// before the split the caret path simply wrote `handlesTableEl` —
+			// so a keystroke in one table moved the handles (and the band bubble
+			// they open) onto the CARET's table while the pointer was resting on
+			// another one. See `hoveredTableEl`.
+			if (hoveredTableEl) return;
 			const info = caretCellInfo(ed);
 			if (!info) {
 				clearHandles();
@@ -418,6 +444,7 @@
 		// instance, tears it down and rebuilds it while the pointer rests on a
 		// table. See docs/details/editor-tables.md.
 		if (!ed) {
+			hoveredTableEl = null;
 			clearHandles();
 			return;
 		}
@@ -457,6 +484,12 @@
 			// reclaim does not cover it: `bubbleFocused` is driven by the
 			// BUBBLE's own focusin/focusout, and a handle is its sibling, not a
 			// descendant.
+			//
+			// The pointer's CLAIM is released here too: the pointer has left the
+			// editor, so nothing is under it any more, and the caret path has to
+			// be able to take the band back — a keyboard user who moved the mouse
+			// off the editor and then typed would otherwise get no handles at all.
+			hoveredTableEl = null;
 			clearHandles();
 			return;
 		}
@@ -473,6 +506,13 @@
 		// is always null there and every move falls through to the caret
 		// fallback.
 		const hovered = asElement(target)?.closest('table') as HTMLTableElement | null;
+		// The POINTER's claim, written on EVERY move — including the moves that
+		// find no table, which is what RELEASES it. It is what tells the caret
+		// path that the band is not its to move (see `hoveredTableEl`), so it
+		// has to be current rather than "the last table the pointer was over":
+		// a pointer that has left every table has no claim, and the caret's
+		// table is the documented fallback.
+		hoveredTableEl = hovered;
 		// LIVENESS, asked on every move that has no hovered table — and asked
 		// BEFORE the cached element, not after. "The caret left the table" is the
 		// one signal that owns the handle reset, so it cannot be answered from a

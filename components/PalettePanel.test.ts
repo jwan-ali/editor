@@ -126,18 +126,29 @@ describe('PalettePanel roving focus', () => {
 	});
 
 	it('a RETIRED current colour still leaves exactly one tab stop in the group', async () => {
-		// The component-owned fallback (`isFallback`): every other case in this
-		// file passes a hex that IS in the palette, so a document whose stored
-		// colour was retired from `TEXT_COLORS` must still get ONE focusable
-		// child — a radiogroup with none is a keyboard trap with no way in.
+		// A document whose stored colour was retired from `TEXT_COLORS` must
+		// still get ONE focusable child — a radiogroup with none is a keyboard
+		// trap with no way in.
+		//
+		// The tab stop is the RETIRED COLOUR'S OWN swatch, which the component
+		// renders as an extra row. The old fallback put the tab stop on the
+		// FIRST palette swatch instead, which fixed the keyboard path and left
+		// the group with NO checked radio at all: every swatch reported
+		// `aria-checked="false"` while a colour really was applied, so a
+		// screen-reader user was told "not selected" about a selection that
+		// existed.
 		const retired = '#ff00ff';
 		expect(TEXT_COLORS.map((c) => c.toLowerCase())).not.toContain(retired);
 		const { instance, root } = await mountPalette(retired);
-		const stops = [...root.querySelectorAll<HTMLElement>('.ed-sw')].filter(
-			(b) => b.getAttribute('tabindex') === '0'
-		);
+		const swatches = [...root.querySelectorAll<HTMLElement>('.ed-sw')];
+		// The retired colour is rendered, so the group has a radio for it.
+		expect(swatches).toHaveLength(TEXT_COLORS.length + 1);
+		const stops = swatches.filter((b) => b.getAttribute('tabindex') === '0');
 		expect(stops).toHaveLength(1);
-		expect(stops[0]).toBe(root.querySelector('.ed-sw'));
+		// …and it is the one for the retired colour, checked.
+		expect(stops[0]?.getAttribute('aria-checked')).toBe('true');
+		expect(stops[0]?.getAttribute('aria-label')).toBe(retired);
+		expect(swatches.filter((b) => b.getAttribute('aria-checked') === 'true')).toHaveLength(1);
 		// The clear button is a sibling tab stop, and must NOT also be 0 —
 		// exactly one tab stop per radiogroup, or Tab walks the swatches one at
 		// a time.

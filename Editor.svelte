@@ -6,7 +6,8 @@
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import { fireAndForget } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
-	import { MOUNT_WAIT_FRAMES } from './placement';
+	import { createMountOnlyGuard } from './state/mount-props';
+	import { MOUNT_WAIT_FRAMES, isValidCssLength } from './placement';
 	import { observeSize } from './menu-dom';
 	import { focusEditor } from './panel-focus';
 	import { createUploadState } from './state/upload.svelte';
@@ -297,92 +298,77 @@
 		fireAndForget(focusEditorSurface(true));
 	}
 
-	// Mount snapshot for the dev-only guard below: `readonly`/`initialValue` are
-	// read once at mount (editable flag, keydown target, edit-only wiring; initial
-	// document), and `ariaLabel`/`ariaLabelledby` are read once when
-	// `editorProps.attributes` is built (see `mount-editor.ts#buildEditorOptions`).
-	// The guard is dev-only — in production the prop change stays a silent no-op,
-	// documented on `HostProps`.
-	const mountSnapshot = {
-		readonly: mountReadonly,
-		initialValue: mountInitialValue,
-		ariaLabel: mountAriaLabel,
-		ariaLabelledby: mountAriaLabelledby
-	};
-	const warned = {
-		readonly: false,
-		initialValue: false,
-		ariaLabel: false,
-		ariaLabelledby: false
-	};
 	/**
-	 * The DEV guard, as a TABLE: one row per mount-read prop, so a fifth is a
-	 * row rather than a fifth copy of a four-line block that differed only in
-	 * the prop and the sentence.
+	 * The DEV guard for the four mount-read props, as ONE table.
 	 *
-	 * Two properties are load-bearing and both are here rather than at the loop:
+	 * `readonly`/`initialValue` are read once at mount (editable flag, keydown
+	 * target, edit-only wiring; initial document), and `ariaLabel`/
+	 * `ariaLabelledby` are read once when `editorProps.attributes` is built
+	 * (see `mount-editor.ts#buildEditorOptions`). The guard is dev-only — in
+	 * production the prop change stays a silent no-op, documented on
+	 * `HostProps`.
 	 *
-	 *  - **The read is unconditional.** `differs()` is where the LIVE prop is
-	 *    touched, so it is what registers this effect's dependency. Calling it
-	 *    inside an `import.meta.env.DEV` guard would leave the effect with no
-	 *    sources at all in a production build (the flag folds to `false`).
-	 *  - **The latch is per row, not per key.** `warned` stays the record the
-	 *    four mount props have always shared, and each row names its own field,
-	 *    so adding a prop cannot leave a table entry that quietly shares another
-	 *    one's latch.
+	 * The table IS the whole story about each prop — its snapshot, its live
+	 * value and its message — and the once-only latch lives inside the guard
+	 * rather than in a second record beside it. The shape this replaces kept
+	 * three parallel structures for one fact (a snapshot record, a `warned`
+	 * record and a rows table), and a fifth mount-read prop had to be added to
+	 * all three with nothing checking that they agreed.
+	 *
+	 * The two properties that make it work are in `state/mount-props.ts`,
+	 * beside the mechanism: the read is UNCONDITIONAL (it is what registers
+	 * this effect's dependency) and the latch is per prop.
 	 */
-	const mountOnlyProps: readonly {
-		key: keyof typeof warned;
-		/** Live prop vs its snapshot — and the dependency. */
-		differs: () => boolean;
-		/** The once-only latch for THIS row. */
-		latch: () => void;
-		message: string;
-	}[] = [
-		{
-			key: 'readonly',
-			differs: () => readonly !== mountSnapshot.readonly,
-			latch: () => {
-				warned.readonly = true;
-			},
+	const mountOnlyGuard = createMountOnlyGuard({
+		readonly: {
+			snapshot: mountReadonly,
+			live: () => readonly,
 			message:
-				'Editor: `readonly` is read once at mount (instance, keydown target, shell state). Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/details/editor-public-surface.md.'
+				'`readonly` is read once at mount (instance, keydown target, shell state). Changing it after mount has no effect — remount with `{#key readonly}` instead. See docs/details/editor-public-surface.md.'
 		},
-		{
-			key: 'initialValue',
-			differs: () => initialValue !== mountSnapshot.initialValue,
-			latch: () => {
-				warned.initialValue = true;
-			},
+		initialValue: {
+			snapshot: mountInitialValue,
+			live: () => initialValue,
 			message:
-				'Editor: `initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorFns.setJSON` instead.'
+				'`initialValue` is read once at mount. Changing it after mount has no effect — drive updates via `EditorFns.setJSON` instead.'
 		},
-		{
-			key: 'ariaLabel',
-			differs: () => (ariaLabel ?? null) !== mountSnapshot.ariaLabel,
-			latch: () => {
-				warned.ariaLabel = true;
-			},
+		ariaLabel: {
+			snapshot: mountAriaLabel,
+			live: () => ariaLabel ?? null,
 			message:
-				"Editor: `ariaLabel` is read once at mount (it becomes the surface's aria-label). Changing it after mount has no effect — remount, or set the attribute on the surface yourself."
+				"`ariaLabel` is read once at mount (it becomes the surface's aria-label). Changing it after mount has no effect — remount, or set the attribute on the surface yourself."
 		},
-		{
-			key: 'ariaLabelledby',
-			differs: () => (ariaLabelledby ?? null) !== mountSnapshot.ariaLabelledby,
-			latch: () => {
-				warned.ariaLabelledby = true;
-			},
+		ariaLabelledby: {
+			snapshot: mountAriaLabelledby,
+			live: () => ariaLabelledby ?? null,
 			message:
-				"Editor: `ariaLabelledby` is read once at mount (it becomes the surface's aria-labelledby). Changing it after mount has no effect — remount, or set the attribute on the surface yourself."
+				"`ariaLabelledby` is read once at mount (it becomes the surface's aria-labelledby). Changing it after mount has no effect — remount, or set the attribute on the surface yourself."
 		}
-	];
+	});
+	$effect(() => mountOnlyGuard.check());
+
+	// The DEV guard for the SIZE CAP, and a separate one from the table above
+	// because `contentMaxHeight` is NOT mount-only — the template reads it
+	// live, so a change takes effect on the next render.
+	//
+	// It is guarded because an unparseable value is dropped by the browser
+	// SILENTLY: the inline `max-height` is invalid, the declaration is
+	// discarded, and the stylesheet's own clamp applies instead. The host asked
+	// for a cap and got a different one, with no error anywhere — a typo is
+	// indistinguishable from a cap that was never applied.
+	//
+	// The READ is unconditional, for the reason the mount-only guard states:
+	// `import.meta.env.DEV` folds to `false` in a production build, and a
+	// guarded read would leave the effect with no sources at all.
+	let warnedContentMaxHeight = false;
 	$effect(() => {
-		for (const prop of mountOnlyProps) {
-			const drifted = prop.differs();
-			if (!import.meta.env.DEV || !drifted || warned[prop.key]) continue;
-			prop.latch();
-			console.warn(prop.message);
-		}
+		const value = contentMaxHeight;
+		if (!import.meta.env.DEV || warnedContentMaxHeight) return;
+		if (value == null || isValidCssLength(value)) return;
+		warnedContentMaxHeight = true;
+		console.warn(
+			`Editor: contentMaxHeight ("${value}") is not a CSS length — the editor keeps its default scroll clamp.`
+		);
 	});
 
 	onMount(() => {
@@ -612,9 +598,16 @@
 	     card there as well). Must live inside .tiptap-wrap so the CSS design
 	     tokens cascade to it. -->
 	{#if loadFailed}
-		<div class="ed-loadfail" role="alert">
+		<!-- The live region is the MESSAGE, not the row: an `aria-atomic="true"`
+		     region reads out its whole content, so a row whose region held the
+		     Retry button announced "The editor failed to load. Retry" and the
+		     user could not tell which words were the message and which were the
+		     control. The module's own rule, stated for the popup in
+		     `MenuPanel.svelte` and for every dispatch surface in
+		     `docs/details/editor-accessibility.md`. -->
+		<div class="ed-loadfail">
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
-			<span>The editor failed to load.</span>
+			<span role="alert" aria-atomic="true">The editor failed to load.</span>
 			<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={retryEditorLoad}>
 				Retry
 			</button>

@@ -694,6 +694,66 @@ describe('upload state', () => {
 		await done;
 	});
 
+	it('a BATCH counts FILES, so its bar never runs backwards', async () => {
+		// The defect: one progress channel served the whole batch, and each
+		// file's transfer opens with `loaded: 0` — so the percentage the row
+		// drew went 100% → 0% at every file boundary, and the user watched a
+		// full bar snap back to empty as often as there were files.
+		//
+		// The bar's UNIT is the file count, and a file count cannot go
+		// backwards. Each file's own byte progress still moves the bar WITHIN
+		// its share.
+		const gates = [deferred<{ url: string }>(), deferred<{ url: string }>()];
+		const editor = { isDestroyed: false } as never;
+		let fileIndex = 0;
+		// The progress channel, captured so the test can drive it — the point
+		// is the SEQUENCE of values the row draws, not the upload itself.
+		// A HOLDER rather than a `let`: TypeScript narrows a variable that is
+		// only assigned inside a callback to `never` at the use site, and
+		// `channel?.(…)` is then "not callable".
+		const channel: { send?: (p: { loaded: number; total: number }) => void } = {};
+		const state = createUploadState({
+			getEditor: () => editor,
+			doUpload: ((
+				_f: File,
+				_s?: AbortSignal,
+				onProgress?: (p: { loaded: number; total: number }) => void
+			) => {
+				channel.send = onProgress;
+				return gates[fileIndex]!.promise;
+			}) as never,
+			getWrapEl: () => null
+		});
+		const files = [
+			new File(['a'], 'a.png', { type: 'image/png' }),
+			new File(['b'], 'b.png', { type: 'image/png' })
+		];
+		const done = state.uploadAndInsertFiles(files);
+		await Promise.resolve();
+		// The bar is KNOWABLE even though the browser reported no total for
+		// the bytes: the batch's denominator is a file COUNT.
+		expect(state.uploadProgressKnown).toBe(true);
+		// File 1 opens at zero — of ITS share, which is half the batch.
+		channel.send?.({ loaded: 0, total: 100 });
+		expect(state.uploadPercent).toBe(0);
+		channel.send?.({ loaded: 50, total: 100 });
+		expect(state.uploadPercent).toBe(25);
+		// File 1 finishes: half the batch.
+		fileIndex = 1;
+		gates[0]!.resolve({ url: '/a.png' });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(state.uploadPercent).toBe(50);
+		// File 2 opens at zero — and THE BAR DOES NOT RUN BACKWARDS. This is
+		// the whole point: the byte percentage would have gone 100% → 0% here.
+		channel.send?.({ loaded: 0, total: 100 });
+		expect(state.uploadPercent).toBe(50);
+		channel.send?.({ loaded: 100, total: 100 });
+		expect(state.uploadPercent).toBe(100);
+		gates[1]!.resolve({ url: '/b.png' });
+		await done;
+		expect(state.uploadPercent).toBe(100);
+	});
+
 	it('cancel aborts the lease, keeps the row, and does NOT offer a retry', async () => {
 		const { state, gate } = makeProgressState();
 		const file = new File(['x'], 'a.png', { type: 'image/png' });

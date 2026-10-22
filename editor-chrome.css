@@ -359,11 +359,13 @@ button.ed-btn:disabled {
 	cursor: not-allowed;
 }
 /* The one danger ramp, at the specificity every carrier needs: a single
-   `button.ed-danger` rule is (0,1,1) and ties with the hover rules it has to
-   beat, so the source order decides — and two of its three carriers
-   (`.ed-cmb`, `.ed-btn--icon`, both hovered at (0,2,1)) would turn from red to
-   `--ed-accent-fg` on hover. Only `.ed-linkcard-act` kept its colour, by
-   accident of its hover rule declaring no `color`.
+   `button.ed-danger` rule is (0,1,1), and the hover rules it has to beat are
+   (0,2,1) — so the (0,1,1) rule would LOSE to them, not tie with them, and
+   two of the three carriers (`.ed-cmb`, `.ed-btn--icon`) would turn from red
+   to `--ed-accent-fg` on hover. Only `.ed-linkcard-act` kept its colour, by
+   accident of its hover rule declaring no `color`. The carriers below are
+   (0,2,1) each, so they TIE with the hover rules they beat and the source
+   order decides.
    See docs/details/editor-styling.md. */
 button.ed-danger,
 button.ed-cmb.ed-danger,

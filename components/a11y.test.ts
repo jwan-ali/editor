@@ -8,11 +8,12 @@ import {
 	moduleSources as walkModule,
 	stripMediaBlocks as sharedStripMediaBlocks
 } from '../fence-blank';
-import { mount } from 'svelte';
+import { createRawSnippet, mount, unmount } from 'svelte';
 import { createFormIds } from '../state/form-ids.svelte';
 import { PLAIN_TEXT_INPUT_ATTRS, PROSE_INPUT_ATTRS } from '../constants';
 import type { Component } from 'svelte';
 import Swatches from './Swatches.svelte';
+import TipWrap from './TipWrap.svelte';
 import { a11yNestingIsExercised, a11yNestingOffenders } from '../a11y-nesting';
 
 /**
@@ -1099,11 +1100,106 @@ describe('the document surface paints no focus ring; controls keep theirs', () =
 	});
 
 	it('the forced-colors block still rings [contenteditable]', () => {
+		// The floating module is FIVE files now (the cascade, in five parts), and
+		// the forced-colors block is in the last one — so the fence names the
+		// PART rather than the barrel, which is only the list of them.
 		const floating = readFileSync(
-			resolve(process.cwd(), 'src/lib/editor/editor-floating.css'),
+			resolve(process.cwd(), 'src/lib/editor/editor-floating-overrides.css'),
 			'utf8'
 		);
 		expect(floating).toMatch(/\.tiptap-wrap\s+\[contenteditable\]:focus-visible\s*[,{]/);
+	});
+});
+
+describe('a component renders its own TEXT and nothing else', () => {
+	// A comment closed EARLY turns the rest of it into template text.
+	//
+	// `TipWrap`'s prose ran to a second paragraph, and the first paragraph's
+	// closing `-->` ended the comment where the AUTHOR had not closed it — so
+	// the second paragraph, a wall of prose about the `role="none"` decision,
+	// was rendered as TEXT by every `TipWrap` in the module. `TipWrap` wraps
+	// nearly every control, so the paragraph appeared before every button in
+	// the toolbar and in every panel.
+	//
+	// The signature is exact and it is a whole CLASS rather than one instance:
+	// after the well-formed comments are removed, a `-->` left in the file is a
+	// closer with no opener, and the text before it is template content.
+	// Nothing in the suite could see it: the fences read the SOURCE (where the
+	// paragraph is a comment's tail and reads as prose) and the component's own
+	// tests assert the ATTRIBUTES, not the text.
+	it('no component file has a comment closer with no opener', () => {
+		const offenders: string[] = [];
+		for (const { rel, source } of walkModule('.svelte', { includeServer: false })) {
+			// Well-formed comments removed; whatever `-->` survives had no opener.
+			const stripped = source.replace(/<!--[\s\S]*?-->/g, '');
+			for (const m of stripped.matchAll(/-->/g)) {
+				offenders.push(`${rel}:${source.slice(0, m.index).split('\n').length}`);
+			}
+		}
+		expect(offenders, 'a stray --> is template text').toEqual([]);
+	});
+
+	it('the TipWrap wrapper renders no text of its own', () => {
+		// A raw snippet must return HTML for a SINGLE element — a bare text
+		// node is not one, so the child is a `<span>` whose text is the
+		// assertion's subject.
+		const boldChild = createRawSnippet(() => ({ render: () => '<span>B</span>' }));
+		// The behavioural half for the component that broke: a `TipWrap` wraps
+		// nearly every control in the module, so anything it renders as text
+		// appears all over the chrome.
+		const instance = mount(TipWrap, {
+			target: document.body,
+			props: { tip: 'Bold', children: boldChild }
+		});
+		const text = (document.body.textContent ?? '').trim();
+		unmount(instance);
+		expect(text, 'the wrapper renders only its child').toBe('B');
+	});
+});
+
+describe('a live region announces TEXT, not the controls beside it', () => {
+	// A live region reads out its whole content, and an `aria-atomic="true"`
+	// one reads out ALL of it. So a row whose region held the Retry / Cancel /
+	// Dismiss buttons announced "Image upload failed. Cancel Retry Dismiss" and
+	// the user could not tell which words were the message and which were the
+	// controls.
+	//
+	// The module's own rule is stated for the popup ("the live region is a
+	// SIBLING of the panel, not a child of it") and for every dispatch surface
+	// that can decline. This is the same shape, in the two places the module
+	// mounts a live region around a control.
+	it('the upload status row keeps its buttons OUT of the live region', () => {
+		const source = readFileSync(
+			resolve(process.cwd(), 'src/lib/editor/components/ImageStatusRow.svelte'),
+			'utf8'
+		);
+		// The role rides on the MESSAGE span, not on the row.
+		const row = /<div\s+class="ed-imgstatus"[\s\S]*?>/.exec(source)?.[0] ?? '';
+		expect(row, 'the status row is a div').not.toBe('');
+		expect(row, 'the ROW is not the live region').not.toMatch(/role=/);
+		expect(source, 'the message carries the role').toMatch(
+			/role=\{isSuccess\s*\?\s*'status'\s*:\s*'alert'\}/
+		);
+		// …and the buttons are siblings of the message, not children of it.
+		const message = /<span[\s\S]*?role=\{isSuccess[\s\S]*?<\/span>/.exec(source)?.[0] ?? '';
+		expect(message, 'the message span is found').not.toBe('');
+		expect(message, 'the message holds no button').not.toMatch(/<button/);
+	});
+
+	it("the editor's load-failure row keeps its Retry button OUT of the live region", () => {
+		const source = readFileSync(resolve(process.cwd(), 'src/lib/editor/Editor.svelte'), 'utf8');
+		const row = /<div class="ed-loadfail"[\s\S]*?<\/div>/.exec(source)?.[0] ?? '';
+		expect(row, 'the failure row is found').not.toBe('');
+		// The ROW's own opening tag carries no role — the message span inside it
+		// does, and that is the point.
+		const openTag = /<div class="ed-loadfail"[^>]*>/.exec(row)?.[0] ?? '';
+		expect(openTag, 'the row opening tag is found').not.toBe('');
+		expect(openTag, 'the ROW is not the live region').not.toMatch(/role=/);
+		expect(row, 'the MESSAGE carries the role').toMatch(/role="alert"/);
+		// The button is a sibling of the message span, not inside it.
+		const message = /<span role="alert"[\s\S]*?<\/span>/.exec(row)?.[0] ?? '';
+		expect(message, 'the message span is found').not.toBe('');
+		expect(message, 'the message holds no button').not.toMatch(/<button/);
 	});
 });
 

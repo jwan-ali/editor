@@ -658,7 +658,12 @@ function pointerToCellByScan(
  *
  * `null` is a real answer, not a failure: a handle whose row was deleted, or a
  * column index past the grid, has no rect. Every caller must treat it as
- * "clear the preview" — see `TableHandles.svelte`'s `setPreview`. */
+ * "clear the preview" — see `TableHandles.svelte`'s `setPreview`.
+ *
+ * The COLUMN half measures the cell in the first row that HAS the column
+ * (`columnCell`), not the first row's cell at that index: a ragged table —
+ * a row narrower than the grid — has no cell there, and asking the first row
+ * alone answered "no preview" for a column the handle was pointing at. */
 export function targetBandRect(
 	handle: HandlePosition,
 	tableEl: HTMLTableElement,
@@ -670,8 +675,7 @@ export function targetBandRect(
 		const r = rowEl.getBoundingClientRect();
 		return { x: r.left, y: r.top, w: r.width, h: r.height };
 	}
-	const firstRow = tableEl.rows[0];
-	const cell = firstRow ? cellAtLogicalColumn(firstRow, handle.index) : null;
+	const cell = columnCell(tableEl, handle.index);
 	if (!cell) return null;
 	const c = cell.getBoundingClientRect();
 	return {
@@ -687,12 +691,73 @@ export function targetBandRect(
 // caret-scoped when called without a band (keyboard table section).
 // Every command returns whether it dispatched (false = stale band).
 
-function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTableElement): boolean {
+/**
+ * WHERE a band command parks the caret before it runs — one axis, not two.
+ *
+ * A ROW command needs a cell in the target ROW; a COLUMN command needs a cell
+ * in the target COLUMN. The other coordinate is the command's business, not
+ * the focus's: the old shape asked for both and every caller hardcoded the
+ * other one to `1`.
+ *
+ * **That hardcoded `1` was a bug, and it was silent.** A row whose FIRST
+ * logical column is covered by a `rowspan` from an earlier row has no cell at
+ * that coordinate — the covering cell lives in the row it starts in, so it is
+ * not in this row's own cell list — and `cellAtLogicalColumn` correctly
+ * answers "no such cell". `focusCellAt` then returned `false` and the command
+ * DECLINED: "Action could not be completed", with the band bubble torn down.
+ * The shape is one action away, because the module's own `mergeOrSplit`
+ * produces exactly that `rowspan`.
+ *
+ * So the focus now names the AXIS, and the resolver below finds a cell that
+ * actually exists on it. See `focusTargetCell`.
+ */
+type BandFocus = { kind: 'row'; row: number } | { kind: 'column'; col: number };
+
+/**
+ * The first cell that lives in the given LOGICAL column, scanning down.
+ *
+ * The first row is the usual answer; a RAGGED table — a row narrower than the
+ * grid — is the case where it is not, and asking the first row alone answered
+ * "no such column" for a column the band handle is pointing at.
+ *
+ * One walk for the whole table: the occupied sets are a property of the table,
+ * so asking per row would pay the walk again for each candidate.
+ */
+function columnCell(tableEl: HTMLTableElement, column: number): HTMLTableCellElement | null {
+	const occupied = occupiedColumnsByRow(tableEl);
+	for (let index = 0; index < tableEl.rows.length; index++) {
+		const cell = cellAtLogicalColumn(tableEl.rows[index], column, index, occupied[index]);
+		if (cell) return cell;
+	}
+	return null;
+}
+
+/**
+ * An addressable cell for `focus` — one the caret can actually be parked in.
+ *
+ * **ROW: the row's own first cell.** `row.cells` lists the cells that START in
+ * that row, so `cells[0]` is always a real cell of it — including a row whose
+ * first LOGICAL column is covered by a rowspan from above. (The covering cell
+ * belongs to the row it starts in, so it is not in this row's list at all.)
+ * A row whose cells are ALL covered by rowspans from above has no cell of its
+ * own, and `null` is the honest answer: there is nothing in that row to put
+ * the caret in, so a row command on it has no target.
+ *
+ * **COLUMN: the first row that HAS an addressable cell at that logical
+ * column** — see {@link columnCell}.
+ */
+function focusTargetCell(tableEl: HTMLTableElement, focus: BandFocus): HTMLTableCellElement | null {
+	if (focus.kind === 'row') {
+		return tableEl.rows[focus.row - 1]?.cells[0] ?? null;
+	}
+	return columnCell(tableEl, focus.col);
+}
+
+function focusCellAt(editor: Editor, focus: BandFocus, tableEl: HTMLTableElement): boolean {
 	// The table element is required: a document-wide querySelector('table')
 	// fallback would silently target the wrong table when the page hosts more
 	// than one editor or table. Callers get it from caretCellInfo().
-	const rowEl = tableEl.rows[row - 1];
-	const cell = rowEl ? cellAtLogicalColumn(rowEl, col, row - 1) : null;
+	const cell = focusTargetCell(tableEl, focus);
 	if (!cell || isDetached(cell)) return false;
 	// `selectElement` owns the posAtDOM + doc-size-bounds + chain tail, so this
 	// is one line rather than a second spelling of it; `warn: false` because a
@@ -703,25 +768,24 @@ function focusCellAt(editor: Editor, row: number, col: number, tableEl: HTMLTabl
 
 /**
  * Run `run` band-aware when the caller supplies `index` + `tableEl`, else
- * caret-scoped. `focusRow`/`focusCol` are read ONLY on the band path, and the
- * six row/column commands pass their own optional index straight through
- * rather than duplicating this function's caret-scoped branch.
+ * caret-scoped. `focus` is read ONLY on the band path, and the six
+ * row/column commands pass their own optional index straight through rather
+ * than duplicating this function's caret-scoped branch.
  *
- * The two focus arguments are NUMBERS and nothing else: a parameter no caller
- * can fill is dead code, which this module rejects.
+ * `focus` names the AXIS the command acts on — see {@link BandFocus} — and
+ * the resolver finds the cell. It is a value no caller can leave unfilled: a
+ * parameter with no meaning is dead code, which this module rejects.
  */
 function bandCommand(
 	editor: Editor,
 	index: number | undefined,
 	tableEl: HTMLTableElement | undefined,
-	focusRow: number | undefined,
-	focusCol: number | undefined,
+	focus: BandFocus,
 	run: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>
 ): boolean {
 	try {
 		if (typeof index === 'number' && tableEl) {
-			if (focusRow === undefined || focusCol === undefined) return false;
-			if (!focusCellAt(editor, focusRow, focusCol, tableEl)) return false;
+			if (!focusCellAt(editor, focus, tableEl)) return false;
 			// Focus once (focusCellAt already focused): chain without a
 			// second focus so the caret isn't yanked twice.
 			return run(editor.chain()).run();
@@ -734,32 +798,36 @@ function bandCommand(
 
 export const tableHandleCommands = {
 	toggleHeaderRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, row, tableEl, row ?? 1, 1, (c) => c.toggleHeaderRow()),
+		bandCommand(editor, row, tableEl, { kind: 'row', row: row ?? 1 }, (c) => c.toggleHeaderRow()),
 	toggleHeaderColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, col, tableEl, 1, col ?? 1, (c) => c.toggleHeaderColumn()),
+		bandCommand(editor, col, tableEl, { kind: 'column', col: col ?? 1 }, (c) =>
+			c.toggleHeaderColumn()
+		),
 	// Each of the six row/column commands is a bare delegation: `bandCommand`
 	// owns the caret-scoped fallback (no index, or no table) inside its own
 	// `try`, so a copy of that branch is a second implementation to drift.
 	addRowBefore: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, row, tableEl, row, 1, (c) => c.addRowBefore()),
+		bandCommand(editor, row, tableEl, { kind: 'row', row: row ?? 1 }, (c) => c.addRowBefore()),
 	addRowAfter: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, row, tableEl, row, 1, (c) => c.addRowAfter()),
+		bandCommand(editor, row, tableEl, { kind: 'row', row: row ?? 1 }, (c) => c.addRowAfter()),
 	addColumnBefore: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, col, tableEl, 1, col, (c) => c.addColumnBefore()),
+		bandCommand(editor, col, tableEl, { kind: 'column', col: col ?? 1 }, (c) =>
+			c.addColumnBefore()
+		),
 	addColumnAfter: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, col, tableEl, 1, col, (c) => c.addColumnAfter()),
+		bandCommand(editor, col, tableEl, { kind: 'column', col: col ?? 1 }, (c) => c.addColumnAfter()),
 	deleteRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, row, tableEl, row, 1, (c) => c.deleteRow()),
+		bandCommand(editor, row, tableEl, { kind: 'row', row: row ?? 1 }, (c) => c.deleteRow()),
 	deleteColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
-		bandCommand(editor, col, tableEl, 1, col, (c) => c.deleteColumn()),
+		bandCommand(editor, col, tableEl, { kind: 'column', col: col ?? 1 }, (c) => c.deleteColumn()),
 	deleteTable: (editor: Editor, _index?: number, tableEl?: HTMLTableElement): boolean => {
 		// Band-aware: focus the handle's table first so a multi-table page
 		// deletes the handle's table, not the caret's. `focusCellAt` already
-		// handles the empty-table case (it re-reads `rows[row - 1]` and
-		// returns false for a missing cell), so a separate probe here would only
-		// feed a comment-only `if`.
+		// handles the empty-table case (it resolves the row's own first cell
+		// and answers `null` for a missing row), so a separate probe here would
+		// only feed a comment-only `if`.
 		try {
-			if (tableEl && !focusCellAt(editor, 1, 1, tableEl)) return false;
+			if (tableEl && !focusCellAt(editor, { kind: 'row', row: 1 }, tableEl)) return false;
 			return focusedChain(editor).deleteTable().run();
 		} catch {
 			return false;

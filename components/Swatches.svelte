@@ -34,10 +34,29 @@
 	// Stored colors can arrive in any case (pasted HTML, older documents);
 	// the palette hexes are lowercase, so compare lowered like colorName does.
 	const cur = $derived(current?.toLowerCase() ?? null);
-	// Retired hex (current not in the palette, non-null) would leave every
-	// radio tabindex=-1 with no tab stop — fall back to the first swatch so
-	// keyboard users can still enter the radiogroup.
-	const curInList = $derived(cur !== null && colors.some((c) => c.toLowerCase() === cur));
+
+	/**
+	 * The swatches to RENDER: the palette, plus the current colour when the
+	 * palette does not offer it.
+	 *
+	 * A RETIRED hex — one the palette no longer carries, or one a document
+	 * brought with it — used to leave the radiogroup with NO checked radio at
+	 * all: every swatch reported `aria-checked="false"` while a colour really
+	 * was applied to the text, so a screen-reader user was told "not selected"
+	 * about a selection that existed. The fallback the component used to carry
+	 * — the first swatch taking the tab stop — fixed the KEYBOARD path and not
+	 * the ANNOUNCEMENT, and it also put the "on" highlight on a swatch that was
+	 * not the applied colour.
+	 *
+	 * So the applied colour is rendered as a swatch of its own. It is then the
+	 * checked radio, the tab stop, and the one the group announces — and its
+	 * name falls back to the hex, which is the same answer the component
+	 * already gives a colour it has no name for.
+	 */
+	const swatches = $derived.by(() => {
+		if (cur === null) return colors;
+		return colors.some((c) => c.toLowerCase() === cur) ? colors : [...colors, cur];
+	});
 
 	// One value for the clear button's name and its tip. A `{@const}` cannot
 	// reach here (it must be an immediate child of a block, and the root is a
@@ -72,14 +91,13 @@
 	     of its own. See docs/details/editor-accessibility.md §"`role="none"`
 	     exists for the wrapper between a group and its members". -->
 	<div class="ed-pal-grid" role="none">
-		{#each colors as c, idx (c)}
+		{#each swatches as c (c)}
 			<!-- `colorName` was evaluated twice per swatch per render (once for
 			     `aria-label`, once for `data-tip`), so 14 swatches allocated 28
 			     lowercased strings on every render of a panel that sits open behind
 			     live caret movement. Computed once. -->
 			{@const name = colorName(c)}
 			{@const isChecked = cur === c.toLowerCase()}
-			{@const isFallback = cur !== null && !curInList && idx === 0}
 			<button
 				type="button"
 				class="ed-sw"
@@ -87,7 +105,7 @@
 				style="--sw: {c};"
 				role="radio"
 				aria-checked={isChecked}
-				tabindex={isChecked || isFallback ? 0 : -1}
+				tabindex={isChecked ? 0 : -1}
 				aria-label={name}
 				data-tip={name}
 				onclick={() => pick(c)}

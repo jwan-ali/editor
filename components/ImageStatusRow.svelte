@@ -22,6 +22,19 @@
 	 * other live regions avoid by keying the block on the announcement's own value
 	 * (the slash palette's empty state, the find bar's count). The `{#key isSuccess}`
 	 * forces the re-mount those semantics assume.
+	 *
+	 * ## The live region is the MESSAGE, not the row
+	 *
+	 * The role sits on the message span and NOT on the row, so the Retry /
+	 * Cancel / Dismiss controls are outside it. That is the module's own rule —
+	 * `MenuPanel.svelte` states it for the popup ("the live region is a SIBLING
+	 * of the panel, not a child of it") and `editor-accessibility.md` states it
+	 * as "every dispatch surface that can decline says so or says nothing at
+	 * all" — and it matters for what is ANNOUNCED: an `aria-atomic="true"`
+	 * region reads out its whole content, so a row whose region held the
+	 * buttons announced "Image upload failed. Cancel Retry Dismiss" and the
+	 * user could not tell which words were the message and which were
+	 * actionable.
 	 */
 	let {
 		upload,
@@ -43,8 +56,6 @@
 		<div
 			class="ed-imgstatus"
 			class:ed-imgok={isSuccess}
-			role={isSuccess ? 'status' : 'alert'}
-			aria-atomic="true"
 			onfocusin={() => upload.pauseStatusExpiry()}
 			onfocusout={() => upload.resumeStatusExpiry()}
 		>
@@ -53,7 +64,16 @@
 			{:else}
 				<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
 			{/if}
-			<span class="ed-grow">{upload.imageStatus}</span>
+			<!-- The live region is the MESSAGE, and it is a SPAN of its own so the
+			     controls below sit outside it. `aria-atomic="true"` reads the
+			     region's whole content out, and the region's content is now only
+			     the message. The role rides on the span rather than the row for
+			     the same reason: the row is not a live region any more, so a
+			     success following a failure no longer mutates a role IN PLACE —
+			     the `{#key}` above re-mounts the whole row either way. -->
+			<span class="ed-grow" role={isSuccess ? 'status' : 'alert'} aria-atomic="true"
+				>{upload.imageStatus}</span
+			>
 			<!-- The progress bar, and the two ways it is INDETERMINATE.
 			     `uploadProgressKnown` is false when the browser will not
 			     report a total — which is what most engines do for a

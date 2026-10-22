@@ -314,4 +314,54 @@
 		font-size: var(--ed-fs-xs);
 		color: var(--ed-muted-fg, #666666);
 	}
+	/* FORCED COLORS, and HERE rather than in the module's block in
+	   `editor-floating.css`.
+
+	   **An unscoped sheet cannot outrank a scoped one, and the difference is
+	   exactly one class.** Svelte compiles `.sc-item:focus-visible` to
+	   `.sc-item.svelte-<hash>:focus-visible` — (0,3,0) against the module
+	   block's (0,2,0) — so the module's `outline: 2px solid Highlight` was
+	   outranked by this file's own `--ed-ring-outline` rule and never applied:
+	   the slash rows kept a CanvasText inset ring under Windows HCM, on the one
+	   subject the module's block calls "the one whose fallback path is least
+	   predictable".
+
+	   So the arm lives BESIDE the rules it amends, in the same scoped sheet, and
+	   AFTER them: a media query adds no specificity, so a block placed above
+	   the base rule it overrides is INERT — the later rule wins outright. That
+	   is the same reason the `(pointer: coarse)` arm above is placed where it
+	   is, and the same shape `editor-floating.css` uses for `.code-lang-opt`
+	   (the other portalled family, which is NOT scoped and therefore does
+	   belong in the module block).
+
+	   The module's `media-queries.test.ts` reads this sheet too, so the fence
+	   over the popup's forced-colors coverage is not lost by the move. */
+	@media (forced-colors: active) {
+		/* The surface flatten, matching the module's `.ed-panel` / `.ed-bubble`
+		   arm: a popover's shadow and border contrast do not survive. */
+		.sc-pop {
+			box-shadow: none;
+			border: 1px solid CanvasText;
+			animation: none;
+		}
+		/* Hover, which the module expresses as a background+color pair — and
+		   BOTH are forced under HCM, so a pointer user got no feedback at all. */
+		.sc-item:hover {
+			outline: 1px solid Highlight;
+			outline-offset: 1px;
+		}
+		/* Focus, moved onto `Highlight` — the system colour HCM designs focus
+		   indication around. */
+		.sc-item:focus-visible {
+			outline: 2px solid Highlight;
+			outline-offset: 1px;
+		}
+		/* The selected row. `background` and `color` are both forced to system
+		   values, so the row the arrows are on would be pixel-identical to every
+		   unselected row while the screen reader still said "current". */
+		.sc-item.is-on {
+			outline: 2px solid Highlight;
+			outline-offset: 1px;
+		}
+	}
 </style>

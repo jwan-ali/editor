@@ -5,7 +5,6 @@
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import type { ContextMenuAction, EditorMenusConfig } from '../editor-menus';
-import type { MenuId } from './panel.svelte';
 import {
 	actionAllowedInReadonly,
 	editorMenus,
@@ -35,8 +34,8 @@ import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus'
 // policy ("how much selected text may become a field's initial value"), so a
 // second literal here would be a second spelling of it. No cycle —
 // `find.svelte.ts` does not import this one.
-import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from './find.svelte';
 import { createHoverTracker } from './hover';
+import { createLinkFormState } from './link-form.svelte';
 import { createCaretTick } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
 import { fireAndForget } from './defer';
@@ -167,91 +166,11 @@ export function createContextMenuState(opts: {
 	//
 	// See docs/details/editor-bubbles.md §"No selection menu right now".
 	let selectionBlock = $state<'pointer' | 'outside' | null>(null);
-	let contextLinkOpen = $state(false);
-	let contextLinkUrl = $state('');
-	let contextLinkInput = $state<HTMLInputElement | null>(null);
-	// Display-text field of the two-field link dialog (bindable like the URL).
-	let contextLinkText = $state('');
-	let contextLinkTextInput = $state<HTMLInputElement | null>(null);
 	let contextImageAltOpen = $state(false);
 	let contextImageAlt = $state('');
 	let contextImageAltInput = $state<HTMLInputElement | null>(null);
-	let contextLinkHasLink = $state(false);
-	// Mirror of the link href for the toolbar-opened form: the template must not
-	// read the editor instance, so the href is snapshotted into state when a menu
-	// opens. `$state` so the bound inputs re-render.
-	//
-	// TWO SOURCES, TWO NAMED WRITERS — the anchor ELEMENT and the DOCUMENT's link
-	// MARK — so the field is last-writer-wins WITHIN a source and free to disagree
-	// ACROSS them. The `setMenu` funnel clears it on its three arms (`!menu`,
-	// `replacesTarget`, `formTakesOver`); every path that opens a NON-LINK surface
-	// clears it by hand and every path that opens a link surface re-seeds it, so
-	// the four `linkHref = …` writes below are that re-seeding rather than a
-	// second spelling of a clear the funnel already performs.
-	// See docs/details/editor-bubbles.md §linkHref.
-	let linkHref = $state('');
-
-	/**
-	 * The ONE place both mirror fields are written together. A verb rather than
-	 * two setters, because they are one datum: a caller holding the href and the
-	 * "the mark is actually there" answer has to set both or it has answered half
-	 * a question.
-	 *
-	 * Deliberately not a `$derived` — the mirror is last-writer-wins ACROSS two
-	 * sources that can legitimately disagree (`syncHrefFromAnchor` deliberately
-	 * does not clear; this verb WANTS `markHref`'s `''` to land), which is the
-	 * opposite of what a derivation can express.
-	 */
-	function adoptLinkMirror(href: string, hasLink: boolean): void {
-		linkHref = href;
-		contextLinkHasLink = hasLink;
-	}
-
-	/**
-	 * The ANCHOR side: read the element's own `href` and make it the field. The
-	 * element is authoritative, so the chain is element → `menuHref` (the menu's
-	 * own copy, which was itself seeded from the element) → the caller's tail.
-	 *
-	 * Returns the resolved value, because three of the four callers also need it
-	 * for `placeAtAnchor` or the dispatch context. Writes only when something was
-	 * resolved: "leave it alone" is a different instruction from "clear it", and
-	 * the two are spelled differently on purpose.
-	 */
-	function syncHrefFromAnchor(
-		el: HTMLElement | null | undefined,
-		menuHref?: string | undefined
-	): string | undefined {
-		const next = el?.getAttribute('href') ?? menuHref;
-		if (next !== undefined) linkHref = next;
-		return next;
-	}
-
-	/**
-	 * The MARK side: the document's link mark, guarded.
-	 *
-	 * A READER, not a writer, and deliberately: the two mark-side call sites have
-	 * genuinely different write POLICIES, not different reads. `openLinkForm`
-	 * always writes (`markHref() || seedHref` — a fresh form takes the seed), and
-	 * the `editLink` reseed writes only on a non-empty mark, so a stale draft is
-	 * not clobbered by an empty read. Both are commented where they happen.
-	 *
-	 * Returns `''` on a throw rather than propagating: every caller is a form seed
-	 * or a teardown, and there is nowhere to report a read that failed during one.
-	 * See docs/details/editor-bubbles.md §linkHref.
-	 */
-	function markHref(editor: Editor | null | undefined): string {
-		try {
-			return editor?.getAttributes('link').href || '';
-		} catch (error) {
-			// The editor was torn down between the liveness check and this read.
-			// Recoverable by design — the seeds stay as they were opened and the
-			// form still opens — but named, because the alternative is a form whose
-			// URL silently differs from the mark it was seeded from.
-			reportDegradation('link mark read failed — link form seeds unchanged.', error);
-			return '';
-		}
-	}
 	let contextMenuEl = $state<HTMLDivElement | null>(null);
+
 	let activeContextEl: HTMLElement | null = null;
 	let keepOpenForKeyboardFocus = false;
 	// Whether the bubble currently holds DOM focus. Driven by the component's
@@ -268,15 +187,46 @@ export function createContextMenuState(opts: {
 	 */
 	const caretTick = createCaretTick();
 
+	/**
+	 * The shared LINK FORM, in its own store — see `state/link-form.svelte.ts`.
+	 *
+	 * It is a CHILD of this one, and the relationship is deliberate in both
+	 * directions: the bubble DRIVES the form's lifecycle (the funnel clears its
+	 * flags, the image and text arms re-seed its mirror, the panel's close hook
+	 * focuses the document back), and the form reads the bubble for exactly one
+	 * thing — whether the current target is a LINK, which is what decides the
+	 * draft target it commits to.
+	 *
+	 * The form's OWN state — the drafts, the two bound elements, the mirror and
+	 * the epoch — is not here, and nothing in this file writes it. The accessors
+	 * further down delegate, so the components bind one surface and the state
+	 * has one home.
+	 */
+	const link = createLinkFormState({
+		getEditor: () => opts.getEditor(),
+		getReadonly: () => opts.getReadonly(),
+		getContextTarget: () => contextMenu,
+		// The bubble MUST close before the panel's link form opens: there is one
+		// shared form behind two render gates, and both being live at once means
+		// two visible "Edit link" dialogs editing one URL, with the same bind
+		// targets bound twice.
+		onBeforeOpen: () => {
+			if (contextMenu) setMenu(null);
+		},
+		// The panel's close hands the caret back to the document; the bubble's own
+		// close path keeps the selection it acts on.
+		onAfterClose: () => {
+			refocusIfSlotFree({
+				getEditor: opts.getEditor,
+				getOccupied: opts.getOpenMenu
+			});
+		}
+	});
+
 	// Teardown latch, declared with the rest of the module state rather than
 	// next to the refresh coalescer below: `announce` reads it, and a
 	// TDZ-looking reference far above its declaration reads as one.
 	const latch = createLatch();
-	// Generation guard for the shared link form: open A → quickly open B must
-	// not let A's tick reseed B.
-	let linkFormEpoch = 0;
-	type LinkDraftTarget = { anchor: HTMLElement | null; from: number | null; to: number | null };
-	let linkDraftTarget: LinkDraftTarget | null = null;
 	let liveMessage = $state('');
 	// `createTimeout` — see `state/defer.ts`. This is a zero-delay repaint of
 	// the live region, and it is REPLACED on every announce, so a burst of
@@ -292,46 +242,13 @@ export function createContextMenuState(opts: {
 		}, 0);
 	}
 
-	/**
-	 * `editor` is PASSED rather than resolved here.
-	 *
-	 * Its only caller is `openLinkForm`, which has already resolved the live
-	 * instance one line above — and the two resolutions can disagree, because
-	 * `opts.getEditor()` is a getter a host can swap between them. The swap is
-	 * exactly what this file reasons about everywhere else (`isSameLiveEditor`),
-	 * so a second read here could build a draft target from a DIFFERENT editor
-	 * than the mark it will commit to.
-	 */
-	function currentLinkDraftTarget(editor: Editor | null): LinkDraftTarget {
-		if (contextMenu?.type === 'link') return { anchor: contextMenu.el, from: null, to: null };
-		try {
-			// `liveEditor`, like every decision point in this file: a destroyed
-			// editor's `state` is a teardown artefact, and the alternative is a
-			// draft target built from positions that no longer exist.
-			const selection = editor?.state.selection;
-			return {
-				anchor: null,
-				from: typeof selection?.from === 'number' ? selection.from : null,
-				to: typeof selection?.to === 'number' ? selection.to : null
-			};
-		} catch {
-			// Torn-down editor: there is no draft to keep, so the form opens empty
-			// rather than pre-seeded from a stale range.
-			return { anchor: null, from: null, to: null };
-		}
-	}
-
-	function sameLinkDraftTarget(a: LinkDraftTarget | null, b: LinkDraftTarget): boolean {
-		return Boolean(a && a.anchor === b.anchor && a.from === b.from && a.to === b.to);
-	}
-
 	// Hover choreography (arm-on-hover, grace-close) lives in its own module;
 	// this state owns the bubble itself. The funnels below are passed in so
 	// every write still goes through setMenu.
 	const hover = createHoverTracker({
 		getMenus: () => opts.getMenus?.() ?? editorMenus,
 		getContainerEl: opts.getContainerEl,
-		isFormOpen: () => contextLinkOpen || contextImageAltOpen,
+		isFormOpen: () => link.contextLinkOpen || contextImageAltOpen,
 		getMenu: () => contextMenu,
 		getMenuEl: () => contextMenuEl,
 		openMenu: (type, el) => openContextMenu(type, el),
@@ -362,7 +279,7 @@ export function createContextMenuState(opts: {
 		const noPriorBubble = contextMenu === null;
 		return {
 			replacesTarget: next !== null && !noPriorBubble && !sameContextTarget(next, contextMenu!),
-			formTakesOver: next !== null && noPriorBubble && (contextLinkOpen || contextImageAltOpen)
+			formTakesOver: next !== null && noPriorBubble && (link.contextLinkOpen || contextImageAltOpen)
 		};
 	}
 
@@ -378,7 +295,8 @@ export function createContextMenuState(opts: {
 		// `menu === null` writes below are equally unwanted here.
 		if (!latch.guard()) return;
 		if (menu === null) hover.clearTimers();
-		if (menu === null && contextMenu === null && !contextLinkOpen && !contextImageAltOpen) return;
+		if (menu === null && contextMenu === null && !link.contextLinkOpen && !contextImageAltOpen)
+			return;
 		// Both predicates are read BEFORE the write below, or they are
 		// unreachable: `contextMenu = menu` a few lines on makes
 		// `contextMenu === null` false for every non-null `menu`.
@@ -469,28 +387,16 @@ export function createContextMenuState(opts: {
 	 * is added to the verb and to nothing else.
 	 */
 	/**
-	 * The link form's two flags, closed.
+	 * The bubble's subordinate forms, closed.
 	 *
-	 * ONE writer for the pair, because the pair is one thing:
-	 * `contextLinkOpen` says the form is showing and `contextLinkHasLink` says
-	 * what it is editing. Two places closed it — `closeSubordinateForms` and
-	 * the panel's close hook — and the hook wrote the fields directly, against
-	 * a store whose latch may already be closed (`shell.destroy()` runs
-	 * `bubble.destroy()` before `panel.destroy()`, so the hook fires against a
-	 * destroyed store).
-	 *
-	 * `linkHref` is deliberately NOT touched: the toolbar form owns that
-	 * mirror, and the bubble closing says nothing about it.
+	 * The LINK half belongs to the link store — the flags and the mirror are one
+	 * verb there, and that store's own docstring says why — and the IMAGE-ALT
+	 * half is the bubble's: the alt-text form is rendered inside the image
+	 * bubble and nowhere else.
 	 */
-	function closeLinkForm(): void {
-		contextLinkOpen = false;
-		contextLinkHasLink = false;
-	}
-
 	function closeSubordinateForms(): void {
-		closeLinkForm();
+		link.closeSubordinateForms();
 		contextImageAltOpen = false;
-		adoptLinkMirror('', false);
 	}
 
 	/** Close the menu (releasing its anchor and subordinates). */
@@ -548,7 +454,7 @@ export function createContextMenuState(opts: {
 		// The ANCHOR writer. `''` is the tail because a fresh open has no prior
 		// menu to inherit a copy from, and a link with no `href` attribute must
 		// still clear the field rather than leave the previous link's URL in it.
-		if (type === 'link') syncHrefFromAnchor(el, '');
+		if (type === 'link') link.syncHrefFromAnchor(el, '');
 		// An image bubble is NOT the toolbar form's owner, so nothing needs
 		// `linkHref` preserved for it — and leaving a previous link's href in
 		// place made `ContextBubble`'s `liveHref`/`liveTargetUrl` resolve the
@@ -561,16 +467,20 @@ export function createContextMenuState(opts: {
 		// arm fires for a bubble opening with NO prior bubble and no live form — so
 		// this write covers that gap: a re-seed of a field the funnel does not
 		// reliably reach, rather than a second spelling of a clear it does.
-		else if (type === 'image') linkHref = '';
-		// …and a TEXT bubble is the third path, which had no arm at all. A text
-		// bubble carries no link, so `linkHref` has nothing to preserve — and
-		// leaving the previous link's URL in it made the text bubble's Open/Copy
-		// gate and its preview card evaluate a link the text does not have. The
-		// shipped callers pass `'link' | 'image'` (see `resolveBubbleTarget`),
-		// so this arm is reached through the exported `openMenu` seam — but the
-		// signature accepts `'text'`, and a rewire host that passes it must not
-		// get a stale URL in the gate.
-		else linkHref = '';
+		//
+		// The SAME clear is right for the TEXT bubble — a text bubble carries no
+		// link, so `linkHref` has nothing to preserve — and leaving the previous
+		// link's URL in it made the text bubble's Open/Copy gate and its preview
+		// card evaluate a link the text does not have. The shipped callers pass
+		// `'link' | 'image'` (see `resolveBubbleTarget`), so the text arm is
+		// reached through the exported `openMenu` seam — but the signature
+		// accepts `'text'`, and a rewire host that passes it must not get a stale
+		// URL in the gate.
+		//
+		// ONE `else` for both, because the two arms are the same write: the
+		// difference between them was in the COMMENT, not in the code, and two
+		// arms with byte-identical bodies are two places for the rule to change.
+		else link.setMirrorHref('');
 	}
 
 	/** The selection's on-screen box plus the range it came from, or `null`
@@ -674,7 +584,7 @@ export function createContextMenuState(opts: {
 		// does not cover: a table menu opening with no prior bubble and no live
 		// form triggers neither `replacesTarget` nor `formTakesOver`, and that is
 		// precisely the case the leftover survives.
-		linkHref = '';
+		link.setMirrorHref('');
 		setMenu(menu);
 		return true;
 	}
@@ -711,7 +621,7 @@ export function createContextMenuState(opts: {
 			if (contextMenu) setMenu(null);
 			return;
 		}
-		if (contextLinkOpen || contextImageAltOpen || opts.getOpenMenu() === 'find') return;
+		if (link.contextLinkOpen || contextImageAltOpen || opts.getOpenMenu() === 'find') return;
 		// One branch, because the two latches it replaces are mutually exclusive in
 		// practice (an in-container press cannot also be an outside one) and both
 		// answered the same question. `pointer` is named rather than folded into
@@ -773,7 +683,7 @@ export function createContextMenuState(opts: {
 				// arm this write exists for — a text bubble opening with NO prior
 				// bubble and no live form — so it is a re-seed for the gap, not a
 				// duplicate of a clear that already happened.
-				linkHref = '';
+				link.setMirrorHref('');
 				setMenu(menu);
 				return;
 			}
@@ -887,7 +797,7 @@ export function createContextMenuState(opts: {
 			// fallback because the bubble is open and already carries the href it
 			// was opened with, and re-reading a detached anchor is the case the
 			// `isDetached` guard two lines above already excluded.
-			const href = syncHrefFromAnchor(activeContextEl, contextMenu.href);
+			const href = link.syncHrefFromAnchor(activeContextEl, contextMenu.href);
 			const prev = contextMenu;
 			const next = { ...placeAtAnchor(rect, prev), href };
 			if (!movedTo(prev, next)) return;
@@ -1046,12 +956,12 @@ export function createContextMenuState(opts: {
 				// above it mean "whatever the counter holds after the call" is
 				// not reliably this open's. See its docstring.
 				fireAndForget(
-					openLinkForm(seed, 'accumulate').then((opened) => {
+					link.openLinkForm(seed, 'accumulate').then((opened) => {
 						// False covers declined (readonly/teardown), superseded by a
 						// later open, and closed across the tick — all three mean
 						// "this open must not seed anything".
 						if (!opened) return;
-						if (!contextLinkOpen) return;
+						if (!link.contextLinkOpen) return;
 						// The bubble must still be open AND still be the one
 						// this form belongs to. A null `contextMenu` is a
 						// FAILURE, not a pass: the bubble closed and the
@@ -1075,13 +985,13 @@ export function createContextMenuState(opts: {
 						// form half-seeded with a URL but no display text. The write is
 						// CONDITIONAL — a non-empty mark only — which is this site's own
 						// policy and not the one `openLinkForm` uses; see `markHref`.
-						const href = markHref(editor);
+						const href = link.markHref(editor);
 						if (href) {
-							linkHref = href;
-							if (!contextLinkUrl) contextLinkUrl = href;
+							link.setMirrorHref(href);
+							if (!link.contextLinkUrl) link.contextLinkUrl = href;
 						}
 						const anchorText = menu.el.textContent ?? '';
-						if (anchorText && !contextLinkText) contextLinkText = anchorText;
+						if (anchorText && !link.contextLinkText) link.contextLinkText = anchorText;
 					})
 				);
 				return true;
@@ -1092,7 +1002,7 @@ export function createContextMenuState(opts: {
 			// torn-down tick or a throw from the seeding reads — which
 			// `openLinkForm`'s internal guards already absorb. The form is open
 			// either way, so there is nothing for the user to be told.
-			fireAndForget(openLinkForm('', 'replace'));
+			fireAndForget(link.openLinkForm('', 'replace'));
 			return true;
 		}
 		// `isCopyAction`, not a local `=== 'copy' || === 'copyText'`: this
@@ -1105,7 +1015,9 @@ export function createContextMenuState(opts: {
 		// as the tail rather than spelled here so this stays the ONE place the
 		// chain exists.
 		const liveHref =
-			targetType === 'link' ? syncHrefFromAnchor(menu.el, menu.href ?? linkHref) : menu.href;
+			targetType === 'link'
+				? link.syncHrefFromAnchor(menu.el, menu.href ?? link.linkHref)
+				: menu.href;
 		const ctx = {
 			type: targetType,
 			el: menu.el,
@@ -1169,203 +1081,6 @@ export function createContextMenuState(opts: {
 		return settleActionResult(action.id, result, finish);
 	}
 
-	/**
-	 * Opens the shared link form: sets the flag, seeds both inputs, focuses
-	 * the field the user acts on next (the form only renders after the state
-	 * change flushes). The one entry point for all three paths — bubbleLink
-	 * (text menu), editLink (hovered-link card), the toolbar-opened form
-	 * (panel hook) — and the preview card's Edit. Never in view mode.
-	 *
-	 * Seed modes: `replace` starts the form fresh at `seedHref` + the
-	 * selection's text; `accumulate` keeps drafts already typed into the form,
-	 * falling back to the selection's own href/text.
-	 *
-	 * **Which path uses which, and why.** `replace` is the ADD-LINK path
-	 * (`bubbleLink`, over a text selection): there is nothing to accumulate,
-	 * because the selection is not a link yet. `accumulate` is the EDIT path
-	 * (`editLink`, the hovered-link card's Edit, and the preview card's Edit)
-	 * and the toolbar path: the draft belongs to a link, so re-opening the form
-	 * on the SAME anchor keeps it (`sameLinkDraftTarget`) and re-opening it on a
-	 * DIFFERENT one does not.
-	 *
-	 * (An earlier version of this docstring claimed `replace` was "bubble
-	 * actions start fresh" — which is true of `bubbleLink` and false of
-	 * `editLink`, the other bubble action. The mode is chosen by what the
-	 * action DOES, not by which surface issued it.)
-	 *
-	 * **Resolves `true` only if THIS open won and the form is live.** The
-	 * supersede check is inside rather than left to a caller reading
-	 * `linkFormEpoch` back out; see the note at the closing guards.
-	 */
-	async function openLinkForm(
-		seedHref: string,
-		mode: 'replace' | 'accumulate' = 'replace'
-	): Promise<boolean> {
-		// The form flags are written directly below rather than through
-		// `setMenu`, so this opener needs its own teardown latch.
-		if (!latch.guard()) return false;
-		if (opts.getReadonly()) return false;
-		const epoch = ++linkFormEpoch;
-		// `liveEditor`, like every other read of the instance in this file. The
-		// teardown latch above is the coarse guard; this is the one that catches a
-		// destroy that lands between the latch and here, where the form would
-		// otherwise seed itself from a destroyed editor's attributes.
-		const editor = liveEditor(opts.getEditor());
-		const target = currentLinkDraftTarget(editor);
-		const keepDraft = mode === 'accumulate' && sameLinkDraftTarget(linkDraftTarget, target);
-		// The MARK reader, and this site's write policy is UNCONDITIONAL: a fresh
-		// form takes `seedHref` when the mark is empty, which is why the two
-		// mark-side writes differ while sharing one read.
-		const editorHref = markHref(editor);
-		let hasLink: boolean;
-		try {
-			hasLink = Boolean(
-				editorHref ||
-				seedHref ||
-				(typeof editor?.isActive === 'function' && editor.isActive('link'))
-			);
-		} catch {
-			// Benign by design: the mark read raced a teardown between the
-			// `liveEditor` above and this call, so `editor.isActive` threw on a
-			// half-destroyed view. Recoverable — the seed is the fallback the form
-			// uses for a selection that has no mark yet, which is exactly the state
-			// a torn-down editor is indistinguishable from. No log: the panel it
-			// would open against is the one being torn down.
-			hasLink = Boolean(seedHref);
-		}
-		contextLinkOpen = true;
-		// `adoptLinkMirror(linkHref, hasLink)`, not a bare field write: this is the
-		// one site that knows BOTH halves at once, and it is what the verb exists
-		// for. The href handed in is the CURRENT `linkHref`, deliberately
-		// unchanged — the resolved value the form will commit is assigned to it
-		// four lines below, so this call is a re-seed of the pair, not a write
-		// that could disagree with what the bound `<input>` is about to show.
-		adoptLinkMirror(linkHref, hasLink);
-		linkDraftTarget = target;
-		// ONE resolver for both fields. They describe the same thing — "the URL
-		// this link has" — so they must not use OPPOSITE precedence on the same
-		// two inputs: whenever the document's link MARK and the anchor ELEMENT's
-		// `href` disagreed, the mirror the bubble's preview card and `unsafeOpen`
-		// gate read was a different string from the bound `<input>`, i.e. from
-		// what the form commits.
-		//
-		// The mark wins for both. The form wraps or edits the document's link mark,
-		// so the field must show what the document currently holds — which is also
-		// what the next commit will write. The seed is the fallback for a
-		// selection with no mark yet (the bubble's "add link" over plain text).
-		const resolvedUrl = editorHref || seedHref;
-		linkHref = resolvedUrl;
-		// `accumulate` keeps what the user already typed, and only falls back to
-		// the resolved URL when the draft is empty.
-		contextLinkUrl = keepDraft ? contextLinkUrl || resolvedUrl : resolvedUrl;
-		let selText = '';
-		try {
-			const sel = editor?.state.selection;
-			// The pre-bound, and the same shape `find.svelte.ts#seedFromSelection`
-			// uses: the cap has to bound the WORK `textBetween` does, not only the
-			// string it returns, so the range is rejected before the read rather
-			// than truncated after it. `Ctrl+A` then `Cmd+K` on a large document is
-			// the shape — the read walks the whole doc, and the result is assigned
-			// into a `$state` that a bound `<input>` holds. Four is generous enough
-			// that no selection of `FIND_SEED_MAX_CHARS` is ever rejected, because
-			// ProseMirror positions are not characters — which is what
-			// `SEED_POSITIONS_PER_CHAR` is for, and it is imported rather than
-			// re-derived here.
-			const tooWide = sel && sel.to - sel.from > FIND_SEED_MAX_CHARS * SEED_POSITIONS_PER_CHAR;
-			if (sel && !sel.empty && !tooWide && typeof editor.state.doc?.textBetween === 'function')
-				selText = editor.state.doc.textBetween(sel.from, sel.to, ' ') ?? '';
-		} catch {
-			// Range read failed (detached doc): keep the empty seed, so the form
-			// opens blank rather than with a stale selection's text.
-		}
-		contextLinkText = keepDraft ? contextLinkText || selText : selText;
-		await tick();
-		// The supersede check lives HERE, beside the `++linkFormEpoch` that took
-		// the ticket — there are two early returns above it, so a caller reading
-		// the mutable field back would otherwise inherit the PREVIOUS open's
-		// ticket and its own guards would pass for the wrong open.
-		//
-		// Resolving a BOOLEAN moves the whole question inside: the returned value
-		// is "this open won and the form is live", and `false` covers the declined,
-		// superseded and closed-across-the-tick cases without the caller
-		// re-deriving any of them.
-		if (epoch !== linkFormEpoch) return false;
-		if (!contextLinkOpen) return false;
-		// The SAME re-check the `editLink` continuation above carries, and for the
-		// same stated reason: when the editor behind this form was replaced — the
-		// load-failure Retry builds a new instance — the selection and the mark
-		// read below belong to the OLD one. Without it the only protection is the
-		// `catch`, which fires only because a replaced editor's `state` throws, and
-		// focuses the URL field rather than the text field. Two continuations
-		// reading the same state across the same tick should not differ on whether
-		// the instance behind it is still the one this open seeded.
-		if (!isSameLiveEditor(opts.getEditor, editor)) return false;
-		try {
-			const sel = editor?.state.selection;
-			const empty = sel?.empty ?? true;
-			const inLink =
-				typeof editor?.isActive === 'function' ? (editor.isActive('link') ?? false) : false;
-			if (empty && !inLink && !contextLinkText) contextLinkTextInput?.focus();
-			else contextLinkInput?.focus();
-		} catch {
-			// Benign by construction: the selection read raced a detach between the
-			// check above and here. Recoverable — the URL field is a valid focus
-			// target for every state this form can be in, so the user loses nothing
-			// but the intended default.
-			contextLinkInput?.focus();
-		}
-		return true;
-	}
-
-	// Panel hooks for the toolbar-opened link form — same shape as
-	// find.panelHooks so the shell can wire both uniformly via
-	// panel.setPanelHooks(...). Open seeds the href and focuses the input
-	// exactly like the bubble form; close hands focus back to the document
-	// (the bubble form keeps its own closeEditForm path, which refocuses with
-	// the selection it acts on still alive). Keeping choreography in hooks
-	// (not $effects) is the load-bearing pattern in docs/editor.md.
-	const panelHooks: {
-		onOpen: (id: MenuId) => void;
-		onClose: (id: MenuId) => void;
-	} = {
-		onOpen: (id) => {
-			if (id !== 'link') return;
-			// The bubble MUST close first, and the ORDER is load-bearing:
-			// `setMenu(null)` is what clears `contextLinkOpen`, so closing
-			// afterwards would leave the flag set and put us straight back here.
-			//
-			// There is one shared `LinkForm` behind two independent render gates —
-			// this panel-slot one (`Editor.svelte`) and the bubble's own
-			// (`ContextBubble.svelte`, on `contextLinkOpen`) — and both being true
-			// at once means two visible "Edit link" dialogs editing one URL, with
-			// `BubbleLinkForm`'s bind targets bound twice.
-			//
-			// Reachable without a document `pointerdown` (which would have closed
-			// the bubble for us): Ctrl/Cmd+K over a selection, or a tap on a link
-			// while the toolbar link panel is already open.
-			if (contextMenu) setMenu(null);
-			// Fire-and-forget (focus lands after the tick); the catch keeps a
-			// torn-down tick from rejecting unhandled.
-			fireAndForget(openLinkForm('', 'accumulate'));
-		},
-		onClose: (id) => {
-			// The flag always clears — a displacement (link → palette) must not
-			// leak it and gate refreshContextMenu forever. Focus returns
-			// only on explicit close (slot empty after closeHooks run during
-			// displacement the slot already holds the new menu), and only
-			// when focus didn't move to a host control meanwhile (outside
-			// press) — see deferDocumentRefocus.
-			if (id !== 'link') return;
-			// The verb that owns the PAIR — the same one `closeSubordinateForms`
-			// uses, so the flag pair has one writer.
-			closeLinkForm();
-			refocusIfSlotFree({
-				getEditor: opts.getEditor,
-				getOccupied: opts.getOpenMenu
-			});
-		}
-	};
-
 	// `contextMenu`/`activeContextEl` are read-only outside the module: every
 	// write must go through the setMenu funnel (see its invariant comment) —
 	// a raw write would skip the subordinate resets that keep the bubble's
@@ -1417,50 +1132,44 @@ export function createContextMenuState(opts: {
 		get selectionBlocked() {
 			return selectionBlock;
 		},
+		/**
+		 * The link form's surface, DELEGATED.
+		 *
+		 * The form's state lives in its own store (`state/link-form.svelte.ts`),
+		 * and these accessors are how the components reach it without knowing
+		 * that. The delegation is deliberate rather than a prop drilling: the
+		 * components bind FOUR of these fields, and a bubble store that owned
+		 * them as its own would be the second home for one form's state.
+		 */
 		get contextLinkOpen() {
-			return contextLinkOpen;
+			return link.contextLinkOpen;
 		},
 		set contextLinkOpen(v: boolean) {
-			// Guarded, like every `bind:this` in this family: `destroy()` nulls
-			// these nodes and THEN closes the latch, so a `bind:this` unmount write
-			// landing between those two statements was accepted, leaving the store
-			// believing it owns a node that is no longer in the document.
-			if (!latch.guard()) return;
-			contextLinkOpen = v;
+			link.contextLinkOpen = v;
 		},
 		get contextLinkUrl() {
-			return contextLinkUrl;
+			return link.contextLinkUrl;
 		},
 		set contextLinkUrl(v: string) {
-			if (!latch.guard()) return;
-			contextLinkUrl = v;
+			link.contextLinkUrl = v;
 		},
 		get contextLinkInput() {
-			return contextLinkInput;
+			return link.contextLinkInput;
 		},
 		set contextLinkInput(v: HTMLInputElement | null) {
-			// The teardown guard `table-grid.svelte.ts`'s `set tableGridEl`
-			// documents at length, applied to every `bind:this` in this family.
-			if (!latch.guard()) return;
-			contextLinkInput = v;
+			link.contextLinkInput = v;
 		},
 		get contextLinkText() {
-			return contextLinkText;
+			return link.contextLinkText;
 		},
 		set contextLinkText(v: string) {
-			if (!latch.guard()) return;
-			contextLinkText = v;
+			link.contextLinkText = v;
 		},
 		get contextLinkTextInput() {
-			return contextLinkTextInput;
+			return link.contextLinkTextInput;
 		},
 		set contextLinkTextInput(v: HTMLInputElement | null) {
-			// Guarded for the reason `contextLinkInput` above states, and this one
-			// is the binding that reaches the store from TWO components
-			// (`ContextBubble.svelte` and `Editor.svelte`) — so it has the most
-			// unmount writes to refuse of the four.
-			if (!latch.guard()) return;
-			contextLinkTextInput = v;
+			link.contextLinkTextInput = v;
 		},
 		get contextImageAltOpen() {
 			return contextImageAltOpen;
@@ -1485,7 +1194,7 @@ export function createContextMenuState(opts: {
 			contextImageAltInput = v;
 		},
 		get linkHref() {
-			return linkHref;
+			return link.linkHref;
 		},
 		/**
 		 * The ONE external write to the link mirror, and it is a verb rather
@@ -1515,12 +1224,11 @@ export function createContextMenuState(opts: {
 		 * both" to be true rather than claimed.
 		 */
 		adoptLinkMirror: (href: string, hasLink: boolean) => {
-			if (!latch.guard()) return;
-			adoptLinkMirror(href, hasLink);
+			link.adoptLinkMirror(href, hasLink);
 		},
-		markHref,
+		markHref: link.markHref,
 		get contextLinkHasLink() {
-			return contextLinkHasLink;
+			return link.contextLinkHasLink;
 		},
 		get contextMenuEl() {
 			return contextMenuEl;
@@ -1556,17 +1264,23 @@ export function createContextMenuState(opts: {
 			keepOpenForKeyboardFocus = false;
 			selectionBlock = null;
 			bubbleFocused = false;
-			linkDraftTarget = null;
-			// FIRST, before anything that could be observed: bump the epoch so an
-			// `openLinkForm` still awaiting `tick()` resolves `false` instead of
-			// reaching its focus call.
+			// FIRST, before anything that could be observed: the link form's own
+			// teardown, whose first act is to bump its epoch so an `openLinkForm`
+			// still awaiting `tick()` resolves `false` instead of reaching its
+			// focus call.
 			//
 			// The epoch is the gate that says what it means; the flag is state.
-			// `destroy()` also clears `contextLinkOpen` indirectly, via `setMenu(null)`
-			// → `closeSubordinateForms()`, and the post-tick `if (!contextLinkOpen)`
-			// check would notice — but that couples "this form may not focus itself
-			// after teardown" to an unrelated function's field list.
-			linkFormEpoch++;
+			// The teardown also clears `contextLinkOpen` indirectly, via
+			// `setMenu(null)` → `closeSubordinateForms()`, and the post-tick
+			// `if (!contextLinkOpen)` check would notice — but that couples "this
+			// form may not focus itself after teardown" to an unrelated function's
+			// field list.
+			//
+			// It also releases the form's bound nodes and its DRAFTS, which no
+			// close clears on purpose: `accumulate` depends on a draft surviving
+			// a re-open, so a close must keep it. That is a correct answer for a
+			// close and the wrong one for a TEARDOWN.
+			link.beginTeardown();
 			refreshCoalescer.destroy();
 			liveTimer.destroy();
 			liveMessage = '';
@@ -1580,38 +1294,33 @@ export function createContextMenuState(opts: {
 			// context-form FLAGS and `keepOpenForKeyboardFocus`. A hand-written
 			// copy of those resets here would be invisible to a test that only
 			// asserts the flags are false, so the funnel is the only writer.
-			// `keepOpenForKeyboardFocus`, `selectionBlock`, `bubbleFocused` and
-			// `linkDraftTarget` stay hand-written: the funnel clears
-			// `keepOpenForKeyboardFocus` and `bubbleFocused` on the `!menu` path
-			// but knows nothing of the other two, and duplicating only what the
-			// funnel does not own is the whole point.
+			// `keepOpenForKeyboardFocus`, `selectionBlock` and `bubbleFocused` stay
+			// hand-written: the funnel clears `keepOpenForKeyboardFocus` and
+			// `bubbleFocused` on the `!menu` path but knows nothing of the other,
+			// and duplicating only what the funnel does not own is the whole point.
 			//
-			// The four `bind:this` nodes below are the funnel's business only in
-			// the sense that it does NOT touch them, and Svelte's unmount nulls
-			// them in the shipped path. They are nulled here explicitly anyway, so
-			// a rewiring host driving this store without a component cannot strand
-			// a detached node on a store whose handlers stay reachable. The list
-			// has to be read off the `bind:` sites, not off the components:
-			// `contextLinkTextInput` is bound in TWO places (`ContextBubble.svelte`
-			// and `Editor.svelte`).
+			// The `bind:this` nodes below are the funnel's business only in the
+			// sense that it does NOT touch them, and Svelte's unmount nulls them in
+			// the shipped path. They are nulled here explicitly anyway, so a
+			// rewiring host driving this store without a component cannot strand a
+			// detached node on a store whose handlers stay reachable. The list has
+			// to be read off the `bind:` sites, not off the components — and the
+			// LINK form's two are the link store's, released by its own teardown
+			// above.
 			contextMenuEl = null;
-			contextLinkInput = null;
-			contextLinkTextInput = null;
 			contextImageAltInput = null;
-			// …and the three user-entered DRAFTS, which no close clears on purpose and
-			// which therefore survived teardown. `closeSubordinateForms` owns the form
-			// FLAGS and the link mirror and deliberately leaves what the user TYPED
-			// alone — `accumulate` mode depends on a draft surviving a re-open, so a
-			// close must keep it. That is a correct answer for a close and the wrong
-			// one for a TEARDOWN: there is nothing left to re-open into, and the
-			// returned handlers stay reachable on an `internals` seam, so
-			// `contextLinkUrl` / `contextLinkText` / `contextImageAlt` would hold a
-			// URL, a label and an alt-text the user had typed into a component that no
-			// longer exists.
-			contextLinkUrl = '';
-			contextLinkText = '';
+			// …and the alt-text draft, which no close clears on purpose and which
+			// therefore survived teardown. It is the same argument the link form's
+			// drafts get: a close keeps what the user typed, and a TEARDOWN has
+			// nothing left to re-open into — while the returned handlers stay
+			// reachable on an `internals` seam, so the alt text would outlive the
+			// component that held it.
 			contextImageAlt = '';
 			setMenu(null);
+			// The link store's latch, closed AFTER the funnel: the funnel clears
+			// the form's flags through the same verb the live path uses, and a
+			// closed latch would refuse it.
+			link.destroy();
 			// The teardown latch goes LAST, after the funnel's own final write:
 			// it is what makes the funnel refuse, so closing it any earlier
 			// strands `contextMenu` and the anchor node this call exists to
@@ -1633,8 +1342,17 @@ export function createContextMenuState(opts: {
 		 * hand-rolled equivalent would have to re-derive the epoch guard, the
 		 * `accumulate` vs `replace` seeding rule and the focus target.
 		 */
-		openLinkForm,
-		panelHooks
+		/**
+		 * The rewire seam for the shared link form: the toolbar trigger, the
+		 * preview card's Edit and the two registry actions all reach it INDIRECTLY
+		 * (through `runMenuAction`'s `editLink` / `link` branches), so nothing in
+		 * this repo calls it by name — but a host replacing `Editor.svelte` and
+		 * wiring its own trigger needs exactly this entry point, and a
+		 * hand-rolled equivalent would have to re-derive the epoch guard, the
+		 * `accumulate` vs `replace` seeding rule and the focus target.
+		 */
+		openLinkForm: link.openLinkForm,
+		panelHooks: link.panelHooks
 	};
 }
 

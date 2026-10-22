@@ -14,6 +14,7 @@ import {
 	flipAboveBelow,
 	getViewport,
 	HOVER_CLOSE_GRACE_MS,
+	isValidCssLength,
 	REPOSITION_EPSILON_PX,
 	rectMidX,
 	rectMidY,
@@ -1015,5 +1016,39 @@ describe('every root box family is a border box, itself and its descendants', ()
 				);
 			});
 		expect(offenders).toEqual([]);
+	});
+});
+
+/**
+ * The host's `contentMaxHeight` is a raw string, and an unparseable one is
+ * dropped by the browser SILENTLY: the inline `max-height` is invalid, the
+ * declaration is discarded, and the stylesheet's own clamp applies instead. The
+ * host asked for a cap and got a different one, with no error anywhere — a typo
+ * is indistinguishable from a cap that was never applied.
+ */
+describe('the size cap the host passes is checked for shape', () => {
+	it('accepts the shapes a CSS length actually has', () => {
+		for (const value of [
+			'60vh',
+			'0',
+			'12.5rem',
+			'50%',
+			'-1px',
+			'none',
+			'auto',
+			'calc(100% - 2rem)',
+			'min(60vh, 40rem)',
+			'max(10px, 2em)',
+			'clamp(1rem, 5vw, 3rem)',
+			'var(--ed-cap, 60vh)'
+		]) {
+			expect(isValidCssLength(value), value).toBe(true);
+		}
+	});
+
+	it('refuses the shapes a browser would drop', () => {
+		for (const value of ['', '   ', '60 vh', '60vh;', 'calc(100% - 2rem', 'url(x)', 'red']) {
+			expect(isValidCssLength(value), value).toBe(false);
+		}
 	});
 });
