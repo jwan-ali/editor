@@ -244,6 +244,7 @@ export const MODULE_WALKER_USERS = {
 	'doc-listeners.test.ts': { includeServer: true },
 	'menu-dom.test.ts': { includeServer: true },
 	'panel-focus.test.ts': { includeServer: true },
+	'media-queries.test.ts': { includeServer: false },
 	'placement.test.ts': { includeServer: false },
 	'roving.test.ts': { includeServer: true },
 	'state/defer.test.ts': { includeServer: true },

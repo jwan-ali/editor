@@ -379,13 +379,23 @@
      through withEditor, which is a silent no-op without an instance, so an
      enabled-looking bar would swallow clicks. `inert` (not per-button
      disabled) keeps this to one attribute and drops the bar from tab order
-     and the a11y tree while loading. -->
+     and the a11y tree while loading.
+
+     `aria-disabled` is the FALLBACK for the engines where `inert` is ignored
+     (it is a comparatively new attribute, and this module still supports older
+     webviews — see `pickImageFile`'s ceiling timer). There, the bar stayed
+     fully live: enabled-looking controls whose presses reached `withEditor` and
+     vanished. A disabled CONTAINER is the honest announcement, and the
+     stylesheet's `.ed-tb[aria-disabled='true'] > *` rule makes the presses
+     land on the bar itself instead of on a control. Two attributes instead of
+     twenty `disabled` props, and neither can drift from `ready`. -->
 <div
 	bind:this={element}
 	class="ed-tb"
 	role="toolbar"
 	aria-label="Editor toolbar"
 	aria-orientation="horizontal"
+	aria-disabled={ready ? undefined : 'true'}
 	tabindex="-1"
 	inert={!ready}
 	onkeydown={toolbarKeys}

@@ -7,7 +7,7 @@
 	import { fireAndForget } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { createMountOnlyGuard } from './state/mount-props';
-	import { MOUNT_WAIT_FRAMES, isValidCssLength } from './placement';
+	import { MOUNT_WAIT_FRAMES, chromeHeightPx, isValidCssLength } from './placement';
 	import { observeSize } from './menu-dom';
 	import { focusEditor } from './panel-focus';
 	import { createUploadState } from './state/upload.svelte';
@@ -146,11 +146,10 @@
 	// Single normalization of the optional prop, so the shell's opt and the
 	// `--ed-header-h` CSS var read the same value. Declared before the shell: its
 	// getHeaderHeight closes over it lazily and an eager read would be a TDZ
-	// throw. Clamped — negative/NaN chrome heights would push the toolbar
-	// off-screen.
-	const chromeHeight = $derived(
-		Number.isFinite(headerHeight ?? 0) ? Math.max(0, headerHeight ?? 0) : 0
-	);
+	// throw. `chromeHeightPx` is the shared clamp — negative/NaN chrome heights
+	// would push the toolbar off-screen, and the panel's own offset reads the
+	// same function rather than a second spelling of it.
+	const chromeHeight = $derived(chromeHeightPx(headerHeight));
 
 	// One shell holds panel + toolbar + find + bubble + tooltip + tableGrid, the
 	// palette map and the shared editor actions. Only the DOM bindings and the

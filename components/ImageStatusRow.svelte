@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CircleAlert, CircleCheck } from '@lucide/svelte';
+	import { asNode } from '../menu-dom';
 	import type { UploadState } from '../state/upload.svelte';
 
 	/**
@@ -49,6 +50,26 @@
 	} = $props();
 
 	const isSuccess = $derived(upload.imageStatusKind === 'success');
+
+	// The row itself, for the containment test in `onStatusFocusOut`.
+	let rowEl: HTMLDivElement | null = $state(null);
+
+	/** Focus moving BETWEEN the row's own buttons is not the row losing focus.
+	 *
+	 * `focusout` fires on the button being LEFT, so resuming on every one of
+	 * them re-armed the expiry timer between each pair of tabs (burning the
+	 * `MAX_STATUS_REARMS` budget) and could let the row fade while a keyboard
+	 * user was still tabbing through its controls. `relatedTarget` is where
+	 * focus moved TO — the one thing that tells the two apart, and the same
+	 * read `bubbleFocusLatch` makes. `asNode`, not `instanceof Node`: a
+	 * `relatedTarget` from another document fails the instanceof test and would
+	 * resume for a focus move that stayed inside the row.
+	 */
+	function onStatusFocusOut(e: FocusEvent) {
+		const next = asNode(e.relatedTarget);
+		if (next && rowEl?.contains(next)) return;
+		upload.resumeStatusExpiry();
+	}
 </script>
 
 {#snippet statusButton({
@@ -75,8 +96,9 @@
 		<div
 			class="ed-imgstatus"
 			class:ed-imgok={isSuccess}
+			bind:this={rowEl}
 			onfocusin={() => upload.pauseStatusExpiry()}
-			onfocusout={() => upload.resumeStatusExpiry()}
+			onfocusout={onStatusFocusOut}
 		>
 			{#if isSuccess}
 				<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>

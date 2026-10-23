@@ -285,7 +285,13 @@
 
 	   The last step is a HAIRLINE, not a size: `2px` is an inset of one
 	   device pixel, not a step on a scale, and a name that says so is what
-	   keeps it from being "the smallest padding". */
+	   keeps it from being "the smallest padding".
+
+	   The lengths BETWEEN the steps are deliberate one-offs, not missing
+	   rungs: `0.75rem` is the inline padding of a `sm` button and the
+	   document viewer's gutter, `0.875rem` the viewer's other side. Each is
+	   the geometry of one control, and a token per one-off would invite a
+	   re-skin to move them together when they are separate decisions. */
 	--ed-pad-3xs: 0.125rem;
 	--ed-pad-2xs: 0.25rem;
 	--ed-pad-xs: 0.375rem;

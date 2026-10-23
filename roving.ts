@@ -534,6 +534,43 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
 }
 
 /**
+ * `handleBubbleKeys`' options, NAMED because two things outside this file
+ * already need the shape: `BubbleShell` types its `keys` prop with it and
+ * derives its `arrows` literal from it. `Parameters<typeof
+ * handleBubbleKeys>[1]` was that spelling, and it worked — but it read as type
+ * gymnastics for a shape that has a name, and it invited the comment in
+ * `BubbleShell` that claimed this interface was deliberately withheld.
+ * `MenuKeysOptions` above is the deliberate refusal, and for a different
+ * reason: nothing outside this module names it at all. The two decisions are
+ * not the same one.
+ */
+export type BubbleKeysOptions = {
+	container: HTMLElement | null;
+	close: () => void;
+	focusDocument: () => void;
+	/**
+	 * Rove selector override, for a bubble surface that is not the plain
+	 * action row. The link preview card passes {@link BUBBLE_CARD_ROVE_SELECTOR}
+	 * so arrows reach the URL it leads with; the action row takes the default.
+	 */
+	itemSelector?: string;
+	/**
+	 * Which arrows this surface CONSUMES. `docs/details/editor-keyboard.md`
+	 * states the rule as a section heading — "the axis a surface CONSUMES is
+	 * the axis it DECLARES" — and records the toolbar shipping exactly this
+	 * defect (all four arrows consumed, `aria-orientation="horizontal"`
+	 * declared) as the worked example that produced the fix there.
+	 *
+	 * **Callers should derive it rather than pass it.** `BubbleShell` computes
+	 * it from its own `orientation` prop, so the markup and the handler cannot
+	 * disagree; `Toolbar.svelte` does the same with `TOOLBAR_ARROWS`. A
+	 * hand-passed literal is a second spelling of a fact the surface already
+	 * states in its ARIA.
+	 */
+	arrows?: 'vertical' | 'both' | 'horizontal';
+};
+
+/**
  * The bubble variant of {@link handleMenuKeys}: the same contract, plus the
  * typing guard, plus a refocus of the DOCUMENT on Escape.
  *
@@ -547,34 +584,7 @@ export function handleMenuKeys(e: KeyboardEvent, opts: MenuKeysOptions): boolean
  * The Escape reclaim lives in the DISMISS arm below and nowhere else, because
  * reaching the roving dispatch means the key was neither Escape nor Tab.
  */
-export function handleBubbleKeys(
-	e: KeyboardEvent,
-	opts: {
-		container: HTMLElement | null;
-		close: () => void;
-		focusDocument: () => void;
-		/**
-		 * Rove selector override, for a bubble surface that is not the plain
-		 * action row. The link preview card passes {@link BUBBLE_CARD_ROVE_SELECTOR}
-		 * so arrows reach the URL it leads with; the action row takes the default.
-		 */
-		itemSelector?: string;
-		/**
-		 * Which arrows this surface CONSUMES. `docs/details/editor-keyboard.md`
-		 * states the rule as a section heading — "the axis a surface CONSUMES is
-		 * the axis it DECLARES" — and records the toolbar shipping exactly this
-		 * defect (all four arrows consumed, `aria-orientation="horizontal"`
-		 * declared) as the worked example that produced the fix there.
-		 *
-		 * **Callers should derive it rather than pass it.** `BubbleShell` computes
-		 * it from its own `orientation` prop, so the markup and the handler cannot
-		 * disagree; `Toolbar.svelte` does the same with `TOOLBAR_ARROWS`. A
-		 * hand-passed literal is a second spelling of a fact the surface already
-		 * states in its ARIA.
-		 */
-		arrows?: 'vertical' | 'both' | 'horizontal';
-	}
-): boolean {
+export function handleBubbleKeys(e: KeyboardEvent, opts: BubbleKeysOptions): boolean {
 	// Dismissal FIRST, above the typing guard. The guard is about ARROWS — they
 	// must not be hijacked inside a text field — and it must stay BELOW the
 	// dismissal keys, or Tab out of the bubble's link form (URL, display text,

@@ -89,6 +89,23 @@
 	// `document.activeElement` is the shadow HOST and any `contains` test against
 	// the button always fails.
 	let handleFocused = false;
+	// WHICH handle holds that focus — the same key the `{#each}` uses. The
+	// boolean alone answers "clear or not" and says nothing about replacement,
+	// which is the half that actually destroyed the focused button (see
+	// `replaceHandles`). `null` exactly when `handleFocused` is false; both are
+	// written together by `onHandleFocus`, `onHandleBlur` and `dropHandles`.
+	let focusedHandleKey: string | null = null;
+	// A replacement was refused under the latch, so the mounted band no longer
+	// describes the pointer's row or the caret's. The blur path releases it
+	// rather than leaving it pinned (see `onHandleBlur`).
+	let handlesStale = false;
+
+	/** The `{#each}` key AND the identity the focus latch is pinned to. ONE
+	 * function, because a template key the writers do not share is a fresh
+	 * element — focus to `<body>` — every time either half changes. */
+	function handleKey(handle: HandlePosition): string {
+		return `${handle.side}-${handle.index}`;
+	}
 	// Instance-scoped id for the bubble, so the handle button that opened it can
 	// point `aria-controls` at it — the pair `aria-expanded` cannot express on
 	// its own. Same hydration-safe allocation as the panels' (see
@@ -247,6 +264,8 @@
 		handles = [];
 		setPreview(null);
 		handlesTableEl = null;
+		handlesStale = false;
+		focusedHandleKey = null;
 		// Release the focus latch HERE, where the handles it describes actually go
 		// away, and not only in `onHandleBlur`.
 		//
@@ -326,12 +345,17 @@
 			//    compare (it is `$state.raw`, so "did not change" is worth
 			//    spelling rather than leaving to a fresh-object identity).
 			const freshTable = handlesTableEl !== info.tableEl;
-			handlesTableEl = info.tableEl;
-			handles = computeHandles(
+			const next = computeHandles(
 				freshTable ? [] : handles,
 				{ row: info.row, col: info.col, rect: info.cell.getBoundingClientRect() },
 				tableRect
 			);
+			// `handlesTableEl` is written only once the write is ACCEPTED: a
+			// refused replacement leaves the frozen band in place, and the
+			// cached table has to keep describing it (`previewHandleBand` and
+			// `onHandleClick` both read this).
+			if (!replaceHandles(next, freshTable)) return;
+			handlesTableEl = info.tableEl;
 			setPreview(targetBandRect(handles[0], info.tableEl, tableRect));
 		} catch {
 			clearHandles();
@@ -397,6 +421,39 @@
 	have to agree about what counts as chrome, and two hand-spelled copies of
 	the pair is how one of them comes to skip a member the other honours. */
 	const OVERLAY_CHROME_SELECTOR = '.tbl-handle, .tbl-bubble';
+
+	/**
+	 * The ONE writer of `handles`, for both live paths (pointer and caret).
+	 *
+	 * Returns false when the write is REFUSED. The previous guard only covered
+	 * CLEARING: `handleFocused` is consulted in `clearHandles`, while the two
+	 * paths that REPLACE the set wrote `handles = computeHandles(...)` directly.
+	 * A replacement keys the `{#each}` on `handleKey`, so a handle the new set
+	 * does not contain is UNMOUNTED — and `blur` does not reliably fire for a
+	 * removed element (see `dropHandles`). Tab onto Row 2 and then hover Row 1,
+	 * or let a find-step move the caret into another row, and the button under
+	 * the focus was destroyed: focus to `<body>`, latch stuck true, and
+	 * `clearHandles` a permanent no-op for the rest of the component's life.
+	 *
+	 * So while a handle holds focus the band is FROZEN: no replacement that
+	 * drops the focused key, and none that would move it to another table (the
+	 * same key on a different table is a different band, and one element cannot
+	 * jump there). The stale band is preview paint; the button is the caret.
+	 */
+	function replaceHandles(next: HandlePosition[], tableChanged: boolean): boolean {
+		if (handleFocused) {
+			if (tableChanged || !next.some((h) => handleKey(h) === focusedHandleKey)) {
+				handlesStale = true;
+				return false;
+			}
+		}
+		handles = next;
+		// An accepted write makes the band current again, so a refusal earlier in
+		// this focus visit must not make the blur drop a band that now describes
+		// the pointer's row.
+		handlesStale = false;
+		return true;
+	}
 
 	/**
 	 * Is this element the overlay's own chrome?
@@ -565,8 +622,11 @@
 		// even when the row/column indices coincide with the previous set
 		// (computeHandles alone would return the stale positions).
 		const freshTable = handlesTableEl !== tableEl;
+		// Frozen while a handle holds focus — see `replaceHandles`. The pointer's
+		// claim (`hoveredTableEl`) is already written above, so the caret path
+		// stays out of the way either way.
+		if (!replaceHandles(computeHandles(freshTable ? [] : handles, info, rect), freshTable)) return;
 		handlesTableEl = tableEl;
-		handles = computeHandles(freshTable ? [] : handles, info, rect);
 		// `setPreview` owns the value compare: `targetBandRect` builds a fresh
 		// object per move, and a blind assignment would re-render the overlay
 		// on every pointermove within the same band. Deliberately not
@@ -607,6 +667,7 @@
 
 	function onHandleFocus(handle: HandlePosition) {
 		handleFocused = true;
+		focusedHandleKey = handleKey(handle);
 		previewHandleBand(handle);
 	}
 
@@ -631,6 +692,16 @@
 
 	function onHandleBlur() {
 		handleFocused = false;
+		focusedHandleKey = null;
+		// A refused replacement left a band describing the row the user has
+		// already left (they hovered/tabbed elsewhere while it was frozen). Drop
+		// it instead of pinning it over the new row: the next pointermove or
+		// selectionUpdate rebuilds it from current geometry, and nothing is left
+		// claiming a band it no longer matches.
+		if (handlesStale) {
+			dropHandles();
+			return;
+		}
 		resetHandlePreview();
 		// The guard can strand stale handles: they materialise from the caret
 		// with no pointer involved, so a keyboard user can Tab onto one and Tab
@@ -958,7 +1029,42 @@
 		});
 	});
 
-	function onWindowScrollOrResize() {
+	/** Does this scroll event make the overlay's geometry stale?
+	 *
+	 * NOT every scroll. `scroll` does not bubble but it DOES capture, so a
+	 * window-level listener sees every scroller in the document — the panels,
+	 * the `/` palette's list, the code-block language menu, and the toolbar's
+	 * own horizontal overflow. Closing on those unmounted the handles and the
+	 * open band bubble while the table had not moved a pixel: arrow-stepping
+	 * the palette, or scrolling the toolbar, killed the overlay under a resting
+	 * pointer. It also fired for host scrollers this module cannot know about.
+	 *
+	 * Only two scrollers can move the table's client rect: the page itself, and
+	 * the editor's own scroll container — including anything scrolling inside
+	 * it. Everything else leaves the rects `targetBandRect` is placed from
+	 * alone, and the safe direction is to leave them alone too (the reverse
+	 * would need a re-anchor, not a close).
+	 */
+	function scrollMovesTheTable(e: Event): boolean {
+		// A scroll event's target is the scrolling ELEMENT, or the document for a
+		// viewport scroll — nothing else fires one — so a non-element target is
+		// the page itself. That is the identity-free test on purpose: `window` is
+		// not reliably the same object in a test runner, and `scroll` is also
+		// dispatched at it synthetically.
+		if (!asElement(e.target)) return true;
+		if (typeof document !== 'undefined') {
+			const viewport = document.scrollingElement ?? document.documentElement;
+			if (e.target === viewport || e.target === document.documentElement) return true;
+		}
+		const owner = getContainerEl?.();
+		return Boolean(owner && eventInsideContainer(owner, e));
+	}
+
+	function onWindowScrollOrResize(e: Event) {
+		// `resize` always invalidates (the clamp and the flip both depend on the
+		// viewport); a `scroll` only when it is one of the scrollers the table is
+		// placed against.
+		if (e.type === 'scroll' && !scrollMovesTheTable(e)) return;
 		closeBubble();
 		clearHandles();
 	}
@@ -972,7 +1078,8 @@
 	// The overlap is deliberate and the handler reads no viewport of its own: two
 	// subscriptions each calling `getViewport()` would be two reads per event for
 	// one number. A scroll is NOT the watcher's concern — the bubble closes
-	// rather than re-anchoring — so the `scrollcapture` listener is a separate
+	// rather than re-anchoring — and only the scrollers that can move the table
+	// reach the close (`scrollMovesTheTable`); the capture listener is a separate
 	// reason this is one handler with two names.
 	onDestroy(viewport.destroy);
 </script>
@@ -1004,8 +1111,9 @@
 {/snippet}
 
 <!-- Capture-phase pointerdown (outside press closes the bubble) + scroll/resize
-     (stale geometry → close). Svelte tears them down with the component, so
-     there is no manual add/remove pair to keep in sync. -->
+     (stale geometry → close; a scroll only counts when it moved the table —
+     `scrollMovesTheTable`). Svelte tears them down with the component, so there
+     is no manual add/remove pair to keep in sync. -->
 <svelte:document onpointerdowncapture={onDocPointerDown} />
 <!-- `onpointerdown` shares the hover path on purpose: a touch tap fires
      pointerdown → pointerup → click with NO pointermove in between, so without
@@ -1020,7 +1128,7 @@
 	onresize={onWindowScrollOrResize}
 />
 {#if handles.length > 0}
-	{#each handles as handle (handle.side + '-' + handle.index)}
+	{#each handles as handle (handleKey(handle))}
 		<!-- One name, used for BOTH the accessible name and the tip: the same
 		     string written twice is one string that can describe a control that
 		     is not there. This is the pairing `Toolbar`'s `SHORTCUTS` row and

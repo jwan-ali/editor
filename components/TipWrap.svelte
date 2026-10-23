@@ -18,6 +18,24 @@
 		kbd = null,
 		disabled = false,
 		label,
+		/**
+		 * The REASON this control is unavailable, as a description rather than a
+		 * name — `aria-description` on the disabled proxy.
+		 *
+		 * `tip` cannot carry it for a screen reader on its own: the tip is a
+		 * TooltipOverlay node, and `aria-describedby` is attached only while that
+		 * node is SHOWING — which is after the hover/focus delay. A keyboard user
+		 * tabbing straight through a disabled control heard the name and
+		 * "unavailable" and never the reason. The proxy is the only element AT can
+		 * reach once the inner button leaves the tab order, so the static channel
+		 * has to live here. `aria-describedby` wins over `aria-description` when
+		 * both are present, so the tooltip path is not announced twice.
+		 *
+		 * A description that RESTATES the name is not a description
+		 * (`tooltip.svelte.ts` states the rule), so a value equal to the name is
+		 * dropped rather than rendered.
+		 */
+		description,
 		pressed,
 		busy,
 		onkeydown,
@@ -28,6 +46,8 @@
 		disabled?: boolean;
 		/** Accessible name for the disabled proxy (defaults to the tip). */
 		label?: string;
+		/** The unavailable reason, announced as a DESCRIPTION on the proxy. */
+		description?: string;
 		/**
 		 * Toggle state of the wrapped control, mirrored onto the disabled
 		 * proxy. Without it a disabled toggle is announced as a bare
@@ -73,6 +93,19 @@
 		onkeydown?: (e: KeyboardEvent) => void;
 		children: Snippet;
 	} = $props();
+
+	/** Only in the disabled state, where this span IS the control — and only
+	 * when it adds something to the name it would otherwise restate. */
+	const proxyDescription = $derived(
+		disabled && description && description !== (label ?? tip) ? description : undefined
+	);
+	/** Spread rather than a literal attribute: `aria-description` is ARIA 1.3 and
+	 * is not in Svelte's `HTMLAttributes` yet, so the literal form fails
+	 * `svelte-check` for a correct attribute. Kept to the ONE property so the
+	 * rest of the proxy's attributes stay statically checked. */
+	const proxyDescriptionAttr = $derived<Record<string, string | undefined>>({
+		'aria-description': proxyDescription
+	});
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -107,6 +140,7 @@ members". -->
 	role={disabled ? 'button' : 'none'}
 	aria-disabled={disabled ? 'true' : undefined}
 	aria-label={disabled ? (label ?? tip) : undefined}
+	{...proxyDescriptionAttr}
 	aria-pressed={disabled ? pressed : undefined}
 	aria-busy={disabled ? busy : undefined}
 	{onkeydown}

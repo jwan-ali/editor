@@ -95,6 +95,11 @@ describe('a disabled TipWrap proxy does not double-expose its control', () => {
 		expect(proxy, 'the Whole word proxy').toBeTruthy();
 		expect(proxy.getAttribute('aria-disabled')).toBe('true');
 		expect(proxy.getAttribute('aria-pressed')).toBe('true');
+		// The REASON is a static description, not only a tip: the tip's own
+		// `aria-describedby` exists only while the tooltip is showing, so a
+		// keyboard user tabbing through heard the name and "unavailable" and
+		// could leave before the reason arrived.
+		expect(proxy.getAttribute('aria-description')).toBe('Whole word (unavailable with regex)');
 
 		// BOTH directions. The PROXY is the control, so nothing may hide it; the
 		// INNER wrapper is what hides the child. A `closest('[aria-hidden="true"]')`

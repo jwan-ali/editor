@@ -569,7 +569,9 @@ button.ed-linkcard-act.ed-danger {
 	align-items: center;
 	gap: var(--ed-gap-xs);
 	overflow-x: auto;
-	scroll-padding-inline: 0.5rem;
+	/* `--ed-pad-sm`, because this is the bar's own inline padding (below) and
+	   the scroll padding has to agree with it to centre a focused control. */
+	scroll-padding-inline: var(--ed-pad-sm, 0.5rem);
 	/* Twenty-plus controls overflow on narrow viewports: keep the scrollbar
 	   thin but present (overlay-scroll platforms hide it until scroll) so the
 	   overflow is discoverable. Keyboard focus already scrolls the focused
@@ -583,6 +585,14 @@ button.ed-linkcard-act.ed-danger {
 	padding: var(--ed-pad-xs, 0.375rem) var(--ed-pad-sm, 0.5rem);
 	box-shadow: var(--ed-shadow-sm);
 	border-radius: calc(var(--ed-radius-lg, 0.5rem) - 1px) calc(var(--ed-radius-lg, 0.5rem) - 1px) 0 0;
+}
+/* The pre-mount FALLBACK for `inert` (Toolbar.svelte sets both), for engines
+   that ignore the attribute: the controls stop being hit targets, so a press
+   lands on the bar itself — which has no handler — instead of on a control
+   whose action `withEditor` would swallow silently. The bar still hit-tests, so
+   the click does not fall through to the page behind it. */
+.ed-tb[aria-disabled='true'] > * {
+	pointer-events: none;
 }
 .ed-sep {
 	flex-shrink: 0;

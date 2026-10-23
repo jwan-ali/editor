@@ -65,8 +65,9 @@ export function createFindState(opts: {
 	 * input. */
 	getPanel?: () => PanelState | null;
 	/** Stacked sticky chrome above the document, for the readonly window-scroll
-	 * fallback. Clamped by the caller (Editor.svelte normalizes `headerHeight`),
-	 * and clamped again here so a host passing a raw negative cannot scroll up. */
+	 * fallback. Normalized by `chromeHeightPx` in the scroller that consumes it
+	 * (`find-scroll.ts`), so a host passing a raw negative or NaN cannot scroll
+	 * up — the same clamp the panel's sticky offset uses. */
 	getHeaderHeight?: () => number;
 }) {
 	const {

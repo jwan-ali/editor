@@ -1,0 +1,72 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mount, unmount } from 'svelte';
+import ImageStatusRow from './ImageStatusRow.svelte';
+import type { UploadState } from '../state/upload.svelte';
+
+// The row is a view over `UploadState`: it reads a handful of fields and calls
+// three of its methods. A stub is enough to pin the one behaviour the view owns
+// — when the expiry timer is paused and resumed.
+
+/** The fields this component reads, with a failed upload that offers Retry. */
+function makeUpload() {
+	return {
+		imageStatus: 'Image upload failed.',
+		imageStatusKind: 'error' as const,
+		uploadProgressKnown: false,
+		uploadPercent: null,
+		imageUploading: false,
+		canCancelUpload: false,
+		canRetryUpload: true,
+		pauseStatusExpiry: vi.fn(),
+		resumeStatusExpiry: vi.fn()
+	};
+}
+
+async function mountRow(upload: ReturnType<typeof makeUpload>) {
+	const instance = mount(ImageStatusRow, {
+		target: document.body,
+		props: {
+			upload: upload as unknown as UploadState,
+			onRetry: vi.fn(),
+			onCancel: vi.fn(),
+			onDismiss: vi.fn()
+		}
+	});
+	await Promise.resolve();
+	return instance;
+}
+
+function rowButtons(): HTMLButtonElement[] {
+	return [...document.body.querySelectorAll<HTMLButtonElement>('.ed-imgstatus button')];
+}
+
+afterEach(() => {
+	document.body.replaceChildren();
+	vi.restoreAllMocks();
+});
+
+describe('ImageStatusRow.svelte', () => {
+	it('stays paused while focus moves between the row’s own buttons', async () => {
+		// `focusout` fires on the button being LEFT, so resuming on every one of
+		// them re-armed the expiry timer between each pair of tabs — burning the
+		// `MAX_STATUS_REARMS` budget and letting the row fade while a keyboard
+		// user was still tabbing through its controls.
+		const upload = makeUpload();
+		const instance = await mountRow(upload);
+		const [retry, dismiss] = rowButtons();
+		expect(retry).toBeDefined();
+		expect(dismiss).toBeDefined();
+
+		retry!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: dismiss! }));
+		expect(upload.resumeStatusExpiry).not.toHaveBeenCalled();
+
+		// Focus genuinely leaving the row is still the resume signal.
+		dismiss!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+		expect(upload.resumeStatusExpiry).toHaveBeenCalledTimes(1);
+
+		await unmount(instance);
+	});
+});

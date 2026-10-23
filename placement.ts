@@ -373,6 +373,22 @@ export function isValidCssLength(value: string): boolean {
 /** The CSS math functions a length may be written in. */
 const CSS_MATH_FUNCTIONS = new Set(['calc', 'min', 'max', 'clamp', 'var']);
 
+/**
+ * Normalize a host-supplied chrome height to a usable pixel offset.
+ *
+ * Every surface that stacks below sticky chrome — the panel's sticky offset and
+ * readonly find-bar clamp, the find scroller's window fallback, and the
+ * shell's `--ed-header-h` — needs the same answer, and it was spelled three
+ * ways: `Editor.svelte` clamped NaN and negatives, `find-scroll` used
+ * `Math.max(0, x || 0)`, and the panel used `?? 0` — so a host passing NaN or a
+ * negative height through the `internals` seam put the panel above the
+ * viewport. One function, so a fourth surface cannot pick a fourth spelling.
+ */
+export function chromeHeightPx(value: number | null | undefined): number {
+	if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+	return Math.max(0, value);
+}
+
 /** Vertical gap between a toolbar panel and its trigger. */
 export const PANEL_GAP_PX = 12;
 /** Top offset for an unanchored panel open (sticky chrome + toolbar height). */

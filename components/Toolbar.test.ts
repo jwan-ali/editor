@@ -178,6 +178,31 @@ describe('Toolbar shortcut pairing', () => {
 		unmount(instance);
 	});
 
+	it('marks the bar unavailable until the editor mounts', () => {
+		// `inert` is the primary gate, but it is ignored where it is unsupported,
+		// and there the bar was fully live: enabled-looking controls whose presses
+		// reached `withEditor` and vanished. `aria-disabled` is the fallback the
+		// stylesheet turns into "no child is a hit target", so the press lands on
+		// the bar instead of on a control (or the page behind it).
+		const deps = makeDeps();
+		deps.ready = false;
+		const instance = mountToolbar(deps);
+		const bar = document.querySelector('.ed-tb')! as HTMLDivElement;
+		// The PROPERTY, not the attribute: Svelte 5 sets `inert` through the IDL
+		// property and jsdom does not reflect that back to an attribute (browsers
+		// do, which is what makes `closest('[inert]')` work in the tooltip gate).
+		expect(bar.inert).toBe(true);
+		expect(bar.getAttribute('aria-disabled')).toBe('true');
+		unmount(instance);
+
+		// …and neither survives the mount.
+		const ready = mountToolbar(makeDeps());
+		const live = document.querySelector('.ed-tb')! as HTMLDivElement;
+		expect(live.inert).toBe(false);
+		expect(live.hasAttribute('aria-disabled')).toBe(false);
+		unmount(ready);
+	});
+
 	it('keeps the label/aria pair consistent before the platform is known', () => {
 		// `markPlatformReady` is what Editor.svelte's onMount calls. Before it
 		// runs, labels are platform-neutral so SSR/first paint cannot mismatch

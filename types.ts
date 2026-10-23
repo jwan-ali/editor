@@ -76,7 +76,18 @@ export type HostProps = {
 	/** Override image upload (receives uploadUrl via closure if you need it).
 	 * Receives the upload-session signal so the built-in fetch aborts on
 	 * teardown; custom hosts may ignore it (their late result is still
-	 * dropped silently). */
+	 * dropped silently).
+	 *
+	 * **The returned promise must SETTLE, including after an abort.** Every
+	 * built-in wait in this module has a deadline (`UPLOAD_FETCH_TIMEOUT_MS`,
+	 * `PICKER_CEILING_MS`); a host's promise cannot get one without inventing a
+	 * deadline for work the editor does not own. So a callback that never
+	 * settles holds the per-editor upload lease and the status row for the life
+	 * of the editor, and every later upload is refused with
+	 * `UPLOAD_IN_FLIGHT_MESSAGE`. Honour the signal, settle with
+	 * `{ ok: false }` (or reject — a rejection is reported as a failure), and
+	 * settle on teardown even if the request outlives it.
+	 * See docs/details/editor-upload.md §"The host transport". */
 	uploadImage?: (
 		file: File,
 		signal?: AbortSignal,

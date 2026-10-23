@@ -21,7 +21,12 @@
 	 * `tbl-bubble` modifier), so `ContextBubble.test.ts`, `TableHandles.test.ts`
 	 * and `media-queries.test.ts` all keep reading the same DOM.
 	 */
-	import { handleBubbleKeys, CONTENTEDITABLE_SELECTOR, TEXT_FIELD_SELECTOR } from '../roving';
+	import {
+		handleBubbleKeys,
+		CONTENTEDITABLE_SELECTOR,
+		TEXT_FIELD_SELECTOR,
+		type BubbleKeysOptions
+	} from '../roving';
 
 	let {
 		/** The element, for the callers that read geometry off it. */
@@ -96,20 +101,17 @@
 		onfocus?: () => void;
 		onfocusout?: (e: FocusEvent) => void;
 		/**
-		 * `handleBubbleKeys`' options, read off the FUNCTION rather than re-spelled.
+		 * `handleBubbleKeys`' options, and the NAMED type rather than a
+		 * re-spelling of it.
 		 *
 		 * A hand-copied structural type for a shape `roving.ts` already declares
 		 * would leave the prop silently out of date with the value it is passed
 		 * straight to, and a caller's `{ container, close, focusDocument }` would
-		 * still typecheck.
-		 *
-		 * `roving.ts` deliberately does not export the named options interface (its
-		 * own comment records refusing it), so `Parameters<typeof …>[1]` is the route
-		 * that respects that decision rather than reopening it — index 1 because
-		 * the signature is `(event, opts)`, and reaching for `[0]` would type this
-		 * prop as a `KeyboardEvent` and fail at every call site rather than quietly.
+		 * still typecheck. `BubbleKeysOptions` is exported for exactly this: the
+		 * options are two things' vocabulary now (this prop and the derived
+		 * `arrows` below), not one function's private parameter list.
 		 */
-		keys: Parameters<typeof handleBubbleKeys>[1];
+		keys: BubbleKeysOptions;
 		children?: import('svelte').Snippet;
 	} = $props();
 
@@ -136,7 +138,7 @@
 	 * `undefined` orientation is the FORM surface (`role="dialog"`), where the row
 	 * wraps and the buttons genuinely stack, so all four arrows are its own.
 	 */
-	const roveArrows = $derived<Parameters<typeof handleBubbleKeys>[1]['arrows']>(
+	const roveArrows = $derived<BubbleKeysOptions['arrows']>(
 		orientation === undefined ? 'both' : 'horizontal'
 	);
 

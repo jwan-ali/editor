@@ -10,7 +10,7 @@
 // coalescer. See docs/details/editor-find-replace.md.
 
 import type { Editor } from '@tiptap/core';
-import { getViewport, rectMidY } from '../placement';
+import { chromeHeightPx, getViewport, rectMidY } from '../placement';
 import { isSameLiveEditor, liveEditor } from '../panel-focus';
 import { createRafCoalescer } from './raf-coalesce';
 
@@ -106,8 +106,9 @@ export function createFindScroller(opts: {
 				scrollContainerTo(containerEl, mid, behavior);
 				return;
 			}
-			// Centre the match in the area below the sticky chrome.
-			const headerH = Math.max(0, getHeaderHeight() || 0);
+			// Centre the match in the area below the sticky chrome (`chromeHeightPx`
+			// is the shared normalization — the panel's own offset uses the same).
+			const headerH = chromeHeightPx(getHeaderHeight());
 			const visibleH = Math.max(0, getViewport().height - headerH);
 			window.scrollTo({
 				top: Math.max(0, window.scrollY + mid - headerH - visibleH / 2),

@@ -992,6 +992,116 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
+	it('keeps the FOCUSED handle mounted when the pointer crosses into another row', async () => {
+		// The latch guarded clearing, not REPLACEMENT. `syncHandlesFromCaret` and
+		// `onPointerMove` wrote `handles = computeHandles(...)` directly, so a new
+		// set that dropped the focused handle's `{#each}` key unmounted the button
+		// the keyboard user was standing on — focus to `<body>`, and (because
+		// `blur` need not fire for a removed element) a latch stuck true forever,
+		// which made every later `clearHandles` a no-op.
+		const m = await mountHandles();
+		pointerMove(60, 30); // row 2, col 2
+		await Promise.resolve();
+		const row = handleButtons()[0]!;
+		expect(row.getAttribute('aria-label')).toBe('Row 2 actions');
+		row.focus();
+		row.dispatchEvent(new Event('focus', { bubbles: false }));
+		// The pointer crosses into row 1 while the caret stands on row 2's handle.
+		pointerMove(60, 10);
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(2);
+		expect(document.activeElement).toBe(row);
+		// Releasing the latch drops the band it had frozen instead of leaving it
+		// pinned over a row the pointer has left.
+		row.dispatchEvent(new Event('blur', { bubbles: false }));
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(0);
+		// …and the next move rebuilds it from current geometry, not the frozen set.
+		pointerMove(60, 10);
+		await Promise.resolve();
+		expect(handleButtons()[0]!.getAttribute('aria-label')).toBe('Row 1 actions');
+		await m.unmount();
+	});
+
+	it('ignores a scroll from a scroller that cannot move the table', async () => {
+		// `scroll` does not bubble but it DOES capture, so the window listener saw
+		// every scroller in the document — a panel, the `/` palette's list, the
+		// toolbar's own horizontal overflow — and tore the overlay down while the
+		// table had not moved. Only the page and the editor's own scroller count.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		handleButtons()[0]!.click();
+		await Promise.resolve();
+		expect(bubble()).not.toBeNull();
+		const panel = document.createElement('div');
+		panel.style.overflowY = 'auto';
+		document.body.append(panel);
+		panel.dispatchEvent(new Event('scroll'));
+		await Promise.resolve();
+		expect(bubble()).not.toBeNull();
+		expect(handleButtons()).toHaveLength(2);
+		// The page itself still closes it.
+		window.dispatchEvent(new Event('scroll'));
+		await Promise.resolve();
+		expect(bubble()).toBeNull();
+		await m.unmount();
+	});
+
+	it('closes when the editor’s own scroll container scrolls', async () => {
+		// The include side of the gate: a table scrolling under the overlay makes
+		// every fixed position in it stale, so that scroll has to close.
+		const table = makeTable(2, 3);
+		const scroller = document.createElement('div');
+		scroller.append(table);
+		document.body.append(scroller);
+		const cellRef: Mount['cellRef'] = { el: table };
+		const { editor } = makeEditor(cellRef);
+		const instance = mount(TableHandles, {
+			target: document.body,
+			props: {
+				editor: null,
+				getEditor: () => editor,
+				runAction: vi.fn(),
+				getContainerEl: () => scroller
+			}
+		});
+		const restore = withRects(
+			[table, ...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+			[
+				TABLE_RECT,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				CELL_RECT(0, 0),
+				CELL_RECT(50, 0),
+				CELL_RECT(100, 0),
+				CELL_RECT(0, 20),
+				CELL_RECT(50, 20),
+				CELL_RECT(100, 20)
+			]
+		);
+		try {
+			await Promise.resolve();
+			// Targeted at a cell, because the container gate rejects a window-target
+			// move (the same reason a real browser targets the element under the
+			// pointer).
+			pointerMoveAt(60, 30, table.rows[1]!.cells[1]!);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(2);
+			handleButtons()[0]!.click();
+			await Promise.resolve();
+			expect(bubble()).not.toBeNull();
+			scroller.dispatchEvent(new Event('scroll'));
+			await Promise.resolve();
+			expect(bubble()).toBeNull();
+			expect(handleButtons()).toHaveLength(0);
+		} finally {
+			await unmount(instance);
+			restore();
+			scroller.remove();
+		}
+	});
+
 	it('points the handle at its bubble with aria-controls, and unwires on close', async () => {
 		// `aria-expanded` says the handle owns a popup; `aria-controls` names it.
 		const m = await mountHandles();
@@ -1239,12 +1349,13 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		// Counted rather than pattern-matched per arm, because the count IS the
 		// claim: the direct calls that remain must all be inside `clearHandles`
 		// itself or inside `onHandleBlur` (which has just been told focus left, so
-		// the guard would refuse anyway).
+		// the guard would refuse anyway — and whose second arm exists for exactly
+		// that: it releases a band frozen under the latch).
 		//
 		// The DECLARATION matches the same pattern; excluding it keeps the number an
 		// assertion about the discipline rather than about the spelling.
 		const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
-		expect(direct.length, 'only the two intended call sites remain').toBe(2);
+		expect(direct.length, 'only the intended call sites remain').toBe(3);
 		expect(bodyOf('onHandleBlur')).toContain('dropHandles();');
 		const clear = bodyOf('clearHandles');
 		expect(clear).toContain('if (handleFocused) return;');

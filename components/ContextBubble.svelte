@@ -207,7 +207,7 @@
 	 */
 	const primaryRowCount = $derived(actions.length ? actions.length : -1);
 	/**
-	 * The merged row's action ids, as ONE string.
+	 * The merged row's actions as ONE string — ids AND labels, in a single pass.
 	 *
 	 * Read off `rowActions` rather than rebuilt from `actions` + `tableActions`: the
 	 * merged list already holds the registry lookups and the cross-section dedupe,
@@ -218,8 +218,17 @@
 	 * the `actions`-ids-plus-`tableActions`-ids spelling was a SECOND source for one
 	 * fact: a table action shadowed by a text action appeared twice in that string
 	 * and once here.
+	 *
+	 * The label rides along in the same pass because it answers the same question
+	 * — which actions, named how — and it is the half that catches a `menus` swap
+	 * keeping the ids identical (`contentKey`'s comment has the defect). Two
+	 * deriveds walking `rowActions` separately bought nothing: nothing else reads
+	 * either half. The separators are safe because the string is only compared,
+	 * never parsed, and an id cannot contain `:` or `|`.
 	 */
-	const rowActionIds = $derived(rowActions.map((entry) => entry.action.id).join(','));
+	const rowActionKey = $derived(
+		rowActions.map((entry) => `${entry.action.id}:${entry.action.label}`).join('|')
+	);
 	// The link PREVIEW card: a link target whose edit form is not open. It was a
 	// template `{@const}` only, which meant `bubbleKeys` (script scope) could
 	// not ask which surface it was on — and the card needs a different roving
@@ -361,16 +370,8 @@
 	// swap. The ResizeObserver covers it wherever one exists; where
 	// `ResizeObserver` is undefined the effect returns early and a label-only
 	// swap left the width stale — the case the label half of this key closes.
-	const rowActionLabels = $derived(rowActions.map((entry) => entry.action.label).join('|'));
 	const contentKey = $derived(
-		[
-			isLink,
-			isImage,
-			bubble.contextLinkOpen,
-			bubble.contextImageAltOpen,
-			rowActionIds,
-			rowActionLabels
-		].join('|')
+		[isLink, isImage, bubble.contextLinkOpen, bubble.contextImageAltOpen, rowActionKey].join('|')
 	);
 	$effect(() => {
 		void contentKey;

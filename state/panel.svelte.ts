@@ -9,6 +9,7 @@ import { isDetached, observeSize } from '../menu-dom';
 import { handleMenuKeys, isTypingTarget, ROVE_BUTTON_SELECTOR } from '../roving';
 import {
 	attachBelowOrFlipAbove,
+	chromeHeightPx,
 	clampLeft,
 	getViewport,
 	PANEL_GAP_PX,
@@ -145,8 +146,10 @@ export function createPanelState(opts: {
 	// option is a union, since `headerHeight` is a host prop and a number
 	// captured here would freeze it.
 	const headerHeight = typeof opts.headerHeight === 'function' ? opts.headerHeight : null;
+	// `chromeHeightPx` owns the normalization, so this and the find scroller's
+	// window fallback cannot clamp a host's NaN/negative height differently.
 	const headerH = () =>
-		(headerHeight ? headerHeight() : (opts.headerHeight as number | undefined)) ?? 0;
+		chromeHeightPx(headerHeight ? headerHeight() : (opts.headerHeight as number | undefined));
 	let openMenu = $state<MenuId | null>(null);
 	let openTriggerEl = $state<HTMLElement | null>(null);
 	let openPanelEl = $state<HTMLDivElement | null>(null);

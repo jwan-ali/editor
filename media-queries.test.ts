@@ -30,7 +30,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { stripMediaBlocks } from './testing/fence-blank';
+import { blankSourceComments, moduleSources, stripMediaBlocks } from './testing/fence-blank';
 
 const EDITOR_DIR = resolve(process.cwd(), 'src/lib/editor');
 const CHROME = readFileSync(`${EDITOR_DIR}/editor-chrome.css`, 'utf8');
@@ -1291,6 +1291,46 @@ describe('a size literal that restates a token', () => {
 	// The fence is a LITERAL-vs-TOKEN test rather than an equality check, because
 	// the coarse arm's larger value has no token and must not be forced into one.
 	const prose = STYLESHEETS['editor-prose.css'].replace(/\/\*[\s\S]*?\*\//g, '');
+
+	it('no stylesheet defines a module class the source never names', () => {
+		// The INVERSE of `a11y.test.ts`'s class fence, which goes markup → sheet.
+		// This direction catches the silent half: a rule whose element was
+		// renamed, or whose last consumer was deleted, keeps matching nothing and
+		// still reads as coverage — and it is the reason a `:global` or an
+		// `!important` inside it looks deliberate.
+		//
+		// Scoped to the module's own prefixes. Library and host names
+		// (`.ProseMirror`, `.tiptap`, `.is-on`, `.is-below`) belong to the
+		// frameworks and to the modifiers the module spells structurally, not to
+		// a component that might be deleted.
+		//
+		// Comments are blanked on BOTH sides: a comment naming a class is not a
+		// definition and not a use, and the CSS side is where a retired name is
+		// most likely to survive.
+		const PREFIX = /^(ed|tbl|sc|code)-[a-z0-9]/;
+		const defined = new Set<string>();
+		for (const css of Object.values(STYLESHEETS)) {
+			for (const match of blankSourceComments(css).matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) {
+				const name = match[1]!;
+				// A trailing dash is a prefix inside a selector assembled at runtime,
+				// not a class a component can be deleted from.
+				if (name.endsWith('-')) continue;
+				if (PREFIX.test(name)) defined.add(name);
+			}
+		}
+		// Non-vacuity: a broken reader that collected nothing would report no
+		// orphans and pass.
+		expect(defined.size, 'the reader found the module classes').toBeGreaterThan(50);
+
+		const source = moduleSources(['svelte', 'ts'], { includeServer: false })
+			.map(({ source }) => blankSourceComments(source))
+			.join('\n');
+		const orphans = [...defined].filter((name) => {
+			const bounded = new RegExp(`(^|[^\\w-])${name.replace(/[-]/g, '\\-')}([^\\w-]|$)`);
+			return !bounded.test(source);
+		});
+		expect(orphans, 'every class a stylesheet defines is named by the module').toEqual([]);
+	});
 
 	it('the code-language row reads --ed-target rather than restating it', () => {
 		const tokenValue = /--ed-target:\s*([0-9.]+rem)/.exec(

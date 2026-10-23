@@ -167,7 +167,20 @@
 	const proxyPressed = $derived(expanded === undefined ? pressed : undefined);
 </script>
 
-<TipWrap tip={tipText} {kbd} {disabled} {label} pressed={proxyPressed} {busy} {onkeydown}>
+<!-- `reason` goes in TWICE on purpose: as the tip (what a sighted user sees on
+     hover) and as the proxy's `aria-description` (what AT hears immediately,
+     because the tip's `aria-describedby` only exists while the tooltip shows).
+     `TipWrap` drops it when it would restate the name. -->
+<TipWrap
+	tip={tipText}
+	{kbd}
+	{disabled}
+	{label}
+	description={reason ?? undefined}
+	pressed={proxyPressed}
+	{busy}
+	{onkeydown}
+>
 	<button
 		type="button"
 		class={className}

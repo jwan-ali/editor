@@ -9,6 +9,7 @@ import {
 	anchorVisibleInContainer,
 	attachBelowOrFlipAbove,
 	bubbleFlipFor,
+	chromeHeightPx,
 	clampCenter,
 	clampLeft,
 	flipAboveBelow,
@@ -24,6 +25,21 @@ import {
 	TOOLTIP_DELAY_MS,
 	VIEWPORT_MARGIN_PX
 } from './placement';
+
+describe('chromeHeightPx', () => {
+	// One normalization for the panel's sticky offset, the readonly find clamp
+	// and the shell's `--ed-header-h`: three surfaces that each spelled it, and
+	// one of them (`?? 0`) let a NaN/negative host height through.
+	it('passes a real height through and drops everything unusable', () => {
+		expect(chromeHeightPx(112)).toBe(112);
+		expect(chromeHeightPx(0)).toBe(0);
+		expect(chromeHeightPx(-40)).toBe(0);
+		expect(chromeHeightPx(NaN)).toBe(0);
+		expect(chromeHeightPx(Infinity)).toBe(0);
+		expect(chromeHeightPx(null)).toBe(0);
+		expect(chromeHeightPx(undefined)).toBe(0);
+	});
+});
 
 describe('clampLeft', () => {
 	it('keeps an on-viewport left untouched', () => {
