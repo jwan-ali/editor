@@ -901,6 +901,141 @@ export function createContextMenuState(opts: {
 		refreshContextMenu();
 	}
 
+	/** `hook: 'editImage'` — open the image bubble's alt-text form.
+	 *
+	 * Its own function because it owns a selection move, a state seed and its own
+	 * focus continuation, none of which the registry dispatch beside it knows
+	 * about.
+	 */
+	function runEditImageHook(editor: Editor, menu: ContextMenuTarget): boolean {
+		if (opts.getReadonly() || menu.type !== 'image' || !selectImageElement(editor, menu.el))
+			return false;
+		let alt: string;
+		try {
+			const attrs = editor.getAttributes('image');
+			alt = typeof attrs.alt === 'string' ? attrs.alt : '';
+		} catch {
+			// Editor torn down between the liveness check and the read: there
+			// is no image to retitle, so the action declines rather than
+			// opening an alt form seeded from nothing.
+			return false;
+		}
+		contextImageAlt = alt;
+		contextImageAltOpen = true;
+		// `tick()` rejects when any $effect throws, so the trailing catch
+		// keeps a torn-down tick off the unhandled-rejection path — every
+		// sibling async continuation in this file does the same.
+		fireAndForget(
+			tick().then(() => {
+				if (contextImageAltOpen) contextImageAltInput?.focus();
+			})
+		);
+		return true;
+	}
+
+	/**
+	 * `hook: 'bubbleLink' | 'editLink'` — open the shared link form, for the
+	 * selection (`bubbleLink`) or for the anchor (`editLink`).
+	 *
+	 * The `editLink` branch is this file's most delicate async path: it parks the
+	 * caret, opens the form, then re-seeds from the mark only while the bubble and
+	 * the editor behind it are still the same two objects. It reads as its own
+	 * procedure; it is not registry dispatch.
+	 */
+	function runLinkHook(
+		editor: Editor,
+		menu: ContextMenuTarget,
+		hook: 'bubbleLink' | 'editLink'
+	): boolean {
+		// Opening the link form is an edit operation — never in view mode.
+		if (opts.getReadonly()) return false;
+		if (hook === 'editLink') {
+			// Caret first, form second: the form seeds from the selection,
+			// so moving before opening is what makes the seed post-move
+			// correct. Opening first means re-seeding after the move instead.
+			try {
+				const pos = editor.view.posAtDOM(menu.el, 0);
+				if (typeof pos !== 'number' || focusedChain(editor).setTextSelection(pos).run() === false)
+					return false;
+			} catch {
+				// `posAtDOM` throws on a detached DOM, and the chain throws on a
+				// destroyed editor — both mean the caret could not be parked on
+				// the anchor, so the link form must not open (it would seed from
+				// a selection that is not where the link is).
+				return false;
+			}
+			hover.clearTimers();
+			// Flag-first open is handled inside openLinkForm; re-seed the
+			// anchor's href/text when the form holds no draft. Guarded:
+			// the form may have closed during the tick (Escape), and the
+			// reseed must not pollute the next open.
+			const seed = menu.href ?? '';
+			const anchorEl = menu.el;
+			// Fire-and-forget by design (the form focuses after its tick);
+			// `fireAndForget` keeps a torn-down tick from rejecting into an
+			// unhandled rejection — the guards inside still bail.
+			//
+			// `opened`, not a ticket read back out of `linkFormEpoch`: the
+			// supersede check lives inside `openLinkForm`, next to the
+			// increment that took the ticket, because the two early returns
+			// above it mean "whatever the counter holds after the call" is
+			// not reliably this open's. See its docstring.
+			fireAndForget(
+				link.openLinkForm(seed, 'accumulate').then((opened) => {
+					// False covers declined (readonly/teardown), superseded by a
+					// later open, and closed across the tick — all three mean
+					// "this open must not seed anything".
+					if (!opened) return;
+					if (!link.contextLinkOpen) return;
+					// The bubble must still be open AND still be the one
+					// this form belongs to. A null `contextMenu` is a
+					// FAILURE, not a pass: the bubble closed and the
+					// panel-slot toolbar form took the slot over, and the
+					// remaining guards (`contextLinkOpen`,
+					// `isSameLiveEditor`) are both true for that surface —
+					// so a closed bubble's anchor text would be written
+					// into the live toolbar form.
+					// `sameContextTarget`, so the "still the one this form
+					// belongs to" test cannot drift from `setMenu`'s
+					// `replacesTarget` (the same rule, opposite polarity).
+					if (!sameContextTarget(contextMenu, { type: 'link', el: anchorEl })) return;
+					// …and when the editor behind this form was replaced
+					// (the load-failure Retry builds a new instance). Reading
+					// `getAttributes` off the old one would write the detached
+					// document's href into the live form. This is the same
+					// identity + destroyed pair `panel-focus.ts` checks.
+					if (!isSameLiveEditor(opts.getEditor, editor)) return;
+					// The MARK reader. Read first, write second, so a throw from
+					// `getAttributes` (editor torn down mid-open) cannot leave the
+					// form half-seeded with a URL but no display text. The write is
+					// CONDITIONAL — a non-empty mark only — which is this site's own
+					// policy and not the one `openLinkForm` uses; see `markHref`.
+					const href = link.markHref(editor);
+					if (href) {
+						link.setMirrorHref(href);
+						if (!link.contextLinkUrl) link.contextLinkUrl = href;
+					}
+					const anchorText = menu.el.textContent ?? '';
+					if (anchorText && !link.contextLinkText) link.contextLinkText = anchorText;
+				})
+			);
+			return true;
+		}
+		// bubbleLink: fresh form for the selection under the bubble.
+		// Fire-and-forget, same contract as the `editLink` branch above: the
+		// form focuses after its own `tick`, and a rejection can only be a
+		// torn-down tick or a throw from the seeding reads — which
+		// `openLinkForm`'s internal guards already absorb. The form is open
+		// either way, so there is nothing for the user to be told.
+		fireAndForget(link.openLinkForm('', 'replace'));
+		return true;
+	}
+
+	/**
+	 * The bubble's dispatch: the declarative HOOKS first (each now its own
+	 * function above), then the registry / `action.run` path and its one
+	 * `settleActionResult` ladder.
+	 */
 	function runMenuAction(
 		action: ContextMenuAction,
 		actionType?: 'text' | 'link' | 'image' | 'table'
@@ -909,115 +1044,9 @@ export function createContextMenuState(opts: {
 		const editor = liveEditor(opts.getEditor());
 		if (!menu || !editor) return false;
 		const targetType = actionType ?? menu.type;
-		if (action.hook === 'editImage') {
-			if (opts.getReadonly() || menu.type !== 'image' || !selectImageElement(editor, menu.el))
-				return false;
-			let alt: string;
-			try {
-				const attrs = editor.getAttributes('image');
-				alt = typeof attrs.alt === 'string' ? attrs.alt : '';
-			} catch {
-				// Editor torn down between the liveness check and the read: there
-				// is no image to retitle, so the action declines rather than
-				// opening an alt form seeded from nothing.
-				return false;
-			}
-			contextImageAlt = alt;
-			contextImageAltOpen = true;
-			// `tick()` rejects when any $effect throws, so the trailing catch
-			// keeps a torn-down tick off the unhandled-rejection path — every
-			// sibling async continuation in this file does the same.
-			fireAndForget(
-				tick().then(() => {
-					if (contextImageAltOpen) contextImageAltInput?.focus();
-				})
-			);
-			return true;
-		}
-		if (action.hook === 'bubbleLink' || action.hook === 'editLink') {
-			// Opening the link form is an edit operation — never in view mode.
-			if (opts.getReadonly()) return false;
-			if (action.hook === 'editLink') {
-				// Caret first, form second: the form seeds from the selection,
-				// so moving before opening is what makes the seed post-move
-				// correct. Opening first means re-seeding after the move instead.
-				try {
-					const pos = editor.view.posAtDOM(menu.el, 0);
-					if (typeof pos !== 'number' || focusedChain(editor).setTextSelection(pos).run() === false)
-						return false;
-				} catch {
-					// `posAtDOM` throws on a detached DOM, and the chain throws on a
-					// destroyed editor — both mean the caret could not be parked on
-					// the anchor, so the link form must not open (it would seed from
-					// a selection that is not where the link is).
-					return false;
-				}
-				hover.clearTimers();
-				// Flag-first open is handled inside openLinkForm; re-seed the
-				// anchor's href/text when the form holds no draft. Guarded:
-				// the form may have closed during the tick (Escape), and the
-				// reseed must not pollute the next open.
-				const seed = menu.href ?? '';
-				const anchorEl = menu.el;
-				// Fire-and-forget by design (the form focuses after its tick);
-				// `fireAndForget` keeps a torn-down tick from rejecting into an
-				// unhandled rejection — the guards inside still bail.
-				//
-				// `opened`, not a ticket read back out of `linkFormEpoch`: the
-				// supersede check lives inside `openLinkForm`, next to the
-				// increment that took the ticket, because the two early returns
-				// above it mean "whatever the counter holds after the call" is
-				// not reliably this open's. See its docstring.
-				fireAndForget(
-					link.openLinkForm(seed, 'accumulate').then((opened) => {
-						// False covers declined (readonly/teardown), superseded by a
-						// later open, and closed across the tick — all three mean
-						// "this open must not seed anything".
-						if (!opened) return;
-						if (!link.contextLinkOpen) return;
-						// The bubble must still be open AND still be the one
-						// this form belongs to. A null `contextMenu` is a
-						// FAILURE, not a pass: the bubble closed and the
-						// panel-slot toolbar form took the slot over, and the
-						// remaining guards (`contextLinkOpen`,
-						// `isSameLiveEditor`) are both true for that surface —
-						// so a closed bubble's anchor text would be written
-						// into the live toolbar form.
-						// `sameContextTarget`, so the "still the one this form
-						// belongs to" test cannot drift from `setMenu`'s
-						// `replacesTarget` (the same rule, opposite polarity).
-						if (!sameContextTarget(contextMenu, { type: 'link', el: anchorEl })) return;
-						// …and when the editor behind this form was replaced
-						// (the load-failure Retry builds a new instance). Reading
-						// `getAttributes` off the old one would write the detached
-						// document's href into the live form. This is the same
-						// identity + destroyed pair `panel-focus.ts` checks.
-						if (!isSameLiveEditor(opts.getEditor, editor)) return;
-						// The MARK reader. Read first, write second, so a throw from
-						// `getAttributes` (editor torn down mid-open) cannot leave the
-						// form half-seeded with a URL but no display text. The write is
-						// CONDITIONAL — a non-empty mark only — which is this site's own
-						// policy and not the one `openLinkForm` uses; see `markHref`.
-						const href = link.markHref(editor);
-						if (href) {
-							link.setMirrorHref(href);
-							if (!link.contextLinkUrl) link.contextLinkUrl = href;
-						}
-						const anchorText = menu.el.textContent ?? '';
-						if (anchorText && !link.contextLinkText) link.contextLinkText = anchorText;
-					})
-				);
-				return true;
-			}
-			// bubbleLink: fresh form for the selection under the bubble.
-			// Fire-and-forget, same contract as the `editLink` branch above: the
-			// form focuses after its own `tick`, and a rejection can only be a
-			// torn-down tick or a throw from the seeding reads — which
-			// `openLinkForm`'s internal guards already absorb. The form is open
-			// either way, so there is nothing for the user to be told.
-			fireAndForget(link.openLinkForm('', 'replace'));
-			return true;
-		}
+		if (action.hook === 'editImage') return runEditImageHook(editor, menu);
+		if (action.hook === 'bubbleLink' || action.hook === 'editLink')
+			return runLinkHook(editor, menu, action.hook);
 		// `isCopyAction`, not a local `=== 'copy' || === 'copyText'`: this
 		// `keepOpen` and `ContextBubble`'s flash predicate are two halves of ONE
 		// rule, and when they disagree the bubble closes with no Check icon

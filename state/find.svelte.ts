@@ -14,28 +14,17 @@ import { fireAndForget } from './defer';
 import { createLatch, createTimeout, reportDegradation } from './defer';
 import type { MenuId, PanelState } from './panel.svelte';
 
-/** Commands added by @tiptap/extension-find-and-replace (declared in its d.ts). */
-type FindCommands = {
-	setSearchTerm: (term: string) => void;
-	setReplaceTerm: (term: string) => void;
-	setCaseSensitive: (v: boolean) => void;
-	setWholeWord: (v: boolean) => void;
-	setUseRegex: (v: boolean) => void;
-	goToNextResult: () => void;
-	goToPreviousResult: () => void;
-	replace: () => void;
-	replaceAll: () => void;
-	clearSearch: () => void;
-};
-
-/** Storage shape of the same extension (`editor.storage.findAndReplace`). */
-type FindStorage = {
-	currentIndex?: number | null;
-	results: Array<{ from: number; to: number }>;
-	caseSensitive: boolean;
-	wholeWord: boolean;
-	useRegex: boolean;
-};
+// The extension's commands and storage are typed BY THE PACKAGE: its `.d.ts`
+// declares `FindAndReplaceStorage` and augments `@tiptap/core`'s `Storage` and
+// `Commands` interfaces, which `extensions.ts` pulls into the program with its
+// dynamic import. So neither shape is re-declared here — a hand-copied
+// definition of someone else's type keeps type-checking after the dependency
+// renames a field, and the only symptom is a counter reading `-1`/`0`.
+//
+// Both are read off the `Editor` TYPE this file already imports, so nothing here
+// adds a `@tiptap/*` value import and the eager-graph fence is untouched.
+type FindCommands = Editor['commands'];
+type FindStorage = Editor['storage']['findAndReplace'];
 
 /** Keystroke debounce for the find input: the extension searches
  * synchronously (`searchDebounceMs: 0`), so without this every keystroke in
@@ -140,7 +129,7 @@ export function createFindState(opts: {
 	 * re-open after `instance.teardown()` walks straight into it. */
 	function findCommands(): FindCommands | null {
 		const editor = liveEditor(getEditor());
-		return editor ? (editor.commands as unknown as FindCommands) : null;
+		return editor ? editor.commands : null;
 	}
 
 	/** The extension's storage, typed. Returns null when no editor yet — or
@@ -155,10 +144,7 @@ export function createFindState(opts: {
 	function findStorage(): FindStorage | null {
 		const editor = liveEditor(getEditor());
 		if (!editor) return null;
-		return (
-			((editor.storage as unknown as Record<string, unknown>).findAndReplace as
-				FindStorage | undefined) ?? null
-		);
+		return editor.storage.findAndReplace ?? null;
 	}
 
 	/** Publish the extension's storage into the bar's mirrors.
@@ -987,12 +973,12 @@ export function createFindState(opts: {
 		/**
 		 * The replacement text, READ-ONLY: `setReplaceTerm` is the only write.
 		 *
-		 * A public setter beside the method gave one value two writers with
-		 * different effects — the setter changed the mirror and left the
-		 * extension's own copy stale, so a host that assigned here and then
-		 * pressed Replace replaced with the previous term. The component had
-		 * exactly the same pair (`bind:value` plus `oninput`) and hit exactly
-		 * that bug; see `TextField`'s `value` docstring.
+		 * Do not add a setter beside the method. Two writers with different
+		 * effects means the mirror can move while the extension's own copy stays
+		 * stale, and Replace then replaces with the PREVIOUS term. The same rule
+		 * binds the component side: the field is one-way, because `bind:value`
+		 * would write this value without going through the latch or the push into
+		 * the extension. See `TextField`'s `value` docstring.
 		 */
 		get findReplaceTerm() {
 			return findReplaceTerm;

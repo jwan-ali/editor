@@ -33,16 +33,14 @@
 		 * pre-mount `aria-label` fallback, which is why the fallback cannot drift
 		 * from the label: there is nothing to keep in step. */
 		label,
-		/** The field's text. ONE-WAY on purpose: the caller owns the value and
-		 * `oninput` is the ONLY channel that reports an edit.
+		/** The field's text. ONE-WAY: the caller owns the value and `oninput` is the
+		 * ONLY channel that reports an edit.
 		 *
-		 * It was `$bindable`, which gave every caller two writers for one value:
-		 * `bind:value` wrote the prop directly while `oninput` ran as well. The
-		 * two writes happen to carry the same string today, so the difference is
-		 * invisible — until a caller's handler does more than assign. The find
-		 * bar's replace field is exactly that caller: its handler goes through
-		 * `setReplaceTerm`, which is latch-guarded and pushes the term into the
-		 * extension, and a `bind:value` beside it bypassed both. */
+		 * Do not add `bind:value` to the input below. It writes this prop straight
+		 * from the DOM, so the field keeps a string the caller never accepted
+		 * whenever the caller's `oninput` does more than assign — the find bar's
+		 * replace field goes through `setReplaceTerm`, which is latch-guarded and
+		 * pushes the term into the extension, and a binding beside it bypasses both. */
 		value = '',
 		/** Bound element, for the focus targets (`apply`, cancel-on-abort). */
 		input = $bindable(null),
@@ -96,8 +94,8 @@
 <label class="ed-sr-only" for={id}>{label}</label>
 <input
 	bind:this={input}
-	bind:value
 	{id}
+	{value}
 	aria-label={preMountLabel}
 	{type}
 	{inputmode}

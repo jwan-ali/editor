@@ -147,6 +147,10 @@
 			? resolveMenuActionsMemo('table', false, menus)
 			: EMPTY;
 	});
+	// The three target kinds, each named ONCE: every surface question below is a
+	// combination of these, so a re-spelled `type === '…'` beside them is a second
+	// answer to the same question that can only drift.
+	const isText = $derived(bubble.contextMenu?.type === 'text');
 	const isLink = $derived(bubble.contextMenu?.type === 'link');
 	const isImage = $derived(bubble.contextMenu?.type === 'image');
 
@@ -236,15 +240,12 @@
 	 * considered a bubble live and `focusEdge(null, …)` was a silent no-op. The
 	 * store was live and the surface was not.
 	 *
-	 * The two halves read `bubble.contextMenu?.type` with an optional chain
-	 * rather than the narrowed `.type` an `{@const}` could use — the cost of
-	 * moving them out, paid for by the gate short-circuiting on
-	 * `bubble.contextMenu` anyway, so both are `false` with no menu.
+	 * Built from `isText`/`isLink` rather than re-testing `type`: there is one
+	 * spelling of "is this target a link", and `showCard` below reads the same
+	 * derived, so the form gate and the card gate cannot disagree about the
+	 * target they are looking at.
 	 */
-	const showFormActive = $derived(
-		(bubble.contextMenu?.type === 'text' || bubble.contextMenu?.type === 'link') &&
-			bubble.contextLinkOpen
-	);
+	const showFormActive = $derived((isText || isLink) && bubble.contextLinkOpen);
 	const imageFormActive = $derived(isImage && bubble.contextImageAltOpen);
 	/**
 	 * WHICH surface, and its name — ONE decision.
@@ -547,13 +548,11 @@
 	// `deferDocumentRefocus` reclaim on the value this writes, so a divergence
 	// strands the caret on `<body>` or steals it back.
 	//
-	// Destructure to NAMED locals rather than calling inline, because
-	// `bubbleFocusIn` RETURNS A NEW FUNCTION per call: the inline form gave
-	// `BubbleShell`'s `onfocus` prop a fresh identity on every render — including
-	// the caret-driven re-renders this bubble does while open — so Svelte rewrapped
-	// the DOM listener each time. `PanelShell.svelte` states the same rule for its
-	// own bindings ("an inline closure is a new identity on every render … is
-	// exactly the churn the shell's DOM bindings are written to avoid").
+	// Destructure to NAMED locals rather than calling the pair inline at the two
+	// props: the names say which half is `onfocus` and which is `onfocusout`, and
+	// a swap between two `on…` props compiles. Not for handler identity — Svelte
+	// attaches each handler once per element and calls the current function at
+	// dispatch, so a fresh closure per render would not re-wrap anything.
 	//
 	// The getter reads the STORE field where `TableHandles` holds a local
 	// `$state`; see the seam's docstring for why it takes a getter at all.

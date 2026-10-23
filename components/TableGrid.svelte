@@ -93,13 +93,14 @@
 	 *
 	 * `mouseenter` is **not** in Svelte 5's `DELEGATED_EVENTS` (it is excluded
 	 * alongside `mouseleave`), so it is a real listener rather than a delegated
-	 * one — which is why the handler is HOISTED: an inline arrow per cell would
-	 * re-run the attribute effect for all 100 cells on every pointer move, on a
-	 * path this file's own header acknowledges is 60–120 Hz.
+	 * one.
 	 *
-	 * (Svelte re-attaches the listener only when the HANDLER IDENTITY changes,
-	 * so an inline arrow would cost effect re-runs rather than 100 re-binds —
-	 * the effect re-run is the part that matters at this rate.)
+	 * Hoisting is for the READER, not for the render: Svelte attaches a handler
+	 * once, when the cell is created, and calls the current function at dispatch
+	 * (`$.event`/`$.delegated` sit outside any render effect), so an inline arrow
+	 * per cell would not have re-bound or re-run anything on a pointer move. What
+	 * made these three worth naming is their docstrings and the shared
+	 * `data-row`/`data-col` read in `cellCoords`.
 	 *
 	 * The cell's coordinates are already on the element as `data-row`/`data-col`
 	 * for the CSS grid's own hit-testing, so reading them back is not a new

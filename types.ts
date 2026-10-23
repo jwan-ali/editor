@@ -97,7 +97,12 @@ export type HostProps = {
 	/** App chrome height for the sticky toolbar offset + readonly find-bar clamp
 	 * (default 0 — the portable default). WebLARS passes the stacked sticky
 	 * sum: 56 (NavHeader h-14) + 56 (form bar h-14) = 112 on edit pages, 56 on
-	 * the view page (NavHeader only). Clamped to `max(0, finite)` at mount. */
+	 * the view page (NavHeader only).
+	 *
+	 * LIVE, not mount-only: `Editor.svelte` normalises it as a `$derived`
+	 * (`max(0, finite)`), and the shell and the find bar read that through a
+	 * getter at placement time — so a post-mount change re-offsets the toolbar
+	 * and re-clamps the bar on the next frame. */
 	headerHeight?: number;
 	/**
 	 * Cap for the edit-mode document scroller. `undefined` (default) keeps

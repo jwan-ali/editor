@@ -616,11 +616,11 @@
 	// `onfocus={bubbleFocusIn((v) => (bubbleFocused = v))}` that both comment
 	// sets name as the thing to avoid.
 	//
-	// Destructure to NAMED locals rather than spreading into the props, because
-	// both identities must survive a re-render: `bubbleFocusIn` RETURNS A NEW
-	// FUNCTION per call, so an inline call here gave `BubbleShell`'s `onfocus` a
-	// fresh identity every render and Svelte rewrapped the DOM listener each time.
-	// Same rule `PanelShell.svelte` states for its own bindings.
+	// Destructure to NAMED locals rather than spreading the call into the props:
+	// the names say which half goes to `onfocus` and which to `onfocusout`, and
+	// swapping two `on…` props compiles. Not for handler identity — Svelte
+	// attaches each handler once per element and calls the current function at
+	// dispatch, so a fresh closure per render would not re-wrap anything.
 	//
 	// Both `closeBubble` paths gate their `deferDocumentRefocus` reclaim on the
 	// value this writes.

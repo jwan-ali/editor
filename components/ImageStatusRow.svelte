@@ -51,6 +51,25 @@
 	const isSuccess = $derived(upload.imageStatusKind === 'success');
 </script>
 
+{#snippet statusButton({
+	label,
+	onclick,
+	tip
+}: {
+	label: string;
+	onclick: () => void;
+	tip?: string;
+})}
+	<!-- `tip` is ABSENT for the two labels that need no explanation: a tip that
+	     restates the accessible name is not a description. Dismiss is the one
+	     button with something to add, and it adds it here rather than in the
+	     NAME — WCAG 2.5.3 keeps the name the visible word, so voice control's
+	     "click Dismiss" matches in both states. -->
+	<button type="button" class="ed-btn ed-btn--xs ed-btn--outline" data-tip={tip} {onclick}>
+		{label}
+	</button>
+{/snippet}
+
 {#if upload.imageStatus}
 	{#key isSuccess}
 		<div
@@ -118,23 +137,16 @@
 				</span>
 			{/if}
 			{#if upload.canCancelUpload}
-				<button type="button" class="ed-btn ed-btn--xs ed-btn--outline" onclick={onCancel}>
-					Cancel
-				</button>
+				{@render statusButton({ label: 'Cancel', onclick: onCancel })}
 			{/if}
 			{#if upload.canRetryUpload}
-				<button type="button" class="ed-btn ed-btn--xs ed-btn--outline" onclick={onRetry}>
-					Retry
-				</button>
+				{@render statusButton({ label: 'Retry', onclick: onRetry })}
 			{/if}
-			<button
-				type="button"
-				class="ed-btn ed-btn--xs ed-btn--outline"
-				aria-label={isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'}
-				onclick={onDismiss}
-			>
-				Dismiss
-			</button>
+			{@render statusButton({
+				label: 'Dismiss',
+				onclick: onDismiss,
+				tip: isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'
+			})}
 		</div>
 	{/key}
 {/if}

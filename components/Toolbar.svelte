@@ -98,20 +98,22 @@
 	/**
 	 * The toolbar's ACTIONS, built ONCE per instance rather than per render.
 	 *
-	 * The toolbar re-renders on every caret tick, so a handler written in the
-	 * TEMPLATE allocated the inner arrow AND the closure `cmd` returns, for each
-	 * of the thirteen — twenty-six short-lived allocations per keystroke for a set
-	 * of handlers that never change.
+	 * They are hoisted for ONE reason: `cmd` welds three policies into one
+	 * expression (see docs/details/editor-accessibility.md), and thirteen inline
+	 * copies in the template are thirteen places to spell the triple differently.
+	 * `cmd` closes over `withEditor` and `focusedChain`, both stable for the
+	 * instance's life, so building them here costs nothing.
 	 *
-	 * They are hoisted because they CAN be: `cmd` closes over `withEditor` and
-	 * `focusedChain`, both of which are stable for the instance's life. The
-	 * toolbar's own rules say the same about the other identities in this file —
-	 * `PanelShell`'s "an inline closure is a new identity on every render" note
-	 * and `toolbarKeys` being "a named function rather than an inline arrow" —
-	 * and this was the one place the rule did not reach.
-	 *
-	 * `aria-keyshortcuts` and the visible `kbd` chip read the same `SHORTCUTS`
-	 * table, so the two are one fact — and one memo answers both.
+	 * This block used to claim a second reason — that a handler written in the
+	 * TEMPLATE cost "twenty-six allocations per keystroke". It does not: Svelte
+	 * compiles an event prop to a listener attached ONCE at element creation
+	 * whose body calls the current handler at dispatch, so a template arrow is
+	 * never rebuilt on a caret tick. The per-render allocation that does exist is
+	 * the `{@render}` argument object, a getter re-read once per field — so
+	 * tabulating the twenty-two call sites would save a few dozen nursery
+	 * objects per keystroke while costing the bar the shape where every control
+	 * is one readable line. Refused on that basis, per `docs/editor.md`'s rule
+	 * that a refused finding's accounting belongs in the docstring.
 	 */
 	const undoAction = cmd((c) => c.undo());
 	const redoAction = cmd((c) => c.redo());
@@ -213,12 +215,11 @@
 	 * Horizontal scroller: a keyboard-focused trigger can hide under overflow —
 	 * keep it in view without scrolling the page.
 	 *
-	 * A named function, not an inline arrow, for the reason `PanelShell.svelte`
-	 * states for its own bindings and `ContextBubble.svelte` states for
-	 * `bubbleFocusIn`: an inline closure is a NEW IDENTITY on every render, and
-	 * this bar re-renders on every caret tick — so Svelte rewrapped the DOM
-	 * listener each time, on the one element whose whole job is to own listeners.
-	 * `toolbarKeys` immediately above is hoisted for exactly this.
+	 * A named function because the body carries the reason for its selector, and
+	 * because `toolbarKeys` above is the same shape — NOT for listener churn:
+	 * Svelte attaches a handler once, when the element is created, and calls the
+	 * current function at dispatch time, so an inline arrow here would not have
+	 * been re-wrapped on each caret tick.
 	 */
 	function toolbarScrollFocusedIntoView(e: FocusEvent) {
 		// The imported selector, not a literal copy: a change to TipWrap's class

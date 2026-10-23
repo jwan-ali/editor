@@ -691,10 +691,12 @@ export function bubbleFocusIn(setFocused: (focused: boolean) => void): () => voi
  * comments name as the thing this replaced. A seam its callers duplicate is not
  * a seam; this is the composition.
  *
- * Returned as a stable pair so the two identities survive a re-render: both
- * bubbles bind them as `BubbleShell`'s `onfocus`/`onfocusout` props, and
- * `ContextBubble.svelte` documents at length why an inline closure there is a new
- * identity on every render and re-wraps the DOM listener each time.
+ * Returned as a PAIR from one call, so `getContainer` and `setFocused` are
+ * spelled once and both bubbles bind the pair as `BubbleShell`'s
+ * `onfocus`/`onfocusout` props without re-spelling either. Not a stability
+ * requirement: Svelte attaches a handler once per element and calls the current
+ * function at dispatch, so a fresh closure per render would not re-wrap the DOM
+ * listener — an earlier revision of these comments claimed it did.
  *
  * `getContainer` is a GETTER because the two callers hold different things —
  * `ContextBubble` reads the store field, `TableHandles` a local `$state` — and

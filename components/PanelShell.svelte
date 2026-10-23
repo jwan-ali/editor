@@ -109,12 +109,12 @@
 	/**
 	 * The shared panel keys, bound to THIS surface's axis.
 	 *
-	 * A named function rather than an inline arrow in the markup: an inline
-	 * closure is a new identity on every render, and this element's keydown
-	 * handler changing identity each time is exactly the churn the shell's DOM
-	 * bindings are written to avoid. It also keeps the axis out of the template,
-	 * where `panel.panelKeys(e, arrows)` reads as an expression rather than as
-	 * the prop contract it is.
+	 * A named function rather than an inline arrow in the markup: it keeps the
+	 * axis out of the template, where `panel.panelKeys(e, arrows)` reads as an
+	 * expression rather than as the prop contract it is, and gives the binding a
+	 * name the reasoning can point at. Not for listener churn — Svelte attaches a
+	 * handler once per element and calls the current function at dispatch, so an
+	 * inline arrow is not re-wrapped on a re-render.
 	 */
 	function panelKeys(e: KeyboardEvent) {
 		panel.panelKeys(e, arrows);
