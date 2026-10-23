@@ -1119,7 +1119,19 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	if (!readonly) {
 		// blur keeps the immediate read — it can fire without a transaction.
 		editor.on('transaction', find.syncFindState);
-		editor.on('blur', () => {
+		editor.on('blur', ({ event }) => {
+			// A focus move INSIDE the editable DOM is not the editor losing
+			// focus. The code block's scroll container is `tabindex="0"` so a
+			// keyboard user can scroll it, and Chrome focuses that <pre> on a
+			// press inside the block before returning focus to the editable
+			// root. Reading that intermediate blur as an outside press armed
+			// the selection block for the rest of the drag; the next
+			// `selectionUpdate` clears that reason, so the selection bubble
+			// opened mid-drag instead of on release. Only a focus target
+			// outside the editable DOM — or no target at all, which is how a
+			// blur to the page arrives — ends the session.
+			const next = asElement((event as FocusEvent).relatedTarget);
+			if (next && editor.view.dom.contains(next)) return;
 			// Opening a bubble palette is exempt: its trigger's press is
 			// preventDefault'd by the bubble, so focus should never leave.
 			if (

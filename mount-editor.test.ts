@@ -830,6 +830,37 @@ describe('wireEditorInstance', () => {
 		foreignWrap.remove();
 	});
 
+	it('ignores a blur whose focus moved inside the editable DOM', async () => {
+		// The code block's scroll container is `tabindex="0"`, and Chrome
+		// focuses it on a press inside the block before handing focus back to
+		// the editable root. That intermediate blur used to read as an outside
+		// press, arming `selectionBlock = 'outside'` — which the next
+		// `selectionUpdate` clears, so the selection bubble opened mid-drag.
+		const deps = makeDeps();
+		await trackedWireEditorInstance(deps);
+		const blur = editorStub.on.mock.calls.find(([type]) => type === 'blur')?.[1] as (p: {
+			event: FocusEvent;
+		}) => void;
+		const viewDom = editorStub.view.dom as HTMLElement;
+		const pre = document.createElement('pre');
+		pre.tabIndex = 0;
+		viewDom.appendChild(pre);
+		const bubble = deps.bubble as unknown as {
+			close: ReturnType<typeof vi.fn>;
+			blockSelectionMenu: ReturnType<typeof vi.fn>;
+		};
+
+		blur({ event: new FocusEvent('blur', { relatedTarget: pre }) });
+		expect(bubble.close).not.toHaveBeenCalled();
+		expect(bubble.blockSelectionMenu).not.toHaveBeenCalled();
+
+		// Focus leaving the editable DOM still ends the session; `null` is the
+		// shape a blur to the page has.
+		blur({ event: new FocusEvent('blur', { relatedTarget: null }) });
+		expect(bubble.close).toHaveBeenCalledTimes(1);
+		expect(bubble.blockSelectionMenu).toHaveBeenCalledWith('outside');
+	});
+
 	it('readonly skips the edit-only wiring (toolbar refresh, blur handler)', async () => {
 		const deps = makeDeps({ readonly: true });
 		await trackedWireEditorInstance(deps);
