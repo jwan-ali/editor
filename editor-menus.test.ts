@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { blankSourceComments } from './fence-blank';
+import { blankSourceComments } from './testing/fence-blank';
 import {
 	COPY_ACTION_IDS,
 	contextMenuRegistry,

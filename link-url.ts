@@ -4,7 +4,7 @@
 //
 // See docs/details/editor-urls-and-content.md.
 
-import { FILE_PROTOCOL, MAX_SHAPE_TEST_LENGTH, SAFE_PROTOCOLS } from './constants';
+import { FILE_PROTOCOL, SAFE_PROTOCOLS } from './constants';
 import { clickTransientAnchor } from './menu-dom';
 import type { Editor, JSONContent } from '@tiptap/core';
 
@@ -38,36 +38,54 @@ function isRelativeRef(view: string): boolean {
 const LOOPBACK_RE = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#].*)?$/i;
 
 // `user@host`, tested on the parser view. The local part may not contain `@` or
-// `/`, and the REPEATED host label may not contain `.` — that exclusion keeps
-// the group from having two ways to consume the same dot run, which is the
-// exponential shape this branch exists to avoid. The obvious spelling
-// `(\.[^\s/@/]+)*` lets the label class swallow the `.` its own leading
-// literal matches, so a run of k dots has ~2^k decompositions.
+// `/`; the host may not contain whitespace, `@` or `/`. A dot is NOT required,
+// which is the point: dotless hosts (`user@localhost`, `user@intranet`) are the
+// reason this branch exists — without it they fall through as relative paths.
 //
-// The FIRST host label, `[^\s@/]+` after the `@`, deliberately still admits
-// dots, and the branch is therefore QUADRATIC in the dot count, not linear:
-// with the first label greedy, `a@a.a.a.a` splits several ways. Measured on
-// `'a@a' + '.a'.repeat(n) + '/x'` (the `/x` tail forces the failure that makes
-// it explore every decomposition): 35ms at 3200 dots, 561ms at 12800, and
-// 14.0s at 64000. Excluding `.` from the first label too would make it linear
-// AND change the accept set (it would reject a bare `host`), so it is left
-// alone deliberately — the gate bounds the work instead, which is what the
-// sibling branch does and why the two agree.
+// **Linear, and the accept set is IDENTICAL to the pattern it replaced.**
+// It used to read `/^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/`. That trailing group
+// was inert: `[^\s@/]+` already admits `.`, so it could always swallow the
+// whole host and leave the group matching zero times. The group contributed no
+// acceptance — only BACKTRACKING, because every dot became an extra
+// decomposition of the same run. Dropping it is an identity on the accept set
+// (fenced exhaustively in `link-url.test.ts`) and leaves one character-class
+// run per side, so the test cannot backtrack at all.
 //
 // See docs/details/editor-urls-and-content.md.
-const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/;
+const MAILTO_SHAPE_RE = /^[^\s/@]+@[^\s@/]+$/;
 
-// The ceiling these two share is `MAX_SHAPE_TEST_LENGTH` in `./constants` —
-// it is there rather than here because `extensions.ts#mayHaveCodeBlock` bounds a
-// third superlinear shape test with it, and a ceiling written twice is two
-// ceilings that drift. The full argument is the constant's own.
-// The loopback branch stays ungated (it is linear and has no overlapping
-// character-class runs), so the loopback/`isSafeHref` parity holds at any length.
-
-// something-dot-something TLD-ish at the start, no spaces, with an optional
-// path/query/fragment tail. Hoisted beside the other shape patterns so all
-// three read as one block, and paired with the length gate at the call site.
-const BARE_DOMAIN_SHAPE_RE = /^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/;
+/**
+ * The bare-domain shape, tested on a PARSER VIEW: `something-dot-something`
+ * TLD-ish at the start, with an optional path/query/fragment tail.
+ *
+ * **Linear, and the accept set is IDENTICAL to the pattern it replaced.**
+ * The pattern was `/^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/`, which is quadratic in
+ * its raw form because `[^\s/]+` and `[^\s/]{2,}` overlap across the literal
+ * `.`: every dot is a split candidate and a failure re-explores each one. On a
+ * VIEW the overlap is harmless to reason about, because `parserView` strips the
+ * whole ignored class — a strict superset of `\s` — so no whitespace reaches
+ * here at all and the two classes both mean "no `/`". The pattern then accepts
+ * `S` iff some split point `j` satisfies:
+ *   - `S[0..j)` has no `/`, a dot at index >= 1 (a non-empty label before it),
+ *     and >= 2 characters after that dot;
+ *   - `S[j..]` is empty or starts with `/`, `?`, or `#` (the tail).
+ *
+ * The token therefore ends at the FIRST `/`; `?` and `#` are ordinary token
+ * characters, and the tail may begin at one too. That makes the no-split path
+ * (up to the first `/`, or the end) the most permissive one, so the test
+ * reduces to: a dot at index >= 1 with two characters between it and the token
+ * end. The witness is the FIRST such dot — if it is closer to the end than the
+ * floor, every later dot is closer still.
+ *
+ * `link-url.test.ts` fences this against the pattern over a whitespace-free
+ * corpus, which is every input this module can pass it.
+ */
+function isBareDomainShape(view: string): boolean {
+	const slash = view.indexOf('/');
+	const tokenEnd = slash === -1 ? view.length : slash;
+	const dot = view.indexOf('.', 1);
+	return dot !== -1 && dot <= tokenEnd - 3;
+}
 
 // File-ish suffixes that share the bare-domain shape (`notes.md` vs
 // `example.com`). Matched only when the value carries no path/query/fragment
@@ -211,14 +229,15 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// keeps the interior spaces the view drops. See `storedValue`.
 	const stored = storedValue(value);
 	if (ALLOWED_URL_RE.test(view)) return stored;
-	if (isRelativeRef(view)) return stored; // Dotless hosts (`user@localhost`, `user@intranet`) count too — without
+	if (isRelativeRef(view)) return stored;
+	// Dotless hosts (`user@localhost`, `user@intranet`) count too — without
 	// this they fall through as relative paths and resolve to a 404. The regex
 	// requires the literal `@` itself, so no second `includes('@')` guard is
 	// needed. Tested against the parser view, like every other prefix branch:
 	// `\s` does not match the C0 range below `\x0e` or DEL, so the raw value
 	// would carry a `\x00` through into the stored href and into a `mailto:`
 	// the browser reads as a different local part.
-	if (view.length <= MAX_SHAPE_TEST_LENGTH && MAILTO_SHAPE_RE.test(view)) return `mailto:${stored}`;
+	if (MAILTO_SHAPE_RE.test(view)) return `mailto:${stored}`;
 	// Dev-server/loopback shapes without a scheme (`localhost:3000/x`,
 	// `127.0.0.1:4000`, `[::1]:4000`): the bare-domain branch below needs a
 	// dot, so without this they stay scheme-less and resolve as relative
@@ -233,12 +252,16 @@ export function normalizeUrl(raw: string | null | undefined): string {
 	// fails `isSafeHref` — it is indistinguishable from an executable scheme, so
 	// the safe default is reject. Loopback is the deliberate exception.
 	//
-	// Length-bounded: this pattern backtracks quadratically.
+	// Linear since `isBareDomainShape` replaced the quadratic pattern, so this
+	// branch is no longer length-gated — a long destination is scanned once,
+	// not skipped. The gate's aggregate argument (a 10 MB import is thousands
+	// of destinations) is why that mattered; see
+	// docs/details/editor-urls-and-content.md.
 	//
 	// Only the DECISION runs on the view; the STORED value is returned, because
 	// the view has every space removed and would rename the file. See
 	// docs/details/editor-urls-and-content.md §Which view a branch TESTS with.
-	if (view.length <= MAX_SHAPE_TEST_LENGTH && BARE_DOMAIN_SHAPE_RE.test(view)) {
+	if (isBareDomainShape(view)) {
 		const bare = /^([^\s/?#]+)$/.exec(view);
 		if (bare) {
 			const suffix = view.slice(view.lastIndexOf('.') + 1).toLowerCase();

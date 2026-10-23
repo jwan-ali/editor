@@ -375,6 +375,28 @@
 		forced-color-adjust: none;
 		color: Mark;
 	}
+	/* The TEXT-level companions to the destructive controls above. Each of these
+	   pairs differs from the ordinary text beside it ONLY by `color`, and `color`
+	   is forced to `CanvasText` under HCM — so an upload failure read as the
+	   success confirmation, a rejected link protocol read as a hint, and the find
+	   bar's "no results" count read as an ordinary count.
+
+	   `Mark` on the failure/attention side ONLY. Painting both halves would
+	   collapse the pair again, which is the mistake this rule exists to avoid:
+	   the success row, the hint and the ordinary count stay on forced
+	   `CanvasText` — which is what they mean — while the error, the miss and
+	   the failed upload become the system's marked-text colour. The success row
+	   also keeps its check glyph and its `status` role, so the pair survives
+	   even in an environment that ignores `Mark`.
+
+	   The prefix is the mechanism, not decoration: the base rules are bare
+	   classes at (0,1,0), so `.tiptap-wrap X` is what raises these above them. */
+	.tiptap-wrap .ed-form-err,
+	.tiptap-wrap .ed-miss,
+	.tiptap-wrap .ed-imgstatus:not(.ed-imgok) {
+		forced-color-adjust: none;
+		color: Mark;
+	}
 	/* `.tbl-preview` is the ONE selector in this block that the dark rules out-
 	   specify, and the reason is worth keeping rather than papering over. Its dark
 	   block carries subject (0,3,0) — `:is(.dark, [data-ed-theme='dark'])

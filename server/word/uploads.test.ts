@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_UPLOADS_BASE, DEFAULT_UPLOADS_DIR, LOCAL_UPLOAD_PREFIX } from './uploads';
+import {
+	DEFAULT_UPLOADS_BASE,
+	DEFAULT_UPLOADS_DIR,
+	LOCAL_UPLOAD_PREFIX,
+	uploadsPrefix
+} from './uploads';
 
 // The two Word paths that touch the uploads mount — `convert.ts` WRITES images
 // there, `export.ts` READS them back for DOCX embedding — carry one literal
@@ -21,13 +26,28 @@ describe('the WebLARS uploads mount has one home', () => {
 		expect(LOCAL_UPLOAD_PREFIX).toBe(`${DEFAULT_UPLOADS_BASE}/`);
 		expect(DEFAULT_UPLOADS_BASE).toBe('/uploads');
 		// The trailing separator is the load-bearing half: the importer builds
-		// `${uploadsBase}/${name}`, and a prefix without it would accept a src
-		// of exactly the mount path and slice it to an empty filename.
+		// `${uploadsPrefix(uploadsBase)}${name}`, and a prefix without it would
+		// accept a src of exactly the mount path and slice it to an empty
+		// filename.
 		// Root-relative only — an absolute URL is deliberately NOT embeddable
 		// (the exporter can only open a file on disk).
 		expect('/uploads/a.png'.startsWith(LOCAL_UPLOAD_PREFIX)).toBe(true);
 		expect('/uploads'.startsWith(LOCAL_UPLOAD_PREFIX)).toBe(false);
 		expect('https://x/uploads/a.png'.startsWith(LOCAL_UPLOAD_PREFIX)).toBe(false);
+	});
+
+	it('derives the prefix from an injected base, normalising the separator', () => {
+		// Both paths now derive through this, so an injected `uploadsBase` is
+		// the SAME string on the write and the read side. A base with a
+		// trailing slash would otherwise produce `//name` on the importer and a
+		// prefix that never matches on the exporter.
+		expect(uploadsPrefix()).toBe('/uploads/');
+		expect(uploadsPrefix(DEFAULT_UPLOADS_BASE)).toBe(LOCAL_UPLOAD_PREFIX);
+		expect(uploadsPrefix('/media')).toBe('/media/');
+		expect(uploadsPrefix('/media/')).toBe('/media/');
+		expect(uploadsPrefix('/media//')).toBe('/media/');
+		// The root mount is `/`, not `//`.
+		expect(uploadsPrefix('/')).toBe('/');
 	});
 
 	it('the importer and the exporter default to the same directory', () => {

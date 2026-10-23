@@ -123,17 +123,16 @@ export const MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024;
  * skips the heuristic and answers from the cheap signal instead.
  *
  * **One value for every module that needs one, because a ceiling re-declared in
- * a second file is a second ceiling that drifts.** `link-url.ts` owns two such
- * patterns (a mailto and a bare-domain shape, both quadratic in an overlapping
- * character-class run) and `extensions.ts#mayHaveCodeBlock` a third (a
- * `m`-flagged fence probe that is quadratic in the length of a blank-line run).
+ * a second file is a second ceiling that drifts.** One test uses it:
+ * `extensions.ts#mayHaveCodeBlock`, an `m`-flagged fence probe that is
+ * quadratic in the length of a blank-line run.
  *
- * **Why bound rather than rewrite the pattern.** For the URL shapes, the
- * obvious "linear" spelling changes the ACCEPT set — tightening a character class
- * is how you turn a hostile input into a 404 for a legitimate one. For the
- * markdown fence probe, a linear rewrite is not obvious at all. So all three gate
- * instead, and all three answer "yes, there might be a code block" / "return the
- * value verbatim" past the line — the cheap side of their asymmetry.
+ * **Why bound this one rather than rewrite it.** A linear spelling of the fence
+ * probe is not obvious, and the answer past the line is the cheap side of that
+ * asymmetry (a wasted chunk fetch). The two URL shapes in `link-url.ts` used to
+ * gate here too; they are now linear with the SAME accept set, so they no
+ * longer carry a ceiling. The gate was only ever a per-value bound — and an
+ * import is thousands of values — which is exactly why removing it matters.
  *
  * The lesson this encodes is `editor-audit-lessons.md` §15: a sample is not a
  * bound.

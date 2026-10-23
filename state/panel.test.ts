@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { createPanelState, isCtxPaletteMenu, isPaletteMenu, PALETTE_IDS } from './panel.svelte';
-import { moduleSources } from '../fence-blank';
+import { moduleSources } from '../testing/fence-blank';
 import type { MenuId } from './panel.svelte';
 
 // The complement of `PALETTE_IDS`, written out so the partition it forms with

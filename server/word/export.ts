@@ -25,11 +25,16 @@ import {
 	isRecord
 } from '../../safe-content';
 import { MAX_DOCX_IMAGE_BYTES, MAX_DOCX_IMAGES, truncateWordTitle } from './convert';
-import { DEFAULT_UPLOADS_DIR, LOCAL_UPLOAD_PREFIX } from './uploads';
+import {
+	DEFAULT_UPLOADS_BASE,
+	DEFAULT_UPLOADS_DIR,
+	LOCAL_UPLOAD_PREFIX,
+	uploadsPrefix
+} from './uploads';
 
-function exportImageName(src: string): string | null {
-	if (!src.startsWith(LOCAL_UPLOAD_PREFIX)) return null;
-	const raw = src.slice(LOCAL_UPLOAD_PREFIX.length).split(/[?#]/, 1)[0] ?? '';
+function exportImageName(src: string, uploadPrefix: string): string | null {
+	if (!src.startsWith(uploadPrefix)) return null;
+	const raw = src.slice(uploadPrefix.length).split(/[?#]/, 1)[0] ?? '';
 	let name: string;
 	try {
 		name = decodeURIComponent(raw);
@@ -63,6 +68,7 @@ function exportImageMime(name: string, bytes: Buffer): string | null {
 async function inlineLocalExportImages(
 	node: JSONContent,
 	uploadsDir: string,
+	uploadPrefix: string,
 	budget: ExportImageBudget
 ): Promise<JSONContent> {
 	// **There is no depth cap in this function, and that is not an oversight.**
@@ -84,10 +90,10 @@ async function inlineLocalExportImages(
 	if (
 		source.type === 'image' &&
 		typeof attrs.src === 'string' &&
-		attrs.src.startsWith(LOCAL_UPLOAD_PREFIX)
+		attrs.src.startsWith(uploadPrefix)
 	) {
 		changed = true;
-		const name = exportImageName(attrs.src);
+		const name = exportImageName(attrs.src, uploadPrefix);
 		if (!name) {
 			attrs.src = '';
 		} else {
@@ -176,7 +182,12 @@ async function inlineLocalExportImages(
 	const content: JSONContent[] = [];
 	if (Array.isArray(source.content)) {
 		for (const child of source.content) {
-			const next = await inlineLocalExportImages(child as JSONContent, uploadsDir, budget);
+			const next = await inlineLocalExportImages(
+				child as JSONContent,
+				uploadsDir,
+				uploadPrefix,
+				budget
+			);
 			if (next !== child) changed = true;
 			content.push(next);
 		}
@@ -207,7 +218,11 @@ function isContentNode(value: unknown, depth = 0): value is JSONContent {
 	return (value.content ?? []).every((child) => isContentNode(child, depth + 1));
 }
 
-export function sanitizeExportImages(node: JSONContent, depth = 0): JSONContent {
+export function sanitizeExportImages(
+	node: JSONContent,
+	depth = 0,
+	uploadPrefix = LOCAL_UPLOAD_PREFIX
+): JSONContent {
 	const source = isRecord(node) ? node : emptyDoc();
 	const attrs = isRecord(source.attrs) ? { ...source.attrs } : {};
 	if (source.type === 'image' && typeof attrs.src === 'string') {
@@ -216,7 +231,7 @@ export function sanitizeExportImages(node: JSONContent, depth = 0): JSONContent 
 		// Local uploads (embedded below) or an inert `data:` image. Narrower
 		// than the render gate on purpose: a remote src is not fetched, it is
 		// dropped, because this exporter can only inline bytes it can read.
-		if (!(src.startsWith(LOCAL_UPLOAD_PREFIX) || SAFE_DATA_IMAGE_RE.test(src))) attrs.src = '';
+		if (!(src.startsWith(uploadPrefix) || SAFE_DATA_IMAGE_RE.test(src))) attrs.src = '';
 	}
 	if (depth > MAX_CONTENT_WALK_DEPTH) {
 		// Too deep to inspect further: drop the subtree rather than recurse.
@@ -224,7 +239,9 @@ export function sanitizeExportImages(node: JSONContent, depth = 0): JSONContent 
 		return { ...shallow, ...(Object.keys(attrs).length ? { attrs } : {}) } as JSONContent;
 	}
 	const content = Array.isArray(source.content)
-		? source.content.map((child) => sanitizeExportImages(child as JSONContent, depth + 1))
+		? source.content.map((child) =>
+				sanitizeExportImages(child as JSONContent, depth + 1, uploadPrefix)
+			)
 		: undefined;
 	return {
 		...source,
@@ -270,6 +287,11 @@ function safeParseContent(content: string): JSONContent {
  * the two disagree for any astral-plane title (an emoji in a heading is not
  * exotic), so a host budgeting a filename from the cap would be off by one
  * unit per surrogate pair).
+ *
+ * `uploadsDir` and `uploadsBase` default to the WebLARS mounts and must be the
+ * pair the IMPORTER was given. A local `src` is matched against
+ * `${uploadsBase}/` to decide what this function can open, so a mismatched base
+ * yields a valid, 200-OK `.docx` with every image blanked and nothing thrown.
  */
 // Exported for `convert.test.ts`, which cross-checks it against the IMPORT
 // caps (the export ceiling must exceed the import HTML ceiling). `server/` has
@@ -300,7 +322,8 @@ type ExportImageBudget = {
 export async function pageContentToDocx(
 	content: string,
 	title: string,
-	uploadsDir = DEFAULT_UPLOADS_DIR
+	uploadsDir = DEFAULT_UPLOADS_DIR,
+	uploadsBase = DEFAULT_UPLOADS_BASE
 ): Promise<Buffer> {
 	// **What is gated here, and what is not — stated because "the stored-content
 	// audit does not run on this path" reads as a hole and is not one.**
@@ -316,13 +339,22 @@ export async function pageContentToDocx(
 	// CLAMPED here. See docs/details/editor-docx.md.
 	const parsed = safeParseContent(content);
 	clampTableSpans(parsed);
-	const doc = await inlineLocalExportImages(sanitizeExportImages(parsed), uploadsDir, {
-		cache: new Map(),
-		cacheBytes: 0,
-		probes: 0,
-		count: 0,
-		bytes: 0
-	});
+	// The SAME base the importer wrote with, or every local `src` fails the
+	// prefix test and the export silently ships without images. `uploadsBase`
+	// was the half of that pair this function could not be told about.
+	const uploadPrefix = uploadsPrefix(uploadsBase);
+	const doc = await inlineLocalExportImages(
+		sanitizeExportImages(parsed, 0, uploadPrefix),
+		uploadsDir,
+		uploadPrefix,
+		{
+			cache: new Map(),
+			cacheBytes: 0,
+			probes: 0,
+			count: 0,
+			bytes: 0
+		}
+	);
 
 	const html = await docToHtml(doc);
 	const { default: htmlToDocx } = await import('html-to-docx');

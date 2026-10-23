@@ -1355,15 +1355,6 @@ export function createContextMenuState(opts: {
 		 * hand-rolled equivalent would have to re-derive the epoch guard, the
 		 * `accumulate` vs `replace` seeding rule and the focus target.
 		 */
-		/**
-		 * The rewire seam for the shared link form: the toolbar trigger, the
-		 * preview card's Edit and the two registry actions all reach it INDIRECTLY
-		 * (through `runMenuAction`'s `editLink` / `link` branches), so nothing in
-		 * this repo calls it by name — but a host replacing `Editor.svelte` and
-		 * wiring its own trigger needs exactly this entry point, and a
-		 * hand-rolled equivalent would have to re-derive the epoch guard, the
-		 * `accumulate` vs `replace` seeding rule and the focus target.
-		 */
 		openLinkForm: link.openLinkForm,
 		panelHooks: link.panelHooks
 	};

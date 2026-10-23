@@ -97,8 +97,10 @@
 			     `docs/details/editor-audit-lessons.md` §3 records that defect; this
 			     comment is here so the expression is not "simplified" back into it.
 
-			     Same predicate as the click guard below, so the attribute and the
-			     guard cannot disagree. -->
+			     ONE predicate for both the native `disabled` attribute and the
+			     `TipWrap`, so the attribute and the tip cannot disagree. There is no
+			     click guard to keep in step: a natively disabled button fires no
+			     click. -->
 			{@const actionDisabled = disabled(action.id)}
 			{@const cardTip = disabledReason(action.id) ?? action.label}
 			<TipWrap tip={cardTip} disabled={actionDisabled} label={action.label}>

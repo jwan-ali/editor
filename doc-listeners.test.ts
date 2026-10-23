@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
+import { blankSourceComments, moduleSources as walkModule } from './testing/fence-blank';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attachDocListeners } from './doc-listeners';

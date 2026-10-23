@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import { isSafeCssColor } from './constants';
-import { blankSourceComments } from './fence-blank';
+import { blankSourceComments } from './testing/fence-blank';
 import {
 	createClientExtensions,
 	safeTextAlign,

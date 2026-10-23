@@ -179,33 +179,20 @@
 				id={inputId}
 				label="Find"
 				bind:input={find.findInput}
-				bind:value={find.findTerm}
+				value={find.findTerm}
 				placeholder="Find…"
 				attrs={PLAIN_TEXT_INPUT_ATTRS}
 				invalid={find.findPatternError}
 				describedBy={find.findPatternError ? errorId : undefined}
 				oninput={(value) => {
-					// This handler and `bind:value` BOTH write `find.findTerm`;
-					// neither of them owns "state → DOM" on its own, and neither
-					// is `TextField`'s business to reconcile. They are not "TWO
-					// writers, two directions": `bind:value` is bidirectional, so it
-					// writes the
-					// store on every keystroke as well as seeding the DOM from it.
+					// ONE writer: the store is written here and nowhere else, and the
+					// one-way `value` above seeds the input (a selection seed on open,
+					// a programmatic term from the `internals` seam).
 					//
-					// What this handler adds is the EXTENSION SYNC — dropping it
-					// leaves the store and the FindAndReplace plugin disagreeing
-					// with no error anywhere, because both writes succeed. The
-					// duplicate write itself is free (`$state` compares, so the
-					// second one is a no-op); it is kept because removing it would
-					// mean dropping the `bind:value` that seeds the input from the
-					// selection on open, and that seeding is load-bearing.
-					//
-					// Reading the EVENT value is the load-bearing half and is the
-					// parameter's whole job: `TextField`'s `oninput` hands over
-					// `e.currentTarget.value`, because the binding flushes async
-					// and the bound state can still be the previous keystroke.
-					// Debounced — a large document must not pay a full scan per
-					// keystroke.
+					// The EVENT value, not the bound one: `TextField` hands over
+					// `e.currentTarget.value`, which is this keystroke even when a
+					// state flush is still in flight. Debounced — a large document
+					// must not pay a full scan per keystroke.
 					find.findTerm = value;
 					find.applyFindTermDebounced();
 				}}

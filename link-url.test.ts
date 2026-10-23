@@ -50,38 +50,21 @@ describe('normalizeUrl', () => {
 	// field and once per link token of an imported markdown document, so both
 	// shape heuristics must stay linear. The assertions are a wall-clock budget
 	// rather than an exact time, so they are not flaky on a loaded CI box. See
-	// docs/details/editor-urls-and-content.md §Both shape heuristics are bounded.
+	// docs/details/editor-urls-and-content.md §Both shape heuristics are linear.
 	describe('pathological inputs stay fast', () => {
-		it('a long dotted mailto shape does not backtrack exponentially', () => {
-			const attack = `a@a${'.a'.repeat(400)}`;
-			const started = performance.now();
-			const out = normalizeUrl(attack);
-			const elapsed = performance.now() - started;
-			expect(out).toBe(`mailto:${attack}`);
-			expect(elapsed).toBeLessThan(250);
-		});
-
-		it('a long dotted non-mailto shape does not backtrack either', () => {
-			// The `/x` tail puts this past the mailto pattern, so the engine must
-			// explore every decomposition before failing. It must be rejected
-			// linearly — and rejected, not normalized to a mailto.
-			const attack = `a@a${'.a'.repeat(400)}/x`;
-			const started = performance.now();
-			const out = normalizeUrl(attack);
-			const elapsed = performance.now() - started;
-			expect(out).not.toMatch(/^mailto:/);
-			expect(elapsed).toBeLessThan(250);
-		});
-
 		it('a long dotted bare-domain shape does not backtrack quadratically', () => {
-			const attack = `${'a'.repeat(60)}${'.'.repeat(4000)}`;
-			const started = performance.now();
-			const out = normalizeUrl(attack);
-			const elapsed = performance.now() - started;
-			// Past MAX_SHAPE_TEST_LENGTH the heuristic is skipped, so the value
-			// comes back verbatim rather than gaining an https:// prefix.
-			expect(out).toBe(attack);
-			expect(elapsed).toBeLessThan(250);
+			// Both magnitudes, because the old failure mode was growth and a
+			// single sample cannot see growth (§15 of the audit lessons).
+			for (const dots of [400, 12_800]) {
+				const attack = `${'a'.repeat(60)}${'.'.repeat(dots)}`;
+				const started = performance.now();
+				const out = normalizeUrl(attack);
+				const elapsed = performance.now() - started;
+				// Linear now, so there is no length gate: the value is normalized
+				// rather than skipped.
+				expect(out, `${dots} dots`).toBe(`https://${attack}`);
+				expect(elapsed, `${dots} dots took ${elapsed.toFixed(1)}ms`).toBeLessThan(250);
+			}
 		});
 
 		it('still accepts a real multi-label host of realistic length', () => {
@@ -93,13 +76,13 @@ describe('normalizeUrl', () => {
 			);
 		});
 
-		// TWO magnitudes, because a single sample point cannot see growth — and
-		// deleting the length gate at the mailto call site leaves a one-point
-		// budget green. §15 of docs/details/editor-audit-lessons.md.
+		// TWO magnitudes, because a single sample point cannot see growth.
+		// §15 of docs/details/editor-audit-lessons.md.
 		it('stays under budget across two magnitudes of dot count, not one', () => {
 			for (const dots of [400, 12_800]) {
-				// The `/x` tail is the FAILING shape: it is what forces the engine
-				// to explore every decomposition rather than accept on the first.
+				// The `/x` tail is the FAILING shape: it is what forced the old
+				// pattern to explore every decomposition rather than accept on
+				// the first.
 				const attack = `a@a${'.a'.repeat(dots)}/x`;
 				const started = performance.now();
 				const out = normalizeUrl(attack);
@@ -109,17 +92,78 @@ describe('normalizeUrl', () => {
 			}
 		});
 
-		it('skips the mailto heuristic past its ceiling rather than running it', () => {
-			// The observable consequence of the gate: a mailto-shaped value long
-			// enough to be skipped comes back verbatim instead of gaining the
-			// `mailto:` prefix.
-			const attack = `a@a${'.a'.repeat(2000)}`; // > MAX_SHAPE_TEST_LENGTH
-			expect(attack.length).toBeGreaterThan(2048);
-			expect(normalizeUrl(attack)).toBe(attack);
-			// And one comfortably under the ceiling still gets the prefix, so this
-			// cannot be satisfied by dropping the branch altogether.
+		it('normalizes a mailto shape past the old ceiling', () => {
+			// The branch is linear now, so the length gate is gone. This is the
+			// value the old test pinned as "skipped": it comes back with the
+			// prefix, because the cost of deciding is one scan and the aggregate
+			// case (thousands of links in one import) is what the gate could not
+			// cover.
+			const long = `a@a${'.a'.repeat(2000)}`;
+			expect(long.length).toBeGreaterThan(2048);
+			const started = performance.now();
+			expect(normalizeUrl(long)).toBe(`mailto:${long}`);
+			expect(performance.now() - started).toBeLessThan(250);
 			const short = `a@a${'.a'.repeat(200)}`;
 			expect(normalizeUrl(short)).toBe(`mailto:${short}`);
+		});
+	});
+
+	// The linear shape tests replaced two quadratic patterns. Their whole
+	// value is the SAME accept set, so this fences it: `REF_*` below are the
+	// patterns that used to ship, reproduced here only as the reference, and
+	// the corpus is short enough that a quadratic reference is harmless.
+	describe('the linear shape tests accept exactly what the patterns did', () => {
+		const REF_MAILTO = /^[^\s/@]+@[^\s@/]+(?:\.[^.\s@/]+)*$/;
+		const REF_BARE = /^[^\s/]+\.[^\s/]{2,}([/?#].*)?$/;
+
+		// `normalizeUrl`'s branch order, with the reference patterns standing in
+		// for the two rewrites. The corpus excludes the branches that would run
+		// first: it starts with `a` (not `#`, `/`, `./`, `../`) and contains no
+		// `:`. It also excludes whitespace, because `normalizeUrl` strips the
+		// whole ignored class BEFORE the shape test — a whitespace-free string
+		// is the only kind the shape test ever sees.
+		function refNormalize(s: string): string {
+			if (REF_MAILTO.test(s)) return `mailto:${s}`;
+			if (REF_BARE.test(s)) return `https://${s}`;
+			return s;
+		}
+
+		it('agrees on every short string over the interesting alphabet', () => {
+			const alphabet = ['a', 'b', '.', '@', '/', '?', '#', '-'];
+			const corpus: string[] = [];
+			const walk = (prefix: string): void => {
+				if (prefix.length > 0 && prefix.startsWith('a')) corpus.push(prefix);
+				if (prefix.length === 5) return;
+				for (const ch of alphabet) walk(prefix + ch);
+			};
+			walk('');
+			expect(corpus.length).toBeGreaterThan(1000);
+			for (const s of corpus) {
+				expect(normalizeUrl(s), JSON.stringify(s)).toBe(refNormalize(s));
+			}
+		});
+
+		it('pins the cases a hand-written reader would get wrong', () => {
+			// The FIRST dot is the witness: the label after it may itself contain
+			// dots, so `a.b.c` is accepted through the dot at index 1.
+			expect(normalizeUrl('a.b.c')).toBe('https://a.b.c');
+			// Two characters after the dot, minimum.
+			expect(normalizeUrl('a.bc')).toBe('https://a.bc');
+			expect(normalizeUrl('a.b')).toBe('a.b');
+			expect(normalizeUrl('ab.c')).toBe('ab.c');
+			expect(normalizeUrl('.ab')).toBe('.ab');
+			// A `/` cuts the TOKEN, so the two-char floor applies before it.
+			expect(normalizeUrl('a.b/c')).toBe('a.b/c');
+			expect(normalizeUrl('a.bc/d')).toBe('https://a.bc/d');
+			// A `?`/`#` is an ordinary token character — the tail may begin at one.
+			expect(normalizeUrl('a.b?')).toBe('https://a.b?');
+			expect(normalizeUrl('a?b.cd?')).toBe('https://a?b.cd?');
+			// The DECISION runs on the space-stripped view, while the STORED value
+			// keeps the interior space. `a.b x` decides on `a.bx` (two chars after
+			// the dot), and `a. b` decides on `a.b` (one) — so the space cannot
+			// rescue the floor.
+			expect(normalizeUrl('a.b x')).toBe('https://a.b x');
+			expect(normalizeUrl('a. b')).toBe('a. b');
 		});
 	});
 

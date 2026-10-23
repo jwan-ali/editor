@@ -1,39 +1,3 @@
-<script module lang="ts">
-	// The shortcut table is module scope so `shortcuts.test.ts` can read the
-	// SAME record the buttons render their `kbd` chip and `aria-keyshortcuts`
-	// from. A fence handed its own copy of the table would be asserting against
-	// a literal it typed out, so a rename that moved a row would leave the test
-	// green and the button announcing a stale binding. Exported rather than
-	// duplicated for that reason — see the fence, which presses every row and
-	// checks the document.
-	//
-	// One row per toolbar shortcut. BOTH halves of a shortcut — the memoized
-	// display label and the `aria-keyshortcuts` value the button announces —
-	// are derived from the same `keys` array by the `toolButton`/`toolDropdown`
-	// snippets, so a binding cannot drift from the label shown for it.
-	//
-	// Do not mirror `BLOCK_TYPES[].keys` here: those rows advertised `Alt+0..4`,
-	// which nothing bound, so a row may carry `keys` only once the keymap
-	// actually registers it.
-	export const SHORTCUTS = {
-		UNDO: ['Z'],
-		REDO: ['Shift', 'Z'],
-		BOLD: ['B'],
-		ITALIC: ['I'],
-		STRIKE: ['Shift', 'S'],
-		CODE: ['E'],
-		LINK: ['K'],
-		QUOTE: ['Shift', 'B'],
-		CODE_BLOCK: ['Alt', 'C'],
-		BULLET: ['Shift', '8'],
-		ORDERED: ['Shift', '7'],
-		TASK: ['Shift', '9'],
-		DIVIDER: ['Alt', '-'],
-		TABLE: ['Alt', 'Shift', 'T'],
-		FIND: ['F']
-	} as const satisfies Record<string, readonly string[]>;
-</script>
-
 <script lang="ts">
 	import type { WithEditor } from '../actions';
 	import type { Component, Snippet } from 'svelte';
@@ -64,7 +28,7 @@
 	} from '@lucide/svelte';
 	import { ARIA_HASPOPUP, type MenuId, type PanelState } from '../state/panel.svelte';
 	import type { ToolbarState } from '../state/toolbar.svelte';
-	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
+	import { SHORTCUTS, ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
 	import {
 		ROVE_BUTTON_SELECTOR,
 		arrowAxis,
@@ -169,73 +133,34 @@
 	// re-skin that touched one copy would desync the other two.
 	const imageLabel = $derived(imageUploading ? UPLOADING_IMAGE_MESSAGE : 'Image');
 
-	// Shortcut display labels, formatted lazily on first read per instance
-	// and never at module load: the platform sniff must not bake the SSR
-	// host's platform into client HTML — same getter idiom as BLOCK_TYPES'
-	// `shortcut` getters. (It is also why this file has no other module-scope
-	// state.) Each label formats once and caches: the platform cannot
-	// change without a reload, and the toolbar re-renders on every caret
-	// move. Plain record (not Map): no reactivity is needed.
-	const labelCache: Record<string, string> = {};
-	/**
-	 * The `aria-keyshortcuts` values, cached the SAME way.
-	 *
-	 * `ariaShortcut` is the machine-readable TWIN of `kbShortcut` — the same
-	 * `SHORTCUTS` table, the same platform, one answer in display form and one
-	 * in machine form — and the display half is memoized while this half is not.
-	 * So fifteen shortcut-bearing controls each called it on every render, and
-	 * each call allocated three times over (`keys.map(…)`, the `[mod, …parts]`
-	 * array, and the `join`).
-	 *
-	 * The toolbar re-renders on every caret tick, so that is roughly seventy
-	 * short-lived allocations per keystroke for a value that cannot change
-	 * until the platform does.
-	 */
-	const ariaCache: Record<string, string> = {};
-	let cachedPlatformReady = false;
-	function memoShortcut(key: string, keys: readonly string[]): string {
-		// THIS editor's flag, not a page-level one: with the signal at module scope
-		// a second editor on the page invalidated this toolbar's cached labels.
-		const ready = toolbar.platformReady;
-		if (ready !== cachedPlatformReady) {
-			for (const cacheKey of Object.keys(labelCache)) delete labelCache[cacheKey];
-			for (const cacheKey of Object.keys(ariaCache)) delete ariaCache[cacheKey];
-			cachedPlatformReady = ready;
-		}
-		// NOT cached while the platform is unknown, and NOT answered here either:
-		// `kbShortcut`'s default formatter already reads the platform flag and
-		// returns the neutral label until `markPlatformReady`, so a local
-		// `'Ctrl+' + keys.join('+')` was a SECOND answer to one question — and the
-		// worse one, because it ran before the formatter and so overrode the
-		// `formatter` seam `kbShortcut` documents for the whole pre-mount window.
-		// Delegating makes the formatter the only place a label is spelled.
-		if (!ready) return kbShortcut(keys);
-		return (labelCache[key] ??= kbShortcut(keys));
-	}
-	/**
-	 * The machine-readable twin, cached on the same terms.
-	 *
-	 * `ariaShortcut` reads the same platform flag `kbShortcut` does — the
-	 * `Meta` vs `Control` choice — so the SAME cache-invalidation applies, and
-	 * the two are cleared together above. A separate cache with its own
-	 * invalidation would be a second answer to "is the platform known yet".
-	 */
-	function memoAriaShortcut(key: string, keys: readonly string[]): string {
-		const ready = toolbar.platformReady;
-		if (!ready) return ariaShortcut(keys);
-		return (ariaCache[key] ??= ariaShortcut(keys));
-	}
+	// Shortcut text, formatted ONCE per platform state rather than per render.
+	// The toolbar re-renders on every caret tick, and a per-render `kbShortcut`
+	// call allocated three times over for a value that cannot change until the
+	// platform does. One `$derived` over THIS editor's `platformReady` flag is the
+	// whole memo; the formatter itself still answers the neutral (`Ctrl+…`) form
+	// for the pre-mount window, so a label is spelled in exactly one place.
 	type ShortcutId = keyof typeof SHORTCUTS;
+	const shortcutText = $derived.by(() => {
+		// The only dependency, read explicitly: it flips once, at mount.
+		void toolbar.platformReady;
+		const labels: Partial<Record<ShortcutId, string>> = {};
+		const aria: Partial<Record<ShortcutId, string>> = {};
+		for (const id of Object.keys(SHORTCUTS) as ShortcutId[]) {
+			labels[id] = kbShortcut(SHORTCUTS[id]);
+			aria[id] = ariaShortcut(SHORTCUTS[id]);
+		}
+		return { labels, aria };
+	});
 
 	/** The display label for a shortcut row, or null when the control has none. */
 	function shortcutLabel(id: ShortcutId | undefined): string | null {
-		return id ? memoShortcut(id, SHORTCUTS[id]) : null;
+		return id ? (shortcutText.labels[id] ?? null) : null;
 	}
 
 	/** The `aria-keyshortcuts` value for a shortcut row, or null when the
 	 * control has none. */
 	function shortcutAria(id: ShortcutId | undefined): string | null {
-		return id ? memoAriaShortcut(id, SHORTCUTS[id]) : null;
+		return id ? (shortcutText.aria[id] ?? null) : null;
 	}
 
 	// APG toolbar contract: arrows move among the buttons (every button stays
@@ -458,7 +383,7 @@
 	bind:this={element}
 	class="ed-tb"
 	role="toolbar"
-	aria-label="Formatting"
+	aria-label="Editor toolbar"
 	aria-orientation="horizontal"
 	tabindex="-1"
 	inert={!ready}

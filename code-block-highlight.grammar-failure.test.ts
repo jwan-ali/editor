@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { blankSourceComments } from './fence-blank';
+import { blankSourceComments } from './testing/fence-blank';
 
 /**
  * The grammar-load FAILURE path, in its own file because it needs the three

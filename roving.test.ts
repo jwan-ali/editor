@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { moduleSources as walkModule } from './fence-blank';
+import { moduleSources as walkModule } from './testing/fence-blank';
 import {
 	BUBBLE_ROVE_SELECTOR,
 	ROVE_BUTTON_SELECTOR,

@@ -711,6 +711,9 @@ describe('wireEditorInstance', () => {
 			onUpdate: (p: { editor: TiptapEditor }) => void;
 		};
 		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		// Coalesced: the markdown walk happens in the frame, not per transaction.
+		expect(onUpdate).not.toHaveBeenCalled();
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
 		expect(onUpdate).toHaveBeenCalledWith('# hello');
 		// transaction + selectionUpdate for ctx, three more for edit mode.
 		const types = editorStub.on.mock.calls.map((c: unknown[]) => c[0]);
@@ -731,6 +734,7 @@ describe('wireEditorInstance', () => {
 			onUpdate: (p: { editor: TiptapEditor }) => void;
 		};
 		expect(() => opts.onUpdate({ editor: editorStub as unknown as TiptapEditor })).not.toThrow();
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
 		expect(error).toHaveBeenCalled();
 		error.mockRestore();
 	});
@@ -746,12 +750,44 @@ describe('wireEditorInstance', () => {
 		// Absent at first: the markdown serialization is skipped entirely.
 		const getMarkdown = vi.spyOn(editorStub, 'getMarkdown');
 		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
 		expect(getMarkdown).not.toHaveBeenCalled();
 		// Added later: takes effect without remounting.
 		const handler = (box.current = vi.fn());
 		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
 		expect(getMarkdown).toHaveBeenCalledTimes(1);
 		expect(handler).toHaveBeenCalledWith('# hello');
+	});
+
+	it('coalesces a burst of updates into one markdown serialization per frame', async () => {
+		// `getMarkdown()` is O(document); three transactions in one task (an IME
+		// composition, a command that dispatches more than once) must not pay
+		// three walks for one observable result.
+		const onUpdate = vi.fn();
+		const deps = makeDeps({ getOnUpdate: () => onUpdate });
+		await trackedWireEditorInstance(deps);
+		const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
+		const getMarkdown = vi.spyOn(editorStub, 'getMarkdown');
+		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		expect(getMarkdown).not.toHaveBeenCalled();
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+		expect(getMarkdown).toHaveBeenCalledTimes(1);
+		expect(onUpdate).toHaveBeenCalledTimes(1);
+		expect(onUpdate).toHaveBeenCalledWith('# hello');
+	});
+
+	it('teardown cancels a queued update frame', async () => {
+		const onUpdate = vi.fn();
+		const deps = makeDeps({ getOnUpdate: () => onUpdate });
+		const inst = await trackedWireEditorInstance(deps);
+		const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
+		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		inst!.teardown();
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+		expect(onUpdate).not.toHaveBeenCalled();
 	});
 
 	it('readonly disables task checkboxes (no toggle-then-revert flash); edit mode leaves them alone', async () => {

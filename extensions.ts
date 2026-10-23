@@ -652,9 +652,11 @@ export function mayHaveCodeBlock(content: string | null | undefined): boolean {
 	// The gate answers YES past the ceiling, which is this function's documented
 	// direction for anything it cannot cheaply decide — a document over 2 KB
 	// without a fence is vanishingly rare to get wrong, and a wasted chunk fetch
-	// is the cheap side of the asymmetry stated above. This is the same
-	// `MAX_SHAPE_TEST_LENGTH` argument `link-url.ts` makes for its two
-	// backtracking shape tests, for the same reason: a sample is not a bound.
+	// is the cheap side of the asymmetry stated above. This is now the LAST
+	// `MAX_SHAPE_TEST_LENGTH` user: the two URL shape tests in `link-url.ts` were
+	// rewritten to linear equivalents with the same accept set, so their gate is
+	// gone. The constant's own argument explains why a ceiling is the right
+	// answer here and was only ever a partial one there.
 	if (trimmed.length > MAX_SHAPE_TEST_LENGTH) return true;
 	if (/^\s*(?:```|~~~)/m.test(trimmed)) return true;
 	if (/^(?: {4}|\t)/m.test(trimmed)) return true;

@@ -25,7 +25,7 @@
 import { reportDegradation } from './defer';
 
 /** One mount-read prop: its snapshot, its live value, and its message. */
-export type MountOnlyProp<V> = {
+type MountOnlyProp<V> = {
 	/** The value read at mount. */
 	snapshot: V;
 	/**
@@ -40,7 +40,7 @@ export type MountOnlyProp<V> = {
 	message: string;
 };
 
-export type MountOnlyGuard = {
+type MountOnlyGuard = {
 	/**
 	 * Warn about every prop that has drifted since the mount, once each.
 	 *

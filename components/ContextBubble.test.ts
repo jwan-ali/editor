@@ -10,8 +10,8 @@ import ContextBubble from './ContextBubble.svelte';
 import { createContextMenuState } from '../state/context-menu.svelte';
 import { createPanelState } from '../state/panel.svelte';
 import { registerContextAction, type EditorMenusConfig } from '../editor-menus';
-import { a11yNestingIsExercised, a11yNestingOffenders } from '../a11y-nesting';
-import { blankSourceComments } from '../fence-blank';
+import { a11yNestingIsExercised, a11yNestingOffenders } from '../testing/a11y-nesting';
+import { blankSourceComments } from '../testing/fence-blank';
 
 // The keyboard table section: a text selection inside a table also lists the
 // configured table actions (they are caret-scoped, needing no handle anchor).

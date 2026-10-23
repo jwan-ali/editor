@@ -34,9 +34,6 @@ function render(props: Record<string, unknown>) {
 			label: 'Editor actions',
 			left: 10,
 			top: 20,
-			// Required by the component, so the helper states it: a defaulted
-			// orientation would put `aria-orientation` on a dialog.
-			orientation: 'horizontal',
 			keys: { container: null, close: vi.fn(), focusDocument: vi.fn() },
 			...props
 		} as never
@@ -70,7 +67,7 @@ describe('BubbleShell', () => {
 		expect(toolbar.getAttribute('role')).toBe('toolbar');
 		expect(toolbar.getAttribute('aria-orientation')).toBe('horizontal');
 
-		const dialog = render({ role: 'dialog', orientation: undefined }).el;
+		const dialog = render({ role: 'dialog' }).el;
 		expect(dialog.getAttribute('role')).toBe('dialog');
 		expect(dialog.hasAttribute('aria-orientation')).toBe(false);
 	});
@@ -133,7 +130,7 @@ describe('BubbleShell', () => {
 		// A FORM surface stacks its controls, so all four arrows are its own — the
 		// one case where `both` is the honest answer, and it is reached by the
 		// absence of an orientation rather than by a second literal.
-		const dialog = withButtons({ role: 'dialog', orientation: undefined });
+		const dialog = withButtons({ role: 'dialog' });
 		expect(dialog.hasAttribute('aria-orientation')).toBe(false);
 		expect(press(dialog, 'ArrowDown')).toBe(true);
 		expect(press(dialog, 'ArrowUp')).toBe(true);

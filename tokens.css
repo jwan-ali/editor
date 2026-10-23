@@ -713,14 +713,23 @@
    a more specific non-important one, so without the flag the blanket rule
    would win over `none` on specificity alone. */
 @media (prefers-reduced-motion: reduce) {
+	/* Every root that is portalled OUT of `.tiptap-wrap` needs its descendants
+	   named too: the panels, the bubble and the slash popup all land on
+	   `document.body`, so a `*` scoped to the wrap would leave their hover
+	   fades and entrance transitions at full duration. `.sc-pop` and
+	   `.code-lang-menu` already carried their `*`; the panel, the bubble and
+	   the tooltip did not. */
 	.tiptap-wrap *,
 	.sc-pop,
 	.sc-pop *,
 	.code-lang-menu,
 	.code-lang-menu *,
 	.ed-panel,
+	.ed-panel *,
 	.ed-bubble,
-	.ed-tip {
+	.ed-bubble *,
+	.ed-tip,
+	.ed-tip * {
 		animation-duration: 0.01ms !important;
 		transition-duration: 0.01ms !important;
 	}
@@ -739,7 +748,11 @@
 	   The selector is still load-bearing — it picks the spinner out of the
 	   blanket `*` — and among two important declarations specificity decides,
 	   which is why `.ed-spin` is named rather than left to `*`. */
-	.tiptap-wrap .ed-skel-bar {
+	/* The explicit root list mirrors the blanket: with `.ed-panel *` covered,
+	   a skeleton moved into a panel would otherwise strobe at 0.01ms. `:is()`
+	   takes its most specific argument, so this is (0,2,0) and still beats the
+	   blanket's (0,1,0). */
+	:is(.tiptap-wrap, .sc-pop, .code-lang-menu, .ed-panel, .ed-bubble, .ed-tip) .ed-skel-bar {
 		animation: none !important;
 	}
 	/* The third infinite animation, and the one the blanket rule was actively
@@ -754,12 +767,10 @@
 	   rather than stopped — so the affordance survives. `animation: none` fires
 	   no events, which the comment above weighs and accepts for the skeleton
 	   (decorative); here there is no listener to lose either. */
-	.tiptap-wrap .ed-imgbar-fill,
-	.tiptap-wrap .ed-imgbar--indeterminate .ed-imgbar-fill {
+	:is(.tiptap-wrap, .sc-pop, .code-lang-menu, .ed-panel, .ed-bubble, .ed-tip) .ed-imgbar-fill {
 		animation: none !important;
 	}
-	.tiptap-wrap .ed-spin,
-	.sc-pop .ed-spin {
+	:is(.tiptap-wrap, .sc-pop, .code-lang-menu, .ed-panel, .ed-bubble, .ed-tip) .ed-spin {
 		animation-duration: var(--ed-dur-spin-reduced) !important;
 	}
 }

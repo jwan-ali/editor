@@ -114,6 +114,47 @@ export function kbShortcut(
 }
 
 /**
+ * One row per toolbar shortcut. `shortcuts.test.ts` imports this record rather
+ * than retyping it, so the fence presses the SAME binding the button shows:
+ * a copy would assert against a literal the test typed, and a rename that moved
+ * a row would leave it green while the button announced a stale chord.
+ *
+ * Both halves of a shortcut — the memoized display label and the
+ * `aria-keyshortcuts` value the button announces — derive from the same `keys`
+ * array (`toolButton`/`toolDropdown`), so a binding cannot drift from the label
+ * shown for it.
+ *
+ * `keys` lists what comes AFTER the implied platform modifier: `kbShortcut` /
+ * `ariaShortcut` prepend ⌘ or Ctrl, so `['Shift', 'S']` means Cmd/Ctrl+Shift+S.
+ * `TABLE` is the one row whose chord carries its own modifiers and no platform
+ * modifier; `mount-editor.ts`'s handler tests `altKey && shiftKey` and accepts
+ * the platform modifier as well, because `ariaShortcut` prepends it regardless.
+ * Both spellings therefore work, and `shortcuts.test.ts` derives the bare chord
+ * from the row rather than typing it.
+ *
+ * Do not mirror `BLOCK_TYPES[].keys` here: those rows advertised `Alt+0..4`,
+ * which nothing bound, so a row may carry `keys` only once the keymap actually
+ * registers it.
+ */
+export const SHORTCUTS = {
+	UNDO: ['Z'],
+	REDO: ['Shift', 'Z'],
+	BOLD: ['B'],
+	ITALIC: ['I'],
+	STRIKE: ['Shift', 'S'],
+	CODE: ['E'],
+	LINK: ['K'],
+	QUOTE: ['Shift', 'B'],
+	CODE_BLOCK: ['Alt', 'C'],
+	BULLET: ['Shift', '8'],
+	ORDERED: ['Shift', '7'],
+	TASK: ['Shift', '9'],
+	DIVIDER: ['Alt', '-'],
+	TABLE: ['Alt', 'Shift', 'T'],
+	FIND: ['F']
+} as const satisfies Record<string, readonly string[]>;
+
+/**
  * Machine-readable twin of `kbShortcut` for `aria-keyshortcuts`
  * (e.g. `Meta+b`, `Control+Shift+z`): display labels (`⌘B`, `Ctrl+B`) are
  * not valid `aria-keyshortcuts` values. The first entry is the implied

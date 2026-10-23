@@ -344,21 +344,40 @@
 		// RENDER half of that. This is the state half: a `menus` swap that empties
 		// the band while a bubble is open unmounts the bubble with `openHandle`
 		// still set, which is the dangling `aria-expanded` the click guard above
-		// prevents — reached the other way round. `dropHandles()` closes it, so
-		// both paths converge on one close.
+		// prevents — reached the other way round.
 		//
-		// `untrack` because `dropHandles` READS `openHandle` (to decide whether to
-		// close the bubble) and `closeBubble` WRITES it, along with `openRect`,
-		// `bubbleWidth` and `measuredBelow`. Read at this effect's top level, that
-		// would make the effect a subscriber to state it then mutated, and Svelte
-		// would schedule a SECOND run to settle.
-		if (!handlesEnabled() || (openHandle && !bubbleButtons)) {
-			// `clearHandles`, not `dropHandles`: this is the sixth pointer-teardown
-			// arm, and it routes through the `handleFocused` guard the other five
-			// use — a `menus` swap emptying the band while a handle held focus
-			// must not unmount the element holding the caret. `untrack` for the
-			// same reason as the surrounding reads: this is inside an `$effect`.
+		// The two teardown arms are SEPARATE, and they close DIFFERENT things.
+		//
+		// `!handlesEnabled()` is the pointer-teardown arm: the whole overlay goes
+		// away, so `clearHandles` is right — it routes through the `handleFocused`
+		// guard the other pointer arms use, so a `menus` swap disabling the
+		// handles while a handle held focus must not unmount the element holding
+		// the caret.
+		//
+		// `openHandle && !bubbleButtons` is NOT a pointer teardown: the handles are
+		// still there and still live. Only the BAND's bubble lost its buttons, so
+		// the bubble has to close and the handles have to STAY. `closeBubble()`,
+		// because it is the one verb that releases `openHandle`, `openRect` and
+		// the trigger's `aria-controls` — which is what the dangling
+		// `aria-expanded="true"` and the frozen overlay (the pointer path
+		// early-returns on `openHandle`) both come from.
+		//
+		// NOT `dropHandles()`: that empties `handles`, which unmounts the focused
+		// handle button — and `blur` does not reliably fire for a removed
+		// element, so `handleFocused` would stay true forever and `clearHandles`
+		// would be a permanent no-op for the rest of the component's life.
+		//
+		// `untrack` because `closeBubble` READS `bubbleFocused` and WRITES
+		// `openHandle`, `openRect`, `bubbleWidth` and `measuredBelow`. Read at
+		// this effect's top level, that would make the effect a subscriber to
+		// state it then mutated, and Svelte would schedule a SECOND run to
+		// settle.
+		if (!handlesEnabled()) {
 			untrack(clearHandles);
+			return;
+		}
+		if (openHandle && !bubbleButtons) {
+			untrack(closeBubble);
 			return;
 		}
 		const ed = activeEditor();
@@ -1052,7 +1071,6 @@
 		<BubbleShell
 			bind:element={bubbleEl}
 			extraClass="tbl-bubble"
-			orientation="horizontal"
 			id={ids.uid ?? undefined}
 			tabindex={-1}
 			label="Table actions"

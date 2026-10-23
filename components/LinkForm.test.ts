@@ -118,6 +118,38 @@ describe('LinkForm', () => {
 		expect(withEditor, 'the removal was attempted').toHaveBeenCalled();
 	});
 
+	it('a failed Remove retires a standing FIELD error instead of stacking two', async () => {
+		// Regression: `apply` cleared the action error but `removeLink` did not
+		// clear the field error, so a blocked scheme followed by a failed Remove
+		// rendered both paragraphs at once and left the URL announced as the
+		// invalid field — the exact "two paragraphs about two different actions"
+		// outcome the two-channel split exists to prevent.
+		const { withEditor } = await mountForm('javascript:alert(1)', () => false, {
+			hasLink: true
+		});
+		await submit();
+		expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
+			'scheme is blocked'
+		);
+
+		const remove = document.body.querySelector(
+			'button[aria-label="Remove link"]'
+		) as HTMLButtonElement;
+		remove.click();
+		await tick();
+
+		// ONE alert, and it is the action's — not the field's, not both.
+		const alerts = [...document.body.querySelectorAll('[role="alert"]')];
+		expect(alerts).toHaveLength(1);
+		expect(alerts[0]?.textContent).toContain('could not be removed');
+		const urlInput = document.body.querySelector(
+			'input[placeholder^="Link URL"]'
+		) as HTMLInputElement;
+		expect(urlInput.getAttribute('aria-invalid')).toBeNull();
+		expect(urlInput.getAttribute('aria-describedby')).toBeNull();
+		expect(withEditor, 'the removal was attempted').toHaveBeenCalled();
+	});
+
 	it('treats an empty URL with no existing link as a missing input, not a remove', async () => {
 		const { withEditor, close } = await mountForm('', () => true, { hasLink: false });
 		await submit();

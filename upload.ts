@@ -104,8 +104,12 @@ function acceptUploadResult(value: unknown): AcceptedUploadResult | null {
 	// must not be reported as a bad response: the `url` string check would
 	// discard the size-specific message the user needs.
 	//
-	// `Object.hasOwn`, not `in`: `in` walks the prototype chain, so a result
-	// built on an object with an inherited `url` takes the url branch.
+	// `Object.hasOwn`, not `in`, and it applies to BOTH keys: `in` walks the
+	// prototype chain, so a result built on an object with an inherited `url` —
+	// or an inherited `error` — takes the wrong branch. Reading `error` bare
+	// here was the second half of that rule left unwritten: an inherited error
+	// string beat the result's own good `url`, so a successful upload was
+	// reported as a hard failure and the image was never inserted.
 	//
 	// The EMPTY error is the ABORT/TEARDOWN sentinel — `UploadResult`'s own
 	// docstring says so — and it is SILENT rather than failed. It has to be
@@ -118,7 +122,7 @@ function acceptUploadResult(value: unknown): AcceptedUploadResult | null {
 	//     nothing, and the user saw no message at all.
 	//   - A genuine abort must stay SILENT, so it cannot fall through to the
 	//     "bad response" arm either.
-	if (typeof result.error === 'string') {
+	if (Object.hasOwn(result, 'error') && typeof result.error === 'string') {
 		if (result.error !== '') return { outcome: 'error', error: result.error };
 		if (typeof result.url === 'string' && isFetchableImageUrl(result.url)) {
 			return { outcome: 'url', url: result.url };

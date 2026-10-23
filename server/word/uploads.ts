@@ -21,6 +21,18 @@ import { resolve } from 'node:path';
  * WebLARS default. */
 export const DEFAULT_UPLOADS_BASE = '/uploads';
 
+/** The `src` prefix for files under `base`.
+ *
+ * ONE rule for both Word paths, because the importer builds
+ * `${base}/${name}` and the exporter tests `src.startsWith(prefix)`: a base
+ * with a trailing slash would yield `//name` on one side and a prefix that
+ * never matches on the other, and the failure is a 200-OK export with every
+ * image missing. Trailing slashes are therefore normalised away here rather
+ * than at each call site. */
+export function uploadsPrefix(base: string = DEFAULT_UPLOADS_BASE): string {
+	return `${base.replace(/\/+$/, '')}/`;
+}
+
 /** Disk directory the importer writes into and the exporter reads from.
  * Injectable per call via `uploadsDir`; this is the WebLARS default. */
 export const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
@@ -29,13 +41,11 @@ export const DEFAULT_UPLOADS_DIR = resolve('static/uploads');
  * plus the separator a real `src` carries.
  *
  * DERIVED rather than spelled, because the trailing slash is the whole reason
- * the two files drifted: the importer builds `${uploadsBase}/${name}` and the
- * exporter tests `src.startsWith(prefix)`, so a base without its separator
- * accepts a `src` of exactly the mount path and slices it to an empty
- * filename.
+ * the two files drifted. It is the DEFAULT base's prefix; a host that injects
+ * `uploadsBase` derives the matching one through `uploadsPrefix`.
  *
  * Deliberately NARROWER than `isSafeImageSource` (the render/audit gate): the
  * exporter can only embed a file it can open, so a remote or absolute asset URL
  * is stripped rather than fetched. The two are not interchangeable and this is
  * not a drift hole — see `sanitizeExportImages`. */
-export const LOCAL_UPLOAD_PREFIX = `${DEFAULT_UPLOADS_BASE}/`;
+export const LOCAL_UPLOAD_PREFIX = uploadsPrefix();

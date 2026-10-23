@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { callHostCallback, createLatch, createTimeout, fireAndForget } from './defer';
-import { blankSourceComments, moduleSources as walkModule } from '../fence-blank';
+import { blankSourceComments, moduleSources as walkModule } from '../testing/fence-blank';
 
 // The shared walker (`fence-blank.ts`). `rel` is what this file's messages key
 // on, and the walker hands it back rather than each caller re-deriving a slice.

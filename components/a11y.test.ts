@@ -7,14 +7,14 @@ import { resolve } from 'node:path';
 import {
 	moduleSources as walkModule,
 	stripMediaBlocks as sharedStripMediaBlocks
-} from '../fence-blank';
+} from '../testing/fence-blank';
 import { createRawSnippet, mount, unmount } from 'svelte';
 import { createFormIds } from '../state/form-ids.svelte';
 import { PLAIN_TEXT_INPUT_ATTRS, PROSE_INPUT_ATTRS } from '../constants';
 import type { Component } from 'svelte';
 import Swatches from './Swatches.svelte';
 import TipWrap from './TipWrap.svelte';
-import { a11yNestingIsExercised, a11yNestingOffenders } from '../a11y-nesting';
+import { a11yNestingIsExercised, a11yNestingOffenders } from '../testing/a11y-nesting';
 
 /**
  * Two module-wide invariants that are cheap to break and invisible when broken.

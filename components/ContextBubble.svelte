@@ -281,14 +281,14 @@
 	 * A record, not two `{#if action.palette === '…'}` arms naming the TOOLBAR ids
 	 * (`color`/`highlight`) and opening the `ctx*` ones: the mapping from
 	 * "what the host registered" to "what the bubble opens" belongs in something
-	 * readable as DATA, not in a render ladder. That is what
-	 * makes the type widening real rather than nominal: a host can register
-	 * `ctxColor` and this maps it. A `PaletteId` with no entry here is the
-	 * compile-time-visible half of a mistake, so the arms fall through to a
-	 * plain button rather than rendering nothing.
+	 * readable as DATA, not in a render ladder — which is also what makes the id
+	 * widening real rather than nominal (a host can register `ctxColor`).
+	 *
+	 * TOTAL over `PaletteId`: a fifth palette fails to compile here instead of
+	 * silently rendering a plain button.
 	 */
 	type CtxPaletteId = 'ctxColor' | 'ctxHighlight';
-	const ctxPalette: Partial<Record<PaletteId, { id: CtxPaletteId; icon: typeof Palette }>> = {
+	const ctxPalette: Record<PaletteId, { id: CtxPaletteId; icon: typeof Palette }> = {
 		color: { id: 'ctxColor', icon: Palette },
 		highlight: { id: 'ctxHighlight', icon: Highlighter },
 		ctxColor: { id: 'ctxColor', icon: Palette },
@@ -950,7 +950,6 @@
 		extraClass={surface.kind === 'card' ? 'ed-bubble--card' : ''}
 		label={surface.label}
 		role={isFormSurface ? 'dialog' : 'toolbar'}
-		orientation={isFormSurface ? undefined : 'horizontal'}
 		below={bubble.contextMenu.below}
 		left={clampedX}
 		top={clampedY}
@@ -967,10 +966,10 @@
 			// …and it is the one bubble surface that is genuinely TWO-DIMENSIONAL:
 			// `LinkPreviewCard` stacks the URL above a row of action buttons, so
 			// left/right moves among the actions and up/down moves between the rows.
-			// `BubbleShell` otherwise DERIVES the axis from its `orientation` prop
-			// (which is what stops the action rows from declaring `horizontal` and
-			// consuming all four arrows — see `editor-keyboard.md`'s rule and
-			// `roving.ts#handleBubbleKeys`), so this is the one place that has to
+			// `BubbleShell` otherwise DERIVES the axis from its `role` (a dialog
+			// consumes all four; a toolbar consumes left/right — see
+			// `editor-keyboard.md`'s rule and `roving.ts#handleBubbleKeys`), so this
+			// is the one place that has to
 			// state the exception. A card whose markup is reflowed to a single row
 			// must drop this to `'horizontal'` with it.
 			arrows: surface.kind === 'card' ? 'both' : undefined

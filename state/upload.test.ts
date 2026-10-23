@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { createUploadState } from './upload.svelte';
 import { IMAGE_STATUS_MS, UPLOAD_CANCELLED_MESSAGE } from '../constants';
 import { acquireUploadLock, releaseUploadLock } from '../upload-lock';
-import { blankSourceComments } from '../fence-blank';
+import { blankSourceComments } from '../testing/fence-blank';
 
 // The upload UI state extracted from Editor.svelte: status line + spinner +
 // picker flow. The editor/upload/picker-mount are injected, so this drives

@@ -118,14 +118,23 @@
 		iconClass?: string;
 		onclick: () => void;
 		/**
-		 * Forwarded to the inner button, for a control that needs a KEY the button
-		 * cannot be relied on to answer itself — `ImageForm`'s Cancel, where Escape
-		 * has to close the FORM and nothing else. Escape on a control inside a
-		 * bubble otherwise reaches the BUBBLE's own keydown, whose `isTypingTarget`
-		 * guard does not cover a button, so one press dismissed the form AND
-		 * reclaimed the caret. `FormShell`'s `actions` docstring calls that handler
-		 * load-bearing, and this is the prop it needed to reach a `TipWrap`-wrapped
-		 * button through.
+		 * Forwarded to the WRAPPER (`TipWrap`), for a control that needs a KEY the
+		 * button cannot be relied on to answer itself — `ImageForm`'s Cancel, where
+		 * Escape has to close the FORM and nothing else. Escape on a control inside
+		 * a bubble otherwise reaches the BUBBLE's own keydown, whose
+		 * `isTypingTarget` guard does not cover a button, so one press dismissed
+		 * the form AND reclaimed the caret. `FormShell`'s `actions` docstring calls
+		 * that handler load-bearing, and this is the prop it needed to reach a
+		 * `TipWrap`-wrapped button through.
+		 *
+		 * **The WRAPPER, not the button.** The two states have different controls:
+		 * the enabled state has a real `<button>`, and the disabled state has the
+		 * wrapper as a focusable proxy with the button `disabled` and
+		 * `aria-hidden` — and a disabled button dispatches no keydown at all. A
+		 * handler bound to the button therefore fires in one state and not the
+		 * other, and the state where it does not fire is the one where the control
+		 * is still a TAB STOP. `LinkForm`'s "Open link" button is the same shape
+		 * and binds its handler the same way.
 		 *
 		 * **Escape, not Enter.** Enter's activation of a `<button>` is the DEFAULT
 		 * ACTION of the keydown, so a handler that cancelled it cancels the click:
@@ -158,7 +167,7 @@
 	const proxyPressed = $derived(expanded === undefined ? pressed : undefined);
 </script>
 
-<TipWrap tip={tipText} {kbd} {disabled} {label} pressed={proxyPressed} {busy}>
+<TipWrap tip={tipText} {kbd} {disabled} {label} pressed={proxyPressed} {busy} {onkeydown}>
 	<button
 		type="button"
 		class={className}
@@ -170,7 +179,6 @@
 		aria-controls={ariaControls}
 		aria-keyshortcuts={ariaKeyShortcuts}
 		{onclick}
-		{onkeydown}
 	>
 		{#if iconContent}{@render iconContent()}{:else if Icon}<Icon
 				class={iconClass}

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { blankSourceComments } from '../fence-blank';
+import { blankSourceComments } from '../testing/fence-blank';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createContextMenuState } from './context-menu.svelte';

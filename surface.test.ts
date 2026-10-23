@@ -10,7 +10,7 @@ import {
 	blankSourceComments,
 	moduleSources as walkModule,
 	relativeSpecifiers
-} from './fence-blank';
+} from './testing/fence-blank';
 import * as publicSurface from './index';
 import * as internals from './internals';
 // The type-only re-exports, imported so this file COMPILES against them: an

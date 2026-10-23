@@ -180,7 +180,11 @@ export function createHoverTracker(opts: {
 	// Grace close: an open link/image hover menu stays open only while the
 	// pointer is over the menu, its anchor or an open panel — with a grace
 	// period for the gap between them.
-	function graceCloseHoverMenu(e: PointerEvent, openPanelEl: HTMLDivElement | null) {
+	function graceCloseHoverMenu(
+		e: PointerEvent,
+		openPanelEl: HTMLDivElement | null,
+		under?: Element | null
+	) {
 		// The two cheap questions first, both answered WITHOUT touching layout.
 		// `hitTest` below is a `document.elementFromPoint` — a layout-flushing
 		// read — and this listener is on `window`, so it saw one per pointermove
@@ -220,7 +224,13 @@ export function createHoverTracker(opts: {
 		// RESOLVED HERE, while the event is still live, and only the coordinates
 		// and the layout probe (the expensive half, and a pure function of the
 		// coordinates) are deferred to the frame.
-		const under = composedElementFromEvent(e);
+		// Resolved by the caller when it already has the answer: `onWindowPointerMove`
+		// needs the same composed element for `trackHoverTarget`, and paying
+		// `composedPath()` twice per pointermove for one answer was the
+		// duplication. The fallback still resolves HERE, which is the only
+		// correct moment — `composedPath()` is populated only while the event is
+		// in flight.
+		const eventUnder = under === undefined ? composedElementFromEvent(e) : under;
 		// `reschedule`, not `schedule`: the probe must judge the FRAME's
 		// coordinates, not the first pointermove's. `schedule` is first-wins —
 		// every later pointermove in the frame is dropped — so the queued probe
@@ -231,7 +241,7 @@ export function createHoverTracker(opts: {
 		// coordinates are deferred to the frame; `reschedule` is what makes that
 		// true. `raf-coalesce.ts` documents it as the latest-wins counterpart,
 		// and `find.svelte.ts` already uses it for the same reason.
-		graceProbe.reschedule(() => probeGraceClose(e.clientX, e.clientY, under, openPanelEl));
+		graceProbe.reschedule(() => probeGraceClose(e.clientX, e.clientY, eventUnder, openPanelEl));
 	}
 
 	function probeGraceClose(
@@ -303,8 +313,13 @@ export function createHoverTracker(opts: {
 			graceCloseHoverMenu(e, openPanelEl ?? null);
 			return;
 		}
-		trackHoverTarget(composedElementFromEvent(e), containerEl, e);
-		graceCloseHoverMenu(e, openPanelEl ?? null);
+		// ONE composed read for the two consumers below. The event is still in
+		// flight here, so this is the moment the path exists; resolving again
+		// inside `graceCloseHoverMenu` was a second `composedPath()` allocation
+		// and two more `closest` walks for the same element.
+		const under = composedElementFromEvent(e);
+		trackHoverTarget(under, containerEl, e);
+		graceCloseHoverMenu(e, openPanelEl ?? null, under);
 	}
 
 	/** Drop both pending timers but stay usable: the tracker's normal

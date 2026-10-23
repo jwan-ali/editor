@@ -30,7 +30,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { stripMediaBlocks } from './fence-blank';
+import { stripMediaBlocks } from './testing/fence-blank';
 
 const EDITOR_DIR = resolve(process.cwd(), 'src/lib/editor');
 const CHROME = readFileSync(`${EDITOR_DIR}/editor-chrome.css`, 'utf8');

@@ -41,7 +41,7 @@ import { FIND_SEED_MAX_CHARS, SEED_POSITIONS_PER_CHAR } from './find.svelte';
  * and a runtime import back would be a cycle. A type-only import would be
  * erased and harmless, but the structural shape is honest about what the form
  * actually asks for — "is the current bubble a LINK, and on which element". */
-export type LinkFormContextTarget = {
+type LinkFormContextTarget = {
 	type: 'text' | 'link' | 'image';
 	el: HTMLElement;
 };
@@ -441,13 +441,31 @@ export function createLinkFormState(opts: {
 			fireAndForget(openLinkForm('', 'accumulate'));
 		},
 		onClose: (id) => {
+			if (id !== 'link') return;
+			// **LATCH-guarded, and the guard is load-bearing.** This is the
+			// panel's close HOOK — an entry point — not a continuation, so an
+			// epoch would be the wrong instrument and the latch is the right one.
+			//
+			// `shell.destroy()` runs `bubble.destroy()` (which closes this latch)
+			// BEFORE `panel.destroy()` (which dispatches the close hooks). So on
+			// the teardown path this hook is reached with the latch already shut,
+			// and without the guard `opts.onAfterClose?.()` would run
+			// `refocusIfSlotFree` → `deferDocumentRefocus` against a LIVE editor —
+			// yanking the caret into the document during teardown. `find`'s
+			// `afterClosed` refuses at exactly that moment for exactly this
+			// reason; this is the same instrument for the same hole.
+			//
+			// Nothing is lost by refusing: the teardown path clears the flag pair
+			// through the funnel's own `closeSubordinateForms()` before this hook
+			// runs, so the "the flag always clears" rule is satisfied by the
+			// writer that owns it rather than by this close hook.
+			if (!latch.guard()) return;
 			// The flag always clears — a displacement (link → palette) must not
 			// leak it and gate the bubble's refresh forever. Focus returns
 			// only on explicit close (slot empty after closeHooks run during
 			// displacement the slot already holds the new menu), and only
 			// when focus didn't move to a host control meanwhile (outside
 			// press) — see deferDocumentRefocus.
-			if (id !== 'link') return;
 			// The verb that owns the PAIR — the same one `closeSubordinateForms`
 			// uses, so the flag pair has one writer.
 			closeLinkForm();

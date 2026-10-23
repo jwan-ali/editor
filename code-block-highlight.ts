@@ -3,6 +3,11 @@ import type { Editor } from '@tiptap/core';
 // `@tiptap/pm/model` does not re-export it (same split `slash-command.svelte.ts`
 // already follows for `PluginKey`).
 import type { Fragment, Slice } from '@tiptap/pm/model';
+// `ViewMutationRecord` is ProseMirror's own input to `ignoreMutation`: a DOM
+// `MutationRecord` plus the synthetic `{ type: 'selection' }` the view also
+// feeds node views. Imported as a TYPE (erased at build), so it names the real
+// shape instead of the former `any` without adding a runtime package.
+import type { ViewMutationRecord } from '@tiptap/pm/view';
 import type { Transaction } from '@tiptap/pm/state';
 import { createLowlight, common } from 'lowlight';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
@@ -736,11 +741,10 @@ export type CodeBlockNodeView = {
 	contentDOM: HTMLElement;
 	update: (updatedNode: { type: { name: string }; attrs: Record<string, unknown> }) => boolean;
 	destroy: () => void;
-	// ViewMutationRecord extends MutationRecord with { type: "selection" };
-	// widen to `any` so the view is assignable to tiptap's NodeViewRenderer
-	// without leaking ProseMirror types into the editor's public surface.
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	ignoreMutation: (mutation: any) => boolean;
+	// `ViewMutationRecord` is the exact type tiptap's `NodeViewRenderer` passes
+	// and the synthetic `{ type: 'selection' }` it also produces, so the node
+	// view stays assignable without widening to `any`.
+	ignoreMutation: (mutation: ViewMutationRecord) => boolean;
 	stopEvent: (event: Event) => boolean;
 };
 

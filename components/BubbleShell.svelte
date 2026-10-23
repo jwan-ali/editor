@@ -40,16 +40,6 @@
 		label,
 		/** A form-ish surface is a `dialog`; an action row is a `toolbar`. */
 		role = 'toolbar',
-		/**
-		 * `'horizontal'` for an action row, `undefined` for a `dialog` — which has
-		 * no orientation. REQUIRED and with NO default, because a default would
-		 * silently swallow the `undefined` a dialog passes: a defaulted prop cannot
-		 * be told apart from an omitted one, so `orientation={isFormSurface ?
-		 * undefined : 'horizontal'}` renders `aria-orientation="horizontal"` on the
-		 * dialog too, which is a false claim about the widget. Making both callers
-		 * state it is the only way the distinction survives.
-		 */
-		orientation,
 		below = false,
 		left,
 		top,
@@ -98,7 +88,6 @@
 		tabindex?: number | undefined;
 		label: string;
 		role?: 'toolbar' | 'dialog';
-		orientation: 'horizontal' | undefined;
 		below?: boolean;
 		left: number;
 		top: number;
@@ -123,6 +112,17 @@
 		keys: Parameters<typeof handleBubbleKeys>[1];
 		children?: import('svelte').Snippet;
 	} = $props();
+
+	/**
+	 * `'horizontal'` for an action row, `undefined` for a `dialog` — which has
+	 * no orientation. DERIVED from `role` rather than passed: the two are one
+	 * fact, and as two props a caller could state `role="dialog"` with
+	 * `orientation="horizontal"`, which is a false claim about the widget that
+	 * no test of the real call sites would ever catch. The axis the surface
+	 * CONSUMES is derived from the same value, so markup and handler cannot
+	 * disagree either.
+	 */
+	const orientation = $derived(role === 'dialog' ? undefined : 'horizontal');
 
 	/**
 	 * The roving axis, DERIVED from the same `orientation` the markup renders.

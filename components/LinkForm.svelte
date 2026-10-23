@@ -64,8 +64,6 @@
 		onclose: () => void;
 	} = $props();
 
-	const close = () => onclose();
-
 	// Rejected-protocol feedback: tiptap's setLink silently returns false for
 	// non-allowlisted schemes (javascript:/data:/…), so validate up front and
 	// keep the form open with an inline error instead of closing as if applied.
@@ -96,26 +94,38 @@
 	// (the others are `extensions.ts` and `safe-link.ts`).
 	//
 	// `openHref` is a `$derived` and `normalizeUrl` runs on every keystroke of
-	// this field, so it is deliberately not memoized: it is a short bounded
-	// computation (see the ReDoS budget on `MAX_SHAPE_TEST_LENGTH`).
+	// this field, so it is deliberately not memoized: it is a short, linear
+	// computation (the shape tests no longer backtrack — see
+	// docs/details/editor-urls-and-content.md).
 	//
 	// "Did the user type anything that normalizes" is asked WITHOUT normalizing.
 	// `safeHrefOrNull` calls `normalizeUrl` internally, so asking the second
 	// question through it would run the full normalization twice per keystroke —
-	// and the shape heuristics backtrack, so a large paste is the case that
-	// pays. The two `$derived`s above are still two (they answer different
-	// questions and the form needs both); the second normalization is what is
-	// gone.
+	// and a large paste is the case that pays. The two `$derived`s above are
+	// still two (they answer different questions and the form needs both); the
+	// second normalization is what is gone.
 	const typed = $derived(linkUrl.trim() !== '');
 	const openHref = $derived(safeHrefOrNull(linkUrl));
 	const canOpen = $derived(openHref !== null);
 
-	/** Clear the inline error on any keystroke. ONE handler for both fields —
+	/** Clear BOTH inline errors on any keystroke. ONE handler for both fields —
 	 * it was spelled twice, which is the visible cost of the form skeleton being
 	 * copied rather than shared (see `FormShell`). */
-	// `TextField`'s `oninput` hands the NEW VALUE, so the error clears on any
-	// keystroke. The signature is the component's, not this form's — hence the wrapper.
-	const clearError = (_value: string) => (linkError = null);
+	// `TextField`'s `oninput` hands the NEW VALUE, so the errors clear on any
+	// keystroke. The signature is the component's, not this form's — hence the
+	// wrapper.
+	//
+	// `removeError` is cleared here too, and the pairing is the point: it is the
+	// ACTION's error, so a keystroke in the URL does not literally invalidate it —
+	// but leaving it standing meant the message survived every edit of the URL it
+	// was about and then rendered BESIDE a later Apply failure, two paragraphs
+	// about two different actions with nothing saying which was current. The form
+	// reports one outcome at a time; the next thing the user does retires the
+	// last one.
+	const clearError = (_value: string) => {
+		linkError = null;
+		removeError = null;
+	};
 
 	/** Remove the link from the current selection. Its own function rather than an
 	 * inline `onclick` buried in the action row, because the failure branch (the
@@ -123,6 +133,11 @@
 	 * POLICY — keep the form open with an error rather than closing on a write
 	 * that did not land — that is worth reading on its own. */
 	function removeLink() {
+		// This action supersedes the previous one, so the FIELD error goes with it
+		// — the mirror of `apply` clearing `removeError`. Without this, a blocked
+		// scheme followed by a failed Remove rendered both paragraphs at once and
+		// left the URL announced as the invalid field.
+		linkError = null;
 		const result = withEditor((e) => focusedChain(e).extendMarkRange('link').unsetLink().run());
 		if (result === false) {
 			// The ACTION's error, not the URL's — and the focus STAYS on the
@@ -133,10 +148,16 @@
 		}
 		linkUrl = '';
 		linkText = '';
-		close();
+		onclose();
 	}
 
 	function apply() {
+		// This action supersedes the previous one, so the REMOVE error goes with
+		// it. A `Remove` that failed and then an `Apply` that fails would
+		// otherwise render two paragraphs about two different actions, with
+		// nothing saying which is current — and clicking Apply is not a
+		// keystroke, so `clearError` never sees it.
+		removeError = null;
 		// Blocked: the user typed something that normalizes, and the gate
 		// rejected it. Refuse with an inline error and keep the form open —
 		// closing as if applied would silently drop the selection's link.
@@ -163,7 +184,7 @@
 		}
 		linkUrl = '';
 		linkText = '';
-		close();
+		onclose();
 	}
 
 	// Shadow-root-safe mount for the transient open-link anchor (same seam as
@@ -185,13 +206,13 @@
 	{errId}
 	actionErrId={removeErrId}
 	class={variant === 'bubble' ? 'ed-form--compact' : 'ed-form--link'}
-	onclose={close}
+	{onclose}
 	onsubmit={apply}
 	error={linkError}
 	actionError={removeError}
 >
 	<!-- `onEscape` is `FormShell`'s, handed to both rows. Do NOT build a local
-	     `escapeToClose(() => close())` here — that is the same
+	     `escapeToClose(() => onclose())` here — that is the same
 	     handler, the same `stopPropagation` half, re-derived — while the shell
 	     owns the identical one for the buttons below. Escape inside a field must
 	     not ALSO reach `PanelShell`'s panel keydown and close the panel behind
@@ -227,7 +248,7 @@
 			<button
 				type="button"
 				class="ed-btn ed-btn--sm ed-btn--outline"
-				onclick={close}
+				onclick={onclose}
 				onkeydown={onEscape}>Cancel</button
 			>
 		{/if}

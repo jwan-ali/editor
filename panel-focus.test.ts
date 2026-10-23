@@ -9,7 +9,7 @@
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
-import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
+import { blankSourceComments, moduleSources as walkModule } from './testing/fence-blank';
 
 import {
 	deferDocumentRefocus,

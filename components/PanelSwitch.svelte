@@ -182,6 +182,10 @@
 		props: () => Record<string, unknown>;
 	};
 
+	/** The palette config the slot names, or null. Narrowed once here, so the
+	 * template reads a value instead of asserting on the record. */
+	const palette = $derived(isPaletteMenu(panel.openMenu) ? palettes[panel.openMenu] : null);
+
 	const resolved = $derived.by(() => {
 		const id = panel.openMenu;
 		const key = staticPanelFor(id);
@@ -202,8 +206,7 @@
 {#if resolved}
 	{@const Panel = resolved.spec.component}
 	<Panel {panel} {...resolved.props} />
-{:else if isPaletteMenu(panel.openMenu)}
-	{@const palette = palettes[panel.openMenu]!}
+{:else if palette}
 	<PalettePanel
 		{panel}
 		label={palette.label}

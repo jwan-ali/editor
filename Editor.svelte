@@ -37,8 +37,10 @@
 	import './editor.css';
 	import type { HostProps } from './types';
 
-	// The `: HostProps` annotation below is the structural sync with types.ts —
-	// a prop added there and not destructured here surfaces at svelte-check.
+	// The `: HostProps` annotation below is HALF a structural sync with types.ts:
+	// it checks that every name destructured here exists on the type, not that
+	// every prop on the type is destructured here. `HostProps` is all-optional, so
+	// the reverse direction needs the explicit check under the destructure.
 	// There is deliberately no `<script module>` re-exporting the two types:
 	// every consumer reads them from the barrel. See
 	// docs/details/editor-public-surface.md.
@@ -57,6 +59,30 @@
 		headerHeight,
 		contentMaxHeight
 	}: HostProps = $props();
+
+	// The other half of the `HostProps` sync: every prop the type declares must be
+	// named above. `untrack` because this is a list of NAMES — reading a prop in
+	// the component body would otherwise be the `state_referenced_locally` shape.
+	const _hostPropNames = untrack(() => ({
+		initialValue,
+		readonly,
+		ariaLabel,
+		ariaLabelledby,
+		onReady,
+		onUpdate,
+		onFindOpen,
+		onContentError,
+		uploadImage,
+		uploadUrl,
+		menus,
+		headerHeight,
+		contentMaxHeight
+	}));
+	// `never` when the two agree; any missing key makes this the union of the
+	// missing names, which `true` does not satisfy.
+	type MissingHostProp = Exclude<keyof HostProps, keyof typeof _hostPropNames>;
+	const _hostPropsAreExhaustive: MissingHostProp extends never ? true : MissingHostProp = true;
+	void _hostPropsAreExhaustive;
 
 	const mountReadonly = untrack(() => readonly);
 	const mountInitialValue = untrack(() => initialValue);

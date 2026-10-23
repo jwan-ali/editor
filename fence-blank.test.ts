@@ -11,7 +11,7 @@ import {
 	blockCommentCountsBalance,
 	moduleSources,
 	MODULE_WALKER_USERS
-} from './fence-blank';
+} from './testing/fence-blank';
 
 // The fences' comment blanker was silently eating code, and a reader that stops
 // reading does not announce itself. So the reader gets tested on its inputs

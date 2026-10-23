@@ -136,6 +136,37 @@ describe('pageContentToDocx', () => {
 		}
 	});
 
+	it('embeds a local image under an injected uploads base', async () => {
+		// The base was the half the exporter could not be told about: with the
+		// hard-wired `/uploads` prefix, a host that wrote `/media/...` got a
+		// 200-OK export with every image blanked and nothing thrown. A trailing
+		// slash is normalised, so both spellings map to the same prefix.
+		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-export-base-'));
+		const name = 'local.png';
+		const bytes = Buffer.from(
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+			'base64'
+		);
+		const doc = JSON.stringify({
+			type: 'doc',
+			content: [{ type: 'image', attrs: { src: `/media/${name}` } }]
+		});
+		const hasMedia = async (buf: Buffer): Promise<boolean> => {
+			const zip = await JSZip.loadAsync(buf);
+			return Object.keys(zip.files).some((file) => file.startsWith('word/media/'));
+		};
+		try {
+			await writeFile(join(dir, name), bytes);
+			for (const base of ['/media', '/media/']) {
+				expect(await hasMedia(await pageContentToDocx(doc, 'Image', dir, base)), base).toBe(true);
+			}
+			// The injected prefix REPLACES the default rather than joining it.
+			expect(await hasMedia(await pageContentToDocx(doc, 'Image', dir))).toBe(false);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
 	it('embeds repeated local image references within the bounded budget', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'weblars-docx-export-repeat-'));
 		const name = 'local.png';

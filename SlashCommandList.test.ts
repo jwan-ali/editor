@@ -9,7 +9,7 @@ import SlashCommandList from './SlashCommandList.svelte';
 import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from './constants';
 import { slashCommands } from './slash-command.svelte';
 import type { SlashCommandPopupState } from './slash-command.svelte';
-import { blankSourceComments } from './fence-blank';
+import { blankSourceComments } from './testing/fence-blank';
 
 function mountList(items: SlashCommandPopupState['items']) {
 	// Plain object (not $state — runes don't transform in .test.ts): the

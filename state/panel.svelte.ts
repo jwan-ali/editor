@@ -293,6 +293,11 @@ export function createPanelState(opts: {
 	const triggerEls = new Map<MenuId, HTMLElement>();
 
 	const triggerAction: Action<HTMLElement, MenuId> = (el, id) => {
+		// Latched like `panelAction`: an action applied after `destroy()` would
+		// otherwise re-populate the map `destroy()` just cleared, and the store
+		// would hand back a node it believes it owns — `getTrigger` and
+		// `getFindTrigger` would anchor a panel to an element nothing can reach.
+		if (!latch.guard()) return;
 		let currentId = id;
 		triggerEls.set(currentId, el);
 		return {

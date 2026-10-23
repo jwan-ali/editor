@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
+import { blankSourceComments, moduleSources as walkModule } from './testing/fence-blank';
 import { resolve } from 'node:path';
 import {
 	anchorVisibleInContainer,

@@ -39,6 +39,23 @@ import {
 } from './menu-dom';
 import { sectionOpensOnPress } from './editor-menus';
 
+/**
+ * The READONLY editor that owns the PAGE-CHROME Ctrl+F.
+ *
+ * Readonly binds on `document`, so two readonly editors on one page would both
+ * answer a single Ctrl+F. The arbitration is one slot, and it is STICKY: the
+ * first instance whose listener sees a chrome press keeps it, so the user's
+ * muscle memory lands on the same editor every time. The teardown releases it
+ * (`lastReadonlyEditor === editor`), and the claim test below refuses a DEAD
+ * owner — a host that destroys the editor without running the module's
+ * teardown would otherwise leave the slot occupied by an editor that can never
+ * answer again, and every later editor on the page would be refused.
+ *
+ * Module scope is LOAD-BEARING, not a leak: the arbitration is a question
+ * about the PAGE, and a per-instance slot would answer "every readonly editor
+ * owns the chrome press" instead — which is the defect the slot exists to
+ * prevent.
+ */
 let lastReadonlyEditor: Editor | null = null;
 let editorOwnerUid = 0;
 
@@ -393,7 +410,8 @@ const PRESS_ANYWHERE = { scoped: true, requirePressSection: false } as const;
  * defaults. */
 function buildEditorOptions(
 	deps: EditorInstanceDeps,
-	extensions: EditorOptions['extensions']
+	extensions: EditorOptions['extensions'],
+	updateCoalescer: ReturnType<typeof createRafCoalescer>
 ): Partial<EditorOptions> {
 	const { initialValue, readonly, containerEl } = deps;
 	const editorAttributes: Record<string, string> = {
@@ -554,9 +572,21 @@ function buildEditorOptions(
 			}
 		},
 		onUpdate: ({ editor: ed }: { editor: Editor }) => {
-			const fn = currentUpdateHandler(deps);
-			if (!fn) return;
-			callHostCallback('onUpdate handler', () => fn(ed.getMarkdown()));
+			// Coalesced to one frame, because `getMarkdown()` walks the WHOLE
+			// document and a burst of transactions (an IME composition, a
+			// multi-step command) would pay that walk per step while only the
+			// LAST state is observable to the host. The closure reads the
+			// document at FRAME time, so a coalesced burst delivers the final
+			// markdown rather than the first. The coalescer is destroyed with
+			// the instance, so a queued frame never calls a host after teardown.
+			updateCoalescer.schedule(() => {
+				// Read live, at frame time: the host may attach or detach the
+				// handler between the transaction and the frame, and the existing
+				// contract is that presence is not snapshotted at mount.
+				const fn = currentUpdateHandler(deps);
+				if (!fn) return;
+				callHostCallback('onUpdate handler', () => fn(ed.getMarkdown()));
+			});
 		},
 		/**
 		 * tiptap's STRUCTURED signal that the stored content did not match the
@@ -883,9 +913,26 @@ function createEditorKeydown(ctx: EditorKeydownCtx): (e: KeyboardEvent) => void 
 			// editors both own the key.
 			if (ctx.readonly) {
 				const otherWrap = closestEditorWrap(t);
-				if (otherWrap && ctx.wrapEl && otherWrap !== ctx.wrapEl) return;
-				if (!otherWrap && lastReadonlyEditor && lastReadonlyEditor !== ctx.editor) return;
-				if (!otherWrap) lastReadonlyEditor = ctx.editor;
+				// `otherWrap !== ctx.wrapEl`, NOT `otherWrap && ctx.wrapEl &&
+				// otherWrap !== ctx.wrapEl`. The `ctx.wrapEl &&` conjunct made the
+				// whole check conditional on the host supplying a wrapper: a host
+				// that wires the instance through `internals` with no `.tiptap-wrap`
+				// of its own has `wrapEl === undefined`, so the guard read as
+				// false and BOTH readonly editors opened their find bar — the
+				// exact defect the slot above exists to prevent.
+				//
+				// The bare comparison is right for a host with no wrap either: a
+				// press inside SOME `.tiptap-wrap` when this instance owns none
+				// belongs to another editor, and this one must ignore it.
+				if (otherWrap && otherWrap !== ctx.wrapEl) return;
+				// A chrome press. The slot decides, and a DEAD owner is not an
+				// owner — the claim test refuses it rather than refusing this
+				// editor forever.
+				if (!otherWrap) {
+					const owner = liveEditor(lastReadonlyEditor);
+					if (owner && owner !== ctx.editor) return;
+					lastReadonlyEditor = ctx.editor;
+				}
 			}
 			e.preventDefault();
 			ctx.openFindBar();
@@ -934,7 +981,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	});
 	if (!deps.isAlive()) return null;
 
-	const editorOptions = buildEditorOptions(deps, extensions);
+	const updateCoalescer = createRafCoalescer();
+	const editorOptions = buildEditorOptions(deps, extensions, updateCoalescer);
 	let editor: Editor;
 	try {
 		editor = new Editor(editorOptions);
@@ -1205,6 +1253,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		if (tornDown) return;
 		tornDown = true;
 		refreshCoalescer.destroy();
+		updateCoalescer.destroy();
 		taskObserver?.disconnect();
 		taskObserver = null;
 		setSlashUploadHandler(editor, null);

@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { blankSourceComments, moduleSources as walkModule } from './fence-blank';
+import { blankSourceComments, moduleSources as walkModule } from './testing/fence-blank';
 import { join } from 'node:path';
 import {
 	deleteImageAtElement,

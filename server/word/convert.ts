@@ -31,7 +31,7 @@ import { markdownToPageContent } from '../to-json';
 
 import { MAX_IMAGE_BYTES, MAX_IMPORT_CONTENT_BYTES, oversizeMessage } from '../../constants';
 import { SAFE_IMAGE_MIME_RE } from '../../safe-content';
-import { DEFAULT_UPLOADS_BASE, DEFAULT_UPLOADS_DIR } from './uploads';
+import { DEFAULT_UPLOADS_BASE, DEFAULT_UPLOADS_DIR, uploadsPrefix } from './uploads';
 
 /** Cap for the input buffer: a whole .docx is re-encoded via Buffer and can
  * otherwise consume an unreasonable amount of memory, so reject oversized
@@ -404,7 +404,7 @@ export async function docxToPageContent(
 						saved++;
 						imageBytes += raw.length;
 						writtenFiles.push(path);
-						return { src: `${uploadsBase}/${name}` };
+						return { src: `${uploadsPrefix(uploadsBase)}${name}` };
 					} catch {
 						// The write failed — an unwritable or full uploads dir, or a
 						// name that cannot be resolved. The image is dropped and the

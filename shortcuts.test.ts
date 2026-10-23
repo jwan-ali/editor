@@ -4,8 +4,8 @@
 /**
  * The toolbar's ADVERTISED shortcuts must be the editor's REAL ones.
  *
- * `Toolbar.svelte` carries one `SHORTCUTS` record, and both halves a button
- * shows come from a single row: the `kbd` chip in its tooltip AND the
+ * The toolbar's plain-`.ts` `SHORTCUTS` record feeds both halves a button
+ * shows from a single row: the `kbd` chip in its tooltip AND the
  * `aria-keyshortcuts` value a screen reader announces. The module's rule about
  * that record — "a row may carry `keys` only once the keymap actually registers
  * it" — is mostly a claim about somebody ELSE's code: ten of the fifteen rows
@@ -26,14 +26,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Editor } from '@tiptap/core';
 import { createClientExtensions } from './extensions';
-import { SHORTCUTS } from './components/Toolbar.svelte';
+import { SHORTCUTS } from './state/toolbar.svelte';
 
 type KeyList = readonly string[];
 
 /**
- * The record widened to a string-keyed view: reading `SHORTCUTS` out of a
- * `.svelte` module script gives this file the literal VALUE types but not the
- * literal KEY types, so `SHORTCUTS[id]` with an `id: string` is an error.
+ * The record widened to a string-keyed view: the ids this file iterates are
+ * `string`s (they come from `DISPATCHED_ELSEWHERE` and `CANONICAL`), and
+ * indexing the literal record with one is a type error.
  */
 const SHORTCUT_ROWS = SHORTCUTS as Readonly<Record<string, KeyList>>;
 type ShortcutId = keyof typeof SHORTCUT_ROWS;

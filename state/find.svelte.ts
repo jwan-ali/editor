@@ -6,11 +6,10 @@
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
-import { getViewport, rectMidY } from '../placement';
 import { replaceAllMessage } from '../constants';
-import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
+import { liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { isSupportedFindRegex } from '../find-regex';
-import { createRafCoalescer } from './raf-coalesce';
+import { createFindScroller } from './find-scroll';
 import { fireAndForget } from './defer';
 import { createLatch, createTimeout, reportDegradation } from './defer';
 import type { MenuId, PanelState } from './panel.svelte';
@@ -64,15 +63,6 @@ export const FIND_SEED_MAX_CHARS = 100;
  * `context-menu.svelte.ts`, which imports it rather than carrying a second copy.
  */
 export const SEED_POSITIONS_PER_CHAR = 4;
-
-/** Sub-pixel slack for a scroll comparison, in px.
- *
- * Layout rounds, so `scrollHeight > clientHeight` is true for a box that is not
- * actually scrollable. One px is the smallest slack that still absorbs the
- * rounding on a fractional-zoom surface without hiding a one-pixel overflow the
- * user could not scroll anyway.
- */
-const SCROLL_EPSILON_PX = 1;
 
 export function createFindState(opts: {
 	getEditor: () => Editor | null;
@@ -211,6 +201,15 @@ export function createFindState(opts: {
 		findCaseSensitive = s.caseSensitive;
 		findWholeWord = s.wholeWord;
 		findRegex = s.useRegex;
+		// Retire a verdict about an input that no longer exists — see
+		// `findPatternErrorInput`. A standing error for the CURRENT pair survives
+		// (including the extension-rejection arm, which the compiler check would
+		// disagree with), so the bar keeps its hint until the term or the mode
+		// moves.
+		findPatternError =
+			findPatternErrorInput !== null &&
+			findPatternErrorInput.term === findTerm &&
+			findPatternErrorInput.useRegex === s.useRegex;
 	}
 
 	function syncFindState() {
@@ -236,6 +235,30 @@ export function createFindState(opts: {
 	// nothing with no explanation) — the bar keeps the previous highlights
 	// and shows an inline hint until the pattern parses.
 	let findPatternError = $state(false);
+
+	/**
+	 * The INPUT the standing error describes, or `null` when none stands.
+	 *
+	 * The flag is a verdict about a `(term, useRegex)` pair, not a free-standing
+	 * boolean — so it has to be retired when the pair it describes no longer
+	 * exists. `readFindState` does that comparison, which is what keeps a
+	 * programmatic `find.findTerm` write (the documented `internals` seam) from
+	 * leaving a verdict about a term the user has already replaced: without it,
+	 * a host that assigns a now-valid term and calls `replaceAll` is refused by
+	 * `refuseIfStands` because nothing re-committed the term.
+	 *
+	 * It is NOT enough to recompute `isInvalidRegex(term)` on read: the
+	 * extension-rejection arm below sets the flag for a term that pre-validation
+	 * accepted, and a recompute would erase that genuine failure on the very
+	 * next read.
+	 */
+	let findPatternErrorInput: { term: string; useRegex: boolean } | null = null;
+
+	/** The ONE writer of the flag/input pair, so they cannot disagree. */
+	function setPatternError(standing: boolean, term: string, useRegex: boolean): void {
+		findPatternError = standing;
+		findPatternErrorInput = standing ? { term, useRegex } : null;
+	}
 
 	function isInvalidRegex(term: string, useRegex: boolean): boolean {
 		if (!useRegex || !term) return false;
@@ -281,7 +304,7 @@ export function createFindState(opts: {
 		if (!cmds) return false;
 		if (isInvalidRegex(findTerm, useRegex)) {
 			opts.onReject?.();
-			findPatternError = true;
+			setPatternError(true, findTerm, useRegex);
 			return false;
 		}
 		try {
@@ -310,10 +333,10 @@ export function createFindState(opts: {
 			// The extension rejected the pattern (defensive: pre-validation
 			// above should have caught syntax errors first).
 			opts.onReject?.();
-			findPatternError = true;
+			setPatternError(true, findTerm, useRegex);
 			return false;
 		}
-		findPatternError = false;
+		setPatternError(false, findTerm, useRegex);
 		// A committed term is a new RESULT SET, so any "Replaced N matches." from
 		// the previous one is no longer a claim about this document. See
 		// docs/details/editor-find-replace.md.
@@ -520,7 +543,24 @@ export function createFindState(opts: {
 		// `toggleFindOption` already takes.
 		const cmds = flushForCommand(requireMatch, 'refuseIfStands');
 		if (!cmds) return false;
-		run(cmds);
+		// **GUARDED, like every sibling dispatch.** This path is behind Enter /
+		// Shift+Enter / Replace / Replace-all — two of them are Svelte event
+		// handlers, so a throw escapes through dispatch with no status row and no
+		// log, on the one path where the user has just pressed a key.
+		// `commitFindTerm` and `toggleFindOption` already wrap their dispatch for
+		// exactly this reason; this was the one command path that did not.
+		//
+		// `false` on a throw, because the command did NOT run: `replaceAll` reads
+		// this as "the action was refused" and must not report a replacement
+		// count it never computed. `afterFindCommand` is skipped for the same
+		// reason — it publishes the (unchanged) result set and clears the
+		// previous replace sentence, which a torn-down command has not earned.
+		try {
+			run(cmds);
+		} catch (error) {
+			reportDegradation('find command failed.', error);
+			return false;
+		}
 		// NO `findPatternError = false` here, and its absence is deliberate.
 		// `flushForCommand`'s `refuseIfStands` branch returns null WHENEVER the flag
 		// is truthy, so reaching this line requires it to be falsy, and nothing
@@ -635,145 +675,22 @@ export function createFindState(opts: {
 		lastReplaceCount = replaced;
 	}
 
-	// One pending frame for `scrollToCurrentMatch`, through the module's shared
-	// coalescer like every other per-frame site. This one is latest-wins rather
-	// than coalesce-then-run: a second call in the same frame must scroll to
-	// the NEW match, and `schedule()` alone is a no-op while a frame is
-	// pending. Hence `reschedule()`, which is that pair — in the ORDER that pair
-	// had to be written, and as one verb, since the wrong order looks correct.
-	//
-	// And hence `cancel()` (not `destroy()`) on the close path, because the bar
-	// can be reopened and find-scrolling must survive that.
-	const scrollCoalescer = createRafCoalescer();
+	// The scroll geometry lives in its own module (it is the find bar's VIEW
+	// concern and writes nothing this store reports). `cancel`, not `destroy`, on
+	// the close path: the bar can be reopened, and a destroyed coalescer is a
+	// permanent latch.
+	const findScroller = createFindScroller({
+		getEditor,
+		getContainerEl,
+		getReadonly,
+		getStorage: findStorage,
+		getHeaderHeight
+	});
 
-	// Reduced-motion preference, read ONCE PER STATE INSTANCE rather than per
-	// scroll frame: `matchMedia` allocates a fresh MediaQueryList on every
-	// call. A `const` inside `createFindState` scopes it to one editor mount,
-	// which is the right scope and is deliberately NOT hoisted to a module memo
-	// the way the toolbar's platform sniff is: reduced motion is a setting the
-	// user can change without a reload, so re-reading on a fresh mount is
-	// correct behaviour, not a leak. Hoisted behind the same `typeof window`
-	// guard a per-call read would need, so SSR still returns the default.
-	const prefersReducedMotion =
-		typeof window !== 'undefined' &&
-		typeof window.matchMedia === 'function' &&
-		window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-	/**
-	 * "Is there a current match to scroll to?", as ONE predicate.
-	 *
-	 * `scrollToCurrentMatch` needs this BEFORE the frame and again inside it —
-	 * the correct shape, because the frame's re-read is required and documented.
-	 * The two calls must be the SAME question, though: the inner one adds a
-	 * THIRD clause, "is the indexed result actually there" (a hole in `results`,
-	 * which the frame's re-read can produce and the outer cannot), and needs an
-	 * `as number` cast to index with a `number | null` — the compiler saying the
-	 * two shapes differ. One function, and the cast goes with it.
-	 *
-	 * The return is the match itself, so the caller needs no second lookup.
-	 */
-	function currentMatch(s: FindStorage | null) {
-		if (!s) return null;
-		const index = s.currentIndex;
-		if (index == null) return null;
-		return s.results[index] ?? null;
-	}
-
-	/** Scroll behavior honoring reduced-motion (guarded: no matchMedia in SSR). */
-	function scrollBehavior(): ScrollBehavior {
-		return prefersReducedMotion ? 'auto' : 'smooth';
-	}
-
+	/** Latch-guarded wrapper: the scroller itself has no teardown latch. */
 	function scrollToCurrentMatch() {
 		if (!latch.guard()) return;
-		const containerEl = getContainerEl();
-		// `liveEditor` even though this instance is only ever used after an
-		// `isSameLiveEditor` check below: the identity check needs a CAPTURE to
-		// compare against, and capturing a destroyed one is how that comparison
-		// gets skipped rather than failed. `??` here is the early-out for a
-		// scheduled frame that outlived the editor.
-		const editor = liveEditor(getEditor());
-		if (!containerEl || !editor) return;
-		if (!currentMatch(findStorage())) return;
-
-		// Decoration-class-free path: source from storage/coords rather than
-		// querying the current-result decoration in the DOM (which would couple
-		// us to the extension's decoration class names and to a layout flush).
-		// coordsAtPos is also stable even while decorations are still flushing.
-		scrollCoalescer.reschedule(() => {
-			// Re-read inside the frame: a keystroke between schedule and run
-			// must scroll to the new match, not the stale captured one.
-			// (No isConnected guard: scrolling a detached node in tests is a
-			// harmless no-op, and a detached editor scrolls nowhere visible.)
-			const fresh = currentMatch(findStorage());
-			if (!fresh) return;
-			// The frame runs after the command: a keystroke in between can
-			// leave `current.from` past the new document end (or the editor
-			// destroyed), where coordsAtPos throws — clamp into range and
-			// bail on anything still unresolvable instead of rejecting into
-			// the rAF callback. The identity check matters as much as the
-			// destroyed check: a remount (the load-failure Retry path builds a
-			// new Editor) between schedule and run would scroll the OLD
-			// instance's document, which is detached and scrolls nowhere.
-			if (!isSameLiveEditor(getEditor, editor)) return;
-			let top: number;
-			let bottom: number;
-			try {
-				const maxPos = editor.state.doc.content.size;
-				const from = Math.max(0, Math.min(fresh.from, maxPos));
-				({ top, bottom } = editor.view.coordsAtPos(from));
-			} catch {
-				// Benign by design: `coordsAtPos` reads layout, and a match at a
-				// position the document no longer has throws. Recoverable —
-				// scrolling is a VIEW convenience and the match is still selected
-				// and still announced, so the user loses the scroll nudge and
-				// nothing else. No log: this is the expected result of a race
-				// between typing and the rAF that follows it, which is the path
-				// every keystroke takes.
-				return;
-			}
-			// Single-point highlight is one line; using this thin anchor's
-			// midpoint is the same centering an element-rect read would achieve
-			// without touching the DOM.
-			const mid = rectMidY(top, bottom);
-			const behavior = scrollBehavior();
-			// The editor's own scroller is the target in both modes — the
-			// container scroll for edit, and for readonly whenever the
-			// container actually scrolls. Only the fallback below (a readonly
-			// editor inside a non-scrolling container) has to move the window.
-			// `+ 1` and not `> 0`: jsdom (and a sub-pixel box) report every
-			// dimension as 0, so a strict comparison reads "the panel scrolls" for a
-			// panel that does not. Named because every sibling threshold in this
-			// file is (`FIND_DEBOUNCE_MS`, `FIND_SEED_MAX_CHARS`,
-			// `REPOSITION_EPSILON_PX`) and this pair were the only two bare literals
-			// in it — a reader could not tell which were policy and which were
-			// arithmetic.
-			if (
-				!getReadonly() ||
-				containerEl.scrollHeight > containerEl.clientHeight + SCROLL_EPSILON_PX
-			) {
-				// One rect read, one midpoint formula. Writing this block
-				// twice — once inside the readonly branch, once after it — is
-				// how a fix to the centring math lands in one mode only.
-				scrollContainerTo(containerEl, mid, behavior);
-				return;
-			}
-			// Center the match in the visible area below the sticky chrome
-			// (WebLARS passes 112 on edit pages): without the header offset
-			// the match centers under NavHeader + form bar.
-			const headerH = Math.max(0, getHeaderHeight() || 0);
-			const visibleH = Math.max(0, getViewport().height - headerH);
-			window.scrollTo({
-				top: Math.max(0, window.scrollY + mid - headerH - visibleH / 2),
-				behavior
-			});
-		});
-	}
-
-	/** Scroll `containerEl` so the point at viewport y `mid` sits in its middle. */
-	function scrollContainerTo(containerEl: HTMLElement, mid: number, behavior: ScrollBehavior) {
-		const scrollerMid = containerEl.getBoundingClientRect().top + containerEl.clientHeight / 2;
-		containerEl.scrollTo({ top: containerEl.scrollTop + mid - scrollerMid, behavior });
+		findScroller.scrollToCurrentMatch();
 	}
 
 	/** Retire the extension-side search — drop its result set and its
@@ -827,7 +744,7 @@ export function createFindState(opts: {
 		// `tick()` and then focuses), and `afterClosed` invalidates the same
 		// tickets on a close that is not a teardown.
 		openEpoch++;
-		scrollCoalescer.destroy();
+		findScroller.destroy();
 		cancelFindDebounce();
 		// `destroy`, not `clear`: the bar can be REOPENED, so this store's
 		// teardown is only real for the component — and a pending debounce that
@@ -862,7 +779,7 @@ export function createFindState(opts: {
 		findCaseSensitive = false;
 		findWholeWord = false;
 		findRegex = false;
-		findPatternError = false;
+		setPatternError(false, '', false);
 		lastReplaceCount = null;
 		// …and the one non-field this store owns: the extension-side search. It
 		// goes through the UN-guarded verb, because by this line the latch that
@@ -969,9 +886,9 @@ export function createFindState(opts: {
 		openEpoch++;
 		// `cancel`, not `destroy`: the bar can be reopened, and the coalescer
 		// must survive that (see the note at its declaration).
-		scrollCoalescer.cancel();
+		findScroller.cancel();
 		cancelFindDebounce();
-		findPatternError = false;
+		setPatternError(false, '', false);
 		// The bar is closing, so its outcome line goes with it — a reopened bar must
 		// not open showing a count from the previous session.
 		lastReplaceCount = null;
