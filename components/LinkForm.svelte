@@ -222,23 +222,29 @@
 			id={textId}
 			label="Display text"
 			bind:input={linkTextInput}
-			bind:value={linkText}
+			value={linkText}
 			placeholder="Display text"
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
-			oninput={clearError}
+			oninput={(value) => {
+				linkText = value;
+				clearError(value);
+			}}
 			onkeydown={onEscape}
 		/>
 		<TextField
 			id={urlId}
 			label="Link URL"
 			bind:input={linkInput}
-			bind:value={linkUrl}
+			value={linkUrl}
 			inputmode="url"
 			placeholder="Link URL (https://…)"
 			invalid={!!linkError}
 			describedBy={linkError ? errId : undefined}
 			attrs={PLAIN_TEXT_INPUT_ATTRS}
-			oninput={clearError}
+			oninput={(value) => {
+				linkUrl = value;
+				clearError(value);
+			}}
 			onkeydown={onEscape}
 		/>
 	{/snippet}

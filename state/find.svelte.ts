@@ -104,12 +104,12 @@ export function createFindState(opts: {
 	const latch = createLatch();
 	let findTerm = $state('');
 	let findReplaceTerm = $state('');
-	// COMPONENT-OWNED: nothing in this factory writes it — see the note at the
-	// accessor below, which also records that the field is NOT reset when the
-	// panel remounts (it cannot be: it outlives every mount of the panel). It
-	// stays exposed here rather than moving to `FindPanel` because the panel
-	// reads every other field from `find`, and splitting one out would give the
-	// bar two sources for its state.
+	// Whether the replace fold is unfolded. STORE-OWNED, and written only through
+	// `toggleReplaceRow()` below: the panel is remounted on every open and close,
+	// so a component-local fold would collapse each time the bar came back. The
+	// value outlives those mounts, which is the whole reason it lives here; the
+	// accessor is get-only so the fold cannot be written by a component that the
+	// latch no longer knows about.
 	let findReplaceOpen = $state(false);
 	// `-1`, not `0`: the accessor documents `-1` as "there is no current
 	// match", and `readFindState` produces `-1` for every empty result set. The
@@ -770,7 +770,8 @@ export function createFindState(opts: {
 		// `clearSearch()` (latch-guarded, unreachable now) and calls
 		// `refocusIfSlotFree`, which a teardown must not schedule.
 		//
-		// `findReplaceOpen` is deliberately NOT reset: it is COMPONENT-owned.
+		// `findReplaceOpen` is deliberately NOT reset: it is a preference about
+		// the bar, not session state.
 		// See docs/details/editor-find-replace.md §The teardown latch.
 		findTerm = '';
 		findReplaceTerm = '';
@@ -983,37 +984,38 @@ export function createFindState(opts: {
 			if (!latch.guard()) return;
 			findTerm = v;
 		},
+		/**
+		 * The replacement text, READ-ONLY: `setReplaceTerm` is the only write.
+		 *
+		 * A public setter beside the method gave one value two writers with
+		 * different effects — the setter changed the mirror and left the
+		 * extension's own copy stale, so a host that assigned here and then
+		 * pressed Replace replaced with the previous term. The component had
+		 * exactly the same pair (`bind:value` plus `oninput`) and hit exactly
+		 * that bug; see `TextField`'s `value` docstring.
+		 */
 		get findReplaceTerm() {
 			return findReplaceTerm;
 		},
-		set findReplaceTerm(v: string) {
-			if (!latch.guard()) return;
-			findReplaceTerm = v;
-		},
 		/**
-		 * The replace FOLD's visibility — COMPONENT-OWNED, the one field here this
-		 * factory does not write. `FindPanel` toggles it, and that is the only
-		 * writer; nothing derives it. It is LABELLED because the uniform accessor
-		 * shape is otherwise indistinguishable from the fields beside it that
-		 * this factory DOES write.
+		 * The replace FOLD's visibility — read-only, because the write is
+		 * {@link toggleReplaceRow}. `afterClosed` and `destroy()` deliberately
+		 * leave it alone: the fold is a preference about the BAR, not about the
+		 * search session, so it persists for the lifetime of the editor mount
+		 * across every close and reopen.
 		 *
-		 * `afterClosed` does NOT forget it, so the fold persists for the lifetime
-		 * of the editor MOUNT, across every close and reopen.
-		 *
-		 * It stays here so the bar has one source for its state: a field the view
-		 * writes is a seam, and labelling it beats splitting the object in two.
-		 * See docs/details/editor-find-replace.md §The store's shape.
+		 * The toggle rather than a setter is what fixes its ownership: with a
+		 * public setter the value had two owners (the store held it, the panel
+		 * wrote it), and nothing could say which one was allowed to reset it. The
+		 * accessor is get-only now, so the only write is a latch-guarded method on
+		 * this factory.
 		 */
 		get findReplaceOpen() {
 			return findReplaceOpen;
 		},
-		set findReplaceOpen(v: boolean) {
-			// Guarded for the same reason as its siblings, and worth the extra line
-			// because this is the one field this factory does NOT own: without it,
-			// a rewiring host's component could still write component-owned state
-			// into a torn-down store.
+		toggleReplaceRow() {
 			if (!latch.guard()) return;
-			findReplaceOpen = v;
+			findReplaceOpen = !findReplaceOpen;
 		},
 		/**
 		 * The index of the CURRENT match within the result set, or `-1` when

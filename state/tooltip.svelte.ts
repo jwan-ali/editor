@@ -419,6 +419,22 @@ export function createTooltipState(
 		hideTip();
 	}
 
+	/**
+	 * Escape dismisses the visible tip, and nothing else.
+	 *
+	 * A tooltip has no focusable content, so Escape can never "belong" to it;
+	 * the key is therefore only a DISMISS here — no `preventDefault`, no
+	 * `stopPropagation` — and an open panel or menu behind the tip still gets
+	 * its own Escape arm. Before this the hint was the one surface in the
+	 * module with no keyboard exit: a keyboard user who did not want the tip
+	 * covering the control beside the focused one had no way to remove it
+	 * except by moving focus.
+	 */
+	function onDocKeyDown(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || !tip) return;
+		hideTip();
+	}
+
 	function onDocFocusIn(e: FocusEvent) {
 		// A tap that just activated a control must not flash its tooltip on
 		// the focus that follows, so focus inside the quiet window is silent.
@@ -466,6 +482,7 @@ export function createTooltipState(
 		reclampTip,
 		onDocPointerOver,
 		onDocPointerDown,
+		onDocKeyDown,
 		onDocFocusIn,
 		onDocFocusOut,
 		destroy

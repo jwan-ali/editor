@@ -110,18 +110,18 @@ describe('attachDocListeners', () => {
 		vi.useRealTimers();
 	});
 
-	it('detach releases all NINE, not the two the other test fires', () => {
+	it('detach releases all TEN, not the two the other test fires', () => {
 		// The bundle's teardown is ONE `AbortController` now, so the risk is not a
 		// missing `removeEventListener` line — it is a listener registered in a
 		// shape the signal does not cover, which is silent and per-event.
 		//
-		// The MECHANISM, for all nine: every registration carries the same
+		// The MECHANISM, for all ten: every registration carries the same
 		// `signal`, and detach aborts it. A behavioural proxy cannot see a listener
 		// whose handler happens to be a no-op on the fixture — `pointerup` and
 		// `pointercancel` clear `selectionPointerActive`, observable only through
 		// `refreshContextMenu`, which needs a live editor AND an un-suppressed latch.
 		//
-		// Spying on `EventTarget.prototype` alone sees only SIX of the nine: jsdom's
+		// Spying on `EventTarget.prototype` alone sees only SEVEN of the ten: jsdom's
 		// `window` carries its own `addEventListener` rather than inheriting the
 		// prototype's, so a prototype spy misses all three window listeners — and
 		// "six" would then have looked like a complete count.
@@ -138,12 +138,12 @@ describe('attachDocListeners', () => {
 		const registered = [...optionsOf(addWindow.mock.calls), ...optionsOf(addDocument.mock.calls)];
 		addWindow.mockRestore();
 		addDocument.mockRestore();
-		// window×3 + document×6. The visual-viewport pair contributes nothing:
+		// window×3 + document×7. The visual-viewport pair contributes nothing:
 		// jsdom ships no `window.visualViewport`, which is the helper's own
 		// documented "not a failure" answer.
-		expect(registered.length).toBe(9);
-		// One signal for the whole bundle is the claim; nine signals would mean the
-		// property is spelled nine times and is exactly as driftable as the pairs
+		expect(registered.length).toBe(10);
+		// One signal for the whole bundle is the claim; ten signals would mean the
+		// property is spelled ten times and is exactly as driftable as the pairs
 		// were.
 		expect(new Set(registered.map((o) => o.signal)).size).toBe(1);
 		// The capture-phase listeners still ask for the capture PHASE, which is a
@@ -154,6 +154,30 @@ describe('attachDocListeners', () => {
 		expect(signal.aborted).toBe(false);
 		detach();
 		expect(signal.aborted).toBe(true);
+	});
+
+	it('hides the tooltip on Escape, and stops after detach', () => {
+		vi.useFakeTimers();
+		const deps = makeDeps();
+		const detach = attachDocListeners(deps);
+		const target = document.createElement('button');
+		target.dataset.tip = 'Hello';
+		document.body.appendChild(target);
+
+		document.dispatchEvent(pointerEvent('pointerover', target));
+		vi.advanceTimersByTime(450);
+		expect(deps.tooltip.tip?.label).toBe('Hello');
+		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		expect(deps.tooltip.tip).toBeNull();
+
+		// Re-show before detaching, so the inert half has a tip to lose.
+		document.dispatchEvent(pointerEvent('pointerover', target));
+		vi.advanceTimersByTime(450);
+		expect(deps.tooltip.tip?.label).toBe('Hello');
+		detach();
+		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		expect(deps.tooltip.tip?.label).toBe('Hello');
+		vi.useRealTimers();
 	});
 
 	it('detach makes the seven OBSERVABLE handlers inert, with a baseline first', () => {

@@ -472,7 +472,7 @@ function uploadImageFileViaXhr(
  * rather than a local deny-list, and SVG keeps its own message.
  * See docs/details/editor-upload.md §The format and size gates.
  */
-export function uploadRefusalFor(file: File): string | null {
+function uploadRefusalFor(file: File): string | null {
 	const mime = file.type.toLowerCase();
 	if (mime === 'image/svg+xml') return SVG_NOT_SUPPORTED_MESSAGE;
 	if (mime && !mime.startsWith('image/')) return NON_IMAGE_MESSAGE;

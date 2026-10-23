@@ -88,13 +88,17 @@ export function attachDocListeners({ panel, bubble, tooltip }: DocListenerDeps):
 	document.addEventListener('pointerup', onPointerUp, { capture: true, signal });
 	document.addEventListener('pointercancel', onPointerUp, { capture: true, signal });
 	document.addEventListener('pointerover', tooltip.onDocPointerOver, { signal });
+	// Not captured: Escape is a dismissal of the tip, not a key the tip claims
+	// before anything else can see it. The tip never prevents a default or
+	// stops propagation, so a panel beneath it still closes on the same press.
+	document.addEventListener('keydown', tooltip.onDocKeyDown, { signal });
 	document.addEventListener('focusin', tooltip.onDocFocusIn, { signal });
 	document.addEventListener('focusout', tooltip.onDocFocusOut, { signal });
 
 	return () => {
 		// Order matters only in that the coalescer's latch has to be set before
 		// anything can schedule a frame, and `abort()` is synchronous — so it
-		// releases all nine plus the viewport pair, and `releaseViewport` is then
+		// releases all ten plus the viewport pair, and `releaseViewport` is then
 		// a no-op by its own idempotence rather than a second mechanism.
 		coalescer.destroy();
 		teardown.abort();

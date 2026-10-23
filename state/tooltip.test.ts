@@ -54,6 +54,29 @@ describe('tooltip state', () => {
 		b.remove();
 	});
 
+	it('Escape hides the visible tip and leaves the key alone', () => {
+		const t = createTooltipState();
+		const el = tipEl('Hello');
+		t.showTipFor(el, 0);
+		expect(t.tip?.label).toBe('Hello');
+		// `cancelable` so a `preventDefault` would be observable: the tip is not a
+		// modal, so Escape must still reach the panel or menu behind it.
+		const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+		t.onDocKeyDown(escape);
+		expect(t.tip).toBe(null);
+		expect(escape.defaultPrevented).toBe(false);
+		expect(el.getAttribute('aria-describedby')).toBe(null);
+
+		// Any other key leaves the tip alone, or the handler would be an
+		// unconditional hide wearing an Escape check.
+		t.showTipFor(el, 0);
+		t.onDocKeyDown(new KeyboardEvent('keydown', { key: 'a' }));
+		expect(t.tip?.label).toBe('Hello');
+
+		t.destroy();
+		el.remove();
+	});
+
 	it('direct target switch unlinks the previous aria-describedby', () => {
 		const t = createTooltipState();
 		const a = tipEl('A');

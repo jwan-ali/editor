@@ -298,7 +298,7 @@
 					label={replaceLabel}
 					expanded={find.findReplaceOpen}
 					ariaControls={replaceRowId}
-					onclick={() => (find.findReplaceOpen = !find.findReplaceOpen)}
+					onclick={() => find.toggleReplaceRow()}
 				>
 					{#snippet iconContent()}
 						{#if find.findReplaceOpen}
@@ -415,14 +415,19 @@
 					<span class="ed-lead" aria-hidden="true"
 						><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span
 					>
-					<!-- The replace half, same component and the same two-writer split:
-			     `bind:value` owns state → DOM, `oninput` owns DOM → state. `ed-grow`
-			     rides on the `class` prop because the field is the flexible one in
-			     this row, and `TextField`'s default is `ed-in` alone. -->
+					<!-- The replace half, same component and the same single channel as
+			     the find field above: one-way `value` seeds the input, `oninput`
+			     is the only writer. `bind:value` here would write
+			     `find.findReplaceTerm` a second time and skip `setReplaceTerm`'s
+			     latch guard and its push into the extension, leaving the store
+			     and the search plugin to agree only because the two writes happen
+			     to carry the same string. `ed-grow` rides on the `class` prop
+			     because the field is the flexible one in this row, and
+			     `TextField`'s default is `ed-in` alone. -->
 					<TextField
 						id={replaceInputId}
 						label="Replace with"
-						bind:value={find.findReplaceTerm}
+						value={find.findReplaceTerm}
 						placeholder="Replace…"
 						attrs={PLAIN_TEXT_INPUT_ATTRS}
 						class="ed-in ed-grow"

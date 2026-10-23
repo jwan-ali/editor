@@ -33,8 +33,17 @@
 		 * pre-mount `aria-label` fallback, which is why the fallback cannot drift
 		 * from the label: there is nothing to keep in step. */
 		label,
-		/** Bound value. `$bindable` because two of the three callers bind it. */
-		value = $bindable(''),
+		/** The field's text. ONE-WAY on purpose: the caller owns the value and
+		 * `oninput` is the ONLY channel that reports an edit.
+		 *
+		 * It was `$bindable`, which gave every caller two writers for one value:
+		 * `bind:value` wrote the prop directly while `oninput` ran as well. The
+		 * two writes happen to carry the same string today, so the difference is
+		 * invisible — until a caller's handler does more than assign. The find
+		 * bar's replace field is exactly that caller: its handler goes through
+		 * `setReplaceTerm`, which is latch-guarded and pushes the term into the
+		 * extension, and a `bind:value` beside it bypassed both. */
+		value = '',
 		/** Bound element, for the focus targets (`apply`, cancel-on-abort). */
 		input = $bindable(null),
 		placeholder = undefined,
@@ -57,6 +66,8 @@
 		 * one write path that does not — a human typing into this field — could not,
 		 * because the attribute had nowhere to be written. */
 		maxlength = undefined,
+		/** Reports an edit. Not optional in spirit: a caller that ignores it gets a
+		 * read-only field, which is what a one-way `value` means. */
 		oninput = undefined,
 		onkeydown = undefined
 	}: {

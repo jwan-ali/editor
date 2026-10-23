@@ -108,13 +108,16 @@
 			id={inputId}
 			label="Image alt text"
 			bind:input
-			bind:value={alt}
+			value={alt}
 			placeholder="Describe the image"
 			attrs={PROSE_INPUT_ATTRS}
 			maxlength={MAX_ALT_LENGTH}
 			invalid={!!error}
 			{describedBy}
-			oninput={(_value: string) => (error = null)}
+			oninput={(value) => {
+				alt = value;
+				error = null;
+			}}
 			onkeydown={onEscape}
 		/>
 		<!-- `aria-describedby` joins the error id, so the hint and the failure are

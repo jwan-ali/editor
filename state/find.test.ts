@@ -144,7 +144,7 @@ describe('find state', () => {
 			getReadonly: () => false
 		});
 		s.findTerm = 'needle';
-		s.findReplaceTerm = 'replacement';
+		s.setReplaceTerm('replacement');
 		s.syncFindState();
 
 		s.destroy();
@@ -182,7 +182,7 @@ describe('find state', () => {
 		// …and the accessors, because a component unmounting writes through these
 		// last and `findInput` is a retained DOM node.
 		s.findTerm = 'later';
-		s.findReplaceTerm = 'later';
+		s.setReplaceTerm('later');
 		s.findInput = document.createElement('input');
 
 		for (const name of commands) {
@@ -1269,10 +1269,12 @@ describe('find state', () => {
 		});
 		s.findTerm = 'hello';
 		expect(s.findTerm).toBe('hello');
-		s.findReplaceTerm = 'bye';
+		s.setReplaceTerm('bye');
 		expect(s.findReplaceTerm).toBe('bye');
-		s.findReplaceOpen = true;
+		s.toggleReplaceRow();
 		expect(s.findReplaceOpen).toBe(true);
+		s.toggleReplaceRow();
+		expect(s.findReplaceOpen).toBe(false);
 	});
 
 	it('close without a panel still clears search and refocuses the editor', async () => {

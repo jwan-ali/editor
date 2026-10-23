@@ -203,7 +203,7 @@ describe('a control that merely disables keeps focus', () => {
 		});
 		panel.setPanelHooks(find.panelHooks);
 		find.open(document.createElement('button'));
-		find.findReplaceOpen = true;
+		find.toggleReplaceRow();
 		find.findTerm = 'alpha';
 		// `open` seeds from the editor before the storage above is published.
 		find.syncFindState();
