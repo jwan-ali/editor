@@ -47,7 +47,7 @@ afterEach(() => {
 	document.body.innerHTML = '';
 });
 
-function mountMenu(activeKey = 'h1') {
+function mountMenu(activeKey = 'h1', items: MenuItem[] = ITEMS) {
 	const panel = createPanelState({ getReadonly: () => false });
 	// Open the slot BEFORE mounting: `setSlot` clears `openPanelEl` whenever the
 	// id changes, assuming the shell re-renders the panel inside an
@@ -56,7 +56,7 @@ function mountMenu(activeKey = 'h1') {
 	document.body.appendChild(trigger);
 	panel.toggleMenu('blockType', trigger);
 	const props = $state({
-		items: ITEMS,
+		items,
 		activeKey,
 		label: 'Block type'
 	});
@@ -161,6 +161,21 @@ describe('MenuPanel.svelte', () => {
 		expect(empty?.getAttribute('role')).toBeNull();
 		// The already-mounted region is what carries the announcement.
 		expect(live?.textContent?.trim()).toBe('No options');
+		await unmount(m.instance);
+	});
+
+	it('opens an ALREADY-empty catalog with readable content, not an empty dialog', async () => {
+		// The live region covers the populated → empty SWAP; it cannot cover a
+		// panel that is empty from the start, because the region and its text
+		// enter the tree in the same frame and announce nothing. The empty
+		// state therefore has to be readable content in its own right — hiding
+		// it left a labelled `role="dialog"` with nothing in it.
+		const m = mountMenu('h1', []);
+		await tick();
+		const empty = m.root.querySelector('.ed-item--empty');
+		expect(empty?.textContent?.trim()).toBe('No options');
+		expect(empty?.getAttribute('aria-hidden'), 'the empty state is readable').toBeNull();
+		expect(m.root.getAttribute('role')).toBe('dialog');
 		await unmount(m.instance);
 	});
 

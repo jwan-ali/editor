@@ -38,14 +38,6 @@ export function createFindScroller(opts: {
 	// scroll to the NEW match, so the pending frame is replaced.
 	const coalescer = createRafCoalescer();
 
-	// Read once per state instance rather than per frame (`matchMedia` allocates
-	// on every call), but deliberately not module-memoized: reduced motion is a
-	// setting the user can change without a reload.
-	const prefersReducedMotion =
-		typeof window !== 'undefined' &&
-		typeof window.matchMedia === 'function' &&
-		window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 	/** The current match, or null — the one place the index/result pair is read. */
 	function currentMatch(s: FindScrollStorage | null) {
 		if (!s) return null;
@@ -54,8 +46,19 @@ export function createFindScroller(opts: {
 		return s.results[index] ?? null;
 	}
 
+	/**
+	 * Reduced motion AT THE MOMENT OF THE SCROLL.
+	 *
+	 * Read here rather than captured when the scroller was created, because it
+	 * is a setting the user can change without a reload and the scroller lives
+	 * as long as the editor does — a construction-time read froze the answer
+	 * for the surface's whole lifetime. What it is NOT is a per-frame read: the
+	 * coalescer already guarantees one frame, and a find navigation is a
+	 * user-initiated press, so `matchMedia` allocates once per navigation.
+	 */
 	function scrollBehavior(): ScrollBehavior {
-		return prefersReducedMotion ? 'auto' : 'smooth';
+		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'smooth';
+		return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 	}
 
 	function scrollContainerTo(containerEl: HTMLElement, mid: number, behavior: ScrollBehavior) {

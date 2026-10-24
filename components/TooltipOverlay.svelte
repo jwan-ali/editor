@@ -24,13 +24,19 @@
 		// `reclampTip` READS `tip` (and writes it), and it is called
 		// synchronously from this body — so left to itself it would put `tip`
 		// on this same dependency list. The store `untrack`s its own body, so
-		// the list really is `{ tipKey }`. That is load-bearing for the
-		// SAME-tip re-show path (`showTipFor` replacing `tip` for an unchanged
-		// `tipKey`), which would otherwise re-measure; it is NOT what keeps
-		// this effect from re-running on its own correcting write, because
-		// Svelte 5 skips that anyway. Do not "simplify" the `untrack` away at
-		// either end: the store owns the decision, and `TooltipOverlay`'s own
-		// `untrack` would not cover a second caller.
+		// `tip` is not a dependency. That is load-bearing for the SAME-tip
+		// re-show path (`showTipFor` replacing `tip` for an unchanged `tipKey`),
+		// which would otherwise re-measure; it is NOT what keeps this effect
+		// from re-running on its own correcting write, because Svelte 5 skips
+		// that anyway. Do not "simplify" the `untrack` away at either end: the
+		// store owns the decision, and `TooltipOverlay`'s own `untrack` would
+		// not cover a second caller.
+		//
+		// The list is therefore `{ tipKey, tipEl }` — and `tipEl` is not spare.
+		// It is the `$state` behind `bind:this`, so this effect runs again when
+		// the pill MOUNTS, which is the re-clamp this file exists for, and when
+		// it unmounts (`el` is null, and the `if` is the guard). Reading only
+		// the key would leave the first paint on the estimate.
 		void tipKey;
 		const el = tipEl;
 		if (el) tooltip.reclampTip(el.offsetWidth);

@@ -139,8 +139,13 @@ describe('FindPanel Enter reaches the Replace button', () => {
 		};
 	}
 
-	function press(el: Element, key: string) {
-		const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+	function press(el: Element, key: string, init: KeyboardEventInit = {}) {
+		const event = new KeyboardEvent('keydown', {
+			key,
+			bubbles: true,
+			cancelable: true,
+			...init
+		});
 		el.dispatchEvent(event);
 		return event.defaultPrevented;
 	}
@@ -165,6 +170,48 @@ describe('FindPanel Enter reaches the Replace button', () => {
 		try {
 			expect(replaceField, 'the replace field rendered').toBeTruthy();
 			expect(press(replaceField, 'Enter'), 'the field consumes Enter').toBe(true);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+
+	it('leaves Enter and Escape to the IME while it is composing', async () => {
+		// `isComposing` is how the browser reports a keystroke that belongs to the
+		// input method: Enter commits the candidate, so stepping the search on it
+		// compares against a query the field does not contain yet, and Escape
+		// cancels the candidate window rather than the bar. Both must pass
+		// through untouched until the composition ends.
+		//
+		// Mounted here rather than through `mountPanel` because the assertion is
+		// about the CLOSE callback, which that helper does not hand back.
+		const panel = createPanelState({ getReadonly: () => false });
+		const find = createFindState({
+			getEditor: () => null,
+			getContainerEl: () => null,
+			getReadonly: () => false,
+			getPanel: () => panel
+		});
+		const closeFindBar = vi.fn();
+		const instance = mount(FindPanel, {
+			target: document.body,
+			props: { panel, find, readonly: false, closeFindBar }
+		});
+		await tick();
+		try {
+			const field = document.body.querySelector<HTMLInputElement>('input[placeholder="Find…"]')!;
+			expect(field, 'the find field rendered').toBeTruthy();
+			expect(
+				press(field, 'Enter', { isComposing: true }),
+				'composition Enter is not consumed'
+			).toBe(false);
+			press(field, 'Escape', { isComposing: true });
+			expect(closeFindBar, 'composition Escape does not close the bar').not.toHaveBeenCalled();
+
+			// Non-vacuity: the same field consumes both keys once composition ends.
+			expect(press(field, 'Enter'), 'Enter steps once composing is over').toBe(true);
+			press(field, 'Escape');
+			expect(closeFindBar).toHaveBeenCalledTimes(1);
 		} finally {
 			await unmount(instance);
 			document.body.replaceChildren();

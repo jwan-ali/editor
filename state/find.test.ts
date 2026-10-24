@@ -508,6 +508,51 @@ describe('find state', () => {
 		}
 	});
 
+	it('honors a reduced-motion change made AFTER the scroller was created', async () => {
+		// The setting is live: a user can switch it without a reload, and the
+		// scroller lives as long as the editor does. Capturing the answer at
+		// construction froze it for the surface's whole lifetime, so the read
+		// belongs at the scroll — this asserts that, by flipping the preference
+		// between `createFindState` and the navigation.
+		const scrollTo = vi.fn();
+		const container = document.createElement('div');
+		(container as unknown as { scrollTo: (...args: unknown[]) => void }).scrollTo = scrollTo;
+		const origMatchMedia = window.matchMedia;
+		let reduced = false;
+		(window as unknown as { matchMedia: (q: string) => MediaQueryList }).matchMedia = (() => ({
+			matches: reduced
+		})) as unknown as typeof window.matchMedia;
+		try {
+			const ed = {
+				isDestroyed: false,
+				state: { doc: { content: { size: 50 } } },
+				storage: {
+					findAndReplace: {
+						currentIndex: 0,
+						results: [{ from: 5, to: 8 }],
+						caseSensitive: false,
+						wholeWord: false,
+						useRegex: false
+					}
+				},
+				commands: {},
+				view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) }
+			} as unknown as import('@tiptap/core').Editor;
+			const s = createFindState({
+				getEditor: () => ed,
+				getContainerEl: () => container,
+				getReadonly: () => false
+			});
+			reduced = true;
+			s.scrollToCurrentMatch();
+			flushFrames();
+			expect(scrollTo.mock.calls[0][0]).toMatchObject({ behavior: 'auto' });
+			s.destroy();
+		} finally {
+			window.matchMedia = origMatchMedia;
+		}
+	});
+
 	it('scrollToCurrentMatch is a no-op for a destroyed editor', async () => {
 		const coordsAtPos = vi.fn(() => ({ top: 10, bottom: 26, left: 0, right: 0 }));
 		const ed = {

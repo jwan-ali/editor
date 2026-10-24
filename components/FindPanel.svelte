@@ -14,6 +14,7 @@
 	} from '@lucide/svelte';
 	import type { FindState } from '../state/find.svelte';
 	import type { PanelState } from '../state/panel.svelte';
+	import { isComposing } from '../roving';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import TextField from './TextField.svelte';
 	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
@@ -94,6 +95,12 @@
 	const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost';
 
 	function findInputKeys(e: KeyboardEvent, replace: boolean) {
+		// An IME owns Enter and Escape while it is composing. Enter commits the
+		// candidate, so stepping the search on that keydown compares against a
+		// query the field does not contain yet — and the guard is the same one
+		// every other raw keydown handler in the module opens with
+		// (`roving.ts#isComposing`), rather than a per-site reading of it.
+		if (isComposing(e)) return;
 		if (e.key === 'Enter') {
 			e.preventDefault();
 			// Shift+Enter is "previous match" in BOTH fields. The shift test

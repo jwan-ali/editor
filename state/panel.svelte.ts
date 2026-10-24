@@ -256,7 +256,7 @@ export function createPanelState(opts: {
 	// unsubscribe so a remounted host can cleanly detach without leaking.
 	function setPanelHooks(hooks: { onOpen?: (id: MenuId) => void; onClose?: (id: MenuId) => void }) {
 		// Refuse after teardown. This is the one registration a rewiring host can
-		// make post-destroy (the shell wires five during construction, but a host
+		// make post-destroy (the shell wires its own during construction, but a host
 		// rewiring a surface can add one later), and without this it pushed into
 		// registries `destroy()` had just emptied: the hook was silently dead and
 		// its disposer spliced from an array nothing dispatches.

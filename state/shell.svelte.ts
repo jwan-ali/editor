@@ -101,17 +101,9 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// readonly (the view page blurs surrounding chrome while the bar is up;
 	// edit pages keep chrome interactive). `readonly` is read inside the
 	// closures so a prop change is honored, not just the initial value.
-	// This is the only registration of the five with an `onClose`, so the
-	// applicability predicate is shared rather than spelled in both halves.
+	// This is the only reaction with an `onClose`, so the applicability
+	// predicate is shared rather than spelled in both halves.
 	const findMirrorApplies = (id: MenuId) => id === 'find' && getReadonly();
-	panel.setPanelHooks({
-		onOpen: (id) => {
-			if (findMirrorApplies(id)) opts.onFindOpen?.(true);
-		},
-		onClose: (id) => {
-			if (findMirrorApplies(id)) opts.onFindOpen?.(false);
-		}
-	});
 
 	const tooltip = createTooltipState({ getRootEl: opts.getWrapEl });
 	// Scoped closer AND a scoped trigger — see `createTableGridState`'s parameter
@@ -125,23 +117,28 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		() => (panel.openMenu === 'table' ? panel.openTriggerEl : null)
 	);
 
-	// Re-opening the grid starts with a fresh hover: the hover survives the
-	// panel being closed (Escape mid-hover), so the hook — not the state —
-	// is what resets it on open.
+	// The shell's OWN reactions, in ONE registration. The readonly mirror, the
+	// grid's fresh-hover reset and the ctx-palette guard all answer "what
+	// happens when a panel opens", and reading that answer used to mean
+	// reconstructing it from three call sites that each spelled their own
+	// inline predicate. Registration order against `find`/`bubble` is unchanged
+	// (this still registers last), and so is the order within `onOpen`.
 	panel.setPanelHooks({
 		onOpen: (id) => {
+			if (findMirrorApplies(id)) opts.onFindOpen?.(true);
+			// Re-opening the grid starts with a fresh hover: the hover survives
+			// the panel being closed (Escape mid-hover), so the hook — not the
+			// state — is what resets it on open.
 			if (id === 'table') tableGrid.tableHover = null;
-		}
-	});
-
-	// A `ctx*` palette is opened from the selection bubble, and the bubble is
-	// never opened while menus are disabled — so with the config off, a
-	// displaced ctx palette has no owner left. A hook, not an `$effect` in
-	// Editor.svelte writing `panel.openMenu`: the slot is the single source of
-	// truth and a hook cannot be bypassed.
-	panel.setPanelHooks({
-		onOpen: (id) => {
+			// A `ctx*` palette is opened from the selection bubble, and the
+			// bubble is never opened while menus are disabled — so with the
+			// config off, a displaced ctx palette has no owner left. A hook, not
+			// an `$effect` in Editor.svelte writing `panel.openMenu`: the slot is
+			// the single source of truth and a hook cannot be bypassed.
 			if (isCtxPaletteMenu(id) && !getMenus().enabled) panel.closeMenu();
+		},
+		onClose: (id) => {
+			if (findMirrorApplies(id)) opts.onFindOpen?.(false);
 		}
 	});
 

@@ -79,11 +79,13 @@
      What the always-mounted rule does NOT cover here, stated so the next reader
      does not credit it with more: this region lives and dies with the PANEL, so
      an empty catalog opened by KEYBOARD still announces nothing, because the
-     region and its text enter the tree together. Closing that means hoisting
-     the region to the editor shell — a different decision rather than a repair
-     of this one. What IS repaired here, and fenced by
-     `MenuPanel.svelte.test.ts`, is the swap: `items` CAN go populated -> empty
-     while the panel stays mounted. -->
+     region and its text enter the tree together. Closing that means hoisting the
+     region to the editor shell — a different decision rather than a repair of
+     this one. What IS repaired here, and fenced by `MenuPanel.svelte.test.ts`,
+     is the swap: `items` CAN go populated -> empty while the panel stays mounted.
+     The opened-empty case is covered from the other side: the visible text below
+     is ordinary content (not `aria-hidden`), so a reader who explores the dialog
+     finds it even though nothing announced it. -->
 <LiveRegion message={items.length === 0 ? 'No options' : ''} />
 <PanelShell
 	{panel}
@@ -94,7 +96,14 @@
 	focusKey={label}
 >
 	{#if items.length === 0}
-		<div class="ed-item-lbl ed-item--empty" aria-hidden="true">No options</div>
+		<!-- NOT `aria-hidden`. The always-mounted region above covers the
+		     populated → empty swap, but a panel that opens ALREADY empty
+		     announces nothing (the region and its text enter the tree in the
+		     same frame — see the comment on the region), so hiding this text
+		     as well left a labelled dialog with no readable content. Exposing
+		     it cannot double-announce: this element is not a live region, so
+		     its appearance says nothing on its own. -->
+		<div class="ed-item-lbl ed-item--empty">No options</div>
 	{:else}
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}
