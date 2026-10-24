@@ -281,11 +281,11 @@ export function pickImageFile(
 		const onWindowFocus = () => {
 			if (!pickerBlurred) return;
 			pickerBlurred = false;
-			// Give the `change` handler a tick to settle first. Re-arm (not
-			// just defuse) the fallback: a focus without a file means the
-			// dialog closed with no event — settle on the grace path, and
-			// restart the fallback so a post-blur stall still has a backstop
-			// short of the 5-minute ceiling.
+			// Give the `change` handler a tick to settle first. Arm the fallback
+			// HERE — a focus without a file means the dialog closed with no event,
+			// which is exactly what its window is for — and settle on the grace
+			// path too, so a post-blur stall has a backstop short of the 5-minute
+			// ceiling.
 			fallbackTimer.set(onFallbackTimer, FALLBACK_CANCEL_MS);
 			focusGraceTimer.set(() => {
 				if (!settled) settle(input.files?.[0] ?? null);
@@ -299,16 +299,22 @@ export function pickImageFile(
 			// fallback / focus-grace above.
 			fallbackTimer.clear();
 		};
-		// Settles from whatever the input already holds, never from "there is
-		// no file yet": settling `null` outright here cancels the pick
-		// mid-browse on a webview that swallows `blur` while the native dialog
-		// is open — and because `settle` removes the input, the user's eventual
-		// `change` then has nothing left to read. The ceiling (5 min) remains the
-		// only path that settles null with no selection.
+		// Settles from whatever the input already holds. **Armed only AFTER a
+		// close** (`onWindowFocus` below), which is the one moment its window
+		// means "the dialog closed and no `change` arrived".
+		//
+		// Arming it here, at OPEN, was the defect: in a webview that swallows
+		// `blur` while the native dialog is up, there is no close signal to
+		// defuse it, so 2 s in it settled the still-empty input to `null`, and
+		// because `settle` removes the input the user's eventual `change` had
+		// nothing left to read — a pick that silently discarded the file. The
+		// ceiling is the only path that settles null with no selection. The
+		// event-order comments above stay true: `change`/`cancel` settle first,
+		// the focus grace covers a close with no event, and the ceiling covers a
+		// picker whose window never comes back.
 		const onFallbackTimer = () => {
 			if (!settled) settle(input.files?.[0] ?? null);
 		};
-		fallbackTimer.set(onFallbackTimer, FALLBACK_CANCEL_MS);
 		ceilingTimer.set(() => settle(null), PICKER_CEILING_MS);
 		// One controller for this pick's four listeners: they are all short-lived,
 		// and a picker that has already settled must not be holding a window

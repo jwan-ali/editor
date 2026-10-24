@@ -275,6 +275,32 @@
 	{#if find.replaceOutcome}
 		<p class="ed-form-hint ed-findoutcome" role="status">{find.replaceOutcome}</p>
 	{/if}
+	<!-- The way BACK from the batch, and it is deliberately a separate row rather
+	     than a button inside the outcome paragraph.
+
+	     Inside it, the control would sit in a `role="status"` region — interactive
+	     content in a live region is announced as part of the message and is a
+	     moving target for `aria-atomic` — and the paragraph is `flex-basis: 100%`
+	     under a full-width hint rule, so a sibling button in the same flex row
+	     would have nowhere to go.
+
+	     Gated on `canUndoReplaceAll`, NOT on the sentence: the sentence is a fact
+	     about a past action, and the button is a promise about the history stack
+	     (`find` withdraws it the moment the document changes under it — see
+	     `undoReplaceAll`). A bar that offered Undo on the strength of the
+	     sentence alone would undo whatever the user typed next. -->
+	{#if find.canUndoReplaceAll}
+		<div class="ed-row ed-gap ed-findoutcome">
+			<button
+				type="button"
+				class="ed-btn ed-btn--xs ed-btn--outline"
+				data-tip="Undo replace all"
+				onclick={() => find.undoReplaceAll()}
+			>
+				Undo
+			</button>
+		</div>
+	{/if}
 	<!-- Match navigation is mode-agnostic (readonly users step through
 	     results with Enter too); only the replace fold is edit-only. -->
 	<div class="ed-row ed-gap">

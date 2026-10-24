@@ -400,10 +400,15 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
  *
  * `observe` returns a no-op when `ResizeObserver` is absent rather than
  * throwing, so a caller in an environment without one (jsdom, an old webview)
- * needs no guard of its own. `extraTargets` covers the content-observing case —
- * `Editor.svelte` watches the scroll container AND its first child, because a
- * box whose content grows without the box changing is the case a container-only
- * observer misses entirely.
+ * needs no guard of its own.
+ *
+ * **It watches ONE element, and there is no extra-target list.** There was: a
+ * second `observe` argument existed so `Editor.svelte` could watch the scroll
+ * container AND its first child, for the "content grew, box did not" case. That
+ * case is real, but a `ResizeObserver` on a child only sees the child's own box —
+ * it is not a content observer — and the scroll-more hint it served is now fed by
+ * a `MutationObserver` on the container instead. The parameter outlived its
+ * caller, and a seam with no caller is a second way to spell the same thing.
  *
  * GENERIC over the element type, and that is load-bearing rather than decorative:
  * both callers need the concrete subtype inside the callback, and a callback
@@ -413,13 +418,11 @@ export function isDetached(el: { isConnected?: boolean } | null | undefined): bo
  */
 export function observeSize<T extends Element>(
 	el: T | null | undefined,
-	callback: (observed: T) => void,
-	extraTargets: readonly Element[] = []
+	callback: (observed: T) => void
 ): () => void {
 	if (!el || typeof ResizeObserver === 'undefined') return () => {};
 	const ro = new ResizeObserver(() => callback(el));
 	ro.observe(el);
-	for (const target of extraTargets) ro.observe(target);
 	// Idempotent: an `$effect` cleanup can run after the teardown already
 	// disconnected, and `disconnect` on an already-disconnected observer is a
 	// no-op in every engine — but the latch makes the double-release harmless by

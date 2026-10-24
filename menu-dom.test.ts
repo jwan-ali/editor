@@ -1017,17 +1017,18 @@ describe('observeSize', () => {
 		expect(() => observeSize(null, () => {})()).not.toThrow();
 	});
 
-	it('observes the element and its extra targets, and releases once', () => {
+	it('observes exactly the element it was given, and releases once', () => {
 		const stub = stubObserver();
 		try {
 			const el = document.createElement('div');
-			const child = document.createElement('span');
-			const sibling = document.createElement('b');
-			// The content case from `Editor.svelte`: a box whose CONTENT grows
-			// without the box changing is invisible to a container-only observer, and
-			// that is the case `contentMaxHeight` depends on.
-			const release = observeSize(el, () => {}, [child, sibling]);
-			expect(stub.observed).toEqual([el, child, sibling]);
+			// ONE target. There used to be a second `observe` argument so
+			// `Editor.svelte` could watch the scroll container AND its first child for
+			// the "content grew, box did not" case — but a `ResizeObserver` on a child
+			// reports the child's own BOX, which is not that case, and the scroll-more
+			// hint is fed by a `MutationObserver` now. The parameter outlived its only
+			// caller and was deleted, so this asserts the single-target contract.
+			const release = observeSize(el, () => {});
+			expect(stub.observed).toEqual([el]);
 			// Idempotent, because an `$effect` cleanup can run after the teardown
 			// that already disconnected.
 			release();

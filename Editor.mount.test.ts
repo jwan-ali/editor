@@ -249,6 +249,37 @@ describe('Editor.svelte mount soundness after the focus reclaim was rewired', ()
 	});
 });
 
+describe('the "more below" hint follows CONTENT, not just the box', () => {
+	// The scroller is pinned at its `max-height` once the document overflows, so
+	// neither the container's box nor any single child resizes when content is
+	// added below the fold. The hint's inputs therefore have to include the
+	// document's own mutations; jsdom reports every dimension as 0, so the
+	// geometry is stubbed and the MUTATION is what this case drives.
+	function stubGeometry(el: HTMLElement, scrollHeight: number, clientHeight: number) {
+		Object.defineProperty(el, 'scrollHeight', { value: scrollHeight, configurable: true });
+		Object.defineProperty(el, 'clientHeight', { value: clientHeight, configurable: true });
+		Object.defineProperty(el, 'scrollTop', { value: 0, writable: true, configurable: true });
+	}
+
+	it('shows when content grows while the scroller is already clipped', async () => {
+		const m = await mountEditor();
+		resolveWire(makeInstance());
+		await vi.waitFor(() => expect(skeleton()).toBeNull());
+		const host = editorHost()!;
+		stubGeometry(host, 1000, 300);
+		expect(document.querySelector('.ed-scrollmore')).toBeNull();
+		// A block appended at the END: the first child is untouched and the box is
+		// fixed, which is exactly the case a per-child size observer cannot see.
+		host.appendChild(document.createElement('p'));
+		await vi.waitFor(() => expect(document.querySelector('.ed-scrollmore')).not.toBeNull());
+		// …and scrolling to the end retires it.
+		(host as HTMLElement & { scrollTop: number }).scrollTop = 700;
+		host.dispatchEvent(new Event('scroll'));
+		await vi.waitFor(() => expect(document.querySelector('.ed-scrollmore')).toBeNull());
+		await m.unmount();
+	});
+});
+
 describe('the four mount-only props are read the SAME way', () => {
 	// The inconsistency: `initialValue` and `readonly` were passed to
 	// `wireEditorInstance` as their `untrack`ed mount snapshots, while `ariaLabel`

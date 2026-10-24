@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { moduleSources as walkModule } from './testing/fence-blank';
+import { blankSourceComments, moduleSources as walkModule } from './testing/fence-blank';
 import {
 	BUBBLE_ROVE_SELECTOR,
 	ROVE_BUTTON_SELECTOR,
@@ -1164,5 +1164,98 @@ describe('IME composition owns the dismissal keys', () => {
 		const opts = { close, container: null, trigger: null };
 		expect(handleMenuKeys(composing('Tab'), opts as never)).toBe(false);
 		expect(close).not.toHaveBeenCalled();
+	});
+});
+
+/**
+ * Every `focusout` handler in the module is one of the SHARED handlers, and a
+ * shared handler reads `relatedTarget`.
+ *
+ * The rule itself is documented three times over (`bubbleFocusLatch`,
+ * `ImageStatusRow.onStatusFocusOut`, `tooltip.onDocFocusOut`): a `focusout`
+ * fires on the node being LEFT and bubbles, so on any ancestor-bound handler the
+ * event's own `target` is inside the container for EVERY event that can arrive —
+ * a test on it is true by construction. `relatedTarget` is where focus moved TO,
+ * and it is the only read that can tell "roving between two of my controls" from
+ * "focus left".
+ *
+ * It had been re-derived by hand at each site, and the tooltip's copy got it
+ * WRONG in exactly the way the prose warns about (`contains(target)` on a
+ * `document` binding) while the comment above it claimed the opposite. Three
+ * behavioural tests now exist, but a behavioural test only covers the sites
+ * written today: the next focus-within surface is a surface free to re-spell the
+ * read. So the shape is fenced rather than each instance.
+ *
+ * Two halves, because either alone is hollow:
+ *   - the binding must be a NAMED handler. An inline arrow is where the read is
+ *     re-derived, and a name is what makes the second half checkable.
+ *   - that handler's own file must mention `relatedTarget` — the handler may be
+ *     a method (`tooltip.onDocFocusOut`) or come from the shared pair
+ *     (`bubbleFocusLatchPair`), so the test resolves the name to its definition
+ *     and falls back to the factory it is required to come from.
+ */
+describe('a focusout handler reads relatedTarget, never the event target', () => {
+	const sources = [...moduleSources('.ts'), ...moduleSources('.svelte')].map((m) => ({
+		...m,
+		// Svelte comments are blanked too: the rule is explained in prose at
+		// several sites, and prose that quotes `onfocusout={…}` is not a binding.
+		code: blankSourceComments(m.source).replace(/<!--[\s\S]*?-->/g, '')
+	}));
+
+	/** Every `onfocusout={NAME}` and `addEventListener('focusout', NAME` in the module. */
+	const registrations = sources.flatMap(({ rel, code: src }) => [
+		...[...src.matchAll(/onfocusout=\{([^}]*)\}/g)].map((m) => ({ rel, expr: m[1].trim() })),
+		...[...src.matchAll(/addEventListener\(\s*'focusout'\s*,\s*([^,)]+)/g)].map((m) => ({
+			rel,
+			expr: m[1].trim()
+		}))
+	]);
+
+	it('finds the bindings at all', () => {
+		// A fence whose reader silently matches nothing passes forever. The
+		// per-file list is derived, so this is the one assertion that the walk is
+		// looking at the module rather than at an empty set.
+		expect(registrations.length).toBeGreaterThan(0);
+	});
+
+	it('binds a named handler, never an inline one', () => {
+		for (const { rel, expr } of registrations) {
+			expect(expr, `${rel} binds ${expr} inline`).toMatch(
+				/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/
+			);
+		}
+	});
+
+	it('the handler it names reads relatedTarget where it is defined', () => {
+		for (const { rel, expr } of registrations) {
+			const name = expr.split('.').pop()!;
+			const definition = sources.find((m) =>
+				new RegExp(`function\\s+${name}\\b|\\b(?:const|let)\\s+${name}\\b`).test(m.code)
+			);
+			if (!definition) {
+				// No definition of its own: it must come from the shared pair, which
+				// is the one place the read is written for both bubbles.
+				const binding = sources.find((m) => m.rel === rel);
+				expect(
+					binding?.code ?? '',
+					`${rel} binds ${name}, which has no definition and does not come from bubbleFocusLatchPair`
+				).toContain('bubbleFocusLatchPair(');
+				continue;
+			}
+			expect(
+				definition.code,
+				`${definition.rel} defines ${name} without reading relatedTarget`
+			).toContain('relatedTarget');
+		}
+	});
+
+	it('feeding containment the event TARGET is the defect, and no site does it', () => {
+		// The exact shape the tooltip had: a `document`/container binding testing
+		// `contains(e.target)`, which is true for every event that can reach it.
+		for (const { rel, code: src } of sources) {
+			expect(src, rel).not.toMatch(
+				/contains\(\s*(?:composedElementFromEvent|asNode)?\(?\s*e\.target\b/
+			);
+		}
 	});
 });

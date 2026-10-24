@@ -208,6 +208,14 @@ export function createFindState(opts: {
 		const panel = getPanel();
 		if (panel && panel.openMenu !== 'find') return;
 		readFindState();
+		// The undo affordance is a claim about the HISTORY STACK, so it dies on the
+		// first transaction that changed the document. Content edits only: a doc
+		// object survives every metadata dispatch, selection move and the bar's own
+		// scroll transaction, which is what makes identity the right test rather
+		// than "any transaction happened".
+		if (replaceAllUndoable && liveEditor(getEditor())?.state.doc !== replaceAllDoc) {
+			clearReplaceOutcome();
+		}
 	}
 
 	/** Post-command housekeeping shared by every find action: re-read the
@@ -327,7 +335,7 @@ export function createFindState(opts: {
 		// A committed term is a new RESULT SET, so any "Replaced N matches." from
 		// the previous one is no longer a claim about this document. See
 		// docs/details/editor-find-replace.md.
-		lastReplaceCount = null;
+		clearReplaceOutcome();
 		afterFindCommand();
 		return true;
 	}
@@ -411,7 +419,7 @@ export function createFindState(opts: {
 		// sentence about the previous result set stops being true of the document.
 		// `regex` takes the `commitFindTerm` path above, which clears it for the same
 		// reason.
-		lastReplaceCount = null;
+		clearReplaceOutcome();
 		afterFindCommand();
 		// **Do not re-assert the pre-flush error.** `flushForCommand` above runs
 		// `flushFindTerm()`, and `commitFindTerm` sets `findPatternError` to the
@@ -596,6 +604,47 @@ export function createFindState(opts: {
 	 */
 	let lastReplaceCount = $state<number | null>(null);
 
+	/**
+	 * The document AS OF the last replace-all, and whether that batch is still the
+	 * newest change to it — the two facts the undo affordance rests on.
+	 *
+	 * **A separate pair from `lastReplaceCount`, because "undo is available" is a
+	 * stronger claim than "a batch ran".** The extension's `replaceAll` writes
+	 * every replacement into ONE transaction and dispatches it once
+	 * (`replaceAllResults` loops over the groups on a single `tr`), so one
+	 * `undo` reverts the whole batch. But `undo` reverts the newest history step,
+	 * and a document edited since the batch is a document whose newest step is
+	 * that edit. Offering "Undo" then would silently undo the user's typing and
+	 * call it a replace-all; the honest answer is to withdraw the affordance.
+	 *
+	 * **The check is DOC IDENTITY, not a transaction counter.** A ProseMirror
+	 * document is immutable, so a transaction that changed nothing keeps the same
+	 * object — which is exactly the discrimination needed here: metadata
+	 * dispatches (`setPluginMeta`, `clearSearch`), selection moves and the find
+	 * bar's own scroll transaction all leave the doc identical, while any content
+	 * edit replaces it. `replaceAllDoc` is a plain `let` and not `$state`: it is a
+	 * comparison operand, never rendered, and deep-proxying a document to make it
+	 * observable would be both pointless and wrong.
+	 */
+	let replaceAllDoc: Editor['state']['doc'] | null = null;
+	let replaceAllUndoable = $state(false);
+
+	/**
+	 * Retire the outcome line and its undo affordance together.
+	 *
+	 * ONE writer, because the two are two claims about one document state, and
+	 * every path that falsified one falsified the other: a new term, a
+	 * case/whole-word toggle, a single replace, a fresh replace-all, a close, a
+	 * teardown, and a document edited after the batch. Written separately they
+	 * would eventually disagree — a live "Undo" beside no sentence, or a sentence
+	 * beside a disabled button — and the second is the state nobody tests.
+	 */
+	function clearReplaceOutcome() {
+		lastReplaceCount = null;
+		replaceAllDoc = null;
+		replaceAllUndoable = false;
+	}
+
 	/** The outcome line, or `null` when there is nothing new to say.
 	 *
 	 * Cleared by every path that makes the sentence FALSE: the first
@@ -619,8 +668,9 @@ export function createFindState(opts: {
 		if (!latch.guard()) return;
 		// A single replace supersedes the bulk one: the bar's own count moves, and
 		// leaving "replaced 38" beside it is a claim about a document state
-		// that no longer holds.
-		lastReplaceCount = null;
+		// that no longer holds — and the bulk batch is no longer the newest step,
+		// so its undo affordance goes with it.
+		clearReplaceOutcome();
 		withFindCommand((cmds) => cmds.replace(), { requireMatch: true });
 	}
 
@@ -643,7 +693,7 @@ export function createFindState(opts: {
 		// disconnected extension, no matches) attempted nothing, so leaving the
 		// previous run's "Replaced 38 matches." on screen is a claim about a
 		// document state that has moved on.
-		lastReplaceCount = null;
+		clearReplaceOutcome();
 		let replaced = 0;
 		const ran = withFindCommand(
 			(cmds) => {
@@ -660,6 +710,55 @@ export function createFindState(opts: {
 		// matches.", which is the sentence the up-front clear exists to avoid.
 		if (!ran) return;
 		lastReplaceCount = replaced;
+		// The doc the batch produced, read AFTER the dispatch — the same side of
+		// the flush as the count above. `replaced > 0` gates the affordance: an
+		// empty batch dispatched no step, so `undo` would revert whatever came
+		// before it.
+		replaceAllDoc = liveEditor(getEditor())?.state.doc ?? null;
+		replaceAllUndoable = replaced > 0 && replaceAllDoc !== null;
+	}
+
+	/**
+	 * Undo the LAST replace-all as one step, or withdraw the affordance.
+	 *
+	 * The batch is one transaction, so one `undo` reverts all of it — and that is
+	 * the whole reason this verb exists rather than a rebuild: re-running the
+	 * reverse replacements would have to re-derive the term, the flags and the
+	 * count, and it would fight the history stack instead of using it.
+	 *
+	 * **The doc identity is re-checked HERE, not trusted from the flag.**
+	 * `syncFindState` retires the affordance on every transaction, but it is
+	 * gated on the panel owning the slot, and a host on the `internals` seam can
+	 * dispatch without ever syncing. Between a stale flag and the user's typing
+	 * there is no failure the user would recognise — the document would simply
+	 * lose the wrong change — so the verb refuses on its own evidence.
+	 *
+	 * The sentence is cleared BEFORE the dispatch: the claim it makes is false the
+	 * moment the batch is reverted, and a throw from the dispatch must not leave
+	 * an "Undo" that can only ever refuse.
+	 */
+	function undoReplaceAll() {
+		if (!latch.guard()) return;
+		const editor = liveEditor(getEditor());
+		if (
+			!editor ||
+			!replaceAllUndoable ||
+			replaceAllDoc === null ||
+			editor.state.doc !== replaceAllDoc
+		) {
+			// Either the affordance was already stale, or there is nothing to undo.
+			// Both leave the same honest answer: no sentence, no button.
+			clearReplaceOutcome();
+			return;
+		}
+		clearReplaceOutcome();
+		try {
+			editor.commands.undo();
+		} catch (error) {
+			reportDegradation('replace-all undo failed.', error);
+			return;
+		}
+		afterFindCommand();
 	}
 
 	// The scroll geometry lives in its own module (it is the find bar's VIEW
@@ -768,7 +867,7 @@ export function createFindState(opts: {
 		findWholeWord = false;
 		findRegex = false;
 		setPatternError(false, '', false);
-		lastReplaceCount = null;
+		clearReplaceOutcome();
 		// …and the one non-field this store owns: the extension-side search. It
 		// goes through the UN-guarded verb, because by this line the latch that
 		// guards every other spelling of it is closed. Nothing reaches it
@@ -879,7 +978,7 @@ export function createFindState(opts: {
 		setPatternError(false, '', false);
 		// The bar is closing, so its outcome line goes with it — a reopened bar must
 		// not open showing a count from the previous session.
-		lastReplaceCount = null;
+		clearReplaceOutcome();
 		// …and the REPLACEMENT text goes with it too. Every other session-scoped
 		// field above is reset here, and this one is the field that would otherwise
 		// survive a close: a reopened bar would arrive pre-filled with the
@@ -1042,6 +1141,17 @@ export function createFindState(opts: {
 		get replaceOutcome() {
 			return replaceOutcome;
 		},
+		/**
+		 * Whether the outcome line may carry an Undo control.
+		 *
+		 * Separate from `replaceOutcome`, and not folded into it as "the sentence is
+		 * actionable": the sentence is a fact about a past action and the button is
+		 * a promise about the history stack, and a host rendering the message alone
+		 * must still get the message. See `undoReplaceAll`.
+		 */
+		get canUndoReplaceAll() {
+			return replaceAllUndoable;
+		},
 		get findInput() {
 			return findInput;
 		},
@@ -1078,6 +1188,7 @@ export function createFindState(opts: {
 		stepFind,
 		replaceCurrent,
 		replaceAll,
+		undoReplaceAll,
 		clearSearch,
 		/**
 		 * The rewire seam for a host with its OWN find result list. In this module

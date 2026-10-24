@@ -1481,9 +1481,8 @@ describe('every bind:this target in Editor.svelte is $state', () => {
 	// these has no dependency on it — it runs once on mount and never again.
 	// `Editor.svelte` has an effect that measures the scroll container and wires
 	// `scroll` + `observeSize` against it, keyed on `ready`; if the container were
-	// ever made conditional the effect would never re-arm, the listeners would
-	// point at a detached node, and `observeSize`'s `extraTargets` — the argument
-	// the surrounding comment calls "load-bearing" — would register zero.
+	// ever made conditional the effect would never re-arm and the listeners would
+	// point at a detached node.
 	//
 	// A SHAPE fence because the failure is a compiler warning the module
 	// deliberately suppresses elsewhere, and "no warning appeared" is not

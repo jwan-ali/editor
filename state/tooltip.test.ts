@@ -277,6 +277,48 @@ describe('tooltip state', () => {
 		el.remove();
 	});
 
+	it('focusout INSIDE the tip target keeps it up (the target cannot answer this)', () => {
+		// The handler is on `document`, so a focusout that reaches it always
+		// bubbles from a descendant of the thing losing focus — a test on
+		// `e.target` hides the tip for every event that can arrive. Only
+		// `relatedTarget` distinguishes roving within the control from leaving it.
+		const t = createTooltipState();
+		vi.useFakeTimers();
+		const wrapper = document.createElement('span');
+		wrapper.dataset.tip = 'Wrapper tip';
+		const first = document.createElement('button');
+		const second = document.createElement('button');
+		wrapper.append(first, second);
+		document.body.appendChild(wrapper);
+		t.onDocFocusIn({ target: first } as unknown as FocusEvent);
+		vi.advanceTimersByTime(500);
+		expect(t.tip?.label).toBe('Wrapper tip');
+		t.onDocFocusOut({ target: first, relatedTarget: second } as unknown as FocusEvent);
+		expect(t.tip?.label).toBe('Wrapper tip');
+		// …and a real departure still clears it.
+		t.onDocFocusOut({ target: second, relatedTarget: document.body } as unknown as FocusEvent);
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+		wrapper.remove();
+	});
+
+	it('a focusout with no readable target or relatedTarget does not throw', () => {
+		// `composedElementFromEvent` can answer null, and `contains(null)` is a
+		// TypeError thrown out of a document-level handler. The read is guarded.
+		const t = createTooltipState();
+		vi.useFakeTimers();
+		const el = tipEl('Guarded');
+		t.onDocFocusIn({ target: el } as unknown as FocusEvent);
+		vi.advanceTimersByTime(500);
+		expect(t.tip?.label).toBe('Guarded');
+		expect(() =>
+			t.onDocFocusOut({ target: null, relatedTarget: null } as unknown as FocusEvent)
+		).not.toThrow();
+		expect(t.tip).toBe(null);
+		vi.useRealTimers();
+		el.remove();
+	});
+
 	it('tip is not shown for a target removed before the timer fires', () => {
 		const t = createTooltipState();
 		vi.useFakeTimers();

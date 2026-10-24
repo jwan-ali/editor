@@ -304,3 +304,93 @@ describe('FindPanel replace fold is a disclosure', () => {
 		}
 	});
 });
+
+/**
+ * The way back from a replace-all, as the bar renders it.
+ *
+ * The state owns the promise (see `state/find.test.ts`); what this pins is that
+ * the button exists only while that promise holds, and that it is a SIBLING of
+ * the outcome paragraph rather than a child of it. Inside it, the control would
+ * live in a `role="status"` region — interactive content in a live region is
+ * announced as part of the message — and the paragraph is a `flex-basis: 100%`
+ * hint, so it would also have no room in the row.
+ */
+describe('FindPanel replace-all undo', () => {
+	it('offers Undo beside the outcome, outside the status region, and clicking it reverts', async () => {
+		const panel = createPanelState({ getReadonly: () => false });
+		const storage = {
+			results: [{}, {}],
+			currentIndex: 0,
+			searchTerm: 'cat',
+			replaceTerm: 'dog',
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const state = { doc: { content: { size: 50 } } };
+		const undo = vi.fn(() => {
+			storage.results = [{}, {}];
+			state.doc = { content: { size: 50 } };
+		});
+		const editor = {
+			storage: { findAndReplace: storage },
+			commands: {
+				setSearchTerm: vi.fn(),
+				setReplaceTerm: vi.fn(),
+				setCaseSensitive: vi.fn(),
+				setWholeWord: vi.fn(),
+				setUseRegex: vi.fn(),
+				goToNextResult: vi.fn(),
+				goToPreviousResult: vi.fn(),
+				replace: vi.fn(),
+				replaceAll: vi.fn(() => {
+					storage.results = [];
+					state.doc = { content: { size: 42 } };
+					return true;
+				}),
+				undo,
+				clearSearch: vi.fn()
+			},
+			get state() {
+				return state;
+			},
+			view: { coordsAtPos: () => ({ top: 10, bottom: 26, left: 0, right: 0 }) },
+			isDestroyed: false
+		} as never;
+		const find = createFindState({
+			getEditor: () => editor,
+			getContainerEl: () => null,
+			getReadonly: () => false,
+			getPanel: () => panel
+		});
+		panel.setPanelHooks(find.panelHooks);
+		find.replaceAll();
+		await tick();
+
+		const instance = mount(FindPanel, {
+			target: document.body,
+			props: { panel, find, readonly: false, closeFindBar: vi.fn() }
+		});
+		await tick();
+		try {
+			const outcome = document.body.querySelector('.ed-findoutcome[role="status"]');
+			expect(outcome?.textContent?.trim()).toBe('Replaced 2 matches.');
+			const undoButton = [...document.body.querySelectorAll('button')].find(
+				(b) => b.textContent?.trim() === 'Undo'
+			);
+			expect(undoButton, 'the offer is rendered').toBeTruthy();
+			// The nesting is the a11y half: a button inside a status region joins the
+			// message it is meant to answer.
+			expect(outcome?.contains(undoButton!)).toBe(false);
+
+			undoButton!.click();
+			await tick();
+
+			expect(undo).toHaveBeenCalledTimes(1);
+			expect(document.body.querySelector('.ed-findoutcome'), 'the sentence is gone').toBe(null);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+});

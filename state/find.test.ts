@@ -67,6 +67,7 @@ function mockEditor(storage?: Record<string, unknown>, cmds: Record<string, unkn
 		goToPreviousResult: vi.fn(),
 		replace: vi.fn(),
 		replaceAll: vi.fn(),
+		undo: vi.fn(),
 		clearSearch: vi.fn(),
 		...cmds
 	};
@@ -163,6 +164,7 @@ describe('find state', () => {
 			'goToPreviousResult',
 			'replace',
 			'replaceAll',
+			'undo',
 			'clearSearch'
 		];
 		for (const name of commands) expect(cmds[name], name).toBeDefined();
@@ -176,6 +178,7 @@ describe('find state', () => {
 		s.stepFind(1);
 		s.replaceCurrent();
 		s.replaceAll();
+		s.undoReplaceAll();
 		s.clearSearch();
 		s.scrollToCurrentMatch();
 		s.syncFindState();
@@ -2227,5 +2230,138 @@ describe('a find option toggle does not resurrect a cleared pattern error', () =
 		expect(find.findCaseSensitive, 'the mirror did not move').toBe(false);
 		expect(err, 'the throw is reported, not swallowed').toHaveBeenCalled();
 		err.mockRestore();
+	});
+});
+
+/**
+ * Undo for replace-all: the sentence the bar prints after a batch used to be a
+ * dead end.
+ *
+ * The extension writes every replacement into ONE transaction
+ * (`replaceAllResults` loops the groups on a single `tr`), so one `undo` reverts
+ * the whole batch — the affordance is about the HISTORY STACK, not about
+ * re-running the replacement in reverse. That is also why it has to be
+ * withdrawn: `undo` reverts the newest step, and after any edit the newest step
+ * is that edit. The three cases below are the three states the promise has —
+ * offered, withdrawn by a sync, and refused on its own evidence — and the
+ * refused case is the one that would silently eat the user's typing.
+ */
+describe('undo for replace-all', () => {
+	/** A store on an editor double whose DOC the batch actually replaces. */
+	function harness() {
+		const panel = createPanelState({ getReadonly: () => false });
+		const storage: Record<string, unknown> = {
+			results: [{}, {}],
+			currentIndex: 0,
+			searchTerm: 'cat',
+			replaceTerm: 'dog',
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const ed = mockEditor(storage);
+		const before = ed.state.doc;
+		const after = { content: { size: 42 } };
+		const undo = vi.fn(() => {
+			(ed.state as unknown as { doc: unknown }).doc = before;
+			storage.results = [{}, {}];
+			return true;
+		});
+		const replaceAll = vi.fn(() => {
+			storage.results = [];
+			(ed.state as unknown as { doc: unknown }).doc = after;
+			return true;
+		});
+		ed.commands.replaceAll = replaceAll;
+		ed.commands.undo = undo;
+		const find = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => makeContainer(),
+			getReadonly: () => false,
+			getPanel: () => panel
+		});
+		panel.setPanelHooks(find.panelHooks);
+		find.open();
+		find.syncFindState();
+		return { find, ed, undo, replaceAll, before };
+	}
+
+	it('offers an undo after a batch, and reverts the batch in ONE step', () => {
+		const { find, undo } = harness();
+		expect(find.findTotal, 'the fixture has a result set').toBe(2);
+
+		find.replaceAll();
+
+		expect(find.replaceOutcome).toBe(replaceAllMessage(2));
+		expect(find.canUndoReplaceAll).toBe(true);
+
+		find.undoReplaceAll();
+
+		// One call, and that is the extension's contract rather than an
+		// optimisation: a per-match loop here would leave N-1 replacements behind.
+		expect(undo).toHaveBeenCalledTimes(1);
+		expect(find.replaceOutcome, 'the sentence is false once reverted').toBeNull();
+		expect(find.canUndoReplaceAll).toBe(false);
+	});
+
+	it('withdraws the offer on the first transaction that changed the document', () => {
+		const { find, ed, undo } = harness();
+		find.replaceAll();
+		expect(find.canUndoReplaceAll).toBe(true);
+
+		// A content edit after the batch. `syncFindState` is the hot path the
+		// transaction hook drives, and doc IDENTITY is what tells an edit from a
+		// metadata dispatch: this is a new object, so the newest history step is no
+		// longer ours.
+		(ed.state as unknown as { doc: unknown }).doc = { content: { size: 41 } };
+		find.syncFindState();
+
+		expect(find.canUndoReplaceAll).toBe(false);
+		expect(find.replaceOutcome, 'the count described the pre-edit document').toBeNull();
+
+		find.undoReplaceAll();
+		expect(undo, 'a withdrawn offer must not undo the user’s edit').not.toHaveBeenCalled();
+	});
+
+	it('keeps the offer across a metadata-only transaction, which changes no doc', () => {
+		// The accept direction, or the check could be "any transaction retires it"
+		// — which would withdraw the offer on the bar's own scroll dispatch.
+		const { find } = harness();
+		find.replaceAll();
+		find.syncFindState();
+		expect(find.canUndoReplaceAll).toBe(true);
+	});
+
+	it('refuses on its own evidence when nothing has synced since the edit', () => {
+		// A host on the `internals` seam can dispatch without the panel the hot path
+		// is gated on, so the verb may not trust the flag it is handed.
+		const { find, ed, undo } = harness();
+		find.replaceAll();
+		(ed.state as unknown as { doc: unknown }).doc = { content: { size: 40 } };
+
+		find.undoReplaceAll();
+
+		expect(undo).not.toHaveBeenCalled();
+		expect(find.canUndoReplaceAll).toBe(false);
+		expect(find.replaceOutcome).toBeNull();
+	});
+
+	it('offers nothing when the commit was refused', () => {
+		// No matches, so `withFindCommand` never runs the batch: there is no step
+		// to undo, and an Undo here would revert whatever came before the press.
+		const panel = createPanelState({ getReadonly: () => false });
+		const ed = mockEditor({ results: [], currentIndex: -1 });
+		const find = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => makeContainer(),
+			getReadonly: () => false,
+			getPanel: () => panel
+		});
+		panel.setPanelHooks(find.panelHooks);
+		find.open();
+		find.syncFindState();
+		find.replaceAll();
+		expect(ed.commands.replaceAll).not.toHaveBeenCalled();
+		expect(find.canUndoReplaceAll).toBe(false);
 	});
 });

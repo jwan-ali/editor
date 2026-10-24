@@ -1128,39 +1128,48 @@
 	onresize={onWindowScrollOrResize}
 />
 {#if handles.length > 0}
-	{#each handles as handle (handleKey(handle))}
-		<!-- One name, used for BOTH the accessible name and the tip: the same
+	<!-- `role="group"`, and it is not decoration: `Editor.svelte` renders this
+	     overlay BEFORE the document host, so in reading order a screen-reader
+	     user meets "Row 2 actions" / "Column 1 actions" with nothing saying what
+	     they belong to. A group with a name is the cheapest answer that does not
+	     change the roving contract (`role="none"` would DELETE the context this
+	     exists to add). The bubble stays OUTSIDE the group: it is its own named
+	     surface with its own keyboard contract. -->
+	<div role="group" aria-label="Table controls">
+		{#each handles as handle (handleKey(handle))}
+			<!-- One name, used for BOTH the accessible name and the tip: the same
 		     string written twice is one string that can describe a control that
 		     is not there. This is the pairing `Toolbar`'s `SHORTCUTS` row and
 		     `MenuPanel`'s single `keys` field exist to make inexpressible,
 		     applied here at its smallest scale. -->
-		{@const handleName = `${handle.side === 'row' ? 'Row' : 'Column'} ${handle.index} actions`}
-		<button
-			type="button"
-			class="tbl-handle"
-			class:tbl-handle--row={handle.side === 'row'}
-			class:tbl-handle--col={handle.side === 'column'}
-			class:is-open={openHandle?.side === handle.side}
-			style="left: {handle.x}px; top: {handle.y}px;"
-			aria-label={handleName}
-			aria-expanded={openHandle?.side === handle.side}
-			data-tip={handleName}
-			onclick={(e) => onHandleClick(e, handle)}
-			onmouseenter={() => previewHandleBand(handle)}
-			onmouseleave={resetHandlePreview}
-			onfocus={() => onHandleFocus(handle)}
-			onblur={onHandleBlur}
-		>
-			<span class="tbl-handle-dots" aria-hidden="true">⋮⋮</span>
-		</button>
-	{/each}
-	{#if preview}
-		<div
-			class="tbl-preview"
-			style="left: {preview.x}px; top: {preview.y}px; width: {preview.w}px; height: {preview.h}px;"
-			aria-hidden="true"
-		></div>
-	{/if}
+			{@const handleName = `${handle.side === 'row' ? 'Row' : 'Column'} ${handle.index} actions`}
+			<button
+				type="button"
+				class="tbl-handle"
+				class:tbl-handle--row={handle.side === 'row'}
+				class:tbl-handle--col={handle.side === 'column'}
+				class:is-open={openHandle?.side === handle.side}
+				style="left: {handle.x}px; top: {handle.y}px;"
+				aria-label={handleName}
+				aria-expanded={openHandle?.side === handle.side}
+				data-tip={handleName}
+				onclick={(e) => onHandleClick(e, handle)}
+				onmouseenter={() => previewHandleBand(handle)}
+				onmouseleave={resetHandlePreview}
+				onfocus={() => onHandleFocus(handle)}
+				onblur={onHandleBlur}
+			>
+				<span class="tbl-handle-dots" aria-hidden="true">⋮⋮</span>
+			</button>
+		{/each}
+		{#if preview}
+			<div
+				class="tbl-preview"
+				style="left: {preview.x}px; top: {preview.y}px; width: {preview.w}px; height: {preview.h}px;"
+				aria-hidden="true"
+			></div>
+		{/if}
+	</div>
 	{#if openHandle && openRect && bubbleButtons}
 		{@const below = tableBubbleFlipsBelow(openRect)}
 		{@const unmeasured = measuredBelow === null}

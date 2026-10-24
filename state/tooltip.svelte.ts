@@ -1,6 +1,6 @@
 // Tooltip singleton — delegated `data-tip` / `data-kbd` overlay.
 import { untrack } from 'svelte';
-import { composedElementFromEvent, isDetached } from '../menu-dom';
+import { asNode, composedElementFromEvent, isDetached } from '../menu-dom';
 import {
 	clampCenter,
 	getViewport,
@@ -447,7 +447,32 @@ export function createTooltipState(
 	}
 
 	function onDocFocusOut(e: FocusEvent) {
-		if (tipTarget?.contains(composedElementFromEvent(e) as Node)) hideTip();
+		// **`relatedTarget`, not the event's own target.** This handler is bound on
+		// `document`, so a `focusout` reaching it bubbles from a descendant of
+		// whatever is losing focus — which makes a test on the target true for
+		// every event that can arrive here. `relatedTarget` is where focus moved
+		// TO, the one thing that tells "roving between two controls in this
+		// target" from "focus genuinely left it"; it is the same read
+		// `bubbleFocusLatch` and `ImageStatusRow.onStatusFocusOut` make.
+		//
+		// `asNode`, not `instanceof Node`: a cross-realm node fails the constructor
+		// test, and a `null` (focus going nowhere, or to browser chrome) is a real
+		// departure rather than an unreadable one. The `contains` is guarded
+		// because a foreign-realm argument can throw, and this runs inside a
+		// document-level event handler with no status row to report into.
+		if (!tipTarget) return;
+		const next = asNode(e.relatedTarget);
+		let inside = false;
+		if (next) {
+			try {
+				inside = tipTarget.contains(next);
+			} catch {
+				// Unreadable containment: treat it as a departure, which is the
+				// recoverable answer — the tip hides and the next hover re-shows it.
+				inside = false;
+			}
+		}
+		if (!inside) hideTip();
 	}
 
 	function destroy() {

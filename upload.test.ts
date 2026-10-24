@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
+	PICKER_CEILING_MS,
 	pickImageFile,
 	UPLOAD_FETCH_TIMEOUT_MS,
 	uploadAndInsertImage,
@@ -783,10 +784,32 @@ describe('pickImageFile', () => {
 		await expect(p).resolves.toBe(null);
 	});
 
-	it('fallback timer settles null when no events fire at all', async () => {
+	it('no events at all: the pick stays PENDING past the grace window', async () => {
+		// This is the no-blur topology — a webview that swallows `blur` while the
+		// native dialog is up, so the open never gets a close signal. The picker
+		// used to settle `null` here at 2 s (a `fallbackTimer` armed at OPEN),
+		// which removed the input and dropped the file the user then chose.
+		// Nothing about an open pick is a cancel, so the ceiling is the only
+		// silent settlement.
 		const p = pickImageFile('image/*');
 		await vi.advanceTimersByTimeAsync(2000);
+		let settled: File | null | undefined;
+		void p.then((f) => (settled = f ?? null));
+		await Promise.resolve();
+		expect(settled).toBeUndefined();
+		// …and the eventual selection still lands, because the input is still there.
+		const file = new File([new Uint8Array(1)], 'late.png', { type: 'image/png' });
+		const input = pickerInput();
+		setFiles(input, [file]);
+		input.dispatchEvent(new Event('change'));
+		await expect(p).resolves.toBe(file);
+	});
+
+	it('the ceiling settles null when no event ever arrives', async () => {
+		const p = pickImageFile('image/*');
+		await vi.advanceTimersByTimeAsync(PICKER_CEILING_MS);
 		await expect(p).resolves.toBe(null);
+		expect(document.body.querySelector('input[type="file"]')).toBeNull();
 	});
 
 	it('window blur defuses the fallback timer so a long browse is not cut off', async () => {
@@ -798,7 +821,9 @@ describe('pickImageFile', () => {
 		void p.then((f) => (settled = f ?? null));
 		await Promise.resolve();
 		expect(settled).toBeUndefined(); // still pending — not cancelled mid-browse
-		// The dialog closes empty: refocus triggers the grace check instead.
+		// The dialog closes empty: refocus arms the fallback grace and the
+		// focus-grace check, so the pick settles null without waiting out the
+		// ceiling.
 		window.dispatchEvent(new Event('focus'));
 		await vi.advanceTimersByTimeAsync(300);
 		await expect(p).resolves.toBe(null);

@@ -5,6 +5,7 @@
 	import { uploadImageFile, type UploadProgress } from './upload';
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import { fireAndForget } from './state/defer';
+	import { createRafCoalescer } from './state/raf-coalesce';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { createMountOnlyGuard } from './state/mount-props';
 	import { MOUNT_WAIT_FRAMES, chromeHeightPx, isValidCssLength } from './placement';
@@ -218,26 +219,32 @@
 		// a remove.
 		const listeners = new AbortController();
 		el.addEventListener('scroll', measure, { passive: true, signal: listeners.signal });
-		// `extraTargets` is the load-bearing argument: the container's own observer
-		// does not fire when the CONTENT grows without the box changing, and
-		// `contentMaxHeight` depends on the content. `observeSize` takes the list
-		// so the second `observe` cannot be forgotten at a site that watched two
-		// nodes for one reason.
+		// The container's own box only changes while the document still FITS under
+		// the clamp. Once the scroller is pinned at its `max-height`, content that
+		// grows below the fold resizes nothing this effect observes — the
+		// container's box is fixed and the document has no wrapper node, so the
+		// blocks ARE the container's children. A mutation is therefore the signal
+		// for "the content changed"; the coalescer keeps it to one layout read per
+		// frame, because `measure` reads `scrollHeight` and `characterData` fires
+		// per keystroke.
 		//
 		// Reading `containerEl` at the TOP is what makes this effect re-arm when
 		// the element changes, and that only works because the binding is
 		// `$state` — on a plain `let` this effect tracked `ready` alone and ran
-		// once. The `firstElementChild` read below is therefore not a snapshot
-		// taken before ProseMirror has populated the container: the effect
-		// re-runs, and the only remaining way to register zero extra targets is
-		// an editor that never populated at all, which `ready` already excludes.
-		const releaseSize = observeSize(
-			el,
-			measure,
-			el.firstElementChild ? [el.firstElementChild] : []
-		);
+		// once.
+		const contentChanged = createRafCoalescer();
+		const contentObserver =
+			typeof MutationObserver === 'function'
+				? new MutationObserver(() => contentChanged.schedule(measure))
+				: null;
+		contentObserver?.observe(el, { childList: true, subtree: true, characterData: true });
+		const releaseSize = observeSize(el, measure);
 		return () => {
 			listeners.abort();
+			contentObserver?.disconnect();
+			// `cancel`, not `destroy`: this is an effect re-init (a content swap or
+			// a remount), and a permanent latch would leave the hint dead.
+			contentChanged.cancel();
 			releaseSize();
 		};
 	});
