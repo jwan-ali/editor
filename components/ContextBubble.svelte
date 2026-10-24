@@ -6,7 +6,7 @@
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
-	import type { PaletteId } from '../constants';
+	import { ACTION_FAILED_MESSAGE, type PaletteId } from '../constants';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		editorMenus,
@@ -195,17 +195,18 @@
 		return rows;
 	});
 	/**
-	 * Where the table block starts, so the group separator is rendered once.
+	 * The row index the group separator is rendered BEFORE, or `-1` when there is
+	 * no boundary to draw.
 	 *
-	 * `-1`, not `0`, when the primary block is empty: `actions.length` is the
-	 * BOUNDARY between the two groups, not the start of the second one, so `0`
-	 * made the separator the first child of the row when `actions` resolved to
-	 * nothing and `tableActions` did not — a host config with `text.edit: []`, or
-	 * a text section whose list is missing or non-array, since `resolveMenuActions`
-	 * returns `[]` for both. A leading divider before the very first action reads
+	 * Both groups must be non-empty: with `actions` empty and `tableActions` not,
+	 * `actions.length` is `0` and a separator would become the row's FIRST child
+	 * (a host config with `text.edit: []`, or a section whose list is missing,
+	 * since `resolveMenuActions` returns `[]` for both). A leading divider reads
 	 * as a rendering fault.
 	 */
-	const primaryRowCount = $derived(actions.length ? actions.length : -1);
+	const groupSeparatorAt = $derived(
+		actions.length > 0 && tableActions.length > 0 ? actions.length : -1
+	);
 	/**
 	 * The merged row's actions as ONE string — ids AND labels, in a single pass.
 	 *
@@ -619,7 +620,7 @@
 		return (
 			copiedFlash.valueFor(actionId, (live) => {
 				if (live.el !== anchor.el) return false;
-				return live.extra === anchorExtra();
+				return live.extra === anchorExtra(anchor);
 			}) !== null
 		);
 	}
@@ -673,9 +674,7 @@
 		// has always had.
 		if (!ok) {
 			if (stillOnTarget()) {
-				bubble.announce(
-					isCopyAction(action.id) ? 'Could not copy' : 'Action could not be completed'
-				);
+				bubble.announce(isCopyAction(action.id) ? 'Could not copy' : ACTION_FAILED_MESSAGE);
 			}
 			return;
 		}
@@ -890,20 +889,22 @@
 		{#each rowActions as entry, i (entry.action.id)}
 			<!-- The separator BETWEEN the two groups, keyed on the index the
 			     table block starts at rather than written out before its own
-			     `{#each}`. Same output as the two-loop version. The `-1`
-			     sentinel is what keeps it off the first row. -->
-			{#if i === primaryRowCount}
+			     `{#each}`. Same output as the two-loop version. `groupSeparatorAt`
+			     is `-1` when there is no boundary, which is what keeps it off the
+			     first row. -->
+			{#if i === groupSeparatorAt}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
-			<!-- The danger divider obeys the SAME `i > 0` rule the sentinel
-			     encodes above, for the same reason — a leading divider reads as
-			     a rendering fault. `removeLink`/`removeImage` both carry
-			     `danger: true`, so a host config ordering one first
+			<!-- The danger divider obeys the SAME `i > 0` rule the group
+			     separator encodes, for the same reason — a leading divider
+			     reads as a rendering fault. `removeLink`/`removeImage` both
+			     carry `danger: true`, so a host config ordering one first
 			     (`menus.link.edit: ['removeLink', 'open']`) painted one as the
 			     row's first flex child. The guard is spelled here rather than
-			     folded into `primaryRowCount` because the two dividers answer
-			     different questions: one separates GROUPS, this one separates a
-			     destructive tail, and only the second is allowed to be absent. -->
+			     folded into `groupSeparatorAt` because the two dividers answer
+			     different questions: one separates the TEXT and TABLE groups,
+			     this one separates a destructive tail from the actions before
+			     it, and only the second may fire anywhere in the list. -->
 			{#if entry.action.danger && i > 0}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}

@@ -196,13 +196,12 @@
 	// bar's scroll or a user dragging the scrollbar. jsdom reports every
 	// dimension as 0, which is why the guard is `> 1` rather than `> 0`. See
 	// docs/details/editor-placement.md.
-	//
+	let hasMoreBelow = $state(false);
+
 	// Set by the `onMount` teardown and read by the mount-wait loop in
 	// `focusEditorSurface`. A plain `let` on purpose — it is liveness, not state,
 	// and nothing renders from it.
 	let unmounted = false;
-
-	let hasMoreBelow = $state(false);
 	$effect(() => {
 		const el = containerEl;
 		if (!el || !ready) {

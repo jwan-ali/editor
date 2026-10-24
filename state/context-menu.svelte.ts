@@ -30,10 +30,6 @@ import {
 } from '../menu-dom';
 import { BUBBLE_ROVE_SELECTOR, focusEdge } from '../roving';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
-// The find bar's seed cap, imported rather than restated: the ceiling is one
-// policy ("how much selected text may become a field's initial value"), so a
-// second literal here would be a second spelling of it. No cycle —
-// `find.svelte.ts` does not import this one.
 import { createHoverTracker } from './hover';
 import { createLinkFormState } from './link-form.svelte';
 import { createCaretTick } from './caret-tick.svelte';
@@ -375,37 +371,23 @@ export function createContextMenuState(opts: {
 	}
 
 	/**
-	 * The ONE writer for the subordinate form flags, so the two conditions that
-	 * reset them cannot disagree about the list.
+	 * The bubble's subordinate forms, closed — and the ONE writer for the flags
+	 * that say they are open, so the conditions that reset them cannot disagree
+	 * about the list.
 	 *
-	 * `contextLinkHasLink` is in here but the re-assertion in `setMenu` re-clears
-	 * the whole set: a replacement target must not inherit the outgoing anchor's
-	 * "has a link" answer, and `linkHref` is re-seeded by every path that can
-	 * open a link surface, so a stale one is unreachable rather than merely
-	 * unlikely.
+	 * The LINK half belongs to the link store (its flags and its mirror are one
+	 * verb there, and that store's docstring says why); the IMAGE-ALT half is the
+	 * bubble's, because that form renders inside the image bubble and nowhere else.
 	 *
-	 * **This verb is also how the `setMenu` funnel clears `linkHref`.** `setMenu`
-	 * calls it on three arms — `!menu`, `replacesTarget`, `formTakesOver` — and
-	 * `adoptLinkMirror('', false)` assigns `linkHref = ''`, so a close, a target
-	 * replacement and a form takeover all clear the mirror without anyone writing
-	 * the field. What the funnel does NOT cover is every case: a
-	 * geometry-identical refresh reaches none of those arms by design, and neither
-	 * does a bubble opening with no prior bubble and no live form — which is why
-	 * the four hand-written `linkHref = …` writes (`openContextMenu`'s image arm,
-	 * `openTableMenu`, `refreshContextMenu`, `openLinkForm`) are load-bearing
-	 * re-seeds rather than a duplicate of a clear that happens elsewhere.
-	 *
-	 * The `linkHref` half goes through `adoptLinkMirror` rather than being set
-	 * here, so the pair always moves together — a future field added to the mirror
-	 * is added to the verb and to nothing else.
-	 */
-	/**
-	 * The bubble's subordinate forms, closed.
-	 *
-	 * The LINK half belongs to the link store — the flags and the mirror are one
-	 * verb there, and that store's own docstring says why — and the IMAGE-ALT
-	 * half is the bubble's: the alt-text form is rendered inside the image
-	 * bubble and nowhere else.
+	 * **This is also how the `setMenu` funnel clears `linkHref`.** `setMenu` calls
+	 * it on three arms — `!menu`, `replacesTarget`, `formTakesOver` — and the link
+	 * store's verb clears the mirror, so a close, a target replacement and a form
+	 * takeover all clear it without anyone writing the field. What the funnel does
+	 * NOT cover is every case: a geometry-identical refresh reaches none of those
+	 * arms by design, and neither does a bubble opening with no prior bubble and no
+	 * live form — which is why the hand-written mirror writes in `openContextMenu`,
+	 * `openTableMenu` and `refreshContextMenu` are load-bearing re-seeds rather
+	 * than a duplicate of a clear that happens elsewhere.
 	 */
 	function closeSubordinateForms(): void {
 		link.closeSubordinateForms();

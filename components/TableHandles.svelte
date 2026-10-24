@@ -10,6 +10,7 @@
 		observeSize,
 		setAriaControls
 	} from '../menu-dom';
+	import { ACTION_FAILED_MESSAGE } from '../constants';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
@@ -162,6 +163,12 @@
 	// `null` polarity. A compare per call site is a compare per bug.
 	let preview = $state.raw<BandRect | null>(null);
 	let bubbleWidth = $state(0);
+	// The bubble element and its measured flip. Declared HERE, above the two
+	// closures that read them — the focus latch's getter and `onHandleClick`'s
+	// keyboard focus move — so neither is a forward reference that only works
+	// because the getter happens to be lazy.
+	let bubbleEl: HTMLDivElement | null = $state(null);
+	let measuredBelow: boolean | null = $state(null);
 	// The viewport, from the shared watcher `ContextBubble` also uses — the
 	// subscription, the snapshot and the rAF-coalesced read were written out
 	// twice and had diverged in the one part that is genuinely per-surface (this
@@ -830,11 +837,12 @@
 			// developer and the user gets nothing from it. `bandCommand(...) ===
 			// false` is this path's DOCUMENTED NORMAL answer for a stale band (a row
 			// deleted under an open bubble), so this is an ordinary outcome and not
-			// an exceptional failure. The wording is `ContextBubble#runBubbleAction`'s
-			// own user-facing decline string, shared so the two dispatch surfaces do
-			// not each invent a phrasing for one failure — the DEV-diagnostic
-			// `contextActionFailedMessage` is for the console, not the live region.
-			announce?.('Action could not be completed');
+			// an exceptional failure. The wording is the SAME string
+			// `ContextBubble#runBubbleAction` announces, imported rather than
+			// restated so the two dispatch surfaces cannot invent a phrasing each —
+			// the DEV-diagnostic `contextActionFailedMessage` is for the console,
+			// not the live region.
+			announce?.(ACTION_FAILED_MESSAGE);
 			teardownBandBubble();
 		};
 		const bandCommand = (TABLE_BAND as Record<string, { command?: BandCommand } | undefined>)[id]
@@ -921,7 +929,7 @@
 
 	// The keyboard contract is `BubbleShell`'s, which owns the `onkeydown`
 	// bridge for both floating surfaces. What stays is the `keys` object above it
-	// takes, whose `container` is this file's module-scope `bubbleEl` — so passing
+	// takes, whose `container` is this component's `bubbleEl` — so passing
 	// `e.currentTarget` at the call site is the same element a second time.
 	//
 	// Both bubbles rove: Escape closes and refocuses, Tab dismisses, both arrow
@@ -982,8 +990,8 @@
 	// make the bubble taller and mis-flip near the viewport bottom. After
 	// render, re-decide from the real height. Hidden until the measurement
 	// settles so the first frame does not flash in the wrong place and jump.
-	let bubbleEl: HTMLDivElement | null = $state(null);
-	let measuredBelow: boolean | null = $state(null);
+	// `bubbleEl` and `measuredBelow` are declared with the rest of the state
+	// above, beside the readers that need them.
 	/**
 	 * Re-measure, hoisted so the `$effect` and the `ResizeObserver` share it.
 	 *

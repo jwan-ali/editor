@@ -427,9 +427,9 @@ export function createFindState(opts: {
 		// before the flush and restoring it afterwards resurrects an error the
 		// same call has just disproved: fix an invalid regex, press Match case
 		// inside `FIND_DEBOUNCE_MS`, and the flush validates the term while this
-		// line puts `true` back — which disables every nav/replace control
-		// (`FindPanel`'s `navDisabled`) and makes Enter a dead key via
-		// `withFindCommand`'s `refuseIfStands`, for a search with results on
+		// line puts `true` back — which disables every stepper and replace control
+		// (`FindPanel`'s `stepDisabled` / `replaceDisabled`) and makes Enter a dead
+		// key via `withFindCommand`'s `refuseIfStands`, for a search with results on
 		// screen. An error that genuinely stands is not cleared either — it simply
 		// survives the toggle, because nothing wrote to it.
 	}

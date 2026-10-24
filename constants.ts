@@ -44,6 +44,15 @@ export const UPLOAD_IN_FLIGHT_MESSAGE = 'An image is already uploading — wait 
  * Cancel by accident. */
 export const UPLOAD_CANCELLED_MESSAGE = 'Image upload cancelled.';
 
+/** The user-facing line for a dispatched action that DECLINED — a stale table
+ * band (`bandCommand(...) === false`), a host action that returned `false`, or
+ * a rejected promise. Shared by the bubble and the table band, which are the
+ * two surfaces that dispatch the same registry, so one failure cannot be
+ * phrased two ways. The DEV-only console breadcrumbs are separate, id-carrying
+ * strings (`editor-menus.ts#contextActionFailedMessage`); this one is what the
+ * live region says. */
+export const ACTION_FAILED_MESSAGE = 'Action could not be completed';
+
 /** The find bar's report for a completed replace-all.
  *
  * A builder rather than a literal because the count is the whole message, and the

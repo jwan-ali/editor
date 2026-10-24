@@ -54,8 +54,18 @@
 	// generator owns, and two co-mounted find bars cannot share one.
 	const replaceRowId = $derived(formIds.id('replace-row'));
 
-	// Navigation/replace buttons share one disabled state (no results).
-	const navDisabled = $derived(find.findTotal === 0 || find.findPatternError);
+	// TWO disabled states, because the two families answer different questions.
+	//
+	// Stepping is gated on the STANDING PATTERN ERROR alone: `findTotal` is 0 for
+	// the frame between a keystroke and the extension's storage read, and gating
+	// the steppers on it made Previous/Next dead buttons for that window while
+	// Enter and Shift+Enter still stepped — the rule `withFindCommand` argues for
+	// ("stepping must NOT be gated on `findTotal`" — `state/find.svelte.ts`).
+	const stepDisabled = $derived(!!find.findPatternError);
+	// Replacing DOES need a match to act on (`replaceCurrent`) and a count to
+	// report (`replaceAll`), and both read it AFTER the flush — so "no results
+	// yet" is a real refusal here rather than a stale mirror of the debounce.
+	const replaceDisabled = $derived(find.findTotal === 0 || !!find.findPatternError);
 	/**
 	 * ONE derivation for the counter's text AND its styling.
 	 *
@@ -171,7 +181,7 @@
 	     no `aria-pressed`, no `is-on`, per the component's contract. The wrapper
 	     stays (not a bare button) so a disabled stepper still exposes its tip
 	     and label to the keyboard. -->
-	<IconToggle class={GHOST_BTN} {label} icon={Icon} onclick={action} disabled={navDisabled} />
+	<IconToggle class={GHOST_BTN} {label} icon={Icon} onclick={action} disabled={stepDisabled} />
 {/snippet}
 
 <PanelShell {panel} role="dialog" label="Find and replace" extraClass="ed-panel--find">
@@ -439,7 +449,7 @@
 					class: 'ed-btn ed-btn--find',
 					label,
 					kbd,
-					disabled: navDisabled,
+					disabled: replaceDisabled,
 					onclick: action
 				})}
 				<!-- The ROW. The id rides on the wrapper above, which is what the
