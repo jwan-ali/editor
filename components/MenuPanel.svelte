@@ -56,10 +56,29 @@
 	//
 	// The selector names the ONE element that is the panel's current row:
 	// `class:is-on={active}` and `tabindex={active ? 0 : -1}` are both derived
-	// from the one `active` flag, so a button that has one has the other. A
-	// caller whose `activeKey` is not in the list gets no focus rather than a
-	// wrong one.
-	const FOCUS_SELECTOR = '.ed-item.is-on';
+	// from the one `active` flag, so a button that has one has the other.
+	//
+	// What an UNKNOWN `activeKey` gets is the FIRST row, and it used to get no
+	// focus at all — which read as "better than a wrong row" and was worse. The
+	// panel's keydown lives on the panel element, so a keyboard open that focused
+	// nothing left focus on the trigger, outside it: the menu was open and none of
+	// its keys reached it, and the only way in was to Tab, which the menu treats
+	// as a dismissal. This is reachable without a malformed host config — a
+	// toolbar trigger whose own active state is momentarily unknown (a `menus`
+	// prop swapped mid-open) passes an empty `activeKey` against a populated list.
+	// A first row is not a claim about which one is current: `aria-checked` and
+	// the roving tab stop still say nothing is, and the row is only where focus
+	// starts (`handleMenuKeys` roves from there).
+	// ONE copy of the empty-state sentence: it is the live region's message and
+	// the visible text below, and two literals are how a re-word reaches one of
+	// them — the announced sentence and the readable one then disagree, which is
+	// invisible to every test that reads only the DOM text.
+	const EMPTY_MESSAGE = 'No options';
+	const FOCUS_SELECTOR_ACTIVE = '.ed-item.is-on';
+	const FOCUS_SELECTOR_FIRST = '.ed-item';
+	const focusSelector = $derived(
+		items.some((item) => item.key === activeKey) ? FOCUS_SELECTOR_ACTIVE : FOCUS_SELECTOR_FIRST
+	);
 </script>
 
 <!-- The role spread across popups is deliberate — see
@@ -86,13 +105,13 @@
      The opened-empty case is covered from the other side: the visible text below
      is ordinary content (not `aria-hidden`), so a reader who explores the dialog
      finds it even though nothing announced it. -->
-<LiveRegion message={items.length === 0 ? 'No options' : ''} />
+<LiveRegion message={items.length === 0 ? EMPTY_MESSAGE : ''} />
 <PanelShell
 	{panel}
 	role={menuPanelRole(items.length)}
 	{label}
 	extraClass="ed-panel--menu"
-	focusSelector={FOCUS_SELECTOR}
+	{focusSelector}
 	focusKey={label}
 >
 	{#if items.length === 0}
@@ -103,7 +122,7 @@
 		     as well left a labelled dialog with no readable content. Exposing
 		     it cannot double-announce: this element is not a live region, so
 		     its appearance says nothing on its own. -->
-		<div class="ed-item-lbl ed-item--empty">No options</div>
+		<div class="ed-item-lbl ed-item--empty">{EMPTY_MESSAGE}</div>
 	{:else}
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}

@@ -1278,6 +1278,25 @@ export function createContextMenuState(opts: {
 			if (!latch.guard()) return;
 			bubbleFocused = v;
 		},
+		/**
+		 * Drop the focus latch without closing the bubble.
+		 *
+		 * The one caller is `ContextBubble.svelte`'s teardown, which is the only
+		 * place that can see the bubble going away WITHOUT a close: `menus` is a
+		 * live host prop, so setting `enabled = false` while the link form is open
+		 * unmounts the component with the latch still `true` — and the next close
+		 * then takes `refocusIfSlotFree`'s reclaim and yanks the caret into a host
+		 * control the user just clicked.
+		 *
+		 * A named verb rather than the component writing `bubbleFocused` directly,
+		 * because the latch is this store's invariant: both close paths read it,
+		 * and a view writing a store field it does not own is the shape that grows
+		 * a second writer the next time a surface is added.
+		 */
+		releaseFocusLatch() {
+			if (!latch.guard()) return;
+			bubbleFocused = false;
+		},
 		openContextMenu,
 		focusContextMenu,
 		close,

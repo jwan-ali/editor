@@ -9,7 +9,7 @@
 import type { Editor } from '@tiptap/core';
 import { composedActiveElement, focusedChain, isDetached } from './menu-dom';
 import { isComposing } from './roving';
-import { fireAndForget } from './state/defer';
+import { fireAndForget, reportDegradation } from './state/defer';
 
 export function focusPanelOnOpen(
 	rootEl: HTMLElement | null,
@@ -27,9 +27,7 @@ export function focusPanelOnOpen(
 		// the symptom is a panel that never receives focus and never says so: a
 		// silent no-op for the rest of the process's life. `selector` is
 		// caller-supplied on an `internals` seam, so log it in DEV.
-		if (import.meta.env.DEV) {
-			console.warn('Editor: panel focus selector is invalid — no focus moved.', selector, error);
-		}
+		reportDegradation(`panel focus selector is invalid — no focus moved. ${selector}`, error);
 		return false;
 	}
 	if (!target) return false;

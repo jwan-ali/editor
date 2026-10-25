@@ -9,6 +9,7 @@ import { clickTransientAnchor } from './menu-dom';
 import type { Editor, JSONContent } from '@tiptap/core';
 
 import { focusedChain } from './menu-dom';
+import { reportDegradation } from './state/defer';
 function escapeRegExp(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -576,9 +577,7 @@ export function applyLink(
 				// SHAPE of the document, because "text looks unchanged" routes
 				// to `setLink` (a stored mark on the existing range) instead
 				// of replacing the range.
-				if (import.meta.env.DEV) {
-					console.warn('Editor: could not read the selection text while applying a link.', error);
-				}
+				reportDegradation('could not read the selection text while applying a link.', error);
 				current = '';
 			}
 		}

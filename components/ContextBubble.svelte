@@ -2,7 +2,7 @@
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
 	import { Check, Highlighter, Palette } from '@lucide/svelte';
-	import { onDestroy, type Snippet } from 'svelte';
+	import { onDestroy, onMount, type Snippet } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -12,6 +12,7 @@
 		editorMenus,
 		isCopyAction,
 		isHrefGatedAction,
+		onRegistryChange,
 		resolveMenuActionsMemo,
 		type ContextMenuAction,
 		type EditorMenusConfig
@@ -100,6 +101,16 @@
 	 * exactly as it does to its two inputs. */
 	const EMPTY_ROWS: readonly { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];
 
+	// The reactive edge for HOST REGISTRATIONS. `resolveMenuActionsMemo` is keyed
+	// on the registry's own version, but it is a plain module counter, so a
+	// `$derived` that calls it does not re-run when `registerContextAction` /
+	// `unregisterContextAction` writes. A text bubble survived that because the
+	// caret rewrites `contextMenu` every transaction; a link/image bubble has no
+	// such invalidation, so a registration made while one was open rendered the
+	// previous row set — and an unregister left the row on screen.
+	let registryTick = $state(0);
+	onMount(() => onRegistryChange(() => registryTick++));
+
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
 	//
@@ -111,9 +122,13 @@
 	// re-derive a byte-identical array. The memo lives in `editor-menus.ts` so
 	// `TableHandles`' band resolver gets it too rather than this being a local fix
 	// at one of the call sites.
-	const actions = $derived(
-		bubble.contextMenu ? resolveMenuActionsMemo(bubble.contextMenu.type, readonly, menus) : EMPTY
-	);
+	const actions = $derived.by(() => {
+		// Read inside the body (an eager read registers no dependency).
+		void registryTick;
+		return bubble.contextMenu
+			? resolveMenuActionsMemo(bubble.contextMenu.type, readonly, menus)
+			: EMPTY;
+	});
 	// The liveness seam on every read of the instance in this file, per the module's
 	// liveness vocabulary: a transaction or rAF can land after editor teardown
 	// but before shell teardown, and a destroyed instance must read as "no
@@ -141,6 +156,9 @@
 		// scope would be an EAGER read (which is what `state_referenced_locally`
 		// warns about), and an eager read registers no dependency.
 		void bubble.caretTick;
+		// …and the same for a host registration, which can add or remove a table
+		// action (`menus.table.edit` is resolved through the registry on demand).
+		void registryTick;
 		return !readonly &&
 			bubble.contextMenu?.type === 'text' &&
 			(activeEditor()?.isActive('table') ?? false)
@@ -599,11 +617,17 @@
 		// failure `refocusIfSlotFree` exists to prevent, so the component that can
 		// strand the latch has to be the one that clears it.
 		//
-		// `bubble.close()` is NOT the right verb here: it is the store's teardown,
-		// it ends in `setMenu(null)`, and this component must not end the store's
-		// life — `Editor.svelte`'s `shell.destroy()` owns that and may be running
-		// the other way round.
-		bubble.bubbleFocused = false;
+		// `releaseFocusLatch` is the store's own verb, not a field write: the latch
+		// is the STORE's invariant (both close paths read it to decide whether a
+		// close must hand the caret back), and this component is only the thing
+		// that can observe the bubble going away without a close — `menus` is a
+		// live prop, so setting `enabled = false` while the link form is open
+		// unmounts this bubble with the latch still `true`.
+		//
+		// Not `bubble.close()`: that is the store's teardown and ends in
+		// `setMenu(null)`, which `Editor.svelte`'s `shell.destroy()` owns and may
+		// be running the other way round.
+		bubble.releaseFocusLatch();
 	});
 	function flashCopied(actionId: string, anchor = bubble.contextMenu, extra = anchorExtra(anchor)) {
 		copiedFlash.flash(actionId, { el: anchor?.el ?? null, extra });
@@ -946,48 +970,67 @@
 {/snippet}
 
 {#if bubble.contextMenu && (actions.length > 0 || tableActions.length > 0 || isFormSurface)}
-	<BubbleShell
-		bind:element={bubble.contextMenuEl}
-		extraClass={surface.kind === 'card' ? 'ed-bubble--card' : ''}
-		label={surface.label}
-		role={isFormSurface ? 'dialog' : 'toolbar'}
-		below={bubble.contextMenu.below}
-		left={clampedX}
-		top={clampedY}
-		onfocus={onBubbleFocusIn}
-		onfocusout={onBubbleFocusOut}
-		keys={{
-			container: bubble.contextMenuEl,
-			close: () => bubble.close(),
-			focusDocument,
-			// The card is not the action row: it leads with the link, and the
-			// default selector has no `a` in it, so arrows walked the action
-			// buttons and skipped the URL the card exists to show.
-			itemSelector: surface.kind === 'card' ? BUBBLE_CARD_ROVE_SELECTOR : undefined,
-			// …and it is the one bubble surface that is genuinely TWO-DIMENSIONAL:
-			// `LinkPreviewCard` stacks the URL above a row of action buttons, so
-			// left/right moves among the actions and up/down moves between the rows.
-			// `BubbleShell` otherwise DERIVES the axis from its `role` (a dialog
-			// consumes all four; a toolbar consumes left/right — see
-			// `editor-keyboard.md`'s rule and `roving.ts#handleBubbleKeys`), so this
-			// is the one place that has to
-			// state the exception. A card whose markup is reflowed to a single row
-			// must drop this to `'horizontal'` with it.
-			arrows: surface.kind === 'card' ? 'both' : undefined
-		}}
-	>
-		<!-- `surface.label` is the form group's name too, rather than a second
-		     copy of the same sentence: the shell's label and this one describe the
-		     same surface, and the string was written out three times (the label
-		     chain, the `bubbleForm` call, and `surface`'s own table). -->
-		{#if surface.kind === 'image'}
-			{@render bubbleForm(surface.groupLabel ?? surface.label, imageFormInner)}
-		{:else if surface.kind === 'link'}
-			{@render bubbleForm(surface.groupLabel ?? surface.label, editFormInner)}
-		{:else if surface.kind === 'card'}
-			{@render linkPreviewCard()}
-		{:else}
-			{@render actionRow()}
-		{/if}
-	</BubbleShell>
+	<!-- `{#key}` on the SURFACE KIND, so the shell is re-created when its ROLE
+	     changes rather than having the attribute rewritten in place.
+
+	     The two surface kinds are the two ARIA roles: an action row is a
+	     `toolbar`, a form is a `dialog`. Without the key, opening the link form
+	     from an action row kept the same `div` and Svelte updated `role` on it —
+	     a role change on an element that is already in the accessibility tree,
+	     which browsers are free to ignore (the element keeps its old role until
+	     it is removed and re-inserted). `aria-orientation` and the keydown
+	     handler's axis are derived from the same value, so all three moved while
+	     the DOM node stayed, and the live widget could have described itself as a
+	     toolbar while behaving as a dialog.
+
+	     The remount costs no focus: entering a form surface autofocuses its first
+	     field (`FormShell`), and leaving one returns to a bubble that had no focus
+	     to lose. `bubble.contextMenuEl` is re-bound by `bind:this`, and
+	     `closeBubble`'s reclaim reads it at the moment it runs. -->
+	{#key isFormSurface}
+		<BubbleShell
+			bind:element={bubble.contextMenuEl}
+			extraClass={surface.kind === 'card' ? 'ed-bubble--card' : ''}
+			label={surface.label}
+			role={isFormSurface ? 'dialog' : 'toolbar'}
+			below={bubble.contextMenu.below}
+			left={clampedX}
+			top={clampedY}
+			onfocus={onBubbleFocusIn}
+			onfocusout={onBubbleFocusOut}
+			keys={{
+				container: bubble.contextMenuEl,
+				close: () => bubble.close(),
+				focusDocument,
+				// The card is not the action row: it leads with the link, and the
+				// default selector has no `a` in it, so arrows walked the action
+				// buttons and skipped the URL the card exists to show.
+				itemSelector: surface.kind === 'card' ? BUBBLE_CARD_ROVE_SELECTOR : undefined,
+				// …and it is the one bubble surface that is genuinely TWO-DIMENSIONAL:
+				// `LinkPreviewCard` stacks the URL above a row of action buttons, so
+				// left/right moves among the actions and up/down moves between the rows.
+				// `BubbleShell` otherwise DERIVES the axis from its `role` (a dialog
+				// consumes all four; a toolbar consumes left/right — see
+				// `editor-keyboard.md`'s rule and `roving.ts#handleBubbleKeys`), so this
+				// is the one place that has to
+				// state the exception. A card whose markup is reflowed to a single row
+				// must drop this to `'horizontal'` with it.
+				arrows: surface.kind === 'card' ? 'both' : undefined
+			}}
+		>
+			<!-- `surface.label` is the form group's name too, rather than a second
+			     copy of the same sentence: the shell's label and this one describe the
+			     same surface, and the string was written out three times (the label
+			     chain, the `bubbleForm` call, and `surface`'s own table). -->
+			{#if surface.kind === 'image'}
+				{@render bubbleForm(surface.groupLabel ?? surface.label, imageFormInner)}
+			{:else if surface.kind === 'link'}
+				{@render bubbleForm(surface.groupLabel ?? surface.label, editFormInner)}
+			{:else if surface.kind === 'card'}
+				{@render linkPreviewCard()}
+			{:else}
+				{@render actionRow()}
+			{/if}
+		</BubbleShell>
+	{/key}
 {/if}

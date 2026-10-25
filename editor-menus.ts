@@ -590,6 +590,33 @@ const memoByMenus = new WeakMap<EditorMenusConfig, Map<string, RegistryMemoEntry
  * cannot serve a resolution built against a superseded registry entry. */
 let registryVersion = 0;
 
+/** Subscribers told that the registry changed. See {@link onRegistryChange}. */
+const registryListeners = new Set<() => void>();
+
+/**
+ * Be told when the context-menu registry changes, from inside a rune scope.
+ *
+ * `registryVersion` above is enough for the MEMO, which re-reads it on every
+ * call — but not for the `$derived`s that call the memo. They track runes, and a
+ * plain module `let` is not one, so a host registering (or unregistering) an
+ * action while a bubble was open rendered the OLD row set: nothing re-ran the
+ * derived, and for a link/image bubble nothing else invalidates it either (a
+ * text bubble happened to self-heal because the caret rewrites `contextMenu`
+ * every transaction).
+ *
+ * This module cannot own a `$state` — it is a plain `.ts`, and putting runes in
+ * one is the shape `panel.svelte.ts` documents a refusal of. So the CHANGE is
+ * published here and the reactive tick stays with the component that renders:
+ * subscribe in an `onMount` and `void tick` inside the derived. The returned
+ * disposer is the subscription's whole teardown.
+ */
+export function onRegistryChange(listener: () => void): () => void {
+	registryListeners.add(listener);
+	return () => {
+		registryListeners.delete(listener);
+	};
+}
+
 /** The ONLY writer to `contextMenuRegistry` after the built-in table is sealed.
  *
  * Funnelling every assignment and delete through this ONE function is what makes
@@ -599,6 +626,17 @@ function writeRegistryEntry(id: string, action: ContextMenuAction | undefined): 
 	if (action) contextMenuRegistry[id] = action;
 	else delete contextMenuRegistry[id];
 	registryVersion++;
+	// Snapshot, for the reason `panel.svelte.ts#dispatchHooks` gives: a listener
+	// that (un)subscribes another would otherwise mutate the set mid-iteration.
+	for (const listener of [...registryListeners]) {
+		try {
+			listener();
+		} catch {
+			// A subscriber is a component's rune write. One that throws must not
+			// stop the rest, and this runs on a host-facing registration call with
+			// no status row to report into.
+		}
+	}
 }
 
 /**

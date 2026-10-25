@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Table2 } from '@lucide/svelte';
 	import type { Editor } from '@tiptap/core';
-	import { onDestroy, untrack, type Component } from 'svelte';
+	import { onDestroy, onMount, untrack, type Component } from 'svelte';
 	import { editorMenus, type ContextMenuAction, type EditorMenusConfig } from '../editor-menus';
 	import {
 		asElement,
@@ -14,11 +14,16 @@
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
-	import { bandActionDeclinedMessage, contextActionFailedMessage } from '../editor-menus';
+	import {
+		bandActionDeclinedMessage,
+		contextActionFailedMessage,
+		onRegistryChange
+	} from '../editor-menus';
 	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge } from '../roving';
 	import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
 	import { fireAndForget, reportDegradation } from '../state/defer';
+	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		caretCellInfo,
 		caretTableEl,
@@ -256,7 +261,19 @@
 	// calls `resolveBubbleButtons(menus, handle)` directly, because at that moment
 	// this derived still holds the PREVIOUS handle's answer. Same question, same
 	// inputs; only one of the two is asked at the right time.
-	const bubbleButtons = $derived(resolveBubbleButtons(menus, openHandle));
+	// The reactive edge for HOST REGISTRATIONS, for the reason `editor-menus.ts`
+	// records on `onRegistryChange`: the registry version the memo is keyed on is
+	// a plain module counter, so a `$derived` calling into it does not re-run when
+	// `registerContextAction` / `unregisterContextAction` writes. An open band
+	// bubble would keep rendering the previous button set until something else
+	// invalidated it.
+	let registryTick = $state(0);
+	onMount(() => onRegistryChange(() => registryTick++));
+	const bubbleButtons = $derived.by(() => {
+		// Read inside the body (an eager read registers no dependency).
+		void registryTick;
+		return resolveBubbleButtons(menus, openHandle);
+	});
 
 	/** Unconditional teardown — a real close, like `destroy()` on a coalescer.
 	 *
@@ -646,22 +663,43 @@
 	// (No pointerleave reset: handles persist while the caret is still inside
 	// a table — the null-table branch in onPointerMove owns the reset.)
 
+	// The hover/focus preview's frame coalescer.
+	//
+	// This path is a BURST of events with no observable intermediate state:
+	// moving between two handle buttons fires `mouseleave` on one and
+	// `mouseenter` on the next in the same frame, and each used to re-read the
+	// table's rect and repaint the band — so the user could see the row band
+	// flash back for one paint before the column band replaced it, at two forced
+	// layouts for one frame. `reschedule` (latest wins) collapses the pair into
+	// the final answer, which is the only one anyone can see.
+	//
+	// The POINTER-MOVE preview above is deliberately NOT coalesced, and the
+	// difference is the intermediate states: that path derives the band from the
+	// pointer's position, and a frame of lag there is a band that trails the
+	// cursor. Here the band comes from which element was last touched, so the
+	// last event in the frame is the whole truth.
+	const hoverPreview = createRafCoalescer();
+
 	// Preview the band a handle button represents while it is hovered or
 	// keyboard-focused: the move path above only ever previews the row band
 	// (the hovered cell's row), so without this the column band could never
 	// be previewed. Leaving the button restores the row preview; moving back
 	// over the cells recomputes it anyway.
 	function previewHandleBand(handle: HandlePosition) {
-		const tableEl = handlesTableEl;
-		// No table means no band to preview, and the handles are on their way out
-		// (`dropHandles` clears `preview` on that path) — so this early return
-		// leaves the preview alone rather than clearing it, which is the one
-		// case where "I have nothing to say" is the right answer.
-		if (!tableEl) return;
-		// The `null` band goes straight through: SKIPPING it is how a keyboard
-		// user who tabbed onto a handle and then deleted that row ends up with a
-		// translucent band painted over nothing.
-		setPreview(targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()));
+		hoverPreview.reschedule(() => {
+			// Read at FRAME time, not when the event fired: the handles can have
+			// been dropped (or re-derived against another table) in between.
+			const tableEl = handlesTableEl;
+			// No table means no band to preview, and the handles are on their way out
+			// (`dropHandles` clears `preview` on that path) — so this early return
+			// leaves the preview alone rather than clearing it, which is the one
+			// case where "I have nothing to say" is the right answer.
+			if (!tableEl) return;
+			// The `null` band goes straight through: SKIPPING it is how a keyboard
+			// user who tabbed onto a handle and then deleted that row ends up with a
+			// translucent band painted over nothing.
+			setPreview(targetBandRect(handle, tableEl, tableEl.getBoundingClientRect()));
+		});
 	}
 
 	function resetHandlePreview() {
@@ -1090,6 +1128,8 @@
 	// reach the close (`scrollMovesTheTable`); the capture listener is a separate
 	// reason this is one handler with two names.
 	onDestroy(viewport.destroy);
+	// A pending hover frame must not repaint a band on a surface that is gone.
+	onDestroy(() => hoverPreview.destroy());
 </script>
 
 <!-- One band-bubble button. The band loop and the delete-table button are the

@@ -332,6 +332,10 @@ const ALSO_PINNED = [
 	// host's own bubble derives inside a `$derived` whose invalidation edge is a
 	// whole `ContextMenuTarget` object.
 	'resolveMenuActionsMemo',
+	// …and its reactive EDGE, which the memo cannot be for a `$derived`: the
+	// registry version the memo reads is a plain module counter, so a host
+	// registering an action while its own row is open has to be told.
+	'onRegistryChange',
 	'sectionOpensOnHandle',
 	'sectionOpensOnHover',
 	'sectionActionIds',

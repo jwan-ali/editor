@@ -49,6 +49,39 @@ afterEach(() => {
 });
 
 describe('ImageStatusRow.svelte', () => {
+	it('mounts its announcement regions before any message arrives', async () => {
+		// The row is gated on a status, but the two regions are not: a region that
+		// enters the tree in the same frame as its text announces nothing, and the
+		// success arm is the one that silently lost its message.
+		const upload = { ...makeUpload(), imageStatus: null, imageStatusKind: null };
+		const instance = await mountRow(upload as unknown as ReturnType<typeof makeUpload>);
+
+		expect(document.body.querySelector('.ed-imgstatus')).toBeNull();
+		expect(document.body.querySelector('[role="status"]')?.textContent).toBe('');
+		expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('');
+
+		await unmount(instance);
+	});
+
+	it('announces a success in the polite region and a failure in the alert one', async () => {
+		// One region per urgency, so the wrong one is simply empty and `role` is
+		// never rewritten on a mounted node.
+		const failed = await mountRow(makeUpload());
+		expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('Image upload failed.');
+		expect(document.body.querySelector('[role="status"]')?.textContent).toBe('');
+		await unmount(failed);
+
+		const inserted = {
+			...makeUpload(),
+			imageStatus: 'Image inserted.',
+			imageStatusKind: 'success'
+		};
+		const ok = await mountRow(inserted as unknown as ReturnType<typeof makeUpload>);
+		expect(document.body.querySelector('[role="status"]')?.textContent).toBe('Image inserted.');
+		expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('');
+		await unmount(ok);
+	});
+
 	it('stays paused while focus moves between the row’s own buttons', async () => {
 		// `focusout` fires on the button being LEFT, so resuming on every one of
 		// them re-armed the expiry timer between each pair of tabs — burning the

@@ -171,6 +171,15 @@ function pointerMoveAt(x: number, y: number, target: Element) {
 	window.dispatchEvent(e);
 }
 
+/** One animation frame. The handle HOVER/FOCUS preview is coalesced to a frame
+ * (a leave+enter pair in one frame used to repaint the band twice, with the
+ * intermediate band visible for a paint), so its write lands here rather than
+ * in the same microtask. The pointer-move preview is not coalesced and is still
+ * synchronous. */
+function nextFrame(): Promise<void> {
+	return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
 function handleButtons(): HTMLButtonElement[] {
 	return [...document.body.querySelectorAll<HTMLButtonElement>('.tbl-handle')];
 }
@@ -907,7 +916,7 @@ describe('TableHandles.svelte', () => {
 		const colHandle = handleButtons()[1]!;
 		expect(colHandle.getAttribute('aria-label')).toBe('Column 2 actions');
 		colHandle.dispatchEvent(new Event('mouseenter', { bubbles: false }));
-		await Promise.resolve();
+		await nextFrame();
 		const colPreview = document.body.querySelector('.tbl-preview') as HTMLDivElement;
 		expect(colPreview.style.left).toBe('50px');
 		expect(colPreview.style.top).toBe('0px');
@@ -915,7 +924,7 @@ describe('TableHandles.svelte', () => {
 		expect(colPreview.style.height).toBe('40px');
 		// …and leaving it restores the row preview.
 		colHandle.dispatchEvent(new Event('mouseleave', { bubbles: false }));
-		await Promise.resolve();
+		await nextFrame();
 		const restored = document.body.querySelector('.tbl-preview') as HTMLDivElement;
 		expect(restored.style.left).toBe('0px');
 		expect(restored.style.top).toBe('20px');
@@ -937,7 +946,7 @@ describe('TableHandles.svelte', () => {
 		const rowHandle = handleButtons()[0]!;
 		expect(rowHandle.getAttribute('aria-label')).toBe('Row 2 actions');
 		rowHandle.dispatchEvent(new Event('focus', { bubbles: false }));
-		await Promise.resolve();
+		await nextFrame();
 		expect(document.body.querySelector('.tbl-preview')).not.toBeNull();
 
 		// Delete row 2 underneath the still-rendered handle. The handle set is
@@ -945,7 +954,7 @@ describe('TableHandles.svelte', () => {
 		// `targetBandRect` can no longer resolve it.
 		document.querySelector('table')!.deleteRow(1);
 		rowHandle.dispatchEvent(new Event('mouseenter', { bubbles: false }));
-		await Promise.resolve();
+		await nextFrame();
 		expect(document.body.querySelector('.tbl-preview')).toBeNull();
 		await m.unmount();
 	});

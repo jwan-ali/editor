@@ -81,7 +81,7 @@
 	display: flex;
 	align-items: stretch;
 	padding: var(--ed-pad-2xs, 0.25rem);
-	gap: 0.125rem;
+	gap: var(--ed-pad-3xs);
 }
 button.ed-linkcard-act {
 	display: flex;

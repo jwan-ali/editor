@@ -103,7 +103,14 @@ export type HostProps = {
 	uploadUrl?: string;
 	/** Context-menu config, read live (defaults to global `editorMenus` for
 	 * backwards compat). Swapping the object post-mount takes effect without
-	 * remounting. */
+	 * remounting.
+	 *
+	 * **Keep the object STABLE between renders.** The action resolver's memo is
+	 * keyed on this object's IDENTITY (`memoByMenus` in `editor-menus.ts`), so an
+	 * inline literal built per render is a new key every time, and the memo misses
+	 * on every keystroke that re-derives a bubble's action row — the exact churn
+	 * it exists to remove. Swapping is for a MEANINGFUL change (a feature flag, a
+	 * different surface), not for re-serialising the same config. */
 	menus?: EditorMenusConfig;
 	/** App chrome height for the sticky toolbar offset + readonly find-bar clamp
 	 * (default 0 — the portable default). WebLARS passes the stacked sticky

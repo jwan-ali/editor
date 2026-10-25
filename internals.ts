@@ -515,6 +515,13 @@ export {
 	lookupOrWarn,
 	menusEnableTableHandles,
 	missingContextTypeWarning,
+	// The reactive edge for a host REGISTRATION, and the peer of
+	// `resolveMenuActionsMemo` for the reason that name is here: a host rendering
+	// its own action row derives it inside a `$derived`, and the memo's
+	// `registryVersion` is a plain module counter — invisible to a rune — so a
+	// registration or unregister made while that row is open would render the
+	// previous set, or keep rendering a row that is gone.
+	onRegistryChange,
 	resolveMenuActionsMemo,
 	// The guarded "which ids does this section carry" answer. Carried because
 	// `table-handle-actions.svelte.ts` had NO shape guard of its own and asked

@@ -1173,17 +1173,34 @@ describe('a live region announces TEXT, not the controls beside it', () => {
 			resolve(process.cwd(), 'src/lib/editor/components/ImageStatusRow.svelte'),
 			'utf8'
 		);
-		// The role rides on the MESSAGE span, not on the row.
+		// The role rides on the ANNOUNCER spans, not on the row.
 		const row = /<div\s+class="ed-imgstatus"[\s\S]*?>/.exec(source)?.[0] ?? '';
 		expect(row, 'the status row is a div').not.toBe('');
 		expect(row, 'the ROW is not the live region').not.toMatch(/role=/);
-		expect(source, 'the message carries the role').toMatch(
-			/role=\{isSuccess\s*\?\s*'status'\s*:\s*'alert'\}/
-		);
-		// …and the buttons are siblings of the message, not children of it.
-		const message = /<span[\s\S]*?role=\{isSuccess[\s\S]*?<\/span>/.exec(source)?.[0] ?? '';
-		expect(message, 'the message span is found').not.toBe('');
-		expect(message, 'the message holds no button').not.toMatch(/<button/);
+		for (const role of ['status', 'alert']) {
+			const announcer =
+				new RegExp(`<span[^>]*role="${role}"[\\s\\S]*?</span>`).exec(source)?.[0] ?? '';
+			expect(announcer, `the ${role} announcer is found`).not.toBe('');
+			expect(announcer, `the ${role} announcer holds no button`).not.toMatch(/<button/);
+		}
+		// …and both are MOUNTED unconditionally, above the `{#if}` that gates the
+		// visible row: a region that enters the tree with its text is the defect
+		// these two exist to fix (see the component's docblock).
+		// `lastIndexOf`: the docblock quotes the same gate sentence, and it is the
+		// MARKUP's gate that has to come after the regions.
+		const gate = source.lastIndexOf('{#if upload.imageStatus}');
+		expect(gate, 'the visible row is gated').toBeGreaterThan(-1);
+		expect(
+			source.lastIndexOf('role="status"', gate),
+			'status is announced from an always-mounted region'
+		).toBeGreaterThan(-1);
+		expect(
+			source.lastIndexOf('role="alert"', gate),
+			'errors are announced from an always-mounted region'
+		).toBeGreaterThan(-1);
+		// The visible message carries no role — nothing is announced twice.
+		const message = /<span class="ed-grow">/.exec(source)?.[0] ?? '';
+		expect(message, 'the visible message is plain text').not.toMatch(/role=/);
 	});
 
 	it("the editor's load-failure row keeps its Retry button OUT of the live region", () => {
@@ -2101,8 +2118,12 @@ describe('live regions stay always-mounted', () => {
 			const file = walkModule(['.svelte'], { includeServer: false }).find((f) => f.rel === rel);
 			expect(file, `${rel} is walked`).toBeTruthy();
 			const code = stripComments(file!.source);
+			// `{focusSelector}` (the shorthand) is the other valid spelling: a panel
+			// whose selector depends on its CONTENT — `MenuPanel` falls back to the
+			// first row when the active key is not in the list — names a derived
+			// rather than a constant, and the fence is about the prop being set.
 			expect(code, `${note} names its selector on PanelShell`).toMatch(
-				/<PanelShell[\s\S]*?focusSelector=/
+				/<PanelShell[\s\S]*?(focusSelector=|\{focusSelector\})/
 			);
 			// …and does not keep the private copy the extraction removed.
 			expect(code, `${note} does not call focusPanelOnOpen itself`).not.toMatch(

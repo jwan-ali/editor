@@ -212,7 +212,7 @@
 			0 10px 15px -3px rgb(0 0 0 / 0.1),
 			0 4px 6px -4px rgb(0 0 0 / 0.1)
 		);
-		padding: 0.25rem;
+		padding: var(--ed-pad-2xs);
 		/* Background, ink, border, radius, `overflow-y`, `overscroll-behavior` and
 		   the entrance animation are declared ONCE in `tokens.css`, paired with
 		   `.ed-panel` — this popup imports only tokens.css and cannot reuse the
@@ -230,7 +230,7 @@
 		   axis leaves a cross-axis read behind. */
 		gap: var(--ed-gap-lg, 0.5rem);
 		border-radius: var(--ed-radius-md, 0.375rem);
-		padding: 0.375rem 0.5rem;
+		padding: var(--ed-pad-xs) var(--ed-pad-sm);
 		text-align: left;
 		/* `font` reset FIRST: the shorthand would otherwise re-reset font-size
 		   after the line below. The popup mounts on `document.body` under
@@ -280,7 +280,7 @@
 	@media (pointer: coarse) {
 		.sc-item {
 			min-height: var(--ed-target-touch);
-			padding: 0.5rem;
+			padding: var(--ed-pad-sm);
 		}
 	}
 	/* Spinner lives in tokens.css (.ed-spin, shared with the toolbar) — no
@@ -294,7 +294,7 @@
 		color: var(--ed-muted-fg);
 	}
 	.sc-empty {
-		padding: 0.375rem 0.5rem;
+		padding: var(--ed-pad-xs) var(--ed-pad-sm);
 		font-size: var(--ed-fs-sm);
 		color: var(--ed-muted-fg, #666666);
 	}

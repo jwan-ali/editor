@@ -772,21 +772,40 @@ describe('find state', () => {
 		s.destroy();
 	});
 
-	it('a reopened bar has no replacement text, because a closed one forgets it', () => {
-		// The regression. `afterClosed` resets every session-scoped field a
-		// reopened bar must not show stale — `findPatternError`,
-		// `lastReplaceCount`, `findIndex`, `findTotal` — and `findReplaceTerm` was
-		// the one omission. So a closed-then-reopened bar arrived EMPTY on the
-		// search input and PRE-FILLED on the replacement one, which is a
-		// "Replace all" one keypress away against text the user never typed.
+	it('a closed bar keeps the replacement draft, and reopening re-pushes it', async () => {
+		// The draft and the replace FOLD are one class of state — a preference
+		// about the BAR rather than about the search session — and they used to be
+		// reset on different schedules: `afterClosed` cleared the draft while
+		// deliberately keeping `findReplaceOpen`, so a reopened bar arrived
+		// UNFOLDED with an EMPTY field, which is the shape that made the fold
+		// recall a preference the draft had forgotten.
 		//
-		// It also closed the load-failure retry gap: `Editor.svelte`'s
-		// `retryEditorLoad` re-runs `wireEditorInstance` against THIS SAME `find`
-		// object, so the extension's four flags reset to the new document while
-		// the store's replace term kept the old one.
+		// Keeping the draft is only safe if the extension's copy is re-pushed on
+		// open: Replace reads the EXTENSION's term, `FindStorage` has no
+		// `replaceTerm` field to read it back from, and a re-wired extension (the
+		// load-failure retry path) starts empty. So the store is the source of
+		// truth and `afterOpened` asserts it every time the bar opens.
+		const storage = {
+			currentIndex: -1,
+			results: [],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false,
+			replaceTerm: ''
+		};
+		// `afterOpened` seeds from the selection before it does anything else, and
+		// `fireAndForget` swallows a throw out of that hook — so a mock without a
+		// selection would make this test pass vacuously by never reaching the
+		// push it is about.
+		const ed = mockEditor(storage);
+		(ed.state as unknown as { selection: unknown }).selection = {
+			from: 0,
+			to: 0,
+			empty: true
+		};
 		const panel = createPanelState({ getReadonly: () => false });
 		const s = createFindState({
-			getEditor: () => mockEditor(),
+			getEditor: () => ed,
 			getContainerEl: makeContainer,
 			getReadonly: () => false,
 			getPanel: () => panel
@@ -794,19 +813,24 @@ describe('find state', () => {
 		// Registered the way `shell.svelte.ts` does, so the close below really is
 		// the path Escape and the ✕ button take rather than a direct call.
 		panel.setPanelHooks(s.panelHooks);
-		s.setReplaceTerm('stale replacement');
-		expect(s.findReplaceTerm).toBe('stale replacement');
+		s.setReplaceTerm('draft replacement');
+		expect(s.findReplaceTerm).toBe('draft replacement');
+		expect(storage.replaceTerm, 'the term is pushed on write').toBe('draft replacement');
 
 		// Close the way the panel hook does — the same path Escape and the ✕
 		// button take.
 		panel.openMenuForced('find', null);
 		panel.closeMenu();
 		expect(panel.openMenu, 'the bar is closed').toBeNull();
-		expect(s.findReplaceTerm, 'the replacement text did not survive the close').toBe('');
+		expect(s.findReplaceTerm, 'the draft survives the close').toBe('draft replacement');
 
-		// Reopen, and the bar is genuinely empty rather than pre-armed.
+		// Simulate the extension starting again with nothing: the reopen has to
+		// put the draft back, or Replace would use a term the user cannot see.
+		storage.replaceTerm = '';
 		panel.openMenuForced('find', null);
-		expect(s.findReplaceTerm).toBe('');
+		await new Promise((r) => setTimeout(r, 0));
+		expect(s.findReplaceTerm).toBe('draft replacement');
+		expect(storage.replaceTerm, 'reopening re-pushes the draft').toBe('draft replacement');
 		s.destroy();
 	});
 

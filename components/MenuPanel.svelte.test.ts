@@ -116,6 +116,28 @@ describe('MenuPanel.svelte', () => {
 		await unmount(m.instance);
 	});
 
+	it('focuses the first row when the activeKey is not in the list', async () => {
+		// An unknown key used to mean NO focus, which left a keyboard-opened menu
+		// with focus still on the trigger — outside the element whose keydown
+		// handles the arrows, Escape and Tab. The first row is where focus starts,
+		// not a claim about which row is current: no row is checked or is a tab
+		// stop.
+		const m = mountMenu('not-in-the-list');
+		await tick();
+		expect(rows().every((r) => r.getAttribute('tabindex') === '-1')).toBe(true);
+		expect(rows().every((r) => r.getAttribute('aria-checked') === 'false')).toBe(true);
+
+		// The keyboard-open path: focus on the trigger, and the trigger answering
+		// `:focus-visible` (jsdom has no heuristic, so the one call is stubbed).
+		m.trigger.matches = ((s: string) => s === ':focus-visible') as never;
+		m.trigger.focus();
+		// Re-drive the focus effect the way a slot swap does.
+		m.props.label = 'Alignment';
+		await tick();
+		expect(document.activeElement).toBe(rows()[0]);
+		await unmount(m.instance);
+	});
+
 	it('points the trigger at the panel with aria-controls', async () => {
 		const m = mountMenu();
 		await tick();

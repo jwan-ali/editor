@@ -97,13 +97,17 @@ describe('focusPanelOnOpen', () => {
 		// of the process's life. `selector` is caller-supplied on an `internals`
 		// seam, so the DEV log names it.
 		const { root } = makePanel();
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		// `reportDegradation`, i.e. the module's one logging policy: DEV-only, on
+		// `console.error`, with the selector in the label because the label is what
+		// names the fault.
+		const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			expect(focusPanelOnOpen(root, null, 'button[')).toBe(false);
 			if (import.meta.env.DEV) {
 				expect(warn).toHaveBeenCalledWith(
-					expect.stringContaining('panel focus selector is invalid'),
-					'button[',
+					// The selector itself is in the LABEL, because it is what names the
+					// fault; the thrown error rides beside it.
+					expect.stringMatching(/panel focus selector is invalid.*button\[/),
 					expect.anything()
 				);
 			}

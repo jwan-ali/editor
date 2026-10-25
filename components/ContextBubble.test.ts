@@ -767,6 +767,49 @@ describe('the bubble action row is directly owned by its toolbar role', () => {
 	});
 });
 
+describe('a host registration reaches an OPEN bubble', () => {
+	beforeEach(() => {
+		document.body.replaceChildren();
+	});
+	afterEach(() => {
+		document.body.replaceChildren();
+	});
+
+	it('renders a row registered in place, and drops it on unregister', async () => {
+		// `resolveMenuActionsMemo` is keyed on `registryVersion`, which is a plain
+		// module counter — so the resolver was RIGHT on its next call while nothing
+		// re-ran the call. A text bubble happened to self-heal (the caret rewrites
+		// `contextMenu` every transaction); an anchor bubble has no such
+		// invalidation, and this case pins the mechanism that replaced the luck.
+		//
+		// `probe` is listed by the config but not yet registered, so the first
+		// assertion is non-vacuous: the resolve SKIPS an unknown id rather than
+		// rendering a placeholder.
+		const m = await mountBubble({
+			inTable: false,
+			readonly: false,
+			menus: { text: { edit: ['bold', 'probe'] } }
+		});
+		const row = () =>
+			[...document.body.querySelectorAll<HTMLButtonElement>('.ed-bubble .ed-cmb')].map((b) =>
+				b.getAttribute('aria-label')
+			);
+		expect(row()).not.toContain('Probe');
+		expect(row()).toContain('Bold');
+
+		const dispose = registerContextAction({ id: 'probe', label: 'Probe', run: () => true });
+		try {
+			await tick();
+			expect(row(), 'a registration reaches the open bubble').toContain('Probe');
+		} finally {
+			dispose();
+		}
+		await tick();
+		expect(row(), 'an unregister removes the row it added').not.toContain('Probe');
+		await unmount(m.instance);
+	});
+});
+
 describe('the bubble action row is one loop over one list', () => {
 	function actionRowSource(): string {
 		const src = readFileSync(

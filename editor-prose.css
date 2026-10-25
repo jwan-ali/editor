@@ -190,7 +190,7 @@
 	transition: opacity var(--ed-dur-quick);
 	display: inline-flex;
 	align-items: center;
-	gap: 0.25rem;
+	gap: var(--ed-pad-2xs);
 	cursor: pointer;
 	font-family: var(
 		--ed-font-mono,

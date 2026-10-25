@@ -8,6 +8,7 @@
 // boundary, which `marksAt` includes, so extending the mark range covers it.
 
 import type { Editor } from '@tiptap/core';
+import { reportDegradation } from './state/defer';
 
 /** Anchor → document position, or null when detached. Shared by both helpers so
  * the `posAtDOM` try/catch lives once. Any throw maps to null: a stale anchor
@@ -32,7 +33,7 @@ export function closestEditorWrap(el: Element | null | undefined): HTMLElement |
 	try {
 		return el?.closest<HTMLElement>('.tiptap-wrap') ?? null;
 	} catch (error) {
-		if (import.meta.env.DEV) console.warn('Editor: wrap lookup failed.', error);
+		reportDegradation('wrap lookup failed.', error);
 		return null;
 	}
 }
@@ -627,7 +628,7 @@ function docSize(editor: Editor): number | undefined {
 	} catch (error) {
 		// A test double, or an editor mid-teardown. A missing bound is not a
 		// reason to refuse the action, so this degrades to "no check".
-		if (import.meta.env.DEV) console.warn('Editor: could not read the document size.', error);
+		reportDegradation('could not read the document size.', error);
 		return undefined;
 	}
 }
@@ -654,16 +655,14 @@ export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boo
 	// the warning would be noise.
 	const pos = posOfElement(editor, el);
 	if (pos === null) {
-		if (warn && import.meta.env.DEV) {
-			console.warn('Editor: context-menu anchor detached — action skipped.');
-		}
+		if (warn) reportDegradation('context-menu anchor detached — action skipped.');
 		return false;
 	}
 	if (!positionInDoc(docSize(editor), pos)) return false;
 	try {
 		return focusedChain(editor).setTextSelection(pos).run() !== false;
 	} catch (error) {
-		if (import.meta.env.DEV) console.warn('Editor: caret placement failed.', error);
+		reportDegradation('caret placement failed.', error);
 		return false;
 	}
 };
@@ -683,9 +682,7 @@ export const selectElement = (editor: Editor, el: HTMLElement, warn = true): boo
 export const selectImageElement = (editor: Editor, el: HTMLElement, warn = true): boolean => {
 	const pos0 = posOfElement(editor, el);
 	if (pos0 === null) {
-		if (warn && import.meta.env.DEV) {
-			console.warn('Editor: context-menu image anchor detached — action skipped.');
-		}
+		if (warn) reportDegradation('context-menu image anchor detached — action skipped.');
 		return false;
 	}
 	try {
@@ -699,7 +696,7 @@ export const selectImageElement = (editor: Editor, el: HTMLElement, warn = true)
 		if (!positionInDoc(docSize(editor), pos)) return false;
 		return focusedChain(editor).setNodeSelection(pos).run() !== false;
 	} catch (error) {
-		if (import.meta.env.DEV) console.warn('Editor: image selection failed.', error);
+		reportDegradation('image selection failed.', error);
 		return false;
 	}
 };
@@ -714,7 +711,7 @@ export const deleteImageAtElement = (editor: Editor, el: HTMLElement): boolean =
 	// same event. The `warn` flag exists precisely because this caller wanted
 	// its own wording; the specific one is the better of the two.
 	if (!selectImageElement(editor, el, false)) {
-		if (import.meta.env.DEV) console.warn('Editor: image anchor unavailable — action skipped.');
+		reportDegradation('image anchor unavailable — action skipped.');
 		return false;
 	}
 	try {
@@ -726,7 +723,7 @@ export const deleteImageAtElement = (editor: Editor, el: HTMLElement): boolean =
 		// has no breadcrumb. A torn-down editor between the select and the delete
 		// is the other cause, cannot be told apart here, and logging for it is the
 		// cheaper mistake.
-		if (import.meta.env.DEV) console.warn('Editor: image deletion failed.', error);
+		reportDegradation('image deletion failed.', error);
 		return false;
 	}
 };

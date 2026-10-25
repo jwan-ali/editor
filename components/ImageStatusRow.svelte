@@ -14,15 +14,23 @@
 	 * that is the layering rule this module states for `components/*.svelte`, and
 	 * keeping it is why the extraction is safe.
 	 *
-	 * ## The `{#key}` is load-bearing
+	 * ## The announcement regions are always mounted
 	 *
-	 * `role` is a live-region SELECTOR. This node persists while a message is on
-	 * screen, so a success following a failure would mutate `role` in place from
-	 * `alert` to `status` — detaching and re-attaching the live-region identity
-	 * mid-announcement, which is the "announced unreliably" hazard the module's
-	 * other live regions avoid by keying the block on the announcement's own value
-	 * (the slash palette's empty state, the find bar's count). The `{#key isSuccess}`
-	 * forces the re-mount those semantics assume.
+	 * They live OUTSIDE the `{#if upload.imageStatus}`, one per urgency, and the
+	 * message arrives as text in a region that already exists. That is the rule
+	 * the rest of the module states for `LiveRegion.svelte` ("a region and its
+	 * text never enter the a11y tree in the same frame") and the one this file
+	 * used to break in the shape it is easiest to miss: `role="alert"` insertion
+	 * is generally still announced, so failures survived, while the SUCCESS arm's
+	 * `role="status"` commonly was not — the messages most likely never spoken
+	 * being "Image inserted." and the batch summaries.
+	 *
+	 * Two regions rather than one keyed on the kind, because a keyed region
+	 * re-mounts WITH its message when the kind flips, which is the hazard again
+	 * for exactly the arm that needed the fix. Two always-mounted regions mean
+	 * `role` never mutates in place and never has to: the wrong-urgency one is
+	 * simply empty. The visible row below is not a live region and carries no
+	 * role, so nothing is announced twice.
 	 *
 	 * ## The live region is the MESSAGE, not the row
 	 *
@@ -91,31 +99,34 @@
 	</button>
 {/snippet}
 
+<!-- The announcers. `ed-sr-only` and `aria-atomic="true"`: the region reads its
+     whole content out, and its content is only ever the message. -->
+<span class="ed-sr-only" role="status" aria-atomic="true"
+	>{isSuccess ? (upload.imageStatus ?? '') : ''}</span
+>
+<span class="ed-sr-only" role="alert" aria-atomic="true"
+	>{isSuccess ? '' : (upload.imageStatus ?? '')}</span
+>
+
 {#if upload.imageStatus}
-	{#key isSuccess}
-		<div
-			class="ed-imgstatus"
-			class:ed-imgok={isSuccess}
-			bind:this={rowEl}
-			onfocusin={() => upload.pauseStatusExpiry()}
-			onfocusout={onStatusFocusOut}
-		>
-			{#if isSuccess}
-				<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
-			{:else}
-				<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
-			{/if}
-			<!-- The live region is the MESSAGE, and it is a SPAN of its own so the
-			     controls below sit outside it. `aria-atomic="true"` reads the
-			     region's whole content out, and the region's content is now only
-			     the message. The role rides on the span rather than the row for
-			     the same reason: the row is not a live region any more, so a
-			     success following a failure no longer mutates a role IN PLACE —
-			     the `{#key}` above re-mounts the whole row either way. -->
-			<span class="ed-grow" role={isSuccess ? 'status' : 'alert'} aria-atomic="true"
-				>{upload.imageStatus}</span
-			>
-			<!-- The progress bar, and the two ways it is INDETERMINATE.
+	<div
+		class="ed-imgstatus"
+		class:ed-imgok={isSuccess}
+		bind:this={rowEl}
+		onfocusin={() => upload.pauseStatusExpiry()}
+		onfocusout={onStatusFocusOut}
+	>
+		{#if isSuccess}
+			<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>
+		{:else}
+			<CircleAlert class="ed-ic-s" aria-hidden="true"></CircleAlert>
+		{/if}
+		<!-- The visible message. NOT a live region: the announcement is made by
+			     the always-mounted pair above, which is what lets a success be spoken
+			     without re-mounting a region around it. Plain text here, so nothing
+			     is announced twice. -->
+		<span class="ed-grow">{upload.imageStatus}</span>
+		<!-- The progress bar, and the two ways it is INDETERMINATE.
 			     `uploadProgressKnown` is false when the browser will not
 			     report a total — which is what most engines do for a
 			     `FormData` body, and is why the bar is a moving sheen rather
@@ -138,37 +149,36 @@
 			     forms MEAN had zero production consumers outside this
 			     comment, which is the drift shape this module's fences exist
 			     to catch. Read the field that says it. -->
-			{#if upload.uploadProgressKnown}
-				<span
-					class="ed-imgbar"
-					role="progressbar"
-					aria-label="Image upload progress"
-					aria-valuemin="0"
-					aria-valuemax="100"
-					aria-valuenow={upload.uploadPercent}
-				>
-					<span class="ed-imgbar-fill" style:width="{upload.uploadPercent}%"></span>
-				</span>
-			{:else if upload.imageUploading}
-				<span
-					class="ed-imgbar ed-imgbar--indeterminate"
-					role="progressbar"
-					aria-label="Image upload in progress"
-				>
-					<span class="ed-imgbar-fill"></span>
-				</span>
-			{/if}
-			{#if upload.canCancelUpload}
-				{@render statusButton({ label: 'Cancel', onclick: onCancel })}
-			{/if}
-			{#if upload.canRetryUpload}
-				{@render statusButton({ label: 'Retry', onclick: onRetry })}
-			{/if}
-			{@render statusButton({
-				label: 'Dismiss',
-				onclick: onDismiss,
-				tip: isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'
-			})}
-		</div>
-	{/key}
+		{#if upload.uploadProgressKnown}
+			<span
+				class="ed-imgbar"
+				role="progressbar"
+				aria-label="Image upload progress"
+				aria-valuemin="0"
+				aria-valuemax="100"
+				aria-valuenow={upload.uploadPercent}
+			>
+				<span class="ed-imgbar-fill" style:width="{upload.uploadPercent}%"></span>
+			</span>
+		{:else if upload.imageUploading}
+			<span
+				class="ed-imgbar ed-imgbar--indeterminate"
+				role="progressbar"
+				aria-label="Image upload in progress"
+			>
+				<span class="ed-imgbar-fill"></span>
+			</span>
+		{/if}
+		{#if upload.canCancelUpload}
+			{@render statusButton({ label: 'Cancel', onclick: onCancel })}
+		{/if}
+		{#if upload.canRetryUpload}
+			{@render statusButton({ label: 'Retry', onclick: onRetry })}
+		{/if}
+		{@render statusButton({
+			label: 'Dismiss',
+			onclick: onDismiss,
+			tip: isSuccess ? 'Dismiss upload confirmation' : 'Dismiss upload error'
+		})}
+	</div>
 {/if}

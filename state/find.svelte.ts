@@ -929,6 +929,15 @@ export function createFindState(opts: {
 	async function afterOpened() {
 		const epoch = ++openEpoch;
 		seedFromSelection();
+		// The replacement draft, pushed to the extension. The store is its only
+		// home (no `replaceTerm` in `FindStorage`, so nothing to read back), and
+		// the extension's copy is otherwise whatever an earlier session — or the
+		// previous document, after a load-failure retry — left in it. Replace and
+		// Replace-all read the EXTENSION's term, so a bar whose field showed the
+		// draft while the extension held something else was one press from
+		// replacing with text the user could not see. Unconditional, because the
+		// empty draft is equally a value to assert.
+		setReplaceTerm(findReplaceTerm);
 		applyFindTerm();
 		await tick();
 		if (epoch !== openEpoch) return;
@@ -979,24 +988,24 @@ export function createFindState(opts: {
 		// The bar is closing, so its outcome line goes with it — a reopened bar must
 		// not open showing a count from the previous session.
 		clearReplaceOutcome();
-		// …and the REPLACEMENT text goes with it too. Every other session-scoped
-		// field above is reset here, and this one is the field that would otherwise
-		// survive a close: a reopened bar would arrive pre-filled with the
-		// previous document's replacement while its search term was empty — a
-		// "Replace all" one keypress away against text the user never saw typed.
+		// The REPLACEMENT text deliberately SURVIVES, and the field it is now
+		// paired with is why: `findReplaceOpen` is kept for the same class of
+		// reason and with the same lifetime, so resetting one and keeping the
+		// other left a reopened bar UNFOLDED with an empty field — the fold
+		// remembering a preference the draft did not.
 		//
-		// It also closes the gap on the load-failure retry path: `Editor.svelte`'s
-		// `retryEditorLoad` re-runs `wireEditorInstance` against THIS SAME `find`
-		// object, so the extension's four flags reset to the new document's while
-		// the store's replace term kept the old one's. `afterClosed` is the one
-		// place that owns this field, and nothing else writes it.
+		// Keeping it means the extension's copy has to be brought back in line,
+		// because `FindStorage` has no `replaceTerm` field to read it back from
+		// (the extension declares only `currentIndex`, `results`,
+		// `caseSensitive`, `wholeWord`, `useRegex`) and Replace would otherwise use
+		// an extension-side term from before the close. `afterOpened` re-pushes it
+		// with the store as the source of truth, which also covers the
+		// load-failure retry path: `Editor.svelte`'s `retryEditorLoad` re-runs
+		// `wireEditorInstance` against THIS SAME `find` object and a fresh
+		// extension, which the reopen then re-seeds.
 		//
-		// Deliberately NOT pushed to the extension: `FindStorage` has no
-		// `replaceTerm` field (the extension declares only `currentIndex`,
-		// `results`, `caseSensitive`, `wholeWord`, `useRegex`), so there is
-		// nothing to read back and the store is the only home for it. The
-		// extension's own copy is overwritten by the next `setReplaceTerm`.
-		findReplaceTerm = '';
+		// `destroy()` still clears it: a preference about the bar outlives a
+		// close, not the editor.
 		clearSearch();
 		findIndex = -1;
 		findTotal = 0;
