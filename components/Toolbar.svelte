@@ -37,15 +37,16 @@
 		roveButtonsFromEvent
 	} from '../roving';
 
-	// The bar's axis, named once so `toolbarKeys` and the container's
-	// `aria-orientation` below are visibly the same decision rather than two that
-	// happen to agree today.
-	const TOOLBAR_ARROWS = 'horizontal' as const;
 	import { PALETTE_LABELS, UPLOADING_IMAGE_MESSAGE } from '../constants';
 	import IconToggle from './IconToggle.svelte';
 	import PanelTrigger from './PanelTrigger.svelte';
 
 	import { focusedChain } from '../menu-dom';
+
+	// The bar's axis, named once so `toolbarKeys` and the container's
+	// `aria-orientation` below are visibly the same decision rather than two that
+	// happen to agree today.
+	const TOOLBAR_ARROWS = 'horizontal' as const;
 	let {
 		panel,
 		toolbar,
@@ -257,8 +258,12 @@
 {#snippet toolButton({
 	Icon,
 	label,
-	active,
-	disabled,
+	// Defaulted, not required: only a `toggle` or a trigger can BE active, and
+	// the plain commands said `active: false` at nine call sites to prove it.
+	// `disabled` is the same shape — the eight always-live commands spelled
+	// `disabled: false`, which is the default they wanted anyway.
+	active = false,
+	disabled = false,
 	action,
 	shortcut,
 	toggle,
@@ -267,8 +272,8 @@
 }: {
 	Icon?: Component;
 	label: string;
-	active: boolean;
-	disabled: boolean;
+	active?: boolean;
+	disabled?: boolean;
 	action: () => void;
 	shortcut?: ShortcutId;
 	toggle?: boolean;
@@ -324,7 +329,9 @@
 {#snippet toolDropdown({
 	name,
 	label,
-	active,
+	// Defaulted for the same reason as `toolButton`'s pair: the triggers that
+	// never show an active state were all spelling `active: false`.
+	active = false,
 	children,
 	extraClass = '',
 	shortcut,
@@ -333,7 +340,7 @@
 }: {
 	name: MenuId;
 	label: string;
-	active: boolean;
+	active?: boolean;
 	children: Snippet;
 	/** Extra class beside `ed-trig` — `ed-trig--lbl` for the two triggers whose
 	 * children already carry visible text. */
@@ -425,7 +432,6 @@
 	{@render toolButton({
 		Icon: Undo2,
 		label: 'Undo',
-		active: false,
 		disabled: !toolbar.tb.undo,
 		action: undoAction,
 		shortcut: 'UNDO'
@@ -433,7 +439,6 @@
 	{@render toolButton({
 		Icon: Redo2,
 		label: 'Redo',
-		active: false,
 		disabled: !toolbar.tb.redo,
 		action: redoAction,
 		shortcut: 'REDO'
@@ -452,7 +457,6 @@
 		Icon: Bold,
 		label: 'Bold',
 		active: toolbar.tb.bold,
-		disabled: false,
 		action: boldAction,
 		shortcut: 'BOLD',
 		toggle: true
@@ -461,7 +465,6 @@
 		Icon: Italic,
 		label: 'Italic',
 		active: toolbar.tb.italic,
-		disabled: false,
 		action: italicAction,
 		shortcut: 'ITALIC',
 		toggle: true
@@ -470,7 +473,6 @@
 		Icon: Strikethrough,
 		label: 'Strikethrough',
 		active: toolbar.tb.strike,
-		disabled: false,
 		action: strikeAction,
 		shortcut: 'STRIKE',
 		toggle: true
@@ -479,7 +481,6 @@
 		Icon: Code,
 		label: 'Inline code',
 		active: toolbar.tb.code,
-		disabled: false,
 		action: codeAction,
 		shortcut: 'CODE',
 		toggle: true
@@ -508,7 +509,6 @@
 		Icon: Quote,
 		label: 'Blockquote',
 		active: toolbar.tb.quote,
-		disabled: false,
 		action: quoteAction,
 		shortcut: 'QUOTE',
 		toggle: true
@@ -517,7 +517,6 @@
 		Icon: SquareCode,
 		label: 'Code block',
 		active: toolbar.tb.codeBlock,
-		disabled: false,
 		action: codeBlockAction,
 		shortcut: 'CODE_BLOCK',
 		toggle: true
@@ -537,7 +536,6 @@
 		Icon: List,
 		label: 'Bullet list',
 		active: toolbar.tb.bulletList,
-		disabled: false,
 		action: bulletListAction,
 		shortcut: 'BULLET',
 		toggle: true
@@ -546,7 +544,6 @@
 		Icon: ListOrdered,
 		label: 'Numbered list',
 		active: toolbar.tb.orderedList,
-		disabled: false,
 		action: orderedListAction,
 		shortcut: 'ORDERED',
 		toggle: true
@@ -555,7 +552,6 @@
 		Icon: ListChecks,
 		label: 'Task list',
 		active: toolbar.tb.taskList,
-		disabled: false,
 		action: taskListAction,
 		shortcut: 'TASK',
 		toggle: true
@@ -567,15 +563,12 @@
 	{@render toolDropdown({
 		name: 'table',
 		label: 'Insert table',
-		active: false,
 		children: tableChildren,
 		shortcut: 'TABLE'
 	})}
 	{@render toolButton({
 		Icon: Minus,
 		label: 'Divider',
-		active: false,
-		disabled: false,
 		action: horizontalRuleAction,
 		shortcut: 'DIVIDER'
 	})}
@@ -596,7 +589,6 @@
 	{@render toolButton({
 		Icon: undefined,
 		label: imageLabel,
-		active: false,
 		disabled: imageUploading,
 		action: pickImage,
 		toggle: false,
@@ -606,7 +598,6 @@
 	{@render toolButton({
 		Icon: ImageOff,
 		label: 'Remove image',
-		active: false,
 		disabled: !toolbar.tb.image,
 		action: deleteAction
 	})}
@@ -614,14 +605,11 @@
 	{@render toolButton({
 		Icon: RemoveFormatting,
 		label: 'Clear marks and nodes',
-		active: false,
-		disabled: false,
 		action: clearMarksAction
 	})}
 	{@render toolDropdown({
 		name: 'find',
 		label: 'Find & replace',
-		active: false,
 		children: findChildren,
 		shortcut: 'FIND'
 	})}

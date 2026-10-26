@@ -51,6 +51,24 @@ type MountOnlyGuard = {
 };
 
 /**
+ * Type-level only: `names` must name every prop of `Props`.
+ *
+ * An annotation on a component's destructure proves ONE direction of a
+ * props-type sync (every destructured name exists on the type). Passing the same
+ * NAMES object here makes the other direction a call-site error: `Record<keyof
+ * Props, unknown>` has no room for a missing key, and the compiler names it —
+ * where the hand-rolled conditional-type version needed a `MissingHostProp`
+ * alias and a `void`ed `true` binding to report the same thing.
+ *
+ * The body is empty on purpose. Keeping the argument a real expression is what
+ * makes the compiler check it; the alternative is a type assertion in the
+ * component, which is the thing this helper exists to avoid.
+ */
+export function assertPropsCovered<Props>(names: Record<keyof Props, unknown>): void {
+	void names;
+}
+
+/**
  * The guard for a set of mount-read props.
  *
  * `props` is a record so the KEY is the prop's name and the VALUE is the

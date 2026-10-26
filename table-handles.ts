@@ -944,7 +944,14 @@ export function bandSideOf(id: string): TableBandSide | null {
 function mergeOrSplitArm(editor: Editor): 'merge' | 'split' | null {
 	if (!editor.isActive('table')) return null;
 	const { selection } = editor.state;
-	const cellSelection = selection as unknown as { $anchorCell?: number; $headCell?: number };
+	// `unknown`, not `number`: the fields hold `ResolvedPos`es, and only their
+	// IDENTITY is compared. A missing pair compares `undefined !== undefined`,
+	// which is false — so a renamed field degrades to "no merge" rather than
+	// claiming every selection merges.
+	const cellSelection = selection as unknown as {
+		$anchorCell?: unknown;
+		$headCell?: unknown;
+	};
 	if ('$anchorCell' in cellSelection && cellSelection.$anchorCell !== cellSelection.$headCell)
 		return 'merge';
 	if (selection.from !== selection.to) return null;

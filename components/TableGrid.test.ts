@@ -22,12 +22,27 @@ import type { ComponentProps } from 'svelte';
  */
 
 const mounted: unknown[] = [];
+const origMatchMedia = window.matchMedia;
 afterEach(async () => {
 	while (mounted.length) await unmount(mounted.pop() as never);
 	document.body.replaceChildren();
+	window.matchMedia = origMatchMedia;
 });
 
-async function mountGrid() {
+async function mountGrid(
+	/**
+	 * Stubs the hover-capability query, or `null` to leave the environment's own
+	 * answer in place. It is read ONCE, in the component's init, so the stub has
+	 * to be installed before `mount`.
+	 */
+	finePointer: boolean | null = null
+) {
+	if (finePointer !== null) {
+		window.matchMedia = ((query: string) => ({
+			matches: finePointer,
+			media: query
+		})) as unknown as typeof window.matchMedia;
+	}
 	const panel = createPanelState({ getReadonly: () => false });
 	const close = vi.fn();
 	const insertTable = vi.fn(() => ({ run: vi.fn() }));
@@ -99,6 +114,37 @@ describe('the typed size form', () => {
 		await setValue(cols, '3');
 		await submit(form!);
 		expect(insertTable).toHaveBeenCalledWith({ rows: 4, cols: 3, withHeaderRow: true });
+	});
+
+	it('names the size it inserts, so it cannot contradict the hover preview', async () => {
+		// The panel used to show TWO sizes without saying which one this button
+		// used: the strip named the hovered rectangle ("Insert 7 × 2 table")
+		// while the button, labelled just "Insert", inserted the fields' 3×3.
+		await mountGrid();
+		const form = document.body.querySelector<HTMLFormElement>('.ed-tsize')!;
+		const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+		expect(submit.textContent?.trim()).toBe('Insert 3 × 3');
+		const [rows, cols] = fields(form);
+		await setValue(rows, '4');
+		await setValue(cols, '3');
+		expect(submit.textContent?.trim()).toBe('Insert 4 × 3');
+
+		// The strip keeps describing the GRID — a different affordance — and the
+		// button's own name now says which size THIS action uses.
+		cell(7, 2).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		expect(document.body.querySelector('.ed-tgrid-lbl')?.textContent?.trim()).toBe(
+			'Insert 7 × 2 table'
+		);
+		expect(submit.textContent?.trim()).toBe('Insert 4 × 3');
+	});
+
+	it('inserts the size its label names, not the highlighted one', async () => {
+		const { insertTable } = await mountGrid();
+		cell(7, 2).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		await submit(document.body.querySelector<HTMLFormElement>('.ed-tsize')!);
+		expect(insertTable).toHaveBeenCalledWith({ rows: 3, cols: 3, withHeaderRow: true });
 	});
 
 	it('clamps out-of-range and empty fields instead of inserting them', async () => {
@@ -364,6 +410,30 @@ describe('TableGrid', () => {
  * Asserted as a SHAPE, because the consequence is a wasted render rather than a
  * wrong one: what is observable is the WRITE, and that is what is pinned.
  */
+describe('the hover announcement follows the pointer capability', () => {
+	const region = (): HTMLElement | null =>
+		document.body.querySelector<HTMLElement>('.ed-sr-only[aria-live="polite"]');
+
+	it('speaks the hovered size on a hover-capable pointer', async () => {
+		// A pointer move changes no focus, so without the region a screen-reader
+		// user hears nothing while the highlight moves.
+		await mountGrid(true);
+		expect(region()?.textContent).toBe('');
+		cell(4, 6).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		expect(region()?.textContent).toBe('Insert 4 by 6 table');
+	});
+
+	it('stays silent on a touch-first device, where explore-by-touch already names the cell', async () => {
+		// Touch exploration synthesizes `mouseenter`, so announcing from here as
+		// well would repeat the cell's own `aria-label` under the reader's finger.
+		await mountGrid(false);
+		cell(4, 6).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		expect(region()?.textContent).toBe('');
+	});
+});
+
 describe('the pointer arm goes through setHover', () => {
 	it('no cell assigns tableHover through the raw setter', async () => {
 		await mountGrid();

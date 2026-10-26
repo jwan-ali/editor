@@ -139,14 +139,16 @@
 	Icon,
 	label,
 	active,
-	disabled,
+	// Defaulted like `toolButton`'s pair: the two option toggles were the only
+	// place a `disabled: false` proved they are always live.
+	disabled = false,
 	action,
 	reason
 }: {
 	Icon: Component;
 	label: string;
 	active: boolean;
-	disabled: boolean;
+	disabled?: boolean;
 	action: () => void;
 	// The REASON a control is unavailable rides in the tip (which TipWrap
 	// exposes via `aria-describedby`), never in the accessible name — naming a
@@ -220,7 +222,6 @@
 					Icon: CaseSensitive,
 					label: 'Match case',
 					active: find.findCaseSensitive,
-					disabled: false,
 					action: () => find.toggleFindOption('case')
 				})}
 				{@render findToggle({
@@ -235,7 +236,6 @@
 					Icon: Regex,
 					label: 'Use regular expression',
 					active: find.findRegex,
-					disabled: false,
 					action: () => find.toggleFindOption('regex')
 				})}
 			</span>

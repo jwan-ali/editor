@@ -8,7 +8,7 @@
 
 	/**
 	 * Pre-built `aria-label` strings, one per cell. A diagonal pointer sweep
-	 * fires ~10 `mouseenter` events, each re-rendering all 100 cells — building
+	 * fires ~10 `mouseenter` events, each re-evaluating all 100 cells — building
 	 * 100 template literals per event for a value that never changes.
 	 *
 	 * The verb is IN the label, and the live region alongside it announces the
@@ -32,34 +32,75 @@
 	// TWO cursors, and neither is the live-region announcement: the cell's own
 	// `aria-label` carries that — see the module block. `roving` is focus-only,
 	// written from `onfocus`; `tableHover` is a replace-only pointer preview.
-	// The template reads `tableHover` for `tabindex`'s initial value only:
-	// driving the tab stop from hover moves it out from under the focused cell
-	// (Shift+Tab then exits the grid) and feeds the Home/End row in
-	// `tableGridKeys`.
+	// The template reads `tableHover` for the preview and for the tab stop's
+	// base value only.
 	//
 	// `$state.raw`, not `$state`: a plain object literal that is REPLACED
-	// wholesale and never mutated, and this panel renders 100 cells whose
-	// per-cell expression reads it up to four times — roughly 400 proxy `get`
-	// traps per `mouseenter`. The state module's own `tableHover` is already
-	// `raw` for the same reason; keeping a component-local mirror of the same
-	// value is how the two drift.
-	let roving: { rows: number; cols: number } | null = $state.raw(null);
+	// wholesale and never mutated, and this panel renders 100 cells. `raw` keeps
+	// the two cursor objects out of a deep proxy; the cell count is handled
+	// below (the template reads the store through two per-ROW `{@const}`s
+	// instead of once per cell).
+	let roving = $state.raw<{ rows: number; cols: number } | null>(null);
 
 	/**
-	 * What a HOVER has selected, for the pointer-only announcement below.
+	 * The tab stop as ONE flat cell index, not a coordinate pair.
 	 *
-	 * Separate from `roving` and from `grid.tableHover` on purpose: `roving` is
-	 * focus-only (written from `onfocus`, cleared on `onblurcapture`) and
-	 * `tableHover` is a replace-only pointer preview. A third field that only
-	 * ever holds "the pointer is on this cell" is what lets the announcement be
-	 * fired from the pointer path and NOT from the focus path — the whole
-	 * difference between announcing a hover and double-announcing a keyboard
-	 * arrow press.
+	 * Every cell compares two numbers (`cellIndex === activeCellIndex`) instead
+	 * of a cell's own `rows`/`cols` against up to four `tableHover` reads — the
+	 * expression this replaces re-derived `(roving ?? tableHover)?.rows` and
+	 * `…?.cols` twice per cell, plus `highlighted`'s own reads of the same
+	 * signal: roughly 800 reads across the grid for one pointer move.
 	 *
-	 * `null` means "no hover", and it is the initial and cleared state: a region
-	 * that mounts with a message announces nothing.
+	 * `0` when neither cursor exists: the 1×1 cell is the initial tab stop, and
+	 * it is also where `focusPanelOnOpen` aims a keyboard open. `roving` wins
+	 * over the hover in the same expression, which is the two-cursor rule — a
+	 * pointer must not move the tab stop out from under the focused cell — in
+	 * one place rather than in an attribute on every cell.
 	 */
-	let hoverAnnouncement = $state.raw<{ rows: number; cols: number } | null>(null);
+	const activeCellIndex = $derived.by(() => {
+		const cursor = roving ?? grid.tableHover;
+		return cursor ? (cursor.rows - 1) * TABLE_GRID_SIZE + (cursor.cols - 1) : 0;
+	});
+
+	/**
+	 * Whether this device's primary pointer can HOVER — and therefore whether
+	 * the pointer announcement below should fire at all.
+	 *
+	 * The double-speak it prevents is specific: a touch screen's explore mode
+	 * synthesizes `mouseenter` while a screen reader is walking the grid, so a
+	 * VoiceOver user panning across cells would hear the cell's own `aria-label`
+	 * AND this region repeat the same sentence. On a coarse pointer the cell's
+	 * label is the whole announcement, which is what the keyboard path already
+	 * relies on.
+	 *
+	 * Read ONCE, at mount: a `matchMedia` allocation per cell crossed would cost
+	 * more than the speech it prevents, and this panel remounts on every open —
+	 * so a device that gains a mouse mid-session catches up on the next open. A
+	 * host without `matchMedia` keeps the ungated behaviour rather than silently
+	 * losing the announcement.
+	 */
+	const announcesHover =
+		typeof window === 'undefined' ||
+		typeof window.matchMedia !== 'function' ||
+		window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+	/**
+	 * The live region's message IS the state — there is no separate copy of the
+	 * hovered coordinates here.
+	 *
+	 * The field exists to separate the pointer path from the focus path: a
+	 * keyboard move changes focus, and the cell's own label speaks, so nothing
+	 * may be written from `onfocus`. Storing the sentence rather than a
+	 * `{ rows, cols }` envelope also removes a second source of truth for the
+	 * hovered cell — the region would otherwise hold a duplicate of
+	 * `grid.tableHover`, and the two could only disagree in the direction that
+	 * announces the wrong size.
+	 *
+	 * It is a plain `$state` string, not `$state.raw`: the equality compare
+	 * below already prevents a re-render for an unchanged message, and the
+	 * region's text is a single primitive.
+	 */
+	let hoverMessage = $state('');
 
 	/**
 	 * The live region, ALWAYS MOUNTED and empty when there is nothing to say.
@@ -73,19 +114,21 @@
 	 * So the two are separated by EVENT, not by content. A keyboard move changes
 	 * focus, and the cell's own label speaks — nothing is added. A pointer move
 	 * changes no focus at all, so without a region a screen-reader user driving
-	 * an explore tool or a touch screen hears nothing while the highlight moves
-	 * under the pointer. This region is written from `onmouseenter` ONLY, which
-	 * is what makes "hover announces, arrows do not" a property of the code
-	 * rather than a hope about the two paths not colliding.
+	 * a mouse hears nothing while the highlight moves under the pointer. This
+	 * region is written from `onmouseenter` ONLY (and
+	 * only on a hover-capable pointer, see `announcesHover`), which is what
+	 * makes "hover announces, arrows do not" a property of the code rather than
+	 * a hope about the two paths not colliding.
 	 */
 	function announceHover(rows: number, cols: number) {
-		// The COMPARE, and it is the same one `grid.setHover` and
-		// `TableHandles#setPreview` both make: this is a `$state.raw` envelope,
-		// and a raw write invalidates the whole signal — so assigning a fresh
-		// object for a value that did not change re-evaluates the live region's
-		// message for nothing.
-		if (hoverAnnouncement?.rows === rows && hoverAnnouncement.cols === cols) return;
-		hoverAnnouncement = { rows, cols };
+		if (!announcesHover) return;
+		const message = `Insert ${rows} by ${cols} table`;
+		// The COMPARE is load-bearing for the same reason `grid.setHover`'s is:
+		// the pointer leaves and re-enters a cell constantly — across the
+		// `.ed-tgrid-lbl` strip below the grid, and within the cell's own box —
+		// and an equal write would invalidate the region for nothing.
+		if (message === hoverMessage) return;
+		hoverMessage = message;
 	}
 
 	/**
@@ -113,11 +156,10 @@
 
 	function onCellEnter(e: Event) {
 		// `setHover`, like the focus arm below: the compare is what keeps an
-		// equal-valued re-entry from re-evaluating all 100 cells. Nothing forces
+		// equal-valued re-entry from invalidating the preview. Nothing forces
 		// this arm the way it forces `onfocus` (which `focusCell` fires after the
 		// store already moved), so assigning through the raw setter is pure cost
-		// — and the pointer leaves and re-enters the same cell constantly, across
-		// the `.ed-tgrid-lbl` strip below the grid and within the cell's own box.
+		// — and the pointer leaves and re-enters the same cell constantly.
 		const { rows, cols } = cellCoords(e);
 		grid.setHover(rows, cols);
 		announceHover(rows, cols);
@@ -129,9 +171,7 @@
 		// `setHover`, not the raw setter: `focusCell` focuses the target cell,
 		// which fires this handler, so the store's keydown arm has ALREADY moved
 		// the cursor to here. Assigning through the setter would write a second,
-		// equal-but-distinct literal — and `tableHover` is `$state.raw`, so it
-		// would invalidate again and re-evaluate every cell's
-		// `highlighted`/`isActive`/`tabindex`.
+		// equal-but-distinct literal — and an equal write still invalidates.
 		grid.setHover(rows, cols);
 	}
 
@@ -149,21 +189,39 @@
 	 * same choice two tabs and a number. Both paths end at
 	 * `insertTableFromGrid`'s cursor argument, so the clamp, the command, the
 	 * close and the preview reset stay ONE path rather than a second insert.
+	 *
+	 * `null` is the EMPTY field, not `undefined`: `bind:value` on an
+	 * `<input type="number">` yields `null` for an empty value, and typing it as
+	 * `number | undefined` made the declared type disagree with the runtime one
+	 * (the clamp only happened to handle both).
 	 */
-	let typedRows = $state<number | undefined>(3);
-	let typedCols = $state<number | undefined>(3);
+	let typedRows = $state<number | null>(3);
+	let typedCols = $state<number | null>(3);
 
-	function clampSize(value: number | undefined): number {
-		// `Number(undefined)` is NaN; `clampCell` is the store's grid-specific
-		// clamp (it answers `1` for non-finite) and reusing it would read as a
-		// cursor rule. A field's empty value is a size of 1, not an error.
+	function clampSize(value: number | null): number {
+		// `Number(null)` is 0 and `Number(undefined)` is NaN; `clampCell` is the
+		// store's grid-specific clamp (it answers `1` for non-finite) and reusing
+		// it would read as a cursor rule. A field's empty value is a size of 1,
+		// not an error.
 		const size = Math.trunc(Number(value));
 		if (!Number.isFinite(size)) return 1;
 		return Math.min(TABLE_GRID_SIZE, Math.max(1, size));
 	}
 
+	/**
+	 * What the button inserts, and what its LABEL says — one value for both.
+	 *
+	 * The label used to be a bare "Insert" while the strip above the fields named
+	 * the size the POINTER was previewing ("Insert 7 × 2 table"): hovering the
+	 * grid and then pressing this button inserted the fields' 3×3, so the panel
+	 * contradicted itself about the result of an action. A button that names its
+	 * own size cannot: the strip describes the grid, this describes the form, and
+	 * each one is true.
+	 */
+	const typedSize = $derived({ rows: clampSize(typedRows), cols: clampSize(typedCols) });
+
 	function insertTyped() {
-		grid.insertTableFromGrid({ rows: clampSize(typedRows), cols: clampSize(typedCols) });
+		grid.insertTableFromGrid(typedSize);
 	}
 
 	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow immediately
@@ -195,10 +253,10 @@
 		role="group"
 		aria-label="Table size"
 		onblurcapture={(e) => {
-			// `roving` is focus-ONLY (the module block's two-cursor rule), so it
-			// needs an `onblur` counterpart or it outlives focus. Without this,
-			// arrowing to 3×3 and then clicking the label strip would leave the
-			// visible highlight and the "Insert N × M" label on 7×1 while the roving
+			// `roving` is focus-ONLY (the two-cursor rule), so it needs an
+			// `onblur` counterpart or it outlives focus. Without this, arrowing to
+			// 3×3 and then clicking the label strip would leave the visible
+			// highlight and the "Insert N × M" label on 7×1 while the roving
 			// `tabindex="0"` stayed on 3×3 — so Shift+Tab re-enters the grid on a
 			// cell nothing points at. Capture phase so intra-grid moves (which
 			// also fire `blur` on the cell being left) do not clear it.
@@ -208,6 +266,12 @@
 		}}
 	>
 		{#each TABLE_GRID_CELLS as r (r)}
+			<!-- The two per-ROW reads of the preview. Hoisting them is the whole
+			     difference between ~30 raw-signal reads per pointer move and ~600:
+			     the cells below compare against these plain numbers, so only the
+			     ten row blocks re-read `tableHover`. -->
+			{@const rowInPreview = grid.tableHover !== null && r < grid.tableHover.rows}
+			{@const previewCols = grid.tableHover?.cols ?? 0}
 			<!-- Plain layout row (not role="row"): the cells are buttons, not
 			     gridcells — a gridcell role on a <button> hides its button
 			     semantics from AT, and display:contents rows (needed for the
@@ -216,22 +280,13 @@
 				{#each TABLE_GRID_CELLS as c (c)}
 					{@const rows = r + 1}
 					{@const cols = c + 1}
-					{@const highlighted =
-						grid.tableHover !== null && r < grid.tableHover.rows && c < grid.tableHover.cols}
-					{@const isActive =
-						(roving ?? grid.tableHover)?.rows === rows &&
-						(roving ?? grid.tableHover)?.cols === cols}
 					<button
 						type="button"
 						class="ed-tcell"
-						class:is-on={highlighted}
+						class:is-on={rowInPreview && c < previewCols}
 						data-row={rows}
 						data-col={cols}
-						tabindex={roving === null && grid.tableHover === null && rows === 1 && cols === 1
-							? 0
-							: isActive
-								? 0
-								: -1}
+						tabindex={r * TABLE_GRID_SIZE + c === activeCellIndex ? 0 : -1}
 						aria-label={TABLE_GRID_LABELS[r][c]}
 						onmouseenter={onCellEnter}
 						onfocus={onCellFocus}
@@ -282,7 +337,10 @@
 				bind:value={typedCols}
 			/>
 		</label>
-		<button class="ed-btn ed-btn--xs" type="submit">Insert</button>
+		<!-- The size in the name, not a bare "Insert": see `typedSize`. -->
+		<button class="ed-btn ed-btn--xs" type="submit">
+			Insert {typedSize.rows} × {typedSize.cols}
+		</button>
 	</form>
 	<!-- The pointer-only announcement, sibling of the label strip and always
 	     mounted. `aria-live="polite"` + `aria-atomic` because the whole string is
@@ -295,11 +353,7 @@
 
 	     `aria-hidden` is NOT used — that is the visible label strip's job, and
 	     this one is the accessible copy. The visible strip carries the same
-	     sentence, so the two agree by construction: both read `grid.tableHover`
-	     and this one adds nothing of its own. -->
-	<LiveRegion
-		message={hoverAnnouncement
-			? `Insert ${hoverAnnouncement.rows} by ${hoverAnnouncement.cols} table`
-			: ''}
-	/>
+	     sentence for the same pointer, so the two agree by construction: both
+	     read the same hover, and this one adds nothing of its own. -->
+	<LiveRegion message={hoverMessage} />
 </PanelShell>

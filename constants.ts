@@ -18,9 +18,6 @@ export const MAX_IMAGE_MB = MAX_IMAGE_BYTES / 1024 / 1024;
  * only consumer is WebLARS itself, which passes `uploadUrl` explicitly. */
 export const DEFAULT_WEBLARS_UPLOAD_URL = '/api/kb/images';
 
-/** User-facing message for an editor mounted without uploadUrl/uploadImage.
- * Shared by the component wrapper, the direct uploader and the slash palette
- * so the three paths cannot drift. */
 /**
  * Ceiling for `HostProps.updateDebounceMs`.
  *
@@ -32,6 +29,9 @@ export const DEFAULT_WEBLARS_UPLOAD_URL = '/api/kb/images';
  */
 export const UPDATE_DEBOUNCE_MAX_MS = 5000;
 
+/** User-facing message for an editor mounted without uploadUrl/uploadImage.
+ * Shared by the component wrapper, the direct uploader and the slash palette
+ * so the three paths cannot drift. */
 export const UPLOAD_NOT_CONFIGURED_MESSAGE =
 	'Image upload not configured — provide uploadUrl or uploadImage.';
 
