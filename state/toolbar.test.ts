@@ -6,7 +6,7 @@ import {
 	createToolbarState,
 	isPlatformReady,
 	kbShortcut,
-	markPlatformReady,
+	markPlatformKnown,
 	resetPlatformMemo
 } from './toolbar.svelte';
 
@@ -84,7 +84,7 @@ describe('toolbar state', () => {
 			configurable: true
 		});
 		try {
-			markPlatformReady();
+			markPlatformKnown();
 			expect(kbShortcut(['B'])).toBe('⌘B');
 			expect(ariaShortcut(['B'])).toBe('Meta+b');
 		} finally {
@@ -286,7 +286,7 @@ describe('toolbar state', () => {
 		// `platformReady` is released for the same reason: it answers "has THIS
 		// store's toolbar mounted", and there is no toolbar left.
 		expect(tb.platformReady).toBe(false);
-		// …and nothing can put it back. `markPlatformReady` is the one reported
+		// …and nothing can put it back. `markPlatformKnown` is the one reported
 		// field a caller can still write, and the latch now refuses the instance
 		// half of it. The module-wide half (`markPlatformKnown`) is browser-wide
 		// and is deliberately still written — one destroyed toolbar must not veto
@@ -302,7 +302,7 @@ describe('toolbar state', () => {
  *
  * A module-scope `$state` in a library that hosts N editors made "the platform
  * is knowable" a property of the PAGE: mounting editor B invalidated editor A's
- * toolbar, and `markPlatformReady` — on the `internals` rewire seam — flipped
+ * toolbar, and `markPlatformKnown` — on the `internals` rewire seam — flipped
  * every editor's labels mid-hydration, which is the exact mismatch the flag
  * exists to prevent.
  *
@@ -332,13 +332,13 @@ describe('platform readiness is per-instance', () => {
 	it('the module flag is not reactive state, so marking it cannot invalidate a render', () => {
 		// Non-vacuity: this is the property that makes the cross-instance write
 		// harmless. `isPlatformReady` is a plain read of a plain boolean, so
-		// calling `markPlatformReady` — even from the rewire seam, even early —
+		// calling `markPlatformKnown` — even from the rewire seam, even early —
 		// can no longer dirty another editor's toolbar.
 		const before = isPlatformReady();
-		markPlatformReady();
+		markPlatformKnown();
 		expect(isPlatformReady()).toBe(true);
 		// A second call is a no-op rather than a second invalidation.
-		expect(() => markPlatformReady()).not.toThrow();
+		expect(() => markPlatformKnown()).not.toThrow();
 		expect(before).toBe(false);
 
 		const state = createToolbarState(() => null);

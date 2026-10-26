@@ -18,7 +18,7 @@ import BubbleButton from './BubbleButton.svelte';
 import Toolbar from './Toolbar.svelte';
 import FindPanel from './FindPanel.svelte';
 import { createPanelState } from '../state/panel.svelte';
-import { createToolbarState, markPlatformReady, resetPlatformMemo } from '../state/toolbar.svelte';
+import { createToolbarState, markPlatformKnown, resetPlatformMemo } from '../state/toolbar.svelte';
 import { createFindState } from '../state/find.svelte';
 import { Bold, Undo2 } from '@lucide/svelte';
 
@@ -33,7 +33,7 @@ function controlFor(wrapper: Element): HTMLElement {
 beforeEach(() => {
 	document.body.replaceChildren();
 	resetPlatformMemo();
-	markPlatformReady();
+	markPlatformKnown();
 });
 
 describe('a component passed in an `icon` prop reaches the DOM', () => {

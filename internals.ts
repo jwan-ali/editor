@@ -66,7 +66,7 @@ export {
 	kbShortcut,
 	ariaShortcut,
 	isPlatformReady,
-	markPlatformReady
+	markPlatformKnown
 } from './state/toolbar.svelte';
 export {
 	createFindState,

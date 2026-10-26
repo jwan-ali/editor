@@ -76,6 +76,47 @@ function press(key: string, init: KeyboardEventInit = {}) {
 	return e;
 }
 
+describe('the typed size form', () => {
+	function fields(form: HTMLFormElement): HTMLInputElement[] {
+		return [...form.querySelectorAll<HTMLInputElement>('.ed-tsize-input')];
+	}
+	async function setValue(input: HTMLInputElement, value: string) {
+		input.value = value;
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		await tick();
+	}
+	async function submit(form: HTMLFormElement) {
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await tick();
+	}
+
+	it('inserts the size in the fields, through the same command path as a cell', async () => {
+		const { insertTable } = await mountGrid();
+		const form = document.body.querySelector<HTMLFormElement>('.ed-tsize');
+		expect(form, 'the typed alternative is rendered beside the grid').not.toBeNull();
+		const [rows, cols] = fields(form!);
+		await setValue(rows, '4');
+		await setValue(cols, '3');
+		await submit(form!);
+		expect(insertTable).toHaveBeenCalledWith({ rows: 4, cols: 3, withHeaderRow: true });
+	});
+
+	it('clamps out-of-range and empty fields instead of inserting them', async () => {
+		const { insertTable } = await mountGrid();
+		const form = document.body.querySelector<HTMLFormElement>('.ed-tsize')!;
+		const [rows, cols] = fields(form);
+		await setValue(rows, '99');
+		await setValue(cols, '');
+		await submit(form);
+		// The grid's own maximum, and the empty field's minimum — never `99` or `0`.
+		expect(insertTable).toHaveBeenCalledWith({
+			rows: TABLE_GRID_SIZE,
+			cols: 1,
+			withHeaderRow: true
+		});
+	});
+});
+
 describe('TableGrid cell handlers are hoisted, not per-cell closures', () => {
 	// THE MUTATION THIS GUARDS: putting the three handlers back inline as arrows
 	// over `{rows, cols}`. `mouseenter` is NOT in Svelte 5's `DELEGATED_EVENTS`,

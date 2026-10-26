@@ -139,6 +139,22 @@ export function createBubbleActionPredicates(opts: {
 	}
 
 	/**
+	 * WHY a DISABLED action is disabled — split out of `disabledReason` so
+	 * {@link state} can answer both halves from one `disabled()` call.
+	 *
+	 * `url === ''` answers `null` on purpose: a gated id with no url at all was
+	 * never gated, so there is nothing to explain.
+	 */
+	function reasonWhenDisabled(id: string): string | null {
+		const url = opts.getTargetUrl();
+		if (isHrefGatedAction(id)) return url === '' ? null : UNSAFE_TARGET_REASON;
+		if (id === 'mergeOrSplit') return MERGE_SPLIT_REASON;
+		// A disabled action with no named reason: the state alone is the
+		// information, and inventing a sentence for it would be noise.
+		return null;
+	}
+
+	/**
 	 * WHY an action is disabled — the tip that explains it, or `null` when the
 	 * action is live (or when it is disabled for a reason worth no sentence).
 	 *
@@ -153,17 +169,7 @@ export function createBubbleActionPredicates(opts: {
 	 * docs/details/editor-accessibility.md.
 	 */
 	function disabledReason(id: string): string | null {
-		if (!disabled(id)) return null;
-		const url = opts.getTargetUrl();
-		if (isHrefGatedAction(id)) {
-			// The same sentence the link card renders, so the two surfaces cannot
-			// disagree about WHY the same control is unavailable.
-			return url === '' ? null : UNSAFE_TARGET_REASON;
-		}
-		if (id === 'mergeOrSplit') return MERGE_SPLIT_REASON;
-		// A disabled action with no named reason: the state alone is the
-		// information, and inventing a sentence for it would be noise.
-		return null;
+		return disabled(id) ? reasonWhenDisabled(id) : null;
 	}
 
 	/**
@@ -204,5 +210,25 @@ export function createBubbleActionPredicates(opts: {
 		}
 	}
 
-	return { pressed, disabled, disabledReason, anchorExtra };
+	/**
+	 * Every per-action answer at once, from ONE pass.
+	 *
+	 * A row needs `pressed`, `disabled` and the reason for the tip, and the tip
+	 * predicate used to re-ask `disabled` — so a six-row bubble parsed the
+	 * target's href (`isSafeHref`) up to eighteen times per caret tick, while
+	 * open, because the row, the shared button snippet and the reason each
+	 * spelled the question separately. The row builds this map once per render
+	 * instead; the individual predicates stay for the card and the click guard,
+	 * which ask about a single id.
+	 */
+	function state(id: string) {
+		const off = disabled(id);
+		return {
+			pressed: pressed(id),
+			disabled: off,
+			reason: off ? reasonWhenDisabled(id) : null
+		};
+	}
+
+	return { pressed, disabled, disabledReason, state, anchorExtra };
 }

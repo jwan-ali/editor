@@ -775,6 +775,33 @@ describe('getViewport', () => {
 		expect(getViewport()).toEqual({ width: 390, height: 101 });
 	});
 
+	it('never reports a ZOOMED-OUT visual viewport larger than the layout one', () => {
+		// The clamps consume layout-viewport coordinates (rects and tiptap's
+		// `coordsAtPos`), so a pinch-zoom-out reading — wider and taller than the
+		// layout viewport — is not a coordinate bound at all. Taking it put panels
+		// past the right/bottom edges of the page they are positioned in.
+		Object.defineProperty(window, 'visualViewport', {
+			value: { width: window.innerWidth * 2, height: window.innerHeight * 2, offsetTop: 0 },
+			configurable: true
+		});
+		expect(getViewport()).toEqual({
+			width: Math.round(window.innerWidth),
+			height: Math.round(window.innerHeight)
+		});
+	});
+
+	it('adds the visual viewport offset back, so the height is its BOTTOM edge', () => {
+		// `visualViewport.height` is a SIZE, positioned at `offsetTop`. A scrolled,
+		// zoomed page has the visual viewport starting partway down, so the visible
+		// area ends at `offsetTop + height` — the coordinate the clamps compare
+		// against.
+		Object.defineProperty(window, 'visualViewport', {
+			value: { width: 390, height: 500, offsetTop: 120 },
+			configurable: true
+		});
+		expect(getViewport()).toEqual({ width: 390, height: 620 });
+	});
+
 	it('falls back to the layout viewport when there is no visual viewport', () => {
 		expect(getViewport()).toEqual({
 			width: Math.round(window.innerWidth),

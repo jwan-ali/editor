@@ -5,7 +5,6 @@
 	import { uploadImageFile, type UploadProgress } from './upload';
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import { fireAndForget } from './state/defer';
-	import { createRafCoalescer } from './state/raf-coalesce';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { createMountOnlyGuard } from './state/mount-props';
 	import { MOUNT_WAIT_FRAMES, chromeHeightPx, isValidCssLength } from './placement';
@@ -52,6 +51,7 @@
 		ariaLabelledby,
 		onReady,
 		onUpdate,
+		onUpdateDebounceMs = 0,
 		onFindOpen,
 		onContentError,
 		uploadImage,
@@ -71,6 +71,7 @@
 		ariaLabelledby,
 		onReady,
 		onUpdate,
+		onUpdateDebounceMs,
 		onFindOpen,
 		onContentError,
 		uploadImage,
@@ -196,7 +197,23 @@
 	// bar's scroll or a user dragging the scrollbar. jsdom reports every
 	// dimension as 0, which is why the guard is `> 1` rather than `> 0`. See
 	// docs/details/editor-placement.md.
-	let hasMoreBelow = $state(false);
+	//
+	// A `$derived` over three invalidation edges rather than a flag an effect
+	// mirrors, because the measurement has three unrelated inputs: `ready` /
+	// `containerEl` (the mount edges), `bubble.caretTick` (the document changed —
+	// bumped once per coalesced editor frame, see `state/caret-tick.svelte.ts`),
+	// and `remeasure` (the box or the scroll position changed). The caret tick
+	// is what replaced the per-keystroke `characterData` observer: typing already
+	// announces itself as a transaction, one frame before this would have read it.
+	let remeasure = $state(0);
+	let hasMoreBelow = $derived.by(() => {
+		const el = containerEl;
+		if (!el || !ready) return false;
+		// Neither value is used — they ARE the edges this has to re-run on.
+		void bubble.caretTick;
+		void remeasure;
+		return el.scrollHeight - el.clientHeight - el.scrollTop > 1;
+	});
 
 	// Set by the `onMount` teardown and read by the mount-wait loop in
 	// `focusEditorSurface`. A plain `let` on purpose — it is liveness, not state,
@@ -204,46 +221,48 @@
 	let unmounted = false;
 	$effect(() => {
 		const el = containerEl;
-		if (!el || !ready) {
-			hasMoreBelow = false;
-			return;
-		}
-		const measure = () => {
-			hasMoreBelow = el.scrollHeight - el.clientHeight - el.scrollTop > 1;
-		};
-		measure();
+		if (!el || !ready) return;
 		// The signal, not a mirrored `removeEventListener` — the module's rule,
 		// fenced by `doc-listeners.test.ts`. Writing the options object once is
 		// the rest of it: `passive` and the signal cannot drift across an add and
 		// a remove.
 		const listeners = new AbortController();
-		el.addEventListener('scroll', measure, { passive: true, signal: listeners.signal });
+		// Both handlers only BUMP; the derived does the layout read at render
+		// time, so neither event can force a synchronous layout. Scroll events
+		// already arrive at most once per frame.
+		el.addEventListener(
+			'scroll',
+			() => {
+				remeasure++;
+			},
+			{ passive: true, signal: listeners.signal }
+		);
 		// The container's own box only changes while the document still FITS under
 		// the clamp. Once the scroller is pinned at its `max-height`, content that
-		// grows below the fold resizes nothing this effect observes — the
-		// container's box is fixed and the document has no wrapper node, so the
-		// blocks ARE the container's children. A mutation is therefore the signal
-		// for "the content changed"; the coalescer keeps it to one layout read per
-		// frame, because `measure` reads `scrollHeight` and `characterData` fires
-		// per keystroke.
+		// grows below the fold resizes nothing this effect observes — which is
+		// what the caret tick covers. `childList` without `subtree`/`characterData`
+		// is deliberate: a keystroke changes text, which is a transaction, and the
+		// tick already announces it; this observer stays for a node that appears in
+		// the container's OWN child list (a paste handler, a host appending a
+		// block) without a transaction behind it.
 		//
 		// Reading `containerEl` at the TOP is what makes this effect re-arm when
 		// the element changes, and that only works because the binding is
 		// `$state` — on a plain `let` this effect tracked `ready` alone and ran
 		// once.
-		const contentChanged = createRafCoalescer();
 		const contentObserver =
 			typeof MutationObserver === 'function'
-				? new MutationObserver(() => contentChanged.schedule(measure))
+				? new MutationObserver(() => {
+						remeasure++;
+					})
 				: null;
-		contentObserver?.observe(el, { childList: true, subtree: true, characterData: true });
-		const releaseSize = observeSize(el, measure);
+		contentObserver?.observe(el, { childList: true });
+		const releaseSize = observeSize(el, () => {
+			remeasure++;
+		});
 		return () => {
 			listeners.abort();
 			contentObserver?.disconnect();
-			// `cancel`, not `destroy`: this is an effect re-init (a content swap or
-			// a remount), and a permanent latch would leave the hint dead.
-			contentChanged.cancel();
 			releaseSize();
 		};
 	});
@@ -467,6 +486,11 @@
 				uploadProgress: (p) => uploadState.reportProgress(p),
 				isAlive: () => !cancelled && epoch === mountEpoch,
 				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
+				// LIVE, like every other optional prop the instance reads per event:
+				// a host that raises the debounce while the editor is mounted gets it
+				// on the next transaction, and the default 0 keeps the existing
+				// per-frame behaviour byte-for-byte.
+				getUpdateDebounceMs: () => onUpdateDebounceMs,
 				onReady: (fns) => {
 					onReady?.(fns);
 				},

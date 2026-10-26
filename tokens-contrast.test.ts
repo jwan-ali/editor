@@ -1,0 +1,165 @@
+// The contrast fence the module has never had.
+//
+// `docs/details/editor-styling-motion.md` records how it came to be needed: a
+// 10px `kbd` chip shipped at 1.99:1 light / 1.59:1 dark while the rule's own
+// comment calculated 8.6:1, because the comment described the fallback's ink and
+// the rule used the other branch's. Nothing in the suite measured a colour, so
+// the pair could only be wrong, never RED. `tokens.css` is the one place the
+// light and dark values are both written down, so the pairs that render text (or
+// the edge of a control) are walked here and measured.
+//
+// This reads the stylesheet rather than a component's computed style on purpose:
+// jsdom paints nothing and resolves no cascade, so a rendering-based assertion
+// would pass for every pair, which is the failure mode this file exists to end.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const CSS = readFileSync(resolve(import.meta.dirname, 'tokens.css'), 'utf8');
+
+type Theme = Map<string, string>;
+
+/**
+ * Split the token file into its light and dark declarations.
+ *
+ * Per-LINE rather than per-rule, because the selector lists are multi-line and a
+ * regex over `selector { … }` would read the list's last line as the whole
+ * selector (`.code-lang-menu`, which names no theme) and lose the light block.
+ * Comments are stripped FIRST: they quote the very values this file measures,
+ * and a declaration-shaped line inside one would be read as the token's value.
+ */
+function parseThemes(source: string): { light: Theme; dark: Theme } {
+	const clean = source.replace(/\/\*[\s\S]*?\*\//g, '');
+	const light: Theme = new Map();
+	const dark: Theme = new Map();
+	const stack: string[] = [];
+	let pending: string[] = [];
+	for (const raw of clean.split('\n')) {
+		const line = raw.trim();
+		if (!line) continue;
+		if (line === '}') {
+			stack.pop();
+			continue;
+		}
+		if (line.endsWith('{')) {
+			const selector = [...pending, line.slice(0, -1)].join(' ');
+			pending = [];
+			stack.push(selector);
+			continue;
+		}
+		const decl = /^(--ed-[\w-]+):\s*(.+?);$/.exec(line);
+		if (decl) {
+			// A block is DARK if any enclosing selector in its chain says so, and
+			// LIGHT only when it is the base token scope (`.tiptap-wrap` and the
+			// three portalled roots). Everything else — a media query's inner
+			// rule, the print pair — is deliberately not a theme value.
+			const chain = stack.join(' ');
+			if (/\.dark\b|data-ed-theme=['"]dark['"]/.test(chain)) dark.set(decl[1], decl[2].trim());
+			else if (/\.tiptap-wrap/.test(chain)) light.set(decl[1], decl[2].trim());
+			continue;
+		}
+		// Selector text continued on the next line.
+		pending.push(line);
+	}
+	return { light, dark };
+}
+
+const { light, dark } = parseThemes(CSS);
+
+/** `dark` INHERITS the light block: a dark-only override of one token is the
+ * normal shape here, and a pair whose half is not overridden still renders. */
+function token(theme: 'light' | 'dark', name: string): string | undefined {
+	return theme === 'dark' ? (dark.get(name) ?? light.get(name)) : light.get(name);
+}
+
+type Rgba = { r: number; g: number; b: number; a: number };
+
+function toRgba(value: string): Rgba | null {
+	const text = value.trim();
+	const hex = /^#([0-9a-f]{3,8})$/i.exec(text);
+	if (hex) {
+		const digits = hex[1];
+		const full =
+			digits.length === 3 || digits.length === 4 ? [...digits].map((d) => d + d).join('') : digits;
+		if (full.length !== 6 && full.length !== 8) return null;
+		const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+		const a = full.length === 8 ? Number.parseInt(full.slice(6, 8), 16) / 255 : 1;
+		return { r, g, b, a };
+	}
+	const rgb =
+		/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[/,]\s*([\d.]+%?))?\s*\)$/i.exec(text);
+	if (!rgb) return null;
+	const alpha =
+		rgb[4] === undefined
+			? 1
+			: rgb[4].endsWith('%')
+				? Number(rgb[4].slice(0, -1)) / 100
+				: Number(rgb[4]);
+	return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]), a: alpha };
+}
+
+/** Composite a translucent colour over its backdrop — the module's dark ring is
+ * `rgb(255 255 255 / 0.7)` and the tab-boundary tokens are alpha washes, so an
+ * alpha value has to be resolved before it can be measured at all. */
+function over(fg: Rgba, bg: Rgba): Rgba {
+	if (fg.a >= 1) return fg;
+	const mix = (f: number, b: number) => f * fg.a + b * (1 - fg.a);
+	return { r: mix(fg.r, bg.r), g: mix(fg.g, bg.g), b: mix(fg.b, bg.b), a: 1 };
+}
+
+function luminance({ r, g, b }: Rgba): number {
+	const channel = (value: number) => {
+		const c = value / 255;
+		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	};
+	return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function contrast(a: Rgba, b: Rgba): number {
+	const [l1, l2] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+	return (l1 + 0.05) / (l2 + 0.05);
+}
+
+/**
+ * The pairs that render text or the boundary of a control, with the ratio WCAG
+ * asks for and why the pair exists.
+ *
+ * 4.5:1 is WCAG 2.2 AA for body-size text (1.4.3) and 3:1 is the non-text
+ * contrast floor (1.4.11) for a control edge and a focus indicator. The tooltip
+ * chip is NOT listed: its ink is a `color-mix` of the pill's own tokens, which
+ * this file cannot resolve — that rule's docstring carries the measured pair.
+ */
+const PAIRS: { fg: string; bg: string; min: number; why: string }[] = [
+	{ fg: '--ed-fg', bg: '--ed-popover-bg', min: 4.5, why: 'body text on a surface' },
+	{ fg: '--ed-popover-fg', bg: '--ed-popover-bg', min: 4.5, why: 'panel text' },
+	{ fg: '--ed-muted-fg', bg: '--ed-popover-bg', min: 4.5, why: 'secondary text on a surface' },
+	{ fg: '--ed-muted-fg', bg: '--ed-muted-bg', min: 4.5, why: 'secondary text on a wash' },
+	{ fg: '--ed-accent-fg', bg: '--ed-accent-bg', min: 4.5, why: 'hover/selected row text' },
+	{ fg: '--ed-primary-fg', bg: '--ed-primary', min: 4.5, why: 'primary button label' },
+	{ fg: '--ed-destructive', bg: '--ed-popover-bg', min: 4.5, why: 'danger label' },
+	{ fg: '--ed-ctl-border', bg: '--ed-popover-bg', min: 3, why: 'control boundary (1.4.11)' },
+	{ fg: '--ed-ctl-border', bg: '--ed-muted-bg', min: 3, why: 'control boundary on a wash' },
+	{ fg: '--ed-ring', bg: '--ed-popover-bg', min: 3, why: 'focus indicator (1.4.11)' }
+];
+
+describe.each(['light', 'dark'] as const)('%s tokens', (theme) => {
+	for (const pair of PAIRS) {
+		it(`${pair.fg} on ${pair.bg} meets ${pair.min}:1 — ${pair.why}`, () => {
+			const fgValue = token(theme, pair.fg);
+			const bgValue = token(theme, pair.bg);
+			// Named, not skipped: a renamed token would otherwise turn this fence
+			// into a no-op that reports green for a colour nobody measures.
+			expect(fgValue, `${pair.fg} is not declared in tokens.css`).toBeDefined();
+			expect(bgValue, `${pair.bg} is not declared in tokens.css`).toBeDefined();
+			const bg = toRgba(bgValue as string);
+			const fg = toRgba(fgValue as string);
+			expect(bg, `${pair.bg} (${bgValue}) is not a measurable colour`).not.toBeNull();
+			expect(fg, `${pair.fg} (${fgValue}) is not a measurable colour`).not.toBeNull();
+			const measured = contrast(over(fg as Rgba, bg as Rgba), bg as Rgba);
+			expect(
+				measured,
+				`${theme}: ${pair.fg} (${fgValue}) on ${pair.bg} (${bgValue}) measures ${measured.toFixed(2)}:1`
+			).toBeGreaterThanOrEqual(pair.min);
+		});
+	}
+});

@@ -222,26 +222,54 @@ function isUsableViewportSize(size: number): boolean {
 	return Number.isFinite(size) && size > 0;
 }
 
-/** Viewport snapshot — single read site for placement math (injection seam for tests). */
+/**
+ * Viewport snapshot — single read site for placement math (injection seam for tests).
+ *
+ * **LAYOUT-VIEWPORT COORDINATES, clipped to the visual viewport when it is
+ * smaller.** Every caller clamps a number it got from
+ * `getBoundingClientRect()` or tiptap's `coordsAtPos()`, and those are layout
+ * -viewport coordinates. `visualViewport.width/height` are their own box's
+ * size, sitting at `visualViewport.offsetLeft/offsetTop` INSIDE the layout
+ * viewport — so returning them verbatim answered a different question than the
+ * one the clamps ask, and a pinch-zoomed or keyboard-panned visual viewport put
+ * every surface on the wrong edge.
+ *
+ * What the visual viewport is still the right source for is its EDGES: the
+ * on-screen keyboard shrinks the visible height without changing `innerHeight`
+ * on most mobile engines, and a magnified viewport is narrower than the layout
+ * one. `Math.min` takes that edge and keeps the origin at `(0, 0)`, which is
+ * the conservative side — a surface clamped into the smaller box is visible in
+ * both spaces.
+ *
+ * Values are rounded: fractional viewports would produce sub-pixel fixed
+ * coordinates that shimmer on scroll.
+ *
+ * POSITIVE, not merely finite: a webview that has not laid out yet reports
+ * `{0, 0}`, and `Number.isFinite(0)` is `true`, so the finite check alone
+ * takes it. A 0-wide viewport makes every clamp collapse to the margin
+ * (`clampLeft` → 8, `clampCenter` → margin + width/2, `attachBelowOrFlipAbove`
+ * → the top of the screen) and stops `bubbleFlipFor` flipping at all, so
+ * every floating surface in the module jumps into the corner. The layout
+ * viewport is the right fallback for a viewport that does not exist yet.
+ */
 export function getViewport(): { width: number; height: number } {
 	if (typeof window === 'undefined') return { ...SSR_VIEWPORT_FALLBACK };
-	// visualViewport tracks the keyboard-shrunk / pinch-zoomed viewport on
-	// mobile; fall back to the layout viewport where unavailable (SSR, older
-	// webviews). Values are rounded — fractional viewports would produce
-	// sub-pixel fixed coordinates that shimmer on scroll.
-	//
-	// POSITIVE, not merely finite: a webview that has not laid out yet reports
-	// `{0, 0}`, and `Number.isFinite(0)` is `true`, so the finite check alone
-	// takes it. A 0-wide viewport makes every clamp collapse to the margin
-	// (`clampLeft` → 8, `clampCenter` → margin + width/2, `attachBelowOrFlipAbove`
-	// → the top of the screen) and stops `bubbleFlipFor` flipping at all, so
-	// every floating surface in the module jumps into the corner. The layout
-	// viewport is the right fallback for a viewport that does not exist yet.
+	const layoutWidth = window.innerWidth;
+	const layoutHeight = window.innerHeight;
 	const vv = window.visualViewport;
 	if (vv && isUsableViewportSize(vv.width) && isUsableViewportSize(vv.height)) {
-		return { width: Math.round(vv.width), height: Math.round(vv.height) };
+		return {
+			// A magnified viewport is narrower than the layout one; a zoomed-out
+			// visual viewport is WIDER, and that number is not a coordinate bound
+			// at all — the layout width is.
+			width: Math.round(Math.min(layoutWidth, vv.width)),
+			// The visual viewport's bottom edge is `offsetTop + height`: 0 while
+			// the page is at the top (the keyboard case this exists for) and the
+			// scrolled-down position otherwise. Never above the layout height.
+			height: Math.round(Math.min(layoutHeight, vv.height + (vv.offsetTop || 0)))
+		};
 	}
-	return { width: Math.round(window.innerWidth), height: Math.round(window.innerHeight) };
+	return { width: Math.round(layoutWidth), height: Math.round(layoutHeight) };
 }
 
 /**

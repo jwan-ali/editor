@@ -467,6 +467,21 @@ describe('resolveMenuActionsMemo', () => {
 		expect(resolveMenuActionsMemo('text', false, mine).map((x) => x.id)).toEqual(['bold']);
 	});
 
+	it('warns once when a fresh but identical config keeps arriving (the inline-literal shape)', () => {
+		// The failure is invisible otherwise: the memo misses, the same array is
+		// re-derived per keystroke, and nothing looks wrong. A SINGLE swap must not
+		// warn — two editors with their own configs do that legitimately — so the
+		// warning keys on the pattern repeating.
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			for (let i = 0; i < 4; i++) resolveMenuActionsMemo('text', false, { ...editorMenus });
+			const churn = error.mock.calls.filter((call) => String(call[0]).includes('hoist'));
+			expect(churn, 'one warning, not one per render').toHaveLength(1);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
 	it('keeps EVERY live config cached, so a second editor on its own config still hits', () => {
 		// The outer key is PER CONFIG, so each live config keeps its own answers:
 		// one shared slot meant a page with two editors on different `menus`

@@ -85,14 +85,17 @@ describe('the per-transaction refresh bumps it', () => {
 		expect(refresh).toMatch(/bumpCaretTick\(\)/);
 	});
 
-	it('both editor-reading deriveds in ContextBubble read it', () => {
-		// Two deriveds, one edge. `aria-pressed` on the header toggles is the visible
-		// consequence of forgetting the second.
+	it('every editor-reading derived in ContextBubble reads it', () => {
+		// Three deriveds, one edge: `tableActions` (is the caret in a table),
+		// `headerState` (the header toggles' `aria-pressed`) and `rowStates` (each
+		// row's pressed/disabled answers, which include the header half). The
+		// visible consequence of forgetting one is a control that lies about its
+		// state until the next unrelated render.
 		const src = readFileSync(
 			resolve(import.meta.dirname, '../components/ContextBubble.svelte'),
 			'utf8'
 		);
-		expect(src.match(/void bubble\.caretTick;/g) ?? []).toHaveLength(2);
+		expect(src.match(/void bubble\.caretTick;/g) ?? []).toHaveLength(3);
 		// …and inside the derivation bodies, not at component scope: an eager read
 		// registers no dependency, which is the mistake this shape invites.
 		expect(src).not.toMatch(/^\tvoid bubble\.caretTick;$/m);

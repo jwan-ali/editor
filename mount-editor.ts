@@ -25,9 +25,9 @@ import type { ContextMenuState } from './state/context-menu.svelte';
 import type { ToolbarState } from './state/toolbar.svelte';
 import type { FindState } from './state/find.svelte';
 import { createRafCoalescer } from './state/raf-coalesce';
-import { callHostCallback, fireAndForget, reportDegradation } from './state/defer';
+import { callHostCallback, createTimeout, fireAndForget, reportDegradation } from './state/defer';
 import { clampTableSpans, emptyDoc } from './safe-content';
-import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR } from './constants';
+import { CODE_LANG_MENU_CLASS, EDITOR_OWNER_ATTR, UPDATE_DEBOUNCE_MAX_MS } from './constants';
 import { CONTENTEDITABLE_SELECTOR, isComposing, TEXT_FIELD_SELECTOR } from './roving';
 import { liveEditor } from './panel-focus';
 import {
@@ -105,6 +105,9 @@ type EditorInstanceDeps = {
 	 * while an absent handler still skips the per-transaction markdown
 	 * serialization entirely. */
 	getOnUpdate?: () => ((markdown: string) => void) | undefined;
+	/** Live read of the host's quiet period (see `HostProps.updateDebounceMs`).
+	 * Absent means 0 — the per-frame coalescing that predates the option. */
+	getUpdateDebounceMs?: () => number;
 	getOnContentError?: () => ((message: string) => void) | undefined;
 	onReady?: (fns: EditorFns) => void;
 	showImageStatus: (message: string) => void;
@@ -236,6 +239,19 @@ function schemaValidationMessage(): string {
 
 function currentUpdateHandler(deps: EditorInstanceDeps): ((markdown: string) => void) | undefined {
 	return deps.getOnUpdate?.();
+}
+
+/**
+ * The host's quiet period, clamped to something a timer can honour.
+ *
+ * `0` is the answer for "no debounce" AND for every unusable input (`NaN`,
+ * `Infinity`, a negative), because the fallback has to be the behaviour that
+ * already existed rather than a longer silence nobody asked for.
+ */
+function updateDebounceMs(deps: EditorInstanceDeps): number {
+	const raw = deps.getUpdateDebounceMs?.() ?? 0;
+	if (!Number.isFinite(raw) || raw <= 0) return 0;
+	return Math.min(Math.floor(raw), UPDATE_DEBOUNCE_MAX_MS);
 }
 
 function currentContentErrorHandler(
@@ -411,7 +427,8 @@ const PRESS_ANYWHERE = { scoped: true, requirePressSection: false } as const;
 function buildEditorOptions(
 	deps: EditorInstanceDeps,
 	extensions: EditorOptions['extensions'],
-	updateCoalescer: ReturnType<typeof createRafCoalescer>
+	updateCoalescer: ReturnType<typeof createRafCoalescer>,
+	updateDebounce: ReturnType<typeof createTimeout>
 ): Partial<EditorOptions> {
 	const { initialValue, readonly, containerEl } = deps;
 	const editorAttributes: Record<string, string> = {
@@ -579,14 +596,24 @@ function buildEditorOptions(
 			// document at FRAME time, so a coalesced burst delivers the final
 			// markdown rather than the first. The coalescer is destroyed with
 			// the instance, so a queued frame never calls a host after teardown.
-			updateCoalescer.schedule(() => {
-				// Read live, at frame time: the host may attach or detach the
-				// handler between the transaction and the frame, and the existing
-				// contract is that presence is not snapshotted at mount.
+			//
+			// Read live, when the callback runs: the host may attach or detach
+			// the handler between the transaction and the delivery, and the
+			// contract is that presence is not snapshotted at mount.
+			const deliver = () => {
 				const fn = currentUpdateHandler(deps);
 				if (!fn) return;
 				callHostCallback('onUpdate handler', () => fn(ed.getMarkdown()));
-			});
+			};
+			// A quiet period REPLACES the frame coalescing rather than stacking on
+			// top of it: `set` collapses a burst the same way, over a longer
+			// window, and running both would only add a frame of latency.
+			const debounceMs = updateDebounceMs(deps);
+			if (debounceMs > 0) {
+				updateDebounce.set(deliver, debounceMs);
+				return;
+			}
+			updateCoalescer.schedule(deliver);
 		},
 		/**
 		 * tiptap's STRUCTURED signal that the stored content did not match the
@@ -982,7 +1009,11 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	if (!deps.isAlive()) return null;
 
 	const updateCoalescer = createRafCoalescer();
-	const editorOptions = buildEditorOptions(deps, extensions, updateCoalescer);
+	// The opt-in quiet period's timer, owned by the instance like the coalescer
+	// beside it — teardown below drops a pending delivery, and `createTimeout`
+	// latches so a late transaction cannot re-arm one.
+	const updateDebounce = createTimeout();
+	const editorOptions = buildEditorOptions(deps, extensions, updateCoalescer, updateDebounce);
 	let editor: Editor;
 	try {
 		editor = new Editor(editorOptions);
@@ -1266,6 +1297,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		tornDown = true;
 		refreshCoalescer.destroy();
 		updateCoalescer.destroy();
+		updateDebounce.destroy();
 		taskObserver?.disconnect();
 		taskObserver = null;
 		setSlashUploadHandler(editor, null);

@@ -62,6 +62,21 @@ export function createTimeout(): TimeoutHandle {
 }
 
 /**
+ * Run `fn` once after `ms`, with NO handle — the sanctioned spelling for a
+ * timer nobody can meaningfully cancel.
+ *
+ * `createTimeout` is the wrong shape for that site, and the difference is worth
+ * naming rather than open-coding a `setTimeout`: a handle exists to REPLACE a
+ * pending call, and replacing a pending object-URL revocation would revoke the
+ * wrong URL later or cancel a revocation the browser still needs. What such a
+ * site shares with the rest of the family is only the rule that a timer lives
+ * in this file rather than as a raw global call at the site.
+ */
+export function deferOnce(ms: number, fn: () => void): void {
+	setTimeout(fn, ms);
+}
+
+/**
  * Start a promise nobody is waiting on, and make sure it cannot become an
  * unhandled rejection.
  *

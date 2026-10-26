@@ -140,6 +140,32 @@
 		grid.insertTableFromGrid({ rows, cols });
 	}
 
+	/**
+	 * The TYPED alternative the grid does not give: two fields and a button.
+	 *
+	 * The grid is a pointer/arrow affordance — every cell is a real button, so
+	 * choosing 9×3 from the keyboard is up to six arrow presses with the full
+	 * "Insert 4 by 3 table" sentence spoken at each stop. These fields make the
+	 * same choice two tabs and a number. Both paths end at
+	 * `insertTableFromGrid`'s cursor argument, so the clamp, the command, the
+	 * close and the preview reset stay ONE path rather than a second insert.
+	 */
+	let typedRows = $state<number | undefined>(3);
+	let typedCols = $state<number | undefined>(3);
+
+	function clampSize(value: number | undefined): number {
+		// `Number(undefined)` is NaN; `clampCell` is the store's grid-specific
+		// clamp (it answers `1` for non-finite) and reusing it would read as a
+		// cursor rule. A field's empty value is a size of 1, not an error.
+		const size = Math.trunc(Number(value));
+		if (!Number.isFinite(size)) return 1;
+		return Math.min(TABLE_GRID_SIZE, Math.max(1, size));
+	}
+
+	function insertTyped() {
+		grid.insertTableFromGrid({ rows: clampSize(typedRows), cols: clampSize(typedCols) });
+	}
+
 	// Autofocus 1×1 on a KEYBOARD open so keyboard users can arrow immediately
 	// (roving tabindex takes it from there) — the shared conditional contract
 	// via focusPanelOnOpen: a mouse open keeps focus on the trigger. Stated as
@@ -222,6 +248,42 @@
 			Choose table size
 		{/if}
 	</div>
+	<!-- A FORM, so Enter in either field submits on its own. The wrapper's
+	     `onkeydown` defers to fields (`tableGridKeys`), which is what keeps an
+	     arrow inside a number input moving the caret instead of the grid cursor. -->
+	<form
+		class="ed-tsize"
+		aria-label="Insert a table by size"
+		onsubmit={(e) => {
+			e.preventDefault();
+			insertTyped();
+		}}
+	>
+		<label class="ed-tsize-field">
+			Rows
+			<input
+				class="ed-tsize-input"
+				type="number"
+				inputmode="numeric"
+				min="1"
+				max={TABLE_GRID_SIZE}
+				bind:value={typedRows}
+			/>
+		</label>
+		<span aria-hidden="true">×</span>
+		<label class="ed-tsize-field">
+			Columns
+			<input
+				class="ed-tsize-input"
+				type="number"
+				inputmode="numeric"
+				min="1"
+				max={TABLE_GRID_SIZE}
+				bind:value={typedCols}
+			/>
+		</label>
+		<button class="ed-btn ed-btn--xs" type="submit">Insert</button>
+	</form>
 	<!-- The pointer-only announcement, sibling of the label strip and always
 	     mounted. `aria-live="polite"` + `aria-atomic` because the whole string is
 	     the fact — a reader that announced only the changed word would say "4 by

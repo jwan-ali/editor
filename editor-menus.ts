@@ -2,6 +2,7 @@ import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import { mergeOrSplit, TABLE_BAND } from './table-handles';
 import { isSafeHref, openInNewTab } from './link-url';
+import { reportDegradation } from './state/defer';
 import { copyText } from './clipboard';
 import { PALETTE_IDS, PALETTE_LABELS, type PaletteId } from './constants';
 import { deleteImageAtElement, editorMount, focusedChain, selectElement } from './menu-dom';
@@ -558,6 +559,11 @@ export function resolveMenuActionsMemo(
 	menus: EditorMenusConfig = editorMenus
 ): readonly ContextMenuAction[] {
 	let byTarget = memoByMenus.get(menus);
+	// A NEW identity, which is either a legitimate swap (a feature flag, a
+	// different surface) or the inline-literal mistake `HostProps.menus`
+	// documents. Only the second keeps happening, and it is what the warning
+	// below looks for.
+	const newIdentity = !byTarget;
 	if (!byTarget) {
 		byTarget = new Map();
 		memoByMenus.set(menus, byTarget);
@@ -587,8 +593,54 @@ export function resolveMenuActionsMemo(
 		sourceIds: sourceIds ? [...sourceIds] : null,
 		actions
 	});
+	noteMenusIdentity(key, actions, newIdentity);
 	return actions;
 }
+
+/** What the identity-churn warning compares against — NOT a cache. */
+let lastResolution: { key: string; ids: string } | null = null;
+/** Consecutive new identities that resolved to the SAME answers. See below. */
+let churnRepeats = 0;
+/** DEV-only, once per page: a host that fixes its literal does not need the
+ * warning again, and one that does not need it repeated every keystroke. */
+let warnedMenusChurn = false;
+
+/**
+ * Warn, in DEV, after the SAME answer has arrived under NEW object identities
+ * several times in a row.
+ *
+ * That is the fingerprint of an inline literal in a host template — the mistake
+ * `HostProps.menus` documents at length, and one whose failure is invisible: the
+ * memo misses on every call (allocating a fresh WeakMap entry each render too),
+ * so the bubble re-derives an identical array per caret tick while everything
+ * still LOOKS correct.
+ *
+ * A REPEAT COUNT, not a single miss. One new object that resolves to the same
+ * actions is ordinary — a host swapping a copy in behind a feature flag, two
+ * editors with their own configs, or a test exercising the memo — and warning on
+ * that would fire on correct code. A render loop produces the pattern several
+ * times a second, which is what the threshold keys on.
+ */
+function noteMenusIdentity(
+	key: string,
+	actions: readonly ContextMenuAction[],
+	newIdentity: boolean
+): void {
+	const ids = actions.map((action) => action.id).join('|');
+	const repeated = newIdentity && lastResolution?.key === key && lastResolution.ids === ids;
+	churnRepeats = repeated ? churnRepeats + 1 : 0;
+	if (churnRepeats >= MENUS_CHURN_WARN_AFTER && !warnedMenusChurn) {
+		warnedMenusChurn = true;
+		reportDegradation(
+			'the `menus` prop keeps arriving as a NEW object that resolves to the same actions — hoist it out of the template; the action memo is keyed on its identity.'
+		);
+	}
+	lastResolution = { key, ids };
+}
+
+/** Consecutive repeats before the DEV warning above. Three is enough to tell a
+ * render loop from a one-off swap, and small enough to catch it on first use. */
+const MENUS_CHURN_WARN_AFTER = 3;
 
 /** Element-wise equality over two id lists, with `null` meaning "no list
  * configured". Short-circuits on identity first, which is the only case the

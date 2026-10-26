@@ -68,6 +68,23 @@ export type HostProps = {
 	 * restores (those apply with `emitUpdate: false` by design — see
 	 * `EditorFns.setJSON`), so the dirty flag only tracks user edits. */
 	onUpdate?: (markdown: string) => void;
+	/**
+	 * Quiet period before `onUpdate` runs, in milliseconds. `0` (default) keeps
+	 * the per-frame coalescing the editor already does: at most one full-document
+	 * markdown pass per animation frame, which for ordinary typing is one per
+	 * keystroke.
+	 *
+	 * Set it when the handler is expensive (a network autosave) or the document is
+	 * large: a burst then costs ONE serialization of the final state instead of
+	 * one per frame. Read live per transaction, like `onUpdate` itself, and
+	 * clamped to `0 … UPDATE_DEBOUNCE_MAX_MS`. Non-finite and negative values are
+	 * treated as `0`.
+	 *
+	 * A pending debounce is DROPPED on teardown, exactly as a pending frame is
+	 * today — the document itself is never at risk (read it from `getJSON()`),
+	 * only the callback the host would have received.
+	 */
+	onUpdateDebounceMs?: number;
 	onFindOpen?: (open: boolean) => void;
 	/** Invalid stored JSON (initialValue or setJSON): the editor renders an
 	 * empty document and hands the message here; omit to fall back to a

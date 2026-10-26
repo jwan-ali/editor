@@ -832,10 +832,17 @@ describe('the bubble action row is one loop over one list', () => {
 		expect(row, 'and it iterates rowActions').toMatch(/\{#each\s+rowActions\b/);
 	});
 
-	it('the ladder appears once, with the palette branch and the copy hoist', () => {
+	it('the ladder appears once, with both branches fed from one row state', () => {
 		const row = actionRowSource();
 		expect(row.match(/\{#if pal\}/g) ?? [], 'one palette branch').toHaveLength(1);
-		expect(row.match(/\{@const justCopied/g) ?? [], 'one copy hoist').toHaveLength(1);
+		// ONE lookup per row, read by BOTH branches. The copy flag used to be a
+		// `{@const justCopied}` here, which asked `copiedFor` (and the editor
+		// selection behind it) a second time for an answer the row-state map
+		// already carries.
+		expect(row.match(/\{@const st = rowStates\[/g) ?? [], 'one row-state lookup').toHaveLength(1);
+		expect(row, 'the palette branch reads that lookup').toMatch(
+			/paletteTrigger\([^)]*st\?\.disabled/
+		);
 		// A second loop carrying NEITHER is the whole finding.
 		expect(row, 'no bare {#each tableActions}').not.toMatch(/\{#each\s+tableActions\b/);
 	});

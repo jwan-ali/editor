@@ -202,12 +202,28 @@ export function createTableGridState(
 		closeMenu();
 	}
 
+	/**
+	 * The elements whose keystrokes belong to the field, not to the panel —
+	 * `TableGrid`'s typed size form is the only one today. `tagName` is uppercase
+	 * for HTML elements, which is what the test matches.
+	 */
+	const INPUT_TAG = /^(INPUT|TEXTAREA|SELECT)$/;
+
 	function tableGridKeys(e: KeyboardEvent) {
 		if (!latch.guard()) return;
 		// `getOpenTriggerEl` is SCOPED to this panel (see its parameter note), so a
 		// keydown landing after the slot changed hands gets `null` and
 		// `handleEscape`'s unconditional `trigger?.focus()` focuses nothing.
 		if (handleEscape(e, closeMenu, getOpenTriggerEl())) return;
+		// A FIELD in the panel owns every other key: the arrows move the caret
+		// inside the size inputs, Enter submits their form, and Tab leaves them.
+		// The navigation below is for the grid's BUTTONS, and stealing a key from a
+		// number input makes the typed path unusable.
+		//
+		// The TAG, not `closest('input, …')`: a keydown lands on the FOCUSED
+		// element, which is the field itself, so an ancestor walk would only add a
+		// selector to keep in step with the markup.
+		if (INPUT_TAG.test((e.target as HTMLElement | null)?.tagName ?? '')) return;
 		if (e.key === 'Tab') {
 			closeMenu();
 			return;

@@ -151,6 +151,34 @@ describe('table-grid state', () => {
 		expect(s.tableHover).toEqual({ rows: 10, cols: 10 });
 	});
 
+	it('defers to a FIELD in the panel, so the typed size form is usable', () => {
+		// `isNavKey` would otherwise steal ArrowUp/Down from a number input —
+		// moving the grid cursor instead of the field's value — and Enter would
+		// insert a table instead of submitting the form.
+		const close = vi.fn();
+		const insertTable = vi.fn(() => ({ run: vi.fn() }));
+		const editor = {
+			chain: () => ({ focus: () => ({ insertTable }) })
+		} as unknown as import('@tiptap/core').Editor;
+		const s = createTableGridState(
+			() => editor,
+			close,
+			() => null
+		);
+		s.tableHover = { rows: 2, cols: 2 };
+		for (const key of ['ArrowDown', 'Enter', 'Tab']) {
+			const input = document.createElement('input');
+			const e = new KeyboardEvent('keydown', { key, cancelable: true });
+			Object.defineProperty(e, 'target', { value: input });
+			s.tableGridKeys(e);
+			expect(e.defaultPrevented, key).toBe(false);
+			expect(insertTable, key).not.toHaveBeenCalled();
+			// The grid cursor and the panel both stay where they were.
+			expect(s.tableHover, key).toEqual({ rows: 2, cols: 2 });
+			expect(close, key).not.toHaveBeenCalled();
+		}
+	});
+
 	it('arrow keys from a target without cell data leave hover untouched', () => {
 		const s = createTableGridState(
 			() => null,

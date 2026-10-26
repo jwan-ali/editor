@@ -790,6 +790,51 @@ describe('wireEditorInstance', () => {
 		expect(onUpdate).not.toHaveBeenCalled();
 	});
 
+	it('honours an opt-in quiet period, and drops a pending one on teardown', async () => {
+		// Real timers for the mount (the wiring path awaits a dynamic import and
+		// an rAF), fake ones for the quiet period this case is about.
+		const onUpdate = vi.fn();
+		let debounceMs = 200;
+		const deps = makeDeps({
+			getOnUpdate: () => onUpdate,
+			getUpdateDebounceMs: () => debounceMs
+		});
+		const inst = await trackedWireEditorInstance(deps);
+		const opts = editorStub.opts as { onUpdate: (p: { editor: TiptapEditor }) => void };
+		// Configured 0 (and the default) keeps the per-frame path — asserted
+		// first, on REAL timers, because jsdom's rAF is a `setTimeout` and would
+		// need advancing under the fake clock below.
+		debounceMs = 0;
+		const getMarkdown = vi.spyOn(editorStub, 'getMarkdown');
+		opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+		expect(getMarkdown).not.toHaveBeenCalled();
+		await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+		expect(getMarkdown).toHaveBeenCalledTimes(1);
+		debounceMs = 200;
+		vi.useFakeTimers();
+		try {
+			onUpdate.mockClear();
+			opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+			opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+			// The frame is NOT the delivery point any more: `set` replaces, so the
+			// burst collapses into one delayed call.
+			await vi.advanceTimersByTimeAsync(199);
+			expect(onUpdate).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(onUpdate).toHaveBeenCalledTimes(1);
+			expect(onUpdate).toHaveBeenCalledWith('# hello');
+			// A pending quiet period is dropped on teardown, exactly as a queued
+			// frame is.
+			onUpdate.mockClear();
+			opts.onUpdate({ editor: editorStub as unknown as TiptapEditor });
+			inst!.teardown();
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(onUpdate).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('readonly disables task checkboxes (no toggle-then-revert flash); edit mode leaves them alone', async () => {
 		const box = (container: HTMLElement) => {
 			container.innerHTML =

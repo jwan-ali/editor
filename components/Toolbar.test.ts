@@ -12,7 +12,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import Toolbar from './Toolbar.svelte';
 import { createPanelState } from '../state/panel.svelte';
-import { createToolbarState, markPlatformReady, resetPlatformMemo } from '../state/toolbar.svelte';
+import { createToolbarState, markPlatformKnown, resetPlatformMemo } from '../state/toolbar.svelte';
 
 type Deps = Record<string, unknown>;
 
@@ -117,7 +117,7 @@ describe('the toolbar consumes only the axis it declares', () => {
 
 describe('Toolbar shortcut pairing', () => {
 	it('derives every announced shortcut from the same row as its visible label', () => {
-		markPlatformReady();
+		markPlatformKnown();
 		const instance = mountToolbar(makeDeps());
 		const rows = readRows();
 		const shortcutted = rows.filter((r) => r.aria !== null);
@@ -131,7 +131,7 @@ describe('Toolbar shortcut pairing', () => {
 	});
 
 	it('pins the keymap every control advertises', () => {
-		markPlatformReady();
+		markPlatformKnown();
 		const instance = mountToolbar(makeDeps());
 		// Display labels are platform-formatted, so pin the *aria* spelling —
 		// which is platform-independent for the modifiers and lowercase for keys.
@@ -166,7 +166,7 @@ describe('Toolbar shortcut pairing', () => {
 		// The pairing above only checks the two halves of a shortcut AGREE. This is
 		// the other direction: a binding wired in `mount-editor`'s keydown that no
 		// toolbar row advertises.
-		markPlatformReady();
+		markPlatformKnown();
 		const instance = mountToolbar(makeDeps());
 		const advertised = new Set(
 			readRows()
@@ -204,9 +204,10 @@ describe('Toolbar shortcut pairing', () => {
 	});
 
 	it('keeps the label/aria pair consistent before the platform is known', () => {
-		// `markPlatformReady` is what Editor.svelte's onMount calls. Before it
-		// runs, labels are platform-neutral so SSR/first paint cannot mismatch
-		// on hydration — and the two halves must still agree.
+		// Editor.svelte's onMount marks the platform ready (through the store's
+		// `markPlatformReady`). Before that, labels are platform-neutral so
+		// SSR/first paint cannot mismatch on hydration — and the two halves must
+		// still agree.
 		resetPlatformMemo();
 		const instance = mountToolbar(makeDeps());
 		for (const row of readRows()) {

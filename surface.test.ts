@@ -448,7 +448,7 @@ const ALSO_PINNED = [
 	'normalizeUrl',
 	'openInNewTab',
 	'isPlatformReady',
-	'markPlatformReady',
+	'markPlatformKnown',
 	'isPromiseResult',
 	'sameContextTarget',
 	'resetGrammarMemo',

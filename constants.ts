@@ -21,6 +21,17 @@ export const DEFAULT_WEBLARS_UPLOAD_URL = '/api/kb/images';
 /** User-facing message for an editor mounted without uploadUrl/uploadImage.
  * Shared by the component wrapper, the direct uploader and the slash palette
  * so the three paths cannot drift. */
+/**
+ * Ceiling for `HostProps.updateDebounceMs`.
+ *
+ * A quiet period protects the host's handler from a burst; it is not a place to
+ * park "autosave every 30 seconds". Capping it keeps a unit typo
+ * (`updateDebounceMs={1000 * 60}` meant as 600 s, or `60` meant as 60 s) from
+ * leaving the host's dirty flag unset for a period nobody reviewed — and the
+ * document is never at risk, only the callback.
+ */
+export const UPDATE_DEBOUNCE_MAX_MS = 5000;
+
 export const UPLOAD_NOT_CONFIGURED_MESSAGE =
 	'Image upload not configured — provide uploadUrl or uploadImage.';
 

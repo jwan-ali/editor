@@ -36,14 +36,14 @@ let isMacMemo: boolean | null = null;
  *
  * A module-scope `$state` in a library that hosts N editors is a cross-instance
  * write: mounting editor B would invalidate editor A's toolbar, so "ready" would
- * be a property of the PAGE rather than of an instance. `markPlatformReady` is
+ * be a property of the PAGE rather than of an instance. `markPlatformKnown` is
  * on the `internals` rewire seam, so a host calling it would flip the labels of
  * every editor on the page mid-hydration — the exact mismatch this flag exists
  * to prevent.
  *
  * The REACTIVE edge is per-instance: `createToolbarState` owns a `$state` of the
- * same name and `markPlatformReady` sets both in one function, so they cannot
- * drift. The value below is what the module-level `kbShortcut` / `ariaShortcut`
+ * same name, and its `markPlatformReady` calls this function while setting that
+ * edge — one call site, so the two views cannot drift. The value below is what the module-level `kbShortcut` / `ariaShortcut`
  * defaults read — the non-reactive view of a browser-wide fact, which is what it
  * is. `MenuPanel` is the only caller that does not thread an instance formatter,
  * and it is sound: a dropdown panel cannot be OPEN before the editor mounts,
@@ -62,16 +62,16 @@ export function isPlatformReady(): boolean {
  * edge in one call; this alone leaves the instance flag false, so that toolbar
  * keeps rendering the neutral label.
  *
+ * NAMED FOR WHAT IT SETS, not for the store's verb, and that is the whole point:
+ * this function and `ToolbarState#markPlatformReady` used to share a name while
+ * differing in what they marked, so a reader (and a host importing the wrong
+ * one) had two ways to spell "the platform is ready" and only one of them was
+ * complete.
+ *
  * Calling it early is a host contract violation and defeats the hydration gate
  * this flag exists for — but the worst case is wrong labels rather than a
  * page-wide render invalidation. */
-export function markPlatformReady(): void {
-	markPlatformKnown();
-}
-
-/** The shared write behind both flag-setting paths. One function so the memoized
- * sniff and the "is the platform knowable yet" flag can never disagree. */
-function markPlatformKnown(): void {
+export function markPlatformKnown(): void {
 	isMacMemo = null;
 	platformKnown = true;
 }
@@ -419,7 +419,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 	// The PER-INSTANCE half of the platform gate. The reactive edge that decides
 	// when `Toolbar.svelte` may show `⌘` instead of `Ctrl+` belongs to one editor,
 	// so it is one editor's `$state`: a module-scope flag would make mounting a
-	// second editor invalidate the first one's toolbar, and `markPlatformReady` —
+	// second editor invalidate the first one's toolbar, and `markPlatformKnown` —
 	// which is on the `internals` seam — would flip every editor on the page.
 	//
 	// Set in ONE function together with the module-level browser-wide flag, so the

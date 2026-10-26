@@ -489,7 +489,7 @@
 	 *
 	 * Band-scoped, not caret-scoped: these read the table's DOM rather than the
 	 * caret's marks. It is a `$derived` rather than a per-render probe because
-	 * `bubblePressed` runs once per action per render — the walk behind it
+	 * `rowStates` reads it once per action per render — the walk behind it
 	 * (`caretHeaderPressedState`) copies the row list and addresses every cell,
 	 * and repeating it per action is the same cost `TableHandles` already removed
 	 * from its own bubble by hoisting one derived.
@@ -508,14 +508,16 @@
 		return ed ? caretHeaderPressedState(ed) : null;
 	});
 
-	// The three per-action PREDICATES, in `bubble-actions.ts`.
+	// The per-action PREDICATES, in `bubble-actions.ts`.
 	//
 	// They live there so they can be exercised without mounting this component:
-	// `pressed`, `disabled` and `anchorExtra` answer questions about the editor
-	// and the anchor, so every case needs a bubble opened on a real anchor plus a
-	// stub editor that answered whatever the case was about — and the three
+	// `pressed`, `disabled`, `state` and `anchorExtra` answer questions about the
+	// editor and the anchor, so every case needs a bubble opened on a real anchor
+	// plus a stub editor that answered whatever the case was about — and the
 	// answers are independent, so one mount carried one assertion.
-	// `bubble-actions.test.ts` reaches all three directly.
+	// `bubble-actions.test.ts` reaches them directly. `pressed` is not read here:
+	// `state` is the row's entry point, and reading both would be the second call
+	// per row this exists to remove.
 	//
 	// WHAT STAYED, and why: `headerState` below and `liveTargetUrl` are
 	// `$derived`s over state this component owns, and a `$derived` that reads
@@ -523,9 +525,9 @@
 	// — read at call time, which is what keeps the module off the staleness
 	// `table-handle-actions.svelte.ts` records as a scar.
 	const {
-		pressed: bubblePressed,
 		disabled: isActionDisabled,
 		disabledReason: actionDisabledReason,
+		state: actionState,
 		anchorExtra
 	} = createBubbleActionPredicates({
 		getEditor: activeEditor,
@@ -569,6 +571,39 @@
 		() => bubble.contextMenuEl,
 		(v: boolean) => (bubble.bubbleFocused = v)
 	);
+
+	/** One row's answers — see `rowStates`. */
+	type RowState = {
+		pressed: boolean | undefined;
+		disabled: boolean;
+		reason: string | null;
+		copied: boolean;
+	};
+	/**
+	 * The action row's per-action answers, computed ONCE per render.
+	 *
+	 * The row, the shared button snippet and the tip each asked their own
+	 * question, and `disabledReason` re-asked `disabled` — so a six-row bubble
+	 * parsed the target's href (`isSafeHref`) up to eighteen times per caret
+	 * tick while open. `state` is one pass per action (`bubble-actions.ts`).
+	 *
+	 * `caretTick` is read as the invalidation EDGE: `pressed` and the merge/split
+	 * answer are editor reads no Svelte signal tracks (see
+	 * `state/caret-tick.svelte.ts`). The copy flash needs no `void` — the store
+	 * holds it in `$state.raw`, so a flash invalidates this derived itself.
+	 */
+	const rowStates = $derived.by(() => {
+		void bubble.caretTick;
+		// A plain record rather than a `Map`: the value is BUILT here and only read
+		// by the template, so a reactive map would add a proxy to every lookup for
+		// a collection whose lifetime is one render.
+		const rows: Record<string, RowState> = {};
+		for (const entry of rowActions) {
+			const id = entry.action.id;
+			rows[id] = { ...actionState(id), copied: isCopyAction(id) && copiedFor(id) };
+		}
+		return rows;
+	});
 
 	// Inline copy confirmation: the registry keeps the bubble open for
 	// copy/copyText so this can flash without a toast system. Single object
@@ -841,26 +876,29 @@
 
 {#snippet bubbleButton(
 	action: Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>,
-	pressed: boolean | undefined,
-	actionType?: 'text' | 'link' | 'image' | 'table',
-	copied = false
+	state: RowState | undefined,
+	actionType?: 'text' | 'link' | 'image' | 'table'
 )}
-	<!-- Shared wrapper (see TipWrap) so disabled actions stay keyboard-reachable.
+	<!-- Shared wrapper (see `TipWrap`) so disabled actions stay keyboard-reachable.
 	     `pressed` is mirrored so a disabled toggle's state survives the inner
 	     button leaving the tab order. The wrapper is this surface's, not shared:
 	     `TableHandles` deliberately omits it (it never disables), so only the
-	     button chrome is the common part — see `BubbleButton`. -->
-	{@const disabled = isActionDisabled(action.id)}
+	     button chrome is the common part — see `BubbleButton`.
+
+	     The three answers come in as ONE value from `rowStates`; asking the
+	     predicates here again is what made this snippet the row's third call. -->
+	{@const disabled = state?.disabled ?? false}
+	{@const pressed = state?.pressed}
+	{@const copied = state?.copied ?? false}
 	<!-- **The reason rides in the TIP, never in the NAME.** The accessible name
 	     stays the action's own label (WCAG 2.5.3, Label in Name: a name of
 	     "Open — unsafe link" breaks voice control and leaves AT announcing a
 	     label with no visible counterpart), and the reason is the tip beside it
 	     — which is where it reaches a screen reader as a description.
-	     `disabledReason` is the shared predicate, so this row and the link
-	     preview card a few pixels away say the SAME thing about the same
+	     `disabledReason` is the same predicate the link card uses, so this row
+	     and the card a few pixels away say the SAME thing about the same
 	     disabled control. -->
-	{@const reason = actionDisabledReason(action.id)}
-	{@const tip = reason ?? action.label}
+	{@const tip = state?.reason ?? action.label}
 	<TipWrap {tip} {disabled} label={action.label} {pressed}>
 		<BubbleButton
 			{action}
@@ -922,37 +960,24 @@
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
 			{@const pal = entry.action.palette ? ctxPalette[entry.action.palette] : undefined}
-			<!-- ONE predicate for BOTH shapes of row: `isActionDisabled` called with
-			     `entry.action.id`, exactly as `bubbleButton` calls it for its own
-			     branch. The palette branch used to render a bare `PanelTrigger` with
-			     no guard, so this row's state had two implementations and the one
-			     that ran was the one nobody looked at. Reachable as soon as a host
-			     registers an id that declares a `palette` AND the predicate refuses
-			     it — an href-gated id is the built-in shape — with `menus` being a
-			     host prop. -->
-			{@const palDisabled = isActionDisabled(entry.action.id)}
-			{#if pal}
-				{@render paletteTrigger(pal.id, entry.action.label, pal.icon, palDisabled)}
-			{:else}
-				<!-- `copied` hoisted: it re-reads the editor selection and
-				     builds a string, and a loop body asking for it
-				     twice per action is what this hoist avoids. Named `justCopied` so it does not
-				     shadow the component-level `copied` flash state.
+			<!-- ONE state value for BOTH shapes of row, from `rowStates`. The palette
+			     branch used to render a bare `PanelTrigger` with no guard, so this
+			     row's state had two implementations and the one that ran was the one
+			     nobody looked at. Reachable as soon as a host registers an id that
+			     declares a `palette` AND the predicate refuses it — an href-gated id
+			     is the built-in shape — with `menus` being a host prop.
 
-				     The name passed as `tip` (which IS this button's
-				     `aria-label`) stays stable across the copy flash: the
-				     confirmation is announced by the editor-owned polite live
-				     region in `runBubbleAction`, so a "— copied" suffix here
-				     announced twice over — the focused button's own name,
-				     then the region. `justCopied` drives the Check icon and
-				     the label styling only. -->
-				{@const justCopied = isCopyAction(entry.action.id) && copiedFor(entry.action.id)}
-				{@render bubbleButton(
-					entry.action,
-					bubblePressed(entry.action.id),
-					entry.actionType,
-					justCopied
-				)}
+			     The name passed as `tip` (which IS this button's `aria-label`) stays
+			     stable across the copy flash: the confirmation is announced by the
+			     editor-owned polite live region in `runBubbleAction`, so a "— copied"
+			     suffix here would announce twice — the focused button's own name,
+			     then the region. `copied` drives the Check icon and the label styling
+			     only. -->
+			{@const st = rowStates[entry.action.id]}
+			{#if pal}
+				{@render paletteTrigger(pal.id, entry.action.label, pal.icon, st?.disabled ?? false)}
+			{:else}
+				{@render bubbleButton(entry.action, st, entry.actionType)}
 			{/if}
 		{/each}
 	</div>
@@ -972,10 +997,13 @@
 	     the DOM node stayed, and the live widget could have described itself as a
 	     toolbar while behaving as a dialog.
 
-	     The remount costs no focus: entering a form surface autofocuses its first
-	     field (`FormShell`), and leaving one returns to a bubble that had no focus
-	     to lose. `bubble.contextMenuEl` is re-bound by `bind:this`, and
-	     `closeBubble`'s reclaim reads it at the moment it runs. -->
+	     The remount costs no focus: each form surface focuses its first field from
+	     its own STORE, after the `tick()` that follows the open — the link form in
+	     `state/link-form.svelte.ts` (the URL, or the text field when it is empty),
+	     the image form in `state/context-menu.svelte.ts` — and leaving one returns
+	     to a bubble that had no focus to lose. Not `FormShell`, which renders the
+	     fields and owns no focus decision. `bubble.contextMenuEl` is re-bound by
+	     `bind:this`, and `closeBubble`'s reclaim reads it at the moment it runs. -->
 	{#key isFormSurface}
 		<BubbleShell
 			bind:element={bubble.contextMenuEl}
