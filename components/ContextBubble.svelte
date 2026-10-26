@@ -21,7 +21,7 @@
 	import { makeEditorSeam } from '../panel-focus';
 	import { observeSize } from '../menu-dom';
 	import { createCopyFlash } from '../state/copy-flash.svelte';
-	import { BUBBLE_GAP_PX, VIEWPORT_MARGIN_PX, clampCenter } from '../placement';
+	import { BUBBLE_GAP_PX, clampBubbleY, clampCenter } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
 	import ImageForm from './ImageForm.svelte';
 	import BubbleLinkForm from './BubbleLinkForm.svelte';
@@ -433,27 +433,16 @@
 		return clampCenter(menu.x, bubbleW, viewport.width);
 	});
 	// Y-clamp for tall surfaces (link card + edit form): the flip decides
-	// above/below, but a tall bubble near the edge would still overflow.
-	// Above occupies [top-H, top], below occupies [top, top+H] — clamp the
-	// edge so the whole pill stays inside the viewport margin. Unmeasured
-	// (first frame, jsdom) falls back to the raw anchor.
+	// above/below, but a tall bubble near the edge would still overflow. The
+	// math is `clampBubbleY`'s (placement.ts, where the X half already lives and
+	// every sibling clamp is tested); what stays here is the one per-surface
+	// question — an unmeasured pill falls back to the raw anchor rather than to
+	// a clamp computed against height 0.
 	const clampedY = $derived.by(() => {
 		const menu = bubble.contextMenu;
 		if (!menu) return 0;
-		const raw = menu.y + (menu.below ? BUBBLE_GAP_PX : -BUBBLE_GAP_PX);
-		if (bubbleH <= 0) return raw;
-		const available = Math.max(0, viewport.height - VIEWPORT_MARGIN_PX * 2);
-		const height = Math.min(bubbleH, available);
-		if (menu.below) {
-			return Math.min(
-				Math.max(raw, VIEWPORT_MARGIN_PX),
-				Math.max(VIEWPORT_MARGIN_PX, viewport.height - height - VIEWPORT_MARGIN_PX)
-			);
-		}
-		return Math.min(
-			Math.max(raw, VIEWPORT_MARGIN_PX + height),
-			viewport.height - VIEWPORT_MARGIN_PX
-		);
+		if (bubbleH <= 0) return menu.y + (menu.below ? BUBBLE_GAP_PX : -BUBBLE_GAP_PX);
+		return clampBubbleY(menu.y, menu.below, bubbleH, viewport.height, BUBBLE_GAP_PX);
 	});
 
 	// LinkForm's Escape/Cancel/Apply routes here instead of panel.closeMenu,

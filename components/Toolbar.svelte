@@ -41,7 +41,7 @@
 	// `aria-orientation` below are visibly the same decision rather than two that
 	// happen to agree today.
 	const TOOLBAR_ARROWS = 'horizontal' as const;
-	import { UPLOADING_IMAGE_MESSAGE } from '../constants';
+	import { PALETTE_LABELS, UPLOADING_IMAGE_MESSAGE } from '../constants';
 	import IconToggle from './IconToggle.svelte';
 	import PanelTrigger from './PanelTrigger.svelte';
 
@@ -350,6 +350,13 @@
 	 */
 	haspopup?: 'dialog' | 'menu';
 })}
+	<!-- The "(active)" convention, ONCE. Three triggers appended it by hand
+	     (`Text color (active)`, `Highlight (active)`, `Link (active)`) while the
+	     two MenuPanel triggers instead name their CURRENT value (`Align text:
+	     center`) — so a fourth toggling trigger could miss it, and a translated
+	     label would have had to reproduce the suffix. A caller that needs the
+	     value-name form still passes `accessibleLabel` explicitly. -->
+	{@const ariaLabel = accessibleLabel ?? (active ? `${label} (active)` : label)}
 	<!-- `PanelTrigger` owns the `triggerAction` / `aria-expanded` / `toggleMenu`
 	     quadruple and the `haspopup` promise; this snippet supplies the name, the
 	     class, the shortcut pair and the glyph. -->
@@ -365,7 +372,7 @@
 		menuId={name}
 		{label}
 		{haspopup}
-		{accessibleLabel}
+		accessibleLabel={ariaLabel}
 		{active}
 		class="ed-trig {extraClass}"
 		keyshortcuts={shortcutAria(shortcut) ?? undefined}
@@ -479,25 +486,22 @@
 	})}
 	{@render toolDropdown({
 		name: 'color',
-		label: 'Text color',
+		label: PALETTE_LABELS.color,
 		active: toolbar.tb.color !== null,
-		children: textColorChildren,
-		accessibleLabel: toolbar.tb.color ? 'Text color (active)' : 'Text color'
+		children: textColorChildren
 	})}
 	{@render toolDropdown({
 		name: 'highlight',
-		label: 'Highlight',
+		label: PALETTE_LABELS.highlight,
 		active: toolbar.tb.highlight !== null,
-		children: highlightChildren,
-		accessibleLabel: toolbar.tb.highlight ? 'Highlight (active)' : 'Highlight'
+		children: highlightChildren
 	})}
 	{@render toolDropdown({
 		name: 'link',
 		label: 'Link',
 		active: toolbar.tb.link,
 		children: linkChildren,
-		shortcut: 'LINK',
-		accessibleLabel: toolbar.tb.link ? 'Link (active)' : 'Link'
+		shortcut: 'LINK'
 	})}
 	<span aria-hidden="true" class="ed-sep"></span>
 	{@render toolButton({

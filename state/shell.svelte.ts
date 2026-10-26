@@ -21,7 +21,7 @@
 import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
 import { createEditorActions } from '../actions';
-import { TEXT_COLORS, HIGHLIGHT_COLORS } from '../constants';
+import { TEXT_COLORS, HIGHLIGHT_COLORS, PALETTE_LABELS } from '../constants';
 import { createPanelState, isCtxPaletteMenu, type PaletteId, type MenuId } from './panel.svelte';
 // Re-exported for `PanelSwitch.svelte`, which types the `palettes` record it is
 // handed. The id is declared in `panel.svelte.ts` (which owns the `MenuId`
@@ -149,7 +149,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// template must read `toolbar.tb.*` on every evaluation or the active
 	// swatch stops tracking the caret's color.
 	const TEXT_PALETTE: PaletteConfig = {
-		label: 'Text color',
+		label: PALETTE_LABELS.color,
 		colors: TEXT_COLORS,
 		current: () => toolbar.tb.color,
 		pick: (hex) => {
@@ -158,7 +158,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		}
 	};
 	const HIGHLIGHT_PALETTE: PaletteConfig = {
-		label: 'Highlight',
+		label: PALETTE_LABELS.highlight,
 		colors: HIGHLIGHT_COLORS,
 		current: () => toolbar.tb.highlight,
 		pick: (hex) => {
@@ -174,7 +174,10 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	};
 
 	function destroy() {
-		bubble.close();
+		// No `bubble.close()` first: `close()` is exactly `setMenu(null)`, which is
+		// the last act of `bubble.destroy()` below — the same argument as the
+		// missing `panel.closeMenu()`, and the reason the funnel stays the only
+		// writer.
 		// Reset the slot + hover so a remounted host never inherits a stale open
 		// panel or preview. `panel.destroy()` then drops the trigger map and both
 		// hook registries, so the fan-out below is the only teardown path.

@@ -3,7 +3,7 @@ import type { Editor } from '@tiptap/core';
 import { mergeOrSplit, TABLE_BAND } from './table-handles';
 import { isSafeHref, openInNewTab } from './link-url';
 import { copyText } from './clipboard';
-import { PALETTE_IDS, type PaletteId } from './constants';
+import { PALETTE_IDS, PALETTE_LABELS, type PaletteId } from './constants';
 import { deleteImageAtElement, editorMount, focusedChain, selectElement } from './menu-dom';
 import {
 	ArrowUpRight,
@@ -107,6 +107,29 @@ export type EditorMenusConfig = {
 	text: MenuSectionConfig;
 };
 
+/** The hover-open delay the shipped config uses, and the fallback for a host
+ * config that names no usable one. */
+export const DEFAULT_SHOW_DELAY_MS = 350;
+
+/**
+ * The hover-open delay, made safe to hand to a timer.
+ *
+ * `showDelay` reaches `setTimeout` through `createTimeout` (`state/hover.ts`),
+ * and a `setTimeout` delay that is not a finite, non-negative number is
+ * coerced to `0` — so a host config with `showDelay: undefined`, `NaN`, a
+ * numeric STRING, or a negative value did not merely look odd, it opened the
+ * bubble the instant the pointer touched a link, on every pointermove.
+ *
+ * `enabled` and the section `event`s are plain booleans/strings whose
+ * `undefined` is falsy in the safe direction; this is the one numeric field,
+ * which is why it gets the one normalizer. Explicit validation rather than a
+ * `??` default: `NaN ?? 350` is `NaN`.
+ */
+export function hoverShowDelayMs(menus: Pick<EditorMenusConfig, 'showDelay'>): number {
+	const ms = menus.showDelay;
+	return Number.isFinite(ms) && ms >= 0 ? ms : DEFAULT_SHOW_DELAY_MS;
+}
+
 /**
  * The action ids that render as a TOGGLE — the ones whose button carries
  * `aria-pressed` and whose pressed state the surface must track.
@@ -166,7 +189,7 @@ export function isHrefGatedAction(id: string): boolean {
 export const editorMenus = {
 	enabled: true,
 	/** Hover trigger delay, ms — hover is the default link/image trigger. */
-	showDelay: 350,
+	showDelay: DEFAULT_SHOW_DELAY_MS,
 	link: {
 		event: 'hover',
 		edit: ['open', 'copy', 'editLink', 'removeLink'],
@@ -496,8 +519,8 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		run: ({ editor }) => focusedChain(editor).toggleCode().run()
 	},
 	bubbleLink: { id: 'bubbleLink', label: 'Link', icon: LinkIcon, hook: 'bubbleLink' },
-	color: { id: 'color', label: 'Text color', palette: 'color' },
-	highlight: { id: 'highlight', label: 'Highlight', palette: 'highlight' },
+	color: { id: 'color', label: PALETTE_LABELS.color, palette: 'color' },
+	highlight: { id: 'highlight', label: PALETTE_LABELS.highlight, palette: 'highlight' },
 	clear: {
 		id: 'clear',
 		label: 'Clear formatting',

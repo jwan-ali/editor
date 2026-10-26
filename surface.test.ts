@@ -344,6 +344,12 @@ const ALSO_PINNED = [
 	'uniqueActionIds',
 	'sectionOpensOnPress',
 	'unknownContextActionWarning',
+	// The config's ONE numeric field and its normalizer. A host that owns the
+	// hover wiring hands `showDelay` to its own timer, where a non-finite value
+	// is `setTimeout(…, 0)` — the bubble opens on contact. The default travels
+	// beside it so that host's fallback cannot become a second opinion.
+	'hoverShowDelayMs',
+	'DEFAULT_SHOW_DELAY_MS',
 	// Menu DOM helpers, and the count is asserted rather than the word "ALL" being
 	// trusted: a fence pins what IS there and cannot see what is missing.
 	'selectElement',

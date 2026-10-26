@@ -166,6 +166,46 @@ export function flipAboveBelow(
 	return { y: below ? rect.bottom : rect.top, below };
 }
 
+/**
+ * The selection bubble's VERTICAL clamp, applied after the flip has decided a
+ * side: a tall surface (the link card plus its edit form) can still overflow
+ * the viewport even when `flipAboveBelow` picked the roomier half.
+ *
+ * `anchorY` is the anchor's `top` (below) or `bottom` (above) — the same edge
+ * the flip returned — and `gap` is the space the pill keeps from it. Above
+ * occupies `[y - height, y]` and below `[y, y + height]`, so each branch clamps
+ * the edge that can leave the viewport. `height` is capped at the space a
+ * full-viewport pill would have, so a bubble taller than the viewport lands in
+ * the top margin instead of oscillating between the two bounds.
+ *
+ * Non-finite inputs return the margin rather than `NaN`: the same contract as
+ * every other clamp here, and the reason it lives here instead of in the
+ * component — `ContextBubble` was the last surface computing its own Y, and
+ * placement math in a view is math no test in this file can see.
+ */
+export function clampBubbleY(
+	anchorY: number,
+	below: boolean,
+	height: number,
+	viewportHeight: number,
+	gap: number,
+	margin: number = VIEWPORT_MARGIN_PX
+): number {
+	if (!allFinite(anchorY, height, viewportHeight, gap, margin)) {
+		return VIEWPORT_MARGIN_PX;
+	}
+	const raw = anchorY + (below ? gap : -gap);
+	// Unmeasured (first frame, jsdom): the raw anchor is what the caller wants,
+	// and clamping against a 0-height pill would drag it to the margin.
+	if (height <= 0) return raw;
+	const available = Math.max(0, viewportHeight - margin * 2);
+	const h = Math.min(height, available);
+	if (below) {
+		return Math.min(Math.max(raw, margin), Math.max(margin, viewportHeight - h - margin));
+	}
+	return Math.min(Math.max(raw, margin + h), viewportHeight - margin);
+}
+
 /** The viewport `getViewport` reports when there is no `window` (SSR, and any
  * test that has not stubbed one). A conventional desktop viewport, and only a
  * fallback: no surface positions during SSR, so the numbers exist to keep the

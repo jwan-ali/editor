@@ -398,6 +398,23 @@ export const PALETTE_IDS = Object.freeze([
 export type PaletteId = (typeof PALETTE_IDS)[number];
 
 /**
+ * The two palette NAMES, in one place because three surfaces render the same
+ * palette: the toolbar trigger (`Toolbar.svelte`), the bubble's action
+ * (`contextMenuRegistry.color` / `.highlight`) and the shell's `PaletteConfig`
+ * (which titles the panel). All three spelled the string, so renaming a
+ * palette meant finding all three — and the two `ctx*` aliases above mean the
+ * same name reaches a FOURTH surface, so the count is not the point; the single
+ * source is.
+ *
+ * The ids are deliberately not keys of this map: `PALETTE_IDS` names the
+ * surfaces' slots (`color` vs `ctxColor`), and both render this one name.
+ */
+export const PALETTE_LABELS = Object.freeze({
+	color: 'Text color',
+	highlight: 'Highlight'
+} as const);
+
+/**
  * The class the code-block language menu's PORTAL carries.
  *
  * **A two-file contract, so it lives in a light module.** The class is

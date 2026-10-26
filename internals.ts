@@ -369,6 +369,14 @@ export {
 // `isStorableImageSource` (audit/parse: shape only, because inline base64 is
 // never persisted) are the pair `extensions.ts` uses, and the split between
 // them is the whole point — read the docstrings before picking one.
+//
+// `hasSafeContentAttributes` answers `true` for the content it INSPECTED, and
+// it stops walking at `MAX_CONTENT_WALK_DEPTH` (100). Nothing past that depth
+// is verdict-bearing, so a host reading it as "this stored document is fully
+// audited" is trusting a stronger claim than the predicate makes; the render
+// gates get away with it because they run on the node they are about to mount.
+// `MAX_CONTENT_WALK_DEPTH` is exported beside it for this reason — treat a
+// deeper subtree as unverified, not as clean.
 export {
 	isSafeImageSource,
 	isStorableImageSource,
@@ -539,5 +547,12 @@ export {
 	sectionOpensOnHover,
 	sectionOpensOnPress,
 	uniqueActionIds,
-	unknownContextActionWarning
+	unknownContextActionWarning,
+	// The one NUMERIC field in the config, and its normalizer. A host that owns
+	// the hover wiring (rather than letting `state/hover.ts` do it) hands the
+	// delay to its own timer, and `setTimeout(fn, NaN)` is `0` — the bubble opens
+	// on contact. `DEFAULT_SHOW_DELAY_MS` is carried beside it so that host's
+	// fallback is the same 350ms rather than a second opinion.
+	hoverShowDelayMs,
+	DEFAULT_SHOW_DELAY_MS
 } from './editor-menus';

@@ -5,7 +5,9 @@ import { blankSourceComments } from './testing/fence-blank';
 import {
 	COPY_ACTION_IDS,
 	contextMenuRegistry,
+	DEFAULT_SHOW_DELAY_MS,
 	editorMenus,
+	hoverShowDelayMs,
 	HREF_GATED_ACTION_IDS,
 	TOGGLE_ACTION_IDS,
 	isHrefGatedAction,
@@ -349,6 +351,23 @@ describe('editorMenus config', () => {
  * anyone maintains by hand: they are whichever built-ins happen to call
  * `isSafeHref`. So the test derives one from the other.
  */
+describe('hoverShowDelayMs', () => {
+	it('passes a usable delay through unchanged', () => {
+		expect(hoverShowDelayMs({ showDelay: 0 })).toBe(0);
+		expect(hoverShowDelayMs({ showDelay: 750 })).toBe(750);
+		expect(hoverShowDelayMs(editorMenus)).toBe(DEFAULT_SHOW_DELAY_MS);
+	});
+
+	it('replaces everything a timer would coerce to zero', () => {
+		// `setTimeout(fn, NaN)` runs on the NEXT TICK, i.e. the bubble opened the
+		// moment the pointer touched a link and reopened on every pointermove —
+		// the config looked like a typo and behaved like "hover is disabled".
+		for (const bad of [undefined, NaN, Infinity, -1, '350'] as unknown as number[]) {
+			expect(hoverShowDelayMs({ showDelay: bad }), String(bad)).toBe(DEFAULT_SHOW_DELAY_MS);
+		}
+	});
+});
+
 describe('HREF_GATED_ACTION_IDS agrees with the registry that gates on isSafeHref', () => {
 	it('every built-in that consults isSafeHref is in the set', () => {
 		for (const [id, action] of Object.entries(contextMenuRegistry)) {

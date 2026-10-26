@@ -10,6 +10,7 @@ import {
 	attachBelowOrFlipAbove,
 	bubbleFlipFor,
 	chromeHeightPx,
+	clampBubbleY,
 	clampCenter,
 	clampLeft,
 	flipAboveBelow,
@@ -238,6 +239,47 @@ describe('bubbleFlipFor', () => {
 	it('never flips on non-finite inputs (never NaNpx)', () => {
 		expect(bubbleFlipFor({ bottom: NaN }, 210)).toBe(false);
 		expect(bubbleFlipFor({ bottom: 700 }, NaN)).toBe(false);
+	});
+});
+
+describe('clampBubbleY', () => {
+	it('leaves a below-anchored pill that fits exactly where the gap put it', () => {
+		expect(clampBubbleY(100, true, 40, 800, 10)).toBe(110);
+	});
+
+	it('leaves an above-anchored pill that fits exactly where the gap put it', () => {
+		expect(clampBubbleY(400, false, 40, 800, 10)).toBe(390);
+	});
+
+	it('pulls a below-anchored pill back above the bottom margin', () => {
+		// raw 790, but 800 - 100 - 8 = 692 is the lowest top edge that fits.
+		expect(clampBubbleY(780, true, 100, 800, 10)).toBe(692);
+	});
+
+	it('pushes an above-anchored pill down inside the top margin', () => {
+		// raw 50, but an above pill occupies [y - 100, y], so y >= 8 + 100.
+		expect(clampBubbleY(60, false, 100, 800, 10)).toBe(108);
+	});
+
+	it('pins an over-tall pill to the margin on its own side instead of oscillating', () => {
+		// Height is capped at the space a full-viewport pill would have, so both
+		// bounds of each branch collapse onto one edge: below lands in the TOP
+		// margin, above lands in the BOTTOM one (the pill spans [8, 792] there),
+		// and neither answer depends on which way the raw anchor leaned.
+		expect(clampBubbleY(100, true, 2000, 800, 10)).toBe(VIEWPORT_MARGIN_PX);
+		expect(clampBubbleY(700, false, 2000, 800, 10)).toBe(800 - VIEWPORT_MARGIN_PX);
+	});
+
+	it('returns the raw anchor while unmeasured, so the first frame is not clamped to nothing', () => {
+		expect(clampBubbleY(100, true, 0, 800, 10)).toBe(110);
+		expect(clampBubbleY(100, false, 0, 800, 10)).toBe(90);
+	});
+
+	it('falls back to the margin on non-finite inputs (never NaNpx)', () => {
+		expect(clampBubbleY(NaN, true, 40, 800, 10)).toBe(VIEWPORT_MARGIN_PX);
+		expect(clampBubbleY(100, true, NaN, 800, 10)).toBe(VIEWPORT_MARGIN_PX);
+		expect(clampBubbleY(100, true, 40, NaN, 10)).toBe(VIEWPORT_MARGIN_PX);
+		expect(clampBubbleY(100, true, 40, 800, NaN)).toBe(VIEWPORT_MARGIN_PX);
 	});
 });
 

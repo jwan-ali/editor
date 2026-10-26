@@ -15,7 +15,7 @@
 // See docs/details/editor-bubbles.md §The hover tracker.
 
 import type { EditorMenusConfig } from '../editor-menus';
-import { sectionOpensOnHover } from '../editor-menus';
+import { hoverShowDelayMs, sectionOpensOnHover } from '../editor-menus';
 import {
 	composedElementFromEvent,
 	elementFromPointFor,
@@ -133,7 +133,9 @@ export function createHoverTracker(opts: {
 			if (hoverTargetEl !== el) {
 				clearHover();
 				hoverTargetEl = el;
-				const showDelay = menus.showDelay;
+				// Normalized, not read raw: a non-finite/hostile `showDelay` reaches
+				// `setTimeout` as 0, which opens the bubble on contact.
+				const showDelay = hoverShowDelayMs(menus);
 				hoverTimer.set(() => {
 					// The TIMER drops itself on fire; `hoverTargetEl` is
 					// deliberately NOT cleared on a SUCCESSFUL fire (as `clearHover`

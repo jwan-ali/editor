@@ -35,19 +35,25 @@
 	// this, arrow keys can move the active item out of view on short viewports.
 	// Container scroll math (not `scrollIntoView`): the latter can scroll the
 	// page, which the editor never does for floating surfaces.
-	// Plain `let` (not `$state`): this component already owns a `state` prop, and
-	// `$state` compiles to the `$`+`state` store subscription instead of the
-	// rune when a `state` binding is in scope — hence the `svelte-ignore` below,
-	// which this rewrite moved onto the exact line that needs it rather than
-	// leaving it to cover the whole block. The effect tracks the selection index,
-	// not the binding; the menu mounts before it first runs.
+	//
+	// A plain `let` and not `$state`, for a reason the compiler enforces: this
+	// component's prop is called `state`, so `$state(...)` here parses as the
+	// legacy store subscription on that prop (`svelte-check` rejects it outright)
+	// — hence the `svelte-ignore` for the write `bind:this` performs.
 	// svelte-ignore non_reactive_update
 	let listEl: HTMLDivElement | undefined;
 	$effect(() => {
-		// The index is the tracked dependency: scroll on every selection
-		// change (the query itself is what keeps the active row in view).
-		// Indexed lookup (not `.is-on`): the class lags the state by a
-		// frame during filtering, while the index is always current.
+		// The list lives in an `{:else}` branch, so it MOUNTS and UNMOUNTS while
+		// this effect is alive, and the binding cannot tell the effect about
+		// either. `state.items` is the dependency that can: it is replaced on
+		// every query change, so the empty→non-empty transition re-runs this and
+		// the new rows get scrolled, and the mounted→empty one bails out instead
+		// of measuring a detached node. Reading it is the point, not padding.
+		const items = state.items;
+		if (items.length === 0) return;
+		// The index is the selection half: scroll on every selection change.
+		// Indexed lookup (not `.is-on`): the class lags the state by a frame
+		// during filtering, while the index is always current.
 		const idx = state.selectedIndex;
 		const active = listEl?.querySelectorAll('.sc-item')[idx] as HTMLElement | undefined;
 		if (listEl && active) scrollItemIntoContainer(listEl, active);
