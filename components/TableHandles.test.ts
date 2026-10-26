@@ -221,6 +221,25 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
+	it('renders no tooltip on the handles — the name is for assistive tech only', async () => {
+		// The handle sits under the pointer at the band's own edge, so a tip would
+		// paint over the preview band the same hover just started. `data-tip` is the
+		// module's whole tooltip channel (the store finds its anchor with
+		// `closest('[data-tip]')`), so its absence here — rather than a CSS override —
+		// is what keeps the surface label-free.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const handles = handleButtons();
+		expect(handles).toHaveLength(2);
+		for (const handle of handles) {
+			expect(handle.hasAttribute('data-tip'), 'no tooltip anchor on a handle').toBe(false);
+			// The accessible NAME stays: it is how the control is announced.
+			expect(handle.getAttribute('aria-label')).toMatch(/^(Row|Column) \d+ actions$/);
+		}
+		await m.unmount();
+	});
+
 	it('clears the overlay when the editor goes away under a resting pointer', async () => {
 		// The defect: `onPointerMove` had ONE exit for two conditions —
 		// `if (!ed || openHandle) return;` — and the `!ed` half was the only

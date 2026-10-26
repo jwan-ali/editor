@@ -1185,11 +1185,13 @@
 	     surface with its own keyboard contract. -->
 	<div role="group" aria-label="Table controls">
 		{#each handles as handle (handleKey(handle))}
-			<!-- One name, used for BOTH the accessible name and the tip: the same
-		     string written twice is one string that can describe a control that
-		     is not there. This is the pairing `Toolbar`'s `SHORTCUTS` row and
-		     `MenuPanel`'s single `keys` field exist to make inexpressible,
-		     applied here at its smallest scale. -->
+			<!-- **No `data-tip` here, deliberately.** The handle is a positional
+			     affordance sitting under the pointer at the band's own edge, and its
+			     tip would paint over the band preview the hover just started — a
+			     label covering the thing it labels. What the control IS is carried by
+			     the preview and by the bubble it opens (whose own buttons are
+			     labelled); the name below exists for assistive tech. See
+			     docs/details/editor-accessibility.md §`TipWrap`'s proxy contract. -->
 			{@const handleName = `${handle.side === 'row' ? 'Row' : 'Column'} ${handle.index} actions`}
 			<button
 				type="button"
@@ -1200,7 +1202,6 @@
 				style="left: {handle.x}px; top: {handle.y}px;"
 				aria-label={handleName}
 				aria-expanded={openHandle?.side === handle.side}
-				data-tip={handleName}
 				onclick={(e) => onHandleClick(e, handle)}
 				onmouseenter={() => previewHandleBand(handle)}
 				onmouseleave={resetHandlePreview}

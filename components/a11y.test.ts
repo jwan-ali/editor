@@ -1361,7 +1361,12 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// pair at all — it lives inside a component — which is the whole point of
 		// the change and also why the floor moves with it. What the floor still
 		// catches is a reader silently stopping, which takes it to zero.
-		expect(compared).toBeGreaterThanOrEqual(7);
+		//
+		// The table handles were the seventh pair and are gone: that surface has no
+		// tip at all now (the handle sits under the pointer at the band's edge, so a
+		// tip would paint over the preview it just started — see
+		// `editor-accessibility.md`), leaving the name as the only string.
+		expect(compared).toBeGreaterThanOrEqual(6);
 	});
 
 	it('a TipWrap proxy names the same control its child names', () => {
