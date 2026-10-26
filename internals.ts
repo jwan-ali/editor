@@ -554,5 +554,9 @@ export {
 	// on contact. `DEFAULT_SHOW_DELAY_MS` is carried beside it so that host's
 	// fallback is the same 350ms rather than a second opinion.
 	hoverShowDelayMs,
-	DEFAULT_SHOW_DELAY_MS
+	DEFAULT_SHOW_DELAY_MS,
+	// The rule a host rebuilding `ContextBubble` has to re-implement otherwise:
+	// which of the table actions belong to the SELECTION bubble, and which are
+	// band actions the handles own.
+	SELECTION_TABLE_ACTION_IDS
 } from './editor-menus';

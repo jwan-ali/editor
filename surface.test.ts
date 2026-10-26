@@ -350,6 +350,7 @@ const ALSO_PINNED = [
 	// beside it so that host's fallback cannot become a second opinion.
 	'hoverShowDelayMs',
 	'DEFAULT_SHOW_DELAY_MS',
+	'SELECTION_TABLE_ACTION_IDS',
 	// Menu DOM helpers, and the count is asserted rather than the word "ALL" being
 	// trusted: a fence pins what IS there and cannot see what is missing.
 	'selectElement',

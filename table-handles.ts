@@ -469,10 +469,14 @@ export function headerPressedState(
 	return none;
 }
 
-/** The caret-scoped form of {@link headerPressedState}, for the selection
- * bubble's keyboard table section (its actions act on the caret's row and
- * column, since a bubble has no handle to scope them to). Null outside a
- * table, or when the caret's cell cannot be located. */
+/** The caret-scoped form of {@link headerPressedState}. Null outside a table, or
+ * when the caret's cell cannot be located.
+ *
+ * **No production consumer since the selection bubble narrowed to
+ * `mergeOrSplit`** (`SELECTION_TABLE_ACTION_IDS`): the header toggles are band
+ * actions, so that bubble never renders one and `TableHandles` uses the
+ * band-anchored `headerPressedState` above. Kept on the `internals` seam for a
+ * host that rebuilds the bubble, with its tests. */
 export function caretHeaderPressedState(
 	editor: Editor
 ): { row?: boolean; column?: boolean } | null {

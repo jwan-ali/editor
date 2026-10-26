@@ -14,6 +14,7 @@
 		isHrefGatedAction,
 		onRegistryChange,
 		resolveMenuActionsMemo,
+		SELECTION_TABLE_ACTION_IDS,
 		type ContextMenuAction,
 		type EditorMenusConfig
 	} from '../editor-menus';
@@ -30,7 +31,6 @@
 	import TipWrap from './TipWrap.svelte';
 	import BubbleButton from './BubbleButton.svelte';
 	import BubbleShell from './BubbleShell.svelte';
-	import { caretHeaderPressedState } from '../table-handles';
 	import { createBubbleActionPredicates } from '../bubble-actions';
 	import { fireAndForget } from '../state/defer';
 
@@ -159,11 +159,21 @@
 		// …and the same for a host registration, which can add or remove a table
 		// action (`menus.table.edit` is resolved through the registry on demand).
 		void registryTick;
-		return !readonly &&
-			bubble.contextMenu?.type === 'text' &&
-			(activeEditor()?.isActive('table') ?? false)
-			? resolveMenuActionsMemo('table', false, menus)
-			: EMPTY;
+		if (
+			readonly ||
+			bubble.contextMenu?.type !== 'text' ||
+			!(activeEditor()?.isActive('table') ?? false)
+		)
+			return EMPTY;
+		// ONLY the selection actions: `mergeOrSplit`. The rest of `menus.table.edit`
+		// is the BAND's menu — insert/delete a row or column, toggle a header —
+		// addressed by a handle, and `TableHandles` renders it there. Listing the
+		// whole section here made the selection popover a second, larger copy of
+		// that menu beside a table that already has one. See
+		// `SELECTION_TABLE_ACTION_IDS` for the rule and for the host escape hatch.
+		return resolveMenuActionsMemo('table', false, menus).filter((action) =>
+			SELECTION_TABLE_ACTION_IDS.includes(action.id)
+		);
 	});
 	// The three target kinds, each named ONCE: every surface question below is a
 	// combination of these, so a re-spelled `type === '…'` beside them is a second
@@ -484,30 +494,6 @@
 		focusDocument();
 	}
 
-	/**
-	 * `aria-pressed` for the bubble's two header toggles, as ONE derived.
-	 *
-	 * Band-scoped, not caret-scoped: these read the table's DOM rather than the
-	 * caret's marks. It is a `$derived` rather than a per-render probe because
-	 * `rowStates` reads it once per action per render — the walk behind it
-	 * (`caretHeaderPressedState`) copies the row list and addresses every cell,
-	 * and repeating it per action is the same cost `TableHandles` already removed
-	 * from its own bubble by hoisting one derived.
-	 *
-	 * `null` (rather than `{}`) when this bubble has no table section, which is
-	 * what makes `pressed` return `undefined` — no `aria-pressed` at all — rather
-	 * than a misleading `false`.
-	 */
-	const headerState = $derived.by(() => {
-		// Same edge, same reason as `tableActions` above — and this one walks the
-		// caret row's cells, so a stale read is a stale `aria-pressed` on every
-		// header toggle at once.
-		void bubble.caretTick;
-		if (!tableActions.length) return null;
-		const ed = activeEditor();
-		return ed ? caretHeaderPressedState(ed) : null;
-	});
-
 	// The per-action PREDICATES, in `bubble-actions.ts`.
 	//
 	// They live there so they can be exercised without mounting this component:
@@ -519,11 +505,16 @@
 	// `state` is the row's entry point, and reading both would be the second call
 	// per row this exists to remove.
 	//
-	// WHAT STAYED, and why: `headerState` below and `liveTargetUrl` are
-	// `$derived`s over state this component owns, and a `$derived` that reads
-	// state it does not belong in another module. So they are passed as GETTERS
-	// — read at call time, which is what keeps the module off the staleness
-	// `table-handle-actions.svelte.ts` records as a scar.
+	// WHAT STAYED, and why: `liveTargetUrl` is a `$derived` over state this
+	// component owns, and a `$derived` that reads state it does not own belongs in
+	// another module. So it is passed as a GETTER — read at call time, which is
+	// what keeps the module off the staleness `table-handle-actions.svelte.ts`
+	// records as a scar.
+	//
+	// `getHeaderState` answers `null` and is no longer backed by a derived: the
+	// header toggles are BAND actions, so `tableActions` can never contain one
+	// (see `SELECTION_TABLE_ACTION_IDS`), and this bubble therefore has no
+	// `aria-pressed` to compute. `TableHandles` keeps that question.
 	const {
 		disabled: isActionDisabled,
 		disabledReason: actionDisabledReason,
@@ -531,7 +522,7 @@
 		anchorExtra
 	} = createBubbleActionPredicates({
 		getEditor: activeEditor,
-		getHeaderState: () => headerState,
+		getHeaderState: () => null,
 		getTargetUrl: () => liveTargetUrl,
 		getAnchor: () => ({ linkHref: bubble.linkHref, menu: bubble.contextMenu })
 	});
@@ -913,14 +904,11 @@
 {/snippet}
 
 {#snippet actionRow()}
-	<!-- Keyboard table section: the selection-driven route into the table UI.
-	     A keyboard user has two — this one, and the handle bubbles, which are
-	     ordinary tab stops whose `detail === 0` activation focuses their first
-	     row. Neither is redundant: a handle only exists while the pointer rests
-	     on a table band, so with no pointer involved this is the only route. When
-	     the selection sits inside a table the configured table actions render
-	     here too. They are caret-scoped (act on the caret's row/column), so the
-	     registry dispatch needs no handle anchor. Edit mode only. -->
+	<!-- The table group: ONE action, `mergeOrSplit`, when the selection sits in a
+	     table. It is the only table action that acts on the SELECTION; the band
+	     actions (insert/delete a row or column, toggle a header) belong to the
+	     handles' own menu, which is where the anchor for them lives — see
+	     `SELECTION_TABLE_ACTION_IDS`. Edit mode only. -->
 	<!-- `role="none"`, and it is load-bearing rather than decorative.
 	     `BubbleShell` above is a `role="toolbar"`, and `.ed-row` is `display: flex`
 	     — a real box in the accessibility tree, not `display: contents` the way

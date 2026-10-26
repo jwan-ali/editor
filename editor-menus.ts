@@ -108,6 +108,23 @@ export type EditorMenusConfig = {
 	text: MenuSectionConfig;
 };
 
+/**
+ * The table actions the SELECTION bubble (`ContextBubble`) keeps.
+ *
+ * ONE: `mergeOrSplit`, the only entry in `TABLE_BAND` that acts on the
+ * SELECTION rather than on a band. Everything else there is a BAND action —
+ * insert or delete a row/column, toggle a header — addressed by a handle, and
+ * `TableHandles` renders that menu where those handles are. The selection
+ * bubble used to list the whole section, which made it a second and larger copy
+ * of the band menu beside a table that already has one.
+ *
+ * A HOST-SUPPLIED action for the selection bubble goes in `menus.text.edit`:
+ * that section applies to a text selection inside a table too, so the escape
+ * hatch already exists and this list stays about the built-ins, whose meaning
+ * (selection vs band) the module is the one that decides.
+ */
+export const SELECTION_TABLE_ACTION_IDS: readonly string[] = Object.freeze(['mergeOrSplit']);
+
 /** The hover-open delay the shipped config uses, and the fallback for a host
  * config that names no usable one. */
 export const DEFAULT_SHOW_DELAY_MS = 350;
