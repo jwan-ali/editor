@@ -56,3 +56,6 @@ export function createCaretTick() {
 		}
 	};
 }
+
+/** The counter and its writer, as the store the shell owns and hands out. */
+export type CaretTickStore = ReturnType<typeof createCaretTick>;

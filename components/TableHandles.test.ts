@@ -108,12 +108,11 @@ type Mount = {
 
 /** Mount the component with a 2×3 table as the caret's cell context.
  *
- * `propWins` mounts the shape where the `editor` prop has resolved but the
- * getter has not — the window the prop exists to cover, since a bare
- * `getEditor()` is not the reactive edge the subscription effect needs.
- * `menus` overrides the menu config, for the arms that are about the CONFIG
- * rather than the pointer. */
-async function mountHandles(propWins = false, menus?: EditorMenusConfig): Promise<Mount> {
+ * `editor` is the component's ONE editor input (there is no getter prop beside
+ * it), and it is what the subscription effect tracks — a bare accessor would
+ * not re-run when the async tiptap instance resolves. `menus` overrides the
+ * menu config, for the arms that are about the CONFIG rather than the pointer. */
+async function mountHandles(menus?: EditorMenusConfig): Promise<Mount> {
 	const table = makeTable(2, 3);
 	document.body.append(table);
 	const restore = withRects(
@@ -135,8 +134,7 @@ async function mountHandles(propWins = false, menus?: EditorMenusConfig): Promis
 	const cellRef: Mount['cellRef'] = { el: table };
 	const { editor, chain } = makeEditor(cellRef);
 	const props = {
-		editor: propWins ? editor : null,
-		getEditor: () => (propWins ? null : editor),
+		editor,
 		runAction,
 		announce,
 		...(menus ? { menus } : {})
@@ -270,12 +268,10 @@ describe('TableHandles.svelte', () => {
 		);
 		const cellRef: Mount['cellRef'] = { el: table };
 		const { editor } = makeEditor(cellRef);
-		let live: Editor | null = editor;
 		const instance = mount(TableHandles, {
 			target: document.body,
 			props: {
-				editor: null,
-				getEditor: () => live,
+				editor,
 				runAction: vi.fn()
 			}
 		});
@@ -289,8 +285,11 @@ describe('TableHandles.svelte', () => {
 			expect(handleButtons()).toHaveLength(2);
 			expect(document.body.querySelector('.tbl-preview')).not.toBeNull();
 
-			// The host tears the instance down and rebuilds it under a resting pointer.
-			live = null;
+			// The host tears the instance down under a resting pointer. `isDestroyed`
+			// is how that reads through the component's liveness seam (`liveEditor`) —
+			// the prop still holds the object, and a destroyed instance must read as
+			// "no editor" rather than as a state snapshot.
+			(editor as { isDestroyed?: boolean }).isDestroyed = true;
 			pointerMove(61, 30);
 			await Promise.resolve();
 			expect(handleButtons()).toHaveLength(0);
@@ -338,8 +337,7 @@ describe('TableHandles.svelte', () => {
 		const instance = mount(TableHandles, {
 			target: document.body,
 			props: {
-				editor: null,
-				getEditor: () => editor,
+				editor,
 				runAction: vi.fn(),
 				getContainerEl: () => container
 			}
@@ -414,8 +412,7 @@ describe('TableHandles.svelte', () => {
 		const instance = mount(TableHandles, {
 			target: document.body,
 			props: {
-				editor: null,
-				getEditor: () => editor,
+				editor,
 				runAction: vi.fn(),
 				getContainerEl: () => container
 			}
@@ -499,8 +496,7 @@ describe('TableHandles.svelte', () => {
 		const instance = mount(TableHandles, {
 			target: document.body,
 			props: {
-				editor: null,
-				getEditor: () => editor,
+				editor,
 				runAction: vi.fn(),
 				getContainerEl: () => container
 			}
@@ -789,16 +785,15 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
-	it('reclaims document focus when the editor prop has outrun the getter', async () => {
-		// `focusDocument` reads `activeEditor()` like the rest of the file
-		// (the `editor` prop, with the getter as
-		// fallback); a bare `getEditor()` is the trap. The prop is the reactive edge — a bare `getEditor()` does
-		// not re-run the subscription effect when the async instance resolves —
-		// so any window where the prop has resolved and the getter has not left
-		// focus dropping to <body> after every bubble close and every Escape.
-		// See docs/details/editor-focus.md § "Reactivity: the prop edge and the
-		// getter fallback".
-		const m = await mountHandles(true);
+	it('reclaims document focus through the seam when Escape closes the bubble', async () => {
+		// The reclaim goes through `focusDocument`, which reads `activeEditor()`
+		// like every other editor touchpoint in the file. A bare accessor read
+		// would be the trap this covers: the subscription effect is armed from the
+		// `editor` prop, so a close reached with the prop resolved must hand focus
+		// back rather than dropping it on `<body>`.
+		// See docs/details/editor-focus.md § "Reactivity: the accessor a surface
+		// hands over".
+		const m = await mountHandles();
 		pointerMove(60, 30);
 		await Promise.resolve();
 		handleButtons()[0]!.click();
@@ -1088,8 +1083,7 @@ describe('TableHandles.svelte', () => {
 		const instance = mount(TableHandles, {
 			target: document.body,
 			props: {
-				editor: null,
-				getEditor: () => editor,
+				editor,
 				runAction: vi.fn(),
 				getContainerEl: () => scroller
 			}
@@ -1159,7 +1153,7 @@ describe('TableHandles.svelte', () => {
 		};
 
 		it('refuses the click instead of announcing a bubble it will not render', async () => {
-			const m = await mountHandles(false, NO_BAND_ACTIONS);
+			const m = await mountHandles(NO_BAND_ACTIONS);
 			pointerMove(60, 30);
 			await Promise.resolve();
 			expect(handleButtons()).toHaveLength(2);

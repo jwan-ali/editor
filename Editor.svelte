@@ -7,7 +7,7 @@
 	import { fireAndForget } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { assertPropsCovered, createMountOnlyGuard } from './state/mount-props';
-	import { MOUNT_WAIT_FRAMES, chromeHeightPx, isValidCssLength } from './placement';
+	import { MOUNT_WAIT_FRAMES, chromeHeightPx, resolveContentCap } from './placement';
 	import { observeSize } from './menu-dom';
 	import { focusEditor } from './panel-focus';
 	import { createUploadState } from './state/upload.svelte';
@@ -153,10 +153,11 @@
 	// same function rather than a second spelling of it.
 	const chromeHeight = $derived(chromeHeightPx(headerHeight));
 
-	// One shell holds panel + toolbar + find + bubble + tooltip + tableGrid, the
-	// palette map and the shared editor actions. Only the DOM bindings and the
-	// mount lifecycle stay here. Stable getters (not inline per-render closures)
-	// for the template + mount wiring so child props don't churn every render.
+	// One shell holds panel + toolbar + find + bubble + caretTick + tooltip +
+	// tableGrid, the palette map and the shared editor actions. Only the DOM
+	// bindings and the mount lifecycle stay here. Stable getters (not inline
+	// per-render closures) for the template + mount wiring so child props don't
+	// churn every render.
 	const getEditor = () => instance?.editor ?? null;
 	const getContainerEl = () => containerEl;
 	const getWrapEl = () => wrapEl;
@@ -173,7 +174,7 @@
 	// Keep short local names used by the mount wiring + template (no API change).
 	// (`bubble` — the selection/link/image bubble store — avoids colliding with
 	// the dispatch-target `ctx` vocabulary in actions.ts.)
-	const { panel, toolbar, find, bubble, tooltip, tableGrid, actions, palettes } = shell;
+	const { panel, toolbar, find, bubble, caretTick, tooltip, tableGrid, actions, palettes } = shell;
 	const withEditor = actions.withEditor;
 	const runContextAction = actions.runContextAction;
 
@@ -263,8 +264,12 @@
 	// The content edge, kept out of the observer effect above: `caretTick` moves
 	// on every coalesced transaction, and re-arming three observers per keystroke
 	// would be a fresh `MutationObserver` each time.
+	//
+	// Read from the SHELL, not through `bubble`: the counter is the editor-wide
+	// "the document or caret moved" signal, and reaching for it through the
+	// context-menu store is what made it look like that store's property.
 	$effect(() => {
-		void bubble.caretTick;
+		void caretTick.tick;
 		if (!ready) {
 			moreBelow.cancel();
 			hasMoreBelow = false;
@@ -404,36 +409,38 @@
 	$effect(() => mountOnlyGuard.check());
 
 	// ONE normalization of the size cap, so the template and the DEV guard below
-	// read the same value. A NUMBER becomes pixels: `style:max-height={12}` emits
-	// `max-height: 12`, which the browser drops SILENTLY, leaving the
-	// stylesheet's own clamp in force — the host gets a cap it did not ask for
-	// with nothing in the console. The type says `string | number | null`, so this
-	// is the interpreter for the number arm, not a coercion bolted on after a
-	// mistake was reported.
-	const contentCap = $derived(
-		typeof contentMaxHeight === 'number'
-			? Number.isFinite(contentMaxHeight)
-				? `${contentMaxHeight}px`
-				: null
-			: contentMaxHeight
-	);
+	// read the same decision. `resolveContentCap` owns the interpretation: a
+	// NUMBER becomes pixels (`style:max-height={12}` emits `max-height: 12`,
+	// which the browser drops SILENTLY), and a value this property cannot use —
+	// a non-finite number, a negative one, a bare `-12px` — comes back as
+	// `undefined` so the stylesheet's clamp stays in force. Emitting it instead
+	// was worse than a no-op: the negative value also collapses the
+	// `min(var(--ed-doc-min-h), …)` floor, so one bad prop removed both limits.
+	// The resolution carries `invalid`, which is what the guard below reports;
+	// reading only the cap could not tell "not passed" from "refused".
+	const contentCapResolution = $derived(resolveContentCap(contentMaxHeight));
+	const contentCap = $derived(contentCapResolution.cap);
 
 	// The DEV guard for the SIZE CAP, and a separate one from the table above
 	// because `contentMaxHeight` is NOT mount-only — the template reads it live,
-	// so a change takes effect on the next render. An unparseable STRING is still
-	// dropped by the browser silently, which is what this exists to surface.
+	// so a change takes effect on the next render. An unparseable STRING is
+	// still dropped by the browser silently, which is what this exists to
+	// surface — and so is every value `resolveContentCap` refuses.
 	//
 	// The READ is unconditional, for the reason the mount-only guard states:
 	// `import.meta.env.DEV` folds to `false` in a production build, and a guarded
 	// read would leave the effect with no sources at all.
 	let warnedContentCap = false;
 	$effect(() => {
-		const value = contentCap;
-		if (!import.meta.env.DEV || warnedContentCap) return;
-		if (value == null || isValidCssLength(value)) return;
+		// The resolution, not the normalized string: a REFUSED value is
+		// `undefined` there, so a guard reading the cap alone would stay silent
+		// about exactly the values it exists to report (a `NaN` from
+		// `height - 100`, a negative cap).
+		const { invalid } = contentCapResolution;
+		if (!import.meta.env.DEV || warnedContentCap || !invalid) return;
 		warnedContentCap = true;
 		console.warn(
-			`Editor: contentMaxHeight ("${contentMaxHeight}") is not a CSS length — the editor keeps its default scroll clamp.`
+			`Editor: contentMaxHeight ("${contentMaxHeight}") is not a usable size cap — the editor keeps its default scroll clamp.`
 		);
 	});
 
@@ -591,16 +598,16 @@
 	{/if}
 
 	{#if bubble.contextMenu && menus.enabled}
-		<!-- `editor` is the same reactive edge `TableHandles` gets below: the
-	     bubble's `tableActions` / `headerState` deriveds read the instance,
-	     and the plain accessor closure over `$state.raw` is not a tracked
-	     dependency. See docs/details/editor-focus.md. -->
+		<!-- `editor` is the same reactive edge `TableHandles` gets below, and it is
+		     the bubble's ONLY editor input: the `tableActions` / `rowStates`
+		     deriveds read the instance, and a plain accessor closure over
+		     `$state.raw` is not the tracked edge they need. See
+		     docs/details/editor-focus.md. -->
 		<ContextBubble
 			{bubble}
 			{panel}
 			readonly={mountReadonly}
 			{withEditor}
-			{getEditor}
 			editor={instance?.editor ?? null}
 			{menus}
 		/>
@@ -608,7 +615,6 @@
 
 	{#if !mountReadonly && menusEnableTableHandles(menus)}
 		<TableHandles
-			{getEditor}
 			editor={instance?.editor ?? null}
 			runAction={runContextAction}
 			{menus}

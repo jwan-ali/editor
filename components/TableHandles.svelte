@@ -43,14 +43,24 @@
 	import { createTableHandleActions } from '../table-handle-actions.svelte';
 
 	let {
-		getEditor,
 		editor = null,
 		runAction,
 		menus = editorMenus,
 		getContainerEl,
 		announce
 	}: {
-		getEditor: () => Editor | null;
+		/**
+		 * The live editor INSTANCE, or `null` before it resolves — this surface's
+		 * ONE input for the editor, and the reactive edge: a bare accessor closure
+		 * would not re-run the subscription effect when the async tiptap instance
+		 * resolves, and the component rendered no handles at all.
+		 *
+		 * It was a PAIR (a `getEditor` prop beside this) folded through
+		 * `resolveActiveEditor`'s precedence, which is a rule whose correctness is
+		 * a property of the ORDER two props arrive in. A caller holding both shapes
+		 * folds them where it can see both:
+		 * `makeEditorSeam(() => resolveActiveEditor(…))`.
+		 */
 		editor?: Editor | null;
 		/** Registry action dispatch (same path ContextBubble uses). */
 		runAction: (id: string) => void | boolean | Promise<boolean>;
@@ -71,14 +81,12 @@
 	} = $props();
 
 	// `makeEditorSeam` — one call, so this surface and `ContextBubble` build the
-	// pair identically and cannot resolve the `editor ?? getEditor()` precedence
-	// differently. Both arguments are wrapped because both are PROPS, and a prop
-	// read at component top level is the value at mount. `resolveActiveEditor`
-	// owns the shape and the reasoning (docs/details/editor-focus.md).
-	const { activeEditor, focusDocument } = makeEditorSeam(
-		() => getEditor(),
-		() => editor
-	);
+	// pair identically. ONE accessor goes in: the `editor` prop is the only shape
+	// of the instance this surface has, so there is no precedence left to resolve
+	// here — and the getter is what keeps a top-level prop read from being the
+	// value at mount. `makeEditorSeam` owns the composition
+	// (docs/details/editor-focus.md).
+	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
 
 	// Handles for the band the pointer is over; empty hides the whole overlay.
 	// `$state.raw`: the array is replaced wholesale on every `pointermove` and
@@ -975,12 +983,9 @@
 	// below; the table bubble needs no `itemSelector` because it has no
 	// link-preview card to lead with.
 
-	// `focusDocument` comes from `makeEditorSeam` at the top of the file: it
-	// reads `activeEditor()` (the `editor` prop with `getEditor()` as fallback),
-	// like every other editor touchpoint in this file, because a bare
-	// `getEditor()` would drop focus to `<body>` after every bubble close for a
-	// host that passed only the `editor` prop — the shape `activeEditor` exists
-	// to serve. The body is `focusEditor`'s, the shared reclaim seam, so the
+	// `focusDocument` comes from `makeEditorSeam` at the top of the file: it reads
+	// `activeEditor()`, like every other editor touchpoint in this file, so the
+	// liveness check applies to the reclaim too. The body is `focusEditor`'s, the shared reclaim seam, so the
 	// liveness check and the try/catch live there rather than here, and the
 	// reclaim does not scroll the viewport. Why that composition is a factory
 	// rather than two lines at each site is recorded in

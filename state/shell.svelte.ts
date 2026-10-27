@@ -30,6 +30,7 @@ export type { PaletteId };
 import { createToolbarState } from './toolbar.svelte';
 import { createFindState } from './find.svelte';
 import { createContextMenuState } from './context-menu.svelte';
+import { createCaretTick } from './caret-tick.svelte';
 import { createTooltipState } from './tooltip.svelte';
 import { createTableGridState } from './table-grid.svelte';
 
@@ -80,12 +81,20 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	});
 	panel.setPanelHooks(find.panelHooks);
 
+	// The per-transaction counter, owned HERE because it is an editor-wide signal
+	// rather than a bubble's: the bubble's editor-reading deriveds and
+	// `Editor.svelte`'s layout hint both read it, and the bubble is one of its
+	// consumers rather than its home. See docs/details/editor-bubbles.md §The caret
+	// tick.
+	const caretTick = createCaretTick();
+
 	const bubble = createContextMenuState({
 		getEditor,
 		getContainerEl: opts.getContainerEl,
 		getReadonly,
 		getOpenMenu: () => panel.openMenu,
 		getMenus,
+		caretTick,
 		// Palettes opened from the selection bubble are subordinate to it:
 		// when the bubble dies (any path — selection change, outside press,
 		// blur, Escape, scroll-away), any ctx* palette dies with it.
@@ -192,6 +201,9 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		tableGrid.destroy();
 		toolbar.destroy();
 		bubble.destroy();
+		// After the bubble, which is the writer: the counter is the shell's, and it
+		// stays live for every other consumer until the shell itself goes.
+		caretTick.destroy();
 		tooltip.destroy();
 		find.destroy();
 		// Last: the panel's registries are what the states above were
@@ -200,7 +212,18 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		panel.destroy();
 	}
 
-	return { panel, toolbar, find, bubble, tooltip, tableGrid, actions, palettes, destroy };
+	return {
+		panel,
+		toolbar,
+		find,
+		bubble,
+		caretTick,
+		tooltip,
+		tableGrid,
+		actions,
+		palettes,
+		destroy
+	};
 }
 
 export type EditorShellState = ReturnType<typeof createEditorShellState>;

@@ -86,7 +86,7 @@ async function mountBubble(opts: {
 				fn(editor);
 				return true;
 			},
-			getEditor: () => editor
+			editor
 		}
 	});
 	await tick();
@@ -494,7 +494,7 @@ describe('ContextBubble link card: per-action disabled state', () => {
 					fn(editor);
 					return true;
 				},
-				getEditor: () => editor
+				editor
 			}
 		});
 		await tick();
@@ -539,7 +539,7 @@ describe('ContextBubble link card: per-action disabled state', () => {
 					fn(editor);
 					return true;
 				},
-				getEditor: () => editor
+				editor
 			}
 		});
 		await tick();
@@ -666,7 +666,7 @@ describe('ContextBubble link card: per-action disabled state', () => {
 						fn(editor);
 						return true;
 					},
-					getEditor: () => editor
+					editor
 				}
 			});
 			await tick();

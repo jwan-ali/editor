@@ -39,7 +39,6 @@
 		panel,
 		readonly,
 		withEditor,
-		getEditor,
 		editor = null,
 		menus = editorMenus
 	}: {
@@ -48,47 +47,40 @@
 		panel: PanelState;
 		readonly: boolean;
 		withEditor: WithEditor;
-		/** Editor accessor for the in-table check (keyboard table section). */
-		getEditor: () => Editor | null;
 		/**
-		 * The live editor INSTANCE, or `null` before it resolves. The reactive
-		 * edge: `getEditor` is a plain closure over the shell's `$state.raw`, and
-		 * a `$derived` reading through a plain function does not track the value
-		 * behind it. Omit it and the deriveds fall back to the getter (correct
-		 * but untracked) — the same split `TableHandles.svelte` documents, which
-		 * is why this is a prop rather than a local `$effect` workaround.
+		 * The live editor INSTANCE, or `null` before it resolves — the surface's ONE
+		 * input for the editor, and the reactive edge. `Editor.svelte` re-binds it
+		 * on mount and on the load-failure retry, so a `$derived` reading it through
+		 * `activeEditor()` re-evaluates when the tiptap chunk resolves; the accessor
+		 * it is handed is a getter so the read is at call time rather than at mount.
+		 *
+		 * It was a PAIR (`getEditor` beside this) folded through
+		 * `resolveActiveEditor`'s precedence, which is the shape that can be passed
+		 * in the wrong ORDER at three call sites. A caller holding both shapes folds
+		 * them where it can see both: `makeEditorSeam(() => resolveActiveEditor(…))`.
 		 */
 		editor?: Editor | null;
 		menus?: EditorMenusConfig;
 	} = $props();
 
-	// The pair, from one call: `makeEditorSeam` composes `resolveActiveEditor`
-	// with `makeFocusDocument`, and `TableHandles` calls the same helper — this is
-	// where someone re-derives "the editor this surface was given", and the
-	// `editor ?? getEditor()` precedence is the half that could resolve one way
-	// here and the other way there. `resolveActiveEditor` owns the shape and the
-	// reasoning (docs/details/editor-focus.md).
+	// The pair, from one call: `makeEditorSeam` composes the liveness fold with
+	// `makeFocusDocument`, and `TableHandles` calls the same helper. ONE accessor
+	// goes in — this surface has one shape of the instance, so there is no
+	// precedence left to resolve here (see the `editor` prop).
 	//
 	// Do NOT add a `rawEditor = $derived(editor)` on the theory that a `$derived`
 	// needs the value form: `editor` is a PROP, so it is already the tracked edge
-	// and `resolveActiveEditor` reads it directly.
+	// and the seam reads it through a getter.
 	//
 	// That is the WHOLE of what the reactive edge is for. The prop tracks the
 	// INSTANCE becoming available (the tiptap chunk resolving), not the caret
-	// moving inside it. Svelte tracks a `$state` read reached through a plain
-	// function call — indirection does not break tracking — so `getEditor()` over
-	// the shell's `$state.raw` instance was already an edge. What is NOT tracked
-	// is `editor.isActive(...)`, because that reads ProseMirror, not Svelte.
-	// `bubble.caretTick` is the edge for that, and it is read in `tableActions` /
-	// `headerState` below.
+	// moving inside it. What is NOT tracked is `editor.isActive(...)`, because
+	// that reads ProseMirror, not Svelte. `caretTick` is the edge for that, and it
+	// is read in `tableActions` / `rowStates` below.
 	//
-	// Both wrapped, not just `editor`: Svelte's `state_referenced_locally`
-	// diagnostic fires on EITHER prop read at top level, and it is a heuristic
-	// that does not know a function prop is already a live accessor.
-	const { activeEditor, focusDocument } = makeEditorSeam(
-		() => getEditor(),
-		() => editor
-	);
+	// The getter is what keeps Svelte's `state_referenced_locally` diagnostic
+	// quiet: a prop read at component top level is the value at mount.
+	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
 
 	// One shared empty answer for both deriveds below. A fresh `[]` per evaluation
 	// would give the downstream `rowActions`/`rowActionIds` derivations a new

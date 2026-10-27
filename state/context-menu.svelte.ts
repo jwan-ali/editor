@@ -32,7 +32,7 @@ import { BUBBLE_ROVE_SELECTOR, focusEdge } from '../roving';
 import { isSameLiveEditor, liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { createHoverTracker } from './hover';
 import { createLinkFormState } from './link-form.svelte';
-import { createCaretTick } from './caret-tick.svelte';
+import { createCaretTick, type CaretTickStore } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
 import { fireAndForget } from './defer';
 import { createLatch, createTimeout, reportDegradation } from './defer';
@@ -142,6 +142,22 @@ export function createContextMenuState(opts: {
 	getOpenMenu: () => string | null;
 	getMenus?: () => EditorMenusConfig;
 	/**
+	 * The per-transaction counter, OWNED BY THE SHELL — see `caret-tick.svelte.ts`.
+	 *
+	 * It used to be created here, and that coupling was the defect: the counter is
+	 * an EDITOR-WIDE "the document or caret moved" signal (the layout hint in
+	 * `Editor.svelte` reads it too), while this store is one of its consumers. The
+	 * shell owns the editor-wide graph, so it owns the counter and its teardown;
+	 * the accessors below are a forwarding seam for the surfaces mounted through
+	 * this store. See docs/details/editor-bubbles.md §The caret tick.
+	 *
+	 * Optional because this store is also on the `internals` seam, where a host can
+	 * drive it with no shell at all — and a bubble mounted that way still needs the
+	 * edge. Omitted, the store creates its own and releases it in `destroy()`;
+	 * supplied, the counter outlives this store, which is the point.
+	 */
+	caretTick?: CaretTickStore;
+	/**
 	 * Closes the selection bubble's palette panels (ctxColor/ctxHighlight).
 	 * Fired whenever the menu closes: palettes are subordinate to the text
 	 * bubble and die with it, wherever it dies — selection change, outside
@@ -175,13 +191,13 @@ export function createContextMenuState(opts: {
 	// fails). The close funnel reads it to decide whether a close that did not
 	// come from a keydown has to hand the caret back.
 	let bubbleFocused = false;
-	/**
-	 * The per-transaction counter the floating surface's editor-reading deriveds
-	 * depend on — see `caret-tick.svelte.ts`. Owned here rather than in the shell
-	 * because this store is its only consumer, and `mount-editor.ts` already holds
-	 * a `bubble` handle, so wiring it is one call inside the refresh it runs.
-	 */
-	const caretTick = createCaretTick();
+	// The counter comes IN from the shell in the shipped wiring — see the opt for
+	// why it is the shell's rather than this store's. Both accessors below forward
+	// it, so a surface wired through this store keeps one handle for the bubble and
+	// its palettes. The fallback owns only what it created: `destroy()` must not end
+	// a signal whose other consumers are still mounted.
+	const ownsCaretTick = opts.caretTick === undefined;
+	const caretTick = opts.caretTick ?? createCaretTick();
 
 	/**
 	 * The shared LINK FORM, in its own store — see `state/link-form.svelte.ts`.
@@ -1114,16 +1130,18 @@ export function createContextMenuState(opts: {
 			return liveMessage;
 		},
 		/**
-		 * The per-transaction counter. Read inside a `$derived` to make that
-		 * derivation re-run when the caret moves — see `caret-tick.svelte.ts`.
-		 * `ContextBubble`'s `tableActions` and `headerState` both need it.
+		 * The per-transaction counter, forwarded from the shell's store. Read inside
+		 * a `$derived` to make that derivation re-run when the caret moves — see
+		 * `caret-tick.svelte.ts`. `ContextBubble`'s `tableActions` and `headerState`
+		 * both need it; an editor-wide consumer reads `shell.caretTick` directly.
 		 */
 		get caretTick() {
 			return caretTick.tick;
 		},
 		bumpCaretTick() {
-			// Latch-guarded like every other exported writer: `caretTick.destroy()`
-			// resets the counter, and a bump after teardown re-armed it.
+			// Latch-guarded like every other exported writer: this store is reached
+			// from `mount-editor.ts`'s coalesced refresh, which outlives it — so a
+			// bump after teardown must refuse rather than write.
 			if (!latch.guard()) return;
 			caretTick.bump();
 		},
@@ -1331,7 +1349,10 @@ export function createContextMenuState(opts: {
 			// tracker is an `internals` seam, so the public entry point should
 			// be the exercised one).
 			hover.destroy();
-			caretTick.destroy();
+			// Only the counter this store created: the shell's is released by the
+			// shell, after this call, so a second consumer — `Editor.svelte`'s layout
+			// hint — keeps a live edge for as long as the editor does.
+			if (ownsCaretTick) caretTick.destroy();
 			// LAST, through the funnel: `setMenu(null)` is what clears
 			// `contextMenu`, `activeContextEl` (a retained DOM node), the
 			// context-form FLAGS and `keepOpenForKeyboardFocus`. A hand-written

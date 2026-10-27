@@ -20,6 +20,7 @@ import {
 	REPOSITION_EPSILON_PX,
 	rectMidX,
 	rectMidY,
+	resolveContentCap,
 	scrollItemIntoContainer,
 	SLASH_POPUP_Z_INDEX,
 	TABLE_BUBBLE_HEIGHT_PX,
@@ -1135,6 +1136,69 @@ describe('the size cap the host passes is checked for shape', () => {
 		for (const value of ['', '   ', '60 vh', '60vh;', 'calc(100% - 2rem', 'url(x)', 'red']) {
 			expect(isValidCssLength(value), value).toBe(false);
 		}
+	});
+});
+
+/**
+ * "Could the browser read this?" and "can the editor's cap use this?" are two
+ * questions, and the second one has a silent failure the first cannot see.
+ *
+ * `max-height` cannot be negative, and a negative cap is worse than a dropped
+ * declaration: the same value feeds the template's
+ * `min(var(--ed-doc-min-h), …)` floor, so `-12` removed the cap AND collapsed
+ * the document's minimum height. Measured in Chrome, which is why the values
+ * below are the ones they are: `max-height: -12px` computes to `none` and
+ * `min-height: min(400px, -12px)` computes to `0px`.
+ */
+describe('resolveContentCap', () => {
+	it('keeps the two prop values that are not a fault', () => {
+		expect(resolveContentCap(undefined)).toEqual({ cap: undefined, invalid: false });
+		expect(resolveContentCap(null)).toEqual({ cap: null, invalid: false });
+	});
+
+	it('reads a number as pixels', () => {
+		expect(resolveContentCap(480)).toEqual({ cap: '480px', invalid: false });
+		expect(resolveContentCap(0)).toEqual({ cap: '0px', invalid: false });
+	});
+
+	it('refuses a number this property cannot use, and says so', () => {
+		// `NaN` is the shape a host produces with `height - 100` against an
+		// undefined `height` — a refusal, not an accidental uncap to `none`.
+		for (const value of [NaN, Infinity, -Infinity, -12]) {
+			expect(resolveContentCap(value), String(value)).toEqual({
+				cap: undefined,
+				invalid: true
+			});
+		}
+	});
+
+	it('refuses a bare negative length, for the same collapse', () => {
+		expect(resolveContentCap('-12px')).toEqual({ cap: undefined, invalid: true });
+		expect(resolveContentCap(' -12.5rem ')).toEqual({ cap: undefined, invalid: true });
+	});
+
+	it('passes the shapes the cap can honor straight through', () => {
+		for (const value of [
+			'60vh',
+			'0',
+			'50%',
+			'none',
+			'auto',
+			'var(--cap, 60vh)',
+			'calc(100% - 2rem)'
+		]) {
+			expect(resolveContentCap(value), value).toEqual({ cap: value, invalid: false });
+		}
+		// `+12px` is a valid length, and a function form's sign is the browser's
+		// to clamp (`calc(-12px)` computes to `0px` rather than being dropped).
+		expect(resolveContentCap('+12px')).toEqual({ cap: '+12px', invalid: false });
+		expect(resolveContentCap('calc(-12px)')).toEqual({ cap: 'calc(-12px)', invalid: false });
+	});
+
+	it('reports an unparseable string but still passes it to the browser', () => {
+		// The browser remains the authority: the value is emitted (and dropped
+		// there), while the DEV warning is what makes the typo findable.
+		expect(resolveContentCap('60 vh')).toEqual({ cap: '60 vh', invalid: true });
 	});
 });
 

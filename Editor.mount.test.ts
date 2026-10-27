@@ -3,7 +3,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import Editor from './Editor.svelte';
 import type { EditorInstance } from './mount-editor';
@@ -243,6 +243,64 @@ describe('Editor.svelte mount soundness after the focus reclaim was rewired', ()
 		try {
 			expect(document.querySelector('.tiptap-wrap')).not.toBeNull();
 			expect(document.querySelector('.tiptap-editor')).not.toBeNull();
+		} finally {
+			await m.unmount();
+		}
+	});
+});
+
+describe('the size cap: refused, not emitted, when the property cannot use it', () => {
+	// `max-height` is non-negative, and a bad cap is worse than a dropped
+	// declaration: the same value feeds the template's `min(var(--ed-doc-min-h), …)`
+	// floor, so `-12` removed the cap AND collapsed the document's minimum height.
+	// Measured in Chrome rather than assumed: `max-height: -12px` computes to
+	// `none`, and `min-height: min(400px, -12px)` computes to `0px`.
+	//
+	// `resolveContentCap` makes that decision and `placement.test.ts` pins it. This
+	// is the COMPONENT half: the refusal has to reach the DOM as "no inline cap" (the
+	// stylesheet's clamp stays in force) rather than as `max-height: none`, which is
+	// the `null` arm — UNCAPPED. The old code got both halves wrong at once: a
+	// non-finite number became that `null`, and the DEV guard bailed on `null` first,
+	// so `NaN` silently removed the cap with nothing in the console.
+	let warn: MockInstance<typeof console.warn>;
+
+	beforeEach(() => {
+		warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		warn.mockRestore();
+	});
+
+	/** Only this prop's warning counts — a mount may log for other reasons. */
+	const capWarnings = () =>
+		warn.mock.calls.filter((c) => String(c[0]).includes('contentMaxHeight'));
+
+	it.each([
+		['NaN', NaN],
+		['a negative number', -12],
+		['a bare negative length', '-12px']
+	])('refuses %s and says so', async (_label, cap) => {
+		const m = await mountEditor({ contentMaxHeight: cap });
+		try {
+			const host = editorHost()!;
+			expect(host.style.maxHeight).toBe('');
+			expect(host.style.getPropertyValue('--ed-editor-min-height')).toBe('');
+			expect(capWarnings()).toHaveLength(1);
+		} finally {
+			await m.unmount();
+		}
+	});
+
+	it('emits a usable cap, and stays quiet about it', async () => {
+		const m = await mountEditor({ contentMaxHeight: 480 });
+		try {
+			const host = editorHost()!;
+			expect(host.style.maxHeight).toBe('480px');
+			expect(host.style.getPropertyValue('--ed-editor-min-height')).toBe(
+				'min(var(--ed-doc-min-h), 480px)'
+			);
+			expect(capWarnings()).toEqual([]);
 		} finally {
 			await m.unmount();
 		}

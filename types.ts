@@ -151,8 +151,14 @@ export type HostProps = {
 	 * A NUMBER is accepted as pixels, because the alternative is silent: an
 	 * inline `max-height: 12` is invalid, the browser drops the declaration, and
 	 * the stylesheet's own clamp applies instead — the host gets a cap it did not
-	 * ask for with nothing in the console. `Editor.svelte` normalizes both shapes
-	 * to a string before they reach the DOM.
+	 * ask for with nothing in the console. `placement.ts#resolveContentCap`
+	 * normalizes both shapes before they reach the DOM.
+	 *
+	 * A cap the property cannot use — a non-finite number (`NaN`), a negative
+	 * number, a bare `'-12px'` — is treated as `undefined` (the default clamp) and
+	 * DEV-warned, rather than emitted: `max-height` is non-negative, and a
+	 * negative value also collapses the `min()` floor the same prop feeds, so
+	 * emitting it silently removed both limits.
 	 */
 	contentMaxHeight?: string | number | null;
 };

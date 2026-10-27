@@ -390,7 +390,10 @@ export const SLASH_POPUP_Z_INDEX = 'var(--ed-z-slash, 50)';
 export const MOUNT_WAIT_FRAMES = 120;
 
 /**
- * Whether `value` is a CSS length the editor's own size cap can accept.
+ * Whether `value` is a CSS LENGTH — a shape check, not a parser, and not the
+ * question "can the editor's size cap use it" (that one is
+ * {@link resolveContentCap}, which adds the non-negativity a `max-height`
+ * needs on top of this answer).
  *
  * **The host's `contentMaxHeight` is a raw string, and an unparseable one is
  * dropped by the browser SILENTLY.** The inline `max-height` is invalid, so
@@ -412,6 +415,10 @@ export const MOUNT_WAIT_FRAMES = 120;
  * this?", and a syntactically well-formed length the browser still rejects
  * (`60 quidnicks`) passes it. The browser's own validation is the authority;
  * this exists to catch the typo, not to replace the parser.
+ *
+ * A LEADING SIGN IS ACCEPTED, and that is not an oversight: `-1px` is a
+ * perfectly good CSS length (margins take one). Whether THIS property can use
+ * it is the other question — see {@link resolveContentCap}.
  */
 export function isValidCssLength(value: string): boolean {
 	const trimmed = value.trim();
@@ -440,6 +447,61 @@ export function isValidCssLength(value: string): boolean {
 
 /** The CSS math functions a length may be written in. */
 const CSS_MATH_FUNCTIONS = new Set(['calc', 'min', 'max', 'clamp', 'var']);
+
+/**
+ * The host's `contentMaxHeight`, interpreted for the DOM.
+ *
+ * One function for both halves of the job, because a caller that normalized the
+ * value without also knowing whether it had to be REFUSED would have to re-run
+ * the check to decide whether to report it — which is exactly how the two
+ * decisions drift.
+ *
+ * `cap: undefined` is the refusal, and for a NEGATIVE value it is the whole fix
+ * rather than a nicety. `max-height` is a non-negative property: `-12` emits
+ * `max-height: -12px`, which the browser drops, and the same value inside the
+ * template's `min(var(--ed-doc-min-h), …)` floor collapses that floor to `0px`
+ * (measured in Chrome: `max-height: -12px` computes to `none`, and
+ * `min-height: min(400px, -12px)` computes to `0px`). One bad prop therefore
+ * removed BOTH the cap and the document's minimum height, silently. Refusing
+ * keeps the stylesheet's clamp in force — the documented answer for a cap the
+ * editor cannot honor — and `invalid: true` is what lets `Editor.svelte`'s DEV
+ * guard say so out loud.
+ *
+ * What is deliberately NOT refused: a function form (`calc(-12px)` is CLAMPED by
+ * the browser to `0px`, a value it can read) and a `+` sign (`+12px` is a valid
+ * length). The question here is "can this cap be honored", which is not the same
+ * question as {@link isValidCssLength}'s "could the browser read this at all" —
+ * `-1px` is a perfectly good CSS length and a useless `max-height`, which is why
+ * the two questions are two functions.
+ *
+ * See docs/details/editor-placement.md.
+ */
+export function resolveContentCap(value: string | number | null | undefined): {
+	cap: string | null | undefined;
+	/** Whether the value was refused (`cap` is then `undefined`) or emitted
+	 * unchecked (an unparseable string, reported but passed through so the
+	 * browser stays the authority). */
+	invalid: boolean;
+} {
+	// `undefined` keeps the stylesheet clamp and `null` uncaps the scroller;
+	// both are the prop's own values and neither is a fault.
+	if (value == null) return { cap: value, invalid: false };
+	if (typeof value === 'number') {
+		// A number is PIXELS: `style:max-height={12}` would emit `max-height: 12`,
+		// which the browser drops silently.
+		return Number.isFinite(value) && value >= 0
+			? { cap: `${value}px`, invalid: false }
+			: { cap: undefined, invalid: true };
+	}
+	// Shape first, so the DEV warning and the refusal cannot disagree about what
+	// the browser can read.
+	if (!isValidCssLength(value)) return { cap: value, invalid: true };
+	// A bare negative length: valid CSS, invalid `max-height` (see above). The
+	// FUNCTION form is not tested here — `calc(-12px)` is one value the browser
+	// clamps rather than drops.
+	if (/^-\s*[\d.]/.test(value.trim())) return { cap: undefined, invalid: true };
+	return { cap: value, invalid: false };
+}
 
 /**
  * Normalize a host-supplied chrome height to a usable pixel offset.

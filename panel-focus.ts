@@ -229,14 +229,15 @@ export function liveEditor(editor: Editor | null | undefined): Editor | null {
 }
 
 /**
- * The ONE reader for "which editor instance, if it is still alive", for the two
- * floating surfaces that take both shapes.
+ * The ONE reader for "which editor instance, if it is still alive", for a caller
+ * that holds BOTH shapes of the instance — the reactive prop and the accessor.
  *
  * The prop and the getter are both real inputs and they answer different
  * questions. The prop is about ORDERING rather than tracking: `Editor.svelte`
  * re-binds it on mount and on the load-failure retry, so reading the prop
  * makes the surface itself re-evaluate; the getter stays as the fallback for a
- * host that passes neither.
+ * host that passes neither. A surface with one accessor does not need this
+ * fold at all — `makeEditorSeam` takes the accessor alone.
  *
  * **What neither input tracks is the CARET.** `editor.isActive('table')` and
  * friends read ProseMirror, not Svelte, so no amount of prop plumbing makes a
@@ -269,21 +270,31 @@ export function makeFocusDocument(getEditor: () => Editor | null): () => void {
  * The whole editor SEAM a floating surface needs, in one call: the
  * `activeEditor()` accessor and the `focusDocument` reclaim.
  *
- * Both arguments arrive as GETTERS, and that is load-bearing rather than a
- * style preference: passing `editor` by value would capture it at mount, so
- * every later read would answer for the instance that existed then.
+ * ONE accessor in, and it arrives as a GETTER — load-bearing rather than a
+ * style preference: passing the instance by value would capture it at mount, so
+ * every later read would answer for the one that existed then.
  *
- * A record rather than a tuple because both names are meaningful at every
- * call site. `getEditorProp` is optional because a host on the `internals`
- * seam may pass neither — the getter alone is then the answer.
+ * **One input is the point of this signature.** It used to take a second,
+ * optional `editor`-prop getter and fold the pair through
+ * `resolveActiveEditor`'s precedence, so the `editor`/`getEditor` prop pair
+ * travelled as two props through three call sites and the fold happened where
+ * the arguments happened to land — a rule whose correctness was a property of
+ * their ORDER. A caller that genuinely holds both shapes composes them where it
+ * can see both: `makeEditorSeam(() => resolveActiveEditor(prop, get))`. A
+ * surface with one accessor hands that over, and there is nothing to get wrong.
  *
- * See docs/details/editor-focus.md §Reactivity: the prop edge and the getter fallback.
+ * A record rather than a tuple because both names are meaningful at every call
+ * site.
+ *
+ * See docs/details/editor-focus.md §Reactivity: the accessor a surface hands over.
  */
-export function makeEditorSeam(
-	getEditor: () => Editor | null,
-	getEditorProp?: () => Editor | null | undefined
-): { activeEditor: () => Editor | null; focusDocument: () => void } {
-	const activeEditor = (): Editor | null => resolveActiveEditor(getEditorProp?.(), getEditor);
+export function makeEditorSeam(getEditor: () => Editor | null): {
+	activeEditor: () => Editor | null;
+	focusDocument: () => void;
+} {
+	// The getter arm of the fold, with the prop half simply absent — see
+	// `resolveActiveEditor`.
+	const activeEditor = (): Editor | null => resolveActiveEditor(undefined, getEditor);
 	return { activeEditor, focusDocument: makeFocusDocument(activeEditor) };
 }
 
