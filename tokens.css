@@ -691,6 +691,11 @@
    checks each one against the token's declared value, so they cannot drift. */
 .sc-pop,
 .ed-panel,
+/* `.ed-bubble`'s rules are split across THREE files by layer, and none of the
+   other two can see this one: PAINT here, PLACEMENT (position/transform/clamp)
+   in `editor-floating-bubble.css`, and the popover shadow in
+   `editor-floating-panels.css`. Editing the bubble's box means editing all
+   three. `.code-lang-menu` is split the same way (paint here, layout there). */
 .ed-bubble {
 	background: var(--ed-popover-bg, #ffffff);
 	color: var(--ed-popover-fg, #0a0a0a);

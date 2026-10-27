@@ -73,8 +73,14 @@ export function createUploadState(opts: {
 	/** Where the transient file input mounts (shadow-root-safe anchor). */
 	getWrapEl: () => HTMLElement | null | undefined;
 }) {
-	let imageStatus = $state<string | null>(null);
-	let imageStatusKind = $state<'error' | 'success'>('error');
+	/** The status row's whole payload, or `null` when there is no row.
+	 *
+	 * ONE envelope rather than a `message` + `kind` pair: the kind only means
+	 * anything while a message exists, so as two fields "kind present, message
+	 * absent" was representable and every writer had to remember both halves.
+	 * `$state.raw` because it is replaced wholesale, never field-written — the
+	 * same shape `state/copy-flash.svelte.ts` uses for its flash. */
+	let imageStatusRow = $state.raw<{ message: string; kind: 'error' | 'success' } | null>(null);
 	// Files that failed to upload — powers the status line's Retry button
 	// (Editor.svelte). Cleared on the next successful pick/insert or dismiss.
 	// A batch can fail N files, so this is the whole failed subset, not just
@@ -344,8 +350,7 @@ export function createUploadState(opts: {
 	 */
 	function showImageStatus(message: string, kind: 'error' | 'success' = 'error') {
 		if (!latch.guard()) return;
-		imageStatus = message;
-		imageStatusKind = kind;
+		imageStatusRow = { message, kind };
 		statusRearms = 0;
 		// A new message does not retire a pending retry: the Retry set outlives
 		// the row that introduced it, and `clearStaleStatus` (the start of an
@@ -363,7 +368,7 @@ export function createUploadState(opts: {
 	}
 
 	function resumeStatusExpiry() {
-		if (!latch.guard() || !imageStatus || failedFiles.length > 0 || statusTimer.pending) return;
+		if (!latch.guard() || !imageStatusRow || failedFiles.length > 0 || statusTimer.pending) return;
 		armStatusTimer();
 	}
 
@@ -405,12 +410,16 @@ export function createUploadState(opts: {
 		// count must not carry over (it exists to stop a focused row from
 		// churning its timer forever).
 		markStatusRetryable();
-		imageStatus = null;
-		imageStatusKind = 'error';
+		imageStatusRow = null;
 		// The batch's counters too: an attempt that is not a batch reports
 		// BYTES, so the file count has to be cleared with the rest of the
 		// attempt's state. `acquireUpload` calls this, and it is the ONE place
 		// every attempt's state starts from.
+		//
+		// Every write below the `markStatusRetryable()` call is DELIBERATELY
+		// unguarded so that `destroy()` — which closes the store latch first and
+		// then calls `clearImageStatus()` — still empties the row. Do not add a
+		// `latch.guard()` to this tail.
 		batchTotal = 0;
 		batchDone = 0;
 	}
@@ -850,11 +859,14 @@ export function createUploadState(opts: {
 			return imageUploading;
 		},
 		cancelUpload,
+		/** The live status message, or `null` when no row is showing. */
 		get imageStatus() {
-			return imageStatus;
+			return imageStatusRow?.message ?? null;
 		},
-		get imageStatusKind() {
-			return imageStatusKind;
+		/** The live row's urgency, defaulting to `error` — the kind only has a
+		 * meaning while `imageStatus` is non-null. */
+		get imageStatusKind(): 'error' | 'success' {
+			return imageStatusRow?.kind ?? 'error';
 		},
 		get imageUploading() {
 			return imageUploading;

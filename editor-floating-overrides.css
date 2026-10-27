@@ -78,9 +78,10 @@
 	}
 	/* Coarse toggles run wider (taller box, wider side padding): grow the
 	   input's right clearance with them so typed text never slides under. The
-	   base clearance's arithmetic is spelled at `.ed-findbox .ed-in` above. */
-	.tiptap-wrap .ed-findbox .ed-in {
-		padding-right: 5.75rem;
+	   OVERRIDE is on the token, so the declaration exists once — in
+	   `editor-floating-panels.css`, beside the arithmetic it encodes. */
+	.tiptap-wrap .ed-findbox {
+		--ed-find-clear: 5.75rem;
 	}
 	/* Sub-24px chrome that stays small on desktop: meet the 24px target on touch.
 	   `button.ed-clear` (the palette's "None" row), `.ed-form-open` (the link

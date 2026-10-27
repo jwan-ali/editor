@@ -18,11 +18,20 @@
 //
 // See docs/details/editor-bubbles.md §The caret tick.
 
+import { createLatch } from './defer';
+
 /** How many times the editor's caret-affecting state has been re-read. */
 export type CaretTick = number;
 
 export function createCaretTick() {
 	let tick: CaretTick = $state(0);
+	// The family's own latch, so `destroy()` refuses later bumps rather than
+	// relying on every caller to check. It deliberately does NOT reset `tick`:
+	// that was a reactive WRITE during teardown, which invalidated every consumer
+	// (`ContextBubble`'s two editor-reading deriveds, `Editor.svelte`'s layout
+	// hint) and scheduled a render pass against a component whose teardown was
+	// already running — to say what the unmount says anyway.
+	const latch = createLatch();
 
 	return {
 		get tick(): CaretTick {
@@ -35,16 +44,15 @@ export function createCaretTick() {
 		 * missed bump is a stale bubble, which is the failure this exists to remove.
 		 */
 		bump(): void {
+			if (!latch.guard()) return;
 			tick++;
 		},
-		/** Teardown. The counter is plain `$state` with no timer or observer, so
-		 * there is nothing to release — the method exists so the store matches the
-		 * shape every other store in this family has, and so a future field with a
-		 * resource has an obvious home. */
+		/** Teardown. Nothing to release — there is no timer or observer behind the
+		 * counter — but the latch is the whole teardown: after it, `bump()` is a
+		 * no-op and no state is written. Idempotent, like every `destroy()` in the
+		 * family. */
 		destroy(): void {
-			tick = 0;
+			latch.close();
 		}
 	};
 }
-
-export type CaretTickState = ReturnType<typeof createCaretTick>;

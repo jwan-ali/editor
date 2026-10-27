@@ -213,7 +213,7 @@ export function createFindState(opts: {
 		// object survives every metadata dispatch, selection move and the bar's own
 		// scroll transaction, which is what makes identity the right test rather
 		// than "any transaction happened".
-		if (replaceAllUndoable && liveEditor(getEditor())?.state.doc !== replaceAllDoc) {
+		if (replaceRun && liveEditor(getEditor())?.state.doc !== replaceRun.doc) {
 			clearReplaceOutcome();
 		}
 	}
@@ -578,56 +578,46 @@ export function createFindState(opts: {
 	}
 
 	/**
-	 * How many matches the LAST `replaceAll` replaced, or `null` when none has
-	 * run in this bar's lifetime.
+	 * The LAST `replaceAll`, as one record: how many matches it replaced and the
+	 * document it produced. `null` when no batch has run in this bar's lifetime.
+	 *
+	 * ONE record, because the three facts it replaces — the count, the document
+	 * and "Undo is live" — are one claim: "a batch ran and it is still the newest
+	 * step". As three fields that invariant held only while `clearReplaceOutcome`
+	 * was their sole writer; here `canUndoReplaceAll` is DERIVED from the record,
+	 * so the impossible states (an Undo with no sentence, a document with no
+	 * count) cannot be written at all.
 	 *
 	 * Replace-all is the one find action whose OUTCOME the user cannot see
-	 * afterwards: the bar still reads "1/38" afterwards and the document simply
-	 * has fewer matches, so "replaced 38", "replaced 3 of 38" and "replaced
-	 * nothing" are indistinguishable without counting.
+	 * afterwards: the bar still reads "1/38" and the document simply has fewer
+	 * matches, so "replaced 38", "replaced 3 of 38" and "replaced nothing" are
+	 * indistinguishable without counting.
 	 *
-	 * The count is therefore `findTotal` read INSIDE the command, before the run —
-	 * which is the number the extension replaces, because `replaceAll` rewrites
-	 * every entry of the plugin's current `results`. It is NOT a delta of two
-	 * match COUNTS: the extension re-runs `searchDocument` over the NEW document
-	 * as part of the same transaction, so a replacement that itself contains
-	 * the search term leaves the count unchanged — `cat` → `catalog` replaced 2
-	 * and would report "Replaced 0 matches."; so do `cat` → `cats` and `a` →
-	 * `and`. A `Math.max(0, …)` delta also made a negative delta
-	 * indistinguishable from a real zero, so the field could only ever say two
-	 * things — the exact ambiguity it was introduced to remove.
+	 * The count is `findTotal` read INSIDE the command, before the run — the number
+	 * the extension actually replaces, since `replaceAll` rewrites every entry of
+	 * the plugin's current results. It is NOT a delta of two match COUNTS: the
+	 * extension re-runs its search over the NEW document in the same transaction,
+	 * so a replacement containing the search term leaves the count unchanged
+	 * (`cat` → `catalog` replaced 2 and would report "Replaced 0 matches.").
 	 *
-	 * `$state` and not `$derived`, because it is a fact about a PAST action, not
-	 * a function of current state.
+	 * `$state.raw` because `doc` is a ProseMirror document: deep-proxying one to
+	 * make it observable would be both pointless and wrong, and every read here is
+	 * wholesale. The undo check compares `doc` by IDENTITY — a document is
+	 * immutable, so a transaction that changed nothing keeps the same object,
+	 * which is exactly the discrimination the affordance needs: metadata
+	 * dispatches, selection moves and the bar's own scroll transaction leave it
+	 * identical, while any content edit replaces it.
 	 *
 	 * See docs/details/editor-find-replace.md.
 	 */
-	let lastReplaceCount = $state<number | null>(null);
+	let replaceRun = $state.raw<{ count: number; doc: Editor['state']['doc'] | null } | null>(null);
 
-	/**
-	 * The document AS OF the last replace-all, and whether that batch is still the
-	 * newest change to it — the two facts the undo affordance rests on.
-	 *
-	 * **A separate pair from `lastReplaceCount`, because "undo is available" is a
-	 * stronger claim than "a batch ran".** The extension's `replaceAll` writes
-	 * every replacement into ONE transaction and dispatches it once
-	 * (`replaceAllResults` loops over the groups on a single `tr`), so one
-	 * `undo` reverts the whole batch. But `undo` reverts the newest history step,
-	 * and a document edited since the batch is a document whose newest step is
-	 * that edit. Offering "Undo" then would silently undo the user's typing and
-	 * call it a replace-all; the honest answer is to withdraw the affordance.
-	 *
-	 * **The check is DOC IDENTITY, not a transaction counter.** A ProseMirror
-	 * document is immutable, so a transaction that changed nothing keeps the same
-	 * object — which is exactly the discrimination needed here: metadata
-	 * dispatches (`setPluginMeta`, `clearSearch`), selection moves and the find
-	 * bar's own scroll transaction all leave the doc identical, while any content
-	 * edit replaces it. `replaceAllDoc` is a plain `let` and not `$state`: it is a
-	 * comparison operand, never rendered, and deep-proxying a document to make it
-	 * observable would be both pointless and wrong.
-	 */
-	let replaceAllDoc: Editor['state']['doc'] | null = null;
-	let replaceAllUndoable = $state(false);
+	/** Whether the outcome line may carry an Undo control — derived, so it cannot
+	 * outlive the record it describes. A batch that replaced nothing dispatched no
+	 * step, so `undo` would revert whatever came before it. */
+	const replaceAllUndoable = $derived(
+		replaceRun !== null && replaceRun.count > 0 && replaceRun.doc !== null
+	);
 
 	/**
 	 * Retire the outcome line and its undo affordance together.
@@ -640,9 +630,7 @@ export function createFindState(opts: {
 	 * beside a disabled button — and the second is the state nobody tests.
 	 */
 	function clearReplaceOutcome() {
-		lastReplaceCount = null;
-		replaceAllDoc = null;
-		replaceAllUndoable = false;
+		replaceRun = null;
 	}
 
 	/** The outcome line, or `null` when there is nothing new to say.
@@ -660,9 +648,7 @@ export function createFindState(opts: {
 	 *
 	 * See docs/details/editor-find-replace.md.
 	 */
-	const replaceOutcome = $derived(
-		lastReplaceCount === null ? null : replaceAllMessage(lastReplaceCount)
-	);
+	const replaceOutcome = $derived(replaceRun === null ? null : replaceAllMessage(replaceRun.count));
 
 	function replaceCurrent() {
 		if (!latch.guard()) return;
@@ -686,7 +672,7 @@ export function createFindState(opts: {
 		// `withFindCommand` docstring argues at length that this ordering is the
 		// whole contract; the read has to be on the same side of it.
 		//
-		// `lastReplaceCount` is cleared up FRONT, like `replaceCurrent`, so a
+		// `replaceRun` is cleared up FRONT, like `replaceCurrent`, so a
 		// REFUSED replace-all does not leave the previous run's sentence on
 		// screen beside a counter and a term that have both since changed. A bulk
 		// replace that gets REFUSED (a pattern error committed by the flush, a
@@ -709,13 +695,11 @@ export function createFindState(opts: {
 		// assigning unconditionally would turn a refusal into "Replaced 0
 		// matches.", which is the sentence the up-front clear exists to avoid.
 		if (!ran) return;
-		lastReplaceCount = replaced;
 		// The doc the batch produced, read AFTER the dispatch — the same side of
-		// the flush as the count above. `replaced > 0` gates the affordance: an
-		// empty batch dispatched no step, so `undo` would revert whatever came
-		// before it.
-		replaceAllDoc = liveEditor(getEditor())?.state.doc ?? null;
-		replaceAllUndoable = replaced > 0 && replaceAllDoc !== null;
+		// the flush as the count above. `replaced > 0` is what gates the undo
+		// affordance (see `replaceAllUndoable`): an empty batch dispatched no
+		// step, so `undo` would revert whatever came before it.
+		replaceRun = { count: replaced, doc: liveEditor(getEditor())?.state.doc ?? null };
 	}
 
 	/**
@@ -740,12 +724,8 @@ export function createFindState(opts: {
 	function undoReplaceAll() {
 		if (!latch.guard()) return;
 		const editor = liveEditor(getEditor());
-		if (
-			!editor ||
-			!replaceAllUndoable ||
-			replaceAllDoc === null ||
-			editor.state.doc !== replaceAllDoc
-		) {
+		const run = replaceRun;
+		if (!editor || !run || run.doc === null || editor.state.doc !== run.doc) {
 			// Either the affordance was already stale, or there is nothing to undo.
 			// Both leave the same honest answer: no sentence, no button.
 			clearReplaceOutcome();

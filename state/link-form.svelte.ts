@@ -567,5 +567,3 @@ export function createLinkFormState(opts: {
 		}
 	};
 }
-
-export type LinkFormState = ReturnType<typeof createLinkFormState>;

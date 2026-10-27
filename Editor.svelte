@@ -11,6 +11,7 @@
 	import { observeSize } from './menu-dom';
 	import { focusEditor } from './panel-focus';
 	import { createUploadState } from './state/upload.svelte';
+	import { createRafCoalescer } from './state/raf-coalesce';
 	import { attachDocListeners } from './doc-listeners';
 	import { wireEditorInstance, type EditorInstance } from './mount-editor';
 	import Toolbar from './components/Toolbar.svelte';
@@ -197,29 +198,25 @@
 	// dimension as 0, which is why the guard is `> 1` rather than `> 0`. See
 	// docs/details/editor-placement.md.
 	//
-	// A `$derived` over three invalidation edges rather than a flag an effect
-	// mirrors, because the measurement has three unrelated inputs: `ready` /
-	// `containerEl` (the mount edges), `bubble.caretTick` (the document changed —
-	// bumped once per coalesced editor frame, see `state/caret-tick.svelte.ts`),
-	// and `layoutEpoch` (the box or the scroll position changed). The caret tick
-	// is what replaced the per-keystroke `characterData` observer: typing already
-	// announces itself as a transaction, one frame before this would have read it.
-	let layoutEpoch = $state(0);
-	// One VERB for the third edge, because three unrelated observers (scroll,
-	// childList, resize) each own a bump and a bare `layoutEpoch++` at each of
-	// them is three spellings of one fact. Nothing reads the number; it is an
-	// invalidation counter, so naming the reason is all it carries.
-	const markLayoutStale = () => {
-		layoutEpoch++;
-	};
-	let hasMoreBelow = $derived.by(() => {
+	// A `$state` boolean written from a rAF-coalesced measure, NOT a `$derived`.
+	// The difference is ORDERING: the three dimensions below force a layout
+	// flush, and a `$derived` is read DURING render — so the derived shape
+	// flushed layout mid-frame once per keystroke (`caretTick` bumps on every
+	// coalesced transaction). The measure runs after the frame's writes have
+	// settled and at most once per frame; the template then reads a plain
+	// boolean and touches no layout.
+	//
+	// The edges that say "re-measure" are all four of: `caretTick` (the document
+	// changed — this replaced the per-keystroke `characterData` observer, since
+	// typing already announces itself as a transaction), the container's scroll,
+	// its `childList`, and its own box resizing.
+	let hasMoreBelow = $state(false);
+	const moreBelow = createRafCoalescer();
+	function measureMoreBelow() {
 		const el = containerEl;
-		if (!el || !ready) return false;
-		// Neither value is used — they ARE the edges this has to re-run on.
-		void bubble.caretTick;
-		void layoutEpoch;
-		return el.scrollHeight - el.clientHeight - el.scrollTop > 1;
-	});
+		hasMoreBelow = !!el && ready && el.scrollHeight - el.clientHeight - el.scrollTop > 1;
+	}
+	const markLayoutStale = () => moreBelow.schedule(measureMoreBelow);
 
 	// Set by the `onMount` teardown and read by the mount-wait loop in
 	// `focusEditorSurface`. A plain `let` on purpose — it is liveness, not state,
@@ -233,9 +230,8 @@
 		// the rest of it: `passive` and the signal cannot drift across an add and
 		// a remove.
 		const listeners = new AbortController();
-		// Both handlers only BUMP; the derived does the layout read at render
-		// time, so neither event can force a synchronous layout. Scroll events
-		// already arrive at most once per frame.
+		// Every handler only SCHEDULES; the measure runs on the next frame, so
+		// none of them reads layout while the frame's writes are still open.
 		el.addEventListener('scroll', markLayoutStale, {
 			passive: true,
 			signal: listeners.signal
@@ -262,6 +258,19 @@
 			contentObserver?.disconnect();
 			releaseSize();
 		};
+	});
+
+	// The content edge, kept out of the observer effect above: `caretTick` moves
+	// on every coalesced transaction, and re-arming three observers per keystroke
+	// would be a fresh `MutationObserver` each time.
+	$effect(() => {
+		void bubble.caretTick;
+		if (!ready) {
+			moreBelow.cancel();
+			hasMoreBelow = false;
+			return;
+		}
+		markLayoutStale();
 	});
 
 	$effect(() => {
@@ -394,27 +403,37 @@
 	});
 	$effect(() => mountOnlyGuard.check());
 
+	// ONE normalization of the size cap, so the template and the DEV guard below
+	// read the same value. A NUMBER becomes pixels: `style:max-height={12}` emits
+	// `max-height: 12`, which the browser drops SILENTLY, leaving the
+	// stylesheet's own clamp in force — the host gets a cap it did not ask for
+	// with nothing in the console. The type says `string | number | null`, so this
+	// is the interpreter for the number arm, not a coercion bolted on after a
+	// mistake was reported.
+	const contentCap = $derived(
+		typeof contentMaxHeight === 'number'
+			? Number.isFinite(contentMaxHeight)
+				? `${contentMaxHeight}px`
+				: null
+			: contentMaxHeight
+	);
+
 	// The DEV guard for the SIZE CAP, and a separate one from the table above
-	// because `contentMaxHeight` is NOT mount-only — the template reads it
-	// live, so a change takes effect on the next render.
-	//
-	// It is guarded because an unparseable value is dropped by the browser
-	// SILENTLY: the inline `max-height` is invalid, the declaration is
-	// discarded, and the stylesheet's own clamp applies instead. The host asked
-	// for a cap and got a different one, with no error anywhere — a typo is
-	// indistinguishable from a cap that was never applied.
+	// because `contentMaxHeight` is NOT mount-only — the template reads it live,
+	// so a change takes effect on the next render. An unparseable STRING is still
+	// dropped by the browser silently, which is what this exists to surface.
 	//
 	// The READ is unconditional, for the reason the mount-only guard states:
-	// `import.meta.env.DEV` folds to `false` in a production build, and a
-	// guarded read would leave the effect with no sources at all.
-	let warnedContentMaxHeight = false;
+	// `import.meta.env.DEV` folds to `false` in a production build, and a guarded
+	// read would leave the effect with no sources at all.
+	let warnedContentCap = false;
 	$effect(() => {
-		const value = contentMaxHeight;
-		if (!import.meta.env.DEV || warnedContentMaxHeight) return;
+		const value = contentCap;
+		if (!import.meta.env.DEV || warnedContentCap) return;
 		if (value == null || isValidCssLength(value)) return;
-		warnedContentMaxHeight = true;
+		warnedContentCap = true;
 		console.warn(
-			`Editor: contentMaxHeight ("${value}") is not a CSS length — the editor keeps its default scroll clamp.`
+			`Editor: contentMaxHeight ("${contentMaxHeight}") is not a CSS length — the editor keeps its default scroll clamp.`
 		);
 	});
 
@@ -529,6 +548,7 @@
 			detachListeners();
 			instance?.teardown();
 			instance = null;
+			moreBelow.destroy();
 			uploadState.destroy();
 			shell.destroy();
 		};
@@ -631,18 +651,18 @@
 		bind:this={containerEl}
 		class="tiptap-editor"
 		class:is-loading={!ready && !mountReadonly}
-		style:--ed-editor-min-height={contentMaxHeight && contentMaxHeight !== 'none'
+		style:--ed-editor-min-height={contentCap && contentCap !== 'none'
 			? // No `, 400px` fallback. This inline style lands on a node INSIDE
 				// `.tiptap-wrap`, and `tokens.css` declares `--ed-doc-min-h` on that
 				// class — so the token is always in scope and the fallback can only
 				// ever disagree with it. It was the third copy of the same fallback
 				// in the module (the other two are the `min-height` rules), which is
 				// how changing the token's default starts requiring a find.
-				`min(var(--ed-doc-min-h), ${contentMaxHeight})`
+				`min(var(--ed-doc-min-h), ${contentCap})`
 			: undefined}
-		style:max-height={mountReadonly || contentMaxHeight === undefined
+		style:max-height={mountReadonly || contentCap === undefined
 			? undefined
-			: (contentMaxHeight ?? 'none')}
+			: (contentCap ?? 'none')}
 	></div>
 
 	<!-- Skeleton shown while the editor JS loads (view mode's wrapper is

@@ -147,6 +147,12 @@ export type HostProps = {
 	 * hosts without viewport-docked chrome). A string sets an explicit cap
 	 * (any CSS length, e.g. `'60vh'`). Readonly has no scroller and ignores it
 	 * (the style stays unset there even when a cap is passed).
+	 *
+	 * A NUMBER is accepted as pixels, because the alternative is silent: an
+	 * inline `max-height: 12` is invalid, the browser drops the declaration, and
+	 * the stylesheet's own clamp applies instead — the host gets a cap it did not
+	 * ask for with nothing in the console. `Editor.svelte` normalizes both shapes
+	 * to a string before they reach the DOM.
 	 */
-	contentMaxHeight?: string | null;
+	contentMaxHeight?: string | number | null;
 };

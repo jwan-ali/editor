@@ -70,7 +70,9 @@ export function createTimeout(): TimeoutHandle {
  * pending call, and replacing a pending object-URL revocation would revoke the
  * wrong URL later or cancel a revocation the browser still needs. What such a
  * site shares with the rest of the family is only the rule that a timer lives
- * in this file rather than as a raw global call at the site.
+ * in this file rather than as a raw global call at the site — which is why
+ * `export-markdown.ts`'s deferred revoke calls THIS, and is the module's only
+ * `setTimeout` outside this file (`state/defer.test.ts` fences that).
  */
 export function deferOnce(ms: number, fn: () => void): void {
 	setTimeout(fn, ms);

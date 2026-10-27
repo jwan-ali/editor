@@ -4,6 +4,7 @@
 
 import { safeFilenameBase, stripOwnExtension } from './filename';
 import { clickTransientAnchor } from './menu-dom';
+import { deferOnce } from './state/defer';
 
 /** How long the blob URL lives before revocation (Firefox/mobile need a tick). */
 export const REVOKE_OBJECT_URL_MS = 1000;
@@ -67,6 +68,9 @@ export function downloadMarkdownFile(
 		// Deferred: revoking synchronously can pull the URL before the browser
 		// has taken its own reference for the download (notably Firefox/mobile).
 		// In `finally` so a CSP-blocked click cannot leak the object URL.
-		setTimeout(() => URL.revokeObjectURL(url), REVOKE_OBJECT_URL_MS);
+		// `deferOnce`, not a bare `setTimeout`: this is the site that helper
+		// exists for, and a raw timer here would leave the module's "timers live
+		// in `state/defer.ts`" rule with no live example.
+		deferOnce(REVOKE_OBJECT_URL_MS, () => URL.revokeObjectURL(url));
 	}
 }

@@ -128,5 +128,3 @@ export function createFindScroller(opts: {
 		destroy: () => coalescer.destroy()
 	};
 }
-
-export type FindScroller = ReturnType<typeof createFindScroller>;

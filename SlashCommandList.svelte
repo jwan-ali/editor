@@ -116,7 +116,14 @@
 		</div>
 	{:else}
 		<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
-			{#each state.items as item, i (item)}
+			<!-- Keyed by the STRING identity, not `(item)`. `slash-command.svelte.ts`
+			     states why `id` exists: object identity does not survive `$state`'s
+			     deep proxy, so `(item)` keyed the Proxy and held only while Svelte
+			     kept memoising it per catalog entry. `items` is host-overridable, and
+			     a host that builds its catalog inline rebuilt every row on every
+			     keystroke. `title` is the fallback because the catalog is a fixed
+			     list of distinct titles. -->
+			{#each state.items as item, i (item.id ?? item.title)}
 				<!-- Rows key by OBJECT IDENTITY, not title: filtering returns the same
 				     catalog objects every keystroke (`filterCommands` sorts and maps, it
 				     does not clone), so identity reuses rows exactly as well.

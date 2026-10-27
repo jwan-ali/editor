@@ -131,14 +131,19 @@ describe('the timeout idiom is not re-derived at a call site', () => {
 	// The fence is here because the failure is invisible: a duplicated clear is
 	// correct, just fragile.
 	//
-	// The one allowlisted `setTimeout` is `export-markdown.ts`'s object-URL revoke,
-	// which is a fire-and-forget deferral with no handle to clear and no re-arm — a
-	// `createTimeout` instance would be pure overhead, and the function is on the
-	// tiptap-free `pure` entry point.
+	// Only the helper itself may call `setTimeout` — and the site that justified
+	// `deferOnce` (the object-URL revoke in `export-markdown.ts`) is now one of its
+	// CALLERS, so the rule has a live example rather than only an exemption. It used
+	// to be allowlisted here instead, which is how a helper reached the point of
+	// being exported with no call sites at all.
+	//
+	// `deferOnce` and not `createTimeout` for that site: a handle exists to REPLACE
+	// a pending call, and replacing a pending URL revocation would revoke the wrong
+	// URL later.
 	//
 	// Keyed on BASENAMES — the one spelling this file uses for a module file (see
 	// `findByBase`) — so `defer.ts` names the same file here as it does below.
-	const ALLOWED_SETTIMEOUT = new Set(['defer.ts', 'export-markdown.ts']);
+	const ALLOWED_SETTIMEOUT = new Set(['defer.ts']);
 
 	it('never calls clearTimeout outside the helper', () => {
 		const offenders: string[] = [];
