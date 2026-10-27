@@ -14,7 +14,10 @@ import { safeCodeLanguage } from './safe-content';
  * IN rather than re-spelled, and the caller is the one that already resolves
  * `@tiptap/core` (dynamically, through `loadCore()`).
  */
-export type MergeAttributes = (...objects: Record<string, unknown>[]) => Record<string, unknown>;
+// NOT exported: it names a parameter of this module's own `createLanguageMenu`
+// options and nothing outside this file writes one. Export it the day a host has
+// to name the shape — `MenuKeysOptions` in `roving.ts` is the same refusal.
+type MergeAttributes = (...objects: Record<string, unknown>[]) => Record<string, unknown>;
 
 /**
  * The RENDER-side re-gate for `codeBlock.language`, wrapped around any code-block

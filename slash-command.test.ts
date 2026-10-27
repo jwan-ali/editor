@@ -491,21 +491,37 @@ describe('the keyboard selection never lands on an unavailable row', () => {
 		const src = readFileSync(resolve(import.meta.dirname, 'slash-command.svelte.ts'), 'utf8');
 		const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
-		// The construct, not a substring: in each arm the `exitSuggestion` call
-		// must come BEFORE the `preventDefault`, because consuming first is the
-		// defect.
+		// The construct, not a substring: the `exitSuggestion` call must come
+		// BEFORE the `preventDefault`, because consuming first is the defect.
+		//
+		// Tab and Enter commit ONE rule, so both arms delegate to the single
+		// `commitSelection` body and the construct is asserted THERE. The loop
+		// then pins the delegation per key, which is the other half of the same
+		// rule: an arm that re-spelled the body would satisfy this fence while
+		// putting the rule back in two places.
+		const commitAt = code.indexOf('const commitSelection');
+		expect(commitAt, 'the shared commit body exists').toBeGreaterThan(-1);
+		const commit = code.slice(commitAt, commitAt + 600);
+		const dismiss = commit.indexOf('exitSuggestion(view, slashCommandKey)');
+		const consume = commit.indexOf('event.preventDefault()');
+		expect(dismiss, 'the commit dismisses').toBeGreaterThan(-1);
+		expect(consume, 'the commit still consumes when there IS a selection').toBeGreaterThan(-1);
+		expect(dismiss, 'the commit dismisses BEFORE it consumes').toBeLessThan(consume);
+		// And the dismissal is itself gated on the row being unrunnable, or it
+		// would close the palette on every ordinary Tab/Enter.
+		expect(commit.slice(0, dismiss)).toContain('isImageUploadingRow(state, state.selectedIndex)');
+		// …with the selecting half still after it.
+		expect(
+			commit.indexOf('state.onSelect(state.selectedIndex)'),
+			'the commit selects'
+		).toBeGreaterThan(consume);
+
 		for (const key of ['Tab', 'Enter']) {
 			const arm = code.indexOf(`event.key === '${key}'`);
 			expect(arm, `${key} arm exists`).toBeGreaterThan(-1);
-			const slice = code.slice(arm, arm + 600);
-			const dismiss = slice.indexOf('exitSuggestion(view, slashCommandKey)');
-			const consume = slice.indexOf('event.preventDefault()');
-			expect(dismiss, `${key} dismisses`).toBeGreaterThan(-1);
-			expect(consume, `${key} still consumes when there IS a selection`).toBeGreaterThan(-1);
-			expect(dismiss, `${key} dismisses BEFORE it consumes`).toBeLessThan(consume);
-			// And the dismissal is itself gated on the row being unrunnable, or it
-			// would close the palette on every ordinary Enter.
-			expect(slice.slice(0, dismiss)).toContain('isImageUploadingRow(state, state.selectedIndex)');
+			const slice = code.slice(arm, arm + 300);
+			expect(slice, `${key} runs the shared commit`).toContain('commitSelection()');
+			expect(slice, `${key} does not re-spell the commit`).not.toContain('state.onSelect(');
 		}
 	});
 });
@@ -660,8 +676,17 @@ describe('the slash palette selects on Enter, ahead of the roving gate', () => {
 			"event.key === 'Enter' && !modified && !event.shiftKey"
 		);
 		const arm = body.indexOf("event.key === 'Enter' && !modified");
-		// …and it SELECTS, rather than dismissing.
-		expect(body.slice(arm), 'the Enter arm runs onSelect').toContain(
+		// …and it SELECTS, rather than dismissing. The selecting half is the
+		// shared commit body both committing keys run, so the arm is asserted to
+		// RUN it and that body to select: asking the arm's own slice for the
+		// literal would now pass on an arm that dismissed and never reached the
+		// commit, which is exactly the half this test is about.
+		expect(body.slice(arm, arm + 300), 'the Enter arm runs the shared commit').toContain(
+			'commitSelection()'
+		);
+		const commit = body.indexOf('const commitSelection = ()');
+		expect(commit, 'the shared commit is in this handler').toBeGreaterThan(-1);
+		expect(body.slice(commit), 'the commit runs onSelect').toContain(
 			'state.onSelect(state.selectedIndex)'
 		);
 	});

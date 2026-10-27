@@ -96,7 +96,8 @@ const SAFE_LINK_TARGETS: ReadonlySet<string> = new Set(['_blank', '_self']);
  *
  * See docs/details/editor-safe-content.md.
  */
-export const DEFAULT_LINK_TARGET = '_blank';
+// NOT exported: `effectiveLinkTarget` is the seam, and it is the only reader.
+const DEFAULT_LINK_TARGET = '_blank';
 
 /**
  * The `rel` a link carries when the document's own is not acceptable.
@@ -128,7 +129,9 @@ export const SAFE_LINK_REL = 'noopener noreferrer nofollow';
  *
  * `*`-anchored, because the value reaches the walk through `JSON.parse`.
  */
-export const SAFE_LINK_CLASS_RE = /^[A-Za-z0-9_-]{1,64}$/;
+// NOT exported: the store gate below is the only reader, and a host that needs
+// the rule takes it as `safeLinkClass`'s answer rather than as its regex.
+const SAFE_LINK_CLASS_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** A `rel` token list, or `null`. Bounded and whitespace-separated; the empty
  * list is `null` because "no `rel`" and "a `rel` that grants nothing" render

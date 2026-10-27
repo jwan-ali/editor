@@ -20,8 +20,12 @@
 
 import { createLatch } from './defer';
 
-/** How many times the editor's caret-affecting state has been re-read. */
-export type CaretTick = number;
+/** How many times the editor's caret-affecting state has been re-read.
+ *
+ * NOT exported: `CaretTickStore` (the factory's return type, below) is what a
+ * host names, and the counter's own width is an implementation detail of this
+ * file. */
+type CaretTick = number;
 
 export function createCaretTick() {
 	let tick: CaretTick = $state(0);

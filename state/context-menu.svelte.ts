@@ -326,6 +326,24 @@ export function createContextMenuState(opts: {
 		// unreachable: `contextMenu = menu` a few lines on makes
 		// `contextMenu === null` false for every non-null `menu`.
 		const funnel = captureFunnelState(menu);
+		// The LINK MIRROR belongs to a LINK bubble, and this is where the two are
+		// kept in step: the bubble reads `linkHref || contextMenu.href`
+		// (`ContextBubble.liveHref`), which cannot tell a live mirror from a
+		// leftover one — so a target that carries no link of its own must leave the
+		// field empty.
+		//
+		// HERE, rather than at each opener, because the opener cannot answer the
+		// question: `closeSubordinateForms` runs on three arms of this funnel
+		// (`!menu`, `replacesTarget`, `formTakesOver`) and a non-link bubble opening
+		// with NO prior bubble and no live form reaches none of them, so
+		// `openContextMenu`, `openTableMenu` and `refreshContextMenu` each used to
+		// hand-write this clear for that gap. A fourth opener would have had to
+		// re-derive it; `setMenu` owns `contextMenu`, so it owns the mirror that
+		// describes it. Ordering: the link arm's own re-seed (`syncHrefFromAnchor`)
+		// runs AFTER this returns, so no seed is undone by it. The `null` arm is
+		// `closeSubordinateForms`'s, whose verb clears the pair — the guard here
+		// says "a target that is not a link", which is a different question.
+		if (menu && menu.type !== 'link') link.setMirrorHref('');
 		if (funnel.replacesTarget) {
 			hover.clearTimers();
 			keepOpenForKeyboardFocus = false;
@@ -395,15 +413,12 @@ export function createContextMenuState(opts: {
 	 * verb there, and that store's docstring says why); the IMAGE-ALT half is the
 	 * bubble's, because that form renders inside the image bubble and nowhere else.
 	 *
-	 * **This is also how the `setMenu` funnel clears `linkHref`.** `setMenu` calls
-	 * it on three arms — `!menu`, `replacesTarget`, `formTakesOver` — and the link
-	 * store's verb clears the mirror, so a close, a target replacement and a form
-	 * takeover all clear it without anyone writing the field. What the funnel does
-	 * NOT cover is every case: a geometry-identical refresh reaches none of those
-	 * arms by design, and neither does a bubble opening with no prior bubble and no
-	 * live form — which is why the hand-written mirror writes in `openContextMenu`,
-	 * `openTableMenu` and `refreshContextMenu` are load-bearing re-seeds rather
-	 * than a duplicate of a clear that happens elsewhere.
+	 * **The `linkHref` half is a side effect here, and the funnel does not rely on
+	 * it.** `setMenu` clears the mirror itself, through `setMirrorHref('')`, for
+	 * any target it installs that is not a link — so which of its arms reach this
+	 * verb is no longer a question the mirror's correctness turns on. This call is
+	 * the shared form's reset, and the mirror goes with it because the link store
+	 * keeps the two fields in one verb.
 	 */
 	function closeSubordinateForms(): void {
 		link.closeSubordinateForms();
@@ -447,9 +462,9 @@ export function createContextMenuState(opts: {
 	}
 
 	function openContextMenu(type: 'link' | 'image' | 'text', el: HTMLElement) {
-		// `setMenu` latches too, but this opener writes `activeContextEl` and
-		// `linkHref` BEFORE reaching the funnel — and `activeContextEl` is the
-		// retained DOM node, which is the half teardown must not leave behind.
+		// `setMenu` latches too, but this opener writes `activeContextEl` BEFORE
+		// reaching the funnel — and `activeContextEl` is the retained DOM node,
+		// which is the half teardown must not leave behind.
 		if (!latch.guard()) return;
 		const rect = el.getBoundingClientRect();
 		activeContextEl = el;
@@ -462,36 +477,17 @@ export function createContextMenuState(opts: {
 				src: type === 'image' ? (el.getAttribute('src') ?? undefined) : undefined
 			})
 		);
-		// The ANCHOR writer. `''` is the tail because a fresh open has no prior
-		// menu to inherit a copy from, and a link with no `href` attribute must
-		// still clear the field rather than leave the previous link's URL in it.
+		// The ANCHOR writer, and the ONLY mirror write an opener still owns: `''` is
+		// the tail because a fresh open has no prior menu to inherit a copy from,
+		// and a link with no `href` attribute must still clear the field rather
+		// than leave the previous link's URL in it.
+		//
+		// The other two target types write nothing here. A bubble that is not a
+		// link carries no URL of its own, and that clear belongs to the funnel
+		// (`setMenu`), which is the one place that knows every target this store
+		// can install — including the ones whose arm reaches neither
+		// `replacesTarget` nor `formTakesOver`.
 		if (type === 'link') link.syncHrefFromAnchor(el, '');
-		// An image bubble is NOT the toolbar form's owner, so nothing needs
-		// `linkHref` preserved for it — and leaving a previous link's href in
-		// place made `ContextBubble`'s `liveHref`/`liveTargetUrl` resolve the
-		// OLD link's URL for the image's Open/Copy safety gate.
-		//
-		// Arm-independent, and that is the only property this claim can honestly
-		// make. When a prior bubble existed, the funnel's `replacesTarget` arm
-		// has already cleared the mirror through `closeSubordinateForms`; when the
-		// toolbar form was sitting open behind it, `formTakesOver` has. Neither
-		// arm fires for a bubble opening with NO prior bubble and no live form — so
-		// this write covers that gap: a re-seed of a field the funnel does not
-		// reliably reach, rather than a second spelling of a clear it does.
-		//
-		// The SAME clear is right for the TEXT bubble — a text bubble carries no
-		// link, so `linkHref` has nothing to preserve — and leaving the previous
-		// link's URL in it made the text bubble's Open/Copy gate and its preview
-		// card evaluate a link the text does not have. The shipped callers pass
-		// `'link' | 'image'` (see `resolveBubbleTarget`), so the text arm is
-		// reached through the exported `openMenu` seam — but the signature
-		// accepts `'text'`, and a rewire host that passes it must not get a stale
-		// URL in the gate.
-		//
-		// ONE `else` for both, because the two arms are the same write: the
-		// difference between them was in the COMMENT, not in the code, and two
-		// arms with byte-identical bodies are two places for the rule to change.
-		else link.setMirrorHref('');
 	}
 
 	/** The selection's on-screen box plus the range it came from, or `null`
@@ -583,19 +579,10 @@ export function createContextMenuState(opts: {
 		const menu = placeAtSelection(editor, { type: 'text', el: containerEl });
 		if (!menu) return false;
 		activeContextEl = null;
-		// A text target carries no link URL, so the previous link's must not
-		// survive into it — the same reason `openContextMenu` re-seeds the field
-		// for an `image` target. `ContextBubble`'s `liveHref` is
-		// `linkHref || contextMenu.href`, and a text menu has no `href`, so a
-		// leftover value made the text bubble's Open/Copy safety gate evaluate
-		// the PREVIOUS link's URL. Latent only because the shipped `text.edit`
-		// omits `open`, and `'open'` is the first entry of `link.edit`.
-		//
-		// Written BEFORE `setMenu` on purpose, so it lands on the arm the funnel
-		// does not cover: a table menu opening with no prior bubble and no live
-		// form triggers neither `replacesTarget` nor `formTakesOver`, and that is
-		// precisely the case the leftover survives.
-		link.setMirrorHref('');
+		// No mirror write: a text target carries no link URL, and `setMenu` clears
+		// the field for every target that is not a link — including this one, whose
+		// arm (no prior bubble, no live form) is exactly the one the funnel's three
+		// `closeSubordinateForms` arms do not reach.
 		setMenu(menu);
 		return true;
 	}
@@ -608,8 +595,8 @@ export function createContextMenuState(opts: {
 	 * `blockSelectionMenu` all guard, each with the reason that applies to it.
 	 * These are NOT neutralised the way `runMenuAction` is:
 	 *
-	 *  - `refreshContextMenu` and `repositionContextMenu` write `activeContextEl`
-	 *    and `linkHref` BEFORE the funnel refuses;
+	 *  - `refreshContextMenu` writes `activeContextEl`, and `repositionContextMenu`
+	 *    writes it and the link mirror, BEFORE the funnel refuses;
 	 *  - `onDocPointerDown` writes `selectionBlock` on two arms — which the
 	 *    `blockSelectionMenu` docstring calls out as a latch `destroy()` already
 	 *    cleared;
@@ -682,19 +669,10 @@ export function createContextMenuState(opts: {
 				// path moves a bubble whose ANCHOR moved; here the content is the
 				// selection. See docs/details/editor-bubbles.md §Two identities.
 				if (sameContextMenu(contextMenu, menu)) return;
-				// `linkHref = ''` alongside `activeContextEl = null`, for the same
-				// reason `openTableMenu` and `openContextMenu('image')` do it: a
-				// text menu carries no link URL, so a leftover one would feed
-				// `ContextBubble`'s `liveHref` / `unsafeOpen` — the bubble's Open
-				// and Copy actions would then be gated on the PREVIOUS link's
-				// address.
-				//
-				// The funnel clears the mirror on its `replacesTarget` arm, which a
-				// link → text bubble switch does fire. What it does not reach is the
-				// arm this write exists for — a text bubble opening with NO prior
-				// bubble and no live form — so it is a re-seed for the gap, not a
-				// duplicate of a clear that already happened.
-				link.setMirrorHref('');
+				// No mirror write alongside `activeContextEl = null`: `setMenu` clears
+				// the field itself for a target that is not a link, and this arm — a
+				// text bubble opening with NO prior bubble and no live form — is one
+				// of the cases the funnel's own resets do not reach.
 				setMenu(menu);
 				return;
 			}

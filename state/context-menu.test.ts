@@ -235,8 +235,9 @@ describe('context-menu state', () => {
 		expect(s.openTableMenu()).toBe(false);
 
 		// The four entry points that are NOT neutralised by the funnel's latch the
-		// way `runMenuAction` is: `refreshContextMenu` / `repositionContextMenu`
-		// write `activeContextEl` and `linkHref` before the funnel refuses,
+		// way `runMenuAction` is: `refreshContextMenu` writes `activeContextEl` and
+		// `repositionContextMenu` writes it plus the link mirror before the funnel
+		// refuses,
 		// `onDocPointerDown` writes `selectionBlock` on two arms, and the two
 		// reposition paths each pay two `coordsAtPos` layout reads per keystroke
 		// against a destroyed store. Fenced only by `Editor.svelte`'s teardown
@@ -1159,16 +1160,14 @@ describe('context-menu state', () => {
 	});
 
 	it('clears linkHref for a TEXT target opened through openContextMenu', () => {
-		// The THIRD text-opening path. `refreshContextMenu` clears the mirror for
-		// a text target (pinned by the test below), and `openContextMenu` cleared
-		// it for `image` — but its own signature accepts `'text'` and had no arm
-		// for it, so the exported `openMenu` seam could open a text bubble
-		// carrying the previous link's URL. `ContextBubble`'s `liveHref` is
-		// `linkHref || contextMenu.href`, so the text bubble's Open/Copy gate
-		// evaluated a link the text does not have.
+		// `openContextMenu`'s signature accepts `'text'`, and the shipped callers
+		// pass `'link' | 'image'` (see `resolveBubbleTarget`) — so the exported
+		// `openMenu` seam could open a text bubble carrying the previous link's
+		// URL, and `ContextBubble`'s `liveHref` (`linkHref || contextMenu.href`)
+		// then gated its Open/Copy on a link the text does not have.
 		//
-		// THE MUTATION: dropping the `else` arm of the `linkHref` write in
-		// `openContextMenu` fails this.
+		// THE MUTATION: dropping the funnel's non-link clear in `setMenu` fails
+		// this.
 		const s = makeState();
 		const a = document.createElement('a');
 		a.getAttribute = (name: string) => (name === 'href' ? 'https://old.example' : null);
@@ -1184,15 +1183,14 @@ describe('context-menu state', () => {
 	});
 
 	it('clears linkHref for a TEXT target too, not just an image one', () => {
-		// The image half of this was fixed; the text and table halves were not.
-		// `linkHref` is deliberately NOT reset by the `setMenu` funnel (the
-		// toolbar-opened form reads it directly), so the selection paths that
-		// open a non-link menu have to clear it themselves — exactly as
-		// `openContextMenu` does for `image`. They did not, so:
+		// The selection path, and the one the funnel's own arms could not cover: a
+		// text bubble opening with NO prior bubble and no live form reaches neither
+		// `replacesTarget` nor `formTakesOver`, so
 		//   hover a link → bubble closes → user selects plain text
-		// left `linkHref` at the PREVIOUS link's URL, and `ContextBubble`'s
-		// `liveHref` / `unsafeOpen` then gated the text bubble's Open and Copy
-		// actions on an unrelated link. Latent today only because the shipped
+		// used to leave `linkHref` at the PREVIOUS link's URL and gate the text
+		// bubble's Open and Copy actions on an unrelated link. `setMenu` now clears
+		// the mirror for every target it installs that is not a link, whichever
+		// path the target arrived by. Latent today only because the shipped
 		// `text.edit` list omits `open` — and `'open'` is the FIRST entry of both
 		// `link.edit` and `image.edit`, so one config line arms it. See
 		// docs/details/editor-bubbles.md § "`linkHref` has TWO SOURCES".

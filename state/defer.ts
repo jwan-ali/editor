@@ -172,8 +172,12 @@ export function callHostCallback(label: string, callback: () => void): void {
  * Order still belongs to the CALLER — see `panel.svelte.ts` for the case where
  * the latch has to be closed LAST, after a release that would otherwise be
  * refused. What this removes is the re-declaration, not the decision.
+ *
+ * NOT exported: the shape is `createLatch`'s return type, so a host that needs
+ * to name it uses the module's own `ReturnType<typeof createLatch>` convention —
+ * the same one `internals.ts` documents for the `XState` aliases.
  */
-export type Latch = {
+type Latch = {
 	/** Whether teardown has happened. Read inside entry points and callbacks. */
 	readonly closed: boolean;
 	/**

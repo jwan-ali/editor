@@ -497,16 +497,39 @@ describe('the internals barrel carries the whole menu-DOM surface', () => {
 			(name) => !new RegExp(`^export type ${name}\\b`, 'm').test(source)
 		);
 		expect(values.length).toBeGreaterThan(10);
-		const barrel = readFileSync(join(__dirname, 'internals.ts'), 'utf8');
-		const fromMenuDom = barrel
-			.split("} from './menu-dom';")[0]
-			.split("} from './menu-dom';")[0]
-			.slice(barrel.lastIndexOf('export {', barrel.indexOf("} from './menu-dom';") - 1));
+		// Comments are blanked BEFORE the block is located and split, for the same
+		// reason the sibling derivations below do it: these blocks carry an
+		// explanatory comment per entry, so a `{@link …}` brace or a comment's own
+		// comma would otherwise be read as a name.
+		const barrel = blankSourceComments(readFileSync(join(__dirname, 'internals.ts'), 'utf8'));
+		// The block is located by its SPECIFIER and read only UP TO it. The earlier
+		// version sliced from the block's opening `export {` to the END of the
+		// barrel, so a name carried by any LATER re-export statement satisfied it —
+		// a reader wider than the construct it claims to read, which reports
+		// coverage it never checked. Every sibling derivation in this file bounds
+		// its block the same way.
+		const SPECIFIER = "} from './menu-dom';";
+		const specifierAt = barrel.indexOf(SPECIFIER);
+		expect(specifierAt, 'the menu-dom block exists').toBeGreaterThan(-1);
+		const carried = barrel
+			.slice(barrel.lastIndexOf('export {', specifierAt), specifierAt)
+			.replace('export {', '')
+			.split(',')
+			.map((n) => n.trim())
+			.filter(Boolean);
 		const missing = values.filter(
-			(name) =>
-				!DELIBERATELY_PRIVATE.includes(name) && !new RegExp(`\\b${name}\\b`).test(fromMenuDom)
+			(name) => !DELIBERATELY_PRIVATE.includes(name) && !carried.includes(name)
 		);
 		expect(missing).toEqual([]);
+		// …and the block carries nothing extra, so a rename on one side cannot
+		// leave a stale name behind that merely looks like coverage.
+		expect(carried.filter((name) => !values.includes(name))).toEqual([]);
+		// Non-vacuity: the reader found the block it names, and the documented
+		// omissions really are omitted — a reader that read an EMPTY block would
+		// satisfy the diff above for the wrong reason and report every private
+		// name as a gap instead.
+		expect(carried.length, 'the reader read the block').toBeGreaterThan(10);
+		expect(carried, 'the documented omissions are omitted').not.toContain('asElement');
 	});
 
 	it('keeps the mutable registry off both barrels', () => {

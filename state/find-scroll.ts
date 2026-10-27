@@ -14,8 +14,12 @@ import { chromeHeightPx, getViewport, rectMidY } from '../placement';
 import { isSameLiveEditor, liveEditor } from '../panel-focus';
 import { createRafCoalescer } from './raf-coalesce';
 
-/** The part of the extension's storage this module reads. */
-export type FindScrollStorage = {
+/** The part of the extension's storage this module reads.
+ *
+ * NOT exported: it names this module's own `getStorage` option, and the store
+ * that supplies one reads the storage through `state/find.svelte.ts` rather than
+ * by naming the shape. */
+type FindScrollStorage = {
 	currentIndex?: number | null;
 	results: Array<{ from: number; to: number }>;
 };

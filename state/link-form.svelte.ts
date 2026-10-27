@@ -379,15 +379,12 @@ export function createLinkFormState(opts: {
 	 * every path that can open a link surface, so a stale one is unreachable
 	 * rather than merely unlikely.
 	 *
-	 * **This verb is also how the bubble's funnel clears `linkHref`.** The
-	 * bubble calls it on three arms — `!menu`, `replacesTarget`, `formTakesOver`
-	 * — and `adoptLinkMirror('', false)` assigns `linkHref = ''`, so a close, a
-	 * target replacement and a form takeover all clear the mirror without anyone
-	 * writing the field. What the funnel does NOT cover is every case: a
-	 * geometry-identical refresh reaches none of those arms by design, and
-	 * neither does a bubble opening with no prior bubble and no live form —
-	 * which is why the hand-written `linkHref = …` writes are load-bearing
-	 * re-seeds rather than a duplicate of a clear that happens elsewhere.
+	 * **The mirror is cleared by the bubble's FUNNEL, and this verb just goes with
+	 * it.** `setMenu` calls `setMirrorHref('')` for any target it installs that is
+	 * not a link — one site, in the store that owns `contextMenu` — so which arms
+	 * of the funnel reach this reset is no longer what the mirror's correctness
+	 * turns on. This is the shared form's reset, and the mirror moves with it
+	 * because the two fields are one datum.
 	 */
 	function closeSubordinateForms(): void {
 		closeLinkForm();
@@ -395,14 +392,17 @@ export function createLinkFormState(opts: {
 	}
 
 	/**
-	 * The HREF-ONLY mirror write, for the sites that re-seed the URL and leave
-	 * the "has a link" answer alone.
+	 * The HREF-ONLY mirror write: the field cleared for a target that carries no
+	 * link, and the URL re-seeded on the `editLink` path — both of them leaving the
+	 * "has a link" answer alone.
 	 *
 	 * A verb rather than a field assignment, because the mirror has TWO sources
 	 * with TWO policies and a bare assignment from outside would be a third
 	 * writer free to take the opposite one — `syncHrefFromAnchor` deliberately
-	 * does not clear, and the bubble's image/text arms WANT the mark's `''` to
-	 * land. The policy is chosen HERE, by name, rather than at each call site.
+	 * does not clear, while this one WANTS the mark's `''` to land. The policy is
+	 * chosen HERE, by name, rather than at each call site: `setMenu` clears the
+	 * mirror through it whenever the target it is installing is not a link, so no
+	 * opener has to know which of the funnel's arms reach the subordinate reset.
 	 */
 	function setMirrorHref(href: string): void {
 		linkHref = href;

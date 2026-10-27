@@ -35,8 +35,12 @@
 // the platform rejects is refused rather than passed through to an engine
 // that might accept it.
 
-/** The extension's compiler, as the seam speaks it: does this term compile? */
-export type FindRegexValidator = (term: string, caseSensitive: boolean) => boolean;
+/** The extension's compiler, as the seam speaks it: does this term compile?
+ *
+ * NOT exported: `setFindRegexValidator` is the seam, and a caller passes a
+ * function literal — naming the shape is `Parameters<typeof
+ * setFindRegexValidator>[0]` on the day someone needs to. */
+type FindRegexValidator = (term: string, caseSensitive: boolean) => boolean;
 
 let validator: FindRegexValidator | null = null;
 

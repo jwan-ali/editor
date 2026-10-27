@@ -870,21 +870,24 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// Tab branch's Shift+Tab dismissal and nothing else), so
 							// the Enter branch tests it separately.
 							const modified = event.ctrlKey || event.metaKey || event.altKey;
-							// Plain Tab selects the active item (like Enter):
-							// without this the key falls through to the editor
-							// (focus jump) with the palette still open. Shift+Tab
-							// is left to the browser (reverse tab-out) — hijacking
-							// it would trap keyboard users in the palette.
-							if (event.key === 'Tab' && !event.shiftKey && !modified) {
-								// Dismiss rather than consume when there is nothing to select.
-								// `firstSelectable`/`lastSelectable` answer `0`/`length - 1`
-								// when EVERY row is uploading, so `selectedIndex` rests on a row
-								// this arm refuses to run. Consuming the key there is worse than
-								// the arrow case `stepSelectable` handles: Tab is what MOVES
-								// FOCUS, so `preventDefault` with no selection traps the
-								// keyboard in the palette. Enter has the same shape
-								// (`@tiptap/suggestion` forwards it and does nothing with a
-								// `false`, so returning true without selecting is a silent no-op).
+							// Tab and Enter COMMIT the active row, and the commit is ONE rule,
+							// so it is written once: this arm and the Enter arm below are the
+							// same consequence behind two KEY TESTS, and two byte-identical
+							// bodies are two places for the rule to change.
+							//
+							// Dismiss rather than consume when there is nothing to select.
+							// `firstSelectable`/`lastSelectable` answer `0`/`length - 1`
+							// when EVERY row is uploading, so `selectedIndex` can rest on a
+							// row this rule refuses to run. Consuming the key there is worse
+							// than the arrow case `stepSelectable` handles: Tab is what MOVES
+							// FOCUS, so `preventDefault` with no selection traps the
+							// keyboard in the palette — and for Enter it is a silent no-op,
+							// because `@tiptap/suggestion` forwards the key and does nothing
+							// with a `false`, so returning true would select nothing.
+							// No `event` parameter: both committing arms run on the SAME
+							// keydown, so closing over it is what makes this body literally
+							// the body the two arms used to spell out.
+							const commitSelection = () => {
 								if (isImageUploadingRow(state, state.selectedIndex)) {
 									exitSuggestion(view, slashCommandKey);
 									return true;
@@ -892,6 +895,14 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 								event.preventDefault();
 								state.onSelect(state.selectedIndex);
 								return true;
+							};
+							// Plain Tab selects the active item (like Enter):
+							// without this the key falls through to the editor
+							// (focus jump) with the palette still open. Shift+Tab
+							// is left to the browser (reverse tab-out) — hijacking
+							// it would trap keyboard users in the palette.
+							if (event.key === 'Tab' && !event.shiftKey && !modified) {
+								return commitSelection();
 							}
 							if (event.key === 'Tab' && (event.shiftKey || modified)) {
 								exitSuggestion(view, slashCommandKey);
@@ -915,18 +926,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// See docs/details/editor-slash-commands.md §"The keyboard
 							// contract".
 							if (event.key === 'Enter' && !modified && !event.shiftKey) {
-								// Same "dismiss rather than consume" rule as the Tab arm
-								// above, and for the same reason: every row unavailable means
-								// there is nothing to run, and returning `true` without
-								// selecting is a silent no-op because `@tiptap/suggestion`
-								// forwards Enter and ignores a `false`.
-								if (isImageUploadingRow(state, state.selectedIndex)) {
-									exitSuggestion(view, slashCommandKey);
-									return true;
-								}
-								event.preventDefault();
-								state.onSelect(state.selectedIndex);
-								return true;
+								return commitSelection();
 							}
 							// `isRovingNavKey`, the SHARED modifier exemption, not a local
 							// three-way test. The module-wide rule is that a modified
