@@ -577,7 +577,13 @@
 	 * holds it in `$state.raw`, so a flash invalidates this derived itself.
 	 */
 	const rowStates = $derived.by(() => {
-		void bubble.caretTick;
+		// The caret tick is the edge for EDITOR reads, and only a TEXT target has
+		// a selection for one to change: an anchor (link/image) bubble has no
+		// selection at all, so a transaction cannot move any row's answer —
+		// reading the tick there re-probed every row per keystroke for a value
+		// that could not change. `tableActions` gates on `type === 'text'` for
+		// the same reason.
+		if (isText) void bubble.caretTick;
 		// A plain record rather than a `Map`: the value is BUILT here and only read
 		// by the template, so a reactive map would add a proxy to every lookup for
 		// a collection whose lifetime is one render.

@@ -313,6 +313,9 @@ const ALSO_PINNED = [
 	// the column band, or neither — the record that maps a command id to a band.
 	'TABLE_BAND',
 	'bandSideOf',
+	// The command half of the same vocabulary: the one narrowing lookup over
+	// `TABLE_BAND`, so a host dispatching a band id does not re-derive the cast.
+	'bandCommandOf',
 	'headerAxisFor',
 	'buildLanguageMenu',
 	'createCodeBlockNodeView',

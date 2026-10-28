@@ -10,7 +10,7 @@
 		observeSize,
 		setAriaControls
 	} from '../menu-dom';
-	import { ACTION_FAILED_MESSAGE } from '../constants';
+	import { ACTION_FAILED_MESSAGE, bandMovedMessage } from '../constants';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
@@ -25,6 +25,7 @@
 	import { fireAndForget, reportDegradation } from '../state/defer';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
+		bandCommandOf,
 		caretCellInfo,
 		caretTableEl,
 		computeHandles,
@@ -34,9 +35,7 @@
 		moveBandTo,
 		pointerToCell,
 		tableBubbleFlipsBelow,
-		TABLE_BAND,
 		targetBandRect,
-		type BandCommand,
 		type BandRect,
 		type HandlePosition,
 		type HandleSide
@@ -683,7 +682,11 @@
 		// the reclaim puts the caret back where the selection now is.
 		dropHandles();
 		focusDocument();
-		if (!ok) announce?.(ACTION_FAILED_MESSAGE);
+		// BOTH outcomes are announced. A successful drop used to be silent, and
+		// "the row stopped being where it was" is not an outcome a screen-reader
+		// user can perceive at all — the same reason the failure half has always
+		// had a sentence.
+		announce?.(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
 	}
 
 	function onPointerCancel() {
@@ -730,7 +733,12 @@
 		// instance, tears it down and rebuilds it while the pointer rests on a
 		// table. See docs/details/editor-tables.md.
 		if (!ed) {
+			// The pointer CLAIM goes with the pointers that left: `pointerOverTable`
+			// is what `onHandleBlur` reads to decide whether the band may be dropped,
+			// and a stale `true` there leaves a frozen band behind a keyboard user
+			// who tabs off it. Every teardown arm on this path writes it.
 			hoveredTableEl = null;
+			pointerOverTable = false;
 			clearHandles();
 			return;
 		}
@@ -775,7 +783,9 @@
 			// editor, so nothing is under it any more, and the caret path has to
 			// be able to take the band back — a keyboard user who moved the mouse
 			// off the editor and then typed would otherwise get no handles at all.
+			// `pointerOverTable` goes with it, for the reason the `!ed` arm gives.
 			hoveredTableEl = null;
+			pointerOverTable = false;
 			clearHandles();
 			return;
 		}
@@ -865,6 +875,18 @@
 	// cursor. Here the band comes from which element was last touched, so the
 	// last event in the frame is the whole truth.
 	const hoverPreview = createRafCoalescer();
+
+	/**
+	 * The ONE pending keyboard focus move for a freshly opened band bubble.
+	 *
+	 * The bubble's first row renders on the state flush, so the focus move is a
+	 * next-frame read — and a frame that is still queued when the bubble closes
+	 * or the component unmounts would pull focus into a surface the user has
+	 * already dismissed, or into the bubble a re-open just mounted. `reschedule`
+	 * (latest wins) rather than `schedule`: a second keyboard open in the SAME
+	 * frame has to move focus to the new bubble instead of being dropped.
+	 */
+	const focusFrame = createRafCoalescer();
 
 	// Preview the band a handle button represents while it is hovered or
 	// keyboard-focused: the move path above only ever previews the row band
@@ -980,26 +1002,10 @@
 		setBubbleTrigger(e.currentTarget as HTMLElement);
 		if (e.detail === 0) {
 			// The bubble's first row does not exist yet — it renders on the
-			// state flush — so the focus move is a next-frame read. ONE frame,
-			// not a stream, so this deliberately does NOT go through
-			// `createRafCoalescer` (whose `pending` flag would make a second
-			// keyboard open in the same frame a no-op). `raf-coalesce.ts`
-			// enumerates its sites; this is the documented exception.
-			//
-			// Guarded: `requestAnimationFrame` is not universal in the older
-			// webviews this module targets, and the fallback focuses nothing
-			// rather than throwing out of a keydown handler.
-			if (typeof requestAnimationFrame === 'function') {
-				// `focusEdge`, the shared "focus the first rovable item" seam, and
-				// not a bare `querySelector(BUBBLE_ROVE_SELECTOR)?.focus()`. A bare
-				// selector lands on a bubble row without consulting `rovingItems` —
-				// the filter that skips a row the user cannot land on — and this
-				// bubble is `inert` until it has been measured, so the two answers
-				// can disagree. `focusEdge` goes through `roveFocus`, which is what
-				// the toolbar's Home/End uses and what the sibling bubble does via
-				// `roveFocus` directly.
-				requestAnimationFrame(() => focusEdge(bubbleEl, BUBBLE_ROVE_SELECTOR, 'first'));
-			}
+			// state flush — so the focus move is a next-frame read, through the
+			// cancellable frame above so a bubble that went away in between cannot
+			// take focus back. See `closeBubble`.
+			focusFrame.reschedule(() => focusEdge(bubbleEl, BUBBLE_ROVE_SELECTOR, 'first'));
 		}
 		// The band stays visible under the open bubble. Through `setPreview`, so
 		// this writer owns no compare of its own: a blind assignment re-renders
@@ -1052,9 +1058,9 @@
 		const ed = activeEditor();
 		const tableEl = openTableEl ?? (ed ? caretCellInfo(ed)?.tableEl : undefined);
 		// Band-aware dispatch: insert/delete/header-toggles target the handle's
-		// row or column, not wherever the caret happens to sit. `TABLE_BAND` is
-		// the ONE record naming the ids and their commands, so a new band action
-		// cannot silently lose band-awareness.
+		// row or column, not wherever the caret happens to sit. `bandCommandOf`
+		// is the ONE lookup over `TABLE_BAND`, so a new band action cannot
+		// silently lose band-awareness and no call site re-derives the cast.
 		//
 		// An id `TABLE_BAND` does not name falls through to the shared registry
 		// below, so a host-registered action still dispatches.
@@ -1084,10 +1090,22 @@
 			announce?.(ACTION_FAILED_MESSAGE);
 			teardownBandBubble();
 		};
-		const bandCommand = (TABLE_BAND as Record<string, { command?: BandCommand } | undefined>)[id]
-			?.command;
+		const bandCommand = bandCommandOf(id);
 		if (ed && tableEl && bandCommand) {
-			const result = bandCommand(ed, handle?.index, tableEl);
+			let result: boolean | Promise<boolean>;
+			try {
+				result = bandCommand(ed, handle?.index, tableEl);
+			} catch (error) {
+				// A SYNCHRONOUS throw from a band command (a cell deleted between the
+				// click and the dispatch) never returned a result, so there is nothing
+				// for the ladder below to settle: without this arm the rejection left
+				// `act()` as an unhandled promise and the bubble stayed mounted over a
+				// band that no longer exists. Reported with the same shared string the
+				// registry arm uses, so a fault reads alike whichever way it dispatched.
+				reportDegradation(contextActionFailedMessage(id), error);
+				decline();
+				return;
+			}
 			if (result === false) {
 				decline();
 				return;
@@ -1193,6 +1211,10 @@
 	// `panel-focus.ts#makeEditorSeam`.
 
 	function closeBubble() {
+		// A pending focus move belongs to the bubble being closed: without this a
+		// keyboard open followed by a close in the same frame still lands focus on
+		// the dismissed surface.
+		focusFrame.cancel();
 		// A close that walks away from live focus drops the caret on `<body>`
 		// with the bubble gone. The keyboard paths reclaim through
 		// `focusDocument` below; this is the half they never see — a wheel
@@ -1336,6 +1358,8 @@
 	onDestroy(viewport.destroy);
 	// A pending hover frame must not repaint a band on a surface that is gone.
 	onDestroy(() => hoverPreview.destroy());
+	// …and a pending focus frame must not address a bubble that went with it.
+	onDestroy(() => focusFrame.destroy());
 </script>
 
 <!-- One band-bubble button. The band loop and the delete-table button are the
@@ -1406,6 +1430,11 @@
 			     labelled); the name below exists for assistive tech. See
 			     docs/details/editor-accessibility.md §`TipWrap`'s proxy contract. -->
 			{@const handleName = `${handle.side === 'row' ? 'Row' : 'Column'} ${handle.index} actions`}
+			<!-- Deliberately NO `aria-haspopup`: the bubble is a `role="toolbar"`, and
+			     `aria-haspopup` has no `toolbar` value — `dialog` would promise a role
+			     the surface does not render, which is the rule `PanelTrigger` exists to
+			     keep for the panels. `aria-expanded` + `aria-controls` is the pair a
+			     toolbar popup can honestly announce. -->
 			<button
 				type="button"
 				class="tbl-handle"

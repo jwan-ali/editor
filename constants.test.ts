@@ -10,6 +10,7 @@ import {
 	PROSE_INPUT_ATTRS,
 	SAFE_PROTOCOLS,
 	TEXT_COLORS,
+	bandMovedMessage,
 	imageTooLargeMessage,
 	imagesInsertedMessage
 } from './constants';
@@ -86,6 +87,18 @@ describe('size constants', () => {
 		// behind), not a re-derived one — that is the whole reason
 		// `oversizeMessage` takes the cap as an argument.
 		expect(imageTooLargeMessage(MAX_IMAGE_BYTES + 1)).toContain(`${MAX_IMAGE_BYTES / 1024 / 1024}`);
+	});
+});
+
+describe('the band-move confirmation', () => {
+	it('names the AXIS, so the two sentences cannot collapse into one', () => {
+		// The live region's sentence for a committed drag. It is announced, and the
+		// two surfaces that read it (a row drag and a column drag) differ only by
+		// this string — a copy that returned one arm for both would still read
+		// plausibly and would announce the wrong thing to a screen-reader user.
+		expect(bandMovedMessage('row')).toBe('Row moved.');
+		expect(bandMovedMessage('column')).toBe('Column moved.');
+		expect(bandMovedMessage('row')).not.toBe(bandMovedMessage('column'));
 	});
 });
 

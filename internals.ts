@@ -169,7 +169,9 @@ export {
 	// floating surfaces reach for it cross-file — `TableHandles` walks
 	// `TABLE_BAND` to build its bubble and `bandSideOf` to fill it, and
 	// `ContextBubble` reads `headerAxisFor` to give the header toggles their
-	// `aria-pressed`.
+	// `aria-pressed`. `bandCommandOf` is the command half of `bandSideOf`: one
+	// narrowing lookup, so a host dispatching a band id does not re-derive the
+	// cast the record cannot express on its own.
 	//
 	// `BandRect` and `TableBandSide` travel with them because `bandSideOf` and
 	// `headerAxisFor` return the latter and `targetBandRect` accepts the former:
@@ -177,6 +179,7 @@ export {
 	DELETE_TABLE_BAND_ID,
 	TABLE_BAND,
 	bandSideOf,
+	bandCommandOf,
 	headerAxisFor,
 	// The whole-table form of `cellAtLogicalColumn`'s per-row `occupied` set.
 	// A host re-deriving logical-column geometry across a table's rows needs

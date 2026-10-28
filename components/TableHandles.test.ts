@@ -259,6 +259,11 @@ describe('TableHandles.svelte', () => {
 			expect(handle.hasAttribute('data-tip'), 'no tooltip anchor on a handle').toBe(false);
 			// The accessible NAME stays: it is how the control is announced.
 			expect(handle.getAttribute('aria-label')).toMatch(/^(Row|Column) \d+ actions$/);
+			// The popup promise, deliberately WITHOUT `aria-haspopup`: the bubble is a
+			// `role="toolbar"`, and `aria-haspopup` has no `toolbar` value — `dialog`
+			// would promise a role the surface does not render. `aria-expanded` +
+			// `aria-controls` is the pair a toolbar popup can honestly announce.
+			expect(handle.getAttribute('aria-haspopup')).toBeNull();
 		}
 		await m.unmount();
 	});
@@ -300,10 +305,11 @@ describe('TableHandles.svelte', () => {
 		// a promise rather than landing synchronously.
 		await vi.waitFor(() => expect(moveTableRow).toHaveBeenCalledWith({ from: 1, to: 0, pos: 3 }));
 		// 1-based handle index 2 → 0-based from 1; target row 1 → to 0. The moved
-		// DOM invalidates the mounted band, so the overlay goes away and the
-		// failed-action announcement stays silent.
+		// DOM invalidates the mounted band, so the overlay goes away — and the
+		// commit is CONFIRMED: a successful drop is otherwise unobservable to a
+		// screen-reader user, who never sees the row change place.
 		expect(handleButtons()).toHaveLength(0);
-		expect(m.announce).not.toHaveBeenCalled();
+		expect(m.announce).toHaveBeenCalledExactlyOnceWith('Row moved.');
 		await m.unmount();
 	});
 
@@ -1104,6 +1110,72 @@ describe('TableHandles.svelte', () => {
 		await Promise.resolve();
 		expect(handleButtons()).toHaveLength(0);
 		await m.unmount();
+	});
+
+	it('releases the pointer claim when the pointer leaves the container, so blur can drop the band', async () => {
+		// The latch: `pointerOverTable` is reset by the two arms that resolve "no
+		// table", but the arms that tear the band down for another reason — the
+		// editor going away, the pointer leaving the container — left it `true`. A
+		// stale `true` makes `onHandleBlur` skip `dropHandles`, so the frozen band
+		// stayed after the keyboard user tabbed off it.
+		const container = document.createElement('div');
+		const table = makeTable(2, 3);
+		container.appendChild(table);
+		document.body.appendChild(container);
+		const restore = withRects(
+			[table, ...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+			[
+				TABLE_RECT,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				CELL_RECT(0, 0),
+				CELL_RECT(50, 0),
+				CELL_RECT(100, 0),
+				CELL_RECT(0, 20),
+				CELL_RECT(50, 20),
+				CELL_RECT(100, 20)
+			]
+		);
+		const cellRef: Mount['cellRef'] = { el: table };
+		const { editor } = makeEditor(cellRef);
+		const instance = mount(TableHandles, {
+			target: document.body,
+			props: {
+				editor,
+				runAction: vi.fn(),
+				getContainerEl: () => container
+			}
+		});
+		try {
+			await Promise.resolve();
+			// The move's target has to be INSIDE the container (a window-targeted
+			// dispatch reads as "outside" and takes the leave arm instead).
+			table.rows[1].cells[1].dispatchEvent(
+				Object.assign(new Event('pointermove', { bubbles: true, composed: true }), {
+					clientX: 60,
+					clientY: 30
+				})
+			);
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(2);
+			const handle = handleButtons()[0]!;
+			handle.focus();
+			handle.dispatchEvent(new Event('focus', { bubbles: false }));
+			// A move whose target is outside the container: the leave arm runs, and
+			// `clearHandles` is a no-op while the handle holds focus.
+			pointerMoveAt(600, 600, document.body);
+			await Promise.resolve();
+			expect(handleButtons().length, 'the focused handle survives the leave').toBeGreaterThan(0);
+			// Releasing focus must now drop the band: the pointer's claim went with
+			// the pointer.
+			handle.dispatchEvent(new Event('blur', { bubbles: false }));
+			await Promise.resolve();
+			expect(handleButtons()).toHaveLength(0);
+		} finally {
+			await unmount(instance);
+			restore();
+			container.remove();
+		}
 	});
 
 	it('keeps the FOCUSED handle mounted when the pointer crosses into another row', async () => {

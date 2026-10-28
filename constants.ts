@@ -64,6 +64,18 @@ export const UPLOAD_CANCELLED_MESSAGE = 'Image upload cancelled.';
  * live region says. */
 export const ACTION_FAILED_MESSAGE = 'Action could not be completed';
 
+/** The live-region confirmation for a COMMITTED table band drag.
+ *
+ * A success notice, not a diagnostic: a drag's only feedback until now was that
+ * the row stopped being where it was, which a screen-reader user cannot see and
+ * a pointer user reads as "something moved". The two sentences name the AXIS
+ * rather than the indices because `TableHandles`' own handle labels carry them
+ * and a second numbering convention in the same surface is the drift this file
+ * exists to prevent. */
+export function bandMovedMessage(side: 'row' | 'column'): string {
+	return side === 'row' ? 'Row moved.' : 'Column moved.';
+}
+
 /** The find bar's report for a completed replace-all.
  *
  * A builder rather than a literal because the count is the whole message, and the

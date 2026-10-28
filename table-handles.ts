@@ -1075,6 +1075,17 @@ export function bandSideOf(id: string): TableBandSide | null {
 }
 
 /**
+ * The band COMMAND for an id, or `undefined` for a band-less or unknown one.
+ *
+ * The narrowing `TABLE_BAND` cannot express on its own: the id arrives from the
+ * registry as a plain string, so the lookup needs one cast — and a cast at the
+ * call site is a cast per caller. Here it sits beside {@link bandSideOf}, which
+ * makes the same trade for the same reason. */
+export function bandCommandOf(id: string): BandCommand | undefined {
+	return (TABLE_BAND as Record<string, { command: BandCommand } | undefined>)[id]?.command;
+}
+
+/**
  * Which of the two actions the current selection supports: `'merge'` for a
  * multi-cell `CellSelection`, `'split'` for a collapsed caret in a spanning
  * cell, `null` for neither.
