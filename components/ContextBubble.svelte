@@ -83,9 +83,9 @@
 	const { activeEditor, focusDocument } = makeEditorSeam(() => editor);
 
 	// One shared empty answer for both deriveds below. A fresh `[]` per evaluation
-	// would give the downstream `rowActions`/`rowActionIds` derivations a new
-	// identity on every keystroke for a value that never changes, which is the
-	// churn the memo below exists to stop.
+	// would give the `actions`/`tableActions` derivations a new identity on every
+	// keystroke for a value that never changes, which is the churn the memo below
+	// exists to stop.
 	const EMPTY: readonly ContextMenuAction[] = [];
 
 	/** The same shared empty answer for the MERGED row list — one constant per
@@ -192,8 +192,9 @@
 		// `rowActions` did not — so the identity churn the comment there describes
 		// stopped for the two inputs but not for the merge built from them. With
 		// the bubble CLOSED this still ran per caret tick: the `$effect` that
-		// reads `rowActionIds` sits at component top level, so it evaluates on
-		// every transaction whether or not anything is rendered, and the merge
+		// reads `contentKey` — which folds in `rowActionKey`, built from this
+		// merge — sits at component top level, so it evaluates on every
+		// transaction whether or not anything is rendered, and the merge
 		// allocated a `Set` plus an array each time for a value that is empty.
 		if (actions === EMPTY && tableActions === EMPTY) return EMPTY_ROWS;
 		const rows: { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];

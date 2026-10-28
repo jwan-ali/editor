@@ -12,9 +12,11 @@ import {
 	TOGGLE_ACTION_IDS,
 	isHrefGatedAction,
 	registerContextAction,
+	resetWarnOnceLedger,
 	resolveMenuActions,
 	resolveMenuActionsMemo,
-	unregisterContextAction
+	unregisterContextAction,
+	warnUnreachableMenus
 } from './editor-menus';
 import { DELETE_TABLE_BAND_ID, TABLE_BAND } from './table-handles';
 
@@ -595,6 +597,115 @@ describe('resolveMenuActionsMemo', () => {
 					resolveMenuActions(type, isReadonly).map((a) => a.id)
 				);
 			}
+		}
+	});
+});
+
+describe('warnUnreachableMenus', () => {
+	/** A clean ledger plus a console spy. `warnOnce` is module-level state, so an
+	 * assertion about a warning has to start from a known one — without the reset,
+	 * the result depends on which tests ran first. */
+	function warns() {
+		resetWarnOnceLedger();
+		return vi.spyOn(console, 'warn').mockImplementation(() => {});
+	}
+
+	// Narrowed to the call list alone: `ReturnType<typeof vi.spyOn>` is the
+	// untyped overload, whose `mock.calls` is `any[]` and fails `pnpm check`
+	// under `noImplicitAny`.
+	const messages = (warn: { mock: { calls: unknown[][] } }) =>
+		warn.mock.calls.map((call) => String(call[0] ?? ''));
+
+	it('says nothing for the shipped config', () => {
+		const warn = warns();
+		try {
+			warnUnreachableMenus(editorMenus);
+			expect(messages(warn)).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('reports a text section moved off the caret trigger', () => {
+		// The case no resolver can see: the press and hover paths only ever resolve
+		// a link/image target, and the selection path is what opens the text
+		// bubble — so `resolveMenuActions('text', …)` runs for a config whose bubble
+		// can never be constructed, and reports nothing.
+		const warn = warns();
+		try {
+			warnUnreachableMenus({ ...editorMenus, text: { ...editorMenus.text, event: 'hover' } });
+			const [line] = messages(warn);
+			expect(messages(warn)).toHaveLength(1);
+			expect(line).toContain('"text"');
+			expect(line).toContain("'selection'");
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('reports a table section without the band handles', () => {
+		// `text.edit` is the escape hatch for a selection-bubble action, so the
+		// table's own ids are the handles' menu: with the section on anything but
+		// `handle` the band ids render nowhere.
+		const warn = warns();
+		try {
+			warnUnreachableMenus({ ...editorMenus, table: { ...editorMenus.table, event: 'click' } });
+			expect(messages(warn)).toHaveLength(1);
+			expect(messages(warn)[0]).toContain('"table"');
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('reports a link section on a trigger the anchor paths never ask for', () => {
+		// `selection` is the text vocabulary: a link bubble opens on a press or a
+		// hover, so this config names two triggers the section cannot have.
+		const warn = warns();
+		try {
+			warnUnreachableMenus({ ...editorMenus, link: { ...editorMenus.link, event: 'selection' } });
+			expect(messages(warn)).toHaveLength(1);
+			expect(messages(warn)[0]).toContain('"link"');
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('stays silent for a section that names no actions, and for disabled menus', () => {
+		// Two different reasons not to report, and one assertion each: an empty
+		// section has nothing to lose, and `menus.enabled: false` is the documented
+		// global switch — a host that turns the surface off has said so.
+		const warn = warns();
+		try {
+			warnUnreachableMenus({
+				...editorMenus,
+				table: { ...editorMenus.table, event: 'click', edit: [], readonly: [] }
+			});
+			expect(messages(warn)).toEqual([]);
+			warnUnreachableMenus({
+				...editorMenus,
+				enabled: false,
+				text: { ...editorMenus.text, event: 'hover' }
+			});
+			expect(messages(warn)).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('reports one fault once, however many times the config is walked', () => {
+		// The reason it goes through `warnOnce` like every other config warning: the
+		// call site is a mount path that a retry re-runs.
+		const warn = warns();
+		try {
+			// `as const` on the event, not on the object: the spread keeps every
+			// other field's literal type, so only the overridden one widens to
+			// `string` and fails the config's own union.
+			const config = { ...editorMenus, text: { ...editorMenus.text, event: 'click' as const } };
+			warnUnreachableMenus(config);
+			warnUnreachableMenus(config);
+			expect(messages(warn)).toHaveLength(1);
+		} finally {
+			warn.mockRestore();
 		}
 	});
 });

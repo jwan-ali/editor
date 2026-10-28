@@ -281,6 +281,30 @@ describe('TableGrid', () => {
 		expect(tabStops()[0]).toBe(cell(9, 1));
 	});
 
+	it('clears the roving cursor for a blur whose relatedTarget is no node', async () => {
+		// `FocusEvent.relatedTarget` is not guaranteed to BE a node: a focus lost
+		// to another browsing context arrives as a `Window`. `contains` on that
+		// THROWS out of the handler, which left `roving` set with the grid
+		// blurred — the state the `onblurcapture` guard exists to prevent, and
+		// silently, because the throw is inside an event dispatch. `asNode`
+		// answers `null` for it.
+		await mountGrid();
+		cell(4, 4).focus();
+		await tick();
+		expect(tabStops()[0]).toBe(cell(4, 4));
+		// The pointer wanders, so the fallback the cleared cursor falls back TO is
+		// distinguishable from the cursor itself.
+		cell(9, 1).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		const e = new FocusEvent('blur');
+		Object.defineProperty(e, 'relatedTarget', { value: window });
+		expect(() => cell(4, 4).dispatchEvent(e)).not.toThrow();
+		await tick();
+		// The roving cursor is gone, so the tab stop tracks the hover again.
+		expect(tabStops()).toHaveLength(1);
+		expect(tabStops()[0]).toBe(cell(9, 1));
+	});
+
 	it('keeps the tab stop while focus moves WITHIN the grid', async () => {
 		// The capture-phase `onblur` must not fire on an intra-grid move, or every
 		// arrow press would drop the roving cursor and reset the tab stop.

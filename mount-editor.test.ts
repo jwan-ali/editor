@@ -46,6 +46,7 @@ vi.mock('@tiptap/core', async (importOriginal) => {
 });
 
 const { wireEditorInstance } = await import('./mount-editor');
+import { resetWarnOnceLedger } from './editor-menus';
 const activeInstances: { teardown: () => void }[] = [];
 async function trackedWireEditorInstance(
 	deps: Parameters<typeof wireEditorInstance>[0]
@@ -477,6 +478,36 @@ describe('wireEditorInstance', () => {
 		expect(event.defaultPrevented).toBe(false);
 		const bubble = deps.bubble as unknown as { refreshContextMenu: ReturnType<typeof vi.fn> };
 		expect(bubble.refreshContextMenu).not.toHaveBeenCalled();
+	});
+
+	it('reports a section whose event can never open it, at mount', async () => {
+		// The CALL SITE, not the predicate: `warnUnreachableMenus` is only useful
+		// from a path that runs for every config, and the wiring is that path.
+		// The ledger is module state, so the reset is what makes the assertion
+		// about this config rather than about whichever test ran first.
+		resetWarnOnceLedger();
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			await trackedWireEditorInstance(
+				makeDeps({
+					getMenus: () =>
+						({
+							enabled: true,
+							link: { event: 'hover', edit: ['editLink'], readonly: [] },
+							image: { event: 'hover', edit: [], readonly: [] },
+							table: { event: 'handle', edit: [], readonly: [] },
+							// The text bubble is caret-driven: `hover` names a trigger the
+							// selection path never asks it for, so its action renders nowhere.
+							text: { event: 'hover', edit: ['bold'], readonly: [] }
+						}) as never
+				})
+			);
+			expect(warn.mock.calls.map((call) => String(call[0]))).toContainEqual(
+				expect.stringContaining('context-menu section "text"')
+			);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it('Ctrl+F from the body-portalled language menu opens find (portal bridge)', async () => {

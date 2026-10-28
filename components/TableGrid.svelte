@@ -22,6 +22,7 @@
 </script>
 
 <script lang="ts">
+	import { asNode } from '../menu-dom';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import LiveRegion from './LiveRegion.svelte';
@@ -260,7 +261,15 @@
 			// `tabindex="0"` stayed on 3×3 — so Shift+Tab re-enters the grid on a
 			// cell nothing points at. Capture phase so intra-grid moves (which
 			// also fire `blur` on the cell being left) do not clear it.
-			const next = e.relatedTarget as Node | null;
+			//
+			// `asNode`, not a cast: `relatedTarget` is not guaranteed to BE a node
+			// (a focus lost to another browsing context arrives as a `Window`), and
+			// `contains` on anything that is not one THROWS out of the handler,
+			// leaving `roving` set with the grid blurred — the exact state this
+			// guard exists to prevent. `asNode` answers `null` for it, and for a
+			// node from another realm, which is the read every other focus site in
+			// the module makes. See `menu-dom.ts`.
+			const next = asNode(e.relatedTarget);
 			if (next && e.currentTarget.contains(next)) return;
 			roving = null;
 		}}

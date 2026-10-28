@@ -548,6 +548,13 @@ export {
 	sectionOpensOnPress,
 	uniqueActionIds,
 	unknownContextActionWarning,
+	// The third config fault, beside the two warnings above it: a section whose
+	// own `event` can never open it. On the rewire surface because its CALL SITE
+	// is the wiring — `wireEditorInstance` is where a host's config first meets
+	// the module, and a host replacing `Editor.svelte` wholesale supplies its own
+	// call (there is no resolver that can report this one: a section that never
+	// opens is never resolved).
+	warnUnreachableMenus,
 	// The one NUMERIC field in the config, and its normalizer. A host that owns
 	// the hover wiring (rather than letting `state/hover.ts` do it) hands the
 	// delay to its own timer, and `setTimeout(fn, NaN)` is `0` — the bubble opens

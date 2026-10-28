@@ -37,7 +37,7 @@ import {
 	resolveBubbleTarget,
 	type BubbleTarget
 } from './menu-dom';
-import { sectionOpensOnPress } from './editor-menus';
+import { sectionOpensOnPress, warnUnreachableMenus } from './editor-menus';
 
 /**
  * The READONLY editor that owns the PAGE-CHROME Ctrl+F.
@@ -972,6 +972,12 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 	// vocabulary in actions.ts.
 	const { readonly, containerEl, wrapEl, panel, toolbar, find } = deps;
 	const bubble = deps.bubble;
+	// DEV-only, once per wire: report a section whose own `event` can never open it
+	// (known ids that became unreachable). HERE rather than in a resolver, because
+	// the fault is precisely that nothing ever resolves that section — every other
+	// config warning the module makes is inside a resolver and cannot see this one.
+	// See `warnUnreachableMenus` for the reading of `menus.enabled`.
+	warnUnreachableMenus(deps.getMenus());
 
 	// Fail fast: no container means no editor — skip the ~200KB chunk load.
 	if (!deps.isAlive() || !containerEl) return null;

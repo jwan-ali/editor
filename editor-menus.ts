@@ -99,6 +99,88 @@ export function menusEnableTableHandles(menus: EditorMenusConfig): boolean {
 	return menus.enabled && sectionOpensOnHandle(menus.table);
 }
 
+/** The four sections, in the config's own order. NOT exported: this is a walk
+ * over the type, and a second module holding a copy of it would be a second
+ * answer to "which sections does the config have". */
+const MENU_TARGET_TYPES = [
+	'link',
+	'image',
+	'table',
+	'text'
+] as const satisfies readonly MenuTargetType[];
+
+/**
+ * Can this section's own `event` open it AT ALL?
+ *
+ * The module has three opener gates plus the caret-driven selection path, and
+ * each target type consults only SOME of them: link/image open on a press or a
+ * hover ({@link sectionOpensOnPress}), text opens on the selection alone (`
+ * 'selection'`, read by the bubble state's refresh), table opens on the band
+ * handles alone ({@link sectionOpensOnHandle}). A section whose `event` names a
+ * trigger its own type never asks for is a section that never opens.
+ */
+function sectionCanOpen(type: MenuTargetType, section: MenuSectionConfig): boolean {
+	if (type === 'text') return section.event === 'selection';
+	if (type === 'table') return sectionOpensOnHandle(section);
+	return sectionOpensOnPress(section);
+}
+
+/** Whether a section names any action at all — the only case where a section
+ * that never opens is a fault rather than an empty one. */
+function sectionNamesActions(section: MenuSectionConfig): boolean {
+	return [section.edit, section.readonly].some((list) => Array.isArray(list) && list.length > 0);
+}
+
+/**
+ * The DEV warning for a section that names actions its own `event` can never
+ * open. One builder, because the fault is one fault: the host's trigger and the
+ * section's type disagree.
+ *
+ * The expected vocabulary is spelled out in the message rather than left to the
+ * reader, since "unreachable" alone does not say which value would have worked —
+ * and the two vocabularies differ by type (`text` is caret-driven, so `'hover'`
+ * is not a slower way to open it, it is no way at all).
+ */
+function unreachableSectionWarning(type: MenuTargetType, event: string): string {
+	const expected =
+		type === 'text' ? "'selection'" : type === 'table' ? "'handle'" : "'hover' or 'click'";
+	return `Editor: context-menu section "${type}" is set to event "${event}", which never opens it — ${type} opens on ${expected}; its actions are unreachable.`;
+}
+
+/**
+ * Report a configured section that can never open, once per section.
+ *
+ * The module already reports the other two ways a configured action disappears:
+ * `unknownContextActionWarning` for an id the registry does not have, and
+ * `missingContextMenuWarning` for a section or mode list that is absent. Both of
+ * those run inside a RESOLVER, which is what makes this the third case and the
+ * one neither can see — a section that never opens is never resolved, so nothing
+ * ever asks it anything. The host sees a bubble that simply does not appear.
+ * `menus.text.event: 'hover'` is the shape: the text bubble is caret-driven, and
+ * the press/hover paths only ever resolve a link/image target.
+ *
+ * Which is why the CALL is not in a resolver either: this has to be asked from a
+ * path that runs for every config, whatever it says. `wireEditorInstance` (see
+ * mount-editor.ts) is where a host's config first meets the module, so one call
+ * there covers the shipped component and a rewiring host alike.
+ *
+ * `menus.enabled: false` is deliberately NOT reported: turning the whole surface
+ * off is the documented global switch, so a config that keeps its id lists and
+ * disables the menus is doing exactly what it says. DEV-only and once per fault,
+ * through `warnOnce`.
+ */
+export function warnUnreachableMenus(menus: EditorMenusConfig): void {
+	if (!menus.enabled) return;
+	for (const type of MENU_TARGET_TYPES) {
+		// Read through the same optional lookup every resolver uses: a partial
+		// config is `missingContextMenuWarning`'s fault, not this one's.
+		const section = menus[type] as MenuSectionConfig | undefined;
+		if (!section || !sectionNamesActions(section)) continue;
+		if (sectionCanOpen(type, section)) continue;
+		warnOnce(`unreachable-section:${type}`, unreachableSectionWarning(type, String(section.event)));
+	}
+}
+
 export type EditorMenusConfig = {
 	enabled: boolean;
 	showDelay: number;

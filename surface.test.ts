@@ -344,6 +344,12 @@ const ALSO_PINNED = [
 	'uniqueActionIds',
 	'sectionOpensOnPress',
 	'unknownContextActionWarning',
+	// The THIRD config warning, and the one no resolver can produce: a section
+	// whose `event` its own target type never asks for is never resolved, so
+	// nothing else in the module ever notices it. The call site is the wiring
+	// (`wireEditorInstance`), which is why a rewiring host needs the predicate
+	// rather than the call.
+	'warnUnreachableMenus',
 	// The config's ONE numeric field and its normalizer. A host that owns the
 	// hover wiring hands `showDelay` to its own timer, where a non-finite value
 	// is `setTimeout(…, 0)` — the bubble opens on contact. The default travels
