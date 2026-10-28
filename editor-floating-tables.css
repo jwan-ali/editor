@@ -37,29 +37,28 @@
 	width: var(--ed-target);
 	height: var(--ed-target);
 	padding: 0;
-	color: var(--ed-muted-fg);
 	background: none;
 	border: 0;
 	/* Click-to-open buttons, not drag handles: `grab` would promise dragging. */
 	cursor: pointer;
-	transition: var(--ed-transition-quick);
 }
 /* The MARK: everything the handle paints. At rest a small rounded rectangle
    whose CENTRE sits on the table border, so half of it is over the table and
-   half outside; hovering (or focusing, or holding its bubble open) grows it
-   into the full square the hit box already occupies. */
+   half outside; hovering (or focusing, or holding its bubble open) thickens it
+   and runs it the length of the band — a bigger rectangle, never the square the
+   hit box is. */
 .tiptap-wrap .tbl-handle::before {
 	content: '';
 	position: absolute;
 	transform: translate(-50%, -50%);
-	/* 1px of border in BOTH states, transparent until the square appears — a
+	/* 1px of border in BOTH states, transparent until the mark expands — a
 	   border added on hover would resize the mark's fill for a frame even
 	   under `border-box`. */
 	border: 1px solid transparent;
 	border-radius: var(--ed-radius-pill);
 	background: var(--ed-muted-fg);
-	/* A size transition, not a paint-only one: the rectangle GROWS into the
-	   square rather than swapping for it. */
+	/* A size transition, not a paint-only one: the mark GROWS into its expanded
+	   rectangle rather than swapping for it. */
 	transition:
 		width var(--ed-dur-quick) ease,
 		height var(--ed-dur-quick) ease,
@@ -91,34 +90,22 @@
 	width: 1rem;
 	height: 0.375rem;
 }
-.tiptap-wrap .tbl-handle:hover::before,
-.tiptap-wrap .tbl-handle:focus-visible::before,
-.tiptap-wrap .tbl-handle.is-open::before {
-	width: 100%;
+/* Expanded: the mark THICKENS (6px → 10px) and runs the whole band, so it
+   keeps the rest state's proportions rather than turning into the square. `100%`
+   is the button box, so the growth is capped by the hit box it lives in. */
+.tiptap-wrap .tbl-handle--row:is(:hover, :focus-visible, .is-open)::before {
+	width: 0.625rem;
 	height: 100%;
+}
+.tiptap-wrap .tbl-handle--col:is(:hover, :focus-visible, .is-open)::before {
+	width: 100%;
+	height: 0.625rem;
+}
+.tiptap-wrap .tbl-handle:is(:hover, :focus-visible, .is-open)::before {
 	border-radius: var(--ed-radius-sm);
 	background: var(--ed-accent-bg);
 	border-color: var(--ed-ring);
 	box-shadow: var(--ed-shadow-sm);
-}
-.tiptap-wrap .tbl-handle:hover,
-.tiptap-wrap .tbl-handle.is-open {
-	color: var(--ed-accent-fg);
-}
-.tiptap-wrap .tbl-handle-dots {
-	font-size: var(--ed-fs-dots);
-	line-height: 0.625rem;
-	letter-spacing: -0.0625rem;
-	pointer-events: none;
-	/* The grip belongs to the SQUARE: in the idle 6px mark there is no room for
-	   it, and it would paint ~10px to the LEFT of the mark it labels. */
-	opacity: 0;
-	transition: opacity var(--ed-dur-quick);
-}
-.tiptap-wrap .tbl-handle:hover .tbl-handle-dots,
-.tiptap-wrap .tbl-handle:focus-visible .tbl-handle-dots,
-.tiptap-wrap .tbl-handle.is-open .tbl-handle-dots {
-	opacity: 1;
 }
 .tiptap-wrap .tbl-preview {
 	position: fixed;

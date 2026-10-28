@@ -168,17 +168,6 @@
 	   which is why these needed names too. */
 	--ed-fs-xxs: 0.6875rem;
 	--ed-fs-xxxs: 0.625rem;
-	/* A THIRD sub-floor size, and the one the paragraph above did not know
-	   about. `.tbl-handle-dots` — the table handle's grip — sat at `0.5rem` as a
-	   bare literal, so the "two sizes below the scale floor" claim was one short
-	   of the truth, and a re-skin that moved the floor left this one behind with
-	   the rest.
-
-	   It is a GRIP, not text: three dots on a 1rem handle, and the size is
-	   chosen so the dots read as a texture rather than as characters. So it is
-	   named for what it is rather than folded into the `--ed-fs-*` scale — the
-	   scale is for text, and this is a mark on a control. */
-	--ed-fs-dots: 0.5rem;
 	/* The RELATIVE size step, and the only one in the module: `0.85em` is a
 	   fraction of the SURROUNDING text rather than an absolute size, which is
 	   the right choice for both of its uses — inline `<code>` inside a paragraph,

@@ -65,7 +65,7 @@
 		height: var(--ed-ctl-panel);
 	}
 	/* No hover on touch: the mark cannot be grown under a finger, so it ships
-	   ALREADY expanded — the square, with its grip, at the touch pitch. */
+	   ALREADY expanded — the whole box, which is a rectangle at this pitch too. */
 	.tiptap-wrap .tbl-handle::before {
 		width: 100%;
 		height: 100%;
@@ -73,9 +73,6 @@
 		background: var(--ed-popover-bg);
 		border-color: var(--ed-border);
 		box-shadow: var(--ed-shadow-sm);
-	}
-	.tiptap-wrap .tbl-handle-dots {
-		opacity: 1;
 	}
 	.tiptap-wrap button.ed-ftgl {
 		height: var(--ed-target-touch);
@@ -237,10 +234,9 @@
 	}
 	/* The handle's mark is a BACKGROUND on a pseudo-element, and forced colors
 	   paints an adjust-able background as Canvas — so the rest state dissolved
-	   into the page and the handle was findable only by hovering it. System
-	   colours carry both halves: Canvas fills the mark (and the square, so the
-	   grip still reads against it) and CanvasText draws the edge the idle
-	   rectangle has nothing else to paint. */
+	   into the page and the handle was findable only by hovering it. Canvas
+	   fills the mark and CanvasText draws the edge, which is the one cue the
+	   idle rectangle has. */
 	.tiptap-wrap .tbl-handle::before {
 		background: Canvas;
 		border-color: CanvasText;

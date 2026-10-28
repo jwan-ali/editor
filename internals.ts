@@ -157,6 +157,12 @@ export {
 	headerPressedState,
 	caretHeaderPressedState,
 	tableHandleCommands,
+	// The MOVE half: an absolute band reorder (the drag path and the four band
+	// actions' one-step wrappers), and the hit test that turns a pointer position
+	// into the band a drop lands on. A host that renders its own drag grips needs
+	// both halves — the target and the dispatch.
+	moveBandTo,
+	dropTargetIndex,
 	tableBubbleFlipsBelow,
 	// The BAND vocabulary: the record that says which of the command ids live
 	// on the row band, which on the column band, and which on neither. Both

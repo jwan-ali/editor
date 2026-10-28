@@ -303,6 +303,10 @@ const ALSO_PINNED = [
 	'computeHandles',
 	'pointerToCell',
 	'targetBandRect',
+	// The MOVE half: an absolute band reorder and the drop hit test, so a host
+	// rendering its own drag grips does not have to re-derive either.
+	'moveBandTo',
+	'dropTargetIndex',
 	'tableHandleCommands',
 	'tableBubbleFlipsBelow',
 	// The band vocabulary that says WHICH of those commands live on the row band,

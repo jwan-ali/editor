@@ -28,15 +28,18 @@
 		caretCellInfo,
 		caretTableEl,
 		computeHandles,
+		dropTargetIndex,
 		headerAxisFor,
 		headerPressedState as headerState,
+		moveBandTo,
 		pointerToCell,
 		tableBubbleFlipsBelow,
 		TABLE_BAND,
 		targetBandRect,
 		type BandCommand,
 		type BandRect,
-		type HandlePosition
+		type HandlePosition,
+		type HandleSide
 	} from '../table-handles';
 	import BubbleButton from './BubbleButton.svelte';
 	import BubbleShell from './BubbleShell.svelte';
@@ -117,9 +120,42 @@
 	/** The `{#each}` key AND the identity the focus latch is pinned to. ONE
 	 * function, because a template key the writers do not share is a fresh
 	 * element — focus to `<body>` — every time either half changes. */
-	function handleKey(handle: HandlePosition): string {
+	function handleKey(handle: Pick<HandlePosition, 'side' | 'index'>): string {
 		return `${handle.side}-${handle.index}`;
 	}
+
+	/** Movement, in px, before a press on a handle becomes a DRAG rather than a
+	 * click. Small enough that a deliberate drag starts immediately, large enough
+	 * that the click-to-open bubble survives a shaky hand. */
+	const DRAG_THRESHOLD_PX = 4;
+
+	/**
+	 * An armed or live drag of a handle.
+	 *
+	 * A handle is two gestures over one button: CLICK opens its band bubble, and
+	 * DRAG reorders the band. The press arms this; the threshold below is what
+	 * keeps the two apart, and `onHandleClick` is suppressed for the click that
+	 * ends a drag.
+	 *
+	 * Plain, not `$state`: nothing renders from it. What the user sees during a
+	 * drag is the drop band, which is `preview`'s state and goes through
+	 * `setPreview` like every other band on this surface.
+	 */
+	let drag: {
+		side: HandleSide;
+		index: number;
+		startX: number;
+		startY: number;
+		activated: boolean;
+	} | null = null;
+	/** The band under the pointer while dragging — the destination `moveBandTo`
+	 * gets on release. `null` from `dropTargetIndex` means "no cell under the
+	 * pointer" (a column gap), which keeps the previous target. */
+	let dragTarget: number | null = null;
+	/** The click that follows a finished drag is its RELEASE, not an open — see
+	 * `onHandleClick`. Cleared by the next press on a handle, so a drag released
+	 * off the button (which fires no click there) cannot swallow a later click. */
+	let suppressClickKey: string | null = null;
 	// Instance-scoped id for the bubble, so the handle button that opened it can
 	// point `aria-controls` at it — the pair `aria-expanded` cannot express on
 	// its own. Same hydration-safe allocation as the panels' (see
@@ -527,7 +563,126 @@
 		return isOverlayChrome(composedElementFromEvent(e));
 	}
 
+	/** Arm a drag on press. A plain click still reaches `onHandleClick`, which is
+	 * why this records rather than prevents anything. */
+	function onHandlePointerDown(e: PointerEvent, handle: HandlePosition) {
+		// Primary button only: a middle/right press on the handle is not a drag,
+		// and the press that dismisses an open bubble is handled elsewhere.
+		if (e.button !== 0) return;
+		suppressClickKey = null;
+		drag = {
+			side: handle.side,
+			index: handle.index,
+			startX: e.clientX,
+			startY: e.clientY,
+			activated: false
+		};
+	}
+
+	function endDrag() {
+		drag = null;
+		dragTarget = null;
+	}
+
+	/**
+	 * One pointer move while a drag is armed or live: cross the threshold, then
+	 * paint the band the pointer is over as the drop target.
+	 *
+	 * The drop band is written through `setPreview`, so it is the SAME element and
+	 * the same writer as the hover band — one overlay, one owner, and the two
+	 * gestures cannot leave two bands painted. The hover path is held off for the
+	 * duration by the `drag` guard at the top of `onPointerMove`.
+	 */
+	function updateDrag(e: PointerEvent) {
+		const state = drag;
+		if (!state) return;
+		const tableEl = handlesTableEl;
+		if (!tableEl) {
+			endDrag();
+			return;
+		}
+		if (!state.activated) {
+			if (Math.hypot(e.clientX - state.startX, e.clientY - state.startY) < DRAG_THRESHOLD_PX)
+				return;
+			// A DRAG, not a click. The band bubble closes first: an open band FREEZES
+			// this surface's pointer path (`onPointerMove` returns early on
+			// `openHandle`), and its pill would sit over the band being dropped on.
+			if (openHandle) closeBubble();
+			state.activated = true;
+		}
+		const target = dropTargetIndex(state.side, tableEl, e.clientX, e.clientY);
+		if (target === null) return;
+		dragTarget = target;
+		setPreview(
+			targetBandRect({ side: state.side, index: target }, tableEl, tableEl.getBoundingClientRect())
+		);
+	}
+
+	/** Release: a live drag COMMITS its target, an unarmed press leaves the click
+	 * to `onHandleClick`. */
+	function onPointerUp() {
+		const state = drag;
+		if (!state) return;
+		const tableEl = handlesTableEl;
+		const target = dragTarget;
+		const dropped = state.activated;
+		endDrag();
+		if (!dropped) return;
+		suppressClickKey = handleKey(state);
+		const ed = activeEditor();
+		if (!ed || !tableEl || target === null) {
+			dropHandles();
+			focusDocument();
+			announce?.(ACTION_FAILED_MESSAGE);
+			return;
+		}
+		fireAndForget(commitDrop(ed, state, target, tableEl));
+	}
+
+	/**
+	 * Commit a drop. Async because `moveBandTo` loads `@tiptap/pm/tables` on
+	 * demand (the module sits on the eager barrel), which is one `import()` on the
+	 * first move and a settled promise after that.
+	 */
+	async function commitDrop(
+		ed: Editor,
+		state: { side: HandleSide; index: number },
+		target: number,
+		tableEl: HTMLTableElement
+	) {
+		const ok = await moveBandTo(ed, state.side, state.index, target, tableEl);
+		// A new drag may have started while that promise settled: its band is not
+		// this call's to tear down.
+		if (drag) return;
+		// The moved DOM invalidates the mounted band: the buttons name the OLD
+		// row/column indices. `dropHandles`, not `clearHandles` — this is not a
+		// hover leave, so the focus latch must not keep the stale set alive — and
+		// the reclaim puts the caret back where the selection now is.
+		dropHandles();
+		focusDocument();
+		if (!ok) announce?.(ACTION_FAILED_MESSAGE);
+	}
+
+	function onPointerCancel() {
+		// No commit: the browser took the pointer (a scroll gesture, a lost
+		// capture). The next move rebuilds the band from real geometry.
+		endDrag();
+		clearHandles();
+	}
+
 	function onPointerMove(e: PointerEvent) {
+		// A live drag OWNS the pointer: it derives the drop band from the pointer's
+		// position, and the hover path must not recompute the handle set under the
+		// band being dragged (nor repaint the hover band over the drop band).
+		if (drag) {
+			if (!handlesEnabled()) {
+				endDrag();
+				clearHandles();
+				return;
+			}
+			updateDrag(e);
+			return;
+		}
 		if (!handlesEnabled()) {
 			// Plain call, no `untrack`: this is an EVENT handler, not an effect, so
 			// there is no tracking context for the read to register against. Only
@@ -694,7 +849,13 @@
 	// be previewed. Leaving the button restores the row preview; moving back
 	// over the cells recomputes it anyway.
 	function previewHandleBand(handle: HandlePosition) {
+		// A drag owns the band preview for its duration (see `updateDrag`).
+		if (drag) return;
 		hoverPreview.reschedule(() => {
+			// A drag that started in the SAME frame as this hover owns the preview:
+			// its drop band is the only one anyone can see, and a queued hover band
+			// would overwrite it for a paint.
+			if (drag) return;
 			// Read at FRAME time, not when the event fired: the handles can have
 			// been dropped (or re-derived against another table) in between.
 			const tableEl = handlesTableEl;
@@ -713,7 +874,10 @@
 	function resetHandlePreview() {
 		// `previewHandleBand` already opens the same `handlesTableEl` guard and
 		// ends on the same `targetBandRect` write; only the band differs.
-		if (openHandle) return;
+		// `drag` too: the leave fires the moment the pointer leaves the button on
+		// its way to a drop, and restoring the row band there would erase the drop
+		// indicator under the cursor.
+		if (openHandle || drag) return;
 		const row = handles.find((h) => h.side === 'row');
 		if (row) previewHandleBand(row);
 	}
@@ -766,6 +930,12 @@
 
 	function onHandleClick(e: MouseEvent, handle: HandlePosition) {
 		e.stopPropagation();
+		// The click that ENDS a drag is its release, not a request for the band
+		// bubble. Cleared here so one suppressed click cannot swallow the next.
+		if (suppressClickKey === handleKey(handle)) {
+			suppressClickKey = null;
+			return;
+		}
 		// REFUSE the open when this handle's band resolves to no buttons, BEFORE
 		// any state write. `bubbleButtons` cannot answer it here — it is a derived
 		// over the `openHandle` this line is about to set, so it still holds the
@@ -894,7 +1064,15 @@
 		const bandCommand = (TABLE_BAND as Record<string, { command?: BandCommand } | undefined>)[id]
 			?.command;
 		if (ed && tableEl && bandCommand) {
-			if (bandCommand(ed, handle?.index, tableEl) === false) {
+			const result = bandCommand(ed, handle?.index, tableEl);
+			if (result === false) {
+				decline();
+				return;
+			}
+			// The MOVE commands are the async half (they load `@tiptap/pm/tables` on
+			// demand), so the band arm settles a promise exactly as the registry arm
+			// below does — one ladder, one decline announcement.
+			if (result !== true && !(await settleActionResult(id, result))) {
 				decline();
 				return;
 			}
@@ -1173,10 +1351,17 @@
      it the handles would never appear on a coarse pointer (there is no hover).
      The capture handler above runs first and may clear `openHandle`, so a
      press that closes a bubble pays one extra geometry walk — bounded, and the
-     only way a tap can reach the handles. -->
+     only way a tap can reach the handles.
+
+     `pointerup`/`pointercancel` are the DRAG's transport, and WINDOW-level on
+     purpose: the press that arms a drag is on a 24px handle button, and the
+     pointer leaves it on the first move. A `setPointerCapture` on the button
+     would be lost with it the moment a drop re-renders the handle set. -->
 <svelte:window
 	onpointermove={onPointerMove}
 	onpointerdown={onPointerMove}
+	onpointerup={onPointerUp}
+	onpointercancel={onPointerCancel}
 	onscrollcapture={onWindowScrollOrResize}
 	onresize={onWindowScrollOrResize}
 />
@@ -1208,13 +1393,12 @@
 				aria-label={handleName}
 				aria-expanded={openHandle?.side === handle.side}
 				onclick={(e) => onHandleClick(e, handle)}
+				onpointerdown={(e) => onHandlePointerDown(e, handle)}
 				onmouseenter={() => previewHandleBand(handle)}
 				onmouseleave={resetHandlePreview}
 				onfocus={() => onHandleFocus(handle)}
 				onblur={onHandleBlur}
-			>
-				<span class="tbl-handle-dots" aria-hidden="true">⋮⋮</span>
-			</button>
+			></button>
 		{/each}
 		{#if preview}
 			<div

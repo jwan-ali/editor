@@ -3,16 +3,19 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { moveTableColumn, moveTableRow } from '@tiptap/pm/tables';
 import {
 	caretCellInfo,
 	caretHeaderPressedState,
 	caretTableEl,
 	cellAtLogicalColumn,
 	computeHandles,
+	dropTargetIndex,
 	headerPressedState,
 	mergeOrSplit,
 	mergeOrSplitEnabled,
+	moveBandTo,
 	occupiedColumnsByRow,
 	pointerToCell,
 	tableBubbleFlipsBelow,
@@ -290,7 +293,7 @@ describe('targetBandRect', () => {
 		const table = makeTable(2, 2);
 		const restore = withRects([...table.rows], [CELL_RECT(0, 0), CELL_RECT(0, 20)]);
 		try {
-			const band = targetBandRect({ side: 'row', index: 2, x: 0, y: 0 }, table, CELL_RECT(0, 0));
+			const band = targetBandRect({ side: 'row', index: 2 }, table, CELL_RECT(0, 0));
 			expect(band).toEqual({ x: 0, y: 20, w: 50, h: 20 });
 		} finally {
 			restore();
@@ -302,7 +305,7 @@ describe('targetBandRect', () => {
 		const restore = withRects([...table.rows[0].cells], [CELL_RECT(0, 0), CELL_RECT(50, 0)]);
 		try {
 			// The table rect supplies y/height; the cell rect supplies x/width.
-			const band = targetBandRect({ side: 'column', index: 2, x: 0, y: 0 }, table, CELL_RECT(0, 0));
+			const band = targetBandRect({ side: 'column', index: 2 }, table, CELL_RECT(0, 0));
 			expect(band).toEqual({ x: 50, y: 0, w: 50, h: 20 });
 		} finally {
 			restore();
@@ -311,16 +314,12 @@ describe('targetBandRect', () => {
 
 	it('returns null for out-of-range row', () => {
 		const table = makeTable(1, 1);
-		expect(
-			targetBandRect({ side: 'row', index: 99, x: 0, y: 0 }, table, CELL_RECT(0, 0))
-		).toBeNull();
+		expect(targetBandRect({ side: 'row', index: 99 }, table, CELL_RECT(0, 0))).toBeNull();
 	});
 
 	it('returns null for out-of-range column', () => {
 		const table = makeTable(1, 1);
-		expect(
-			targetBandRect({ side: 'column', index: 99, x: 0, y: 0 }, table, CELL_RECT(0, 0))
-		).toBeNull();
+		expect(targetBandRect({ side: 'column', index: 99 }, table, CELL_RECT(0, 0))).toBeNull();
 	});
 });
 
@@ -1429,5 +1428,247 @@ describe('mergeOrSplit and mergeOrSplitEnabled agree', () => {
 		expect(mergeOrSplitEnabled(editor)).toBe(false);
 		expect(mergeOrSplit(editor)).toBe(false);
 		expect(chain.mergeCells).not.toHaveBeenCalled();
+	});
+});
+
+// The MOVE commands are `prosemirror-tables`' own. What this module owns is the
+// CLAMP, the 1-based band index → 0-based `from`/`to` conversion, and which
+// cell's position resolves the table — so those are what is asserted, with the
+// package's command factories replaced.
+vi.mock('@tiptap/pm/tables', () => ({
+	moveTableRow: vi.fn(() => vi.fn(() => true)),
+	moveTableColumn: vi.fn(() => vi.fn(() => true))
+}));
+
+describe('dropTargetIndex', () => {
+	const TABLE = { left: 0, top: 0, right: 150, bottom: 60, width: 150, height: 60 } as DOMRect;
+
+	function setup() {
+		// The file's earlier tables are still in the body in some suites, so the
+		// table under test is RETURNED rather than queried back out.
+		const table = makeTable(3, 3);
+		document.body.append(table);
+		const restore = withRects(
+			[table, ...table.rows, ...[...table.rows].flatMap((tr) => [...tr.cells])],
+			[
+				TABLE,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				ROW_RECT(0, 40),
+				CELL_RECT(0, 0),
+				CELL_RECT(50, 0),
+				CELL_RECT(100, 0),
+				CELL_RECT(0, 20),
+				CELL_RECT(50, 20),
+				CELL_RECT(100, 20),
+				CELL_RECT(0, 40),
+				CELL_RECT(50, 40),
+				CELL_RECT(100, 40)
+			]
+		);
+		return {
+			table,
+			done: () => {
+				restore();
+				table.remove();
+			}
+		};
+	}
+
+	it('names the row the pointer is over, clamped to the table', () => {
+		const { table, done } = setup();
+		try {
+			expect(dropTargetIndex('row', table, 10, 30)).toBe(2);
+			// Above the first row and below the last both name a REAL row: a drag
+			// has to be able to aim at an edge, not fall off the grid.
+			expect(dropTargetIndex('row', table, 10, -20)).toBe(1);
+			expect(dropTargetIndex('row', table, 10, 200)).toBe(3);
+		} finally {
+			done();
+		}
+	});
+
+	it('names the column the pointer is over, clamped to the grid', () => {
+		const { table, done } = setup();
+		try {
+			expect(dropTargetIndex('column', table, 60, 30)).toBe(2);
+			expect(dropTargetIndex('column', table, -20, 30)).toBe(1);
+			expect(dropTargetIndex('column', table, 300, 30)).toBe(3);
+		} finally {
+			done();
+		}
+	});
+
+	it('scans ROW rects, so a rowspan-covered row is addressed as itself', () => {
+		// The shape `pointerToCell` gets wrong for a drop: the spanning cell
+		// STARTS in row 1, so the hit test reports row 1 for a pointer over row
+		// 2's band. A drop target has to be the band under the pointer.
+		const table = document.createElement('table');
+		const first = table.insertRow();
+		const spanning = first.insertCell();
+		spanning.rowSpan = 2;
+		first.insertCell();
+		const second = table.insertRow();
+		second.insertCell();
+		const third = table.insertRow();
+		third.insertCell();
+		third.insertCell();
+		document.body.append(table);
+		// The TABLE's own rect is part of the answer: without it the clamp against
+		// a zero-height table answers "last row" for every point.
+		const restore = withRects(
+			[table, ...table.rows],
+			[
+				{ left: 0, top: 0, right: 150, bottom: 60, width: 150, height: 60 } as DOMRect,
+				ROW_RECT(0, 0),
+				ROW_RECT(0, 20),
+				ROW_RECT(0, 40)
+			]
+		);
+		try {
+			expect(dropTargetIndex('row', table, 10, 25)).toBe(2);
+		} finally {
+			restore();
+			table.remove();
+		}
+	});
+
+	it('answers null for a column gap inside the table', () => {
+		// Two cells with a 10px gap: the pointer is inside the table but over no
+		// cell, which is "keep the target you had", not an edge.
+		const table = makeTable(1, 2);
+		document.body.append(table);
+		const restore = withRects(
+			[table, ...table.rows, ...table.rows[0].cells],
+			[
+				{ left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20 } as DOMRect,
+				ROW_RECT(0, 0),
+				{ left: 0, top: 0, right: 40, bottom: 20, width: 40, height: 20 } as DOMRect,
+				{ left: 50, top: 0, right: 100, bottom: 20, width: 50, height: 20 } as DOMRect
+			]
+		);
+		try {
+			expect(dropTargetIndex('column', table, 45, 10)).toBeNull();
+		} finally {
+			restore();
+			table.remove();
+		}
+	});
+});
+
+describe('moveBandTo', () => {
+	// The command is async because the package it dispatches through is loaded on
+	// demand — see `loadMoveCommands`. Every arm below awaits it.
+	function makeMoveEditor(pos = 7) {
+		const dispatch = vi.fn();
+		return {
+			state: {},
+			view: { posAtDOM: vi.fn(() => pos), dispatch },
+			_dispatch: dispatch
+		};
+	}
+
+	beforeEach(() => vi.clearAllMocks());
+
+	it('converts 1-based band indices to 0-based from/to and resolves the source pos', async () => {
+		const table = makeTable(3, 3);
+		document.body.append(table);
+		const editor = makeMoveEditor(7);
+		try {
+			expect(await moveBandTo(editor as never, 'row', 3, 1, table)).toBe(true);
+			expect(moveTableRow).toHaveBeenCalledWith({ from: 2, to: 0, pos: 7 });
+			expect(moveTableColumn).not.toHaveBeenCalled();
+		} finally {
+			table.remove();
+		}
+	});
+
+	it('reports a refused dispatch', async () => {
+		vi.mocked(moveTableRow).mockReturnValueOnce(() => false);
+		const table = makeTable(2, 2);
+		document.body.append(table);
+		try {
+			expect(await moveBandTo(makeMoveEditor() as never, 'row', 1, 2, table)).toBe(false);
+		} finally {
+			table.remove();
+		}
+	});
+
+	it('moves a column through moveTableColumn', async () => {
+		const table = makeTable(2, 3);
+		document.body.append(table);
+		const editor = makeMoveEditor(11);
+		try {
+			expect(await moveBandTo(editor as never, 'column', 1, 3, table)).toBe(true);
+			expect(moveTableColumn).toHaveBeenCalledWith({ from: 0, to: 2, pos: 11 });
+			expect(moveTableRow).not.toHaveBeenCalled();
+		} finally {
+			table.remove();
+		}
+	});
+
+	it('clamps a move past an edge to a no-op SUCCESS', async () => {
+		// The band exists and the action is live, so "cannot move further" must
+		// not read as a stale band (which the bubble announces and tears down on).
+		const table = makeTable(3, 3);
+		document.body.append(table);
+		const editor = makeMoveEditor();
+		try {
+			expect(await moveBandTo(editor as never, 'row', 1, 0, table)).toBe(true);
+			expect(await moveBandTo(editor as never, 'row', 3, 4, table)).toBe(true);
+			expect(await moveBandTo(editor as never, 'column', 1, -1, table)).toBe(true);
+			expect(moveTableRow).not.toHaveBeenCalled();
+			expect(moveTableColumn).not.toHaveBeenCalled();
+		} finally {
+			table.remove();
+		}
+	});
+
+	it('refuses without a table', async () => {
+		const editor = { state: {}, view: { posAtDOM: vi.fn(), dispatch: vi.fn() } };
+		expect(await moveBandTo(editor as never, 'row', 1, 2, null)).toBe(false);
+	});
+
+	it('the four band actions step one band along their own axis', async () => {
+		const table = makeTable(3, 3);
+		document.body.append(table);
+		const editor = makeMoveEditor(5);
+		try {
+			await tableHandleCommands.moveRowDown(editor as never, 2, table);
+			expect(moveTableRow).toHaveBeenLastCalledWith({ from: 1, to: 2, pos: 5 });
+			await tableHandleCommands.moveRowUp(editor as never, 2, table);
+			expect(moveTableRow).toHaveBeenLastCalledWith({ from: 1, to: 0, pos: 5 });
+			await tableHandleCommands.moveColumnRight(editor as never, 2, table);
+			expect(moveTableColumn).toHaveBeenLastCalledWith({ from: 1, to: 2, pos: 5 });
+			await tableHandleCommands.moveColumnLeft(editor as never, 2, table);
+			expect(moveTableColumn).toHaveBeenLastCalledWith({ from: 1, to: 0, pos: 5 });
+		} finally {
+			table.remove();
+		}
+	});
+
+	it('resolves the band from the caret when no handle index arrives', async () => {
+		const table = makeTable(2, 2);
+		document.body.append(table);
+		const cell = table.rows[0].cells[0];
+		const dispatch = vi.fn();
+		const editor = {
+			state: {
+				selection: {
+					$from: {
+						depth: 1,
+						node: () => ({ type: { name: 'tableCell' } }),
+						before: () => 3
+					}
+				}
+			},
+			view: { nodeDOM: () => cell, posAtDOM: () => 9, dispatch }
+		};
+		try {
+			expect(await tableHandleCommands.moveRowDown(editor as never)).toBe(true);
+			expect(moveTableRow).toHaveBeenCalledWith({ from: 0, to: 1, pos: 9 });
+		} finally {
+			table.remove();
+		}
 	});
 });

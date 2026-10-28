@@ -7,6 +7,26 @@ import { bubbleFlipFor, rectMidX, rectMidY, TABLE_BUBBLE_HEIGHT_PX } from './pla
 import { focusedChain } from './menu-dom';
 import { canHitTestFromPoint, elementFromPointFor, isDetached, selectElement } from './menu-dom';
 
+/**
+ * `@tiptap/pm/tables`, loaded ON DEMAND, and the one reason the four move
+ * commands are `async`.
+ *
+ * tiptap's table extension has no move-row/column command; prosemirror-tables
+ * does (re-exported by `@tiptap/pm`, so this is not a new dependency). But this
+ * file is statically reachable from the EAGER barrel — `index.ts` →
+ * `editor-menus.ts` → here — and a static VALUE import of a `@tiptap/*` package
+ * there would pull the whole tiptap graph into the chunk every host page loads,
+ * which is precisely what the module defers behind `mount-editor`'s loader.
+ * `surface.test.ts` fences that graph, so the import is dynamic: the first move
+ * pays one `import()`, and the band bubble already settles a promise result
+ * (`settleActionResult`).
+ */
+let moveCommands: Promise<typeof import('@tiptap/pm/tables')> | null = null;
+function loadMoveCommands(): Promise<typeof import('@tiptap/pm/tables')> {
+	moveCommands ??= import('@tiptap/pm/tables');
+	return moveCommands;
+}
+
 // Re-exported for TableHandles.svelte: the bubble's flip decision lives with
 // the other placement math. Measured height wins when the caller has it —
 // taller bubbles from custom menus mis-flip against the constant — and the
@@ -669,7 +689,10 @@ function pointerToCellByScan(
  * a row narrower than the grid — has no cell there, and asking the first row
  * alone answered "no preview" for a column the handle was pointing at. */
 export function targetBandRect(
-	handle: HandlePosition,
+	// `Pick`, not the whole handle: this reads the axis and the index and nothing
+	// else, and the DRAG path has no anchor point to give — it paints a drop band
+	// from a bare target index.
+	handle: Pick<HandlePosition, 'side' | 'index'>,
 	tableEl: HTMLTableElement,
 	tableRect: DOMRect
 ): BandRect | null {
@@ -688,6 +711,49 @@ export function targetBandRect(
 		w: c.width,
 		h: tableRect.height
 	};
+}
+
+/**
+ * The 1-based row/column a DRAG over `tableEl` at `(clientX, clientY)` is
+ * dropping on — clamped to the table, so a pointer above/beside it names the
+ * first band and one past the end names the last.
+ *
+ * `null` is a real answer for the column axis only: the pointer is inside the
+ * table horizontally but over no cell (a `border-spacing` gap, a `<caption>`),
+ * where the honest reply is "keep the target you had" rather than snapping to
+ * an edge. The row axis always answers, because it scans the row RECTS instead
+ * of asking a cell: a row covered by a `rowspan` from above owns no cell of its
+ * own, and `pointerToCell` would report the row the covering cell STARTS in —
+ * the wrong drop target for a pointer over the row's middle.
+ *
+ * The row scan reads every row's rect per move. A drag is user-paced and the
+ * row set is exactly what the answer is computed against, so this is not the
+ * per-frame hot path the hover band is.
+ */
+export function dropTargetIndex(
+	side: HandleSide,
+	tableEl: HTMLTableElement,
+	clientX: number,
+	clientY: number,
+	tableRect?: DOMRect
+): number | null {
+	const rect = tableRect ?? tableEl.getBoundingClientRect();
+	if (side === 'row') {
+		const rows = tableEl.rows.length;
+		if (rows === 0) return null;
+		if (clientY <= rect.top) return 1;
+		if (clientY >= rect.bottom) return rows;
+		for (let index = 0; index < rows; index++) {
+			if (clientY <= tableEl.rows[index].getBoundingClientRect().bottom) return index + 1;
+		}
+		return rows;
+	}
+	const cols = tableLogicalCols(tableEl);
+	if (cols === 0) return null;
+	if (clientX <= rect.left) return 1;
+	if (clientX >= rect.right) return cols;
+	const cell = pointerToCell(tableEl, clientX, clientY, rect);
+	return cell ? Math.min(cell.col, cols) : null;
 }
 
 // Band-aware when the handle supplies its index/table (focus the band
@@ -800,6 +866,73 @@ function bandCommand(
 	}
 }
 
+/**
+ * Move the band at 1-based `from` to 1-based `to`, CLAMPED to the grid.
+ *
+ * A destination outside the grid is the one "cannot move further" case, and it
+ * is deliberately a NO-OP SUCCESS rather than a decline: the band exists and
+ * the action is live, so announcing "Action could not be completed" for the
+ * first row's Move up would be a lie about a stale band — and it would tear
+ * the bubble down for a user who merely found an edge.
+ *
+ * The table comes from `tableEl` when the caller has it (the drag and the band
+ * actions both do) and from the caret otherwise. Dispatch goes through
+ * `moveTableRow`/`moveTableColumn` with an explicit `pos` — the document
+ * position of a cell in the SOURCE band — rather than focusing first: the
+ * prosemirror command resolves the table from that pos, so there is no focus
+ * side-effect to undo, and the selection it leaves is the moved band.
+ */
+export async function moveBandTo(
+	editor: Editor,
+	side: TableBandSide,
+	from: number,
+	to: number,
+	tableEl?: HTMLTableElement | null
+): Promise<boolean> {
+	try {
+		if (!Number.isFinite(from) || !Number.isFinite(to)) return false;
+		const table = tableEl ?? caretCellInfo(editor)?.tableEl ?? null;
+		if (!table) return false;
+		const count = side === 'row' ? table.rows.length : tableLogicalCols(table);
+		if (count === 0) return false;
+		const source = Math.min(Math.max(Math.round(from), 1), count);
+		const target = Math.min(Math.max(Math.round(to), 1), count);
+		if (source === target) return true;
+		const cell = focusTargetCell(
+			table,
+			side === 'row' ? { kind: 'row', row: source } : { kind: 'column', col: source }
+		);
+		if (!cell || isDetached(cell)) return false;
+		const pos = editor.view.posAtDOM(cell, 0);
+		// Read the pos BEFORE awaiting: the position is geometry of the pre-move
+		// document, and the await is only the package arriving.
+		const { moveTableRow, moveTableColumn } = await loadMoveCommands();
+		const command =
+			side === 'row'
+				? moveTableRow({ from: source - 1, to: target - 1, pos })
+				: moveTableColumn({ from: source - 1, to: target - 1, pos });
+		return command(editor.state, (tr) => editor.view.dispatch(tr), editor.view);
+	} catch {
+		return false;
+	}
+}
+
+/** One step along the axis, for the four band actions. The DRAG passes an
+ * absolute destination to {@link moveBandTo}; these name the band and a delta. */
+function moveBandBy(
+	editor: Editor,
+	side: TableBandSide,
+	index: number | undefined,
+	tableEl: HTMLTableElement | undefined,
+	delta: number
+): Promise<boolean> {
+	if (typeof index === 'number') return moveBandTo(editor, side, index, index + delta, tableEl);
+	const info = caretCellInfo(editor);
+	if (!info) return Promise.resolve(false);
+	const current = side === 'row' ? info.row : info.col;
+	return moveBandTo(editor, side, current, current + delta, info.tableEl);
+}
+
 export const tableHandleCommands = {
 	toggleHeaderRow: (editor: Editor, row?: number, tableEl?: HTMLTableElement): boolean =>
 		bandCommand(editor, row, tableEl, { kind: 'row', row: row ?? 1 }, (c) => c.toggleHeaderRow()),
@@ -824,6 +957,18 @@ export const tableHandleCommands = {
 		bandCommand(editor, row, tableEl, { kind: 'row', row: row ?? 1 }, (c) => c.deleteRow()),
 	deleteColumn: (editor: Editor, col?: number, tableEl?: HTMLTableElement): boolean =>
 		bandCommand(editor, col, tableEl, { kind: 'column', col: col ?? 1 }, (c) => c.deleteColumn()),
+	// The four MOVE commands do not go through `bandCommand`: their destination
+	// and the table position are the command's own inputs, not a chain method's,
+	// so they dispatch through `moveBandTo` (see its docstring for why that is
+	// `pos`-based rather than focus-based).
+	moveRowUp: (editor: Editor, row?: number, tableEl?: HTMLTableElement): Promise<boolean> =>
+		moveBandBy(editor, 'row', row, tableEl, -1),
+	moveRowDown: (editor: Editor, row?: number, tableEl?: HTMLTableElement): Promise<boolean> =>
+		moveBandBy(editor, 'row', row, tableEl, 1),
+	moveColumnLeft: (editor: Editor, col?: number, tableEl?: HTMLTableElement): Promise<boolean> =>
+		moveBandBy(editor, 'column', col, tableEl, -1),
+	moveColumnRight: (editor: Editor, col?: number, tableEl?: HTMLTableElement): Promise<boolean> =>
+		moveBandBy(editor, 'column', col, tableEl, 1),
 	deleteTable: (editor: Editor, _index?: number, tableEl?: HTMLTableElement): boolean => {
 		// Band-aware: focus the handle's table first so a multi-table page
 		// deletes the handle's table, not the caret's. `focusCellAt` already
@@ -863,18 +1008,22 @@ export type TableBandSide = 'row' | 'column';
  * compile error, no test, and precisely the state `headerPressedState` exists to
  * prevent.
  *
- * The keys are the same nine ids `tableHandleCommands` exports, so `satisfies`
- * below is what makes a command rename a COMPILE error rather than a missing
- * band.
+ * The keys are the same ids `tableHandleCommands` exports (plus `mergeOrSplit`,
+ * which is a plain function rather than a band command), so `satisfies` below is
+ * what makes a command rename a COMPILE error rather than a missing band.
  */
 export const TABLE_BAND = {
 	addRowBefore: { side: 'row', command: tableHandleCommands.addRowBefore },
 	addRowAfter: { side: 'row', command: tableHandleCommands.addRowAfter },
 	toggleHeaderRow: { side: 'row', command: tableHandleCommands.toggleHeaderRow },
+	moveRowUp: { side: 'row', command: tableHandleCommands.moveRowUp },
+	moveRowDown: { side: 'row', command: tableHandleCommands.moveRowDown },
 	deleteRow: { side: 'row', command: tableHandleCommands.deleteRow },
 	addColumnBefore: { side: 'column', command: tableHandleCommands.addColumnBefore },
 	addColumnAfter: { side: 'column', command: tableHandleCommands.addColumnAfter },
 	toggleHeaderColumn: { side: 'column', command: tableHandleCommands.toggleHeaderColumn },
+	moveColumnLeft: { side: 'column', command: tableHandleCommands.moveColumnLeft },
+	moveColumnRight: { side: 'column', command: tableHandleCommands.moveColumnRight },
 	deleteColumn: { side: 'column', command: tableHandleCommands.deleteColumn },
 	// Also band-less, and reachable only through the selection bubble: it acts on
 	// the CARET's table (merge two cells, or split one), so there is no row or
@@ -916,7 +1065,7 @@ export type BandCommand = (
 	editor: Editor,
 	index: number | undefined,
 	tableEl: HTMLTableElement | undefined
-) => boolean;
+) => boolean | Promise<boolean>;
 
 /** The band an id belongs to, or `null` for a band-less or unknown one. */
 export function bandSideOf(id: string): TableBandSide | null {
@@ -938,8 +1087,10 @@ export function bandSideOf(id: string): TableBandSide | null {
  * a nested table where `isActive` walks the ancestor chain), then the
  * multi-cell selection — the only case that merges, and it returns before the
  * spanning-cell read — then a collapsed caret, then the cell's spans.
- * `mergeCells` is feature-checked rather than imported: reading the
- * `CellSelection` shape keeps this module free of `@tiptap/pm/tables`.
+ * `mergeCells` is feature-checked rather than called: reading the `CellSelection`
+ * shape is enough to CHOOSE the arm, and the dispatch goes through the chain.
+ * (`@tiptap/pm/tables` is imported by this module now, but only for
+ * `moveTableRow`/`moveTableColumn`.)
  */
 function mergeOrSplitArm(editor: Editor): 'merge' | 'split' | null {
 	if (!editor.isActive('table')) return null;

@@ -127,10 +127,14 @@ describe('editorMenus config', () => {
 			'addRowBefore',
 			'addRowAfter',
 			'toggleHeaderRow',
+			'moveRowUp',
+			'moveRowDown',
 			'deleteRow',
 			'addColumnBefore',
 			'addColumnAfter',
 			'toggleHeaderColumn',
+			'moveColumnLeft',
+			'moveColumnRight',
 			'deleteColumn',
 			'mergeOrSplit',
 			'deleteTable'
@@ -138,7 +142,7 @@ describe('editorMenus config', () => {
 		// …and that list IS `TABLE_BAND`'s key set, in order, because `menus.table.edit`
 		// is `[...Object.keys(TABLE_BAND)]`.
 		//
-		// THE MUTATION THIS GUARDS: re-spelling the ten literals in
+		// THE MUTATION THIS GUARDS: re-spelling the literals in
 		// `editorMenus.table.edit`. The two lists have to agree — `resolveBandActions`
 		// INTERSECTS them, so a band key that never reached the config list renders
 		// NOTHING — and nothing reports the divergence.
@@ -146,10 +150,14 @@ describe('editorMenus config', () => {
 			'addRowBefore',
 			'addRowAfter',
 			'toggleHeaderRow',
+			'moveRowUp',
+			'moveRowDown',
 			'deleteRow',
 			'addColumnBefore',
 			'addColumnAfter',
 			'toggleHeaderColumn',
+			'moveColumnLeft',
+			'moveColumnRight',
 			'deleteColumn',
 			// Key order IS the menu order, which is why this list is spelled out
 			// rather than compared as a set: reordering `TABLE_BAND` changes the

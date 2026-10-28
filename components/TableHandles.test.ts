@@ -6,16 +6,25 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { mount, unmount } from 'svelte';
 import type { Editor } from '@tiptap/core';
+import { moveTableColumn, moveTableRow } from '@tiptap/pm/tables';
 import TableHandles from './TableHandles.svelte';
 import { computeHandles, pointerToCell } from '../table-handles';
 import { editorMenus, type EditorMenusConfig } from '../editor-menus';
 
 // The component is thin glue over table-handles.ts (whose math is pinned in
 // table-handles.test.ts): pointermove → computeHandles → handle buttons, a
-// handle click opens the bubble, and a bubble action dispatches band commands
-// to the command wrappers (with the handle's index) while the rest go through
-// the runAction registry path. These tests pin that wiring with stubbed
-// rects, the same idiom as the table-handles tests.
+// handle click opens the bubble, a handle DRAG reorders the band, and a bubble
+// action dispatches band commands to the command wrappers (with the handle's
+// index) while the rest go through the runAction registry path. These tests pin
+// that wiring with stubbed rects, the same idiom as the table-handles tests.
+//
+// `@tiptap/pm/tables` is the MOVE dispatch, and what the component owns is the
+// gesture — press, threshold, drop target, teardown — so its two commands are
+// replaced and asserted on.
+vi.mock('@tiptap/pm/tables', () => ({
+	moveTableRow: vi.fn(() => vi.fn(() => true)),
+	moveTableColumn: vi.fn(() => vi.fn(() => true))
+}));
 
 /** Minimal editor double: caretCellInfo reads selection.$from + view.nodeDOM;
  * the band commands drive view.posAtDOM + the chain. `cellRef.el = null`
@@ -154,6 +163,19 @@ async function mountHandles(menus?: EditorMenusConfig): Promise<Mount> {
 	};
 }
 
+/** A pointer event dispatched AT an element (the button a drag starts on). */
+function pointerAt(
+	type: 'pointerdown' | 'pointermove' | 'pointerup',
+	x: number,
+	y: number,
+	target: Element,
+	button = 0
+) {
+	const e = new Event(type, { bubbles: true }) as PointerEvent;
+	Object.assign(e, { clientX: x, clientY: y, button });
+	target.dispatchEvent(e);
+}
+
 function pointerMove(x: number, y: number) {
 	window.dispatchEvent(
 		Object.assign(new Event('pointermove', { bubbles: true }), { clientX: x, clientY: y })
@@ -198,6 +220,9 @@ function bubbleFocused(): boolean {
 
 beforeEach(() => {
 	document.body.replaceChildren();
+	// The module-level `@tiptap/pm/tables` mocks keep their call history across
+	// tests, and the drag arms assert on "not called".
+	vi.clearAllMocks();
 });
 
 afterEach(() => {
@@ -235,6 +260,54 @@ describe('TableHandles.svelte', () => {
 			// The accessible NAME stays: it is how the control is announced.
 			expect(handle.getAttribute('aria-label')).toMatch(/^(Row|Column) \d+ actions$/);
 		}
+		await m.unmount();
+	});
+
+	it('drags a row handle onto another row and moves the band there', async () => {
+		// The handle is two gestures over one button: CLICK opens the band
+		// bubble, DRAG reorders. The threshold is what separates them, and the
+		// drop band is the SAME `.tbl-preview` element the hover path paints.
+		const m = await mountHandles();
+		pointerMove(60, 30); // inside row 2, col 2
+		await Promise.resolve();
+		const row = handleButtons().find((b) => b.classList.contains('tbl-handle--row'))!;
+		expect(row.getAttribute('aria-label')).toBe('Row 2 actions');
+
+		// Press on the handle, then move 25px up into row 1: past the 4px
+		// threshold, so this is a drag and not a click.
+		pointerAt('pointerdown', 0, 30, row);
+		pointerAt('pointermove', 0, 5, row);
+		await Promise.resolve();
+		// The drop band tracks the row under the pointer, not the source band.
+		const band = document.body.querySelector<HTMLElement>('.tbl-preview')!;
+		expect(band.style.top).toBe('0px');
+		expect(band.style.height).toBe('20px');
+
+		pointerAt('pointerup', 0, 5, row);
+		// The move command loads `@tiptap/pm/tables` on demand, so the drop settles
+		// a promise rather than landing synchronously.
+		await vi.waitFor(() => expect(moveTableRow).toHaveBeenCalledWith({ from: 1, to: 0, pos: 3 }));
+		// 1-based handle index 2 → 0-based from 1; target row 1 → to 0. The moved
+		// DOM invalidates the mounted band, so the overlay goes away and the
+		// failed-action announcement stays silent.
+		expect(handleButtons()).toHaveLength(0);
+		expect(m.announce).not.toHaveBeenCalled();
+		await m.unmount();
+	});
+
+	it('a press that never crosses the threshold stays a CLICK, not a move', async () => {
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const row = handleButtons().find((b) => b.classList.contains('tbl-handle--row'))!;
+		pointerAt('pointerdown', 0, 30, row);
+		pointerAt('pointermove', 0, 31, row); // 1px: below the threshold
+		pointerAt('pointerup', 0, 31, row);
+		await Promise.resolve();
+		expect(moveTableRow).not.toHaveBeenCalled();
+		expect(moveTableColumn).not.toHaveBeenCalled();
+		// …and the handle set is still there for the click that follows.
+		expect(handleButtons()).toHaveLength(2);
 		await m.unmount();
 	});
 
@@ -626,6 +699,8 @@ describe('TableHandles.svelte', () => {
 			'Insert row above',
 			'Insert row below',
 			'Toggle header row',
+			'Move row up',
+			'Move row down',
 			'Delete row',
 			'Delete table'
 		]);
@@ -1370,15 +1445,24 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		//
 		// Counted rather than pattern-matched per arm, because the count IS the
 		// claim: the direct calls that remain must all be inside `clearHandles`
-		// itself or inside `onHandleBlur` (which has just been told focus left, so
+		// itself, inside `onHandleBlur` (which has just been told focus left, so
 		// the guard would refuse anyway — and whose second arm exists for exactly
-		// that: it releases a band frozen under the latch).
+		// that: it releases a band frozen under the latch), or on the DRAG's two
+		// exits — `onPointerUp`'s abort (no editor, no table, no target: there is
+		// nothing to move) and `commitDrop`'s teardown (a completed drop moved the
+		// DOM out from under the mounted band, so the stale set must go rather than
+		// be pinned by the latch). Both are followed by `focusDocument`, so
+		// nothing is left stranded on `<body>`.
 		//
 		// The DECLARATION matches the same pattern; excluding it keeps the number an
 		// assertion about the discipline rather than about the spelling.
 		const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
-		expect(direct.length, 'only the intended call sites remain').toBe(3);
+		expect(direct.length, 'only the intended call sites remain').toBe(5);
 		expect(bodyOf('onHandleBlur')).toContain('dropHandles();');
+		expect(bodyOf('onPointerUp')).toContain('dropHandles();');
+		expect(bodyOf('onPointerUp')).toContain('focusDocument();');
+		expect(bodyOf('commitDrop')).toContain('dropHandles();');
+		expect(bodyOf('commitDrop')).toContain('focusDocument();');
 		const clear = bodyOf('clearHandles');
 		expect(clear).toContain('if (handleFocused) return;');
 		expect(clear).toContain('dropHandles();');

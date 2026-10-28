@@ -1,12 +1,16 @@
 import type { Component } from 'svelte';
 import type { Editor } from '@tiptap/core';
-import { mergeOrSplit, TABLE_BAND } from './table-handles';
+import { mergeOrSplit, TABLE_BAND, tableHandleCommands } from './table-handles';
 import { isSafeHref, openInNewTab } from './link-url';
 import { reportDegradation } from './state/defer';
 import { copyText } from './clipboard';
 import { PALETTE_IDS, PALETTE_LABELS, type PaletteId } from './constants';
 import { deleteImageAtElement, editorMount, focusedChain, selectElement } from './menu-dom';
 import {
+	ArrowDown,
+	ArrowLeft,
+	ArrowRight,
+	ArrowUp,
 	ArrowUpRight,
 	Bold,
 	ChevronDown,
@@ -550,6 +554,34 @@ export const contextMenuRegistry: Record<string, ContextMenuAction> = {
 		label: 'Insert column right',
 		icon: ChevronRight,
 		run: ({ editor }) => focusedChain(editor).addColumnAfter().run()
+	},
+	// The four MOVE actions. The row/column bubble dispatches `TABLE_BAND`'s
+	// command (which names the band); these registry `run`s are the caret-scoped
+	// form, for a host that dispatches the id outside a band — `moveBandBy`
+	// resolves the band from the caret when no index arrives.
+	moveRowUp: {
+		id: 'moveRowUp',
+		label: 'Move row up',
+		icon: ArrowUp,
+		run: ({ editor }) => tableHandleCommands.moveRowUp(editor)
+	},
+	moveRowDown: {
+		id: 'moveRowDown',
+		label: 'Move row down',
+		icon: ArrowDown,
+		run: ({ editor }) => tableHandleCommands.moveRowDown(editor)
+	},
+	moveColumnLeft: {
+		id: 'moveColumnLeft',
+		label: 'Move column left',
+		icon: ArrowLeft,
+		run: ({ editor }) => tableHandleCommands.moveColumnLeft(editor)
+	},
+	moveColumnRight: {
+		id: 'moveColumnRight',
+		label: 'Move column right',
+		icon: ArrowRight,
+		run: ({ editor }) => tableHandleCommands.moveColumnRight(editor)
 	},
 	deleteRow: {
 		id: 'deleteRow',
