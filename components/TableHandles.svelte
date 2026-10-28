@@ -124,6 +124,16 @@
 		return `${handle.side}-${handle.index}`;
 	}
 
+	/** Whether this handle is the one being carried in a live drag.
+	 *
+	 * Reads `dragging` FIRST and `drag` second: the class exists only while the
+	 * gesture is live, and `drag` is plain state the template must not depend on
+	 * on its own — so this answers `false` before the threshold and after the
+	 * drop, with no separate reset to keep in step. */
+	function isCarried(handle: Pick<HandlePosition, 'side' | 'index'>): boolean {
+		return dragging && drag?.side === handle.side && drag?.index === handle.index;
+	}
+
 	/** Movement, in px, before a press on a handle becomes a DRAG rather than a
 	 * click. Small enough that a deliberate drag starts immediately, large enough
 	 * that the click-to-open bubble survives a shaky hand. */
@@ -152,6 +162,17 @@
 	 * gets on release. `null` from `dropTargetIndex` means "no cell under the
 	 * pointer" (a column gap), which keeps the previous target. */
 	let dragTarget: number | null = null;
+	/** Whether the press has CROSSED THE THRESHOLD — a live drag, not an armed
+	 * press or a click.
+	 *
+	 * `$state` because the template reads it: it is the one reactive edge of the
+	 * gesture, and it paints the drop band (`is-drop` on the preview) and marks
+	 * the handle being carried (`is-dragging`), so a user dragging a row can see
+	 * WHICH row they are holding and WHERE it is going. `drag` itself stays
+	 * plain — nothing renders from its fields — and is written/cleared around
+	 * this flag in `updateDrag` / `endDrag`, the pair every exit path goes
+	 * through. */
+	let dragging = $state(false);
 	/** The click that follows a finished drag is its RELEASE, not an open — see
 	 * `onHandleClick`. Cleared by the next press on a handle, so a drag released
 	 * off the button (which fires no click there) cannot swallow a later click. */
@@ -582,6 +603,7 @@
 	function endDrag() {
 		drag = null;
 		dragTarget = null;
+		dragging = false;
 	}
 
 	/**
@@ -609,6 +631,7 @@
 			// `openHandle`), and its pill would sit over the band being dropped on.
 			if (openHandle) closeBubble();
 			state.activated = true;
+			dragging = true;
 		}
 		const target = dropTargetIndex(state.side, tableEl, e.clientX, e.clientY);
 		if (target === null) return;
@@ -1389,6 +1412,7 @@
 				class:tbl-handle--row={handle.side === 'row'}
 				class:tbl-handle--col={handle.side === 'column'}
 				class:is-open={openHandle?.side === handle.side}
+				class:is-dragging={isCarried(handle)}
 				style="left: {handle.x}px; top: {handle.y}px;"
 				aria-label={handleName}
 				aria-expanded={openHandle?.side === handle.side}
@@ -1403,6 +1427,7 @@
 		{#if preview}
 			<div
 				class="tbl-preview"
+				class:is-drop={dragging}
 				style="left: {preview.x}px; top: {preview.y}px; width: {preview.w}px; height: {preview.h}px;"
 				aria-hidden="true"
 			></div>

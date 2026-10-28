@@ -35,7 +35,8 @@ export const UNSAFE_TARGET_REASON = 'Unsafe link — not opened';
 
 /**
  * Why the merge/split action is unavailable: the current selection is neither
- * a multi-cell selection (to merge) nor a merged cell (to split).
+ * a multi-cell selection (to merge) nor a selection inside a cell that spans
+ * (to split).
  *
  * The action's own LABEL is state-independent on purpose — "Merge or split
  * cells" — because the bubble cannot know the selection shape without a layout
@@ -116,9 +117,9 @@ export function createBubbleActionPredicates(opts: {
 	 * would miss.
 	 *
 	 * `mergeOrSplit` is the other half and the reason this is not a table: it
-	 * no-ops over a text selection inside one cell, so the button disables there
-	 * rather than swallowing the click. Live, because the bubble re-renders per
-	 * selection refresh.
+	 * no-ops on a selection that is neither several cells nor inside a spanning
+	 * cell, so the button disables there rather than swallowing the click. Live,
+	 * because the bubble re-renders per selection refresh.
 	 */
 	function disabled(id: string): boolean {
 		const url = opts.getTargetUrl();

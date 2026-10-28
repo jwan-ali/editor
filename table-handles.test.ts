@@ -739,10 +739,10 @@ describe('mergeOrSplit', () => {
 	 * that passes only because a tautological `from === to` returned `true`
 	 * when the probe gave up pins nothing.
 	 */
-	function mergedCellContext() {
+	function mergedCellContext(colSpan = 2) {
 		const table = document.createElement('table');
 		const cell = table.insertRow().insertCell();
-		cell.colSpan = 2;
+		cell.colSpan = colSpan;
 		cell.textContent = 'x';
 		document.body.append(table);
 		return {
@@ -794,11 +794,33 @@ describe('mergeOrSplit', () => {
 		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
 	});
 
-	it('ignores a text selection inside a single cell (not a CellSelection)', () => {
-		const { editor, chain } = makeMergeEditor(true, 0, 5, undefined, false);
-		expect(mergeOrSplit(editor)).toBe(false);
+	it('splits over a text selection inside a merged cell', () => {
+		// The selection a user actually makes: they select the CONTENT of the
+		// merged cell, which is a TextSelection (`from !== to`). A collapsed
+		// caret is the only case the old `from === to` gate let through, so the
+		// button was greyed out over precisely the cell they had chosen to
+		// split. `splitCell` itself splits the cell wrapping `$from` for any
+		// non-multi-cell selection, so there was never anything to guard.
+		const cell = mergedCellContext();
+		const { editor, chain } = makeMergeEditor(true, 2, 6, undefined, false);
+		const withContext = editor as unknown as Record<string, unknown>;
+		withContext.state = { selection: { from: 2, to: 6, $from: cell.$from } };
+		withContext.view = { nodeDOM: cell.nodeDOM };
+		expect(mergeOrSplit(editor)).toBe(true);
+		expect((chain.splitCell as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
 		expect((chain.mergeCells as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+		cell.cleanup();
+	});
+
+	it('does not split over a text selection in a cell that does not span', () => {
+		const cell = mergedCellContext(1);
+		const { editor, chain } = makeMergeEditor(true, 2, 6, undefined, false);
+		const withContext = editor as unknown as Record<string, unknown>;
+		withContext.state = { selection: { from: 2, to: 6, $from: cell.$from } };
+		withContext.view = { nodeDOM: cell.nodeDOM };
+		expect(mergeOrSplit(editor)).toBe(false);
 		expect((chain.splitCell as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+		cell.cleanup();
 	});
 
 	it('split when a collapsed caret sits in a merged cell', () => {
@@ -844,7 +866,38 @@ describe('mergeOrSplitEnabled', () => {
 		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 0, 5))).toBe(true);
 	});
 
-	it('is false for a text range inside a single cell', () => {
+	it('is true for a text range inside a merged cell', () => {
+		// Selecting the content of a merged cell is the obvious way to say
+		// "this cell" — and it is a TextSelection, not a CellSelection. The
+		// probe used to require a collapsed caret, which disabled the button on
+		// the one selection the user had already made.
+		const table = document.createElement('table');
+		const merged = table.insertRow().insertCell();
+		merged.colSpan = 2;
+		merged.textContent = 'x';
+		document.body.append(table);
+		const editor = {
+			state: {
+				selection: {
+					from: 2,
+					to: 6,
+					$from: {
+						depth: 1,
+						node: (depth: number) => ({ type: { name: depth === 1 ? 'tableCell' : 'doc' } }),
+						before: () => 0
+					}
+				}
+			},
+			isActive: (name: string) => name === 'table',
+			view: { nodeDOM: () => merged }
+		} as never;
+		expect(mergeOrSplitEnabled(editor)).toBe(true);
+		table.remove();
+	});
+
+	it('is false for a text range whose cell cannot be resolved', () => {
+		// No `$from` on the double, so `caretCellInfo` gives up — and giving up
+		// is "nothing to do", not "available".
 		expect(mergeOrSplitEnabled(makeEnabledEditor(true, 0, 5, false))).toBe(false);
 	});
 
@@ -1400,10 +1453,14 @@ describe('mergeOrSplit and mergeOrSplitEnabled agree', () => {
 		};
 	}
 
-	it('a single-cell CellSelection is enabled nowhere and merges nowhere', () => {
+	it('a single-cell CellSelection never merges', () => {
 		// The lockstep case: `$anchorCell === $headCell` with a non-collapsed
-		// selection. `mergeCells()` on it is a no-op, so the probe says no and the
-		// dispatch must not fire.
+		// selection. `mergeCells()` on it is a no-op, so the probe must not report
+		// a merge and the dispatch must not fire. A single cell CAN split when it
+		// spans — `splitCell` accepts it (`$anchorCell.pos === $headCell.pos`) —
+		// but this double answers no DOM and no `$from`, so there is no cell to
+		// split and the enabled answer stays false; the split arm has its own
+		// DOM-backed coverage above.
 		const { editor, chain } = makeSelectionEditor({ from: 1, to: 3, anchor: 2, head: 2 });
 		expect(mergeOrSplitEnabled(editor)).toBe(false);
 		// And the dispatch agrees — this is the assertion neither side had.

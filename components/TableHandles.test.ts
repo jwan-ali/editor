@@ -282,6 +282,18 @@ describe('TableHandles.svelte', () => {
 		const band = document.body.querySelector<HTMLElement>('.tbl-preview')!;
 		expect(band.style.top).toBe('0px');
 		expect(band.style.height).toBe('20px');
+		// …and it is STYLED as a drop, not as the hover hint: the tint alone did
+		// not distinguish "you are over this band" from "this band is moving
+		// here", which is the whole feedback a drag has. The carried handle is
+		// marked too — the pointer left it on the first move, so `:hover` alone
+		// could not keep it looking held — and only that one.
+		expect(band.classList.contains('is-drop')).toBe(true);
+		expect(row.classList.contains('is-dragging')).toBe(true);
+		expect(
+			handleButtons()
+				.filter((b) => b.classList.contains('is-dragging'))
+				.map((b) => b.getAttribute('aria-label'))
+		).toEqual(['Row 2 actions']);
 
 		pointerAt('pointerup', 0, 5, row);
 		// The move command loads `@tiptap/pm/tables` on demand, so the drop settles
@@ -302,6 +314,10 @@ describe('TableHandles.svelte', () => {
 		const row = handleButtons().find((b) => b.classList.contains('tbl-handle--row'))!;
 		pointerAt('pointerdown', 0, 30, row);
 		pointerAt('pointermove', 0, 31, row); // 1px: below the threshold
+		// An armed press is not a drag, so nothing claims to be one yet — the
+		// hover band keeps its own style and the handle is not marked as carried.
+		expect(document.body.querySelector('.tbl-preview')?.classList.contains('is-drop')).toBe(false);
+		expect(row.classList.contains('is-dragging')).toBe(false);
 		pointerAt('pointerup', 0, 31, row);
 		await Promise.resolve();
 		expect(moveTableRow).not.toHaveBeenCalled();

@@ -1086,7 +1086,12 @@ export function bandSideOf(id: string): TableBandSide | null {
  * The ORDER of the checks is the decision: table first (a node probe would miss
  * a nested table where `isActive` walks the ancestor chain), then the
  * multi-cell selection — the only case that merges, and it returns before the
- * spanning-cell read — then a collapsed caret, then the cell's spans.
+ * spanning-cell read — then the cell's spans. There is NO "selection must be
+ * collapsed" gate between the two: `splitCell` splits the cell wrapping `$from`
+ * for ANY non-multi-cell selection, so a text selection inside a merged cell is
+ * a split, not a no-op. Gating on `from === to` greyed the button out over the
+ * selection the user had just made — the one case where they had already
+ * chosen the cell.
  * `mergeCells` is feature-checked rather than called: reading the `CellSelection`
  * shape is enough to CHOOSE the arm, and the dispatch goes through the chain.
  * (`@tiptap/pm/tables` is imported by this module now, but only for
@@ -1105,10 +1110,10 @@ function mergeOrSplitArm(editor: Editor): 'merge' | 'split' | null {
 	};
 	if ('$anchorCell' in cellSelection && cellSelection.$anchorCell !== cellSelection.$headCell)
 		return 'merge';
-	if (selection.from !== selection.to) return null;
 	const info = caretCellInfo(editor);
-	// Reached only with a collapsed caret, so a missing cell just means
-	// "not a splittable cell".
+	// Any non-multi-cell selection reaches here — a caret, a text range, or a
+	// single-cell CellSelection — so a missing cell just means "not a
+	// splittable cell".
 	if (!info) return null;
 	// `info.cell` is the element `caretCellInfo` already resolved and
 	// index-matched — no second walk of the row to find it again.
@@ -1118,9 +1123,9 @@ function mergeOrSplitArm(editor: Editor): 'merge' | 'split' | null {
 
 /**
  * Whether the smart merge/split action can do anything right now: a
- * multi-cell CellSelection merges, a collapsed caret in a table splits.
- * A text selection inside a single cell is a no-op for both — the bubble
- * disables the action there instead of swallowing the click.
+ * multi-cell CellSelection merges, any other selection inside a spanning cell
+ * splits. Outside a table, and in an unmerged cell, it is a no-op for both —
+ * the bubble disables the action there instead of swallowing the click.
  *
  * {@link mergeOrSplitArm} answers it, so the probe cannot drift from the
  * dispatch.
