@@ -731,6 +731,11 @@
 	   `.code-lang-menu` already carried their `*`; the panel, the bubble and
 	   the tooltip did not. */
 	.tiptap-wrap *,
+	/* The table handle's mark is a PSEUDO-element transitioning its own size —
+	   `transition-*` is not inherited, so the wrap's `*` leaves it at full
+	   duration and the handle would still grow on hover for exactly the user
+	   this block is for. */
+	.tiptap-wrap .tbl-handle::before,
 	.sc-pop,
 	.sc-pop *,
 	.code-lang-menu,

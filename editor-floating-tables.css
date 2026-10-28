@@ -18,55 +18,107 @@
    contract at the top of this file. The overlay itself renders inside the
    component root, which IS under `.tiptap-wrap`, so the raw controls below
    are scoped to keep them out of other UI. */
+
+/* The BUTTON is the HIT BOX and paints nothing: the mark is `::before`.
+   The two have to be different shapes — the mark at rest is a thin rectangle
+   sitting ON the table border, and a 6×16 target is not tappable — so the
+   square stays here and only the paint moves.
+
+   1.5rem = 24px at a 16px root, which is the WCAG 2.5.8 minimum target
+   size. The rem is the honest unit and the px is the threshold's: the
+   threshold is an absolute size, but the module is `rem` everywhere so a
+   host that scales its root font-size scales the control with it. */
 .tiptap-wrap .tbl-handle {
 	position: fixed;
 	z-index: var(--ed-z-handles, 60);
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	/* 1.5rem = 24px at a 16px root, which is the WCAG 2.5.8 minimum target
-	   size. The rem is the honest unit and the px is the threshold's: the
-	   threshold is an absolute size, but the module is `rem` everywhere so a
-	   host that scales its root font-size scales the control with it. A comment
-	   that gave the same value as "24px" and as "-5px" would read as a claim
-	   that they are NOT the same — and they are only the same at one root
-	   size. */
 	width: var(--ed-target);
 	height: var(--ed-target);
 	padding: 0;
 	color: var(--ed-muted-fg);
-	background: var(--ed-popover-bg);
-	border: 1px solid var(--ed-border);
-	border-radius: var(--ed-radius-sm);
-	box-shadow: var(--ed-shadow-sm);
+	background: none;
+	border: 0;
 	/* Click-to-open buttons, not drag handles: `grab` would promise dragging. */
 	cursor: pointer;
 	transition: var(--ed-transition-quick);
 }
-/* Center the anchor on the handle's edge: the row handle's right edge sits
-   on the table's left edge (vertically centered on the row); the column
-   handle's bottom edge sits on the table's top edge (horizontally centered
-   on the column). The -0.3125rem margins (=-5px at a 16px root) push the larger hit area outside the
-   table so it never covers cell content. */
+/* The MARK: everything the handle paints. At rest a small rounded rectangle
+   whose CENTRE sits on the table border, so half of it is over the table and
+   half outside; hovering (or focusing, or holding its bubble open) grows it
+   into the full square the hit box already occupies. */
+.tiptap-wrap .tbl-handle::before {
+	content: '';
+	position: absolute;
+	transform: translate(-50%, -50%);
+	/* 1px of border in BOTH states, transparent until the square appears — a
+	   border added on hover would resize the mark's fill for a frame even
+	   under `border-box`. */
+	border: 1px solid transparent;
+	border-radius: var(--ed-radius-pill);
+	background: var(--ed-muted-fg);
+	/* A size transition, not a paint-only one: the rectangle GROWS into the
+	   square rather than swapping for it. */
+	transition:
+		width var(--ed-dur-quick) ease,
+		height var(--ed-dur-quick) ease,
+		border-radius var(--ed-dur-quick) ease,
+		background-color var(--ed-dur-quick) ease,
+		border-color var(--ed-dur-quick) ease;
+}
+/* The two anchors: the row handle's box sits just left of the row (its right
+   edge IS the table's left edge, vertically centered on the row) and the
+   column handle's just above the column, so `100%` on the table-facing edge is
+   the border itself. The box stays wholly outside the table and the MARK
+   overhangs it by 3px into the cell — the one overlap this trades for sitting
+   on the border instead of beside it. */
 .tiptap-wrap .tbl-handle--row {
 	transform: translate(-100%, -50%);
-	margin-left: -0.3125rem;
 }
 .tiptap-wrap .tbl-handle--col {
 	transform: translate(-50%, -100%);
-	margin-top: -0.3125rem;
+}
+.tiptap-wrap .tbl-handle--row::before {
+	top: 50%;
+	left: 100%;
+	width: 0.375rem;
+	height: 1rem;
+}
+.tiptap-wrap .tbl-handle--col::before {
+	top: 100%;
+	left: 50%;
+	width: 1rem;
+	height: 0.375rem;
+}
+.tiptap-wrap .tbl-handle:hover::before,
+.tiptap-wrap .tbl-handle:focus-visible::before,
+.tiptap-wrap .tbl-handle.is-open::before {
+	width: 100%;
+	height: 100%;
+	border-radius: var(--ed-radius-sm);
+	background: var(--ed-accent-bg);
+	border-color: var(--ed-ring);
+	box-shadow: var(--ed-shadow-sm);
 }
 .tiptap-wrap .tbl-handle:hover,
 .tiptap-wrap .tbl-handle.is-open {
-	background: var(--ed-accent-bg);
 	color: var(--ed-accent-fg);
-	border-color: var(--ed-ring);
 }
 .tiptap-wrap .tbl-handle-dots {
 	font-size: var(--ed-fs-dots);
 	line-height: 0.625rem;
 	letter-spacing: -0.0625rem;
 	pointer-events: none;
+	/* The grip belongs to the SQUARE: in the idle 6px mark there is no room for
+	   it, and it would paint ~10px to the LEFT of the mark it labels. */
+	opacity: 0;
+	transition: opacity var(--ed-dur-quick);
+}
+.tiptap-wrap .tbl-handle:hover .tbl-handle-dots,
+.tiptap-wrap .tbl-handle:focus-visible .tbl-handle-dots,
+.tiptap-wrap .tbl-handle.is-open .tbl-handle-dots {
+	opacity: 1;
 }
 .tiptap-wrap .tbl-preview {
 	position: fixed;
