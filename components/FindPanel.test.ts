@@ -80,6 +80,41 @@ describe('FindPanel count honesty', () => {
 	});
 });
 
+describe('FindPanel replace availability', () => {
+	it('stays pressable while a term is pending, even though the count is zero', async () => {
+		// THE MUTATION THIS GUARDS: gating on `findTotal === 0` alone. That count
+		// belongs to the last COMMITTED term, so a box holding a new term after a
+		// search with no hits showed two DEAD buttons for the whole debounce — for
+		// a term that does match. The press flushes the term first, which is the
+		// same argument the steppers already make for not gating on the count.
+		const { instance, find } = await mountPanelWithStore(false);
+		try {
+			document.body.querySelector<HTMLButtonElement>('[aria-label="Toggle replace"]')!.click();
+			await tick();
+			const replaceOne = () =>
+				document.body.querySelector<HTMLButtonElement>(
+					'button[aria-label="Replace current match"]'
+				)!;
+			const replaceAll = () =>
+				document.body.querySelector<HTMLButtonElement>('button[aria-label="Replace all matches"]')!;
+
+			// Non-vacuity: an honest zero still disables them.
+			expect(replaceOne().disabled, 'nothing typed, nothing to replace').toBe(true);
+
+			find.findTerm = 'needle';
+			await tick();
+			expect(find.findPending, 'the box is ahead of the result set').toBe(true);
+			expect(replaceOne().disabled, 'a pending term is not a reason to refuse the press').toBe(
+				false
+			);
+			expect(replaceAll().disabled).toBe(false);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+});
+
 describe('FindPanel field labelling', () => {
 	// Hand-writing both inputs here — `{...PLAIN_TEXT_INPUT_ATTRS}` + `class="ed-in"`
 	// with NO `<label for>` — names both fields by `aria-label` alone, which is

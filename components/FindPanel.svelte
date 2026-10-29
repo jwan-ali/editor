@@ -70,11 +70,20 @@
 	// report (`replaceAll`), and both read it AFTER the flush — so "no results
 	// yet" is a real refusal here rather than a stale mirror of the debounce.
 	//
-	// `findPending` is deliberately NOT a gate: a press flushes the pending term
-	// before it acts, so Replace/Enter are correct during the debounce window —
-	// disabling them would cost the user the press the flush exists to serve.
-	// Only the COUNTER has to decline to speak (see `countState`).
-	const replaceDisabled = $derived(find.findTotal === 0 || find.findPatternInvalid);
+	// A press flushes the pending term before it acts, so Replace/Enter are
+	// correct during the debounce window — disabling them would cost the user
+	// the press the flush exists to serve. Only the COUNTER has to decline to
+	// speak (see `countState`).
+	//
+	// So the stale count may not disable them either: `findTotal` describes the
+	// last COMMITTED term, and `findTotal === 0` during the window made Replace a
+	// dead button for a term that DOES match whenever the previous term did not
+	// (the same one-keystroke window the steppers above are exempt from — the
+	// two families now answer it the same way). The count is read only when it
+	// describes the box's term.
+	const replaceDisabled = $derived(
+		find.findPatternInvalid || (!find.findPending && find.findTotal === 0)
+	);
 	/**
 	 * ONE derivation for the counter's text AND its styling.
 	 *

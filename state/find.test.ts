@@ -434,6 +434,51 @@ describe('find state', () => {
 		expect(clearSearch).toHaveBeenCalled();
 	});
 
+	it('clearSearch retires the reported state too, not only the extension search', () => {
+		// The exported verb serves a host rendering its own match list. Clearing
+		// the extension's search while `findTotal` / `findIndex` / `replaceOutcome`
+		// kept describing it left that host showing "1/12" and an Undo offer for a
+		// search that no longer existed — the close path reset them by hand, which
+		// a host had no way to copy.
+		const storage = {
+			results: [{}, {}, {}],
+			currentIndex: 1,
+			searchTerm: 'cat',
+			replaceTerm: 'dog',
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const ed = mockEditor(storage, {
+			// Two of the three replaced: a real outcome line AND a result set that
+			// still reports matches, so the reset below is not just "nothing was
+			// there to reset".
+			replaceAll: () => {
+				storage.results = [{}];
+				storage.currentIndex = 0;
+				return true;
+			}
+		});
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.findTerm = 'cat';
+		s.applyFindTerm();
+		expect(s.findTotal, 'the committed term reports its matches').toBe(3);
+		s.setReplaceTerm('dog');
+		s.replaceAll();
+		expect(s.findTotal, 'the remaining match is reported').toBe(1);
+		expect(s.replaceOutcome, 'and the outcome with it').toBeTruthy();
+
+		s.clearSearch();
+		expect(s.findTotal).toBe(0);
+		expect(s.findIndex).toBe(-1);
+		expect(s.replaceOutcome, 'no Undo offer for a retired search').toBe(null);
+		s.destroy();
+	});
+
 	it('scrollToCurrentMatch clamps a stale position instead of throwing', async () => {
 		// A keystroke between the find command and the scroll frame can leave
 		// the match past the new document end, where coordsAtPos throws.
@@ -685,6 +730,39 @@ describe('find state', () => {
 		expect(ranAt.goToNextResult).toEqual([1]);
 		expect(ranAt.replace).toEqual([1]);
 		expect(ranAt.replaceAll).toEqual([1]);
+		s.destroy();
+	});
+
+	it('commits a PROGRAMMATIC term before a command acts on the result set', () => {
+		// The `internals` seam's headline case: a host wiring its own find input
+		// assigns `findTerm` and then calls a command. The setter arms no
+		// debounce, so a flush gated on `findDebounceTimer.pending` did nothing
+		// and `replaceAll` rewrote the PREVIOUS term's matches — with the counter
+		// already blanked by `findPending`, so nothing on screen disagreed.
+		//
+		// Asserted through the extension's own storage, which is what the command
+		// reads: without the fix `termSeen` is `''` while the box says `needle`.
+		const storage: Record<string, unknown> = {
+			results: [{ from: 1, to: 6 }],
+			currentIndex: 0,
+			searchTerm: ''
+		};
+		let termSeen: unknown;
+		const ed = mockEditor(storage, {
+			replaceAll: () => {
+				termSeen = storage.searchTerm;
+			}
+		});
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.findTerm = 'needle';
+		expect(s.findPending, 'the box holds a term nobody committed').toBe(true);
+		s.replaceAll();
+		expect(termSeen, 'the command ran against the flushed term').toBe('needle');
+		expect(s.findPending).toBe(false);
 		s.destroy();
 	});
 

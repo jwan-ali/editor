@@ -210,6 +210,14 @@ describe('a control that merely disables keeps focus', () => {
 		find.open(document.createElement('button'));
 		find.toggleReplaceRow();
 		find.findTerm = 'alpha';
+		// COMMIT the term, don't just move the mirror: the bar reads `findTotal`
+		// only while it describes the box's term, so a store left "pending" would
+		// treat this fixture's zero matches as a term nobody has searched yet
+		// rather than as an honest zero — and the disable this suite is about
+		// would never happen. `applyFindTerm` is the same commit a debounced
+		// keystroke performs; the commands are noops, so the count comes from
+		// `storage` either way.
+		find.applyFindTerm();
 		// `open` seeds from the editor before the storage above is published.
 		find.syncFindState();
 		const target = document.createElement('div');

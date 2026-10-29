@@ -19,7 +19,7 @@ function mountList(items: SlashCommandPopupState['items']) {
 		selectedIndex: 0,
 		onSelect: vi.fn()
 	};
-	const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+	const instance = mount(SlashCommandList, { target: document.body, props: { popup: state } });
 	return { instance, state };
 }
 
@@ -71,7 +71,7 @@ describe('SlashCommandList', () => {
 			announcedIndex: 0,
 			onSelect: vi.fn()
 		};
-		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		const instance = mount(SlashCommandList, { target: document.body, props: { popup: state } });
 		try {
 			await tick();
 			const options = [...document.body.querySelectorAll('[role="menuitem"]')];
@@ -128,7 +128,7 @@ describe('SlashCommandList', () => {
 			uploading: true,
 			onSelect: vi.fn()
 		};
-		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		const instance = mount(SlashCommandList, { target: document.body, props: { popup: state } });
 		try {
 			await tick();
 			const options = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
@@ -163,7 +163,7 @@ describe('SlashCommandList', () => {
 			uploading: true,
 			onSelect: vi.fn()
 		};
-		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		const instance = mount(SlashCommandList, { target: document.body, props: { popup: state } });
 		try {
 			await tick();
 			const options = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
@@ -196,7 +196,7 @@ describe('SlashCommandList', () => {
 			uploading: true,
 			onSelect: vi.fn()
 		};
-		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		const instance = mount(SlashCommandList, { target: document.body, props: { popup: state } });
 		try {
 			await tick();
 			const doc = document;
@@ -293,7 +293,7 @@ describe('a command description is not announced twice', () => {
 			uploading,
 			onSelect: vi.fn()
 		} as unknown as SlashCommandPopupState;
-		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		const instance = mount(SlashCommandList, { target: document.body, props: { popup: state } });
 		// The rows' description ids come from `createFormIds`, which allocates in
 		// `onMount` rather than at init so the server HTML and the first client
 		// render agree (see `state/form-ids.svelte.ts`). One flush later they are

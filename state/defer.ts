@@ -139,49 +139,60 @@ export function reportDegradation(label: string, error?: unknown): void {
 type DegradationSink = (label: string, error?: unknown) => void;
 
 /**
- * The installed sink, or `null` — MODULE scope, because the failures it reports
- * are raised from modules with no host reference at all (`menu-dom.ts`,
+ * The installed sinks — MODULE scope, because the failures they report are
+ * raised from modules with no host reference at all (`menu-dom.ts`,
  * `bubble-actions.ts`, `table-handles.ts`).
  *
- * At most one is live: the most recently mounted editor owns it. Two editors on
- * one page therefore share one host channel, which is the honest model — the
- * module has one logging policy, not one per instance — and the alternative
- * (threading a sink through every call site that can degrade) would put a host
- * parameter on functions whose whole design is that they take none.
+ * A REGISTRY, not a single pointer, and reports broadcast to every live entry.
+ * "The most recently mounted editor owns it" was the earlier model and it made
+ * two mounted editors lie about each other: a report raised from editor A was
+ * delivered to B's `onError` (the newest one), and B's unmount cleared the slot
+ * outright — so A's own failures had no channel at all afterwards. Neither is
+ * observable from a single-editor test, and both are reachable in this repo
+ * (`KbPageForm` mounts the edit editor and then a readonly preview one).
+ *
+ * Broadcasting is the honest repair given that the reporting call sites have no
+ * owner to name: every mounted host hears the failure, and unmounting one
+ * removes exactly its own entry. The cost is a duplicate delivery when two
+ * editors are given the SAME `onError` — a host that wants one report per fault
+ * should share one handler and dedupe by `label`.
  */
-let degradationSink: DegradationSink | null = null;
+const degradationSinks: DegradationSink[] = [];
 
 /**
  * Install the host's degradation channel and hand back the release.
  *
  * The release is OWNERSHIP-CHECKED, the same rule `setAriaControls` states for
  * `aria-controls`: a surface that tears down after its replacement installed a
- * sink must not clear the newer one. Idempotent, so a teardown path needs no
- * guard of its own.
+ * sink must not remove the newer one — and, unlike the single-pointer version,
+ * removing the NEWER sink leaves the older one live instead of silencing the
+ * module. Idempotent, so a teardown path needs no guard of its own.
  *
- * The sink is called inside a `try` — a host callback is the one thing this
- * module calls out of its own control, and a THROW from the error channel of all
- * places must not become the failure.
+ * Each sink is called inside its own `try` — a host callback is the one thing
+ * this module calls out of its own control, a THROW from the error channel of
+ * all places must not become the failure, and one broken sink must not starve
+ * the rest (the same rule `dispatchHooks` follows for panel hooks).
  */
 export function installDegradationSink(next: DegradationSink): () => void {
-	degradationSink = next;
+	if (!degradationSinks.includes(next)) degradationSinks.push(next);
 	let released = false;
 	return () => {
 		if (released) return;
 		released = true;
-		if (degradationSink === next) degradationSink = null;
+		const at = degradationSinks.indexOf(next);
+		if (at !== -1) degradationSinks.splice(at, 1);
 	};
 }
 
 function reportToHost(label: string, error?: unknown): void {
-	const sink = degradationSink;
-	if (!sink) return;
-	try {
-		sink(label, error);
-	} catch {
-		// Intentionally empty: see `installDegradationSink`. Reporting a broken
-		// error channel through the error channel is a loop, and the console
-		// half above still fired.
+	for (const sink of [...degradationSinks]) {
+		try {
+			sink(label, error);
+		} catch {
+			// Intentionally empty: see `installDegradationSink`. Reporting a
+			// broken error channel through the error channel is a loop, and the
+			// console half above still fired.
+		}
 	}
 }
 

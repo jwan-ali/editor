@@ -389,6 +389,61 @@ describe('the host degradation channel', () => {
 		expect(() => releaseSecond()).not.toThrow();
 	});
 
+	it('reports reach every mounted editor, so a later mount cannot take over the channel', () => {
+		// Two editors on one page (`KbPageForm` mounts the edit one, then a
+		// readonly preview). Under the single-pointer model editor A's failure was
+		// delivered to B's handler and B never heard its own: the newest mount
+		// owned the channel and every older editor reported into it.
+		const first = vi.fn();
+		const second = vi.fn();
+		const releaseFirst = installDegradationSink(first);
+		const releaseSecond = installDegradationSink(second);
+		try {
+			reportDegradation('peek. 1');
+			reportDegradation('peek. 2');
+			expect(first.mock.calls.map((c) => c[0])).toEqual(['peek. 1', 'peek. 2']);
+			expect(second.mock.calls.map((c) => c[0])).toEqual(['peek. 1', 'peek. 2']);
+		} finally {
+			releaseSecond();
+			releaseFirst();
+		}
+	});
+
+	it('unmounting the NEWEST editor leaves the older sink live', () => {
+		// The half a single pointer got wrong in the other direction: releasing the
+		// newest set the slot to null rather than restoring the older entry, so the
+		// editor that stayed mounted had no channel for the rest of its life.
+		const first = vi.fn();
+		const second = vi.fn();
+		const releaseFirst = installDegradationSink(first);
+		const releaseSecond = installDegradationSink(second);
+		try {
+			releaseSecond();
+			reportDegradation('after the preview closed.');
+			expect(first).toHaveBeenCalledTimes(1);
+			expect(second).not.toHaveBeenCalled();
+		} finally {
+			releaseFirst();
+		}
+	});
+
+	it('one throwing sink does not starve the others', () => {
+		// The same rule `dispatchHooks` follows: a broken consumer of the error
+		// channel must not cost the next consumer its report.
+		const healthy = vi.fn();
+		const releaseBroken = installDegradationSink(() => {
+			throw new Error('sink is broken');
+		});
+		const releaseHealthy = installDegradationSink(healthy);
+		try {
+			expect(() => reportDegradation('probe.')).not.toThrow();
+			expect(healthy).toHaveBeenCalledWith('probe.', undefined);
+		} finally {
+			releaseHealthy();
+			releaseBroken();
+		}
+	});
+
 	it('a throwing sink cannot break the call site that reported', () => {
 		// The error channel of all places: reporting a broken error channel
 		// through the error channel is a loop, so the throw is dropped.

@@ -791,7 +791,7 @@ export const SlashCommand = Extension.create<{ commands: SlashCommandItem[] }>({
 							// Detached view — light fallback.
 						}
 						removeFloating = props.mount(el);
-						component = mount(SlashCommandList, { target: el, props: { state } });
+						component = mount(SlashCommandList, { target: el, props: { popup: state } });
 					}
 
 					return {

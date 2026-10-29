@@ -104,10 +104,12 @@ export type HostProps = {
 	 * completed".
 	 *
 	 * Read LIVE (the installed sink closes over the prop), so adding a handler
-	 * after mount takes effect without remounting. At most ONE sink is live: if
-	 * two editors are mounted, the most recently mounted one owns the channel —
-	 * the module has one logging policy, not one per instance. A throw from this
-	 * handler is swallowed.
+	 * after mount takes effect without remounting. A report is delivered to EVERY
+	 * mounted editor's handler: the module's failures are raised from functions
+	 * with no owner to name, so a single "newest mount owns the channel" slot
+	 * either misrouted them or dropped them on unmount. Two editors given the
+	 * SAME handler therefore hear one fault twice — share one handler and dedupe
+	 * by `message` if that matters. A throw from this handler is swallowed.
 	 */
 	onError?: (message: string, error?: unknown) => void;
 	/** Invalid stored JSON (initialValue or setJSON): the editor renders an

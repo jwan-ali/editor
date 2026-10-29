@@ -486,9 +486,9 @@
 		toolbar.markPlatformReady();
 		// The host's degradation channel, installed UNCONDITIONALLY: the sink reads
 		// `onError` live, so a handler a host adds later takes effect without a
-		// remount, and a host with no handler pays an optional call. The release is
-		// ownership-checked, so unmounting THIS editor cannot clear a sink a
-		// replacement installed.
+		// remount, and a host with no handler pays an optional call. The registry
+		// keeps ONE entry per mounted editor and the release is ownership-checked,
+		// so neither a second editor's mount nor its unmount can mute this one.
 		const releaseDegradationSink = installDegradationSink((message, error) =>
 			onError?.(message, error)
 		);

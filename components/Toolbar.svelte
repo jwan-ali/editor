@@ -233,11 +233,24 @@
 		// (`span.ed-tbc[tabindex="0"]`), not just buttons: disabled
 		// Undo/Redo/Remove-image are exactly the controls that overflow, and they
 		// are the ones Tab lands on.
-		const t = e.target as HTMLElement | null;
-		t?.closest?.(ROVE_BUTTON_SELECTOR)?.scrollIntoView?.({
-			inline: 'nearest',
-			block: 'nearest'
-		});
+		const target = (e.target as HTMLElement | null)?.closest?.(ROVE_BUTTON_SELECTOR);
+		if (!target || !element) return;
+		// Container scroll MATH, not `scrollIntoView`. The docstring above claimed
+		// "without scrolling the page", and `scrollIntoView` scrolls every
+		// scrollable ancestor — on a host page it can nudge the viewport, which is
+		// the one thing `placement.ts#scrollItemIntoContainer` names as forbidden
+		// for every floating surface. That helper is the same three rect
+		// comparisons on `scrollTop`; the bar scrolls HORIZONTALLY, so this is the
+		// horizontal form rather than a second copy of a different rule.
+		const box = element.getBoundingClientRect();
+		const rect = target.getBoundingClientRect();
+		if (rect.left < box.left) element.scrollLeft -= box.left - rect.left;
+		else if (rect.right > box.right)
+			// The `min` is the oversized-item rule: a trigger wider than the bar is
+			// aligned to the bar's LEFT (where the user reads from) rather than
+			// scrolled past its own start — the same choice `scrollItemIntoContainer`
+			// makes vertically.
+			element.scrollLeft += Math.min(rect.right - box.right, rect.left - box.left);
 	}
 </script>
 

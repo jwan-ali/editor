@@ -432,9 +432,26 @@ export function createFindState(opts: {
 		findDebounceTimer.set(applyFindTerm, FIND_DEBOUNCE_MS);
 	}
 
+	/**
+	 * Commit a term the box holds but the result set does not describe yet, if
+	 * there is one.
+	 *
+	 * **A pending TIMER is one way to have one, not the definition.** A
+	 * programmatic `find.findTerm` write — the documented `internals` seam, for
+	 * a host wiring its own find input — arms no debounce, so gating the flush on
+	 * `findDebounceTimer.pending` alone made this sequence act on the PREVIOUS
+	 * term: assign `findTerm = 'invoice'`, then `replaceAll()`. The command path
+	 * re-read the stale result set, `requireMatch` passed on the old count, and
+	 * Replace-all rewrote the old term's matches while `findPending` had already
+	 * blanked the counter — nothing on screen disagreed with it.
+	 *
+	 * `findPending` is the same comparison the bar renders from ("the box holds
+	 * a term the result set does not describe"), so the two agree by
+	 * construction. The latch stays first: a torn-down store must not commit.
+	 */
 	function flushFindTerm() {
 		if (!latch.guard()) return;
-		if (!findDebounceTimer.pending) return;
+		if (!findDebounceTimer.pending && !findPending) return;
 		cancelFindDebounce();
 		applyFindTerm();
 	}
@@ -875,6 +892,23 @@ export function createFindState(opts: {
 		if (typeof cmds?.clearSearch === 'function') cmds.clearSearch();
 	}
 
+	/**
+	 * End the search session: retire the extension's search AND the fields that
+	 * report on it.
+	 *
+	 * **Not `retireSearch()` plus a latch, which is what this used to be.** It is
+	 * exported on the `internals` seam for a host rendering its own match list,
+	 * and such a host got a search gone from the document while `findTotal` / `findIndex` /
+	 * `replaceOutcome` still described the retired set: a counter reading "1/12"
+	 * for a search nobody was running, and an Undo offer for a replace-all it
+	 * could no longer undo. `afterClosed` hand-wrote the reset after calling
+	 * this, so the close path was correct and the documented host path was not —
+	 * the reset belongs to the verb, not to its most privileged caller.
+	 *
+	 * `findCommittedTerm` is part of the reset for the reason `afterClosed` gave:
+	 * the extension's search is gone, so no result set describes the box's term,
+	 * and the next open re-commits it in `afterOpened`.
+	 */
 	function clearSearch() {
 		if (!latch.guard()) return;
 		// Guarded: `afterClosed` reaches this from `shell.destroy()` AFTER
@@ -884,6 +918,10 @@ export function createFindState(opts: {
 		// bar open. The check belongs in `findCommands` itself — see its
 		// docstring — so every caller gets it rather than just this one.
 		retireSearch();
+		findIndex = -1;
+		findTotal = 0;
+		findCommittedTerm = '';
+		clearReplaceOutcome();
 	}
 
 	function destroy() {
@@ -1076,13 +1114,9 @@ export function createFindState(opts: {
 		//
 		// `destroy()` still clears it: a preference about the bar outlives a
 		// close, not the editor.
+		// The mirrors it reports on are reset by the verb itself — the host path
+		// needs the same reset, and a copy here is how the two drift.
 		clearSearch();
-		findIndex = -1;
-		findTotal = 0;
-		// The session's verdict on which term the results belong to ends with the
-		// session: the extension's search was just cleared, so on the next open
-		// the box's term is pending until `afterOpened`'s commit runs.
-		findCommittedTerm = '';
 		refocusIfSlotFree({ getEditor, getOccupied: () => getPanel()?.openMenu ?? null });
 	}
 

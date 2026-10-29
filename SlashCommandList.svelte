@@ -16,7 +16,11 @@
 	// token block is emitted once and stays first.
 	import './tokens.css';
 
-	let { state }: { state: SlashCommandPopupState } = $props();
+	// The prop is named `popup`, NOT `state`: a prop called `state` makes
+	// `$state` in this component's script parse as the legacy store subscription
+	// on it (`svelte-check` rejects the file), which is what forced `listEl`
+	// below to be a non-reactive `let` with a `svelte-ignore`.
+	let { popup }: { popup: SlashCommandPopupState } = $props();
 
 	// Per-instance id prefix for the row descriptions. Needed because the
 	// uploading row's message lives on the row itself (see the live region's
@@ -38,27 +42,23 @@
 	// Container scroll math (not `scrollIntoView`): the latter can scroll the
 	// page, which the editor never does for floating surfaces.
 	//
-	// A plain `let` and not `$state`, for a reason the compiler enforces: this
-	// component's prop is called `state`, so `$state(...)` here parses as the
-	// legacy store subscription on that prop (`svelte-check` rejects it outright)
-	// — hence the `svelte-ignore` for the write `bind:this` performs.
-	// svelte-ignore non_reactive_update
-	let listEl: HTMLDivElement | undefined;
+	// `$state`, like `Editor.svelte`'s `bind:this` fields: the list lives in an
+	// `{:else}` branch, so it mounts and unmounts WHILE THIS EFFECT IS ALIVE, and
+	// a plain `let` gives the effect no way to hear either. Relying on
+	// `popup.items` as a stand-in for "the node mounted" was a guess about
+	// render order; the element's own reactivity says it directly, so the
+	// empty→non-empty transition scrolls because `listEl` changed, not because a
+	// list happened to change beside it.
+	let listEl = $state<HTMLDivElement | undefined>();
 	$effect(() => {
-		// The list lives in an `{:else}` branch, so it MOUNTS and UNMOUNTS while
-		// this effect is alive, and the binding cannot tell the effect about
-		// either. `state.items` is the dependency that can: it is replaced on
-		// every query change, so the empty→non-empty transition re-runs this and
-		// the new rows get scrolled, and the mounted→empty one bails out instead
-		// of measuring a detached node. Reading it is the point, not padding.
-		const items = state.items;
-		if (items.length === 0) return;
+		const el = listEl;
+		if (!el) return;
+		if (popup.items.length === 0) return;
 		// The index is the selection half: scroll on every selection change.
 		// Indexed lookup (not `.is-on`): the class lags the state by a frame
 		// during filtering, while the index is always current.
-		const idx = state.selectedIndex;
-		const active = listEl?.querySelectorAll('.sc-item')[idx] as HTMLElement | undefined;
-		if (listEl && active) scrollItemIntoContainer(listEl, active);
+		const active = el.querySelectorAll('.sc-item')[popup.selectedIndex] as HTMLElement | undefined;
+		if (active) scrollItemIntoContainer(el, active);
 	});
 
 	/**
@@ -71,7 +71,7 @@
 	 * that property — and `LiveRegion` renders `{message}`, so the node is
 	 * still mounted across every change including the empty one.
 	 *
-	 * `state.uploading` is deliberately absent here; see the region's comment
+	 * `popup.uploading` is deliberately absent here; see the region's comment
 	 * below for why it must not reach this string.
 	 */
 	function slashLiveMessage(s: SlashCommandPopupState): string {
@@ -103,7 +103,7 @@
 	     visually without spamming announcements, and falls back to
 	     `selectedIndex` for test-constructed states without the field.
 
-	     `state.uploading` is deliberately NOT in here. The region is
+	     `popup.uploading` is deliberately NOT in here. The region is
 	     `aria-atomic`, so the whole string is re-announced on every arrow press
 	     AND on every keystroke of the query — and the upload is global to the
 	     popup while the selection is not. Every arrow press deliberately SKIPS
@@ -111,8 +111,8 @@
 	     13": the region told a screen-reader user the Divider row was uploading.
 	     The upload state is already carried by the row that owns it — its
 	     `aria-label` and `aria-describedby` below — so nothing is lost here. -->
-	<LiveRegion srOnly={false} class="sc-live" message={slashLiveMessage(state)} />
-	{#if state.items.length === 0}
+	<LiveRegion srOnly={false} class="sc-live" message={slashLiveMessage(popup)} />
+	{#if popup.items.length === 0}
 		<div class="sc-pop">
 			<div class="sc-empty" aria-hidden="true">No matching commands — press Esc to dismiss</div>
 		</div>
@@ -125,7 +125,7 @@
 			     a host that builds its catalog inline rebuilt every row on every
 			     keystroke. `title` is the fallback because the catalog is a fixed
 			     list of distinct titles. -->
-			{#each state.items as item, i (item.id ?? item.title)}
+			{#each popup.items as item, i (item.id ?? item.title)}
 				<!-- Rows key by OBJECT IDENTITY, not title: filtering returns the same
 				     catalog objects every keystroke (`filterCommands` sorts and maps, it
 				     does not clone), so identity reuses rows exactly as well.
@@ -141,7 +141,7 @@
 				     one command would silently drop the whole upload lock: the
 				     spinner reverts, `aria-disabled` disappears, and hover lands
 				     the selection on a row whose click is a no-op. -->
-				{@const uploadingRow = isImageUploadingRow(state, i)}
+				{@const uploadingRow = isImageUploadingRow(popup, i)}
 				<!-- Hover highlights visually only (selectedIndex): the live region
 				     follows announcedIndex (keyboard selection) so mouse
 				     browsing never spams announcements. The uploading Image
@@ -151,17 +151,17 @@
 					type="button"
 					role="menuitem"
 					tabindex="-1"
-					class="sc-item {i === state.selectedIndex ? 'is-on' : ''}"
+					class="sc-item {i === popup.selectedIndex ? 'is-on' : ''}"
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : undefined}
 					aria-describedby={rowIds.id(String(i))}
 					onmouseenter={() => {
-						if (!uploadingRow) state.selectedIndex = i;
+						if (!uploadingRow) popup.selectedIndex = i;
 					}}
 					onmousedown={(e) => e.preventDefault()}
 					onclick={() => {
 						if (uploadingRow) return;
-						state.onSelect(i);
+						popup.onSelect(i);
 					}}
 				>
 					{#if item.icon}

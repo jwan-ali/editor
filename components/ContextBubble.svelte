@@ -649,16 +649,6 @@
 		return rows;
 	});
 
-	// Inline copy confirmation: the registry keeps the bubble open for
-	// copy/copyText so this can flash without a toast system. Single object
-	// (not three parallel states): keyed by action + anchor element +
-	// anchor-specific extra (href/src for link/image, the selection range
-	// for text): the URL string alone collides when two anchors share one
-	// href, and the container element alone collides across text selections —
-	// a stale timer must not confirm the wrong row. Element + range are
-	// stable across scroll-repositions (which only move x/y), so a legit
-	// flash survives scrolling but never leaks onto a new anchor.
-	//
 	onDestroy(() => {
 		copiedFlash.destroy();
 		// Real teardown of the measure coalescer (the effect above only
