@@ -297,6 +297,12 @@ describe('TableHandles.svelte', () => {
 		// marked too — the pointer left it on the first move, so `:hover` alone
 		// could not keep it looking held — and only that one.
 		expect(band.classList.contains('is-drop')).toBe(true);
+		// …and the destination is ANNOUNCED as it changes. The drop tint is the
+		// only feedback the gesture has, and it is a painted div, so without a
+		// live-region sentence a screen-reader user can start a reorder and never
+		// learn where it is aimed — only where it ended up. One sentence per band
+		// crossed, so it reads as a position rather than a stream.
+		expect(m.announce).toHaveBeenCalledWith('Row 1');
 		expect(row.classList.contains('is-dragging')).toBe(true);
 		expect(
 			handleButtons()
@@ -313,7 +319,72 @@ describe('TableHandles.svelte', () => {
 		// commit is CONFIRMED: a successful drop is otherwise unobservable to a
 		// screen-reader user, who never sees the row change place.
 		expect(handleButtons()).toHaveLength(0);
-		expect(m.announce).toHaveBeenCalledExactlyOnceWith('Row moved.');
+		// The destination first (the drag's own preview), then the outcome.
+		expect(m.announce.mock.calls.map(([message]) => message)).toEqual(['Row 1', 'Row moved.']);
+		await m.unmount();
+	});
+
+	it('keeps the band when Tab moves focus from one handle to the other', async () => {
+		// THE MUTATION THIS GUARDS: dropping the `relatedTarget` check in
+		// `onHandleBlur`. Tab is the one gesture where `blur` and `focus` are ONE
+		// move — the browser blurs the handle it is leaving BEFORE focusing the
+		// next one — so an unconditional drop on blur unmounts the button that is
+		// about to receive focus. The button then vanishes under the focus ring
+		// (focus to `<body>`, and the next Tab restarts at the top of the page),
+		// and because a REMOVED element does not reliably fire `blur`, the
+		// `handleFocused` latch can stay true for the rest of the component's
+		// life — which makes `clearHandles` a permanent no-op.
+		const m = await mountHandles();
+		pointerMove(60, 30); // inside row 2, col 2
+		await Promise.resolve();
+		const row = handleButtons().find((b) => b.classList.contains('tbl-handle--row'))!;
+		const column = handleButtons().find((b) => b.classList.contains('tbl-handle--col'))!;
+
+		row.focus();
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(2);
+
+		// The browser's Tab: the blur names where focus is going, then the next
+		// handle takes it.
+		row.dispatchEvent(new FocusEvent('blur', { relatedTarget: column }));
+		column.focus();
+		await Promise.resolve();
+
+		expect(handleButtons()).toHaveLength(2);
+		expect(document.activeElement).toBe(column);
+		await m.unmount();
+	});
+
+	it('a scroll mid-drag ends the gesture instead of reporting a failure', async () => {
+		// THE MUTATION THIS GUARDS: dropping `endDrag()` from
+		// `onWindowScrollOrResize`. A scroll (or a resize) tears the overlay down
+		// while the gesture was still armed, so `handlesTableEl` went null with
+		// `drag.activated` true — and the eventual release took the null-table
+		// branch and announced "Action could not be completed" for a drag the
+		// scroll had already cancelled, which reads to the user as a failed move.
+		const m = await mountHandles();
+		pointerMove(60, 30); // inside row 2, col 2
+		await Promise.resolve();
+		const row = handleButtons().find((b) => b.classList.contains('tbl-handle--row'))!;
+		pointerAt('pointerdown', 0, 30, row);
+		pointerAt('pointermove', 0, 5, row); // past the threshold, over row 1
+		await Promise.resolve();
+		expect(m.announce).toHaveBeenCalledWith('Row 1');
+
+		// The page scrolls under the drag. `scroll` at the window is the page
+		// scroller, which is one of the two that can move the table.
+		window.dispatchEvent(new Event('scroll'));
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(0);
+
+		// The release of a gesture the scroll already ended: no move, and no
+		// failure sentence — the drag's own preview is the last thing said.
+		window.dispatchEvent(
+			Object.assign(new Event('pointerup', { bubbles: true }), { clientX: 5, clientY: 5 })
+		);
+		await Promise.resolve();
+		expect(moveTableRow).not.toHaveBeenCalled();
+		expect(m.announce.mock.calls.map(([message]) => message)).toEqual(['Row 1']);
 		await m.unmount();
 	});
 

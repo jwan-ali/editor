@@ -76,6 +76,18 @@ export function bandMovedMessage(side: 'row' | 'column'): string {
 	return side === 'row' ? 'Row moved.' : 'Column moved.';
 }
 
+/** The live-region notice for the band a DRAG is currently over.
+ *
+ * The mid-gesture counterpart of {@link bandMovedMessage}: the drop preview is a
+ * painted div, so a screen-reader user had no way to steer a reorder at all —
+ * only to discover afterwards where the band had landed. It names the
+ * DESTINATION, not the source (the source is the button they are on), and it is
+ * emitted once per band crossed rather than per `pointermove`, so it reads as a
+ * position rather than as a stream. */
+export function bandDropTargetMessage(side: 'row' | 'column', index: number): string {
+	return `${side === 'row' ? 'Row' : 'Column'} ${index}`;
+}
+
 /** The find bar's report for a completed replace-all.
  *
  * A builder rather than a literal because the count is the whole message, and the

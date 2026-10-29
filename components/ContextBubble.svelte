@@ -245,11 +245,19 @@
 	 * — which actions, named how — and it is the half that catches a `menus` swap
 	 * keeping the ids identical (`contentKey`'s comment has the defect). Two
 	 * deriveds walking `rowActions` separately bought nothing: nothing else reads
-	 * either half. The separators are safe because the string is only compared,
-	 * never parsed, and an id cannot contain `:` or `|`.
+	 * either half.
+	 *
+	 * `JSON.stringify`, not a hand-joined `id:label` string. The ids are safe —
+	 * they are literals in the registry — but the LABELS are host-supplied, and a
+	 * delimiter join is not injective over arbitrary text: `[{id:'a', label:'b|c'},
+	 * {id:'c', label:'d'}]` and `[{id:'a', label:'b|c:d'}]` both spell
+	 * `a:b|c|…`, so a row rewritten by a `menus` swap could hash to the key it
+	 * already had and leave `contentKey` — and the measured width behind it —
+	 * stale, which is the exact defect this key exists to catch. The array form
+	 * quotes each half, so the encoding is unambiguous by construction.
 	 */
 	const rowActionKey = $derived(
-		rowActions.map((entry) => `${entry.action.id}:${entry.action.label}`).join('|')
+		JSON.stringify(rowActions.map((entry) => [entry.action.id, entry.action.label]))
 	);
 	// The link PREVIEW card: a link target whose edit form is not open. It was a
 	// template `{@const}` only, which meant `bubbleKeys` (script scope) could
@@ -393,7 +401,13 @@
 	// `ResizeObserver` is undefined the effect returns early and a label-only
 	// swap left the width stale — the case the label half of this key closes.
 	const contentKey = $derived(
-		[isLink, isImage, bubble.contextLinkOpen, bubble.contextImageAltOpen, rowActionKey].join('|')
+		JSON.stringify([
+			isLink,
+			isImage,
+			bubble.contextLinkOpen,
+			bubble.contextImageAltOpen,
+			rowActionKey
+		])
 	);
 	$effect(() => {
 		void contentKey;
@@ -556,6 +570,32 @@
 		(v: boolean) => (bubble.bubbleFocused = v)
 	);
 
+	// Inline copy confirmation: the registry keeps the bubble open for
+	// copy/copyText so this can flash without a toast system. Single object
+	// (not three parallel states): keyed by action + anchor element +
+	// anchor-specific extra (href/src for link/image, the selection range
+	// for text): the URL string alone collides when two anchors share one
+	// href, and the container element alone collides across text selections —
+	// a stale timer must not confirm the wrong row. Element + range are
+	// stable across scroll-repositions (which only move x/y), so a legit
+	// flash survives scrolling but never leaks onto a new anchor.
+	//
+	// The window, the retirement and the destroy latch are `createCopyFlash`'s,
+	// shared with `Editor.svelte`'s readonly copy confirmation. What stays here is
+	// the PAYLOAD (the anchor identity, which is this surface's concern and has no
+	// counterpart in the other) and the comparison that decides whether the live
+	// flash still belongs to what the reader is looking at.
+	//
+	// DECLARED ABOVE `rowStates`, and the order is load-bearing rather than
+	// stylistic: `rowStates` calls `copiedFor`, which reads this constant. The
+	// derived is LAZY, so the read happens at first render and the cycle happens
+	// to work — but any eager read of `rowStates` (an `$inspect`, an `$effect` at
+	// script top level, a second derived consumed at component scope) turns the
+	// dependency into a `Cannot access 'copiedFlash' before initialization` throw
+	// at mount. Declaring the value first makes the order true rather than lucky.
+	type CopiedFlash = { el: HTMLElement | null; extra: string };
+	const copiedFlash = createCopyFlash<CopiedFlash>();
+
 	/** One row's answers — see `rowStates`. */
 	type RowState = {
 		pressed: boolean | undefined;
@@ -595,7 +635,13 @@
 		// A plain record rather than a `Map`: the value is BUILT here and only read
 		// by the template, so a reactive map would add a proxy to every lookup for
 		// a collection whose lifetime is one render.
-		const rows: Record<string, RowState> = {};
+		//
+		// `Partial`, because an id `rowActions` does not carry is genuinely absent
+		// and the template reads it as such (`st?.disabled`, `state: RowState |
+		// undefined`). `Record<string, RowState>` claimed every key exists — true
+		// of the ids in THIS loop and of nothing else, since the loop is the only
+		// writer and the ids come from a host-supplied config.
+		const rows: Partial<Record<string, RowState>> = {};
 		for (const entry of rowActions) {
 			const id = entry.action.id;
 			rows[id] = { ...actionState(id), copied: isCopyAction(id) && copiedFor(id) };
@@ -613,13 +659,6 @@
 	// stable across scroll-repositions (which only move x/y), so a legit
 	// flash survives scrolling but never leaks onto a new anchor.
 	//
-	// The window, the retirement and the destroy latch are `createCopyFlash`'s,
-	// shared with `Editor.svelte`'s readonly copy confirmation. What stays here is
-	// the PAYLOAD (the anchor identity, which is this surface's concern and has no
-	// counterpart in the other) and the comparison that decides whether the live
-	// flash still belongs to what the reader is looking at.
-	type CopiedFlash = { el: HTMLElement | null; extra: string };
-	const copiedFlash = createCopyFlash<CopiedFlash>();
 	onDestroy(() => {
 		copiedFlash.destroy();
 		// Real teardown of the measure coalescer (the effect above only

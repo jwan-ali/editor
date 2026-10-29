@@ -155,7 +155,7 @@
 button.ed-tcell {
 	width: var(--ed-target);
 	height: var(--ed-target);
-	border: 1px solid var(--ed-ctl-border, #8c8c8c);
+	border: 1px solid var(--ed-ctl-border);
 	border-radius: var(--ed-radius-xs, 0.125rem);
 	background: var(--ed-accent-bg);
 	transition:
@@ -230,7 +230,7 @@ button.ed-tcell.is-on {
 	width: 3rem;
 	height: var(--ed-ctl-xs);
 	padding: 0 var(--ed-pad-xs, 0.375rem);
-	border: 1px solid var(--ed-ctl-border, #8c8c8c);
+	border: 1px solid var(--ed-ctl-border);
 	border-radius: var(--ed-radius-sm);
 	background: var(--ed-popover-bg);
 	color: var(--ed-fg);

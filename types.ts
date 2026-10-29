@@ -86,6 +86,30 @@ export type HostProps = {
 	 */
 	onUpdateDebounceMs?: number;
 	onFindOpen?: (open: boolean) => void;
+	/**
+	 * The module's non-user-facing failures: the class that DEGRADES SILENTLY AND
+	 * FOREVER (a detached anchor, a band command that threw, a host callback that
+	 * threw), as opposed to the ones the UI reports itself (the upload status row,
+	 * the Retry row, a live-region sentence).
+	 *
+	 * `message` is the module's own sentence with no prefix (`reportDegradation`
+	 * adds the `Editor: ` it logs with), so a host can forward it to its own
+	 * sink — a log aggregator, `Sentry.captureException`, a dev overlay — without
+	 * re-writing it. `error` is the caught value when there was one.
+	 *
+	 * WHY IT EXISTS: the seam behind this is DEV-only on the console, by design
+	 * (a hot-path failure would log once per keystroke in production). Without a
+	 * host channel that policy meant a shipped build had NO breadcrumb for
+	 * anything in this class, while the user got only "Action could not be
+	 * completed".
+	 *
+	 * Read LIVE (the installed sink closes over the prop), so adding a handler
+	 * after mount takes effect without remounting. At most ONE sink is live: if
+	 * two editors are mounted, the most recently mounted one owns the channel —
+	 * the module has one logging policy, not one per instance. A throw from this
+	 * handler is swallowed.
+	 */
+	onError?: (message: string, error?: unknown) => void;
 	/** Invalid stored JSON (initialValue or setJSON): the editor renders an
 	 * empty document and hands the message here; omit to fall back to a
 	 * console.warn breadcrumb. */

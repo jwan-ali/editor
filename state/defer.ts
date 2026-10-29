@@ -104,22 +104,85 @@ export function fireAndForget(promise: Promise<unknown>): void {
 }
 
 /**
- * The module's ONE logging policy: DEV-only, and only for a failure that
- * DEGRADES SILENTLY AND FOREVER — not for the RECOVERABLE-BY-DESIGN kind,
- * which is reported through a surface the user can see.
+ * The module's ONE logging policy: DEV-only on the CONSOLE, and only for a
+ * failure that DEGRADES SILENTLY AND FOREVER — not for the
+ * RECOVERABLE-BY-DESIGN kind, which is reported through a surface the user can
+ * see. A host can subscribe to the same events in production through
+ * {@link installDegradationSink}.
  *
- * DEV-only because a failure on a hot path is a failure per keystroke:
- * `callHostCallback` wraps `onUpdate`, which runs on every commit, so a
- * throwing host handler would emit one unguarded `console.error` per keystroke
+ * DEV-only on the console because a failure on a hot path is a failure per
+ * keystroke: `callHostCallback` wraps `onUpdate`, which runs on every commit, so
+ * a throwing host handler would emit one unguarded `console.error` per keystroke
  * in production — console spam that trains every reader to ignore the console
  * and buries the first occurrence of the config mistake that caused it.
+ *
+ * The host channel is what keeps the DEV-only console from meaning "no
+ * breadcrumb anywhere": a production user gets `ACTION_FAILED_MESSAGE` in a
+ * live region and a developer gets nothing at all, so the class of failure this
+ * seam exists for was invisible after deploy. The sink is OPT-IN and silent by
+ * default, so the console policy above is unchanged.
  *
  * See docs/details/editor-shell.md §The one logging policy.
  */
 export function reportDegradation(label: string, error?: unknown): void {
+	// The HOST channel first, and therefore before the DEV gate: the ordering
+	// is what makes it the production breadcrumb rather than a DEV-only echo.
+	reportToHost(label, error);
 	if (!import.meta.env.DEV) return;
 	if (error === undefined) console.error(`Editor: ${label}`);
 	else console.error(`Editor: ${label}`, error);
+}
+
+/** The host-facing half of {@link reportDegradation}. NOT exported: the only
+ * name a host needs is `HostProps.onError`, and `dead-exports.test.ts` treats an
+ * export nothing else references as dead weight. */
+type DegradationSink = (label: string, error?: unknown) => void;
+
+/**
+ * The installed sink, or `null` — MODULE scope, because the failures it reports
+ * are raised from modules with no host reference at all (`menu-dom.ts`,
+ * `bubble-actions.ts`, `table-handles.ts`).
+ *
+ * At most one is live: the most recently mounted editor owns it. Two editors on
+ * one page therefore share one host channel, which is the honest model — the
+ * module has one logging policy, not one per instance — and the alternative
+ * (threading a sink through every call site that can degrade) would put a host
+ * parameter on functions whose whole design is that they take none.
+ */
+let degradationSink: DegradationSink | null = null;
+
+/**
+ * Install the host's degradation channel and hand back the release.
+ *
+ * The release is OWNERSHIP-CHECKED, the same rule `setAriaControls` states for
+ * `aria-controls`: a surface that tears down after its replacement installed a
+ * sink must not clear the newer one. Idempotent, so a teardown path needs no
+ * guard of its own.
+ *
+ * The sink is called inside a `try` — a host callback is the one thing this
+ * module calls out of its own control, and a THROW from the error channel of all
+ * places must not become the failure.
+ */
+export function installDegradationSink(next: DegradationSink): () => void {
+	degradationSink = next;
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		if (degradationSink === next) degradationSink = null;
+	};
+}
+
+function reportToHost(label: string, error?: unknown): void {
+	const sink = degradationSink;
+	if (!sink) return;
+	try {
+		sink(label, error);
+	} catch {
+		// Intentionally empty: see `installDegradationSink`. Reporting a broken
+		// error channel through the error channel is a loop, and the console
+		// half above still fired.
+	}
 }
 
 /**

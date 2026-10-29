@@ -101,8 +101,18 @@
 				: ''
 	);
 	const countIsMiss = $derived(countState === 'miss');
-	// The icon-button chrome, named once: four copies is four chances to differ.
+	// The two button chromes, named once each: four copies of the first is four
+	// chances to differ.
+	//
+	// They are TWO constants rather than one because they are two controls, not
+	// two spellings of one: `GHOST_BTN` is the icon square, and `REPLACE_BTN` is
+	// the outlined text button sized to the replace field beside it
+	// (`button.ed-btn--find` in `editor-chrome.css`). The pair is the ONLY place
+	// in this bar where a control is not an icon, so the name carries that — a
+	// bare `'ed-btn ed-btn--find'` in the factory below read as a variant of the
+	// ghost buttons rather than as the exception it is.
 	const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost';
+	const REPLACE_BTN = 'ed-btn ed-btn--find';
 
 	function findInputKeys(e: KeyboardEvent, replace: boolean) {
 		// An IME owns Enter and Escape while it is composing. Enter commits the
@@ -446,7 +456,7 @@
 			     the IMMEDIATE child of the block — inside the `.ed-row` div it
 			     is not, and Svelte rejects the placement. -->
 				{@const replaceButton = (label: string, kbd: string | null, action: () => void) => ({
-					class: 'ed-btn ed-btn--find',
+					class: REPLACE_BTN,
 					label,
 					kbd,
 					disabled: replaceDisabled,

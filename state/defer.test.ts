@@ -9,7 +9,14 @@
  * See docs/details/editor-testing.md.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { callHostCallback, createLatch, createTimeout, fireAndForget } from './defer';
+import {
+	callHostCallback,
+	createLatch,
+	createTimeout,
+	fireAndForget,
+	installDegradationSink,
+	reportDegradation
+} from './defer';
 import { blankSourceComments, moduleSources as walkModule } from '../testing/fence-blank';
 
 // The shared walker (`fence-blank.ts`). `rel` is what this file's messages key
@@ -330,6 +337,70 @@ describe('every swallowed catch names its benign cause', () => {
 			});
 		});
 	}
+});
+
+describe('the host degradation channel', () => {
+	afterEach(() => {
+		// Every case installs and releases its own sink; this is the belt to that
+		// brace, so a failing assertion cannot leak a sink into the next file.
+		vi.restoreAllMocks();
+	});
+
+	it('hands the module\u2019s failures to the installed sink, in production too', () => {
+		// The DEV gate is what makes the console silent in a shipped build; the
+		// host channel is what keeps that from meaning "no breadcrumb anywhere".
+		// The ordering — sink FIRST, gate second — is the whole property: a sink
+		// call below the gate would only ever fire under Vitest.
+		const sink = vi.fn();
+		const release = installDegradationSink(sink);
+		try {
+			const error = new Error('boom');
+			reportDegradation('context-menu anchor detached \u2014 action skipped.', error);
+			expect(sink).toHaveBeenCalledWith(
+				'context-menu anchor detached \u2014 action skipped.',
+				error
+			);
+			// No `Editor: ` prefix: that belongs to the console channel, and a host
+			// forwarding this to its own logger should not carry another app's
+			// prefix.
+			expect(sink.mock.calls[0]![0]).not.toMatch(/^Editor: /);
+		} finally {
+			release();
+		}
+	});
+
+	it('the release is ownership-checked, so a late teardown cannot clear a newer sink', () => {
+		// The `setAriaControls` rule, for the same reason: two editors can be
+		// mounted, and the one that unmounts SECOND must not leave the survivor
+		// reporting into a void.
+		const first = vi.fn();
+		const second = vi.fn();
+		const releaseFirst = installDegradationSink(first);
+		const releaseSecond = installDegradationSink(second);
+		releaseFirst();
+		try {
+			reportDegradation('still here.');
+			expect(second).toHaveBeenCalledTimes(1);
+			expect(first).not.toHaveBeenCalled();
+		} finally {
+			releaseSecond();
+		}
+		// …and the release is idempotent, so a teardown path needs no guard.
+		expect(() => releaseSecond()).not.toThrow();
+	});
+
+	it('a throwing sink cannot break the call site that reported', () => {
+		// The error channel of all places: reporting a broken error channel
+		// through the error channel is a loop, so the throw is dropped.
+		const release = installDegradationSink(() => {
+			throw new Error('sink is broken');
+		});
+		try {
+			expect(() => reportDegradation('probe.')).not.toThrow();
+		} finally {
+			release();
+		}
+	});
 });
 
 describe('logging policy: DEV-only, and one seam', () => {

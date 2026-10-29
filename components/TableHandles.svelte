@@ -10,7 +10,7 @@
 		observeSize,
 		setAriaControls
 	} from '../menu-dom';
-	import { ACTION_FAILED_MESSAGE, bandMovedMessage } from '../constants';
+	import { ACTION_FAILED_MESSAGE, bandDropTargetMessage, bandMovedMessage } from '../constants';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
@@ -655,7 +655,17 @@
 		}
 		const target = dropTargetIndex(state.side, tableEl, e.clientX, e.clientY);
 		if (target === null) return;
-		dragTarget = target;
+		// ANNOUNCED on every change of destination, not on every move: the whole
+		// point of the gesture is where the band will land, and the drop preview
+		// that says so is a painted div. Without this the only way to perform the
+		// reorder was to see it, which is the one channel a screen-reader user does
+		// not have. Debounced by the compare rather than by a timer, so the region
+		// speaks once per band crossed and stays silent while the pointer moves
+		// inside one.
+		if (target !== dragTarget) {
+			dragTarget = target;
+			announce?.(bandDropTargetMessage(state.side, target));
+		}
 		setPreview(
 			targetBandRect({ side: state.side, index: target }, tableEl, tableEl.getBoundingClientRect())
 		);
@@ -980,9 +990,35 @@
 		(v: boolean) => (bubbleFocused = v)
 	);
 
-	function onHandleBlur() {
+	/**
+	 * Where a handle's blur LEFT focus, asked before anything is torn down.
+	 *
+	 * **The latch this file spends so much care on survives only if this arm can
+	 * see the destination.** `blur` fires on the element being LEFT, before the
+	 * next one is focused, so dropping the handle set here unmounts the button
+	 * the browser is about to focus — and a focused element that is REMOVED does
+	 * not reliably fire `blur`, so `onHandleFocus` runs, sets `handleFocused`
+	 * back to `true`, and the element is then gone: the latch is stuck and
+	 * `clearHandles` is a no-op for the rest of the component's life. It is the
+	 * exact failure `dropHandles` documents, reached through the one door that
+	 * guard cannot cover, and it is reachable with Tab alone (row handle →
+	 * column handle, or either → the open bubble).
+	 *
+	 * `isOverlayChrome` rather than a `.tbl-handle` test: the bubble is the other
+	 * surface focus can land in, and it is the same predicate every other arm on
+	 * this component uses to tell "ours" from "somewhere else".
+	 */
+	function focusStaysInOverlay(e: FocusEvent): boolean {
+		return isOverlayChrome(asElement(e.relatedTarget));
+	}
+
+	function onHandleBlur(e: FocusEvent) {
 		handleFocused = false;
 		focusedHandleKey = null;
+		// Focus moved to our own sibling: the mounted band is still the one being
+		// used, so nothing is stale about it and nothing may be dropped. The
+		// sibling's own `focus` handler re-takes the latch from here.
+		if (focusStaysInOverlay(e)) return;
 		// A refused replacement left a band describing the row the user has
 		// already left (they hovered/tabbed elsewhere while it was frozen). Drop
 		// it instead of pinning it over the new row: the next pointermove or
@@ -1367,6 +1403,13 @@
 		// viewport); a `scroll` only when it is one of the scrollers the table is
 		// placed against.
 		if (e.type === 'scroll' && !scrollMovesTheTable(e)) return;
+		// The DRAG ends here with the geometry it was measuring against. It used
+		// to survive: `clearHandles` empties the set and nulls `handlesTableEl`
+		// while `drag.activated` stayed true, so the release took the
+		// `!tableEl` branch below and announced a FAILURE for a gesture a scroll
+		// had already cancelled. Ending it first also means no arm below can
+		// observe an armed gesture against a table that is no longer mounted.
+		endDrag();
 		closeBubble();
 		clearHandles();
 	}
@@ -1491,9 +1534,12 @@
 		{/if}
 	</div>
 	{#if openHandle && openRect && bubbleButtons}
-		{@const below = tableBubbleFlipsBelow(openRect)}
 		{@const unmeasured = measuredBelow === null}
-		{@const placedBelow = measuredBelow ?? below}
+		<!-- `??` is LAZY, and that is the whole point of the pairing: the
+		     constant flip is only computed for the frame(s) before the
+		     measurement settles, which is the only time it is used. Spelling it
+		     as its own `{@const}` computed it on every render and discarded it. -->
+		{@const placedBelow = measuredBelow ?? tableBubbleFlipsBelow(openRect)}
 		<!-- `below` and `top` are ONE placement decision and the stylesheet is
 		     what says which edge of the bubble `top` names: `.ed-bubble` is
 		     `translate(-50%, -100%)` (top = the bubble's BOTTOM edge, hanging up)

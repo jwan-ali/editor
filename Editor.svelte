@@ -4,7 +4,7 @@
 	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
-	import { fireAndForget } from './state/defer';
+	import { fireAndForget, installDegradationSink } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { assertPropsCovered, createMountOnlyGuard } from './state/mount-props';
 	import { MOUNT_WAIT_FRAMES, chromeHeightPx, resolveContentCap } from './placement';
@@ -54,6 +54,7 @@
 		onUpdate,
 		onUpdateDebounceMs = 0,
 		onFindOpen,
+		onError,
 		onContentError,
 		uploadImage,
 		uploadUrl,
@@ -77,6 +78,7 @@
 			onUpdate,
 			onUpdateDebounceMs,
 			onFindOpen,
+			onError,
 			onContentError,
 			uploadImage,
 			uploadUrl,
@@ -450,6 +452,14 @@
 		// module-level browser-wide flag the `kbShortcut`/`ariaShortcut` defaults
 		// read, in the same call.
 		toolbar.markPlatformReady();
+		// The host's degradation channel, installed UNCONDITIONALLY: the sink reads
+		// `onError` live, so a handler a host adds later takes effect without a
+		// remount, and a host with no handler pays an optional call. The release is
+		// ownership-checked, so unmounting THIS editor cannot clear a sink a
+		// replacement installed.
+		const releaseDegradationSink = installDegradationSink((message, error) =>
+			onError?.(message, error)
+		);
 		// Synchronous part first: the pointer handlers must be live even while
 		// the editor's dynamic imports are still loading (teardown unmounts them).
 		const detachListeners = attachDocListeners({ panel, bubble, tooltip });
@@ -552,6 +562,7 @@
 			cancelled = true;
 			mountEpoch++;
 			retryMount = () => {};
+			releaseDegradationSink();
 			detachListeners();
 			instance?.teardown();
 			instance = null;

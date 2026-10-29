@@ -309,8 +309,16 @@ button.ed-btn--xs {
 	padding: 0 var(--ed-pad-sm, 0.5rem);
 	font-size: var(--ed-fs-xs);
 }
+/* **No literal fallback on a THEME-DEPENDENT token.** `--ed-ctl-border` is
+   `#8c8c8c` on the light branch and `#898989` on the dark one, so a hardcoded
+   value is a claim about which theme is active — and the fallback only ever
+   applies in the case where the claim is least defensible. The token is
+   declared by `tokens.css` on `.tiptap-wrap` and on each portal class, which is
+   the only context these rules can match, so there is no scope where it is
+   absent. (The spacing/radius tokens keep their literals: those defaults are the
+   same in both themes, which is what makes them a safe restatement.) */
 button.ed-btn--xs.ed-btn--outline {
-	border: 1px solid var(--ed-ctl-border, #8c8c8c);
+	border: 1px solid var(--ed-ctl-border);
 	color: var(--ed-fg);
 	background: var(--ed-accent-bg);
 }
@@ -353,7 +361,7 @@ button.ed-btn--ghost.is-on {
 	   `button.` prefix is explicitness (see above). */
 button.ed-btn--outline,
 button.ed-btn--find {
-	border: 1px solid var(--ed-ctl-border, #8c8c8c);
+	border: 1px solid var(--ed-ctl-border);
 	color: var(--ed-fg);
 	background: transparent;
 }
@@ -414,7 +422,7 @@ button.ed-linkcard-act.ed-danger {
 .ed-in {
 	height: var(--ed-ctl-h, 1.7rem);
 	min-width: 0;
-	border: 1px solid var(--ed-ctl-border, #8c8c8c);
+	border: 1px solid var(--ed-ctl-border);
 	border-radius: var(--ed-radius-md);
 	padding: 0 var(--ed-pad-sm, 0.5rem);
 	font-size: var(--ed-fs-sm);
@@ -542,14 +550,14 @@ button.ed-linkcard-act.ed-danger {
 	justify-content: center;
 	padding-bottom: var(--ed-pad-2xs, 0.25rem);
 	pointer-events: none;
-	background: linear-gradient(to top, var(--ed-popover-bg, #ffffff) 30%, transparent);
+	background: linear-gradient(to top, var(--ed-popover-bg) 30%, transparent);
 }
 @supports (color: rgb(from red r g b / 0)) {
 	.ed-scrollmore {
 		background: linear-gradient(
 			to top,
-			var(--ed-popover-bg, #ffffff) 30%,
-			rgb(from var(--ed-popover-bg, #ffffff) r g b / 0)
+			var(--ed-popover-bg) 30%,
+			rgb(from var(--ed-popover-bg) r g b / 0)
 		);
 	}
 }

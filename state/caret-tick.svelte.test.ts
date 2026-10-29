@@ -115,7 +115,9 @@ describe('the per-transaction refresh bumps it', () => {
 			resolve(import.meta.dirname, '../components/ContextBubble.svelte'),
 			'utf8'
 		);
-		expect(src).toMatch(/rowActions\.some\(\(entry\) => isEditorReadingAction\(entry\.action\.id\)\)/);
+		expect(src).toMatch(
+			/rowActions\.some\(\(entry\) => isEditorReadingAction\(entry\.action\.id\)\)/
+		);
 		expect(src).not.toMatch(/if \(isText\) void bubble\.caretTick;/);
 	});
 });
