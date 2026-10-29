@@ -1102,10 +1102,12 @@ describe('find state', () => {
 		expect(s.findPatternError).toBe(true);
 
 		// The user types the missing paren. The box now holds a VALID pattern;
-		// its commit is still 150ms away, so the stale error is what is on screen.
+		// its commit is still 150ms away, so the COMMITTED verdict is stale by
+		// design — but the row the bar renders has to follow the box.
 		s.findTerm = '(unclosed)';
 		s.applyFindTermDebounced();
-		expect(s.findPatternError).toBe(true);
+		expect(s.findPatternError, 'the committed verdict is still the old one').toBe(true);
+		expect(s.findPatternInvalid, 'but the bar has nothing to complain about').toBe(false);
 
 		s.stepFind(1);
 
@@ -1114,6 +1116,107 @@ describe('find state', () => {
 		expect(setSearchTerm).toHaveBeenLastCalledWith('(unclosed)');
 		expect(goToNextResult).toHaveBeenCalled();
 		expect(s.findPatternError).toBe(false);
+		vi.useRealTimers();
+		s.destroy();
+	});
+
+	it('reports a pending term until the commit that makes the results describe it', () => {
+		// The bar's counter mirrors the EXTENSION, so `findTotal`/`findIndex` belong
+		// to the last COMMITTED term while `findTerm` is the live box. Showing the
+		// pair during the debounce reported "1/12" for a query nobody had run, and
+		// the counter has no flush to save it (Replace does). `findPending` is the
+		// third fact that makes the difference sayable.
+		vi.useFakeTimers();
+		const ed = mockEditor(
+			{
+				currentIndex: 0,
+				results: [{ from: 0, to: 3 }],
+				caseSensitive: false,
+				wholeWord: false,
+				useRegex: false
+			},
+			{ setSearchTerm: vi.fn(), setReplaceTerm: vi.fn(), setUseRegex: vi.fn() }
+		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		expect(s.findPending, 'an empty box describes an empty result set').toBe(false);
+		s.findTerm = 'needle';
+		s.applyFindTermDebounced();
+		expect(s.findPending, 'typed, not committed').toBe(true);
+		s.applyFindTerm();
+		expect(s.findPending, 'the commit made the result set describe this term').toBe(false);
+		// A close ends the session's claim: the extension's search is cleared, so
+		// the next open starts pending until `afterOpened` re-commits.
+		s.findTerm = 'other';
+		s.close();
+		expect(s.findPending).toBe(true);
+		vi.useRealTimers();
+		s.destroy();
+	});
+
+	it('keeps the replace draft when the extension cannot take it, and never throws', () => {
+		// THE MUTATION THIS GUARDS: `findCommands()?.setReplaceTerm(term)` with no
+		// `try` and no `typeof`. This command is the one call site that is not
+		// guarded, and both callers sit outside a `try` — the panel's `oninput` and
+		// `afterOpened`, whose remaining steps (apply, focus) a throw skips.
+		//
+		// The mirror is written FIRST and unconditionally: it is the source of truth
+		// (the extension exposes no `replaceTerm` to read back), so a draft typed
+		// before the editor exists is delivered by `afterOpened`'s re-push rather
+		// than reverted by the one-way `value` the panel binds.
+		const throwing = mockEditor(
+			{ results: [], currentIndex: -1 },
+			{
+				setReplaceTerm: () => {
+					throw new Error('no such command');
+				}
+			}
+		);
+		const s = createFindState({
+			getEditor: () => throwing,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		expect(() => s.setReplaceTerm('draft')).not.toThrow();
+		expect(s.findReplaceTerm).toBe('draft');
+		s.destroy();
+
+		// …and a host that wired the editor without the extension has no command at
+		// all, which must be the same answer rather than a TypeError per keystroke.
+		const missing = mockEditor({ results: [], currentIndex: -1 }, { setReplaceTerm: undefined });
+		const s2 = createFindState({
+			getEditor: () => missing,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		expect(() => s2.setReplaceTerm('later')).not.toThrow();
+		expect(s2.findReplaceTerm).toBe('later');
+		s2.destroy();
+	});
+
+	it('shows the hint for a pattern that is invalid AS TYPED, before any commit', () => {
+		// The other half of the same window: the bar cannot wait for a commit to
+		// say anything, or an invalid pattern would have NO feedback for the first
+		// `FIND_DEBOUNCE_MS` — and every re-armed debounce restarts that clock, so
+		// a user typing at speed never sees it at all.
+		vi.useFakeTimers();
+		const ed = mockEditor(
+			{ currentIndex: 0, results: [], caseSensitive: false, wholeWord: false, useRegex: true },
+			{ setSearchTerm: vi.fn(), setReplaceTerm: vi.fn(), setUseRegex: vi.fn() }
+		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.toggleFindOption('regex');
+		s.findTerm = '(unclosed';
+		s.applyFindTermDebounced();
+		expect(s.findPatternError, 'nothing is committed yet').toBe(false);
+		expect(s.findPatternInvalid, 'but the box already holds a bad pattern').toBe(true);
 		vi.useRealTimers();
 		s.destroy();
 	});

@@ -2,7 +2,7 @@
 	import { UPLOADING_IMAGE_MESSAGE, UPLOADING_IMAGE_ROW_LABEL } from './constants';
 	import { isImageUploadingRow } from './slash-command.svelte.ts';
 	import { scrollItemIntoContainer } from './placement';
-	import { nextFormUid } from './state/form-ids.svelte';
+	import { createFormIds } from './state/form-ids.svelte';
 	import LiveRegion from './components/LiveRegion.svelte';
 	import type { SlashCommandPopupState } from './slash-command.svelte.ts';
 	// tokens.css only: all styling here is scoped; the editor's shared
@@ -25,11 +25,13 @@
 	// accessible description. Two editors on one page can both mount this popup,
 	// so the ids cannot be bare indices.
 	//
-	// `nextFormUid` and not `createFormIds` for a second reason: this component
-	// is mounted by `mount()` and never through a Svelte template, so there is no
-	// `onMount` for `createFormIds` to hang on — see that helper's note on
-	// imperative surfaces.
-	const rowIdBase = nextFormUid('sc-desc');
+	// `createFormIds`, like every other component in the module: being mounted
+	// with `mount()` instead of from a template does not remove this component's
+	// lifecycle — `onMount` still runs — and the helper is what makes the ids
+	// SSR/first-render safe (null until mount) rather than allocating at init.
+	// `nextFormUid` stays for the surfaces that are NOT components
+	// (`code-block-highlight.ts`).
+	const rowIds = createFormIds('sc-desc');
 
 	// The popup is a fixed-height list (max-height + overflow-y-auto); without
 	// this, arrow keys can move the active item out of view on short viewports.
@@ -152,7 +154,7 @@
 					class="sc-item {i === state.selectedIndex ? 'is-on' : ''}"
 					aria-disabled={uploadingRow || undefined}
 					aria-label={uploadingRow ? UPLOADING_IMAGE_ROW_LABEL : undefined}
-					aria-describedby={`${rowIdBase}-${i}`}
+					aria-describedby={rowIds.id(String(i))}
 					onmouseenter={() => {
 						if (!uploadingRow) state.selectedIndex = i;
 					}}
@@ -186,7 +188,7 @@
 					     other row leaves the description reachable and un-duplicated, and the
 					     live region still speaks `item.title` on selection. -->
 						<span
-							id={`${rowIdBase}-${i}`}
+							id={rowIds.id(String(i))}
 							class="sc-desc"
 							aria-hidden={uploadingRow ? undefined : 'true'}
 							>{uploadingRow ? UPLOADING_IMAGE_MESSAGE : item.description}</span
@@ -264,8 +266,13 @@
 		transition: var(--ed-transition-quick);
 	}
 	.sc-item.is-on {
-		background: var(--ed-accent-bg, #f5f5f5);
-		color: var(--ed-accent-fg, #171717);
+		/* No literal fallbacks on these: both are THEME-BRANCHED (`tokens.css`
+		   declares a light and a dark value), and `tokens.css` is imported by this
+		   component and declares them on `.sc-portal`, which is the only context
+		   these rules can match — so a fallback only ever applies where it is
+		   wrong. See the rule in `editor-chrome.css`. */
+		background: var(--ed-accent-bg);
+		color: var(--ed-accent-fg);
 	}
 	/* The uploading row sets `aria-disabled`, not `disabled` — a menu row that
 	   can still be dismissed must stay focusable, and `:disabled` would also
@@ -276,7 +283,7 @@
 		cursor: progress;
 	}
 	.sc-item:focus-visible {
-		outline: var(--ed-ring-outline, 2px solid var(--ed-ring, #525252));
+		outline: var(--ed-ring-outline);
 		outline-offset: -2px;
 	}
 	/* Coarse pointers, and BELOW the base rule on purpose: a media query adds
@@ -309,7 +316,7 @@
 	.sc-empty {
 		padding: var(--ed-pad-xs) var(--ed-pad-sm);
 		font-size: var(--ed-fs-sm);
-		color: var(--ed-muted-fg, #666666);
+		color: var(--ed-muted-fg);
 	}
 	/* (Visually-hidden live region shares tokens.css with .ed-sr-only.) */
 	.sc-txt {
@@ -329,7 +336,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--ed-fs-xs);
-		color: var(--ed-muted-fg, #666666);
+		color: var(--ed-muted-fg);
 	}
 	/* FORCED COLORS, and HERE rather than in the module's block in
 	   `editor-floating.css`.

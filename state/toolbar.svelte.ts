@@ -401,6 +401,40 @@ const EMPTY_SNAPSHOT: ToolbarSnapshot = {
 	align: 'left'
 };
 
+/**
+ * Whether two snapshots are the same ANSWER, field for field.
+ *
+ * `tb` is `$state.raw`, so a replacement invalidates every reader even when all
+ * seventeen values are identical — and `readToolbar` runs on every coalesced
+ * transaction, including metadata-only dispatches, selection moves and the find
+ * bar's own scroll transaction, where nothing about the toolbar changed. The
+ * compare is the same discipline the module's other hot writes keep
+ * (`setPreview`'s field compare, `movedTo`'s epsilon, `createCopyFlash`'s key):
+ * read once, write only on a difference. It costs seventeen comparisons against
+ * the listener invalidations it avoids.
+ */
+function sameToolbarSnapshot(a: ToolbarSnapshot, b: ToolbarSnapshot): boolean {
+	return (
+		a.undo === b.undo &&
+		a.redo === b.redo &&
+		a.bold === b.bold &&
+		a.italic === b.italic &&
+		a.strike === b.strike &&
+		a.code === b.code &&
+		a.link === b.link &&
+		a.quote === b.quote &&
+		a.codeBlock === b.codeBlock &&
+		a.bulletList === b.bulletList &&
+		a.orderedList === b.orderedList &&
+		a.taskList === b.taskList &&
+		a.image === b.image &&
+		a.color === b.color &&
+		a.highlight === b.highlight &&
+		a.blockType === b.blockType &&
+		a.align === b.align
+	);
+}
+
 export function createToolbarState(getEditor: () => Editor | null) {
 	// `$state.raw`: the snapshot is only ever REPLACED wholesale by `readToolbar`
 	// and never mutated field-wise — the module's own rule, and the write path
@@ -466,7 +500,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		// hottest write. The literal IS the snapshot; `EMPTY_SNAPSHOT` is the
 		// pre-mount value, and `destroy()`'s `{ ...EMPTY_SNAPSHOT }` is the
 		// copy that avoids aliasing the constant.
-		tb = {
+		const next: ToolbarSnapshot = {
 			undo: can.undo(),
 			redo: can.redo(),
 			bold: editor.isActive('bold'),
@@ -486,6 +520,10 @@ export function createToolbarState(getEditor: () => Editor | null) {
 			highlight: typeof hl.color === 'string' && hl.color ? hl.color : null,
 			align: ALIGN_PROBE_ORDER.find((a) => aligns.has(a)) ?? 'left'
 		};
+		// The WRITE is the guarded half: an identical snapshot new object would
+		// invalidate every template reader for no change. See
+		// `sameToolbarSnapshot`.
+		if (!sameToolbarSnapshot(tb, next)) tb = next;
 
 		// The two `getAttributes` reads stay as they are: they resolve a MARK
 		// across the range, and cost ~0.2 us for the pair even on a

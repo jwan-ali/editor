@@ -190,8 +190,14 @@ function reportToHost(label: string, error?: unknown): void {
  *
  * A host-supplied handler is the one place the module calls out of its own
  * control, and a throw from it must not take down the editor: `onUpdate` is
- * called on every commit, `onError` on every failed upload, `onContentError` on
- * every rejected document.
+ * called on every commit, `onContentError` on every rejected document, and the
+ * upload status writer on every refused or failed file.
+ *
+ * `HostProps.onError` is NOT in that list: it is the sink
+ * {@link reportDegradation} calls, and a throw from it is swallowed at the
+ * install seam, so a failed upload is reported to the console's production tier
+ * (`uploadFailedMessage`) rather than through the host channel. The two are
+ * different classes — see `types.ts#onError`.
  *
  * So the containment lives here once, and each site names its own failure in
  * `label` — which is the part that genuinely differs, and the part a reader needs

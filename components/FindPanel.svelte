@@ -56,16 +56,25 @@
 
 	// TWO disabled states, because the two families answer different questions.
 	//
-	// Stepping is gated on the STANDING PATTERN ERROR alone: `findTotal` is 0 for
-	// the frame between a keystroke and the extension's storage read, and gating
-	// the steppers on it made Previous/Next dead buttons for that window while
-	// Enter and Shift+Enter still stepped — the rule `withFindCommand` argues for
+	// Stepping is gated on the PATTERN ERROR alone: `findTotal` is 0 for the
+	// frame between a keystroke and the extension's storage read, and gating the
+	// steppers on it made Previous/Next dead buttons for that window while Enter
+	// and Shift+Enter still stepped — the rule `withFindCommand` argues for
 	// ("stepping must NOT be gated on `findTotal`" — `state/find.svelte.ts`).
-	const stepDisabled = $derived(!!find.findPatternError);
+	//
+	// `findPatternInvalid`, not `findPatternError`: the committed verdict is up
+	// to one debounce behind the box, so the latter left the steppers disabled
+	// for a pattern the user had already fixed (`state/find.svelte.ts`).
+	const stepDisabled = $derived(find.findPatternInvalid);
 	// Replacing DOES need a match to act on (`replaceCurrent`) and a count to
 	// report (`replaceAll`), and both read it AFTER the flush — so "no results
 	// yet" is a real refusal here rather than a stale mirror of the debounce.
-	const replaceDisabled = $derived(find.findTotal === 0 || !!find.findPatternError);
+	//
+	// `findPending` is deliberately NOT a gate: a press flushes the pending term
+	// before it acts, so Replace/Enter are correct during the debounce window —
+	// disabling them would cost the user the press the flush exists to serve.
+	// Only the COUNTER has to decline to speak (see `countState`).
+	const replaceDisabled = $derived(find.findTotal === 0 || find.findPatternInvalid);
 	/**
 	 * ONE derivation for the counter's text AND its styling.
 	 *
@@ -89,9 +98,25 @@
 	// class: rewording the counter ("0 results", "Not found"), adding an ellipsis,
 	// or a host localising it drops the `.ed-miss` styling with no compile error
 	// and no test failure.
-	type CountState = 'hits' | 'miss' | 'idle' | 'error';
+	//
+	// **`pending` is the term half of the same rule.** `findTotal` and
+	// `findIndex` mirror the EXTENSION, so they describe the last COMMITTED term
+	// while `findTerm` is the live box; showing them during the debounce reported
+	// "1/12" for a query with no matches. The store publishes `findPending` (the
+	// box differs from the term the results belong to), so the counter blanks for
+	// that window instead of lying — the buttons do not gate on it, because a
+	// press flushes the term first.
+	type CountState = 'hits' | 'miss' | 'idle' | 'error' | 'pending';
 	const countState = $derived<CountState>(
-		find.findPatternError ? 'error' : find.findTotal > 0 ? 'hits' : find.findTerm ? 'miss' : 'idle'
+		find.findPatternInvalid
+			? 'error'
+			: find.findPending
+				? 'pending'
+				: find.findTotal > 0
+					? 'hits'
+					: find.findTerm
+						? 'miss'
+						: 'idle'
 	);
 	const countLabel = $derived(
 		countState === 'hits'
@@ -211,8 +236,8 @@
 				value={find.findTerm}
 				placeholder="Find…"
 				attrs={PLAIN_TEXT_INPUT_ATTRS}
-				invalid={find.findPatternError}
-				describedBy={find.findPatternError ? errorId : undefined}
+				invalid={find.findPatternInvalid}
+				describedBy={find.findPatternInvalid ? errorId : undefined}
 				oninput={(value) => {
 					// ONE writer: the store is written here and nowhere else, and the
 					// one-way `value` above seeds the input (a selection seed on open,
@@ -274,7 +299,7 @@
 	</div>
 	<!-- No id (two editors on one page could co-mount): announced via its own
 	     role="alert", not the count live region above. -->
-	{#if find.findPatternError}
+	{#if find.findPatternInvalid}
 		<p id={errorId} class="ed-form-err" role="alert">
 			That pattern is not a valid regular expression.
 		</p>

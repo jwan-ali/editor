@@ -121,6 +121,39 @@ describe('toolbar state', () => {
 		expect(tb.tb.redo).toBe(false);
 	});
 
+	it('does not replace the snapshot when every answer is unchanged', () => {
+		// THE MUTATION THIS GUARDS: assigning the literal unconditionally. `tb` is
+		// `$state.raw`, so a new object invalidates all seventeen template readers
+		// even when the values are identical — and `readToolbar` runs on every
+		// coalesced transaction, including ones that cannot move the toolbar
+		// (metadata dispatches, selection moves, the find bar's scroll frame).
+		const editor = mockEditor();
+		const tb = createToolbarState(() => editor);
+		tb.refreshToolbar();
+		const first = tb.tb;
+		tb.refreshToolbar();
+		expect(tb.tb, 'an identical answer must not invalidate readers').toBe(first);
+		tb.destroy();
+	});
+
+	it('replaces the snapshot when an answer changes, so readers invalidate', () => {
+		// The other half: a guard that swallowed real changes would be a stale
+		// toolbar, which is worse than the invalidations it saves.
+		let bold = false;
+		const editor = mockEditor({
+			isActive: vi.fn((name: unknown) => (name === 'bold' ? bold : false))
+		});
+		const tb = createToolbarState(() => editor);
+		tb.refreshToolbar();
+		const first = tb.tb;
+		expect(first.bold).toBe(false);
+		bold = true;
+		tb.refreshToolbar();
+		expect(tb.tb).not.toBe(first);
+		expect(tb.tb.bold).toBe(true);
+		tb.destroy();
+	});
+
 	it('refreshToolbar resolves blockType from heading levels', () => {
 		const editor = mockEditor({
 			isActive: vi.fn((name: unknown, opts?: unknown) => {

@@ -421,6 +421,11 @@ const ALSO_PINNED = [
 	'PANEL_UNANCHORED_MARGIN_NARROW_PX',
 	'SLASH_POPUP_Z_INDEX',
 	'MOUNT_WAIT_FRAMES',
+	// The wall-clock bound on one mount-wait iteration, beside the frame
+	// budget it modifies: a host running the spin itself needs both.
+	'MOUNT_WAIT_SLICE_MS',
+	// Press-to-drag tolerance, so a host's own grips use the module's number.
+	'DRAG_THRESHOLD_PX',
 	'TOOLTIP_EST_BASE_PX',
 	'TOOLTIP_EST_PER_CHAR_PX',
 	'TOOLTIP_EST_KBD_BASE_PX',

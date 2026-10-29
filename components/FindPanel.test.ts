@@ -10,7 +10,7 @@ import { createPanelState } from '../state/panel.svelte';
 // Match navigation (prev/next/close) is mode-agnostic; only the replace
 // fold is edit-only. These tests pin that split with editor-less stores.
 
-async function mountPanel(readonly: boolean) {
+async function mountPanelWithStore(readonly: boolean) {
 	const panel = createPanelState({ getReadonly: () => readonly });
 	const find = createFindState({
 		getEditor: () => null,
@@ -23,7 +23,11 @@ async function mountPanel(readonly: boolean) {
 		props: { panel, find, readonly, closeFindBar: vi.fn() }
 	});
 	await tick();
-	return instance;
+	return { instance, find };
+}
+
+async function mountPanel(readonly: boolean) {
+	return (await mountPanelWithStore(readonly)).instance;
 }
 
 describe('FindPanel mode split', () => {
@@ -47,6 +51,28 @@ describe('FindPanel mode split', () => {
 		try {
 			expect(document.body.querySelector('button[aria-label="Next match"]')).not.toBe(null);
 			expect(document.body.querySelector('button[aria-label="Toggle replace"]')).not.toBe(null);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+});
+
+describe('FindPanel count honesty', () => {
+	it('blanks the counter while the box holds a term no result set describes', async () => {
+		// THE MUTATION THIS GUARDS: deriving `countState` from `findTotal` alone.
+		// That mirror belongs to the last COMMITTED term, so during the debounce the
+		// counter rendered "1/12" for a query that had not run yet — the same
+		// stale-verdict bug the pattern half already had fixed. The counter has no
+		// flush to save it (the buttons do), so it declines to speak instead.
+		const { instance, find } = await mountPanelWithStore(false);
+		try {
+			const countText = () => document.body.querySelector('.ed-count')?.textContent ?? '';
+			expect(countText(), 'nothing typed, nothing to say').toBe('');
+			find.findTerm = 'needle';
+			find.applyFindTermDebounced();
+			await tick();
+			expect(countText(), 'a pending term has no count').toBe('');
 		} finally {
 			await unmount(instance);
 			document.body.replaceChildren();

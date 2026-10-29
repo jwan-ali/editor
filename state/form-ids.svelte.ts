@@ -9,19 +9,17 @@
 // instance then takes a unique id. Co-mounted editors can never share one, and
 // there is no duplicate-id frame.
 //
-// Every id mechanism in the module applies the argument above — all three of
-// them, including this one:
+// Every COMPONENT in the module applies the argument above, including the slash
+// popup: `SlashCommandList.svelte` allocates its row-description ids here, so
+// being mounted with `mount()` rather than from a template costs it nothing (a
+// `mount()`ed component still runs `onMount`).
 //
-//   - `SlashCommandList.svelte` allocates `sc-desc-N` through `nextFormUid`.
-//   - `code-block-highlight.ts` allocates `code-lang-list-N` the same way.
-//
-// Both are safe under SSR today only because the surfaces that use them are
-// mounted imperatively via Svelte's `mount()` from a tiptap plugin, so they
-// never exist during SSR. That is a fact about the CALLER, not about the
-// mechanism — so a ported host that rendered either surface through a normal
-// component tree would get a server/client id mismatch, and nothing would say
-// why. Both go through this helper, which makes the safety a property of the
-// allocation rather than of the call site: ONE mechanism left to reason about.
+// The one surface that cannot use it is `code-block-highlight.ts`'s language
+// menu: it is not a component, so it has no `onMount` and takes its id from
+// `nextFormUid` below. That one is safe under SSR today only because the menu
+// is created imperatively from a tiptap plugin and never exists during SSR — a
+// fact about the CALLER, not about the mechanism — which is why the exception
+// is named here rather than silent.
 import { onMount } from 'svelte';
 
 let uidCounter = 0;

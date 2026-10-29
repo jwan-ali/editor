@@ -20,9 +20,9 @@
 		onRegistryChange
 	} from '../editor-menus';
 	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge } from '../roving';
-	import { clampCenter, rectMidX, TABLE_BUBBLE_OFFSET_PX } from '../placement';
+	import { clampCenter, DRAG_THRESHOLD_PX, rectMidX, TABLE_BUBBLE_OFFSET_PX } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
-	import { fireAndForget, reportDegradation } from '../state/defer';
+	import { createLatch, fireAndForget, reportDegradation } from '../state/defer';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		bandCommandOf,
@@ -100,8 +100,8 @@
 	// docs/details/editor-shell.md.
 	let openHandle = $state.raw<HandlePosition | null>(null);
 	// True while a handle button holds DOM focus, so the hover/selection paths
-	// cannot unmount it. Tracked with the buttons' own focus/blur rather than an
-	// `activeElement` read: the editor can live inside a shadow root, where
+	// cannot unmount it. Tracked with the buttons' own focus/focusout rather than
+	// an `activeElement` read: the editor can live inside a shadow root, where
 	// `document.activeElement` is the shadow HOST and any `contains` test against
 	// the button always fails.
 	let handleFocused = false;
@@ -109,12 +109,27 @@
 	// boolean alone answers "clear or not" and says nothing about replacement,
 	// which is the half that actually destroyed the focused button (see
 	// `replaceHandles`). `null` exactly when `handleFocused` is false; both are
-	// written together by `onHandleFocus`, `onHandleBlur` and `dropHandles`.
+	// written together by `onHandleFocus`, `onHandleFocusOut` and `dropHandles`.
 	let focusedHandleKey: string | null = null;
 	// A replacement was refused under the latch, so the mounted band no longer
-	// describes the pointer's row or the caret's. The blur path releases it
-	// rather than leaving it pinned (see `onHandleBlur`).
+	// describes the pointer's row or the caret's. The focusout path releases it
+	// rather than leaving it pinned (see `onHandleFocusOut`).
 	let handlesStale = false;
+
+	/**
+	 * Liveness for the surface's TWO async continuations.
+	 *
+	 * `commitDrop` awaits a dynamic `@tiptap/pm/tables` import and `act` awaits a
+	 * host action's promise; both then write component state, tear the band down
+	 * and reclaim focus. `drag` guards the one case a gesture can be seen to have
+	 * superseded, and it is not a teardown guard: after unmount — or after a
+	 * remount on the load-failure retry path — `focusDocument()` resolves the live
+	 * `editor` prop and pulls the caret into an instance this continuation was
+	 * never talking to. Every sibling store owns a latch for exactly this
+	 * (`state/find.svelte.ts`, `state/hover.ts`); this is the component's.
+	 */
+	const alive = createLatch();
+	onDestroy(() => alive.close());
 
 	/** The `{#each}` key AND the identity the focus latch is pinned to. ONE
 	 * function, because a template key the writers do not share is a fresh
@@ -132,11 +147,6 @@
 	function isCarried(handle: Pick<HandlePosition, 'side' | 'index'>): boolean {
 		return dragging && drag?.side === handle.side && drag?.index === handle.index;
 	}
-
-	/** Movement, in px, before a press on a handle becomes a DRAG rather than a
-	 * click. Small enough that a deliberate drag starts immediately, large enough
-	 * that the click-to-open bubble survives a shaky hand. */
-	const DRAG_THRESHOLD_PX = 4;
 
 	/**
 	 * An armed or live drag of a handle.
@@ -366,11 +376,11 @@
 		handlesStale = false;
 		focusedHandleKey = null;
 		// Release the focus latch HERE, where the handles it describes actually go
-		// away, and not only in `onHandleBlur`.
+		// away, and not only in `onHandleFocusOut`.
 		//
-		// `handleFocused` is reset by exactly one event — `onblur` on a handle
-		// button — and `blur` does not reliably fire when the focused element is
-		// REMOVED. So any path that empties `handles` while a handle holds focus
+		// `handleFocused` is reset by exactly one event — `focusout` on a handle
+		// button — and `focusout` does not reliably fire when the focused element
+		// is REMOVED. So any path that empties `handles` while a handle holds focus
 		// would leave the latch true forever, and `clearHandles` a permanent
 		// no-op for the rest of the component's life. After this line, by
 		// construction, no handle button exists — so `handleFocused` cannot
@@ -710,8 +720,9 @@
 	) {
 		const ok = await moveBandTo(ed, state.side, state.index, target, tableEl);
 		// A new drag may have started while that promise settled: its band is not
-		// this call's to tear down.
-		if (drag) return;
+		// this call's to tear down. Neither is a torn-down (or REMOUNTED) surface's
+		// — see `alive`.
+		if (!alive.guard() || drag) return;
 		// The moved DOM invalidates the mounted band: the buttons name the OLD
 		// row/column indices. `dropHandles`, not `clearHandles` — this is not a
 		// hover leave, so the focus latch must not keep the stale set alive — and
@@ -772,7 +783,7 @@
 		// table. See docs/details/editor-tables.md.
 		if (!ed) {
 			// The pointer CLAIM goes with the pointers that left: `pointerOverTable`
-			// is what `onHandleBlur` reads to decide whether the band may be dropped,
+			// is what `onHandleFocusOut` reads to decide whether the band may be dropped,
 			// and a stale `true` there leaves a frozen band behind a keyboard user
 			// who tabs off it. Every teardown arm on this path writes it.
 			hoveredTableEl = null;
@@ -991,18 +1002,27 @@
 	);
 
 	/**
-	 * Where a handle's blur LEFT focus, asked before anything is torn down.
+	 * Where a handle's FOCUSOUT left focus, asked before anything is torn down.
 	 *
 	 * **The latch this file spends so much care on survives only if this arm can
-	 * see the destination.** `blur` fires on the element being LEFT, before the
-	 * next one is focused, so dropping the handle set here unmounts the button
-	 * the browser is about to focus — and a focused element that is REMOVED does
-	 * not reliably fire `blur`, so `onHandleFocus` runs, sets `handleFocused`
+	 * see the destination.** Focus leaves the element being left before the next
+	 * one is focused, so dropping the handle set here unmounts the button the
+	 * browser is about to focus — and a focused element that is REMOVED does not
+	 * reliably fire focus events, so `onHandleFocus` runs, sets `handleFocused`
 	 * back to `true`, and the element is then gone: the latch is stuck and
 	 * `clearHandles` is a no-op for the rest of the component's life. It is the
 	 * exact failure `dropHandles` documents, reached through the one door that
 	 * guard cannot cover, and it is reachable with Tab alone (row handle →
 	 * column handle, or either → the open bubble).
+	 *
+	 * **The listener is `focusout` and not `blur`, and that is load-bearing.**
+	 * `relatedTarget` is defined for `focusin`/`focusout`; `blur` carries it in
+	 * Chromium but not in WebKit, which is what Tauri renders in on macOS and
+	 * Linux — so a `blur` binding reads `undefined` there, `isOverlayChrome(null)`
+	 * is false, and the guard this function exists for is a no-op exactly in the
+	 * shipped desktop build. `focusout` bubbles, but the handler is bound on the
+	 * button itself and the button has no children, so the bubble cannot deliver
+	 * a descendant's event here.
 	 *
 	 * `isOverlayChrome` rather than a `.tbl-handle` test: the bubble is the other
 	 * surface focus can land in, and it is the same predicate every other arm on
@@ -1012,7 +1032,7 @@
 		return isOverlayChrome(asElement(e.relatedTarget));
 	}
 
-	function onHandleBlur(e: FocusEvent) {
+	function onHandleFocusOut(e: FocusEvent) {
 		handleFocused = false;
 		focusedHandleKey = null;
 		// Focus moved to our own sibling: the mounted band is still the one being
@@ -1176,10 +1196,15 @@
 			}
 			// The MOVE commands are the async half (they load `@tiptap/pm/tables` on
 			// demand), so the band arm settles a promise exactly as the registry arm
-			// below does — one ladder, one decline announcement.
-			if (result !== true && !(await settleActionResult(id, result))) {
-				decline();
-				return;
+			// below does — one ladder, one decline announcement. The liveness check
+			// sits on the far side of the await, where the surface may be gone.
+			if (result !== true) {
+				const settled = await settleActionResult(id, result);
+				if (!alive.guard()) return;
+				if (!settled) {
+					decline();
+					return;
+				}
 			}
 		} else {
 			let result: void | boolean | Promise<boolean>;
@@ -1211,6 +1236,7 @@
 			// breadcrumb. The shared ladder logs the rejection and folds it to
 			// `false`; a decline is a decline, so the teardown runs either way.
 			const ok = await settleActionResult(id, result);
+			if (!alive.guard()) return;
 			if (!ok) {
 				decline();
 				return;
@@ -1521,7 +1547,7 @@
 				onmouseenter={() => previewHandleBand(handle)}
 				onmouseleave={resetHandlePreview}
 				onfocus={() => onHandleFocus(handle)}
-				onblur={onHandleBlur}
+				onfocusout={onHandleFocusOut}
 			></button>
 		{/each}
 		{#if preview}

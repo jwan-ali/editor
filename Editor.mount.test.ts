@@ -279,7 +279,12 @@ describe('the size cap: refused, not emitted, when the property cannot use it', 
 	it.each([
 		['NaN', NaN],
 		['a negative number', -12],
-		['a bare negative length', '-12px']
+		['a bare negative length', '-12px'],
+		['a bare unitless number', '12'],
+		// The shape check's own rejects reach the same floor: emitting one left
+		// `max-height` dropped AND `min-height: min(var(--ed-doc-min-h), 60 vh)`
+		// invalid at computed-value time.
+		['an unparseable string', '60 vh']
 	])('refuses %s and says so', async (_label, cap) => {
 		const m = await mountEditor({ contentMaxHeight: cap });
 		try {

@@ -1177,6 +1177,20 @@ describe('resolveContentCap', () => {
 		expect(resolveContentCap(' -12.5rem ')).toEqual({ cap: undefined, invalid: true });
 	});
 
+	it('refuses a unitless non-zero number, which drops the cap AND the floor', () => {
+		// `'12'` is a legal unitless NUMBER (so `isValidCssLength` accepts it) and
+		// not a `max-height`: the declaration is dropped, and
+		// `min(var(--ed-doc-min-h), 12)` is invalid at computed-value time, so the
+		// document's minimum height collapses. Refusing keeps the stylesheet's
+		// clamp and lets the DEV guard say so.
+		for (const value of ['12', ' 12.5 ', '+3']) {
+			expect(resolveContentCap(value), value).toEqual({ cap: undefined, invalid: true });
+		}
+		// Zero is the one length CSS lets you write without a unit.
+		expect(resolveContentCap('0')).toEqual({ cap: '0', invalid: false });
+		expect(resolveContentCap('0.0')).toEqual({ cap: '0.0', invalid: false });
+	});
+
 	it('passes the shapes the cap can honor straight through', () => {
 		for (const value of [
 			'60vh',
@@ -1195,10 +1209,28 @@ describe('resolveContentCap', () => {
 		expect(resolveContentCap('calc(-12px)')).toEqual({ cap: 'calc(-12px)', invalid: false });
 	});
 
-	it('reports an unparseable string but still passes it to the browser', () => {
-		// The browser remains the authority: the value is emitted (and dropped
-		// there), while the DEV warning is what makes the typo findable.
-		expect(resolveContentCap('60 vh')).toEqual({ cap: '60 vh', invalid: true });
+	it('refuses a string the shape check cannot read, instead of emitting it', () => {
+		// THE MUTATION THIS GUARDS: returning `{ cap: value, invalid: true }` for
+		// this arm. The value feeds the template's `min(var(--ed-doc-min-h), …)`
+		// floor, so an emitted `'60 vh'` removes the cap (the browser drops the
+		// `max-height`) AND collapses the floor (the `min()` is invalid at
+		// computed-value time) — the same double loss a negative cap caused, and
+		// the arm right above this one was already fixed for it. `invalid` now
+		// means "refused", so it cannot disagree with the cap it describes.
+		for (const value of ['60 vh', 'red', 'calc(100% - 2rem', 'url(x)']) {
+			expect(resolveContentCap(value), value).toEqual({ cap: undefined, invalid: true });
+		}
+	});
+
+	it('still leaves a shape-valid value the browser will drop to the browser', () => {
+		// The residue, stated rather than silently claimed away: `isValidCssLength`
+		// is a SHAPE check, so an unknown unit passes it. Nothing on this side can
+		// run the CSS grammar, and the cap/floor coupling means such a value can
+		// still collapse the floor — see docs/details/editor-placement.md.
+		// NOTE the missing space: `'60 quidnicks'` is NOT shape-valid (`60` is a
+		// number, `quidnicks` an ident), which is why it is refused above. The
+		// shape-valid unknown unit is the one the browser gets to judge.
+		expect(resolveContentCap('60quidnicks')).toEqual({ cap: '60quidnicks', invalid: false });
 	});
 });
 

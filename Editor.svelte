@@ -4,10 +4,15 @@
 	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
-	import { fireAndForget, installDegradationSink } from './state/defer';
+	import { deferOnce, fireAndForget, installDegradationSink } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { assertPropsCovered, createMountOnlyGuard } from './state/mount-props';
-	import { MOUNT_WAIT_FRAMES, chromeHeightPx, resolveContentCap } from './placement';
+	import {
+		MOUNT_WAIT_FRAMES,
+		MOUNT_WAIT_SLICE_MS,
+		chromeHeightPx,
+		resolveContentCap
+	} from './placement';
 	import { observeSize } from './menu-dom';
 	import { focusEditor } from './panel-focus';
 	import { createUploadState } from './state/upload.svelte';
@@ -293,13 +298,40 @@
 	const pickImage = uploadState.pickImage;
 	const showImageStatus = uploadState.showImageStatus;
 
+	/**
+	 * One iteration of the mount-wait spin: the next frame, or
+	 * `MOUNT_WAIT_SLICE_MS`, whichever arrives first.
+	 *
+	 * See `MOUNT_WAIT_SLICE_MS` for why the slice exists (`requestAnimationFrame`
+	 * is paused in a hidden tab, so a frame-only wait parks this continuation).
+	 * `deferOnce` is the module's only timer spelling (`state/defer.ts`), and its
+	 * contract fits: this is a one-shot wait nobody needs to cancel — the resolve
+	 * is guarded, so a slice that fires after the frame is a no-op.
+	 */
+	function waitForFrameOrSlice(): Promise<void> {
+		return new Promise((resolve) => {
+			let settled = false;
+			const done = () => {
+				if (settled) return;
+				settled = true;
+				resolve();
+			};
+			if (typeof requestAnimationFrame === 'function') requestAnimationFrame(done);
+			deferOnce(MOUNT_WAIT_SLICE_MS, done);
+		});
+	}
+
 	async function focusEditorSurface(waitForMount = false) {
-		if (waitForMount && typeof requestAnimationFrame === 'function') {
+		if (waitForMount) {
 			// The mount is a deferred dynamic import, so the surface may not exist
-			// on the frame the caller asks. Spin for a bounded number of frames
-			// (MOUNT_WAIT_FRAMES) rather than a wall-clock deadline, and bail the
-			// instant `ready`/`loadFailed` flips — a failed chunk load then hands
-			// focus back immediately instead of burning the whole budget.
+			// on the frame the caller asks. Spin for a bounded number of iterations
+			// (MOUNT_WAIT_FRAMES) and bail the instant `ready`/`loadFailed` flips —
+			// a failed chunk load then hands focus back immediately instead of
+			// burning the whole budget. Each iteration is a frame OR
+			// `MOUNT_WAIT_SLICE_MS`: a frame-only wait is paused with the tab, which
+			// parked this continuation until the tab was visible again, so the
+			// slice guarantees every iteration COMPLETES and the loop re-reads its
+			// exits (see the constant for why that is not a deadline).
 			//
 			// `unmounted` is the third exit: `ready`/`loadFailed` only ever flip on
 			// a path the unmount has already abandoned, so without it an unmount
@@ -312,7 +344,7 @@
 				frame < MOUNT_WAIT_FRAMES && !ready && !loadFailed && !unmounted;
 				frame++
 			) {
-				await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+				await waitForFrameOrSlice();
 			}
 			if (unmounted) return;
 		}

@@ -278,7 +278,7 @@ describe('a command description is not announced twice', () => {
 	//
 	// This reads the REAL rendered attributes rather than the source, so it also
 	// covers `class={…}` and any later change of spelling.
-	function mountUploading(uploading: boolean) {
+	async function mountUploading(uploading: boolean) {
 		const state = {
 			items: [
 				{ id: 'ed.text', title: 'Paragraph', description: 'Plain text block', command() {} },
@@ -294,11 +294,16 @@ describe('a command description is not announced twice', () => {
 			onSelect: vi.fn()
 		} as unknown as SlashCommandPopupState;
 		const instance = mount(SlashCommandList, { target: document.body, props: { state } });
+		// The rows' description ids come from `createFormIds`, which allocates in
+		// `onMount` rather than at init so the server HTML and the first client
+		// render agree (see `state/form-ids.svelte.ts`). One flush later they are
+		// there, which is when every test below must look.
+		await tick();
 		return { instance, items: [...document.querySelectorAll<HTMLElement>('.sc-item')] };
 	}
 
-	it('hides the description span on ordinary rows', () => {
-		const { instance, items } = mountUploading(false);
+	it('hides the description span on ordinary rows', async () => {
+		const { instance, items } = await mountUploading(false);
 		try {
 			expect(items).toHaveLength(2);
 			for (const item of items) {
@@ -314,10 +319,10 @@ describe('a command description is not announced twice', () => {
 		}
 	});
 
-	it('the uploading row keeps its description announced', () => {
+	it('the uploading row keeps its description announced', async () => {
 		// The non-vacuity half: hiding every row unconditionally would pass the
 		// test above and drop the upload progress message.
-		const { instance, items } = mountUploading(true);
+		const { instance, items } = await mountUploading(true);
 		try {
 			const image = items.find((el) =>
 				el.querySelector('.sc-desc')?.textContent?.includes('Uploading image')

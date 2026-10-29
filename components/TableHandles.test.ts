@@ -121,7 +121,12 @@ type Mount = {
  * it), and it is what the subscription effect tracks — a bare accessor would
  * not re-run when the async tiptap instance resolves. `menus` overrides the
  * menu config, for the arms that are about the CONFIG rather than the pointer. */
-async function mountHandles(menus?: EditorMenusConfig): Promise<Mount> {
+async function mountHandles(
+	menus?: EditorMenusConfig,
+	/** The registry dispatcher's answer, for the cases about a HOST action's
+	 * lifetime rather than about which arm dispatched. */
+	runActionImpl?: (id: string) => boolean | void | Promise<boolean>
+): Promise<Mount> {
 	const table = makeTable(2, 3);
 	document.body.append(table);
 	const restore = withRects(
@@ -138,7 +143,7 @@ async function mountHandles(menus?: EditorMenusConfig): Promise<Mount> {
 			CELL_RECT(100, 20)
 		]
 	);
-	const runAction = vi.fn();
+	const runAction = vi.fn(runActionImpl);
 	const announce = vi.fn();
 	const cellRef: Mount['cellRef'] = { el: table };
 	const { editor, chain } = makeEditor(cellRef);
@@ -326,14 +331,14 @@ describe('TableHandles.svelte', () => {
 
 	it('keeps the band when Tab moves focus from one handle to the other', async () => {
 		// THE MUTATION THIS GUARDS: dropping the `relatedTarget` check in
-		// `onHandleBlur`. Tab is the one gesture where `blur` and `focus` are ONE
-		// move — the browser blurs the handle it is leaving BEFORE focusing the
-		// next one — so an unconditional drop on blur unmounts the button that is
-		// about to receive focus. The button then vanishes under the focus ring
-		// (focus to `<body>`, and the next Tab restarts at the top of the page),
-		// and because a REMOVED element does not reliably fire `blur`, the
-		// `handleFocused` latch can stay true for the rest of the component's
-		// life — which makes `clearHandles` a permanent no-op.
+		// `onHandleFocusOut`. Tab is the one gesture where `focusout` and `focus`
+		// are ONE move — the browser reports the handle it is leaving BEFORE
+		// focusing the next one — so an unconditional drop unmounts the button
+		// that is about to receive focus. The button then vanishes under the
+		// focus ring (focus to `<body>`, and the next Tab restarts at the top of
+		// the page), and because a REMOVED element does not reliably fire focus
+		// events, the `handleFocused` latch can stay true for the rest of the
+		// component's life — which makes `clearHandles` a permanent no-op.
 		const m = await mountHandles();
 		pointerMove(60, 30); // inside row 2, col 2
 		await Promise.resolve();
@@ -344,9 +349,14 @@ describe('TableHandles.svelte', () => {
 		await Promise.resolve();
 		expect(handleButtons()).toHaveLength(2);
 
-		// The browser's Tab: the blur names where focus is going, then the next
-		// handle takes it.
-		row.dispatchEvent(new FocusEvent('blur', { relatedTarget: column }));
+		// The browser's Tab: the focusout names where focus is going, then the
+		// next handle takes it. Dispatched as `focusout`, not `blur`: `blur`
+		// carries `relatedTarget` in Chromium only, so the handler listens for
+		// the bubbling event whose `relatedTarget` every engine defines — and
+		// `bubbles: true`, because Svelte DELEGATES `focusout` to the root and a
+		// non-bubbling dispatch would never reach the listener (a real browser
+		// always bubbles it).
+		row.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: column }));
 		column.focus();
 		await Promise.resolve();
 
@@ -895,6 +905,33 @@ describe('TableHandles.svelte', () => {
 		await m.unmount();
 	});
 
+	it('a host action that settles after unmount writes nothing', async () => {
+		// THE MUTATION THIS GUARDS: `act`'s teardown after its `await`. `act` is
+		// floated with `fireAndForget`, so its continuation outlives the component:
+		// a clipboard permission prompt or a slow host action that refuses after the
+		// editor unmounted used to run `decline()` → `announce` + `closeBubble` +
+		// `clearHandles` + `focusDocument` — and `focusDocument` resolves the LIVE
+		// `editor` prop, so on a remount it pulled the caret into an instance this
+		// continuation was never talking to.
+		let settle!: (ok: boolean) => void;
+		const pending = new Promise<boolean>((resolve) => (settle = resolve));
+		const m = await mountHandles(undefined, () => pending);
+		pointerMove(60, 30);
+		await Promise.resolve();
+		handleButtons()[0]!.click();
+		await Promise.resolve();
+		// 'Delete table' is the registry arm, not a band command.
+		const buttons = bubbleButtons();
+		buttons[buttons.length - 1]!.click();
+		await Promise.resolve();
+		await m.unmount();
+		m.announce.mockClear();
+		settle(false);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(m.announce, 'a torn-down surface says nothing').not.toHaveBeenCalled();
+	});
+
 	it('a DECLINED band action still tears the bubble down, and says why', async () => {
 		// The regression. `act` had two dispatch arms and both `return`ed on a
 		// decline BEFORE `closeBubble()` / `clearHandles()` / `focusDocument()`.
@@ -1215,10 +1252,9 @@ describe('TableHandles.svelte', () => {
 		pointerMove(500, 500);
 		await Promise.resolve();
 		expect(handleButtons()).toHaveLength(2);
-		// …and the guard releases on blur, dropping the stale handles the
+		// …and the guard releases on focusout, dropping the stale handles the
 		// focus-guard kept alive (nothing ever hovered a table here).
-		handle.dispatchEvent(new FocusEvent('focusout', { bubbles: false }));
-		handle.dispatchEvent(new Event('blur', { bubbles: false }));
+		handle.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
 		await Promise.resolve();
 		expect(handleButtons()).toHaveLength(0);
 		await m.unmount();
@@ -1228,7 +1264,7 @@ describe('TableHandles.svelte', () => {
 		// The latch: `pointerOverTable` is reset by the two arms that resolve "no
 		// table", but the arms that tear the band down for another reason — the
 		// editor going away, the pointer leaving the container — left it `true`. A
-		// stale `true` makes `onHandleBlur` skip `dropHandles`, so the frozen band
+		// stale `true` makes `onHandleFocusOut` skip `dropHandles`, so the frozen band
 		// stayed after the keyboard user tabbed off it.
 		const container = document.createElement('div');
 		const table = makeTable(2, 3);
@@ -1280,7 +1316,7 @@ describe('TableHandles.svelte', () => {
 			expect(handleButtons().length, 'the focused handle survives the leave').toBeGreaterThan(0);
 			// Releasing focus must now drop the band: the pointer's claim went with
 			// the pointer.
-			handle.dispatchEvent(new Event('blur', { bubbles: false }));
+			handle.dispatchEvent(new Event('focusout', { bubbles: true }));
 			await Promise.resolve();
 			expect(handleButtons()).toHaveLength(0);
 		} finally {
@@ -1311,7 +1347,7 @@ describe('TableHandles.svelte', () => {
 		expect(document.activeElement).toBe(row);
 		// Releasing the latch drops the band it had frozen instead of leaving it
 		// pinned over a row the pointer has left.
-		row.dispatchEvent(new Event('blur', { bubbles: false }));
+		row.dispatchEvent(new Event('focusout', { bubbles: true }));
 		await Promise.resolve();
 		expect(handleButtons()).toHaveLength(0);
 		// …and the next move rebuilds it from current geometry, not the frozen set.
@@ -1645,7 +1681,7 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		//
 		// Counted rather than pattern-matched per arm, because the count IS the
 		// claim: the direct calls that remain must all be inside `clearHandles`
-		// itself, inside `onHandleBlur` (which has just been told focus left, so
+		// itself, inside `onHandleFocusOut` (which has just been told focus left, so
 		// the guard would refuse anyway — and whose second arm exists for exactly
 		// that: it releases a band frozen under the latch), or on the DRAG's two
 		// exits — `onPointerUp`'s abort (no editor, no table, no target: there is
@@ -1658,7 +1694,7 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		// assertion about the discipline rather than about the spelling.
 		const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
 		expect(direct.length, 'only the intended call sites remain').toBe(5);
-		expect(bodyOf('onHandleBlur')).toContain('dropHandles();');
+		expect(bodyOf('onHandleFocusOut')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('focusDocument();');
 		expect(bodyOf('commitDrop')).toContain('dropHandles();');

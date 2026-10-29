@@ -381,19 +381,32 @@ export const TOUCH_FOCUS_QUIET_MS = 500;
  * caret-anchored inside the document, while handles/panels anchor to chrome
  * the popup must never cover. */
 export const SLASH_POPUP_Z_INDEX = 'var(--ed-z-slash, 50)';
-/** Frames Editor.svelte's `focusEditorSurface` will spin waiting for the async
- * tiptap mount to resolve before focusing the surface anyway. ~2s at 60fps: long
- * enough to cover a slow chunk load on a cold cache, short enough that a mount
- * that never lands (a failed import) still hands focus back promptly. A frame
- * budget, not a deadline, so it is unaffected by a background tab's throttled
- * rAF — the loop also exits as soon as `ready`/`loadFailed` flips. */
+/** Iterations Editor.svelte's `focusEditorSurface` will spin waiting for the
+ * async tiptap mount to resolve before focusing the surface anyway. ~2s at
+ * 60fps: long enough to cover a slow chunk load on a cold cache, short enough
+ * that a mount that never lands (a failed import) still hands focus back
+ * promptly. A count of iterations, not a deadline, and each iteration is raced
+ * against {@link MOUNT_WAIT_SLICE_MS} — so the loop also exits as soon as
+ * `ready`/`loadFailed` flips, and it cannot park on a frame that never comes. */
 export const MOUNT_WAIT_FRAMES = 120;
+/** Upper bound, in ms, on ONE iteration of `Editor.svelte`'s mount-wait spin.
+ *
+ * A frame is the right unit while the tab is visible — but `requestAnimationFrame`
+ * is PAUSED in a hidden tab, so a frame-only wait parked the continuation until
+ * the tab came back and then handed focus to an editor the user had stopped
+ * waiting for. Racing each iteration against this slice keeps
+ * {@link MOUNT_WAIT_FRAMES} progress-based instead of a count of frames that may
+ * never arrive. It is NOT a wall-clock deadline: a hidden tab throttles timers
+ * too, so the slice can arrive ~1s late there and the whole spin stretches with
+ * it. What the slice guarantees is that every iteration completes, so the loop
+ * re-reads `unmounted`/`ready`/`loadFailed` rather than waiting forever. */
+export const MOUNT_WAIT_SLICE_MS = 50;
 
 /**
  * Whether `value` is a CSS LENGTH — a shape check, not a parser, and not the
  * question "can the editor's size cap use it" (that one is
- * {@link resolveContentCap}, which adds the non-negativity a `max-height`
- * needs on top of this answer).
+ * {@link resolveContentCap}, which adds the non-negativity and the unit a
+ * `max-height` needs on top of this answer).
  *
  * **The host's `contentMaxHeight` is a raw string, and an unparseable one is
  * dropped by the browser SILENTLY.** The inline `max-height` is invalid, so
@@ -413,7 +426,7 @@ export const MOUNT_WAIT_FRAMES = 120;
  *
  * This is a SHAPE check, not a parser: it answers "could the browser read
  * this?", and a syntactically well-formed length the browser still rejects
- * (`60 quidnicks`) passes it. The browser's own validation is the authority;
+ * (`60quidnicks`) passes it. The browser's own validation is the authority;
  * this exists to catch the typo, not to replace the parser.
  *
  * A LEADING SIGN IS ACCEPTED, and that is not an oversight: `-1px` is a
@@ -474,13 +487,33 @@ const CSS_MATH_FUNCTIONS = new Set(['calc', 'min', 'max', 'clamp', 'var']);
  * `-1px` is a perfectly good CSS length and a useless `max-height`, which is why
  * the two questions are two functions.
  *
+ * A UNITLESS NON-ZERO NUMBER is refused for the same reason a negative one is,
+ * and it is the same failure the number arm above exists to prevent: `'12'`
+ * passes {@link isValidCssLength} (it is a legal unitless number) but
+ * `max-height: 12` is not a length, so the browser drops it — and
+ * `min(var(--ed-doc-min-h), 12)` is invalid at computed-value time, so the
+ * `min-height` floor collapses too. One bad prop, both limits gone, guard
+ * silent because the shape check said the value was readable. `'0'` stays
+ * accepted: zero is the one length CSS lets you write without a unit.
+ *
+ * A STRING THAT FAILS THE SHAPE CHECK is refused rather than passed through,
+ * and that is the same failure a third time: the value feeds the same `min()`
+ * floor, so `'60 vh'` (or `'red'`, or an unbalanced `calc(`) emitted as-is
+ * removes the cap AND collapses the floor while the DEV guard merely says the
+ * value was unreadable. The browser stays the authority for what the shape
+ * check ACCEPTS — `'60quidnicks'` still reaches it and is still dropped there
+ * — because nothing on this side can run the CSS grammar. `invalid: true` now
+ * always means "refused", so the two outcomes are one outcome and the flag
+ * cannot disagree with the cap it describes.
+ *
  * See docs/details/editor-placement.md.
  */
 export function resolveContentCap(value: string | number | null | undefined): {
 	cap: string | null | undefined;
-	/** Whether the value was refused (`cap` is then `undefined`) or emitted
-	 * unchecked (an unparseable string, reported but passed through so the
-	 * browser stays the authority). */
+	/** Whether the value was REFUSED — `cap` is then always `undefined`, so a
+	 * refused value never reaches either the `max-height` or the `min()` floor.
+	 * One flag for one outcome: an emitted-but-invalid string was the shape that
+	 * let a typo poison the floor (see the header). */
 	invalid: boolean;
 } {
 	// `undefined` keeps the stylesheet clamp and `null` uncaps the scroller;
@@ -494,12 +527,19 @@ export function resolveContentCap(value: string | number | null | undefined): {
 			: { cap: undefined, invalid: true };
 	}
 	// Shape first, so the DEV warning and the refusal cannot disagree about what
-	// the browser can read.
-	if (!isValidCssLength(value)) return { cap: value, invalid: true };
+	// the browser can read. A string that fails the shape check is REFUSED rather
+	// than passed through: it feeds the same `min(var(--ed-doc-min-h), …)` floor,
+	// so emitting it removes the cap AND collapses the minimum height — the arm
+	// above and this one are the same failure, reached by a different input.
+	if (!isValidCssLength(value)) return { cap: undefined, invalid: true };
 	// A bare negative length: valid CSS, invalid `max-height` (see above). The
 	// FUNCTION form is not tested here — `calc(-12px)` is one value the browser
 	// clamps rather than drops.
 	if (/^-\s*[\d.]/.test(value.trim())) return { cap: undefined, invalid: true };
+	// A bare unitless number is the same collapse — see the header. Only a zero
+	// count is a length without a unit.
+	const unitless = /^[+-]?(?:\d+\.?\d*|\.\d+)$/.exec(value.trim());
+	if (unitless && Number(unitless[0]) !== 0) return { cap: undefined, invalid: true };
 	return { cap: value, invalid: false };
 }
 
@@ -534,6 +574,16 @@ export const READONLY_FIND_GAP_PX = 16;
 export const BUBBLE_GAP_PX = 8;
 /** Offset between a table-handle bubble and its handle rect. */
 export const TABLE_BUBBLE_OFFSET_PX = 4;
+/** Movement, in px, before a press on a table handle becomes a DRAG rather
+ * than a click. Small enough that a deliberate drag starts immediately, large
+ * enough that the click-to-open bubble survives a shaky hand.
+ *
+ * Here rather than in `components/TableHandles.svelte` because it is the same
+ * kind of number as its neighbours (a gesture tolerance, like
+ * `REPOSITION_EPSILON_PX`) and because a px tolerance declared in a component is
+ * a constant a host on the `internals` seam cannot see or tune. */
+export const DRAG_THRESHOLD_PX = 4;
+
 /** Gap between a code block's language menu and its trigger. */
 export const CODE_LANG_MENU_GAP_PX = 4;
 /** Gap between the tooltip pill and its target. */

@@ -482,6 +482,10 @@ export {
 	TOOLTIP_DELAY_MS,
 	TOUCH_FOCUS_QUIET_MS,
 	MOUNT_WAIT_FRAMES,
+	// The wall-clock half of the same wait: a host replacing `Editor.svelte`
+	// runs the spin for itself, and a frame-only iteration parks the
+	// continuation in a background tab (rAF is paused there).
+	MOUNT_WAIT_SLICE_MS,
 	SLASH_POPUP_Z_INDEX,
 	PANEL_GAP_PX,
 	PANEL_UNANCHORED_TOP_OFFSET_PX,
@@ -498,7 +502,10 @@ export {
 	TOOLTIP_EST_KBD_BASE_PX,
 	TOOLTIP_EST_KBD_PER_CHAR_PX,
 	CODE_LANG_MENU_GAP_PX,
-	REPOSITION_EPSILON_PX
+	REPOSITION_EPSILON_PX,
+	// The press-to-drag tolerance of a table handle, beside the geometry it
+	// moves. A host rendering its own grips must not re-invent the number.
+	DRAG_THRESHOLD_PX
 } from './placement';
 // `COPY_FLASH_MS` is NOT in the `placement` block above: it is a copy-UI
 // duration, and that block is geometry. Its single home is `./clipboard`; this

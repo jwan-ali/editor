@@ -114,6 +114,14 @@ export function createFindState(opts: {
 	let findWholeWord = $state(false);
 	let findRegex = $state(false);
 	let findInput = $state<HTMLInputElement | null>(null);
+	// The term the extension's result set belongs to. `findTotal`/`findIndex`
+	// mirror the EXTENSION, so they describe the last COMMITTED term while
+	// `findTerm` is the live box — and the two are up to `FIND_DEBOUNCE_MS`
+	// apart. This is the third fact that makes the difference sayable, so the
+	// bar can decline to show a count that belongs to another term instead of
+	// reporting "1/12" for a query with no matches. Written on every successful
+	// commit, cleared with the session (`afterClosed`, `destroy`).
+	let findCommittedTerm = $state('');
 
 	/** The extension's commands, typed. Returns null when no LIVE editor.
 	 *
@@ -189,14 +197,13 @@ export function createFindState(opts: {
 		findWholeWord = s.wholeWord;
 		findRegex = s.useRegex;
 		// Retire a verdict about an input that no longer exists — see
-		// `findPatternErrorInput`. A standing error for the CURRENT pair survives
+		// `patternErrorInput`. A standing error for the CURRENT pair survives
 		// (including the extension-rejection arm, which the compiler check would
 		// disagree with), so the bar keeps its hint until the term or the mode
-		// moves.
-		findPatternError =
-			findPatternErrorInput !== null &&
-			findPatternErrorInput.term === findTerm &&
-			findPatternErrorInput.useRegex === s.useRegex;
+		// moves. One predicate with the render half below (`verdictDescribes`), so
+		// retirement and rendering cannot answer "is this record current?"
+		// differently.
+		if (!verdictDescribes(patternErrorInput, findTerm, s.useRegex)) patternErrorInput = null;
 	}
 
 	function syncFindState() {
@@ -229,30 +236,86 @@ export function createFindState(opts: {
 	// pattern never reaches the extension (which would throw or match
 	// nothing with no explanation) — the bar keeps the previous highlights
 	// and shows an inline hint until the pattern parses.
-	let findPatternError = $state(false);
+	//
+	// **The verdict is a RECORD of the pair it is about, not a boolean.** A
+	// boolean plus the pair it described was two states for one fact, kept in
+	// step by one writer and one retirement comparison; the boolean is derived
+	// from the record now, so "true with no input" is unrepresentable.
+	let patternErrorInput = $state<{ term: string; useRegex: boolean } | null>(null);
 
 	/**
-	 * The INPUT the standing error describes, or `null` when none stands.
+	 * The COMMITTED verdict — `findPatternError`, and the one the command paths
+	 * read.
 	 *
-	 * The flag is a verdict about a `(term, useRegex)` pair, not a free-standing
-	 * boolean — so it has to be retired when the pair it describes no longer
-	 * exists. `readFindState` does that comparison, which is what keeps a
-	 * programmatic `find.findTerm` write (the documented `internals` seam) from
-	 * leaving a verdict about a term the user has already replaced: without it,
-	 * a host that assigns a now-valid term and calls `replaceAll` is refused by
-	 * `refuseIfStands` because nothing re-committed the term.
+	 * It has to be retired when the `(term, useRegex)` pair it describes no
+	 * longer exists, which `readFindState` does: without it, a programmatic
+	 * `find.findTerm` write (the documented `internals` seam) leaves a verdict
+	 * about a term the user has already replaced, and a host that assigns a
+	 * now-valid term and calls `replaceAll` is refused by `refuseIfStands`
+	 * because nothing re-committed the term.
 	 *
-	 * It is NOT enough to recompute `isInvalidRegex(term)` on read: the
-	 * extension-rejection arm below sets the flag for a term that pre-validation
-	 * accepted, and a recompute would erase that genuine failure on the very
-	 * next read.
+	 * It is NOT recomputed from `isInvalidRegex(term, useRegex)`: the
+	 * extension-rejection arm in `commitFindTerm` sets it for a term that
+	 * pre-validation accepted, and a recompute would erase that genuine failure
+	 * on the very next read. The BAR does not read this — see
+	 * {@link patternErrorShown}.
 	 */
-	let findPatternErrorInput: { term: string; useRegex: boolean } | null = null;
+	const patternErrorStands = $derived(patternErrorInput !== null);
 
-	/** The ONE writer of the flag/input pair, so they cannot disagree. */
+	/** Whether the box holds a term the result set does not describe yet.
+	 *
+	 * True from a keystroke until the commit that follows it (the debounce, an
+	 * immediate `applyFindTerm`, or the flush a command performs). The bar reads
+	 * it to blank the counter rather than to disable a control: pressing Replace
+	 * or Enter FLUSHES the pending term first, so those actions are correct
+	 * during the window — only the count is a claim about the wrong term.
+	 */
+	const findPending = $derived(findTerm !== findCommittedTerm);
+
+	/**
+	 * What the bar RENDERS: "the pattern in the box cannot be used, right now".
+	 *
+	 * Two ways to be true, and they are both about the LIVE pair:
+	 *
+	 *  - the box's pattern does not compile ({@link isInvalidRegex}), which is
+	 *    feedback the bar has to give during typing; or
+	 *  - the last commit was refused for exactly this pair — the
+	 *    extension-rejection arm, whose term pre-validation accepted and which a
+	 *    recompute would erase.
+	 *
+	 * It is NOT `patternErrorStands || …`: the committed verdict is up to one
+	 * `FIND_DEBOUNCE_MS` behind the box, and OR-ing it in kept the error on
+	 * screen after the user had already typed the missing paren — a
+	 * `role="alert"` row, the invalid-input chrome and both disabled button
+	 * families, all announcing an error the same keystroke had disproved. The
+	 * record has to describe the CURRENT pair, which is also the comparison
+	 * `readFindState` makes when it retires it.
+	 *
+	 * A `$derived`, not a getter body: `isInvalidRegex` compiles the pattern
+	 * with RE2JS, and the panel reads this five times per render.
+	 */
+	const patternErrorShown = $derived(
+		isInvalidRegex(findTerm, findRegex) || verdictDescribes(patternErrorInput, findTerm, findRegex)
+	);
+
+	/** Whether a pattern-error record describes this `(term, useRegex)` pair.
+	 *
+	 * The ONE answer to "is this verdict current?": `readFindState` retires on it
+	 * and `patternErrorShown` renders on it, so a fix to the comparison lands in
+	 * both. `null` is "no verdict", which is not the same as "a verdict about
+	 * another pair" — both are not-current, which is what the callers ask.
+	 */
+	function verdictDescribes(
+		record: { term: string; useRegex: boolean } | null,
+		term: string,
+		useRegex: boolean
+	): boolean {
+		return record !== null && record.term === term && record.useRegex === useRegex;
+	}
+
+	/** The ONE writer of the record, so the verdict cannot describe no input. */
 	function setPatternError(standing: boolean, term: string, useRegex: boolean): void {
-		findPatternError = standing;
-		findPatternErrorInput = standing ? { term, useRegex } : null;
+		patternErrorInput = standing ? { term, useRegex } : null;
 	}
 
 	function isInvalidRegex(term: string, useRegex: boolean): boolean {
@@ -332,6 +395,10 @@ export function createFindState(opts: {
 			return false;
 		}
 		setPatternError(false, findTerm, useRegex);
+		// The result set now describes THIS term — the fact the bar's counter
+		// reads to decide whether it has anything honest to say. Written here,
+		// on the one path where the extension accepted the term.
+		findCommittedTerm = findTerm;
 		// A committed term is a new RESULT SET, so any "Replaced N matches." from
 		// the previous one is no longer a claim about this document. See
 		// docs/details/editor-find-replace.md.
@@ -372,10 +439,32 @@ export function createFindState(opts: {
 		applyFindTerm();
 	}
 
+	/**
+	 * The replacement draft: the store is the source of truth and the extension
+	 * gets a copy. **Guarded like every sibling dispatch** — the extension's
+	 * command is the one thing here that can be absent (a host on the `internals`
+	 * seam that wired the editor without `FindAndReplace`) or throw, and both
+	 * callers are outside a `try`: the panel's `oninput` (a Svelte event handler)
+	 * and `afterOpened` (a fire-and-forget continuation whose remaining steps —
+	 * `applyFindTerm` and the focus — would be skipped by a throw).
+	 *
+	 * The mirror is written FIRST and unconditionally: it is the source of truth
+	 * (`FindStorage` has no `replaceTerm` to read back) and `afterOpened`
+	 * re-pushes it into the extension, so a draft typed before the editor exists
+	 * is delivered on the next open rather than being reverted by the one-way
+	 * `value` the panel binds. What is guarded is the DISPATCH, which is the only
+	 * half that can throw or be absent.
+	 */
 	function setReplaceTerm(term: string) {
 		if (!latch.guard()) return;
 		findReplaceTerm = term;
-		findCommands()?.setReplaceTerm(term);
+		const cmds = findCommands();
+		if (!cmds || typeof cmds.setReplaceTerm !== 'function') return;
+		try {
+			cmds.setReplaceTerm(term);
+		} catch (error) {
+			reportDegradation('find replace term could not be set.', error);
+		}
 	}
 
 	function toggleFindOption(option: 'case' | 'word' | 'regex') {
@@ -463,7 +552,7 @@ export function createFindState(opts: {
 		requireMatch: boolean,
 		errorPolicy: 'refuseIfStands' | 'refuseIfNew'
 	): ReturnType<typeof findCommands> {
-		const hadPatternError = findPatternError;
+		const hadPatternError = patternErrorStands;
 		flushFindTerm();
 		// AFTER the flush, for the same reason both call sites read the snapshot
 		// there: `editor.commands` freezes the plugin state it is built over, so a
@@ -481,7 +570,7 @@ export function createFindState(opts: {
 		// check plus a property access.
 		readFindState();
 		if (
-			errorPolicy === 'refuseIfStands' ? findPatternError : !hadPatternError && findPatternError
+			errorPolicy === 'refuseIfStands' ? patternErrorStands : !hadPatternError && patternErrorStands
 		) {
 			return null;
 		}
@@ -846,6 +935,7 @@ export function createFindState(opts: {
 		findCaseSensitive = false;
 		findWholeWord = false;
 		findRegex = false;
+		findCommittedTerm = '';
 		setPatternError(false, '', false);
 		clearReplaceOutcome();
 		// …and the one non-field this store owns: the extension-side search. It
@@ -989,6 +1079,10 @@ export function createFindState(opts: {
 		clearSearch();
 		findIndex = -1;
 		findTotal = 0;
+		// The session's verdict on which term the results belong to ends with the
+		// session: the extension's search was just cleared, so on the next open
+		// the box's term is pending until `afterOpened`'s commit runs.
+		findCommittedTerm = '';
 		refocusIfSlotFree({ getEditor, getOccupied: () => getPanel()?.openMenu ?? null });
 	}
 
@@ -1107,6 +1201,15 @@ export function createFindState(opts: {
 		get findTotal() {
 			return findTotal;
 		},
+		/**
+		 * Whether the box holds a term the current result set does not describe yet
+		 * — see `findPending`. A host rendering its own counter needs this for the
+		 * same reason the bar does: `findTotal` is the COMMITTED term's count, and
+		 * showing it during the debounce is a claim about a query nobody ran.
+		 */
+		get findPending() {
+			return findPending;
+		},
 		get findCaseSensitive() {
 			return findCaseSensitive;
 		},
@@ -1116,8 +1219,22 @@ export function createFindState(opts: {
 		get findRegex() {
 			return findRegex;
 		},
+		/** The COMMITTED verdict: the last commit was refused as an invalid
+		 * regular expression. See `patternErrorStands`. */
 		get findPatternError() {
-			return findPatternError;
+			return patternErrorStands;
+		},
+		/**
+		 * The invalid-pattern state the BAR renders — the pattern cannot compile
+		 * as typed, or the last commit was refused for exactly this pair. See
+		 * `patternErrorShown`.
+		 *
+		 * Separate from `findPatternError` because the two describe different
+		 * things: this one answers "should the bar show the hint right now?", and
+		 * a host rendering its own find input wants exactly that answer.
+		 */
+		get findPatternInvalid() {
+			return patternErrorShown;
 		},
 		/**
 		 * The replace-all outcome line, for the bar to render under the counter.

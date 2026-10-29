@@ -49,7 +49,7 @@
 .ed-skel-bar {
 	height: 1rem;
 	border-radius: var(--ed-radius-sm);
-	background: var(--ed-ctl-border, #8c8c8c);
+	background: var(--ed-ctl-border);
 	animation: ed-pulse var(--ed-dur-pulse) cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 .ed-skel-bar--lg {
