@@ -166,6 +166,28 @@
 		announceHover(rows, cols);
 	}
 
+	/**
+	 * The pointer left the GRID — so the region must stop describing the cell it
+	 * last crossed.
+	 *
+	 * Two failures without this, both silent:
+	 *
+	 *  - the region keeps the last sentence while the pointer is elsewhere in the
+	 *    panel or on the page, so a screen-reader user who asks what is under the
+	 *    pointer is told about a cell they left;
+	 *  - leaving and re-entering the SAME cell wrote an equal string, which
+	 *    `announceHover`'s compare drops — so the second entry announced nothing
+	 *    at all, while the region still held a sentence the user had no reason to
+	 *    connect with the cell they had just come back to.
+	 *
+	 * Bound on the container, not per cell, and `mouseleave` does not bubble —
+	 * so this fires exactly when the pointer exits the grid, never on the moves
+	 * BETWEEN cells that `onmouseenter` handles.
+	 */
+	function onGridLeave() {
+		hoverMessage = '';
+	}
+
 	function onCellFocus(e: Event) {
 		const { rows, cols } = cellCoords(e);
 		roving = { rows, cols };
@@ -253,6 +275,7 @@
 		style:--ed-tgrid-size={TABLE_GRID_SIZE}
 		role="group"
 		aria-label="Table size"
+		onmouseleave={onGridLeave}
 		onblurcapture={(e) => {
 			// `roving` is focus-ONLY (the two-cursor rule), so it needs an
 			// `onblur` counterpart or it outlives focus. Without this, arrowing to

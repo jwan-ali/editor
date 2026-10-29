@@ -169,10 +169,14 @@ function pointerAt(
 	x: number,
 	y: number,
 	target: Element,
-	button = 0
+	button = 0,
+	/** Which pointer, for the multi-touch cases. Omitted everywhere else, which
+	 * is `undefined` on both sides of the owner check and therefore matches. */
+	pointerId?: number
 ) {
 	const e = new Event(type, { bubbles: true }) as PointerEvent;
 	Object.assign(e, { clientX: x, clientY: y, button });
+	if (pointerId !== undefined) Object.assign(e, { pointerId });
 	target.dispatchEvent(e);
 }
 
@@ -310,6 +314,43 @@ describe('TableHandles.svelte', () => {
 		// screen-reader user, who never sees the row change place.
 		expect(handleButtons()).toHaveLength(0);
 		expect(m.announce).toHaveBeenCalledExactlyOnceWith('Row moved.');
+		await m.unmount();
+	});
+
+	it('a second pointer cannot steer or commit the drag the first is holding', async () => {
+		// THE MUTATION THIS GUARDS: dropping `pointerId` from the drag record (or
+		// the comparison in `updateDrag`/`onPointerUp`). The transport is
+		// WINDOW-level, so without ownership EVERY pointer moves the drop band and
+		// every `pointerup` commits it — and on a touchscreen a two-finger scroll
+		// is two pointers, so scrolling a table could reorder a row.
+		const m = await mountHandles();
+		pointerMove(60, 30);
+		await Promise.resolve();
+		const row = handleButtons().find((b) => b.classList.contains('tbl-handle--row'))!;
+
+		// Finger 1 arms the drag on row 2.
+		pointerAt('pointerdown', 0, 30, row, 0, 11);
+		// Finger 2 drags up into row 1. It does not own the gesture, so neither the
+		// drop band nor the carried mark may follow it.
+		pointerAt('pointermove', 0, 5, row, 0, 22);
+		await Promise.resolve();
+		expect(document.body.querySelector('.tbl-preview')?.classList.contains('is-drop')).toBe(false);
+		expect(row.classList.contains('is-dragging')).toBe(false);
+
+		// Finger 1 crosses the threshold: a real drag, owned by pointer 11.
+		pointerAt('pointermove', 0, 5, row, 0, 11);
+		await Promise.resolve();
+		expect(document.body.querySelector('.tbl-preview')?.classList.contains('is-drop')).toBe(true);
+
+		// Finger 2 lifts FIRST. Its release must not commit the drop pointer 11 is
+		// still positioning.
+		pointerAt('pointerup', 0, 5, row, 0, 22);
+		await Promise.resolve();
+		expect(moveTableRow).not.toHaveBeenCalled();
+		expect(moveTableColumn).not.toHaveBeenCalled();
+
+		pointerAt('pointerup', 0, 5, row, 0, 11);
+		await vi.waitFor(() => expect(moveTableRow).toHaveBeenCalledWith({ from: 1, to: 0, pos: 3 }));
 		await m.unmount();
 	});
 

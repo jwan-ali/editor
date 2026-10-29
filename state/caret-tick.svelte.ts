@@ -1,10 +1,11 @@
 // The transaction counter the floating surfaces depend on.
 //
 // WHY IT EXISTS. Two `$derived`s in `ContextBubble.svelte` read the EDITOR — not
-// Svelte state: `tableActions` asks `editor.isActive('table')`, and `headerState`
-// asks `caretHeaderPressedState(editor)`, which walks the caret row's cells.
-// Neither is a reactive read, and nothing in Svelte's graph changes when the
-// caret does, so neither recomputes when the caret moves.
+// Svelte state: `tableActions` asks `editor.isActive('table')`, and `rowStates`
+// asks `editor.isActive` for every mark toggle in the row (and walks the
+// selection for merge/split). Neither is a reactive read, and nothing in
+// Svelte's graph changes when the caret does, so neither recomputes when the
+// caret moves.
 //
 // It is a COUNTER rather than a version object or a re-read of the editor
 // because none of these consumers need the value — they need to be INVALIDATED,

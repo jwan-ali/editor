@@ -1110,7 +1110,7 @@ export function createContextMenuState(opts: {
 		/**
 		 * The per-transaction counter, forwarded from the shell's store. Read inside
 		 * a `$derived` to make that derivation re-run when the caret moves — see
-		 * `caret-tick.svelte.ts`. `ContextBubble`'s `tableActions` and `headerState`
+		 * `caret-tick.svelte.ts`. `ContextBubble`'s `tableActions` and `rowStates`
 		 * both need it; an editor-wide consumer reads `shell.caretTick` directly.
 		 */
 		get caretTick() {

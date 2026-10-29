@@ -448,6 +448,31 @@ describe('the hover announcement follows the pointer capability', () => {
 		expect(region()?.textContent).toBe('Insert 4 by 6 table');
 	});
 
+	it('clears the sentence when the pointer leaves, so coming back speaks again', async () => {
+		// THE MUTATION THIS GUARDS: dropping the grid's `onmouseleave`. The region
+		// then keeps describing the last cell crossed while the pointer is
+		// elsewhere — and because `announceHover` compares against the string it
+		// already holds, leaving and re-entering the SAME cell wrote an equal
+		// message and announced nothing, so the second entry was silent about a
+		// cell the user had just come back to.
+		await mountGrid(true);
+		cell(4, 6).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		expect(region()?.textContent).toBe('Insert 4 by 6 table');
+
+		const gridEl = document.body.querySelector<HTMLElement>('.ed-tgrid');
+		expect(gridEl, 'the grid container is what the leave is bound to').not.toBeNull();
+		gridEl!.dispatchEvent(new MouseEvent('mouseleave'));
+		await tick();
+		expect(region()?.textContent, 'nothing is under the pointer any more').toBe('');
+
+		cell(4, 6).dispatchEvent(new MouseEvent('mouseenter'));
+		await tick();
+		expect(region()?.textContent, 'the same cell is announced on re-entry').toBe(
+			'Insert 4 by 6 table'
+		);
+	});
+
 	it('stays silent on a touch-first device, where explore-by-touch already names the cell', async () => {
 		// Touch exploration synthesizes `mouseenter`, so announcing from here as
 		// well would repeat the cell's own `aria-label` under the reader's finger.

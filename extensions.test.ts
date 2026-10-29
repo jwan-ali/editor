@@ -921,30 +921,31 @@ describe('mayHaveCodeBlock', () => {
 		// passing markdown with a long blank-line run would block the main thread
 		// at mount.
 		//
-		// TWO magnitudes, because one sample point cannot see growth — the same
-		// argument `link-url.test.ts`'s budget makes, and §15 of
-		// `editor-audit-lessons.md`. The doubling below IS the curve test: an
-		// absolute ceiling would pass on a regression that is merely slow.
+		// ONE magnitude with a budget that has three orders of magnitude of
+		// margin, which is what makes this deterministic. A ratio over two sizes
+		// was tried and REMOVED: both samples sat above the gate, so the "curve"
+		// compared two no-ops costing ~0.02 ms each — and a ratio of two near-zero
+		// samples measures GC and scheduler noise, which is how it reported 81x
+		// under a loaded worker pool while the gate was present and working.
+		//
+		// Measured on Node 24: the gated path costs ~0.02 ms at this size and the
+		// ungated one 1.87 s (7 ms at 2 000 newlines, 1 872 ms at 32 000), so
+		// deleting the gate overshoots this budget by more than an order of
+		// magnitude even on a machine several times slower than the one that set
+		// it.
 		//
 		// The leading `x` is load-bearing: a pure newline run is caught by the
 		// `trimmed === ''` short-circuit two lines above the regex, so the
 		// "ungated" measurement reads fast and the fence passes whether or not the
 		// gate exists.
 		const blankRun = (n: number) => `x${'\n'.repeat(n)}y`;
-		const time = (n: number) => {
-			const input = blankRun(n);
-			const started = performance.now();
-			mayHaveCodeBlock(input);
-			return performance.now() - started;
-		};
-
-		time(2_000); // warm the JIT so the small sample is not measuring compilation
-		const small = time(8_000);
-		const large = time(32_000);
-		expect(large).toBeLessThan(250);
-		// The CURVE, not the value: quadrupling the input must not cost 16x the
-		// time. A linear function would give ~4x; quadratic gives ~16x.
-		expect(large / Math.max(small, 0.5)).toBeLessThan(8);
+		// Warm the JIT on a sample that is itself gated: without it the measured
+		// call pays the regex engines' compilation.
+		mayHaveCodeBlock(blankRun(2_000));
+		const input = blankRun(32_000);
+		const started = performance.now();
+		mayHaveCodeBlock(input);
+		expect(performance.now() - started).toBeLessThan(100);
 	});
 
 	it('answers YES past the shape-test ceiling, which is the cheap side here', () => {

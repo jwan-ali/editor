@@ -31,7 +31,7 @@
 	import TipWrap from './TipWrap.svelte';
 	import BubbleButton from './BubbleButton.svelte';
 	import BubbleShell from './BubbleShell.svelte';
-	import { createBubbleActionPredicates } from '../bubble-actions';
+	import { createBubbleActionPredicates, isEditorReadingAction } from '../bubble-actions';
 	import { fireAndForget } from '../state/defer';
 
 	let {
@@ -577,13 +577,21 @@
 	 * holds it in `$state.raw`, so a flash invalidates this derived itself.
 	 */
 	const rowStates = $derived.by(() => {
-		// The caret tick is the edge for EDITOR reads, and only a TEXT target has
-		// a selection for one to change: an anchor (link/image) bubble has no
-		// selection at all, so a transaction cannot move any row's answer —
-		// reading the tick there re-probed every row per keystroke for a value
-		// that could not change. `tableActions` gates on `type === 'text'` for
-		// the same reason.
-		if (isText) void bubble.caretTick;
+		// The caret tick is the edge for EDITOR reads — and the gate is the ROWS,
+		// not the target type. A text target's rows read the editor, so the tick
+		// must be read there; but `pressed` answers for ANY id in
+		// `TOGGLE_ACTION_IDS`, and both the registry and that list are host
+		// extension points, so a host registering a toggle in `menus.link.edit`
+		// gets a row whose answer moves with the caret while this bubble is open on
+		// an anchor. Gating on `type === 'text'` (and the reasoning "an anchor has
+		// no selection, so a transaction cannot move any row's answer") left that
+		// row's `aria-pressed` stale for the whole time the bubble was up.
+		//
+		// `tableActions` keeps its `type === 'text'` gate because the table BAND is
+		// addressed by a caret inside a table, which an anchor bubble cannot be.
+		// `isEditorReadingAction` is the one definition of which rows read the
+		// editor (see `bubble-actions.ts`).
+		if (rowActions.some((entry) => isEditorReadingAction(entry.action.id))) void bubble.caretTick;
 		// A plain record rather than a `Map`: the value is BUILT here and only read
 		// by the template, so a reactive map would add a proxy to every lookup for
 		// a collection whose lifetime is one render.

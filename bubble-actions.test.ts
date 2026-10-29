@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import {
 	createBubbleActionPredicates,
+	isEditorReadingAction,
 	MERGE_SPLIT_REASON,
 	UNSAFE_TARGET_REASON
 } from './bubble-actions';
@@ -347,5 +348,55 @@ describe('anchorExtra — the copy-flash identity of an anchor', () => {
 			'https://live.example/'
 		);
 		expect(getAnchor).toHaveBeenCalledTimes(3);
+	});
+});
+
+describe('isEditorReadingAction — which rows need the caret tick', () => {
+	it('covers the three kinds whose answer the caret can move', () => {
+		// A mark toggle asks `editor.isActive`…
+		expect(isEditorReadingAction('bold')).toBe(true);
+		expect(isEditorReadingAction('code')).toBe(true);
+		// …a header toggle reads the table's DOM…
+		expect(isEditorReadingAction('toggleHeaderRow')).toBe(true);
+		expect(isEditorReadingAction('toggleHeaderColumn')).toBe(true);
+		// …and merge/split walks the selection.
+		expect(isEditorReadingAction('mergeOrSplit')).toBe(true);
+	});
+
+	it('answers false for rows whose answer cannot move with the caret', () => {
+		// The reason the tick is worth gating at all: these are the rows a bubble
+		// can show whose state is a property of the ANCHOR, not of the selection.
+		for (const id of ['open', 'copy', 'copyText', 'editLink', 'removeLink', 'edit']) {
+			expect(isEditorReadingAction(id), id).toBe(false);
+		}
+	});
+
+	it('agrees with `pressed` about every id it reports on', () => {
+		// THE MUTATION THIS GUARDS: gating ContextBubble's `caretTick` read on the
+		// TARGET TYPE (`type === 'text'`) instead of on the rows. A host that
+		// registers a toggle in `menus.link.edit` then got a row whose
+		// `aria-pressed` was computed while the editor was in a text block and
+		// never recomputed while the anchor bubble was open — the registry and
+		// `TOGGLE_ACTION_IDS` are both documented extension points, so "no toggle
+		// can appear on an anchor" is not a fact this module can assume.
+		//
+		// Asserted as agreement rather than as a list: whatever `pressed` answers
+		// for is exactly what needs the edge, and a fourth editor-reading id added
+		// there without a line here is what this catches.
+		// A non-null band state, so a header toggle answers a boolean rather than
+		// `undefined` — `undefined` there means "this bubble has no table section",
+		// which is a different fact from "not a toggle".
+		const predicates = makePredicates({ headerState: { row: true, column: false } });
+		for (const id of [
+			'bold',
+			'italic',
+			'strike',
+			'code',
+			'toggleHeaderRow',
+			'toggleHeaderColumn'
+		]) {
+			expect(predicates.pressed(id), id).not.toBeUndefined();
+			expect(isEditorReadingAction(id), id).toBe(true);
+		}
 	});
 });

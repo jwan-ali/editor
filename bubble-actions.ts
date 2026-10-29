@@ -2,10 +2,12 @@
 // whether it is disabled, and the identity a copy flash is keyed on.
 //
 // The boundary is the one `table-handle-actions.svelte.ts` was cut on: **what
-// moves is what has no browser in it.** `rowActions`, `headerState`, `actions`
-// and `tableActions` stay in the component — they are `$derived`s over state the
+// moves is what has no browser in it.** `rowActions`, `actions` and
+// `tableActions` stay in the component — they are `$derived`s over state the
 // component owns, and a `$derived` that reads state it does not own does not
-// belong in another module.
+// belong in another module. The band's header state arrives the other way, as
+// the `getHeaderState` GETTER: `ContextBubble` answers `null` (its table section
+// holds no band action), and `TableHandles` supplies its own derived.
 //
 // Plain `.ts`, not `.svelte.ts`: nothing here uses runes. See `hover.ts`'s header
 // for why that is a valid distinction rather than a naming inconsistency.
@@ -44,6 +46,30 @@ export const UNSAFE_TARGET_REASON = 'Unsafe link — not opened';
  * state-dependent part of the sentence lives.
  */
 export const MERGE_SPLIT_REASON = 'Select several cells to merge, or one merged cell to split.';
+
+/**
+ * Does this action's answer come from the EDITOR rather than from Svelte state?
+ *
+ * The three kinds: a header toggle (`headerAxisFor`, which reads the table's
+ * DOM), a mark toggle (`isToggleAction`, which asks `editor.isActive`), and
+ * `mergeOrSplit` (which walks the selection). Their `aria-pressed` and their
+ * disabled state change when the CARET moves, and nothing in Svelte's graph
+ * changes with it — which is what `caret-tick.svelte.ts` exists to signal.
+ *
+ * A CALLER needs this to know whether to subscribe to that signal at all, and
+ * the subscription must be gated on the ACTION rather than on the target: `pressed`
+ * answers for any id in `TOGGLE_ACTION_IDS`, and both the registry and that list
+ * are host extension points, so a host registering `bold` in `menus.link.edit`
+ * gets an `aria-pressed` that re-derives on a transaction even though the
+ * bubble's target is an anchor. Gating on `type === 'text'` left exactly that
+ * case stale for as long as the bubble was open.
+ *
+ * Lives beside `pressed` so the two definitions of "this row reads the editor"
+ * cannot drift: a fourth editor-reading id has one place to be declared.
+ */
+export function isEditorReadingAction(id: string): boolean {
+	return headerAxisFor(id) !== null || isToggleAction(id) || id === 'mergeOrSplit';
+}
 
 export function createBubbleActionPredicates(opts: {
 	/**

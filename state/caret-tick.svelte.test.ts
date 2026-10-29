@@ -66,9 +66,9 @@ describe('caretTick', () => {
 	});
 
 	it('survives its own consumer reading it twice in one derivation', () => {
-		// Both `tableActions` and `headerState` read it, and `headerState` reads
-		// `tableActions` too — a diamond, not a cycle. Counting bumps keeps that
-		// honest: exactly one bump, one increment.
+		// A consumer reading it more than once per derivation is the real shape —
+		// `rowStates` asks once per row — so a single bump must stay a single
+		// increment no matter how many reads it invalidates.
 		const tick = createCaretTick();
 		tick.bump();
 		expect(tick.tick).toBe(1);
@@ -101,5 +101,21 @@ describe('the per-transaction refresh bumps it', () => {
 		// …and inside the derivation bodies, not at component scope: an eager read
 		// registers no dependency, which is the mistake this shape invites.
 		expect(src).not.toMatch(/^\tvoid bubble\.caretTick;$/m);
+	});
+
+	it('gates the rowStates read on the ROWS, not on the target type', () => {
+		// THE MUTATION THIS GUARDS: `if (isText) void bubble.caretTick;` in
+		// `rowStates`. The reasoning was that an anchor bubble carries no
+		// selection — true of the built-in sections, false of a host's, because
+		// `pressed` answers for any id in `TOGGLE_ACTION_IDS` and both the
+		// registry and that list are extension points. A toggle registered in
+		// `menus.link.edit` then kept the `aria-pressed` it had when the editor
+		// was last in a text block, for as long as the bubble was open.
+		const src = readFileSync(
+			resolve(import.meta.dirname, '../components/ContextBubble.svelte'),
+			'utf8'
+		);
+		expect(src).toMatch(/rowActions\.some\(\(entry\) => isEditorReadingAction\(entry\.action\.id\)\)/);
+		expect(src).not.toMatch(/if \(isText\) void bubble\.caretTick;/);
 	});
 });

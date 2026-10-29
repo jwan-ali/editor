@@ -156,6 +156,17 @@
 		startX: number;
 		startY: number;
 		activated: boolean;
+		/**
+		 * WHICH pointer owns the gesture.
+		 *
+		 * Without it, the window-level transport acts on every pointer: a second
+		 * finger's `pointermove` steered the drop band of a drag the first finger
+		 * was holding, and a second finger's `pointerup` COMMITTED it — so a
+		 * two-finger scroll on a touchscreen could reorder a row. Touch is the
+		 * input this exists for, and it is the one where a stray pointer is
+		 * routine rather than a bug report.
+		 */
+		pointerId: number;
 	} | null = null;
 	/** The band under the pointer while dragging — the destination `moveBandTo`
 	 * gets on release. `null` from `dropTargetIndex` means "no cell under the
@@ -589,13 +600,20 @@
 		// Primary button only: a middle/right press on the handle is not a drag,
 		// and the press that dismisses an open bubble is handled elsewhere.
 		if (e.button !== 0) return;
+		// ONE pointer owns the gesture. A press from a DIFFERENT pointer while one
+		// is armed is a second finger, and re-arming on it would re-point the drag
+		// at that finger's handle while the first still paints the carried state.
+		// The SAME pointer re-arming is allowed: it is how a press whose release
+		// was lost recovers, rather than wedging the surface.
+		if (drag && drag.pointerId !== e.pointerId) return;
 		suppressClickKey = null;
 		drag = {
 			side: handle.side,
 			index: handle.index,
 			startX: e.clientX,
 			startY: e.clientY,
-			activated: false
+			activated: false,
+			pointerId: e.pointerId
 		};
 	}
 
@@ -617,6 +635,9 @@
 	function updateDrag(e: PointerEvent) {
 		const state = drag;
 		if (!state) return;
+		// Not this gesture's pointer (see `drag.pointerId`): another finger's move
+		// must not steer the band this one is holding.
+		if (e.pointerId !== state.pointerId) return;
 		const tableEl = handlesTableEl;
 		if (!tableEl) {
 			endDrag();
@@ -641,10 +662,15 @@
 	}
 
 	/** Release: a live drag COMMITS its target, an unarmed press leaves the click
-	 * to `onHandleClick`. */
-	function onPointerUp() {
+	 * to `onHandleClick`.
+	 *
+	 * Only the pointer that ARMED the drag can release it — a second finger's
+	 * `pointerup` used to commit a drop the first finger was still positioning.
+	 */
+	function onPointerUp(e: PointerEvent) {
 		const state = drag;
 		if (!state) return;
+		if (e.pointerId !== state.pointerId) return;
 		const tableEl = handlesTableEl;
 		const target = dragTarget;
 		const dropped = state.activated;
@@ -689,7 +715,9 @@
 		announce?.(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
 	}
 
-	function onPointerCancel() {
+	function onPointerCancel(e: PointerEvent) {
+		// Another pointer's cancellation says nothing about this gesture.
+		if (drag && e.pointerId !== drag.pointerId) return;
 		// No commit: the browser took the pointer (a scroll gesture, a lost
 		// capture). The next move rebuilds the band from real geometry.
 		endDrag();
