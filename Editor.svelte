@@ -63,6 +63,7 @@
 		onContentError,
 		uploadImage,
 		uploadUrl,
+		labels,
 		menus = editorMenus,
 		headerHeight,
 		contentMaxHeight
@@ -87,6 +88,7 @@
 			onContentError,
 			uploadImage,
 			uploadUrl,
+			labels,
 			menus,
 			headerHeight,
 			contentMaxHeight
@@ -141,7 +143,13 @@
 	// Retry seam: the template's Retry button re-runs the mount without a full
 	// page reload, which would lose unsaved host form state. Assigned inside
 	// onMount where `cancelled` lives; a no-op before mount.
-	let retryMount: () => void = () => {};
+	//
+	// `$state`, like `instance` and the two element bindings above: the template
+	// reads it through a click handler, so today it would work as a plain `let`
+	// — but only because the Retry row cannot render before the assignment has
+	// happened. That ordering is a property of the current template, not of the
+	// contract, and a future "still loading" row would silently get a no-op.
+	let retryMount = $state<() => void>(() => {});
 	// The instance binding is state because `ready` below is `$derived` from it
 	// and the template reads both; it is `$state.raw` so a deep proxy cannot
 	// recurse into ProseMirror's circular document/view graph.
@@ -629,6 +637,7 @@
 			{pickImage}
 			imageUploading={uploadState.imageUploading}
 			{ready}
+			label={labels?.toolbar}
 			bind:element={toolbarEl}
 		/>
 
@@ -661,6 +670,7 @@
 			editor={instance?.editor ?? null}
 			runAction={runContextAction}
 			{menus}
+			{labels}
 			{getContainerEl}
 			announce={bubble.announce}
 		/>
@@ -679,6 +689,7 @@
 		{bubble}
 		{palettes}
 		{withEditor}
+		{labels}
 		readonly={mountReadonly}
 	/>
 

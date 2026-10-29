@@ -104,6 +104,15 @@
 	class="ed-form {className}"
 	onsubmit={(e) => {
 		e.preventDefault();
+		// …and the event must not LEAVE this element. The form lives inside the
+		// host's own `<form>` (WebLARS wraps the editor in one), so a nested
+		// form's submit bubbles into the host's handler: `use:enhance`'s fires
+		// with an inner submitter and `new FormData(hostForm, submitter)` throws,
+		// and a hand-written handler would run the host's save on a dialog
+		// press. The module's own boundary, stated once here and once in
+		// `TableGrid.svelte`; see docs/details/editor-shell.md §"The form
+		// boundary".
+		e.stopPropagation();
 		onsubmit();
 	}}
 >

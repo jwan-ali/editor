@@ -392,6 +392,27 @@ export function createLinkFormState(opts: {
 	}
 
 	/**
+	 * The href a LINK SURFACE should SHOW: the mirror, then the target's own copy,
+	 * then the empty string.
+	 *
+	 * A verb here rather than `bubble.linkHref || menu.href` at the rendering
+	 * component, because the precedence is part of the MIRROR's contract and the
+	 * store is where that contract lives. The two sources are the documented
+	 * pair (`syncHrefFromAnchor` writes the anchor side, `adoptLinkMirror` the
+	 * mark side); the second argument is the one the CALLER holds — the current
+	 * target's own `href`, which covers the frame between a target being
+	 * installed and the funnel seeding the mirror for it.
+	 *
+	 * The tail is `''`, not the second argument verbatim: a surface needs one
+	 * string for the preview card, the "open this link" gate and the bound
+	 * input, and `undefined` in one of those is the shape that renders
+	 * `href="undefined"`.
+	 */
+	function resolveDisplayHref(menuHref: string | undefined): string {
+		return linkHref || menuHref || '';
+	}
+
+	/**
 	 * The HREF-ONLY mirror write: the field cleared for a target that carries no
 	 * link, and the URL re-seeded on the `editLink` path — both of them leaving the
 	 * "has a link" answer alone.
@@ -555,6 +576,7 @@ export function createLinkFormState(opts: {
 		markHref,
 		syncHrefFromAnchor,
 		setMirrorHref,
+		resolveDisplayHref,
 		openLinkForm,
 		closeSubordinateForms,
 		panelHooks,

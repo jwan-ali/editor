@@ -28,7 +28,16 @@
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 
-	let { panel, grid }: { panel: PanelState; grid: TableGridState } = $props();
+	let {
+		panel,
+		grid,
+		label = 'Insert table'
+	}: {
+		panel: PanelState;
+		grid: TableGridState;
+		/** The dialog's accessible name (`HostProps.labels.table`). */
+		label?: string;
+	} = $props();
 
 	// TWO cursors, and neither is the live-region announcement: the cell's own
 	// `aria-label` carries that — see the module block. `roving` is focus-only,
@@ -264,7 +273,7 @@
 <PanelShell
 	{panel}
 	role="dialog"
-	label="Insert table"
+	{label}
 	extraClass="ed-panel--table"
 	onkeydown={grid.tableGridKeys}
 	focusSelector={FOCUS_SELECTOR}
@@ -337,12 +346,18 @@
 	</div>
 	<!-- A FORM, so Enter in either field submits on its own. The wrapper's
 	     `onkeydown` defers to fields (`tableGridKeys`), which is what keeps an
-	     arrow inside a number input moving the caret instead of the grid cursor. -->
+	     arrow inside a number input moving the caret instead of the grid cursor.
+
+	     `stopPropagation` for the same reason `FormShell` states: the editor is
+	     rendered inside the host's own `<form>`, so a nested form's submit
+	     bubbles into the host's handler. See docs/details/editor-shell.md §"The
+	     form boundary". -->
 	<form
 		class="ed-tsize"
 		aria-label="Insert a table by size"
 		onsubmit={(e) => {
 			e.preventDefault();
+			e.stopPropagation();
 			insertTyped();
 		}}
 	>

@@ -7,6 +7,7 @@
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import type { PaletteConfig, PaletteId } from '../state/shell.svelte';
 	import type { WithEditor } from '../actions';
+	import type { EditorLabels } from '../types';
 	import { isPaletteMenu } from '../state/panel.svelte';
 	import MenuPanel from './MenuPanel.svelte';
 	import PalettePanel from './PalettePanel.svelte';
@@ -46,6 +47,7 @@
 		bubble,
 		palettes,
 		withEditor,
+		labels,
 		readonly
 	}: {
 		panel: PanelState;
@@ -55,6 +57,10 @@
 		bubble: ContextMenuState;
 		palettes: Record<PaletteId, PaletteConfig>;
 		withEditor: WithEditor;
+		/** Accessible-name overrides, threaded from `HostProps.labels`. Each
+		 * panel defaults the field it owns, so a host that passes none renders
+		 * exactly the strings this module always shipped. */
+		labels?: EditorLabels;
 		readonly: boolean;
 	} = $props();
 
@@ -135,9 +141,10 @@
 		find: panelEntry(FindPanel, () => ({
 			find,
 			readonly,
+			label: labels?.find,
 			closeFindBar: find.close
 		})),
-		table: panelEntry(TableGrid, () => ({ grid: tableGrid }))
+		table: panelEntry(TableGrid, () => ({ grid: tableGrid, label: labels?.table }))
 		// `unknown` as the value type, deliberately: Svelte's `Component<P>` is
 		// CONTRAVARIANT in `P`, so a constraint naming `Component<PanelProps>` would
 		// reject every entry (each takes MORE than `panel` + `withEditor`) and put the
@@ -219,7 +226,12 @@
 	     rendering the SAME shared LinkForm (state lives in the bubble). Shared
 	     chrome via PanelShell (same as MenuPanel/PalettePanel), and the bind list
 	     lives in `BubbleLinkForm`, shared with the bubble's own Edit form. -->
-	<PanelShell {panel} role="dialog" label="Add or edit link" extraClass="ed-panel--link">
+	<PanelShell
+		{panel}
+		role="dialog"
+		label={labels?.link ?? 'Add or edit link'}
+		extraClass="ed-panel--link"
+	>
 		<!-- `onclose` is explicit rather than defaulted from `panel.closeMenu()`
 		     inside `LinkForm`: the panel's close is a fact about THIS caller, not a
 		     fallback the form should know about, and stating it here is what lets

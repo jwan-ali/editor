@@ -21,7 +21,7 @@
 
 export { default } from './Editor.svelte';
 export { default as Editor } from './Editor.svelte';
-export type { EditorFns, HostProps } from './types';
+export type { EditorFns, HostProps, EditorLabels } from './types';
 
 // Client utilities (directly tied to a mounted editor). Light path:
 // `link-url` itself stays light — its protocol lists live in `./constants` and

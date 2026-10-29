@@ -4,7 +4,7 @@
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
-import type { ContextMenuAction, EditorMenusConfig } from '../editor-menus';
+import type { ContextMenuAction, EditorMenusConfig, MenuTargetType } from '../editor-menus';
 import {
 	actionAllowedInReadonly,
 	editorMenus,
@@ -113,8 +113,9 @@ function sameContextMenu(current: ContextMenuTarget | null, next: ContextMenuTar
 export type ContextMenuTarget = {
 	/** The bubble only ever targets link/image (hover + readonly click) or
 	 * text (selection). There is no `'table'` target: the table UI is the
-	 * Notion-style row/column handles (TableHandles.svelte), so the widened
-	 * `MenuTargetType` survives only in the action registry's ctx shape. */
+	 * Notion-style row/column handles (TableHandles.svelte), so this stays a
+	 * strict subset of `MenuTargetType`, which types the action registry's ctx
+	 * shape and `runMenuAction`'s dispatched `actionType`. */
 	type: 'text' | 'link' | 'image';
 	x: number;
 	y: number;
@@ -1014,7 +1015,10 @@ export function createContextMenuState(opts: {
 	 */
 	function runMenuAction(
 		action: ContextMenuAction,
-		actionType?: 'text' | 'link' | 'image' | 'table'
+		/** `MenuTargetType`, not a copy of it: this is the value handed to
+		 * `runContextAction`, so the two vocabularies must be the SAME type or a
+		 * new target type reaches one and is refused by the other. */
+		actionType?: MenuTargetType
 	): boolean | Promise<boolean> {
 		const menu = contextMenu;
 		const editor = liveEditor(opts.getEditor());
@@ -1385,6 +1389,10 @@ export function createContextMenuState(opts: {
 		 * `accumulate` vs `replace` seeding rule and the focus target.
 		 */
 		openLinkForm: link.openLinkForm,
+		/** The href a link surface should show, from the mirror and the target's
+		 * own copy — ONE precedence rule, in the store that owns the mirror. See
+		 * `state/link-form.svelte.ts#resolveDisplayHref`. */
+		resolveDisplayHref: link.resolveDisplayHref,
 		panelHooks: link.panelHooks
 	};
 }

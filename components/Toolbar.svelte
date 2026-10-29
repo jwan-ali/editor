@@ -54,6 +54,7 @@
 		pickImage,
 		imageUploading,
 		ready,
+		label = 'Editor toolbar',
 		element = $bindable<HTMLDivElement | null>(null)
 	}: {
 		panel: PanelState;
@@ -64,6 +65,11 @@
 		/** False while the tiptap chunk loads: the bar renders but is inert,
 		 * so pre-mount presses cannot hit the silent no-op in `withEditor`. */
 		ready: boolean;
+		/** The toolbar's accessible name (`HostProps.labels.toolbar`). A prop
+		 * rather than a constant because two editors on one page are otherwise
+		 * two identically-named toolbars, and because a localised host cannot
+		 * reach a literal here. */
+		label?: string;
 		element?: HTMLDivElement | null;
 	} = $props();
 
@@ -131,10 +137,17 @@
 	const deleteAction = cmd((c) => c.deleteSelection());
 	const clearMarksAction = cmd((c) => c.unsetAllMarks().clearNodes());
 
-	// One label feeds all three of the Image button's attributes (tip,
-	// TipWrap `label`, `aria-label`). The string is announced, so a host
-	// re-skin that touched one copy would desync the other two.
-	const imageLabel = $derived(imageUploading ? UPLOADING_IMAGE_MESSAGE : 'Image');
+	// The Image button's NAME is `'Image'` and stays that way while it uploads.
+	//
+	// It used to swap to `UPLOADING_IMAGE_MESSAGE` (`'Uploading image…'`), which
+	// made a transient STATE the control's identity: the name changed twice per
+	// upload, voice control's "click Image" stopped matching, and the state was
+	// already carried twice over (`aria-busy` on the disabled proxy, and the
+	// tip). The rule the rest of the module states for a disabled or busy
+	// control — "the reason rides in the TIP, never in the name" — applies to a
+	// status sentence for the same reason; the slash palette's sibling constant
+	// already keeps the noun (`'Image (uploading…)'`).
+	const imageTip = $derived(imageUploading ? UPLOADING_IMAGE_MESSAGE : undefined);
 
 	// Shortcut text, formatted ONCE per platform state rather than per render.
 	// The toolbar re-renders on every caret tick, and a per-render `kbShortcut`
@@ -281,6 +294,10 @@
 	shortcut,
 	toggle,
 	busy,
+	/** The tip when it says more than the name — the Image button's upload
+	 * state. Omitted (not passed as `undefined`) everywhere else, so the tip
+	 * still defaults to the label in `IconToggle`. */
+	tip,
 	iconContent
 }: {
 	Icon?: Component;
@@ -290,6 +307,7 @@
 	action: () => void;
 	shortcut?: ShortcutId;
 	toggle?: boolean;
+	tip?: string;
 	/**
 	 * `aria-busy` on the disabled proxy, for a control that is disabled because
 	 * work is IN PROGRESS rather than because it is unavailable. The Image button
@@ -323,6 +341,7 @@
 	<IconToggle
 		class="ed-tbb"
 		{label}
+		{tip}
 		kbd={shortcutLabel(shortcut)}
 		pressed={toggle ? active : undefined}
 		{disabled}
@@ -420,7 +439,7 @@
 	bind:this={element}
 	class="ed-tb"
 	role="toolbar"
-	aria-label="Editor toolbar"
+	aria-label={label}
 	aria-orientation="horizontal"
 	aria-disabled={ready ? undefined : 'true'}
 	tabindex="-1"
@@ -588,10 +607,10 @@
 	<!-- Shared wrapper (see TipWrap) so the uploading state stays
 	     keyboard-reachable with its tip while the inner button is disabled. The
 	     button itself is the shared `toolButton`, like every other control here:
-	     the only thing that makes this one different is the glyph, and that is
-	     what the `iconContent` parameter is for. `imageLabel` above is the single
-	     source for the tip, the TipWrap label and the announced name, so the
-	     "Uploading image…" string cannot reach one attribute and miss another. -->
+	     the only things that make this one different are the glyph
+	     (`iconContent`) and the busy TIP. The NAME stays "Image" — `imageTip`
+	     above states why — so the tip and the name are two parameters here
+	     rather than one string reused for both. -->
 	{#snippet imageIcon()}
 		{#if imageUploading}
 			<LoaderCircle class="ed-ic ed-spin" aria-hidden="true" />
@@ -601,7 +620,8 @@
 	{/snippet}
 	{@render toolButton({
 		Icon: undefined,
-		label: imageLabel,
+		label: 'Image',
+		tip: imageTip,
 		disabled: imageUploading,
 		action: pickImage,
 		toggle: false,

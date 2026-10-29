@@ -47,6 +47,7 @@ vi.mock('@tiptap/core', async (importOriginal) => {
 
 const { wireEditorInstance } = await import('./mount-editor');
 import { resetWarnOnceLedger } from './editor-menus';
+import { installDegradationSink } from './state/defer';
 const activeInstances: { teardown: () => void }[] = [];
 async function trackedWireEditorInstance(
 	deps: Parameters<typeof wireEditorInstance>[0]
@@ -1435,14 +1436,32 @@ describe('wireEditorInstance', () => {
 		expect(editorStub.opts).toEqual({});
 	});
 
-	it('destroys the editor when onReady throws', async () => {
-		const deps = makeDeps({
-			onReady: () => {
-				throw new Error('host failed');
-			}
-		});
-		await expect(trackedWireEditorInstance(deps)).rejects.toThrow('host failed');
-		expect(editorStub.destroy).toHaveBeenCalledTimes(1);
+	it('contains a throw from onReady: the mount resolves and the fault is reported', async () => {
+		// A host callback is the one thing this module calls out of its own
+		// control, and a throwing `onReady` is a host coding error — not a failed
+		// mount. Tearing the instance down made `Editor.svelte`'s `.catch`
+		// announce "failed to load the editor bundle" and offer a Retry over a
+		// working editor, so this case asserts the opposite: the handoff is
+		// reported through the module's one logging policy and the editor stays.
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const seen: [string, unknown][] = [];
+		const release = installDegradationSink((label, error) => seen.push([label, error]));
+		try {
+			const deps = makeDeps({
+				onReady: () => {
+					throw new Error('host failed');
+				}
+			});
+			const inst = await trackedWireEditorInstance(deps);
+			expect(inst, 'the editor is wired').not.toBeNull();
+			expect(editorStub.destroy, 'the editor is not torn down').not.toHaveBeenCalled();
+			expect(seen).toHaveLength(1);
+			expect(seen[0][0]).toContain('onReady');
+			expect((seen[0][1] as Error).message).toBe('host failed');
+		} finally {
+			release();
+			consoleError.mockRestore();
+		}
 	});
 	it('teardown unbinds keydown, clears the slash handler and destroys the editor', async () => {
 		const deps = makeDeps();

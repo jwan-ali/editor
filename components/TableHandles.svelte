@@ -11,6 +11,7 @@
 		setAriaControls
 	} from '../menu-dom';
 	import { ACTION_FAILED_MESSAGE, bandDropTargetMessage, bandMovedMessage } from '../constants';
+	import type { EditorLabels } from '../types';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { settleActionResult } from '../actions';
@@ -48,6 +49,7 @@
 		editor = null,
 		runAction,
 		menus = editorMenus,
+		labels,
 		getContainerEl,
 		announce
 	}: {
@@ -68,6 +70,9 @@
 		runAction: (id: string) => void | boolean | Promise<boolean>;
 		/** Menu config — the bubble lists the band's actions from menus.table.edit. */
 		menus?: EditorMenusConfig;
+		/** Accessible-name overrides (`HostProps.labels`): the band's `role="group"`
+		 * name and its action bubble's label. */
+		labels?: EditorLabels;
 		/** The editor's scroll container. When supplied, pointer moves outside it
 		 * skip the caret/geometry work entirely (the handles only matter over the
 		 * document); omitted — as in tests — no gating happens. */
@@ -1517,7 +1522,7 @@
 	     change the roving contract (`role="none"` would DELETE the context this
 	     exists to add). The bubble stays OUTSIDE the group: it is its own named
 	     surface with its own keyboard contract. -->
-	<div role="group" aria-label="Table controls">
+	<div role="group" aria-label={labels?.tableControls ?? 'Table controls'}>
 		{#each handles as handle (handleKey(handle))}
 			<!-- **No `data-tip` here, deliberately.** The handle is a positional
 			     affordance sitting under the pointer at the band's own edge, and its
@@ -1582,7 +1587,7 @@
 			extraClass="tbl-bubble"
 			id={ids.uid ?? undefined}
 			tabindex={-1}
-			label="Table actions"
+			label={labels?.tableActions ?? 'Table actions'}
 			below={placedBelow}
 			left={bubbleLeft}
 			top={placedBelow

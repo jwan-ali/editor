@@ -1326,7 +1326,14 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 			// Best-effort teardown of an instance the host already tore down.
 		}
 	};
-	try {
+	// `callHostCallback`, like every other host callback in this file: a throw
+	// from the handoff is a DEGRADATION, not a failed mount. This one used to
+	// tear the editor down and rethrow, so `Editor.svelte`'s `.catch` reported
+	// "failed to load the editor bundle" and rendered the Retry row over an
+	// editor that had mounted fine — the host's own handler was the only broken
+	// part, and the reported cause pointed at the wrong one. See
+	// `types.ts#onReady` and docs/details/editor-shell.md §The one logging policy.
+	callHostCallback('onReady handler', () =>
 		deps.onReady?.({
 			getJSON: () => {
 				const cur = current;
@@ -1341,11 +1348,8 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 				const cur = current;
 				if (alive() && cur) safeSetContent(cur, json, currentContentErrorHandler(deps));
 			}
-		});
-	} catch (error) {
-		teardown();
-		throw error;
-	}
+		})
+	);
 
 	return { editor, teardown };
 }

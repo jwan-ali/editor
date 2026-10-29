@@ -22,6 +22,37 @@ export type EditorFns = {
 	setJSON: (json: string) => void;
 };
 
+/**
+ * The module's own accessible NAMES, as host overrides.
+ *
+ * These are the strings a screen-reader user navigates the editor's surfaces
+ * by — the toolbar's, the two command panels', the link dialog's and the table
+ * band's — so they are the ones a host localising the editor must be able to
+ * change, and the ones that must differ when a page carries two editors. Every
+ * field is optional and falls back to today's English.
+ *
+ * It is deliberately NOT every user-facing string in the module: field labels,
+ * status sentences and error copy still live at their sites. Those need a
+ * message-catalogue seam rather than a prop (a half-translated editor with an
+ * English error paragraph is worse than none), and this type is the first
+ * slice — the surface names — so that two editors on one page can already be
+ * told apart. See docs/details/editor-accessibility.md §"Two editors on one page".
+ */
+export type EditorLabels = {
+	/** The formatting toolbar's `aria-label`. */
+	toolbar?: string;
+	/** The find/replace dialog's `aria-label`. */
+	find?: string;
+	/** The table-size panel's `aria-label`. */
+	table?: string;
+	/** The toolbar link form's dialog label. */
+	link?: string;
+	/** The table band's `role="group"` label. */
+	tableControls?: string;
+	/** The table band's action bubble label. */
+	tableActions?: string;
+};
+
 /** Props of `Editor.svelte`. Kept structurally in sync with its `$props()` destructure. */
 export type HostProps = {
 	/**
@@ -56,6 +87,18 @@ export type HostProps = {
 	 * post-mount change.
 	 */
 	ariaLabelledby?: string;
+	/**
+	 * The editor is wired: hands over the read/write surface for its document.
+	 *
+	 * **A throw from this handler is CONTAINED**, like every other host callback
+	 * in the module (`onUpdate`, `onContentError`, the upload handlers): it is
+	 * reported through the module's one logging policy (`onError` in
+	 * production, plus the DEV console) and the editor stays mounted. That is
+	 * the difference between a host's own coding error and a failed mount — this
+	 * callback used to tear the instance down and let the caller report it as
+	 * "the editor failed to load", which pointed at the wrong cause and offered
+	 * a Retry that could not help.
+	 */
 	onReady?: (fns: EditorFns) => void;
 	/** Fires on every doc-change transaction (not selection-only — wired to
 	 * tiptap's `onUpdate`): the markdown serialization itself runs per call
@@ -144,6 +187,13 @@ export type HostProps = {
 	 * When both are absent the editor warns (`UPLOAD_NOT_CONFIGURED_MESSAGE`)
 	 * instead of POSTing — there is no portable default. */
 	uploadUrl?: string;
+	/**
+	 * Accessible-name overrides for the module's own surfaces. Read live, like
+	 * every other optional prop here, and every field defaults to today's
+	 * English — a host that passes none renders byte-identical markup.
+	 * See `EditorLabels`.
+	 */
+	labels?: EditorLabels;
 	/** Context-menu config, read live (defaults to global `editorMenus` for
 	 * backwards compat). Swapping the object post-mount takes effect without
 	 * remounting.

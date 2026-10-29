@@ -16,7 +16,8 @@
 		resolveMenuActionsMemo,
 		SELECTION_TABLE_ACTION_IDS,
 		type ContextMenuAction,
-		type EditorMenusConfig
+		type EditorMenusConfig,
+		type MenuTargetType
 	} from '../editor-menus';
 	import { bubbleFocusLatchPair, BUBBLE_CARD_ROVE_SELECTOR } from '../roving';
 	import { makeEditorSeam } from '../panel-focus';
@@ -312,7 +313,14 @@
 	// form surface" cannot mean one thing for the render gate and another for the
 	// shell's `role`.
 	const isFormSurface = $derived(surface.kind !== 'actions');
-	const liveHref = $derived(bubble.linkHref || bubble.contextMenu?.href || '');
+	// The display href, through the store's own verb rather than as a `||` chain
+	// here: the precedence is the MIRROR's contract (anchor side, mark side),
+	// and a second spelling of it in a component is how the form's field and the
+	// card's URL come to disagree about the same link. `bubble.contextMenu` is
+	// read as the argument, so the derivation still tracks the target.
+	const liveHref = $derived(bubble.resolveDisplayHref(bubble.contextMenu?.href));
+	// The IMAGE half is not part of that mirror: an image target carries `src`
+	// and no link at all, so this is the one place the two shapes meet.
 	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
 	/**
 	 * Which palette panel a `ContextMenuAction.palette` opens FROM THE BUBBLE,
@@ -706,7 +714,11 @@
 	// a silent failure (no flash, but a spoken "Copied").
 	async function runBubbleAction(
 		action: ContextMenuAction,
-		actionType?: 'text' | 'link' | 'image' | 'table'
+		/** `MenuTargetType`, the registry's own vocabulary, rather than a
+		 * hand-written copy of it: this value goes to `runMenuAction` and on to
+		 * `runContextAction`, so a re-spelled union is a second definition of
+		 * "which targets exist" that can drift from the registry's. */
+		actionType?: MenuTargetType
 	) {
 		// The SAME predicate the row's and the card's `disabled` use, so the guard
 		// and the attribute cannot drift. The id set
@@ -778,10 +790,7 @@
 	 * `fireAndForget` makes the pairing unrepresentable rather than conventional,
 	 * and it is the module's rule for every other such site.
 	 */
-	function onBubbleAction(
-		action: ContextMenuAction,
-		actionType?: 'text' | 'link' | 'image' | 'table'
-	): void {
+	function onBubbleAction(action: ContextMenuAction, actionType?: MenuTargetType): void {
 		fireAndForget(runBubbleAction(action, actionType));
 	}
 </script>
@@ -904,7 +913,7 @@
 {#snippet bubbleButton(
 	action: Pick<ContextMenuAction, 'id' | 'label' | 'danger' | 'icon'>,
 	state: RowState | undefined,
-	actionType?: 'text' | 'link' | 'image' | 'table'
+	actionType?: MenuTargetType
 )}
 	<!-- Shared wrapper (see `TipWrap`) so disabled actions stay keyboard-reachable.
 	     `pressed` is mirrored so a disabled toggle's state survives the inner

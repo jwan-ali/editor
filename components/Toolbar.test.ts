@@ -217,3 +217,53 @@ describe('Toolbar shortcut pairing', () => {
 		unmount(instance);
 	});
 });
+
+describe('the bar’s name and the Image button’s name', () => {
+	// Two names that must not be constants or status sentences:
+	//
+	//  - the TOOLBAR's name is `HostProps.labels.toolbar`, because two editors on
+	//    one page are otherwise two identically-named toolbars (and a localised
+	//    host has no way to reach a literal);
+	//  - the IMAGE button's name stays "Image" while it uploads. It used to
+	//    become "Uploading image…", which made a transient state the control's
+	//    identity in the one place the module says state goes in the tip.
+	//
+	// Both are asserted on the mounted bar: the first is a prop reaching an
+	// attribute, and the second is a pair of attributes that a re-spelling of
+	// the label expression would break while the markup stayed plausible.
+	it('takes its accessible name from the label prop, defaulting to the shipped string', () => {
+		const fallback = mountToolbar(makeDeps());
+		expect(document.querySelector('.ed-tb')!.getAttribute('aria-label')).toBe('Editor toolbar');
+		unmount(fallback);
+		document.body.replaceChildren();
+
+		const named = mountToolbar({ ...makeDeps(), label: 'Knowledge base toolbar' });
+		expect(document.querySelector('.ed-tb')!.getAttribute('aria-label')).toBe(
+			'Knowledge base toolbar'
+		);
+		unmount(named);
+	});
+
+	it('keeps the Image button named "Image" while uploading, and puts the state in the tip', () => {
+		const instance = mountToolbar({ ...makeDeps(), imageUploading: true });
+		const row = [...document.querySelectorAll<HTMLElement>('.ed-tb [data-tip]')].find(
+			(node) => node.dataset.tip === 'Uploading image…'
+		)!;
+		expect(row, 'the uploading tip is present').toBeTruthy();
+		// The proxy IS the control in the disabled state: it carries the name, the
+		// busy state and the tip, and the inner button leaves the tab order.
+		expect(row.getAttribute('aria-label')).toBe('Image');
+		expect(row.getAttribute('aria-busy')).toBe('true');
+		expect(row.querySelector('button')!.getAttribute('aria-label')).toBe('Image');
+		unmount(instance);
+
+		// Non-vacuity: the same button is named — and tipped — "Image" when idle.
+		document.body.replaceChildren();
+		mountToolbar(makeDeps());
+		const idle = [...document.querySelectorAll<HTMLElement>('.ed-tb [data-tip]')].find((node) =>
+			node.querySelector('button[aria-label="Image"]')
+		)!;
+		expect(idle.dataset.tip).toBe('Image');
+		expect(idle.hasAttribute('aria-busy')).toBe(false);
+	});
+});

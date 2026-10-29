@@ -26,12 +26,15 @@
 		panel,
 		find,
 		readonly,
-		closeFindBar
+		closeFindBar,
+		label = 'Find and replace'
 	}: {
 		panel: PanelState;
 		find: FindState;
 		readonly: boolean;
 		closeFindBar: () => void;
+		/** The dialog's accessible name (`HostProps.labels.find`). */
+		label?: string;
 	} = $props();
 	// Hydration-safety rationale lives with the helper. The factory is created
 	// at component scope, NOT inside the `$derived`: it is not pure (it
@@ -230,7 +233,7 @@
 	<IconToggle class={GHOST_BTN} {label} icon={Icon} onclick={action} disabled={stepDisabled} />
 {/snippet}
 
-<PanelShell {panel} role="dialog" label="Find and replace" extraClass="ed-panel--find">
+<PanelShell {panel} role="dialog" {label} extraClass="ed-panel--find">
 	<div class="ed-row ed-gap">
 		<span class="ed-lead" aria-hidden="true"><Search class="ed-ic ed-dim"></Search></span>
 		<div class="ed-findbox ed-grow">
