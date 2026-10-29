@@ -248,6 +248,8 @@ export const MODULE_WALKER_USERS = {
 	'placement.test.ts': { includeServer: false },
 	'roving.test.ts': { includeServer: true },
 	'state/defer.test.ts': { includeServer: true },
+	// The `nextFormUid` call-site fence: it reads source, not behaviour.
+	'state/form-ids.test.ts': { includeServer: false },
 	// The `PANEL_ROVE_SELECTOR` composition fence: it reads a module-private
 	// constant's SOURCE, because what is being fenced is the shape of the
 	// declaration (composed from `ROVE_BUTTON_SELECTOR`, not re-spelled), which

@@ -1,5 +1,5 @@
 // Editor shell state — the store graph Editor.svelte keeps out of itself
-// (panel + toolbar + find + bubble + tooltip + table grid), their cross-wiring
+// (panel, toolbar, find, bubble, caret tick, tooltip and table grid), their cross-wiring
 // via panel hooks, and the palette config map. The component keeps only
 // props, DOM bindings, the mount lifecycle and the template; everything here
 // is runes state with injected getters, so it is testable without a mounted
@@ -13,10 +13,10 @@
 //
 // Hook registrations are shell-lifetime: the panel is created inside the
 // shell and dies with it, and `panel.destroy()` drains the registrations. The
-// shell owns the panel/toolbar/bubble/find/tooltip deferreds and fans teardown
-// out. Upload state is owned by the component (Editor.svelte creates it with
-// the live `doUpload` closure) and destroyed there — not here — so swapping
-// `uploadUrl` never recreates shell state.
+// shell owns every store it creates and fans teardown out from one place. Upload
+// state is owned by the component (Editor.svelte creates it with the live
+// `doUpload` closure) and destroyed there — not here — so swapping `uploadUrl`
+// never recreates shell state.
 
 import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';

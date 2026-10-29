@@ -228,9 +228,12 @@
 	// its `childList`, and its own box resizing.
 	let hasMoreBelow = $state(false);
 	const moreBelow = createRafCoalescer();
+	/** Sub-pixel scroll/zoom rounding must not read as "there is more below". */
+	const SCROLL_EDGE_EPSILON_PX = 1;
 	function measureMoreBelow() {
 		const el = containerEl;
-		hasMoreBelow = !!el && ready && el.scrollHeight - el.clientHeight - el.scrollTop > 1;
+		hasMoreBelow =
+			!!el && ready && el.scrollHeight - el.clientHeight - el.scrollTop > SCROLL_EDGE_EPSILON_PX;
 	}
 	const markLayoutStale = () => moreBelow.schedule(measureMoreBelow);
 
