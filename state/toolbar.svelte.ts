@@ -413,26 +413,27 @@ const EMPTY_SNAPSHOT: ToolbarSnapshot = {
  * read once, write only on a difference. It costs seventeen comparisons against
  * the listener invalidations it avoids.
  */
+/**
+ * The snapshot's fields, read off the constant that already has to list every
+ * one of them.
+ *
+ * `EMPTY_SNAPSHOT` is typed `ToolbarSnapshot`, so a field the type gains and the
+ * constant lacks is a compile error — which makes the constant exhaustive, and
+ * therefore a sound field list. The hand-written seventeen-way `&&` chain this
+ * replaces was a THIRD list: a field added to the type and the `readToolbar`
+ * literal but not to the compare compiled, ran, and left that one button
+ * permanently stale — which is precisely the failure the compare exists to
+ * prevent, arriving through the compare itself.
+ */
+const SNAPSHOT_FIELDS = Object.keys(EMPTY_SNAPSHOT) as readonly (keyof ToolbarSnapshot)[];
+
 function sameToolbarSnapshot(a: ToolbarSnapshot, b: ToolbarSnapshot): boolean {
-	return (
-		a.undo === b.undo &&
-		a.redo === b.redo &&
-		a.bold === b.bold &&
-		a.italic === b.italic &&
-		a.strike === b.strike &&
-		a.code === b.code &&
-		a.link === b.link &&
-		a.quote === b.quote &&
-		a.codeBlock === b.codeBlock &&
-		a.bulletList === b.bulletList &&
-		a.orderedList === b.orderedList &&
-		a.taskList === b.taskList &&
-		a.image === b.image &&
-		a.color === b.color &&
-		a.highlight === b.highlight &&
-		a.blockType === b.blockType &&
-		a.align === b.align
-	);
+	// A `for` loop rather than `.every`: no closure allocated per call on the
+	// module's hottest write, and the field list is resolved once at module load.
+	for (const field of SNAPSHOT_FIELDS) {
+		if (a[field] !== b[field]) return false;
+	}
+	return true;
 }
 
 export function createToolbarState(getEditor: () => Editor | null) {
@@ -488,6 +489,20 @@ export function createToolbarState(getEditor: () => Editor | null) {
 		const textStyle = editor.getAttributes('textStyle');
 		const hl = editor.getAttributes('highlight');
 		const aligns = activeAligns(editor);
+		let blockType: BlockTypeKey = 'paragraph';
+		for (const probe of HEADING_PROBES) {
+			if (editor.isActive('heading', probe.args)) {
+				blockType = probe.key;
+				break;
+			}
+		}
+		let align: AlignKey = 'left';
+		for (const candidate of ALIGN_PROBE_ORDER) {
+			if (aligns.has(candidate)) {
+				align = candidate;
+				break;
+			}
+		}
 		// ONE replacement, not seventeen assignments. The `getAttributes` pair
 		// and the align probe are read ABOVE it rather than in the middle of the
 		// assignments they interrupt: reads before writes, the ordering
@@ -508,8 +523,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 			strike: editor.isActive('strike'),
 			code: editor.isActive('code'),
 			link: editor.isActive('link'),
-			blockType:
-				HEADING_PROBES.find((probe) => editor.isActive('heading', probe.args))?.key ?? 'paragraph',
+			blockType,
 			quote: editor.isActive('blockquote'),
 			codeBlock: editor.isActive('codeBlock'),
 			bulletList: editor.isActive('bulletList'),
@@ -518,7 +532,7 @@ export function createToolbarState(getEditor: () => Editor | null) {
 			image: editor.isActive('image'),
 			color: typeof textStyle.color === 'string' && textStyle.color ? textStyle.color : null,
 			highlight: typeof hl.color === 'string' && hl.color ? hl.color : null,
-			align: ALIGN_PROBE_ORDER.find((a) => aligns.has(a)) ?? 'left'
+			align
 		};
 		// The WRITE is the guarded half: an identical snapshot new object would
 		// invalidate every template reader for no change. See

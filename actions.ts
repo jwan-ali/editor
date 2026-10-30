@@ -256,7 +256,13 @@ export function applyTextColor(editor: Editor | null | undefined, hex: string | 
 	);
 }
 
-/** Toggle a highlight (null = unset) on the caret's selection. No-op on readonly. */
+/**
+ * Toggle a highlight (null = unset) on the caret's selection. No-op on readonly.
+ *
+ * The ink over `hex` is `--ed-on-tint` (constant dark in both themes — see
+ * tokens.css), because every `HIGHLIGHT_COLORS` entry is a pastel. A dark tint
+ * here renders dark-on-dark, and an inline style cannot be fenced.
+ */
 export function applyHighlight(editor: Editor | null | undefined, hex: string | null): boolean {
 	return applyMark(
 		editor,

@@ -74,11 +74,11 @@
 	 * `popup.uploading` is deliberately absent here; see the region's comment
 	 * below for why it must not reach this string.
 	 */
-	function slashLiveMessage(s: SlashCommandPopupState): string {
-		if (s.items.length === 0) return 'No matching commands — press Esc to dismiss';
-		const ai = s.announcedIndex ?? s.selectedIndex;
-		return `${s.items[ai]?.title ?? ''}, ${ai + 1} of ${s.items.length}`;
-	}
+	const liveMessage = $derived.by(() => {
+		if (popup.items.length === 0) return 'No matching commands — press Esc to dismiss';
+		const ai = popup.announcedIndex ?? popup.selectedIndex;
+		return `${popup.items[ai]?.title ?? ''}, ${ai + 1} of ${popup.items.length}`;
+	});
 </script>
 
 <!-- `onmousedown` preventDefault keeps focus in the editor so the suggestion
@@ -111,30 +111,31 @@
 	     13": the region told a screen-reader user the Divider row was uploading.
 	     The upload state is already carried by the row that owns it — its
 	     `aria-label` and `aria-describedby` below — so nothing is lost here. -->
-	<LiveRegion srOnly={false} class="sc-live" message={slashLiveMessage(popup)} />
+	<LiveRegion srOnly={false} class="sc-live" message={liveMessage} />
 	{#if popup.items.length === 0}
 		<div class="sc-pop">
 			<div class="sc-empty" aria-hidden="true">No matching commands — press Esc to dismiss</div>
 		</div>
 	{:else}
 		<div class="sc-pop" bind:this={listEl} role="menu" aria-label="Commands">
-			<!-- Keyed by the STRING identity, not `(item)`. `slash-command.svelte.ts`
-			     states why `id` exists: object identity does not survive `$state`'s
-			     deep proxy, so `(item)` keyed the Proxy and held only while Svelte
-			     kept memoising it per catalog entry. `items` is host-overridable, and
-			     a host that builds its catalog inline rebuilt every row on every
-			     keystroke. `title` is the fallback because the catalog is a fixed
-			     list of distinct titles. -->
-			{#each popup.items as item, i (item.id ?? item.title)}
-				<!-- Rows key by OBJECT IDENTITY, not title: filtering returns the same
-				     catalog objects every keystroke (`filterCommands` sorts and maps, it
-				     does not clone), so identity reuses rows exactly as well.
-				     A repeated OBJECT is collapsed at the RESOLVER
-				     (`filterCommands`), because a keyed template can only crash on what
-				     it is handed and the resolver is the one place that knows a repeated
-				     object is ONE command rather than two. Two DISTINCT objects sharing
-				     a title are both kept — they are two commands the host chose to
-				     offer, and identity keys them apart. -->
+			<!-- Rows key by OBJECT IDENTITY, not `id`/`title`. Only one catalog
+			     entry carries an `id` (`ed.image`), and `items` is host-overridable,
+			     so a title-derived key collides the moment a host offers two
+			     commands under one label — Svelte throws `each_key_duplicate` in
+			     PRODUCTION too and unmounts the whole popup. `filterCommands` keeps
+			     exactly those twins apart (two objects, two commands), so identity is
+			     the only key the resolver's contract leaves room for: filtering sorts
+			     and maps the catalog objects without cloning them, so a keystroke
+			     returns the same identities and rows are reused.
+
+			     A repeated OBJECT is collapsed at the RESOLVER, because a keyed
+			     template can only crash on what it is handed and the resolver is the
+			     one place that knows a repeated object is ONE command rather than
+			     two. That pairing is fenced by `slash-command.test.ts` ("collapses a
+			     repeated OBJECT" / "keeps two DISTINCT objects sharing a title"), so
+			     the key here and the dedupe there have to move together. See
+			     docs/details/editor-slash-commands.md §The filter. -->
+			{#each popup.items as item, i (item)}
 				<!-- `isImageUploadingRow` is the single guard, already used by every
 				     keyboard path in `slash-command.svelte.ts`. Re-deriving it here
 				     matched the human-facing catalog LABEL, so relabelling that
@@ -284,7 +285,7 @@
 	}
 	.sc-item:focus-visible {
 		outline: var(--ed-ring-outline);
-		outline-offset: -2px;
+		outline-offset: var(--ed-ring-inset, -2px);
 	}
 	/* Coarse pointers, and BELOW the base rule on purpose: a media query adds
 	   no specificity, so a block placed above the base rule it overrides is
@@ -372,20 +373,20 @@
 		   BOTH are forced under HCM, so a pointer user got no feedback at all. */
 		.sc-item:hover {
 			outline: 1px solid Highlight;
-			outline-offset: 1px;
+			outline-offset: var(--ed-ring-outset, 1px);
 		}
 		/* Focus, moved onto `Highlight` — the system colour HCM designs focus
 		   indication around. */
 		.sc-item:focus-visible {
 			outline: 2px solid Highlight;
-			outline-offset: 1px;
+			outline-offset: var(--ed-ring-outset, 1px);
 		}
 		/* The selected row. `background` and `color` are both forced to system
 		   values, so the row the arrows are on would be pixel-identical to every
 		   unselected row while the screen reader still said "current". */
 		.sc-item.is-on {
 			outline: 2px solid Highlight;
-			outline-offset: 1px;
+			outline-offset: var(--ed-ring-outset, 1px);
 		}
 	}
 </style>

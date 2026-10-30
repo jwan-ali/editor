@@ -45,6 +45,10 @@ export type EditorLabels = {
 	find?: string;
 	/** The table-size panel's `aria-label`. */
 	table?: string;
+	/** The size grid's `role="group"` label, inside that panel. Separate from
+	 * `table`: the dialog and the grid it contains are two names, and the grid's
+	 * was the one string in the module a host could not reach. */
+	tableSize?: string;
 	/** The toolbar link form's dialog label. */
 	link?: string;
 	/** The table band's `role="group"` label. */

@@ -604,11 +604,21 @@ describe('the grace-close hit test is coalesced', () => {
 		return { ...tracker, far, link, probes: () => probes };
 	}
 
-	it('a burst of pointermoves costs ONE hit test, not one per event', () => {
+	it('a burst of pointermoves costs ONE hit test at most — and NONE on the bubble', () => {
 		useFakeTimers();
 		try {
-			const { t, link, probes } = openLinkBubble();
+			const { t, far, link, probes } = openLinkBubble();
+			// ON the anchor: the COMPOSED element already answers "inside", which is
+			// the state a hover bubble spends its life in — so the frame finishes
+			// without touching layout at all. Running the hit test first here was a
+			// forced layout per frame to re-derive what the event had already said.
 			for (let i = 0; i < 40; i++) t.onWindowPointerMove(pointerMove(link, i, i));
+			flushFrames();
+			expect(probes(), 'the composed element answered, so no layout read').toBe(0);
+			// OFF the anchor: the negative answer is the hit test's to give (z-order,
+			// shadow retargeting), and a burst still costs ONE read because the probe
+			// is coalesced per frame.
+			for (let i = 0; i < 40; i++) t.onWindowPointerMove(pointerMove(far, i, i));
 			// Nothing has run yet: the probe is queued, not inline.
 			expect(probes()).toBe(0);
 			flushFrames();

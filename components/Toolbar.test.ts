@@ -193,6 +193,28 @@ describe('Toolbar shortcut pairing', () => {
 		// do, which is what makes `closest('[inert]')` work in the tooltip gate).
 		expect(bar.inert).toBe(true);
 		expect(bar.getAttribute('aria-disabled')).toBe('true');
+		// The fallback has to cover KEYBOARD activation, not just the pointer:
+		// where `inert` is ignored, Enter/Space on a focused child would reach
+		// `withEditor`'s silent no-op.
+		const loadingButton = bar.querySelector('button')!;
+		const enterWhileLoading = new KeyboardEvent('keydown', {
+			key: 'Enter',
+			bubbles: true,
+			cancelable: true
+		});
+		loadingButton.dispatchEvent(enterWhileLoading);
+		expect(enterWhileLoading.defaultPrevented, 'Enter cannot activate a loading control').toBe(
+			true
+		);
+		const spaceWhileLoading = new KeyboardEvent('keydown', {
+			key: ' ',
+			bubbles: true,
+			cancelable: true
+		});
+		loadingButton.dispatchEvent(spaceWhileLoading);
+		expect(spaceWhileLoading.defaultPrevented, 'Space cannot activate a loading control').toBe(
+			true
+		);
 		unmount(instance);
 
 		// …and neither survives the mount.
@@ -200,6 +222,14 @@ describe('Toolbar shortcut pairing', () => {
 		const live = document.querySelector('.ed-tb')! as HTMLDivElement;
 		expect(live.inert).toBe(false);
 		expect(live.hasAttribute('aria-disabled')).toBe(false);
+		// Control case: once ready, Enter belongs to the button again.
+		const enterWhenReady = new KeyboardEvent('keydown', {
+			key: 'Enter',
+			bubbles: true,
+			cancelable: true
+		});
+		live.querySelector('button')!.dispatchEvent(enterWhenReady);
+		expect(enterWhenReady.defaultPrevented, 'Enter is not stolen from a live toolbar').toBe(false);
 		unmount(ready);
 	});
 

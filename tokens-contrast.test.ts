@@ -137,9 +137,32 @@ const PAIRS: { fg: string; bg: string; min: number; why: string }[] = [
 	{ fg: '--ed-accent-fg', bg: '--ed-accent-bg', min: 4.5, why: 'hover/selected row text' },
 	{ fg: '--ed-primary-fg', bg: '--ed-primary', min: 4.5, why: 'primary button label' },
 	{ fg: '--ed-destructive', bg: '--ed-popover-bg', min: 4.5, why: 'danger label' },
+	// INLINE CODE's ink, and it is inherited rather than declared: `.tiptap code`
+	// sets a `--ed-muted-bg` background and no `color`, so the text on it is
+	// whatever the surrounding run already had. Two cases, both measured: the
+	// body ink (`--ed-fg`), and a link's ink (`--ed-primary`, because `.tiptap a`
+	// sets it) for a `<code>` inside a link. Neither pair was in this table while
+	// the rule shipped, which is the shape the file's own header records: a pair
+	// can only be wrong until somebody measures it.
+	{ fg: '--ed-fg', bg: '--ed-muted-bg', min: 4.5, why: 'inline code ink' },
+	{ fg: '--ed-primary', bg: '--ed-muted-bg', min: 4.5, why: 'inline code inside a link' },
 	{ fg: '--ed-ctl-border', bg: '--ed-popover-bg', min: 3, why: 'control boundary (1.4.11)' },
 	{ fg: '--ed-ctl-border', bg: '--ed-muted-bg', min: 3, why: 'control boundary on a wash' },
-	{ fg: '--ed-ring', bg: '--ed-popover-bg', min: 3, why: 'focus indicator (1.4.11)' }
+	{ fg: '--ed-ring', bg: '--ed-popover-bg', min: 3, why: 'focus indicator (1.4.11)' },
+	// The syntax palette, measured on the `pre` background it is painted on. It
+	// is in this table because it was NOT before: the colours lived as literals
+	// in `editor-prose.css`'s two theme blocks, and this file reads tokens.css —
+	// so the light comment could sit at 4.17:1 (GitHub's `#6e7781`) with nothing
+	// able to say so. Every family is listed rather than the comment alone,
+	// because the next drift will not choose the same one.
+	{ fg: '--ed-code-comment', bg: '--ed-muted-bg', min: 4.5, why: 'syntax comment' },
+	{ fg: '--ed-code-keyword', bg: '--ed-muted-bg', min: 4.5, why: 'syntax keyword' },
+	{ fg: '--ed-code-string', bg: '--ed-muted-bg', min: 4.5, why: 'syntax string' },
+	{ fg: '--ed-code-number', bg: '--ed-muted-bg', min: 4.5, why: 'syntax number' },
+	{ fg: '--ed-code-title', bg: '--ed-muted-bg', min: 4.5, why: 'syntax function title' },
+	{ fg: '--ed-code-attr', bg: '--ed-muted-bg', min: 4.5, why: 'syntax attribute' },
+	{ fg: '--ed-code-builtin', bg: '--ed-muted-bg', min: 4.5, why: 'syntax built-in/type' },
+	{ fg: '--ed-code-deletion', bg: '--ed-muted-bg', min: 4.5, why: 'syntax deletion' }
 ];
 
 describe.each(['light', 'dark'] as const)('%s tokens', (theme) => {
@@ -162,4 +185,49 @@ describe.each(['light', 'dark'] as const)('%s tokens', (theme) => {
 			).toBeGreaterThanOrEqual(pair.min);
 		});
 	}
+});
+
+/**
+ * `--ed-ctl-border` is DERIVED BY HAND, and this is the half of that contract a
+ * test can hold.
+ *
+ * `tokens.css` states the token as a wash of `--ed-muted-fg` toward the surface,
+ * flattened to an opaque value because a translucent boundary is a different
+ * colour on every surface it lands on. It cannot be a `color-mix` (a custom
+ * property's value is not validated for function support, so the opaque
+ * fallback would be silently overridden rather than used), which means nothing
+ * re-derives it — retuning `--ed-muted-fg` leaves it behind unless somebody
+ * re-reads the comment.
+ *
+ * The property that survives a retune is the ORDERING: the boundary's luminance
+ * lies strictly between the ink it is a wash of and the surface it sits on. A
+ * value that drifts past either end is no longer a wash — it is a different
+ * colour wearing the name — and that is the failure the prose cannot prevent.
+ *
+ * The ratio itself is deliberately not pinned: the shipped values land at 75%
+ * of muted-fg in the light branch and 80% in the dark one, because each was
+ * tuned to clear 3:1 against BOTH surfaces it borders (the pair table above
+ * measures that), and those two goals do not solve to one round number.
+ */
+describe.each(['light', 'dark'] as const)('%s derived tokens', (theme) => {
+	it('--ed-ctl-border stays a wash between --ed-muted-fg and the surface', () => {
+		const border = toRgba(token(theme, '--ed-ctl-border') as string);
+		const ink = toRgba(token(theme, '--ed-muted-fg') as string);
+		const surface = toRgba(token(theme, '--ed-popover-bg') as string);
+		expect(border, `--ed-ctl-border (${theme}) is not a measurable colour`).not.toBeNull();
+		expect(ink, `--ed-muted-fg (${theme}) is not a measurable colour`).not.toBeNull();
+		expect(surface, `--ed-popover-bg (${theme}) is not a measurable colour`).not.toBeNull();
+		const inkL = luminance(ink as Rgba);
+		const surfaceL = luminance(surface as Rgba);
+		const low = Math.min(inkL, surfaceL);
+		const high = Math.max(inkL, surfaceL);
+		const measured = luminance(border as Rgba);
+		// Named message: the bare inequality would read as a math error rather
+		// than as "the boundary stopped being a wash of that ink".
+		expect(
+			measured,
+			`${theme}: --ed-ctl-border luminance ${measured.toFixed(4)} is not between --ed-muted-fg (${low === inkL ? inkL : surfaceL}) and the surface`
+		).toBeGreaterThan(low);
+		expect(measured).toBeLessThan(high);
+	});
 });

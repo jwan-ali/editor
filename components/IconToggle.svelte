@@ -11,8 +11,10 @@
 	 * differently; the shared half is the proxy, the pressed mirror, the single
 	 * source for the label, and the "reason in the tip" rule.
 	 *
-	 * Deliberately NOT widened to absorb every `TipWrap`-wrapped button, and
-	 * `BubbleButton` is not a merge candidate. See docs/details/editor-accessibility.md.
+	 * It serves THREE shapes — toggle, disclosure and disabled proxy — because
+	 * they share this proxy mirror; a plain `TipWrap`-wrapped button is a
+	 * different contract, and `BubbleButton` is not a merge candidate.
+	 * See docs/details/editor-accessibility.md.
 	 */
 	let {
 		/** The button's own class, which owns its size and hover treatment. */
@@ -35,7 +37,12 @@
 		 * `undefined` (the default) keeps the toggle contract byte for byte.
 		 *
 		 * `pressed` is NOT forwarded to the disabled proxy — `TipWrap` mirrors
-		 * `pressed` only. See docs/details/editor-accessibility.md.
+		 * `pressed` only — and neither is `expanded`, which is why a DISCLOSURE must
+		 * not be rendered `disabled`: the proxy would be the only element AT can
+		 * reach, and it would carry no `aria-expanded`/`aria-controls` at all. No
+		 * caller does that today; forwarding the pair through `TipWrap` is the
+		 * change to make if one ever needs to.
+		 * See docs/details/editor-accessibility.md.
 		 */
 		expanded = undefined,
 		/**

@@ -31,12 +31,17 @@
 	let {
 		panel,
 		grid,
-		label = 'Insert table'
+		label = 'Insert table',
+		groupLabel = 'Table size'
 	}: {
 		panel: PanelState;
 		grid: TableGridState;
 		/** The dialog's accessible name (`HostProps.labels.table`). */
 		label?: string;
+		/** The grid's `role="group"` name (`HostProps.labels.tableSize`). The
+		 * dialog and the group a reader steps into are two names, so a host
+		 * translating the panel names both. */
+		groupLabel?: string;
 	} = $props();
 
 	// TWO cursors, and neither is the live-region announcement: the cell's own
@@ -132,7 +137,8 @@
 	 */
 	function announceHover(rows: number, cols: number) {
 		if (!announcesHover) return;
-		const message = `Insert ${rows} by ${cols} table`;
+		// The module-scope table: this and the cell's `aria-label` are one sentence.
+		const message = TABLE_GRID_LABELS[rows - 1][cols - 1];
 		// The COMPARE is load-bearing for the same reason `grid.setHover`'s is:
 		// the pointer leaves and re-enters a cell constantly — across the
 		// `.ed-tgrid-lbl` strip below the grid, and within the cell's own box —
@@ -159,9 +165,22 @@
 	 * for the CSS grid's own hit-testing, so reading them back is not a new
 	 * channel — it is the one already in the DOM.
 	 */
-	function cellCoords(e: Event): { rows: number; cols: number } {
+	/**
+	 * The cell an event came from, or `null` when the element carries no usable
+	 * coordinates.
+	 *
+	 * `null` rather than a `1,1` fallback: a missing or renamed `data-row`/
+	 * `data-col` is markup drift, and defaulting it to the first cell turns that
+	 * drift into a silently wrong insert (a click) or a silently wrong tab stop
+	 * (a focus). `clampCell` is where "a bad number becomes 1" belongs; this
+	 * reader's only job is to say which cell was hit.
+	 */
+	function cellCoords(e: Event): { rows: number; cols: number } | null {
 		const el = (e.currentTarget ?? e.target) as HTMLElement | null;
-		return { rows: Number(el?.dataset.row) || 1, cols: Number(el?.dataset.col) || 1 };
+		const rows = Number(el?.dataset.row);
+		const cols = Number(el?.dataset.col);
+		if (!Number.isFinite(rows) || !Number.isFinite(cols) || rows < 1 || cols < 1) return null;
+		return { rows, cols };
 	}
 
 	function onCellEnter(e: Event) {
@@ -170,35 +189,36 @@
 		// this arm the way it forces `onfocus` (which `focusCell` fires after the
 		// store already moved), so assigning through the raw setter is pure cost
 		// — and the pointer leaves and re-enters the same cell constantly.
-		const { rows, cols } = cellCoords(e);
+		const coords = cellCoords(e);
+		if (!coords) return;
+		const { rows, cols } = coords;
 		grid.setHover(rows, cols);
 		announceHover(rows, cols);
 	}
 
 	/**
-	 * The pointer left the GRID — so the region must stop describing the cell it
-	 * last crossed.
+	 * The pointer left the GRID — so both pointer-owned pieces of state go with it.
 	 *
-	 * Two failures without this, both silent:
+	 * The REGION half, or it keeps a sentence for a cell the pointer left, and a
+	 * re-entry to the SAME cell writes an equal string the compare drops.
 	 *
-	 *  - the region keeps the last sentence while the pointer is elsewhere in the
-	 *    panel or on the page, so a screen-reader user who asks what is under the
-	 *    pointer is told about a cell they left;
-	 *  - leaving and re-entering the SAME cell wrote an equal string, which
-	 *    `announceHover`'s compare drops — so the second entry announced nothing
-	 *    at all, while the region still held a sentence the user had no reason to
-	 *    connect with the cell they had just come back to.
+	 * The `clearHover()` half, or the lit cells, the "Insert 7 × 2 table" strip
+	 * and the roving tab stop all outlive the pointer — the strip contradicts the
+	 * `Insert 3 × 3` button beside it, and Shift+Tab re-enters on a cell nothing
+	 * points at. `TableHandles.setPreview` states the module's polarity: a `null`
+	 * cursor means "nothing is hovered", and the honest response is to CLEAR.
 	 *
-	 * Bound on the container, not per cell, and `mouseleave` does not bubble —
-	 * so this fires exactly when the pointer exits the grid, never on the moves
-	 * BETWEEN cells that `onmouseenter` handles.
+	 * `mouseleave` does not bubble, so this fires on exit from the grid only.
 	 */
 	function onGridLeave() {
 		hoverMessage = '';
+		grid.clearHover();
 	}
 
 	function onCellFocus(e: Event) {
-		const { rows, cols } = cellCoords(e);
+		const coords = cellCoords(e);
+		if (!coords) return;
+		const { rows, cols } = coords;
 		roving = { rows, cols };
 		// `setHover`, not the raw setter: `focusCell` focuses the target cell,
 		// which fires this handler, so the store's keydown arm has ALREADY moved
@@ -208,8 +228,9 @@
 	}
 
 	function onCellClick(e: Event) {
-		const { rows, cols } = cellCoords(e);
-		grid.insertTableFromGrid({ rows, cols });
+		const coords = cellCoords(e);
+		if (!coords) return;
+		grid.insertTableFromGrid(coords);
 	}
 
 	/**
@@ -283,7 +304,7 @@
 		class="ed-tgrid"
 		style:--ed-tgrid-size={TABLE_GRID_SIZE}
 		role="group"
-		aria-label="Table size"
+		aria-label={groupLabel}
 		onmouseleave={onGridLeave}
 		onblurcapture={(e) => {
 			// `roving` is focus-ONLY (the two-cursor rule), so it needs an
@@ -304,6 +325,12 @@
 			const next = asNode(e.relatedTarget);
 			if (next && e.currentTarget.contains(next)) return;
 			roving = null;
+			// The announcement goes with the keyboard cursor: it describes a cell
+			// the keyboard has left, and a pointer re-entry to that same cell would
+			// be dropped by `announceHover`'s compare. `grid.clearHover()` is
+			// deliberately NOT called — the pointer may still be over the grid, and
+			// its preview is then still true.
+			hoverMessage = '';
 		}}
 	>
 		{#each TABLE_GRID_CELLS as r (r)}

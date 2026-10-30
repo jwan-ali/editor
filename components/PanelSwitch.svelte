@@ -144,7 +144,11 @@
 			label: labels?.find,
 			closeFindBar: find.close
 		})),
-		table: panelEntry(TableGrid, () => ({ grid: tableGrid, label: labels?.table }))
+		table: panelEntry(TableGrid, () => ({
+			grid: tableGrid,
+			label: labels?.table,
+			groupLabel: labels?.tableSize
+		}))
 		// `unknown` as the value type, deliberately: Svelte's `Component<P>` is
 		// CONTRAVARIANT in `P`, so a constraint naming `Component<PanelProps>` would
 		// reject every entry (each takes MORE than `panel` + `withEditor`) and put the
@@ -199,7 +203,6 @@
 		if (!key) return null;
 		const entry = STATIC_PANELS[key];
 		return {
-			id: key,
 			// `unknown` first, because the two sides are provably incomparable: a
 			// component taking `{ panel, grid, … }` is not a `Component<{ panel }>`
 			// under contravariance. That incomparability IS the reason the erasure is

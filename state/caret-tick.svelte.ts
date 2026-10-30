@@ -31,11 +31,17 @@ type CaretTick = number;
 export function createCaretTick() {
 	let tick: CaretTick = $state(0);
 	// The family's own latch, so `destroy()` refuses later bumps rather than
-	// relying on every caller to check. It deliberately does NOT reset `tick`:
-	// that was a reactive WRITE during teardown, which invalidated every consumer
-	// (`ContextBubble`'s two editor-reading deriveds, `Editor.svelte`'s layout
-	// hint) and scheduled a render pass against a component whose teardown was
-	// already running — to say what the unmount says anyway.
+	// relying on every caller to check. It deliberately does NOT reset `tick`,
+	// and the reason is that this store reports NOTHING: a zero and a stale count
+	// are the same answer ("nothing is reading this any more"), so a teardown
+	// write would be state for nobody.
+	//
+	// That is a different question from the stores that DO reset what they
+	// report — `toolbar.destroy()` resets its seventeen fields, `find.destroy()`
+	// its session fields, `upload.destroy()` its row — because a host holding one
+	// of those after teardown reads them. The family rule is therefore "a
+	// teardown resets what the store REPORTS", not "teardown must not write".
+	// See `state/defer.ts#createLatch`.
 	const latch = createLatch();
 
 	return {

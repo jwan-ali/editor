@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Component } from 'svelte';
+	import type { Component, ComponentProps } from 'svelte';
 	import {
 		ArrowDown,
 		ArrowUp,
@@ -57,7 +57,11 @@
 	// generator owns, and two co-mounted find bars cannot share one.
 	const replaceRowId = $derived(formIds.id('replace-row'));
 
-	// TWO disabled states, because the two families answer different questions.
+	// Two disabled states, because the two families answer different questions —
+	// and both answers, plus the counter's, now live with the rule they explain in
+	// `state/find.svelte.ts` (`findStepDisabled`, `findReplaceDisabled`,
+	// `findCountState`). The panel only reads them, so it cannot re-combine the
+	// four flags into a fifth answer that disagrees with the bar's own one.
 	//
 	// Stepping is gated on the PATTERN ERROR alone: `findTotal` is 0 for the
 	// frame between a keystroke and the extension's storage read, and gating the
@@ -68,7 +72,9 @@
 	// `findPatternInvalid`, not `findPatternError`: the committed verdict is up
 	// to one debounce behind the box, so the latter left the steppers disabled
 	// for a pattern the user had already fixed (`state/find.svelte.ts`).
-	const stepDisabled = $derived(find.findPatternInvalid);
+	// An EMPTY box is the other honest refusal: a fact about the TERM, not a
+	// result set, so it cannot reopen the debounce window the exemption covers.
+	const stepDisabled = $derived(find.findStepDisabled);
 	// Replacing DOES need a match to act on (`replaceCurrent`) and a count to
 	// report (`replaceAll`), and both read it AFTER the flush — so "no results
 	// yet" is a real refusal here rather than a stale mirror of the debounce.
@@ -84,9 +90,7 @@
 	// (the same one-keystroke window the steppers above are exempt from — the
 	// two families now answer it the same way). The count is read only when it
 	// describes the box's term.
-	const replaceDisabled = $derived(
-		find.findPatternInvalid || (!find.findPending && find.findTotal === 0)
-	);
+	const replaceDisabled = $derived(find.findReplaceDisabled);
 	/**
 	 * ONE derivation for the counter's text AND its styling.
 	 *
@@ -101,43 +105,18 @@
 	 * was invisible precisely because the rendering agrees today: a future
 	 * non-empty idle state would ship amber styling on a counter that reports
 	 * nothing. One expression makes that unreachable rather than merely absent,
-	 * and `countIsMiss` below reads it rather than re-deriving "which state".
+	 * and `count.miss` below reads it rather than re-deriving "which state".
 	 */
 	//
 	// **The STATE is the source, and the label is rendered from it.** Deriving
-	// `countIsMiss` by comparing the rendered LABEL to the string `'No results'`
-	// would put a user-facing English string in load-bearing position for a CSS
-	// class: rewording the counter ("0 results", "Not found"), adding an ellipsis,
-	// or a host localising it drops the `.ed-miss` styling with no compile error
-	// and no test failure.
+	// `miss` by comparing the rendered label to `'No results'` would put a
+	// user-facing string in load-bearing position for a CSS class.
 	//
-	// **`pending` is the term half of the same rule.** `findTotal` and
-	// `findIndex` mirror the EXTENSION, so they describe the last COMMITTED term
-	// while `findTerm` is the live box; showing them during the debounce reported
-	// "1/12" for a query with no matches. The store publishes `findPending` (the
-	// box differs from the term the results belong to), so the counter blanks for
-	// that window instead of lying — the buttons do not gate on it, because a
-	// press flushes the term first.
-	type CountState = 'hits' | 'miss' | 'idle' | 'error' | 'pending';
-	const countState = $derived<CountState>(
-		find.findPatternInvalid
-			? 'error'
-			: find.findPending
-				? 'pending'
-				: find.findTotal > 0
-					? 'hits'
-					: find.findTerm
-						? 'miss'
-						: 'idle'
-	);
-	const countLabel = $derived(
-		countState === 'hits'
-			? `${find.findIndex + 1}/${find.findTotal}`
-			: countState === 'miss'
-				? 'No results'
-				: ''
-	);
-	const countIsMiss = $derived(countState === 'miss');
+	// **`pending` is the term half of the same rule.** `findTotal`/`findIndex`
+	// mirror the EXTENSION (the last COMMITTED term) while `findTerm` is the live
+	// box, so `findPending` blanks the counter instead of letting it lie.
+	const countState = $derived(find.findCountState);
+	const count = $derived({ label: find.findCountLabel, miss: countState === 'miss' });
 	// The two button chromes, named once each: four copies of the first is four
 	// chances to differ.
 	//
@@ -305,12 +284,11 @@
 		     string rather than a `class:ed-miss` directive on this tag. -->
 		<LiveRegion
 			srOnly={false}
-			class="ed-count{countIsMiss ? ' ed-miss' : ''}"
-			message={countLabel}
+			class="ed-count{count.miss ? ' ed-miss' : ''}"
+			message={count.label}
 		/>
 	</div>
-	<!-- No id (two editors on one page could co-mount): announced via its own
-	     role="alert", not the count live region above. -->
+	<!-- Per-instance id from `createFormIds`; the alert names it, the count region stays empty. -->
 	{#if find.findPatternInvalid}
 		<p id={errorId} class="ed-form-err" role="alert">
 			That pattern is not a valid regular expression.
@@ -492,7 +470,11 @@
 			     Declared here, beside the labels, because `{@const}` must be
 			     the IMMEDIATE child of the block — inside the `.ed-row` div it
 			     is not, and Svelte rejects the placement. -->
-				{@const replaceButton = (label: string, kbd: string | null, action: () => void) => ({
+				{@const replaceButton = (
+					label: string,
+					kbd: string | null,
+					action: () => void
+				): ComponentProps<typeof IconToggle> => ({
 					class: REPLACE_BTN,
 					label,
 					kbd,

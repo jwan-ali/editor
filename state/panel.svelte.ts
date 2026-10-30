@@ -84,14 +84,21 @@ export function menuPanelRole(itemCount: number): 'dialog' | 'menu' {
 export const ARIA_HASPOPUP = menuPanelRole;
 
 /**
- * Whether `id` is a palette subordinate to the selection bubble. Prefix-
- * matched, NOT enumerated against the `PaletteId` union, so a future `ctx*`
- * palette orphans with the bubble without anyone updating this predicate.
- * Lives here because `panel.svelte.ts` owns the `MenuId` vocabulary — two
- * string-literal copies of this rule is how they drift.
+ * Whether `id` is a palette subordinate to the selection bubble.
+ *
+ * Derived from `PALETTE_IDS` — the declared vocabulary — rather than from the
+ * spelling of the id. A future `ctx*` palette orphans with the bubble by being
+ * added to that tuple, which every `Record<MenuId | PaletteId, …>` already
+ * fails to compile until it is handled; the prefix test this replaces asked
+ * "does the name look like a bubble palette", so a host-added id that merely
+ * STARTED with `ctx` became bubble-owned while having no `PaletteConfig` and no
+ * panel to render. Lives here because `panel.svelte.ts` owns the `MenuId`
+ * vocabulary.
  */
+const CTX_PALETTE_IDS: readonly string[] = PALETTE_IDS.filter((id) => id.startsWith('ctx'));
+
 export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
-	return Boolean(id?.startsWith('ctx'));
+	return id != null && CTX_PALETTE_IDS.includes(id);
 }
 
 /** Rove selector for panel keydown: every focusable control a panel can host.
@@ -153,15 +160,14 @@ export function createPanelState(opts: {
 	let openMenu = $state<MenuId | null>(null);
 	let openTriggerEl = $state<HTMLElement | null>(null);
 	let openPanelEl = $state<HTMLDivElement | null>(null);
-	/** The live `ResizeObserver` release, owned by the STORE as well as by the
-	 * action. `null` when there is no observer installed.
-	 *
-	 * The action's `destroy` releases it when the ELEMENT unmounts; the store's
-	 * `destroy()` releases it when the STORE is destroyed. On the `internals`
-	 * seam a host owns the panel state directly, so it can destroy the store
-	 * while the element is still mounted — and then the observer (and the
-	 * closure it holds) would outlive the store. */
-	let observerRelease: (() => void) | null = null;
+	/** Every live `ResizeObserver` release, owned by the STORE as well as by the
+	 * action: an action's `destroy` covers an unmounting ELEMENT, `destroy()`
+	 * here covers a host on the `internals` seam tearing the store down while
+	 * elements are still mounted. A SET, not one slot — a slot held only the
+	 * panel applied LAST, so during a slot swap the older observer had no store
+	 * owner. Read only imperatively, so a plain `Set` (see `triggerEls`). */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const observerReleases = new Set<() => void>();
 
 	// Teardown latch, the shared `createLatch` — every store in this family has
 	// one. Without it, `destroy()` cleared the registries but left `setSlot` /
@@ -356,11 +362,11 @@ export function createPanelState(opts: {
 		//
 		// One release, two owners, and it must be idempotent: `observeSize`'s
 		// release already is.
-		observerRelease = release;
+		observerReleases.add(release);
 		return {
 			destroy: () => {
 				release();
-				if (observerRelease === release) observerRelease = null;
+				observerReleases.delete(release);
 				if (openPanelEl === el) openPanelEl = null;
 			}
 		};
@@ -531,12 +537,12 @@ export function createPanelState(opts: {
 			openHooks.length = 0;
 			closeHooks.length = 0;
 			triggerEls.clear();
-			// The observer the store installed. The action's `destroy` releases it
-			// when the element unmounts, but the store can be destroyed while the
-			// element is still mounted — and `observeSize`'s release is
-			// idempotent, so the two owners can both call it.
-			observerRelease?.();
-			observerRelease = null;
+			// The observers the store installed. Each action's `destroy` releases its
+			// own when the element unmounts, but the store can be destroyed while
+			// elements are still mounted — and `observeSize`'s release is idempotent,
+			// so the two owners can both call it.
+			for (const release of observerReleases) release();
+			observerReleases.clear();
 			// Last, so the `closeMenu()` above still dispatches.
 			latch.close();
 		}

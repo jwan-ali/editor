@@ -446,6 +446,22 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 
 	/** Host-set chrome metrics: read from a host custom property, never ours. */
 	const HOST_OWNED = new Set(['--ed-header-h', '--ed-toolbar-h', '--ed-below-h']);
+	/**
+	 * A token whose fallback is its own GENERIC TAIL, and therefore not a copy
+	 * that can rot.
+	 *
+	 * `--ed-font-mono` ends in `monospace` BY DEFINITION, so
+	 * `var(--ed-font-mono, monospace)` renders exactly what the token renders
+	 * when the token is missing — which is the whole job of a fallback.
+	 *
+	 * The four sites that used to spell the entire seven-family stack out as
+	 * their fallback were the module's own four-times-repeated stack coming back
+	 * in the shape the fence was built to protect: a ~5-line literal each, and a
+	 * retune of `--ed-font-mono` meant editing the token plus four copies. The
+	 * fence could not object, because a verbatim copy DOES quote the declared
+	 * value. A one-word tail cannot drift, so the copy is not worth having.
+	 */
+	const GENERIC_TAIL = new Set(['--ed-font-mono']);
 	/** Set by an inline `style:` on a component; the module's fallback is 0. */
 	const INLINE_SET = new Set(['--ed-editor-min-height', '--ed-tgrid-size', '--ed-authored-color']);
 
@@ -537,7 +553,7 @@ describe('every var() fallback quotes a value tokens.css declares', () => {
 			for (const { token, fallback } of varFallbacks(
 				blankSourceComments(readFileSync(file, 'utf8'))
 			)) {
-				if (HOST_OWNED.has(token) || INLINE_SET.has(token)) continue;
+				if (HOST_OWNED.has(token) || INLINE_SET.has(token) || GENERIC_TAIL.has(token)) continue;
 				const values = declared.get(token);
 				if (!values) {
 					offenders.push(`${rel}: ${token} is read but never declared in tokens.css`);
@@ -572,12 +588,15 @@ describe('no raw colour literal copies a token it could read', () => {
 	// channel triplet) in the theme branch, so the hue is written once.
 	//
 	// The rule is deliberately narrow, because a broad "no literals in CSS" ban
-	// would fail on work the module has already reasoned about: the 15 `hljs-*`
-	// syntax hexes are a third-party palette that no token declares, so they are
+	// would fail on work the module has already reasoned about: the `color-mix`
+	// partners mix toward pure `#000`/`#fff`, which no token declares, so they are
 	// not copies of anything. What is banned is the actual defect — a literal
 	// that is a COPY of a value tokens.css declares, which puts one colour in two
 	// homes with nothing tying them. A literal matching no token is a value this
-	// module chose here, which is a decision rather than a copy.
+	// module chose here, which is a decision rather than a copy. (The `hljs-*`
+	// syntax hexes are not literals at a use site at all — they are
+	// `var(--ed-code-*, …)` reads, which `withoutVarFallbacks` blanks, so their
+	// drift is fenced where the token lives, in tokens-contrast.test.ts.)
 
 	/**
 	 * The source with every `var(--ed-x, …)` fallback removed, paren-counted.
@@ -740,12 +759,15 @@ describe('no raw colour literal copies a token it could read', () => {
 			}
 		}
 		expect(offenders).toEqual([]);
-		// The fence must not pass by reading nothing. 17 is what is actually left
-		// after the two structural exclusions, and naming the composition is the
-		// point: the 15 `hljs-*` syntax hexes (a third-party palette no token
-		// declares) plus the two `color-mix` partners. A round number would be a
-		// guess, and a guess here is how the next narrowing goes unnoticed.
-		expect(checked).toBeGreaterThanOrEqual(17);
+		// The fence must not pass by reading nothing. 2 is what is actually left
+		// after the structural exclusions, and naming the composition is the
+		// point: the two `color-mix` partners. The `hljs-*` syntax colours are
+		// `var(--ed-code-*, <fallback>)` reads, which `withoutVarFallbacks`
+		// blanks, so their drift is fenced where the token is declared —
+		// tokens-contrast.test.ts measures every `--ed-code-*` family against the
+		// `pre` background in both themes. A round number would be a guess, and a
+		// guess here is how the next narrowing goes unnoticed.
+		expect(checked).toBeGreaterThanOrEqual(2);
 		// The exemptions must not become the hole the fence is written around.
 		expect(CONTENT_PALETTES.size).toBeGreaterThan(0);
 		for (const rel of CONTENT_PALETTES) {

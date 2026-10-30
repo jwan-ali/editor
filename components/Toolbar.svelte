@@ -193,6 +193,13 @@
 	// The axis is not spelled here: `arrowAxis` is the one mapping, so the axis
 	// this consumes and the axis the container declares cannot drift apart.
 	function toolbarKeys(e: KeyboardEvent) {
+		if (!ready) {
+			if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+				e.preventDefault();
+				e.stopPropagation();
+			}
+			return;
+		}
 		// `isRovingNavKey`, the shared key-set + modifier exemption from
 		// `roving.ts` — this file already delegates the roving math itself
 		// (`focusEdge` + `roveFocus`), and hand-rolling the key list next to
@@ -431,16 +438,15 @@
      (it is a comparatively new attribute, and this module still supports older
      webviews — see `pickImageFile`'s ceiling timer). There, the bar stayed
      fully live: enabled-looking controls whose presses reached `withEditor` and
-     vanished. A disabled CONTAINER is the honest announcement, and the
-     stylesheet's `.ed-tb[aria-disabled='true'] > *` rule makes the presses
-     land on the bar itself instead of on a control. Two attributes instead of
-     twenty `disabled` props, and neither can drift from `ready`. -->
+     vanished. A disabled CONTAINER is the honest announcement: the stylesheet's
+     `.ed-tb[aria-disabled='true'] > *` rule sends POINTER presses to the bar, and
+     `toolbarKeys` swallows Enter/Space for the keyboard path `inert` cannot cover. -->
 <div
 	bind:this={element}
 	class="ed-tb"
 	role="toolbar"
 	aria-label={label}
-	aria-orientation="horizontal"
+	aria-orientation={TOOLBAR_ARROWS}
 	aria-disabled={ready ? undefined : 'true'}
 	tabindex="-1"
 	inert={!ready}

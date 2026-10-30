@@ -1670,7 +1670,9 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		// the ordering is what a reader has to be able to trust.
 		const cleared = drop.indexOf('handles = [];');
 		expect(cleared, 'the handles are cleared').toBeGreaterThan(-1);
-		const released = drop.indexOf('handleFocused = false;');
+		// The latch is the KEY now (`handleFocused` is derived from it), so the
+		// release is the key going to `null` — the same invariant, one field.
+		const released = drop.indexOf('focusedHandleKey = null;');
 		expect(released, 'the latch is released').toBeGreaterThan(cleared);
 	});
 
@@ -1687,20 +1689,22 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		// exits — `onPointerUp`'s abort (no editor, no table, no target: there is
 		// nothing to move) and `commitDrop`'s teardown (a completed drop moved the
 		// DOM out from under the mounted band, so the stale set must go rather than
-		// be pinned by the latch). Both are followed by `focusDocument`, so
-		// nothing is left stranded on `<body>`.
+		// be pinned by the latch), and on `commitDrop`'s REJECTION arm (the dynamic
+		// `@tiptap/pm/tables` import can fail, and a silently no-op drag would leave
+		// the band describing a row that never moved). All of them are followed by
+		// `focusDocument`, so nothing is left stranded on `<body>`.
 		//
 		// The DECLARATION matches the same pattern; excluding it keeps the number an
 		// assertion about the discipline rather than about the spelling.
 		const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
-		expect(direct.length, 'only the intended call sites remain').toBe(5);
+		expect(direct.length, 'only the intended call sites remain').toBe(6);
 		expect(bodyOf('onHandleFocusOut')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('focusDocument();');
 		expect(bodyOf('commitDrop')).toContain('dropHandles();');
 		expect(bodyOf('commitDrop')).toContain('focusDocument();');
 		const clear = bodyOf('clearHandles');
-		expect(clear).toContain('if (handleFocused) return;');
+		expect(clear).toContain('if (handleFocused()) return;');
 		expect(clear).toContain('dropHandles();');
 	});
 

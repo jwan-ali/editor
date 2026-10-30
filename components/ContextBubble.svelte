@@ -6,6 +6,7 @@
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
+	import type { PaletteConfig } from '../state/shell.svelte';
 	import { ACTION_FAILED_MESSAGE, type PaletteId } from '../constants';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
@@ -41,7 +42,8 @@
 		readonly,
 		withEditor,
 		editor = null,
-		menus = editorMenus
+		menus = editorMenus,
+		palettes
 	}: {
 		/** The selection/link/image bubble store. */
 		bubble: ContextMenuState;
@@ -62,6 +64,10 @@
 		 */
 		editor?: Editor | null;
 		menus?: EditorMenusConfig;
+		/** The palette table from the shell — the same one the toolbar's triggers
+		 * open, so the bubble's `ctx*` slots and its icons cannot describe a
+		 * different set of palettes from the toolbar's. */
+		palettes: Record<PaletteId, PaletteConfig>;
 	} = $props();
 
 	// The pair, from one call: `makeEditorSeam` composes the liveness fold with
@@ -93,6 +99,17 @@
 	 * shape, because the identity-churn argument above applies to the merge
 	 * exactly as it does to its two inputs. */
 	const EMPTY_ROWS: readonly { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];
+
+	// The inline copy confirmation's timer, retirement and destroy latch.
+	//
+	// Declared with the other component-scope stores rather than beside
+	// `rowStates` (which reads it through `copiedFor`): a derived CAN be read
+	// before its declaration because `$derived` is lazy, so a declaration order
+	// that only works by accident turns the next eager reader — an `$inspect`, a
+	// top-level `$effect` — into a `Cannot access 'copiedFlash' before
+	// initialization` throw at mount.
+	type CopiedFlash = { el: HTMLElement | null; extra: string };
+	const copiedFlash = createCopyFlash<CopiedFlash>();
 
 	// The reactive edge for HOST REGISTRATIONS. `resolveMenuActionsMemo` is keyed
 	// on the registry's own version, but it is a plain module counter, so a
@@ -257,9 +274,19 @@
 	 * stale, which is the exact defect this key exists to catch. The array form
 	 * quotes each half, so the encoding is unambiguous by construction.
 	 */
-	const rowActionKey = $derived(
-		JSON.stringify(rowActions.map((entry) => [entry.action.id, entry.action.label]))
-	);
+	// Memoized on the MERGED array's identity. `rowActions` is stable until the
+	// registry or `menus` changes, but this derived re-runs whenever the merge
+	// does — which, with a text bubble open, is every keystroke (the caret moves
+	// the anchor, so `contextMenu` is rewritten). The serialization is the
+	// expensive half, so an unchanged array must not pay for it again.
+	let rowActionKeyCache: { rows: typeof rowActions; key: string } | null = null;
+	const rowActionKey = $derived.by(() => {
+		const rows = rowActions;
+		if (rowActionKeyCache?.rows === rows) return rowActionKeyCache.key;
+		const key = JSON.stringify(rows.map((entry) => [entry.action.id, entry.action.label]));
+		rowActionKeyCache = { rows, key };
+		return key;
+	});
 	// The link PREVIEW card: a link target whose edit form is not open. It was a
 	// template `{@const}` only, which meant `bubbleKeys` (script scope) could
 	// not ask which surface it was on — and the card needs a different roving
@@ -313,6 +340,18 @@
 	// form surface" cannot mean one thing for the render gate and another for the
 	// shell's `role`.
 	const isFormSurface = $derived(surface.kind !== 'actions');
+	/**
+	 * Whether anything renders at all: the target exists AND there is a surface to
+	 * show. Extracted from the template's `{#if}` so the gate is one named fact
+	 * beside the surface derivations it reads.
+	 *
+	 * The `bubble.contextMenu !== null` half stays in the template condition as
+	 * well, because the block reads `bubble.contextMenu.below` and only that test
+	 * narrows the type.
+	 */
+	const visible = $derived(
+		bubble.contextMenu !== null && (actions.length > 0 || tableActions.length > 0 || isFormSurface)
+	);
 	// The display href, through the store's own verb rather than as a `||` chain
 	// here: the precedence is the MIRROR's contract (anchor side, mark side),
 	// and a second spelling of it in a component is how the form's field and the
@@ -323,24 +362,21 @@
 	// and no link at all, so this is the one place the two shapes meet.
 	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
 	/**
-	 * Which palette panel a `ContextMenuAction.palette` opens FROM THE BUBBLE,
-	 * and with which icon.
+	 * The glyph for a `ContextMenuAction.palette` opened FROM THE BUBBLE.
 	 *
-	 * A record, not two `{#if action.palette === '…'}` arms naming the TOOLBAR ids
-	 * (`color`/`highlight`) and opening the `ctx*` ones: the mapping from
-	 * "what the host registered" to "what the bubble opens" belongs in something
-	 * readable as DATA, not in a render ladder — which is also what makes the id
-	 * widening real rather than nominal (a host can register `ctxColor`).
+	 * Only the ICON lives here. WHICH panel the id opens is
+	 * `PaletteConfig.ctxId` in the shell — the same table that owns the label,
+	 * the colours and the writer — so this is no longer a second mapping of four
+	 * ids onto two panels, which is what it used to be.
 	 *
 	 * TOTAL over `PaletteId`: a fifth palette fails to compile here instead of
 	 * silently rendering a plain button.
 	 */
-	type CtxPaletteId = 'ctxColor' | 'ctxHighlight';
-	const ctxPalette: Record<PaletteId, { id: CtxPaletteId; icon: typeof Palette }> = {
-		color: { id: 'ctxColor', icon: Palette },
-		highlight: { id: 'ctxHighlight', icon: Highlighter },
-		ctxColor: { id: 'ctxColor', icon: Palette },
-		ctxHighlight: { id: 'ctxHighlight', icon: Highlighter }
+	const PALETTE_ICONS: Record<PaletteId, typeof Palette> = {
+		color: Palette,
+		highlight: Highlighter,
+		ctxColor: Palette,
+		ctxHighlight: Highlighter
 	};
 
 	// `editLink` comes from the SAME registry as every other bubble action
@@ -408,14 +444,15 @@
 	// swap. The ResizeObserver covers it wherever one exists; where
 	// `ResizeObserver` is undefined the effect returns early and a label-only
 	// swap left the width stale — the case the label half of this key closes.
+	//
+	// A template literal, not `JSON.stringify([...])`: this re-evaluates on every
+	// `contextMenu` write — every keystroke, for a text selection — and the array
+	// plus the serializer walk were overhead on four booleans and a string that
+	// is ALREADY JSON. `\u0000` keeps the join injective: `rowActionKey` is
+	// serializer output, where control characters are escaped, so no label can
+	// contain a raw NUL and spell another row's key.
 	const contentKey = $derived(
-		JSON.stringify([
-			isLink,
-			isImage,
-			bubble.contextLinkOpen,
-			bubble.contextImageAltOpen,
-			rowActionKey
-		])
+		`${isLink}\u0000${isImage}\u0000${bubble.contextLinkOpen}\u0000${bubble.contextImageAltOpen}\u0000${rowActionKey}`
 	);
 	$effect(() => {
 		void contentKey;
@@ -594,16 +631,6 @@
 	// counterpart in the other) and the comparison that decides whether the live
 	// flash still belongs to what the reader is looking at.
 	//
-	// DECLARED ABOVE `rowStates`, and the order is load-bearing rather than
-	// stylistic: `rowStates` calls `copiedFor`, which reads this constant. The
-	// derived is LAZY, so the read happens at first render and the cycle happens
-	// to work — but any eager read of `rowStates` (an `$inspect`, an `$effect` at
-	// script top level, a second derived consumed at component scope) turns the
-	// dependency into a `Cannot access 'copiedFlash' before initialization` throw
-	// at mount. Declaring the value first makes the order true rather than lucky.
-	type CopiedFlash = { el: HTMLElement | null; extra: string };
-	const copiedFlash = createCopyFlash<CopiedFlash>();
-
 	/** One row's answers — see `rowStates`. */
 	type RowState = {
 		pressed: boolean | undefined;
@@ -882,12 +909,7 @@
 	/>
 {/snippet}
 
-{#snippet paletteTrigger(
-	menuId: CtxPaletteId,
-	label: string,
-	Icon: typeof Palette,
-	disabled = false
-)}
+{#snippet paletteTrigger(menuId: PaletteId, label: string, Icon: typeof Palette, disabled = false)}
 	<!-- `PanelTrigger`, and the reason it exists. This block WAS byte-comparable
      to `Toolbar.svelte`'s `toolDropdown` — same `triggerAction` /
      `aria-expanded` / `toggleMenu` quadruple — and the two had already
@@ -992,7 +1014,7 @@
 			{#if entry.action.danger && i > 0}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
-			{@const pal = entry.action.palette ? ctxPalette[entry.action.palette] : undefined}
+			{@const pal = entry.action.palette ? palettes[entry.action.palette] : undefined}
 			<!-- ONE state value for BOTH shapes of row, from `rowStates`. The palette
 			     branch used to render a bare `PanelTrigger` with no guard, so this
 			     row's state had two implementations and the one that ran was the one
@@ -1008,7 +1030,12 @@
 			     only. -->
 			{@const st = rowStates[entry.action.id]}
 			{#if pal}
-				{@render paletteTrigger(pal.id, entry.action.label, pal.icon, st?.disabled ?? false)}
+				{@render paletteTrigger(
+					pal.ctxId,
+					entry.action.label,
+					PALETTE_ICONS[pal.ctxId],
+					st?.disabled ?? false
+				)}
 			{:else}
 				{@render bubbleButton(entry.action, st, entry.actionType)}
 			{/if}
@@ -1016,7 +1043,7 @@
 	</div>
 {/snippet}
 
-{#if bubble.contextMenu && (actions.length > 0 || tableActions.length > 0 || isFormSurface)}
+{#if bubble.contextMenu && visible}
 	<!-- `{#key}` on the SURFACE KIND, so the shell is re-created when its ROLE
 	     changes rather than having the attribute rewritten in place.
 

@@ -45,6 +45,14 @@ export type PaletteConfig = {
 	colors: readonly string[];
 	current: () => string | null;
 	pick: (hex: string | null) => void;
+	/** The `MenuId` this palette opens under when a BUBBLE row asks for it.
+	 *
+	 * Data, not a second table: `ContextBubble` used to carry its own
+	 * `Record<PaletteId, {id, icon}>` mapping the four ids onto two `ctx*`
+	 * panels, which meant a fifth palette had to be added in two places with
+	 * nothing checking they agreed. The icon stays in the component — it is a
+	 * rendering fact — but the SLOT is part of the palette's own identity. */
+	ctxId: PaletteId;
 };
 
 type EditorShellOpts = {
@@ -114,6 +122,18 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// predicate is shared rather than spelled in both halves.
 	const findMirrorApplies = (id: MenuId) => id === 'find' && getReadonly();
 
+	// The mirror is a TRANSITION for the host (it blurs surrounding chrome), but
+	// the hooks fire per OPEN — and `openMenuForced` re-enters `openHooks` for a
+	// slot that is already open, which is exactly its purpose. Without the latch
+	// the host saw `onFindOpen(true)` twice for one open and, on a host that
+	// toggles a flag rather than setting it, blurred-then-unblurred.
+	let findMirrorOpen = false;
+	const mirrorFindOpen = (open: boolean) => {
+		if (findMirrorOpen === open) return;
+		findMirrorOpen = open;
+		opts.onFindOpen?.(open);
+	};
+
 	const tooltip = createTooltipState({ getRootEl: opts.getWrapEl });
 	// Scoped closer AND a scoped trigger — see `createTableGridState`'s parameter
 	// notes. The trigger's scope is the half that is easy to miss: the closer
@@ -134,7 +154,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// (this still registers last), and so is the order within `onOpen`.
 	panel.setPanelHooks({
 		onOpen: (id) => {
-			if (findMirrorApplies(id)) opts.onFindOpen?.(true);
+			if (findMirrorApplies(id)) mirrorFindOpen(true);
 			// Re-opening the grid starts with a fresh hover: the hover survives
 			// the panel being closed (Escape mid-hover), so the hook — not the
 			// state — is what resets it on open.
@@ -147,7 +167,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 			if (isCtxPaletteMenu(id) && !getMenus().enabled) panel.closeMenu();
 		},
 		onClose: (id) => {
-			if (findMirrorApplies(id)) opts.onFindOpen?.(false);
+			if (findMirrorApplies(id)) mirrorFindOpen(false);
 		}
 	});
 
@@ -160,6 +180,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	const TEXT_PALETTE: PaletteConfig = {
 		label: PALETTE_LABELS.color,
 		colors: TEXT_COLORS,
+		ctxId: 'ctxColor',
 		current: () => toolbar.tb.color,
 		pick: (hex) => {
 			panel.closeMenu();
@@ -169,6 +190,7 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	const HIGHLIGHT_PALETTE: PaletteConfig = {
 		label: PALETTE_LABELS.highlight,
 		colors: HIGHLIGHT_COLORS,
+		ctxId: 'ctxHighlight',
 		current: () => toolbar.tb.highlight,
 		pick: (hex) => {
 			panel.closeMenu();

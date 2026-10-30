@@ -12,6 +12,8 @@ import { createPanelState } from '../state/panel.svelte';
 import { registerContextAction, type EditorMenusConfig } from '../editor-menus';
 import { a11yNestingIsExercised, a11yNestingOffenders } from '../testing/a11y-nesting';
 import { blankSourceComments } from '../testing/fence-blank';
+import { HIGHLIGHT_COLORS, PALETTE_LABELS, TEXT_COLORS, type PaletteId } from '../constants';
+import type { PaletteConfig } from '../state/shell.svelte';
 
 // The table group: a text selection inside a table adds ONE table action,
 // `mergeOrSplit`, because it is the only one that acts on the SELECTION. The
@@ -33,6 +35,42 @@ function makeEditor(inTable: boolean, chain: Record<string, ReturnType<typeof vi
 	};
 	return editor as unknown as Editor;
 }
+
+/**
+ * The palette table the shell normally hands this surface. Built here rather than
+ * imported from `state/shell.svelte.ts`, whose factory builds the whole store
+ * graph; this surface only reads `ctxId`, `label` and `colors`.
+ */
+const TEST_PALETTES: Record<PaletteId, PaletteConfig> = {
+	color: {
+		label: PALETTE_LABELS.color,
+		colors: TEXT_COLORS,
+		ctxId: 'ctxColor',
+		current: () => null,
+		pick: () => {}
+	},
+	highlight: {
+		label: PALETTE_LABELS.highlight,
+		colors: HIGHLIGHT_COLORS,
+		ctxId: 'ctxHighlight',
+		current: () => null,
+		pick: () => {}
+	},
+	ctxColor: {
+		label: PALETTE_LABELS.color,
+		colors: TEXT_COLORS,
+		ctxId: 'ctxColor',
+		current: () => null,
+		pick: () => {}
+	},
+	ctxHighlight: {
+		label: PALETTE_LABELS.highlight,
+		colors: HIGHLIGHT_COLORS,
+		ctxId: 'ctxHighlight',
+		current: () => null,
+		pick: () => {}
+	}
+};
 
 function makeChain() {
 	const chain: Record<string, unknown> = {};
@@ -81,6 +119,7 @@ async function mountBubble(opts: {
 			bubble,
 			panel,
 			readonly: opts.readonly,
+			palettes: TEST_PALETTES,
 			menus: opts.menus as unknown as EditorMenusConfig | undefined,
 			withEditor: (fn: (e: Editor) => void) => {
 				fn(editor);
@@ -490,6 +529,7 @@ describe('ContextBubble link card: per-action disabled state', () => {
 				bubble,
 				panel,
 				readonly: false,
+				palettes: TEST_PALETTES,
 				withEditor: (fn: (e: Editor) => void) => {
 					fn(editor);
 					return true;
@@ -535,6 +575,7 @@ describe('ContextBubble link card: per-action disabled state', () => {
 				bubble,
 				panel,
 				readonly: false,
+				palettes: TEST_PALETTES,
 				withEditor: (fn: (e: Editor) => void) => {
 					fn(editor);
 					return true;
@@ -661,6 +702,7 @@ describe('ContextBubble link card: per-action disabled state', () => {
 					bubble,
 					panel,
 					readonly: false,
+					palettes: TEST_PALETTES,
 					menus: config as unknown as EditorMenusConfig,
 					withEditor: (fn: (e: Editor) => void) => {
 						fn(editor);

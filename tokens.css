@@ -27,10 +27,27 @@
 	   input, the table-grid cell, the code-language trigger. `--ed-border` is
 	   the DECORATIVE rule between sections, and at 1.26:1 on the card it is
 	   not a boundary a user can see: WCAG 1.4.11 wants 3:1 for the edge that
-	   identifies a control. This is the 80% wash of `--ed-muted-fg` the `xs`
-	   outline button already spelled out, flattened to an opaque value — a
-	   translucent border is a different colour over every surface it lands
-	   on, and the control boundary has to be ONE answer.
+	   identifies a control.
+
+	   It is a WASH of `--ed-muted-fg` toward the surface — 75% muted-fg over
+	   `--ed-popover-bg` here, 80% in the dark branch — hand-flattened to an
+	   opaque value, because a translucent border is a different colour on every
+	   surface it lands on and the boundary has to be ONE answer.
+
+	   **It is therefore DERIVED-BY-HAND, and that is a contract, not a note:**
+	   retuning `--ed-muted-fg` means re-deriving this value at the ratio below.
+	   `tokens-contrast.test.ts` pins the relationship that survives a retune —
+	   the boundary's luminance stays strictly between muted-fg's and the
+	   surface's — so a wash that stops being a wash fails the build.
+
+	   **Why not `color-mix`?** A custom property's value is not validated for
+	   function support when it is declared, so `--ed-ctl-border: color-mix(…)`
+	   is ACCEPTED by an engine that cannot resolve it, silently overrides an
+	   opaque declaration above it, and leaves every consumer's `border-color`
+	   invalid at computed-value time — the border disappears instead of falling
+	   back. The progressive-fallback idiom has to be written on the CONSUMING
+	   property, and this token has seven of them across four files.
+
 	   Light: 3.36:1 on `--ed-popover-bg`, 3.08:1 on `--ed-muted-bg`. */
 	--ed-ctl-border: #8c8c8c;
 	--ed-accent-bg: #f5f5f5;
@@ -50,7 +67,13 @@
 	   #b45309 light / #fbbf24 dark). Their own pair, with a real light and
 	   dark value each — a literal fallback that matched NEITHER branch would
 	   render a different hue in a `color-mix`-less webview than every modern
-	   engine, and a host changing `--ed-amber` would move the wrong surface. */
+	   engine, and a host changing `--ed-amber` would move the wrong surface.
+
+	   **TWO names, ONE value, and the split is the API rather than a leftover:**
+	   `-match` tints every result and `-current` the one under the cursor. They
+	   ship identical so the defaults do not over-signal, and a host that wants
+	   the active hit to stand out retunes ONE of them — which is a supported
+	   difference, so neither name may be collapsed into the other. */
 	--ed-find-match: #f59e0b;
 	--ed-find-current: #f59e0b;
 	/* The same two values as CHANNEL triplets, for the `rgb(var(--ed-find-rgb) / α)`
@@ -69,6 +92,23 @@
 	   IS theme-branched, and from `--ed-primary-fg`, which is its dark-mode
 	   twin — a bare `#171717` literal in prose would drift from both.) */
 	--ed-on-tint: #171717;
+	/* Code semantics — the highlight.js GitHub palette. These are the colours a
+	   code block's TOKENS take, not a re-skin of the chrome, and they are tokens
+	   anyway because a palette no fence can read is a palette that drifts:
+	   tokens-contrast.test.ts measures all eight against `--ed-muted-bg` (the
+	   `pre` background) in both themes. Light comment is `#57606a` — 5.87:1 on
+	   `#f5f5f5`, where GitHub's older `#6e7781` was 4.17:1. A host MAY retune
+	   them; the defaults track upstream, so an unthemed host renders exactly the
+	   colours it shipped with. See docs/details/editor-styling.md §"The
+	   syntax-highlighting palette". */
+	--ed-code-comment: #57606a;
+	--ed-code-keyword: #cf222e;
+	--ed-code-string: #0a3069;
+	--ed-code-number: #0550ae;
+	--ed-code-title: #8250df;
+	--ed-code-attr: #953800;
+	--ed-code-builtin: #116329;
+	--ed-code-deletion: #82071e;
 	/* Layout rhythm — single home so the skeleton, loader and editor stay in
 	   sync and a re-skinned host cannot drift one surface. */
 	--ed-doc-min-h: 400px;
@@ -85,6 +125,26 @@
 	   flush against the fold. A hand-edited `0.25rem` pair in the clamp
 	   itself would be duplicated across its vh/dvh twin. */
 	--ed-editor-daylight: 0.25rem;
+	/* The DOCUMENT rhythm — the vertical scale of the article, which is a
+	   different axis from the chrome's `--ed-pad-*`/`--ed-gap-*`: those step off
+	   a control's padding, these step off a paragraph's breathing room, and the
+	   two only coincide by accident (a heading's bottom is 0.5rem, a paragraph's
+	   is 0.75rem).
+
+	   They were bare literals in `editor-prose.css` — `2rem`, `1.75rem`,
+	   `1.5rem`, `1rem`, `0.75rem` at ten sites — while every chrome gap beside
+	   them read a token, so a re-skin could move the whole toolbar and not one
+	   line of the article. Two of the ten read `--ed-pad-sm` instead, which is
+	   how a document rule came to take its spacing from the toolbar's axis.
+
+	   **Values are unchanged.** This is a naming change, not a re-spacing: an
+	   unthemed host renders exactly the pixels it did before. */
+	--ed-doc-gap-2xl: 2rem;
+	--ed-doc-gap-xl: 1.75rem;
+	--ed-doc-gap-lg: 1.5rem;
+	--ed-doc-gap-md: 1rem;
+	--ed-doc-gap-sm: 0.75rem;
+	--ed-doc-gap-xs: 0.5rem;
 	/* The MONOSPACE stack, one home. It was written out four times — twice in
 	   editor-prose.css (`pre code`, `kbd`) and twice in editor-floating.css
 	   (`code`, a `kbd` chip) — and had already DRIFTED: the two prose copies
@@ -96,7 +156,14 @@
 	   the one kept: the generic `monospace` at the end already covers hosts
 	   without it, and `Courier New` exists here to improve Windows, where
 	   `Consolas` is present anyway — so the fix is to make the four sites
-	   AGREE, not to settle which was right. */
+	   AGREE, not to settle which was right.
+
+	   **The four sites read `var(--ed-font-mono, monospace)` — the generic tail,
+	   not a copy of this value.** Pasting the whole stack in as the fallback
+	   (which is what shipped first) put the five-line literal back at four sites
+	   and made a retune a five-file edit, for a fallback that resolves to the
+	   `monospace` this value already ends in. `placement.test.ts`'s
+	   `GENERIC_TAIL` records why that exemption is sound. */
 	--ed-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Courier New', monospace;
 	/* Shape + motion primitives — single home so hover/focus/disabled states
 	   cannot drift between surfaces. Consumed in editor-chrome.css (radius on
@@ -124,6 +191,11 @@
 	   at two sites in two files, so changing it in one left the other on the
 	   old value; this is the single home. */
 	--ed-ring-inset: -2px;
+	/* Its OUTSET twin: the ring drawn just outside the control, used by the
+	   toolbar's control ring, the `TipWrap` disabled proxy and every
+	   forced-colors arm. It was spelled `1px` at nine sites across three files —
+	   the same shape as the token above, and the same fix: one home. */
+	--ed-ring-outset: 1px;
 	/* A 1px ring, for the surfaces that must show a boundary WITHOUT the focus
 	   ring's weight — the table handles' band preview is a large translucent
 	   rectangle, and a 2px outline on it reads as a focus state it is not. Same
@@ -510,8 +582,11 @@
 .code-lang-menu[data-ed-theme='dark'] {
 	color-scheme: dark;
 	--ed-border: rgb(255 255 255 / 0.14);
-	/* The control BOUNDARY — see the light branch's note. Dark: 4.66:1 on
-	   `--ed-popover-bg` (#202020) and 4.32:1 on `--ed-muted-bg` (#262626). */
+	/* The control BOUNDARY — see the light branch's note, including the
+	   derived-by-hand contract: this is 80% of `--ed-muted-fg` (#a3a3a3) over
+	   `--ed-popover-bg` (#202020), and it moves when that token moves.
+	   Dark: 4.66:1 on `--ed-popover-bg` (#202020), 4.32:1 on `--ed-muted-bg`
+	   (#262626). */
 	--ed-ctl-border: #898989;
 	--ed-accent-bg: #303030;
 	--ed-accent-fg: #fafafa;
@@ -528,6 +603,19 @@
 	--ed-find-match: #fbbf24;
 	--ed-find-current: #fbbf24;
 	--ed-find-rgb: 251 191 36;
+	/* Code semantics, dark branch — see the light block's note. `attr` and
+	   `builtin` collapse onto ONE amber here: the light pair (`#953800` brown /
+	   `#116329` green) is unreadable on `#262626`, and GitHub's dark theme draws
+	   both families in the same `#ffa657`. The two token names stay separate
+	   because the light branch distinguishes them. */
+	--ed-code-comment: #8b949e;
+	--ed-code-keyword: #ff7b72;
+	--ed-code-string: #a5d6ff;
+	--ed-code-number: #79c0ff;
+	--ed-code-title: #d2a8ff;
+	--ed-code-attr: #ffa657;
+	--ed-code-builtin: #ffa657;
+	--ed-code-deletion: #ffa198;
 	/* Elevation must survive dark surfaces: 0.1-alpha black vanishes on
 	   #202020/#262626, so lift the alphas (tooltip keeps its own darker pair). */
 	--ed-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);

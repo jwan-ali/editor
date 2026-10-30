@@ -6,12 +6,11 @@
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
-import { replaceAllMessage } from '../constants';
+import { MAX_SHAPE_TEST_LENGTH, replaceAllMessage } from '../constants';
 import { liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { isSupportedFindRegex } from '../find-regex';
 import { createFindScroller } from './find-scroll';
-import { fireAndForget } from './defer';
-import { createLatch, createTimeout, reportDegradation } from './defer';
+import { createLatch, createTimeout, fireAndForget, reportDegradation } from './defer';
 import type { MenuId, PanelState } from './panel.svelte';
 
 // The extension's commands and storage are typed BY THE PACKAGE: its `.d.ts`
@@ -320,6 +319,11 @@ export function createFindState(opts: {
 
 	function isInvalidRegex(term: string, useRegex: boolean): boolean {
 		if (!useRegex || !term) return false;
+		// The shared superlinear-shape ceiling, not a second `2048`: a bound
+		// re-declared in a second file is a bound that drifts, and this is the same
+		// question `extensions.ts#mayHaveCodeBlock` asks — how long an input this
+		// module will hand to a backtracking parser.
+		if (term.length > MAX_SHAPE_TEST_LENGTH) return true;
 		// The engine that will COMPILE the pattern is the gate — and that
 		// engine is RE2JS, not the platform's `RegExp`: the extension compiles
 		// a regex-mode term with `RE2JS.compile` and swallows the failure, so
@@ -1179,6 +1183,49 @@ export function createFindState(opts: {
 		}
 	};
 
+	/**
+	 * The bar's gates, as ONE derivation each, so the four questions the panel
+	 * asks about the same flags cannot disagree.
+	 *
+	 * `findStepDisabled` — a PATTERN ERROR or an EMPTY term refuses stepping, and
+	 * never `findTotal`: that is 0 for the frame between a keystroke and the
+	 * extension's read, and gating on it made Previous/Next dead for that window
+	 * while Enter still stepped.
+	 *
+	 * `findReplaceDisabled` — replacing needs a match to act on, but only from a
+	 * count that describes the CURRENT box: `!findPending` is what keeps a stale
+	 * count from disabling a press that would flush and then match.
+	 */
+	const findStepDisabled = $derived(patternErrorShown || findTerm === '');
+	const findReplaceDisabled = $derived(patternErrorShown || (!findPending && findTotal === 0));
+
+	/**
+	 * What the counter SAYS, and the one state its styling reads.
+	 *
+	 * `pending` blanks the counter instead of letting a count for the last
+	 * COMMITTED term describe a query nobody has run yet, and the styling reads
+	 * this same state so a silent counter can never carry the amber `.ed-miss`.
+	 */
+	type FindCountState = 'hits' | 'miss' | 'idle' | 'error' | 'pending';
+	const findCountState = $derived<FindCountState>(
+		patternErrorShown
+			? 'error'
+			: findPending
+				? 'pending'
+				: findTotal > 0
+					? 'hits'
+					: findTerm
+						? 'miss'
+						: 'idle'
+	);
+	const findCountLabel = $derived(
+		findCountState === 'hits'
+			? `${findIndex + 1}/${findTotal}`
+			: findCountState === 'miss'
+				? 'No results'
+				: ''
+	);
+
 	return {
 		get findTerm() {
 			return findTerm;
@@ -1269,6 +1316,23 @@ export function createFindState(opts: {
 		 */
 		get findPatternInvalid() {
 			return patternErrorShown;
+		},
+		/** The steppers' refusal — see `findStepDisabled`. A host rendering its
+		 * own Previous/Next wants this answer rather than a re-derivation of it. */
+		get findStepDisabled() {
+			return findStepDisabled;
+		},
+		/** The replace controls' refusal — see `findReplaceDisabled`. */
+		get findReplaceDisabled() {
+			return findReplaceDisabled;
+		},
+		/** Which of the counter's five states the bar is in. */
+		get findCountState() {
+			return findCountState;
+		},
+		/** The counter's text; empty whenever the counter must stay silent. */
+		get findCountLabel() {
+			return findCountLabel;
 		},
 		/**
 		 * The replace-all outcome line, for the bar to render under the counter.

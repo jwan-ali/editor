@@ -34,8 +34,7 @@ import { createHoverTracker } from './hover';
 import { createLinkFormState } from './link-form.svelte';
 import { createCaretTick, type CaretTickStore } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
-import { fireAndForget } from './defer';
-import { createLatch, createTimeout, reportDegradation } from './defer';
+import { createLatch, createTimeout, fireAndForget, reportDegradation } from './defer';
 
 /** The identity half of a {@link ContextMenuTarget} — the fields that decide
  * whether two targets are the SAME bubble. Exported because the selection

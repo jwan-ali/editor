@@ -246,6 +246,10 @@ export const MODULE_WALKER_USERS = {
 	'panel-focus.test.ts': { includeServer: true },
 	'media-queries.test.ts': { includeServer: false },
 	'placement.test.ts': { includeServer: false },
+	// The prose-budget ratchet: it walks source to measure it, never to read a
+	// construct, so the browser-shaped rules the `server/` policy exists for do
+	// not apply to it.
+	'prose-budget.test.ts': { includeServer: false },
 	'roving.test.ts': { includeServer: true },
 	'state/defer.test.ts': { includeServer: true },
 	// The `nextFormUid` call-site fence: it reads source, not behaviour.

@@ -267,14 +267,6 @@ export function createLinkFormState(opts: {
 			hasLink = Boolean(seedHref);
 		}
 		contextLinkOpen = true;
-		// `adoptLinkMirror(linkHref, hasLink)`, not a bare field write: this is the
-		// one site that knows BOTH halves at once, and it is what the verb exists
-		// for. The href handed in is the CURRENT `linkHref`, deliberately
-		// unchanged — the resolved value the form will commit is assigned to it
-		// four lines below, so this call is a re-seed of the pair, not a write
-		// that could disagree with what the bound `<input>` is about to show.
-		writeMirror(linkHref, hasLink);
-		linkDraftTarget = target;
 		// ONE resolver for both fields. They describe the same thing — "the URL
 		// this link has" — so they must not use OPPOSITE precedence on the same
 		// two inputs: whenever the document's link MARK and the anchor ELEMENT's
@@ -287,7 +279,14 @@ export function createLinkFormState(opts: {
 		// what the next commit will write. The seed is the fallback for a
 		// selection with no mark yet (the bubble's "add link" over plain text).
 		const resolvedUrl = editorHref || seedHref;
-		linkHref = resolvedUrl;
+		// `writeMirror(resolvedUrl, hasLink)`, not a bare field write: this is the
+		// one site that knows BOTH halves at once, and it is what the verb exists
+		// for. The RESOLVED url, so the mirrored pair and the bound `<input>` (and
+		// the `contextLinkUrl` below) are one string by construction — writing the
+		// pre-resolution `linkHref` here and overwriting it a line later is the
+		// shape the verb exists to remove.
+		writeMirror(resolvedUrl, hasLink);
+		linkDraftTarget = target;
 		// `accumulate` keeps what the user already typed, and only falls back to
 		// the resolved URL when the draft is empty.
 		contextLinkUrl = keepDraft ? contextLinkUrl || resolvedUrl : resolvedUrl;

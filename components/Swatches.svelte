@@ -10,6 +10,7 @@
 
 <script lang="ts">
 	import { Ban } from '@lucide/svelte';
+	import { isSafeCssColor } from '../constants';
 
 	let {
 		colors,
@@ -33,7 +34,17 @@
 
 	// Stored colors can arrive in any case (pasted HTML, older documents);
 	// the palette hexes are lowercase, so compare lowered like colorName does.
-	const cur = $derived(current?.toLowerCase() ?? null);
+	// `||`, not `??`: `''` is not a colour, and left as itself it became a
+	// nameless fill-less swatch while the clear control said one was applied.
+	// `isSafeCssColor` is a RENDER-time gate, not a second parse-time one: the
+	// value is document content that reaches this component as an inline
+	// `style="--sw: {c}"`, and the parse-time gate in `extensions.ts` only covers
+	// documents that went through it. A `setJSON` on the internals seam, or a host
+	// that owns the tiptap instance, can put arbitrary text in `current` — so an
+	// unusable value degrades to "no colour" (which the clear control already
+	// represents) instead of landing in a style attribute.
+	const cur = $derived(current && isSafeCssColor(current) ? current.toLowerCase() || null : null);
+	const none = $derived(cur === null);
 
 	/**
 	 * The swatches to RENDER: the palette, plus the current colour when the
@@ -116,10 +127,10 @@
 	<button
 		type="button"
 		class="ed-clear"
-		class:is-on={current === null}
+		class:is-on={none}
 		role="radio"
-		aria-checked={current === null}
-		tabindex={current === null ? 0 : -1}
+		aria-checked={none}
+		tabindex={none ? 0 : -1}
 		aria-label={CLEAR_LABEL}
 		data-tip={CLEAR_LABEL}
 		onclick={() => pick(null)}

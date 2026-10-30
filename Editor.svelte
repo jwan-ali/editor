@@ -4,7 +4,7 @@
 	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
-	import { deferOnce, fireAndForget, installDegradationSink } from './state/defer';
+	import { createTimeout, fireAndForget, installDegradationSink } from './state/defer';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { assertPropsCovered, createMountOnlyGuard } from './state/mount-props';
 	import {
@@ -222,10 +222,9 @@
 	// settled and at most once per frame; the template then reads a plain
 	// boolean and touches no layout.
 	//
-	// The edges that say "re-measure" are all four of: `caretTick` (the document
-	// changed — this replaced the per-keystroke `characterData` observer, since
-	// typing already announces itself as a transaction), the container's scroll,
-	// its `childList`, and its own box resizing.
+	// The edges that say "re-measure": `caretTick` (the per-keystroke replacement
+	// for the `characterData` observer — typing is already a transaction), the
+	// container's scroll, `childList`, its own box resize, and a descendant `load`.
 	let hasMoreBelow = $state(false);
 	const moreBelow = createRafCoalescer();
 	/** Sub-pixel scroll/zoom rounding must not read as "there is more below". */
@@ -243,7 +242,12 @@
 	let unmounted = false;
 	$effect(() => {
 		const el = containerEl;
-		if (!el || !ready) return;
+		// View mode has no scroller: the clamp is `.tiptap-edit`'s, and the inline
+		// `max-height` above is deliberately unset for readonly. So every edge
+		// below would schedule a measure whose answer is structurally `false` —
+		// one rAF plus three layout reads per selection change, for a hint that
+		// cannot render. Neither observer is worth arming either.
+		if (!el || !ready || mountReadonly) return;
 		// The signal, not a mirrored `removeEventListener` — the module's rule,
 		// fenced by `doc-listeners.test.ts`. Writing the options object once is
 		// the rest of it: `passive` and the signal cannot drift across an add and
@@ -253,6 +257,11 @@
 		// none of them reads layout while the frame's writes are still open.
 		el.addEventListener('scroll', markLayoutStale, {
 			passive: true,
+			signal: listeners.signal
+		});
+		// Lazy media changes `scrollHeight` with no other edge; `load` does not bubble, so capture.
+		el.addEventListener('load', markLayoutStale, {
+			capture: true,
 			signal: listeners.signal
 		});
 		// The container's own box only changes while the document still FITS under
@@ -288,7 +297,10 @@
 	// context-menu store is what made it look like that store's property.
 	$effect(() => {
 		void caretTick.tick;
-		if (!ready) {
+		// `caretTick` bumps on every transaction and selection in BOTH modes
+		// (`mount-editor.ts`), which is why the mode is in this condition and not
+		// only in the observer effect above: the tick is the edge that fires most.
+		if (!ready || mountReadonly) {
 			moreBelow.cancel();
 			hasMoreBelow = false;
 			return;
@@ -315,20 +327,24 @@
 	 *
 	 * See `MOUNT_WAIT_SLICE_MS` for why the slice exists (`requestAnimationFrame`
 	 * is paused in a hidden tab, so a frame-only wait parks this continuation).
-	 * `deferOnce` is the module's only timer spelling (`state/defer.ts`), and its
-	 * contract fits: this is a one-shot wait nobody needs to cancel — the resolve
-	 * is guarded, so a slice that fires after the frame is a no-op.
+	 * `createTimeout` (`state/defer.ts`), NOT `deferOnce`: the loser of the race
+	 * has to be CANCELLED rather than left to fire into the `settled` guard. A
+	 * hidden tab parks `requestAnimationFrame`, so the slice is usually the wait
+	 * that completes — and a mount that resolves on the frame would otherwise
+	 * leave one slice timer armed per iteration, up to `MOUNT_WAIT_FRAMES`.
 	 */
 	function waitForFrameOrSlice(): Promise<void> {
 		return new Promise((resolve) => {
 			let settled = false;
+			const timer = createTimeout();
 			const done = () => {
 				if (settled) return;
 				settled = true;
+				timer.clear();
 				resolve();
 			};
 			if (typeof requestAnimationFrame === 'function') requestAnimationFrame(done);
-			deferOnce(MOUNT_WAIT_SLICE_MS, done);
+			timer.set(done, MOUNT_WAIT_SLICE_MS);
 		});
 	}
 
@@ -376,20 +392,21 @@
 		fireAndForget(focusEditorSurface());
 	}
 
-	function retryImageUpload() {
-		uploadState.retryUpload();
+	/**
+	 * A status-row verb plus the focus reclaim every one of them ends with — one
+	 * shape, so a fourth verb cannot arrive without it.
+	 *
+	 * The reclaim is not optional: these three controls live under the toolbar and
+	 * dismissing one must put the caret back where the author left it, which is
+	 * the same reason the row is focus-tracked at all.
+	 */
+	const statusAction = (verb: () => void) => () => {
+		verb();
 		reclaimFocus();
-	}
-
-	function cancelImageUpload() {
-		uploadState.cancelUpload();
-		reclaimFocus();
-	}
-
-	function dismissImageStatus() {
-		uploadState.clearImageStatus();
-		reclaimFocus();
-	}
+	};
+	const retryImageUpload = statusAction(() => uploadState.retryUpload());
+	const cancelImageUpload = statusAction(() => uploadState.cancelUpload());
+	const dismissImageStatus = statusAction(() => uploadState.clearImageStatus());
 
 	function retryEditorLoad() {
 		retryMount();
@@ -507,7 +524,12 @@
 		// the editor's dynamic imports are still loading (teardown unmounts them).
 		const detachListeners = attachDocListeners({ panel, bubble, tooltip });
 
-		let cancelled = false;
+		// ONE liveness fact for the async mount: the epoch. Every teardown bumps it
+		// and every retry takes a new ticket, so a continuation from a superseded
+		// attempt — unmount OR retry — sees `epoch !== mountEpoch` and drops. This
+		// replaces a second `cancelled` flag that was only ever tested beside the
+		// epoch, which made "forgot to set one of the two" a silent resurrection of
+		// the store (and of `instance`, for a mount that resolved after teardown).
 		let mountEpoch = 0;
 
 		function startMount() {
@@ -560,7 +582,7 @@
 				// store from inside the tiptap extension, so the channel comes
 				// over the editor deps.
 				uploadProgress: (p) => uploadState.reportProgress(p),
-				isAlive: () => !cancelled && epoch === mountEpoch,
+				isAlive: () => epoch === mountEpoch,
 				getOnUpdate: () => (onUpdate ? (markdown) => onUpdate?.(markdown) : undefined),
 				// LIVE, like every other optional prop the instance reads per event:
 				// a host that raises the debounce while the editor is mounted gets it
@@ -574,22 +596,19 @@
 				getOnContentError: () => onContentError
 			})
 				.then((inst) => {
+					// Superseded by a retry or by teardown — both bumped the epoch.
 					if (epoch !== mountEpoch) {
 						inst?.teardown();
 						return;
 					}
-					if (cancelled && inst) {
-						inst.teardown();
-						return;
-					}
-					if (!inst && !cancelled) loadFailed = true;
+					if (!inst) loadFailed = true;
 					instance = inst;
 				})
 				.catch((err: unknown) => {
 					// The dynamic tiptap chunk failed to load (offline import, stale
 					// deploy, CDN hiccup). Without this the promise rejects
 					// unhandled and the skeleton spins forever.
-					if (cancelled || epoch !== mountEpoch) return;
+					if (epoch !== mountEpoch) return;
 					loadFailed = true;
 					console.error('Editor: failed to load the editor bundle.', err);
 				});
@@ -602,7 +621,8 @@
 			// Component-scope, not a local: `focusEditorSurface`'s mount-wait loop
 			// lives outside `onMount` and has to see this.
 			unmounted = true;
-			cancelled = true;
+			// The epoch is what makes every in-flight continuation (the mount
+			// promise, the focus spin) see a superseded attempt.
 			mountEpoch++;
 			retryMount = () => {};
 			releaseDegradationSink();
@@ -665,6 +685,7 @@
 			{withEditor}
 			editor={instance?.editor ?? null}
 			{menus}
+			{palettes}
 		/>
 	{/if}
 

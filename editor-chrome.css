@@ -92,7 +92,7 @@
    in SlashCommandList.svelte). */
 .tiptap-wrap :where(button, input, a):focus-visible {
 	outline: var(--ed-ring-outline);
-	outline-offset: 1px;
+	outline-offset: var(--ed-ring-outset, 1px);
 }
 /* Icon sizing, and the classes sit on lucide `<svg>` roots, which never
    receive this component's scope class (Svelte 5 does not propagate it across
@@ -163,7 +163,7 @@
    same visible ring as the buttons they stand in for. */
 .tiptap-wrap .ed-tbc[tabindex='0']:focus-visible {
 	outline: var(--ed-ring-outline);
-	outline-offset: 1px;
+	outline-offset: var(--ed-ring-outset, 1px);
 	border-radius: var(--ed-radius-md);
 }
 /* The control a disabled `TipWrap` proxy stands in for. `aria-hidden` (on the
@@ -592,7 +592,12 @@ button.ed-linkcard-act.ed-danger {
 	background: var(--ed-muted-bg);
 	padding: var(--ed-pad-xs, 0.375rem) var(--ed-pad-sm, 0.5rem);
 	box-shadow: var(--ed-shadow-sm);
-	border-radius: calc(var(--ed-radius-lg, 0.5rem) - 1px) calc(var(--ed-radius-lg, 0.5rem) - 1px) 0 0;
+	/* The bar's inner radius: the card's `--ed-radius-lg` minus the 1px border
+	   the line above draws, so the two curves NEST instead of crossing. Spelled
+	   once as a local because it is read twice in the same declaration and a
+	   mismatch between the two corners is a visible kink. */
+	--ed-bar-radius: calc(var(--ed-radius-lg, 0.5rem) - 1px);
+	border-radius: var(--ed-bar-radius) var(--ed-bar-radius) 0 0;
 }
 /* The pre-mount FALLBACK for `inert` (Toolbar.svelte sets both), for engines
    that ignore the attribute: the controls stop being hit targets, so a press

@@ -272,16 +272,7 @@ button.ed-item.is-on {
 }
 .ed-kbd {
 	margin-left: auto;
-	font-family: var(
-		--ed-font-mono,
-		ui-monospace,
-		SFMono-Regular,
-		Menlo,
-		Monaco,
-		Consolas,
-		'Courier New',
-		monospace
-	);
+	font-family: var(--ed-font-mono, monospace);
 	font-size: var(--ed-fs-xs);
 	letter-spacing: 0.1em;
 	opacity: 0.75;

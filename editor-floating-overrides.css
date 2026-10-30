@@ -213,7 +213,7 @@
 	button.ed-sw.is-on,
 	button.ed-sw.is-on:hover {
 		outline: 2px solid Highlight;
-		outline-offset: 1px;
+		outline-offset: var(--ed-ring-outset, 1px);
 	}
 	/* Hover feedback, which forced-colors otherwise erases module-wide: the
 	   whole editor expresses hover as a background+color pair, and BOTH are
@@ -230,7 +230,7 @@
 	.code-lang-opt:hover,
 	.tiptap-wrap .tbl-handle:hover {
 		outline: 1px solid Highlight;
-		outline-offset: 1px;
+		outline-offset: var(--ed-ring-outset, 1px);
 	}
 	/* The handle's mark is a BACKGROUND on a pseudo-element, and forced colors
 	   paints an adjust-able background as Canvas — so the rest state dissolved
@@ -282,11 +282,11 @@
 	   for. It ties the rest of the group at (0,3,0). */
 	.tiptap-wrap .ed-tbc[tabindex='0']:focus-visible {
 		outline: 2px solid Highlight;
-		outline-offset: 1px;
+		outline-offset: var(--ed-ring-outset, 1px);
 	}
 	.tiptap-wrap .tbl-handle.is-open {
 		outline: 2px solid Highlight;
-		outline-offset: 1px;
+		outline-offset: var(--ed-ring-outset, 1px);
 	}
 	button.ed-tcell.is-on {
 		border-color: Highlight;
@@ -474,7 +474,7 @@
 	   not. */
 	.tiptap-wrap button.ed-btn--ghost.is-on {
 		outline: 2px solid Highlight;
-		outline-offset: 1px;
+		outline-offset: var(--ed-ring-outset, 1px);
 	}
 	.tiptap-wrap .find-and-replace-result {
 		outline: 1px solid Highlight;
@@ -565,15 +565,17 @@
 		width: 100%;
 	}
 	/* Ink-safe surfaces: dark-mode `pre`/`th` fills would print as solid
-	   ink blocks, and the dark hljs palette is low-contrast on paper.
+	   ink blocks, and the `--ed-code-*` palette is low-contrast on paper.
 	   Force the light fills and solid-black code text instead.
 
 	   The `!important` on `pre`/`th` and `selectedCell::after` is NOT needed —
 	   those only compete with same-or-lower-specificity, earlier-in-file rules,
 	   so they already win on order. It IS needed on the `pre code *` pair and
-	   the find-highlight pair, which lose to the `:is(.dark, …)` dark branches
-	   in editor-prose.css regardless of position. The `[data-ed-color]` and `a`
-	   / `blockquote` arms below need it for that same reason.
+	   the find-highlight pair: the `.hljs-*` rules in editor-prose.css carry one
+	   more class than this selector does (`… pre code .hljs-keyword`), so they
+	   win at ANY position, and the find decorations' `color-mix` arms lose only
+	   to specificity and an inline style. The `[data-ed-color]` and `a` /
+	   `blockquote` arms below need it for that same reason.
 
 	   `[data-ed-highlight]` needs it for a DIFFERENT and stronger reason: it
 	   has no dark branch at all (its ink is set INLINE by `extensions.ts`, and

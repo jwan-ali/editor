@@ -11,7 +11,6 @@
 
 import type { Editor } from '@tiptap/core';
 import { SvelteMap } from 'svelte/reactivity';
-import { fireAndForget } from './defer';
 import {
 	pickImageFile,
 	progressIsMeasurable,
@@ -38,7 +37,7 @@ import {
 	partialImagesInsertedMessage
 } from '../constants';
 import { liveEditor } from '../panel-focus';
-import { createLatch, createTimeout, reportDegradation } from './defer';
+import { createLatch, createTimeout, fireAndForget, reportDegradation } from './defer';
 import { composedActiveElement } from '../menu-dom';
 
 /** What one upload attempt did, as `retryUpload` needs to know it.
@@ -93,6 +92,10 @@ export function createUploadState(opts: {
 	// inside its own callback (the focus guard below), which is the case a bare
 	// id cannot express without a clear-then-reassign dance at every level.
 	const statusTimer = createTimeout();
+	// The re-announcement blank behind `showImageStatus`: a live region announces
+	// a CHANGE, so a repeated identical row has to leave the tree for one task
+	// first. Same shape and same reason as `context-menu.svelte.ts#announce`.
+	const statusRepaint = createTimeout();
 	// Re-arm cap for the focus guard below: deferring past a focused
 	// Retry/Dismiss is correct, but an unbounded re-arm churns a timer every
 	// IMAGE_STATUS_MS forever while a keyboard user sits on the row.
@@ -350,7 +353,24 @@ export function createUploadState(opts: {
 	 */
 	function showImageStatus(message: string, kind: 'error' | 'success' = 'error') {
 		if (!latch.guard()) return;
-		imageStatusRow = { message, kind };
+		// A repeated sentence is not a new announcement: `ImageStatusRow`'s two
+		// live regions key off the row's TEXT, so "Image inserted." twice in a row
+		// says nothing the second time. Blank the row, then write it back on the
+		// next task — the same blank-then-write `announce` uses for exactly this.
+		//
+		// NOT while the row holds focus: blanking unmounts the row, and the
+		// Retry/Dismiss focus it is holding with it. A skipped re-announcement is
+		// the cheaper of the two failures — the same priority `armStatusTimer`
+		// states for the fade.
+		const repeated = imageStatusRow?.message === message && imageStatusRow.kind === kind;
+		if (repeated && !isStatusFocused()) {
+			imageStatusRow = null;
+			statusRepaint.set(() => {
+				if (latch.guard()) imageStatusRow = { message, kind };
+			}, 0);
+		} else {
+			imageStatusRow = { message, kind };
+		}
 		statusRearms = 0;
 		// A new message does not retire a pending retry: the Retry set outlives
 		// the row that introduced it, and `clearStaleStatus` (the start of an
@@ -410,6 +430,9 @@ export function createUploadState(opts: {
 		// count must not carry over (it exists to stop a focused row from
 		// churning its timer forever).
 		markStatusRetryable();
+		// A queued re-announcement blank must not outlive the row it was blanking.
+		// Clearing is not a reactive write, so it does not break the rule below.
+		statusRepaint.clear();
 		imageStatusRow = null;
 		// The batch's counters too: an attempt that is not a batch reports
 		// BYTES, so the file count has to be cleared with the rest of the
@@ -836,6 +859,7 @@ export function createUploadState(opts: {
 		// open forever. `destroy` also clears, so this is the whole teardown —
 		// a `pauseStatusExpiry()` above it was a redundant second clear.
 		statusTimer.destroy();
+		statusRepaint.destroy();
 		statusRearms = 0;
 		// The same owner as the other two sites. `destroy()` has already latched
 		// the handle, so `markStatusRetryable`'s `pauseStatusExpiry` is a no-op

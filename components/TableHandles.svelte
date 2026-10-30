@@ -104,18 +104,23 @@
 	// handle click and on close — never a field write). See
 	// docs/details/editor-shell.md.
 	let openHandle = $state.raw<HandlePosition | null>(null);
-	// True while a handle button holds DOM focus, so the hover/selection paths
-	// cannot unmount it. Tracked with the buttons' own focus/focusout rather than
-	// an `activeElement` read: the editor can live inside a shadow root, where
-	// `document.activeElement` is the shadow HOST and any `contains` test against
-	// the button always fails.
-	let handleFocused = false;
-	// WHICH handle holds that focus — the same key the `{#each}` uses. The
-	// boolean alone answers "clear or not" and says nothing about replacement,
-	// which is the half that actually destroyed the focused button (see
-	// `replaceHandles`). `null` exactly when `handleFocused` is false; both are
-	// written together by `onHandleFocus`, `onHandleFocusOut` and `dropHandles`.
+	// WHICH handle button holds DOM focus — the same key the `{#each}` uses, or
+	// `null` for none. This is the WHOLE latch: the hover/selection paths consult
+	// it so they cannot unmount the focused button, and `replaceHandles` compares
+	// it against the incoming set. Tracked with the buttons' own focus/focusout
+	// rather than an `activeElement` read: the editor can live inside a shadow
+	// root, where `document.activeElement` is the shadow HOST and any `contains`
+	// test against the button always fails.
 	let focusedHandleKey: string | null = null;
+	/** Whether a handle button holds DOM focus — DERIVED from the key, never a
+	 * second field.
+	 *
+	 * The two used to be separate variables written together at five sites, which
+	 * left the latch one forgotten assignment away from disagreeing with itself
+	 * (`clearHandles` refusing forever, or dropping the focused button and sending
+	 * focus to `<body>`). A plain function rather than `$derived`: nothing renders
+	 * from it, so it needs no signal. */
+	const handleFocused = () => focusedHandleKey !== null;
 	// A replacement was refused under the latch, so the mounted band no longer
 	// describes the pointer's row or the caret's. The focusout path releases it
 	// rather than leaving it pinned (see `onHandleFocusOut`).
@@ -170,7 +175,6 @@
 		index: number;
 		startX: number;
 		startY: number;
-		activated: boolean;
 		/**
 		 * WHICH pointer owns the gesture.
 		 *
@@ -379,18 +383,16 @@
 		setPreview(null);
 		handlesTableEl = null;
 		handlesStale = false;
-		focusedHandleKey = null;
 		// Release the focus latch HERE, where the handles it describes actually go
 		// away, and not only in `onHandleFocusOut`.
 		//
-		// `handleFocused` is reset by exactly one event — `focusout` on a handle
-		// button — and `focusout` does not reliably fire when the focused element
-		// is REMOVED. So any path that empties `handles` while a handle holds focus
-		// would leave the latch true forever, and `clearHandles` a permanent
-		// no-op for the rest of the component's life. After this line, by
-		// construction, no handle button exists — so `handleFocused` cannot
-		// honestly be true.
-		handleFocused = false;
+		// The latch is reset by exactly one EVENT — `focusout` on a handle button —
+		// and `focusout` does not reliably fire when the focused element is
+		// REMOVED. So any path that empties `handles` while a handle holds focus
+		// would leave the latch set forever, and `clearHandles` a permanent no-op
+		// for the rest of the component's life. After this line, by construction,
+		// no handle button exists — so the latch cannot honestly be set.
+		focusedHandleKey = null;
 	}
 
 	/** The ONE writer of `preview`, for all four producers.
@@ -426,7 +428,7 @@
 	 * selection bubble uses (`keepOpenForKeyboardFocus` in
 	 * state/context-menu.svelte.ts) for the same class of bug. */
 	function clearHandles() {
-		if (handleFocused) return;
+		if (handleFocused()) return;
 		dropHandles();
 	}
 
@@ -500,10 +502,9 @@
 		// `aria-expanded="true"` and the frozen overlay (the pointer path
 		// early-returns on `openHandle`) both come from.
 		//
-		// NOT `dropHandles()`: that empties `handles`, which unmounts the focused
-		// handle button — and `blur` does not reliably fire for a removed
-		// element, so `handleFocused` would stay true forever and `clearHandles`
-		// would be a permanent no-op for the rest of the component's life.
+		// NOT `dropHandles()`: it empties `handles`, which unmounts the focused
+		// handle button — see `replaceHandles` on why a removed element's `blur`
+		// never fires and strands `handleFocused`.
 		//
 		// `untrack` because `closeBubble` READS `bubbleFocused` and WRITES
 		// `openHandle`, `openRect`, `bubbleWidth` and `measuredBelow`. Read at
@@ -514,10 +515,14 @@
 			untrack(clearHandles);
 			return;
 		}
-		if (openHandle && !bubbleButtons) {
-			untrack(closeBubble);
-			return;
-		}
+		if (openHandle && !bubbleButtons) untrack(closeBubble);
+	});
+
+	/** The caret subscription, in its OWN effect: keyed with the arms above it on
+	 * `openHandle`/`bubbleButtons`, every bubble open/close tore it down and back
+	 * (and that arm dropped it entirely until `closeBubble` re-ran the effect). */
+	$effect(() => {
+		if (!handlesEnabled()) return;
 		const ed = activeEditor();
 		if (!ed || typeof ed.on !== 'function') return;
 		const onSelectionUpdate = () => {
@@ -555,7 +560,7 @@
 	 * jump there). The stale band is preview paint; the button is the caret.
 	 */
 	function replaceHandles(next: HandlePosition[], tableChanged: boolean): boolean {
-		if (handleFocused) {
+		if (handleFocused()) {
 			if (tableChanged || !next.some((h) => handleKey(h) === focusedHandleKey)) {
 				handlesStale = true;
 				return false;
@@ -627,7 +632,6 @@
 			index: handle.index,
 			startX: e.clientX,
 			startY: e.clientY,
-			activated: false,
 			pointerId: e.pointerId
 		};
 	}
@@ -658,14 +662,16 @@
 			endDrag();
 			return;
 		}
-		if (!state.activated) {
+		// `dragging` IS the threshold fact — there is no second flag. It is the
+		// `$state` the template paints from, and `onPointerUp` reads it before
+		// `endDrag()` to tell a drop from a click.
+		if (!dragging) {
 			if (Math.hypot(e.clientX - state.startX, e.clientY - state.startY) < DRAG_THRESHOLD_PX)
 				return;
 			// A DRAG, not a click. The band bubble closes first: an open band FREEZES
 			// this surface's pointer path (`onPointerMove` returns early on
 			// `openHandle`), and its pill would sit over the band being dropped on.
 			if (openHandle) closeBubble();
-			state.activated = true;
 			dragging = true;
 		}
 		const target = dropTargetIndex(state.side, tableEl, e.clientX, e.clientY);
@@ -698,7 +704,7 @@
 		if (e.pointerId !== state.pointerId) return;
 		const tableEl = handlesTableEl;
 		const target = dragTarget;
-		const dropped = state.activated;
+		const dropped = dragging;
 		endDrag();
 		if (!dropped) return;
 		suppressClickKey = handleKey(state);
@@ -723,7 +729,21 @@
 		target: number,
 		tableEl: HTMLTableElement
 	) {
-		const ok = await moveBandTo(ed, state.side, state.index, target, tableEl);
+		let ok: boolean;
+		try {
+			ok = await moveBandTo(ed, state.side, state.index, target, tableEl);
+		} catch (error) {
+			// `moveBandTo` loads `@tiptap/pm/tables` on demand, so it can REJECT
+			// (offline, a stale deploy) — the same class of failure `Editor.svelte`
+			// handles for the editor bundle. `fireAndForget` would drop it silently:
+			// no announcement, no report, and a drag that simply did nothing.
+			reportDegradation('table move failed.', error);
+			if (!alive.guard() || drag) return;
+			dropHandles();
+			focusDocument();
+			announce?.(ACTION_FAILED_MESSAGE);
+			return;
+		}
 		// A new drag may have started while that promise settled: its band is not
 		// this call's to tear down. Neither is a torn-down (or REMOUNTED) surface's
 		// — see `alive`.
@@ -982,7 +1002,6 @@
 	}
 
 	function onHandleFocus(handle: HandlePosition) {
-		handleFocused = true;
 		focusedHandleKey = handleKey(handle);
 		previewHandleBand(handle);
 	}
@@ -1013,8 +1032,8 @@
 	 * see the destination.** Focus leaves the element being left before the next
 	 * one is focused, so dropping the handle set here unmounts the button the
 	 * browser is about to focus — and a focused element that is REMOVED does not
-	 * reliably fire focus events, so `onHandleFocus` runs, sets `handleFocused`
-	 * back to `true`, and the element is then gone: the latch is stuck and
+	 * reliably fire focus events, so `onHandleFocus` runs, sets the key back, and
+	 * the element is then gone: the latch is stuck and
 	 * `clearHandles` is a no-op for the rest of the component's life. It is the
 	 * exact failure `dropHandles` documents, reached through the one door that
 	 * guard cannot cover, and it is reachable with Tab alone (row handle →
@@ -1038,7 +1057,6 @@
 	}
 
 	function onHandleFocusOut(e: FocusEvent) {
-		handleFocused = false;
 		focusedHandleKey = null;
 		// Focus moved to our own sibling: the mounted band is still the one being
 		// used, so nothing is stale about it and nothing may be dropped. The
@@ -1436,7 +1454,7 @@
 		if (e.type === 'scroll' && !scrollMovesTheTable(e)) return;
 		// The DRAG ends here with the geometry it was measuring against. It used
 		// to survive: `clearHandles` empties the set and nulls `handlesTableEl`
-		// while `drag.activated` stayed true, so the release took the
+		// while `dragging` stayed true, so the release took the
 		// `!tableEl` branch below and announced a FAILURE for a gesture a scroll
 		// had already cancelled. Ending it first also means no arm below can
 		// observe an armed gesture against a table that is no longer mounted.

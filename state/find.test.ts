@@ -1299,6 +1299,27 @@ describe('find state', () => {
 		s.destroy();
 	});
 
+	it('refuses a regex past the size ceiling without compiling it', () => {
+		const setSearchTerm = vi.fn();
+		const ed = mockEditor(
+			{ currentIndex: 0, results: [], caseSensitive: false, wholeWord: false, useRegex: true },
+			{ setSearchTerm, setReplaceTerm: vi.fn(), setUseRegex: vi.fn() }
+		);
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.toggleFindOption('regex');
+		// Valid syntax, so only the ceiling can refuse it — and the compile is what
+		// the ceiling exists to avoid on a per-keystroke path.
+		s.findTerm = 'a'.repeat(2049);
+		expect(s.findPatternInvalid).toBe(true);
+		s.applyFindTerm();
+		expect(setSearchTerm).not.toHaveBeenCalled();
+		s.destroy();
+	});
+
 	// The FALLBACK gate — the platform engine, which is what the module uses
 	// when the extension's own compiler has not been installed (the state
 	// layer's standalone-test configuration; in the shipped path the compiler

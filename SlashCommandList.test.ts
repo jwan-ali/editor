@@ -47,7 +47,7 @@ describe('SlashCommandList', () => {
 			expect(options[0].classList.contains('is-on')).toBe(true);
 			expect(options[1].classList.contains('is-on')).toBe(false);
 			expect(options[0].getAttribute('aria-current')).toBeNull();
-			// Stable keys across keystrokes (title, not object identity).
+			// Stable keys across keystrokes (object identity, not title).
 			expect((options[0] as HTMLElement).textContent).toContain('Paragraph');
 			// The live region sits beside the menu (a menu may only contain
 			// menuitems) and announces the active row + position.
@@ -171,6 +171,29 @@ describe('SlashCommandList', () => {
 			expect(options[1].getAttribute('aria-disabled'), 'the real Image row is locked').toBe('true');
 			// And hovering it is honoured, rather than swallowed.
 			options[0].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+			expect(state.selectedIndex).toBe(0);
+		} finally {
+			await unmount(instance);
+			document.body.replaceChildren();
+		}
+	});
+
+	it('renders two commands that share a title, instead of throwing', async () => {
+		// The row key is OBJECT IDENTITY, and this is why: only one catalog entry
+		// carries an `id`, so a `item.id ?? item.title` key put two host commands
+		// labelled the same on ONE key, and Svelte throws `each_key_duplicate` in
+		// production as well as in dev — unmounting the whole popup over two rows
+		// it could happily have drawn. `filterCommands` keeps such twins apart by
+		// design (`slash-command.test.ts`), so the template has to as well.
+		const twinA = { title: 'Table', description: 'Insert a table', command: vi.fn() };
+		const twinB = { title: 'Table', description: 'Insert a table from CSV', command: vi.fn() };
+		const { instance, state } = mountList([twinA, twinB]);
+		try {
+			await tick();
+			const options = [...document.body.querySelectorAll('[role="menuitem"]')];
+			expect(options).toHaveLength(2);
+			expect(options[0].textContent).toContain('Insert a table');
+			expect(options[1].textContent).toContain('from CSV');
 			expect(state.selectedIndex).toBe(0);
 		} finally {
 			await unmount(instance);

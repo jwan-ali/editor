@@ -339,6 +339,11 @@ describe('the "more below" hint follows CONTENT, not just the box', () => {
 		(host as HTMLElement & { scrollTop: number }).scrollTop = 700;
 		host.dispatchEvent(new Event('scroll'));
 		await vi.waitFor(() => expect(document.querySelector('.ed-scrollmore')).toBeNull());
+		// A lazily decoded image changes `scrollHeight` with no mutation and no
+		// transaction, so its `load` is a re-measure edge of its own.
+		stubGeometry(host, 1400, 300);
+		host.dispatchEvent(new Event('load'));
+		await vi.waitFor(() => expect(document.querySelector('.ed-scrollmore')).not.toBeNull());
 		await m.unmount();
 	});
 });

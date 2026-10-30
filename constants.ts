@@ -167,9 +167,12 @@ export const MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024;
  * skips the heuristic and answers from the cheap signal instead.
  *
  * **One value for every module that needs one, because a ceiling re-declared in
- * a second file is a second ceiling that drifts.** One test uses it:
+ * a second file is a second ceiling that drifts.** Two sites use it:
  * `extensions.ts#mayHaveCodeBlock`, an `m`-flagged fence probe that is
- * quadratic in the length of a blank-line run.
+ * quadratic in the length of a blank-line run, and
+ * `state/find.svelte.ts#isInvalidRegex`, which refuses to hand a longer pattern
+ * to RE2JS — the same "skip the expensive shape test" answer, and the value it
+ * used to spell as its own `2048`.
  *
  * **Why bound this one rather than rewrite it.** A linear spelling of the fence
  * probe is not obvious, and the answer past the line is the cheap side of that
@@ -260,7 +263,12 @@ export const SAFE_PROTOCOLS = Object.freeze([
 export const FILE_PROTOCOL = 'file';
 
 const SAFE_CSS_COLOR_CHARS = /^[a-zA-Z0-9#(),.%+\-/\s]+$/;
-const UNSAFE_CSS_COLOR_FUNCTION = /(?:url|expression|javascript|data|behavior|attr)\s*\(/i;
+// `var(` is on the list because it names a CUSTOM PROPERTY: a colour arriving
+// from a document would then resolve against the HOST page's own tokens, which
+// is a channel out of the editor's theme and into the host's cascade. Hex,
+// named colours and the `rgb()`/`hsl()`/`color-mix()` forms are unaffected —
+// none of them contains a `var(` token.
+const UNSAFE_CSS_COLOR_FUNCTION = /(?:url|expression|javascript|data|behavior|attr|var)\s*\(/i;
 
 export function isSafeCssColor(value: unknown): value is string {
 	if (typeof value !== 'string') return false;

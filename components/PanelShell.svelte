@@ -84,11 +84,13 @@
 	//
 	// An effect, not a read at mount: `createFormIds` allocates in `onMount`, so
 	// the id does not exist yet when the element first renders — reading it in
-	// `panelAction` silently wired nothing. `setAriaControls` returns the
-	// ownership-checked release, which matters because the effect re-runs when
-	// the slot swaps to a different trigger: the previous one must not keep a
-	// stale token, and must not strip the one its replacement just wrote.
-	$effect(() => setAriaControls(panel.openTriggerEl, ids.uid));
+	// `panelAction` silently wired nothing. The RETURNED release is this run's
+	// cleanup, so a slot swap cannot leave the previous trigger with a stale
+	// token or strip the one its replacement just wrote.
+	$effect(() => {
+		const release = setAriaControls(panel.openTriggerEl, ids.uid);
+		return release;
+	});
 
 	/**
 	 * Focus the current row when the panel opens to the KEYBOARD.

@@ -47,7 +47,6 @@ export function createTooltipState(
 	let lastTouchPointerDown = 0;
 
 	const TIP_ID = `ed-tip-${++tooltipUid}`;
-	const originalDescribedBy = new WeakMap<HTMLElement, string | null>();
 
 	function ownsTarget(el: HTMLElement): boolean {
 		const root = opts.getRootEl?.();
@@ -94,16 +93,14 @@ export function createTooltipState(
 			//    the PRESENTATIONAL ROLE CONFLICT RESOLUTION apply, and the
 			//    browser then exposes the element with its implicit role — which is
 			//    the `generic` box the role was there to remove.
-			//  - `aria-hidden="true"`. The attribute excludes the element (and its
-			//    subtree) from the tree, so a description on it is inert at best.
+			//  - `aria-hidden="true"`, which `isExposedToAt` tests as an ANCESTOR
+			//    attribute (the subtree goes with it).
 			//
 			// Neither loses anything: the description reaches AT through the
 			// CONTROL — the inner button, or the disabled proxy that IS the
 			// control — and that is where the announcement is wanted.
 			if (!isExposedToAt(el)) return;
 
-			if (!originalDescribedBy.has(el))
-				originalDescribedBy.set(el, el.getAttribute('aria-describedby'));
 			// Array, not a Set: this runs inside a DOM helper called from
 			// pointerover/focusin, never from a render, so a reactive Set proxy
 			// would buy nothing — and the list is 1–3 tokens.
@@ -176,22 +173,21 @@ export function createTooltipState(
 		return true;
 	}
 
+	/** Release THIS surface's token only — the ownership-checked discipline of
+	 * `menu-dom.ts#setAriaControls`; a snapshot restore reverted descriptions
+	 * added meanwhile (a host attribute, a second editor's tip). */
 	function clearDescribedBy(el: HTMLElement | null) {
 		if (!el) return;
 		try {
-			const original = originalDescribedBy.get(el);
-			if (original === undefined) return;
-			if (original) el.setAttribute('aria-describedby', original);
+			const current = el.getAttribute('aria-describedby');
+			if (current === null) return;
+			const ids = current.split(/\s+/).filter(Boolean);
+			if (!ids.includes(TIP_ID)) return;
+			const rest = ids.filter((id) => id !== TIP_ID);
+			if (rest.length) el.setAttribute('aria-describedby', rest.join(' '));
 			else el.removeAttribute('aria-describedby');
-			originalDescribedBy.delete(el);
 		} catch {
-			// Benign by design, and the same cause as the set above: the element
-			// went away under a stale reference. DEGRADES-SILENTLY-AND-FOREVER
-			// is the case that earns a log, and this is not it — the `WeakMap`
-			// entry dies with the key, so nothing is stranded and no focus is
-			// stranded with it. Leaving it would leave a detached node's
-			// `aria-describedby` unrestored, which costs nothing because nothing
-			// will ever read it again.
+			// Same cause as the set above; a detached node's token costs nothing.
 			return;
 		}
 	}

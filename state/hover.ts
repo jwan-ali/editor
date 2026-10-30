@@ -261,18 +261,19 @@ export function createHoverTracker(opts: {
 			clearGrace();
 			return;
 		}
-		// One probe, one decision: prefer a real hit test, and fall back to the
-		// composed element RESOLVED AT SCHEDULE TIME when there is no layout to
-		// test with (SSR/jsdom) — a null hit must not stick the bubble open
-		// forever. Either way the answer is the same 3-way containment check,
-		// and both branches arm the same timer, so the arming is written once.
-		const under = hitTest(x, y) ?? eventUnder;
 		const menuEl = opts.getMenuEl();
-		const inside = Boolean(
-			under && (menuEl?.contains(under) || menu.el.contains(under) || openPanelEl?.contains(under))
-		);
+		// The 3-way containment check, written once and asked twice below.
+		const inside = (node: Element | null) =>
+			Boolean(
+				node && (menuEl?.contains(node) || menu.el.contains(node) || openPanelEl?.contains(node))
+			);
 		clearGrace();
-		if (inside) return;
+		// **The composed element first, because it is free**: it answers "on the
+		// card" for the state this probe lives in, and `hitTest` flushes layout —
+		// running it first paid a forced layout per frame for a known answer.
+		if (inside(eventUnder)) return;
+		// The hit test keeps the NEGATIVE answer, where it is the authority.
+		if (inside(hitTest(x, y))) return;
 		closeGraceTimer.set(() => {
 			opts.closeMenu();
 			opts.refresh();

@@ -49,6 +49,27 @@ describe('createEditorShellState', () => {
 		shell.panel.closeMenu();
 	});
 
+	it('mirrors find as a TRANSITION, not once per open', () => {
+		// `openMenuForced` re-enters `openHooks` for a slot that is already open —
+		// that is its purpose — so without the latch the host saw `true` twice for
+		// one open, and a host that toggles a flag on the callback (blurring its
+		// surrounding chrome) blurred and then un-blurred.
+		const onFindOpen = vi.fn();
+		const shell = makeShell({ getReadonly: () => true, onFindOpen });
+		shell.panel.openMenuForced('find', null);
+		expect(onFindOpen.mock.calls).toEqual([[true]]);
+		shell.panel.openMenuForced('find', null);
+		expect(onFindOpen.mock.calls, 'a re-open of the same slot is not a transition').toEqual([
+			[true]
+		]);
+		shell.panel.closeMenu();
+		expect(onFindOpen.mock.calls).toEqual([[true], [false]]);
+		// …and the latch RESETS, or the second open of the session would be lost.
+		shell.panel.openMenuForced('find', null);
+		expect(onFindOpen.mock.calls).toEqual([[true], [false], [true]]);
+		shell.panel.closeMenu();
+	});
+
 	it('palette pick closes the slot before applying the color', () => {
 		const shell = makeShell();
 		const close = vi.spyOn(shell.panel, 'closeMenu');
