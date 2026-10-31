@@ -117,7 +117,10 @@
 	/* Wrap (not nowrap): clamped x still overflows on narrow viewports with
 	   long labels — max-width keeps the pill on-screen. */
 	white-space: normal;
-	max-width: min(20rem, var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2))));
+	max-width: min(
+		var(--ed-tip-max-w, 20rem),
+		var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)))
+	);
 	text-align: center;
 	pointer-events: none;
 	/* Same geometry as --ed-shadow-pop but darker alphas: the tooltip

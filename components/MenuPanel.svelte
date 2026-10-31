@@ -132,7 +132,7 @@
 	{label}
 	extraClass="ed-panel--menu"
 	{focusSelector}
-	focusKey={label}
+	focusKey={`${panel.openMenu ?? ''}\u0000${label}`}
 >
 	{#if items.length === 0}
 		<!-- NOT `aria-hidden`. The always-mounted region above covers the

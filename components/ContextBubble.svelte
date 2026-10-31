@@ -451,6 +451,16 @@
 		`${isLink}\u0000${isImage}\u0000${bubble.contextLinkOpen}\u0000${bubble.contextImageAltOpen}\u0000${rowActionKey}`
 	);
 	$effect(() => {
+		// Gate FIRST, and on the TARGET rather than the key: this effect sits at
+		// component scope, so it evaluates on every transaction whether or not
+		// anything is rendered — and `contentKey` rebuilds the row-id join. Reading
+		// `contextMenu` here is also what makes the effect re-run on open, which is
+		// the frame that needs the synchronous measure.
+		if (!bubble.contextMenu) {
+			bubbleW = 0;
+			bubbleH = 0;
+			return;
+		}
 		track(contentKey);
 		const el = bubble.contextMenuEl;
 		// Sync on open (one rect read — first paint must clamp correctly), rAF

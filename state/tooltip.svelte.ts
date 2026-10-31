@@ -229,7 +229,7 @@ export function createTooltipState(
 		const below = rect.top < TOOLTIP_FLIP_PX;
 		// Centered x, clamped so the pill never runs off-screen. Width is
 		// unknown pre-render — estimate from the label + kbd chip lengths
-		// (capped at the CSS max-width 20rem); the overlay re-clamps from
+		// (capped at `--ed-tip-max-w`, 20rem); the overlay re-clamps from
 		// the measured width on the next frame. Weights live in placement.ts.
 		//
 		// **The `dataset` read is guarded, and `tipTargetFrom` is why.** Its

@@ -52,7 +52,7 @@
 	extraClass="ed-panel--pal"
 	arrows="both"
 	focusSelector={FOCUS_SELECTOR}
-	focusKey={label}
+	focusKey={`${panel.openMenu ?? ''}\u0000${label}`}
 >
 	<Swatches {colors} {current} {pick} groupLabel="{label} options" />
 </PanelShell>

@@ -88,6 +88,17 @@ export function bandDropTargetMessage(side: 'row' | 'column', index: number): st
 	return `${side === 'row' ? 'Row' : 'Column'} ${index}`;
 }
 
+/** The live-region notice for a keyboard band move that hit its EDGE.
+ *
+ * The pointer gesture cannot reach an edge silently (`dropTargetIndex` clamps
+ * inside the table), but `Alt+Arrow` on the first or last band used to return
+ * with nothing said at all — indistinguishable from a key that never arrived,
+ * and the band preview is a painted div. One sentence, so the answer is the
+ * same whichever direction was pressed past the end. */
+export function bandEdgeMessage(side: 'row' | 'column', edge: 'start' | 'end'): string {
+	return `${side === 'row' ? 'Row' : 'Column'} is already ${edge === 'start' ? 'first' : 'last'}.`;
+}
+
 /** The find bar's report for a completed replace-all.
  *
  * A builder rather than a literal because the count is the whole message, and the

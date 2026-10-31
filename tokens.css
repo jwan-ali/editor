@@ -399,6 +399,9 @@
 	   redefines both, and that no use site still spells the two-token pair.
 	   See docs/details/editor-styling.md. */
 	--ed-clamp: calc(100vw - (var(--ed-viewport-margin, 8px) * 2));
+	/* The tooltip pill's width cap. `placement.ts#TOOLTIP_MAX_WIDTH_PX` mirrors
+	   this value in px for the pre-render estimate; change both together. */
+	--ed-tip-max-w: 20rem;
 	--ed-clamp-lg: calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2));
 	/* The HEIGHT axis's `100vh`, which is the whole token — no margin, no
 	   `calc`. `--ed-clamp` had to be composed because it is a margin applied

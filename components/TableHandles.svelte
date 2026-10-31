@@ -14,6 +14,7 @@
 	import {
 		ACTION_FAILED_MESSAGE,
 		bandDropTargetMessage,
+		bandEdgeMessage,
 		bandMovedMessage,
 		columnHandleLabel,
 		rowHandleLabel,
@@ -166,6 +167,24 @@
 		return `${handle.side}-${handle.index}`;
 	}
 
+	/** Whether two handle sets render identically — the compare the hot writer
+	 * needs before it replaces a `$state.raw` array. `computeHandles` builds a
+	 * fresh array every call, so without this every `pointermove` inside one cell
+	 * re-rendered both buttons, their `aria-expanded` and the preview subtree. */
+	function sameHandleSet(a: HandlePosition[], b: HandlePosition[]): boolean {
+		if (a === b) return true;
+		if (a.length !== b.length) return false;
+		return a.every((handle, i) => {
+			const other = b[i]!;
+			return (
+				handle.side === other.side &&
+				handle.index === other.index &&
+				handle.x === other.x &&
+				handle.y === other.y
+			);
+		});
+	}
+
 	/** Whether this handle is the one being carried in a live drag.
 	 *
 	 * Reads `dragging` FIRST and `drag` second: the class exists only while the
@@ -276,11 +295,11 @@
 	// granularity the reads below want (bubbleLeft, the template,
 	// tableBubbleFlipsBelow all want "the rect changed").
 	let openRect = $state.raw<DOMRect | null>(null);
-	// Same shape and same reasoning as `openRect` above: a plain object literal
-	// written on every `pointermove`, read four ways per frame by
-	// `computeHandles`, the preview compare and the template key. Replaced
-	// wholesale, never mutated — and being a plain literal it IS proxied by
-	// `$state`, so this one genuinely pays a `get` trap per read.
+	// Same shape and same reasoning as `openRect` above: replaced wholesale on
+	// every `pointermove`, never mutated field-wise, and read four ways per frame
+	// (the preview compare, `targetBandRect`, the template, the drop band).
+	// `raw` is what keeps the per-move replacement from building a proxy per
+	// object for reads that only ever ask "which band is this".
 	//
 	// ONE writer — `setPreview` below, which owns the value compare and the
 	// `null` polarity. A compare per call site is a compare per bug.
@@ -514,7 +533,10 @@
 				return false;
 			}
 		}
-		handles = next;
+		// Identity guard before the write: see `sameHandleSet`. `setPreview` and
+		// `dropHandles` already compare before writing; this is the same rule for
+		// the third hot writer on this component.
+		if (!sameHandleSet(handles, next)) handles = next;
 		// An accepted write makes the band current again, so a refusal earlier in
 		// this focus visit must not make the blur drop a band that now describes
 		// the pointer's row.
@@ -703,7 +725,7 @@
 
 	/** How many bands `side` has. Needed because `moveBandTo` CLAMPS an
 	 * out-of-range destination and answers `true`, so the keyboard move's edge is
-	 * a silent no-op here rather than a false "Row moved." */
+	 * caught here (and announced) rather than reported as a false "Row moved." */
 	function bandCount(tableEl: HTMLTableElement, side: HandleSide): number {
 		if (side === 'row') return tableEl.rows.length;
 		const first = tableEl.rows[0];
@@ -720,8 +742,14 @@
 		const tableEl = handlesTableEl;
 		if (!ed || !tableEl) return;
 		const target = handle.index + delta;
-		// The edge is a no-op, and silently so — see `bandCount`.
-		if (target < 1 || target > bandCount(tableEl, handle.side)) return;
+		// The edge is a no-op — see `bandCount` — but not a silent one: the band
+		// preview is a painted div and there is no other feedback, so an ignored
+		// Alt+Arrow at the first/last band was indistinguishable from a key that
+		// never reached the button.
+		if (target < 1 || target > bandCount(tableEl, handle.side)) {
+			announce?.(bandEdgeMessage(handle.side, target < 1 ? 'start' : 'end'));
+			return;
+		}
 		// The drag's commit, not a copy: the copy this replaced had no catch, so a
 		// chunk failure here was swallowed with nothing announced.
 		await commitDrop(ed, { side: handle.side, index: handle.index }, target, tableEl);

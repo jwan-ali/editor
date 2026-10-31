@@ -47,31 +47,50 @@
 	const none = $derived(cur === null);
 
 	/**
-	 * The swatches to RENDER: the palette, plus the current colour when the
-	 * palette does not offer it.
+	 * The swatches to RENDER, one row per colour: the palette, plus the applied
+	 * colour when the palette does not offer it.
+	 *
+	 * The `{ value, hex, name, checked }` row is built HERE rather than in the
+	 * template because the palette is static and the row used to lowercase and
+	 * look up its name on every render. `value` keeps the caller's spelling for
+	 * `pick`, so a palette supplied in upper case round-trips unchanged.
+	 *
+	 * **`isSafeCssColor` filters the PALETTE too, not just `current`.** Every
+	 * entry reaches an inline `style="--sw: …"`, and the palette is host config,
+	 * so an unvalidated entry could append arbitrary declarations to the style
+	 * attribute. Only `current` was gated, which made the module's own rule hold
+	 * for the one value that came from a document and not for the one that came
+	 * from a prop.
 	 *
 	 * A RETIRED hex — one the palette no longer carries, or one a document
 	 * brought with it — used to leave the radiogroup with NO checked radio at
 	 * all: every swatch reported `aria-checked="false"` while a colour really
 	 * was applied to the text, so a screen-reader user was told "not selected"
-	 * about a selection that existed. The fallback the component used to carry
-	 * — the first swatch taking the tab stop — fixed the KEYBOARD path and not
-	 * the ANNOUNCEMENT, and it also put the "on" highlight on a swatch that was
-	 * not the applied colour.
-	 *
-	 * So the applied colour is rendered as a swatch of its own. It is then the
-	 * checked radio, the tab stop, and the one the group announces — and its
-	 * name falls back to the hex, which is the same answer the component
-	 * already gives a colour it has no name for.
+	 * about a selection that existed. So the applied colour is rendered as a
+	 * swatch of its own: it is the checked radio, the tab stop, and the one the
+	 * group announces, and its name falls back to the hex.
 	 */
 	const swatches = $derived.by(() => {
-		// Lowercased and de-duplicated, because the `{#each}` key is the VALUE: a
-		// palette entry that differs from another only in case is one colour but
-		// two keys (Svelte throws `each_key_duplicate`), and before that two radios
-		// in one group reported as checked.
-		const base = [...new Set(colors.map((c) => c.toLowerCase()))];
-		if (cur === null) return base;
-		return base.includes(cur) ? base : [...base, cur];
+		// Function-local scratch built and discarded inside one evaluation, read by
+		// no template, `$derived` or effect — a `SvelteSet` would build a source per
+		// key for nothing (same call as `ContextBubble`'s merged-row dedupe).
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const seen = new Set<string>();
+		const rows: { value: string; hex: string; name: string; checked: boolean }[] = [];
+		for (const value of colors) {
+			if (!isSafeCssColor(value)) continue;
+			// Lowercased and de-duplicated, because the `{#each}` key is the hex':
+			// a palette entry that differs from another only in case is one colour
+			// but two keys (Svelte throws `each_key_duplicate`).
+			const hex = value.toLowerCase();
+			if (seen.has(hex)) continue;
+			seen.add(hex);
+			rows.push({ value, hex, name: colorName(hex), checked: hex === cur });
+		}
+		if (cur !== null && !seen.has(cur)) {
+			rows.push({ value: cur, hex: cur, name: colorName(cur), checked: true });
+		}
+		return rows;
 	});
 
 	// One value for the clear button's name and its tip. A `{@const}` cannot
@@ -107,24 +126,18 @@
 	     of its own. See docs/details/editor-accessibility.md §"`role="none"`
 	     exists for the wrapper between a group and its members". -->
 	<div class="ed-pal-grid" role="none">
-		{#each swatches as c (c)}
-			<!-- `colorName` was evaluated twice per swatch per render (once for
-			     `aria-label`, once for `data-tip`), so 14 swatches allocated 28
-			     lowercased strings on every render of a panel that sits open behind
-			     live caret movement. Computed once. -->
-			{@const name = colorName(c)}
-			{@const isChecked = cur === c.toLowerCase()}
+		{#each swatches as s (s.hex)}
 			<button
 				type="button"
 				class="ed-sw"
-				class:is-on={isChecked}
-				style="--sw: {c};"
+				class:is-on={s.checked}
+				style="--sw: {s.value};"
 				role="radio"
-				aria-checked={isChecked}
-				tabindex={isChecked ? 0 : -1}
-				aria-label={name}
-				data-tip={name}
-				onclick={() => pick(c)}
+				aria-checked={s.checked}
+				tabindex={s.checked ? 0 : -1}
+				aria-label={s.name}
+				data-tip={s.name}
+				onclick={() => pick(s.value)}
 			></button>
 		{/each}
 	</div>
@@ -141,6 +154,6 @@
 		onclick={() => pick(null)}
 	>
 		<Ban class="ed-ic" aria-hidden="true"></Ban>
-		None
+		{CLEAR_LABEL}
 	</button>
 </div>

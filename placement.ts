@@ -588,7 +588,10 @@ export const DRAG_THRESHOLD_PX = 4;
 export const CODE_LANG_MENU_GAP_PX = 4;
 /** Gap between the tooltip pill and its target. */
 export const TOOLTIP_GAP_PX = 6;
-/** Tooltip width estimate cap (matches the CSS max-width 20rem). */
+/** Tooltip width estimate cap, mirroring the `--ed-tip-max-w` token (20rem at
+ * the 16px root the module assumes). Kept in px because the estimate math below
+ * is in px; the token is the CSS half of the same limit, so a change to the
+ * pill's width cap is a two-line change with both halves named. */
 export const TOOLTIP_MAX_WIDTH_PX = 320;
 /** Tooltip width estimate weights (label + kbd chip lengths). */
 export const TOOLTIP_EST_BASE_PX = 24;

@@ -146,6 +146,11 @@
 	);
 
 	let loadFailed = $state(false);
+	// The underlying failure, for the Retry row's `title`. The visible sentence
+	// stays generic — it is announcement text, not a diagnosis — but a host
+	// debugging an offline chunk or a stale deploy had only the degradation sink,
+	// which production users never see.
+	let loadErrorDetail = $state('');
 	// Retry seam: the template's Retry button re-runs the mount without a full
 	// page reload, which would lose unsaved host form state. Assigned inside
 	// onMount where `cancelled` lives; a no-op before mount.
@@ -284,10 +289,13 @@
 		);
 	}
 
-	// Set by the `onMount` teardown and read by the mount-wait loop in
-	// `focusEditorSurface`. A plain `let` on purpose — it is liveness, not state,
-	// and nothing renders from it.
-	let unmounted = false;
+	// The ONE liveness fact for the async mount, at COMPONENT scope so the mount
+	// wiring and `focusEditorSurface` (which lives outside `onMount`) read the
+	// same value. Every teardown bumps it and every retry takes a new ticket, so a
+	// continuation from a superseded attempt — unmount OR retry — sees
+	// `epoch !== mountEpoch` and drops. A plain `let` on purpose: it is liveness,
+	// not state, and nothing renders from it.
+	let mountEpoch = 0;
 	// The focus-reclaim ticket. Every call to `focusEditorSurface` takes one, and
 	// an earlier call that is still spinning (or has just awaited `tick()`) drops
 	// out. Without it, N Retry presses left N concurrent spins of up to
@@ -339,6 +347,10 @@
 			listeners.abort();
 			contentObserver?.disconnect();
 			releaseSize();
+			// `cancel`, not `destroy`: this effect re-runs when the element or the
+			// readiness changes, and a frame queued before that would measure the
+			// previous container. The permanent latch belongs to the mount teardown.
+			moreBelow.cancel();
 		};
 	});
 
@@ -417,6 +429,9 @@
 	async function focusEditorSurface(waitForMount = false) {
 		// The LATEST call wins — see `focusTicket`.
 		const ticket = ++focusTicket;
+		// The liveness fact this spin owns, read once: a retry bumps the epoch and
+		// takes a new ticket, an unmount only bumps the epoch.
+		const epoch = mountEpoch;
 		if (waitForMount) {
 			// The mount is a deferred dynamic import, so the surface may not exist
 			// on the frame the caller asks. Spin for a bounded number of iterations
@@ -428,25 +443,29 @@
 			// slice guarantees every iteration COMPLETES and the loop re-reads its
 			// exits (see the constant for why that is not a deadline).
 			//
-			// `unmounted` is the third exit: `ready`/`loadFailed` only ever flip on
-			// a path the unmount has already abandoned, so without it an unmount
-			// during the spin kept the loop running for its full 120-frame budget
-			// (≈2s) and then called `focusEditor(null)` against a destroyed
-			// component. The `onMount` teardown owns the flag because that is
-			// where the `cancelled` half of the same question already lives.
+			// The epoch is the third exit: `ready`/`loadFailed` only ever flip on a
+			// path the unmount has already abandoned, so without it an unmount during
+			// the spin kept the loop running for its full 120-frame budget (≈2s) and
+			// then called `focusEditor(null)` against a destroyed component. The
+			// teardown bumps it, so the unmount half of the question has one answer
+			// rather than two flags that could disagree.
 			for (
 				let frame = 0;
-				frame < MOUNT_WAIT_FRAMES && !ready && !loadFailed && !unmounted && ticket === focusTicket;
+				frame < MOUNT_WAIT_FRAMES &&
+				!ready &&
+				!loadFailed &&
+				epoch === mountEpoch &&
+				ticket === focusTicket;
 				frame++
 			) {
 				await waitForFrameOrSlice();
 			}
-			if (unmounted || ticket !== focusTicket) return;
+			if (epoch !== mountEpoch || ticket !== focusTicket) return;
 		}
 		await tick();
 		// `tick()` is the second suspension point: a Retry or an unmount that
 		// landed while it resolved has already superseded this call.
-		if (ticket !== focusTicket) return;
+		if (epoch !== mountEpoch || ticket !== focusTicket) return;
 		// `focusEditor(instance?.editor)`, NOT a raw `surface.focus()`: a DOM
 		// `.focus()` takes the browser default, which scrolls the caret back into
 		// view, and `panel-focus.ts#focusEditor` states that `scrollIntoView: false`
@@ -595,17 +614,10 @@
 		// the editor's dynamic imports are still loading (teardown unmounts them).
 		const detachListeners = attachDocListeners({ panel, bubble, tooltip });
 
-		// ONE liveness fact for the async mount: the epoch. Every teardown bumps it
-		// and every retry takes a new ticket, so a continuation from a superseded
-		// attempt — unmount OR retry — sees `epoch !== mountEpoch` and drops. This
-		// replaces a second `cancelled` flag that was only ever tested beside the
-		// epoch, which made "forgot to set one of the two" a silent resurrection of
-		// the store (and of `instance`, for a mount that resolved after teardown).
-		let mountEpoch = 0;
-
 		function startMount() {
 			const epoch = ++mountEpoch;
 			loadFailed = false;
+			loadErrorDetail = '';
 			// Drop a previous instance before re-wiring (retry path): the
 			// load-failed state never holds one, but the guard keeps a
 			// double-retry from leaking.
@@ -687,6 +699,7 @@
 					// half of the seam stays DEV-only).
 					if (epoch !== mountEpoch) return;
 					loadFailed = true;
+					loadErrorDetail = err instanceof Error ? err.message : String(err);
 					reportDegradation('failed to load the editor bundle.', err);
 				});
 		}
@@ -695,9 +708,6 @@
 		startMount();
 
 		return () => {
-			// Component-scope, not a local: `focusEditorSurface`'s mount-wait loop
-			// lives outside `onMount` and has to see this.
-			unmounted = true;
 			// The epoch is what makes every in-flight continuation (the mount
 			// promise, the focus spin) see a superseded attempt.
 			mountEpoch++;
@@ -839,7 +849,11 @@
 		     control. The module's own rule, stated for the popup in
 		     `state/panel.svelte.ts#announce` and for every dispatch surface in
 		     `docs/details/editor-accessibility.md`. -->
-		<div class="ed-loadfail">
+		<!-- The failure detail rides on the ROW, not on the alert span: the span is
+		     the announcement text and `a11y.test.ts` reads its markup, while a host
+		     debugging an offline chunk or a stale deploy needs the message somewhere
+		     visible-hoverable. A `title` on the row is that somewhere. -->
+		<div class="ed-loadfail" title={loadErrorDetail || undefined}>
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
 			<span role="alert" aria-atomic="true">The editor failed to load.</span>
 			<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={retryEditorLoad}>
