@@ -11,7 +11,15 @@
 		observeSize,
 		setAriaControls
 	} from '../menu-dom';
-	import { ACTION_FAILED_MESSAGE, bandDropTargetMessage, bandMovedMessage } from '../constants';
+	import {
+		ACTION_FAILED_MESSAGE,
+		bandDropTargetMessage,
+		bandMovedMessage,
+		columnHandleLabel,
+		rowHandleLabel,
+		TABLE_ACTIONS_LABEL,
+		TABLE_CONTROLS_LABEL
+	} from '../constants';
 	import type { EditorLabels } from '../types';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { createRegistryVersion } from '../state/registry-version.svelte';
@@ -24,7 +32,7 @@
 		clampCenter,
 		DRAG_THRESHOLD_PX,
 		rectMidX,
-		REPOSITION_EPSILON_PX,
+		sameRectWithin,
 		TABLE_BUBBLE_OFFSET_PX
 	} from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
@@ -307,22 +315,11 @@
 	// writers, no field writes). Its sibling `openTableEl` below states the rule
 	// verbatim and is `raw` for exactly this reason.
 	let handlesTableEl = $state.raw<HTMLTableElement | null>(null);
-	// The table the POINTER is directly over, and the band's OWNER while it is
-	// set.
-	//
-	// **This is the field that resolves the caret/pointer conflict: two paths
-	// answer "which table owns the band" and only ONE of them may win.**
-	// `handlesTableEl` is written by both, so if the caret path could write it on
-	// a `selectionUpdate` (a keystroke) it would take the band away from the
-	// table the pointer is on, and the handle click would open the band bubble
-	// against the caret's table rather than the one under the pointer.
-	//
-	// The policy is stated in docs/details/editor-tables.md: "the band follows
-	// the HOVERED table, with the caret's table as the fallback". So the POINTER
-	// owns the band while it is over a table, and the caret path yields.
-	//
-	// `$state.raw` for the same reason as `handlesTableEl` above: a DOM node,
-	// replaced wholesale, never field-written.
+	// The table the POINTER is over, and the band's OWNER while it is set — the
+	// one field that resolves the caret/pointer conflict ("the band follows the
+	// HOVERED table, with the caret's table as the fallback": the pointer wins
+	// while it is over a table, and the caret path yields). `$state.raw` like
+	// `handlesTableEl`: a DOM node replaced wholesale, never field-written.
 	let hoveredTableEl = $state.raw<HTMLTableElement | null>(null);
 	// The table the open bubble acts on — captured on handle click, when the
 	// click target is the overlay button (not the table), which is why it cannot
@@ -353,24 +350,13 @@
 	// capture the value it had at mount.
 	const { handlesEnabled, resolveBubbleButtons } = createTableHandleActions(() => menus);
 
-	// Resolved once per config/handle change, not once per render: calling
-	// `resolveBubbleButtons(menus, openHandle)` inline in the template re-walks
-	// `menus.table.edit` and redoes the registry lookups on every render.
-	//
-	// The `$derived` lives HERE rather than inside `table-handle-actions.svelte.ts`,
-	// and that is not a placement preference: **a `$derived` reading state it does
-	// not own, through a getter, goes stale** — the bubble would render with its
-	// `deleteTable` button and none of its row actions, nothing logged, and a
-	// symptom indistinguishable from an unknown action id. The resolver stays put;
-	// the reactivity comes home to the state it derives from. See
-	// docs/details/editor-tables.md.
-	//
-	// `onHandleClick` deliberately does NOT read this before its own write — it
-	// calls `resolveBubbleButtons(menus, handle)` directly, because at that moment
-	// this derived still holds the PREVIOUS handle's answer. Same question, same
-	// inputs; only one of the two is asked at the right time.
-	// Host registrations bump a plain module counter, so `createRegistryVersion`
-	// owns the reactive bridge (see docs/details/editor-bubbles.md).
+	// Resolved once per config/handle change, not per render. The `$derived` lives
+	// HERE rather than in `table-handle-actions.svelte.ts` because a `$derived`
+	// reading state it does not own through a getter goes STALE — the bubble would
+	// render its `deleteTable` button and none of its row actions, with nothing
+	// logged. `onHandleClick` deliberately bypasses it before its own write (this
+	// still holds the previous handle's answer); `createRegistryVersion` owns the
+	// host-registration bridge. See docs/details/editor-tables.md.
 	const registry = createRegistryVersion();
 	const bubbleButtons = $derived.by(() => {
 		// Read inside the body (an eager read registers no dependency).
@@ -415,6 +401,17 @@
 		dropHandles();
 	}
 
+	/** Release the pointer's claims on the band, then drop the overlay through the
+	 * focus latch. The three writes every teardown arm on the move path makes, in
+	 * ONE function: an arm that forgets one leaves either a frozen band under a
+	 * pointer that has left (`hoveredTableEl`) or a stale stand-off with the caret
+	 * path (`bandLiveForPointer`). */
+	function releasePointerClaim() {
+		hoveredTableEl = null;
+		bandLiveForPointer = false;
+		clearHandles();
+	}
+
 	function syncHandlesFromCaret(ed: Editor) {
 		try {
 			// The pointer owns the band while it is over a table; a caret move yields.
@@ -452,38 +449,12 @@
 	}
 
 	$effect(() => {
-		// The band's own bubble must exist before a handle can own one, and the
-		// template gate (`{#if openHandle && openRect && bubbleButtons}`) is the
-		// RENDER half of that. This is the state half: a `menus` swap that empties
-		// the band while a bubble is open unmounts the bubble with `openHandle`
-		// still set, which is the dangling `aria-expanded` the click guard above
-		// prevents — reached the other way round.
-		//
-		// The two teardown arms are SEPARATE, and they close DIFFERENT things.
-		//
-		// `!handlesEnabled()` is the pointer-teardown arm: the whole overlay goes
-		// away, so `clearHandles` is right — it routes through the `handleFocused`
-		// guard the other pointer arms use, so a `menus` swap disabling the
-		// handles while a handle held focus must not unmount the element holding
-		// the caret.
-		//
-		// `openHandle && !bubbleButtons` is NOT a pointer teardown: the handles are
-		// still there and still live. Only the BAND's bubble lost its buttons, so
-		// the bubble has to close and the handles have to STAY. `closeBubble()`,
-		// because it is the one verb that releases `openHandle`, `openRect` and
-		// the trigger's `aria-controls` — which is what the dangling
-		// `aria-expanded="true"` and the frozen overlay (the pointer path
-		// early-returns on `openHandle`) both come from.
-		//
-		// NOT `dropHandles()`: it empties `handles`, which unmounts the focused
-		// handle button — see `replaceHandles` on why a removed element's `blur`
-		// never fires and strands `handleFocused`.
-		//
-		// `untrack` because `closeBubble` READS `bubbleFocused` and WRITES
-		// `openHandle`, `openRect`, `bubbleWidth` and `measuredBelow`. Read at
-		// this effect's top level, that would make the effect a subscriber to
-		// state it then mutated, and Svelte would schedule a SECOND run to
-		// settle.
+		// The STATE half of the render gate above: a `menus` swap that empties the
+		// band must not leave `openHandle` set with no bubble (a dangling
+		// `aria-expanded` and a frozen pointer path). `clearHandles` for the overlay
+		// teardown — it honours the focus latch — and `closeBubble` when only the
+		// BAND lost its buttons, because the handles must stay. `untrack` keeps this
+		// effect from subscribing to the state those verbs write.
 		if (!handlesEnabled()) {
 			untrack(clearHandles);
 			return;
@@ -518,25 +489,18 @@
 	the pair is how one of them comes to skip a member the other honours. */
 	const OVERLAY_CHROME_SELECTOR = '.tbl-handle, .tbl-bubble';
 
-	/** A host label function, contained. All three label callbacks are HOST CODE
-	 * read during RENDER (here and in `TableGrid`), so `callHostValue` is what keeps
-	 * a throw from taking the overlay down — the rule `types.ts` states for host
-	 * callbacks does not stop at the void ones. */
-	function rowHandleName(index: number): string {
-		const fallback = `Row ${index} actions`;
-		return callHostValue(
-			'labels.rowHandle',
-			() => labels?.rowHandle?.(index) ?? fallback,
-			fallback
-		);
-	}
-	function columnHandleName(index: number): string {
-		const fallback = `Column ${index} actions`;
-		return callHostValue(
-			'labels.columnHandle',
-			() => labels?.columnHandle?.(index) ?? fallback,
-			fallback
-		);
+	/** A host label function, contained — ONE function for both handles, since the
+	 * two differ only in which callback and noun they use.
+	 *
+	 * All the label callbacks are HOST CODE read during RENDER (here and in
+	 * `TableGrid`), so `callHostValue` is what keeps a throw from taking the overlay
+	 * down — the rule `types.ts` states for host callbacks does not stop at the
+	 * void ones. The fallback strings live in `constants.ts` with the module's
+	 * other user-facing text, so a localising host can find them. */
+	function handleName(kind: HandleSide, index: number): string {
+		const fallback = kind === 'row' ? rowHandleLabel(index) : columnHandleLabel(index);
+		const label = kind === 'row' ? labels?.rowHandle : labels?.columnHandle;
+		return callHostValue(`labels.${kind}Handle`, () => label?.(index) ?? fallback, fallback);
 	}
 
 	/** The ONE writer of `handles`, for both live paths. Returns false when the
@@ -861,60 +825,26 @@
 		// instance, tears it down and rebuilds it while the pointer rests on a
 		// table. See docs/details/editor-tables.md.
 		if (!ed) {
-			// The pointer CLAIM goes with the pointers that left: `bandLiveForPointer`
+			// The pointer's CLAIM goes with the pointers that left: `bandLiveForPointer`
 			// is what `onHandleFocusOut` reads to decide whether the band may be dropped,
-			// and a stale `true` there leaves a frozen band behind a keyboard user
-			// who tabs off it. Every teardown arm on this path writes it.
-			hoveredTableEl = null;
-			bandLiveForPointer = false;
-			clearHandles();
+			// and a stale `true` there leaves a frozen band behind a keyboard user who
+			// tabs off it.
+			releasePointerClaim();
 			return;
 		}
 		if (openHandle) return;
-		// The cheap container gate FIRST — this is a window-level listener, so
-		// without it every pointermove anywhere on the page pays a
-		// `composedPath()` allocation plus a `closest('.tbl-handle, .tbl-bubble')`
-		// walk before the existing `contains` check rejects it. The `hover`
-		// tracker's window listener has the same shape, so the seam is the same
-		// one: `eventInsideContainer`, because a window listener sees a
-		// retargeted target inside a shadow root (see its docstring).
-		//
-		// The gate cannot stand alone, and that is a topology fact rather than a
-		// judgement call: the overlay chrome is a SIBLING of the container, not a
-		// descendant. `Editor.svelte` renders `TableHandles` next to the
-		// `.tiptap-editor` div it binds as `getContainerEl`, so every handle
-		// button and the bubble itself report `container.contains(...) === false`
-		// and this branch fires for all of them. The unconditional
-		// `eventInsideContainer` test would make the `.tbl-bubble` early return
-		// below unreachable, so the "outside the container" test has to exclude
-		// the overlay the same way it excludes a pointer on a different table.
+		// The cheap container gate FIRST: this is a window-level listener, so
+		// without it every pointermove on the page pays a `composedPath()`
+		// allocation plus a `closest()` walk before `contains` rejects it. It
+		// cannot stand alone — the overlay is a SIBLING of the container, so every
+		// handle and the bubble report `contains(...) === false` — hence the
+		// `overOverlayChrome` exemption.
 		const containerEl = getContainerEl?.();
 		if (containerEl && !eventInsideContainer(containerEl, e) && !overOverlayChrome(e)) {
-			// Still drop: a pointer that left both the container and the overlay
-			// must take the handles and preview with it, or they hover over
-			// whatever is underneath.
-			//
-			// `clearHandles()`, not `dropHandles()` — this arm is a LEAVE action,
-			// which is exactly what that guard is for, and every pointer teardown
-			// arm below routes through it for that reason. Routing around it
-			// breaks keyboard focus: handles materialise from
-			// `syncHandlesFromCaret`, so a keyboard user
-			// can Tab onto a row handle with no pointer involved, then move the
-			// mouse anywhere off `.tiptap-editor` and have the button they are
-			// standing on unmounted — focus to `<body>`, and the next Tab restarts
-			// from the top of the document. The bubble's `deferDocumentRefocus`
-			// reclaim does not cover it: `bubbleFocused` is driven by the
-			// BUBBLE's own focusin/focusout, and a handle is its sibling, not a
-			// descendant.
-			//
-			// The pointer's CLAIM is released here too: the pointer has left the
-			// editor, so nothing is under it any more, and the caret path has to
-			// be able to take the band back — a keyboard user who moved the mouse
-			// off the editor and then typed would otherwise get no handles at all.
-			// `bandLiveForPointer` goes with it, for the reason the `!ed` arm gives.
-			hoveredTableEl = null;
-			bandLiveForPointer = false;
-			clearHandles();
+			// A LEAVE action: `releasePointerClaim` routes through `clearHandles`,
+			// which honours the focus latch — a keyboard user standing on a handle
+			// must survive the mouse leaving the editor.
+			releasePointerClaim();
 			return;
 		}
 		const target = composedElementFromEvent(e);
@@ -947,16 +877,14 @@
 		// of every cell on top. See docs/details/editor-tables.md.
 		const caretTable = hovered ? null : caretTableEl(ed);
 		if (!hovered && !caretTable) {
-			bandLiveForPointer = false;
-			clearHandles();
+			releasePointerClaim();
 			return;
 		}
 		// The element itself can come from the last move that had one: it is the
 		// same table, and the liveness check above is what makes the cache safe.
 		const tableEl = hovered ?? handlesTableEl ?? caretTable;
 		if (!tableEl) {
-			bandLiveForPointer = false;
-			clearHandles();
+			releasePointerClaim();
 			return;
 		}
 		bandLiveForPointer = true;
@@ -986,6 +914,14 @@
 		// Asked BY SIDE — see `syncHandlesFromCaret`: this is the ROW band.
 		const rowBand = handleFor(handles, 'row');
 		setPreview(rowBand ? targetBandRect(rowBand, tableEl, rect) : null);
+	}
+
+	/** A touch TAP reaches the hover path through `pointerdown`; a MOUSE press does
+	 * not need to, because the moves that follow it recompute the same answer — so
+	 * only touch pays the geometry walk twice per press. */
+	function onPointerDown(e: PointerEvent) {
+		if (e.pointerType !== 'touch') return;
+		onPointerMove(e);
 	}
 
 	// (No pointerleave reset: handles persist while the caret is still inside
@@ -1146,18 +1082,12 @@
 			suppressClickKey = null;
 			return;
 		}
-		// REFUSE the open when this handle's band resolves to no buttons, BEFORE
-		// any state write. `bubbleButtons` cannot answer it here — it is a derived
-		// over the `openHandle` this line is about to set, so it still holds the
-		// PREVIOUS handle's answer (and `null` for the first click) — which is
-		// exactly why the resolver is called directly with the handle in hand.
-		//
-		// Without the guard, a configuration the resolver's own docstring names as
-		// legitimate (`menus.table.edit` narrowed to a band-LESS action, so neither
-		// band has a row) would set `openHandle` with nothing to render for it: the
-		// handle announces `aria-expanded="true"` with no element for `aria-controls`
-		// to name, and — because `onPointerMove` returns early on `openHandle` — the
-		// whole overlay freezes until an outside press or a scroll clears it.
+		// REFUSE the open when the band resolves to no buttons, BEFORE any state
+		// write: `bubbleButtons` still holds the previous handle's answer here (it is
+		// derived over the `openHandle` this line sets), which is why the resolver is
+		// called directly. Without it a legitimately empty band sets `openHandle`
+		// with nothing to render — a dangling `aria-expanded` and, because
+		// `onPointerMove` returns early on `openHandle`, a frozen overlay.
 		if (!resolveBubbleButtons(menus, handle)) return;
 		openHandle = handle;
 		openTableEl = handlesTableEl;
@@ -1183,21 +1113,12 @@
 	}
 
 	/**
-	 * The band bubble's teardown, in the order both dispatch outcomes need:
-	 * unmount the bubble, drop the handle band, return focus.
-	 *
-	 * One function because the DECLINE and the SUCCESS spell the same three calls
-	 * out at two sites, and a fourth step added to one site silently misses the
-	 * other — and the step that would be added is almost always the focus reclaim
-	 * (the stranded-on-`<body>` shape this file's own comment above `decline`
-	 * describes).
-	 *
-	 * The synchronous `focusDocument` is not redundant with `closeBubble`'s
-	 * DEFERRED reclaim: that one queues only when the BUBBLE held focus, and this
-	 * action is dispatched from a handle button, so `bubbleFocused` is false and
-	 * this is the only reclaim. Both go through `focusEditor`, so there is one
-	 * policy and the deferred one is a no-op safety net rather than a second
-	 * differently-behaving implementation.
+	 * The band bubble's teardown: unmount the bubble, drop the handle band, return
+	 * focus — the same three calls for a DECLINE and a SUCCESS, so a fourth step
+	 * (almost always the focus reclaim) cannot be added to one and missed by the
+	 * other. The synchronous reclaim is not redundant with `closeBubble`'s deferred
+	 * one: that queues only when the BUBBLE held focus, and this dispatch comes
+	 * from a handle button.
 	 */
 	function teardownBandBubble() {
 		closeBubble();
@@ -1237,21 +1158,13 @@
 		//
 		// See docs/details/editor-tables.md §The band decline is a NORMAL answer.
 		const decline = () => {
-			// `reportDegradation` is the module's one reporting seam. The message
-			// carries no `Editor:` prefix (see `bandActionDeclinedMessage`),
-			// because the seam adds it; routing it here is what keeps that true.
+			// The message carries no `Editor:` prefix — the seam adds it. Announced as
+			// well as logged: `bandCommand(...) === false` is the DOCUMENTED NORMAL
+			// answer for a stale band, and the DEV log is a developer breadcrumb the
+			// user gets nothing from. The wording is the string ContextBubble announces.
 			if (import.meta.env.DEV) {
 				reportDegradation(bandActionDeclinedMessage(id));
 			}
-			// Announced as well as logged, because the DEV log is a breadcrumb for a
-			// developer and the user gets nothing from it. `bandCommand(...) ===
-			// false` is this path's DOCUMENTED NORMAL answer for a stale band (a row
-			// deleted under an open bubble), so this is an ordinary outcome and not
-			// an exceptional failure. The wording is the SAME string
-			// `ContextBubble#runBubbleAction` announces, imported rather than
-			// restated so the two dispatch surfaces cannot invent a phrasing each —
-			// the DEV-diagnostic `contextActionFailedMessage` is for the console,
-			// not the live region.
 			announce?.(ACTION_FAILED_MESSAGE);
 			teardownBandBubble();
 		};
@@ -1444,22 +1357,11 @@
 		});
 	});
 
-	/** Does this scroll event make the overlay's geometry stale?
-	 *
-	 * NOT every scroll. `scroll` does not bubble but it DOES capture, so a
-	 * window-level listener sees every scroller in the document — the panels,
-	 * the `/` palette's list, the code-block language menu, and the toolbar's
-	 * own horizontal overflow. Closing on those unmounted the handles and the
-	 * open band bubble while the table had not moved a pixel: arrow-stepping
-	 * the palette, or scrolling the toolbar, killed the overlay under a resting
-	 * pointer. It also fired for host scrollers this module cannot know about.
-	 *
-	 * Only two scrollers can move the table's client rect: the page itself, and
-	 * the editor's own scroll container — including anything scrolling inside
-	 * it. Everything else leaves the rects `targetBandRect` is placed from
-	 * alone, and the safe direction is to leave them alone too (the reverse
-	 * would need a re-anchor, not a close).
-	 */
+	/** Does this scroll make the overlay's geometry stale? NOT every scroll:
+	 * capture means a window listener sees every scroller in the document, and
+	 * closing on the palette's list or the toolbar's overflow unmounted the band
+	 * while the table had not moved a pixel. Only the page and the editor's own
+	 * container can move the table's client rect. */
 	function scrollMovesTheTable(e: Event): boolean {
 		// A scroll event's target is the scrolling ELEMENT, or the document for a
 		// viewport scroll — nothing else fires one — so a non-element target is
@@ -1514,7 +1416,7 @@
 		// `ResizeObserver` fires once on observe, and the container fires for
 		// reasons that did not move the table; a shift that did not move it must
 		// not invalidate the band or the bubble.
-		if (handlesTableRect && sameTableRect(handlesTableRect, rect)) return;
+		if (handlesTableRect && sameRectWithin(handlesTableRect, rect)) return;
 		handlesTableRect = rect;
 		const handle = openHandle;
 		if (handle) {
@@ -1524,16 +1426,6 @@
 			return;
 		}
 		clearHandles();
-	}
-
-	/** Sub-pixel tolerance shared with the other re-positioning surfaces. */
-	function sameTableRect(a: DOMRect, b: DOMRect): boolean {
-		return (
-			Math.abs(a.top - b.top) <= REPOSITION_EPSILON_PX &&
-			Math.abs(a.left - b.left) <= REPOSITION_EPSILON_PX &&
-			Math.abs(a.width - b.width) <= REPOSITION_EPSILON_PX &&
-			Math.abs(a.height - b.height) <= REPOSITION_EPSILON_PX
-		);
 	}
 
 	// Layout-shift edges: the table's box, the container's, and a captured `load`
@@ -1597,13 +1489,13 @@
      (stale geometry → close; a scroll only counts when it moved the table —
      `scrollMovesTheTable`). Svelte tears them down with the component, so there
      is no manual add/remove pair to keep in sync. -->
-<svelte:document onpointerdowncapture={onDocPointerDown} />
-<!-- `onpointerdown` shares the hover path on purpose: a touch tap fires
-     pointerdown → pointerup → click with NO pointermove in between, so without
-     it the handles would never appear on a coarse pointer (there is no hover).
-     The capture handler above runs first and may clear `openHandle`, so a
-     press that closes a bubble pays one extra geometry walk — bounded, and the
-     only way a tap can reach the handles.
+<svelte:document
+	onpointerdowncapture={onDocPointerDown}
+/><!-- `onpointerdown` reaches the hover path for a TOUCH tap only: a tap fires
+	 pointerdown → pointerup → click with NO pointermove in between, so without
+	 it the handles would never appear on a coarse pointer (there is no hover).
+	 A mouse press is followed by moves that recompute the same answer, so
+	 `onPointerDown` early-returns for them rather than paying that walk twice.
 
      `pointerup`/`pointercancel` are the DRAG's transport, and WINDOW-level on
      purpose: the press that arms a drag is on a 24px handle button, and the
@@ -1611,7 +1503,7 @@
      would be lost with it the moment a drop re-renders the handle set. -->
 <svelte:window
 	onpointermove={onPointerMove}
-	onpointerdown={onPointerMove}
+	onpointerdown={onPointerDown}
 	onpointerup={onPointerUp}
 	onpointercancel={onPointerCancel}
 	onscrollcapture={onWindowScrollOrResize}
@@ -1626,7 +1518,7 @@
 	     change the roving contract (`role="none"` would DELETE the context this
 	     exists to add). The bubble stays OUTSIDE the group: it is its own named
 	     surface with its own keyboard contract. -->
-	<div role="group" aria-label={labels?.tableControls ?? 'Table controls'}>
+	<div role="group" aria-label={labels?.tableControls ?? TABLE_CONTROLS_LABEL}>
 		{#each handles as handle (handleKey(handle))}
 			<!-- **No `data-tip` here, deliberately.** The handle is a positional
 			     affordance sitting under the pointer at the band's own edge, and its
@@ -1635,8 +1527,7 @@
 			     the preview and by the bubble it opens (whose own buttons are
 			     labelled); the name below exists for assistive tech. See
 			     docs/details/editor-accessibility.md §`TipWrap`'s proxy contract. -->
-			{@const handleName =
-				handle.side === 'row' ? rowHandleName(handle.index) : columnHandleName(handle.index)}
+			{@const handleLabel = handleName(handle.side, handle.index)}
 			<!-- ONE answer for two attributes: `class:is-open` and `aria-expanded`
 			     are the same question, and spelling the comparison twice built four
 			     key strings per handle per render on a `pointermove`-driven surface. -->
@@ -1654,7 +1545,7 @@
 				class:is-open={isOpen}
 				class:is-dragging={isCarried(handle)}
 				style="left: {handle.x}px; top: {handle.y}px;"
-				aria-label={handleName}
+				aria-label={handleLabel}
 				aria-expanded={isOpen}
 				aria-keyshortcuts={handle.side === 'row'
 					? 'Alt+ArrowUp Alt+ArrowDown'
@@ -1700,7 +1591,7 @@
 			extraClass="tbl-bubble"
 			id={ids.uid ?? undefined}
 			tabindex={-1}
-			label={labels?.tableActions ?? 'Table actions'}
+			label={labels?.tableActions ?? TABLE_ACTIONS_LABEL}
 			below={placedBelow}
 			left={bubbleLeft}
 			top={placedBelow

@@ -79,7 +79,7 @@
    editing the shared value silently stops reaching this rule. The two
    survivors here are the two real differences: narrower, and less padding. */
 .ed-panel--menu {
-	min-width: 11rem;
+	min-width: var(--ed-panel-w-menu, 11rem);
 	padding: var(--ed-pad-2xs, 0.25rem);
 }
 /* `.code-lang-menu` is the SAME element as `.ed-panel--menu`
@@ -90,11 +90,11 @@
    The two survivors are the two real differences: it is narrower, and it is
    height-capped so a 40-language list scrolls. */
 .code-lang-menu {
-	min-width: 9rem;
-	max-height: 10rem;
+	min-width: var(--ed-panel-w-menu-narrow, 9rem);
+	max-height: var(--ed-panel-h-code-lang, 10rem);
 }
 .ed-panel--link {
-	width: 22rem;
+	width: var(--ed-panel-w-link, 22rem);
 	max-width: var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)));
 }
 /* Find & replace bar. A flex column owns *all* vertical rhythm: every row
@@ -103,22 +103,26 @@
 	   not have. Nothing inside the panel sets its own margin. */
 .ed-panel--find {
 	display: flex;
-	width: min(27rem, var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2))));
+	width: min(
+		var(--ed-panel-w-find, 27rem),
+		var(--ed-clamp-lg, calc(100vw - (var(--ed-viewport-margin-lg, 16px) * 2)))
+	);
 	flex-direction: column;
 	gap: var(--ed-gap);
 	padding: var(--ed-pad-sm, 0.5rem) var(--ed-pad-md, 0.625rem);
+	/* Every control in the bar runs one notch under the 2rem panel default, so
+	   all three rows share a height line. It is an INHERITED token rather than a
+	   descendant rule: the base button rules in `editor-chrome.css` read
+	   `--ed-btn-h`, so the bar no longer has to out-rank them to size its own
+	   controls. */
+	--ed-btn-h: var(--ed-ctl-h, 1.7rem);
 }
-/* Every control in the bar runs one notch under the 2rem panel default,
-	   so all three rows are the same height and the bar stays compact. The
-	   fold toggle keeps `.ed-lead`'s smaller size — it sits in the rail.
-	   `.ed-in` is NOT in this list: `editor-chrome.css` already gives it
-	   exactly `--ed-ctl-h`, so listing it here restated the same value at a
-	   higher specificity for no effect. */
-.ed-panel--find button.ed-btn--find,
+/* Square ICON buttons only. `width` used to share a selector list with
+	   `button.ed-btn--find` — a TEXT control — so Replace / Replace all were
+	   clamped to 1.7rem and their labels spilled out of their border (the base
+	   rule's `min-width` set the box, not the label). Keep `width` here and
+	   `height` on the inherited token above. */
 .ed-panel--find .ed-btn--icon {
-	height: var(--ed-ctl-h, 1.7rem);
-	/* Square icon buttons, on the same token as the height above — stated
-	   here rather than in a second adjacent rule that only set `width`. */
 	width: var(--ed-ctl-h, 1.7rem);
 }
 /* Palette panel and the Word-style table size picker (a square grid whose
@@ -473,23 +477,15 @@ button.ed-clear.is-on {
 	align-items: center;
 	gap: var(--ed-gap-xs);
 }
-/* An unscoped UTILITY-shaped class, and one of TWO in the module.
-   Every other `ed-*` utility is prefixed or scoped — `.tiptap-wrap .ed-w-40` and
-   friends in this file — and the scope contract
-   above explains why an unscoped utility-class name here is exactly what once
+/* Scoped like every other utility in the module (`.tiptap-wrap .ed-w-40` and
+   friends above). It was bare, and a bare `ed-*` utility is exactly what once
    shadowed Tailwind's responsive `hidden lg:block` and made the KB layout vanish
-   a second after load.
+   a second after load. Every use is inside the editor's own chrome, which is
+   what makes the wrap scope sufficient as well as correct.
 
-   It stays bare because all three uses are `.ed-row` inside `.ed-panel--find`
-   (FindPanel's find / replace / options rows), so the name is module-private in
-   practice — and it is recorded here rather than left implicit, because "an
-   unscoped utility in a file that forbids unscoped utilities" is the sort of thing
-   a future surface copies without asking. If a second surface wants this, prefix
-   it; if that surface is portalled, it needs its own root.
-
-   The OTHER unscoped utility is `.ed-grow` in `editor-chrome.css` — also bare,
-   also recorded there. See docs/details/editor-styling.md. */
-.ed-gap {
+   `.ed-grow` is scoped the same way in `editor-chrome.css`.
+   See docs/details/editor-styling.md. */
+.tiptap-wrap .ed-gap {
 	gap: var(--ed-gap);
 }
 .ed-count {

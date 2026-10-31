@@ -587,7 +587,9 @@ export async function uploadImageFile(
 		// message in a live region for work the user never sees.
 		if (signal?.aborted) return { error: '' };
 		if (timedOut || isAbortError) return { error: IMAGE_UPLOAD_TIMEOUT_MESSAGE };
-		console.error(uploadFailedMessage('fetch'), err);
+		// DEV-only, like the XHR arm's three: the returned message IS the status row,
+		// and an upload failure is not the silent-forever class `onError` exists for.
+		if (import.meta.env.DEV) console.error(uploadFailedMessage('fetch'), err);
 		return { error: IMAGE_UPLOAD_FAILED_MESSAGE };
 	} finally {
 		release();

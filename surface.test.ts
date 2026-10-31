@@ -339,6 +339,12 @@ const ALSO_PINNED = [
 	// host's own bubble derives inside a `$derived` whose invalidation edge is a
 	// whole `ContextMenuTarget` object.
 	'resolveMenuActionsMemo',
+	// The memo's SELECTION-scoped sibling: the filter and its identity cache in one
+	// place, shared with the bubble so the two cannot diverge.
+	'resolveSelectionTableActions',
+	// One rect comparison for the four surfaces that ask it — a host re-anchoring
+	// its own overlay needs the same tolerance, not a fifth hand-written walk.
+	'sameRectWithin',
 	// …and its reactive EDGE, which the memo cannot be for a `$derived`: the
 	// registry version the memo reads is a plain module counter, so a host
 	// registering an action while its own row is open has to be told.

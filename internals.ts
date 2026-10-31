@@ -510,7 +510,8 @@ export {
 	REPOSITION_EPSILON_PX,
 	// The press-to-drag tolerance of a table handle, beside the geometry it
 	// moves. A host rendering its own grips must not re-invent the number.
-	DRAG_THRESHOLD_PX
+	DRAG_THRESHOLD_PX,
+	sameRectWithin
 } from './placement';
 // `COPY_FLASH_MS` is NOT in the `placement` block above: it is a copy-UI
 // duration, and that block is geometry. Its single home is `./clipboard`; this
@@ -586,5 +587,6 @@ export {
 	// The rule a host rebuilding `ContextBubble` has to re-implement otherwise:
 	// which of the table actions belong to the SELECTION bubble, and which are
 	// band actions the handles own.
-	SELECTION_TABLE_ACTION_IDS
+	SELECTION_TABLE_ACTION_IDS,
+	resolveSelectionTableActions
 } from './editor-menus';

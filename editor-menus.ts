@@ -928,6 +928,32 @@ export function uniqueActionIds(ids: readonly string[]): readonly string[] {
 	return unique.length === ids.length ? ids : unique;
 }
 
+/**
+ * The selection-scoped table list, memoized beside the resolver it filters (the
+ * bubble used to hand-roll the same `{ menus, version }` cache, so a fix could
+ * reach one path and miss the other). Frozen: the value is shared.
+ */
+const selectionTableMemo = new WeakMap<
+	EditorMenusConfig,
+	{ version: number; actions: readonly ContextMenuAction[] }
+>();
+
+export function resolveSelectionTableActions(
+	menus: EditorMenusConfig = editorMenus
+): readonly ContextMenuAction[] {
+	const hit = selectionTableMemo.get(menus);
+	if (hit && hit.version === registryVersion) return hit.actions;
+	// FROZEN: the value is shared by every consumer of the bubble, so a mutating
+	// one would poison the cache silently.
+	const actions = Object.freeze(
+		resolveMenuActionsMemo('table', false, menus).filter((action) =>
+			SELECTION_TABLE_ACTION_IDS.includes(action.id)
+		)
+	);
+	selectionTableMemo.set(menus, { version: registryVersion, actions });
+	return actions;
+}
+
 export function resolveMenuActions(
 	type: MenuTargetType,
 	isReadonly: boolean,

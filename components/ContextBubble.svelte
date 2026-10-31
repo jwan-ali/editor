@@ -14,7 +14,7 @@
 		isCopyAction,
 		isHrefGatedAction,
 		resolveMenuActionsMemo,
-		SELECTION_TABLE_ACTION_IDS,
+		resolveSelectionTableActions,
 		type ContextMenuAction,
 		type EditorMenusConfig,
 		type MenuTargetType
@@ -180,41 +180,13 @@
 		// whole section here made the selection popover a second, larger copy of
 		// that menu beside a table that already has one. See
 		// `SELECTION_TABLE_ACTION_IDS` for the rule and for the host escape hatch.
-		return selectionTableActions(menus, registry.version);
+		return resolveSelectionTableActions(menus);
 	});
 
-	/**
-	 * The selection-scoped table list, MEMOIZED on `(menus, registry.version)`.
-	 *
-	 * `tableActions` re-runs per caret tick to re-answer "is the caret in a
-	 * table", and ending it in a fresh `.filter(...)` array gave `rowActions` a
-	 * new identity every keystroke. Returning the cached array stops that at the
-	 * source (an unchanged value invalidates nothing), which is why there is no
-	 * cache on `rowActionKey`. A plain record, not `$state`: it stores an answer
-	 * and is never rendered.
-	 */
-	let selectionTableCache: {
-		menus: EditorMenusConfig;
-		version: number;
-		actions: readonly ContextMenuAction[];
-	} | null = null;
-
-	function selectionTableActions(
-		menus: EditorMenusConfig,
-		version: number
-	): readonly ContextMenuAction[] {
-		const hit = selectionTableCache;
-		if (hit && hit.menus === menus && hit.version === version) return hit.actions;
-		// FROZEN like the array it filters: this value is shared by every consumer
-		// of the bubble, so a mutating one would poison the cache silently.
-		const actions = Object.freeze(
-			resolveMenuActionsMemo('table', false, menus).filter((action) =>
-				SELECTION_TABLE_ACTION_IDS.includes(action.id)
-			)
-		);
-		selectionTableCache = { menus, version, actions };
-		return actions;
-	}
+	// The selection-scoped table list is MEMOIZED in `editor-menus.ts`
+	// (`resolveSelectionTableActions`), beside the resolver it filters: keeping
+	// the identity stable across caret ticks is what stops `rowActions` — and the
+	// `rowActionKey` built from it — re-allocating per keystroke.
 	// The three target kinds, each named ONCE: every surface question below is a
 	// combination of these, so a re-spelled `type === '…'` beside them is a second
 	// answer to the same question that can only drift.
@@ -455,37 +427,12 @@
 			}
 		});
 	}
-	// TWO edges, stated exactly: this content key AND the `bubble.contextMenuEl`
-	// binding read in the effect body below. The element is subscribed too, and
-	// deliberately so — a re-open at a new anchor must not clamp against the old
-	// element's width — but it is not something a content key can express, so
-	// the effect is not the single-edge subscription its neighbours are.
-	//
-	// ONE content key, because a hand-maintained `void` list misses any `menus`
-	// change that keeps the action count identical — and every content swap has
-	// to tear down + rebuild the ResizeObserver and cancel the pending measure
-	// frame.
-	//
-	// What it does and does not cover, stated exactly: it joins the MERGED row's
-	// action ids AND their LABELS, so it catches a `menus` change that adds or
-	// removes an action, and it catches one that keeps the same ids and swaps a
-	// label. It does NOT catch one that swaps only an ICON, and that is not a
-	// gap in the width: every glyph in the module's icon set is the same square,
-	// so an icon swap cannot change the measured width. A label can.
-	//
-	// The label was the missing half, and the omission was a real defect: a
-	// host that swapped a label for a longer one left the cached `bubbleW`
-	// stale, so the bubble was clamped against the width it had BEFORE the
-	// swap. The ResizeObserver covers it wherever one exists; where
-	// `ResizeObserver` is undefined the effect returns early and a label-only
-	// swap left the width stale — the case the label half of this key closes.
-	//
-	// A template literal, not `JSON.stringify([...])`: this re-evaluates on every
-	// `contextMenu` write — every keystroke, for a text selection — and the array
-	// plus the serializer walk were overhead on four booleans and a string that
-	// is ALREADY JSON. `\u0000` keeps the join injective: `rowActionKey` is
-	// serializer output, where control characters are escaped, so no label can
-	// contain a raw NUL and spell another row's key.
+	// ONE content key: a hand-maintained `void` list misses a `menus` change that
+	// keeps the action count identical, and every content swap has to tear down and
+	// rebuild the observer. It joins the merged row's ids AND labels — a label swap
+	// changes the measured width, an icon swap cannot (every glyph in the set is the
+	// same square). `\u0000` keeps the join injective: `rowActionKey` is serializer
+	// output, so no label can contain a raw NUL and spell another row's key.
 	const contentKey = $derived(
 		`${isLink}\u0000${isImage}\u0000${bubble.contextLinkOpen}\u0000${bubble.contextImageAltOpen}\u0000${rowActionKey}`
 	);

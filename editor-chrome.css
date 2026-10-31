@@ -300,7 +300,7 @@ button.ed-btn--xs:hover {
 	}
 }
 button.ed-btn--sm {
-	height: var(--ed-ctl-panel);
+	height: var(--ed-btn-h, var(--ed-ctl-panel));
 	padding: 0 0.75rem;
 	font-size: var(--ed-fs-md);
 }
@@ -376,8 +376,8 @@ button.ed-btn--find:hover {
 	   instead of the two labels running together as one "Replace All" string.
 	   `button.` prefix is explicitness (see above). */
 button.ed-btn--find {
-	height: var(--ed-ctl-panel);
-	min-width: var(--ed-ctl-text-min-w, 3.25rem);
+	height: var(--ed-btn-h, var(--ed-ctl-panel));
+	min-width: var(--ed-btn-min-w, var(--ed-ctl-text-min-w, 3.25rem));
 	flex-shrink: 0;
 	padding: 0 var(--ed-pad-md, 0.625rem);
 	font-size: var(--ed-fs-md);
@@ -385,7 +385,7 @@ button.ed-btn--find {
 }
 button.ed-btn--icon {
 	width: var(--ed-ctl-panel);
-	height: var(--ed-ctl-panel);
+	height: var(--ed-btn-h, var(--ed-ctl-panel));
 	padding: 0;
 	color: var(--ed-muted-fg);
 	background: none;
@@ -658,21 +658,14 @@ button.ed-linkcard-act.ed-danger {
    AND the find panel, so one definition in the module that loads first is
    what keeps the two from drifting.
 
-   **BARE, and that is a recorded decision rather than an oversight.** This is
-   one of the module's TWO unscoped utility classes — the other is `.ed-gap` in
-   `editor-floating.css`, whose comment names this one. Every other `ed-*`
-   utility is prefixed or scoped (`.tiptap-wrap .ed-w-40` and friends), because
-   an unscoped utility name in a host's page is the class of collision the
-   `hidden lg:block` incident was: a bare `.ed-grow` matches any element
-   carrying the class, in a host's page as much as in the editor.
-
-   It stays bare because its uses are all inside the editor's own chrome (the
-   find panel's rows and the image status row), so the name is module-private in
-   practice — and it is recorded here rather than left implicit, for the same
-   reason `.ed-gap` records itself. If a second surface wants this, prefix it;
-   if that surface is portalled, it needs its own root. See
-   docs/details/editor-styling.md. */
-.ed-grow {
+   WRAP-SCOPED like every other utility in the module (`.tiptap-wrap .ed-w-40`
+   and friends above). It was bare, and a bare `ed-*` utility is the class of
+   collision the `hidden lg:block` incident was: it matches any element carrying
+   the class, in a host's page as much as in the editor. Every use is inside the
+   editor's own chrome, which is what makes the wrap scope sufficient as well as
+   correct — and `.ed-gap` is scoped the same way in
+   `editor-floating-panels.css`. See docs/details/editor-styling.md. */
+.tiptap-wrap .ed-grow {
 	flex: 1;
 }
 

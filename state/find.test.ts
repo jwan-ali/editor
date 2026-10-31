@@ -2451,7 +2451,11 @@ describe('a find option toggle does not resurrect a cleared pattern error', () =
 		);
 	});
 
-	it('same for the whole-word toggle', () => {
+	it('flushes a pending term even when the whole-word toggle is refused in regex mode', () => {
+		// Whole word is unreachable while regex is on (the panel disables it), so the
+		// store refuses the FLAG — but only after the flush, because the flush is what
+		// validates the term the user just fixed. Refusing before it would resurrect
+		// the stale error the test above exists to prevent.
 		vi.useFakeTimers();
 		const { find, cmds } = harness();
 		withInvalidPattern(find);
@@ -2460,7 +2464,8 @@ describe('a find option toggle does not resurrect a cleared pattern error', () =
 		find.applyFindTermDebounced();
 		find.toggleFindOption('word');
 
-		expect(cmds.setWholeWord, 'the flag was applied').toHaveBeenCalledWith(true);
+		expect(cmds.setWholeWord, 'the flag is refused under regex').not.toHaveBeenCalled();
+		expect(find.findWholeWord, 'the store agrees with the extension').toBe(false);
 		expect(find.findPatternError, 'no resurrected error').toBe(false);
 	});
 

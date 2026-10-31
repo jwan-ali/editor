@@ -172,6 +172,20 @@
 	 * button's own `aria-pressed` uses, so the two halves cannot disagree.
 	 */
 	const proxyPressed = $derived(expanded === undefined ? pressed : undefined);
+
+	// A DISCLOSURE cannot be rendered `disabled`: `TipWrap`'s proxy mirrors
+	// `pressed` and not `expanded`, so the only element AT can reach would lose
+	// `aria-expanded`/`aria-controls`. Warned in DEV rather than documented as a
+	// hole, so the first caller that tries it finds out at mount.
+	let warnedDisabledDisclosure = false;
+	$effect(() => {
+		const conflicting = expanded !== undefined && disabled;
+		if (!import.meta.env.DEV || warnedDisabledDisclosure || !conflicting) return;
+		warnedDisabledDisclosure = true;
+		console.warn(
+			'Editor: IconToggle rendered a disclosure with `disabled` — the disabled proxy cannot carry `aria-expanded`/`aria-controls`, so the expanded state would be lost. Drop `expanded` or keep the control enabled.'
+		);
+	});
 </script>
 
 <!-- `reason` goes in TWICE on purpose: as the tip (what a sighted user sees on

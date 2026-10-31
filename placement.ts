@@ -607,6 +607,22 @@ export const TOOLTIP_EST_KBD_PER_CHAR_PX = 6;
  * Half a pixel is the natural threshold: it is the coarsest movement the
  * compositor still rounds away. See docs/details/editor-placement.md. */
 export const REPOSITION_EPSILON_PX = 0.5;
+
+/** Whether two rects agree on position AND size within `epsilon` px — ONE
+ * comparison for the four surfaces that ask it (the table overlay had a fourth
+ * hand-written copy of the walk). */
+export function sameRectWithin(
+	a: { top: number; left: number; width: number; height: number },
+	b: { top: number; left: number; width: number; height: number },
+	epsilon = REPOSITION_EPSILON_PX
+): boolean {
+	return (
+		Math.abs(a.top - b.top) <= epsilon &&
+		Math.abs(a.left - b.left) <= epsilon &&
+		Math.abs(a.width - b.width) <= epsilon &&
+		Math.abs(a.height - b.height) <= epsilon
+	);
+}
 // `COPY_FLASH_MS` is NOT re-exported here: it is a copy-UI duration that lives
 // with the clipboard helper it belongs to, and this module is geometry. The four
 // paths it does have — the owner, `pure.ts`, `internals.ts`, `index.ts` — are

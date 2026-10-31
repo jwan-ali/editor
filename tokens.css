@@ -313,6 +313,19 @@
 	   two rows the module calls 'one notch under the 2rem panel default'
 	   stopped matching. */
 	--ed-ctl-text-min-w: 3.25rem;
+	/* The CONTEXTUAL control box: the base button rules read these, and a surface
+	   that needs a tighter pitch SETS them on itself (`.ed-panel--find`). Declared
+	   here so a use site's fallback has a value to agree with and a control outside
+	   any context still resolves. */
+	--ed-btn-h: var(--ed-ctl-panel);
+	--ed-btn-min-w: var(--ed-ctl-text-min-w);
+	/* The floating panels' own widths. They sat as literals in
+	   `editor-floating-panels.css` while the clamps beside them were tokens. */
+	--ed-panel-w-menu: 11rem;
+	--ed-panel-w-menu-narrow: 9rem;
+	--ed-panel-h-code-lang: 10rem;
+	--ed-panel-w-link: 22rem;
+	--ed-panel-w-find: 27rem;
 	/* The extra-small control box. `--ed-ctl-panel` above was introduced to
 	   finish this axis, and `button.ed-btn--xs`'s `1.625rem` was the one literal
 	   left when it landed — a pitch a notch under the panel box, with no name. */

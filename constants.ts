@@ -483,3 +483,15 @@ export const CODE_LANG_MENU_CLASS = 'code-lang-menu';
  * barrel reads it to tell one editor's portal from another's.
  */
 export const EDITOR_OWNER_ATTR = 'data-ed-editor-owner';
+
+/** Fallback accessible names for the table band overlay, kept with the module's
+ * other user-facing text so a localising host can find every string it may
+ * replace. */
+export const TABLE_CONTROLS_LABEL = 'Table controls';
+export const TABLE_ACTIONS_LABEL = 'Table actions';
+export function rowHandleLabel(index: number): string {
+	return `Row ${index} actions`;
+}
+export function columnHandleLabel(index: number): string {
+	return `Column ${index} actions`;
+}

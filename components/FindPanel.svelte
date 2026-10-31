@@ -91,34 +91,11 @@
 	// (the same one-keystroke window the steppers above are exempt from — the
 	// two families now answer it the same way). The count is read only when it
 	// describes the box's term.
-	/**
-	 * ONE derivation for the counter's text AND its styling.
-	 *
-	 * These were separate derivations of the same question — "is there anything to
-	 * say?" — and they disagreed. The text distinguished four states (hits /
-	 * no-results-for-what-you-typed / idle / pattern-error) while the class knew
-	 * only `findTotal === 0`, so the empty counter carried `.ed-miss` — amber,
-	 * medium weight — in exactly the two states the text expression had gone to
-	 * the trouble of leaving silent.
-	 *
-	 * Invisible today only because the span happens to be EMPTY in both, and it
-	 * was invisible precisely because the rendering agrees today: a future
-	 * non-empty idle state would ship amber styling on a counter that reports
-	 * nothing. One expression makes that unreachable rather than merely absent,
-	 * and `countMiss` below reads it rather than re-deriving "which state".
-	 */
-	//
-	// **The STATE is the source, and the label is rendered from it.** Deriving
-	// `miss` by comparing the rendered label to `'No results'` would put a
-	// user-facing string in load-bearing position for a CSS class.
-	//
-	// **`pending` is the term half of the same rule.** `findTotal`/`findIndex`
-	// mirror the EXTENSION (the last COMMITTED term) while `findTerm` is the live
-	// box, so `findPending` blanks the counter instead of letting it lie.
-	// Two primitives, not one object: the label and the miss styling are read
-	// separately below, and an object derived only to be destructured allocated a
-	// fresh value on every call to `findCountLabel`.
-	const countMiss = $derived(find.findCountState === 'miss');
+	// The counter's STATE is the store's answer (`findCountState`); the label is
+	// rendered from it there, and the miss styling reads the same value here rather
+	// than a second derivation of "is there anything to say?" — the two disagreed
+	// once, and the empty counter carried the amber `.ed-miss` in states the label
+	// had deliberately left silent.
 	// The two button chromes, named once each: four copies of the first is four
 	// chances to differ.
 	//
@@ -217,6 +194,7 @@
 		icon={Icon}
 		onclick={action}
 		disabled={find.findStepDisabled}
+		reason={find.findStepReason ?? undefined}
 	/>
 {/snippet}
 
@@ -292,7 +270,7 @@
 		     string rather than a `class:ed-miss` directive on this tag. -->
 		<LiveRegion
 			srOnly={false}
-			class="ed-count{countMiss ? ' ed-miss' : ''}"
+			class="ed-count{find.findCountState === 'miss' ? ' ed-miss' : ''}"
 			message={find.findCountLabel}
 		/>
 	</div>
