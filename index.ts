@@ -10,6 +10,9 @@
 // DOM-bearing import; everything else is a constant/helper/type or a
 // `helpers`-injected server conversion.
 //
+// A consumer needing ONLY a helper should import `./pure`: this barrel
+// re-exports `Editor.svelte`, whose CSS side effects survive tree-shaking.
+//
 // **This barrel pulls no tiptap package at load time.** The extension
 // factories read `@tiptap/core` through their own `import()`
 // (`extensions.ts`'s `loadCore`), and `SafeLink` lives on `internals.ts` — a

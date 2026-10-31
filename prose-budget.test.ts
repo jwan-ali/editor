@@ -24,7 +24,7 @@ import { moduleSources } from './testing/fence-blank';
  * will drift it by a few lines. `ratio` carries a tenth of a percent of headroom
  * for exactly that. Re-measure with the test's own message rather than guessing.
  */
-const BUDGET = { comments: 15_805, ratio: 0.519 };
+const BUDGET = { comments: 15_783, ratio: 0.517 };
 
 describe('prose budget', () => {
 	it('the module does not grow more comment prose than it already has', () => {

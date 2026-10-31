@@ -37,6 +37,8 @@
 		 */
 		description,
 		pressed,
+		expanded,
+		ariaControls,
 		busy,
 		onkeydown,
 		children
@@ -57,6 +59,14 @@
 		 * default) means "not a toggle" and renders no attribute.
 		 */
 		pressed?: boolean;
+		/** A DISCLOSURE's state, mirrored onto the disabled proxy beside
+		 * `ariaControls` for the same reason `pressed` is — the proxy is the
+		 * only element AT can reach once the inner button leaves the tab order.
+		 * `undefined` (the default) renders no attribute. */
+		expanded?: boolean;
+		/** The region this disclosure owns, mirrored onto the proxy with
+		 * `expanded`. `undefined` renders no attribute. */
+		ariaControls?: string | undefined;
 		/**
 		 * `aria-busy` for the disabled proxy, for a control that is disabled
 		 * because work is IN PROGRESS rather than because it is unavailable.
@@ -151,6 +161,8 @@ members". -->
 	aria-label={disabled ? (label ?? tip) : undefined}
 	{...proxyDescriptionAttr}
 	aria-pressed={disabled ? pressed : undefined}
+	aria-expanded={disabled ? expanded : undefined}
+	aria-controls={disabled ? ariaControls : undefined}
 	aria-busy={disabled ? busy : undefined}
 	{onkeydown}
 >

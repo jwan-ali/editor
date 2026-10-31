@@ -96,9 +96,7 @@
 		   so 3 × 0.25rem of extra clearance across the three toggles. `5.75rem` was
 		   the same number by hand, and silently wrong the day the base token or the
 		   toggle count moves. */
-		--ed-find-clear: calc(
-			var(--ed-find-clear-base) + var(--ed-find-toggles) * 0.25rem
-		);
+		--ed-find-clear: calc(var(--ed-find-clear-base) + var(--ed-find-toggles) * 0.25rem);
 	}
 	/* Sub-24px chrome that stays small on desktop: meet the 24px target on touch.
 	   `button.ed-clear` (the palette's "None" row), `.ed-form-open` (the link

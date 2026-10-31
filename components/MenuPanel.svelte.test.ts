@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import { Bold } from '@lucide/svelte';
 import MenuPanel from './MenuPanel.svelte';
-import { ARIA_HASPOPUP, createPanelState, menuPanelRole, type PanelState } from '../state/panel.svelte';
+import {
+	ARIA_HASPOPUP,
+	createPanelState,
+	menuPanelRole,
+	type PanelState
+} from '../state/panel.svelte';
 import type { WithEditor } from '../actions';
 
 // `.svelte.test.ts` (not `.test.ts`) so this file can use `$state` — the slot

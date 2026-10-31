@@ -2,7 +2,7 @@
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
 	import { Check, Highlighter, Palette } from '@lucide/svelte';
-	import { onDestroy, type Snippet } from 'svelte';
+	import { onDestroy, type Component, type Snippet } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -353,6 +353,20 @@
 	// form surface" cannot mean one thing for the render gate and another for the
 	// shell's `role`.
 	const isFormSurface = $derived(surface.kind !== 'actions');
+	/**
+	 * `BubbleShell`'s keyboard options, derived once per surface. The two
+	 * card-only entries are this surface's decision: the card is not the action
+	 * row (so it takes `BUBBLE_CARD_ROVE_SELECTOR`) and it is the one
+	 * two-dimensional surface. `BubbleShell` otherwise derives the axis from its
+	 * `role`, so a card whose markup becomes one row must drop `arrows` with it.
+	 */
+	const bubbleKeys = $derived({
+		container: bubble.contextMenuEl,
+		close: () => bubble.close(),
+		focusDocument,
+		itemSelector: surface.kind === 'card' ? BUBBLE_CARD_ROVE_SELECTOR : undefined,
+		arrows: surface.kind === 'card' ? ('both' as const) : undefined
+	});
 	// The display href, through the store's own verb rather than as a `||` chain
 	// here: the precedence is the MIRROR's contract (anchor side, mark side),
 	// and a second spelling of it in a component is how the form's field and the
@@ -373,7 +387,7 @@
 	 * TOTAL over `PaletteId`: a fifth palette fails to compile here instead of
 	 * silently rendering a plain button.
 	 */
-	const PALETTE_ICONS: Record<PaletteId, typeof Palette> = {
+	const PALETTE_ICONS: Record<PaletteId, Component> = {
 		color: Palette,
 		highlight: Highlighter,
 		ctxColor: Palette,
@@ -780,24 +794,9 @@
 		}
 	}
 	/**
-	 * `runBubbleAction` as the surfaces call it: floated WITH its handler.
-	 *
-	 * Fixing the INNER promise — `settleActionResult` never rejects, which is why
-	 * the `.then` above can be a bare `await` — left the OUTER one raw.
-	 * `runBubbleAction` is `async`, so any synchronous throw inside it becomes a
-	 * rejected promise, and both callers passed it as
-	 * `() => runBubbleAction(...)` with nothing downstream: the rejection left the
-	 * module as an unhandled one. A floating surface has no status row, so the
-	 * whole cost was a console error on a button press. **Fixing a rejection seam
-	 * at the inner promise leaves the outer one untouched, and the outer one is
-	 * the one the event handler actually calls.**
-	 *
-	 * The throw is not reachable through the module's own code — every editor read
-	 * below is guarded — but two of the values are host-injected on an `internals`
-	 * seam (`getEditor` here and `opts.getEditor` in the store), which is the
-	 * same reachability `deferDocumentRefocus` documents before guarding itself.
-	 * `fireAndForget` makes the pairing unrepresentable rather than conventional,
-	 * and it is the module's rule for every other such site.
+	 * `runBubbleAction` is `async`, so a synchronous throw inside it becomes a
+	 * rejected promise, and both callers float it with no handler downstream.
+	 * `fireAndForget` makes that pairing unrepresentable rather than conventional.
 	 */
 	function onBubbleAction(action: ContextMenuAction, actionType?: MenuTargetType): void {
 		fireAndForget(runBubbleAction(action, actionType));
@@ -891,7 +890,7 @@
 	/>
 {/snippet}
 
-{#snippet paletteTrigger(menuId: PaletteId, label: string, Icon: typeof Palette, disabled = false)}
+{#snippet paletteTrigger(menuId: PaletteId, label: string, Icon: Component, disabled = false)}
 	<!-- `PanelTrigger`, and the reason it exists. This block WAS byte-comparable
      to `Toolbar.svelte`'s `toolDropdown` — same `triggerAction` /
      `aria-expanded` / `toggleMenu` quadruple — and the two had already
@@ -1057,25 +1056,7 @@
 			top={clampedY}
 			onfocus={onBubbleFocusIn}
 			onfocusout={onBubbleFocusOut}
-			keys={{
-				container: bubble.contextMenuEl,
-				close: () => bubble.close(),
-				focusDocument,
-				// The card is not the action row: it leads with the link, and the
-				// default selector has no `a` in it, so arrows walked the action
-				// buttons and skipped the URL the card exists to show.
-				itemSelector: surface.kind === 'card' ? BUBBLE_CARD_ROVE_SELECTOR : undefined,
-				// …and it is the one bubble surface that is genuinely TWO-DIMENSIONAL:
-				// `LinkPreviewCard` stacks the URL above a row of action buttons, so
-				// left/right moves among the actions and up/down moves between the rows.
-				// `BubbleShell` otherwise DERIVES the axis from its `role` (a dialog
-				// consumes all four; a toolbar consumes left/right — see
-				// `editor-keyboard.md`'s rule and `roving.ts#handleBubbleKeys`), so this
-				// is the one place that has to
-				// state the exception. A card whose markup is reflowed to a single row
-				// must drop this to `'horizontal'` with it.
-				arrows: surface.kind === 'card' ? 'both' : undefined
-			}}
+			keys={bubbleKeys}
 		>
 			<!-- `surface.label` is the form group's name too, rather than a second
 			     copy of the same sentence: the shell's label and this one describe the

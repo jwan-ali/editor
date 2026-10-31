@@ -36,12 +36,10 @@
 		 * state attribute: a control carrying both has two answers to "is it on?".
 		 * `undefined` (the default) keeps the toggle contract byte for byte.
 		 *
-		 * `pressed` is NOT forwarded to the disabled proxy — `TipWrap` mirrors
-		 * `pressed` only — and neither is `expanded`, which is why a DISCLOSURE must
-		 * not be rendered `disabled`: the proxy would be the only element AT can
-		 * reach, and it would carry no `aria-expanded`/`aria-controls` at all. No
-		 * caller does that today; forwarding the pair through `TipWrap` is the
-		 * change to make if one ever needs to.
+		 * Forwarded to the disabled PROXY together with `ariaControls`, for the same
+		 * reason `pressed` is: once the inner button leaves the tab order the proxy
+		 * is the only element AT can reach, and a disclosure that lost its
+		 * `aria-expanded` there would promise a region it could not name.
 		 * See docs/details/editor-accessibility.md.
 		 */
 		expanded = undefined,
@@ -125,36 +123,10 @@
 		iconClass?: string;
 		onclick: () => void;
 		/**
-		 * Forwarded to the WRAPPER (`TipWrap`), for a control that needs a KEY the
-		 * button cannot be relied on to answer itself — `ImageForm`'s Cancel, where
-		 * Escape has to close the FORM and nothing else. Escape on a control inside
-		 * a bubble otherwise reaches the BUBBLE's own keydown, whose
-		 * `isTypingTarget` guard does not cover a button, so one press dismissed
-		 * the form AND reclaimed the caret. `FormShell`'s `actions` docstring calls
-		 * that handler load-bearing, and this is the prop it needed to reach a
-		 * `TipWrap`-wrapped button through.
-		 *
-		 * **The WRAPPER, not the button.** The two states have different controls:
-		 * the enabled state has a real `<button>`, and the disabled state has the
-		 * wrapper as a focusable proxy with the button `disabled` and
-		 * `aria-hidden` — and a disabled button dispatches no keydown at all. A
-		 * handler bound to the button therefore fires in one state and not the
-		 * other, and the state where it does not fire is the one where the control
-		 * is still a TAB STOP. `LinkForm`'s "Open link" button is the same shape
-		 * and binds its handler the same way.
-		 *
-		 * **Escape, not Enter.** Enter's activation of a `<button>` is the DEFAULT
-		 * ACTION of the keydown, so a handler that cancelled it cancels the click:
-		 * `findInputKeys`' Replace button carried `if (e.key === 'Enter')
-		 * e.preventDefault()` — justified by keeping the replace FIELD's handler
-		 * "out of it", except that the field is a SIBLING and could never have seen
-		 * the keydown — and `find.replaceCurrent()` could not run from the keyboard
-		 * on the one control whose tooltip advertises `Enter`. A caller that wants
-		 * Enter to do nothing takes the button out of the tab order (`disabled`),
-		 * which is a different, inspectable thing than swallowing a keystroke.
-		 *
-		 * See docs/details/editor-accessibility.md §"A `<button>`'s Enter
-		 * activation IS the keydown's default action".
+		 * Forwarded to the WRAPPER (`TipWrap`), not to the inner button: the
+		 * disabled state's control is the proxy span, and a disabled button
+		 * dispatches no keydown. Escape only — Enter activates the button.
+		 * See docs/details/editor-accessibility.md.
 		 */
 		onkeydown?: (e: KeyboardEvent) => void;
 	} = $props();
@@ -172,20 +144,6 @@
 	 * button's own `aria-pressed` uses, so the two halves cannot disagree.
 	 */
 	const proxyPressed = $derived(expanded === undefined ? pressed : undefined);
-
-	// A DISCLOSURE cannot be rendered `disabled`: `TipWrap`'s proxy mirrors
-	// `pressed` and not `expanded`, so the only element AT can reach would lose
-	// `aria-expanded`/`aria-controls`. Warned in DEV rather than documented as a
-	// hole, so the first caller that tries it finds out at mount.
-	let warnedDisabledDisclosure = false;
-	$effect(() => {
-		const conflicting = expanded !== undefined && disabled;
-		if (!import.meta.env.DEV || warnedDisabledDisclosure || !conflicting) return;
-		warnedDisabledDisclosure = true;
-		console.warn(
-			'Editor: IconToggle rendered a disclosure with `disabled` — the disabled proxy cannot carry `aria-expanded`/`aria-controls`, so the expanded state would be lost. Drop `expanded` or keep the control enabled.'
-		);
-	});
 </script>
 
 <!-- `reason` goes in TWICE on purpose: as the tip (what a sighted user sees on
@@ -199,6 +157,8 @@
 	{label}
 	description={reason ?? undefined}
 	pressed={proxyPressed}
+	{expanded}
+	{ariaControls}
 	{busy}
 	{onkeydown}
 >

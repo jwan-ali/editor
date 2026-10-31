@@ -1,6 +1,6 @@
-// Tiptap-free utilities — import from `$lib/editor/pure` when you need
-// filenames / markdown-download helpers without pulling any of the editor's
-// component code.
+// Tiptap-free utilities — import from `$lib/editor/pure` when you need a
+// HELPER without pulling any of the editor's component code: filenames, the
+// markdown download, clipboard, and the URL gate/open helpers.
 //
 // The main barrel (`index.ts`) re-exports these too and is itself free of
 // tiptap at load time (see its header), but it still imports `Editor.svelte`
@@ -18,3 +18,6 @@ export { downloadMarkdownFile, markdownFilename, REVOKE_OBJECT_URL_MS } from './
 // Clipboard helper (async Clipboard API + shadow-root-safe execCommand
 // fallback). Browser-only, no-op on the server — same as the download helper.
 export { copyText, COPY_FLASH_MS } from './clipboard';
+// Same helpers as the barrel, without its `Editor.svelte` side effects.
+export { normalizeUrl, isSafeHref, openInNewTab } from './link-url';
+export { SAFE_PROTOCOLS, FILE_PROTOCOL } from './constants';

@@ -258,6 +258,8 @@
 	 * `number | undefined` made the declared type disagree with the runtime one
 	 * (the clamp only happened to handle both).
 	 */
+	// 3×3 while the GRID's cursor starts at 1×1 (keyboard ENTRY begins there;
+	// these fields are a size to INSERT). The clamp below must not differ.
 	let typedRows = $state<number | null>(3);
 	let typedCols = $state<number | null>(3);
 
@@ -283,7 +285,22 @@
 	 */
 	const typedSize = $derived({ rows: clampSize(typedRows), cols: clampSize(typedCols) });
 
+	/**
+	 * Normalize one field IN PLACE.
+	 *
+	 * The form is `novalidate` (see the form's note), so the browser no longer
+	 * refuses an out-of-range number — which means the clamp has to reach the
+	 * INPUT as well as the command, or the field keeps a size the Insert button
+	 * has already clamped. `clampSize` stays the one clamp.
+	 */
+	function clampTyped(field: 'rows' | 'cols') {
+		if (field === 'rows') typedRows = clampSize(typedRows);
+		else typedCols = clampSize(typedCols);
+	}
+
 	function insertTyped() {
+		clampTyped('rows');
+		clampTyped('cols');
 		grid.insertTableFromGrid(typedSize);
 	}
 
@@ -345,6 +362,12 @@
 	>
 		{#each TABLE_GRID_CELLS as r (r)}
 			{@const rowLabels = cellLabels[r]}
+			<!-- The tab stop as plain numbers, hoisted PER ROW like the preview
+			     reads below: `activeCellIndex` folds in `tableHover`, so a pointer
+			     move over a freshly-opened grid changed it and all 100 cells re-read
+			     the signal. Ten row blocks read it; the cells compare two numbers. -->
+			{@const activeRow = Math.floor(activeCellIndex / TABLE_GRID_SIZE)}
+			{@const activeCol = activeCellIndex % TABLE_GRID_SIZE}
 			<!-- The two per-ROW reads of the preview. Hoisting them is the whole
 			     difference between ~30 raw-signal reads per pointer move and ~600:
 			     the cells below compare against these plain numbers, so only the
@@ -365,7 +388,7 @@
 						class:is-on={rowInPreview && c < previewCols}
 						data-row={rows}
 						data-col={cols}
-						tabindex={r * TABLE_GRID_SIZE + c === activeCellIndex ? 0 : -1}
+						tabindex={r === activeRow && c === activeCol ? 0 : -1}
 						aria-label={rowLabels[c]}
 						onmouseenter={onCellEnter}
 						onfocus={onCellFocus}
@@ -386,13 +409,20 @@
 	     `onkeydown` defers to fields (`tableGridKeys`), which is what keeps an
 	     arrow inside a number input moving the caret instead of the grid cursor.
 
-	     `stopPropagation` for the same reason `FormShell` states: the editor is
-	     rendered inside the host's own `<form>`, so a nested form's submit
-	     bubbles into the host's handler. See docs/details/editor-shell.md §"The
-	     form boundary". -->
+     `stopPropagation` for the same reason `FormShell` states: the editor is
+     rendered inside the host's own `<form>`, so a nested form's submit
+     bubbles into the host's handler. See docs/details/editor-shell.md §"The
+     form boundary".
+
+     `novalidate` because the CLAMP is this form's answer, not the browser's: a
+     native `rangeOverflow` blocked the submit and popped a UA bubble on a custom
+     floating panel, so pressing Insert with 25 in the field did nothing while the
+     button's own label said "Insert 10 × 10". The `min`/`max` attributes stay
+     as an affordance (spinners, AT range); `clampTyped` is what makes them true. -->
 	<form
 		class="ed-tsize"
 		aria-label="Insert a table by size"
+		novalidate
 		onsubmit={(e) => {
 			e.preventDefault();
 			e.stopPropagation();
@@ -408,6 +438,7 @@
 				min="1"
 				max={TABLE_GRID_SIZE}
 				bind:value={typedRows}
+				onchange={() => clampTyped('rows')}
 			/>
 		</label>
 		<span aria-hidden="true">×</span>
@@ -420,6 +451,7 @@
 				min="1"
 				max={TABLE_GRID_SIZE}
 				bind:value={typedCols}
+				onchange={() => clampTyped('cols')}
 			/>
 		</label>
 		<!-- The size in the name, not a bare "Insert": see `typedSize`. -->

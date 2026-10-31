@@ -45,6 +45,10 @@ export type EditorFns = {
 export type EditorLabels = {
 	/** The formatting toolbar's `aria-label`. */
 	toolbar?: string;
+	/** The block-type menu's `aria-label`. */
+	blockType?: string;
+	/** The alignment menu's `aria-label`. */
+	align?: string;
 	/** The find/replace dialog's `aria-label`. */
 	find?: string;
 	/** The table-size panel's `aria-label`. */

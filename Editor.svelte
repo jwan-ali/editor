@@ -162,6 +162,11 @@
 	let instance: EditorInstance | null = $state.raw(null);
 	let toolbarEl: HTMLDivElement | null = $state(null);
 	let toolbarHeight = $state(0);
+	// One rAF per resize burst rather than one layout read per ResizeObserver
+	// callback — the height is a style input, so measuring inside the observer's
+	// own frame is the write-then-read inversion `state/raf-coalesce.ts` exists
+	// to stop.
+	const toolbarSize = createRafCoalescer();
 	// `ready` is exactly "the async mount resolved", which is the same moment
 	// `instance` is set — derived rather than mirrored.
 	let ready = $derived(instance !== null);
@@ -343,8 +348,15 @@
 		const measure = () => {
 			toolbarHeight = el.getBoundingClientRect().height;
 		};
+		// The first paint measures synchronously (the token is needed on the same
+		// frame); everything after it is coalesced.
 		measure();
-		return observeSize(el, measure);
+		const release = observeSize(el, () => toolbarSize.schedule(measure));
+		return () => {
+			release();
+			// `cancel`, not `destroy`: this effect re-runs when the element changes.
+			toolbarSize.cancel();
+		};
 	});
 
 	const pickImage = uploadState.pickImage;
@@ -669,6 +681,7 @@
 			instance?.teardown();
 			instance = null;
 			moreBelow.destroy();
+			toolbarSize.destroy();
 			uploadState.destroy();
 			shell.destroy();
 		};

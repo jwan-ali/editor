@@ -114,12 +114,12 @@
 	// admits the component; the CHECK that matters is the `props` return, which is
 	// resolved from the same `C` — so the two halves cannot describe different
 	// components.
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	/** The brand only `panelEntry` adds, so the `satisfies` below checks the ENTRY
 	 * SHAPE too: with `unknown` a hand-written literal that lost the wrapper (and
 	 * with it the component↔props tie) compiled. */
 	type PanelEntryBrand = { readonly __panelEntry: true };
 
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	function panelEntry<C extends Component<any>>(
 		component: C,
 		props: () => Omit<ComponentProps<C>, keyof PanelProps>
@@ -137,13 +137,13 @@
 		blockType: panelEntry(MenuPanel, () => ({
 			items: toolbar.blockTypeItems,
 			activeKey: toolbar.tb.blockType,
-			label: 'Block type',
+			label: labels?.blockType ?? 'Block type',
 			withEditor
 		})),
 		align: panelEntry(MenuPanel, () => ({
 			items: toolbar.alignItems,
 			activeKey: toolbar.tb.align,
-			label: 'Align',
+			label: labels?.align ?? 'Align',
 			withEditor
 		})),
 		find: panelEntry(FindPanel, () => ({

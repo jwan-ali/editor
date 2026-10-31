@@ -260,15 +260,19 @@ export function createFindState(opts: {
 	 * user had typed the missing paren. A `$derived` because the panel reads it
 	 * five times per render and it compiles the pattern.
 	 */
-	const patternErrorShown = $derived(
-		refusalDescribes(regexToggleRefusal, findTerm, findCaseSensitive) ||
+	/** The bar’s pattern verdict, derived once: the hint’s state and the
+	 * “too long” sentence answer two questions from one compile. */
+	const patternVerdict = $derived.by(() => ({
+		tooLong: isPatternTooLong(findTerm, findRegex),
+		shown:
+			refusalDescribes(regexToggleRefusal, findTerm, findCaseSensitive) ||
 			isInvalidRegex(findTerm, findRegex) ||
 			verdictDescribes(patternErrorInput, findTerm, findRegex)
-	);
-
+	}));
+	const patternErrorShown = $derived(patternVerdict.shown);
 	/** Whether the shown refusal is the size ceiling, so the panel can say "too
-	 * long" rather than "invalid". Reads the LIVE pair, like the gate above. */
-	const findPatternTooLong = $derived(isPatternTooLong(findTerm, findRegex));
+	 * long" rather than "invalid". */
+	const findPatternTooLong = $derived(patternVerdict.tooLong);
 
 	/** Whether a pattern-error record describes this `(term, useRegex)` pair — the
 	 * ONE answer to "is this verdict current?", read by both the retirement in
@@ -501,10 +505,10 @@ export function createFindState(opts: {
 			});
 			return;
 		}
-		// `refuseIfNew`, not `refuseIfStands`: a case/whole-word toggle acts on a
+		// `onlyNewError`, not the default: a case/whole-word toggle acts on a
 		// FLAG, and a stale pattern error (which is about the TERM) is no reason to
 		// refuse it. Nothing re-asserts the error afterwards either — see the tail.
-		const cmds = flushForCommand(false, 'refuseIfNew');
+		const cmds = flushForCommand({ onlyNewError: true });
 		if (!cmds) return;
 		// REFUSED AFTER THE FLUSH: whole word is unreachable while regex is on (the
 		// panel disables it), so a programmatic call must not create a flag
@@ -537,8 +541,8 @@ export function createFindState(opts: {
 		clearReplaceOutcome();
 		afterFindCommand();
 		// **Do not re-assert the pre-flush error.** `flushForCommand` above runs
-		// `flushFindTerm()`, and `commitFindTerm` sets `findPatternRefused` to the
-		// CURRENT term's verdict (it clears it on success). Snapshotting the flag
+		// `flushFindTerm()`, and `commitFindTerm` records the CURRENT term's
+		// verdict through `setPatternError` (clearing it on success). Snapshotting the flag
 		// before the flush and restoring it afterwards resurrects an error the
 		// same call has just disproved: fix an invalid regex, press Match case
 		// inside `FIND_DEBOUNCE_MS`, and the flush validates the term while this
@@ -550,16 +554,16 @@ export function createFindState(opts: {
 	}
 
 	/**
-	 * The prologue both command paths share. The one REVERSED clause is a
-	 * parameter: `withFindCommand` refuses while an error stands after the flush
+	 * The prologue both command paths share. `onlyNewError` is the one REVERSED
+	 * clause: `withFindCommand` refuses while an error stands after the flush
 	 * (a user who just fixed the term must be able to step into the results),
-	 * while `toggleFindOption` acts on a FLAG and declines only a NEW error.
+	 * while `toggleFindOption` acts on a FLAG and declines only an error its own
+	 * flush introduced.
 	 *
 	 * Returns the command handle, or `null` for "do nothing".
 	 */
 	function flushForCommand(
-		requireMatch: boolean,
-		errorPolicy: 'refuseIfStands' | 'refuseIfNew'
+		opts: { requireMatch?: boolean; onlyNewError?: boolean } = {}
 	): ReturnType<typeof findCommands> {
 		const hadPatternError = patternErrorStands;
 		flushFindTerm();
@@ -578,14 +582,11 @@ export function createFindState(opts: {
 		// same storage object in the same frame: `findStorage()` is one liveness
 		// check plus a property access.
 		reconcileFindState();
-		if (
-			errorPolicy === 'refuseIfStands' ? patternErrorStands : !hadPatternError && patternErrorStands
-		) {
+		if (opts.onlyNewError ? !hadPatternError && patternErrorStands : patternErrorStands)
 			return null;
-		}
 		const cmds = findCommands();
 		if (!cmds) return null;
-		if (requireMatch && findTotal === 0) return null;
+		if (opts.requireMatch && findTotal === 0) return null;
 		return cmds;
 	}
 
@@ -618,7 +619,7 @@ export function createFindState(opts: {
 		// made Enter/Shift+Enter/Replace dead keys for that window. The
 		// post-flush read is the current one, and it is the pair
 		// `toggleFindOption` already takes.
-		const cmds = flushForCommand(requireMatch, 'refuseIfStands');
+		const cmds = flushForCommand({ requireMatch });
 		if (!cmds) return false;
 		// **GUARDED, like every sibling dispatch.** This path is behind Enter /
 		// Shift+Enter / Replace / Replace-all — two of them are Svelte event
@@ -638,9 +639,9 @@ export function createFindState(opts: {
 			reportDegradation('find command failed.', error);
 			return false;
 		}
-		// NO `findPatternRefused = false` here, and its absence is deliberate.
-		// `flushForCommand`'s `refuseIfStands` branch returns null WHENEVER the flag
-		// is truthy, so reaching this line requires it to be falsy, and nothing
+		// NO `setPatternError(false, …)` here, and its absence is deliberate.
+		// `flushForCommand`'s default arm returns null WHENEVER the record stands,
+		// so reaching this line requires it to be absent, and nothing
 		// between that check and here writes it: `findCommands()` reads storage,
 		// the count test reads `findTotal`, and `run(cmds)` only reaches the three
 		// closures in this file, none of which touch it. The clear this line LOOKED
