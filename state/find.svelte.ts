@@ -101,7 +101,7 @@ export function createFindState(opts: {
 	// latch no longer knows about.
 	let findReplaceOpen = $state(false);
 	// `-1`, not `0`: the accessor documents `-1` as "there is no current
-	// match", and `readFindState` produces `-1` for every empty result set. The
+	// match", and `reconcileFindState` produces `-1` for every empty result set. The
 	// initial value was the one that disagreed — it reported "the first match
 	// exists" for a bar with no results at all. `FindPanel` gates its counter
 	// on `findTotal > 0`, so the disagreement was invisible there; the
@@ -144,13 +144,10 @@ export function createFindState(opts: {
 		return editor.storage.findAndReplace ?? null;
 	}
 
-	/** Publish the extension's storage into the bar's mirrors — UNCONDITIONALLY,
-	 * which is why it is separate from {@link syncFindState}: that one is gated on
-	 * the panel owning the slot, a statement about the hot path that is not a
-	 * statement about the command path. Reading the gate as one made `replaceAll`
-	 * and `stepFind` silent no-ops for a host on the `internals` seam, whose
-	 * mirrors `afterClosed` had zeroed. */
-	function readFindState() {
+	/** Publish storage into the mirrors AND retire the verdicts about inputs that
+	 * no longer exist — hence the name. UNCONDITIONAL, unlike `syncFindState`,
+	 * whose slot gate is about the hot path and not the command path. */
+	function reconcileFindState() {
 		const s = findStorage();
 		if (!s) return;
 		const total = s.results.length;
@@ -182,7 +179,8 @@ export function createFindState(opts: {
 		if (!verdictDescribes(patternErrorInput, findTerm, s.useRegex)) patternErrorInput = null;
 		// The refused-toggle record retires on the same rule; before this it was
 		// cleared only by a successful commit.
-		if (regexToggleRefusal !== null && regexToggleRefusal !== findTerm) regexToggleRefusal = null;
+		if (!refusalDescribes(regexToggleRefusal, findTerm, findCaseSensitive))
+			regexToggleRefusal = null;
 	}
 
 	function syncFindState() {
@@ -193,7 +191,7 @@ export function createFindState(opts: {
 		// never skips.
 		const panel = getPanel();
 		if (panel && panel.openMenu !== 'find') return;
-		readFindState();
+		reconcileFindState();
 		// The undo affordance is a claim about the HISTORY STACK, so it dies on the
 		// first transaction that changed the document. Content edits only: a doc
 		// object survives every metadata dispatch, selection move and the bar's own
@@ -207,7 +205,7 @@ export function createFindState(opts: {
 	/** Post-command housekeeping shared by every find action: re-read the
 	 * extension's storage, then scroll the current match into view. */
 	function afterFindCommand() {
-		readFindState();
+		reconcileFindState();
 		scrollToCurrentMatch();
 	}
 
@@ -223,16 +221,16 @@ export function createFindState(opts: {
 	let patternErrorInput = $state<{ term: string; useRegex: boolean } | null>(null);
 
 	/**
-	 * A REFUSED regex toggle, recorded against the TERM it was about. The toggle
-	 * flips `findRegex` first and rolls back on refusal, which alone left the
-	 * switch popping off with no explanation — the standing pair is searchable, so
-	 * retracting the error and explaining the refusal must disagree. Retires with
-	 * every other verdict (`readFindState`, a successful commit, close, destroy).
+	 * A REFUSED regex toggle, recorded against the INPUT it was about: the toggle
+	 * rolls `findRegex` back, so without this the switch popped off silently.
+	 * `caseSensitive` rides in the record because it is an input to the gate that
+	 * refused (`isInvalidRegex`), so keying on the term alone left a refusal
+	 * standing across a case toggle that changed the verdict.
 	 */
-	let regexToggleRefusal = $state<string | null>(null);
+	let regexToggleRefusal = $state<{ term: string; caseSensitive: boolean } | null>(null);
 
 	/**
-	 * The COMMITTED verdict, for the command paths. Retired by `readFindState` when
+	 * The COMMITTED verdict, for the command paths. Retired by `reconcileFindState` when
 	 * the pair it describes no longer exists, or a programmatic term write would
 	 * leave `replaceAll` refused by a verdict about a term already replaced.
 	 *
@@ -263,7 +261,7 @@ export function createFindState(opts: {
 	 * five times per render and it compiles the pattern.
 	 */
 	const patternErrorShown = $derived(
-		(regexToggleRefusal !== null && regexToggleRefusal === findTerm) ||
+		refusalDescribes(regexToggleRefusal, findTerm, findCaseSensitive) ||
 			isInvalidRegex(findTerm, findRegex) ||
 			verdictDescribes(patternErrorInput, findTerm, findRegex)
 	);
@@ -274,13 +272,23 @@ export function createFindState(opts: {
 
 	/** Whether a pattern-error record describes this `(term, useRegex)` pair — the
 	 * ONE answer to "is this verdict current?", read by both the retirement in
-	 * `readFindState` and the render gate. */
+	 * `reconcileFindState` and the render gate. */
 	function verdictDescribes(
 		record: { term: string; useRegex: boolean } | null,
 		term: string,
 		useRegex: boolean
 	): boolean {
 		return record !== null && record.term === term && record.useRegex === useRegex;
+	}
+
+	/** The same question for the refused-toggle record, keyed on the CASE flag:
+	 * the mode it describes was already rolled back. */
+	function refusalDescribes(
+		record: { term: string; caseSensitive: boolean } | null,
+		term: string,
+		caseSensitive: boolean
+	): boolean {
+		return record !== null && record.term === term && record.caseSensitive === caseSensitive;
 	}
 
 	/** The ONE writer of the record, so the verdict cannot describe no input. */
@@ -447,6 +455,10 @@ export function createFindState(opts: {
 		if (!latch.guard()) return;
 		findReplaceTerm = term;
 		const cmds = findCommands();
+		// A benign, named cause: a host wired without the extension has no such
+		// command, and refusing the write would make the field untypable. The cost
+		// is that Replace then inserts the extension's own term — a wrong edit
+		// rather than a missing one — and it is the one silent path in this file.
 		if (!cmds || typeof cmds.setReplaceTerm !== 'function') return;
 		try {
 			cmds.setReplaceTerm(term);
@@ -483,7 +495,7 @@ export function createFindState(opts: {
 			commitFindTerm(next, {
 				onReject: () => {
 					findRegex = !next;
-					regexToggleRefusal = findTerm;
+					regexToggleRefusal = { term: findTerm, caseSensitive: findCaseSensitive };
 				},
 				skipEmptyTerm: true
 			});
@@ -565,7 +577,7 @@ export function createFindState(opts: {
 		// lines below swallow it. On the flush path this is a second read of the
 		// same storage object in the same frame: `findStorage()` is one liveness
 		// check plus a property access.
-		readFindState();
+		reconcileFindState();
 		if (
 			errorPolicy === 'refuseIfStands' ? patternErrorStands : !hadPatternError && patternErrorStands
 		) {
@@ -1126,7 +1138,7 @@ export function createFindState(opts: {
 		 *
 		 * The invariant the panel depends on: `findTotal > 0` implies
 		 * `0 <= findIndex < findTotal`, so `findIndex + 1` is a one-based
-		 * counter that never starts at zero. `readFindState` clamps; this
+		 * counter that never starts at zero. `reconcileFindState` clamps; this
 		 * comment is the fence.
 		 */
 		get findIndex() {

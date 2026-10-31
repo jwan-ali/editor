@@ -90,11 +90,21 @@
 		else panel.announce(contextActionFailedMessage(item.key));
 	}
 
-	/** The empty catalog, announced through the SHELL's always-mounted region: a
-	 * region inside this panel cannot announce a panel that OPENED empty, because
-	 * region and text would enter the tree in the same frame. */
+	/** The empty catalog, announced through the SHELL's always-mounted region (a
+	 * region inside this panel could not speak for one that OPENED empty).
+	 *
+	 * The latch keeps a POPULATED panel out of the channel: `panel.announce('')`
+	 * clears `liveMessage` and cancels its repaint before it early-returns, so
+	 * announcing `''` here wiped queued messages on every populated mount. */
+	let announcedEmpty = false;
 	$effect(() => {
-		panel.announce(items.length === 0 ? EMPTY_MESSAGE : '');
+		if (items.length > 0) {
+			announcedEmpty = false;
+			return;
+		}
+		if (announcedEmpty) return;
+		announcedEmpty = true;
+		panel.announce(EMPTY_MESSAGE);
 	});
 </script>
 

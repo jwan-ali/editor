@@ -115,7 +115,10 @@
 	   descendant rule: the base button rules in `editor-chrome.css` read
 	   `--ed-btn-h`, so the bar no longer has to out-rank them to size its own
 	   controls. */
-	--ed-btn-h: var(--ed-ctl-h, 1.7rem);
+	/* No fallback: `--ed-ctl-h` declares its own default in `tokens.css`, and a
+	   second copy of `1.7rem` here is the definition-with-two-homes this file
+	   removes elsewhere. */
+	--ed-btn-h: var(--ed-ctl-h);
 }
 /* Square ICON buttons only. `width` used to share a selector list with
 	   `button.ed-btn--find` — a TEXT control — so Replace / Replace all were
@@ -123,7 +126,7 @@
 	   rule's `min-width` set the box, not the label). Keep `width` here and
 	   `height` on the inherited token above. */
 .ed-panel--find .ed-btn--icon {
-	width: var(--ed-ctl-h, 1.7rem);
+	width: var(--ed-ctl-h);
 }
 /* Palette panel and the Word-style table size picker (a square grid whose
    highlighted rectangle previews the inserted table). Grouped because the two
@@ -423,8 +426,8 @@ button.ed-clear.is-on {
    form's own action snippet. */
 .ed-form-row .ed-btn--icon,
 .ed-form-row .ed-form-open {
-	width: var(--ed-ctl-h, 1.7rem);
-	height: var(--ed-ctl-h, 1.7rem);
+	width: var(--ed-ctl-h);
+	height: var(--ed-ctl-h);
 }
 .ed-form-row .ed-btn--icon {
 	flex-shrink: 0;
@@ -433,7 +436,7 @@ button.ed-clear.is-on {
    which a `.ed-form > .ed-btn` rule does not reach because the buttons live
    inside `.ed-form-row`. */
 .ed-form-row > .ed-btn--sm {
-	height: var(--ed-ctl-h, 1.7rem);
+	height: var(--ed-ctl-h);
 	min-width: var(--ed-ctl-text-min-w, 3.25rem);
 	flex-shrink: 0;
 }
@@ -505,7 +508,9 @@ button.ed-clear.is-on {
 	   rounds to 5rem. The coarse-pointer block widens the toggles to 0 0.375rem of
 	   side padding, and overrides THIS TOKEN rather than restating the
 	   declaration in another file. */
-	--ed-find-clear: 5rem;
+	--ed-find-toggles: 3;
+	--ed-find-clear-base: 5rem;
+	--ed-find-clear: var(--ed-find-clear-base);
 }
 .ed-findbox .ed-in {
 	width: 100%;

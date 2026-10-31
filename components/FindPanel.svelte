@@ -86,9 +86,15 @@
 			// Shift+Enter is "previous match" in BOTH fields. The shift test
 			// has to come before the `replace` split — otherwise Shift+Enter
 			// in the replace field falls through and replaces instead.
-			if (e.shiftKey) find.stepFind(-1);
-			else if (replace) find.replaceCurrent();
-			else find.stepFind(1);
+			// The SAME gates the buttons render, at the second entry point to the same
+			// verbs: gating only the buttons left Enter live on a disabled control.
+			if (e.shiftKey) {
+				if (!find.findStepDisabled) find.stepFind(-1);
+			} else if (replace) {
+				if (!find.findReplaceDisabled) find.replaceCurrent();
+			} else if (!find.findStepDisabled) {
+				find.stepFind(1);
+			}
 		} else if (e.key === 'Escape') {
 			e.stopPropagation();
 			closeFindBar();

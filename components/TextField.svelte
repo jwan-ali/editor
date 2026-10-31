@@ -17,7 +17,8 @@
 	 *    is omitted and the field would ship with no accessible name at all; and
 	 *  - the `{...PLAIN_TEXT_INPUT_ATTRS} / {...PROSE_INPUT_ATTRS}` spread beside
 	 *    `class="ed-in"`, which is the module's rule for a text field (see
-	 *    `constants.ts`), applied or forgotten per site.
+	 *    `constants.ts`), applied or forgotten per site — spread FIRST, so a
+	 *    `type`/`inputmode` added to those sets cannot out-rank the caller's prop.
 	 *
 	 * So the component takes the label AS the name and derives the fallback from
 	 * it, rather than taking a name and a label that can disagree. The strings
@@ -94,6 +95,7 @@
 <label class="ed-sr-only" for={id}>{label}</label>
 <input
 	bind:this={input}
+	{...attrs}
 	{id}
 	{value}
 	aria-label={preMountLabel}
@@ -101,7 +103,6 @@
 	{inputmode}
 	placeholder={placeholder ?? label}
 	{maxlength}
-	{...attrs}
 	class={className}
 	aria-invalid={invalid ? true : undefined}
 	aria-describedby={describedBy}

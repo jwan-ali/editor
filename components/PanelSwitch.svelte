@@ -115,11 +115,19 @@
 	// resolved from the same `C` — so the two halves cannot describe different
 	// components.
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	/** The brand only `panelEntry` adds, so the `satisfies` below checks the ENTRY
+	 * SHAPE too: with `unknown` a hand-written literal that lost the wrapper (and
+	 * with it the component↔props tie) compiled. */
+	type PanelEntryBrand = { readonly __panelEntry: true };
+
 	function panelEntry<C extends Component<any>>(
 		component: C,
 		props: () => Omit<ComponentProps<C>, keyof PanelProps>
-	) {
-		return { component, props };
+	): { component: C; props: () => Omit<ComponentProps<C>, keyof PanelProps> } & PanelEntryBrand {
+		return { component, props } as {
+			component: C;
+			props: () => Omit<ComponentProps<C>, keyof PanelProps>;
+		} & PanelEntryBrand;
 	}
 
 	const STATIC_PANELS = {
@@ -157,7 +165,10 @@
 		// completeness — "a `MenuId` with no entry is a compile error", which is the
 		// invariant `StaticPanelId`'s subtraction cannot express. Each entry's own
 		// shape is checked by `panelEntry`'s signature, where the component is known.
-	} satisfies Record<Exclude<MenuId, PaletteId | 'link'>, unknown>;
+	} satisfies Record<
+		Exclude<MenuId, PaletteId | 'link'>,
+		{ props: () => unknown } & PanelEntryBrand
+	>;
 
 	/**
 	 * The `MenuId` this component can dispatch, derived from the MAP rather than

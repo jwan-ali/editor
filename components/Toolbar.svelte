@@ -451,6 +451,7 @@
 	role="toolbar"
 	aria-label={label}
 	aria-orientation={TOOLBAR_ARROWS}
+	aria-busy={ready ? undefined : true}
 	aria-disabled={ready ? undefined : 'true'}
 	tabindex="-1"
 	inert={!ready}

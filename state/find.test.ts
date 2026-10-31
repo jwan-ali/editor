@@ -1382,7 +1382,7 @@ describe('find state', () => {
 		);
 		try {
 			const setSearchTerm = vi.fn();
-			// A STATEFUL storage: `readFindState` mirrors `useRegex` back out
+			// A STATEFUL storage: `reconcileFindState` mirrors `useRegex` back out
 			// of it, so a mock whose `setUseRegex` does not write would flip
 			// regex mode off again before the term is committed.
 			const storage = {

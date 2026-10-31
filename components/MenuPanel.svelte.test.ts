@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import { Bold } from '@lucide/svelte';
 import MenuPanel from './MenuPanel.svelte';
-import { ARIA_HASPOPUP, createPanelState, menuPanelRole } from '../state/panel.svelte';
+import { ARIA_HASPOPUP, createPanelState, menuPanelRole, type PanelState } from '../state/panel.svelte';
 import type { WithEditor } from '../actions';
 
 // `.svelte.test.ts` (not `.test.ts`) so this file can use `$state` — the slot
@@ -46,8 +46,8 @@ afterEach(() => {
 	document.body.innerHTML = '';
 });
 
-function mountMenu(activeKey = 'h1', items: MenuItem[] = ITEMS) {
-	const panel = createPanelState({ getReadonly: () => false });
+function mountMenu(activeKey = 'h1', items: MenuItem[] = ITEMS, existing?: PanelState) {
+	const panel = existing ?? createPanelState({ getReadonly: () => false });
 	// Open the slot BEFORE mounting: `setSlot` clears `openPanelEl` whenever the
 	// id changes, assuming the shell re-renders the panel inside an
 	// `{#if panel.openMenu === …}` (which re-runs `use:panel.panelAction`).
@@ -142,6 +142,19 @@ describe('MenuPanel.svelte', () => {
 		await tick();
 		expect(m.root.id).toBeTruthy();
 		expect(m.trigger.getAttribute('aria-controls')).toBe(m.root.id);
+		await unmount(m.instance);
+	});
+
+	it('does not clear the shell channel on a POPULATED mount', async () => {
+		// `panel.announce('')` is not a no-op: it clears `liveMessage` and cancels
+		// the pending repaint BEFORE it early-returns. The empty-state effect used
+		// to announce `''` for a populated list, so every populated mount wiped an
+		// announcement the panel family had just queued.
+		const panel = createPanelState({ getReadonly: () => false });
+		const announce = vi.spyOn(panel, 'announce');
+		const m = mountMenu('h1', ITEMS, panel);
+		await tick();
+		expect(announce).not.toHaveBeenCalled();
 		await unmount(m.instance);
 	});
 

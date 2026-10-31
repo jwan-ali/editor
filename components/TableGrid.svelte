@@ -101,9 +101,9 @@
 	});
 
 	/** The hover-capability query, built once per mount and read LIVE: on a coarse
-	 * pointer the cell's own label is the whole announcement (a touch explore mode
-	 * synthesizes `mouseenter`), and `matches` follows a hybrid device gaining or
-	 * losing a fine pointer. */
+	 * pointer `announceHover` writes NOTHING — the cell's own `aria-label` is the
+	 * whole announcement, spoken by touch exploration's own focus — and `matches`
+	 * follows a hybrid device gaining or losing a fine pointer. */
 	const hoverMedia =
 		typeof window === 'undefined' || typeof window.matchMedia !== 'function'
 			? null
