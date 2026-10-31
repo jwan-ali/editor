@@ -51,7 +51,8 @@
 		class="ed-tip"
 		class:is-below={tooltip.tip.below}
 		role="tooltip"
-		style="left: {tooltip.tip.x}px; top: {tooltip.tip.y}px;"
+		style:left={`${tooltip.tip.x}px`}
+		style:top={`${tooltip.tip.y}px`}
 	>
 		{tooltip.tip.label}{#if tooltip.tip.kbd}<kbd class="ed-tip-kbd">{tooltip.tip.kbd}</kbd>{/if}
 	</div>

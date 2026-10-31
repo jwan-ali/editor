@@ -4,16 +4,10 @@
 
 	/**
 	 * A tip-wrapped icon button that carries a pressed state, shared by the
-	 * toolbar's `toolButton` and the find bar's `findToggle` — one contract in
-	 * two shapes, so a third toggle surface cannot arrive already-missing it.
-	 *
-	 * The class is a PARAMETER because the two callers style their buttons
-	 * differently; the shared half is the proxy, the pressed mirror, the single
-	 * source for the label, and the "reason in the tip" rule.
-	 *
-	 * It serves THREE shapes — toggle, disclosure and disabled proxy — because
-	 * they share this proxy mirror; a plain `TipWrap`-wrapped button is a
-	 * different contract, and `BubbleButton` is not a merge candidate.
+	 * toolbar's `toolButton` and the find bar's `findToggle`. It serves three
+	 * shapes — toggle, disclosure, disabled proxy — because they share the proxy
+	 * mirror; a plain `TipWrap`-wrapped button is a different contract
+	 * (`BubbleButton` is not a merge candidate).
 	 * See docs/details/editor-accessibility.md.
 	 */
 	let {
@@ -28,57 +22,34 @@
 		/** `undefined` means "not a toggle": no `aria-pressed`, no `is-on`. */
 		pressed = undefined,
 		/**
-		 * A DISCLOSURE's state: `aria-expanded` instead of `aria-pressed`, and the
-		 * same `is-on` class the pressed toggle gets, so the pixel state and the
-		 * promise cannot disagree.
-		 *
-		 * Setting it SUPPRESSES `aria-pressed` entirely rather than adding a second
-		 * state attribute: a control carrying both has two answers to "is it on?".
-		 * `undefined` (the default) keeps the toggle contract byte for byte.
-		 *
-		 * Forwarded to the disabled PROXY together with `ariaControls`, for the same
-		 * reason `pressed` is: once the inner button leaves the tab order the proxy
-		 * is the only element AT can reach, and a disclosure that lost its
-		 * `aria-expanded` there would promise a region it could not name.
-		 * See docs/details/editor-accessibility.md.
+		 * A DISCLOSURE's state: `aria-expanded` INSTEAD of `aria-pressed` (a control
+		 * carrying both has two answers to "is it on?"), with the same `is-on`
+		 * class so the pixel state and the promise cannot disagree. `undefined`
+		 * keeps the toggle contract. Forwarded to the disabled proxy with
+		 * `ariaControls`, for the same reason `pressed` is.
 		 */
 		expanded = undefined,
 		/**
-		 * `aria-controls`: the id of the region this disclosure owns.
-		 *
-		 * A parameter rather than something inferred, because the id is the CALLER's
-		 * to allocate (each surface's `createFormIds`, so two editors on one page
-		 * cannot collide) and because `aria-expanded` without it promises a region
-		 * the reader has no way to reach — the pairing is the pattern, and half of
-		 * it is worse than none.
+		 * `aria-controls`: the id of the region this disclosure owns, allocated by the
+		 * CALLER (`createFormIds`, so two editors on one page cannot collide).
+		 * `aria-expanded` without it promises a region the reader cannot reach.
 		 */
 		ariaControls = undefined,
 		/** Disabled — the button leaves the tab order and the proxy takes over. */
 		disabled = false,
 		/**
-		 * The reason this control is unavailable, in the TIP and never in the name.
-		 * WCAG 2.5.3 (Label in Name): naming a button "Whole word (unavailable
-		 * with regex)" breaks voice control ("click Whole word" no longer matches)
-		 * and announces a label with no visible counterpart. Each of the three
-		 * surfaces that has a disabled control had to learn this separately, and
-		 * now gets it from here.
+		 * The reason this control is unavailable, in the TIP and never in the name:
+		 * WCAG 2.5.3 (Label in Name) — "Whole word (unavailable with regex)" breaks
+		 * voice control and announces a label with no visible counterpart.
 		 */
 		reason = null,
 		/**
 		 * The glyph. Optional when `iconContent` is supplied.
 		 *
-		 * Aliased to `Icon` in the destructure below — that is NOT a style choice,
-		 * it is what makes the buttons render at all. Svelte treats a lowercase
-		 * tag as an HTML ELEMENT, so a lowercase binding produced
-		 * `<icon aria-hidden="true" class="ed-ic"></icon>` in the DOM: an unknown
-		 * element with no children, which is an empty square. Every control using
-		 * this component lost its glyph, and nothing failed — the button still had
-		 * its `aria-label` and its tooltip.
-		 *
-		 * Capitalising the binding is what makes Svelte compile the reference as a
-		 * component. The PROP name stays `icon`, so no caller changes; and
-		 * `glyph-renders.test.ts` asserts an `<svg>` is actually in the DOM, which
-		 * is the positive half a per-site arrangement could not have satisfied.
+		 * Aliased to `Icon` in the destructure: Svelte treats a lowercase tag as an
+		 * HTML ELEMENT, so a lowercase binding rendered an empty unknown element and
+		 * every control lost its glyph (`glyph-renders.test.ts` asserts the `<svg>`).
+		 * The PROP name stays `icon`, so no caller changes.
 		 */
 		icon: Icon = undefined,
 		/** A glyph swap or a text child, rendered INSTEAD of `icon`. */
@@ -86,18 +57,10 @@
 		/** The `kbd` chip's sibling on the button itself — `aria-keyshortcuts`. */
 		ariaKeyShortcuts = undefined,
 		/**
-		 * `aria-busy` on the disabled PROXY — a control disabled because work is IN
-		 * PROGRESS rather than unavailable (the toolbar's Image button while
-		 * uploading). It is a `TipWrap` prop, forwarded rather than re-modelled:
-		 * the proxy is the only element AT can see once the inner button leaves
-		 * the tab order, so a busy state announced on the inner button describes
-		 * an element nothing can reach.
-		 *
-		 * `undefined`, NOT `false`, and the default is load-bearing rather than
-		 * cosmetic: `TipWrap` renders `aria-busy` verbatim, so a `false` default
-		 * would put `aria-busy="false"` on EVERY proxy this component makes —
-		 * every disabled control in the toolbar and the find bar — and contradict
-		 * `TipWrap`'s own contract ("undefined … renders no attribute").
+		 * `aria-busy` on the disabled PROXY, for a control disabled because work is
+		 * IN PROGRESS (the toolbar's uploading Image button). Must be `undefined`,
+		 * never `false`: `TipWrap` renders the attribute verbatim, so `false` would
+		 * stamp `aria-busy="false"` on every proxy in the module.
 		 */
 		busy = undefined,
 		/** The glyph's own class — `.ed-ic-s` for the small toggles. */

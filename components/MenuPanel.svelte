@@ -72,9 +72,15 @@
 	const EMPTY_MESSAGE = 'No options';
 	const FOCUS_SELECTOR_ACTIVE = '.ed-item.is-on';
 	const FOCUS_SELECTOR_FIRST = '.ed-item';
-	const focusSelector = $derived(
-		items.some((item) => item.key === activeKey) ? FOCUS_SELECTOR_ACTIVE : FOCUS_SELECTOR_FIRST
-	);
+	/** The empty state, which is the only thing rendered for an empty catalog —
+	 * without it a keyboard open matched nothing, so focus stayed on the trigger
+	 * (outside the element whose keydown handles the arrows, Escape and Tab) and
+	 * the panel was unreachable from the keyboard. */
+	const FOCUS_SELECTOR_EMPTY = '.ed-item--empty';
+	const focusSelector = $derived.by(() => {
+		if (items.some((item) => item.key === activeKey)) return FOCUS_SELECTOR_ACTIVE;
+		return items.length > 0 ? FOCUS_SELECTOR_FIRST : FOCUS_SELECTOR_EMPTY;
+	});
 
 	/** One row's dispatch, through the shared ladder: the menu closes on SUCCESS
 	 * only, and a failure is announced rather than swallowed — `withEditor` folds a
@@ -136,7 +142,10 @@
 		     as well left a labelled dialog with no readable content. Exposing
 		     it cannot double-announce: this element is not a live region, so
 		     its appearance says nothing on its own. -->
-		<div class="ed-item-lbl ed-item--empty">{EMPTY_MESSAGE}</div>
+		<!-- `tabindex="-1"` so the shared focus-on-open contract can put focus IN
+		     the panel for an empty catalog; nothing is claimed about it being a
+		     control. -->
+		<div class="ed-item-lbl ed-item--empty" tabindex="-1">{EMPTY_MESSAGE}</div>
 	{:else}
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}

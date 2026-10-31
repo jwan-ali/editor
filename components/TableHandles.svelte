@@ -1544,7 +1544,8 @@
 				class:tbl-handle--col={handle.side === 'column'}
 				class:is-open={isOpen}
 				class:is-dragging={isCarried(handle)}
-				style="left: {handle.x}px; top: {handle.y}px;"
+				style:left={`${handle.x}px`}
+				style:top={`${handle.y}px`}
 				aria-label={handleLabel}
 				aria-expanded={isOpen}
 				aria-keyshortcuts={handle.side === 'row'
@@ -1563,7 +1564,10 @@
 			<div
 				class="tbl-preview"
 				class:is-drop={dragging}
-				style="left: {preview.x}px; top: {preview.y}px; width: {preview.w}px; height: {preview.h}px;"
+				style:left={`${preview.x}px`}
+				style:top={`${preview.y}px`}
+				style:width={`${preview.w}px`}
+				style:height={`${preview.h}px`}
 				aria-hidden="true"
 			></div>
 		{/if}

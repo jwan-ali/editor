@@ -164,7 +164,8 @@
 	class="ed-bubble {extraClass}"
 	class:is-below={below}
 	class:ed-bubble--unmeasured={unmeasured}
-	style={`left:${left}px;top:${top}px;`}
+	style:left={`${left}px`}
+	style:top={`${top}px`}
 	{id}
 	{tabindex}
 	{role}

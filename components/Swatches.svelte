@@ -65,8 +65,13 @@
 	 * already gives a colour it has no name for.
 	 */
 	const swatches = $derived.by(() => {
-		if (cur === null) return colors;
-		return colors.some((c) => c.toLowerCase() === cur) ? colors : [...colors, cur];
+		// Lowercased and de-duplicated, because the `{#each}` key is the VALUE: a
+		// palette entry that differs from another only in case is one colour but
+		// two keys (Svelte throws `each_key_duplicate`), and before that two radios
+		// in one group reported as checked.
+		const base = [...new Set(colors.map((c) => c.toLowerCase()))];
+		if (cur === null) return base;
+		return base.includes(cur) ? base : [...base, cur];
 	});
 
 	// One value for the clear button's name and its tip. A `{@const}` cannot

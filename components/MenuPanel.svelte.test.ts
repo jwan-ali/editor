@@ -207,6 +207,24 @@ describe('MenuPanel.svelte', () => {
 		await unmount(m.instance);
 	});
 
+	it('moves focus INTO an empty panel on a keyboard open', async () => {
+		// `focusSelector` used to be `.ed-item`, which the empty state cannot
+		// match — so `focusPanelOnOpen` returned having moved nothing, focus stayed
+		// on the trigger (outside the element whose keydown handles arrows, Escape
+		// and Tab), and the panel was unreachable from the keyboard.
+		const m = mountMenu('h1', []);
+		await tick();
+		const empty = m.root.querySelector<HTMLElement>('.ed-item--empty');
+		expect(empty?.getAttribute('tabindex')).toBe('-1');
+		m.trigger.matches = ((s: string) => s === ':focus-visible') as never;
+		m.trigger.focus();
+		// Re-drive the focus effect the way a slot swap does.
+		m.props.label = 'Alignment';
+		await tick();
+		expect(document.activeElement).toBe(empty);
+		await unmount(m.instance);
+	});
+
 	it("the role and the trigger's aria-haspopup come from ONE function", () => {
 		// The fence for a pair that could be two functions in two files: the point
 		// is that a populated and an empty list each answer the same on both

@@ -11,6 +11,10 @@ import { composedActiveElement, focusedChain, isDetached } from './menu-dom';
 import { isComposing } from './roving';
 import { fireAndForget, reportDegradation } from './state/defer';
 
+/** Selectors already reported as matching nothing — one report per selector, not
+ * one per panel open. */
+const reportedMisses = new Set<string>();
+
 export function focusPanelOnOpen(
 	rootEl: HTMLElement | null,
 	triggerEl: HTMLElement | null,
@@ -30,7 +34,18 @@ export function focusPanelOnOpen(
 		reportDegradation(`panel focus selector is invalid — no focus moved. ${selector}`, error);
 		return false;
 	}
-	if (!target) return false;
+	if (!target) {
+		// A VALID selector that matches nothing is the silent half of the invalid
+		// one: a renamed class leaves a keyboard-opened panel with focus still on
+		// the trigger and no key reaching the panel. Limited to a panel that
+		// rendered CONTENT (an empty panel legitimately has no row — that is what
+		// `.ed-item--empty` is for) and deduped per selector.
+		if (rootEl.childElementCount > 0 && !reportedMisses.has(selector)) {
+			reportedMisses.add(selector);
+			reportDegradation(`panel focus selector matched nothing — no focus moved. ${selector}`);
+		}
+		return false;
+	}
 	if (target.hasAttribute('disabled')) {
 		// Prefer the first enabled match when the preferred row is disabled.
 		//

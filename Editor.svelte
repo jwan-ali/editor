@@ -265,6 +265,25 @@
 		hasMoreBelow = false;
 	}
 
+	/**
+	 * DEV guardrail for the default `onUpdate` cost.
+	 *
+	 * Presence of the handler makes every document-change transaction serialize
+	 * the whole document to markdown, so a large document plus a synchronous
+	 * handler is a full pass per keystroke with nothing in the console. Checked
+	 * once per mount (and per retry) — the size at mount is the cheap honest
+	 * signal — and `onUpdateDebounceMs` is the documented fix.
+	 */
+	const UPDATE_COST_NODES = 2000;
+	function warnIfUpdateIsExpensive(inst: EditorInstance | null) {
+		if (!import.meta.env.DEV || !inst || !onUpdate) return;
+		const nodes = inst.editor.state.doc.nodeSize;
+		if (nodes <= UPDATE_COST_NODES) return;
+		console.warn(
+			`Editor: onUpdate is set on a ${nodes}-node document, which serializes to markdown on every transaction. Pass onUpdateDebounceMs (e.g. 300), or omit onUpdate and read getJSON() at submit time.`
+		);
+	}
+
 	// Set by the `onMount` teardown and read by the mount-wait loop in
 	// `focusEditorSurface`. A plain `let` on purpose — it is liveness, not state,
 	// and nothing renders from it.
@@ -331,11 +350,17 @@
 	// "the document or caret moved" signal, and reaching for it through the
 	// context-menu store is what made it look like that store's property.
 	$effect(() => {
+		// Mode FIRST: `mountReadonly` never changes after mount, so in view mode this
+		// effect runs once instead of subscribing to the caret tick and clearing a
+		// hint that cannot exist — `caretTick` bumps on every transaction and
+		// selection in BOTH modes (`mount-editor.ts`), which made it the hottest
+		// edge in the component for no work at all.
+		if (mountReadonly) {
+			clearMoreBelow();
+			return;
+		}
 		track(caretTick.tick);
-		// `caretTick` bumps on every transaction and selection in BOTH modes
-		// (`mount-editor.ts`), which is why the mode is in this condition and not
-		// only in the observer effect above: the tick is the edge that fires most.
-		if (!ready || mountReadonly) {
+		if (!ready) {
 			clearMoreBelow();
 			return;
 		}
@@ -649,6 +674,7 @@
 					}
 					if (!inst) loadFailed = true;
 					instance = inst;
+					warnIfUpdateIsExpensive(inst);
 				})
 				.catch((err: unknown) => {
 					// The dynamic tiptap chunk failed to load (offline import, stale
