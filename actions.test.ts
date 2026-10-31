@@ -99,6 +99,25 @@ describe('withEditor', () => {
 		).toBe(false);
 	});
 
+	it('refuses a MUTATING callback on a readonly editor, and still runs a read', () => {
+		// `mutating` is the module's one readonly gate. It is opt-in because the
+		// same seam serves reads (`getHTML`, `canUndo`, the selection), so an
+		// unconditional check would refuse those in view mode — which is why the
+		// assertion below is the PAIR, not the refusal alone.
+		//
+		// THE MUTATION: dropping the `isEditable` test from `withEditor` runs the
+		// write anyway. Before the option existed the toolbar's twenty-two
+		// commands had no such test at all, inert only because the bar is not
+		// rendered in view mode.
+		const { editor } = stubEditor();
+		(editor as unknown as { isEditable: boolean }).isEditable = false;
+		const fn = vi.fn();
+		expect(withEditor(editor, fn, { mutating: true })).toBe(false);
+		expect(fn).not.toHaveBeenCalled();
+		expect(withEditor(editor, fn)).toBe(true);
+		expect(fn).toHaveBeenCalledTimes(1);
+	});
+
 	it('propagates a value type, not just the value (compile-time contract)', () => {
 		// `withEditor` must NOT be TWO overloads — `(fn) => void` → `boolean`
 		// first, generic `(fn) => T` → `T | boolean` second. TypeScript picks the

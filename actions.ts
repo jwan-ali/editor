@@ -26,7 +26,14 @@ import { reportDegradation } from './state/defer';
  * value callbacks propagate their value (`false` when no editor was ready).
  * One type for the components that take it as a prop, and for
  * `createEditorActions().withEditor` below. */
-export type WithEditor = <T>(fn: (editor: Editor) => T) => T | boolean;
+export type WithEditor = <T>(fn: (editor: Editor) => T, options?: WithEditorOptions) => T | boolean;
+
+/** `mutating` declares that the callback WRITES to the document.
+ *
+ * Opt-in, because the same seam is how components READ (`getHTML`, `canUndo`,
+ * the selection), and an unconditional readonly guard would refuse those too.
+ * See {@link withEditor}. */
+export type WithEditorOptions = { mutating?: boolean };
 
 /** Run `fn` against the editor when one exists; silent no-op before mount.
  * Void callbacks report dispatch (`true`/`false`); value callbacks propagate the
@@ -50,16 +57,30 @@ export type WithEditor = <T>(fn: (editor: Editor) => T) => T | boolean;
  * dispatches through it), and a fault there is a fault per press — a
  * production log would be noise that buries the first occurrence.
  *
+ * It does NOT guard on `isEditable` by default — reads go through this seam
+ * too. A mutating callback passes `{ mutating: true }` and gets the readonly
+ * refusal before it runs, reported as the same `false` a dead editor gives.
+ *
  * ONE signature, deliberately — two overloads do not work here: a
  * value-returning callback is assignable to a `void`-returning parameter type,
  * so TypeScript picks the void overload first and the value form is
  * unreachable. See docs/details/editor-public-surface.md. */
 export function withEditor<T>(
 	editor: Editor | null | undefined,
-	fn: (editor: Editor) => T
+	fn: (editor: Editor) => T,
+	options?: WithEditorOptions
 ): T | boolean {
 	const live = liveEditor(editor);
 	if (!live) return false;
+	// **`mutating` is the ONE home for "may a readonly document be written?"**,
+	// and it belongs here rather than at each call site because this is the
+	// surface every caret-scoped command is dispatched through: the toolbar's
+	// twenty-two commands passed NO readonly check at all (inert by accident of
+	// the bar not being rendered in view mode, not by construction), while
+	// `applyMark` carried its own copy of the test one function away. A future
+	// command that mutates, added to `Toolbar.cmd` or anywhere else, now either
+	// declares itself or is visibly assuming edit mode.
+	if (options?.mutating && live.isEditable === false) return false;
 	try {
 		const result = fn(live);
 		return result === undefined ? true : result;
@@ -220,9 +241,10 @@ export function runContextAction(
 	}
 }
 
-/** Shared body of the two mark appliers below, so the readonly guard and the
- * `isSafeCssColor` validation exist once and a change to one cannot miss the
- * other.
+/** Shared body of the two mark appliers below, so the `isSafeCssColor`
+ * validation and the `{ mutating: true }` declaration exist once and a change
+ * to one cannot miss the other. The readonly refusal itself is `withEditor`'s
+ * now — this function no longer re-tests `isEditable`.
  *
  * **`hex === ''` is `null`, not a colour.** The validation runs before the
  * `hex ? set : unset` branch below, and `isSafeCssColor('')` is `false` on its
@@ -237,12 +259,16 @@ function applyMark(
 	unset: (chain: ReturnType<Editor['chain']>) => boolean
 ): boolean {
 	const color = hex === '' ? null : hex;
-	if (editor?.isEditable === false || (color !== null && !isSafeCssColor(color))) return false;
+	if (color !== null && !isSafeCssColor(color)) return false;
 	return (
-		withEditor(editor, (e) => {
-			const chain = focusedChain(e);
-			return color ? set(chain, color) : unset(chain);
-		}) !== false
+		withEditor(
+			editor,
+			(e) => {
+				const chain = focusedChain(e);
+				return color ? set(chain, color) : unset(chain);
+			},
+			{ mutating: true }
+		) !== false
 	);
 }
 
@@ -278,8 +304,8 @@ export function applyHighlight(editor: Editor | null | undefined, hex: string | 
  */
 export function createEditorActions(getEditor: () => Editor | null) {
 	return {
-		withEditor: (<T>(fn: (editor: Editor) => T) =>
-			withEditor(getEditor(), fn)) satisfies WithEditor,
+		withEditor: (<T>(fn: (editor: Editor) => T, options?: WithEditorOptions) =>
+			withEditor(getEditor(), fn, options)) satisfies WithEditor,
 		runContextAction: (id: string, ctx?: RunContextActionCtx) =>
 			runContextAction(getEditor(), id, ctx),
 		applyTextColor: (hex: string | null) => applyTextColor(getEditor(), hex),

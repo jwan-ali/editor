@@ -1,3 +1,18 @@
+<script module lang="ts">
+	/**
+	 * `rowActions` → its serialized key, memoized on the merged array's IDENTITY.
+	 *
+	 * A module-scope `WeakMap`, not a component-scope slot written from inside
+	 * the `$derived.by` below. The cache is not component state, and a derived
+	 * that assigns to one is the shape that stops being a pure function of its
+	 * inputs: it misbehaves the moment the value is read outside a render pass
+	 * (`$inspect`, a top-level effect) and it holds the last array alive for the
+	 * bubble's whole life. The WeakMap cannot retain a dead bubble's array and
+	 * leaves `rowActionKey` a function of `rowActions` alone.
+	 */
+	const rowActionKeyCache = new WeakMap<object, string>();
+</script>
+
 <script lang="ts">
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
@@ -278,13 +293,14 @@
 	// registry or `menus` changes, but this derived re-runs whenever the merge
 	// does — which, with a text bubble open, is every keystroke (the caret moves
 	// the anchor, so `contextMenu` is rewritten). The serialization is the
-	// expensive half, so an unchanged array must not pay for it again.
-	let rowActionKeyCache: { rows: typeof rowActions; key: string } | null = null;
+	// expensive half, so an unchanged array must not pay for it again, and the
+	// memo itself lives at module scope (`rowActionKeyCache`).
 	const rowActionKey = $derived.by(() => {
 		const rows = rowActions;
-		if (rowActionKeyCache?.rows === rows) return rowActionKeyCache.key;
+		const cached = rowActionKeyCache.get(rows);
+		if (cached !== undefined) return cached;
 		const key = JSON.stringify(rows.map((entry) => [entry.action.id, entry.action.label]));
-		rowActionKeyCache = { rows, key };
+		rowActionKeyCache.set(rows, key);
 		return key;
 	});
 	// The link PREVIEW card: a link target whose edit form is not open. It was a

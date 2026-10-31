@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { CircleAlert, CircleCheck } from '@lucide/svelte';
 	import { asNode } from '../menu-dom';
+	import { createFormIds } from '../state/form-ids.svelte';
 	import type { UploadState } from '../state/upload.svelte';
 
 	/**
@@ -44,6 +45,19 @@
 	 * buttons announced "Image upload failed. Cancel Retry Dismiss" and the
 	 * user could not tell which words were the message and which were
 	 * actionable.
+	 *
+	 * ## Cancel and Retry are DESCRIBED by the message
+	 *
+	 * They are the two controls whose name says nothing about what they act on:
+	 * a reader who tabs into the row after the alert has passed got "Retry,
+	 * button" with no statement of what failed. `aria-describedby` points them at
+	 * the message span, which is already on screen and already reached by the
+	 * region. Dismiss does NOT get it, and the reason is mechanical rather than a
+	 * judgement: it is the one button with a `data-tip`, and the tooltip
+	 * mechanism owns `aria-describedby` on a tip target (it writes and clears the
+	 * attribute as the pill shows and hides) — a static value there would be
+	 * overwritten on the first hover and then removed. Its tip carries the
+	 * context instead.
 	 */
 	let {
 		upload,
@@ -58,6 +72,11 @@
 	} = $props();
 
 	const isSuccess = $derived(upload.imageStatusKind === 'success');
+
+	// Per-instance ids: two editors can each mount a status row, so the message
+	// id cannot be a literal — and the buttons here reference it by IDREF.
+	const rowIds = createFormIds('ed-imgstatus');
+	const messageId = $derived(rowIds.id('msg'));
 
 	// The row itself, for the containment test in `onStatusFocusOut`.
 	let rowEl: HTMLDivElement | null = $state(null);
@@ -83,18 +102,29 @@
 {#snippet statusButton({
 	label,
 	onclick,
-	tip
+	tip,
+	describedBy
 }: {
 	label: string;
 	onclick: () => void;
 	tip?: string;
+	/** The message this verb acts on, for the two buttons whose name cannot
+	 * carry it (see the docstring). `undefined` for Dismiss — its tip owns
+	 * `aria-describedby`. */
+	describedBy?: string;
 })}
 	<!-- `tip` is ABSENT for the two labels that need no explanation: a tip that
 	     restates the accessible name is not a description. Dismiss is the one
 	     button with something to add, and it adds it here rather than in the
 	     NAME — WCAG 2.5.3 keeps the name the visible word, so voice control's
 	     "click Dismiss" matches in both states. -->
-	<button type="button" class="ed-btn ed-btn--xs ed-btn--outline" data-tip={tip} {onclick}>
+	<button
+		type="button"
+		class="ed-btn ed-btn--xs ed-btn--outline"
+		data-tip={tip}
+		aria-describedby={describedBy}
+		{onclick}
+	>
 		{label}
 	</button>
 {/snippet}
@@ -125,7 +155,7 @@
 			     the always-mounted pair above, which is what lets a success be spoken
 			     without re-mounting a region around it. Plain text here, so nothing
 			     is announced twice. -->
-		<span class="ed-grow">{upload.imageStatus}</span>
+		<span class="ed-grow" id={messageId}>{upload.imageStatus}</span>
 		<!-- The progress bar, and the two ways it is INDETERMINATE.
 			     `uploadProgressKnown` is false when the browser will not
 			     report a total — which is what most engines do for a
@@ -170,10 +200,10 @@
 			</span>
 		{/if}
 		{#if upload.canCancelUpload}
-			{@render statusButton({ label: 'Cancel', onclick: onCancel })}
+			{@render statusButton({ label: 'Cancel', onclick: onCancel, describedBy: messageId })}
 		{/if}
 		{#if upload.canRetryUpload}
-			{@render statusButton({ label: 'Retry', onclick: onRetry })}
+			{@render statusButton({ label: 'Retry', onclick: onRetry, describedBy: messageId })}
 		{/if}
 		{@render statusButton({
 			label: 'Dismiss',

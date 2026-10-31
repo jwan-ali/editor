@@ -76,11 +76,14 @@
 	/**
 	 * A toolbar button's action, as a bare tiptap command.
 	 *
-	 * Three policies are welded into that one expression: `withEditor` (drops the
-	 * press before the editor mounts), `focusedChain` (the focus policy), and
-	 * `.run()` (the only place the chain is committed). Any of the three can be
+	 * Four policies are welded into that one expression: `withEditor` (drops the
+	 * press before the editor mounts), its `{ mutating: true }` (refuses the
+	 * press on a non-editable document), `focusedChain` (the focus policy), and
+	 * `.run()` (the only place the chain is committed). Any of the four can be
 	 * dropped at one site and the button still compiles and fails silently, so
-	 * the triple is stated once here rather than per call site.
+	 * the set is stated once here rather than per call site — which is how the
+	 * readonly half was missing from all twenty-two commands at once, inert only
+	 * because the bar is not rendered in view mode.
 	 *
 	 * `cmd` takes the chain STEP rather than a finished closure, so a call site
 	 * cannot smuggle in its own `.run()`. See docs/details/editor-accessibility.md.
@@ -99,7 +102,7 @@
 	 * error.
 	 */
 	function cmd(command: (chain: ToolbarChain) => ToolbarChain) {
-		return () => withEditor((editor) => command(focusedChain(editor)).run());
+		return () => withEditor((editor) => command(focusedChain(editor)).run(), { mutating: true });
 	}
 
 	/**
