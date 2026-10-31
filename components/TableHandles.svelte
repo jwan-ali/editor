@@ -89,7 +89,10 @@
 		 * A CALLBACK, not the `bubble` store: the only thing this surface needs
 		 * from the bubble is the ability to say something, and handing over the
 		 * whole store to say it would be a prop-drilling step for one method.
-		 * Omitted — as in tests — and the decline stays silent.
+		 * Omitted — as in tests — and the decline stays silent. A host mounting this
+		 * surface DIRECTLY must supply one: every reorder outcome (the drop target,
+		 * the move, the failure) reaches assistive tech only through this callback,
+		 * because the rest of the gesture is pixels.
 		 */
 		announce?: (message: string) => void;
 	} = $props();
@@ -702,10 +705,9 @@
 		try {
 			ok = await moveBandTo(ed, state.side, state.index, target, tableEl);
 		} catch (error) {
-			// `moveBandTo` loads `@tiptap/pm/tables` on demand, so it can REJECT
-			// (offline, a stale deploy) — the same class of failure `Editor.svelte`
-			// handles for the editor bundle. `fireAndForget` would drop it silently:
-			// no announcement, no report, and a drag that simply did nothing.
+			// The ONE rejection `moveBandTo` produces: its `@tiptap/pm/tables` chunk
+			// failing to load (offline, a stale deploy). Geometry refusals arrive as
+			// `false` instead. `fireAndForget` would drop it with no report at all.
 			reportDegradation('table move failed.', error);
 			if (!alive.guard() || drag) return;
 			dropHandles();
@@ -727,6 +729,11 @@
 		// "the row stopped being where it was" is not an outcome a screen-reader
 		// user can perceive at all — the same reason the failure half has always
 		// had a sentence.
+		// A DECLINE is the documented `false`; the catch above is the only reported
+		// half, so this DEV breadcrumb is the only diagnostic for a refused move.
+		if (!ok && import.meta.env.DEV) {
+			reportDegradation(`table band move was declined (${state.side} ${state.index} → ${target}).`);
+		}
 		announce?.(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
 	}
 
@@ -751,13 +758,9 @@
 		const target = handle.index + delta;
 		// The edge is a no-op, and silently so — see `bandCount`.
 		if (target < 1 || target > bandCount(tableEl, handle.side)) return;
-		const ok = await moveBandTo(ed, handle.side, handle.index, target, tableEl);
-		// The same liveness rule as `commitDrop`: a teardown or remount while the
-		// move command resolved means this continuation owns nothing.
-		if (!alive.guard()) return;
-		dropHandles();
-		focusDocument();
-		announce?.(ok ? bandMovedMessage(handle.side) : ACTION_FAILED_MESSAGE);
+		// The drag's commit, not a copy: the copy this replaced had no catch, so a
+		// chunk failure here was swallowed with nothing announced.
+		await commitDrop(ed, { side: handle.side, index: handle.index }, target, tableEl);
 	}
 
 	/** Alt+Arrow on a focused handle; the axis comes from the handle's side. */
@@ -790,6 +793,14 @@
 	 */
 	function onWindowBlur() {
 		if (!drag) return;
+		// The latch goes FIRST. This is the one exit where the focused handle's
+		// own `focusout` may never arrive (the case the comment above names), and
+		// `clearHandles` refuses while the latch is set — so the teardown would
+		// be a no-op in exactly the state it exists for, pinning every later band
+		// behind a focused button that is no longer focused. Safe here because a
+		// window blur means the document has already lost focus; there is nothing
+		// left for the removed button to hand focus back to.
+		focusedHandleKey = null;
 		endDrag();
 		clearHandles();
 	}
@@ -816,6 +827,16 @@
 			updateDrag(e);
 			return;
 		}
+		// A FINGER on a table is a SCROLL, not a hover: the browser emits one
+		// `pointermove` per frame for the whole gesture while the capture `scroll`
+		// listener clears the band for the same frame, so the hover path rebuilt
+		// the handle set and the preview band dozens of times a second — two
+		// forced layouts apiece — for geometry the scroll then discarded. The
+		// `drag` branch above still runs (a handle drag is armed on the handle's
+		// own `pointerdown`), and a touch TAP is owned by the caret path
+		// (`selectionUpdate` → `syncHandlesFromCaret`). `state/hover.ts` bails on
+		// touch for the same reason.
+		if (e.pointerType === 'touch') return;
 		if (!handlesEnabled()) {
 			// Plain call, no `untrack`: this is an EVENT handler, not an effect, so
 			// there is no tracking context for the read to register against. Only
@@ -1553,11 +1574,15 @@
      surface puts `data-tip` straight on the button and does NOT wrap in
      `TipWrap`, because it never renders a disabled action (see the `.ed-tbc`
      rule in `editor-chrome.css`). -->
-{#snippet bubbleButton(
-	action: ContextMenuAction,
-	pressed: boolean | undefined,
-	fallbackIcon?: Component
-)}
+{#snippet bubbleButton({
+	action,
+	pressed,
+	fallbackIcon
+}: {
+	action: ContextMenuAction;
+	pressed?: boolean;
+	fallbackIcon?: Component;
+})}
 	<BubbleButton
 		{action}
 		label={action.label}
@@ -1688,12 +1713,12 @@
 			keys={{ container: bubbleEl, close: () => closeBubble(), focusDocument }}
 		>
 			{#each bubbleButtons.band as a (a.id)}
-				{@render bubbleButton(a, headerPressedFor(a.id))}
+				{@render bubbleButton({ action: a, pressed: headerPressedFor(a.id) })}
 			{/each}
 			{#if bubbleButtons.deleteTable}
 				{@const del = bubbleButtons.deleteTable}
 				<span class="ed-sep" aria-hidden="true"></span>
-				{@render bubbleButton(del, undefined, Table2)}
+				{@render bubbleButton({ action: del, fallbackIcon: Table2 })}
 			{/if}
 		</BubbleShell>
 	{/if}

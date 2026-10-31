@@ -74,7 +74,8 @@
 	// for a pattern the user had already fixed (`state/find.svelte.ts`).
 	// An EMPTY box is the other honest refusal: a fact about the TERM, not a
 	// result set, so it cannot reopen the debounce window the exemption covers.
-	const stepDisabled = $derived(find.findStepDisabled);
+	// Read where they live, not through an alias: a `$derived` copy of a store
+	// getter restates the store's answer one layer further from the rule.
 	// Replacing DOES need a match to act on (`replaceCurrent`) and a count to
 	// report (`replaceAll`), and both read it AFTER the flush — so "no results
 	// yet" is a real refusal here rather than a stale mirror of the debounce.
@@ -82,7 +83,7 @@
 	// A press flushes the pending term before it acts, so Replace/Enter are
 	// correct during the debounce window — disabling them would cost the user
 	// the press the flush exists to serve. Only the COUNTER has to decline to
-	// speak (see `countState`).
+	// speak (see `findCountState`).
 	//
 	// So the stale count may not disable them either: `findTotal` describes the
 	// last COMMITTED term, and `findTotal === 0` during the window made Replace a
@@ -90,7 +91,6 @@
 	// (the same one-keystroke window the steppers above are exempt from — the
 	// two families now answer it the same way). The count is read only when it
 	// describes the box's term.
-	const replaceDisabled = $derived(find.findReplaceDisabled);
 	/**
 	 * ONE derivation for the counter's text AND its styling.
 	 *
@@ -115,12 +115,10 @@
 	// **`pending` is the term half of the same rule.** `findTotal`/`findIndex`
 	// mirror the EXTENSION (the last COMMITTED term) while `findTerm` is the live
 	// box, so `findPending` blanks the counter instead of letting it lie.
-	const countState = $derived(find.findCountState);
 	// Two primitives, not one object: the label and the miss styling are read
 	// separately below, and an object derived only to be destructured allocated a
 	// fresh value on every call to `findCountLabel`.
-	const countLabel = $derived(find.findCountLabel);
-	const countMiss = $derived(countState === 'miss');
+	const countMiss = $derived(find.findCountState === 'miss');
 	// The two button chromes, named once each: four copies of the first is four
 	// chances to differ.
 	//
@@ -213,7 +211,13 @@
 	     no `aria-pressed`, no `is-on`, per the component's contract. The wrapper
 	     stays (not a bare button) so a disabled stepper still exposes its tip
 	     and label to the keyboard. -->
-	<IconToggle class={GHOST_BTN} {label} icon={Icon} onclick={action} disabled={stepDisabled} />
+	<IconToggle
+		class={GHOST_BTN}
+		{label}
+		icon={Icon}
+		onclick={action}
+		disabled={find.findStepDisabled}
+	/>
 {/snippet}
 
 <PanelShell {panel} role="dialog" {label} extraClass="ed-panel--find">
@@ -286,12 +290,20 @@
 		     and the message had to move to a `message` prop, since a component
 		     cannot take `class:`. Hence `ed-miss` composed into the `class`
 		     string rather than a `class:ed-miss` directive on this tag. -->
-		<LiveRegion srOnly={false} class="ed-count{countMiss ? ' ed-miss' : ''}" message={countLabel} />
+		<LiveRegion
+			srOnly={false}
+			class="ed-count{countMiss ? ' ed-miss' : ''}"
+			message={find.findCountLabel}
+		/>
 	</div>
 	<!-- Per-instance id from `createFormIds`; the alert names it, the count region stays empty. -->
 	{#if find.findPatternInvalid}
+		<!-- TWO sentences: a pattern over the ceiling is never compiled, so calling
+		     it invalid was a false claim about input the user can see. -->
 		<p id={errorId} class="ed-form-err" role="alert">
-			That pattern is not a valid regular expression.
+			{find.findPatternTooLong
+				? 'That pattern is too long to use as a regular expression.'
+				: 'That pattern is not a valid regular expression.'}
 		</p>
 	{/if}
 	<!-- The replace-all outcome, under the count.
@@ -478,7 +490,7 @@
 					class: REPLACE_BTN,
 					label,
 					kbd,
-					disabled: replaceDisabled,
+					disabled: find.findReplaceDisabled,
 					onclick: action
 				})}
 				<!-- The ROW. The id rides on the wrapper above, which is what the

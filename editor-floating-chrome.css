@@ -15,7 +15,13 @@
 
 /* The two share the card chrome so the failed-load state occupies the same
    box the skeleton did (no layout jump on the swap); only the fill and the
-   content differ. Grouped rather than restating four declarations in each. */
+   content differ. Grouped rather than restating four declarations in each.
+
+   `1.5rem` and `0.75rem` are the TWO one-off lengths this module allows
+   (`tokens.css` §spacing: a length that is "the geometry of one control" is
+   not a missing rung), and this card is that control: the placeholder's inset
+   and its line spacing. Naming them would invite a re-skin to move them with
+   the chrome scale they deliberately sit outside of. */
 .ed-skel,
 .ed-loadfail {
 	min-height: var(--ed-doc-min-h, 400px);

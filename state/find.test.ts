@@ -1921,6 +1921,42 @@ describe('find bar lifecycle', () => {
 		s.destroy();
 	});
 
+	it('explains a refused regex toggle instead of silently popping the switch off', () => {
+		// The toggle flips the mode before committing and rolls the flip back when
+		// the term is not a valid pattern — which left the bar saying NOTHING: the
+		// restored pair is a valid LITERAL search, so every render gate derived
+		// from the live pair answered "nothing is wrong" while the switch visibly
+		// popped back off. The refusal is recorded against the term so it survives
+		// the rollback.
+		const storage = {
+			currentIndex: 0,
+			results: [],
+			caseSensitive: false,
+			wholeWord: false,
+			useRegex: false
+		};
+		const setUseRegex = vi.fn((value: boolean) => {
+			storage.useRegex = value;
+		});
+		const ed = mockEditor(storage, { setUseRegex, setSearchTerm: vi.fn() });
+		const s = createFindState({
+			getEditor: () => ed,
+			getContainerEl: () => null,
+			getReadonly: () => false
+		});
+		s.findTerm = '(unclosed';
+		s.toggleFindOption('regex');
+		expect(s.findRegex, 'the mode rolled back').toBe(false);
+		expect(s.findPatternInvalid, 'and the bar says why').toBe(true);
+		expect(setUseRegex).not.toHaveBeenCalled();
+
+		// A term the refusal was not about retires it rather than leaving the hint
+		// standing over a pattern nobody typed.
+		s.findTerm = '(unclosed)';
+		expect(s.findPatternInvalid).toBe(false);
+		s.destroy();
+	});
+
 	it('allows regex to be disabled while a pending pattern is invalid', () => {
 		const storage = {
 			currentIndex: 0,

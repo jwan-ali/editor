@@ -16,7 +16,11 @@
 
 /* Floating-surface elevation — the two-line shadow shared by panels,
    bubbles and the slash popup (SlashCommandList.svelte uses the token
-   too). Tooltip overrides the alphas locally for contrast. */
+   too). Tooltip overrides the alphas locally for contrast.
+
+   `.ed-bubble`'s rules are split across THREE files (paint in tokens.css,
+   placement in editor-floating-bubble.css, elevation here); the note in
+   tokens.css is the map, and every box change touches all three. */
 .ed-panel,
 .ed-bubble {
 	box-shadow: var(--ed-shadow-pop);

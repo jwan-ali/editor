@@ -910,7 +910,44 @@ function bandCommand(
  * position of a cell in the SOURCE band — rather than focusing first: the
  * prosemirror command resolves the table from that pos, so there is no focus
  * side-effect to undo, and the selection it leaves is the moved band.
+ *
+ * **A refused move is `false`; only the chunk load rejects.** The two are
+ * different faults for the caller: `false` is a decline (stale band, detached
+ * cell) and the callers announce it as one, while a rejection is the one fault
+ * worth a diagnostic and a host `onError` report. See `planBandMove`.
  */
+/** The geometry half of {@link moveBandTo}: `null` for every refusal, `'noop'`
+ * for a clamped destination on the source, else the 1-based pair and the
+ * pre-move position. Split out so the CHUNK LOAD can sit outside the guard. */
+function planBandMove(
+	editor: Editor,
+	side: TableBandSide,
+	from: number,
+	to: number,
+	tableEl?: HTMLTableElement | null
+): { source: number; target: number; pos: number } | 'noop' | null {
+	try {
+		if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+		const table = tableEl ?? caretCellInfo(editor)?.tableEl ?? null;
+		if (!table) return null;
+		const count = side === 'row' ? table.rows.length : tableLogicalCols(table);
+		if (count === 0) return null;
+		const source = Math.min(Math.max(Math.round(from), 1), count);
+		const target = Math.min(Math.max(Math.round(to), 1), count);
+		if (source === target) return 'noop';
+		const cell = focusTargetCell(
+			table,
+			side === 'row' ? { kind: 'row', row: source } : { kind: 'column', col: source }
+		);
+		if (!cell || isDetached(cell)) return null;
+		// Read the pos BEFORE awaiting: the position is geometry of the pre-move
+		// document, and the await is only the package arriving.
+		return { source, target, pos: editor.view.posAtDOM(cell, 0) };
+	} catch {
+		return null;
+	}
+}
+
 export async function moveBandTo(
 	editor: Editor,
 	side: TableBandSide,
@@ -918,28 +955,19 @@ export async function moveBandTo(
 	to: number,
 	tableEl?: HTMLTableElement | null
 ): Promise<boolean> {
+	const plan = planBandMove(editor, side, from, to, tableEl);
+	if (plan === 'noop') return true;
+	if (!plan) return false;
+	// The chunk load is OUTSIDE the guard: it is the one failure a caller can NAME,
+	// so it REJECTS and `commitDrop`'s catch reports it, while every geometry
+	// answer stays the documented `false`. A blanket `try` here made that catch
+	// unreachable and left a failed reorder with no diagnostic.
+	const { moveTableRow, moveTableColumn } = await loadMoveCommands();
 	try {
-		if (!Number.isFinite(from) || !Number.isFinite(to)) return false;
-		const table = tableEl ?? caretCellInfo(editor)?.tableEl ?? null;
-		if (!table) return false;
-		const count = side === 'row' ? table.rows.length : tableLogicalCols(table);
-		if (count === 0) return false;
-		const source = Math.min(Math.max(Math.round(from), 1), count);
-		const target = Math.min(Math.max(Math.round(to), 1), count);
-		if (source === target) return true;
-		const cell = focusTargetCell(
-			table,
-			side === 'row' ? { kind: 'row', row: source } : { kind: 'column', col: source }
-		);
-		if (!cell || isDetached(cell)) return false;
-		const pos = editor.view.posAtDOM(cell, 0);
-		// Read the pos BEFORE awaiting: the position is geometry of the pre-move
-		// document, and the await is only the package arriving.
-		const { moveTableRow, moveTableColumn } = await loadMoveCommands();
 		const command =
 			side === 'row'
-				? moveTableRow({ from: source - 1, to: target - 1, pos })
-				: moveTableColumn({ from: source - 1, to: target - 1, pos });
+				? moveTableRow({ from: plan.source - 1, to: plan.target - 1, pos: plan.pos })
+				: moveTableColumn({ from: plan.source - 1, to: plan.target - 1, pos: plan.pos });
 		return command(editor.state, (tr) => editor.view.dispatch(tr), editor.view);
 	} catch {
 		return false;

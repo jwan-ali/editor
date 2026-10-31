@@ -203,6 +203,9 @@ export function createFindState(opts: {
 		// retirement and rendering cannot answer "is this record current?"
 		// differently.
 		if (!verdictDescribes(patternErrorInput, findTerm, s.useRegex)) patternErrorInput = null;
+		// The refused-toggle record retires on the same rule; before this it was
+		// cleared only by a successful commit.
+		if (regexToggleRefusal !== null && regexToggleRefusal !== findTerm) regexToggleRefusal = null;
 	}
 
 	function syncFindState() {
@@ -243,6 +246,24 @@ export function createFindState(opts: {
 	let patternErrorInput = $state<{ term: string; useRegex: boolean } | null>(null);
 
 	/**
+	 * A REFUSED regex toggle, recorded against the TERM it was about.
+	 *
+	 * The toggle flips `findRegex` before committing and rolls the flip back when
+	 * the term is not a valid pattern — and that left the bar showing nothing at
+	 * all: the verdict `commitFindTerm` recorded describes the mode the user asked
+	 * for, while `findRegex` (and the render gate, which reads the live pair) had
+	 * already returned to the literal one. The switch popped back off with no
+	 * explanation. This is a second record rather than a second write to
+	 * `patternErrorInput` because it answers a different question: the pair that
+	 * now stands is perfectly searchable, so retracting it (`findPatternError`
+	 * false) and explaining it (`findPatternInvalid` true) have to disagree.
+	 * Retires with every other verdict — a term that no longer matches (in
+	 * `readFindState`), a commit that succeeds, and the two paths that end the
+	 * session whose attempt it explained (`afterClosed`, `destroy`).
+	 */
+	let regexToggleRefusal = $state<string | null>(null);
+
+	/**
 	 * The COMMITTED verdict — `findPatternError`, and the one the command paths
 	 * read.
 	 *
@@ -280,7 +301,9 @@ export function createFindState(opts: {
 	 *    feedback the bar has to give during typing; or
 	 *  - the last commit was refused for exactly this pair — the
 	 *    extension-rejection arm, whose term pre-validation accepted and which a
-	 *    recompute would erase.
+	 *    recompute would erase; or
+	 *  - a regex toggle was refused for the term in the box — see
+	 *    `regexToggleRefusal`, the one refusal the rolled-back pair cannot carry.
 	 *
 	 * It is NOT `patternErrorStands || …`: the committed verdict is up to one
 	 * `FIND_DEBOUNCE_MS` behind the box, and OR-ing it in kept the error on
@@ -294,8 +317,14 @@ export function createFindState(opts: {
 	 * with RE2JS, and the panel reads this five times per render.
 	 */
 	const patternErrorShown = $derived(
-		isInvalidRegex(findTerm, findRegex) || verdictDescribes(patternErrorInput, findTerm, findRegex)
+		(regexToggleRefusal !== null && regexToggleRefusal === findTerm) ||
+			isInvalidRegex(findTerm, findRegex) ||
+			verdictDescribes(patternErrorInput, findTerm, findRegex)
 	);
+
+	/** Whether the shown refusal is the size ceiling, so the panel can say "too
+	 * long" rather than "invalid". Reads the LIVE pair, like the gate above. */
+	const findPatternTooLong = $derived(isPatternTooLong(findTerm, findRegex));
 
 	/** Whether a pattern-error record describes this `(term, useRegex)` pair.
 	 *
@@ -317,13 +346,39 @@ export function createFindState(opts: {
 		patternErrorInput = standing ? { term, useRegex } : null;
 	}
 
-	function isInvalidRegex(term: string, useRegex: boolean): boolean {
+	/** Whether the SIZE ceiling refuses this term — a different fault from a
+	 * syntax error, and the panel renders a different sentence for it. */
+	function isPatternTooLong(term: string, useRegex: boolean): boolean {
 		if (!useRegex || !term) return false;
 		// The shared superlinear-shape ceiling, not a second `2048`: a bound
 		// re-declared in a second file is a bound that drifts, and this is the same
 		// question `extensions.ts#mayHaveCodeBlock` asks — how long an input this
 		// module will hand to a backtracking parser.
-		if (term.length > MAX_SHAPE_TEST_LENGTH) return true;
+		return term.length > MAX_SHAPE_TEST_LENGTH;
+	}
+
+	/** The last compile verdict, keyed on the triple it was about: the bar
+	 * validates the LIVE pair per keystroke and `commitFindTerm` validates the
+	 * pair it was handed, so both share one RE2JS compile. Plain, not `$state` — a
+	 * cache of a pure answer, written inside a derivation. */
+	let compiledVerdict: {
+		term: string;
+		useRegex: boolean;
+		caseSensitive: boolean;
+		invalid: boolean;
+	} | null = null;
+
+	function isInvalidRegex(term: string, useRegex: boolean): boolean {
+		if (!useRegex || !term) return false;
+		if (isPatternTooLong(term, useRegex)) return true;
+		const cached = compiledVerdict;
+		if (
+			cached &&
+			cached.term === term &&
+			cached.useRegex === useRegex &&
+			cached.caseSensitive === findCaseSensitive
+		)
+			return cached.invalid;
 		// The engine that will COMPILE the pattern is the gate — and that
 		// engine is RE2JS, not the platform's `RegExp`: the extension compiles
 		// a regex-mode term with `RE2JS.compile` and swallows the failure, so
@@ -339,7 +394,9 @@ export function createFindState(opts: {
 		//
 		// A hand-rolled syntax heuristic cannot fix that: it can only ever
 		// add false positives.
-		return !isSupportedFindRegex(term, findCaseSensitive);
+		const invalid = !isSupportedFindRegex(term, findCaseSensitive);
+		compiledVerdict = { term, useRegex, caseSensitive: findCaseSensitive, invalid };
+		return invalid;
 	}
 
 	/**
@@ -399,6 +456,8 @@ export function createFindState(opts: {
 			return false;
 		}
 		setPatternError(false, findTerm, useRegex);
+		// A term that compiles is no longer the term a refused toggle was about.
+		regexToggleRefusal = null;
 		// The result set now describes THIS term — the fact the bar's counter
 		// reads to decide whether it has anything honest to say. Written here,
 		// on the one path where the extension accepted the term.
@@ -496,10 +555,17 @@ export function createFindState(opts: {
 			if (!findCommands()) return;
 			cancelFindDebounce();
 			const next = !findRegex;
-			// The rollback restores the previous mode if the extension refuses
-			// the term — see `commitFindTerm`.
+			// The rollback restores the previous mode if the extension refuses the
+			// term — see `commitFindTerm` — and records WHY, because the restored
+			// pair is a valid search and renders no error on its own.
 			findRegex = next;
-			commitFindTerm(next, { onReject: () => (findRegex = !next), skipEmptyTerm: true });
+			commitFindTerm(next, {
+				onReject: () => {
+					findRegex = !next;
+					regexToggleRefusal = findTerm;
+				},
+				skipEmptyTerm: true
+			});
 			return;
 		}
 		// `refuseIfNew`, not `refuseIfStands`: a case/whole-word toggle acts on a
@@ -538,7 +604,7 @@ export function createFindState(opts: {
 		// same call has just disproved: fix an invalid regex, press Match case
 		// inside `FIND_DEBOUNCE_MS`, and the flush validates the term while this
 		// line puts `true` back — which disables every stepper and replace control
-		// (`FindPanel`'s `stepDisabled` / `replaceDisabled`) and makes Enter a dead
+		// (`findStepDisabled` / `findReplaceDisabled`) and makes Enter a dead
 		// key via `withFindCommand`'s `refuseIfStands`, for a search with results on
 		// screen. An error that genuinely stands is not cleared either — it simply
 		// survives the toggle, because nothing wrote to it.
@@ -896,6 +962,17 @@ export function createFindState(opts: {
 		if (typeof cmds?.clearSearch === 'function') cmds.clearSearch();
 	}
 
+	/** The session fields BOTH reset paths report on, in ONE body: the two
+	 * hand-kept lists could drift, and a torn-down store must not keep reporting a
+	 * search nobody is running. Terms/flags are separate — the plugin owns them
+	 * and a close keeps them. */
+	function resetReportedSession() {
+		findIndex = -1;
+		findTotal = 0;
+		findCommittedTerm = '';
+		clearReplaceOutcome();
+	}
+
 	/**
 	 * End the search session: retire the extension's search AND the fields that
 	 * report on it.
@@ -922,10 +999,7 @@ export function createFindState(opts: {
 		// bar open. The check belongs in `findCommands` itself — see its
 		// docstring — so every caller gets it rather than just this one.
 		retireSearch();
-		findIndex = -1;
-		findTotal = 0;
-		findCommittedTerm = '';
-		clearReplaceOutcome();
+		resetReportedSession();
 	}
 
 	function destroy() {
@@ -972,14 +1046,13 @@ export function createFindState(opts: {
 		// See docs/details/editor-find-replace.md §The teardown latch.
 		findTerm = '';
 		findReplaceTerm = '';
-		findIndex = -1;
-		findTotal = 0;
 		findCaseSensitive = false;
 		findWholeWord = false;
 		findRegex = false;
-		findCommittedTerm = '';
 		setPatternError(false, '', false);
-		clearReplaceOutcome();
+		regexToggleRefusal = null;
+		// The counters, committed term and outcome come from `clearSearch`'s body.
+		resetReportedSession();
 		// …and the one non-field this store owns: the extension-side search. It
 		// goes through the UN-guarded verb, because by this line the latch that
 		// guards every other spelling of it is closed. Nothing reaches it
@@ -1097,6 +1170,8 @@ export function createFindState(opts: {
 		findScroller.cancel();
 		cancelFindDebounce();
 		setPatternError(false, '', false);
+		// …and the refused-toggle record, which explained THIS session's attempt.
+		regexToggleRefusal = null;
 		// The bar is closing, so its outcome line goes with it — a reopened bar must
 		// not open showing a count from the previous session.
 		clearReplaceOutcome();
@@ -1316,6 +1391,11 @@ export function createFindState(opts: {
 		 */
 		get findPatternInvalid() {
 			return patternErrorShown;
+		},
+		/** Whether the hint above is the size refusal — the panel picks its sentence
+		 * from this. See `findPatternTooLong`. */
+		get findPatternTooLong() {
+			return findPatternTooLong;
 		},
 		/** The steppers' refusal — see `findStepDisabled`. A host rendering its
 		 * own Previous/Next wants this answer rather than a re-derivation of it. */

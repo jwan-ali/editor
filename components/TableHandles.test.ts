@@ -239,6 +239,29 @@ afterEach(() => {
 });
 
 describe('TableHandles.svelte', () => {
+	it('ignores a touch pointermove, which is a scroll rather than a hover', async () => {
+		// A finger over a table emits a move per frame while the capture `scroll`
+		// listener clears the band for the same frame, so the hover path rebuilt
+		// the set and the preview dozens of times a second — two forced layouts
+		// apiece — for geometry the scroll discarded.
+		const m = await mountHandles();
+		const cell = document.body.querySelector('td')!;
+		const e = new Event('pointermove', { bubbles: true }) as PointerEvent;
+		Object.defineProperty(e, 'target', { value: cell });
+		Object.assign(e, { clientX: 60, clientY: 30, pointerType: 'touch' });
+		window.dispatchEvent(e);
+		await Promise.resolve();
+		expect(handleButtons(), 'no band for a finger').toHaveLength(0);
+		expect(document.body.querySelector('.tbl-preview')).toBeNull();
+
+		// A mouse move at the SAME point still builds one, so the gate is about the
+		// pointer's TYPE and not about where it is.
+		pointerMove(60, 30);
+		await Promise.resolve();
+		expect(handleButtons()).toHaveLength(2);
+		await m.unmount();
+	});
+
 	it('pointermove over a cell renders two handles (row + column) and a preview band', async () => {
 		const m = await mountHandles();
 		pointerMove(60, 30); // inside row 2, col 2
@@ -1676,6 +1699,17 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		expect(released, 'the latch is released').toBeGreaterThan(cleared);
 	});
 
+	it('releases the latch on window blur, BEFORE the guarded clear', () => {
+		// Window blur is the one exit where the focused handle's own `focusout`
+		// may never arrive (app switch, a native dialog), and `clearHandles`
+		// refuses while the latch is set — so without this release the teardown is
+		// a no-op in exactly the state it exists for.
+		const blur = bodyOf('onWindowBlur');
+		const released = blur.indexOf('focusedHandleKey = null;');
+		expect(released, 'the latch is released').toBeGreaterThan(-1);
+		expect(released, 'and before the guarded clear').toBeLessThan(blur.indexOf('clearHandles();'));
+	});
+
 	it('routes EVERY teardown arm through the focus-aware clearHandles', () => {
 		// The direct `dropHandles()` calls are what stranded the latch; `dropHandles`
 		// is the low-level verb and `clearHandles` is the guarded one. Every arm
@@ -1697,10 +1731,14 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		// The DECLARATION matches the same pattern; excluding it keeps the number an
 		// assertion about the discipline rather than about the spelling.
 		const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
-		expect(direct.length, 'only the intended call sites remain').toBe(7);
-		// …including the keyboard MOVE, which has the same shape as a completed
-		// drop: the DOM moved under pre-move indices.
-		expect(bodyOf('moveBandFromKeyboard')).toContain('dropHandles();');
+		expect(direct.length, 'only the intended call sites remain').toBe(6);
+		// The keyboard MOVE has the same shape as a completed drop (the DOM moved
+		// under pre-move indices), and it gets there by DELEGATING to `commitDrop`
+		// rather than by repeating its body: the repeat had no catch, so a chunk
+		// failure on that path was swallowed with nothing announced. The delegation
+		// is what this asserts now — the teardown itself is `commitDrop`'s, fenced
+		// below.
+		expect(bodyOf('moveBandFromKeyboard')).toContain('commitDrop(');
 		expect(bodyOf('onHandleFocusOut')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('focusDocument();');

@@ -1,18 +1,3 @@
-<script module lang="ts">
-	/**
-	 * `rowActions` → its serialized key, memoized on the merged array's IDENTITY.
-	 *
-	 * A module-scope `WeakMap`, not a component-scope slot written from inside
-	 * the `$derived.by` below. The cache is not component state, and a derived
-	 * that assigns to one is the shape that stops being a pure function of its
-	 * inputs: it misbehaves the moment the value is read outside a render pass
-	 * (`$inspect`, a top-level effect) and it holds the last array alive for the
-	 * bubble's whole life. The WeakMap cannot retain a dead bubble's array and
-	 * leaves `rowActionKey` a function of `rowActions` alone.
-	 */
-	const rowActionKeyCache = new WeakMap<object, string>();
-</script>
-
 <script lang="ts">
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
@@ -195,10 +180,41 @@
 		// whole section here made the selection popover a second, larger copy of
 		// that menu beside a table that already has one. See
 		// `SELECTION_TABLE_ACTION_IDS` for the rule and for the host escape hatch.
-		return resolveMenuActionsMemo('table', false, menus).filter((action) =>
-			SELECTION_TABLE_ACTION_IDS.includes(action.id)
-		);
+		return selectionTableActions(menus, registry.version);
 	});
+
+	/**
+	 * The selection-scoped table list, MEMOIZED on `(menus, registry.version)`.
+	 *
+	 * `tableActions` re-runs per caret tick to re-answer "is the caret in a
+	 * table", and ending it in a fresh `.filter(...)` array gave `rowActions` a
+	 * new identity every keystroke. Returning the cached array stops that at the
+	 * source (an unchanged value invalidates nothing), which is why there is no
+	 * cache on `rowActionKey`. A plain record, not `$state`: it stores an answer
+	 * and is never rendered.
+	 */
+	let selectionTableCache: {
+		menus: EditorMenusConfig;
+		version: number;
+		actions: readonly ContextMenuAction[];
+	} | null = null;
+
+	function selectionTableActions(
+		menus: EditorMenusConfig,
+		version: number
+	): readonly ContextMenuAction[] {
+		const hit = selectionTableCache;
+		if (hit && hit.menus === menus && hit.version === version) return hit.actions;
+		// FROZEN like the array it filters: this value is shared by every consumer
+		// of the bubble, so a mutating one would poison the cache silently.
+		const actions = Object.freeze(
+			resolveMenuActionsMemo('table', false, menus).filter((action) =>
+				SELECTION_TABLE_ACTION_IDS.includes(action.id)
+			)
+		);
+		selectionTableCache = { menus, version, actions };
+		return actions;
+	}
 	// The three target kinds, each named ONCE: every surface question below is a
 	// combination of these, so a re-spelled `type === '…'` beside them is a second
 	// answer to the same question that can only drift.
@@ -288,20 +304,13 @@
 	 * stale, which is the exact defect this key exists to catch. The array form
 	 * quotes each half, so the encoding is unambiguous by construction.
 	 */
-	// Memoized on the MERGED array's identity. `rowActions` is stable until the
-	// registry or `menus` changes, but this derived re-runs whenever the merge
-	// does — which, with a text bubble open, is every keystroke (the caret moves
-	// the anchor, so `contextMenu` is rewritten). The serialization is the
-	// expensive half, so an unchanged array must not pay for it again, and the
-	// memo itself lives at module scope (`rowActionKeyCache`).
-	const rowActionKey = $derived.by(() => {
-		const rows = rowActions;
-		const cached = rowActionKeyCache.get(rows);
-		if (cached !== undefined) return cached;
-		const key = JSON.stringify(rows.map((entry) => [entry.action.id, entry.action.label]));
-		rowActionKeyCache.set(rows, key);
-		return key;
-	});
+	// No cache: `rowActions` keeps its identity across caret ticks (both inputs
+	// are memoized — see `selectionTableActions`), so this serializes once per
+	// real change. The old `WeakMap` keyed on the merged array could never hit —
+	// a derived re-runs only when a dependency changed.
+	const rowActionKey = $derived(
+		JSON.stringify(rowActions.map((entry) => [entry.action.id, entry.action.label]))
+	);
 	// The link PREVIEW card: a link target whose edit form is not open. It was a
 	// template `{@const}` only, which meant `bubbleKeys` (script scope) could
 	// not ask which surface it was on — and the card needs a different roving
