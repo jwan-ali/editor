@@ -35,6 +35,7 @@ import { createLinkFormState } from './link-form.svelte';
 import { createCaretTick, type CaretTickStore } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
 import { createLatch, createTimeout, fireAndForget, reportDegradation } from './defer';
+import { FIND_SEED_MAX_CHARS } from './find.svelte';
 
 /** The identity half of a {@link ContextMenuTarget} — the fields that decide
  * whether two targets are the SAME bubble. Exported because the selection
@@ -991,7 +992,12 @@ export function createContextMenuState(opts: {
 						link.setMirrorHref(href);
 						if (!link.contextLinkUrl) link.contextLinkUrl = href;
 					}
-					const anchorText = menu.el.textContent ?? '';
+					// Capped like every other seed. The anchor's text is arbitrary
+					// document content, and it is written into a `$state` a bound
+					// `<input>` holds — the same ceiling `openLinkForm` puts on its own
+					// selection seed, so a pasted link wrapping a large block cannot put
+					// a multi-megabyte string on the form.
+					const anchorText = (menu.el.textContent ?? '').trim().slice(0, FIND_SEED_MAX_CHARS);
 					if (anchorText && !link.contextLinkText) link.contextLinkText = anchorText;
 				})
 			);

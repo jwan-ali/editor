@@ -194,7 +194,15 @@
 	// form's own input, so no new prop (and no editor accessor) is needed to
 	// stay self-contained.
 	function formMount(): HTMLElement | DocumentFragment | null {
-		return lastResortMount(mountFromElement((linkInput ?? linkTextInput) as Element | null));
+		// The null arm is the case a cast used to hide. Both targets are inputs, so
+		// the two are disjoint shapes, and with NEITHER mounted there is no node to
+		// derive a root from — `lastResortMount(null)` would walk the DOCUMENT's
+		// tree and land the anchor outside a shadow root, which is the one thing
+		// this seam exists to prevent. `null` lets `openInNewTab` take its own
+		// safe path instead.
+		const el: Element | null = linkInput ?? linkTextInput;
+		if (!el) return null;
+		return lastResortMount(mountFromElement(el));
 	}
 </script>
 

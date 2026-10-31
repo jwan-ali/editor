@@ -2,23 +2,19 @@
 	import { Check } from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
-	import type { WithEditor } from '../actions';
+	import { runSettled, type WithEditor } from '../actions';
 	import { menuPanelRole, type PanelState } from '../state/panel.svelte';
-	import { ariaShortcut, kbShortcut } from '../state/toolbar.svelte';
-	import LiveRegion from './LiveRegion.svelte';
+	import { contextActionFailedMessage } from '../editor-menus';
+	import { fireAndForget } from '../state/defer';
 	import PanelShell from './PanelShell.svelte';
 
 	type MenuItem = {
 		key: string;
 		label: string;
 		icon: Component;
-		/**
-		 * The shortcut's machine-readable key list, and the ONLY shortcut field.
-		 * Both the visible `aria-hidden` `kbd` chip and `aria-keyshortcuts` are
-		 * derived from it below, so a row cannot announce a binding its chip
-		 * does not show.
-		 */
-		keys?: readonly string[];
+		/** No shortcut field, and the absence is the rule: the keymap binds no
+		 * block-type/align chord (`Alt+1..9` is the browser's own tab switch), and a
+		 * row may advertise only what is bound. See docs/details/editor-keyboard.md. */
 		action: (e: Editor) => void;
 	};
 
@@ -79,6 +75,27 @@
 	const focusSelector = $derived(
 		items.some((item) => item.key === activeKey) ? FOCUS_SELECTOR_ACTIVE : FOCUS_SELECTOR_FIRST
 	);
+
+	/** One row's dispatch, through the shared ladder: the menu closes on SUCCESS
+	 * only, and a failure is announced rather than swallowed — `withEditor` folds a
+	 * throw and a readonly refusal into `false`, which is indistinguishable from
+	 * success once the menu is already gone. `runSettled` is the seam (never a
+	 * direct `settleActionResult`, which a source fence forbids outside `actions.ts`)
+	 * and `await` is what narrows its `boolean | Promise<boolean>`: the narrowing
+	 * helper is deliberately not reachable from a dispatch site. See
+	 * docs/details/editor-context-menus.md. */
+	async function runItem(item: MenuItem) {
+		const ok = await runSettled(item.key, () => withEditor(item.action));
+		if (ok) panel.closeMenu();
+		else panel.announce(contextActionFailedMessage(item.key));
+	}
+
+	/** The empty catalog, announced through the SHELL's always-mounted region: a
+	 * region inside this panel cannot announce a panel that OPENED empty, because
+	 * region and text would enter the tree in the same frame. */
+	$effect(() => {
+		panel.announce(items.length === 0 ? EMPTY_MESSAGE : '');
+	});
 </script>
 
 <!-- The role spread across popups is deliberate — see
@@ -88,24 +105,11 @@
      expression: rendering the whole panel in each branch gives the
      chrome (class, label, bind, positioning) two homes.
 
-     The live region is a SIBLING of the panel, not a child of it, and both
-     halves of that are load-bearing. Inside, it is an illegal direct child of
-     `role="menu"`; and gating the region on the same expression the role uses
-     would put the region and "No options" into the accessibility tree in the
-     same frame, which announces NOTHING. So the region stays mounted
-     unconditionally and only its BODY is conditional.
-
-     What the always-mounted rule does NOT cover here, stated so the next reader
-     does not credit it with more: this region lives and dies with the PANEL, so
-     an empty catalog opened by KEYBOARD still announces nothing, because the
-     region and its text enter the tree together. Closing that means hoisting the
-     region to the editor shell — a different decision rather than a repair of
-     this one. What IS repaired here, and fenced by `MenuPanel.svelte.test.ts`,
-     is the swap: `items` CAN go populated -> empty while the panel stays mounted.
-     The opened-empty case is covered from the other side: the visible text below
-     is ordinary content (not `aria-hidden`), so a reader who explores the dialog
-     finds it even though nothing announced it. -->
-<LiveRegion message={items.length === 0 ? EMPTY_MESSAGE : ''} />
+     ANNOUNCEMENT is the SHELL's, not this panel's: `panel.announce` above writes
+     to the always-mounted region `Editor.svelte` renders, so a panel that opens
+     already empty is announced too (a region mounted here could not be). The
+     visible text below stays ordinary content — not `aria-hidden` — so a reader
+     who explores the dialog finds it as well. -->
 <PanelShell
 	{panel}
 	role={menuPanelRole(items.length)}
@@ -132,14 +136,10 @@
 				type="button"
 				role="menuitemradio"
 				aria-checked={active}
-				aria-keyshortcuts={item.keys ? ariaShortcut(item.keys) : undefined}
 				class="ed-item"
 				class:is-on={active}
 				tabindex={active ? 0 : -1}
-				onclick={() => {
-					panel.closeMenu();
-					withEditor(item.action);
-				}}
+				onclick={() => fireAndForget(runItem(item))}
 			>
 				<span aria-hidden="true" class="ed-ic-wrap"
 					><item.icon class="ed-ic ed-dim"></item.icon></span
@@ -149,15 +149,6 @@
 					<span aria-hidden="true" class="ed-ic-wrap"><Check class="ed-ic"></Check></span>
 				{:else}
 					<span class="ed-ic-sp" aria-hidden="true"></span>
-				{/if}
-				{#if item.keys}
-					<!-- aria-hidden: the kbd text would otherwise pollute the
-					     accessible name ("Heading 1 ⌘Alt1"); the key binding
-					     is exposed via aria-keyshortcuts on the button.
-					     `kbShortcut` is the same platform-aware formatter the
-					     toolbar's own labels use, so a row here and a button
-					     there cannot spell one binding two ways. -->
-					<kbd aria-hidden="true" class="ed-kbd">{kbShortcut(item.keys)}</kbd>
 				{/if}
 			</button>
 		{/each}

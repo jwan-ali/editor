@@ -39,7 +39,7 @@ import {
 // lives in `constants.ts`; this is the same binding, so the two files cannot
 // disagree and `internals.ts` needs no change.
 import { PALETTE_IDS, type PaletteId } from '../constants';
-import { callHostCallback, createLatch } from './defer';
+import { callHostCallback, createLatch, createTimeout } from './defer';
 export { PALETTE_IDS, type PaletteId };
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
@@ -139,6 +139,23 @@ const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
 	ctxHighlight: 'start'
 };
 
+/** Whether a panel reclaims focus in its OWN close hook, so Escape must not
+ * refocus the trigger. Total over `MenuId`, like `PANEL_ALIGN`: the behaviour
+ * lives in `find.svelte.ts` / `link-form.svelte.ts`, and this record is the one
+ * declaration `panelKeys` reads instead of spelling the ids itself — which is how
+ * a third self-refocusing panel used to have its focus silently stolen back. */
+const PANEL_SELF_REFOCUS: Record<MenuId, boolean> = {
+	blockType: false,
+	align: false,
+	color: false,
+	highlight: false,
+	link: true,
+	find: true,
+	table: false,
+	ctxColor: false,
+	ctxHighlight: false
+};
+
 export function createPanelState(opts: {
 	getReadonly: () => boolean;
 	/** App chrome height for the sticky offset + readonly find-bar clamp (default 0 — pass the stacked sticky sum, e.g. 112 for NavHeader 56 + form bar 56). Pass a getter to stay reactive to prop changes. */
@@ -180,6 +197,23 @@ export function createPanelState(opts: {
 	// `createPanelState` is on the `internals` seam, so this is reachable from
 	// outside the tree.
 	const latch = createLatch();
+
+	/** The panel family's announcement channel, read by ONE always-mounted region
+	 * in `Editor.svelte` — hoisted out of the panels because a region that mounts
+	 * with its panel announces nothing for a panel that opened in that state. The
+	 * `''`-then-message pair (through `createTimeout`) lets the same sentence speak
+	 * twice, since a live region only speaks a text CHANGE. */
+	let liveMessage = $state('');
+	const liveTimer = createTimeout();
+	function announce(message: string) {
+		if (!latch.guard()) return;
+		liveTimer.clear();
+		liveMessage = '';
+		if (!message) return;
+		liveTimer.set(() => {
+			liveMessage = message;
+		}, 0);
+	}
 
 	// Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
 	// slot authority; the hooks let domain states (find, the bubble's link form)
@@ -451,9 +485,8 @@ export function createPanelState(opts: {
 			// bubble.close + closeMenu instead of double-closing.
 			e.preventDefault();
 			// The find bar and the toolbar link form refocus the document
-			// themselves in their close hooks (find.afterClosed, the bubble's
-			// link onClose) — a trigger refocus after close would steal it
-			// back. Every other panel follows the shared contract (close +
+			// themselves in their close hooks — `PANEL_SELF_REFOCUS` records
+			// which. Every other panel follows the shared contract (close +
 			// refocus trigger).
 			const trigger = openTriggerEl;
 			const closing = openMenu;
@@ -462,7 +495,9 @@ export function createPanelState(opts: {
 			// panel asynchronously), and an unscoped close would shut whatever
 			// panel owns the slot.
 			if (closing) closeIfMenu(closing);
-			if (closing !== 'find' && closing !== 'link') trigger?.focus();
+			// A panel that reclaims focus in its own close hook keeps it — see
+			// `PANEL_SELF_REFOCUS`, which is where that fact is declared.
+			if (closing && !PANEL_SELF_REFOCUS[closing]) trigger?.focus();
 			return;
 		}
 		// Skip while typing in editable fields — shared predicate with the
@@ -496,6 +531,10 @@ export function createPanelState(opts: {
 	// openMenuForced / closeMenu / closeIfMenu so the open/close hooks and
 	// slot invariants can't be bypassed (openPanelEl is set by use:panel).
 	return {
+		get liveMessage() {
+			return liveMessage;
+		},
+		announce,
 		get openMenu() {
 			return openMenu;
 		},
@@ -543,6 +582,7 @@ export function createPanelState(opts: {
 			// so the two owners can both call it.
 			for (const release of observerReleases) release();
 			observerReleases.clear();
+			liveTimer.destroy();
 			// Last, so the `closeMenu()` above still dispatches.
 			latch.close();
 		}

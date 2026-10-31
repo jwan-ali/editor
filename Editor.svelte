@@ -798,7 +798,7 @@
 		     Retry button announced "The editor failed to load. Retry" and the
 		     user could not tell which words were the message and which were the
 		     control. The module's own rule, stated for the popup in
-		     `MenuPanel.svelte` and for every dispatch surface in
+		     `state/panel.svelte.ts#announce` and for every dispatch surface in
 		     `docs/details/editor-accessibility.md`. -->
 		<div class="ed-loadfail">
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
@@ -846,4 +846,9 @@
 	     and `components/a11y.test.ts` pins those spellings. This one is already
 	     the explicit `aria-live`/`aria-atomic` form, so it is the exact match. -->
 	<LiveRegion message={bubble.liveMessage} />
+	<!-- The PANEL family's channel: separate from the bubble's, because the two
+     announce different things and one shared region would let either surface's
+     sentence retire the other's. This is what reaches a menu that OPENED empty,
+     which a region inside the panel could never do. -->
+	<LiveRegion message={panel.liveMessage} />
 </div>

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, unmount, tick } from 'svelte';
 import { Bold } from '@lucide/svelte';
 import MenuPanel from './MenuPanel.svelte';
@@ -27,13 +27,12 @@ import type { WithEditor } from '../actions';
 //     mechanisms, one of which cannot fire twice.
 //  3. `aria-controls` on the trigger, wired centrally by `panel.panelAction`.
 
-// `keys` is optional: a row only carries it once the keymap binds the combo,
-// and both shapes have to be renderable here (see the last case).
+// Rows carry NO shortcut data: this panel advertises no binding it does not
+// have (see the component's `MenuItem`), so there is no second shape to render.
 interface MenuItem {
 	key: string;
 	label: string;
 	icon: typeof Bold;
-	keys?: readonly string[];
 	action: () => void;
 }
 
@@ -146,43 +145,32 @@ describe('MenuPanel.svelte', () => {
 		await unmount(m.instance);
 	});
 
-	it('renders the empty state as a dialog, and announces it from an ALWAYS-MOUNTED region', async () => {
-		// The `role="status"` element is separate from the empty-state text and is
-		// mounted regardless: inside the `{#if}` that renders the text, the live
-		// region and its text mount in the same frame, and a region that is not
-		// already in the accessibility tree when the text arrives announces
-		// nothing.
-		//
-		// The region also has to sit BESIDE the panel rather than inside it,
-		// because the populated panel is a `role="menu"` and a menu may only
-		// contain menuitems. Gating it on `items.length` instead would satisfy
-		// that and break the rule this test exists for, because `items` goes
-		// populated → empty while the panel stays mounted. Both halves are
-		// asserted below.
+	it('announces the empty state through the SHELL channel, and keeps the menu legal', async () => {
+		// The announcement is `panel.announce`'s now, not a region this panel
+		// renders: a region that mounts with the panel cannot announce a panel
+		// that OPENED empty, and `Editor.svelte` already owns an always-mounted
+		// one. What this file still owns is that the populated panel contains
+		// ONLY menuitems — a menu may not hold a live region — and that the
+		// visible empty state is readable content in its own right.
 		const m = mountMenu();
 		await tick();
-		// Premise: the region exists while the menu is POPULATED. If it were
-		// inside the `{#if}` it would not be here yet, and the empty state would
-		// have nothing to announce into.
-		const live = document.body.querySelector('[aria-live="polite"]');
-		expect(live, 'live region must exist before the empty state does').not.toBeNull();
-		expect(live?.textContent?.trim()).toBe('');
-		// …and it is NOT inside the menu: a menu may only contain menuitems.
-		expect(m.root.contains(live), 'live region must not be a child of role=menu').toBe(false);
 		expect(
 			[...m.root.children].every((c) => c.getAttribute('role') === 'menuitemradio'),
 			'every child of role=menu is a menuitem'
 		).toBe(true);
+		expect(
+			m.root.querySelector('[aria-live]'),
+			'the panel renders no region of its own'
+		).toBeNull();
 
+		const announced = vi.spyOn(m.panel, 'announce');
 		m.props.items = [];
 		await tick();
 		expect(m.root.getAttribute('role')).toBe('dialog');
-		// The visible empty state is present and NOT itself a live region.
 		const empty = m.root.querySelector('.ed-item--empty');
 		expect(empty?.textContent?.trim()).toBe('No options');
 		expect(empty?.getAttribute('role')).toBeNull();
-		// The already-mounted region is what carries the announcement.
-		expect(live?.textContent?.trim()).toBe('No options');
+		expect(announced).toHaveBeenCalledWith('No options');
 		await unmount(m.instance);
 	});
 
@@ -232,22 +220,6 @@ describe('MenuPanel.svelte', () => {
 		m.props.items = [];
 		await tick();
 		expect(m.root.getAttribute('role')).toBe(ARIA_HASPOPUP(0));
-		await unmount(m.instance);
-	});
-
-	it('advertises a row’s keys as both a kbd chip and aria-keyshortcuts', async () => {
-		// The two halves come from the same `keys` array, so a binding cannot be
-		// announced one way and displayed the other. `ITEMS` above carries no
-		// `keys`, so this path needs its own case.
-		const m = mountMenu();
-		await tick();
-		m.props.items = [
-			{ key: 'heading1', label: 'Heading 1', icon: Bold, keys: ['Alt', '1'], action: () => {} }
-		];
-		await tick();
-		const row = rows()[0]!;
-		expect(row.getAttribute('aria-keyshortcuts')).toMatch(/^(Meta|Control)\+Alt\+1$/);
-		expect(row.querySelector('kbd.ed-kbd')?.textContent?.trim()).not.toBe('');
 		await unmount(m.instance);
 	});
 });

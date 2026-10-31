@@ -207,7 +207,7 @@ describe('find state', () => {
 		expect(s.findTotal).toBe(0);
 		expect(s.findCaseSensitive).toBe(false);
 		expect(s.findRegex).toBe(false);
-		expect(s.findPatternError).toBe(false);
+		expect(s.findPatternRefused).toBe(false);
 	});
 
 	it('the close hook refuses after destroy, so teardown schedules no caret reclaim', async () => {
@@ -652,12 +652,12 @@ describe('find state', () => {
 		s.findTerm = '(unclosed';
 		s.applyFindTerm();
 		expect(setSearchTerm).not.toHaveBeenCalled();
-		expect(s.findPatternError).toBe(true);
+		expect(s.findPatternRefused).toBe(true);
 		// A fixed pattern clears the flag and searches.
 		s.findTerm = '(closed)';
 		s.applyFindTerm();
 		expect(setSearchTerm).toHaveBeenCalledTimes(1);
-		expect(s.findPatternError).toBe(false);
+		expect(s.findPatternRefused).toBe(false);
 		s.destroy();
 	});
 
@@ -1128,7 +1128,7 @@ describe('find state', () => {
 		// path like `C:\Users\1photo` unsearchable in regex mode.
 		s.findTerm = '(unclosed';
 		s.applyFindTerm();
-		expect(s.findPatternError).toBe(true);
+		expect(s.findPatternRefused).toBe(true);
 		s.stepFind(1);
 		s.replaceCurrent();
 		s.replaceAll();
@@ -1177,15 +1177,15 @@ describe('find state', () => {
 		s.findTerm = '(unclosed';
 		s.applyFindTermDebounced();
 		vi.advanceTimersByTime(FIND_DEBOUNCE_MS + 10);
-		expect(s.findPatternError).toBe(true);
+		expect(s.findPatternRefused).toBe(true);
 
 		// The user types the missing paren. The box now holds a VALID pattern;
 		// its commit is still 150ms away, so the COMMITTED verdict is stale by
 		// design — but the row the bar renders has to follow the box.
 		s.findTerm = '(unclosed)';
 		s.applyFindTermDebounced();
-		expect(s.findPatternError, 'the committed verdict is still the old one').toBe(true);
-		expect(s.findPatternInvalid, 'but the bar has nothing to complain about').toBe(false);
+		expect(s.findPatternRefused, 'the committed verdict is still the old one').toBe(true);
+		expect(s.findPatternUnusable, 'but the bar has nothing to complain about').toBe(false);
 
 		s.stepFind(1);
 
@@ -1193,7 +1193,7 @@ describe('find state', () => {
 		// pattern the user can SEE, and navigation happened in that same call.
 		expect(setSearchTerm).toHaveBeenLastCalledWith('(unclosed)');
 		expect(goToNextResult).toHaveBeenCalled();
-		expect(s.findPatternError).toBe(false);
+		expect(s.findPatternRefused).toBe(false);
 		vi.useRealTimers();
 		s.destroy();
 	});
@@ -1293,8 +1293,8 @@ describe('find state', () => {
 		s.toggleFindOption('regex');
 		s.findTerm = '(unclosed';
 		s.applyFindTermDebounced();
-		expect(s.findPatternError, 'nothing is committed yet').toBe(false);
-		expect(s.findPatternInvalid, 'but the box already holds a bad pattern').toBe(true);
+		expect(s.findPatternRefused, 'nothing is committed yet').toBe(false);
+		expect(s.findPatternUnusable, 'but the box already holds a bad pattern').toBe(true);
 		vi.useRealTimers();
 		s.destroy();
 	});
@@ -1314,7 +1314,7 @@ describe('find state', () => {
 		// Valid syntax, so only the ceiling can refuse it — and the compile is what
 		// the ceiling exists to avoid on a per-keystroke path.
 		s.findTerm = 'a'.repeat(2049);
-		expect(s.findPatternInvalid).toBe(true);
+		expect(s.findPatternUnusable).toBe(true);
 		s.applyFindTerm();
 		expect(setSearchTerm).not.toHaveBeenCalled();
 		s.destroy();
@@ -1361,7 +1361,7 @@ describe('find state', () => {
 		for (const term of ['(?<=x)y', '(?<!x)y', 'C:\\Users\\1photo']) {
 			s.findTerm = term;
 			s.applyFindTerm();
-			expect(s.findPatternError, term).toBe(false);
+			expect(s.findPatternRefused, term).toBe(false);
 		}
 		s.destroy();
 	});
@@ -1416,7 +1416,7 @@ describe('find state', () => {
 			s.toggleFindOption('regex');
 			s.findTerm = '(?<=foo)bar';
 			s.applyFindTerm();
-			expect(s.findPatternError, 'the error is on screen').toBe(true);
+			expect(s.findPatternRefused, 'the error is on screen').toBe(true);
 			expect(setSearchTerm, 'and the pattern never reached the extension').not.toHaveBeenCalledWith(
 				'(?<=foo)bar'
 			);
@@ -1425,7 +1425,7 @@ describe('find state', () => {
 			// does not is committed, with no error.
 			s.findTerm = '(?i)hello';
 			s.applyFindTerm();
-			expect(s.findPatternError, '(?i) is valid RE2').toBe(false);
+			expect(s.findPatternRefused, '(?i) is valid RE2').toBe(false);
 			expect(setSearchTerm).toHaveBeenCalledWith('(?i)hello');
 			s.destroy();
 		} finally {
@@ -1466,7 +1466,7 @@ describe('find state', () => {
 		s.applyFindTerm();
 		s.toggleFindOption('case');
 		expect(setCaseSensitive).toHaveBeenCalledWith(true);
-		expect(s.findPatternError).toBe(true);
+		expect(s.findPatternRefused).toBe(true);
 		s.destroy();
 	});
 
@@ -1915,7 +1915,7 @@ describe('find bar lifecycle', () => {
 		});
 		s.findTerm = '(unclosed';
 		s.toggleFindOption('regex');
-		expect(s.findPatternError).toBe(true);
+		expect(s.findPatternRefused).toBe(true);
 		expect(s.findRegex).toBe(false);
 		expect(setUseRegex).not.toHaveBeenCalled();
 		s.destroy();
@@ -1947,13 +1947,13 @@ describe('find bar lifecycle', () => {
 		s.findTerm = '(unclosed';
 		s.toggleFindOption('regex');
 		expect(s.findRegex, 'the mode rolled back').toBe(false);
-		expect(s.findPatternInvalid, 'and the bar says why').toBe(true);
+		expect(s.findPatternUnusable, 'and the bar says why').toBe(true);
 		expect(setUseRegex).not.toHaveBeenCalled();
 
 		// A term the refusal was not about retires it rather than leaving the hint
 		// standing over a pattern nobody typed.
 		s.findTerm = '(unclosed)';
-		expect(s.findPatternInvalid).toBe(false);
+		expect(s.findPatternUnusable).toBe(false);
 		s.destroy();
 	});
 
@@ -1978,7 +1978,7 @@ describe('find bar lifecycle', () => {
 		s.findTerm = '(unclosed';
 		s.toggleFindOption('regex');
 		expect(s.findRegex).toBe(false);
-		expect(s.findPatternError).toBe(false);
+		expect(s.findPatternRefused).toBe(false);
 		expect(setUseRegex).toHaveBeenCalledWith(false);
 		s.destroy();
 	});
@@ -2289,7 +2289,7 @@ describe('find bar lifecycle', () => {
 			state.findTerm = '(unclosed';
 			state.applyFindTermDebounced();
 			state.replaceAll();
-			expect(state.findPatternError).toBe(true);
+			expect(state.findPatternRefused).toBe(true);
 			expect(state.replaceOutcome, 'the stale sentence is gone').toBe(null);
 		} finally {
 			vi.useRealTimers();
@@ -2375,7 +2375,7 @@ describe('find bar lifecycle', () => {
  *
  * The defect is an ORDERING one, which is why no assertion of the shape "the
  * error is still shown" would have caught it: `toggleFindOption` snapshotted
- * `findPatternError` BEFORE `flushForCommand` and re-asserted it AFTER, so
+ * `findPatternRefused` BEFORE `flushForCommand` and re-asserted it AFTER, so
  * fixing an invalid regex and pressing a toggle inside `FIND_DEBOUNCE_MS`
  * validated the term (the flush) and then put `true` back. The user was left
  * staring at "That pattern is not a valid regular expression" over a search
@@ -2431,7 +2431,7 @@ describe('a find option toggle does not resurrect a cleared pattern error', () =
 		find.findTerm = '[';
 		find.applyFindTermDebounced();
 		vi.advanceTimersByTime(FIND_DEBOUNCE_MS + 5);
-		expect(find.findPatternError, 'the error is on screen').toBe(true);
+		expect(find.findPatternRefused, 'the error is on screen').toBe(true);
 	}
 
 	it('leaves no error standing after a toggle fixed the term', () => {
@@ -2446,7 +2446,7 @@ describe('a find option toggle does not resurrect a cleared pattern error', () =
 		find.toggleFindOption('case');
 
 		expect(cmds.setCaseSensitive, 'the flag was applied').toHaveBeenCalledWith(true);
-		expect(find.findPatternError, 'the flush proved the term valid, so no error may stand').toBe(
+		expect(find.findPatternRefused, 'the flush proved the term valid, so no error may stand').toBe(
 			false
 		);
 	});
@@ -2466,7 +2466,7 @@ describe('a find option toggle does not resurrect a cleared pattern error', () =
 
 		expect(cmds.setWholeWord, 'the flag is refused under regex').not.toHaveBeenCalled();
 		expect(find.findWholeWord, 'the store agrees with the extension').toBe(false);
-		expect(find.findPatternError, 'no resurrected error').toBe(false);
+		expect(find.findPatternRefused, 'no resurrected error').toBe(false);
 	});
 
 	it('still leaves a GENUINE error standing, so the control is not a blind clear', () => {
@@ -2480,7 +2480,7 @@ describe('a find option toggle does not resurrect a cleared pattern error', () =
 
 		find.toggleFindOption('case');
 
-		expect(find.findPatternError, 'the term is still invalid, so the error stands').toBe(true);
+		expect(find.findPatternRefused, 'the term is still invalid, so the error stands').toBe(true);
 	});
 
 	it('leaves the mirror agreeing with the extension when the dispatch throws', () => {

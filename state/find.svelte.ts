@@ -525,7 +525,7 @@ export function createFindState(opts: {
 		clearReplaceOutcome();
 		afterFindCommand();
 		// **Do not re-assert the pre-flush error.** `flushForCommand` above runs
-		// `flushFindTerm()`, and `commitFindTerm` sets `findPatternError` to the
+		// `flushFindTerm()`, and `commitFindTerm` sets `findPatternRefused` to the
 		// CURRENT term's verdict (it clears it on success). Snapshotting the flag
 		// before the flush and restoring it afterwards resurrects an error the
 		// same call has just disproved: fix an invalid regex, press Match case
@@ -626,7 +626,7 @@ export function createFindState(opts: {
 			reportDegradation('find command failed.', error);
 			return false;
 		}
-		// NO `findPatternError = false` here, and its absence is deliberate.
+		// NO `findPatternRefused = false` here, and its absence is deliberate.
 		// `flushForCommand`'s `refuseIfStands` branch returns null WHENEVER the flag
 		// is truthy, so reaching this line requires it to be falsy, and nothing
 		// between that check and here writes it: `findCommands()` reads storage,
@@ -1155,7 +1155,7 @@ export function createFindState(opts: {
 		},
 		/** The COMMITTED verdict: the last commit was refused as an invalid
 		 * regular expression. See `patternErrorStands`. */
-		get findPatternError() {
+		get findPatternRefused() {
 			return patternErrorStands;
 		},
 		/**
@@ -1163,11 +1163,11 @@ export function createFindState(opts: {
 		 * as typed, or the last commit was refused for exactly this pair. See
 		 * `patternErrorShown`.
 		 *
-		 * Separate from `findPatternError` because the two describe different
+		 * Separate from `findPatternRefused` because the two describe different
 		 * things: this one answers "should the bar show the hint right now?", and
 		 * a host rendering its own find input wants exactly that answer.
 		 */
-		get findPatternInvalid() {
+		get findPatternUnusable() {
 			return patternErrorShown;
 		},
 		/** Whether the hint above is the size refusal — the panel picks its sentence

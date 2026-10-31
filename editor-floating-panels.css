@@ -278,13 +278,6 @@ button.ed-item.is-on {
 .ed-item-lbl {
 	flex: 1;
 }
-.ed-kbd {
-	margin-left: auto;
-	font-family: var(--ed-font-mono, monospace);
-	font-size: var(--ed-fs-xs);
-	letter-spacing: 0.1em;
-	opacity: 0.75;
-}
 .ed-pal {
 	display: flex;
 	align-items: center;

@@ -2160,7 +2160,7 @@ describe('live regions stay always-mounted', () => {
 		expect(palette, 'PalettePanel passes focusKey').toMatch(/focusKey=/);
 	});
 
-	it('the shared LiveRegion renders a role-less span, and MenuPanel uses it', () => {
+	it('the shared LiveRegion renders a role-less span, and every announcer reaches one', () => {
 		// The specific placement this file could not see: the region is EMPTY
 		// whenever the menu is populated, and an empty span is invisible in every
 		// sense a review can see — which is how a `role="menu"` with an illegal
@@ -2189,19 +2189,43 @@ describe('live regions stay always-mounted', () => {
 			/aria-atomic="true"/
 		);
 
-		for (const consumer of ['components/MenuPanel.svelte', 'components/TableGrid.svelte']) {
-			const file = walkModule(['.svelte'], { includeServer: false }).find(
-				(f) => f.rel === consumer
-			);
-			expect(file, `${consumer} is walked`).toBeTruthy();
-			expect(stripComments(file!.source), `${consumer} uses the shared region`).toMatch(
-				/<LiveRegion\b/
-			);
-			// …and has not kept a private copy alongside it.
-			expect(
-				startTags(stripComments(file!.source), 'span').filter((t) => t.tag.includes('aria-live')),
-				`${consumer} has no region of its own left`
-			).toEqual([]);
-		}
+		// `TableGrid` owns its announcement itself, so it must use the shared
+		// region. `MenuPanel` no longer renders one at all: its announcement goes
+		// through `panel.announce`, whose single always-mounted reader is the
+		// shell — the only shape that can reach a panel that OPENED empty.
+		const tableGrid = walkModule(['.svelte'], { includeServer: false }).find(
+			(f) => f.rel === 'components/TableGrid.svelte'
+		);
+		expect(tableGrid, 'TableGrid.svelte is walked').toBeTruthy();
+		expect(stripComments(tableGrid!.source), 'TableGrid uses the shared region').toMatch(
+			/<LiveRegion\b/
+		);
+		expect(
+			startTags(stripComments(tableGrid!.source), 'span').filter((t) =>
+				t.tag.includes('aria-live')
+			),
+			'TableGrid has no region of its own left'
+		).toEqual([]);
+
+		const menu = walkModule(['.svelte'], { includeServer: false }).find(
+			(f) => f.rel === 'components/MenuPanel.svelte'
+		);
+		expect(menu, 'MenuPanel.svelte is walked').toBeTruthy();
+		const menuCode = stripComments(menu!.source);
+		expect(menuCode, 'MenuPanel announces through the store').toMatch(/panel\.announce\(/);
+		expect(
+			startTags(menuCode, 'span').filter((t) => t.tag.includes('aria-live')),
+			'MenuPanel keeps no region of its own'
+		).toEqual([]);
+
+		// …and the store's channel has exactly one reader, which is why it can be
+		// always-mounted: a region rendered by the panel dies with the panel.
+		const editor = walkModule(['.svelte'], { includeServer: false }).find(
+			(f) => f.rel === 'Editor.svelte'
+		);
+		expect(editor, 'Editor.svelte is walked').toBeTruthy();
+		expect(stripComments(editor!.source), 'the shell renders the panel channel').toMatch(
+			/<LiveRegion\s+message=\{panel\.liveMessage\}/
+		);
 	});
 });

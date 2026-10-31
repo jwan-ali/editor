@@ -91,7 +91,12 @@
 	   OVERRIDE is on the token, so the declaration exists once — in
 	   `editor-floating-panels.css`, beside the arithmetic it encodes. */
 	.tiptap-wrap .ed-findbox {
-		--ed-find-clear: 5.75rem;
+		/* Derived from the base `5rem`, never typed as a total. This block widens
+		   each toggle's side padding from 0.25rem to 0.375rem — 0.125rem per side,
+		   so 3 × 0.25rem of extra clearance across the three toggles. `5.75rem` was
+		   the same number by hand, and silently wrong the day the base token or the
+		   toggle count moves. */
+		--ed-find-clear: calc(5rem + 3 * 0.25rem);
 	}
 	/* Sub-24px chrome that stays small on desktop: meet the 24px target on touch.
 	   `button.ed-clear` (the palette's "None" row), `.ed-form-open` (the link

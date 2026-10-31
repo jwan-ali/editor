@@ -57,45 +57,10 @@
 	// generator owns, and two co-mounted find bars cannot share one.
 	const replaceRowId = $derived(formIds.id('replace-row'));
 
-	// Two disabled states, because the two families answer different questions —
-	// and both answers, plus the counter's, now live with the rule they explain in
-	// `state/find.svelte.ts` (`findStepDisabled`, `findReplaceDisabled`,
-	// `findCountState`). The panel only reads them, so it cannot re-combine the
-	// four flags into a fifth answer that disagrees with the bar's own one.
-	//
-	// Stepping is gated on the PATTERN ERROR alone: `findTotal` is 0 for the
-	// frame between a keystroke and the extension's storage read, and gating the
-	// steppers on it made Previous/Next dead buttons for that window while Enter
-	// and Shift+Enter still stepped — the rule `withFindCommand` argues for
-	// ("stepping must NOT be gated on `findTotal`" — `state/find.svelte.ts`).
-	//
-	// `findPatternInvalid`, not `findPatternError`: the committed verdict is up
-	// to one debounce behind the box, so the latter left the steppers disabled
-	// for a pattern the user had already fixed (`state/find.svelte.ts`).
-	// An EMPTY box is the other honest refusal: a fact about the TERM, not a
-	// result set, so it cannot reopen the debounce window the exemption covers.
-	// Read where they live, not through an alias: a `$derived` copy of a store
-	// getter restates the store's answer one layer further from the rule.
-	// Replacing DOES need a match to act on (`replaceCurrent`) and a count to
-	// report (`replaceAll`), and both read it AFTER the flush — so "no results
-	// yet" is a real refusal here rather than a stale mirror of the debounce.
-	//
-	// A press flushes the pending term before it acts, so Replace/Enter are
-	// correct during the debounce window — disabling them would cost the user
-	// the press the flush exists to serve. Only the COUNTER has to decline to
-	// speak (see `findCountState`).
-	//
-	// So the stale count may not disable them either: `findTotal` describes the
-	// last COMMITTED term, and `findTotal === 0` during the window made Replace a
-	// dead button for a term that DOES match whenever the previous term did not
-	// (the same one-keystroke window the steppers above are exempt from — the
-	// two families now answer it the same way). The count is read only when it
-	// describes the box's term.
-	// The counter's STATE is the store's answer (`findCountState`); the label is
-	// rendered from it there, and the miss styling reads the same value here rather
-	// than a second derivation of "is there anything to say?" — the two disagreed
-	// once, and the empty counter carried the amber `.ed-miss` in states the label
-	// had deliberately left silent.
+	// The gates (`findStepDisabled`, `findReplaceDisabled`) and the counter's state
+	// (`findCountState`) are the STORE's answers, so this panel reads them and never
+	// re-combines the four input flags into a fifth answer that disagrees with the
+	// bar's own. The reasoning lives beside the rules in `state/find.svelte.ts`.
 	// The two button chromes, named once each: four copies of the first is four
 	// chances to differ.
 	//
@@ -213,8 +178,8 @@
 				value={find.findTerm}
 				placeholder="Find…"
 				attrs={PLAIN_TEXT_INPUT_ATTRS}
-				invalid={find.findPatternInvalid}
-				describedBy={find.findPatternInvalid ? errorId : undefined}
+				invalid={find.findPatternUnusable}
+				describedBy={find.findPatternUnusable ? errorId : undefined}
 				oninput={(value) => {
 					// ONE writer: the store is written here and nowhere else, and the
 					// one-way `value` above seeds the input (a selection seed on open,
@@ -259,6 +224,9 @@
 		     announcement. Empty (not &nbsp;) when idle — layout holds via
 		     min-width on .ed-count.
 
+		     The `pending` state blanks the message, so a keystroke announces
+		     nothing: the label speaks once the debounced COMMIT has landed.
+
 		     `LiveRegion` with `srOnly={false}`: this region is VISIBLE (it is
 		     the match counter). Hand-writing
 		     `aria-live="polite" aria-atomic="true"` because the component's
@@ -275,7 +243,7 @@
 		/>
 	</div>
 	<!-- Per-instance id from `createFormIds`; the alert names it, the count region stays empty. -->
-	{#if find.findPatternInvalid}
+	{#if find.findPatternUnusable}
 		<!-- TWO sentences: a pattern over the ceiling is never compiled, so calling
 		     it invalid was a false claim about input the user can see. -->
 		<p id={errorId} class="ed-form-err" role="alert">
