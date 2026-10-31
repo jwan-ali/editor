@@ -1588,7 +1588,7 @@ describe('TableHandles.svelte', () => {
 			// source and is what the rule is actually about; the mutation that breaks
 			// it is deleting `void bubbleButtons;` or the `observeSize` wrapper.
 			const src = readFileSync(resolve(import.meta.dirname, 'TableHandles.svelte'), 'utf8');
-			expect(src).toMatch(/void bubbleButtons;/);
+			expect(src).toMatch(/track\(bubbleButtons\);/);
 			expect(src).toMatch(/observeSize\(el, \(\) => \{/);
 			expect(src).toMatch(/measureBubble\(el, openRect\)/);
 		});
@@ -1697,7 +1697,10 @@ describe('the focus latch cannot outlive the buttons it describes', () => {
 		// The DECLARATION matches the same pattern; excluding it keeps the number an
 		// assertion about the discipline rather than about the spelling.
 		const direct = code.match(/(?<!function )\bdropHandles\(\)/g) ?? [];
-		expect(direct.length, 'only the intended call sites remain').toBe(6);
+		expect(direct.length, 'only the intended call sites remain').toBe(7);
+		// …including the keyboard MOVE, which has the same shape as a completed
+		// drop: the DOM moved under pre-move indices.
+		expect(bodyOf('moveBandFromKeyboard')).toContain('dropHandles();');
 		expect(bodyOf('onHandleFocusOut')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('dropHandles();');
 		expect(bodyOf('onPointerUp')).toContain('focusDocument();');

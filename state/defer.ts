@@ -228,6 +228,35 @@ export function callHostCallback(label: string, callback: () => void): void {
 }
 
 /**
+ * Read a VALUE from a host callback, containing whatever it throws.
+ *
+ * The sibling of {@link callHostCallback} for the callbacks that RETURN
+ * something: `labels.tableCell`, `labels.rowHandle`, `labels.columnHandle`. They
+ * are host code read during RENDER (a `$derived`, a template `{@const}`), so an
+ * unguarded throw takes the frame down with it — the containment rule the
+ * module states for host callbacks does not stop at the void ones. `fallback` is
+ * the module's own sentence, which is what the host would have got by omitting
+ * the function.
+ *
+ * Reported once per `label`, not once per call: a cell-label function runs a
+ * hundred times per grid open, and `reportDegradation` reaches the host channel
+ * in production too — a broken host label would otherwise deliver a hundred
+ * identical reports for one fault.
+ */
+const containedHostReads = new Set<string>();
+export function callHostValue<T>(label: string, read: () => T, fallback: T): T {
+	try {
+		return read();
+	} catch (error) {
+		if (!containedHostReads.has(label)) {
+			containedHostReads.add(label);
+			reportDegradation(`${label} failed; using the module default.`, error);
+		}
+		return fallback;
+	}
+}
+
+/**
  * The teardown LATCH every store in `state/` that holds a resource owns, as a
  * handle rather than as a bare `let destroyed` it re-declares and re-checks.
  *

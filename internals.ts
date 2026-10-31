@@ -186,6 +186,11 @@ export {
 	// the batched answer, not the per-row replay — and the batched answer is
 	// what makes that O(rows × cells) rather than O(rows² × cells).
 	occupiedColumnsByRow,
+	// The two answers the component's preview and focus paths share: WHICH handle
+	// carries a side (`computeHandles` returns a pair, and the order is not part
+	// of the type), and whether two band rects describe the same band.
+	handleFor,
+	sameBandRect,
 	type BandCommand,
 	type BandRect,
 	type HandlePosition,

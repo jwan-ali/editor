@@ -23,6 +23,7 @@
 
 <script lang="ts">
 	import { asNode } from '../menu-dom';
+	import { callHostValue } from '../state/defer';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import LiveRegion from './LiveRegion.svelte';
@@ -32,12 +33,16 @@
 		panel,
 		grid,
 		label = 'Insert table',
-		groupLabel = 'Table size'
+		groupLabel = 'Table size',
+		cellLabel
 	}: {
 		panel: PanelState;
 		grid: TableGridState;
 		/** The dialog's accessible name (`HostProps.labels.table`). */
 		label?: string;
+		/** A cell's accessible name (`HostProps.labels.tableCell`). Defaults to the
+		 * English `Insert R by C table` sentence built at module scope. */
+		cellLabel?: (rows: number, cols: number) => string;
 		/** The grid's `role="group"` name (`HostProps.labels.tableSize`). The
 		 * dialog and the group a reader steps into are two names, so a host
 		 * translating the panel names both. */
@@ -77,27 +82,32 @@
 		return cursor ? (cursor.rows - 1) * TABLE_GRID_SIZE + (cursor.cols - 1) : 0;
 	});
 
-	/**
-	 * Whether this device's primary pointer can HOVER — and therefore whether
-	 * the pointer announcement below should fire at all.
-	 *
-	 * The double-speak it prevents is specific: a touch screen's explore mode
-	 * synthesizes `mouseenter` while a screen reader is walking the grid, so a
-	 * VoiceOver user panning across cells would hear the cell's own `aria-label`
-	 * AND this region repeat the same sentence. On a coarse pointer the cell's
-	 * label is the whole announcement, which is what the keyboard path already
-	 * relies on.
-	 *
-	 * Read ONCE, at mount: a `matchMedia` allocation per cell crossed would cost
-	 * more than the speech it prevents, and this panel remounts on every open —
-	 * so a device that gains a mouse mid-session catches up on the next open. A
-	 * host without `matchMedia` keeps the ungated behaviour rather than silently
-	 * losing the announcement.
-	 */
-	const announcesHover =
-		typeof window === 'undefined' ||
-		typeof window.matchMedia !== 'function' ||
-		window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+	/** Cell names: the module-scope English table, or the host's `cellLabel`
+	 * built once per labels change rather than once per cell per render. */
+	const cellLabels = $derived.by(() => {
+		if (!cellLabel) return TABLE_GRID_LABELS;
+		// A host label function is a HOST CALLBACK, so it gets the containment
+		// rule: a throw reports through `onError` and falls back to the built-in
+		// sentence rather than taking the render down with it.
+		return TABLE_GRID_CELLS.map((r) =>
+			TABLE_GRID_CELLS.map((c, col) =>
+				callHostValue(
+					'labels.tableCell',
+					() => cellLabel(r + 1, col + 1),
+					TABLE_GRID_LABELS[r][col]
+				)
+			)
+		);
+	});
+
+	/** The hover-capability query, built once per mount and read LIVE: on a coarse
+	 * pointer the cell's own label is the whole announcement (a touch explore mode
+	 * synthesizes `mouseenter`), and `matches` follows a hybrid device gaining or
+	 * losing a fine pointer. */
+	const hoverMedia =
+		typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+			? null
+			: window.matchMedia('(hover: hover) and (pointer: fine)');
 
 	/**
 	 * The live region's message IS the state — there is no separate copy of the
@@ -136,9 +146,9 @@
 	 * a hope about the two paths not colliding.
 	 */
 	function announceHover(rows: number, cols: number) {
-		if (!announcesHover) return;
-		// The module-scope table: this and the cell's `aria-label` are one sentence.
-		const message = TABLE_GRID_LABELS[rows - 1][cols - 1];
+		if (hoverMedia && !hoverMedia.matches) return;
+		// This and the cell's `aria-label` are one sentence, from one table.
+		const message = cellLabels[rows - 1][cols - 1];
 		// The COMPARE is load-bearing for the same reason `grid.setHover`'s is:
 		// the pointer leaves and re-enters a cell constantly — across the
 		// `.ed-tgrid-lbl` strip below the grid, and within the cell's own box —
@@ -334,6 +344,7 @@
 		}}
 	>
 		{#each TABLE_GRID_CELLS as r (r)}
+			{@const rowLabels = cellLabels[r]}
 			<!-- The two per-ROW reads of the preview. Hoisting them is the whole
 			     difference between ~30 raw-signal reads per pointer move and ~600:
 			     the cells below compare against these plain numbers, so only the
@@ -355,7 +366,7 @@
 						data-row={rows}
 						data-col={cols}
 						tabindex={r * TABLE_GRID_SIZE + c === activeCellIndex ? 0 : -1}
-						aria-label={TABLE_GRID_LABELS[r][c]}
+						aria-label={rowLabels[c]}
 						onmouseenter={onCellEnter}
 						onfocus={onCellFocus}
 						onclick={onCellClick}

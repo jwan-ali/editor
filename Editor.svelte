@@ -4,7 +4,13 @@
 	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
 	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
-	import { createTimeout, fireAndForget, installDegradationSink } from './state/defer';
+	import {
+		createTimeout,
+		fireAndForget,
+		installDegradationSink,
+		reportDegradation
+	} from './state/defer';
+	import { track } from './state/track';
 	import { createEditorShellState } from './state/shell.svelte';
 	import { assertPropsCovered, createMountOnlyGuard } from './state/mount-props';
 	import {
@@ -160,12 +166,13 @@
 	// `instance` is set — derived rather than mirrored.
 	let ready = $derived(instance !== null);
 
-	// Single normalization of the optional prop, so the shell's opt and the
-	// `--ed-header-h` CSS var read the same value. Declared before the shell: its
-	// getHeaderHeight closes over it lazily and an eager read would be a TDZ
-	// throw. `chromeHeightPx` is the shared clamp — negative/NaN chrome heights
-	// would push the toolbar off-screen, and the panel's own offset reads the
-	// same function rather than a second spelling of it.
+	// The `--ed-header-h` CSS var's value, clamped once here. The shell is handed
+	// the RAW prop instead (see `getHeaderHeight` below): it applies the same
+	// `chromeHeightPx` clamp to whatever it receives, so passing this derivation
+	// would clamp one number twice and give the clamp two enforcement points.
+	//
+	// Declared before the shell for the CSS var; an eager read of the prop in the
+	// shell options would be the `state_referenced_locally` shape.
 	const chromeHeight = $derived(chromeHeightPx(headerHeight));
 
 	// One shell holds panel + toolbar + find + bubble + caretTick + tooltip +
@@ -180,7 +187,10 @@
 		getEditor,
 		getReadonly: () => mountReadonly,
 		getMenus: () => menus,
-		getHeaderHeight: () => chromeHeight,
+		// The RAW prop: `chromeHeightPx` runs once, in the panel's `headerH`.
+		// `?? 0` only satisfies the getter's number type — an invalid value still
+		// reaches the clamp, which is what refuses it.
+		getHeaderHeight: () => headerHeight ?? 0,
 		getContainerEl,
 		getWrapEl,
 		onFindOpen: (open) => onFindOpen?.(open)
@@ -235,11 +245,31 @@
 			!!el && ready && el.scrollHeight - el.clientHeight - el.scrollTop > SCROLL_EDGE_EPSILON_PX;
 	}
 	const markLayoutStale = () => moreBelow.schedule(measureMoreBelow);
+	/**
+	 * The ONE clear of the hint: drop a frame the caret tick already queued, then
+	 * write.
+	 *
+	 * Two edges clear it — `ready` going false again on a retry, and the readonly
+	 * mode, whose clamp cannot produce a hint — and `measureMoreBelow` is the
+	 * other writer. The `cancel()` is the load-bearing half: a frame queued
+	 * before the mode/readiness changed would otherwise run after this write and
+	 * put the hint back for a frame.
+	 */
+	function clearMoreBelow() {
+		moreBelow.cancel();
+		hasMoreBelow = false;
+	}
 
 	// Set by the `onMount` teardown and read by the mount-wait loop in
 	// `focusEditorSurface`. A plain `let` on purpose — it is liveness, not state,
 	// and nothing renders from it.
 	let unmounted = false;
+	// The focus-reclaim ticket. Every call to `focusEditorSurface` takes one, and
+	// an earlier call that is still spinning (or has just awaited `tick()`) drops
+	// out. Without it, N Retry presses left N concurrent spins of up to
+	// `MOUNT_WAIT_FRAMES` iterations, and every one of them focused when the
+	// mount landed.
+	let focusTicket = 0;
 	$effect(() => {
 		const el = containerEl;
 		// View mode has no scroller: the clamp is `.tiptap-edit`'s, and the inline
@@ -296,13 +326,12 @@
 	// "the document or caret moved" signal, and reaching for it through the
 	// context-menu store is what made it look like that store's property.
 	$effect(() => {
-		void caretTick.tick;
+		track(caretTick.tick);
 		// `caretTick` bumps on every transaction and selection in BOTH modes
 		// (`mount-editor.ts`), which is why the mode is in this condition and not
 		// only in the observer effect above: the tick is the edge that fires most.
 		if (!ready || mountReadonly) {
-			moreBelow.cancel();
-			hasMoreBelow = false;
+			clearMoreBelow();
 			return;
 		}
 		markLayoutStale();
@@ -349,6 +378,8 @@
 	}
 
 	async function focusEditorSurface(waitForMount = false) {
+		// The LATEST call wins — see `focusTicket`.
+		const ticket = ++focusTicket;
 		if (waitForMount) {
 			// The mount is a deferred dynamic import, so the surface may not exist
 			// on the frame the caller asks. Spin for a bounded number of iterations
@@ -368,14 +399,17 @@
 			// where the `cancelled` half of the same question already lives.
 			for (
 				let frame = 0;
-				frame < MOUNT_WAIT_FRAMES && !ready && !loadFailed && !unmounted;
+				frame < MOUNT_WAIT_FRAMES && !ready && !loadFailed && !unmounted && ticket === focusTicket;
 				frame++
 			) {
 				await waitForFrameOrSlice();
 			}
-			if (unmounted) return;
+			if (unmounted || ticket !== focusTicket) return;
 		}
 		await tick();
+		// `tick()` is the second suspension point: a Retry or an unmount that
+		// landed while it resolved has already superseded this call.
+		if (ticket !== focusTicket) return;
 		// `focusEditor(instance?.editor)`, NOT a raw `surface.focus()`: a DOM
 		// `.focus()` takes the browser default, which scrolls the caret back into
 		// view, and `panel-focus.ts#focusEditor` states that `scrollIntoView: false`
@@ -608,9 +642,14 @@
 					// The dynamic tiptap chunk failed to load (offline import, stale
 					// deploy, CDN hiccup). Without this the promise rejects
 					// unhandled and the skeleton spins forever.
+					//
+					// Through `reportDegradation`, not a bare `console.error`: this is
+					// the module's most user-visible failure, and the one a host
+					// monitoring `onError` could previously not see at all (the console
+					// half of the seam stays DEV-only).
 					if (epoch !== mountEpoch) return;
 					loadFailed = true;
-					console.error('Editor: failed to load the editor bundle.', err);
+					reportDegradation('failed to load the editor bundle.', err);
 				});
 		}
 

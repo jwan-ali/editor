@@ -228,6 +228,11 @@ export function pickImageFile(
 	const target = lastResortMount(container);
 	if (!target) return Promise.resolve(null);
 	if (signal?.aborted) return Promise.resolve(null);
+	// Above any host stacking context, for the `click()` activation path and
+	// forced-colors rendering. A sentinel rather than a token: this node is
+	// body-portalled for a few hundred milliseconds and owns no design value.
+	// Named so the number has one home.
+	const PICKER_Z_INDEX = 2_147_483_647;
 	return new Promise((resolve) => {
 		const input = document.createElement('input');
 		input.type = 'file';
@@ -243,8 +248,7 @@ export function pickImageFile(
 		// stacking context for the `click()` activation path and for
 		// forced-colors rendering, on a node that exists for a few hundred
 		// milliseconds. See docs/details/editor-upload.md §The picker.
-		input.style.cssText =
-			'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:2147483647;';
+		input.style.cssText = `position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:${PICKER_Z_INDEX};`;
 		input.setAttribute('aria-hidden', 'true');
 		input.tabIndex = -1;
 		let settled = false;
@@ -435,7 +439,11 @@ function uploadImageFileViaXhr(
 			// about shape, and the reason this branch tests the status rather than
 			// branching on the event.
 			if (xhr.status === 0) {
-				console.error(uploadFailedMessage('fetch'), new Error('XHR status 0'));
+				// DEV-only, per `state/defer.ts`'s console policy: the status row is
+				// the user-facing report, and an upload failure is not the
+				// silent-forever class `onError` exists for.
+				if (import.meta.env.DEV)
+					console.error(uploadFailedMessage('fetch'), new Error('XHR status 0'));
 				finish({ error: timedOut() ? IMAGE_UPLOAD_TIMEOUT_MESSAGE : IMAGE_UPLOAD_FAILED_MESSAGE });
 				return;
 			}
@@ -443,7 +451,8 @@ function uploadImageFileViaXhr(
 		};
 		xhr.onerror = () => {
 			signal?.removeEventListener('abort', onAbort);
-			console.error(uploadFailedMessage('fetch'), new Error('XHR network error'));
+			if (import.meta.env.DEV)
+				console.error(uploadFailedMessage('fetch'), new Error('XHR network error'));
 			finish({ error: timedOut() ? IMAGE_UPLOAD_TIMEOUT_MESSAGE : IMAGE_UPLOAD_FAILED_MESSAGE });
 		};
 		xhr.onabort = () => {
@@ -456,7 +465,7 @@ function uploadImageFileViaXhr(
 			xhr.send(fd);
 		} catch (err) {
 			signal?.removeEventListener('abort', onAbort);
-			console.error(uploadFailedMessage('fetch'), err);
+			if (import.meta.env.DEV) console.error(uploadFailedMessage('fetch'), err);
 			finish({ error: IMAGE_UPLOAD_FAILED_MESSAGE });
 		}
 	});
@@ -755,7 +764,7 @@ export async function uploadAndInsertImage(
 		// Logged, not folded into a silent status row: this is a bug in the host's
 		// callback, and the user-facing message below cannot distinguish it from
 		// a plain failure.
-		console.error(uploadFailedMessage('host-callback'), err);
+		if (import.meta.env.DEV) console.error(uploadFailedMessage('host-callback'), err);
 		result = { error: IMAGE_UPLOAD_FAILED_MESSAGE };
 	} finally {
 		// Every exit path releases the transaction listener, including one
@@ -807,7 +816,7 @@ export async function uploadAndInsertImage(
 		return true;
 	} catch (error) {
 		if (!signal?.aborted && liveEditor(editor)) {
-			console.error('Editor: image insertion failed.', error);
+			if (import.meta.env.DEV) console.error('Editor: image insertion failed.', error);
 			reportError(IMAGE_INSERT_FAILED_MESSAGE);
 		}
 		return false;

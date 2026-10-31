@@ -99,12 +99,21 @@
 	const proxyDescription = $derived(
 		disabled && description && description !== (label ?? tip) ? description : undefined
 	);
+	/** Hydration-stable per-instance id for the description's static node. */
+	const uid = $props.id();
+	const proxyDescriptionId = $derived(`${uid}-desc`);
 	/** Spread rather than a literal attribute: `aria-description` is ARIA 1.3 and
 	 * is not in Svelte's `HTMLAttributes` yet, so the literal form fails
 	 * `svelte-check` for a correct attribute. Kept to the ONE property so the
 	 * rest of the proxy's attributes stay statically checked. */
 	const proxyDescriptionAttr = $derived<Record<string, string | undefined>>({
-		'aria-description': proxyDescription
+		'aria-description': proxyDescription,
+		// The portable sibling of the line above: `aria-description` is ARIA 1.3
+		// and unevenly supported, so the same sentence is also referenced by id.
+		// `aria-describedby` wins where both exist, which is what keeps the
+		// tooltip path (which sets its own reference while showing) from reading
+		// the sentence out twice.
+		'aria-describedby': proxyDescription ? proxyDescriptionId : undefined
 	});
 </script>
 
@@ -145,6 +154,12 @@ members". -->
 	aria-busy={disabled ? busy : undefined}
 	{onkeydown}
 >
+	<!-- The static description node: OUTSIDE `ed-tbc-inner`, which is
+	     `aria-hidden` in the disabled state and would hide the text the proxy
+	     points at. Visually hidden, so the proxy's layout is untouched. -->
+	{#if proxyDescription}
+		<span id={proxyDescriptionId} class="ed-sr-only">{proxyDescription}</span>
+	{/if}
 	<!-- The wrapped control is `aria-hidden` in the DISABLED state only, and the
 	     reason is the difference between the tab order and the accessibility
 	     tree. Do not argue the two are the same thing — "the inner

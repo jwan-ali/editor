@@ -62,6 +62,35 @@ export type CellGeometry = {
  * lets the writer and the producer drift apart. */
 export type BandRect = { x: number; y: number; w: number; h: number };
 
+/** The handle that carries `side`, or `null` when the set does not have one.
+ *
+ * **Ask by SIDE, never by array index.** `computeHandles` returns the row handle
+ * first and the column handle second, but `HandlePosition[]` does not carry that
+ * order — so a consumer reading `handles[0]` to mean "the row band" is one
+ * reordering away from painting the column band behind a row handle, with no
+ * type error and no test.
+ */
+export function handleFor(
+	handles: readonly HandlePosition[],
+	side: HandleSide
+): HandlePosition | null {
+	return handles.find((handle) => handle.side === side) ?? null;
+}
+
+/** Whether two band rects describe the same band.
+ *
+ * The writer of the preview overlay needs this because `targetBandRect` builds
+ * a fresh object per call and the overlay is `$state.raw` — a blind assignment
+ * re-renders the whole overlay subtree on every `pointermove`. Beside the type,
+ * so a fifth field on `BandRect` is compared in one place rather than in a
+ * hand-written chain that silently does not mention it.
+ */
+export function sameBandRect(a: BandRect | null, b: BandRect | null): boolean {
+	if (a === b) return true;
+	if (!a || !b) return false;
+	return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
 /** Shared empty set for tables with no merged cells — `hasSpans` lets the
  * hot scan path skip the span walk entirely in the common case. */
 const EMPTY_OCCUPIED: ReadonlySet<number> = new Set<number>();

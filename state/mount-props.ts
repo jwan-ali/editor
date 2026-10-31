@@ -1,8 +1,10 @@
 // The DEV guard for the props the editor reads ONCE, at mount.
 //
 // Four host props are read once — `readonly`, `initialValue`, `ariaLabel` and
-// `ariaLabelledby` — and a post-mount change to any of them is a silent
-// no-op in production. The editor says so, once per prop, in DEV.
+// `ariaLabelledby` — and a post-mount change to any of them is a silent no-op.
+// The editor says so, once per prop: on the DEV console AND on the host's
+// `onError`, because in production the host is the only place the mistake can
+// be seen at all.
 //
 // **ONE table, and the latch lives inside it.** The shape this replaces kept
 // three parallel structures for one fact: a snapshot record, a `warned` record
@@ -18,9 +20,11 @@
 // never again, which is exactly the shape the guard exists to detect.
 //
 // The report goes through `reportDegradation`, the module's ONE logging
-// policy: a prop that drifted is a failure that degrades silently and
-// forever, and the seam is DEV-only for the same reason this guard is. (The
-// seam adds the `Editor: ` prefix, so the messages do not carry one.)
+// policy: a prop that drifted is a failure that degrades silently and forever,
+// which is exactly the class the seam exists for. The seam's console half is
+// DEV-only; its host channel is not, so a production host that wired `onError`
+// hears about the no-op instead of discovering it in QA. (The seam adds the
+// `Editor: ` prefix, so the messages do not carry one.)
 
 import { reportDegradation } from './defer';
 
@@ -42,10 +46,10 @@ type MountOnlyProp<V> = {
 
 type MountOnlyGuard = {
 	/**
-	 * Warn about every prop that has drifted since the mount, once each.
+	 * Report every prop that has drifted since the mount, once each.
 	 *
-	 * Reads every prop — that is the dependency registration — and warns
-	 * only in DEV.
+	 * Reads every prop — that is the dependency registration — and reports
+	 * through `reportDegradation` (DEV console + the host's `onError`).
 	 */
 	check: () => void;
 };
@@ -92,7 +96,7 @@ export function createMountOnlyGuard<T extends Record<string, unknown>>(props: {
 				const prop = props[key];
 				// THE READ, unconditional — see the header.
 				const drifted = prop.live() !== prop.snapshot;
-				if (!import.meta.env.DEV || !drifted || warned.has(key)) continue;
+				if (!drifted || warned.has(key)) continue;
 				warned.add(key);
 				reportDegradation(prop.message);
 			}

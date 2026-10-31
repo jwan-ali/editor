@@ -35,8 +35,12 @@ export type EditorFns = {
  * status sentences and error copy still live at their sites. Those need a
  * message-catalogue seam rather than a prop (a half-translated editor with an
  * English error paragraph is worse than none), and this type is the first
- * slice — the surface names — so that two editors on one page can already be
- * told apart. See docs/details/editor-accessibility.md §"Two editors on one page".
+ * slice — the surface names — so that two editors on one page can already be	 * told apart. See docs/details/editor-accessibility.md §"Two editors on one page".
+ *
+ * The GENERATED control names are FUNCTION fields, because they vary per
+ * control rather than per surface: a handle needs its index and a size-grid
+ * cell needs both dimensions. Every one is optional and defaults to today's
+ * English, so a host that passes none renders the same names it always did.
  */
 export type EditorLabels = {
 	/** The formatting toolbar's `aria-label`. */
@@ -55,6 +59,12 @@ export type EditorLabels = {
 	tableControls?: string;
 	/** The table band's action bubble label. */
 	tableActions?: string;
+	/** A row handle's accessible name. Defaults to `Row N actions`. */
+	rowHandle?: (index: number) => string;
+	/** A column handle's accessible name. Defaults to `Column N actions`. */
+	columnHandle?: (index: number) => string;
+	/** A table-size cell's accessible name. Defaults to `Insert R by C table`. */
+	tableCell?: (rows: number, cols: number) => string;
 };
 
 /** Props of `Editor.svelte`. Kept structurally in sync with its `$props()` destructure. */

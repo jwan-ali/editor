@@ -39,6 +39,11 @@ import {
 } from './menu-dom';
 import { sectionOpensOnPress, warnUnreachableMenus } from './editor-menus';
 
+/** The ONE sentence for the two sites that diagnose a schema-rejected document
+ * (the `onContentError` option and the constructor-time retry). The host's
+ * sentence is `schemaValidationMessage()`; this is the console's. */
+const SCHEMA_VALIDATION_LOG = 'Editor: initial content failed schema validation.';
+
 /**
  * The READONLY editor that owns the PAGE-CHROME Ctrl+F.
  *
@@ -634,7 +639,7 @@ function buildEditorOptions(
 		 * one: hosts render it verbatim.
 		 */
 		onContentError: ({ error }: { error: Error }) => {
-			console.error('Editor: initial content failed schema validation.', error);
+			console.error(SCHEMA_VALIDATION_LOG, error);
 			reportContentError(schemaValidationMessage(), currentContentErrorHandler(deps));
 		}
 	};
@@ -1037,7 +1042,7 @@ export async function wireEditorInstance(deps: EditorInstanceDeps): Promise<Edit
 		// Same reasoning as the constructor-time `setContent` failure below:
 		// the diagnostic goes to the console, the host gets the stable
 		// user-facing sentence.
-		console.error('Editor: initial content failed schema validation.', error);
+		console.error(SCHEMA_VALIDATION_LOG, error);
 		reportContentError(schemaValidationMessage(), currentContentErrorHandler(deps));
 		// The retry is guarded because a second failure is a DIFFERENT fault from
 		// the first, and the caller's single report for this function ("failed to

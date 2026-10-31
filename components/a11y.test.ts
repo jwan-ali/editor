@@ -2149,7 +2149,7 @@ describe('live regions stay always-mounted', () => {
 		expect(shellCode, 'the shell runs the effect').toMatch(
 			/\$effect\s*\(\s*\(\)\s*=>\s*\{[\s\S]*?focusPanelOnOpen\(/
 		);
-		expect(shellCode, 'and the effect re-runs on focusKey').toMatch(/void focusKey;/);
+		expect(shellCode, 'and the effect re-runs on focusKey').toMatch(/track\(focusKey\);/);
 		// The palette is the panel the key exists for; without it the swap
 		// re-renders the same focused swatch and the keyboard user is dropped.
 		const palette = stripComments(

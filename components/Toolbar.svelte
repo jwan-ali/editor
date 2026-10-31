@@ -38,6 +38,7 @@
 	} from '../roving';
 
 	import { PALETTE_LABELS, UPLOADING_IMAGE_MESSAGE } from '../constants';
+	import { track } from '../state/track';
 	import IconToggle from './IconToggle.svelte';
 	import PanelTrigger from './PanelTrigger.svelte';
 
@@ -161,7 +162,7 @@
 	type ShortcutId = keyof typeof SHORTCUTS;
 	const shortcutText = $derived.by(() => {
 		// The only dependency, read explicitly: it flips once, at mount.
-		void toolbar.platformReady;
+		track(toolbar.platformReady);
 		const labels: Partial<Record<ShortcutId, string>> = {};
 		const aria: Partial<Record<ShortcutId, string>> = {};
 		for (const id of Object.keys(SHORTCUTS) as ShortcutId[]) {

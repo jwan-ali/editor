@@ -105,7 +105,7 @@
 	 * was invisible precisely because the rendering agrees today: a future
 	 * non-empty idle state would ship amber styling on a counter that reports
 	 * nothing. One expression makes that unreachable rather than merely absent,
-	 * and `count.miss` below reads it rather than re-deriving "which state".
+	 * and `countMiss` below reads it rather than re-deriving "which state".
 	 */
 	//
 	// **The STATE is the source, and the label is rendered from it.** Deriving
@@ -116,7 +116,11 @@
 	// mirror the EXTENSION (the last COMMITTED term) while `findTerm` is the live
 	// box, so `findPending` blanks the counter instead of letting it lie.
 	const countState = $derived(find.findCountState);
-	const count = $derived({ label: find.findCountLabel, miss: countState === 'miss' });
+	// Two primitives, not one object: the label and the miss styling are read
+	// separately below, and an object derived only to be destructured allocated a
+	// fresh value on every call to `findCountLabel`.
+	const countLabel = $derived(find.findCountLabel);
+	const countMiss = $derived(countState === 'miss');
 	// The two button chromes, named once each: four copies of the first is four
 	// chances to differ.
 	//
@@ -282,11 +286,7 @@
 		     and the message had to move to a `message` prop, since a component
 		     cannot take `class:`. Hence `ed-miss` composed into the `class`
 		     string rather than a `class:ed-miss` directive on this tag. -->
-		<LiveRegion
-			srOnly={false}
-			class="ed-count{count.miss ? ' ed-miss' : ''}"
-			message={count.label}
-		/>
+		<LiveRegion srOnly={false} class="ed-count{countMiss ? ' ed-miss' : ''}" message={countLabel} />
 	</div>
 	<!-- Per-instance id from `createFormIds`; the alert names it, the count region stays empty. -->
 	{#if find.findPatternInvalid}

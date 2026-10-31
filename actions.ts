@@ -33,7 +33,7 @@ export type WithEditor = <T>(fn: (editor: Editor) => T, options?: WithEditorOpti
  * Opt-in, because the same seam is how components READ (`getHTML`, `canUndo`,
  * the selection), and an unconditional readonly guard would refuse those too.
  * See {@link withEditor}. */
-export type WithEditorOptions = { mutating?: boolean };
+type WithEditorOptions = { mutating?: boolean };
 
 /** Run `fn` against the editor when one exists; silent no-op before mount.
  * Void callbacks report dispatch (`true`/`false`); value callbacks propagate the
@@ -155,6 +155,36 @@ export function settleActionResult(
 }
 
 /**
+ * Run one dispatch attempt through the shared ladder: contained throw, then
+ * `settleActionResult`.
+ *
+ * **This is the ONE place "the action was called" becomes "did it work".**
+ * Two things can go wrong on the way — the call itself can throw, and the value
+ * it returned can be a promise that rejects — and every dispatch surface has to
+ * answer both. `runContextAction` below and `TableHandles`' band arm both call
+ * HERE rather than spelling the pair out, which is what keeps the sync arm and
+ * the rejection arm from being added to one site and forgotten at the other.
+ *
+ * Never rejects, never throws: the property every caller depends on.
+ */
+export function runSettled(
+	id: string,
+	run: () => void | boolean | Promise<boolean>
+): boolean | Promise<boolean> {
+	let result: void | boolean | Promise<boolean>;
+	try {
+		result = run();
+	} catch (error) {
+		// The action never returned, so there is no result to settle. Reported
+		// with the same shared string every other arm uses, so a fault reads
+		// alike whichever surface dispatched it.
+		reportDegradation(contextActionFailedMessage(id), error);
+		return false;
+	}
+	return settleActionResult(id, result);
+}
+
+/**
  * Dispatch a context-menu registry action by id. Returns the action's result
  * (`false` for unknown ids / missing editors / unsafe-URL rejects; `true`
  * for void dispatches; the Promise for async copy actions). Callers ignoring
@@ -182,7 +212,11 @@ export function runContextAction(
 	// silently render a dead button.
 	const action = lookupOrWarn(id);
 	if (!action) return false;
-	if (!action.run) return false;
+	// Copied out, not read through `action.run` at the call: a narrowed property
+	// is not narrowed inside the closure below, and the guard that makes the
+	// call safe is three lines up.
+	const run = action.run;
+	if (!run) return false;
 	const live = liveEditor(editor);
 	if (!live) return false;
 	if (live.isEditable === false && !actionAllowedInReadonly(action)) return false;
@@ -212,33 +246,19 @@ export function runContextAction(
 	// still pass one): the explicit `editor` arg always wins. `type` is spread
 	// last so an explicit-but-undefined ctx.type cannot clobber the fallback.
 	const { editor: _ignored, type, ...rest } = ctx as RunContextActionCtx & { editor?: unknown };
-	// The `isPromiseResult` read is INSIDE the try: it dereferences `value.then`
-	// on whatever `action.run` returned, and a thenable with a throwing `then`
-	// getter would otherwise escape — as would the action's own throw, which
-	// the two `catch` arms below already handle. Every other path in here is a
-	// guard, so this one read is the only place a third party's value is
-	// inspected. (Actions ARE throwable by design: both arms log via
-	// `contextActionFailedMessage` and fold to `false`.)
-	try {
-		const result = action.run({
+	// `runSettled` owns the whole "called → did it work" ladder: the action's own
+	// throw, the thenable with a throwing `then` getter, and the REJECTION arm
+	// (which is a fault, not a decline, so it is logged). Every guard is a guard;
+	// this one call is the only place a third party's return value is inspected,
+	// and it is the same call `TableHandles`' band arm makes. See
+	// docs/details/editor-context-menus.md §The dispatch ladder.
+	return runSettled(id, () =>
+		run({
 			editor: live,
 			...rest,
 			type: type ?? (rest.href ? 'link' : rest.src ? 'image' : 'table')
-		});
-		// Propagate the action's outcome (unsafe-Open returns false; copy
-		// returns a Promise): void means dispatched. Matches context-menu
-		// state's `runMenuAction` contract so both dispatch paths agree.
-		//
-		// `settleActionResult`, the shared ladder: the REJECTION arm is a fault,
-		// not a decline, so it is logged — the synchronous throw below is, and a
-		// host-registered async action (an upload, a copy) that rejects is exactly
-		// the case a silent `false` hides. One string covers both surfaces and
-		// both timings.
-		return settleActionResult(id, result);
-	} catch (error) {
-		reportDegradation(contextActionFailedMessage(id), error);
-		return false;
-	}
+		})
+	);
 }
 
 /** Shared body of the two mark appliers below, so the `isSafeCssColor`

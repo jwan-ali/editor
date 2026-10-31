@@ -4,6 +4,7 @@
 	import { createFormIds } from '../state/form-ids.svelte';
 	import { setAriaControls } from '../menu-dom';
 	import { focusPanelOnOpen } from '../panel-focus';
+	import { track } from '../state/track';
 
 	// Shared floating-panel chrome: one home for the `ed-panel` wrapper
 	// across MenuPanel / PalettePanel / TableGrid / the toolbar link form
@@ -104,7 +105,7 @@
 	 */
 	$effect(() => {
 		if (!focusSelector) return;
-		void focusKey;
+		track(focusKey);
 		if (!element) return;
 		focusPanelOnOpen(element, panel.openTriggerEl, focusSelector);
 	});

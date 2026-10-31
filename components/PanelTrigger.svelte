@@ -79,13 +79,21 @@
 	} = $props();
 
 	const expanded = $derived(panel.openMenu === menuId);
+	/**
+	 * The PIXEL state, named rather than spelled inline: a toggled mark and an
+	 * open panel are the same lit appearance, while `aria-pressed` and
+	 * `aria-expanded` stay separate because they are different promises. One
+	 * class, one name — the next state that must look different has an
+	 * expression to change instead of a boolean to reinterpret.
+	 */
+	const lit = $derived(active || expanded);
 </script>
 
 <button
 	type="button"
 	use:panel.triggerAction={menuId}
 	class={className}
-	class:is-on={active || expanded}
+	class:is-on={lit}
 	{disabled}
 	aria-label={accessibleLabel ?? label}
 	aria-expanded={expanded}

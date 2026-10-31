@@ -17,7 +17,7 @@
 	import type { Editor } from '@tiptap/core';
 	import type { WithEditor } from '../actions';
 	import { Check, Highlighter, Palette } from '@lucide/svelte';
-	import { onDestroy, onMount, type Snippet } from 'svelte';
+	import { onDestroy, type Snippet } from 'svelte';
 	import type { ContextMenuState } from '../state/context-menu.svelte';
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -28,7 +28,6 @@
 		editorMenus,
 		isCopyAction,
 		isHrefGatedAction,
-		onRegistryChange,
 		resolveMenuActionsMemo,
 		SELECTION_TABLE_ACTION_IDS,
 		type ContextMenuAction,
@@ -39,6 +38,8 @@
 	import { makeEditorSeam } from '../panel-focus';
 	import { observeSize } from '../menu-dom';
 	import { createCopyFlash } from '../state/copy-flash.svelte';
+	import { createRegistryVersion } from '../state/registry-version.svelte';
+	import { track } from '../state/track';
 	import { BUBBLE_GAP_PX, clampBubbleY, clampCenter } from '../placement';
 	import { createViewportWatch } from '../state/viewport-watch.svelte';
 	import ImageForm from './ImageForm.svelte';
@@ -133,8 +134,7 @@
 	// caret rewrites `contextMenu` every transaction; a link/image bubble has no
 	// such invalidation, so a registration made while one was open rendered the
 	// previous row set — and an unregister left the row on screen.
-	let registryTick = $state(0);
-	onMount(() => onRegistryChange(() => registryTick++));
+	const registry = createRegistryVersion();
 
 	// Derived at component scope (not {@const} in the {#if}) so the
 	// top-level snippets below can read them; $derived caches per change.
@@ -149,7 +149,7 @@
 	// at one of the call sites.
 	const actions = $derived.by(() => {
 		// Read inside the body (an eager read registers no dependency).
-		void registryTick;
+		track(registry.version);
 		return bubble.contextMenu
 			? resolveMenuActionsMemo(bubble.contextMenu.type, readonly, menus)
 			: EMPTY;
@@ -177,13 +177,12 @@
 	// See `state/caret-tick.svelte.ts` and
 	// docs/details/editor-bubbles.md §The caret tick.
 	const tableActions = $derived.by(() => {
-		// Inside the body, deliberately: a `void bubble.caretTick` at component
-		// scope would be an EAGER read (which is what `state_referenced_locally`
-		// warns about), and an eager read registers no dependency.
-		void bubble.caretTick;
+		// Inside the body: at component scope this would be an EAGER read, which
+		// registers no dependency.
+		track(bubble.caretTick);
 		// …and the same for a host registration, which can add or remove a table
 		// action (`menus.table.edit` is resolved through the registry on demand).
-		void registryTick;
+		track(registry.version);
 		if (
 			readonly ||
 			bubble.contextMenu?.type !== 'text' ||
@@ -341,33 +340,38 @@
 	 */
 	type SurfaceKind = 'image' | 'link' | 'card' | 'actions';
 	const surface = $derived.by(
-		(): { kind: SurfaceKind; label: string; groupLabel: string | null } => {
+		(): {
+			kind: SurfaceKind;
+			label: string;
+			groupLabel: string | null;
+			/** Whether anything renders: the gate reads the surface's own answer,
+			 * so "live but invisible" is not expressible. */
+			visible: boolean;
+		} => {
 			if (imageFormActive) {
-				return { kind: 'image', label: 'Edit image alt text', groupLabel: 'Image alt text' };
+				return {
+					kind: 'image',
+					label: 'Edit image alt text',
+					groupLabel: 'Image alt text',
+					visible: true
+				};
 			}
 			if (showFormActive) {
-				return { kind: 'link', label: 'Edit link', groupLabel: 'Link details' };
+				return { kind: 'link', label: 'Edit link', groupLabel: 'Link details', visible: true };
 			}
-			if (showCard) return { kind: 'card', label: 'Link preview', groupLabel: null };
-			return { kind: 'actions', label: 'Editor actions', groupLabel: null };
+			if (showCard) return { kind: 'card', label: 'Link preview', groupLabel: null, visible: true };
+			return {
+				kind: 'actions',
+				label: 'Editor actions',
+				groupLabel: null,
+				visible: actions.length > 0 || tableActions.length > 0
+			};
 		}
 	);
 	// Derived FROM the kind rather than re-ORing the three inputs, so "is this a
 	// form surface" cannot mean one thing for the render gate and another for the
 	// shell's `role`.
 	const isFormSurface = $derived(surface.kind !== 'actions');
-	/**
-	 * Whether anything renders at all: the target exists AND there is a surface to
-	 * show. Extracted from the template's `{#if}` so the gate is one named fact
-	 * beside the surface derivations it reads.
-	 *
-	 * The `bubble.contextMenu !== null` half stays in the template condition as
-	 * well, because the block reads `bubble.contextMenu.below` and only that test
-	 * narrows the type.
-	 */
-	const visible = $derived(
-		bubble.contextMenu !== null && (actions.length > 0 || tableActions.length > 0 || isFormSurface)
-	);
 	// The display href, through the store's own verb rather than as a `||` chain
 	// here: the precedence is the MIRROR's contract (anchor side, mark side),
 	// and a second spelling of it in a component is how the form's field and the
@@ -442,6 +446,12 @@
 			}
 		});
 	}
+	// TWO edges, stated exactly: this content key AND the `bubble.contextMenuEl`
+	// binding read in the effect body below. The element is subscribed too, and
+	// deliberately so — a re-open at a new anchor must not clamp against the old
+	// element's width — but it is not something a content key can express, so
+	// the effect is not the single-edge subscription its neighbours are.
+	//
 	// ONE content key, because a hand-maintained `void` list misses any `menus`
 	// change that keeps the action count identical — and every content swap has
 	// to tear down + rebuild the ResizeObserver and cancel the pending measure
@@ -471,7 +481,7 @@
 		`${isLink}\u0000${isImage}\u0000${bubble.contextLinkOpen}\u0000${bubble.contextImageAltOpen}\u0000${rowActionKey}`
 	);
 	$effect(() => {
-		void contentKey;
+		track(contentKey);
 		const el = bubble.contextMenuEl;
 		// Sync on open (one rect read — first paint must clamp correctly), rAF
 		// for the resize bursts after it.
@@ -682,7 +692,7 @@
 		// addressed by a caret inside a table, which an anchor bubble cannot be.
 		// `isEditorReadingAction` is the one definition of which rows read the
 		// editor (see `bubble-actions.ts`).
-		if (rowActions.some((entry) => isEditorReadingAction(entry.action.id))) void bubble.caretTick;
+		if (rowActions.some((entry) => isEditorReadingAction(entry.action.id))) track(bubble.caretTick);
 		// A plain record rather than a `Map`: the value is BUILT here and only read
 		// by the template, so a reactive map would add a proxy to every lookup for
 		// a collection whose lifetime is one render.
@@ -1059,7 +1069,7 @@
 	</div>
 {/snippet}
 
-{#if bubble.contextMenu && visible}
+{#if bubble.contextMenu && surface.visible}
 	<!-- `{#key}` on the SURFACE KIND, so the shell is re-created when its ROLE
 	     changes rather than having the attribute rewritten in place.
 

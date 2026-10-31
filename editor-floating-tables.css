@@ -44,6 +44,12 @@
 	   The drag changes the cursor once it actually starts (`.is-dragging`), so
 	   the promise is made when it is kept. */
 	cursor: pointer;
+	/* The press that arms a drag owns the gesture end to end. Without this a
+	   touch drag on a row handle is a SCROLL as far as the browser is concerned,
+	   so it claims the pointer and fires `pointercancel` before the drag
+	   threshold can be crossed — and the reorder the handle promises never
+	   starts. Nothing else about the control scrolls, so nothing is lost. */
+	touch-action: none;
 }
 /* The MARK: everything the handle paints. At rest a small rounded rectangle
    whose CENTRE sits on the table border, so half of it is over the table and
@@ -127,7 +133,15 @@
 	/* The `color-mix()` halves are ENHANCEMENTS behind a feature query, not
 	   second declarations in the same rule — a two-declaration pair is INERT
 	   when the plain half contains a `var()`. See
-	   docs/details/editor-styling.md. */
+	   docs/details/editor-styling.md.
+
+	   The strengths are percentages inside four `@supports` blocks —
+	   (light|dark) x (hover|drop) — rather than four tokens, because a token
+	   holding a `color-mix()` value has no fallback at all: an engine without
+	   `color-mix` fails to SUBSTITUTE it, which leaves the property at its
+	   inherited or initial value instead of the plain declaration beside it.
+	   So the enhancement stays a second declaration at every use site, and this
+	   block is where that duplication is accounted for. */
 	background: var(--ed-accent-bg);
 	border-radius: var(--ed-radius-sm);
 	outline: var(--ed-hairline-outline, 1px solid var(--ed-ring));

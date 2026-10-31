@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { TooltipState } from '../state/tooltip.svelte';
+	import { track } from '../state/track';
 	let { tooltip }: { tooltip: TooltipState } = $props();
 
 	let tipEl: HTMLDivElement | null = $state(null);
@@ -37,7 +38,7 @@
 		// the pill MOUNTS, which is the re-clamp this file exists for, and when
 		// it unmounts (`el` is null, and the `if` is the guard). Reading only
 		// the key would leave the first paint on the estimate.
-		void tipKey;
+		track(tipKey);
 		const el = tipEl;
 		if (el) tooltip.reclampTip(el.offsetWidth);
 	});

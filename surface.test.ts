@@ -379,6 +379,11 @@ const ALSO_PINNED = [
 	// set it otherwise rebuilds from scratch, and the difference between
 	// O(rows x cells) and O(rows^2 x cells) for a host re-deriving geometry.
 	'occupiedColumnsByRow',
+	// The by-side handle lookup and the band-rect value compare. `computeHandles`
+	// returns a pair whose ORDER is not in the type, so a host drawing its own
+	// band needs the by-side question; the preview writer needs the compare.
+	'handleFor',
+	'sameBandRect',
 	'lastResortMount',
 	'closestEditorWrap',
 	'syncPortalTheme',

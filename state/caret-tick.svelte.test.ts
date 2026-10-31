@@ -97,10 +97,10 @@ describe('the per-transaction refresh bumps it', () => {
 			resolve(import.meta.dirname, '../components/ContextBubble.svelte'),
 			'utf8'
 		);
-		expect(src.match(/void bubble\.caretTick;/g) ?? []).toHaveLength(2);
+		expect(src.match(/track\(bubble\.caretTick\);/g) ?? []).toHaveLength(2);
 		// …and inside the derivation bodies, not at component scope: an eager read
 		// registers no dependency, which is the mistake this shape invites.
-		expect(src).not.toMatch(/^\tvoid bubble\.caretTick;$/m);
+		expect(src).not.toMatch(/^\ttrack\(bubble\.caretTick\);$/m);
 	});
 
 	it('gates the rowStates read on the ROWS, not on the target type', () => {
