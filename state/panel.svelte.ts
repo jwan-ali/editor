@@ -39,7 +39,8 @@ import {
 // lives in `constants.ts`; this is the same binding, so the two files cannot
 // disagree and `internals.ts` needs no change.
 import { PALETTE_IDS, type PaletteId } from '../constants';
-import { callHostCallback, createLatch, createTimeout } from './defer';
+import { callHostCallback, createLatch } from './defer';
+import { createLiveMessage } from './live-message.svelte';
 export { PALETTE_IDS, type PaletteId };
 
 // ('link' anchors the toolbar-opened LinkForm at its trigger — same chrome
@@ -196,19 +197,13 @@ export function createPanelState(opts: {
 	/** The panel family's announcement channel, read by ONE always-mounted region
 	 * in `Editor.svelte` — hoisted out of the panels because a region that mounts
 	 * with its panel announces nothing for a panel that opened in that state. The
-	 * `''`-then-message pair (through `createTimeout`) lets the same sentence speak
-	 * twice, since a live region only speaks a text CHANGE. */
-	let liveMessage = $state('');
-	const liveTimer = createTimeout();
-	function announce(message: string) {
-		if (!latch.guard()) return;
-		liveTimer.clear();
-		liveMessage = '';
-		if (!message) return;
-		liveTimer.set(() => {
-			liveMessage = message;
-		}, 0);
-	}
+	 * `''`-then-message pair (through the shared `live-message` channel) lets the
+	 * same sentence speak twice, since a live region only speaks a text CHANGE. */
+	// The blank-then-write channel is shared with the bubble
+	// (`state/live-message.svelte.ts`); `announce` keeps its local name because
+	// every panel surface calls it.
+	const live = createLiveMessage();
+	const announce = live.announce;
 
 	// Open/close choreography hooks. `openMenu`/`closeMenu` stay the single
 	// slot authority; the hooks let domain states (find, the bubble's link form)
@@ -529,7 +524,7 @@ export function createPanelState(opts: {
 	// slot invariants can't be bypassed (openPanelEl is set by use:panel).
 	return {
 		get liveMessage() {
-			return liveMessage;
+			return live.message;
 		},
 		announce,
 		get openMenu() {
@@ -583,7 +578,10 @@ export function createPanelState(opts: {
 			// so the two owners can both call it.
 			for (const release of observerReleases) release();
 			observerReleases.clear();
-			liveTimer.destroy();
+			// Drops the queued repaint and blanks the region (`live-message`), so a
+			// torn-down panel cannot leave a sentence armed against a region that
+			// outlives it.
+			live.destroy();
 			// Last, so the `closeMenu()` above still dispatches.
 			latch.close();
 		}

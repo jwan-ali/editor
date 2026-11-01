@@ -240,6 +240,26 @@ export function createUploadState(opts: {
 	}
 
 	/**
+	 * The attempt-scoped fields — the batch's shape and the live progress —
+	 * reset in ONE place.
+	 *
+	 * They are one fact ("what this attempt has done so far"), and they used to
+	 * be reset as separate statements in `cancelUpload`, `clearStaleStatus`,
+	 * `acquireUpload` and `destroy`. Every copy had to remember all three, and
+	 * the breakage is silent in the direction that matters: a stale file count
+	 * makes a single-file attempt draw a batch bar, and a stale progress value
+	 * paints bytes from an upload that already ended.
+	 *
+	 * Deliberately unguarded, like `clearStaleStatus`'s tail: `destroy()` closes
+	 * the store latch first and still has to empty these.
+	 */
+	function resetAttemptState() {
+		batchTotal = 0;
+		batchDone = 0;
+		progress = null;
+	}
+
+	/**
 	 * Give up the in-flight upload, keeping the row.
 	 *
 	 * The lease's own controller is the handle, and `abortUploadLock` is what the
@@ -272,15 +292,10 @@ export function createUploadState(opts: {
 		// idempotent, so the owner's later `releaseUpload` is a no-op rather
 		// than a double release.
 		leases.clear();
-		progress = null;
-		// The BATCH's counters too, and not just the bytes: the bar's unit is
-		// the file count whenever `batchTotal > 1`, so leaving them behind kept
-		// the row's determinate bar (and its `aria-valuenow`) on a stale
-		// fraction — "Upload cancelled." with a 33 % bar on it. The attempt is
-		// over, so the attempt's state goes with it; `clearStaleStatus` is the
-		// same reset for the start-of-attempt case.
-		batchTotal = 0;
-		batchDone = 0;
+		// The attempt is over, so its counters and its bar go with it. Clearing
+		// only the bytes kept the row's determinate bar (and its `aria-valuenow`)
+		// on a stale fraction — "Upload cancelled." with a 33 % bar on it.
+		resetAttemptState();
 		showImageStatus(UPLOAD_CANCELLED_MESSAGE);
 	}
 
@@ -434,17 +449,15 @@ export function createUploadState(opts: {
 		// Clearing is not a reactive write, so it does not break the rule below.
 		statusRepaint.clear();
 		imageStatusRow = null;
-		// The batch's counters too: an attempt that is not a batch reports
-		// BYTES, so the file count has to be cleared with the rest of the
-		// attempt's state. `acquireUpload` calls this, and it is the ONE place
-		// every attempt's state starts from.
+		// The attempt's own fields too, through the ONE writer of them: an attempt
+		// that is not a batch reports BYTES, so a file count left behind makes a
+		// single upload draw a batch bar. `acquireUpload` calls this, so it is the
+		// place every attempt's state starts from.
 		//
-		// Every write below the `markStatusRetryable()` call is DELIBERATELY
-		// unguarded so that `destroy()` — which closes the store latch first and
-		// then calls `clearImageStatus()` — still empties the row. Do not add a
-		// `latch.guard()` to this tail.
-		batchTotal = 0;
-		batchDone = 0;
+		// DELIBERATELY unguarded so that `destroy()` — which closes the store
+		// latch first and then calls `clearImageStatus()` — still empties the row.
+		// Do not add a `latch.guard()` to this tail.
+		resetAttemptState();
 	}
 
 	/** Dismiss the whole row: status, timer, re-arm budget, and the failed
@@ -483,7 +496,6 @@ export function createUploadState(opts: {
 		// This is the "a new upload clears yesterday's error row" guarantee, so it
 		// is the site least affordable to get wrong.
 		clearImageStatus();
-		progress = null;
 		return controller;
 	}
 
@@ -701,7 +713,7 @@ export function createUploadState(opts: {
 		if (!latch.guard() || files.length === 0) return 'abandoned';
 		const editor = liveEditor(opts.getEditor());
 		if (!editor) return 'abandoned';
-		if (files.length === 1) return uploadAndInsert(files[0]);
+		if (files.length === 1) return uploadAndInsert(files[0], editor);
 		const controller = acquireUpload(editor, 'upload');
 		if (!controller) return 'refused';
 		const signal = controller.signal;
@@ -867,7 +879,6 @@ export function createUploadState(opts: {
 		// the handle, so `markStatusRetryable`'s `pauseStatusExpiry` is a no-op
 		// and the reset is idempotent — which is what the comment above needs.
 		clearImageStatus();
-		progress = null;
 	}
 
 	return {

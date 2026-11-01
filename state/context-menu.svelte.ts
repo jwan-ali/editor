@@ -34,7 +34,8 @@ import { createHoverTracker } from './hover';
 import { createLinkFormState } from './link-form.svelte';
 import { createCaretTick, type CaretTickStore } from './caret-tick.svelte';
 import { createRafCoalescer } from './raf-coalesce';
-import { createLatch, createTimeout, fireAndForget, reportDegradation } from './defer';
+import { createLatch, fireAndForget, reportDegradation } from './defer';
+import { createLiveMessage } from './live-message.svelte';
 import { FIND_SEED_MAX_CHARS } from './find.svelte';
 
 /** The identity half of a {@link ContextMenuTarget} — the fields that decide
@@ -240,20 +241,13 @@ export function createContextMenuState(opts: {
 	// next to the refresh coalescer below: `announce` reads it, and a
 	// TDZ-looking reference far above its declaration reads as one.
 	const latch = createLatch();
-	let liveMessage = $state('');
-	// `createTimeout` — see `state/defer.ts`. This is a zero-delay repaint of
-	// the live region, and it is REPLACED on every announce, so a burst of
-	// announcements only speaks the last one.
-	const liveTimer = createTimeout();
-
-	function announce(message: string) {
-		if (!latch.guard()) return;
-		liveTimer.clear();
-		liveMessage = '';
-		liveTimer.set(() => {
-			liveMessage = message;
-		}, 0);
-	}
+	// The blank-then-write channel, shared with the panel family
+	// (`state/live-message.svelte.ts`): a region speaks a text CHANGE, so a
+	// repeated sentence has to leave it empty for one task first. `announce` keeps
+	// its local name because the whole store calls it, and the channel's own latch
+	// is what refuses a write after teardown.
+	const live = createLiveMessage();
+	const announce = live.announce;
 
 	// Hover choreography (arm-on-hover, grace-close) lives in its own module;
 	// this state owns the bubble itself. The funnels below are passed in so
@@ -1114,7 +1108,7 @@ export function createContextMenuState(opts: {
 	// palettes and link form from outliving it.
 	return {
 		get liveMessage() {
-			return liveMessage;
+			return live.message;
 		},
 		/**
 		 * The per-transaction counter, forwarded from the shell's store. Read inside
@@ -1330,8 +1324,9 @@ export function createContextMenuState(opts: {
 			// close and the wrong one for a TEARDOWN.
 			link.beginTeardown();
 			refreshCoalescer.destroy();
-			liveTimer.destroy();
-			liveMessage = '';
+			// The channel's own teardown drops a queued repaint and blanks the region,
+			// so nothing it queued can outlive the store whose region reads it.
+			live.destroy();
 			// `destroy`, not `clearTimers`: this is the tracker's teardown (the
 			// tracker is an `internals` seam, so the public entry point should
 			// be the exercised one).

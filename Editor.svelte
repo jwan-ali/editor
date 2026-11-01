@@ -448,7 +448,11 @@
 		};
 	});
 
-	const pickImage = uploadState.pickImage;
+	// Floated here, not dropped: `pickImage` is `async`, and `Toolbar` takes it
+	// as a `() => void` action. The store guards its own insert call, but the
+	// picker/lease half runs outside that guard — so this is the one press whose
+	// rejection had no handler at all.
+	const pickImage = () => fireAndForget(uploadState.pickImage());
 	const showImageStatus = uploadState.showImageStatus;
 
 	/**

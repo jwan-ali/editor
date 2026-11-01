@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
-	import { onDestroy, type Component } from 'svelte';
+	import type { Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import { runSettled, type WithEditor } from '../actions';
 	import { menuPanelRole, type MenuId, type PanelState } from '../state/panel.svelte';
@@ -108,25 +108,19 @@
 	/** The empty catalog, announced through the SHELL's always-mounted region (a
 	 * region inside this panel could not speak for one that OPENED empty).
 	 *
-	 * The latch keeps a POPULATED panel out of the channel: `panel.announce('')`
+	 * Gated on the SLOT rather than latched per mount. The region lives in
+	 * `Editor.svelte` and outlives this panel, so a sentence queued by a panel
+	 * that has since been displaced would be spoken for its REPLACEMENT.
+	 * Reading `openMenu` makes "this panel owns the slot" the condition for the
+	 * announce, and closing or being displaced simply ends the effect — no queued
+	 * message outlives the panel that armed it, and nothing has to retire it.
+	 *
+	 * A POPULATED panel stays out of the channel entirely: `panel.announce('')`
 	 * clears `liveMessage` and cancels its repaint before it early-returns, so
-	 * announcing `''` here wiped queued messages on every populated mount. */
-	let announcedEmpty = false;
+	 * announcing `''` here would wipe messages the panel family had just queued. */
 	$effect(() => {
-		if (items.length > 0) {
-			announcedEmpty = false;
-			return;
-		}
-		if (announcedEmpty) return;
-		announcedEmpty = true;
+		if (panel.openMenu !== menuId || items.length > 0) return;
 		panel.announce(EMPTY_MESSAGE);
-	});
-	/** Retire this panel's own announcement when it closes: `announce` arms a 0 ms
-	 * timer against a region that lives in `Editor.svelte`, so an empty panel left
-	 * "No options" queued for a surface that was gone. Guarded on the slot being
-	 * closed — a displaced panel's sentence is cleared by its replacement. */
-	onDestroy(() => {
-		if (announcedEmpty && panel.openMenu === null) panel.announce('');
 	});
 </script>
 
