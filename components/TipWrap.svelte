@@ -1,24 +1,18 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	// Tooltip wrapper shared by every disabled-action affordance (toolbar, bubble,
-	// find toggles, link form). `disabled` suppresses pointer events on the inner
-	// button, so the tip lives on the wrapper — and in the disabled state the
-	// wrapper IS the control (`tabindex`/`role`/name/state), with the inner button
-	// `aria-hidden`. ONE DOM tree for both states, so flipping `disabled` never
-	// destroys the focused control.
+	// Tooltip wrapper shared by every disabled-action affordance. `disabled`
+	// suppresses pointer events, so the wrapper IS the control in that state
+	// (`tabindex`/`role`/name/state), with the inner button `aria-hidden`. ONE DOM
+	// tree for both states, so flipping `disabled` never destroys focus.
 	// See docs/details/editor-accessibility.md §"TipWrap's proxy contract".
 	let {
 		tip,
 		kbd = null,
 		disabled = false,
 		label,
-		/**
-		 * The unavailable REASON, announced as a description: the tooltip's
-		 * `aria-describedby` exists only while the pill shows, so a keyboard user
-		 * never heard it. A value that restates the name is dropped
-		 * (`tooltip.svelte.ts` states the rule).
-		 */
+		/** The unavailable REASON, announced as a description — the tooltip's
+		 * `aria-describedby` exists only while the pill shows. */
 		description,
 		/** Toggle state, mirrored onto the proxy: the inner button leaves the tab
 		 * order, so without it the proxy is a bare labelled note. */
@@ -41,7 +35,10 @@
 		onkeydown,
 		children
 	}: {
-		tip: string | undefined;
+		/** Optional: a caller with a DESCRIPTION and no separate tip text passes
+		 * `label` alone (`tip` and `label` are one value by contract — see
+		 * `a11y.test.ts`). */
+		tip?: string | undefined;
 		kbd?: string | null;
 		disabled?: boolean;
 		/** Accessible name for the disabled proxy (defaults to the tip). */

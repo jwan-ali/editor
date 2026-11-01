@@ -180,6 +180,7 @@ export {
 	TABLE_BAND,
 	bandSideOf,
 	bandCommandOf,
+	bandCount,
 	headerAxisFor,
 	// The whole-table form of `cellAtLogicalColumn`'s per-row `occupied` set.
 	// A host re-deriving logical-column geometry across a table's rows needs

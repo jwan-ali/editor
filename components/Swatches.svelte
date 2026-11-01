@@ -32,18 +32,27 @@
 		return NAMED[hex.toLowerCase()] ?? hex;
 	}
 
-	// Stored colors can arrive in any case (pasted HTML, older documents);
-	// the palette hexes are lowercase, so compare lowered like colorName does.
-	// `||`, not `??`: `''` is not a colour, and left as itself it became a
-	// nameless fill-less swatch while the clear control said one was applied.
-	// `isSafeCssColor` is a RENDER-time gate, not a second parse-time one: the
+	// Stored colors can arrive in any case (pasted HTML, older documents) and
+	// padded (a host palette typed by hand); the palette hexes are lowercase, so
+	// compare lowered like colorName does. `isSafeCssColor` is a RENDER-time
+	// gate, not a second parse-time one: the
 	// value is document content that reaches this component as an inline
 	// `style="--sw: {c}"`, and the parse-time gate in `extensions.ts` only covers
 	// documents that went through it. A `setJSON` on the internals seam, or a host
 	// that owns the tiptap instance, can put arbitrary text in `current` — so an
 	// unusable value degrades to "no colour" (which the clear control already
 	// represents) instead of landing in a style attribute.
-	const cur = $derived(current && isSafeCssColor(current) ? current.toLowerCase() || null : null);
+	/**
+	 * Trim, gate, lowercase — ONE normalization. The gate trims its own copy, so an
+	 * untrimmed `" red "` passed it and then reached both the `style` and the
+	 * `{#each}` key, making a second swatch beside `red`. `null` (not `''`) keeps
+	 * "no colour" the clear control's answer.
+	 */
+	function normalizeColor(value: string | null | undefined): string | null {
+		const color = (value ?? '').trim().toLowerCase();
+		return isSafeCssColor(color) ? color : null;
+	}
+	const cur = $derived(normalizeColor(current));
 	const none = $derived(cur === null);
 
 	/**
@@ -55,20 +64,15 @@
 	 * look up its name on every render. `value` keeps the caller's spelling for
 	 * `pick`, so a palette supplied in upper case round-trips unchanged.
 	 *
-	 * **`isSafeCssColor` filters the PALETTE too, not just `current`.** Every
-	 * entry reaches an inline `style="--sw: …"`, and the palette is host config,
-	 * so an unvalidated entry could append arbitrary declarations to the style
-	 * attribute. Only `current` was gated, which made the module's own rule hold
-	 * for the one value that came from a document and not for the one that came
-	 * from a prop.
+	 * Every entry goes through `normalizeColor` (the gate and the trim), because
+	 * each one reaches an inline `style="--sw: …"` and the palette is host config.
 	 *
 	 * A RETIRED hex — one the palette no longer carries, or one a document
-	 * brought with it — used to leave the radiogroup with NO checked radio at
-	 * all: every swatch reported `aria-checked="false"` while a colour really
-	 * was applied to the text, so a screen-reader user was told "not selected"
-	 * about a selection that existed. So the applied colour is rendered as a
-	 * swatch of its own: it is the checked radio, the tab stop, and the one the
-	 * group announces, and its name falls back to the hex.
+	 * brought with it — used to leave the radiogroup with NO checked radio at all:
+	 * every swatch reported `aria-checked="false"` while a colour really was
+	 * applied. So the applied colour is rendered as a swatch of its own: it is the
+	 * checked radio, the tab stop, and the one the group announces, and its name
+	 * falls back to the hex.
 	 */
 	const swatches = $derived.by(() => {
 		// Function-local scratch built and discarded inside one evaluation, read by
@@ -78,11 +82,10 @@
 		const seen = new Set<string>();
 		const rows: { value: string; hex: string; name: string; checked: boolean }[] = [];
 		for (const value of colors) {
-			if (!isSafeCssColor(value)) continue;
-			// Lowercased and de-duplicated, because the `{#each}` key is the hex':
-			// a palette entry that differs from another only in case is one colour
-			// but two keys (Svelte throws `each_key_duplicate`).
-			const hex = value.toLowerCase();
+			// The same normalization `current` gets: case/padding cannot produce a
+			// second swatch or a duplicate `{#each}` key, and every entry is gated.
+			const hex = normalizeColor(value);
+			if (hex === null) continue;
 			if (seen.has(hex)) continue;
 			seen.add(hex);
 			rows.push({ value, hex, name: colorName(hex), checked: hex === cur });
@@ -131,7 +134,7 @@
 				type="button"
 				class="ed-sw"
 				class:is-on={s.checked}
-				style="--sw: {s.value};"
+				style="--sw: {s.hex};"
 				role="radio"
 				aria-checked={s.checked}
 				tabindex={s.checked ? 0 : -1}

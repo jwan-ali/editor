@@ -316,6 +316,9 @@ const ALSO_PINNED = [
 	// The command half of the same vocabulary: the one narrowing lookup over
 	// `TABLE_BAND`, so a host dispatching a band id does not re-derive the cast.
 	'bandCommandOf',
+	// How many bands a side has, colspan-aware: the answer the keyboard move's
+	// edge needs before `moveBandTo` clamps an out-of-range target.
+	'bandCount',
 	'headerAxisFor',
 	'buildLanguageMenu',
 	'createCodeBlockNodeView',

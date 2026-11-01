@@ -41,6 +41,7 @@
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		bandCommandOf,
+		bandCount,
 		caretCellInfo,
 		caretTableEl,
 		computeHandles,
@@ -721,18 +722,6 @@
 			reportDegradation(`table band move was declined (${state.side} ${state.index} → ${target}).`);
 		}
 		announce?.(ok ? bandMovedMessage(state.side) : ACTION_FAILED_MESSAGE);
-	}
-
-	/** How many bands `side` has. Needed because `moveBandTo` CLAMPS an
-	 * out-of-range destination and answers `true`, so the keyboard move's edge is
-	 * caught here (and announced) rather than reported as a false "Row moved." */
-	function bandCount(tableEl: HTMLTableElement, side: HandleSide): number {
-		if (side === 'row') return tableEl.rows.length;
-		const first = tableEl.rows[0];
-		if (!first) return 0;
-		let count = 0;
-		for (const cell of Array.from(first.cells)) count += cell.colSpan || 1;
-		return count;
 	}
 
 	/** The drag's keyboard equivalent: Alt+Arrow moves the band one step through

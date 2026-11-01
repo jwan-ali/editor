@@ -418,6 +418,30 @@ export const PROSE_INPUT_ATTRS = Object.freeze({
 });
 
 /**
+ * The module's button chrome, as a MAP: every button is `ed-btn` plus one size and
+ * at most one variant, and ten sites spelled the combinations by hand — one control
+ * could silently opt out of a change made to its siblings. Named for the CONTROL,
+ * so a CSS rename edits this file rather than six components. Frozen like the other
+ * vocabularies here.
+ */
+export const BUTTON_CLASS = Object.freeze({
+	/** A dialog's primary action — `Apply`, `Save`. */
+	primarySm: 'ed-btn ed-btn--sm',
+	/** A dialog's secondary action, and the load-failure `Retry`. */
+	outlineSm: 'ed-btn ed-btn--sm ed-btn--outline',
+	/** The small outline verb: the status row's verbs, `Undo replace all`. */
+	outlineXs: 'ed-btn ed-btn--xs ed-btn--outline',
+	/** The table grid's typed-size submit. */
+	primaryXs: 'ed-btn ed-btn--xs',
+	/** An icon-only control (open / remove link). */
+	icon: 'ed-btn ed-btn--icon',
+	/** An icon-only toggle inside the find bar. */
+	iconGhost: 'ed-btn ed-btn--icon ed-btn--ghost',
+	/** The find bar's single text-shaped replace control. */
+	find: 'ed-btn ed-btn--find'
+} as const);
+
+/**
  * The palette panels, as ONE tuple, and the single source of the whole palette
  * vocabulary.
  *

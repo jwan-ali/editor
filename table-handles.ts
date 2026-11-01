@@ -743,6 +743,21 @@ export function targetBandRect(
 }
 
 /**
+ * How many bands `side` has — `rows.length`, or the first row's LOGICAL width, so a
+ * spanning cell counts the bands it covers. Here rather than in the view because it
+ * is the same colspan question `columnCell` answers, and `TableHandles` needs it
+ * before `moveBandTo` clamps an out-of-range keyboard move.
+ */
+export function bandCount(tableEl: HTMLTableElement, side: HandleSide): number {
+	if (side === 'row') return tableEl.rows.length;
+	const first = tableEl.rows[0];
+	if (!first) return 0;
+	let count = 0;
+	for (const cell of Array.from(first.cells)) count += cell.colSpan || 1;
+	return count;
+}
+
+/**
  * The 1-based row/column a DRAG over `tableEl` at `(clientX, clientY)` is
  * dropping on — clamped to the table, so a pointer above/beside it names the
  * first band and one past the end names the last.

@@ -17,7 +17,7 @@
 	import { isComposing } from '../roving';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import TextField from './TextField.svelte';
-	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
+	import { BUTTON_CLASS, PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import IconToggle from './IconToggle.svelte';
@@ -61,18 +61,12 @@
 	// (`findCountState`) are the STORE's answers, so this panel reads them and never
 	// re-combines the four input flags into a fifth answer that disagrees with the
 	// bar's own. The reasoning lives beside the rules in `state/find.svelte.ts`.
-	// The two button chromes, named once each: four copies of the first is four
-	// chances to differ.
-	//
-	// They are TWO constants rather than one because they are two controls, not
-	// two spellings of one: `GHOST_BTN` is the icon square, and `REPLACE_BTN` is
-	// the outlined text button sized to the replace field beside it
-	// (`button.ed-btn--find` in `editor-chrome.css`). The pair is the ONLY place
-	// in this bar where a control is not an icon, so the name carries that — a
-	// bare `'ed-btn ed-btn--find'` in the factory below read as a variant of the
-	// ghost buttons rather than as the exception it is.
-	const GHOST_BTN = 'ed-btn ed-btn--icon ed-btn--ghost';
-	const REPLACE_BTN = 'ed-btn ed-btn--find';
+	// The two control shapes, from the shared map: `GHOST_BTN` is the icon square,
+	// `REPLACE_BTN` the text button sized to the replace field
+	// (`button.ed-btn--find`). Two names because they are two controls, not two
+	// spellings of one.
+	const GHOST_BTN = BUTTON_CLASS.iconGhost;
+	const REPLACE_BTN = BUTTON_CLASS.find;
 
 	function findInputKeys(e: KeyboardEvent, replace: boolean) {
 		// An IME owns Enter and Escape while it is composing. Enter commits the
@@ -292,7 +286,7 @@
 		<div class="ed-row ed-gap ed-findoutcome">
 			<button
 				type="button"
-				class="ed-btn ed-btn--xs ed-btn--outline"
+				class={BUTTON_CLASS.outlineXs}
 				data-tip="Undo replace all"
 				onclick={() => find.undoReplaceAll()}
 			>

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { CircleAlert, CircleCheck } from '@lucide/svelte';
-	import { asNode } from '../menu-dom';
+	import { asNode, composedActiveElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import type { UploadState } from '../state/upload.svelte';
+	import { BUTTON_CLASS } from '../constants';
 
 	/**
 	 * The image-upload STATUS ROW: the only upload UI in the module.
@@ -97,6 +98,18 @@
 		if (next && rowEl?.contains(next)) return;
 		upload.resumeStatusExpiry();
 	}
+
+	/**
+	 * A pointer parked on the row holds it too: the expiry is a READING timer, and a
+	 * mouse user studying a failure had it vanish at `IMAGE_STATUS_MS` (WCAG 2.2.1).
+	 * It reuses `resumeStatusExpiry`, so the re-arm budget stays one mechanism; the
+	 * `contains` guard stops a pointer leave restarting what focus stopped.
+	 */
+	function onStatusPointerLeave() {
+		const active = asNode(composedActiveElement());
+		if (active && rowEl?.contains(active)) return;
+		upload.resumeStatusExpiry();
+	}
 </script>
 
 {#snippet statusButton({
@@ -120,7 +133,7 @@
 	     "click Dismiss" matches in both states. -->
 	<button
 		type="button"
-		class="ed-btn ed-btn--xs ed-btn--outline"
+		class={BUTTON_CLASS.outlineXs}
 		data-tip={tip}
 		aria-describedby={describedBy}
 		{onclick}
@@ -139,12 +152,15 @@
 >
 
 {#if upload.imageStatus}
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="ed-imgstatus"
 		class:ed-imgok={isSuccess}
 		bind:this={rowEl}
 		onfocusin={() => upload.pauseStatusExpiry()}
 		onfocusout={onStatusFocusOut}
+		onpointerenter={() => upload.pauseStatusExpiry()}
+		onpointerleave={onStatusPointerLeave}
 	>
 		{#if isSuccess}
 			<CircleCheck class="ed-ic-s" aria-hidden="true"></CircleCheck>

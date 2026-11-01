@@ -23,6 +23,7 @@
 
 <script lang="ts">
 	import { asNode } from '../menu-dom';
+	import { BUTTON_CLASS } from '../constants';
 	import { callHostValue } from '../state/defer';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -455,7 +456,7 @@
 			/>
 		</label>
 		<!-- The size in the name, not a bare "Insert": see `typedSize`. -->
-		<button class="ed-btn ed-btn--xs" type="submit">
+		<button class={BUTTON_CLASS.primaryXs} type="submit">
 			Insert {typedSize.rows} × {typedSize.cols}
 		</button>
 	</form>

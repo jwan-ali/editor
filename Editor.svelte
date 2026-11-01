@@ -3,7 +3,7 @@
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
-	import { UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
+	import { BUTTON_CLASS, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
 	import {
 		createTimeout,
 		fireAndForget,
@@ -146,11 +146,15 @@
 	);
 
 	let loadFailed = $state(false);
-	// The underlying failure, for the Retry row's `title`. The visible sentence
-	// stays generic — it is announcement text, not a diagnosis — but a host
-	// debugging an offline chunk or a stale deploy had only the degradation sink,
-	// which production users never see.
+	// The underlying failure, for the Retry row's `title` AND for its accessible
+	// description. The visible sentence stays generic — it is announcement text,
+	// not a diagnosis — but a host debugging an offline chunk or a stale deploy
+	// needs the message itself.
 	let loadErrorDetail = $state('');
+	// Hydration-stable per-instance id for the detail's node: two editors on one
+	// page must not describe their Retry buttons with each other's error.
+	const uid = $props.id();
+	const loadErrorId = $derived(`${uid}-loaderr`);
 	// Retry seam: the template's Retry button re-runs the mount without a full
 	// page reload, which would lose unsaved host form state. Assigned inside
 	// onMount where `cancelled` lives; a no-op before mount.
@@ -589,7 +593,14 @@
 		// about exactly the values it exists to report (a `NaN` from
 		// `height - 100`, a negative cap).
 		const { invalid } = contentCapResolution;
-		if (!import.meta.env.DEV || warnedContentCap || !invalid) return;
+		if (!import.meta.env.DEV) return;
+		// Per REGRESSION, not per mount: a fixed-then-rebroken value warns again,
+		// while a value that stays invalid still reports once.
+		if (!invalid) {
+			warnedContentCap = false;
+			return;
+		}
+		if (warnedContentCap) return;
 		warnedContentCap = true;
 		console.warn(
 			`Editor: contentMaxHeight ("${contentMaxHeight}") is not a usable size cap — the editor keeps its default scroll clamp.`
@@ -853,10 +864,21 @@
 		     the announcement text and `a11y.test.ts` reads its markup, while a host
 		     debugging an offline chunk or a stale deploy needs the message somewhere
 		     visible-hoverable. A `title` on the row is that somewhere. -->
+		<!-- The detail rides on the row's `title` and on the Retry button's
+		     DESCRIPTION: a `title` is a hover-only channel and the row is not
+		     focusable, so the same string reaches AT through the one control. -->
 		<div class="ed-loadfail" title={loadErrorDetail || undefined}>
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
 			<span role="alert" aria-atomic="true">The editor failed to load.</span>
-			<button type="button" class="ed-btn ed-btn--sm ed-btn--outline" onclick={retryEditorLoad}>
+			{#if loadErrorDetail}
+				<span id={loadErrorId} class="ed-sr-only">{loadErrorDetail}</span>
+			{/if}
+			<button
+				type="button"
+				class={BUTTON_CLASS.outlineSm}
+				aria-describedby={loadErrorDetail ? loadErrorId : undefined}
+				onclick={retryEditorLoad}
+			>
 				Retry
 			</button>
 		</div>

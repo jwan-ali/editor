@@ -376,17 +376,10 @@
 	// The IMAGE half is not part of that mirror: an image target carries `src`
 	// and no link at all, so this is the one place the two shapes meet.
 	const liveTargetUrl = $derived(liveHref || bubble.contextMenu?.src || '');
-	/**
-	 * The glyph for a `ContextMenuAction.palette` opened FROM THE BUBBLE.
-	 *
-	 * Only the ICON lives here. WHICH panel the id opens is
-	 * `PaletteConfig.ctxId` in the shell — the same table that owns the label,
-	 * the colours and the writer — so this is no longer a second mapping of four
-	 * ids onto two panels, which is what it used to be.
-	 *
-	 * TOTAL over `PaletteId`: a fifth palette fails to compile here instead of
-	 * silently rendering a plain button.
-	 */
+	/** The glyph for a `ContextMenuAction.palette` opened FROM THE BUBBLE. WHICH
+	 * panel an id opens is `PaletteConfig.ctxId` in the shell — the same table that
+	 * owns the label, the colours and the writer. TOTAL over `PaletteId`: a fifth
+	 * palette fails to compile here instead of silently rendering a plain button. */
 	const PALETTE_ICONS: Record<PaletteId, Component> = {
 		color: Palette,
 		highlight: Highlighter,
@@ -450,13 +443,13 @@
 	const contentKey = $derived(
 		`${isLink}\u0000${isImage}\u0000${bubble.contextLinkOpen}\u0000${bubble.contextImageAltOpen}\u0000${rowActionKey}`
 	);
+	/** Whether a target is live — its OWN source, so the measure effect below runs
+	 * on open/close/content/element change and NOT per keystroke: `contextMenu` is
+	 * a `$state.raw` the caret rewrites every transaction, and reading it there
+	 * forced a layout plus a fresh observer each time. */
+	const hasMenu = $derived(bubble.contextMenu !== null);
 	$effect(() => {
-		// Gate FIRST, and on the TARGET rather than the key: this effect sits at
-		// component scope, so it evaluates on every transaction whether or not
-		// anything is rendered — and `contentKey` rebuilds the row-id join. Reading
-		// `contextMenu` here is also what makes the effect re-run on open, which is
-		// the frame that needs the synchronous measure.
-		if (!bubble.contextMenu) {
+		if (!hasMenu) {
 			bubbleW = 0;
 			bubbleH = 0;
 			return;
@@ -900,7 +893,13 @@
 	/>
 {/snippet}
 
-{#snippet paletteTrigger(menuId: PaletteId, label: string, Icon: Component, disabled = false)}
+{#snippet paletteTrigger(
+	menuId: PaletteId,
+	label: string,
+	Icon: Component,
+	disabled = false,
+	reason: string | null = null
+)}
 	<!-- `PanelTrigger`, and the reason it exists. This block WAS byte-comparable
      to `Toolbar.svelte`'s `toolDropdown` — same `triggerAction` /
      `aria-expanded` / `toggleMenu` quadruple — and the two had already
@@ -918,9 +917,20 @@
 
      `disabled` comes from the row below, so the palette branch and its twin
      one branch down agree on one predicate. -->
-	<PanelTrigger {panel} {menuId} {label} class="ed-cmb" {disabled}>
-		<Icon class="ed-ic" aria-hidden="true"></Icon>
-	</PanelTrigger>
+	<!-- `disabled` rows go through `TipWrap`: a disabled `<button>` takes no pointer
+	     events, so its tip can never show and the reason `rowStates` already
+	     computed was unreachable. Enabled rows keep the bare trigger. -->
+	{#if disabled}
+		<TipWrap {label} {disabled} description={reason ?? undefined}>
+			<PanelTrigger {panel} {menuId} {label} class="ed-cmb" {disabled}>
+				<Icon class="ed-ic" aria-hidden="true"></Icon>
+			</PanelTrigger>
+		</TipWrap>
+	{:else}
+		<PanelTrigger {panel} {menuId} {label} class="ed-cmb">
+			<Icon class="ed-ic" aria-hidden="true"></Icon>
+		</PanelTrigger>
+	{/if}
 {/snippet}
 
 {#snippet bubbleButton(
@@ -1025,7 +1035,8 @@
 					pal.ctxId,
 					entry.action.label,
 					PALETTE_ICONS[pal.ctxId],
-					st?.disabled ?? false
+					st?.disabled ?? false,
+					st?.reason ?? null
 				)}
 			{:else}
 				{@render bubbleButton(entry.action, st, entry.actionType)}

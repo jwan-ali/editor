@@ -4,7 +4,7 @@
 	import { applyLink, isSafeHref, openInNewTab, safeHrefOrNull } from '../link-url';
 	import { lastResortMount, mountFromElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { PLAIN_TEXT_INPUT_ATTRS } from '../constants';
+	import { BUTTON_CLASS, PLAIN_TEXT_INPUT_ATTRS } from '../constants';
 	import TextField from './TextField.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import FormShell from './FormShell.svelte';
@@ -259,11 +259,8 @@
 
 	{#snippet actions(onEscape)}
 		{#if variant === 'panel'}
-			<button
-				type="button"
-				class="ed-btn ed-btn--sm ed-btn--outline"
-				onclick={onclose}
-				onkeydown={onEscape}>Cancel</button
+			<button type="button" class={BUTTON_CLASS.outlineSm} onclick={onclose} onkeydown={onEscape}
+				>Cancel</button
 			>
 		{/if}
 		{#if variant === 'bubble'}
@@ -301,7 +298,7 @@
 				     user could not press Escape on a working control. -->
 				<button
 					type="button"
-					class="ed-btn ed-btn--icon"
+					class={BUTTON_CLASS.icon}
 					aria-label={openLinkLabel}
 					disabled={!canOpen}
 					onclick={() => openInNewTab(openHref, formMount())}
@@ -326,7 +323,7 @@
 			{@const removeLabel = 'Remove link'}
 			<button
 				type="button"
-				class="ed-btn ed-btn--icon ed-danger"
+				class="{BUTTON_CLASS.icon} ed-danger"
 				aria-label={removeLabel}
 				data-tip={removeLabel}
 				onkeydown={onEscape}
@@ -339,6 +336,6 @@
 		     the handler into this snippet: Escape on the submit button would
 		     otherwise reach the bubble behind this form and close the bubble too
 		     (`ContextBubble.test.ts` pins it). -->
-		<button type="submit" class="ed-btn ed-btn--sm" onkeydown={onEscape}>Apply</button>
+		<button type="submit" class={BUTTON_CLASS.primarySm} onkeydown={onEscape}>Apply</button>
 	{/snippet}
 </FormShell>

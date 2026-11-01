@@ -20,8 +20,8 @@
 
 import type { Editor } from '@tiptap/core';
 import type { EditorMenusConfig } from '../editor-menus';
-import { createEditorActions } from '../actions';
-import { TEXT_COLORS, HIGHLIGHT_COLORS, PALETTE_LABELS } from '../constants';
+import { createEditorActions, runSettled } from '../actions';
+import { ACTION_FAILED_MESSAGE, TEXT_COLORS, HIGHLIGHT_COLORS, PALETTE_LABELS } from '../constants';
 import { createPanelState, isCtxPaletteMenu, type PaletteId, type MenuId } from './panel.svelte';
 // Re-exported for `PanelSwitch.svelte`, which types the `palettes` record it is
 // handed. The id is declared in `panel.svelte.ts` (which owns the `MenuId`
@@ -33,6 +33,7 @@ import { createContextMenuState } from './context-menu.svelte';
 import { createCaretTick } from './caret-tick.svelte';
 import { createTooltipState } from './tooltip.svelte';
 import { createTableGridState } from './table-grid.svelte';
+import { fireAndForget } from './defer';
 
 /** Config for one swatch palette panel (toolbar slot and bubble slot share it).
  *
@@ -183,8 +184,16 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		ctxId: 'ctxColor',
 		current: () => toolbar.tb.color,
 		pick: (hex) => {
+			// Close first (the pick's own feedback), then the other half: a pick that
+			// DECLINES — readonly, a torn-down editor — used to close and say nothing.
+			// `runSettled` is the module's one "did it work" ladder; `Promise.resolve`
+			// because it answers a plain `boolean` when the command is synchronous.
 			panel.closeMenu();
-			actions.applyTextColor(hex);
+			fireAndForget(
+				Promise.resolve(runSettled('color', () => actions.applyTextColor(hex))).then((ok) => {
+					if (!ok) panel.announce(ACTION_FAILED_MESSAGE);
+				})
+			);
 		}
 	};
 	const HIGHLIGHT_PALETTE: PaletteConfig = {
@@ -194,7 +203,11 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		current: () => toolbar.tb.highlight,
 		pick: (hex) => {
 			panel.closeMenu();
-			actions.applyHighlight(hex);
+			fireAndForget(
+				Promise.resolve(runSettled('highlight', () => actions.applyHighlight(hex))).then((ok) => {
+					if (!ok) panel.announce(ACTION_FAILED_MESSAGE);
+				})
+			);
 		}
 	};
 	const palettes: Record<PaletteId, PaletteConfig> = {

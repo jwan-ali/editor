@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
-	import type { Component } from 'svelte';
+	import { onDestroy, type Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import { runSettled, type WithEditor } from '../actions';
 	import { menuPanelRole, type PanelState } from '../state/panel.svelte';
@@ -65,10 +65,8 @@
 	// A first row is not a claim about which one is current: `aria-checked` and
 	// the roving tab stop still say nothing is, and the row is only where focus
 	// starts (`handleMenuKeys` roves from there).
-	// ONE copy of the empty-state sentence: it is the live region's message and
-	// the visible text below, and two literals are how a re-word reaches one of
-	// them — the announced sentence and the readable one then disagree, which is
-	// invisible to every test that reads only the DOM text.
+	// ONE copy of the empty-state sentence: it is the live region's message and the
+	// visible text below, so two literals let a re-word reach one of them.
 	const EMPTY_MESSAGE = 'No options';
 	const FOCUS_SELECTOR_ACTIVE = '.ed-item.is-on';
 	const FOCUS_SELECTOR_FIRST = '.ed-item';
@@ -111,6 +109,13 @@
 		if (announcedEmpty) return;
 		announcedEmpty = true;
 		panel.announce(EMPTY_MESSAGE);
+	});
+	/** Retire this panel's own announcement when it closes: `announce` arms a 0 ms
+	 * timer against a region that lives in `Editor.svelte`, so an empty panel left
+	 * "No options" queued for a surface that was gone. Guarded on the slot being
+	 * closed — a displaced panel's sentence is cleared by its replacement. */
+	onDestroy(() => {
+		if (announcedEmpty && panel.openMenu === null) panel.announce('');
 	});
 </script>
 

@@ -1,11 +1,10 @@
 <script lang="ts">
 	import type { WithEditor } from '../actions';
-	import { Check, X } from '@lucide/svelte';
+	import { Check } from '@lucide/svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { PROSE_INPUT_ATTRS } from '../constants';
+	import { BUTTON_CLASS, PROSE_INPUT_ATTRS } from '../constants';
 	import { MAX_ALT_LENGTH } from '../upload';
 	import FormShell from './FormShell.svelte';
-	import IconToggle from './IconToggle.svelte';
 	import TextField from './TextField.svelte';
 
 	let {
@@ -136,17 +135,13 @@
 		{/if}
 	{/snippet}
 	{#snippet actions(onEscape)}
-		<!-- `IconToggle`, like its twin in `LinkForm`: it gives the tip for free
-		     from the `label`, which is what makes the name/tip pairing unfalsifiable
-		     rather than merely correct. -->
-		<IconToggle
-			class="ed-btn ed-btn--icon"
-			label="Cancel"
-			icon={X}
-			onclick={onclose}
-			onkeydown={onEscape}
-		/>
-		<button type="submit" class="ed-btn ed-btn--sm" onkeydown={onEscape}>
+		<!-- A TEXT Cancel, the same control `LinkForm` renders inside this same bubble:
+		     one dismissive action in two forms must not be two different controls.
+		     `onkeydown` is the load-bearing half either way; see `FormShell`. -->
+		<button type="button" class={BUTTON_CLASS.outlineSm} onclick={onclose} onkeydown={onEscape}>
+			Cancel
+		</button>
+		<button type="submit" class={BUTTON_CLASS.primarySm} onkeydown={onEscape}>
 			<Check class="ed-ic" aria-hidden="true"></Check>
 			Save
 		</button>
