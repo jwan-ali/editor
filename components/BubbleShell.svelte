@@ -142,8 +142,11 @@
 		orientation === undefined ? 'both' : 'horizontal'
 	);
 
+	/** One merged object per change, not a spread per keydown. */
+	const mergedKeys = $derived<BubbleKeysOptions>({ ...keys, arrows: keys.arrows ?? roveArrows });
+
 	function onKeydown(e: KeyboardEvent) {
-		handleBubbleKeys(e, { ...keys, arrows: keys.arrows ?? roveArrows });
+		handleBubbleKeys(e, mergedKeys);
 	}
 </script>
 

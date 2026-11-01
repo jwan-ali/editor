@@ -751,8 +751,10 @@ export function createUploadState(opts: {
 				// successes would leave the bar short of 100% on a batch that
 				// ended in failure, which is the one case where the user is
 				// watching the bar to see what went wrong.
-				batchDone++;
 				if (signal.aborted || !latch.guard()) break;
+				// AFTER the guard: a cancel or teardown that landed during the await
+				// has already reset the batch counters.
+				batchDone++;
 				if (ok) inserted++;
 				else failed.push(file);
 			}

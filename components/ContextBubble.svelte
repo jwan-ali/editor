@@ -208,15 +208,11 @@
 	 * docs/details/editor-bubbles.md §The action row is one list.
 	 */
 	const rowActions = $derived.by(() => {
-		// The EMPTY short-circuit `actions`/`tableActions` get above, which
-		// `rowActions` did not — so the identity churn the comment there describes
-		// stopped for the two inputs but not for the merge built from them. With
-		// the bubble CLOSED this still ran per caret tick: the `$effect` that
-		// reads `contentKey` — which folds in `rowActionKey`, built from this
-		// merge — sits at component top level, so it evaluates on every
-		// transaction whether or not anything is rendered, and the merge
-		// allocated a `Set` plus an array each time for a value that is empty.
-		if (actions === EMPTY && tableActions === EMPTY) return EMPTY_ROWS;
+		// The same empty fast path as its two inputs, by LENGTH rather than by
+		// identity against a shared constant: this merge allocated a `Set` plus an
+		// array per caret tick with the bubble CLOSED, because the top-level
+		// `$effect` reading `contentKey` evaluates it on every transaction.
+		if (actions.length === 0 && tableActions.length === 0) return EMPTY_ROWS;
 		const rows: { action: ContextMenuAction; actionType: 'table' | undefined }[] = [];
 		// A PLAIN `Set`, not a `SvelteSet`: this is function-local scratch built
 		// and discarded inside one evaluation, read by no template, no `$derived`

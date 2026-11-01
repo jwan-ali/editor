@@ -178,11 +178,19 @@ export function createEditorShellState(opts: EditorShellOpts) {
 	// four render blocks into one map lookup. `current` is a getter: the
 	// template must read `toolbar.tb.*` on every evaluation or the active
 	// swatch stops tracking the caret's color.
-	const TEXT_PALETTE: PaletteConfig = {
-		label: PALETTE_LABELS.color,
-		colors: TEXT_COLORS,
-		ctxId: 'ctxColor',
-		current: () => toolbar.tb.color,
+	/** The two palettes differ only in name, swatches, reported color and command. */
+	const makePalette = (
+		label: string,
+		colors: readonly string[],
+		ctxId: PaletteId,
+		current: () => string | null,
+		key: 'color' | 'highlight',
+		run: (hex: string | null) => boolean | Promise<boolean>
+	): PaletteConfig => ({
+		label,
+		colors,
+		ctxId,
+		current,
 		pick: (hex) => {
 			// Close first (the pick's own feedback), then the other half: a pick that
 			// DECLINES — readonly, a torn-down editor — used to close and say nothing.
@@ -196,28 +204,29 @@ export function createEditorShellState(opts: EditorShellOpts) {
 			// close-then-settle path still speaks.
 			const epoch = panel.openEpoch;
 			fireAndForget(
-				Promise.resolve(runSettled('color', () => actions.applyTextColor(hex))).then((ok) => {
+				Promise.resolve(runSettled(key, () => run(hex))).then((ok) => {
 					if (!ok && panel.openEpoch === epoch) panel.announce(ACTION_FAILED_MESSAGE);
 				})
 			);
 		}
-	};
-	const HIGHLIGHT_PALETTE: PaletteConfig = {
-		label: PALETTE_LABELS.highlight,
-		colors: HIGHLIGHT_COLORS,
-		ctxId: 'ctxHighlight',
-		current: () => toolbar.tb.highlight,
-		pick: (hex) => {
-			panel.closeMenu();
-			// Same ticket as the text palette above: the decline is announced later.
-			const epoch = panel.openEpoch;
-			fireAndForget(
-				Promise.resolve(runSettled('highlight', () => actions.applyHighlight(hex))).then((ok) => {
-					if (!ok && panel.openEpoch === epoch) panel.announce(ACTION_FAILED_MESSAGE);
-				})
-			);
-		}
-	};
+	});
+
+	const TEXT_PALETTE = makePalette(
+		PALETTE_LABELS.color,
+		TEXT_COLORS,
+		'ctxColor',
+		() => toolbar.tb.color,
+		'color',
+		(hex) => actions.applyTextColor(hex)
+	);
+	const HIGHLIGHT_PALETTE = makePalette(
+		PALETTE_LABELS.highlight,
+		HIGHLIGHT_COLORS,
+		'ctxHighlight',
+		() => toolbar.tb.highlight,
+		'highlight',
+		(hex) => actions.applyHighlight(hex)
+	);
 	const palettes: Record<PaletteId, PaletteConfig> = {
 		color: TEXT_PALETTE,
 		ctxColor: TEXT_PALETTE,

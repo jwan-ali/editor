@@ -95,12 +95,14 @@
 	 * helper is deliberately not reachable from a dispatch site. See
 	 * docs/details/editor-context-menus.md. */
 	async function runItem(item: MenuItem) {
+		// Both halves are scoped: the close by `menuId`, the announcement by `openEpoch`.
+		const epoch = panel.openEpoch;
 		const ok = await runSettled(item.key, () => withEditor(item.action));
 		// SCOPED, because the continuation outlives the press: by the time the
 		// result settles the slot may belong to another panel, and an unscoped
 		// close would shut that one. See `menuId`.
 		if (ok) panel.closeIfMenu(menuId);
-		else panel.announce(contextActionFailedMessage(item.key));
+		else if (panel.openEpoch === epoch) panel.announce(contextActionFailedMessage(item.key));
 	}
 
 	/** The empty catalog, announced through the SHELL's always-mounted region (a
