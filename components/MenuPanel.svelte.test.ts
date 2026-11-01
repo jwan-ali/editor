@@ -68,6 +68,7 @@ function mountMenu(activeKey = 'h1', items: MenuItem[] = ITEMS, existing?: Panel
 		target: document.body,
 		props: {
 			panel,
+			menuId: 'blockType',
 			get items() {
 				return props.items;
 			},

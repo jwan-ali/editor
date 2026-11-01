@@ -177,6 +177,15 @@ export function createPanelState(opts: {
 	let openMenu = $state<MenuId | null>(null);
 	let openTriggerEl = $state<HTMLElement | null>(null);
 	let openPanelEl = $state<HTMLDivElement | null>(null);
+	/**
+	 * How many OPENS have happened. A dispatch that settles asynchronously reads
+	 * this before it starts and compares after: only a NEW open can invalidate the
+	 * message it wants to announce, so a plain close-then-settle still speaks and a
+	 * surface that took the slot in the meantime does not. A plain counter, not
+	 * `$state` — nothing renders from it; it is a ticket, like `mountEpoch` in
+	 * `Editor.svelte`.
+	 */
+	let openEpoch = 0;
 	/** Every live `ResizeObserver` release, owned by the STORE as well as by the
 	 * action: an action's `destroy` covers an unmounting ELEMENT, `destroy()`
 	 * here covers a host on the `internals` seam tearing the store down while
@@ -230,6 +239,8 @@ export function createPanelState(opts: {
 	 * and openMenuForced land here. */
 	function setSlot(id: MenuId, triggerEl: HTMLElement | null, displaced: MenuId | null) {
 		if (!latch.guard()) return;
+		// Every open takes a new ticket; a CLOSE does not. See `openEpoch`.
+		openEpoch++;
 		const samePanel = openMenu === id;
 		openMenu = id;
 		openTriggerEl = triggerEl;
@@ -543,6 +554,10 @@ export function createPanelState(opts: {
 		},
 		get openPanelEl() {
 			return openPanelEl;
+		},
+		/** The open ticket, for a continuation that announces on settle. */
+		get openEpoch() {
+			return openEpoch;
 		},
 		getFindTrigger,
 		getTrigger,

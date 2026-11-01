@@ -189,9 +189,15 @@ export function createEditorShellState(opts: EditorShellOpts) {
 			// `runSettled` is the module's one "did it work" ladder; `Promise.resolve`
 			// because it answers a plain `boolean` when the command is synchronous.
 			panel.closeMenu();
+			// The ticket this pick was made on. The failure is announced by a
+			// continuation, and a continuation must not speak for a surface the user
+			// has since opened — the gate `ContextBubble.runBubbleAction` applies with
+			// `stillOnTarget`. `openEpoch` moves only on an OPEN, so the common
+			// close-then-settle path still speaks.
+			const epoch = panel.openEpoch;
 			fireAndForget(
 				Promise.resolve(runSettled('color', () => actions.applyTextColor(hex))).then((ok) => {
-					if (!ok) panel.announce(ACTION_FAILED_MESSAGE);
+					if (!ok && panel.openEpoch === epoch) panel.announce(ACTION_FAILED_MESSAGE);
 				})
 			);
 		}
@@ -203,9 +209,11 @@ export function createEditorShellState(opts: EditorShellOpts) {
 		current: () => toolbar.tb.highlight,
 		pick: (hex) => {
 			panel.closeMenu();
+			// Same ticket as the text palette above: the decline is announced later.
+			const epoch = panel.openEpoch;
 			fireAndForget(
 				Promise.resolve(runSettled('highlight', () => actions.applyHighlight(hex))).then((ok) => {
-					if (!ok) panel.announce(ACTION_FAILED_MESSAGE);
+					if (!ok && panel.openEpoch === epoch) panel.announce(ACTION_FAILED_MESSAGE);
 				})
 			);
 		}

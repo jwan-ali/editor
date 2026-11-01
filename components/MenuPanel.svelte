@@ -3,7 +3,7 @@
 	import { onDestroy, type Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import { runSettled, type WithEditor } from '../actions';
-	import { menuPanelRole, type PanelState } from '../state/panel.svelte';
+	import { menuPanelRole, type MenuId, type PanelState } from '../state/panel.svelte';
 	import { contextActionFailedMessage } from '../editor-menus';
 	import { fireAndForget } from '../state/defer';
 	import PanelShell from './PanelShell.svelte';
@@ -20,12 +20,18 @@
 
 	let {
 		panel,
+		menuId,
 		items,
 		activeKey,
 		withEditor,
 		label
 	}: {
 		panel: PanelState;
+		/** The slot this menu OWNS, so its close can be scoped. A panel that cannot
+		 * name itself can only call `closeMenu()`, which closes whatever holds the
+		 * slot by the time an async dispatch settles — the shape `panelKeys` and
+		 * `TableGrid` already refuse. The id is known at the `PanelSwitch` entry. */
+		menuId: MenuId;
 		items: readonly MenuItem[];
 		activeKey: string;
 		withEditor: WithEditor;
@@ -90,7 +96,10 @@
 	 * docs/details/editor-context-menus.md. */
 	async function runItem(item: MenuItem) {
 		const ok = await runSettled(item.key, () => withEditor(item.action));
-		if (ok) panel.closeMenu();
+		// SCOPED, because the continuation outlives the press: by the time the
+		// result settles the slot may belong to another panel, and an unscoped
+		// close would shut that one. See `menuId`.
+		if (ok) panel.closeIfMenu(menuId);
 		else panel.announce(contextActionFailedMessage(item.key));
 	}
 

@@ -18,7 +18,12 @@
    tokens.css, alongside `.ed-panel` and `.sc-pop` — this block is the
    positioning and the clamp only. A hand-written copy of the shared
    declarations here would drift from them, and it carried a `--ed-radius-md`
-   corner where the shared rule declares `--ed-radius-lg`. */
+   corner where the shared rule declares `--ed-radius-lg`.
+
+   The bubble's BOX is split across three files by layer, and this is the
+   middle one: paint + entrance in `tokens.css`, placement + clamp here, popover
+   shadow in `editor-floating-panels.css`. A change to the box touches all
+   three, so all three say so. */
 .ed-bubble {
 	position: fixed;
 	z-index: var(--ed-z-bubble, 50);

@@ -145,7 +145,11 @@
 			})
 	);
 
-	let loadFailed = $state(false);
+	// One flag for the FAILED half only; `mountState` below is the machine the rest
+	// of the file reads. `ready` + a failure boolean spelled a THREE-state machine
+	// that the template, the focus spin and `aria-busy` each rebuilt, and
+	// "ready and failed" was unreachable only by inspection of four writes.
+	let mountFailed = $state(false);
 	// The underlying failure, for the Retry row's `title` AND for its accessible
 	// description. The visible sentence stays generic — it is announcement text,
 	// not a diagnosis — but a host debugging an offline chunk or a stale deploy
@@ -176,9 +180,16 @@
 	// own frame is the write-then-read inversion `state/raf-coalesce.ts` exists
 	// to stop.
 	const toolbarSize = createRafCoalescer();
+	/**
+	 * The mount as ONE value. `instance` wins the derivation, so a stale failure
+	 * flag can never claim failure over a live editor.
+	 */
+	let mountState = $derived<'loading' | 'ready' | 'failed'>(
+		instance ? 'ready' : mountFailed ? 'failed' : 'loading'
+	);
 	// `ready` is exactly "the async mount resolved", which is the same moment
 	// `instance` is set — derived rather than mirrored.
-	let ready = $derived(instance !== null);
+	let ready = $derived(mountState === 'ready');
 
 	// The `--ed-header-h` CSS var's value, clamped once here. The shell is handed
 	// the RAW prop instead (see `getHeaderHeight` below): it applies the same
@@ -279,19 +290,56 @@
 	 *
 	 * Presence of the handler makes every document-change transaction serialize
 	 * the whole document to markdown, so a large document plus a synchronous
-	 * handler is a full pass per keystroke with nothing in the console. Checked
-	 * once per mount (and per retry) — the size at mount is the cheap honest
-	 * signal — and `onUpdateDebounceMs` is the documented fix.
+	 * handler is a full pass per keystroke with nothing in the console.
+	 *
+	 * Checked on the SIZE CROSSING, not once per mount: the cost is a function of
+	 * the document at transaction time, so a document that starts small and grows
+	 * past the threshold (a paste, an import, a host `setJSON`) otherwise pays it
+	 * silently. Fires once per crossing and RE-ARMS when the document shrinks back
+	 * under the threshold, so a fixed-then-rebroken document reports again. See
+	 * `docs/details/editor-audit-lessons.md` §15. `onUpdateDebounceMs` is the
+	 * documented fix.
+	 *
+	 * `nodeSize` is a stored field on the node rather than a walk, so the read is
+	 * cheap on the caret path this runs from.
 	 */
 	const UPDATE_COST_NODES = 2000;
-	function warnIfUpdateIsExpensive(inst: EditorInstance | null) {
-		if (!import.meta.env.DEV || !inst || !onUpdate) return;
-		const nodes = inst.editor.state.doc.nodeSize;
-		if (nodes <= UPDATE_COST_NODES) return;
+	/** The size the last warning was issued at; `0` means "under the line". */
+	let warnedUpdateSize = 0;
+	function checkUpdateCost(inst: EditorInstance | null) {
+		if (!import.meta.env.DEV || !inst || !onUpdate) {
+			warnedUpdateSize = 0;
+			return;
+		}
+		// Contained: this runs from an `$effect`, so a throw here would take the
+		// component down over a DEV warning — and the read is against a host-shaped
+		// object (a stub on the `internals` seam, or an instance mid-teardown).
+		// An unreadable size is "nothing to measure", not "over the line".
+		let nodes: number;
+		try {
+			nodes = inst.editor.state.doc.nodeSize;
+		} catch {
+			return;
+		}
+		if (typeof nodes !== 'number') return;
+		if (nodes <= UPDATE_COST_NODES) {
+			warnedUpdateSize = 0;
+			return;
+		}
+		if (nodes <= warnedUpdateSize) return;
+		warnedUpdateSize = nodes;
 		console.warn(
 			`Editor: onUpdate is set on a ${nodes}-node document, which serializes to markdown on every transaction. Pass onUpdateDebounceMs (e.g. 300), or omit onUpdate and read getJSON() at submit time.`
 		);
 	}
+	// The GROWTH edge. `caretTick` is the module's "the document moved" signal
+	// (one bump per coalesced transaction) and `instance` is tracked so a retry
+	// re-arms the guard. In production the body is a folded-out read plus one
+	// `track`, so this costs a property access per transaction.
+	$effect(() => {
+		track(caretTick.tick);
+		checkUpdateCost(instance);
+	});
 
 	// The ONE liveness fact for the async mount, at COMPONENT scope so the mount
 	// wiring and `focusEditorSurface` (which lives outside `onMount`) read the
@@ -439,7 +487,7 @@
 		if (waitForMount) {
 			// The mount is a deferred dynamic import, so the surface may not exist
 			// on the frame the caller asks. Spin for a bounded number of iterations
-			// (MOUNT_WAIT_FRAMES) and bail the instant `ready`/`loadFailed` flips —
+			// (MOUNT_WAIT_FRAMES) and bail the instant `mountState` leaves `loading` —
 			// a failed chunk load then hands focus back immediately instead of
 			// burning the whole budget. Each iteration is a frame OR
 			// `MOUNT_WAIT_SLICE_MS`: a frame-only wait is paused with the tab, which
@@ -447,7 +495,7 @@
 			// slice guarantees every iteration COMPLETES and the loop re-reads its
 			// exits (see the constant for why that is not a deadline).
 			//
-			// The epoch is the third exit: `ready`/`loadFailed` only ever flip on a
+			// The epoch is the third exit: `mountState` only ever leaves `loading` on a
 			// path the unmount has already abandoned, so without it an unmount during
 			// the spin kept the loop running for its full 120-frame budget (≈2s) and
 			// then called `focusEditor(null)` against a destroyed component. The
@@ -456,8 +504,7 @@
 			for (
 				let frame = 0;
 				frame < MOUNT_WAIT_FRAMES &&
-				!ready &&
-				!loadFailed &&
+				mountState === 'loading' &&
 				epoch === mountEpoch &&
 				ticket === focusTicket;
 				frame++
@@ -627,7 +674,7 @@
 
 		function startMount() {
 			const epoch = ++mountEpoch;
-			loadFailed = false;
+			mountFailed = false;
 			loadErrorDetail = '';
 			// Drop a previous instance before re-wiring (retry path): the
 			// load-failed state never holds one, but the guard keeps a
@@ -695,9 +742,8 @@
 						inst?.teardown();
 						return;
 					}
-					if (!inst) loadFailed = true;
+					if (!inst) mountFailed = true;
 					instance = inst;
-					warnIfUpdateIsExpensive(inst);
 				})
 				.catch((err: unknown) => {
 					// The dynamic tiptap chunk failed to load (offline import, stale
@@ -709,7 +755,7 @@
 					// monitoring `onError` could previously not see at all (the console
 					// half of the seam stays DEV-only).
 					if (epoch !== mountEpoch) return;
-					loadFailed = true;
+					mountFailed = true;
 					loadErrorDetail = err instanceof Error ? err.message : String(err);
 					reportDegradation('failed to load the editor bundle.', err);
 				});
@@ -735,13 +781,17 @@
 	});
 </script>
 
+<!-- `aria-busy` rides on the CONTENT HOST below, not on this wrapper. The
+     wrapper also contains the always-mounted `role="status"` region, and a live
+     region inside an `aria-busy="true"` subtree has its announcement deferred —
+     which is the one thing that region exists to deliver. The host is also the
+     honest subject: it is the element whose content is loading. -->
 <div
 	bind:this={wrapEl}
 	class="tiptap-wrap {mountReadonly ? 'tiptap-view' : 'tiptap-edit'}"
 	tabindex="-1"
 	style:--ed-header-h={chromeHeight + 'px'}
 	style:--ed-toolbar-h={toolbarHeight ? `${toolbarHeight}px` : undefined}
-	aria-busy={!ready && !loadFailed}
 >
 	{#if !mountReadonly}
 		<!--
@@ -834,6 +884,7 @@
 		bind:this={containerEl}
 		class="tiptap-editor"
 		class:is-loading={!ready && !mountReadonly}
+		aria-busy={mountState === 'loading'}
 		style:--ed-editor-min-height={contentCap && contentCap !== 'none'
 			? // No `, 400px` fallback. This inline style lands on a node INSIDE
 				// `.tiptap-wrap`, and `tokens.css` declares `--ed-doc-min-h` on that
@@ -852,7 +903,7 @@
 	     height-less too, so the skeleton reads as "loading" rather than a blank
 	     card there as well). Must live inside .tiptap-wrap so the CSS design
 	     tokens cascade to it. -->
-	{#if loadFailed}
+	{#if mountState === 'failed'}
 		<!-- The live region is the MESSAGE, not the row: an `aria-atomic="true"`
 		     region reads out its whole content, so a row whose region held the
 		     Retry button announced "The editor failed to load. Retry" and the
@@ -882,7 +933,7 @@
 				Retry
 			</button>
 		</div>
-	{:else if !ready}
+	{:else if mountState === 'loading'}
 		<div class="ed-skel" aria-hidden="true">
 			<div class="ed-skel-bar ed-skel-bar--lg ed-w-40"></div>
 			<div class="ed-skel-bar ed-w-80"></div>
@@ -911,7 +962,7 @@
 	     (not `&nbsp;`) when ready — the span is `ed-sr-only`, so there is no
 	     layout to hold. See docs/details/editor-accessibility.md. -->
 	<span class="ed-sr-only" role="status" aria-atomic="true"
-		>{#if !ready && !loadFailed}Loading editor…{/if}</span
+		>{#if mountState === 'loading'}Loading editor…{/if}</span
 	>
 
 	<TooltipOverlay {tooltip} />

@@ -135,12 +135,14 @@
 		// component below, so the prop list beside it stays the complete, checked
 		// list. See `PanelProps`.
 		blockType: panelEntry(MenuPanel, () => ({
+			menuId: 'blockType' as const,
 			items: toolbar.blockTypeItems,
 			activeKey: toolbar.tb.blockType,
 			label: labels?.blockType ?? 'Block type',
 			withEditor
 		})),
 		align: panelEntry(MenuPanel, () => ({
+			menuId: 'align' as const,
 			items: toolbar.alignItems,
 			activeKey: toolbar.tb.align,
 			label: labels?.align ?? 'Align',

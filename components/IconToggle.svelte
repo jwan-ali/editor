@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Component } from 'svelte';
+	import type { Component, Snippet } from 'svelte';
 	import TipWrap from './TipWrap.svelte';
 
 	/**
@@ -80,7 +80,7 @@
 		disabled?: boolean;
 		reason?: string | null;
 		icon?: Component;
-		iconContent?: import('svelte').Snippet;
+		iconContent?: Snippet;
 		ariaKeyShortcuts?: string;
 		busy?: boolean | undefined;
 		iconClass?: string;
