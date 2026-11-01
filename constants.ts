@@ -55,6 +55,30 @@ export const UPLOAD_IN_FLIGHT_MESSAGE = 'An image is already uploading — wait 
  * Cancel by accident. */
 export const UPLOAD_CANCELLED_MESSAGE = 'Image upload cancelled.';
 
+/** The link form's inline errors, here for the same reason every other user-facing
+ * sentence is: a host localising the editor has to be able to reach them, and a
+ * literal inside `LinkForm.svelte` is unreachable. Four distinct outcomes, so
+ * four constants — a shared "something went wrong" would have told the user the
+ * URL was wrong when the REMOVE had failed. */
+export const LINK_SCHEME_BLOCKED_MESSAGE =
+	'That URL scheme is blocked — try http(s)://, mailto:, or a relative link.';
+export const LINK_URL_REQUIRED_MESSAGE = 'Enter a URL for the link.';
+export const LINK_APPLY_FAILED_MESSAGE = 'The link could not be applied.';
+export const LINK_REMOVE_FAILED_MESSAGE = 'The link could not be removed.';
+
+/** The alt-text form's write failure. */
+export const IMAGE_ALT_SAVE_FAILED_MESSAGE = 'The alt text could not be saved.';
+
+/** A command menu with no rows. Announced through the panel family's live
+ * region AND rendered as the panel's only content, so one constant feeds both. */
+export const MENU_EMPTY_MESSAGE = 'No options';
+
+/** The copy confirmation and its failure, for the ambient live region. The
+ * failure is its own sentence rather than `ACTION_FAILED_MESSAGE` because the
+ * user asked to copy: "Could not copy" names the verb that did not happen. */
+export const COPY_DONE_MESSAGE = 'Copied';
+export const COPY_FAILED_MESSAGE = 'Could not copy';
+
 /** The user-facing line for a dispatched action that DECLINED — a stale table
  * band (`bandCommand(...) === false`), a host action that returned `false`, or
  * a rejected promise. Shared by the bubble and the table band, which are the
@@ -116,6 +140,20 @@ export function replaceAllMessage(count: number): string {
 	return count === 1 ? 'Replaced 1 match.' : `Replaced ${count} matches.`;
 }
 
+/** The two sentences the find bar shows for an unusable pattern. Distinct on
+ * purpose: a term past the shape ceiling is never compiled, so calling it
+ * invalid was a false claim about input the user can see. */
+export const FIND_PATTERN_INVALID_MESSAGE = 'That pattern is not a valid regular expression.';
+export const FIND_PATTERN_TOO_LONG_MESSAGE =
+	'That pattern is too long to use as a regular expression.';
+
+/** Why the replace controls are refused when the mounted editor carries no
+ * `setReplaceTerm` command. A host wired without the extension's replace half
+ * would otherwise keep the two controls live while Replace inserted the
+ * extension's own (invisible) term — a wrong edit rather than a missing one. */
+export const FIND_REPLACE_UNAVAILABLE_REASON =
+	'Replacing unavailable — this editor has no replace command';
+
 /** Toolbar picker pressed while the native dialog is still open. The first
  * dialog stays alive (aborting it would swallow the user's selection), so
  * the second press reports instead of silently doing nothing. */
@@ -150,6 +188,11 @@ export const UPLOADING_IMAGE_ROW_LABEL = 'Image (uploading…)';
 export const IMAGE_COMMAND_TITLE = 'Image';
 
 export const IMAGE_INSERT_FAILED_MESSAGE = 'Image could not be inserted.';
+
+/** The status row's progress-bar names. Accessible names are user-facing text: a
+ * host that translates the row's buttons through `labels` could not reach these. */
+export const IMAGE_PROGRESS_LABEL = 'Image upload progress';
+export const IMAGE_PROGRESS_INDETERMINATE_LABEL = 'Image upload in progress';
 
 /** Oversized file. A function so the size and the cap cannot drift apart
  * (the value is derived from `MAX_IMAGE_BYTES`, which the same message names). */
@@ -524,6 +567,12 @@ export const EDITOR_OWNER_ATTR = 'data-ed-editor-owner';
  * replace. */
 export const TABLE_CONTROLS_LABEL = 'Table controls';
 export const TABLE_ACTIONS_LABEL = 'Table actions';
+/** The typed-size form's accessible name, beside the other table labels. */
+export const TABLE_SIZE_FORM_LABEL = 'Insert a table by size';
+
+/** The mount-failure row's announcement. The visible Retry control beside it is
+ * the host's verb, so this is only the sentence. */
+export const EDITOR_LOAD_FAILED_MESSAGE = 'The editor failed to load.';
 export function rowHandleLabel(index: number): string {
 	return `Row ${index} actions`;
 }

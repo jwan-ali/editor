@@ -3,7 +3,11 @@
 	import { CircleAlert } from '@lucide/svelte';
 	import { editorMenus, menusEnableTableHandles } from './editor-menus';
 	import { uploadImageFile, type UploadProgress } from './upload';
-	import { BUTTON_CLASS, UPLOAD_NOT_CONFIGURED_MESSAGE } from './constants';
+	import {
+		BUTTON_CLASS,
+		EDITOR_LOAD_FAILED_MESSAGE,
+		UPLOAD_NOT_CONFIGURED_MESSAGE
+	} from './constants';
 	import {
 		createTimeout,
 		fireAndForget,
@@ -924,7 +928,7 @@
 		     focusable, so the same string reaches AT through the one control. -->
 		<div class="ed-loadfail" title={loadErrorDetail || undefined}>
 			<CircleAlert class="ed-ic" aria-hidden="true"></CircleAlert>
-			<span role="alert" aria-atomic="true">The editor failed to load.</span>
+			<span role="alert" aria-atomic="true">{EDITOR_LOAD_FAILED_MESSAGE}</span>
 			{#if loadErrorDetail}
 				<span id={loadErrorId} class="ed-sr-only">{loadErrorDetail}</span>
 			{/if}

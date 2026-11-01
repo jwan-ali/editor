@@ -6,7 +6,11 @@
 
 import { tick } from 'svelte';
 import type { Editor } from '@tiptap/core';
-import { MAX_SHAPE_TEST_LENGTH, replaceAllMessage } from '../constants';
+import {
+	FIND_REPLACE_UNAVAILABLE_REASON,
+	MAX_SHAPE_TEST_LENGTH,
+	replaceAllMessage
+} from '../constants';
 import { liveEditor, refocusIfSlotFree } from '../panel-focus';
 import { isSupportedFindRegex } from '../find-regex';
 import { createFindScroller } from './find-scroll';
@@ -112,6 +116,12 @@ export function createFindState(opts: {
 	let findCaseSensitive = $state(false);
 	let findWholeWord = $state(false);
 	let findRegex = $state(false);
+	// Whether the mounted editor's extension carries a replace command at all.
+	// Written by `setReplaceTerm` (the one call site that discovers it); read by
+	// `findReplaceDisabled`, so a host wired without the extension's replace half
+	// gets DISABLED controls with the reason in their tip rather than a live
+	// Replace that inserts a term nothing on screen shows.
+	let replaceUnsupported = $state(false);
 	let findInput = $state<HTMLInputElement | null>(null);
 	// The term the extension's result set belongs to. `findTotal`/`findIndex`
 	// mirror the EXTENSION, so they describe the last COMMITTED term while
@@ -459,11 +469,14 @@ export function createFindState(opts: {
 		if (!latch.guard()) return;
 		findReplaceTerm = term;
 		const cmds = findCommands();
-		// A benign, named cause: a host wired without the extension has no such
-		// command, and refusing the write would make the field untypable. The cost
-		// is that Replace then inserts the extension's own term — a wrong edit
-		// rather than a missing one — and it is the one silent path in this file.
-		if (!cmds || typeof cmds.setReplaceTerm !== 'function') return;
+		if (!cmds) return;
+		// A host wired without the extension has no such command. Refusing the
+		// write alone (which was the old behaviour) left the field typable while
+		// Replace kept inserting the extension's own term — a WRONG edit rather
+		// than a missing one, and silent. The flag turns that into `disabled`
+		// controls whose tip says why; see `findReplaceReason`.
+		replaceUnsupported = typeof cmds.setReplaceTerm !== 'function';
+		if (replaceUnsupported) return;
 		try {
 			cmds.setReplaceTerm(term);
 		} catch (error) {
@@ -522,13 +535,22 @@ export function createFindState(opts: {
 		// own docstring names — and a mirror flipped before a failing call
 		// disagrees with `storage.findAndReplace` until some later transaction's
 		// `syncFindState` happens to re-sync it.
+		// `next` is captured BEFORE the dispatch, and that is not style: the
+		// command dispatches a transaction, and `syncFindState` (wired to
+		// `transaction` in `mount-editor.ts`) mirrors the extension's NEW flag
+		// back through `reconcileFindState` synchronously — so a
+		// `!findCaseSensitive` read AFTER the call flips the mirror to the value
+		// the extension no longer holds, and the toggle renders unpressed until
+		// some later transaction re-syncs it. The regex branch above captures
+		// `next` for the same reason.
+		const next = option === 'case' ? !findCaseSensitive : !findWholeWord;
 		try {
 			if (option === 'case') {
-				cmds.setCaseSensitive(!findCaseSensitive);
-				findCaseSensitive = !findCaseSensitive;
+				cmds.setCaseSensitive(next);
+				findCaseSensitive = next;
 			} else {
-				cmds.setWholeWord(!findWholeWord);
-				findWholeWord = !findWholeWord;
+				cmds.setWholeWord(next);
+				findWholeWord = next;
 			}
 		} catch (error) {
 			reportDegradation('find option toggle failed.', error);
@@ -593,12 +615,8 @@ export function createFindState(opts: {
 	/**
 	 * Shared prologue + tail for step / replace / replace-all: refuse a standing
 	 * pattern error, refuse a disconnected extension, and flush a pending term so
-	 * the action applies to what the user can see. `requireMatch` is the one
-	 * difference — replacing needs a match, stepping must not be gated on a count
-	 * that is 0 for the frame after a keystroke.
-	 *
-	 * `editor.commands` freezes the plugin state at ACCESS time, so the handle is
-	 * taken AFTER the flush; a pre-flush snapshot acts on the previous term.
+	 * the action applies to what the user can see. The handle is taken AFTER the
+	 * flush, because `editor.commands` freezes the plugin state at ACCESS time.
 	 */
 	function withFindCommand(
 		run: (cmds: NonNullable<ReturnType<typeof findCommands>>) => void,
@@ -664,12 +682,6 @@ export function createFindState(opts: {
 	 * The LAST `replaceAll` as ONE record — count, resulting document, and (by
 	 * derivation) whether Undo is live — because those three are one claim: "a
 	 * batch ran and it is still the newest step".
-	 *
-	 * The count is `findTotal` read inside the command, before the run; it is NOT
-	 * a delta of two counts (the extension re-searches the new document, so `cat` →
-	 * `catalog` reports 0). The undo check compares `doc` by IDENTITY: metadata
-	 * dispatches and selection moves keep it, any content edit replaces it.
-	 * See docs/details/editor-find-replace.md.
 	 */
 	let replaceRun = $state.raw<{ count: number; doc: Editor['state']['doc'] | null } | null>(null);
 
@@ -680,35 +692,15 @@ export function createFindState(opts: {
 		replaceRun !== null && replaceRun.count > 0 && replaceRun.doc !== null
 	);
 
-	/**
-	 * Retire the outcome line and its undo affordance together.
-	 *
-	 * ONE writer, because the two are two claims about one document state, and
-	 * every path that falsified one falsified the other: a new term, a
-	 * case/whole-word toggle, a single replace, a fresh replace-all, a close, a
-	 * teardown, and a document edited after the batch. Written separately they
-	 * would eventually disagree — a live "Undo" beside no sentence, or a sentence
-	 * beside a disabled button — and the second is the state nobody tests.
-	 */
+	/** The ONE writer of the two claims the outcome line and its Undo button are
+	 * — every path that falsifies one falsifies the other. */
 	function clearReplaceOutcome() {
 		replaceRun = null;
 	}
 
-	/** The outcome line, or `null` when there is nothing new to say.
-	 *
-	 * Cleared by every path that makes the sentence FALSE: the first
-	 * `replaceCurrent` and `replaceAll`, which supersede it; `commitFindTerm`'s
-	 * success tail and `toggleFindOption` — a new TERM or a new RESULT SET; and
-	 * the close hook and `destroy`, which end the sentence's context entirely.
-	 * A stale count beside a counter that has moved on is a claim about a
-	 * document state that no longer holds.
-	 *
-	 * **What deliberately does NOT clear it: `stepFind`.** Stepping moves the
-	 * cursor without changing the document or the result set, so the sentence
-	 * about the last replace-all is still true of the document.
-	 *
-	 * See docs/details/editor-find-replace.md.
-	 */
+	/** The outcome line, or `null` — cleared by every path that makes the
+	 * sentence FALSE: a new term, a new result set, the close hook, teardown, and
+	 * any document edit after the batch. */
 	const replaceOutcome = $derived(replaceRun === null ? null : replaceAllMessage(replaceRun.count));
 
 	function replaceCurrent() {
@@ -717,29 +709,21 @@ export function createFindState(opts: {
 		// leaving "replaced 38" beside it is a claim about a document state
 		// that no longer holds — and the bulk batch is no longer the newest step,
 		// so its undo affordance goes with it.
-		clearReplaceOutcome();
-		withFindCommand((cmds) => cmds.replace(), { requireMatch: true });
+		//
+		// Gated on `ran`, unlike `replaceAll`'s up-front clear: a REFUSED single
+		// replace (`requireMatch` with no results, a standing pattern error)
+		// dispatched nothing, so the batch is still the newest history step and
+		// its sentence is still true — clearing first revoked the Undo offer for
+		// a document nothing had touched.
+		const ran = withFindCommand((cmds) => cmds.replace(), { requireMatch: true });
+		if (ran) clearReplaceOutcome();
 	}
 
 	function replaceAll() {
 		if (!latch.guard()) return;
-		// The BEFORE count has to be read AFTER the pending debounce is flushed
-		// and BEFORE the command runs, and only `withFindCommand` can supply
-		// that window — its prologue is the flush. **Reading `findTotal` out here,
-		// before the call, puts the read on the wrong side of that flush:**
-		// `flushForCommand` commits the pending term, the extension recomputes,
-		// and `afterFindCommand` → `syncFindState` rewrites `findTotal` to the
-		// NEW term's count — so the number reported is the PREVIOUS search's. The
-		// `withFindCommand` docstring argues at length that this ordering is the
-		// whole contract; the read has to be on the same side of it.
-		//
-		// `replaceRun` is cleared up FRONT, like `replaceCurrent`, so a
-		// REFUSED replace-all does not leave the previous run's sentence on
-		// screen beside a counter and a term that have both since changed. A bulk
-		// replace that gets REFUSED (a pattern error committed by the flush, a
-		// disconnected extension, no matches) attempted nothing, so leaving the
-		// previous run's "Replaced 38 matches." on screen is a claim about a
-		// document state that has moved on.
+		// The count is read INSIDE the command — after the flush, before the run —
+		// because a read out here would see the PREVIOUS search's total. A refused
+		// batch attempted nothing, so the previous sentence goes either way.
 		clearReplaceOutcome();
 		let replaced = 0;
 		const ran = withFindCommand(
@@ -764,23 +748,9 @@ export function createFindState(opts: {
 	}
 
 	/**
-	 * Undo the LAST replace-all as one step, or withdraw the affordance.
-	 *
-	 * The batch is one transaction, so one `undo` reverts all of it — and that is
-	 * the whole reason this verb exists rather than a rebuild: re-running the
-	 * reverse replacements would have to re-derive the term, the flags and the
-	 * count, and it would fight the history stack instead of using it.
-	 *
-	 * **The doc identity is re-checked HERE, not trusted from the flag.**
-	 * `syncFindState` retires the affordance on every transaction, but it is
-	 * gated on the panel owning the slot, and a host on the `internals` seam can
-	 * dispatch without ever syncing. Between a stale flag and the user's typing
-	 * there is no failure the user would recognise — the document would simply
-	 * lose the wrong change — so the verb refuses on its own evidence.
-	 *
-	 * The sentence is cleared BEFORE the dispatch: the claim it makes is false the
-	 * moment the batch is reverted, and a throw from the dispatch must not leave
-	 * an "Undo" that can only ever refuse.
+	 * Undo the LAST replace-all as one step, or withdraw the affordance. The batch
+	 * is one transaction, so one `undo` reverts all of it; the doc identity is
+	 * re-checked here rather than trusted from the flag.
 	 */
 	function undoReplaceAll() {
 		if (!latch.guard()) return;
@@ -865,6 +835,7 @@ export function createFindState(opts: {
 		findCaseSensitive = false;
 		findWholeWord = false;
 		findRegex = false;
+		replaceUnsupported = false;
 		setPatternError(false, '', false);
 		regexToggleRefusal = null;
 		// The counters, committed term and outcome come from `clearSearch`'s body.
@@ -929,10 +900,9 @@ export function createFindState(opts: {
 		if (text && text.length <= FIND_SEED_MAX_CHARS) findTerm = text;
 	}
 
-	// After ANY open: seed the input from the selection, run the search on
-	// it, and focus the input (next tick — the panel only renders after the
-	// slot change). Generation-guarded: close → reopen races a stale frame
-	// that must not focus after displacement.
+	// After ANY open: seed from the selection, push the replacement draft, run the
+	// search, then focus — epoch-guarded, so a close → reopen race cannot let a
+	// stale frame focus the new bar.
 	async function afterOpened() {
 		const epoch = ++openEpoch;
 		seedFromSelection();
@@ -960,14 +930,9 @@ export function createFindState(opts: {
 		findInput?.focus();
 	}
 
-	// After ANY close (Escape, ✕, another panel taking the slot): clear the
-	// extension's search — otherwise its decorations outlive the bar. Focus
-	// returns to the document only on explicit close (slot empty); a
-	// displacement to another panel leaves focus for the new panel. The
-	// refocus is deferred (see deferDocumentRefocus): an outside pointerdown
-	// that closed the bar lets the browser focus the click target first, so
-	// the editor never yanks focus off a host control. Counters
-	// reset so a reopened bar never flashes stale counts.
+	// After ANY close: clear the extension's search (or its decorations outlive the
+	// bar), reset the counters, and refocus the document only on an explicit close
+	// — a displacement leaves focus for the panel that took the slot.
 	function afterClosed() {
 		// LATCH-guarded: this is the panel's close HOOK — an entry point, not a
 		// continuation — and a host on the `internals` seam can tear the shell down
@@ -1063,7 +1028,15 @@ export function createFindState(opts: {
 				: null
 	);
 	const findStepDisabled = $derived(findStepReason !== null);
-	const findReplaceDisabled = $derived(patternErrorShown || (!findPending && findTotal === 0));
+	/** Why the replace controls are refused, or `null`. Only the UNSUPPORTED
+	 * case earns a sentence: a refusal for "no matches" is self-evident from the
+	 * counter, while a host wired without the extension's replace command has
+	 * nothing on screen that would explain a dead button. Same shape as
+	 * `findStepReason` — gate and sentence from ONE expression. */
+	const findReplaceReason = $derived(replaceUnsupported ? FIND_REPLACE_UNAVAILABLE_REASON : null);
+	const findReplaceDisabled = $derived(
+		findReplaceReason !== null || patternErrorShown || (!findPending && findTotal === 0)
+	);
 
 	/**
 	 * What the counter SAYS, and the one state its styling reads.
@@ -1101,14 +1074,9 @@ export function createFindState(opts: {
 			findTerm = v;
 		},
 		/**
-		 * The replacement text, READ-ONLY: `setReplaceTerm` is the only write.
-		 *
-		 * Do not add a setter beside the method. Two writers with different
-		 * effects means the mirror can move while the extension's own copy stays
-		 * stale, and Replace then replaces with the PREVIOUS term. The same rule
-		 * binds the component side: the field is one-way, because `bind:value`
-		 * would write this value without going through the latch or the push into
-		 * the extension. See `TextField`'s `value` docstring.
+		 * The replacement text, READ-ONLY: `setReplaceTerm` is the only write. A
+		 * setter beside it would let the mirror move without the extension, and
+		 * Replace would then insert the PREVIOUS term.
 		 */
 		get findReplaceTerm() {
 			return findReplaceTerm;
@@ -1200,6 +1168,11 @@ export function createFindState(opts: {
 		/** The replace controls' refusal — see `findReplaceDisabled`. */
 		get findReplaceDisabled() {
 			return findReplaceDisabled;
+		},
+		/** Why they are refused, for the disabled control's tip — `null` for the
+		 * ordinary "no matches yet" case, which the counter already explains. */
+		get findReplaceReason() {
+			return findReplaceReason;
 		},
 		/** Which of the counter's five states the bar is in. */
 		get findCountState() {

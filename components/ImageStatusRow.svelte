@@ -3,7 +3,11 @@
 	import { asNode, composedActiveElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import type { UploadState } from '../state/upload.svelte';
-	import { BUTTON_CLASS } from '../constants';
+	import {
+		BUTTON_CLASS,
+		IMAGE_PROGRESS_INDETERMINATE_LABEL,
+		IMAGE_PROGRESS_LABEL
+	} from '../constants';
 
 	/**
 	 * The image-upload STATUS ROW: the only upload UI in the module.
@@ -199,7 +203,7 @@
 			<span
 				class="ed-imgbar"
 				role="progressbar"
-				aria-label="Image upload progress"
+				aria-label={IMAGE_PROGRESS_LABEL}
 				aria-valuemin="0"
 				aria-valuemax="100"
 				aria-valuenow={upload.uploadPercent}
@@ -210,7 +214,7 @@
 			<span
 				class="ed-imgbar ed-imgbar--indeterminate"
 				role="progressbar"
-				aria-label="Image upload in progress"
+				aria-label={IMAGE_PROGRESS_INDETERMINATE_LABEL}
 			>
 				<span class="ed-imgbar-fill"></span>
 			</span>

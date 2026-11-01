@@ -17,7 +17,12 @@
 	import { isComposing } from '../roving';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import TextField from './TextField.svelte';
-	import { BUTTON_CLASS, PLAIN_TEXT_INPUT_ATTRS } from '../constants';
+	import {
+		BUTTON_CLASS,
+		FIND_PATTERN_INVALID_MESSAGE,
+		FIND_PATTERN_TOO_LONG_MESSAGE,
+		PLAIN_TEXT_INPUT_ATTRS
+	} from '../constants';
 	import LiveRegion from './LiveRegion.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import IconToggle from './IconToggle.svelte';
@@ -36,52 +41,35 @@
 		/** The dialog's accessible name (`HostProps.labels.find`). */
 		label?: string;
 	} = $props();
-	// Hydration-safety rationale lives with the helper. The factory is created
-	// at component scope, NOT inside the `$derived`: it is not pure (it
-	// allocates `$state` and registers an `onMount`), so a derived that called
-	// it re-ran `createFormIds` on every evaluation, re-registered the mount
-	// hook each time, and read a FRESH ids object whose `uid` is still null —
-	// `errorId` was therefore permanently `undefined` and the input's
-	// `aria-describedby` never wired. `LinkForm` and `ImageForm` both get this
-	// right; the find bar is the odd one out.
+	// Component scope, never inside a `$derived`: `createFormIds` allocates
+	// `$state` and registers an `onMount`, so a derived calling it re-registered
+	// the hook on every evaluation and returned ids that were never wired. One
+	// allocator per panel, so a field's `id`, its label and the `errorId` its
+	// `aria-describedby` names cannot come from two generators. See
+	// `state/form-ids.svelte.ts`.
 	const formIds = createFormIds('ed-find');
-	// Two ids, not one: `TextField` renders the `<label for>` that pairs with
-	// them, so each field needs its own. They come from THIS panel's allocator,
-	// beside the `errorId` its `aria-describedby` names — so a label, a field and
-	// a description can never come from two different generators.
+	// Two field ids: `TextField` renders the `<label for>` that pairs with each.
 	const inputId = $derived(formIds.id('input'));
 	const replaceInputId = $derived(formIds.id('replace-input'));
 	const errorId = $derived(formIds.id('error'));
-	// The disclosure's TARGET, from the same allocator as the two fields and the
-	// error row — so the chevron's `aria-controls` cannot point at an id another
-	// generator owns, and two co-mounted find bars cannot share one.
+	// The fold's target, from the same allocator: the chevron's `aria-controls`
+	// cannot point at an id another generator owns.
 	const replaceRowId = $derived(formIds.id('replace-row'));
 
-	// The gates (`findStepDisabled`, `findReplaceDisabled`) and the counter's state
-	// (`findCountState`) are the STORE's answers, so this panel reads them and never
-	// re-combines the four input flags into a fifth answer that disagrees with the
-	// bar's own. The reasoning lives beside the rules in `state/find.svelte.ts`.
-	// The two control shapes, from the shared map: `GHOST_BTN` is the icon square,
-	// `REPLACE_BTN` the text button sized to the replace field
-	// (`button.ed-btn--find`). Two names because they are two controls, not two
-	// spellings of one.
+	// The gates and the counter state are the STORE's answers — this panel never
+	// re-combines the input flags into a fifth answer (see `state/find.svelte.ts`).
+	// Two control shapes from the shared map, named for the control each is.
 	const GHOST_BTN = BUTTON_CLASS.iconGhost;
 	const REPLACE_BTN = BUTTON_CLASS.find;
 
 	function findInputKeys(e: KeyboardEvent, replace: boolean) {
-		// An IME owns Enter and Escape while it is composing. Enter commits the
-		// candidate, so stepping the search on that keydown compares against a
-		// query the field does not contain yet — and the guard is the same one
-		// every other raw keydown handler in the module opens with
-		// (`roving.ts#isComposing`), rather than a per-site reading of it.
+		// An IME owns Enter and Escape while composing; the shared guard
+		// (`roving.ts#isComposing`) is what every raw keydown here opens with.
 		if (isComposing(e)) return;
 		if (e.key === 'Enter') {
 			e.preventDefault();
-			// Shift+Enter is "previous match" in BOTH fields. The shift test
-			// has to come before the `replace` split — otherwise Shift+Enter
-			// in the replace field falls through and replaces instead.
-			// The SAME gates the buttons render, at the second entry point to the same
-			// verbs: gating only the buttons left Enter live on a disabled control.
+			// Shift+Enter is "previous" in BOTH fields, so the shift test precedes
+			// the `replace` split; and the gates are the ones the buttons render.
 			if (e.shiftKey) {
 				if (!find.findStepDisabled) find.stepFind(-1);
 			} else if (replace) {
@@ -96,15 +84,8 @@
 	}
 </script>
 
-<!--
-	ONE NAMED OBJECT, for the same reason `Toolbar.svelte`'s `toolButton` took
-	one: `active` and `disabled` are BOTH booleans sitting next to each other,
-	so a positional call site can swap them — and the failure is a toggle that
-	renders as `aria-pressed="false"` AND `disabled`, which nothing catches.
-
-	The object does not make the mistake impossible, but it makes the INTENT
-	legible at the call site.
--->
+<!-- ONE named object, like `Toolbar.svelte`'s `toolButton`: `active` and
+     `disabled` are adjacent booleans, so a positional site can swap them. -->
 {#snippet findToggle({
 	Icon,
 	label,
@@ -120,11 +101,7 @@
 	active: boolean;
 	disabled?: boolean;
 	action: () => void;
-	// The REASON a control is unavailable rides in the tip (which TipWrap
-	// exposes via `aria-describedby`), never in the accessible name — naming a
-	// button "Whole word (unavailable with regex)" breaks voice control ("click
-	// Whole word" no longer matches) and announces a label with no visible
-	// counterpart. Same split `ContextBubble` and `LinkForm` already use.
+	// The unavailable REASON rides in the tip, never in the name (WCAG 2.5.3).
 	reason?: string;
 })}
 	<!-- The shared wrapper — see `IconToggle`, which is where the proxy, the
@@ -141,18 +118,10 @@
 	/>
 {/snippet}
 
-<!-- The two match steppers: identical chrome, differing only in icon, label
-     and direction. They are wrapped in TipWrap (not bare buttons) so a
-     disabled stepper still exposes its tip and label to the keyboard.
-
-     The `kbd` parameter is absent rather than passed as `undefined`: the
-     steppers genuinely have no shortcut — the find input owns Enter and
-     Shift+Enter — so the honest snippet is one without the parameter. -->
+<!-- The two match steppers: no `kbd` parameter, because the find input owns
+     Enter and Shift+Enter and the steppers bind nothing. -->
 {#snippet stepper(label: string, Icon: Component, action: () => void)}
-	<!-- `IconToggle` with NO `pressed`, which is how it says "not a toggle" —
-	     no `aria-pressed`, no `is-on`, per the component's contract. The wrapper
-	     stays (not a bare button) so a disabled stepper still exposes its tip
-	     and label to the keyboard. -->
+	<!-- No `pressed` — `IconToggle`'s "not a toggle" mode. -->
 	<IconToggle
 		class={GHOST_BTN}
 		{label}
@@ -167,10 +136,8 @@
 	<div class="ed-row ed-gap">
 		<span class="ed-lead" aria-hidden="true"><Search class="ed-ic ed-dim"></Search></span>
 		<div class="ed-findbox ed-grow">
-			<!-- `TextField`, and the reason it is worth routing both inputs
-			     through it: the field ids come from this panel's
-			     `createFormIds('ed-find')`, so the label and the
-			     `aria-describedby` target cannot come from two allocators. -->
+			<!-- `TextField`, so the label and the `aria-describedby` target come
+			     from this panel's own id allocator. -->
 			<TextField
 				id={inputId}
 				label="Find"
@@ -181,14 +148,8 @@
 				invalid={find.findPatternUnusable}
 				describedBy={find.findPatternUnusable ? errorId : undefined}
 				oninput={(value) => {
-					// ONE writer: the store is written here and nowhere else, and the
-					// one-way `value` above seeds the input (a selection seed on open,
-					// a programmatic term from the `internals` seam).
-					//
-					// The EVENT value, not the bound one: `TextField` hands over
-					// `e.currentTarget.value`, which is this keystroke even when a
-					// state flush is still in flight. Debounced — a large document
-					// must not pay a full scan per keystroke.
+					// The ONE writer: the store is written here only. The event value,
+					// debounced, so a large document pays one scan per pause.
 					find.findTerm = value;
 					find.applyFindTermDebounced();
 				}}
@@ -217,25 +178,9 @@
 				})}
 			</span>
 		</div>
-		<!-- One always-present live region (the TableGrid label's pattern):
-		     a span that mounts per keystroke is announced unreliably. The
-		     invalid-regex hint below owns its own role="alert", so this
-		     region stays empty on pattern errors to avoid a double
-		     announcement. Empty (not &nbsp;) when idle — layout holds via
-		     min-width on .ed-count.
-
-		     The `pending` state blanks the message, so a keystroke announces
-		     nothing: the label speaks once the debounced COMMIT has landed.
-
-		     `LiveRegion` with `srOnly={false}`: this region is VISIBLE (it is
-		     the match counter). Hand-writing
-		     `aria-live="polite" aria-atomic="true"` because the component's
-		     `ed-sr-only` is unconditional puts that copy outside
-		     `a11y.test.ts`'s class fence — which covers the classes a SHARED
-		     component emits, so a hand-written sibling escapes it entirely —
-		     and the message had to move to a `message` prop, since a component
-		     cannot take `class:`. Hence `ed-miss` composed into the `class`
-		     string rather than a `class:ed-miss` directive on this tag. -->
+		<!-- Always mounted (a region that mounts with its text is announced
+		     unreliably) and empty while `pending`, so the label speaks once the
+		     debounced commit lands. -->
 		<LiveRegion
 			srOnly={false}
 			class="ed-count{find.findCountState === 'miss' ? ' ed-miss' : ''}"
@@ -244,54 +189,26 @@
 	</div>
 	<!-- Per-instance id from `createFormIds`; the alert names it, the count region stays empty. -->
 	{#if find.findPatternUnusable}
-		<!-- TWO sentences: a pattern over the ceiling is never compiled, so calling
-		     it invalid was a false claim about input the user can see. -->
+		<!-- Two sentences: an over-long pattern is never compiled, so "invalid"
+		     would be a false claim. -->
 		<p id={errorId} class="ed-form-err" role="alert">
-			{find.findPatternTooLong
-				? 'That pattern is too long to use as a regular expression.'
-				: 'That pattern is not a valid regular expression.'}
+			{find.findPatternTooLong ? FIND_PATTERN_TOO_LONG_MESSAGE : FIND_PATTERN_INVALID_MESSAGE}
 		</p>
 	{/if}
-	<!-- The replace-all outcome, under the count.
-
-	     `role="status"` on a paragraph that MOUNTS with the message, which is the
-	     one exception to the module's always-mounted live-region rule — the same
-	     exception `FormShell`'s error row documents, and for the same reason: the
-	     message is the direct result of a press the user just made, so the
-	     announcement and the action are the same interaction. The rule exists for
-	     regions whose text arrives on someone else's schedule (a keystroke, a
-	     scroll frame), not for one the user just triggered.
-
-	     It is NOT folded into the count region above, which is `aria-atomic` and
-	     re-announces its whole string on every keystroke: a replace-all outcome
-	     living there would be read out again on the next character typed. -->
+	<!-- The replace-all outcome. `role="status"` on a paragraph that mounts with
+	     its message is the documented exception to the always-mounted rule: the
+	     user just pressed the button. Not folded into the counter, which is
+	     `aria-atomic` and would re-read it on the next keystroke. -->
 	{#if find.replaceOutcome}
 		<p class="ed-form-hint ed-findoutcome" role="status">{find.replaceOutcome}</p>
 	{/if}
-	<!-- The way BACK from the batch, and it is deliberately a separate row rather
-	     than a button inside the outcome paragraph.
-
-	     Inside it, the control would sit in a `role="status"` region — interactive
-	     content in a live region is announced as part of the message and is a
-	     moving target for `aria-atomic` — and the paragraph is `flex-basis: 100%`
-	     under a full-width hint rule, so a sibling button in the same flex row
-	     would have nowhere to go.
-
-	     Gated on `canUndoReplaceAll`, NOT on the sentence: the sentence is a fact
-	     about a past action, and the button is a promise about the history stack
-	     (`find` withdraws it the moment the document changes under it — see
-	     `undoReplaceAll`). A bar that offered Undo on the strength of the
-	     sentence alone would undo whatever the user typed next. -->
+	<!-- A separate row, because a control inside the `role="status"` paragraph
+	     would be announced as part of the message. Gated on `canUndoReplaceAll`,
+	     never on the sentence: that is a fact about the past, the button is a
+	     promise about the history stack. -->
 	{#if find.canUndoReplaceAll}
-		<!-- The visible word stays `Undo`; the NAME does not. The toolbar already
-		     has an `Undo` (the document's history), so the bare label gave two
-		     different actions one accessible name — and the tip that tells them
-		     apart is a hover channel, not the name.
-
-		     ONE value behind both, via `{@const}`: writing the same sentence twice
-		     is the drift `a11y.test.ts` fences, and a tip that repeats the name
-		     verbatim is only acceptable here because the NAME is the only place the
-		     sentence appears — the visible word is the shorter `Undo`. -->
+		<!-- The toolbar already has an `Undo`, so the NAME is distinct while the
+		     visible word stays short. ONE value behind both, via `{@const}`. -->
 		{@const undoReplaceAllLabel = 'Undo replace all'}
 		<div class="ed-row ed-gap ed-findoutcome">
 			<button
@@ -311,25 +228,9 @@
 		{#if !readonly}
 			{@const replaceLabel = 'Toggle replace'}
 			<span class="ed-lead">
-				<!-- `IconToggle` as a DISCLOSURE: `expanded` renders `aria-expanded`
-				     INSTEAD of `aria-pressed` and takes `is-on` with it, so the pixel
-				     state and the promise are one value. `aria-pressed` would
-				     announce "toggle button, pressed" about a control that shows and
-				     hides the replace row — and neither side carried an id, so a reader
-				     was told there was something behind it and given no way to get
-				     there. Every other popup in the module wires the pair centrally
-				     through `PanelShell`/`setAriaControls`; this one is not a panel
-				     slot, so the id is written here, from this panel's own allocator.
-
-				     The glyph is an `iconContent` swap, and it is what makes the fold
-				     readable without the tooltip: up when open, down when closed.
-
-				     `aria-controls` is UNCONDITIONAL, and it resolves at every
-				     moment: the region it names is mounted whether the fold is open
-				     or closed (see the wrapper further down), so there is no
-				     dangling IDREF and the id is stable across the toggle — which
-				     is what makes the pairing meaningful rather than a value that
-				     appears and disappears. -->
+				<!-- A DISCLOSURE, not a toggle: `expanded` renders `aria-expanded`
+				     instead of `aria-pressed`, with `aria-controls` naming the
+				     always-mounted region below — so the IDREF resolves in both states. -->
 				<IconToggle
 					class={GHOST_BTN}
 					label={replaceLabel}
@@ -348,26 +249,13 @@
 			</span>
 		{/if}
 		<span class="ed-grow" aria-hidden="true"></span>
-		<!-- Neither `aria-keyshortcuts` NOR the `kbd` chip. Enter/Shift+Enter step
-		     only while focus is in the find inputs (`findInputKeys`), so
-		     advertising them as button shortcuts would imply they work globally —
-		     true, but it is the same implication the chip makes through `TipWrap` →
-		     `data-kbd` → the visible tooltip, so withholding only the attribute
-		     would leave the channel that was NOT fenced doing the advertising.
-		     Contrast the Close button below, which declares both, correctly: Escape
-		     really does work from anywhere in the panel. -->
+		<!-- Neither `aria-keyshortcuts` nor the `kbd` chip: Enter/Shift+Enter only
+		     step while focus is in the inputs. Close below declares both, correctly. -->
 		{@render stepper('Previous match', ArrowUp, () => find.stepFind(-1))}
 		{@render stepper('Next match', ArrowDown, () => find.stepFind(1))}
 		<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
-		<!-- The close control, on `IconToggle` like every other tipped icon button in
-		     this bar, so the `data-kbd` and the `aria-keyshortcuts` come from the
-		     same seams as every other one.
-
-		     `IconToggle`'s docstring declines to absorb "every `TipWrap`-wrapped
-		     button", on the grounds that a text-child site with no pressed state
-		     is a different contract rather than a variant. That reasoning is
-		     about `pressed`, and this button has none — `pressed` defaults to
-		     `undefined`, which is exactly how it says "not a toggle". -->
+		<!-- `IconToggle` with no `pressed` — its "not a toggle" mode — so the
+		     `kbd` chip and `aria-keyshortcuts` come from the shared seams. -->
 		<IconToggle
 			class={GHOST_BTN}
 			label="Close find and replace"
@@ -381,64 +269,24 @@
 	</div>
 	{#if !readonly}
 		<!--
-			The CONTROLLED REGION, and it is mounted whether the fold is open or
-			closed — which is what makes the chevron's `aria-controls` a valid
-			IDREF at every moment rather than only while the fold is open. The
-			disclosure pairing is the pattern the module's own test asserts ("the
-			fold names what it controls"), and half of it is worse than none.
+			Always mounted, so the chevron's `aria-controls` resolves in both
+			states; the INPUTS stay conditional, because a mounted input is a
+			submitted input and this bar lives inside the host's own form.
 
-			**The inputs stay CONDITIONAL**, and that is why the region is a
-			wrapper rather than the row itself: a mounted input is a SUBMITTED
-			input, and the find bar lives inside the host's own form — so a
-			mounted-but-hidden replace field would put the user's replace term in
-			the host's POST body. The wrapper is always there (so the IDREF
-			resolves) and the row, with its fields, only exists while the fold is
-			open.
-
-			`hidden` rather than a class, and on a plain `div` rather than on
-			`.ed-row`: the row's own rule is `display: flex`, and an author
-			`display` beats the UA's `[hidden] { display: none }` — so `hidden`
-			there would hide nothing at all.
+			`hidden` on a plain `div`, not on `.ed-row`: the row's own
+			`display: flex` would beat the UA's `[hidden] { display: none }`.
 		-->
 		<div id={replaceRowId} hidden={!find.findReplaceOpen}>
 			{#if find.findReplaceOpen}
-				<!--
-			ONE `{@const}` per control, for THREE attributes each — the rule
-			`docs/details/editor-accessibility.md` states as "an accessible name
-			and the tip that describes it are ONE value, never two writes of one
-			string". Writing each sentence out three times (`tip`, TipWrap's
-			`label`, and the button's own `aria-label`) leaves a control whose
-			announced name and description describe something that is not there,
-			with the suite green: `a11y.test.ts` reads `<button>`/`<a>` tags, and
-			when the button is disabled the tip lives on the
-			`<span class="ed-tbc">` wrapper, so the fence cannot see the string at
-			all.
-
-			It is worse than a rename hazard while DISABLED: `TipWrap` renders the
-			tip as `data-tip` and `aria-label={label ?? tip}` on the SAME element,
-			so a byte-identical name and description is what ships — exactly what
-			`IconToggle`'s and `PanelTrigger`'s WCAG 2.5.3 notes exist to avoid.
-
-			Declared here rather than beside the buttons because `{@const}` must be
-			the IMMEDIATE child of the block — inside the `.ed-row` div they are not,
-			and Svelte rejects the placement.
-		-->
+				<!-- ONE value per control for all three attributes it reaches
+				(`tip`, the proxy's `label`, the button's `aria-label`) — see
+				`docs/details/editor-accessibility.md`. Declared here because
+				`{@const}` must be an immediate child of the block. -->
 				{@const replaceOneLabel = 'Replace current match'}
 				{@const replaceAllLabel = 'Replace all matches'}
-				<!-- The two replace controls, ONE prop factory.
-			     The pair differed in exactly three things — the label, the
-			     `kbd` chip and the action — and duplicated everything else
-			     (the class, the disabled predicate, the snippet shape), so a
-			     change to one had to be remembered by the other. The `kbd`
-			     chip is the visible symptom: it is present on one and
-			     absent on the other, and the difference is REAL (the single
-			     match has a binding to advertise, the other two steppers
-			     above deliberately withhold theirs because their binding is
-			     scoped to the inputs).
-
-			     Declared here, beside the labels, because `{@const}` must be
-			     the IMMEDIATE child of the block — inside the `.ed-row` div it
-			     is not, and Svelte rejects the placement. -->
+				<!-- ONE prop factory: the pair differs only in label, `kbd` chip
+				and action. The chip is on the single replace only — the steppers
+				above withhold theirs because their binding is input-scoped. -->
 				{@const replaceButton = (
 					label: string,
 					kbd: string | null,
@@ -448,23 +296,20 @@
 					label,
 					kbd,
 					disabled: find.findReplaceDisabled,
+					// The unavailable REASON, when there is one — a host wired
+					// without the extension's replace command. `null` for the
+					// ordinary "no matches yet" refusal, which the counter explains.
+					reason: find.findReplaceReason ?? undefined,
 					onclick: action
 				})}
-				<!-- The ROW. The id rides on the wrapper above, which is what the
-		     chevron's `aria-controls` names. -->
+				<!-- The ROW; the id that `aria-controls` names rides on the wrapper. -->
 				<div class="ed-row ed-gap">
 					<span class="ed-lead" aria-hidden="true"
 						><ReplaceIcon class="ed-ic ed-dim"></ReplaceIcon></span
 					>
-					<!-- The replace half, same component and the same single channel as
-			     the find field above: one-way `value` seeds the input, `oninput`
-			     is the only writer. `bind:value` here would write
-			     `find.findReplaceTerm` a second time and skip `setReplaceTerm`'s
-			     latch guard and its push into the extension, leaving the store
-			     and the search plugin to agree only because the two writes happen
-			     to carry the same string. `ed-grow` rides on the `class` prop
-			     because the field is the flexible one in this row, and
-			     `TextField`'s default is `ed-in` alone. -->
+					<!-- One-way `value` + `oninput`, deliberately not `bind:value`:
+					     a binding would bypass `setReplaceTerm`'s latch guard and its
+					     push into the extension. -->
 					<TextField
 						id={replaceInputId}
 						label="Replace with"
@@ -475,21 +320,9 @@
 						oninput={(value) => find.setReplaceTerm(value)}
 						onkeydown={(e) => findInputKeys(e, true)}
 					/>
-					<!-- `IconToggle` with an `iconContent` snippet and NO `pressed` — the
-			     component's documented "not a toggle" mode, so `aria-pressed` and
-			     `class:is-on` are both correctly absent.
-
-			     **NO `onkeydown`, and that is the invariant the `kbd="Enter"`
-			     chip depends on.** Enter's activation of a `<button>` is the
-			     DEFAULT ACTION of the keydown, so cancelling the keydown
-			     cancels the click — and a handler meant to keep
-			     `findInputKeys` out of it guarded nothing, because the
-			     replace FIELD is a SIBLING and could never have seen that
-			     keydown. It made the advertised shortcut the one way to
-			     reach a control that Space still activated. The rule for
-			     every button in the module: to take Enter away from a
-			     button, take it out of the tab order — `disabled`, which
-			     this button already models. -->
+					<!-- No `onkeydown`, which is the invariant the `kbd="Enter"` chip
+					     depends on: cancelling the keydown cancels the button's own
+					     activation. To take Enter away, take it out of the tab order. -->
 					<IconToggle {...replaceButton(replaceOneLabel, 'Enter', () => find.replaceCurrent())}>
 						{#snippet iconContent()}Replace{/snippet}
 					</IconToggle>

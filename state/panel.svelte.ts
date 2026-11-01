@@ -127,6 +127,18 @@ export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
  * `button`, so every arrow key in them is consumed having moved nothing. */
 const PANEL_ROVE_SELECTOR = `.ed-item, .ed-sw, .ed-clear, ${ROVE_BUTTON_SELECTOR}`;
 
+/** The CHECKED row or radio inside any panel, by the attribute both panel kinds
+ * already write (`aria-checked`, from `role="menuitemradio"` in `MenuPanel` and
+ * `role="radio"` in `Swatches`) rather than by a class.
+ *
+ * Focus-on-open aims here, and the two panels had answered "where is the current
+ * row?" two ways — a class in `MenuPanel`, an attribute in `PalettePanel` — so a
+ * change to either's styling silently moved one panel's focus target. The
+ * attribute is the one both write, and it is the value the roving tab stop
+ * already follows. Each panel keeps its OWN fallbacks (first row, empty state,
+ * roving stop) beside its markup, because those are per-surface facts. */
+export const PANEL_CHECKED_SELECTOR = '[aria-checked="true"]';
+
 /** Per-panel traits, keyed by `MenuId`: the anchor side (the rest is clamped
  * on-screen) and whether the panel reclaims focus in its OWN close hook, so
  * Escape must not refocus the trigger. ONE record rather than two tables over

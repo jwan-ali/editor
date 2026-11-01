@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PanelState } from '../state/panel.svelte';
+	import { PANEL_CHECKED_SELECTOR, type PanelState } from '../state/panel.svelte';
 	import PanelShell from './PanelShell.svelte';
 	import Swatches from './Swatches.svelte';
 
@@ -34,7 +34,7 @@
 	 * owns that guarantee, which is why the fallback names its classes rather
 	 * than counting rows.
 	 */
-	const FOCUS_SELECTOR = '[aria-checked="true"], .ed-sw[tabindex="0"], .ed-clear[tabindex="0"]';
+	const FOCUS_SELECTOR = `${PANEL_CHECKED_SELECTOR}, .ed-sw[tabindex="0"], .ed-clear[tabindex="0"]`;
 </script>
 
 <!-- `arrows="both"`: a `flex-wrap` ROW of radiogroup swatches, so the roving

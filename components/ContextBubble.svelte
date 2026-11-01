@@ -7,7 +7,12 @@
 	import { sameContextTarget } from '../state/context-menu.svelte';
 	import type { PanelState } from '../state/panel.svelte';
 	import type { PaletteConfig } from '../state/shell.svelte';
-	import { ACTION_FAILED_MESSAGE, type PaletteId } from '../constants';
+	import {
+		ACTION_FAILED_MESSAGE,
+		COPY_DONE_MESSAGE,
+		COPY_FAILED_MESSAGE,
+		type PaletteId
+	} from '../constants';
 	import { createRafCoalescer } from '../state/raf-coalesce';
 	import {
 		editorMenus,
@@ -195,17 +200,9 @@
 	const isImage = $derived(bubble.contextMenu?.type === 'image');
 
 	/**
-	 * The action row as ONE list: the selection-driven actions, then the
-	 * caret-scoped table actions.
-	 *
-	 * ONE loop, not two: a second loop over the table actions would drop the
-	 * palette branch and the copy-confirmation hoist, and the merged `{#each}` is
-	 * keyed on `action.id` — Svelte THROWS on a duplicate key, in production too.
-	 *
-	 * An overlap is SUPPORTED: a host naming one action in both
-	 * `menus.text.edit` and `menus.table.edit` gets the text row, and the table
-	 * duplicate is dropped. See
-	 * docs/details/editor-bubbles.md §The action row is one list.
+	 * The action row as ONE list: selection actions, then caret-scoped table
+	 * actions, deduped by id (the `{#each}` key — Svelte throws on a duplicate).
+	 * See docs/details/editor-bubbles.md §The action row is one list.
 	 */
 	const rowActions = $derived.by(() => {
 		// The same empty fast path as its two inputs, by LENGTH rather than by
@@ -245,32 +242,10 @@
 		actions.length > 0 && tableActions.length > 0 ? actions.length : -1
 	);
 	/**
-	 * The merged row's actions as ONE string — ids AND labels, in a single pass.
-	 *
-	 * Read off `rowActions` rather than rebuilt from `actions` + `tableActions`: the
-	 * merged list already holds the registry lookups and the cross-section dedupe,
-	 * and `contentKey` is re-evaluated on every `contextMenu` write — which for a
-	 * text selection is every keystroke, because the target's x/y and the
-	 * selection's range both move. Two `map().join()` per keystroke to re-derive a
-	 * list the loop two lines above had already walked is the same cost twice, and
-	 * the `actions`-ids-plus-`tableActions`-ids spelling was a SECOND source for one
-	 * fact: a table action shadowed by a text action appeared twice in that string
-	 * and once here.
-	 *
-	 * The label rides along in the same pass because it answers the same question
-	 * — which actions, named how — and it is the half that catches a `menus` swap
-	 * keeping the ids identical (`contentKey`'s comment has the defect). Two
-	 * deriveds walking `rowActions` separately bought nothing: nothing else reads
-	 * either half.
-	 *
-	 * `JSON.stringify`, not a hand-joined `id:label` string. The ids are safe —
-	 * they are literals in the registry — but the LABELS are host-supplied, and a
-	 * delimiter join is not injective over arbitrary text: `[{id:'a', label:'b|c'},
-	 * {id:'c', label:'d'}]` and `[{id:'a', label:'b|c:d'}]` both spell
-	 * `a:b|c|…`, so a row rewritten by a `menus` swap could hash to the key it
-	 * already had and leave `contentKey` — and the measured width behind it —
-	 * stale, which is the exact defect this key exists to catch. The array form
-	 * quotes each half, so the encoding is unambiguous by construction.
+	 * The merged rows as ONE string — ids AND labels, because a `menus` swap can
+	 * keep the ids and change the wording, which changes the measured width.
+	 * `JSON.stringify` rather than a delimiter join: the labels are host-supplied,
+	 * so `id:label` is not injective over arbitrary text.
 	 */
 	// No cache: `rowActions` keeps its identity across caret ticks (both inputs
 	// are memoized — see `selectionTableActions`), so this serializes once per
@@ -307,13 +282,9 @@
 	const showFormActive = $derived((isText || isLink) && bubble.contextLinkOpen);
 	const imageFormActive = $derived(isImage && bubble.contextImageAltOpen);
 	/**
-	 * WHICH surface, and its name — ONE decision.
-	 *
-	 * The precedence between the surfaces is here, once, in the order the template
-	 * renders (image form, link form, card, action row), and everything downstream
-	 * reads `kind`: the shell's label, `isFormSurface`, the card's modifier class
-	 * and the two `keys` exceptions. A fifth surface is one `if` and one union
-	 * member, and it cannot arrive without a name.
+	 * WHICH surface, and its name — ONE decision, in the order the template renders,
+	 * read by the shell's label, `isFormSurface`, the card's modifier and the two
+	 * `keys` exceptions.
 	 */
 	type SurfaceKind = 'image' | 'link' | 'card' | 'actions';
 	const surface = $derived.by(
@@ -346,9 +317,14 @@
 		}
 	);
 	// Derived FROM the kind rather than re-ORing the three inputs, so "is this a
-	// form surface" cannot mean one thing for the render gate and another for the
-	// shell's `role`.
-	const isFormSurface = $derived(surface.kind !== 'actions');
+	// labelled popup rather than the action row" cannot mean one thing for the
+	// render gate and another for the shell's `role`.
+	//
+	// Named for the ROLE it selects, not for the forms: the link preview CARD is
+	// in this set too (it is a labelled popup with its own controls), so a name
+	// saying "form" described two of the three surfaces and read as a mistake at
+	// the `role=` below.
+	const isDialogSurface = $derived(surface.kind !== 'actions');
 	/**
 	 * `BubbleShell`'s keyboard options, derived once per surface. The two
 	 * card-only entries are this surface's decision: the card is not the action
@@ -590,21 +566,12 @@
 	//    unmounts asynchronously, so the deferred check runs too early and the
 	//    caret would land on `<body>`. See `focusEditor`.
 
-	// The focus latch, as ONE call. `bubbleFocusLatch` (the focus-OUT half, with
-	// the real logic) is already shared; the focus-IN half and the three-line
-	// composition are written out here and, byte-identically, in
-	// `TableHandles.svelte`. Both `setMenu` and `closeBubble` gate their
-	// `deferDocumentRefocus` reclaim on the value this writes, so a divergence
-	// strands the caret on `<body>` or steals it back.
+	// The focus latch, as ONE call. The focus-IN half and the composition are
+	// written out here and in `TableHandles.svelte`; both `setMenu` and `closeBubble`
+	// gate their `deferDocumentRefocus` reclaim on the value this writes.
 	//
-	// Destructure to NAMED locals rather than calling the pair inline at the two
-	// props: the names say which half is `onfocus` and which is `onfocusout`, and
-	// a swap between two `on…` props compiles. Not for handler identity — Svelte
-	// attaches each handler once per element and calls the current function at
-	// dispatch, so a fresh closure per render would not re-wrap anything.
-	//
-	// The getter reads the STORE field where `TableHandles` holds a local
-	// `$state`; see the seam's docstring for why it takes a getter at all.
+	// Named locals, not an inline call at the props: a swap between two `on…` props
+	// compiles.
 	const { onFocusIn: onBubbleFocusIn, onFocusOut: onBubbleFocusOut } = bubbleFocusLatchPair(
 		() => bubble.contextMenuEl,
 		(v: boolean) => (bubble.bubbleFocused = v)
@@ -634,17 +601,10 @@
 		copied: boolean;
 	};
 	/**
-	 * The action row's per-action answers, computed ONCE per render.
-	 *
-	 * The row, the shared button snippet and the tip each asked their own
-	 * question, and `disabledReason` re-asked `disabled` — so a six-row bubble
-	 * parsed the target's href (`isSafeHref`) up to eighteen times per caret
-	 * tick while open. `state` is one pass per action (`bubble-actions.ts`).
-	 *
-	 * `caretTick` is read as the invalidation EDGE: `pressed` and the merge/split
-	 * answer are editor reads no Svelte signal tracks (see
-	 * `state/caret-tick.svelte.ts`). The copy flash needs no `void` — the store
-	 * holds it in `$state.raw`, so a flash invalidates this derived itself.
+	 * The action row's per-action answers, computed ONCE per render: the row, the
+	 * button snippet and the tip each used to re-ask, so a six-row bubble parsed
+	 * the target's href (`isSafeHref`) up to eighteen times per caret tick. The
+	 * caret tick is the invalidation EDGE for the editor reads.
 	 */
 	const rowStates = $derived.by(() => {
 		// The caret tick is the edge for EDITOR reads — and the gate is the ROWS,
@@ -783,13 +743,13 @@
 		// has always had.
 		if (!ok) {
 			if (stillOnTarget()) {
-				bubble.announce(isCopyAction(action.id) ? 'Could not copy' : ACTION_FAILED_MESSAGE);
+				bubble.announce(isCopyAction(action.id) ? COPY_FAILED_MESSAGE : ACTION_FAILED_MESSAGE);
 			}
 			return;
 		}
 		if (isCopyAction(action.id) && stillOnTarget()) {
 			flashCopied(action.id, target, targetExtra);
-			bubble.announce('Copied');
+			bubble.announce(COPY_DONE_MESSAGE);
 		}
 	}
 	/**
@@ -803,38 +763,11 @@
 </script>
 
 {#snippet bubbleForm(label: string, form: Snippet)}
-	<!-- Group wrapper for both bubble forms — the image alt-text form and the
-	     link form. Both bubble forms use it, so the wrapper is written once.
-
-	     It carries NO pointer handler, and that is the fix: an
-	     `onpointerdown={(e) => e.stopPropagation()}` here looks like it "keeps the
-	     bubble's pointerdown-preventDefault from stealing focus
-	     while typing in the shared form", and that half is already covered:
-	     `BubbleShell`'s own `onpointerdown` returns early for any target
-	     matching `TEXT_FIELD_SELECTOR` (`input, textarea`), which is exactly
-	     what both forms' fields are. So the handler bought nothing and cost
-	     two things:
-
-	     1. `pointerdown` is in Svelte 5's `DELEGATED_EVENTS`, and the
-	        delegated walk breaks on `event.cancelBubble`
-	        (`dom/elements/events.js`), which also halts NATIVE propagation at
-	        the mount root. `doc-listeners.ts`'s `pointerdown` pair sits on
-	        `document` in the BUBBLE phase, so neither `tooltip.onDocPointerDown`
-	        nor `bubble.onDocPointerDown` ran for any press inside these forms —
-	        a visible tooltip survived the press that dismissed it.
-	     2. The IDENTICAL form in the toolbar's link panel
-	        (`PanelSwitch.svelte`) never had the wrapper, so the same press
-	        behaved differently on two surfaces rendering one shared component.
-
-	     Which is the module's own recurring shape: a rule stated once and
-	     implemented twice, where the copy was the one that broke it. The rule
-	     lives only in `BubbleShell`.
-
-	     The group's NAME is not the surface's name. The shell already names the
-	     surface — the dialog's own `aria-label` — so a group carrying the same
-	     string gave a screen reader "Edit link, dialog" and then "Edit link,
-	     group": the second name adds nothing and reads as a stutter. The group
-	     names what is INSIDE it, which is the pair of fields. -->
+	<!-- Group wrapper for both bubble forms. It carries NO pointer handler: an
+	     `onpointerdown` here would halt NATIVE propagation for Svelte's delegated
+	     walk and stop `doc-listeners.ts` seeing the press, and the focus half was
+	     already covered by `BubbleShell`'s `TEXT_FIELD_SELECTOR` early return. The
+	     group's `aria-label` names the FIELDS; the shell already names the surface. -->
 	<div class="ed-bubble-form" role="group" aria-label={label}>
 		{@render form()}
 	</div>
@@ -913,20 +846,18 @@
 
      `disabled` comes from the row below, so the palette branch and its twin
      one branch down agree on one predicate. -->
-	<!-- `disabled` rows go through `TipWrap`: a disabled `<button>` takes no pointer
-	     events, so its tip can never show and the reason `rowStates` already
-	     computed was unreachable. Enabled rows keep the bare trigger. -->
-	{#if disabled}
-		<TipWrap {label} {disabled} description={reason ?? undefined}>
-			<PanelTrigger {panel} {menuId} {label} class="ed-cmb" {disabled}>
-				<Icon class="ed-ic" aria-hidden="true"></Icon>
-			</PanelTrigger>
-		</TipWrap>
-	{:else}
-		<PanelTrigger {panel} {menuId} {label} class="ed-cmb">
+	<!-- A `disabled` `<button>` takes no pointer events, so the reason `rowStates`
+	     already computed was unreachable — and this row needs `TipWrap` in both
+	     states, not only the disabled one: ONE tree for both, so flipping
+	     `disabled` never unmounts the trigger that holds focus. The REASON rides
+	     in the tip and never in the name (WCAG 2.5.3), the split `bubbleButton`
+	     states. -->
+	{@const tip = reason ?? label}
+	<TipWrap {tip} {disabled} {label} description={reason ?? undefined}>
+		<PanelTrigger {panel} {menuId} {label} class="ed-cmb" {disabled}>
 			<Icon class="ed-ic" aria-hidden="true"></Icon>
 		</PanelTrigger>
-	{/if}
+	</TipWrap>
 {/snippet}
 
 {#snippet bubbleButton(
@@ -998,16 +929,9 @@
 			{#if i === groupSeparatorAt}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
-			<!-- The danger divider obeys the SAME `i > 0` rule the group
-			     separator encodes, for the same reason — a leading divider
-			     reads as a rendering fault. `removeLink`/`removeImage` both
-			     carry `danger: true`, so a host config ordering one first
-			     (`menus.link.edit: ['removeLink', 'open']`) painted one as the
-			     row's first flex child. The guard is spelled here rather than
-			     folded into `groupSeparatorAt` because the two dividers answer
-			     different questions: one separates the TEXT and TABLE groups,
-			     this one separates a destructive tail from the actions before
-			     it, and only the second may fire anywhere in the list. -->
+			<!-- The danger divider obeys the same `i > 0` rule as the group
+			     separator: a host ordering `removeLink` first must not paint a
+			     leading divider. -->
 			{#if entry.action.danger && i > 0}
 				<span aria-hidden="true" class="ed-sep ed-sep--tight"></span>
 			{/if}
@@ -1042,32 +966,17 @@
 {/snippet}
 
 {#if bubble.contextMenu && surface.visible}
-	<!-- `{#key}` on the SURFACE KIND, so the shell is re-created when its ROLE
-	     changes rather than having the attribute rewritten in place.
-
-	     The two surface kinds are the two ARIA roles: an action row is a
-	     `toolbar`, a form is a `dialog`. Without the key, opening the link form
-	     from an action row kept the same `div` and Svelte updated `role` on it —
-	     a role change on an element that is already in the accessibility tree,
-	     which browsers are free to ignore (the element keeps its old role until
-	     it is removed and re-inserted). `aria-orientation` and the keydown
-	     handler's axis are derived from the same value, so all three moved while
-	     the DOM node stayed, and the live widget could have described itself as a
-	     toolbar while behaving as a dialog.
-
-	     The remount costs no focus: each form surface focuses its first field from
-	     its own STORE, after the `tick()` that follows the open — the link form in
-	     `state/link-form.svelte.ts` (the URL, or the text field when it is empty),
-	     the image form in `state/context-menu.svelte.ts` — and leaving one returns
-	     to a bubble that had no focus to lose. Not `FormShell`, which renders the
-	     fields and owns no focus decision. `bubble.contextMenuEl` is re-bound by
-	     `bind:this`, and `closeBubble`'s reclaim reads it at the moment it runs. -->
-	{#key isFormSurface}
+	<!-- `{#key}` on the surface KIND, so the shell is re-created when its ROLE
+	     changes: a `role` swapped in place on a node already in the a11y tree is
+	     one browsers may ignore, and `aria-orientation` plus the keydown axis
+	     move with it. The remount costs no focus — each form surface focuses its
+	     own first field from the store, after the open's `tick()`. -->
+	{#key isDialogSurface}
 		<BubbleShell
 			bind:element={bubble.contextMenuEl}
 			extraClass={surface.kind === 'card' ? 'ed-bubble--card' : ''}
 			label={surface.label}
-			role={isFormSurface ? 'dialog' : 'toolbar'}
+			role={isDialogSurface ? 'dialog' : 'toolbar'}
 			below={bubble.contextMenu.below}
 			left={clampedX}
 			top={clampedY}

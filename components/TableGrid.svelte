@@ -23,7 +23,7 @@
 
 <script lang="ts">
 	import { asNode } from '../menu-dom';
-	import { BUTTON_CLASS } from '../constants';
+	import { BUTTON_CLASS, TABLE_SIZE_FORM_LABEL } from '../constants';
 	import { callHostValue } from '../state/defer';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -74,9 +74,11 @@
 	 *
 	 * `0` when neither cursor exists: the 1×1 cell is the initial tab stop, and
 	 * it is also where `focusPanelOnOpen` aims a keyboard open. `roving` wins
-	 * over the hover in the same expression, which is the two-cursor rule — a
-	 * pointer must not move the tab stop out from under the focused cell — in
-	 * one place rather than in an attribute on every cell.
+	 * over the hover in the same expression: once a cell holds focus, a pointer
+	 * move cannot take the tab stop out from under it. BEFORE any cell has
+	 * focus (`roving === null`) a hover DOES seed the stop — deliberate, so
+	 * Shift+Tab re-enters on the cell the pointer is over — and
+	 * `onblurcapture` returns the stop to `0` when focus leaves the grid.
 	 */
 	const activeCellIndex = $derived.by(() => {
 		const cursor = roving ?? grid.tableHover;
@@ -422,7 +424,7 @@
      as an affordance (spinners, AT range); `clampTyped` is what makes them true. -->
 	<form
 		class="ed-tsize"
-		aria-label="Insert a table by size"
+		aria-label={TABLE_SIZE_FORM_LABEL}
 		novalidate
 		onsubmit={(e) => {
 			e.preventDefault();

@@ -4,7 +4,14 @@
 	import { applyLink, isSafeHref, openInNewTab, safeHrefOrNull } from '../link-url';
 	import { lastResortMount, mountFromElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { BUTTON_CLASS, PLAIN_TEXT_INPUT_ATTRS } from '../constants';
+	import {
+		BUTTON_CLASS,
+		LINK_APPLY_FAILED_MESSAGE,
+		LINK_REMOVE_FAILED_MESSAGE,
+		LINK_SCHEME_BLOCKED_MESSAGE,
+		LINK_URL_REQUIRED_MESSAGE,
+		PLAIN_TEXT_INPUT_ATTRS
+	} from '../constants';
 	import TextField from './TextField.svelte';
 	import TipWrap from './TipWrap.svelte';
 	import FormShell from './FormShell.svelte';
@@ -143,7 +150,7 @@
 			// The ACTION's error, not the URL's — and the focus STAYS on the
 			// Remove button, which is where the user is and where the retry is.
 			// Moving it to the URL field said the URL was what needed fixing.
-			removeError = 'The link could not be removed.';
+			removeError = LINK_REMOVE_FAILED_MESSAGE;
 			return;
 		}
 		linkUrl = '';
@@ -162,7 +169,7 @@
 		// rejected it. Refuse with an inline error and keep the form open —
 		// closing as if applied would silently drop the selection's link.
 		if (typed && !canOpen) {
-			linkError = 'That URL scheme is blocked — try http(s)://, mailto:, or a relative link.';
+			linkError = LINK_SCHEME_BLOCKED_MESSAGE;
 			linkInput?.focus();
 			return;
 		}
@@ -170,7 +177,7 @@
 			// Empty URL clears an existing link; with no link to clear it is
 			// a missing input, not a remove — keep the form open.
 			if (!hasLink) {
-				linkError = 'Enter a URL for the link.';
+				linkError = LINK_URL_REQUIRED_MESSAGE;
 				linkInput?.focus();
 				return;
 			}
@@ -178,7 +185,7 @@
 		linkError = null;
 		const result = withEditor((editor) => applyLink(editor, linkUrl, linkText));
 		if (result === false || result === 'failed') {
-			linkError = 'The link could not be applied.';
+			linkError = LINK_APPLY_FAILED_MESSAGE;
 			linkInput?.focus();
 			return;
 		}

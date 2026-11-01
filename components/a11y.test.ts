@@ -1296,7 +1296,12 @@ describe('an accessible name and the tip that describes it are one value', () =>
 		// unsafe href announced "Open, unavailable" with no explanation, while the
 		// link card a few pixels away said exactly why. The shared
 		// `disabledReason` predicate is what makes the two surfaces agree.
-		'ContextBubble.svelte: TipWrap tip="tip" / label="action.label"'
+		'ContextBubble.svelte: TipWrap tip="tip" / label="action.label"',
+		// The same split one snippet up: the palette trigger's `label` is its own
+		// snippet parameter, so the key differs from `bubbleButton`'s in the
+		// expression name only — one value at the default (`tip` falls back to
+		// `label`), differing only when a disabled row has a reason.
+		'ContextBubble.svelte: TipWrap tip="tip" / label="label"'
 	]);
 
 	it('no tag writes one string into aria-label and data-tip twice', () => {

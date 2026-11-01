@@ -3,7 +3,13 @@
 	import type { Component } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import { runSettled, type WithEditor } from '../actions';
-	import { menuPanelRole, type MenuId, type PanelState } from '../state/panel.svelte';
+	import {
+		PANEL_CHECKED_SELECTOR,
+		menuPanelRole,
+		type MenuId,
+		type PanelState
+	} from '../state/panel.svelte';
+	import { MENU_EMPTY_MESSAGE } from '../constants';
 	import { contextActionFailedMessage } from '../editor-menus';
 	import { fireAndForget } from '../state/defer';
 	import PanelShell from './PanelShell.svelte';
@@ -56,9 +62,11 @@
 	// instance mounted across a slot swap should get the refocus, and because
 	// `PalettePanel` IS one block whose palette changes in place.
 	//
-	// The selector names the ONE element that is the panel's current row:
-	// `class:is-on={active}` and `tabindex={active ? 0 : -1}` are both derived
-	// from the one `active` flag, so a button that has one has the other.
+	// The selector names the ONE element that is the panel's current row by the
+	// `aria-checked={active}` it writes — the same attribute `PalettePanel` keys
+	// its focus target on (see `PANEL_CHECKED_SELECTOR`). `class:is-on` and
+	// `tabindex={active ? 0 : -1}` are derived from that same flag, so a button
+	// that has one has the other.
 	//
 	// What an UNKNOWN `activeKey` gets is the FIRST row, and it used to get no
 	// focus at all — which read as "better than a wrong row" and was worse. The
@@ -71,10 +79,10 @@
 	// A first row is not a claim about which one is current: `aria-checked` and
 	// the roving tab stop still say nothing is, and the row is only where focus
 	// starts (`handleMenuKeys` roves from there).
-	// ONE copy of the empty-state sentence: it is the live region's message and the
-	// visible text below, so two literals let a re-word reach one of them.
-	const EMPTY_MESSAGE = 'No options';
-	const FOCUS_SELECTOR_ACTIVE = '.ed-item.is-on';
+	// The empty-state sentence is `MENU_EMPTY_MESSAGE` (constants.ts): the live
+	// region's message and the visible text below are one value, so a re-word
+	// cannot reach only one of them.
+	const FOCUS_SELECTOR_ACTIVE = PANEL_CHECKED_SELECTOR;
 	const FOCUS_SELECTOR_FIRST = '.ed-item';
 	/** The empty state, which is the only thing rendered for an empty catalog —
 	 * without it a keyboard open matched nothing, so focus stayed on the trigger
@@ -126,7 +134,7 @@
 	 * announcing `''` here would wipe messages the panel family had just queued. */
 	$effect(() => {
 		if (panel.openMenu !== menuId || items.length > 0) return;
-		return panel.announce(EMPTY_MESSAGE);
+		return panel.announce(MENU_EMPTY_MESSAGE);
 	});
 </script>
 
@@ -161,7 +169,7 @@
 		<!-- `tabindex="-1"` so the shared focus-on-open contract can put focus IN
 		     the panel for an empty catalog; nothing is claimed about it being a
 		     control. -->
-		<div class="ed-item-lbl ed-item--empty" tabindex="-1">{EMPTY_MESSAGE}</div>
+		<div class="ed-item-lbl ed-item--empty" tabindex="-1">{MENU_EMPTY_MESSAGE}</div>
 	{:else}
 		{#each items as item (item.key)}
 			{@const active = item.key === activeKey}

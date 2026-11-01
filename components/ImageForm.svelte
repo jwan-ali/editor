@@ -2,7 +2,7 @@
 	import type { WithEditor } from '../actions';
 	import { Check } from '@lucide/svelte';
 	import { createFormIds } from '../state/form-ids.svelte';
-	import { BUTTON_CLASS, PROSE_INPUT_ATTRS } from '../constants';
+	import { BUTTON_CLASS, IMAGE_ALT_SAVE_FAILED_MESSAGE, PROSE_INPUT_ATTRS } from '../constants';
 	import { MAX_ALT_LENGTH } from '../upload';
 	import FormShell from './FormShell.svelte';
 	import TextField from './TextField.svelte';
@@ -86,7 +86,7 @@
 			// A FAILED apply keeps the form open — same policy as LinkForm's, and
 			// the reason `FormShell` separates `onsubmit` from `onclose`: closing a
 			// dialog whose write did not land loses the user's draft silently.
-			error = 'The alt text could not be saved.';
+			error = IMAGE_ALT_SAVE_FAILED_MESSAGE;
 			input?.focus();
 			return;
 		}
