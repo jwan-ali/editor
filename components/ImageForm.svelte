@@ -73,8 +73,14 @@
 	}
 
 	function apply() {
-		const result = withEditor((editor) =>
-			editor.commands.updateAttributes('image', { alt: clampedAlt() })
+		const result = withEditor(
+			(editor) => {
+				// `updateAttributes` writes to the CURRENT selection (the store parks
+				// it on the image at open), so a moved selection must be refused.
+				if (!editor.isActive('image')) return false;
+				return editor.commands.updateAttributes('image', { alt: clampedAlt() });
+			},
+			{ mutating: true }
 		);
 		if (result === false) {
 			// A FAILED apply keeps the form open — same policy as LinkForm's, and

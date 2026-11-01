@@ -5,10 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import ImageForm from './ImageForm.svelte';
 
-function setup(result: boolean | undefined = true) {
+function setup(result: boolean | undefined = true, active = true) {
 	const updateAttributes = vi.fn(() => result ?? true);
 	const onclose = vi.fn();
-	const editor = { commands: { updateAttributes } } as never;
+	const editor = { isActive: vi.fn(() => active), commands: { updateAttributes } } as never;
 	const instance = mount(ImageForm, {
 		target: document.body,
 		props: {
@@ -35,6 +35,23 @@ describe('ImageForm', () => {
 		await tick();
 		expect(state.updateAttributes).toHaveBeenCalledWith('image', { alt: 'Network diagram' });
 		expect(state.onclose).toHaveBeenCalledOnce();
+		await unmount(state.instance);
+		document.body.replaceChildren();
+	});
+
+	it('keeps the form open when the selection no longer holds an image', async () => {
+		// The write is scoped to the image the store parked the caret on. If the
+		// selection moved, `updateAttributes('image')` would report success having
+		// written nothing (or write to another image), so the form must refuse
+		// and keep the draft instead of closing as if it saved.
+		const state = setup(true, false);
+		document
+			.querySelector<HTMLFormElement>('form')!
+			.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await tick();
+		expect(state.updateAttributes).not.toHaveBeenCalled();
+		expect(state.onclose).not.toHaveBeenCalled();
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain('could not be saved');
 		await unmount(state.instance);
 		document.body.replaceChildren();
 	});

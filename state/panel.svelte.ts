@@ -126,34 +126,20 @@ export function isCtxPaletteMenu(id: MenuId | null | undefined): boolean {
  * `button`, so every arrow key in them is consumed having moved nothing. */
 const PANEL_ROVE_SELECTOR = `.ed-item, .ed-sw, .ed-clear, ${ROVE_BUTTON_SELECTOR}`;
 
-/** Which side of the trigger a panel anchors to; the rest is clamped on-screen. */
-const PANEL_ALIGN: Record<MenuId, 'start' | 'end'> = {
-	blockType: 'start',
-	align: 'start',
-	color: 'start',
-	highlight: 'start',
-	link: 'start',
-	find: 'end',
-	table: 'start',
-	ctxColor: 'start',
-	ctxHighlight: 'start'
-};
-
-/** Whether a panel reclaims focus in its OWN close hook, so Escape must not
- * refocus the trigger. Total over `MenuId`, like `PANEL_ALIGN`: the behaviour
- * lives in `find.svelte.ts` / `link-form.svelte.ts`, and this record is the one
- * declaration `panelKeys` reads instead of spelling the ids itself — which is how
- * a third self-refocusing panel used to have its focus silently stolen back. */
-const PANEL_SELF_REFOCUS: Record<MenuId, boolean> = {
-	blockType: false,
-	align: false,
-	color: false,
-	highlight: false,
-	link: true,
-	find: true,
-	table: false,
-	ctxColor: false,
-	ctxHighlight: false
+/** Per-panel traits, keyed by `MenuId`: the anchor side (the rest is clamped
+ * on-screen) and whether the panel reclaims focus in its OWN close hook, so
+ * Escape must not refocus the trigger. ONE record rather than two tables over
+ * the same vocabulary — the compiler only catches the one you remembered. */
+const PANEL_TRAITS: Record<MenuId, { align: 'start' | 'end'; selfRefocus: boolean }> = {
+	blockType: { align: 'start', selfRefocus: false },
+	align: { align: 'start', selfRefocus: false },
+	color: { align: 'start', selfRefocus: false },
+	highlight: { align: 'start', selfRefocus: false },
+	link: { align: 'start', selfRefocus: true },
+	find: { align: 'end', selfRefocus: true },
+	table: { align: 'start', selfRefocus: false },
+	ctxColor: { align: 'start', selfRefocus: false },
+	ctxHighlight: { align: 'start', selfRefocus: false }
 };
 
 export function createPanelState(opts: {
@@ -458,7 +444,7 @@ export function createPanelState(opts: {
 			return;
 		}
 		const left = clampLeft(
-			PANEL_ALIGN[id] === 'end' ? rect.right - width : rect.left,
+			PANEL_TRAITS[id].align === 'end' ? rect.right - width : rect.left,
 			width,
 			viewport.width
 		);
@@ -496,9 +482,9 @@ export function createPanelState(opts: {
 			// bubble.close + closeMenu instead of double-closing.
 			e.preventDefault();
 			// The find bar and the toolbar link form refocus the document
-			// themselves in their close hooks — `PANEL_SELF_REFOCUS` records
-			// which. Every other panel follows the shared contract (close +
-			// refocus trigger).
+			// themselves in their close hooks — `PANEL_TRAITS` records which.
+			// Every other panel follows the shared contract (close + refocus
+			// trigger).
 			const trigger = openTriggerEl;
 			const closing = openMenu;
 			// Scoped, not a bare `closeMenu()`: a keydown can arrive in the
@@ -507,8 +493,8 @@ export function createPanelState(opts: {
 			// panel owns the slot.
 			if (closing) closeIfMenu(closing);
 			// A panel that reclaims focus in its own close hook keeps it — see
-			// `PANEL_SELF_REFOCUS`, which is where that fact is declared.
-			if (closing && !PANEL_SELF_REFOCUS[closing]) trigger?.focus();
+			// `PANEL_TRAITS`, which is where that fact is declared.
+			if (closing && !PANEL_TRAITS[closing].selfRefocus) trigger?.focus();
 			return;
 		}
 		// Skip while typing in editable fields — shared predicate with the
