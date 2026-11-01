@@ -572,7 +572,7 @@ export function createUploadState(opts: {
 		let file: File | null;
 		try {
 			file = await pickImageFile('image/*', opts.getWrapEl() ?? undefined, controller.signal);
-		} catch {
+		} catch (error) {
 			// Named benign cause: the host-injected `getWrapEl` throwing
 			// synchronously on the way in (or a `pickImageFile` that later gains
 			// a reject). `pickImageFile` constructs its promise with `resolve`
@@ -583,6 +583,12 @@ export function createUploadState(opts: {
 			// the next press reports "already uploading" against a dialog that
 			// never opened. Cheap insurance on an `await` whose rejection path
 			// is currently unreachable.
+			//
+			// Reported rather than dropped: a host getter that throws is a wiring
+			// fault, and this is the one arm of this function with no status row
+			// to show it — `pickImage` is wired bare from `Editor.svelte`, so a
+			// throw escaping here would be an unhandled rejection.
+			reportDegradation('image picker failed before the dialog opened.', error);
 			releaseUpload(controller, editor);
 			return;
 		} finally {

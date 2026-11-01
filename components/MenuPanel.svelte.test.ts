@@ -193,6 +193,24 @@ describe('MenuPanel.svelte', () => {
 		await unmount(m.instance);
 	});
 
+	it('retires its queued empty-state sentence when the catalog fills first', async () => {
+		// `announce` blanks and then writes on a `0`-tick repaint, and a re-run of
+		// the empty-state effect does NOT cancel it. So a catalog that fills inside
+		// that window used to speak "No options" over a menu that is no longer
+		// empty — the effect is gated on the slot and on `items.length`, and neither
+		// gate can reach backwards into an armed timer. The effect's own cleanup
+		// retires the sentence instead.
+		const m = mountMenu('h1', []);
+		await tick();
+		expect(m.root.querySelector('.ed-item--empty')).toBeTruthy();
+		m.props.items = ITEMS;
+		await tick();
+		// Past the repaint's macrotask: it must have arrived silent.
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(m.panel.liveMessage).toBe('');
+		await unmount(m.instance);
+	});
+
 	it('opens an ALREADY-empty catalog with readable content, not an empty dialog', async () => {
 		// The live region covers the populated → empty SWAP; it cannot cover a
 		// panel that is empty from the start, because the region and its text

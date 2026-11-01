@@ -283,16 +283,22 @@
 	     `undoReplaceAll`). A bar that offered Undo on the strength of the
 	     sentence alone would undo whatever the user typed next. -->
 	{#if find.canUndoReplaceAll}
+		<!-- The visible word stays `Undo`; the NAME does not. The toolbar already
+		     has an `Undo` (the document's history), so the bare label gave two
+		     different actions one accessible name — and the tip that tells them
+		     apart is a hover channel, not the name.
+
+		     ONE value behind both, via `{@const}`: writing the same sentence twice
+		     is the drift `a11y.test.ts` fences, and a tip that repeats the name
+		     verbatim is only acceptable here because the NAME is the only place the
+		     sentence appears — the visible word is the shorter `Undo`. -->
+		{@const undoReplaceAllLabel = 'Undo replace all'}
 		<div class="ed-row ed-gap ed-findoutcome">
-			<!-- The visible word stays `Undo`; the NAME does not. The toolbar already
-			     has an `Undo` (the document's history), so the bare label gave two
-			     different actions one accessible name — and the tip that tells them
-			     apart is a hover channel, not the name. -->
 			<button
 				type="button"
 				class={BUTTON_CLASS.outlineXs}
-				aria-label="Undo replace all"
-				data-tip="Undo replace all"
+				aria-label={undoReplaceAllLabel}
+				data-tip={undoReplaceAllLabel}
 				onclick={() => find.undoReplaceAll()}
 			>
 				Undo

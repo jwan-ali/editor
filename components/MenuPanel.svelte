@@ -112,15 +112,21 @@
 	 * `Editor.svelte` and outlives this panel, so a sentence queued by a panel
 	 * that has since been displaced would be spoken for its REPLACEMENT.
 	 * Reading `openMenu` makes "this panel owns the slot" the condition for the
-	 * announce, and closing or being displaced simply ends the effect — no queued
-	 * message outlives the panel that armed it, and nothing has to retire it.
+	 * announce.
+	 *
+	 * The GATE alone is not enough, which is what the returned retire is for: a
+	 * re-run of this effect does not cancel the repaint the previous run armed
+	 * (`announce` blanks, then writes on a `0`-tick timer), so a catalog that
+	 * fills inside that window would still say "No options" for a panel that is
+	 * no longer empty. The cleanup retires this run's own sentence — scoped by
+	 * ticket in `live-message`, so it cannot cancel one another surface armed.
 	 *
 	 * A POPULATED panel stays out of the channel entirely: `panel.announce('')`
 	 * clears `liveMessage` and cancels its repaint before it early-returns, so
 	 * announcing `''` here would wipe messages the panel family had just queued. */
 	$effect(() => {
 		if (panel.openMenu !== menuId || items.length > 0) return;
-		panel.announce(EMPTY_MESSAGE);
+		return panel.announce(EMPTY_MESSAGE);
 	});
 </script>
 
