@@ -158,7 +158,11 @@
 			grid: tableGrid,
 			label: labels?.table,
 			groupLabel: labels?.tableSize,
-			cellLabel: labels?.tableCell
+			cellLabel: labels?.tableCell,
+			rowsLabel: labels?.tableRows,
+			columnsLabel: labels?.tableColumns,
+			insertLabel: labels?.tableInsert,
+			sizeHint: labels?.tableSizeHint
 		}))
 		// `unknown` as the value type, deliberately: Svelte's `Component<P>` is
 		// CONTRAVARIANT in `P`, so a constraint naming `Component<PanelProps>` would

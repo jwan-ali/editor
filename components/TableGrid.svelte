@@ -5,6 +5,7 @@
 	// Svelte forbids re-declaring a module binding in the instance script —
 	// which can still read both.
 	import { TABLE_GRID_CELLS, TABLE_GRID_SIZE, gridCellSelector } from '../state/table-grid.svelte';
+	import { tableGridCellLabel } from '../constants';
 
 	/**
 	 * Pre-built `aria-label` strings, one per cell. A diagonal pointer sweep
@@ -17,13 +18,22 @@
 	 * twice. One focus move announces one name.
 	 */
 	const TABLE_GRID_LABELS: string[][] = TABLE_GRID_CELLS.map((r) =>
-		TABLE_GRID_CELLS.map((c) => `Insert ${r + 1} by ${c + 1} table`)
+		TABLE_GRID_CELLS.map((c) => tableGridCellLabel(r + 1, c + 1))
 	);
 </script>
 
 <script lang="ts">
 	import { asNode } from '../menu-dom';
 	import { BUTTON_CLASS, TABLE_SIZE_FORM_LABEL } from '../constants';
+	import {
+		TABLE_COLUMNS_LABEL,
+		TABLE_GRID_GROUP_LABEL,
+		TABLE_PANEL_LABEL,
+		TABLE_ROWS_LABEL,
+		TABLE_SIZE_HINT,
+		tableInsertLabel,
+		tablePreviewLabel
+	} from '../constants';
 	import { callHostValue } from '../state/defer';
 	import type { TableGridState } from '../state/table-grid.svelte';
 	import type { PanelState } from '../state/panel.svelte';
@@ -33,9 +43,13 @@
 	let {
 		panel,
 		grid,
-		label = 'Insert table',
-		groupLabel = 'Table size',
-		cellLabel
+		label = TABLE_PANEL_LABEL,
+		groupLabel = TABLE_GRID_GROUP_LABEL,
+		cellLabel,
+		rowsLabel = TABLE_ROWS_LABEL,
+		columnsLabel = TABLE_COLUMNS_LABEL,
+		sizeHint = TABLE_SIZE_HINT,
+		insertLabel = tableInsertLabel
 	}: {
 		panel: PanelState;
 		grid: TableGridState;
@@ -44,6 +58,14 @@
 		/** A cell's accessible name (`HostProps.labels.tableCell`). Defaults to the
 		 * English `Insert R by C table` sentence built at module scope. */
 		cellLabel?: (rows: number, cols: number) => string;
+		/** The typed form's labels (`labels.tableRows`/`tableColumns`/`tableInsert`):
+		 * each names a control in this same panel, so `tableCell`'s host-reach
+		 * argument covers them too. */
+		rowsLabel?: string;
+		columnsLabel?: string;
+		insertLabel?: (rows: number, cols: number) => string;
+		/** The strip's text while nothing is hovered (`labels.tableSizeHint`). */
+		sizeHint?: string;
 		/** The grid's `role="group"` name (`HostProps.labels.tableSize`). The
 		 * dialog and the group a reader steps into are two names, so a host
 		 * translating the panel names both. */
@@ -84,6 +106,12 @@
 		const cursor = roving ?? grid.tableHover;
 		return cursor ? (cursor.rows - 1) * TABLE_GRID_SIZE + (cursor.cols - 1) : 0;
 	});
+	// The tab stop as a coordinate PAIR, derived once per change rather than
+	// twice per ROW: the ten row blocks below compare these against plain
+	// numbers, so a pointer move re-reads one signal and does one division
+	// instead of ten of each.
+	const activeRow = $derived(Math.floor(activeCellIndex / TABLE_GRID_SIZE));
+	const activeCol = $derived(activeCellIndex % TABLE_GRID_SIZE);
 
 	/** Cell names: the module-scope English table, or the host's `cellLabel`
 	 * built once per labels change rather than once per cell per render. */
@@ -113,41 +141,18 @@
 			: window.matchMedia('(hover: hover) and (pointer: fine)');
 
 	/**
-	 * The live region's message IS the state — there is no separate copy of the
-	 * hovered coordinates here.
+	 * The live region's message IS the state, and `onmouseenter` is its ONE writer.
 	 *
-	 * The field exists to separate the pointer path from the focus path: a
-	 * keyboard move changes focus, and the cell's own label speaks, so nothing
-	 * may be written from `onfocus`. Storing the sentence rather than a
-	 * `{ rows, cols }` envelope also removes a second source of truth for the
-	 * hovered cell — the region would otherwise hold a duplicate of
-	 * `grid.tableHover`, and the two could only disagree in the direction that
-	 * announces the wrong size.
-	 *
-	 * It is a plain `$state` string, not `$state.raw`: the equality compare
-	 * below already prevents a re-render for an unchanged message, and the
-	 * region's text is a single primitive.
+	 * A region that mounts with its text announces nothing, each cell already
+	 * carries its own `aria-label` (so an arrow press would speak twice), and a
+	 * pointer move changes no focus — which is the one path that needs a region.
+	 * `hoverMedia` leaves the announcement to touch exploration on a coarse
+	 * pointer. Storing the sentence rather than `{ rows, cols }` keeps a second
+	 * copy of `grid.tableHover` out of the region; `announceHover`'s compare is
+	 * what stops an equal re-entry from invalidating it.
 	 */
 	let hoverMessage = $state('');
 
-	/**
-	 * The live region, ALWAYS MOUNTED and empty when there is nothing to say.
-	 *
-	 * A region that mounts with its text announces nothing, because the region
-	 * and the string enter the accessibility tree in the same frame. The
-	 * consequence for this panel is specific: each cell already carries "Insert
-	 * 3 by 4 table" as its `aria-label`, and a region announcing the same
-	 * sentence would make every ARROW press speak twice.
-	 *
-	 * So the two are separated by EVENT, not by content. A keyboard move changes
-	 * focus, and the cell's own label speaks — nothing is added. A pointer move
-	 * changes no focus at all, so without a region a screen-reader user driving
-	 * a mouse hears nothing while the highlight moves under the pointer. This
-	 * region is written from `onmouseenter` ONLY (and
-	 * only on a hover-capable pointer, see `announcesHover`), which is what
-	 * makes "hover announces, arrows do not" a property of the code rather than
-	 * a hope about the two paths not colliding.
-	 */
 	function announceHover(rows: number, cols: number) {
 		if (hoverMedia && !hoverMedia.matches) return;
 		// This and the cell's `aria-label` are one sentence, from one table.
@@ -263,8 +268,8 @@
 	 */
 	// 3×3 while the GRID's cursor starts at 1×1 (keyboard ENTRY begins there;
 	// these fields are a size to INSERT). The clamp below must not differ.
-	let typedRows = $state<number | null>(3);
-	let typedCols = $state<number | null>(3);
+	type SizeField = 'rows' | 'cols';
+	let typed = $state<Record<SizeField, number | null>>({ rows: 3, cols: 3 });
 
 	function clampSize(value: number | null): number {
 		// `Number(null)` is 0 and `Number(undefined)` is NaN; `clampCell` is the
@@ -277,28 +282,16 @@
 	}
 
 	/**
-	 * What the button inserts, and what its LABEL says — one value for both.
-	 *
-	 * The label used to be a bare "Insert" while the strip above the fields named
-	 * the size the POINTER was previewing ("Insert 7 × 2 table"): hovering the
-	 * grid and then pressing this button inserted the fields' 3×3, so the panel
-	 * contradicted itself about the result of an action. A button that names its
-	 * own size cannot: the strip describes the grid, this describes the form, and
-	 * each one is true.
+	 * What the button inserts, and what its LABEL says — one value for both. A
+	 * button that names its own size cannot contradict the strip above the grid:
+	 * the strip describes the grid, this describes the form.
 	 */
-	const typedSize = $derived({ rows: clampSize(typedRows), cols: clampSize(typedCols) });
+	const typedSize = $derived({ rows: clampSize(typed.rows), cols: clampSize(typed.cols) });
 
-	/**
-	 * Normalize one field IN PLACE.
-	 *
-	 * The form is `novalidate` (see the form's note), so the browser no longer
-	 * refuses an out-of-range number — which means the clamp has to reach the
-	 * INPUT as well as the command, or the field keeps a size the Insert button
-	 * has already clamped. `clampSize` stays the one clamp.
-	 */
-	function clampTyped(field: 'rows' | 'cols') {
-		if (field === 'rows') typedRows = clampSize(typedRows);
-		else typedCols = clampSize(typedCols);
+	/** Normalize one field IN PLACE: the form is `novalidate`, so the clamp has to
+	 * reach the INPUT as well as the command. `clampSize` stays the one clamp. */
+	function clampTyped(field: SizeField) {
+		typed[field] = clampSize(typed[field]);
 	}
 
 	function insertTyped() {
@@ -320,6 +313,23 @@
 	// No `focusKey` here, because the grid has no contents identity to swap.
 	const FOCUS_SELECTOR = gridCellSelector(1, 1);
 </script>
+
+<!-- The typed form's one field, twice: the two differ only in which binding and
+     label they take, and the pair used to be nine lines written out each. -->
+{#snippet sizeField(field: SizeField, label: string)}
+	<label class="ed-tsize-field">
+		{label}
+		<input
+			class="ed-tsize-input"
+			type="number"
+			inputmode="numeric"
+			min="1"
+			max={TABLE_GRID_SIZE}
+			bind:value={typed[field]}
+			onchange={() => clampTyped(field)}
+		/>
+	</label>
+{/snippet}
 
 <PanelShell
 	{panel}
@@ -365,12 +375,6 @@
 	>
 		{#each TABLE_GRID_CELLS as r (r)}
 			{@const rowLabels = cellLabels[r]}
-			<!-- The tab stop as plain numbers, hoisted PER ROW like the preview
-			     reads below: `activeCellIndex` folds in `tableHover`, so a pointer
-			     move over a freshly-opened grid changed it and all 100 cells re-read
-			     the signal. Ten row blocks read it; the cells compare two numbers. -->
-			{@const activeRow = Math.floor(activeCellIndex / TABLE_GRID_SIZE)}
-			{@const activeCol = activeCellIndex % TABLE_GRID_SIZE}
 			<!-- The two per-ROW reads of the preview. Hoisting them is the whole
 			     difference between ~30 raw-signal reads per pointer move and ~600:
 			     the cells below compare against these plain numbers, so only the
@@ -403,9 +407,9 @@
 	</div>
 	<div class="ed-tgrid-lbl" aria-hidden="true">
 		{#if grid.tableHover}
-			Insert {grid.tableHover.rows} × {grid.tableHover.cols} table
+			{tablePreviewLabel(grid.tableHover.rows, grid.tableHover.cols)}
 		{:else}
-			Choose table size
+			{sizeHint}
 		{/if}
 	</div>
 	<!-- A FORM, so Enter in either field submits on its own. The wrapper's
@@ -432,34 +436,12 @@
 			insertTyped();
 		}}
 	>
-		<label class="ed-tsize-field">
-			Rows
-			<input
-				class="ed-tsize-input"
-				type="number"
-				inputmode="numeric"
-				min="1"
-				max={TABLE_GRID_SIZE}
-				bind:value={typedRows}
-				onchange={() => clampTyped('rows')}
-			/>
-		</label>
+		{@render sizeField('rows', rowsLabel)}
 		<span aria-hidden="true">×</span>
-		<label class="ed-tsize-field">
-			Columns
-			<input
-				class="ed-tsize-input"
-				type="number"
-				inputmode="numeric"
-				min="1"
-				max={TABLE_GRID_SIZE}
-				bind:value={typedCols}
-				onchange={() => clampTyped('cols')}
-			/>
-		</label>
+		{@render sizeField('cols', columnsLabel)}
 		<!-- The size in the name, not a bare "Insert": see `typedSize`. -->
 		<button class={BUTTON_CLASS.primaryXs} type="submit">
-			Insert {typedSize.rows} × {typedSize.cols}
+			{insertLabel(typedSize.rows, typedSize.cols)}
 		</button>
 	</form>
 	<!-- The pointer-only announcement, sibling of the label strip and always

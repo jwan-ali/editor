@@ -69,6 +69,12 @@ export type EditorLabels = {
 	columnHandle?: (index: number) => string;
 	/** A table-size cell's accessible name. Defaults to `Insert R by C table`. */
 	tableCell?: (rows: number, cols: number) => string;
+	/** The typed size form's controls. Default to `Rows` / `Columns` /
+	 * `Insert R × C` / `Choose table size`. */
+	tableRows?: string;
+	tableColumns?: string;
+	tableInsert?: (rows: number, cols: number) => string;
+	tableSizeHint?: string;
 };
 
 /** Props of `Editor.svelte`. Kept structurally in sync with its `$props()` destructure. */
@@ -203,7 +209,10 @@ export type HostProps = {
 	) => Promise<UploadResult>;
 	/** Upload endpoint for the default uploader (ignored when `uploadImage` is provided).
 	 * When both are absent the editor warns (`UPLOAD_NOT_CONFIGURED_MESSAGE`)
-	 * instead of POSTing — there is no portable default. */
+	 * instead of POSTing — there is no portable default.
+	 *
+	 * The value is the HOST's to validate: it goes straight to the transport.
+	 * See docs/details/editor-upload.md. */
 	uploadUrl?: string;
 	/**
 	 * Accessible-name overrides for the module's own surfaces. Read live, like

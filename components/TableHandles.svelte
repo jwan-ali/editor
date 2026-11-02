@@ -19,6 +19,7 @@
 		columnHandleLabel,
 		rowHandleLabel,
 		TABLE_ACTIONS_LABEL,
+		TABLE_BAND_INSTRUCTION,
 		TABLE_CONTROLS_LABEL
 	} from '../constants';
 	import type { EditorLabels } from '../types';
@@ -28,7 +29,7 @@
 	import { makeEditorSeam, refocusIfSlotFree } from '../panel-focus';
 	import { runSettled } from '../actions';
 	import { bandActionDeclinedMessage } from '../editor-menus';
-	import { BUBBLE_ROVE_SELECTOR, bubbleFocusLatchPair, focusEdge } from '../roving';
+	import { BUBBLE_ROVE_SELECTOR, arrowAxis, bubbleFocusLatchPair, focusEdge } from '../roving';
 	import {
 		clampCenter,
 		DRAG_THRESHOLD_PX,
@@ -250,6 +251,8 @@
 	// `createFormIds`): null until mount, so the attribute is omitted on the
 	// server and the first client render.
 	const ids = createFormIds('ed-tblbubble');
+	/** The band group's instruction node, from the same allocator as the bubble id. */
+	const bandHintId = ids.id('hint');
 	// The unwire for whichever handle currently owns the bubble.
 	let releaseBubbleTrigger: () => void = () => {};
 	// The button that opened the open bubble, so `reanchorOverlay` can re-read it.
@@ -744,21 +747,11 @@
 		await commitDrop(ed, { side: handle.side, index: handle.index }, target, tableEl);
 	}
 
-	/** Alt+Arrow on a focused handle; the axis comes from the handle's side. */
+	/** Alt+Arrow on a focused handle; `arrowAxis` is the module's ONE arrow→direction
+	 * mapping, so a row band moves vertically and a column band horizontally. */
 	function onHandleKeyDown(e: KeyboardEvent, handle: HandlePosition) {
 		if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-		const delta =
-			handle.side === 'row'
-				? e.key === 'ArrowUp'
-					? -1
-					: e.key === 'ArrowDown'
-						? 1
-						: 0
-				: e.key === 'ArrowLeft'
-					? -1
-					: e.key === 'ArrowRight'
-						? 1
-						: 0;
+		const delta = arrowAxis(e, handle.side === 'row' ? 'vertical' : 'horizontal');
 		if (!delta) return;
 		e.preventDefault();
 		e.stopPropagation();
@@ -1399,6 +1392,9 @@
 		// viewport); a `scroll` only when it is one of the scrollers the table is
 		// placed against.
 		if (e.type === 'scroll' && !scrollMovesTheTable(e)) return;
+		// A refused teardown is RECORDED: `clearHandles` honours the focus latch, so
+		// the stale mark is what lets `onHandleFocusOut` drop the band at next blur.
+		handlesStale = true;
 		// The DRAG ends here with the geometry it was measuring against. It used
 		// to survive: `clearHandles` empties the set and nulls `handlesTableEl`
 		// while `dragging` stayed true, so the release took the
@@ -1442,6 +1438,9 @@
 			setPreview(targetBandRect(handle, tableEl, rect));
 			return;
 		}
+		// Same accounting as the scroll/resize arm: a band frozen by the latch keeps
+		// coordinates this shift invalidated, so record the refusal for the blur path.
+		handlesStale = true;
 		clearHandles();
 	}
 
@@ -1535,7 +1534,15 @@
 	     change the roving contract (`role="none"` would DELETE the context this
 	     exists to add). The bubble stays OUTSIDE the group: it is its own named
 	     surface with its own keyboard contract. -->
-	<div role="group" aria-label={labels?.tableControls ?? TABLE_CONTROLS_LABEL}>
+	<div
+		role="group"
+		aria-label={labels?.tableControls ?? TABLE_CONTROLS_LABEL}
+		aria-describedby={bandHintId}
+	>
+		<!-- The reorder shortcut is announced here, once: it is the only way to
+		     move a band without a pointer, and the handles' own names stay
+		     `Row N actions` / `Column N actions` (a name is not an instruction). -->
+		<span id={bandHintId} class="ed-sr-only">{TABLE_BAND_INSTRUCTION}</span>
 		{#each handles as handle (handleKey(handle))}
 			<!-- **No `data-tip` here, deliberately.** The handle is a positional
 			     affordance sitting under the pointer at the band's own edge, and its
@@ -1564,6 +1571,9 @@
 				style:left={`${handle.x}px`}
 				style:top={`${handle.y}px`}
 				aria-label={handleLabel}
+				/* A button whose primary affordance is a drag: "row handle" names what it
+				   is, which its label ("Row 2 actions") and the painted band cannot. */
+				aria-roledescription={handle.side === 'row' ? 'row handle' : 'column handle'}
 				aria-expanded={isOpen}
 				aria-keyshortcuts={handle.side === 'row'
 					? 'Alt+ArrowUp Alt+ArrowDown'

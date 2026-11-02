@@ -53,7 +53,10 @@
 	$effect(() => {
 		const el = listEl;
 		if (!el) return;
-		if (popup.items.length === 0) return;
+		// The ARRAY, not its length: a filter change can keep the count and
+		// reorder the rows, which moves the active row without moving the number.
+		const items = popup.items;
+		if (items.length === 0) return;
 		// The index is the selection half: scroll on every selection change.
 		// Indexed lookup (not `.is-on`): the class lags the state by a frame
 		// during filtering, while the index is always current.
@@ -62,21 +65,22 @@
 	});
 
 	/**
-	 * What the popup's live region says, as ONE derived string.
-	 *
-	 * It was two `{#if}` blocks inside the region's markup, which is the shape
-	 * that makes a component's "conditional BODY, always-mounted node" contract
-	 * impossible to read: the two branches interleaved with the element and had
-	 * to be understood as a single string. Returning the whole message keeps
-	 * that property — and `LiveRegion` renders `{message}`, so the node is
-	 * still mounted across every change including the empty one.
+	 * What the popup's live region says, as ONE derived string: `LiveRegion`
+	 * renders `{message}`, so the node stays mounted across every change
+	 * including the empty one.
 	 *
 	 * `popup.uploading` is deliberately absent here; see the region's comment
 	 * below for why it must not reach this string.
 	 */
 	const liveMessage = $derived.by(() => {
 		if (popup.items.length === 0) return 'No matching commands — press Esc to dismiss';
-		const ai = popup.announcedIndex ?? popup.selectedIndex;
+		// Clamped AT THE READ, and not by `onUpdate`'s clamp: that one tests
+		// `selectedIndex`, which a row's own hover writes, so a catalog that shrinks
+		// under a resting pointer can leave `announcedIndex` past the end.
+		const ai = Math.min(
+			popup.announcedIndex ?? popup.selectedIndex,
+			popup.items.length - 1
+		);
 		return `${popup.items[ai]?.title ?? ''}, ${ai + 1} of ${popup.items.length}`;
 	});
 </script>

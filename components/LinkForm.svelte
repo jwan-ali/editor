@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ExternalLink, Unlink } from '@lucide/svelte';
 	import type { WithEditor } from '../actions';
-	import { applyLink, isSafeHref, openInNewTab, safeHrefOrNull } from '../link-url';
+	import { applyLink, openInNewTab, safeHrefOrNull } from '../link-url';
 	import { lastResortMount, mountFromElement } from '../menu-dom';
 	import { createFormIds } from '../state/form-ids.svelte';
 	import {
@@ -114,6 +114,10 @@
 	const typed = $derived(linkUrl.trim() !== '');
 	const openHref = $derived(safeHrefOrNull(linkUrl));
 	const canOpen = $derived(openHref !== null);
+	// The SAME two-step gate Apply uses (reject the scheme, then normalize), so the
+	// "test the current link" anchor and the field cannot show two spellings of one
+	// link.
+	const currentHref = $derived(safeHrefOrNull(href));
 
 	/** Clear BOTH inline errors on any keystroke. ONE handler for both fields —
 	 * it was spelled twice, which is the visible cost of the form skeleton being
@@ -313,11 +317,11 @@
 					<ExternalLink class="ed-ic" aria-hidden="true"></ExternalLink>
 				</button>
 			</TipWrap>
-		{:else if href && isSafeHref(href)}
+		{:else if currentHref}
 			{@const openLabel = 'Open current link'}
 			<a
 				class="ed-form-open"
-				{href}
+				href={currentHref}
 				target="_blank"
 				rel="noopener noreferrer"
 				aria-label={openLabel}

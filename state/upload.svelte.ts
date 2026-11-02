@@ -394,10 +394,11 @@ export function createUploadState(opts: {
 		armStatusTimer();
 	}
 
-	/** Focus guard seam for the status row (Editor.svelte wires focusin/out):
-	 * focusing Retry/Dismiss disarms the fade; leaving re-arms it unless the
-	 * row is retryable (which never fades). Self-contained — no DOM lookup
-	 * here, the component owns the listeners. */
+	/** Focus guard seam for the status row (`ImageStatusRow.svelte` wires
+	 * `onfocusin`/`onfocusout`/`onpointerenter`/`onpointerleave`): focusing
+	 * Retry/Dismiss — or parking a pointer on the row — disarms the fade;
+	 * leaving re-arms it unless the row is retryable (which never fades).
+	 * Self-contained — no DOM lookup here, the component owns the listeners. */
 	function pauseStatusExpiry() {
 		statusTimer.clear();
 	}

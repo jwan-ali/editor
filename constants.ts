@@ -19,11 +19,11 @@ export const MAX_IMAGE_MB = MAX_IMAGE_BYTES / 1024 / 1024;
 export const DEFAULT_WEBLARS_UPLOAD_URL = '/api/kb/images';
 
 /**
- * Ceiling for `HostProps.updateDebounceMs`.
+ * Ceiling for `HostProps.onUpdateDebounceMs`.
  *
  * A quiet period protects the host's handler from a burst; it is not a place to
  * park "autosave every 30 seconds". Capping it keeps a unit typo
- * (`updateDebounceMs={1000 * 60}` meant as 600 s, or `60` meant as 60 s) from
+ * (`onUpdateDebounceMs={1000 * 60}` meant as 600 s, or `60` meant as 60 s) from
  * leaving the host's dirty flag unset for a period nobody reviewed — and the
  * document is never at risk, only the callback.
  */
@@ -569,6 +569,30 @@ export const TABLE_CONTROLS_LABEL = 'Table controls';
 export const TABLE_ACTIONS_LABEL = 'Table actions';
 /** The typed-size form's accessible name, beside the other table labels. */
 export const TABLE_SIZE_FORM_LABEL = 'Insert a table by size';
+/** The typed-size form's field labels and its size-agnostic hint. */
+export const TABLE_ROWS_LABEL = 'Rows';
+export const TABLE_COLUMNS_LABEL = 'Columns';
+export const TABLE_SIZE_HINT = 'Choose table size';
+/** The size panel's own two defaults — the dialog's name and the grid's
+ * `role="group"` name — beside their siblings above. */
+export const TABLE_PANEL_LABEL = 'Insert table';
+export const TABLE_GRID_GROUP_LABEL = 'Table size';
+/** A size-grid cell's fallback accessible name. A `by` sentence rather than
+ * `tableInsertLabel`'s `×`, because it is prose a screen reader speaks. */
+export function tableGridCellLabel(rows: number, cols: number): string {
+	return `Insert ${rows} by ${cols} table`;
+}
+/** The submit label (it names the size it inserts) and the pointer-only strip. */
+export function tableInsertLabel(rows: number, cols: number): string {
+	return `Insert ${rows} × ${cols}`;
+}
+export function tablePreviewLabel(rows: number, cols: number): string {
+	return `Insert ${rows} × ${cols} table`;
+}
+/** The band's announced instruction: reordering has no discoverable
+ * pointer-free equivalent, so the shortcut travels with the group. */
+export const TABLE_BAND_INSTRUCTION =
+	'Alt+Arrow moves this row or column; Enter opens its actions.';
 
 /** The mount-failure row's announcement. The visible Retry control beside it is
  * the host's verb, so this is only the sentence. */
